@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import fontkit from "@pdf-lib/fontkit";
-import { PDFDocument } from "pdf-lib";
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { PromotionPeriod } from "../api/wire";
 import { createPromotionStatementPdf } from "./promotion-statement-pdf";
@@ -44,6 +44,57 @@ describe("무료 프로모션 PDF", () => {
     await expect(
       createPromotionStatementPdf({ ...period, discountAmount: 100 }, font),
     ).rejects.toThrow("금액이 일치하지 않습니다");
+  });
+
+  it("PDF가 참조하는 한글과 금액 글리프에 원본의 획이 모두 남는다", async () => {
+    const font = await readFile("public/fonts/Pretendard-Regular.ttf");
+    const original = fontkit.create(font);
+    const doc = await PDFDocument.load(await createPromotionStatementPdf(period, font));
+    const resources = doc.getPage(0).node.Resources();
+    if (!resources) throw new Error("페이지 리소스가 없습니다.");
+    const fonts = resources.lookup(PDFName.of("Font"), PDFDict);
+    const [fontName] = fonts.keys();
+    if (!fontName) throw new Error("페이지 글꼴이 없습니다.");
+    const type0 = fonts.lookup(fontName, PDFDict);
+    const descendants = type0.lookup(PDFName.of("DescendantFonts"), PDFArray);
+    const descriptor = descendants.lookup(0, PDFDict).lookup(PDFName.of("FontDescriptor"), PDFDict);
+    const embeddedStream = descriptor.lookup(PDFName.of("FontFile2"));
+    if (!(embeddedStream instanceof PDFRawStream)) throw new Error("내장 글꼴 스트림이 없습니다.");
+    const embedded = fontkit.create(decodePDFRawStream(embeddedStream).decode());
+    const unicodeStream = type0.lookup(PDFName.of("ToUnicode"));
+    if (!(unicodeStream instanceof PDFRawStream)) throw new Error("문자 매핑 스트림이 없습니다.");
+    const cmap = new TextDecoder().decode(decodePDFRawStream(unicodeStream).decode());
+    const contents = doc.getPage(0).node.Contents();
+    if (!contents) throw new Error("페이지 본문이 없습니다.");
+    const streams = doc.context.lookup(contents, PDFArray);
+    const usedGlyphs = new Set<number>();
+    for (let index = 0; index < streams.size(); index++) {
+      const stream = streams.lookup(index, PDFRawStream);
+      const operators = new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode());
+      for (const match of operators.matchAll(/<([0-9a-f]+)> Tj/gi)) {
+        const encoded = match[1];
+        if (!encoded) throw new Error("PDF 본문의 문자 코드가 없습니다.");
+        for (const glyph of encoded.matchAll(/.{4}/g)) {
+          usedGlyphs.add(parseInt(glyph[0], 16));
+        }
+      }
+    }
+    for (const char of "무료프로모션이용내역서49,900원\u2010") {
+      const cp = char.charCodeAt(0);
+      const entries = [
+        ...cmap.matchAll(
+          new RegExp(`^<([0-9a-f]+)>[ \\t]+<${cp.toString(16).padStart(4, "0")}>$`, "gim"),
+        ),
+      ];
+      const cid = entries
+        .map((entry) => parseInt(entry[0].slice(1, entry[0].indexOf(">")), 16))
+        .find((id) => usedGlyphs.has(id));
+      if (cid === undefined) throw new Error(`본문의 문자 매핑이 없습니다: ${char}`);
+      const actual = embedded.getGlyph(cid).path.toSVG();
+      const expected = original.getGlyph(cid).path.toSVG();
+      expect(expected.length, char).toBeGreaterThan(0);
+      expect(actual, char).toBe(expected);
+    }
   });
 
   it("긴 한글 이름과 글꼴에 없는 문자를 포함해도 PDF를 생성한다", async () => {
