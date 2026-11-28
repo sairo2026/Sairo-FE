@@ -3,6 +3,12 @@ import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { Card } from "@/shared/components/ui/card";
 import { breakSentencesIn } from "@/shared/lib/sentences";
 
+const AUTH_CONTENT_GAPS = {
+  compact: "mt-6",
+  passwordRecovery: "mt-14",
+  passwordResetComplete: "mt-8",
+};
+
 export function AuthFrame({
   title,
   description,
@@ -19,7 +25,7 @@ export function AuthFrame({
   width?: "sm" | "md";
   /** form은 로고 없이 제목만 둔 가입·비밀번호 카드, login은 로고와 제목·소개를 둔 이메일 로그인 카드다. */
   variant?: "default" | "form" | "login";
-  contentGap?: "default" | "compact" | "passwordRecovery";
+  contentGap?: "default" | keyof typeof AUTH_CONTENT_GAPS;
   tagline?: string;
   /** 기본은 화면의 주 영역(main)이다. 이미 main이 있는 작업 틀 안에서 쓸 때만 div로 바꾼다. */
   as?: "div" | "main";
@@ -51,13 +57,11 @@ export function AuthFrame({
         {description ? <p className="mt-4 text-body text-ink-2">{description}</p> : null}
         <div
           className={
-            contentGap === "compact"
-              ? "mt-6"
-              : contentGap === "passwordRecovery"
-                ? "mt-14"
-                : description
-                  ? "mt-12"
-                  : "mt-8 sm:mt-12"
+            contentGap === "default"
+              ? description
+                ? "mt-12"
+                : "mt-8 sm:mt-12"
+              : AUTH_CONTENT_GAPS[contentGap]
           }
         >
           {children}
