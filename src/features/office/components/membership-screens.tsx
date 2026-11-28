@@ -145,7 +145,7 @@ export function OfficeSearchScreen() {
 
   return (
     <FlowFrame
-      title={"기존에 등록된 사무소에 참여합니다.\n참여를 요청할 사무소의 정보를 입력해 주십시오."}
+      title={"기존에 등록된 사무소에 참여합니다.\n참여를 요청할 사무소의 정보를 입력해 주세요."}
     >
       <div className="flex flex-col gap-6">
         <div
@@ -176,7 +176,7 @@ export function OfficeSearchScreen() {
 
         <form
           noValidate
-          className="flex flex-col gap-11"
+          className="flex flex-col gap-10"
           onSubmit={(event) => {
             event.preventDefault();
             search();
@@ -195,7 +195,7 @@ export function OfficeSearchScreen() {
               error={errors.businessNumber ?? searchError.businessRegistrationNumber}
             />
           ) : (
-            <div className="flex flex-col gap-7">
+            <div className="flex flex-col gap-8">
               <TextField
                 label="사무소명"
                 value={name}
