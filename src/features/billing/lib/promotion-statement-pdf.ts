@@ -25,7 +25,8 @@ export async function createPromotionStatementPdf(
   document.setTitle("무료 프로모션 이용내역서");
   document.setAuthor("SAIRO");
   document.setSubject("실제 카드 청구가 없는 구독 이용 내역");
-  const font = await document.embedFont(fontBytes, { subset: true });
+  // Pretendard의 한글 윤곽이 PDF에 기록한 글리프 번호와 일치하도록 원본 글꼴을 포함한다.
+  const font = await document.embedFont(fontBytes, { subset: false });
   const supportedCodePoints = new Set(font.getCharacterSet());
   const safeText = (value: string) =>
     Array.from(value, (character) =>
@@ -109,7 +110,8 @@ export async function createPromotionStatementPdf(
   });
   y -= 26;
   field("구독 정상가", formatKrw(period.listAmount));
-  field("프로모션 할인", `-${formatKrw(period.discountAmount)}`);
+  // Pretendard의 ASCII 하이픈 대체 글리프는 PDF 텍스트 추출에서 빠진다.
+  field("프로모션 할인", `\u2010${formatKrw(period.discountAmount)}`);
   field("최종 청구액", formatKrw(period.chargedAmount));
   y -= 8;
   draw(`실제 카드 청구액 ${formatKrw(period.chargedAmount)} · 카드 승인 없음`, 10);
