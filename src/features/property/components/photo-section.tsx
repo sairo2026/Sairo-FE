@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
@@ -50,9 +50,14 @@ function PhotoPicker({
   isBusy?: boolean;
   onPick: (files: File[]) => void;
 }) {
+  const noticeId = useId();
+
   return (
     <div className="flex w-[276px] max-w-full shrink-0 flex-col gap-2">
-      <label className="relative flex h-[207px] w-[276px] max-w-full cursor-pointer items-center justify-center rounded-[6.5px] bg-primary-soft text-body font-medium text-primary hover:bg-primary-line">
+      <p id={noticeId} className="text-caption text-ink-2">
+        {PROPERTY_ENTRY_COPY.photoNoticeSummary}
+      </p>
+      <label className="relative flex h-[207px] w-[276px] max-w-full cursor-pointer items-center justify-center rounded-[6.5px] bg-primary-soft text-body font-medium text-primary hover:bg-primary-line has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary">
         클릭해서 사진 업로드
         <input
           type="file"
@@ -61,6 +66,7 @@ function PhotoPicker({
           disabled={isBusy || count >= PHOTO_MAX_COUNT}
           className="sr-only"
           aria-label="사진 파일 선택"
+          aria-describedby={noticeId}
           onChange={(event) => {
             const files = Array.from(event.target.files ?? []);
             event.target.value = "";
@@ -71,15 +77,6 @@ function PhotoPicker({
       <p className="text-caption text-ink-2">
         JPG, PNG, WebP, 한 장당 10MB 이하, 최대 {PHOTO_MAX_COUNT}장까지 올릴 수 있습니다.
       </p>
-      <div className="text-caption text-ink-2">
-        <p>{PROPERTY_ENTRY_COPY.photoNoticeSummary}</p>
-        <details className="mt-2">
-          <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-            사진 업로드 안내 자세히 보기
-          </summary>
-          <p className="mt-3">{PROPERTY_ENTRY_COPY.photoNoticeDetails}</p>
-        </details>
-      </div>
     </div>
   );
 }
