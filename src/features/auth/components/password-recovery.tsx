@@ -129,7 +129,7 @@ export function PasswordResetForm({ token }: { token: string | null }) {
 
   if (isDone) {
     return (
-      <AuthFrame title="비밀번호 변경 완료" variant="form">
+      <AuthFrame title="비밀번호 변경 완료" variant="form" contentGap="passwordResetComplete">
         <div className="flex flex-col gap-8">
           <p
             role="status"
