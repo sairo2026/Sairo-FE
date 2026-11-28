@@ -225,7 +225,8 @@ async function sendOnce<T>(
   }
 
   if (response.status === 204) return undefined;
-  return response.json();
+  const text = await response.text();
+  return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
 }
 
 function isRetryable(error: unknown): boolean {
