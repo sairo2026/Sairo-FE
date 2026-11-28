@@ -55,6 +55,30 @@ describe("apiFetch 성공 응답", () => {
     await expect(apiFetch("/api/empty", { method: "POST" })).resolves.toBeUndefined();
   });
 
+  it("본문 없는 200 승인 응답은 한 번의 요청으로 완료된다", async () => {
+    let calls = 0;
+    server.use(
+      http.post("/api/approve", () => {
+        calls++;
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
+    await expect(apiFetch("/api/approve", { method: "POST" })).resolves.toBeUndefined();
+    expect(calls).toBe(1);
+  });
+
+  it("필수 응답 스키마가 있으면 빈 본문을 계약 오류로 처리한다", async () => {
+    server.use(http.get("/api/typed", () => new HttpResponse(null, { status: 200 })));
+    await expect(
+      apiFetch("/api/typed", { schema: z.object({ count: z.number() }) }),
+    ).rejects.toBeInstanceOf(ApiContractError);
+  });
+
+  it("비어 있지 않은 잘못된 JSON은 성공 처리하지 않는다", async () => {
+    server.use(http.get("/api/invalid", () => new HttpResponse("invalid", { status: 200 })));
+    await expect(apiFetch("/api/invalid")).rejects.toBeInstanceOf(SyntaxError);
+  });
+
   it("스키마를 주면 응답을 검증하고 어긋나면 계약 오류를 던진다", async () => {
     server.use(http.get("/api/typed", () => HttpResponse.json({ count: "많음" })));
     const error = await catchError(
