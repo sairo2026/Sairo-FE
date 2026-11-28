@@ -115,7 +115,7 @@ export function EmailLoginForm({ next }: { next?: string }) {
         {mismatch && !isLocked ? (
           <div
             role="alert"
-            className="mt-5 flex flex-col gap-1 rounded-control border border-danger bg-white p-5 text-left text-danger"
+            className="mt-5 flex flex-col gap-1 rounded-control border border-status-error bg-white p-5 text-left text-status-error"
           >
             <p className="text-caption font-semibold">{mismatch.lead}</p>
             <p className="text-caption">{mismatch.count}</p>
@@ -124,7 +124,7 @@ export function EmailLoginForm({ next }: { next?: string }) {
         {isLocked ? (
           <div
             role="alert"
-            className="mt-5 flex flex-col gap-1 rounded-control border border-danger bg-white p-5 text-left text-danger"
+            className="mt-5 flex flex-col gap-1 rounded-control border border-status-error bg-white p-5 text-left text-status-error"
           >
             <p className="text-caption font-semibold">{LOGIN_LOCKED_LEAD}</p>
             <p className="text-caption">
