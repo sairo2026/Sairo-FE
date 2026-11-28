@@ -28,6 +28,7 @@ import { AssistantNoticePanel } from "./assistant-notice-panel";
 
 type Detail = VisitCoordinationDetailResponse;
 type Item = NonNullable<Detail["scheduleItems"]>[number];
+export type VisitExclusion = { item: Item; version: number };
 
 export const NOT_STARTED_NOTICE =
   "방문 시작 시각 이후로 기록할 수 있습니다. 시작 전에는 취소만 기록할 수 있습니다.";
@@ -105,6 +106,7 @@ function ResultDialog({
   version,
   name,
   cancelOnly = false,
+  exclusionChanged = false,
   onClose,
   onRecorded,
 }: {
@@ -112,6 +114,7 @@ function ResultDialog({
   version: number;
   name: string;
   cancelOnly?: boolean;
+  exclusionChanged?: boolean;
   onClose: () => void;
   onRecorded: (reviewWindowEndsAt: string | null) => void;
 }) {
@@ -130,11 +133,12 @@ function ResultDialog({
       result: isCorrection ? item.result : notStarted || cancelOnly ? "CANCELLED" : "COMPLETED",
       date: scheduled.date,
       time: scheduled.time,
-      cancelReason: "USER_CANCEL",
+      cancelReason: cancelOnly ? "" : "USER_CANCEL",
       correctionReason: "",
     };
   });
   const [errors, setErrors] = useState<Partial<Record<keyof ResultFormValues, string>>>({});
+  const [startedDuringReview, setStartedDuringReview] = useState(false);
   const mutation = useMutation({
     mutationFn: () =>
       recordItemResult(item.itemId, version, {
@@ -158,6 +162,11 @@ function ResultDialog({
   }
 
   function submit() {
+    if (exclusionChanged || mutation.isPending) return;
+    if (cancelOnly && !hasNotStarted(item.scheduledStartAt)) {
+      setStartedDuringReview(true);
+      return;
+    }
     const next = validateResult(values, isCorrection);
     setErrors(next);
     if (Object.keys(next).length === 0) mutation.mutate();
@@ -169,20 +178,33 @@ function ResultDialog({
       title={
         cancelOnly ? `${name} 방문 제외` : isCorrection ? `${name} 결과 정정` : `${name} 결과 기록`
       }
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose();
+      }}
       footer={
         <>
           <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
             취소
           </Button>
-          <Button isLoading={mutation.isPending} onClick={submit}>
+          <Button
+            isLoading={mutation.isPending}
+            disabled={exclusionChanged || startedDuringReview}
+            onClick={submit}
+          >
             {cancelOnly ? "이 방문 취소 저장" : isCorrection ? "정정 저장" : "결과 저장"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        {cancelOnly ? <FormNotice>선택한 방문 한 건을 취소로 기록합니다.</FormNotice> : null}
+        {cancelOnly ? (
+          <FormNotice>선택한 방문 한 건과 연결된 확정 신청을 취소합니다.</FormNotice>
+        ) : null}
+        {exclusionChanged || startedDuringReview ? (
+          <FormAlert>
+            방문 일정이 바뀌었거나 예정 시각이 지났습니다. 최신 일정을 확인해 주세요.
+          </FormAlert>
+        ) : null}
         <SelectField
           label="방문 결과"
           value={values.result}
@@ -213,6 +235,7 @@ function ResultDialog({
             <SelectField
               label="취소 사유"
               value={values.cancelReason}
+              placeholder={cancelOnly ? "취소 사유를 선택해 주세요" : undefined}
               options={CANCEL_REASON_CODES.map((code) => ({
                 value: code,
                 label: CANCEL_REASON_LABEL[code],
@@ -246,32 +269,40 @@ function ResultDialog({
 
 export function ResultSection({
   detail,
-  exclusionItemId,
+  exclusion,
   onExclusionClose,
 }: {
   detail: Detail;
-  exclusionItemId?: number;
+  exclusion?: VisitExclusion;
   onExclusionClose?: () => void;
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
   const [window, setWindow] = useState<string | null>(null);
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
-  if (items.length === 0) return null;
+  if (items.length === 0 && !exclusion) return null;
   const cancelled = detail.status === "CANCELLED";
   const nameOf = (id: number) =>
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === id);
-  const exclusionTarget = items.find(
-    (item) => !cancelled && item.itemId === exclusionItemId && item.result === "SCHEDULED",
-  );
-  const activeTarget = exclusionTarget ?? target;
+  const exclusionChanged = exclusion
+    ? cancelled ||
+      isReadOnly ||
+      detail.version !== exclusion.version ||
+      !items.some(
+        (item) =>
+          item.itemId === exclusion.item.itemId &&
+          item.result === "SCHEDULED" &&
+          hasNotStarted(item.scheduledStartAt),
+      )
+    : false;
+  const activeTarget = exclusion?.item ?? target;
   function closeResult() {
-    if (exclusionTarget) onExclusionClose?.();
+    if (exclusion) onExclusionClose?.();
     setTarget(null);
   }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="result-title" id="results">
-      <h2 id="result-title" className="text-h3 font-semibold text-ink">
+      <h2 id="result-title" tabIndex={-1} className="text-h3 font-semibold text-ink">
         방문 결과 기록
       </h2>
       <p className="text-caption text-ink-2">
@@ -344,15 +375,18 @@ export function ResultSection({
       ) : null}
       {activeTarget ? (
         <ResultDialog
-          key={`${activeTarget.itemId}-${Boolean(exclusionTarget)}`}
+          key={`${activeTarget.itemId}-${Boolean(exclusion)}`}
           item={activeTarget}
-          version={detail.version}
+          version={exclusion?.version ?? detail.version}
           name={nameOf(activeTarget.candidatePropertyId)?.propertyName ?? ""}
-          cancelOnly={Boolean(exclusionTarget)}
+          cancelOnly={Boolean(exclusion)}
+          exclusionChanged={exclusionChanged}
           onClose={closeResult}
           onRecorded={(endsAt) => {
             setWindow(endsAt);
             closeResult();
+            if (exclusion)
+              requestAnimationFrame(() => document.getElementById("result-title")?.focus());
           }}
         />
       ) : null}

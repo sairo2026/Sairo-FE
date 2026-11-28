@@ -994,7 +994,9 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
           `/api/visit-schedule-items/${revisedMiddle.itemId}/result`,
     );
     await exclusion.getByRole("button", { name: "이 방문 취소 저장" }).click();
-    expect((await savedExclusion).ok()).toBe(true);
+    const exclusionResponse = await savedExclusion;
+    expect(exclusionResponse.ok()).toBe(true);
+    expect(exclusionResponse.request().headers()["if-match"]).toBe(String(afterRejection.version));
     await expect(exclusion).toBeHidden();
     const afterExclusion = await detail();
     for (const visit of [visits[0], visits[2]]) {

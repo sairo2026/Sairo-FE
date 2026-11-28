@@ -24,7 +24,7 @@ import {
   REQUEST_STATUS_TONE,
 } from "../model/request-labels";
 import type { RequestBody } from "../model/request-form";
-import { kstParts, minutesBetween } from "../model/time";
+import { hasNotStarted, kstParts, minutesBetween } from "../model/time";
 import { RequestForm } from "./request-form";
 
 type Detail = VisitCoordinationDetailResponse;
@@ -294,7 +294,7 @@ function ChangeItem({
 
   scheduled: TimedVisit[];
   isOpen: boolean;
-  onOpen: (itemId: number) => void;
+  onOpen: (itemId: number, focus?: boolean) => void;
   onClose: () => void;
   onExclude?: (itemId: number) => void;
 }) {
@@ -314,6 +314,7 @@ function ChangeItem({
       );
       await refresh();
     },
+    onError: () => refresh(),
   });
   const alternatives = detail.alternatives.filter((entry) => entry.scheduleItemId === item.itemId);
   const isAffected = item.state === "RESCHEDULE_REQUIRED";
@@ -321,6 +322,8 @@ function ChangeItem({
   const canReviewConflict =
     canChange &&
     !isReadOnly &&
+    detail.status !== "CANCELLED" &&
+    item.scheduledStartAt !== null &&
     (isAffected ||
       item.travelFeasibleToNext === false ||
       violatedRuleCodes(mutation.error).includes("TRAVEL_CONFLICT"));
@@ -344,6 +347,7 @@ function ChangeItem({
   return (
     <li
       id={`change-visit-${item.itemId}`}
+      aria-label={candidate?.propertyName}
       tabIndex={-1}
       className="flex flex-col gap-2 border-b border-line py-3"
     >
@@ -399,11 +403,11 @@ function ChangeItem({
           ) : null}
           <div className="flex flex-wrap gap-2">
             {nextVisit && kstParts(nextVisit.startAt).date === currentDate ? (
-              <Button size="sm" variant="outlined" onClick={() => onOpen(nextVisit.itemId)}>
+              <Button size="sm" variant="outlined" onClick={() => onOpen(nextVisit.itemId, true)}>
                 {nextVisit.name} 변경 구간 확인
               </Button>
             ) : null}
-            {onExclude ? (
+            {onExclude && hasNotStarted(item.scheduledStartAt) ? (
               <Button size="sm" variant="outlined" onClick={() => onExclude(item.itemId)}>
                 이 방문 제외
               </Button>
@@ -414,24 +418,30 @@ function ChangeItem({
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {mutation.isError && !isOpen ? <RequestFailure error={mutation.error} /> : null}
       {isOpen ? (
-        changeSlots.length > 0 && !slots.isFetching && !slots.isError ? (
+        changeSlots.length > 0 && !slots.isError ? (
           <RequestForm
             slots={changeSlots}
             defaultDurationMinutes={candidate?.visitDurationMinutes}
             submitLabel="변경 신청 제출"
-            isPending={mutation.isPending}
+            isPending={mutation.isPending || slots.isFetching}
             feedback={mutation.isError ? <RequestFailure error={mutation.error} /> : undefined}
-            onSubmit={(body) => mutation.mutate(body)}
+            onSubmit={(body) => {
+              if (!slots.isFetching) mutation.mutate(body);
+            }}
             onCancel={onClose}
           />
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             {slots.isFetching ? (
-              <p className="text-caption text-ink-2">변경 가능한 구간을 불러오는 중입니다.</p>
+              <p role="status" className="text-caption text-ink-2">
+                변경 가능한 구간을 불러오는 중입니다.
+              </p>
             ) : slots.isError ? (
               <FormAlert>변경 가능한 구간을 불러오지 못했습니다.</FormAlert>
             ) : (
-              <p className="text-caption text-ink-2">지금 신청할 수 있는 구간이 없습니다.</p>
+              <p role="status" className="text-caption text-ink-2">
+                지금 신청할 수 있는 구간이 없습니다.
+              </p>
             )}
             <Button size="sm" variant="outlined" onClick={onClose}>
               닫기
@@ -505,34 +515,44 @@ function VisitOrderReview({
   alternatives: Alternative[];
 }) {
   const options = alternatives.filter(allChecksPassed);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <details className="text-caption text-ink-2">
+    <details
+      className="text-caption text-ink-2"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
       <summary className="cursor-pointer font-semibold text-ink">방문 순서 검토</summary>
-      <p className="mt-2">
-        현재 확정 순서입니다. 변경안을 선택하면 해당 매물의 재승인을 요청합니다.
-      </p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5">
-        {scheduled.map(({ itemId, name, startAt }) => (
-          <li key={itemId}>
-            {name} · {formatSeoulDateTime(startAt)}
-          </li>
-        ))}
-      </ol>
-      {options.length > 0 ? (
-        <ul className="mt-2 space-y-1">
-          {options.map(({ scheduleItemId, startAt }) => {
-            const order = scheduled
-              .map((visit) => (visit.itemId === scheduleItemId ? { ...visit, startAt } : visit))
-              .sort(sortByStart)
-              .map(({ name }) => name)
-              .join(" → ");
-            return (
-              <li key={startAt}>
-                {formatSeoulDateTime(startAt)} 선택 시 · {order}
+      {expanded ? (
+        <>
+          <p className="mt-2">
+            방문 시각을 기준으로 순서를 비교합니다. 여기서는 일정을 저장하지 않습니다. 다음 방문의
+            변경 구간은 현재 확정 일정 기준입니다. 변경은 해당 승인자의 재승인과 최신 조건·충돌
+            확인을 거쳐 반영됩니다.
+          </p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5">
+            {scheduled.map(({ itemId, name, startAt }) => (
+              <li key={itemId}>
+                {name} · {formatSeoulDateTime(startAt)}
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ol>
+          {options.length > 0 ? (
+            <ul className="mt-2 space-y-1">
+              {options.map(({ scheduleItemId, startAt }) => {
+                const order = scheduled
+                  .map((visit) => (visit.itemId === scheduleItemId ? { ...visit, startAt } : visit))
+                  .sort(sortByStart)
+                  .map(({ name }) => name)
+                  .join(" → ");
+                return (
+                  <li key={startAt}>
+                    {formatSeoulDateTime(startAt)} 선택 시 · {order}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </>
       ) : null}
     </details>
   );
@@ -545,7 +565,7 @@ export function ChangeSection({
   detail: Detail;
   onExcludeVisit?: (itemId: number) => void;
 }) {
-  const [openItemId, setOpenItemId] = useState<number>();
+  const [openItemIds, setOpenItemIds] = useState<ReadonlySet<number>>(() => new Set());
   const items = detail.scheduleItems ?? [];
   const scheduled = items
     .flatMap(({ itemId, candidatePropertyId, result, scheduledStartAt }) => {
@@ -559,9 +579,17 @@ export function ChangeSection({
     .sort(sortByStart);
   if (items.length === 0) return null;
 
-  function open(itemId: number) {
-    setOpenItemId(itemId);
-    document.getElementById(`change-visit-${itemId}`)?.focus();
+  function open(itemId: number, focus = false) {
+    setOpenItemIds((current) => new Set(current).add(itemId));
+    if (focus) document.getElementById(`change-visit-${itemId}`)?.focus();
+  }
+
+  function close(itemId: number) {
+    setOpenItemIds((current) => {
+      const remaining = new Set(current);
+      remaining.delete(itemId);
+      return remaining;
+    });
   }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="change-title">
@@ -580,11 +608,9 @@ export function ChangeSection({
             detail={detail}
             item={item}
             scheduled={scheduled}
-            isOpen={openItemId === item.itemId}
+            isOpen={openItemIds.has(item.itemId)}
             onOpen={open}
-            onClose={() =>
-              setOpenItemId((current) => (current === item.itemId ? undefined : current))
-            }
+            onClose={() => close(item.itemId)}
             onExclude={onExcludeVisit}
           />
         ))}
