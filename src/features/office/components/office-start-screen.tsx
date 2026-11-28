@@ -41,7 +41,7 @@ export function OfficeStartScreen() {
         const isBlocked = hasRegistration || hasMembership || hasOffice;
 
         return (
-          <div className="flex flex-col gap-11">
+          <div className="flex flex-col gap-10">
             {hasRegistration ? (
               <div
                 role="status"
@@ -76,7 +76,7 @@ export function OfficeStartScreen() {
             <div
               role="radiogroup"
               aria-label="사무소 시작 방법"
-              className="flex flex-wrap justify-center gap-4 md:gap-[52px]"
+              className="flex flex-wrap justify-center gap-4 md:gap-12"
             >
               {CHOICES.map((item) => {
                 const selected = choice === item.key;
@@ -88,7 +88,7 @@ export function OfficeStartScreen() {
                     isSelected={selected}
                     disabled={isBlocked}
                     onClick={() => setChoice(item.key)}
-                    className="flex min-h-[144px] w-full flex-col items-center justify-center gap-2 rounded-card-flat px-4 py-5 text-center md:h-[312px] md:w-[260px] md:justify-between md:gap-0 md:pt-9 md:pb-2"
+                    className="flex min-h-[144px] w-full flex-col items-center justify-center gap-2 rounded-card-flat px-4 py-5 text-center md:h-[312px] md:w-[260px] md:justify-between md:gap-0 md:pt-8 md:pb-2"
                   >
                     <span className="text-h3 font-semibold">{item.title}</span>
                     <Image
