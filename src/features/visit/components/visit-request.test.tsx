@@ -585,6 +585,8 @@ describe("확정 방문 변경과 재승인", () => {
     await user.click(exclude);
     const dialog = () => within(screen.getByRole("dialog", { name: "가운데 매물 방문 제외" }));
     expect(dialog().getAllByRole("option", { name: /^취소$/ })).toHaveLength(1);
+    await user.click(dialog().getByRole("button", { name: "이 방문 취소 저장" }));
+    expect(await dialog().findByText("취소 사유를 선택해 주세요.")).not.toBeNull();
     await user.click(dialog().getByRole("button", { name: /^취소$/ }));
     expect(results()).toEqual(["SCHEDULED", "SCHEDULED", "SCHEDULED"]);
     await user.click(exclude);

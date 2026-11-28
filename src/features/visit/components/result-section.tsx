@@ -154,6 +154,9 @@ function ResultDialog({
       await queryClient.invalidateQueries({ queryKey: visitKeys.all });
       onRecorded(response.reviewWindowEndsAt ?? null);
     },
+    onError: async () => {
+      if (cancelOnly) await queryClient.invalidateQueries({ queryKey: visitKeys.all });
+    },
   });
 
   function set<K extends keyof ResultFormValues>(key: K, value: ResultFormValues[K]) {
@@ -168,6 +171,9 @@ function ResultDialog({
       return;
     }
     const next = validateResult(values, isCorrection);
+    if (cancelOnly && !CANCEL_REASON_CODES.some((code) => code === values.cancelReason)) {
+      next.cancelReason = "취소 사유를 선택해 주세요.";
+    }
     setErrors(next);
     if (Object.keys(next).length === 0) mutation.mutate();
   }

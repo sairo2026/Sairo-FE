@@ -417,17 +417,28 @@ function ChangeItem({
       ) : null}
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {mutation.isError && !isOpen ? <RequestFailure error={mutation.error} /> : null}
-      {isOpen ? (
-        changeSlots.length > 0 && !slots.isError ? (
+      {isOpen && canChange && !isReadOnly ? (
+        changeSlots.length > 0 ? (
           <RequestForm
             slots={changeSlots}
             defaultDurationMinutes={candidate?.visitDurationMinutes}
             submitLabel="변경 신청 제출"
-            isPending={mutation.isPending || slots.isFetching}
-            feedback={mutation.isError ? <RequestFailure error={mutation.error} /> : undefined}
-            onSubmit={(body) => {
-              if (!slots.isFetching) mutation.mutate(body);
-            }}
+            isPending={mutation.isPending}
+            submitDisabled={slots.isFetching || slots.isError}
+            feedback={
+              <>
+                {slots.isError ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FormAlert>현재 구간을 확인하지 못했습니다.</FormAlert>
+                    <Button size="sm" variant="outlined" onClick={() => void slots.refetch()}>
+                      변경 구간 다시 확인
+                    </Button>
+                  </div>
+                ) : null}
+                {mutation.isError ? <RequestFailure error={mutation.error} /> : null}
+              </>
+            }
+            onSubmit={(body) => mutation.mutate(body)}
             onCancel={onClose}
           />
         ) : (
