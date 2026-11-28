@@ -705,6 +705,7 @@ function DetailBody({ detail }: { detail: Detail }) {
   const isDeputy = role === "DEPUTY";
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
+  const [exclusionItemId, setExclusionItemId] = useState<number>();
   const stage = statusStage(detail.status, (detail.scheduleItems ?? []).length > 0);
   const stepIndex = coordinationStepIndex(detail.status);
   return (
@@ -750,8 +751,12 @@ function DetailBody({ detail }: { detail: Detail }) {
             onSuggested={setSuggestedStarts}
           />
           <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />
-          <ChangeSection detail={detail} />
-          <ResultSection detail={detail} />
+          <ChangeSection detail={detail} onExcludeVisit={setExclusionItemId} />
+          <ResultSection
+            detail={detail}
+            exclusionItemId={exclusionItemId}
+            onExclusionClose={() => setExclusionItemId(undefined)}
+          />
           <ConfirmationSection detail={detail} />
           <LifecycleSection detail={detail} />
           {isDeputy ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}

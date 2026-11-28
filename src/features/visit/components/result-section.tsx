@@ -104,27 +104,30 @@ function ResultDialog({
   item,
   version,
   name,
+  cancelOnly = false,
   onClose,
   onRecorded,
 }: {
   item: Item;
   version: number;
   name: string;
+  cancelOnly?: boolean;
   onClose: () => void;
   onRecorded: (reviewWindowEndsAt: string | null) => void;
 }) {
   const isCorrection = item.result !== "SCHEDULED";
   const notStarted = !isCorrection && hasNotStarted(item.scheduledStartAt);
-  const options = notStarted
-    ? RESULT_OPTIONS.filter((option) => option.value === "CANCELLED")
-    : RESULT_OPTIONS;
+  const options =
+    notStarted || cancelOnly
+      ? RESULT_OPTIONS.filter((option) => option.value === "CANCELLED")
+      : RESULT_OPTIONS;
   const queryClient = useQueryClient();
   const [values, setValues] = useState<ResultFormValues>(() => {
     const scheduled = item.scheduledStartAt
       ? kstParts(item.scheduledStartAt)
       : { date: "", time: "" };
     return {
-      result: isCorrection ? item.result : notStarted ? "CANCELLED" : "COMPLETED",
+      result: isCorrection ? item.result : notStarted || cancelOnly ? "CANCELLED" : "COMPLETED",
       date: scheduled.date,
       time: scheduled.time,
       cancelReason: "USER_CANCEL",
@@ -163,7 +166,9 @@ function ResultDialog({
   return (
     <Modal
       isOpen
-      title={isCorrection ? `${name} 결과 정정` : `${name} 결과 기록`}
+      title={
+        cancelOnly ? `${name} 방문 제외` : isCorrection ? `${name} 결과 정정` : `${name} 결과 기록`
+      }
       onClose={onClose}
       footer={
         <>
@@ -171,12 +176,13 @@ function ResultDialog({
             취소
           </Button>
           <Button isLoading={mutation.isPending} onClick={submit}>
-            {isCorrection ? "정정 저장" : "결과 저장"}
+            {cancelOnly ? "이 방문 취소 저장" : isCorrection ? "정정 저장" : "결과 저장"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
+        {cancelOnly ? <FormNotice>선택한 방문 한 건을 취소로 기록합니다.</FormNotice> : null}
         <SelectField
           label="방문 결과"
           value={values.result}
@@ -238,7 +244,15 @@ function ResultDialog({
   );
 }
 
-export function ResultSection({ detail }: { detail: Detail }) {
+export function ResultSection({
+  detail,
+  exclusionItemId,
+  onExclusionClose,
+}: {
+  detail: Detail;
+  exclusionItemId?: number;
+  onExclusionClose?: () => void;
+}) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
   const [window, setWindow] = useState<string | null>(null);
@@ -247,6 +261,14 @@ export function ResultSection({ detail }: { detail: Detail }) {
   const cancelled = detail.status === "CANCELLED";
   const nameOf = (id: number) =>
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === id);
+  const exclusionTarget = items.find(
+    (item) => !cancelled && item.itemId === exclusionItemId && item.result === "SCHEDULED",
+  );
+  const activeTarget = exclusionTarget ?? target;
+  function closeResult() {
+    if (exclusionTarget) onExclusionClose?.();
+    setTarget(null);
+  }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="result-title" id="results">
       <h2 id="result-title" className="text-h3 font-semibold text-ink">
@@ -320,15 +342,17 @@ export function ResultSection({ detail }: { detail: Detail }) {
       {cancelled ? (
         <p className="text-caption text-ink-2">취소된 조율에는 결과를 기록할 수 없습니다.</p>
       ) : null}
-      {target ? (
+      {activeTarget ? (
         <ResultDialog
-          item={target}
+          key={`${activeTarget.itemId}-${Boolean(exclusionTarget)}`}
+          item={activeTarget}
           version={detail.version}
-          name={nameOf(target.candidatePropertyId)?.propertyName ?? ""}
-          onClose={() => setTarget(null)}
+          name={nameOf(activeTarget.candidatePropertyId)?.propertyName ?? ""}
+          cancelOnly={Boolean(exclusionTarget)}
+          onClose={closeResult}
           onRecorded={(endsAt) => {
             setWindow(endsAt);
-            setTarget(null);
+            closeResult();
           }}
         />
       ) : null}

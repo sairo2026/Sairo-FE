@@ -50,6 +50,7 @@ export function useChangeSlots(coordinationId: number, itemId: number, enabled: 
     queryKey: requestKeys.change(coordinationId, itemId),
     queryFn: () => fetchCoordinationForChange(coordinationId, itemId),
     enabled,
+    staleTime: 0,
   });
 }
 
