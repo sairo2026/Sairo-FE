@@ -29,6 +29,13 @@ async function freshTotpCode(secret: string): Promise<string> {
   }
 }
 
+async function enterFreshOperatorCode(page: Page, secret: string) {
+  const codeInput = page.getByLabel(/^확인 코드/);
+  await codeInput.pressSequentially(await freshTotpCode(secret), { delay: 20 });
+  await expect(codeInput).toHaveValue(/^\d{6}$/);
+  await codeInput.blur();
+}
+
 export function bootstrapInvitationPath(): string {
   const file = readFileSync(requireEnv("E2E_BOOTSTRAP_INVITATION_FILE"), "utf-8");
   const link = file.match(/http:\/\/\S+\/ops\/invitations\/accept\?token=\S+/)?.[0];
@@ -63,10 +70,7 @@ export async function acceptInvitation(
   const secretText = await page.getByLabel("수동 입력 비밀값").textContent();
   const secret = (secretText ?? "").replace(/\s/g, "");
   expect(secret).toMatch(/^[A-Z2-7]{16,}$/);
-  const codeInput = page.getByLabel(/^확인 코드/);
-  await codeInput.fill(await freshTotpCode(secret));
-  await expect(codeInput).toHaveValue(/^\d{6}$/);
-  await codeInput.blur();
+  await enterFreshOperatorCode(page, secret);
   await page.getByRole("button", { name: "등록 완료" }).click();
   await expect(page).toHaveURL(/\/ops$/, { timeout: 15_000 });
   return { context, page, kakaoUserId, secret };
@@ -82,10 +86,7 @@ export async function loginOperator(
   await page.goto("/ops/login");
   await page.getByRole("link", { name: "카카오로 시작" }).click();
   await expect(page).toHaveURL(/\/ops\/mfa/);
-  const codeInput = page.getByLabel(/^확인 코드/);
-  await codeInput.fill(await freshTotpCode(secret));
-  await expect(codeInput).toHaveValue(/^\d{6}$/);
-  await codeInput.blur();
+  await enterFreshOperatorCode(page, secret);
   await page.getByRole("button", { name: "확인", exact: true }).click();
   await expect(page).toHaveURL(/\/ops$/, { timeout: 15_000 });
   return { context, page, kakaoUserId, secret };

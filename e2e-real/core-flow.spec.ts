@@ -4,6 +4,9 @@ import type { HomeSummaryResponse } from "../src/lib/api/contracts/work.schema";
 import { expect, test } from "./support/test";
 import { PNG_BYTES } from "./support/files";
 import { capturedMessage } from "./support/messages";
+import { verifyCandidateFilter } from "./support/candidate-filter";
+import { verifyFollowUpForConfirmedVisit } from "./support/confirmed-follow-up";
+import { verifyMobileVisitFollowUp } from "./support/mobile-visit-journey";
 import {
   adminSession,
   enrollOperator,
@@ -179,8 +182,11 @@ test("카드를 등록하고 첫 결제를 확인하면 업무 화면이 열린�
   );
   await expect(page.getByText(/결제수단이 등록됐습니다/).first()).toBeVisible();
   await page.goto("/billing/consent");
-  await forceCheck(page.getByRole("checkbox").nth(0));
-  await forceCheck(page.getByRole("checkbox").nth(1));
+  for (const name of [/월 선불 자동결제에 동의/, /해지와 환불 조건을 확인/]) {
+    const checkbox = page.getByRole("checkbox", { name });
+    await checkbox.press("Space");
+    await expect(checkbox).toBeChecked();
+  }
   const consentSubmitted = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/subscriptions/purchase-consent" &&
@@ -613,11 +619,12 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
   await expect(page.getByText("시간 마감").first()).toBeVisible();
 });
 
-test("이메일 확인 고객이 확정 일정을 열고 새로고침 뒤에도 같은 일정을 확인한다", async ({
+test("확정 고객이 기존 방문을 확인하고 같은 고객의 새 매물에 선호를 적용한다", async ({
   browser,
+  page: broker,
   request,
 }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const { context, page } = await openPublicPage(browser);
   try {
     await page.goto(customerLink);
@@ -660,6 +667,9 @@ test("이메일 확인 고객이 확정 일정을 열고 새로고침 뒤에도 
     });
     await page.getByRole("link", { name: "이전 화면으로 돌아가기" }).click();
     await expect(requestCard).toContainText(`방문 요청 #${coordinationId}`);
+    await test.step("기존 확정을 보호하며 같은 고객의 새 매물을 조율한다", async () => {
+      await verifyFollowUpForConfirmedVisit(broker, page, owner, coordinationUrl, seoulDate(2));
+    });
   } finally {
     await context.close();
   }
@@ -956,6 +966,22 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
     await context.close();
   }
 });
+
+test("후보 매물은 고객의 보증금 범위와 희망 지역에 따라 바뀐다", async ({ page }) => {
+  test.setTimeout(150_000);
+  await verifyCandidateFilter(page, owner);
+});
+
+for (const width of [390, 320]) {
+  test(`모바일 ${width}px 공개 링크에서 같은 시간을 제출하고 승인 조건을 저장한다`, async ({
+    browser,
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    await verifyMobileVisitFollowUp(browser, page, request, owner, width);
+  });
+}
 
 test("격리 DB의 실패 환불을 운영 화면에서 재처리하고 수동 완료한다", async ({
   browser,
