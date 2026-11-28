@@ -242,6 +242,7 @@ function ResultDialog({
               label="취소 사유"
               value={values.cancelReason}
               placeholder={cancelOnly ? "취소 사유를 선택해 주세요" : undefined}
+              error={errors.cancelReason}
               options={CANCEL_REASON_CODES.map((code) => ({
                 value: code,
                 label: CANCEL_REASON_LABEL[code],
