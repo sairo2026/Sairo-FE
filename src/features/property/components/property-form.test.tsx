@@ -40,6 +40,41 @@ async function fillBasics(user: ReturnType<typeof userEvent.setup>, name = "새 
 }
 
 describe("매물 등록", () => {
+  it("책임 안내는 한 문장으로 표시하고 개인정보 입력 주의는 펼쳐서 확인한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const responsibility = screen.getByText(
+      "매물과 소유자, 점유자 정보는 사무소가 업무를 위해 입력하며 개인정보의 처리 책임은 사무소에 있습니다.",
+    );
+    const summary = screen.getByText("개인정보 입력 안내 자세히 보기");
+    const details = summary.closest("details");
+    expect(details?.open).toBe(false);
+    expect(responsibility.nextElementSibling).toBe(details);
+    await user.click(summary);
+    expect(details?.open).toBe(true);
+    const prohibition = screen.getByText(
+      "주민등록번호와 전체 계좌번호는 입력하지 말아 주세요. 필요한 만큼만 입력해 주세요.",
+    );
+    expect(prohibition.closest("details")).toBe(details);
+  });
+
+  it("사진을 고르기 전 안내를 보여주고 키보드로 초점을 맞춘 파일 입력과 연결한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const notice = screen.getByText(
+      "촬영 위치 정보는 업로드할 때 제거됩니다. 얼굴·번호판·우편물·서류·신분증·비밀번호는 가리고, 촬영·이용 허락을 확인해 주세요.",
+    );
+    const input = screen.getByLabelText("사진 파일 선택");
+    expect(notice.closest("details")).toBeNull();
+    expect(notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")).toBe(notice);
+    expect(screen.queryByText("사진 업로드 안내 자세히 보기")).toBeNull();
+
+    screen.getByText("개인정보 입력 안내 자세히 보기").focus();
+    await user.tab();
+    expect(document.activeElement).toBe(input);
+  });
+
   it("카테고리를 고르기 전에는 전용 입력 안내만 보여주고, 고르면 항목이 나타난다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
