@@ -21,7 +21,7 @@ export async function verifyCandidateFilter(page: Page, actor: Member) {
       address: `부산광역시 해운대구 해운대로 ${houseNumber}`,
       deposit: 20_000_000,
     },
-  ];
+  ] as const;
   await loginViaUi(page, actor.email);
 
   for (const property of properties) {

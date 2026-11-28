@@ -7,7 +7,7 @@ import { capturedMessage } from "./messages";
 import { expect } from "./test";
 
 type Counts = { click: number; input: number; change: number };
-type ObservedWindow = Window & { visitEvents: Counts };
+type ObservedWindow = typeof globalThis & { visitEvents?: Counts };
 
 // Compare exact payloads without printing links or submitted values on a failure.
 function evidenceDigest(value: unknown) {
@@ -27,13 +27,13 @@ export async function openMobile(browser: Browser, width: number) {
   });
   await protectLocalContext(context);
   await context.addInitScript(() => {
-    const state = window as ObservedWindow;
-    state.visitEvents = { click: 0, input: 0, change: 0 };
+    const counts: Counts = { click: 0, input: 0, change: 0 };
+    (globalThis as ObservedWindow).visitEvents = counts;
     for (const kind of ["click", "input", "change"] as const) {
       window.addEventListener(
         kind,
         (event) => {
-          if (event.isTrusted) state.visitEvents[kind] += 1;
+          if (event.isTrusted) counts[kind] += 1;
         },
         true,
       );
@@ -105,7 +105,7 @@ export async function verifyMobileVisitFollowUp(
   await expect(staff).toHaveURL(/\/customers\/\d+$/);
   const customerPath = new URL(staff.url()).pathname;
 
-  const propertyNames = [`모바일 첫 방문 ${Date.now()}`, `모바일 후속 방문 ${Date.now()}`];
+  const propertyNames = [`모바일 첫 방문 ${Date.now()}`, `모바일 후속 방문 ${Date.now()}`] as const;
   const houseNumber = String(Date.now()).slice(-7);
   const propertyPaths = [];
   for (const [index, name] of propertyNames.entries()) {
@@ -174,7 +174,7 @@ export async function verifyMobileVisitFollowUp(
     }
     const manuallySubmitted = await submitTimes(mobile);
     expect(manuallySubmitted.length).toBeGreaterThan(0);
-    const manual = await mobile.evaluate(() => (window as ObservedWindow).visitEvents);
+    const manual = await mobile.evaluate(() => (globalThis as ObservedWindow).visitEvents);
 
     await mobile.getByRole("button", { name: "인증번호 받기" }).tap();
     const mail = await capturedMessage(request, "mail", email, {
@@ -209,7 +209,7 @@ export async function verifyMobileVisitFollowUp(
     expect(evidenceDigest(preferenceSubmitted), "두 동선이 같은 시간대를 제출한다").toBe(
       evidenceDigest(manuallySubmitted),
     );
-    const preference = await mobile.evaluate(() => (window as ObservedWindow).visitEvents);
+    const preference = await mobile.evaluate(() => (globalThis as ObservedWindow).visitEvents);
     expect(manual).toEqual({ click: 5, input: 0, change: 0 });
     expect(preference).toEqual({ click: 2, input: 0, change: 0 });
 
