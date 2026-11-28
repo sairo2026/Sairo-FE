@@ -4,13 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
+import {
+  billingState,
+  buildSubscription,
+  MOCK_PUBLIC_PRICING,
+  resetBillingState,
+} from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import { CardGuideScreen, CARD_GUIDE_SKIP_KEY } from "./card-guide-screen";
 import { CardResultScreen, CardScreen } from "./card-screen";
+import { BillingPlansScreen } from "./billing-plans-screen";
 import { ConsentScreen } from "./consent-screen";
 
 const router = { push: vi.fn(), replace: vi.fn() };
@@ -33,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   server.resetHandlers();
   resetBillingState();
@@ -47,6 +54,42 @@ function fakeLauncher(overrides: Partial<BillingAuthLauncher> = {}): BillingAuth
     ...overrides,
   };
 }
+
+describe("카드 등록 전 안내", () => {
+  it.each([CardGuideScreen, BillingPlansScreen, CardScreen])(
+    "각 진입점에서 테스트 설정과 날짜가 있는 심사 범위를 보여준다",
+    async (Screen) => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_example");
+      renderOffice(<Screen />, { role: "OWNER" });
+      expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
+      expect(await screen.findByText(/2026년 11월 29일 확인 당시/)).not.toBeNull();
+      expect(screen.getByText(/모든 카드사의 심사가 끝난 뒤/)).not.toBeNull();
+      expect(screen.getByText(/국민·BC·삼성카드는 심사 중/)).not.toBeNull();
+    },
+  );
+
+  it("청구 시작 후에는 이전 카드사 목록을 표시하지 않고 카드 등록을 계속 제공한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_example");
+    server.use(
+      http.get("/api/public/pricing", () =>
+        HttpResponse.json({ ...MOCK_PUBLIC_PRICING, provisionalPrice: false }),
+      ),
+    );
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    const button = await screen.findByRole("button", { name: "카드 등록" });
+    await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
+    expect(screen.queryByText(/2026년 11월 29일 확인 당시/)).toBeNull();
+    expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
+    expect(button).not.toBeNull();
+  });
+
+  it("가격 상태 조회에 실패해도 과거 심사 결과로 결제 가능 여부를 단정하지 않는다", async () => {
+    server.use(http.get("/api/public/pricing", () => HttpResponse.json({}, { status: 503 })));
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    expect(await screen.findByText(/실청구 시작 여부를 불러오지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/국민·BC·삼성카드는 심사 중/)).toBeNull();
+  });
+});
 
 describe("카드 등록", () => {
   it("불러오는 동안 로딩을 보여준다", () => {

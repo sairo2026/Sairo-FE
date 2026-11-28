@@ -40,6 +40,13 @@ function readClientKey(): string {
   return (process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? "").trim();
 }
 
+export function billingWidgetMode(): "test" | "live" | "unknown" {
+  const key = readClientKey();
+  if (key.startsWith("test_")) return "test";
+  if (key.startsWith("live_")) return "live";
+  return "unknown";
+}
+
 function loadSdk(): Promise<TossFactory> {
   if (typeof window === "undefined") return Promise.reject(new PaymentWidgetUnavailableError());
   if (window.TossPayments) return Promise.resolve(window.TossPayments);
@@ -56,7 +63,7 @@ function loadSdk(): Promise<TossFactory> {
   });
 }
 
-/** 환경변수에 테스트 키가 있을 때만 동작한다. 키가 없으면 등록창을 열지 않는다. */
+/** 카드 등록용 공개 설정이 없으면 등록창을 열지 않는다. */
 export const tossBillingAuthLauncher: BillingAuthLauncher = {
   isConfigured: () => readClientKey() !== "",
   async requestBillingAuth({ customerKey, successUrl, failUrl }) {

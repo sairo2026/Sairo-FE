@@ -1,5 +1,6 @@
 "use client";
 
+import { CardRegistrationNotice } from "./card-registration-notice";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -57,9 +58,9 @@ export function CardGuideScreen() {
       width="md"
     >
       <p className="text-body text-ink-2">
-        무료 이용 기간에도 미리 카드를 등록해 두면 유료 전환 때 이용이 끊기지 않습니다. 카드 등록은
-        결제 준비이며 청구가 아닙니다.
+        카드 등록은 결제 준비이며 청구가 아닙니다. 구독 구매 동의는 별도로 진행합니다.
       </p>
+      <CardRegistrationNotice />
       <div className="mt-6 flex flex-wrap gap-3">
         <Button onClick={() => router.push("/billing/card")}>카드 등록하기</Button>
         <Button

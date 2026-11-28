@@ -163,7 +163,8 @@ describe("서비스 첫 화면 요금 요약", () => {
     expect(
       screen.getByText(/사무소 인증을 마친 날부터 60일 동안 무료로 사용합니다/),
     ).not.toBeNull();
-    expect(screen.getByText(/확정 요금이며 결제 심사 후 청구를 시작합니다/)).not.toBeNull();
+    expect(screen.getByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
+    expect(screen.getByText("결제 준비 중")).not.toBeNull();
   });
 
   it("서버 값이 바뀌면 바뀐 금액을 그대로 보여준다", async () => {
@@ -190,7 +191,7 @@ describe("서비스 첫 화면 요금 요약", () => {
     const tiers = await screen.findByTestId("pricing-summary-tiers");
     expect(within(tiers).getByText("월 12,300원")).not.toBeNull();
     expect(within(tiers).queryByText(/39,900원/)).toBeNull();
-    expect(screen.queryByText(/확정 요금이며 결제 심사 후 청구를 시작합니다/)).toBeNull();
+    expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
     expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();
   });
