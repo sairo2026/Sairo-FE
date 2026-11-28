@@ -350,8 +350,12 @@ describe("비밀번호 찾기와 재설정", () => {
     await user.type(screen.getByLabelText("새 비밀번호"), "abcd1234!");
     await user.type(screen.getByLabelText("새 비밀번호 확인"), "abcd1234!");
     await user.click(screen.getByRole("button", { name: "비밀번호 변경" }));
-    expect(await screen.findByText("비밀번호 변경 완료")).not.toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("모든 기기에서 로그아웃");
+    const heading = await screen.findByRole("heading", { level: 1, name: "비밀번호 변경 완료" });
+    expect(heading.nextElementSibling?.className).toBe("mt-8");
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain("모든 기기에서 로그아웃");
+    const login = screen.getByRole("link", { name: "로그인하기" });
+    expect(login.getAttribute("href")).toBe("/login/email");
   });
 
   it("링크가 만료되면 이메일을 받아 다시 요청하는 화면으로 바뀐다", async () => {
