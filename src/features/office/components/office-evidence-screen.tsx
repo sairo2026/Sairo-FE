@@ -18,6 +18,8 @@ import type { EntityType } from "../model/validation";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { EVIDENCE_NOTICE_COPY } from "../model/legal-copy";
 
+const [retentionSummary, ...retentionDetails] = EVIDENCE_NOTICE_COPY.retention.split(". ");
+
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
   return `${Math.max(1, Math.round(bytes / 1024))}KB`;
@@ -202,16 +204,42 @@ export function OfficeEvidenceScreen({
   }
 
   return (
-    <FlowFrame title="신규 사무소 등록을 위한 증빙 자료를 업로드해 주십시오.">
+    <FlowFrame title="신규 사무소 등록을 위한 증빙 자료를 업로드해 주세요.">
       <form
         noValidate
-        className="flex flex-col gap-11"
+        className="flex flex-col gap-10"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
-        <div className="flex flex-col gap-7">
+        <div className="flex flex-col gap-2">
+          <MutedNote>PDF, JPG, PNG 파일을 한 장당 최대 10MB까지 올릴 수 있습니다.</MutedNote>
+          <div className="text-caption text-ink-2">
+            <p>{EVIDENCE_NOTICE_COPY.masking}</p>
+            <details className="mt-2">
+              <summary className="w-fit cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span>{retentionSummary}.</span>{" "}
+                <span className="font-semibold text-primary clickable-link">자세히 보기</span>
+              </summary>
+              <p className="mt-3">{retentionDetails.join(". ")}</p>
+            </details>
+          </div>
+        </div>
+        <div className="flex flex-col gap-8">
+          <RadioGroup
+            legend="신청 유형"
+            name="evidenceEntityType"
+            value={entityType}
+            options={(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
+              value,
+              label: ENTITY_TYPE_LABEL[value],
+            }))}
+            onValueChange={(next) => setEntityType(next as EntityType)}
+          />
+          {entityType === "CORPORATION" ? (
+            <MutedNote>법인 신청은 대표권한과 등록관계 확인자료도 모두 올려야 합니다.</MutedNote>
+          ) : null}
           {requiredEvidenceTypes(entityType).map((item) => (
             <EvidenceFileField
               key={item.type}
@@ -223,16 +251,6 @@ export function OfficeEvidenceScreen({
               onSelect={(file) => select(item.type, file)}
             />
           ))}
-          <RadioGroup
-            legend="신청 유형"
-            name="evidenceEntityType"
-            value={entityType}
-            options={(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
-              value,
-              label: ENTITY_TYPE_LABEL[value],
-            }))}
-            onValueChange={(next) => setEntityType(next as EntityType)}
-          />
           {warning === "DUPLICATE_BUSINESS_NUMBER" ? (
             <FormNotice>
               같은 사업자등록번호의 사무소가 이미 있습니다. 신청은 계속 진행되며 운영자가
@@ -254,14 +272,6 @@ export function OfficeEvidenceScreen({
             등록
           </Button>
         </ButtonRow>
-        <div className="flex flex-col gap-2">
-          <MutedNote>PDF, JPG, PNG 파일을 한 장당 최대 10MB까지 올릴 수 있습니다.</MutedNote>
-          <MutedNote>{EVIDENCE_NOTICE_COPY.masking}</MutedNote>
-          <MutedNote>{EVIDENCE_NOTICE_COPY.retention}</MutedNote>
-          {entityType === "CORPORATION" ? (
-            <MutedNote>법인 신청은 대표권한과 등록관계 확인자료도 모두 올려야 합니다.</MutedNote>
-          ) : null}
-        </div>
       </form>
     </FlowFrame>
   );

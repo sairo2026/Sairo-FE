@@ -140,16 +140,16 @@ export function OfficeRegistrationForm() {
 
   if (step === "lookup") {
     return (
-      <FlowFrame title={"신규 사무소를 등록합니다.\n중개사무소 등록번호를 입력해 주십시오."}>
+      <FlowFrame title={"신규 사무소를 등록합니다.\n중개사무소 등록번호를 입력해 주세요."}>
         <form
           noValidate
-          className="flex flex-col gap-11"
+          className="flex flex-col gap-10"
           onSubmit={(event) => {
             event.preventDefault();
             lookup();
           }}
         >
-          <div className="flex flex-col gap-7">
+          <div className="flex flex-col gap-8">
             <TextField
               label="중개사무소 사업자등록번호"
               kind="number"
@@ -223,14 +223,6 @@ export function OfficeRegistrationForm() {
               </div>
             ) : null}
           </div>
-          <ButtonRow>
-            <Button variant="cancel" onClick={() => router.push("/office/start")}>
-              이전
-            </Button>
-            <Button type="submit" isLoading={lookupMutation.isPending}>
-              다음
-            </Button>
-          </ButtonRow>
           <div className="flex flex-col gap-2">
             <MutedNote>
               같은 등록관청과 개설등록번호의 사무소가 이미 있으면 새로 등록하지 않고 참여를
@@ -240,6 +232,14 @@ export function OfficeRegistrationForm() {
               기존 사무소와 사업자등록번호가 겹치면 경고가 표시되지만 신청은 막히지 않습니다.
             </MutedNote>
           </div>
+          <ButtonRow>
+            <Button variant="cancel" onClick={() => router.push("/office/start")}>
+              이전
+            </Button>
+            <Button type="submit" isLoading={lookupMutation.isPending}>
+              다음
+            </Button>
+          </ButtonRow>
         </form>
       </FlowFrame>
     );
@@ -249,19 +249,19 @@ export function OfficeRegistrationForm() {
     <FlowFrame
       title={
         lookupFailed
-          ? "신규 사무소 정보 조회에 실패했습니다.\n정보를 직접 입력해 주십시오."
-          : "신규 사무소 등록을 위한 기본 정보를 입력해 주십시오."
+          ? "신규 사무소 정보 조회에 실패했습니다.\n정보를 직접 입력해 주세요."
+          : "신규 사무소 등록을 위한 기본 정보를 입력해 주세요."
       }
     >
       <form
         noValidate
-        className="flex flex-col gap-11"
+        className="flex flex-col gap-10"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
-        <div className="flex flex-col gap-7">
+        <div className="flex flex-col gap-8">
           <TextField
             label="사무소명"
             value={officeName}
@@ -333,22 +333,6 @@ export function OfficeRegistrationForm() {
             <FormNotice>신청을 만들었습니다. 이동하는 중입니다.</FormNotice>
           ) : null}
         </div>
-        <ButtonRow>
-          <Button
-            variant="cancel"
-            onClick={() => {
-              setStep("lookup");
-              setLookupFailed(false);
-              setErrors({});
-              setFormError(undefined);
-            }}
-          >
-            이전
-          </Button>
-          <Button type="submit" isLoading={createMutation.isPending}>
-            다음
-          </Button>
-        </ButtonRow>
         <div className="flex flex-col gap-2">
           <MutedNote>대표 자격은 다음 단계에서 자격증 사본으로 확인합니다.</MutedNote>
           <MutedNote>{REGISTRATION_NOTICE_COPY.intro}</MutedNote>
@@ -365,6 +349,22 @@ export function OfficeRegistrationForm() {
             제출하면 작성 중 상태의 신청이 만들어지고 증빙 업로드 화면으로 이동합니다.
           </MutedNote>
         </div>
+        <ButtonRow>
+          <Button
+            variant="cancel"
+            onClick={() => {
+              setStep("lookup");
+              setLookupFailed(false);
+              setErrors({});
+              setFormError(undefined);
+            }}
+          >
+            이전
+          </Button>
+          <Button type="submit" isLoading={createMutation.isPending}>
+            다음
+          </Button>
+        </ButtonRow>
       </form>
     </FlowFrame>
   );
