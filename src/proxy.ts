@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { UNKNOWN_LEGAL_VERSION_PATH, legalVersionGate } from "@/shared/legal/version-gate";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import {
   BASELINE_CONTENT_SECURITY_POLICY,
@@ -44,6 +45,15 @@ function nextWithEdgeToken(request: NextRequest, headers: Headers): NextResponse
 }
 
 function passOrSendToWorkHome(request: NextRequest, headers: Headers): NextResponse {
+  const legalGate = legalVersionGate(request.nextUrl.pathname, request.nextUrl.searchParams);
+  if (legalGate === "not-found") {
+    return NextResponse.rewrite(new URL(UNKNOWN_LEGAL_VERSION_PATH, request.url), {
+      request: { headers },
+    });
+  }
+  if (legalGate === "to-legal-index") {
+    return NextResponse.redirect(new URL("/legal", request.url));
+  }
   const hasMemberSession = request.cookies.has(MEMBER_SESSION_COOKIE);
   if (!shouldSendToWorkHome(request.nextUrl.pathname, hasMemberSession)) {
     return nextWithEdgeToken(request, headers);

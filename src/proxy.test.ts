@@ -255,4 +255,23 @@ describe("프록시 적용 범위", () => {
     expect(pattern.test("/brand/sairo-logo-horizontal.png")).toBe(false);
     expect(pattern.test("/properties")).toBe(true);
   });
+
+  it("게시하지 않은 약관 버전 주소는 404 화면 주소로 고쳐 쓴다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/terms?version=9.9"));
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      "https://app.sairo.agency/legal/unknown-version",
+    );
+  });
+
+  it("게시한 약관 버전 주소는 그대로 보낸다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/terms?version=1.0"));
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("없는 직전 약관 주소는 약관 목록으로 이동시킨다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/previous/terms/9.9"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://app.sairo.agency/legal");
+  });
 });

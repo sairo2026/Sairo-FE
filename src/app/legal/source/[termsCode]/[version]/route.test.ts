@@ -1,0 +1,134 @@
+// @vitest-environment node
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { CARD_NOTICE_COPY } from "@/features/billing/model/legal-copy";
+import {
+  APPROVER_VISIBLE_INFO_NOTICE,
+  approverNoticeLines,
+  customerNoticeLines,
+} from "@/features/visit/model/legal-copy";
+import { MARKETING_BODY } from "@/shared/legal/documents/marketing";
+import {
+  CARD_REGISTRATION_NOTICE_1_0,
+  GUEST_LINK_NOTICE_APPROVER_1_0,
+  GUEST_LINK_NOTICE_CUSTOMER_1_0,
+} from "@/shared/legal/documents/notices";
+import { PRIVACY_BODY_1_0 } from "@/shared/legal/documents/previous/privacy-1-0";
+import { SUBSCRIPTION_TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/subscription-terms-1-0";
+import { TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/terms-1-0";
+import { PRIVACY_BODY } from "@/shared/legal/documents/privacy";
+import { SUBSCRIPTION_TERMS_BODY } from "@/shared/legal/documents/subscription-terms";
+import { TERMS_BODY } from "@/shared/legal/documents/terms";
+import { GET } from "./route";
+
+/** 서버 약관 카탈로그(V15, V30, V31, V32 적용 뒤)의 모든 행과 등록 해시다. */
+const CATALOG = [
+  ["TOS", "1.0", "b27e6077e58d65b494752f3be0ae2d92b302c27624307bd28f52230dc2a44cbc"],
+  ["TOS", "1.1", "2a9fae7a75eef01efdce8b33cc7a195fa74c92bc762c683472152ff480c5ef94"],
+  ["PRIVACY", "1.0", "790dadc73d1e0b46fc4ceaa2b2d5c6d2e7ec5c4d4f920b270ddb0dcca35ecc77"],
+  ["PRIVACY", "1.1", "371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4"],
+  ["MARKETING", "1.0", "d0822e7880f278f5cf0b65f0f0ea63cd4530390c93813deedf780fa49d315dff"],
+  ["CARD_REGISTRATION", "1.0", "f97894164c79aeb5ddb398f57096a7ddc5bd214e9194e4999dadf4e53d105540"],
+  [
+    "SUBSCRIPTION_PURCHASE",
+    "1.0",
+    "31bae3beb921f30d18c5d62f53c54fd700c7e62964d56e5d46fdbd3de79198e5",
+  ],
+  [
+    "SUBSCRIPTION_PURCHASE",
+    "1.1",
+    "011d39a2d4c8a1cf4ca253d0299a0a07ca00f9e72d8820404f3baedd118b7d86",
+  ],
+  [
+    "GUEST_LINK_NOTICE_APPROVER",
+    "1.0",
+    "16a89ceb373e5fcb74bdc260573733196918f138793756b384ceb2a9b84e90b6",
+  ],
+  [
+    "GUEST_LINK_NOTICE_CUSTOMER",
+    "1.0",
+    "fb1a6aa110bb820e403d6544b105c4f6c8f5e59ccfaf800c2de2b68c0f595d50",
+  ],
+] as const;
+
+function get(termsCode: string, version: string) {
+  return GET(new Request(`http://localhost/legal/source/${termsCode}/${version}`), {
+    params: Promise.resolve({ termsCode, version }),
+  });
+}
+
+function sha256(bytes: ArrayBuffer) {
+  return createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+}
+
+const NO_CONTEXT = {
+  officeName: null,
+  officeContactPhone: null,
+  operatorName: null,
+  privacyContact: null,
+  retentionDays: null,
+};
+
+describe("약관 원문 해시 점검용 원문", () => {
+  it.each(CATALOG)(
+    "%s %s 응답 바이트의 SHA-256은 카탈로그 등록 해시와 같다",
+    async (code, version, hash) => {
+      const response = await get(code, version);
+      expect(response.status).toBe(200);
+      expect(sha256(await response.arrayBuffer())).toBe(hash);
+    },
+  );
+
+  it.each([
+    ["TOS", "1.1", TERMS_BODY],
+    ["TOS", "1.0", TERMS_BODY_1_0],
+    ["PRIVACY", "1.1", PRIVACY_BODY],
+    ["PRIVACY", "1.0", PRIVACY_BODY_1_0],
+    ["SUBSCRIPTION_PURCHASE", "1.1", SUBSCRIPTION_TERMS_BODY],
+    ["SUBSCRIPTION_PURCHASE", "1.0", SUBSCRIPTION_TERMS_BODY_1_0],
+    ["MARKETING", "1.0", MARKETING_BODY],
+    ["CARD_REGISTRATION", "1.0", CARD_REGISTRATION_NOTICE_1_0],
+    ["GUEST_LINK_NOTICE_APPROVER", "1.0", GUEST_LINK_NOTICE_APPROVER_1_0],
+    ["GUEST_LINK_NOTICE_CUSTOMER", "1.0", GUEST_LINK_NOTICE_CUSTOMER_1_0],
+  ])("%s %s는 화면 값을 채우지 않은 원문 상수를 그대로 돌려준다", async (code, version, body) => {
+    const response = await get(code, version);
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).toBe(body);
+  });
+
+  it.each([
+    ["TOS", "0.9"],
+    ["REFUND", "1.0"],
+    ["CARD_REGISTRATION", "1.1"],
+    ["constructor", "1.0"],
+  ])("원문이 없는 %s %s는 404이고 캐시하지 않는다", async (code, version) => {
+    const response = await get(code, version);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("등록된 고지 원문과 화면 문구", () => {
+  it("카드 등록 안내 화면의 본문과 확인 문구는 등록된 원문에 있다", () => {
+    for (const text of [
+      CARD_NOTICE_COPY.body,
+      CARD_NOTICE_COPY.checkLabel,
+      CARD_NOTICE_COPY.uncheckedError,
+      CARD_NOTICE_COPY.changedError,
+    ]) {
+      expect(CARD_REGISTRATION_NOTICE_1_0).toContain(text);
+    }
+  });
+
+  it("방문 조율 링크 안내 화면의 고정 문장은 등록된 원문에 있다", () => {
+    const approver = approverNoticeLines(NO_CONTEXT);
+    for (const line of [approver[1], approver[2], approver[5], APPROVER_VISIBLE_INFO_NOTICE]) {
+      expect(GUEST_LINK_NOTICE_APPROVER_1_0).toContain(line);
+    }
+    const customer = customerNoticeLines(NO_CONTEXT);
+    for (const line of [customer[1], customer[2], customer[5]]) {
+      expect(GUEST_LINK_NOTICE_CUSTOMER_1_0).toContain(line);
+    }
+  });
+});
