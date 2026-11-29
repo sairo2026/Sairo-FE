@@ -1,5 +1,6 @@
 "use client";
 
+import { CardRegistrationNotice } from "./card-registration-notice";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -131,6 +132,7 @@ function CardView({
       </Card>
       <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
         <p className="mb-4 text-body text-ink">{date ? COPY.regTopWithDate(date) : COPY.regTop}</p>
+        <CardRegistrationNotice />
         {notice.isError ? (
           <FormAlert>카드 등록 안내를 불러오지 못했습니다. 잠시 뒤에 다시 시도해 주세요.</FormAlert>
         ) : null}

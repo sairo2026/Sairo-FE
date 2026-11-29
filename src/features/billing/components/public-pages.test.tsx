@@ -58,7 +58,8 @@ describe("공개 요금 페이지", () => {
 
   it("결제 심사 전 표지와 일반 체험 방식, 가입 진입 버튼을 보여준다", async () => {
     renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByText(/확정 요금이며 결제 심사 후 청구를 시작합니다/)).not.toBeNull();
+    expect(await screen.findByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
+    expect(screen.getByText("결제 준비 중")).not.toBeNull();
     expect(
       screen.getByText(/사무소 인증을 마친 날부터 60일 동안 무료로 사용합니다/),
     ).not.toBeNull();
@@ -122,7 +123,7 @@ describe("공개 요금 페이지", () => {
         "2027-03-01까지 가입한 사무소는 2027-04-01까지 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제는 2027-04-02부터 시작됩니다. 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.",
       ),
     ).not.toBeNull();
-    expect(screen.queryByText(/확정 요금이며 결제 심사 후 청구를 시작합니다/)).toBeNull();
+    expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
   });
 
   it("활성 체험 이벤트가 없으면 무료 이용 기간 카드를 숨긴다", async () => {
