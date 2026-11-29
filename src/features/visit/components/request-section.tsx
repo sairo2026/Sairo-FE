@@ -24,11 +24,14 @@ import {
   REQUEST_STATUS_TONE,
 } from "../model/request-labels";
 import type { RequestBody } from "../model/request-form";
-import { minutesBetween } from "../model/time";
+import { hasNotStarted, kstParts, minutesBetween } from "../model/time";
 import { RequestForm } from "./request-form";
 
 type Detail = VisitCoordinationDetailResponse;
 type Candidate = Detail["candidateProperties"][number];
+type ScheduleItem = NonNullable<Detail["scheduleItems"]>[number];
+type Alternative = Detail["alternatives"][number];
+type TimedVisit = { itemId: number; name: string; startAt: string };
 
 function checkText(value: string): string {
   return value === "PASSED" ? "통과" : "확인 필요";
@@ -280,13 +283,23 @@ export function RequestsSection({
 function ChangeItem({
   detail,
   item,
+  scheduled,
+  isOpen,
+  onOpen,
+  onClose,
+  onExclude,
 }: {
   detail: Detail;
-  item: NonNullable<Detail["scheduleItems"]>[number];
+  item: ScheduleItem;
+
+  scheduled: TimedVisit[];
+  isOpen: boolean;
+  onOpen: (itemId: number, focus?: boolean) => void;
+  onClose: () => void;
+  onExclude?: (itemId: number) => void;
 }) {
   const refresh = useRefreshAll();
   const { role, isReadOnly } = useOfficeAccess();
-  const [isOpen, setIsOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
   const slots = useChangeSlots(detail.coordinationId, item.itemId, isOpen);
   const candidate = detail.candidateProperties.find(
@@ -295,22 +308,49 @@ function ChangeItem({
   const mutation = useMutation({
     mutationFn: (body: RequestBody) => createChangeRequest(item.itemId, body),
     onSuccess: async () => {
-      setIsOpen(false);
+      onClose();
       setNotice(
         "변경 신청을 올렸습니다. 승인자가 재승인하기 전에는 기존 확정이 유지되고 시스템이 방문을 옮기지 않습니다.",
       );
       await refresh();
     },
+    onError: () => refresh(),
   });
   const alternatives = detail.alternatives.filter((entry) => entry.scheduleItemId === item.itemId);
   const isAffected = item.state === "RESCHEDULE_REQUIRED";
   const canChange = item.result === "SCHEDULED" && role !== "DEPUTY";
+  const canReviewConflict =
+    canChange &&
+    !isReadOnly &&
+    detail.status !== "CANCELLED" &&
+    item.scheduledStartAt !== null &&
+    (isAffected ||
+      item.travelFeasibleToNext === false ||
+      violatedRuleCodes(mutation.error).includes("TRAVEL_CONFLICT"));
+  const currentDate = item.scheduledStartAt ? kstParts(item.scheduledStartAt).date : null;
+  const groups = [
+    {
+      heading: "같은 날짜의 다른 시간",
+      options: alternatives.filter((entry) => kstParts(entry.startAt).date === currentDate),
+    },
+    {
+      heading: "다른 날짜",
+      options: alternatives.filter((entry) => kstParts(entry.startAt).date !== currentDate),
+    },
+  ];
+  const index = scheduled.findIndex((entry) => entry.itemId === item.itemId);
+  const nextVisit = index < 0 ? undefined : scheduled[index + 1];
   const changeSlots =
     slots.data?.candidateProperties.find(
       (entry) => entry.candidatePropertyId === item.candidatePropertyId,
     )?.applicableSlots ?? [];
   return (
-    <li className="flex flex-col gap-2 border-b border-line py-3">
+    <li
+      id={`change-visit-${item.itemId}`}
+      aria-label={candidate?.propertyName}
+      tabIndex={-1}
+      className="flex flex-col gap-2 border-b border-line py-3"
+    >
       <span className="flex flex-wrap items-center gap-2 text-body text-ink">
         <span className="font-semibold">{candidate?.propertyName ?? ""}</span>
         <span className="text-caption text-ink-2">
@@ -330,44 +370,94 @@ function ChangeItem({
           결과를 취소로 기록해 주세요.
         </p>
       ) : null}
-      {alternatives.length > 0 ? (
-        <ul className="flex flex-col gap-2">
-          {alternatives.map((entry) => (
-            <AlternativeRow
-              key={`${entry.scheduleItemId}-${entry.startAt}`}
-              entry={entry}
-              disabled={!canChange || isReadOnly}
-              onChoose={() =>
-                mutation.mutate({
-                  requestedStartAt: entry.startAt,
-                  requestedEndAt: entry.endAt,
-                  expectedDurationMinutes: minutesBetween(entry.startAt, entry.endAt),
-                  partySize: null,
-                  requestNote: null,
-                })
-              }
-              isPending={mutation.isPending}
-            />
-          ))}
-        </ul>
+      {groups.map(({ heading, options }) =>
+        options.length > 0 ? (
+          <div key={heading} className="flex flex-col gap-2">
+            <h3 className="text-caption font-semibold text-ink">{heading}</h3>
+            <ul className="flex flex-col gap-2">
+              {options.map((entry) => (
+                <AlternativeRow
+                  key={`${entry.scheduleItemId}-${entry.startAt}`}
+                  entry={entry}
+                  disabled={!canChange || isReadOnly}
+                  onChoose={() =>
+                    mutation.mutate({
+                      requestedStartAt: entry.startAt,
+                      requestedEndAt: entry.endAt,
+                      expectedDurationMinutes: minutesBetween(entry.startAt, entry.endAt),
+                      partySize: null,
+                      requestNote: null,
+                    })
+                  }
+                  isPending={mutation.isPending}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
+      {canReviewConflict ? (
+        <div className="flex flex-col gap-2 rounded-control border border-line p-3">
+          {scheduled.length > 1 ? (
+            <VisitOrderReview scheduled={scheduled} alternatives={alternatives} />
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {nextVisit && kstParts(nextVisit.startAt).date === currentDate ? (
+              <Button size="sm" variant="outlined" onClick={() => onOpen(nextVisit.itemId, true)}>
+                {nextVisit.name} 변경 구간 확인
+              </Button>
+            ) : null}
+            {onExclude && hasNotStarted(item.scheduledStartAt) ? (
+              <Button size="sm" variant="outlined" onClick={() => onExclude(item.itemId)}>
+                이 방문 제외
+              </Button>
+            ) : null}
+          </div>
+        </div>
       ) : null}
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {mutation.isError && !isOpen ? <RequestFailure error={mutation.error} /> : null}
-      {isOpen ? (
-        slots.isPending ? (
-          <p className="text-caption text-ink-2">변경 가능한 구간을 불러오는 중입니다.</p>
-        ) : slots.isError ? (
-          <FormAlert>변경 가능한 구간을 불러오지 못했습니다.</FormAlert>
-        ) : (
+      {isOpen && canChange && !isReadOnly ? (
+        changeSlots.length > 0 ? (
           <RequestForm
             slots={changeSlots}
             defaultDurationMinutes={candidate?.visitDurationMinutes}
             submitLabel="변경 신청 제출"
             isPending={mutation.isPending}
-            feedback={mutation.isError ? <RequestFailure error={mutation.error} /> : undefined}
+            submitDisabled={slots.isFetching || slots.isError}
+            feedback={
+              <>
+                {slots.isError ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FormAlert>현재 구간을 확인하지 못했습니다.</FormAlert>
+                    <Button size="sm" variant="outlined" onClick={() => void slots.refetch()}>
+                      변경 구간 다시 확인
+                    </Button>
+                  </div>
+                ) : null}
+                {mutation.isError ? <RequestFailure error={mutation.error} /> : null}
+              </>
+            }
             onSubmit={(body) => mutation.mutate(body)}
-            onCancel={() => setIsOpen(false)}
+            onCancel={onClose}
           />
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {slots.isFetching ? (
+              <p role="status" className="text-caption text-ink-2">
+                변경 가능한 구간을 불러오는 중입니다.
+              </p>
+            ) : slots.isError ? (
+              <FormAlert>변경 가능한 구간을 불러오지 못했습니다.</FormAlert>
+            ) : (
+              <p role="status" className="text-caption text-ink-2">
+                지금 신청할 수 있는 구간이 없습니다.
+              </p>
+            )}
+            <Button size="sm" variant="outlined" onClick={onClose}>
+              닫기
+            </Button>
+          </div>
         )
       ) : canChange ? (
         <Button
@@ -377,7 +467,7 @@ function ChangeItem({
           onClick={() => {
             mutation.reset();
             setNotice(undefined);
-            setIsOpen(true);
+            onOpen(item.itemId);
           }}
         >
           직접 구간 골라 변경 신청
@@ -393,7 +483,7 @@ function AlternativeRow({
   isPending,
   onChoose,
 }: {
-  entry: Detail["alternatives"][number];
+  entry: Alternative;
   disabled: boolean;
   isPending: boolean;
   onChoose: () => void;
@@ -408,16 +498,110 @@ function AlternativeRow({
           {checkText(entry.checks.confirmedVisits)} · 이동 {checkText(entry.checks.travel)}
         </span>
       </span>
-      <Button size="sm" disabled={disabled} isLoading={isPending} onClick={onChoose}>
+      <Button
+        size="sm"
+        disabled={disabled || !allChecksPassed(entry)}
+        isLoading={isPending}
+        onClick={onChoose}
+      >
         이 변경안으로 재승인 요청
       </Button>
     </li>
   );
 }
 
-export function ChangeSection({ detail }: { detail: Detail }) {
+function allChecksPassed(entry: Alternative) {
+  return Object.values(entry.checks).every((check) => check === "PASSED");
+}
+
+function sortByStart(left: TimedVisit, right: TimedVisit) {
+  return Date.parse(left.startAt) - Date.parse(right.startAt);
+}
+
+function VisitOrderReview({
+  scheduled,
+  alternatives,
+}: {
+  scheduled: TimedVisit[];
+  alternatives: Alternative[];
+}) {
+  const options = alternatives.filter(allChecksPassed);
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details
+      className="text-caption text-ink-2"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer font-semibold text-ink">방문 순서 검토</summary>
+      {expanded ? (
+        <>
+          <p className="mt-2">
+            방문 시각을 기준으로 순서를 비교합니다. 여기서는 일정을 저장하지 않습니다. 다음 방문의
+            변경 구간은 현재 확정 일정 기준입니다. 변경은 해당 승인자의 재승인과 최신 조건·충돌
+            확인을 거쳐 반영됩니다.
+          </p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5">
+            {scheduled.map(({ itemId, name, startAt }) => (
+              <li key={itemId}>
+                {name} · {formatSeoulDateTime(startAt)}
+              </li>
+            ))}
+          </ol>
+          {options.length > 0 ? (
+            <ul className="mt-2 space-y-1">
+              {options.map(({ scheduleItemId, startAt }) => {
+                const order = scheduled
+                  .map((visit) => (visit.itemId === scheduleItemId ? { ...visit, startAt } : visit))
+                  .sort(sortByStart)
+                  .map(({ name }) => name)
+                  .join(" → ");
+                return (
+                  <li key={startAt}>
+                    {formatSeoulDateTime(startAt)} 선택 시 · {order}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+    </details>
+  );
+}
+
+export function ChangeSection({
+  detail,
+  onExcludeVisit,
+}: {
+  detail: Detail;
+  onExcludeVisit?: (itemId: number) => void;
+}) {
+  const [openItemIds, setOpenItemIds] = useState<ReadonlySet<number>>(() => new Set());
   const items = detail.scheduleItems ?? [];
+  const scheduled = items
+    .flatMap(({ itemId, candidatePropertyId, result, scheduledStartAt }) => {
+      const candidate = detail.candidateProperties.find(
+        (entry) => entry.candidatePropertyId === candidatePropertyId,
+      );
+      return result === "SCHEDULED" && scheduledStartAt && candidate
+        ? [{ itemId, name: candidate.propertyName, startAt: scheduledStartAt }]
+        : [];
+    })
+    .sort(sortByStart);
   if (items.length === 0) return null;
+
+  function open(itemId: number, focus = false) {
+    setOpenItemIds((current) => new Set(current).add(itemId));
+    if (focus) document.getElementById(`change-visit-${itemId}`)?.focus();
+  }
+
+  function close(itemId: number) {
+    setOpenItemIds((current) => {
+      const remaining = new Set(current);
+      remaining.delete(itemId);
+      return remaining;
+    });
+  }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="change-title">
       <h2 id="change-title" className="text-h3 font-semibold text-ink">
@@ -430,7 +614,16 @@ export function ChangeSection({ detail }: { detail: Detail }) {
       </p>
       <ul className="flex flex-col">
         {items.map((item) => (
-          <ChangeItem key={item.itemId} detail={detail} item={item} />
+          <ChangeItem
+            key={item.itemId}
+            detail={detail}
+            item={item}
+            scheduled={scheduled}
+            isOpen={openItemIds.has(item.itemId)}
+            onOpen={open}
+            onClose={() => close(item.itemId)}
+            onExclude={onExcludeVisit}
+          />
         ))}
       </ul>
     </section>

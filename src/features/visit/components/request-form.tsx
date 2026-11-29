@@ -33,6 +33,7 @@ export function RequestForm({
   slots,
   submitLabel,
   isPending,
+  submitDisabled = false,
   disabledReason,
   feedback,
   defaultDurationMinutes,
@@ -43,6 +44,7 @@ export function RequestForm({
   slots: readonly RequestSlot[];
   submitLabel: string;
   isPending: boolean;
+  submitDisabled?: boolean;
   disabledReason?: string;
   feedback?: ReactNode;
   /** 일정 구성의 방문 소요시간. 구간을 누르면 구간 전체가 아니라 이 시간만큼만 채운다. */
@@ -94,6 +96,7 @@ export function RequestForm({
   }
 
   function submit() {
+    if (submitDisabled || isPending) return;
     const result = validateRequestForm(values, slots);
     setErrors(result.errors);
     if (result.body) onSubmit(result.body);
@@ -189,7 +192,7 @@ export function RequestForm({
       <p className="text-caption text-ink-2">{GRANT_NOTICE_COPY.applicant}</p>
       {feedback}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" isLoading={isPending}>
+        <Button type="submit" size="sm" isLoading={isPending} disabled={submitDisabled}>
           {submitLabel}
         </Button>
         {onCancel ? (
