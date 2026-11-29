@@ -463,7 +463,7 @@ function SubscriptionActions({
       />
       <Modal
         isOpen={dialog === "cancel"}
-        title={endsImmediately ? "구독 해지" : "해지 예약"}
+        title={endsImmediately ? "구독을 해지하시겠습니까?" : "구독 해지를 예약하시겠습니까?"}
         onClose={() => setDialog(null)}
         footer={
           <>

@@ -395,7 +395,7 @@ function ApprovalRow({
       />
       <ConfirmDialog
         isOpen={isRevoking}
-        title="승인자 링크 폐기"
+        title="승인자 링크를 폐기하시겠습니까?"
         message="이 출입승인의 활성 링크를 폐기합니다. 승인자는 이 링크로 더 이상 접속할 수 없습니다."
         confirmLabel="폐기"
         isPending={revoke.isPending}

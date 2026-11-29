@@ -143,9 +143,9 @@ describe("출입승인 화면", () => {
     const user = userEvent.setup();
     renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "링크 폐기" }));
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }),
-    );
+    const confirm = await screen.findByRole("dialog");
+    expect(within(confirm).getByText("승인자 링크를 폐기하시겠습니까?")).not.toBeNull();
+    await user.click(within(confirm).getByRole("button", { name: "폐기" }));
     await waitFor(() => expect(getMockVisitState().approverLinks[7001]).toBeUndefined());
     expect(await screen.findByText("활성 링크가 없습니다.")).not.toBeNull();
   });
