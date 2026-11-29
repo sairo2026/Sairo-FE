@@ -6,6 +6,7 @@ import type {
   VisitCoordinationDetailResponse,
 } from "@/lib/api/contracts/visit.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockAuthContext, setMockAuthContext } from "./auth";
 import { getMockCustomerState } from "./customer";
 import { getMockPropertyState } from "./property";
 
@@ -513,6 +514,8 @@ export const visitHandlers = [
     const body = (await request.json()) as { officeId?: number };
     if (!Number.isInteger(body.officeId)) return mockErrors.validation([]);
     state.actingOfficeId = body.officeId as number;
+    const context = getMockAuthContext();
+    if (context) setMockAuthContext({ ...context, officeId: body.officeId as number });
     return new HttpResponse(null, { status: 204 });
   }),
 

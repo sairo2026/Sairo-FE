@@ -663,6 +663,45 @@ export function decideMockNotice(noticeId: number, decision: "AGREED" | "DECLINE
   return true;
 }
 
+/** 사무소가 승인된 시작 고객 합의를 볼 수 있게 운영 합의를 사무소 쪽 응답 모양으로 돌려준다. 승인 전에는 undefined다. */
+export function getMockApprovedAgreementForOffice(officeId: number, memberCount: number) {
+  const row = state.agreements
+    .filter((item) => item.officeId === officeId && item.status === "APPROVED")
+    .sort((a, b) => b.agreementId - a.agreementId)[0];
+  if (!row) return undefined;
+  return {
+    agreementId: row.agreementId,
+    status: row.status,
+    freeEndsAt: row.priceStartsAt,
+    priceVersion: row.priceVersion,
+    priceStartsAt: row.priceStartsAt,
+    priceEndsAt: row.priceEndsAt,
+    monthlyAmountPreview: {
+      memberCount,
+      amountInclVat: 39_900 + Math.max(memberCount - 1, 0) * 10_000,
+    },
+    conditions: {
+      weeklyUseConfirmed: true,
+      monthlyInterviewConfirmed: true,
+      casePublicationConsent: false,
+    },
+    agreementTextVersion: "1.0",
+    contractedOn: row.contractedOn,
+    ownerAcknowledgedAt: row.ownerAcknowledgedAt,
+    version: row.version,
+  };
+}
+
+/** 대표가 합의 내용을 확인했다고 기록한다. */
+export function acknowledgeMockAgreement(officeId: number): boolean {
+  const row = state.agreements.find(
+    (item) => item.officeId === officeId && item.status === "APPROVED",
+  );
+  if (!row) return false;
+  row.ownerAcknowledgedAt = row.ownerAcknowledgedAt ?? new Date().toISOString();
+  return true;
+}
+
 export function resetMockOpsBilling(): void {
   Object.assign(state, freshState());
 }

@@ -19,12 +19,19 @@ import type {
 } from "@/features/billing/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
-import { decideMockNotice, listMockNoticesForOffice } from "./ops-billing";
+import {
+  acknowledgeMockAgreement,
+  decideMockNotice,
+  getMockApprovedAgreementForOffice,
+  listMockNoticesForOffice,
+} from "./ops-billing";
 import { listMockPriceSchedules } from "./ops-content";
 
 const NOW = "2026-11-10T09:00:00+09:00";
-/** 화면을 쓰는 사무소 번호. 운영 콘솔의 가격 변경 안내가 이 사무소 화면에 이어진다. */
-const OWN_OFFICE_ID = 12;
+/** 화면을 쓰는 사무소 번호. 운영 콘솔의 가격 변경 안내와 시작 고객 합의가 이 사무소 화면에 이어진다. */
+function ownOfficeId(): number {
+  return getMockAuthContext()?.officeId ?? 12;
+}
 
 export const MOCK_PUBLIC_PRICING: PublicPricing = {
   priceVersion: "2026-STANDARD",
@@ -719,58 +726,28 @@ export const billingHandlers = [
     const detail = refundStatus(Number(params.refundId));
     return detail ? HttpResponse.json(detail) : mockErrors.notFound();
   }),
-  http.get("/api/subscriptions/start-customer-agreement", () =>
-    billingState.agreement ? HttpResponse.json(billingState.agreement) : mockErrors.notFound(),
-  ),
+  http.get("/api/subscriptions/start-customer-agreement", () => {
+    if (billingState.agreement) return HttpResponse.json(billingState.agreement);
+    const approved = getMockApprovedAgreementForOffice(
+      ownOfficeId(),
+      billingState.subscription.memberCount,
+    );
+    return approved ? HttpResponse.json(approved) : mockErrors.notFound();
+  }),
   http.post("/api/subscriptions/start-customer-agreement/acknowledge", () => {
-    if (!billingState.agreement) return mockErrors.notFound();
+    if (!billingState.agreement) {
+      if (!acknowledgeMockAgreement(ownOfficeId())) return mockErrors.notFound();
+      const approved = getMockApprovedAgreementForOffice(
+        ownOfficeId(),
+        billingState.subscription.memberCount,
+      );
+      return approved ? HttpResponse.json(approved) : mockErrors.notFound();
+    }
     billingState.agreement = {
       ...billingState.agreement,
       ownerAcknowledgedAt: billingState.agreement.ownerAcknowledgedAt ?? NOW,
     };
     return HttpResponse.json(billingState.agreement);
-  }),
-  http.get("/api/subscriptions/price-change-notices", ({ request }) =>
-    HttpResponse.json(
-      pageOf(
-        [
-          ...billingState.notices,
-          ...listMockNoticesForOffice(OWN_OFFICE_ID, billingState.subscription.memberCount),
-        ],
-        new URL(request.url),
-      ),
-    ),
-  ),
-  http.post("/api/subscriptions/price-change-notices/:noticeId/decline", ({ params }) => {
-    const opsNotice = listMockNoticesForOffice(
-      OWN_OFFICE_ID,
-      billingState.subscription.memberCount,
-    ).find((item) => item.noticeId === Number(params.noticeId));
-    if (opsNotice) {
-      if (!decideMockNotice(opsNotice.noticeId, "DECLINED")) {
-        return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
-      }
-      return HttpResponse.json({
-        noticeId: opsNotice.noticeId,
-        decision: "DECLINED",
-        decidedAt: NOW,
-        subscriptionEndsAt: opsNotice.appliesFromPeriodStart,
-      });
-    }
-    const notice = billingState.notices.find((item) => item.noticeId === Number(params.noticeId));
-    if (!notice) return mockErrors.notFound();
-    if (notice.decision !== "PENDING" || !notice.consentRequired) {
-      return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
-    }
-    billingState.notices = billingState.notices.map((item) =>
-      item.noticeId === notice.noticeId ? { ...item, decision: "DECLINED", decidedAt: NOW } : item,
-    );
-    return HttpResponse.json({
-      noticeId: notice.noticeId,
-      decision: "DECLINED",
-      decidedAt: NOW,
-      subscriptionEndsAt: notice.appliesFromPeriodStart,
-    });
   }),
   http.get("/api/billing/tax-recipient", () => HttpResponse.json(billingState.taxRecipient)),
   http.put("/api/billing/tax-recipient", async ({ request }) => {
