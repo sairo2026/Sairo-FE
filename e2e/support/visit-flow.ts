@@ -13,6 +13,8 @@ export type CoordinationDetail = {
   candidateProperties: Array<{
     candidatePropertyId: number;
     propertyId: number;
+    crossOffice: boolean;
+    grantState: string | null;
     applicableSlots: Array<{ startsAt: string; endsAt: string }>;
   }>;
   scheduleItems: Array<{
@@ -26,6 +28,8 @@ export type CoordinationDetail = {
 
 export type RequestRow = {
   requestId: number;
+  crossOffice: boolean;
+  accessGrantId: number | null;
   candidatePropertyId: number;
   status: string;
   statusReason: string | null;
@@ -168,7 +172,11 @@ export async function submitCalculatedRequest(
  */
 export async function createCoordinationWithTimes(
   page: Page,
-  input: { customerId: number; propertyId: number },
+  input: {
+    customerId: number;
+    propertyId: number;
+    times?: { startsAt: string; endsAt: string };
+  },
 ): Promise<number> {
   const created = await callMockApi(page, "POST", "/api/visit-coordinations", {
     customerId: input.customerId,
@@ -190,7 +198,12 @@ export async function createCoordinationWithTimes(
     "POST",
     `/api/public/customer-visit-links/${token}/available-times`,
     {
-      timeSlots: [{ startsAt: "2026-11-12T10:00:00+09:00", endsAt: "2026-11-12T14:00:00+09:00" }],
+      timeSlots: [
+        input.times ?? {
+          startsAt: "2026-11-12T10:00:00+09:00",
+          endsAt: "2026-11-12T14:00:00+09:00",
+        },
+      ],
       acknowledgedNoticeVersion: "visit-customer-v1",
     },
   );
@@ -244,4 +257,81 @@ export async function confirmBothVisits(page: Page): Promise<string> {
   await clientNavigate(page, "/coordinations/801");
   await expect(page.getByText("확정 완료").first()).toBeVisible();
   return secondLink;
+}
+
+/** 조율의 첫 후보 매물이 가진 첫 신청 가능 구간. */
+export function detailSlot(detail: CoordinationDetail): { startsAt: string; endsAt: string } {
+  const slot = detail.candidateProperties[0]?.applicableSlots[0];
+  if (!slot) throw new Error("신청 가능 구간이 없습니다.");
+  return slot;
+}
+
+/** 국민대 앞 아파트의 대표 승인자 출입승인 7001로 다른 사무소에 신청을 허용한다. 허용 번호를 돌려준다. */
+export async function grantOffice(page: Page, granteeOfficeId: number): Promise<number> {
+  const granted = await callMockApi(
+    page,
+    "POST",
+    "/api/properties/501/access-approvals/7001/apply-grants",
+    { granteeOfficeId },
+  );
+  expect(granted.status).toBe(201);
+  return (granted.body as { grantId: number }).grantId;
+}
+
+/**
+ * 허용한 사무소와 허용받은 사무소를 한 화면 세션에서 번갈아 시험하려고 지금 화면을 쓰는 사무소를 바꾼다.
+ * 모의 API 전용 처리이며 실제 서버에는 없다.
+ */
+export async function actAsOffice(page: Page, officeId: number): Promise<void> {
+  const switched = await callMockApi(page, "POST", "/api/mock-control/acting-office", { officeId });
+  expect(switched.status).toBe(204);
+}
+
+/**
+ * 인증에 쓸 번호(010-1234-5678)로 출입승인을 등록한다. propertyId가 없으면 propertyName의 새 매물을 만든다.
+ * 이 번호로 번호 인증 계정을 만들면 이 출입승인이 연결 제안으로 나온다. 출입승인 번호를 돌려준다.
+ */
+export async function registerApprovalWithPhone(
+  page: Page,
+  target: { propertyId: number } | { propertyName: string },
+): Promise<number> {
+  let propertyId: number;
+  if ("propertyId" in target) {
+    propertyId = target.propertyId;
+  } else {
+    const property = await callMockApi(page, "POST", "/api/properties", {
+      name: target.propertyName,
+      categoryId: 3,
+      address: "서울특별시 성북구 보국문로 20",
+    });
+    expect(property.status).toBe(201);
+    propertyId = (property.body as { propertyId: number }).propertyId;
+  }
+  const created = await callMockApi(
+    page,
+    "POST",
+    `/api/properties/${propertyId}/access-approvals`,
+    {
+      approverType: "OWNER",
+      approverName: "정승인",
+      approverPhone: "010-1234-5678",
+      validFrom: "2026-11-01T09:00:00+09:00",
+      validUntil: "2026-12-31T18:00:00+09:00",
+      source: "DIRECT",
+    },
+  );
+  expect(created.status).toBe(201);
+  return (created.body as { approvalId: number }).approvalId;
+}
+
+/** 승인자 링크에서 번호 인증으로 계정을 만들어 내 매물 모아보기까지 간다. */
+export async function createAccountFromLink(page: Page): Promise<void> {
+  await clientNavigate(page, APPROVER_LINK);
+  await page.getByRole("link", { name: "번호 인증 계정 만들기·로그인" }).click();
+  await expect(page.getByRole("heading", { name: "번호 인증으로 계정 만들기" })).toBeVisible();
+  await page.getByLabel("휴대폰 번호").fill("010-1234-5678");
+  await page.getByRole("button", { name: "인증번호 받기" }).click();
+  await page.getByLabel("인증번호 6자리").fill("123456");
+  await page.getByRole("button", { name: "인증하고 계정 만들기" }).click();
+  await expect(page.getByRole("heading", { name: "내 매물 모아보기" })).toBeVisible();
 }

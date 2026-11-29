@@ -329,7 +329,7 @@ function createRequest(
     visitState.actingOfficeId === 12
       ? (visitState.members.find((member) => member.membershipId === created.applicantMembershipId)
           ?.name ?? "담당자")
-      : "박중개";
+      : "최중개";
   addMockApproverRequest({
     requestId: created.requestId,
     approvalId: created.approvalId,
@@ -693,7 +693,10 @@ registerReceivedGrantProvider(() =>
           approvalId: grant.approvalId,
           propertyId: grant.propertyId,
           ownerOfficeId: grant.ownerOfficeId,
-          ownerOfficeName: officeNameOf(grant.ownerOfficeId),
+          ownerOfficeName:
+            grant.ownerOfficeId === 12
+              ? "사이로 공인중개사사무소"
+              : officeNameOf(grant.ownerOfficeId),
           scope: grant.scope,
           granteeMembershipId: grant.granteeMembershipId ?? null,
           propertyName: property.name,

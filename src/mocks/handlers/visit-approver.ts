@@ -7,8 +7,19 @@ import type {
 } from "@/lib/api/contracts/visit.schema";
 import type { ApproverCompareItem } from "@/features/visit/api/approver.api";
 import { errorResponse, mockErrors } from "../error-responses";
-import { getMockVisitState, registerApproverLinkHook, registerChangeSlotProvider } from "./visit";
-import { effectiveLimit, openIntervals, sortRules, violatedRules } from "./visit-rules";
+import {
+  getMockVisitState,
+  registerApproverLinkHook,
+  registerChangeSlotProvider,
+  registerSlotEvaluator,
+} from "./visit";
+import {
+  effectiveLimit,
+  evaluateVisits,
+  openIntervals,
+  sortRules,
+  violatedRules,
+} from "./visit-rules";
 import type { RuleCondition, RuleVisit } from "./visit-rules";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -187,6 +198,16 @@ registerChangeSlotProvider((approvalId, customerSlots, excludeScheduleItemId) =>
   );
 });
 
+// 일정 구성이 계산한 시작 구간이 승인자 조건에 맞는지 가린다. 사전 신청 시간은 신청 때 따로 본다.
+registerSlotEvaluator((approvalId, startAt, endAt) =>
+  evaluateApprovalRules({
+    approvalId,
+    start: Date.parse(startAt),
+    end: Date.parse(endAt),
+    includeMinLead: false,
+  }),
+);
+
 export type SelectionEvent =
   | { kind: "CONFIRMED"; target: MockRequest; confirmed: MockConfirmed; closed: MockRequest[] }
   | { kind: "REVALIDATION_FAILED"; target: MockRequest; code: string }
@@ -260,6 +281,44 @@ function visitsOf(approvalId: number, excludeScheduleItemId: number | null): Rul
       id: item.scheduleItemId,
       start: Date.parse(item.scheduledStartAt),
       end: Date.parse(item.scheduledEndAt),
+    }));
+}
+
+/** 새 조건을 적용하면 어긋나게 되는 예정 확정 방문. 영향 확인이 필요한지 가리는 데 쓴다. */
+export function previewConditionImpact(
+  approvalId: number,
+  body: Pick<
+    UpsertBody,
+    | "appliesFrom"
+    | "appliesUntil"
+    | "windows"
+    | "dateRules"
+    | "maxVisitsPerDay"
+    | "minGapMinutes"
+    | "minLeadMinutes"
+    | "singleVisitMaxMinutes"
+  >,
+  now: number = Date.now(),
+): ApproverConditionImpactPreviewResponse["affectedItems"] {
+  const condition: RuleCondition = {
+    appliesFrom: body.appliesFrom,
+    appliesUntil: body.appliesUntil,
+    maxVisitsPerDay: body.maxVisitsPerDay ?? null,
+    minGapMinutes: body.minGapMinutes ?? null,
+    minLeadMinutes: body.minLeadMinutes ?? null,
+    singleVisitMaxMinutes: body.singleVisitMaxMinutes ?? null,
+    windows: body.windows,
+    dateRules: body.dateRules ?? [],
+  };
+  const visits = visitsOf(approvalId, null);
+  const found = evaluateVisits(condition, visits);
+  return visits
+    .filter((visit) => visit.end > now && (found.get(visit.id) ?? []).length > 0)
+    .map((visit) => ({
+      scheduleItemId: visit.id,
+      scheduledStartAt: new Date(visit.start).toISOString().replace(".000Z", "+00:00"),
+      scheduledEndAt: new Date(visit.end).toISOString().replace(".000Z", "+00:00"),
+      violatedRules: found.get(visit.id) ?? [],
     }));
 }
 
@@ -389,7 +448,7 @@ function normalizeWindows(windows: WindowBody[]): { merged: WindowBody[]; change
   return { merged, changed };
 }
 
-type UpsertBody = {
+export type UpsertBody = {
   appliesFrom: string;
   appliesUntil: string;
   windows: WindowBody[];
@@ -421,7 +480,7 @@ function validateUpsert(body: UpsertBody) {
   return null;
 }
 
-function createVersion(approvalId: number, body: UpsertBody, source: "DIRECT" | "PROXY") {
+export function createVersion(approvalId: number, body: UpsertBody, source: "DIRECT" | "PROXY") {
   const { merged, changed } = normalizeWindows(body.windows);
   const previous = state.conditions.filter((item) => item.approvalId === approvalId);
   state.conditions = state.conditions.map((item) =>
@@ -509,6 +568,12 @@ function revalidate(target: MockRequest): { code: string; detail: string } | nul
   };
 }
 
+async function impactOf(approvalId: number, request: Request) {
+  if (state.impactItems.length > 0) return state.impactItems;
+  const body = (await request.json().catch(() => null)) as UpsertBody | null;
+  return body && Array.isArray(body.windows) ? previewConditionImpact(approvalId, body) : [];
+}
+
 function approverHandlers(prefix: string, resolver: ApproverResolver) {
   return [
     http.get(`${prefix}/conditions`, ({ params }) => {
@@ -519,15 +584,13 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
       return HttpResponse.json(withNotice(condition));
     }),
 
-    http.post(`${prefix}/conditions/impact-preview`, ({ params }) => {
+    http.post(`${prefix}/conditions/impact-preview`, async ({ params, request }) => {
       const resolved = resolver(params.token);
       if (resolved.kind === "error") return resolved.response;
       if (resolved.info.role === "CO_APPROVER")
         return errorResponse(403, "APPROVER_READ_ONLY", "공동 승인자는 읽기만 할 수 있습니다.");
-      return HttpResponse.json({
-        hasImpact: state.impactItems.length > 0,
-        affectedItems: state.impactItems,
-      });
+      const affected = await impactOf(resolved.info.approvalId, request);
+      return HttpResponse.json({ hasImpact: affected.length > 0, affectedItems: affected });
     }),
 
     http.put(`${prefix}/conditions`, async ({ params, request }) => {
@@ -541,7 +604,11 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
       }
       const invalid = validateUpsert(body);
       if (invalid) return invalid;
-      if (state.impactItems.length > 0 && !body.impactAcknowledged) {
+      if (
+        (state.impactItems.length > 0 ||
+          previewConditionImpact(resolved.info.approvalId, body).length > 0) &&
+        !body.impactAcknowledged
+      ) {
         return errorResponse(409, "IMPACT_NOT_ACKNOWLEDGED", "영향을 확인하지 않았습니다.");
       }
       return HttpResponse.json(createVersion(resolved.info.approvalId, body, "DIRECT"));
