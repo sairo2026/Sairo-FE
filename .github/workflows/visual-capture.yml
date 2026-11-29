@@ -1,4 +1,4 @@
-name: Visual parity capture
+name: Visual capture
 
 on:
   workflow_dispatch:
