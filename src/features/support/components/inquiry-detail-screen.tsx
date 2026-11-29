@@ -8,6 +8,7 @@ import { DetailList, StatusBadge, TextLink } from "@/shared/components/feedback/
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { FileField } from "@/shared/components/ui/file-field";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { SupportInquiryNotice } from "@/shared/legal/data-rights-notices";
@@ -140,22 +141,17 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
             ))}
           </ul>
         )}
-        <div className="flex flex-col gap-2">
-          <label htmlFor="inquiry-attachment" className="text-caption font-semibold text-ink">
-            {COPY.attachmentAdd} (PDF, JPG, PNG · 20MB · 최대 10개)
-          </label>
-          <input
-            id="inquiry-attachment"
-            type="file"
-            accept={ATTACHMENT_EXTENSIONS.join(",")}
-            disabled={mutation.isPending}
-            onChange={(event) => {
-              choose(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-            className="text-caption text-ink"
-          />
-        </div>
+        <FileField
+          id="inquiry-attachment"
+          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · 20MB · 최대 10개)`}
+          accept={ATTACHMENT_EXTENSIONS.join(",")}
+          disabled={mutation.isPending}
+          file={null}
+          clearAfterSelect
+          onFileChange={(file) => {
+            if (file) choose(file);
+          }}
+        />
         {error ? <FormAlert>{error}</FormAlert> : null}
         {message ? (
           <p role="status" className="text-caption font-semibold text-primary">

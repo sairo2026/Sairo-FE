@@ -16,6 +16,8 @@ export type FileFieldProps = {
   error?: string;
   disabled?: boolean;
   id?: string;
+  /** 고르자마자 올리는 칸처럼 같은 파일을 다시 고를 수 있어야 할 때 선택 뒤 입력값을 비운다. */
+  clearAfterSelect?: boolean;
 };
 
 /** 파일 선택 칸. 실제 입력은 화면 밖에 두고, 높이 58의 칸과 한국어 "파일 선택" 버튼으로 보여준다. */
@@ -29,6 +31,7 @@ export function FileField({
   error,
   disabled,
   id,
+  clearAfterSelect = false,
 }: FileFieldProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -55,7 +58,10 @@ export function FileField({
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? messageId : undefined}
-          onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
+          onChange={(event) => {
+            onFileChange(event.target.files?.[0] ?? null);
+            if (clearAfterSelect) event.target.value = "";
+          }}
           className="sr-only"
         />
         <span
