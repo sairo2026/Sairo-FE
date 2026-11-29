@@ -122,7 +122,7 @@ export function OpsMfaScreen() {
       ) : null}
       {problem?.kind === "other" ? <OpsNotice tone="error">{problem.message}</OpsNotice> : null}
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-10"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();

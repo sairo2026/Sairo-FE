@@ -195,14 +195,14 @@ function CustomerPortalPanel({
           : "등록된 이메일로 본인을 확인하면 같은 사무소의 방문 요청과 확정 일정을 한곳에서 볼 수 있습니다."}
       </p>
       {items ? (
-        <>
+        <div className="mt-3 flex flex-col items-start gap-3">
           <Link
             href="/visit/portal"
-            className="mt-3 block text-caption font-semibold text-primary underline clickable-link"
+            className="block text-caption font-semibold text-primary underline clickable-link"
           >
             내 방문 요청 모아보기
           </Link>
-          <ul className="mt-3 space-y-1 text-caption text-ink-2" aria-label="내 방문 요청">
+          <ul className="space-y-1 text-caption text-ink-2" aria-label="내 방문 요청">
             {items.map((item) => (
               <li key={item.coordinationId}>
                 {item.periodStartDate} ~ {item.periodEndDate} · {statusLabel(item.status)}
@@ -256,7 +256,7 @@ function CustomerPortalPanel({
           >
             이 기기에서 방문 요청 보기 종료
           </Button>
-        </>
+        </div>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
           <Button
