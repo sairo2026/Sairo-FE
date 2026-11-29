@@ -857,6 +857,7 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
     const middleRow = changes.getByRole("listitem").filter({ hasText: middle });
     await expect(middleRow.getByText("변경 필요", { exact: true })).toBeVisible();
     await expect(changes.getByText("영향 없이 고정", { exact: true })).toHaveCount(2);
+    await expect(middleRow.getByRole("heading", { name: "같은 날짜의 다른 시간" })).toBeVisible();
     await middleRow
       .getByRole("listitem")
       .filter({ hasText: `변경안 ${day} 18:15` })
@@ -962,6 +963,63 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
         calendar.getByRole("gridcell", { name: new RegExp(`^${month}월 ${date}일`) }),
       ).toHaveCount(0);
     }
+
+    await page.goto(path);
+    const middleChange = page.locator(`#change-visit-${revisedMiddle.itemId}`);
+    await middleChange.getByText("방문 순서 검토", { exact: true }).click();
+    const order = middleChange.locator("ol");
+    await expect(order).toContainText(visits[0].name);
+    await expect(order).toContainText(visits[1].name);
+    await expect(order).toContainText(visits[2].name);
+    const last = activeVisit(revised, visits[2].name);
+    const nextChange = page.locator(`#change-visit-${last.itemId}`);
+    const available = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).searchParams.get("changeScheduleItemId") === String(last.itemId),
+    );
+    await middleChange.getByRole("button", { name: `${visits[2].name} 변경 구간 확인` }).click();
+    const nextAvailability = await available;
+    expect(nextAvailability.ok()).toBe(true);
+    const nextDetail = (await nextAvailability.json()) as VisitCoordinationDetailResponse;
+    const nextSlots = nextDetail.candidateProperties.find(
+      ({ candidatePropertyId }) => candidatePropertyId === last.candidatePropertyId,
+    )?.applicableSlots;
+    if (nextSlots?.length) {
+      await expect(nextChange.getByRole("button", { name: "변경 신청 제출" })).toBeVisible();
+    } else {
+      await expect(nextChange.getByText("지금 신청할 수 있는 구간이 없습니다.")).toBeVisible();
+      await expect(nextChange.getByRole("button", { name: "변경 신청 제출" })).toHaveCount(0);
+    }
+
+    await middleChange.getByRole("button", { name: "이 방문 제외" }).click();
+    const exclusion = page.getByRole("dialog", { name: `${middle} 방문 제외` });
+    await expect(exclusion.getByLabel("방문 결과")).toHaveValue("CANCELLED");
+    expect((await detail()).scheduleItems).toEqual(afterRejection.scheduleItems);
+    await exclusion.getByLabel("취소 사유").selectOption("CUSTOMER_REASON");
+    const savedExclusion = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).pathname ===
+          `/api/visit-schedule-items/${revisedMiddle.itemId}/result`,
+    );
+    await exclusion.getByRole("button", { name: "이 방문 취소 저장" }).click();
+    const exclusionResponse = await savedExclusion;
+    expect(exclusionResponse.ok()).toBe(true);
+    expect(exclusionResponse.request().headers()["if-match"]).toBe(String(afterRejection.version));
+    await expect(exclusion).toBeHidden();
+    const afterExclusion = await detail();
+    for (const visit of [visits[0], visits[2]]) {
+      const preserved = activeVisit(afterRejection, visit.name);
+      expect(activeVisit(afterExclusion, visit.name)).toMatchObject({
+        itemId: preserved.itemId,
+        scheduledStartAt: preserved.scheduledStartAt,
+        scheduledEndAt: preserved.scheduledEndAt,
+      });
+    }
+    expect(
+      afterExclusion.scheduleItems?.find(({ itemId }) => itemId === revisedMiddle.itemId)?.result,
+    ).toBe("CANCELLED");
   } finally {
     await context.close();
   }
