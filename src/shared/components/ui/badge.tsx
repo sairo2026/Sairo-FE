@@ -58,8 +58,6 @@ const STATUS_LABELS: Record<SemanticStatus, readonly string[]> = {
     "예정",
     "기간 중",
     "체험",
-    "검증 대기",
-    "대표 검수",
   ],
   success: [
     "확정 완료",
@@ -71,9 +69,6 @@ const STATUS_LABELS: Record<SemanticStatus, readonly string[]> = {
     "완료",
     "유료 정상",
     "확인 완료",
-    "수락",
-    "성공",
-    "승인",
   ],
   warning: [
     "재조율 필요",
