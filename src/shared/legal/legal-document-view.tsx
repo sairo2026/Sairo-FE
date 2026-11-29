@@ -6,7 +6,11 @@ import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalMarkdown, legalTocEntries, prepareLegalBlocks } from "./legal-markdown";
-import { findLegalDocument, legalDocumentPath, previousLegalDocumentPath } from "./registry";
+import {
+  findLegalDocument,
+  publishedLegalVersionPath,
+  previousLegalDocumentPath,
+} from "./registry";
 import type { LegalDocument } from "./registry";
 import { buildLegalValues, useLegalCompanyInfo } from "./use-legal-values";
 
@@ -75,7 +79,7 @@ export function LegalDocumentModal({
   const current = findLegalDocument(document.slug);
   const fullPath =
     current?.version === document.version
-      ? legalDocumentPath(document.slug)
+      ? publishedLegalVersionPath(document.slug, document.version)
       : previousLegalDocumentPath(document.slug, document.version);
   return (
     <Modal

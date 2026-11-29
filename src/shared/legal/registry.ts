@@ -127,6 +127,24 @@ export function legalDocumentPath(slug: LegalDocumentSlug): string {
   return `/legal/${slug}`;
 }
 
+/** 공개 약관 화면이 기본 버전을 고르는 요청 시각이다. 요청 시점 렌더링에서만 부른다. */
+export function legalRequestTime(): number {
+  return Date.now();
+}
+
+/** 시행일은 서비스 기준인 한국 표준시 자정부터 적용한다. */
+export function effectiveLegalVersion(document: LegalDocument, asOf: number): string {
+  if (!document.previous || !document.effectiveDate) return document.version;
+  const match = /^(\d{4})년 (\d{1,2})월 (\d{1,2})일$/.exec(document.effectiveDate);
+  if (!match) throw new Error("지원하지 않는 약관 시행일 형식입니다.");
+  const effectiveAt = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), -9);
+  return asOf < effectiveAt ? document.previous.version : document.version;
+}
+
+export function publishedLegalVersionPath(slug: LegalDocumentSlug, version: string): string {
+  return legalDocumentPath(slug) + "?version=" + encodeURIComponent(version);
+}
+
 export function previousLegalDocumentPath(slug: LegalDocumentSlug, version: string): string {
   return `/legal/previous/${slug}/${version}`;
 }
