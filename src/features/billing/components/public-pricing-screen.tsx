@@ -48,7 +48,7 @@ export function PublicPricingScreen({ initialData }: { initialData?: PublicPrici
       <PageHeader title={COPY.pricingTitle} description={COPY.pricingVatNotice} />
       {pricing.provisionalPrice ? (
         <p className="flex flex-wrap items-center gap-2 text-body text-ink">
-          <Badge tone="amber">확정 요금</Badge>
+          <Badge tone="amber">{PRICING_COPY.preChargeBadge}</Badge>
           {PRICING_COPY.provisional}
         </p>
       ) : null}

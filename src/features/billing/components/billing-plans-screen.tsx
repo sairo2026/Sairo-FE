@@ -1,5 +1,6 @@
 "use client";
 
+import { CardRegistrationNotice } from "./card-registration-notice";
 import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
@@ -75,15 +76,14 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
             ? "1명 이상의 인원을 입력해 주세요."
             : `${members}명: ${formatKrw(estimate)} / 월`}
         </p>
-        <MutedNote>
-          실제 청구는 결제 심사 완료 후 시작합니다. 요금제는 연 결제 없이 월 선불 자동결제입니다.
-        </MutedNote>
+        <MutedNote>요금제는 연 결제 없이 월 선불 자동결제입니다.</MutedNote>
       </Card>
       <Card title="결제 준비">
         <p className="mb-3 text-body text-ink">
           카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서
           결제되지 않습니다.
         </p>
+        <CardRegistrationNotice />
         <div className="flex flex-wrap gap-4">
           <TextLink href="/billing/card">카드 등록하기</TextLink>
           <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
