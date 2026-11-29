@@ -1,6 +1,5 @@
 import { http, HttpResponse } from "msw";
 import type {
-  BillingInvoiceListResponse,
   BillingPlanListResponse,
   PriceChangeNoticeListResponse,
   PurchaseConsentPreviewResponse,
@@ -12,6 +11,7 @@ import { CONSENT_COPY } from "@/features/billing/model/legal-copy";
 import { formatKrw } from "@/shared/lib/format";
 import type {
   InvoiceDetail,
+  InvoiceList,
   PublicPricing,
   RefundStatus,
   TaxRecipient,
@@ -137,8 +137,8 @@ export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): S
 }
 
 export function buildInvoiceItem(
-  partial: Partial<BillingInvoiceListResponse["items"][number]> = {},
-): BillingInvoiceListResponse["items"][number] {
+  partial: Partial<InvoiceList["items"][number]> = {},
+): InvoiceList["items"][number] {
   return {
     invoiceId: 501,
     periodStart: "2026-09-26T09:00:00+09:00",
@@ -155,7 +155,7 @@ export function buildInvoiceItem(
 
 export type BillingMockState = {
   subscription: SubscriptionCurrent;
-  invoices: BillingInvoiceListResponse["items"];
+  invoices: InvoiceList["items"];
   refunds: RefundRequestListResponse["items"];
   notices: PriceChangeNoticeListResponse["items"];
   agreement: StartCustomerAgreementResponse | null;
@@ -358,7 +358,7 @@ function invoiceDetail(invoiceId: number): InvoiceDetail | null {
             ? null
             : "https://dashboard.tosspayments.com/sales-slip?transactionId=mock-only",
         failureCategory: item.status === "FAILED" ? "CARD_UNUSABLE" : null,
-        attemptedAt: item.periodStart,
+        attemptedAt: item.periodStart ?? item.periodEnd,
       },
     ],
     supplier: {

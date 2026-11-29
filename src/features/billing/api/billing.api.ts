@@ -1,6 +1,5 @@
 import {
   AuthStatusResponseSchema,
-  BillingInvoiceListResponseSchema,
   BillingKeyRegisterResponseSchema,
   BillingKeySessionResponseSchema,
   BillingPlanListResponseSchema,
@@ -31,6 +30,7 @@ import {
   PaymentAttemptWireSchema,
   ExportWireSchema,
   InvoiceDetailWireSchema,
+  InvoiceListWireSchema,
   PromotionPeriodSchema,
   CurrentPromotionSchema,
   PublicPricingWireSchema,
@@ -156,7 +156,7 @@ export type PageParams = { page: number; size: number };
 
 export function listInvoices(params: PageParams) {
   return apiFetch(withQuery("/api/billing/invoices", { ...params }), {
-    schema: BillingInvoiceListResponseSchema,
+    schema: InvoiceListWireSchema,
   });
 }
 

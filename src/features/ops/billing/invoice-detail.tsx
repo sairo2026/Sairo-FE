@@ -4,7 +4,7 @@ import Link from "next/link";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Card } from "@/shared/components/ui/card";
 import { DataTable } from "@/shared/components/ui/data-table";
-import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { formatBillingPeriod, formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
@@ -83,7 +83,10 @@ export function InvoiceDetailScreen({ invoiceId }: { invoiceId: number }) {
                     { label: "구독", value: detail.subscriptionId },
                     {
                       label: "청구기간",
-                      value: `${formatSeoulDate(detail.billingPeriodStart)} ~ ${formatSeoulDate(detail.billingPeriodEnd)}`,
+                      value: formatBillingPeriod(
+                        detail.billingPeriodStart,
+                        detail.billingPeriodEnd,
+                      ),
                     },
                     { label: "청구 금액", value: formatKrw(detail.amount) },
                     { label: "VAT 포함 금액", value: formatKrw(detail.vatIncludedAmount) },

@@ -1,7 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  OpsBillingInvoiceDetailResponseSchema,
-  OpsBillingInvoiceListResponseSchema,
   OpsBillingReconciliationListResponseSchema,
   OpsBillingReconciliationResolveResponseSchema,
   OpsRefundDetailResponseSchema,
@@ -19,6 +17,7 @@ import type {
 import { apiFetch } from "@/shared/api/client";
 import { opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
+import { OpsInvoiceDetailWireSchema, OpsInvoiceListWireSchema } from "./invoice-wire";
 
 const SCOPE = "billing";
 
@@ -27,7 +26,7 @@ export function useInvoiceList(params: OpsListParams) {
     queryKey: opsKeys.scope(SCOPE, "invoices", params),
     queryFn: () =>
       apiFetch(opsPath("/api/ops/billing/invoices", params), {
-        schema: OpsBillingInvoiceListResponseSchema,
+        schema: OpsInvoiceListWireSchema,
       }),
   });
 }
@@ -38,7 +37,7 @@ export function useInvoiceDetail(invoiceId: number | null) {
     enabled: invoiceId !== null,
     queryFn: () =>
       apiFetch(`/api/ops/billing/invoices/${invoiceId}`, {
-        schema: OpsBillingInvoiceDetailResponseSchema,
+        schema: OpsInvoiceDetailWireSchema,
       }),
   });
 }

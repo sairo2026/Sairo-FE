@@ -43,18 +43,18 @@ type MockAttempt = {
 type MockInvoice = {
   invoiceId: number;
   officeId: number;
-  subscriptionId: number;
-  billingPeriodStart: string;
+  subscriptionId: number | null;
+  billingPeriodStart: string | null;
   billingPeriodEnd: string;
   amount: number;
   memberCountSnapshot: number;
   unitPriceSnapshot: number;
   vatIncludedAmount: number;
   priceVersion: string;
-  consentVersion: string;
+  consentVersion: string | null;
   consentAmountLimit: number;
   consentedAt: string;
-  purchaseConsentId: number;
+  purchaseConsentId: number | null;
   status: InvoiceStatus;
   dueAt: string;
   paidAt: string | null;
@@ -592,6 +592,11 @@ function findSchedule(scheduleId: number): MockSchedule | null {
 
 export function resetMockOpsBilling(): void {
   Object.assign(state, freshState());
+}
+
+/** 일회성 청구서처럼 시드에 없는 청구서를 시험에서 더한다. */
+export function addMockOpsInvoice(id: number, patch: Partial<MockInvoice>): void {
+  state.invoices.push(invoice(id, patch));
 }
 
 function me(): number {

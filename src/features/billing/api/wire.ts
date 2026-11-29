@@ -3,6 +3,7 @@ import {
   ArchiveGrantStatusResponseSchema,
   FirstPaymentResponseSchema,
   BillingInvoiceDetailResponseSchema,
+  BillingInvoiceListResponseSchema,
   PublicPricingResponseSchema,
   RefundRequestStatusResponseSchema,
   SubscriptionCurrentResponseSchema,
@@ -11,7 +12,20 @@ import {
   TaxRecipientResponseSchema,
 } from "@/lib/api/contracts/billing.schema";
 
+/** 일회성 청구서는 구독 이용기간이 없어 청구기간 시작이 비어 있다. */
+const invoicePeriodStart = z.iso.datetime({ offset: true }).nullable();
+
+export const InvoiceListWireSchema = BillingInvoiceListResponseSchema.extend({
+  items: z.array(
+    BillingInvoiceListResponseSchema.shape.items.element.extend({
+      periodStart: invoicePeriodStart,
+    }),
+  ),
+});
+export type InvoiceList = z.infer<typeof InvoiceListWireSchema>;
+
 export const InvoiceDetailWireSchema = BillingInvoiceDetailResponseSchema.extend({
+  periodStart: invoicePeriodStart,
   attempts: z.array(
     BillingInvoiceDetailResponseSchema.shape.attempts.element.extend({
       receiptUrl: z.string().nullable().optional(),
