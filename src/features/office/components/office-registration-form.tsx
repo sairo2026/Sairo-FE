@@ -223,15 +223,17 @@ export function OfficeRegistrationForm() {
               </div>
             ) : null}
           </div>
-          <div className="flex flex-col gap-2">
-            <MutedNote>
-              같은 등록관청과 개설등록번호의 사무소가 이미 있으면 새로 등록하지 않고 참여를
-              신청합니다.
-            </MutedNote>
-            <MutedNote>
-              기존 사무소와 사업자등록번호가 겹치면 경고가 표시되지만 신청은 막히지 않습니다.
-            </MutedNote>
-          </div>
+          {existingOffice ? null : (
+            <div className="flex flex-col gap-2">
+              <MutedNote>
+                같은 등록관청과 개설등록번호의 사무소가 이미 있으면 새로 등록하지 않고 참여를
+                신청합니다.
+              </MutedNote>
+              <MutedNote>
+                기존 사무소와 사업자등록번호가 겹치면 경고가 표시되지만 신청은 막히지 않습니다.
+              </MutedNote>
+            </div>
+          )}
           <ButtonRow>
             <Button variant="cancel" onClick={() => router.push("/office/start")}>
               이전
