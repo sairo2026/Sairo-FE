@@ -34,11 +34,12 @@ const AMOUNT_REASONS: readonly string[] = [
   "POLICY_COMPENSATION",
 ];
 
-type Dialog = "approve" | "reject" | "execute" | "reopen" | "resolve" | null;
+type Dialog = "approve" | "reject" | "execute" | "verify" | "reopen" | "resolve" | null;
 
 const EXECUTE_RESULT_TEXT: Record<string, string> = {
   COMPLETED: "환불을 완료했습니다.",
-  VERIFYING: "PG 결과를 확인하는 중입니다. 대사 화면에서 확정 여부를 확인해 주세요.",
+  VERIFYING:
+    "PG가 아직 취소 결과를 주지 않았습니다. 잠시 뒤 다시 확인하거나 자동 확인을 기다려 주세요.",
   FAILED: "환불이 실패했습니다.",
 };
 
@@ -308,12 +309,25 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
               <p className="text-caption text-ink-2">{STEP_UP_NOTICE}</p>
             </>
           ) : null}
-          {!isReviewable && detail.status !== "APPROVED" && detail.status !== "FAILED" ? (
-            <p className="text-body text-ink-2">
-              {detail.status === "VERIFYING"
-                ? "PG 결과를 확인하는 중입니다. 대사 화면에서 확정 여부를 확인해 주세요."
-                : "더 처리할 수 있는 작업이 없습니다."}
-            </p>
+          {detail.status === "VERIFYING" ? (
+            <>
+              <p className="text-body text-ink-2">
+                PG 취소 결과를 확인하는 중입니다. 결과는 자동으로 확인되며, 바로 확인하려면 결과
+                확인을 눌러 주세요. 취소 요청을 다시 보내지는 않습니다.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={isSelfExecution} onClick={() => setDialog("verify")}>
+                  결과 확인
+                </Button>
+              </div>
+              <p className="text-caption text-ink-2">{STEP_UP_NOTICE}</p>
+            </>
+          ) : null}
+          {!isReviewable &&
+          detail.status !== "APPROVED" &&
+          detail.status !== "FAILED" &&
+          detail.status !== "VERIFYING" ? (
+            <p className="text-body text-ink-2">더 처리할 수 있는 작업이 없습니다.</p>
           ) : null}
         </div>
       </Card>
@@ -373,6 +387,15 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
         title="환불 실행"
         message={`${formatKrw(detail.refundAmount)}을 PG로 취소 요청합니다. ${STEP_UP_NOTICE}`}
         confirmLabel="환불 실행"
+        isPending={actions.execute.isPending}
+        onConfirm={() => void execute()}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        isOpen={dialog === "verify"}
+        title="환불 결과를 확인하시겠습니까?"
+        message={`PG에서 이 환불의 취소 결과를 조회해 완료 또는 실패로 확정합니다. ${STEP_UP_NOTICE}`}
+        confirmLabel="결과 확인"
         isPending={actions.execute.isPending}
         onConfirm={() => void execute()}
         onCancel={() => setDialog(null)}
