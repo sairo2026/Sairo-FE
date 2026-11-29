@@ -158,7 +158,7 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
   });
 
   test("홈: 1024px 폭에서 만기 카드의 수치가 카드 안에 남는다", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "데스크톱 1024px 레이아웃 확인");
+    test.skip(Boolean(testInfo.project.use.isMobile), "데스크톱 1024px 레이아웃 확인");
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto("/home");
     await settle(page);
@@ -178,6 +178,7 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
 
   test("방문 조율 만들기: 후보 매물 목록과 다음 제목이 겹치지 않고 스크롤바가 보인다", async ({
     page,
+    browserName,
   }) => {
     await page.goto("/coordinations/new");
     await settle(page);
@@ -195,6 +196,9 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
     });
     if (gap === null) throw new Error("후보 매물 목록 또는 다음 제목을 찾지 못했습니다.");
     expect(gap).toBeGreaterThanOrEqual(8);
+    // Playwright의 Firefox 빌드는 스크롤바를 숨기도록 설정되어 있어 인라인 지정값까지 모두 "none"으로 계산한다.
+    // 실제 Firefox는 scrollbar-width: thin을 그대로 적용하므로 이 엔진에서만 계산값 확인을 건너뛴다.
+    if (browserName === "firefox") return;
     const scrollbarWidth = await list.evaluate(
       (element) => getComputedStyle(element).scrollbarWidth,
     );

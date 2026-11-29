@@ -20,7 +20,7 @@ test("사무소 종료 취소는 보조 CTA로 표시하고 사무소 관리로 
   expect(cancelBox.height).toBe(submitBox.height);
   expect(cancelBox.width).toBeGreaterThanOrEqual(120);
   await expect(cancel).toHaveCSS("background-color", "rgb(238, 238, 251)");
-  if (testInfo.project.name === "mobile") {
+  if (testInfo.project.use.isMobile) {
     expect(submitBox.width).toBeGreaterThanOrEqual(240);
     expect(cancelBox.width).toBeGreaterThanOrEqual(240);
     expect(cancelBox.y).toBeGreaterThan(submitBox.y);
