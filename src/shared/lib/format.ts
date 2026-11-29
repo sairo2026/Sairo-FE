@@ -88,8 +88,7 @@ export function formatArea(area: number | null | undefined): string {
   return `${area.toFixed(2)}㎡`;
 }
 
-export const CONTACT_NUMBER_ERROR =
-  "연락처는 숫자 7~15자리로 입력해 주세요. +는 맨 앞에만 쓸 수 있고 공백, 하이픈, 괄호를 사용할 수 있습니다.";
+export const CONTACT_NUMBER_ERROR = "연락처는 숫자 7~15자리로 입력해 주세요.";
 
 const CONTACT_MAX_LENGTH = 30;
 const CONTACT_CHARACTERS = /^\+?[0-9() -]+$/;
