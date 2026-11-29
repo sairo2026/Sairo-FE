@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { useMockOfficeRole } from "../support/app";
-import { callMockApi, clientNavigate, fixMockClock } from "../support/scenario";
+import { clientNavigate, fixMockClock } from "../support/scenario";
 import {
   APPROVER_LINK,
   confirmBothVisits,

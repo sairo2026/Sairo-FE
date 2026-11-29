@@ -282,7 +282,9 @@ function submissionFailure(
           excludeScheduleItemId: replacesScheduleItemId,
         });
   // 새 신청은 일정 구성이 계산한 구간 안이어야 하고, 변경 신청은 고객이 가능하다고 한 시간 안이면 된다.
-  const inside = (customerSlots ?? candidate.applicableSlots).some(
+  const checkSlots =
+    customerSlots !== null && customerSlots.length > 0 ? customerSlots : candidate.applicableSlots;
+  const inside = checkSlots.some(
     (slot) => Date.parse(slot.startsAt) <= start && end <= Date.parse(slot.endsAt),
   );
   const violated = inside ? rules : sortRules([...rules, "CUSTOMER_TIME_MISMATCH"]);
@@ -352,6 +354,8 @@ function createRequest(
       (item) => item.approvalId === created.approvalId && item.status === "ACTIVE",
     )?.conditionId,
     replacesScheduleItemId,
+    // 희망 시작이 아직 오지 않은 신청만 시각이 지나면 만료로 따진다. 이미 지난 시각으로 만든 시험 자료는 그대로 둔다.
+    timeTracked: Date.parse(created.requestedStartAt) > Date.now(),
   });
   return created;
 }

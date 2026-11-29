@@ -610,8 +610,9 @@ export const billingHandlers = [
       priceChangeNoticeId?: number | null;
     };
     // 가격 인상 안내에 대한 동의라면 그 안내가 동의로 결정된다.
-    if (body.priceChangeNoticeId != null && !decideMockNotice(body.priceChangeNoticeId, "AGREED")) {
-      const local = billingState.notices.find((item) => item.noticeId === body.priceChangeNoticeId);
+    const noticeId = body.priceChangeNoticeId;
+    if (noticeId !== undefined && noticeId !== null && !decideMockNotice(noticeId, "AGREED")) {
+      const local = billingState.notices.find((item) => item.noticeId === noticeId);
       if (!local) {
         return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
       }
@@ -748,6 +749,48 @@ export const billingHandlers = [
       ownerAcknowledgedAt: billingState.agreement.ownerAcknowledgedAt ?? NOW,
     };
     return HttpResponse.json(billingState.agreement);
+  }),
+  http.get("/api/subscriptions/price-change-notices", ({ request }) =>
+    HttpResponse.json(
+      pageOf(
+        [
+          ...billingState.notices,
+          ...listMockNoticesForOffice(ownOfficeId(), billingState.subscription.memberCount),
+        ],
+        new URL(request.url),
+      ),
+    ),
+  ),
+  http.post("/api/subscriptions/price-change-notices/:noticeId/decline", ({ params }) => {
+    const opsNotice = listMockNoticesForOffice(
+      ownOfficeId(),
+      billingState.subscription.memberCount,
+    ).find((item) => item.noticeId === Number(params.noticeId));
+    if (opsNotice) {
+      if (!decideMockNotice(opsNotice.noticeId, "DECLINED")) {
+        return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
+      }
+      return HttpResponse.json({
+        noticeId: opsNotice.noticeId,
+        decision: "DECLINED",
+        decidedAt: NOW,
+        subscriptionEndsAt: opsNotice.appliesFromPeriodStart,
+      });
+    }
+    const notice = billingState.notices.find((item) => item.noticeId === Number(params.noticeId));
+    if (!notice) return mockErrors.notFound();
+    if (notice.decision !== "PENDING" || !notice.consentRequired) {
+      return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
+    }
+    billingState.notices = billingState.notices.map((item) =>
+      item.noticeId === notice.noticeId ? { ...item, decision: "DECLINED", decidedAt: NOW } : item,
+    );
+    return HttpResponse.json({
+      noticeId: notice.noticeId,
+      decision: "DECLINED",
+      decidedAt: NOW,
+      subscriptionEndsAt: notice.appliesFromPeriodStart,
+    });
   }),
   http.get("/api/billing/tax-recipient", () => HttpResponse.json(billingState.taxRecipient)),
   http.put("/api/billing/tax-recipient", async ({ request }) => {

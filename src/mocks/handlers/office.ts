@@ -12,7 +12,11 @@ import type {
 } from "@/lib/api/contracts/office.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
-import { getMockRegistrationOutcome, submitMockApplicantRegistration } from "./ops-registrations";
+import {
+  getMockRegistrationOutcome,
+  resetMockRegistrations,
+  submitMockApplicantRegistration,
+} from "./ops-registrations";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 const LATER = "2026-11-17T09:00:00+09:00";
@@ -153,6 +157,7 @@ export function getMockOfficeState(): OfficeMockState {
 export function resetMockOfficeState(): void {
   Object.assign(state, initialState());
   draftApplication = null;
+  resetMockRegistrations();
 }
 
 export { member as buildMockMember };

@@ -364,13 +364,24 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
     await expect(page.getByText(/일정 구성을 저장했습니다/)).toBeVisible();
     const submitted = await submitCalculatedRequest(page, 801, 8011);
     expect((await requestsOf(page))[0]).toMatchObject({ requestId: submitted, status: "PENDING" });
+    // 같은 시간에 다른 고객의 조율 건도 신청해 둔다. 이 신청은 만료 배치가 닫는다.
+    const otherCoordination = await createCoordinationWithTimes(page, {
+      customerId: 302,
+      propertyId: 501,
+    });
+    const otherCandidate = (await detailOf(page, otherCoordination)).candidateProperties[0];
+    const swept = await submitCalculatedRequest(
+      page,
+      otherCoordination,
+      otherCandidate?.candidatePropertyId ?? 0,
+    );
 
     await test.step("승인자 화면에 신청이 보이는 동안 희망 시작 시각이 지나면 선택은 409로 거절되고 신청은 기간 만료가 된다", async () => {
       await clientNavigate(page, APPROVER_LINK);
       await page.getByRole("tab", { name: "신청 비교·선택" }).click();
-      await expect(page.getByRole("button", { name: "이중개 신청 선택" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "이중개 신청 선택" })).toHaveCount(2);
       await fixMockClock(page, "2026-11-12T10:10:00+09:00");
-      await page.getByRole("button", { name: "이중개 신청 선택" }).click();
+      await page.getByRole("button", { name: "이중개 신청 선택" }).first().click();
       await page
         .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
         .getByRole("button", { name: "선택하기" })
@@ -378,29 +389,21 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
       await expect(
         page.getByText(/이미 처리되었거나 희망 시작 시각이 지난 신청입니다/),
       ).toBeVisible();
+    });
+
+    await test.step("만료 배치는 희망 시작 시각이 지난 다른 신청 대기 신청을 기간 만료로 닫는다", async () => {
+      // 신청 현황을 조회하면 만료 배치가 먼저 돌아 시각이 지난 신청을 닫는다.
+      expect((await requestsOf(page, otherCoordination))[0]).toMatchObject({
+        requestId: swept,
+        status: "EXPIRED",
+        statusReason: "START_PASSED",
+      });
       expect((await requestsOf(page))[0]).toMatchObject({
         requestId: submitted,
         status: "EXPIRED",
         statusReason: "START_PASSED",
       });
-    });
-
-    await test.step("만료 배치는 희망 시작 시각이 지난 다른 신청 대기 신청을 기간 만료로 닫는다", async () => {
-      const before = await callMockApi(
-        page,
-        "GET",
-        `/api/public/approver-property-links/${APPROVER_TOKEN}/visit-requests`,
-      );
-      expect((before.body as { items: unknown[] }).items).toHaveLength(2);
-      // 시작 시각이 11월 18일인 승인자의 신청 두 건은 그 시각이 지난 뒤 배치가 돌아야 닫힌다.
-      await fixMockClock(page, "2026-11-19T00:00:00+09:00");
-      const after = await callMockApi(
-        page,
-        "GET",
-        `/api/public/approver-property-links/${APPROVER_TOKEN}/visit-requests`,
-      );
-      expect((after.body as { items: unknown[] }).items).toHaveLength(0);
-      const stale = await selectByApi(page, 9001, 1, [9001]);
+      const stale = await selectByApi(page, swept, 1, [swept]);
       expect(stale.status).toBe(409);
       expect(stale.body).toMatchObject({ code: "VISIT_REQUEST_INVALID_STATE" });
     });

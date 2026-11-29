@@ -41,6 +41,8 @@ export type MockRequest = ApproverCompareItem & {
   conditionId?: number;
   /** 이 신청이 가리키는 확정 일정 항목. 변경 신청이 대체할 기존 항목이다. */
   replacesScheduleItemId?: number | null;
+  /** 사무소가 실제로 낸 신청이면 true. 희망 시작 시각이 지났는지 따지는 시각 판정은 이런 신청에만 한다. */
+  timeTracked?: boolean;
 };
 export type MockConfirmed = ApproverConfirmedScheduleResponse["items"][number] & {
   approvalId: number;
@@ -259,7 +261,10 @@ export function setMockConfirmedState(
 /** 희망 시작 시각이 지난 신청 대기 신청을 기간 만료로 닫는다. 만료 배치가 하는 일이다. */
 export function expireStartedApproverRequests(now: number = Date.now()): void {
   const expired = state.requests.filter(
-    (item) => item.status === "PENDING" && Date.parse(item.requestedStartAt) <= now,
+    (item) =>
+      item.timeTracked === true &&
+      item.status === "PENDING" &&
+      Date.parse(item.requestedStartAt) <= now,
   );
   if (expired.length === 0) return;
   const ids = new Set(expired.map((item) => item.requestId));
@@ -621,10 +626,11 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
         return errorResponse(403, "APPROVER_READ_ONLY", "공동 승인자는 읽기만 할 수 있습니다.");
       expireStartedApproverRequests();
       const items = pendingRequests(resolved.info.approvalId).map((item) => {
-        const { approvalId, conditionId, replacesScheduleItemId, ...rest } = item;
+        const { approvalId, conditionId, replacesScheduleItemId, timeTracked, ...rest } = item;
         void approvalId;
         void conditionId;
         void replacesScheduleItemId;
+        void timeTracked;
         return rest;
       });
       return HttpResponse.json({
@@ -675,7 +681,7 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
       if (Number(header) !== target.version) {
         return mockErrors.versionConflict(target.version);
       }
-      if (Date.parse(target.requestedStartAt) <= Date.now()) {
+      if (target.timeTracked === true && Date.parse(target.requestedStartAt) <= Date.now()) {
         state.requests = state.requests.map((item) =>
           item === target ? { ...item, status: "EXPIRED", version: item.version + 1 } : item,
         );

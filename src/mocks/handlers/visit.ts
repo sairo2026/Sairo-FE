@@ -501,10 +501,16 @@ export const visitHandlers = [
           return withGrant;
         }
         const approval = activeApprovalOf(candidate.propertyId);
-        const applicableSlots = approval
-          ? changeSlotProvider(approval.approvalId, found.customerTimeSlots, changeItem.itemId)
-          : [];
-        return { ...withGrant, applicableSlots };
+        // 고객 가능 시간이 있는 조율은 승인자 조건과 다른 확정 방문을 피한 구간을 새로 계산해 돌려준다.
+        if (!approval || found.customerTimeSlots.length === 0) return withGrant;
+        return {
+          ...withGrant,
+          applicableSlots: changeSlotProvider(
+            approval.approvalId,
+            found.customerTimeSlots,
+            changeItem.itemId,
+          ),
+        };
       }),
     });
   }),

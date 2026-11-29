@@ -100,7 +100,10 @@ onContractSigned((detail) => {
     .toISOString()
     .slice(0, 10);
   const inWindow =
-    detail.dealType !== "SALE" && detail.leaseEndDate != null && detail.leaseEndDate <= limit;
+    detail.dealType !== "SALE" &&
+    detail.leaseEndDate !== null &&
+    detail.leaseEndDate !== undefined &&
+    detail.leaseEndDate <= limit;
   addMockContractTasks({
     contractId: detail.contractId,
     propertyId: detail.propertyId,
