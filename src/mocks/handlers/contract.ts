@@ -177,6 +177,28 @@ export function setMockContractState(partial: Partial<ContractMockState>): void 
   state = { ...state, ...partial };
 }
 
+type SignedListener = (detail: ContractDetailResponse) => void;
+const signedListeners: SignedListener[] = [];
+
+/** 체결된 계약이 생기면 만기 90일 전 후속업무 같은 뒤따르는 업무를 맞출 수 있게 알린다. */
+export function onContractSigned(listener: SignedListener): void {
+  signedListeners.push(listener);
+}
+
+function notifySigned(contractId: number): void {
+  const detail = state.contracts.find((item) => item.detail.contractId === contractId)?.detail;
+  if (detail) for (const listener of signedListeners) listener(detail);
+}
+
+/** 후속업무 처리로 미제출 업무가 늘면 계약 상세의 제출하지 않은 후속업무 수도 맞춘다. */
+export function setMockOpenFollowupCount(contractId: number, count: number): void {
+  state.contracts = state.contracts.map((item) =>
+    item.detail.contractId === contractId
+      ? { ...item, detail: { ...item.detail, openFollowupTaskCount: count } }
+      : item,
+  );
+}
+
 function find(id: string | readonly string[] | undefined) {
   return state.contracts.find((item) => String(item.detail.contractId) === String(id));
 }
@@ -524,6 +546,7 @@ export const contractHandlers = [
       );
     }
     const created = createFrom(propertyId, body, "SIGNED");
+    notifySigned(created.detail.contractId);
     return HttpResponse.json(
       {
         contractId: created.detail.contractId,
@@ -608,6 +631,7 @@ export const contractHandlers = [
     }
     const signed = sign(found);
     replace(signed);
+    notifySigned(signed.detail.contractId);
     return HttpResponse.json({
       contractId: signed.detail.contractId,
       contractStatus: "SIGNED",
@@ -890,6 +914,7 @@ export const contractHandlers = [
       ...created,
       detail: { ...created.detail, previousContractId: found.detail.contractId },
     });
+    notifySigned(created.detail.contractId);
     return HttpResponse.json(
       {
         contractId: created.detail.contractId,

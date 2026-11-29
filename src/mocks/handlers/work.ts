@@ -7,6 +7,7 @@ import type {
   TaskListResponse,
 } from "@/lib/api/contracts/work.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -145,6 +146,66 @@ function initialState(): WorkMockState {
 }
 
 let state = initialState();
+
+/** 계약에서 만든 D-90 후속업무를 홈의 후속업무와 만기 임박 계약 수에 반영한다. */
+export function addMockFollowupTask(task: {
+  taskId: number;
+  dueDate: string;
+  contractId: number;
+}): void {
+  state.followupTasks = [...state.followupTasks, { ...task, title: "임대 만기 D-90 후속업무" }];
+  state.leaseExpiringCount += 1;
+}
+
+/** 후속업무를 제출하면 홈의 미제출 후속업무에서 빠진다. */
+export function removeMockFollowupTask(taskId: number): void {
+  state.followupTasks = state.followupTasks.filter((task) => task.taskId !== taskId);
+}
+
+/**
+ * 체결 계약에서 나오는 자동 업무. 잔금 예정일이 있으면 잔금 예정 업무를, 전세·월세의 만기가 오늘부터 90일 안이면
+ * 임대 만기 업무를 계약마다 하나씩 둔다. 이미 있는 업무는 다시 만들지 않는다.
+ */
+export function addMockContractTasks(contract: {
+  contractId: number;
+  propertyId: number;
+  managingMembershipId: number;
+  balanceDueDate: string | null;
+  maturityDate: string | null;
+}): void {
+  const property = getMockPropertyState().properties.find(
+    (item) => item.propertyId === contract.propertyId,
+  );
+  const name = property?.name ?? "";
+  const add = (
+    sourceType: "CONTRACT_BALANCE" | "CONTRACT_MATURITY",
+    prefix: string,
+    due: string,
+  ) => {
+    if (
+      state.tasks.some(
+        (task) => task.sourceType === sourceType && task.sourceId === contract.contractId,
+      )
+    ) {
+      return;
+    }
+    state.tasks = [
+      ...state.tasks,
+      buildMockTask({
+        taskId: state.nextId++,
+        title: `${prefix}${name}`,
+        dueDate: due,
+        sourceType,
+        sourceId: contract.contractId,
+        assigneeMembershipId: contract.managingMembershipId,
+        relatedPropertyId: contract.propertyId,
+        relatedPropertyName: name || null,
+      }),
+    ];
+  };
+  if (contract.balanceDueDate) add("CONTRACT_BALANCE", "잔금 예정 · ", contract.balanceDueDate);
+  if (contract.maturityDate) add("CONTRACT_MATURITY", "임대 만기 · ", contract.maturityDate);
+}
 
 export function resetMockWorkState(): void {
   state = initialState();

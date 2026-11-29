@@ -6,7 +6,8 @@ import type {
   ContractPaymentScheduleListResponse,
 } from "@/lib/api/contracts/contract.schema";
 import { errorResponse, mockErrors } from "../error-responses";
-import { getMockContractState } from "./contract";
+import { getMockContractState, onContractSigned, setMockOpenFollowupCount } from "./contract";
+import { addMockContractTasks, addMockFollowupTask, removeMockFollowupTask } from "./work";
 import type { MockContract } from "./contract";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -87,6 +88,51 @@ export function buildMockSchedule(
     ...partial,
   };
 }
+
+const D90_WINDOW_DAYS = 90;
+
+/**
+ * 체결된 전세·월세의 만기가 오늘부터 90일 이하이면 D-90 후속업무를 만든다.
+ * 이미 있으면 다시 만들지 않는다. 백엔드 ContractSupport.syncFollowups와 같다.
+ */
+onContractSigned((detail) => {
+  const limit = new Date(Date.now() + 9 * 3_600_000 + D90_WINDOW_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const inWindow =
+    detail.dealType !== "SALE" && detail.leaseEndDate != null && detail.leaseEndDate <= limit;
+  addMockContractTasks({
+    contractId: detail.contractId,
+    propertyId: detail.propertyId,
+    managingMembershipId: detail.managingMembershipId,
+    balanceDueDate: detail.balanceDueDate ?? null,
+    maturityDate: inWindow ? (detail.leaseEndDate ?? null) : null,
+  });
+  if (!inWindow || !detail.leaseEndDate) return;
+  const existing = state.followups[detail.contractId] ?? [];
+  if (existing.some((item) => item.taskType === "D90_FOLLOWUP")) return;
+  const task: MockFollowup = {
+    taskId: state.nextId++,
+    taskType: "D90_FOLLOWUP",
+    reportTarget: null,
+    reportBasis: null,
+    targetDate: detail.leaseEndDate,
+    submitted: false,
+    submittedAt: null,
+    officeId: 12,
+    version: 1,
+  };
+  state.followups = { ...state.followups, [detail.contractId]: [...existing, task] };
+  setMockOpenFollowupCount(
+    detail.contractId,
+    state.followups[detail.contractId]?.filter((item) => !item.submitted).length ?? 0,
+  );
+  addMockFollowupTask({
+    taskId: task.taskId,
+    dueDate: detail.leaseEndDate,
+    contractId: detail.contractId,
+  });
+});
 
 function contractOf(id: string | readonly string[] | undefined): MockContract | undefined {
   return getMockContractState().contracts.find(
@@ -578,6 +624,11 @@ export const contractExtraHandlers = [
         ...state.followups,
         [Number(contractId)]: items.map((item) => (item === found ? updated : item)),
       };
+      removeMockFollowupTask(updated.taskId);
+      setMockOpenFollowupCount(
+        Number(contractId),
+        state.followups[Number(contractId)]?.filter((item) => !item.submitted).length ?? 0,
+      );
       return HttpResponse.json({
         taskId: updated.taskId,
         submitted: true,
