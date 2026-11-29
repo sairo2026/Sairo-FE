@@ -10,7 +10,7 @@ export type TextFieldKind = "text" | "number" | "tel" | "password";
 
 export type TextFieldProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
-  "type" | "onChange" | "value" | "defaultValue"
+  "type" | "onChange" | "value" | "defaultValue" | "size"
 > & {
   label: string;
   kind?: TextFieldKind;
