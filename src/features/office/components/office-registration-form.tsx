@@ -336,8 +336,7 @@ export function OfficeRegistrationForm() {
         <div className="flex flex-col gap-2">
           <MutedNote>{REGISTRATION_NOTICE_COPY.intro}</MutedNote>
           <div className="text-caption text-ink-2">
-            <p>{REGISTRATION_NOTICE_COPY.scopeSummary}</p>
-            <details className="mt-2">
+            <details>
               <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                 사무소 인증 안내 자세히 보기
               </summary>
