@@ -150,7 +150,8 @@ function CopyList({ items }: { items: ContractCopy[] }) {
   }
   return (
     <TableScroll label="계약서 사본 목록" className="rounded-card-flat border border-line bg-white">
-      <table className="w-full border-collapse text-left">
+      {/* 열이 좁아져 날짜·종류가 두 줄로 쪼개지지 않도록 최소 폭을 두고 넘치면 가로로 스크롤한다. */}
+      <table className="w-full min-w-[60rem] border-collapse whitespace-nowrap text-left">
         <caption className="sr-only">계약서 사본 목록</caption>
         <thead>
           <tr className="text-caption text-ink-2">
@@ -174,7 +175,9 @@ function CopyList({ items }: { items: ContractCopy[] }) {
               <td className="px-4 py-3">
                 {row.validUntil ? formatSeoulDate(row.validUntil) : "-"}
               </td>
-              <td className="break-all px-4 py-3 font-mono text-caption">{row.contentSha256}</td>
+              <td className="whitespace-normal break-all px-4 py-3 font-mono text-caption">
+                {row.contentSha256}
+              </td>
               <td className="px-4 py-3">
                 {row.subprocessorChangeNotifiedAt
                   ? formatSeoulDateTime(row.subprocessorChangeNotifiedAt)
