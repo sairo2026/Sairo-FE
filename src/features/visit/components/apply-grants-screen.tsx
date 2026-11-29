@@ -98,6 +98,7 @@ function AddGrantModal({
     <Modal
       isOpen
       title="신청 허용 추가"
+      size="form"
       onClose={onClose}
       footer={
         <>
