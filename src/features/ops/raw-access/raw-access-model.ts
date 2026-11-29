@@ -33,7 +33,7 @@ export const RAW_ACCESS_STATUS: OpsStatusMap = {
   APPROVED: { label: "승인", tone: "green" },
   REJECTED: { label: "거절", tone: "red" },
   EXPIRED: { label: "승인 만료", tone: "gray" },
-  INVALIDATED: { label: "승인 무효", tone: "amber" },
+  INVALIDATED: { label: "승인 무효", tone: "red" },
 };
 
 export const APPROVAL_VALID_HOURS = 24;
