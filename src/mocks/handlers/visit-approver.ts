@@ -7,7 +7,9 @@ import type {
 } from "@/lib/api/contracts/visit.schema";
 import type { ApproverCompareItem } from "@/features/visit/api/approver.api";
 import { errorResponse, mockErrors } from "../error-responses";
-import { getMockVisitState } from "./visit";
+import { getMockVisitState, registerApproverLinkHook, registerChangeSlotProvider } from "./visit";
+import { effectiveLimit, openIntervals, sortRules, violatedRules } from "./visit-rules";
+import type { RuleCondition, RuleVisit } from "./visit-rules";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 const NOTICE_VERSION = "2026-11";
@@ -21,7 +23,14 @@ export type MockCondition = Omit<
   ApproverConditionResponse,
   "normalizedRanges" | "normalizationApplied" | "privacyNotice"
 >;
-export type MockRequest = ApproverCompareItem & { approvalId: number; version: number };
+export type MockRequest = ApproverCompareItem & {
+  approvalId: number;
+  version: number;
+  /** 신청 당시 적용 중이던 조건 번호. 선택 때 조건이 바뀌었는지 가린다. */
+  conditionId?: number;
+  /** 이 신청이 가리키는 확정 일정 항목. 변경 신청이 대체할 기존 항목이다. */
+  replacesScheduleItemId?: number | null;
+};
 export type MockConfirmed = ApproverConfirmedScheduleResponse["items"][number] & {
   approvalId: number;
 };
@@ -66,6 +75,14 @@ export function buildMockCondition(
         endsTime: "12:00",
         isException: false,
       },
+      {
+        windowType: "WEEKDAY",
+        weekday: 4,
+        windowDate: null,
+        startsTime: "10:00",
+        endsTime: "12:00",
+        isException: false,
+      },
     ],
     registeredAt: NOW,
     supersededAt: null,
@@ -96,6 +113,7 @@ export function buildMockRequest(
     isPreferredBroker: false,
     applicantTrust: null,
     version: 1,
+    conditionId: 801,
     ...partial,
   };
 }
@@ -147,6 +165,131 @@ let state = initialState();
 
 export function resetMockApproverState(): void {
   state = initialState();
+}
+
+// 사무소가 승인자 링크를 발급하면 그 링크로 승인자 화면을 열 수 있어야 한다.
+registerApproverLinkHook((token, info) => {
+  state.tokens = { ...state.tokens, [token]: info };
+});
+
+// 변경 신청이 고를 수 있는 구간. 고객 가능 시간 안에서 승인자 허용 시간대와 다른 확정 방문을 피한 구간이다.
+registerChangeSlotProvider((approvalId, customerSlots, excludeScheduleItemId) => {
+  const condition = activeCondition(approvalId) as RuleCondition | undefined;
+  if (!condition) return [];
+  const busy = visitsOf(approvalId, excludeScheduleItemId);
+  return customerSlots.flatMap((slot) =>
+    openIntervals(condition, Date.parse(slot.startsAt), Date.parse(slot.endsAt), busy).map(
+      (piece) => ({
+        startsAt: new Date(piece.start).toISOString().replace(".000Z", "+00:00"),
+        endsAt: new Date(piece.end).toISOString().replace(".000Z", "+00:00"),
+      }),
+    ),
+  );
+});
+
+export type SelectionEvent =
+  | { kind: "CONFIRMED"; target: MockRequest; confirmed: MockConfirmed; closed: MockRequest[] }
+  | { kind: "REVALIDATION_FAILED"; target: MockRequest; code: string }
+  | { kind: "EXPIRED"; target: MockRequest };
+
+type SelectionListener = (event: SelectionEvent) => void;
+const listeners: SelectionListener[] = [];
+
+/** 승인자의 선택·만료 결과를 받아 사무소 쪽 신청과 조율에 이어 준다. */
+export function onApproverSelection(listener: SelectionListener): void {
+  listeners.push(listener);
+}
+
+function emit(event: SelectionEvent): void {
+  for (const listener of listeners) listener(event);
+}
+
+/** 사무소가 낸 신청을 승인자의 신청 비교 목록에 올린다. */
+export function addMockApproverRequest(item: MockRequest): void {
+  state.requests = [...state.requests, item];
+}
+
+export function setMockApproverRequestStatus(requestId: number, status: string): void {
+  state.requests = state.requests.map((item) =>
+    item.requestId === requestId ? { ...item, status, version: item.version + 1 } : item,
+  );
+}
+
+export function setMockConfirmedResult(
+  scheduleItemId: number,
+  result: "SCHEDULED" | "COMPLETED" | "NO_SHOW" | "CANCELLED",
+): void {
+  state.confirmed = state.confirmed.map((item) =>
+    item.scheduleItemId === scheduleItemId ? { ...item, result } : item,
+  );
+}
+
+export function setMockConfirmedState(
+  approvalId: number,
+  stateValue: "VALID" | "RESCHEDULE_REQUIRED",
+): void {
+  state.confirmed = state.confirmed.map((item) =>
+    item.approvalId === approvalId && item.result === "SCHEDULED"
+      ? { ...item, state: stateValue }
+      : item,
+  );
+}
+
+/** 희망 시작 시각이 지난 신청 대기 신청을 기간 만료로 닫는다. 만료 배치가 하는 일이다. */
+export function expireStartedApproverRequests(now: number = Date.now()): void {
+  const expired = state.requests.filter(
+    (item) => item.status === "PENDING" && Date.parse(item.requestedStartAt) <= now,
+  );
+  if (expired.length === 0) return;
+  const ids = new Set(expired.map((item) => item.requestId));
+  state.requests = state.requests.map((item) =>
+    ids.has(item.requestId) ? { ...item, status: "EXPIRED", version: item.version + 1 } : item,
+  );
+  for (const item of expired) emit({ kind: "EXPIRED", target: item });
+}
+
+function visitsOf(approvalId: number, excludeScheduleItemId: number | null): RuleVisit[] {
+  return state.confirmed
+    .filter(
+      (item) =>
+        item.approvalId === approvalId &&
+        item.result === "SCHEDULED" &&
+        item.scheduleItemId !== excludeScheduleItemId,
+    )
+    .map((item) => ({
+      id: item.scheduleItemId,
+      start: Date.parse(item.scheduledStartAt),
+      end: Date.parse(item.scheduledEndAt),
+    }));
+}
+
+/** 승인자 조건과 이미 확정된 방문에 비추어 이 구간이 어긋나는 규칙을 돌려준다. */
+export function evaluateApprovalRules(input: {
+  approvalId: number;
+  start: number;
+  end: number;
+  includeMinLead: boolean;
+  excludeScheduleItemId?: number | null;
+  now?: number;
+}): string[] {
+  const condition = activeCondition(input.approvalId) ?? null;
+  const rules = violatedRules({
+    condition: condition as RuleCondition | null,
+    start: input.start,
+    end: input.end,
+    now: input.now ?? Date.now(),
+    confirmedVisits: visitsOf(input.approvalId, input.excludeScheduleItemId ?? null),
+    includeMinLead: input.includeMinLead,
+  });
+  const approval = getMockVisitState().approvals.find(
+    (item) => item.approvalId === input.approvalId,
+  );
+  const unusable =
+    !approval ||
+    Boolean(approval.revokedAt) ||
+    input.start < Date.parse(approval.validFrom) ||
+    input.end > Date.parse(approval.validUntil);
+  return unusable ? sortRules([...rules, "NO_PERMISSION"]) : rules;
 }
 
 export function getMockApproverState(): ApproverMockState {
@@ -316,11 +459,54 @@ function pendingRequests(approvalId: number) {
   );
 }
 
-function overlaps(a: MockRequest, b: MockRequest): boolean {
-  return (
-    Date.parse(a.requestedStartAt) < Date.parse(b.requestedEndAt) &&
-    Date.parse(b.requestedStartAt) < Date.parse(a.requestedEndAt)
+/** 선택한 신청 때문에 시간 마감되는지. 겹치거나 최소 간격보다 가까우면 막는다. */
+function blocks(approvalId: number, chosen: MockRequest, other: MockRequest): boolean {
+  const start = Date.parse(chosen.requestedStartAt);
+  const end = Date.parse(chosen.requestedEndAt);
+  const otherStart = Date.parse(other.requestedStartAt);
+  const otherEnd = Date.parse(other.requestedEndAt);
+  if (start < otherEnd && otherStart < end) return true;
+  const condition = activeCondition(approvalId) as RuleCondition | undefined;
+  const required = condition
+    ? effectiveLimit(condition, kstDateOf(otherStart), "minGapMinutes")
+    : null;
+  if (!required) return false;
+  const gap = otherStart < start ? start - otherEnd : otherStart - end;
+  return gap / 60_000 < required;
+}
+
+function kstDateOf(ms: number): string {
+  return new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** 선택 순간의 재검증. 신청 뒤 조건이 바뀌었거나 출입승인이 없어졌으면 실패한다. */
+function revalidate(target: MockRequest): { code: string; detail: string } | null {
+  if (state.revalidationFailure) return state.revalidationFailure;
+  const replaced = target.replacesScheduleItemId ?? null;
+  const violated = evaluateApprovalRules({
+    approvalId: target.approvalId,
+    start: Date.parse(target.requestedStartAt),
+    end: Date.parse(target.requestedEndAt),
+    includeMinLead: false,
+    excludeScheduleItemId: replaced,
+  });
+  if (violated.length === 0) return null;
+  const active = activeCondition(target.approvalId);
+  const conditionChanged =
+    active !== undefined && active.conditionId !== (target.conditionId ?? 801);
+  const conditionRuleHit = violated.some((rule) =>
+    [
+      "CONDITION_EXPIRED",
+      "WINDOW_MISMATCH",
+      "MAX_VISITS_PER_DAY",
+      "MIN_GAP",
+      "SINGLE_VISIT_MAX",
+    ].includes(rule),
   );
+  return {
+    code: conditionChanged && conditionRuleHit ? "CONDITION_CHANGED" : (violated[0] ?? "UNKNOWN"),
+    detail: `위반한 규칙: ${violated.join(", ")}`,
+  };
 }
 
 function approverHandlers(prefix: string, resolver: ApproverResolver) {
@@ -366,9 +552,12 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
       if (resolved.kind === "error") return resolved.response;
       if (resolved.info.role === "CO_APPROVER")
         return errorResponse(403, "APPROVER_READ_ONLY", "공동 승인자는 읽기만 할 수 있습니다.");
+      expireStartedApproverRequests();
       const items = pendingRequests(resolved.info.approvalId).map((item) => {
-        const { approvalId, ...rest } = item;
+        const { approvalId, conditionId, replacesScheduleItemId, ...rest } = item;
         void approvalId;
+        void conditionId;
+        void replacesScheduleItemId;
         return rest;
       });
       return HttpResponse.json({
@@ -418,14 +607,26 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
       if (target.status !== "PENDING") {
         return errorResponse(409, "VISIT_REQUEST_INVALID_STATE", "처리할 수 없는 신청입니다.");
       }
+      if (Date.parse(target.requestedStartAt) <= Date.now()) {
+        state.requests = state.requests.map((item) =>
+          item === target ? { ...item, status: "EXPIRED", version: item.version + 1 } : item,
+        );
+        emit({ kind: "EXPIRED", target });
+        return errorResponse(
+          409,
+          "VISIT_REQUEST_INVALID_STATE",
+          "이미 처리되었거나 희망 시작 시각이 지난 신청입니다.",
+        );
+      }
       const selectionId = state.nextId++;
-      if (state.revalidationFailure) {
-        const failure = state.revalidationFailure;
+      const failure = revalidate(target);
+      if (failure) {
         state.requests = state.requests.map((item) =>
           item === target
             ? { ...item, status: "REVALIDATION_FAILED", version: item.version + 1 }
             : item,
         );
+        emit({ kind: "REVALIDATION_FAILED", target, code: failure.code });
         return HttpResponse.json({
           selectionId,
           requestId: target.requestId,
@@ -440,28 +641,29 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
         });
       }
       const closed = pendingRequests(resolved.info.approvalId).filter(
-        (item) => item !== target && overlaps(item, target),
+        (item) => item !== target && blocks(resolved.info.approvalId, target, item),
       );
       state.requests = state.requests.map((item) => {
         if (item === target) return { ...item, status: "CONFIRMED", version: item.version + 1 };
-        if (closed.includes(item)) return { ...item, status: "TIME_CLOSED" };
+        if (closed.includes(item)) {
+          return { ...item, status: "TIME_CLOSED", version: item.version + 1 };
+        }
         return item;
       });
-      state.confirmed = [
-        ...state.confirmed,
-        {
-          approvalId: target.approvalId,
-          scheduleItemId: state.nextId++,
-          scheduledStartAt: target.requestedStartAt,
-          scheduledEndAt: target.requestedEndAt,
-          result: "SCHEDULED",
-          state: "VALID",
-          confirmedRequestId: target.requestId,
-          applicantOfficeName: target.applicantOfficeName,
-          applicantBrokerName: target.applicantBrokerName,
-          applicantRelation: target.applicantRelation,
-        },
-      ];
+      const confirmed: MockConfirmed = {
+        approvalId: target.approvalId,
+        scheduleItemId: state.nextId++,
+        scheduledStartAt: target.requestedStartAt,
+        scheduledEndAt: target.requestedEndAt,
+        result: "SCHEDULED",
+        state: "VALID",
+        confirmedRequestId: target.requestId,
+        applicantOfficeName: target.applicantOfficeName,
+        applicantBrokerName: target.applicantBrokerName,
+        applicantRelation: target.applicantRelation,
+      };
+      state.confirmed = [...state.confirmed, confirmed];
+      emit({ kind: "CONFIRMED", target, confirmed, closed });
       return HttpResponse.json({
         selectionId,
         requestId: target.requestId,

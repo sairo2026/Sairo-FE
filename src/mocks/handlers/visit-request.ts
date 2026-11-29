@@ -8,8 +8,26 @@ import type {
 } from "@/lib/api/contracts/visit.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockPropertyState } from "./property";
-import { getMockVisitState, setMockVisitState } from "./visit";
-import type { MockCoordination } from "./visit";
+import {
+  activeApprovalOf,
+  getMockVisitState,
+  registerGrantStateProvider,
+  registerReceivedGrantProvider,
+  setMockVisitState,
+} from "./visit";
+import type { MockCoordination, MockGrant } from "./visit";
+import {
+  addMockApproverRequest,
+  evaluateApprovalRules,
+  expireStartedApproverRequests,
+  getMockApproverState,
+  onApproverSelection,
+  setMockApproverRequestStatus,
+  setMockConfirmedResult,
+  setMockConfirmedState,
+} from "./visit-approver";
+import type { SelectionEvent } from "./visit-approver";
+import { sortRules } from "./visit-rules";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 const ACTIVE = ["PENDING", "SELECTED"];
@@ -195,15 +213,40 @@ function validateBody(body: SubmitBody) {
 
 type Candidate = MockCoordination["candidateProperties"][number];
 
-function submissionFailure(body: SubmitBody, candidate: Candidate) {
-  if (candidate.crossOffice && candidate.grantState !== "ACTIVE") {
+function grantStateOf(grantId: number): "ACTIVE" | "EXPIRED" | "REVOKED" | null {
+  return state.grants.find((item) => item.grantId === grantId)?.state ?? null;
+}
+
+registerGrantStateProvider(grantStateOf);
+
+/** 신청이 걸릴 출입승인. 허용받은 매물은 허용이 가리키는 출입승인을 쓴다. */
+function approvalIdFor(candidate: Candidate): number | null {
+  if (candidate.crossOffice && candidate.grantId !== null && candidate.grantId !== undefined) {
+    return state.grants.find((item) => item.grantId === candidate.grantId)?.approvalId ?? null;
+  }
+  return activeApprovalOf(candidate.propertyId)?.approvalId ?? null;
+}
+
+function submissionFailure(
+  body: SubmitBody,
+  candidate: Candidate,
+  replacesScheduleItemId: number | null = null,
+  customerSlots: Array<{ startsAt: string; endsAt: string }> | null = null,
+) {
+  const liveGrantState =
+    candidate.grantId === null || candidate.grantId === undefined
+      ? candidate.grantState
+      : (grantStateOf(candidate.grantId) ?? candidate.grantState);
+  if (candidate.crossOffice && liveGrantState !== "ACTIVE") {
     return errorResponse(403, "APPLY_GRANT_INACTIVE", "신청 허용이 회수되었거나 만료되었습니다.");
   }
   const fieldErrors = validateBody(body);
   if (fieldErrors.length > 0) return mockErrors.validation(fieldErrors);
   const duplicate = state.requests.some(
     (item) =>
-      item.candidatePropertyId === candidate.candidatePropertyId && ACTIVE.includes(item.status),
+      item.candidatePropertyId === candidate.candidatePropertyId &&
+      ACTIVE.includes(item.status) &&
+      item.requestKind === (replacesScheduleItemId === null ? "NEW" : "CHANGE"),
   );
   if (duplicate) {
     return errorResponse(
@@ -227,12 +270,25 @@ function submissionFailure(body: SubmitBody, candidate: Candidate) {
   }
   const start = Date.parse(body.requestedStartAt);
   const end = Date.parse(body.requestedEndAt);
-  const inside = candidate.applicableSlots.some(
+  const approvalId = approvalIdFor(candidate);
+  const rules =
+    approvalId === null
+      ? []
+      : evaluateApprovalRules({
+          approvalId,
+          start,
+          end,
+          includeMinLead: true,
+          excludeScheduleItemId: replacesScheduleItemId,
+        });
+  // 새 신청은 일정 구성이 계산한 구간 안이어야 하고, 변경 신청은 고객이 가능하다고 한 시간 안이면 된다.
+  const inside = (customerSlots ?? candidate.applicableSlots).some(
     (slot) => Date.parse(slot.startsAt) <= start && end <= Date.parse(slot.endsAt),
   );
-  if (!inside) {
-    return errorResponse(422, "APPROVER_CONDITION_VIOLATED", "신청 구간이 맞지 않습니다.", {
-      violatedRules: ["WINDOW_MISMATCH"],
+  const violated = inside ? rules : sortRules([...rules, "CUSTOMER_TIME_MISMATCH"]);
+  if (violated.length > 0) {
+    return errorResponse(422, "APPROVER_CONDITION_VIOLATED", "승인자 조건에 맞지 않습니다.", {
+      violatedRules: violated,
     });
   }
   return null;
@@ -246,12 +302,12 @@ function createRequest(
   replacesScheduleItemId: number | null,
 ): MockOfficeRequest {
   const visit = getMockVisitState();
-  const approval =
-    visit.approvals.find((item) => item.propertyId === candidate.propertyId && !item.revokedAt) ??
-    null;
+  const approvalId = approvalIdFor(candidate) ?? 7001;
   const created = buildMockOfficeRequest({
     requestId: state.nextId++,
-    approvalId: approval?.approvalId ?? 7001,
+    approvalId,
+    applicantOfficeId: visit.actingOfficeId,
+    applicantMembershipId: visit.callerMembershipId,
     propertyId: candidate.propertyId,
     propertyOfficeId: candidate.ownerOfficeId,
     crossOffice: candidate.crossOffice,
@@ -267,7 +323,47 @@ function createRequest(
     requestNote: body.requestNote ?? null,
   });
   state.requests = [created, ...state.requests];
+  const visitState = getMockVisitState();
+  const applicantName = officeNameOf(visitState.actingOfficeId);
+  const brokerName =
+    visitState.actingOfficeId === 12
+      ? (visitState.members.find((member) => member.membershipId === created.applicantMembershipId)
+          ?.name ?? "담당자")
+      : "박중개";
+  addMockApproverRequest({
+    requestId: created.requestId,
+    approvalId: created.approvalId,
+    requestKind: kind,
+    status: "PENDING",
+    applicantOfficeName: applicantName,
+    applicantBrokerName: brokerName,
+    applicantRelation: candidate.crossOffice ? "GRANTED_OFFICE" : "OWNER_OFFICE",
+    requestedStartAt: created.requestedStartAt,
+    requestedEndAt: created.requestedEndAt,
+    expectedDurationMinutes: created.expectedDurationMinutes,
+    partySize: created.partySize ?? null,
+    requestNote: created.requestNote ?? null,
+    submittedAt: created.submittedAt,
+    applicantHistory: { previousCompletedVisitCount: 0, previousCancelledVisitCount: 0 },
+    isPreferredBroker: false,
+    applicantTrust: null,
+    version: created.version,
+    conditionId: getMockApproverState().conditions.find(
+      (item) => item.approvalId === created.approvalId && item.status === "ACTIVE",
+    )?.conditionId,
+    replacesScheduleItemId,
+  });
   return created;
+}
+
+const OFFICE_NAMES: Record<number, string> = {
+  12: "사이로공인중개사",
+  31: "정릉부동산",
+  5: "땡땡사무소",
+};
+
+function officeNameOf(officeId: number): string {
+  return OFFICE_NAMES[officeId] ?? `사무소 ${officeId}`;
 }
 
 function pageOf<T>(items: T[], url: URL) {
@@ -319,6 +415,7 @@ export const visitRequestHandlers = [
       (item) => String(item.coordinationId) === params.id,
     );
     if (!coordination) return mockErrors.notFound();
+    expireStartedApproverRequests();
     const items = state.requests
       .filter((item) => item.coordinationId === coordination.coordinationId)
       .map((item) => ({
@@ -386,6 +483,7 @@ export const visitRequestHandlers = [
       version: found.version + 1,
     };
     state.requests = state.requests.map((item) => (item === found ? next : item));
+    setMockApproverRequestStatus(found.requestId, "WITHDRAWN");
     recomputeStatus(found.coordinationId);
     return HttpResponse.json(next);
   }),
@@ -412,7 +510,7 @@ export const visitRequestHandlers = [
         "예정 상태의 확정 방문만 변경할 수 있습니다.",
       );
     }
-    const failure = submissionFailure(body, candidate);
+    const failure = submissionFailure(body, candidate, item.itemId, coordination.customerTimeSlots);
     if (failure) return failure;
     const created = createRequest(coordination, candidate, body, "CHANGE", item.itemId);
     pushNotice(created.requestId, "REAPPROVAL_REQUESTED");
@@ -538,7 +636,11 @@ export const visitRequestHandlers = [
         openRequestCount: 0,
       };
       state.grants = state.grants.map((item) => (item === grant ? next : item));
-      for (const id of closedIds) pushNotice(id, "GRANT_REVOKED");
+      for (const id of closedIds) {
+        setMockApproverRequestStatus(id, "EXPIRED");
+        pushNotice(id, "GRANT_REVOKED");
+      }
+      for (const id of new Set(closed.map((item) => item.coordinationId))) recomputeStatus(id);
       return HttpResponse.json({
         grant: next,
         closedRequestIds: closedIds,
@@ -566,3 +668,266 @@ export const visitRequestHandlers = [
     return HttpResponse.json(pageOf(state.crossSchedules, new URL(request.url)));
   }),
 ];
+
+// 허용한 사무소의 허용 목록을 허용받은 사무소가 받은 허용 목록으로 이어 준다.
+registerReceivedGrantProvider(() =>
+  state.grants
+    .filter(
+      (grant) =>
+        grant.state === "ACTIVE" && grant.granteeOfficeId === getMockVisitState().actingOfficeId,
+    )
+    .flatMap((grant): MockGrant[] => {
+      const property = getMockPropertyState().properties.find(
+        (item) => item.propertyId === grant.propertyId,
+      );
+      const approval = getMockVisitState().approvals.find(
+        (item) => item.approvalId === grant.approvalId,
+      );
+      if (!property || !approval) return [];
+      const condition = getMockApproverState().conditions.find(
+        (item) => item.approvalId === grant.approvalId && item.status === "ACTIVE",
+      );
+      return [
+        {
+          grantId: grant.grantId,
+          approvalId: grant.approvalId,
+          propertyId: grant.propertyId,
+          ownerOfficeId: grant.ownerOfficeId,
+          ownerOfficeName: officeNameOf(grant.ownerOfficeId),
+          scope: grant.scope,
+          granteeMembershipId: grant.granteeMembershipId ?? null,
+          propertyName: property.name,
+          propertyAddress: property.address ?? "",
+          categoryName: property.categoryName,
+          dealTypes: property.offers.map((offer) => offer.dealType),
+          approvalValidUntil: approval.validUntil,
+          grantExpiresAt: grant.expiresAt ?? null,
+          conditionRegistered: condition !== undefined,
+          conditionAppliesUntil: condition?.appliesUntil ?? null,
+        },
+      ];
+    }),
+);
+
+type ScheduleItem = NonNullable<MockCoordination["scheduleItems"]>[number];
+
+function setOfficeRequest(requestId: number, changes: Partial<MockOfficeRequest>) {
+  state.requests = state.requests.map((item) =>
+    item.requestId === requestId
+      ? { ...item, ...changes, updatedAt: NOW, version: item.version + 1 }
+      : item,
+  );
+}
+
+/**
+ * 조율 건의 집계 상태를 다시 계산한다. 백엔드 ScheduleOutcomeService.settle과 같다.
+ * 예정 방문이 남지 않으면 방문 완료 또는 방문 미완료가 되고, 재조율 필요 상태에서 영향 방문이 모두 해소되면 확정 완료로 돌아간다.
+ */
+export function settleCoordination(coordinationId: number): void {
+  const coordination = getMockVisitState().coordinations.find(
+    (item) => item.coordinationId === coordinationId,
+  );
+  if (!coordination) return;
+  const items = coordination.scheduleItems ?? [];
+  if (items.length === 0) return;
+  const status = coordination.status;
+  const concluded = status === "VISIT_COMPLETED" || status === "VISIT_INCOMPLETE";
+  if (status !== "CONFIRMED" && status !== "RESCHEDULE_REQUIRED" && !concluded) return;
+  const scheduled = items.filter((item) => item.result === "SCHEDULED");
+  if (scheduled.length === 0) {
+    const next = items.some((item) => item.result === "COMPLETED")
+      ? "VISIT_COMPLETED"
+      : "VISIT_INCOMPLETE";
+    if (next !== status) updateCoordination(coordinationId, { status: next });
+    return;
+  }
+  if (
+    status === "RESCHEDULE_REQUIRED" &&
+    !scheduled.some((item) => item.state === "RESCHEDULE_REQUIRED")
+  ) {
+    updateCoordination(coordinationId, { status: "CONFIRMED", rescheduleAlert: null });
+  }
+}
+
+function freedSlotNotices(propertyId: number, startMs: number, endMs: number, except: number) {
+  for (const closed of state.requests) {
+    if (
+      closed.status === "TIME_CLOSED" &&
+      closed.propertyId === propertyId &&
+      closed.requestId !== except &&
+      Date.parse(closed.requestedStartAt) < endMs &&
+      startMs < Date.parse(closed.requestedEndAt)
+    ) {
+      pushNotice(closed.requestId, "SLOT_REOPENED");
+    }
+  }
+}
+
+/**
+ * 확정된 방문 한 건을 취소한다. 연결된 확정 신청은 취소 사유 코드와 함께 취소로 닫히고,
+ * 그 시간 때문에 시간 마감됐던 신청에는 빈자리 재개방 알림만 간다. 시간 마감 신청이 자동으로 살아나지는 않는다.
+ */
+export function cancelConfirmedItem(
+  coordinationId: number,
+  itemId: number,
+  reasonCode: string,
+  replacement: { start: number; end: number } | null = null,
+): void {
+  const coordination = getMockVisitState().coordinations.find(
+    (item) => item.coordinationId === coordinationId,
+  );
+  const item = coordination?.scheduleItems?.find((entry) => entry.itemId === itemId);
+  if (!coordination || !item) return;
+  const link = getMockVisitState().itemLinks[itemId];
+  setMockConfirmedResult(itemId, "CANCELLED");
+  if (!link?.requestId) return;
+  const request = state.requests.find((entry) => entry.requestId === link.requestId);
+  if (!request || request.status !== "CONFIRMED") return;
+  setOfficeRequest(request.requestId, {
+    status: "CANCELLED",
+    statusReason: reasonCode,
+    closedAt: NOW,
+  });
+  setMockApproverRequestStatus(request.requestId, "CANCELLED");
+  recomputeStatus(coordinationId);
+  if (!item.scheduledStartAt || !item.scheduledEndAt) return;
+  const itemStart = Date.parse(item.scheduledStartAt);
+  const itemEnd = Date.parse(item.scheduledEndAt);
+  const freed =
+    !replacement || replacement.end <= itemStart || itemEnd <= replacement.start
+      ? [{ start: itemStart, end: itemEnd }]
+      : [
+          ...(itemStart < replacement.start ? [{ start: itemStart, end: replacement.start }] : []),
+          ...(replacement.end < itemEnd ? [{ start: replacement.end, end: itemEnd }] : []),
+        ];
+  for (const slot of freed) {
+    freedSlotNotices(request.propertyId, slot.start, slot.end, request.requestId);
+  }
+}
+
+function confirmOnOffice(event: Extract<SelectionEvent, { kind: "CONFIRMED" }>): void {
+  const found = state.requests.find((item) => item.requestId === event.target.requestId);
+  if (!found) return;
+  setOfficeRequest(found.requestId, { status: "CONFIRMED" });
+  pushNotice(found.requestId, "SELECTED");
+  pushNotice(found.requestId, "CONFIRMED");
+  const visit = getMockVisitState();
+  const coordination = visit.coordinations.find(
+    (item) => item.coordinationId === found.coordinationId,
+  );
+  if (!coordination) return;
+  const newItem: ScheduleItem = {
+    itemId: event.confirmed.scheduleItemId,
+    candidatePropertyId: found.candidatePropertyId,
+    scheduledStartAt: found.requestedStartAt,
+    scheduledEndAt: found.requestedEndAt,
+    result: "SCHEDULED",
+    resultRecordedAt: null,
+    correctionCount: 0,
+    state: "VALID",
+  };
+  setMockVisitState({
+    itemLinks: {
+      ...visit.itemLinks,
+      [newItem.itemId]: { approvalId: found.approvalId, requestId: found.requestId },
+    },
+  });
+  const change = found.requestKind === "CHANGE" && found.replacesScheduleItemId !== null;
+  const replaced = change
+    ? (coordination.scheduleItems ?? []).find(
+        (item) => item.itemId === found.replacesScheduleItemId,
+      )
+    : undefined;
+  if (replaced) {
+    cancelConfirmedItem(coordination.coordinationId, replaced.itemId, "CHANGE_REPLACED", {
+      start: Date.parse(found.requestedStartAt),
+      end: Date.parse(found.requestedEndAt),
+    });
+  }
+  const items = [
+    ...(coordination.scheduleItems ?? []).map((item) =>
+      replaced && item.itemId === replaced.itemId
+        ? { ...item, result: "CANCELLED" as const, resultRecordedAt: NOW }
+        : item,
+    ),
+    newItem,
+  ];
+  updateCoordination(coordination.coordinationId, { scheduleItems: items });
+  // 시간이 겹쳐 마감된 다른 신청은 사무소 쪽에서도 시간 마감이 된다.
+  const touched = new Set<number>();
+  for (const closed of event.closed) {
+    const twin = state.requests.find((item) => item.requestId === closed.requestId);
+    if (!twin) continue;
+    setOfficeRequest(twin.requestId, { status: "TIME_CLOSED", closedAt: NOW });
+    pushNotice(twin.requestId, "TIME_CLOSED");
+    touched.add(twin.coordinationId);
+  }
+  if (change) {
+    settleCoordination(coordination.coordinationId);
+  } else {
+    const fresh = getMockVisitState().coordinations.find(
+      (item) => item.coordinationId === coordination.coordinationId,
+    );
+    const confirmedCandidates = new Set(
+      (fresh?.scheduleItems ?? [])
+        .filter((item) => item.result === "SCHEDULED")
+        .map((item) => item.candidatePropertyId),
+    );
+    const allConfirmed = (fresh?.candidateProperties ?? []).every((candidate) =>
+      confirmedCandidates.has(candidate.candidatePropertyId),
+    );
+    if (allConfirmed) {
+      updateCoordination(coordination.coordinationId, {
+        status: "CONFIRMED",
+        confirmedScheduleVersion: (fresh?.confirmedScheduleVersion ?? 0) + 1,
+      });
+    } else {
+      recomputeStatus(coordination.coordinationId);
+    }
+  }
+  for (const id of touched) recomputeStatus(id);
+}
+
+onApproverSelection((event) => {
+  if (event.kind === "CONFIRMED") {
+    confirmOnOffice(event);
+    return;
+  }
+  const found = state.requests.find((item) => item.requestId === event.target.requestId);
+  if (!found) return;
+  if (event.kind === "REVALIDATION_FAILED") {
+    setOfficeRequest(found.requestId, {
+      status: "REVALIDATION_FAILED",
+      statusReason: event.code,
+      closedAt: NOW,
+    });
+    pushNotice(found.requestId, "SELECTED");
+    pushNotice(found.requestId, "REVALIDATION_FAILED");
+  } else {
+    setOfficeRequest(found.requestId, {
+      status: "EXPIRED",
+      statusReason: "START_PASSED",
+      closedAt: NOW,
+    });
+  }
+  recomputeStatus(found.coordinationId);
+});
+
+/** 출입승인이 철회되면 그 출입승인으로 확정된 방문이 영향을 받아 재조율이 필요해진다. */
+export function markItemsAffectedByApproval(approvalId: number): void {
+  const visit = getMockVisitState();
+  for (const coordination of visit.coordinations) {
+    const items = coordination.scheduleItems ?? [];
+    const hit = items.filter(
+      (item) =>
+        item.result === "SCHEDULED" && visit.itemLinks[item.itemId]?.approvalId === approvalId,
+    );
+    if (hit.length === 0) continue;
+    updateCoordination(coordination.coordinationId, {
+      scheduleItems: items.map((item) =>
+        hit.includes(item) ? { ...item, state: "RESCHEDULE_REQUIRED" as const } : item,
+      ),
+    });
+  }
+  setMockConfirmedState(approvalId, "RESCHEDULE_REQUIRED");
+}

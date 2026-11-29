@@ -9,6 +9,12 @@ import type {
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockVisitState, setMockVisitState } from "./visit";
 import type { MockCoordination } from "./visit";
+import { setMockConfirmedResult } from "./visit-approver";
+import {
+  cancelConfirmedItem,
+  markItemsAffectedByApproval,
+  settleCoordination,
+} from "./visit-request";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -160,6 +166,44 @@ function denyDeputy() {
   return getMockVisitState().callerRole === "DEPUTY" ? mockErrors.forbidden() : null;
 }
 
+/** 사무소가 발급한 고객 링크의 토큰이면 그 조율을 돌려준다. */
+function issuedCoordination(token: string | readonly string[] | undefined) {
+  const visit = getMockVisitState();
+  const coordinationId = visit.customerTokens[String(token)];
+  return coordinationId === undefined
+    ? undefined
+    : visit.coordinations.find((entry) => entry.coordinationId === coordinationId);
+}
+
+/** 고객이 낸 가능 시간을 조율에 반영한다. 시간을 모으던 조율은 일정을 구성할 수 있는 상태가 된다. */
+function submitIssuedTimes(coordination: MockCoordination, raw: unknown) {
+  const body = raw as {
+    timeSlots: Array<{ startsAt: string; endsAt: string }>;
+    acknowledgedNoticeVersion: string;
+  };
+  if (body.acknowledgedNoticeVersion !== state.customerLink.privacyNotice.noticeVersion) {
+    return errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.");
+  }
+  const responseVersion = (coordination.customerLink?.responseVersion ?? 0) + 1;
+  const status =
+    coordination.status === "TIME_COLLECTING" && body.timeSlots.length > 0
+      ? "COORDINATABLE"
+      : coordination.status;
+  bump(coordination, {
+    customerTimeSlots: body.timeSlots,
+    customerRespondedAt: body.timeSlots.length > 0 ? NOW : null,
+    status,
+    customerLink: coordination.customerLink
+      ? { ...coordination.customerLink, responseVersion }
+      : coordination.customerLink,
+  });
+  return HttpResponse.json({
+    coordinationId: coordination.coordinationId,
+    responseVersion,
+    submittedAt: NOW,
+  });
+}
+
 export const visitFollowHandlers = [
   http.patch("/api/visit-schedule-items/:itemId/result", async ({ params, request }) => {
     const found = locate(params.itemId);
@@ -181,7 +225,10 @@ export const visitFollowHandlers = [
     if (body.result === "COMPLETED" && !body.actualVisitedAt) {
       fieldErrors.push({ field: "actualVisitedAt", message: "실제 방문 시각이 필요합니다." });
     }
-    if (body.actualVisitedAt && Date.parse(body.actualVisitedAt) > Date.parse(NOW)) {
+    if (
+      body.actualVisitedAt &&
+      Date.parse(body.actualVisitedAt) > Math.max(Date.parse(NOW), Date.now())
+    ) {
       fieldErrors.push({ field: "actualVisitedAt", message: "미래 시각은 입력할 수 없습니다." });
     }
     if (isCorrection && (body.correctionReason ?? "").trim() === "") {
@@ -199,7 +246,17 @@ export const visitFollowHandlers = [
         : entry,
     );
     const status = settledStatus(nextItems, coordination.status);
+    if (body.result === "CANCELLED") {
+      cancelConfirmedItem(
+        coordination.coordinationId,
+        item.itemId,
+        body.cancelReasonCode ?? "USER_CANCEL",
+      );
+    } else {
+      setMockConfirmedResult(item.itemId, body.result);
+    }
     bump(coordination, { scheduleItems: nextItems, status });
+    settleCoordination(coordination.coordinationId);
     const history = state.histories[item.itemId] ?? [];
     state.histories = {
       ...state.histories,
@@ -226,7 +283,7 @@ export const visitFollowHandlers = [
       resultRecordedAt: NOW,
       reviewWindowEndsAt: body.result === "COMPLETED" ? "2026-11-24T09:00:00+09:00" : null,
       correctionCount: isCorrection ? item.correctionCount + 1 : item.correctionCount,
-      coordinationStatus: status,
+      coordinationStatus: findCoordination(params.id)?.status ?? status,
       affectedItems: [],
       updatedAt: NOW,
     });
@@ -337,7 +394,8 @@ export const visitFollowHandlers = [
           : entry,
       ),
     });
-    const next = bump(coordination, {
+    markItemsAffectedByApproval(body.approvalId);
+    const next = bump(findCoordination(params.id) ?? coordination, {
       status: "RESCHEDULE_REQUIRED",
       rescheduleAlert: {
         triggerType: "ACCESS_REVOKED",
@@ -653,6 +711,21 @@ export const visitFollowHandlers = [
   ),
 
   http.get("/api/public/customer-visit-links/:token", ({ params }) => {
+    const issued = issuedCoordination(params.token);
+    if (issued) {
+      return HttpResponse.json({
+        ...state.customerLink,
+        candidateWindow: { startDate: issued.periodStartDate, endDate: issued.periodEndDate },
+        candidateProperties: issued.candidateProperties.map((entry) => ({
+          candidatePropertyId: entry.candidatePropertyId,
+          displayName: entry.propertyName,
+          district: "성북구",
+        })),
+        coordinationStatus: issued.status,
+        responseVersion: issued.customerLink?.responseVersion ?? 0,
+        submittedTimeSlots: issued.customerTimeSlots,
+      });
+    }
     if (params.token === MOCK_CUSTOMER_EXPIRED_TOKEN) {
       return errorResponse(404, "PUBLIC_LINK_EXPIRED", "링크가 만료되었습니다.");
     }
@@ -693,6 +766,8 @@ export const visitFollowHandlers = [
   http.post(
     "/api/public/customer-visit-links/:token/available-times",
     async ({ params, request }) => {
+      const issued = issuedCoordination(params.token);
+      if (issued) return submitIssuedTimes(issued, await request.json());
       if (params.token !== MOCK_CUSTOMER_TOKEN) {
         return errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "링크를 찾을 수 없습니다.");
       }

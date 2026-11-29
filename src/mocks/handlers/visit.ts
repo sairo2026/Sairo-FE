@@ -37,6 +37,12 @@ export type VisitMockState = {
   conflicts: ScheduleConflictCheckResponse["conflicts"];
   nextId: number;
   legacyListCustomerFilter: boolean;
+  /** 확정 일정 항목이 어느 출입승인과 신청에서 나왔는지. 승인자 쪽과 이어 주는 연결표다. */
+  itemLinks: Record<number, { approvalId: number; requestId: number | null }>;
+  /** 사무소가 발급한 고객 링크 토큰이 가리키는 조율. */
+  customerTokens: Record<string, number>;
+  /** 지금 화면을 쓰는 사무소. 허용한 사무소와 허용받은 사무소를 번갈아 시험할 때만 바뀐다. */
+  actingOfficeId: number;
 };
 
 export function buildMockCoordination(
@@ -156,10 +162,74 @@ function initialState(): VisitMockState {
     conflicts: [],
     nextId: 8100,
     legacyListCustomerFilter: false,
+    itemLinks: {},
+    customerTokens: {},
+    actingOfficeId: 12,
   };
 }
 
 let state = initialState();
+
+export type ApproverLinkInfo = { approvalId: number; role: "PRIMARY" | "CO_APPROVER" };
+type LinkHook = (token: string, info: ApproverLinkInfo) => void;
+let linkHook: LinkHook | null = null;
+
+/** 승인자 링크가 발급되면 승인자 화면이 그 링크를 알아보게 한다. */
+export function registerApproverLinkHook(hook: LinkHook): void {
+  linkHook = hook;
+}
+
+type SlotEvaluator = (approvalId: number, startAt: string, endAt: string) => string[];
+let slotEvaluator: SlotEvaluator | null = null;
+
+/** 일정 구성이 계산한 시작 구간이 승인자 조건에 맞는지 가리는 판정을 등록한다. */
+export function registerSlotEvaluator(evaluator: SlotEvaluator): void {
+  slotEvaluator = evaluator;
+}
+
+type GrantProvider = () => MockGrant[];
+let grantProvider: GrantProvider = () => [];
+
+/** 다른 사무소가 허용해 준 매물 목록. 허용한 쪽 저장소에서 가져온다. */
+export function registerReceivedGrantProvider(provider: GrantProvider): void {
+  grantProvider = provider;
+}
+
+type Slot = { startsAt: string; endsAt: string };
+type ChangeSlotProvider = (
+  approvalId: number,
+  customerSlots: Slot[],
+  excludeScheduleItemId: number,
+) => Slot[];
+let changeSlotProvider: ChangeSlotProvider = () => [];
+
+/** 확정된 방문을 바꿀 때 고를 수 있는 구간을 계산하는 판정을 등록한다. */
+export function registerChangeSlotProvider(provider: ChangeSlotProvider): void {
+  changeSlotProvider = provider;
+}
+
+type GrantStateProvider = (grantId: number) => "ACTIVE" | "EXPIRED" | "REVOKED" | null;
+let grantStateProvider: GrantStateProvider = () => null;
+
+/** 허용이 회수되거나 만료되면 후보 매물의 허용 상태도 따라 바뀌어야 한다. */
+export function registerGrantStateProvider(provider: GrantStateProvider): void {
+  grantStateProvider = provider;
+}
+
+function receivedGrants(): MockGrant[] {
+  const derived = grantProvider();
+  const explicit = state.receivedGrants.filter(
+    (item) => !derived.some((entry) => entry.grantId === item.grantId),
+  );
+  return [...explicit, ...derived];
+}
+
+/** 매물에 걸린 출입승인 가운데 지금 쓸 수 있는 대표 승인자 출입승인. */
+export function activeApprovalOf(propertyId: number): MockApproval | undefined {
+  return state.approvals.find(
+    (item) => item.propertyId === propertyId && item.approvalRole === "PRIMARY" && !item.revokedAt,
+  );
+}
 
 export function resetMockVisitState(): void {
   state = initialState();
@@ -227,10 +297,11 @@ type Resolved = { propertyName: string; propertyAddress: string; grant: MockGran
 
 function resolveProperty(propertyId: number): Resolved | undefined {
   const own = getMockPropertyState().properties.find(
-    (item) => item.propertyId === propertyId && !item.deletedAt,
+    (item) =>
+      item.propertyId === propertyId && !item.deletedAt && item.officeId === state.actingOfficeId,
   );
   if (own) return { propertyName: own.name, propertyAddress: own.address ?? "", grant: null };
-  const grant = state.receivedGrants.find((item) => item.propertyId === propertyId);
+  const grant = receivedGrants().find((item) => item.propertyId === propertyId);
   if (grant)
     return { propertyName: grant.propertyName, propertyAddress: grant.propertyAddress, grant };
   return undefined;
@@ -249,7 +320,7 @@ function candidateFor(
     sortOrder,
     propertyName: resolved.propertyName,
     propertyAddress: grant ? null : resolved.propertyAddress,
-    ownerOfficeId: grant ? grant.ownerOfficeId : 12,
+    ownerOfficeId: grant ? grant.ownerOfficeId : state.actingOfficeId,
     ownerOfficeName: grant ? grant.ownerOfficeName : "사이로 공인중개사사무소",
     crossOffice: grant !== null,
     grantId: grant ? grant.grantId : null,
@@ -410,9 +481,39 @@ export const visitHandlers = [
     );
   }),
 
-  http.get("/api/visit-coordinations/:id", ({ params }) => {
+  http.get("/api/visit-coordinations/:id", ({ params, request }) => {
     const found = findCoordination(params.id);
-    return found ? HttpResponse.json(found) : mockErrors.notFound();
+    if (!found) return mockErrors.notFound();
+    const changeItemId = new URL(request.url).searchParams.get("changeScheduleItemId");
+    const changeItem = changeItemId
+      ? found.scheduleItems?.find((entry) => String(entry.itemId) === changeItemId)
+      : undefined;
+    return HttpResponse.json({
+      ...found,
+      candidateProperties: found.candidateProperties.map((candidate) => {
+        const grantState =
+          candidate.grantId === null || candidate.grantId === undefined
+            ? null
+            : grantStateProvider(candidate.grantId);
+        const withGrant = grantState ? { ...candidate, grantState } : candidate;
+        if (!changeItem || changeItem.candidatePropertyId !== candidate.candidatePropertyId) {
+          return withGrant;
+        }
+        const approval = activeApprovalOf(candidate.propertyId);
+        const applicableSlots = approval
+          ? changeSlotProvider(approval.approvalId, found.customerTimeSlots, changeItem.itemId)
+          : [];
+        return { ...withGrant, applicableSlots };
+      }),
+    });
+  }),
+
+  // 허용한 사무소와 허용받은 사무소를 한 화면 세션에서 번갈아 시험할 때 쓰는 모의 전용 처리다.
+  http.post("/api/mock-control/acting-office", async ({ request }) => {
+    const body = (await request.json()) as { officeId?: number };
+    if (!Number.isInteger(body.officeId)) return mockErrors.validation([]);
+    state.actingOfficeId = body.officeId as number;
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.post("/api/visit-coordinations/:id/candidate-properties", async ({ params, request }) => {
@@ -519,13 +620,22 @@ export const visitHandlers = [
       const item = items.find(
         (entry) => entry.candidatePropertyId === candidate.candidatePropertyId,
       );
-      return item
-        ? {
-            ...candidate,
-            applicableSlots: [{ startsAt: item.suggestedStartAt, endsAt: item.suggestedEndAt }],
-            suggestedStartAt: item.suggestedStartAt,
-          }
-        : candidate;
+      if (!item) return candidate;
+      const approval = activeApprovalOf(candidate.propertyId);
+      // 승인자 조건이 있는 매물은 조건에 맞는 구간만 신청 가능 구간으로 돌려준다.
+      const violated =
+        approval && slotEvaluator
+          ? slotEvaluator(approval.approvalId, item.suggestedStartAt, item.suggestedEndAt)
+          : [];
+      return {
+        ...candidate,
+        approvalId: approval?.approvalId ?? candidate.approvalId ?? null,
+        applicableSlots:
+          violated.length > 0
+            ? []
+            : [{ startsAt: item.suggestedStartAt, endsAt: item.suggestedEndAt }],
+        suggestedStartAt: item.suggestedStartAt,
+      };
     });
     const next = bump(found, { status: nextStatus, candidateProperties });
     return HttpResponse.json({
@@ -601,6 +711,7 @@ export const visitHandlers = [
       return errorResponse(409, "INVALID_TRANSITION", "이미 발급된 링크가 있습니다.");
     const linkId = state.nextId++;
     const token = randomToken("customer-token");
+    state.customerTokens = { ...state.customerTokens, [token]: found.coordinationId };
     bump(found, {
       customerLink: {
         linkId,
@@ -629,6 +740,7 @@ export const visitHandlers = [
       return errorResponse(409, "INVALID_TRANSITION", "발급된 링크가 없습니다.");
     const linkId = state.nextId++;
     const token = randomToken("customer-token");
+    state.customerTokens = { ...state.customerTokens, [token]: found.coordinationId };
     bump(found, {
       customerLink: {
         linkId,
@@ -668,7 +780,7 @@ export const visitHandlers = [
   http.get("/api/apply-grants/received", ({ request }) => {
     const url = new URL(request.url);
     const keyword = url.searchParams.get("keyword");
-    const filtered = state.receivedGrants.filter(
+    const filtered = receivedGrants().filter(
       (item) => !keyword || `${item.propertyName}${item.ownerOfficeName}`.includes(keyword),
     );
     return HttpResponse.json(pageOf(filtered, url));
@@ -802,6 +914,7 @@ export const visitHandlers = [
         return errorResponse(409, "INVALID_TRANSITION", "링크를 발급할 수 없는 출입승인입니다.");
       const linkId = state.nextId++;
       const token = randomToken("approver-token");
+      linkHook?.(token, { approvalId: approval.approvalId, role: approval.approvalRole });
       state.approverLinks = {
         ...state.approverLinks,
         [approval.approvalId]: {

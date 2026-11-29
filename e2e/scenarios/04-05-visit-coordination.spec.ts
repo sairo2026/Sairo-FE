@@ -1,6 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import { useMockOfficeRole } from "../support/app";
-import { clientNavigate, fixMockClock } from "../support/scenario";
+import { callMockApi, clientNavigate, fixMockClock } from "../support/scenario";
+import {
+  APPROVER_LINK,
+  confirmBothVisits,
+  detailOf,
+  prepareApprover,
+  requestsOf,
+  selectOnApproverLink,
+  submitBothRequests,
+} from "../support/visit-flow";
 
 // 개발플로우 4장 시나리오 4·5를 정합화 기준 흐름(승인자 조건·중개사 신청·승인자 선택)으로 재현한다.
 // 4: 조율 생성 → 출입승인 3건 등록 → 고객·승인자 시간 제출 → 일정 구성 → 확정 → 결과 기록
@@ -134,9 +143,59 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
     });
   });
 
-  test.fixme("중개사가 낸 신청을 승인자가 선택하면 조율이 확정 완료가 된다 (모의 API 공백: 사무소 신청과 승인자 신청이 다른 모의 저장소라 선택이 조율에 반영되지 않는다)", async () => {});
+  test("중개사가 낸 신청을 승인자가 선택하면 조율이 확정 완료가 된다", async ({ page }) => {
+    const secondLink = await submitBothRequests(page);
 
-  test.fixme("확정된 방문의 결과를 기록한다 (모의 API 공백: 확정 일정 항목을 만드는 처리기가 없어 결과 기록 영역이 나타나지 않는다)", async () => {});
+    await test.step("첫 매물만 확정되면 조율은 아직 확정 완료가 아니다", async () => {
+      await selectOnApproverLink(page, APPROVER_LINK, "이중개");
+      const afterFirst = await detailOf(page);
+      expect(afterFirst.status).toBe("APPLYING");
+      expect(afterFirst.scheduleItems.map((item) => item.result)).toEqual(["SCHEDULED"]);
+    });
+
+    await test.step("둘째 매물까지 확정되면 조율이 확정 완료가 되고 신청 현황에 확정으로 남는다", async () => {
+      await selectOnApproverLink(page, secondLink, "이중개");
+      await clientNavigate(page, "/coordinations/801");
+      await expect(page.getByText("확정 완료").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "방문 결과 기록" })).toBeVisible();
+      await clientNavigate(page, "/coordinations/801/requests");
+      await expect(page.getByText("확정", { exact: true }).first()).toBeVisible();
+      expect((await requestsOf(page)).map((item) => item.status)).toEqual([
+        "CONFIRMED",
+        "CONFIRMED",
+      ]);
+    });
+  });
+
+  test("확정된 방문의 결과를 기록한다", async ({ page }) => {
+    await confirmBothVisits(page);
+    // 방문 시각이 지난 뒤에만 방문 완료를 기록할 수 있다.
+    await fixMockClock(page, "2026-11-12T13:00:00+09:00");
+    await clientNavigate(page, "/coordinations/801");
+    await expect(page.getByRole("heading", { name: "방문 결과 기록" })).toBeVisible();
+
+    await test.step("첫 방문을 완료로 기록해도 남은 방문이 있으면 조율은 확정 완료로 남는다", async () => {
+      await page.getByRole("button", { name: "결과 기록" }).first().click();
+      await page
+        .getByRole("dialog", { name: /결과 기록$/ })
+        .getByRole("button", { name: "결과 저장" })
+        .click();
+      await expect(page.getByText(/승인자 평가 입력 기한은/)).toBeVisible();
+      expect((await detailOf(page)).status).toBe("CONFIRMED");
+    });
+
+    await test.step("모든 방문의 결과를 기록하면 조율이 방문 완료가 된다", async () => {
+      await page.getByRole("button", { name: "결과 기록" }).first().click();
+      await page
+        .getByRole("dialog", { name: /결과 기록$/ })
+        .getByRole("button", { name: "결과 저장" })
+        .click();
+      await expect(page.getByText("방문 완료", { exact: true }).first()).toBeVisible();
+      const detail = await detailOf(page);
+      expect(detail.status).toBe("VISIT_COMPLETED");
+      expect(detail.scheduleItems.map((item) => item.result)).toEqual(["COMPLETED", "COMPLETED"]);
+    });
+  });
 });
 
 test.describe("시나리오 5 점유자 변경에 따른 재조율", () => {
@@ -177,5 +236,56 @@ test.describe("시나리오 5 점유자 변경에 따른 재조율", () => {
     });
   });
 
-  test.fixme("새 출입승인으로 다시 신청해 재확정한다 (모의 API 공백: 재조율 필요 상태에서 확정 완료로 돌아가는 처리기가 없다)", async () => {});
+  test("새 출입승인으로 다시 신청해 재확정한다", async ({ page }) => {
+    await confirmBothVisits(page);
+
+    await test.step("점유자 변경으로 출입승인 7001을 철회하면 그 승인으로 확정된 방문만 변경 필요가 된다", async () => {
+      await page.getByRole("button", { name: "출입승인 철회 접수" }).click();
+      const dialog = page.getByRole("dialog", { name: "출입승인 철회 접수" });
+      await dialog.getByLabel("출입승인 번호").fill("7001");
+      await dialog.getByLabel("철회 날짜").fill("2026-11-09");
+      await dialog.getByLabel("철회 시각").fill("10:00");
+      await dialog.getByLabel("철회 사유").fill("점유자 변경");
+      await dialog.getByRole("button", { name: "철회 접수" }).click();
+      await expect(page.getByText("재조율 필요").first()).toBeVisible();
+      const { scheduleItems } = await detailOf(page);
+      expect(scheduleItems.find((item) => item.candidatePropertyId === 8011)?.state).toBe(
+        "RESCHEDULE_REQUIRED",
+      );
+      expect(scheduleItems.find((item) => item.candidatePropertyId === 8012)?.state).toBe("VALID");
+    });
+
+    const newLink = await prepareApprover(page, 501, {
+      name: "새점유",
+      phone: "01077778888",
+      validFrom: "2026-11-09T10:00:00+09:00",
+    });
+
+    await test.step("변경이 필요한 방문을 새 출입승인의 구간으로 변경 신청한다", async () => {
+      await clientNavigate(page, "/coordinations/801");
+      await expect(page.getByText("변경 필요").first()).toBeVisible();
+      const row = page.getByRole("listitem", { name: "국민대 앞 아파트" });
+      await row.getByRole("button", { name: "직접 구간 골라 변경 신청" }).click();
+      const form = row.locator("form");
+      await form.getByRole("button", { name: / ~ / }).first().click();
+      await form.getByLabel("희망 시작").fill("10:30");
+      await form.getByLabel("희망 종료").fill("11:00");
+      await form.getByRole("button", { name: "변경 신청 제출" }).click();
+      await expect(page.getByText(/변경 신청을 올렸습니다/)).toBeVisible();
+      expect((await detailOf(page)).status).toBe("RESCHEDULE_REQUIRED");
+    });
+
+    await test.step("새 출입승인의 승인자가 선택하면 영향 방문이 해소되어 확정 완료로 돌아간다", async () => {
+      // 확정된 방문을 바꾸는 변경 신청은 승인자 화면의 확정 일정 탭에 들어온다.
+      await selectOnApproverLink(page, newLink, "이중개", "확정 일정");
+      await clientNavigate(page, "/coordinations/801");
+      await expect(page.getByText("확정 완료").first()).toBeVisible();
+      const items = (await detailOf(page)).scheduleItems.filter(
+        (item) => item.candidatePropertyId === 8011,
+      );
+      expect(items.map((item) => item.result)).toEqual(["CANCELLED", "SCHEDULED"]);
+      expect(items[1]?.state).toBe("VALID");
+      expect(items[1]?.scheduledStartAt).toContain("10:30:00");
+    });
+  });
 });
