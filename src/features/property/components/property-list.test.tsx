@@ -280,6 +280,23 @@ describe("매물 목록", () => {
       );
     });
 
+    it.each([false, true])(
+      "필터 칸은 같은 줄의 드롭다운과 같은 42px 높이를 쓴다(읽기 전용 %s)",
+      async (isReadOnly) => {
+        renderOffice(<PropertyListScreen />, { role: "OWNER", isReadOnly });
+        await screen.findByRole("link", { name: "국민대 앞 아파트" });
+        expect(screen.getByLabelText("면적 종류").className).toContain("h-[42px]");
+        for (const name of ["면적 하한(㎡)", "면적 상한(㎡)"]) {
+          expect(screen.getByLabelText(name).parentElement?.className).toContain("h-[42px]");
+        }
+        const priceInputs = screen.getAllByLabelText(/(가격|보증금|월세).* (하한|상한)\(만원\)/);
+        expect(priceInputs.length).toBe(2);
+        for (const input of priceInputs) {
+          expect(input.parentElement?.className).toContain("h-[42px]");
+        }
+      },
+    );
+
     it("보관된 매물 보기에서는 선택 열을 보여주지 않는다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyListScreen />, { role: "OWNER" });

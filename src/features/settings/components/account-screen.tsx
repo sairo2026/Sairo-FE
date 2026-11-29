@@ -88,6 +88,7 @@ function ProfileCard({ me }: { me: MeResponse }) {
       <div className="flex flex-col gap-4">
         <TextField
           label={COPY.nameLabel}
+          labelSize="caption"
           value={name}
           onValueChange={(value) => {
             setName(value);
@@ -119,7 +120,6 @@ function ContactCard({ me }: { me: MeResponse }) {
     <Card title={COPY.contactTitle}>
       <div className="flex flex-col gap-4">
         <DetailList
-          alignLabels
           items={[
             {
               label: COPY.email,

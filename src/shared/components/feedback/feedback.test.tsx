@@ -9,6 +9,7 @@ import { normalizeLinkToken } from "@/shared/lib/link-token";
 import { EmptyState } from "./empty-state";
 import { audienceForPath } from "./error-audience";
 import { ERROR_SCREEN_COPY, ErrorScreen } from "./error-screen";
+import { DetailList, StatusBadge } from "./page-parts";
 import { ListSkeleton, PageSkeleton } from "./skeleton";
 import { TokenResourceView } from "./token-resource-view";
 import type { ErrorScreenKind } from "@/shared/api/error-kind";
@@ -16,6 +17,26 @@ import type { ErrorScreenKind } from "@/shared/api/error-kind";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe("DetailList", () => {
+  it("라벨과 값을 같은 글자 기준선에 놓고 라벨은 값보다 작은 14/20이다", () => {
+    render(
+      <DetailList
+        items={[
+          { label: "이메일", value: "a@b.c" },
+          { label: "상태", value: <StatusBadge tone="green" label="인증됨" /> },
+        ]}
+      />,
+    );
+    const label = screen.getByText("이메일");
+    expect(label.parentElement?.parentElement?.className).toContain("items-baseline");
+    for (const dt of document.querySelectorAll("dt")) {
+      expect(dt.className).not.toContain("self-center");
+      expect(dt.className).toContain("text-caption");
+    }
+    expect(screen.getByText("a@b.c").className).toContain("text-body");
+  });
 });
 
 const KINDS: ErrorScreenKind[] = [

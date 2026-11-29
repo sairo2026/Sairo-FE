@@ -33,6 +33,10 @@ export type TextFieldProps = Omit<
   showPasswordToggle?: boolean;
   /** 인증용 전화번호 형식으로 변환하지 않고 업무 연락처 입력값을 보존한다. */
   allowInternational?: boolean;
+  /** compact는 필터 막대용으로 SelectField 기본 규격과 같은 42px 높이·작은 모서리·회색 테두리를 쓴다. */
+  size?: "default" | "compact";
+  /** caption은 라벨을 14/20으로 낮춘다. 값(16)보다 라벨이 크지 않아야 하는 화면에서 쓴다. */
+  labelSize?: "body" | "caption";
 };
 
 const inputTypeByKind: Record<TextFieldKind, string> = {
@@ -58,6 +62,8 @@ export function TextField({
   required,
   showPasswordToggle = false,
   allowInternational,
+  size = "default",
+  labelSize = "body",
   id,
   className,
   maxLength,
@@ -69,6 +75,7 @@ export function TextField({
   const messageId = `${inputId}-message`;
   const hasMessage = Boolean(error || hint || statusText);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const isCompact = size === "compact";
 
   function handleChange(raw: string) {
     if (kind === "tel") return onValueChange(formatPhone(raw, allowInternational));
@@ -78,12 +85,16 @@ export function TextField({
 
   return (
     <div className={cn("flex min-w-0 flex-col", fieldGapClass, className)}>
-      <FieldLabel htmlFor={inputId} required={required}>
+      <FieldLabel htmlFor={inputId} required={required} size={labelSize}>
         {label}
       </FieldLabel>
       <div
         className={cn(
-          "flex h-[58px] items-center gap-4 rounded-control border border-control bg-white px-5 focus-within:border-primary",
+          "flex items-center bg-white focus-within:border-primary",
+          isCompact
+            ? "h-[42px] gap-2 rounded-small border px-[10px]"
+            : "h-[58px] gap-4 rounded-control border px-5",
+          isCompact ? "border-[#9ca3af]" : "border-control",
         )}
       >
         <input

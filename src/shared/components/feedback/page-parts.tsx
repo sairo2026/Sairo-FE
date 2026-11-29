@@ -36,20 +36,13 @@ export function StatusBadge({ tone, label }: { tone: BadgeTone; label: string })
   return <Badge tone={tone}>{label}</Badge>;
 }
 
-export function DetailList({
-  items,
-  alignLabels = false,
-}: {
-  items: Array<{ label: string; value: ReactNode }>;
-  alignLabels?: boolean;
-}) {
+/** 라벨과 값은 같은 글자 기준선에 맞춘다. 값이 배지를 품어도 첫 글자 줄이 라벨과 나란하다. */
+export function DetailList({ items }: { items: Array<{ label: string; value: ReactNode }> }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-[160px_1fr]">
+    <dl className="grid grid-cols-1 items-baseline gap-x-6 gap-y-4 sm:grid-cols-[160px_1fr]">
       {items.map((item) => (
         <div key={item.label} className="contents">
-          <dt className={cn("text-caption font-semibold text-ink-2", alignLabels && "self-center")}>
-            {item.label}
-          </dt>
+          <dt className="text-caption font-semibold text-ink-2">{item.label}</dt>
           <dd className="text-body text-ink">{item.value}</dd>
         </div>
       ))}
