@@ -59,7 +59,17 @@ const STATUS_LABELS: Record<SemanticStatus, readonly string[]> = {
     "기간 중",
     "체험",
   ],
-  success: ["확정 완료", "확정", "방문 완료", "체결", "인증 완료", "구독 중", "완료"],
+  success: [
+    "확정 완료",
+    "확정",
+    "방문 완료",
+    "체결",
+    "인증 완료",
+    "구독 중",
+    "완료",
+    "유료 정상",
+    "확인 완료",
+  ],
   warning: [
     "재조율 필요",
     "보완 요청",
@@ -69,7 +79,7 @@ const STATUS_LABELS: Record<SemanticStatus, readonly string[]> = {
     "미납 유예",
     "일부 지급",
   ],
-  danger: ["재검증 실패", "반려", "미납 제한", "인증 중단", "무효"],
+  danger: ["재검증 실패", "반려", "미납 제한", "인증 중단", "무효", "승인 무효", "거절"],
   neutral: [
     "미방문 종료",
     "취소",
