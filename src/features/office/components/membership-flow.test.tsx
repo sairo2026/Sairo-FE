@@ -99,7 +99,11 @@ describe("사무소 검색", () => {
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(await screen.findByText("검색 결과가 없습니다.")).not.toBeNull();
     expect(screen.queryByText(/인증이 끝난 사무소만 검색됩니다/)).toBeNull();
-    expect(screen.getByRole("link", { name: "새 사무소 생성하기" })).not.toBeNull();
+    const create = screen.getByRole("link", { name: "새 사무소 생성하기" });
+    expect(create.getAttribute("href")).toBe("/office/register");
+    expect(create.className).toContain("h-12");
+    expect(create.className).toContain("border-primary");
+    expect(create.className).not.toContain("underline");
   });
 
   it("검색이 실패하면 다시 시도할 수 있다", async () => {

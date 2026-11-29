@@ -10,7 +10,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { FIELD_LABEL_CLASS } from "@/shared/components/ui/field-label";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
@@ -296,10 +296,12 @@ function SearchResults({
     return (
       <div
         role="status"
-        className="flex flex-col gap-2 rounded-control bg-surface px-4 py-6 text-center"
+        className="flex flex-col items-center gap-4 rounded-control bg-surface px-4 py-6 text-center"
       >
         <p className="text-h4 font-medium text-ink">검색 결과가 없습니다.</p>
-        <TextLink href="/office/register">새 사무소 생성하기</TextLink>
+        <ButtonLink href="/office/register" variant="outlined">
+          새 사무소 생성하기
+        </ButtonLink>
       </div>
     );
   }
