@@ -112,8 +112,8 @@ describe("문의 상세 표시", () => {
     await screen.findByText("심사팀에 재확인을 요청했습니다.");
     const memo = screen.getByRole("article", { name: "내부 메모" });
     const [answer] = screen.getAllByRole("article", { name: "공개 답변" });
-    expect(memo.className).toContain("border-dashed");
-    expect(answer?.className).not.toContain("border-dashed");
+    expect(memo.className).toContain("bg-tag-amber");
+    expect(answer?.className).not.toContain("bg-tag-amber");
   });
 
   it("고객이 보낸 메시지는 고객 작성으로 구분한다", async () => {

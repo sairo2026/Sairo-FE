@@ -111,7 +111,7 @@ function MessageCard({
         data-visibility={message.visibility}
         className={
           isInternal
-            ? "rounded-card-flat border border-dashed border-primary bg-primary-soft px-5 py-4 text-ink"
+            ? "rounded-card-flat border border-dashed border-tag-amber-ink bg-tag-amber px-5 py-4 text-tag-amber-ink"
             : "rounded-card-flat border border-primary-line bg-white px-5 py-4 text-ink"
         }
       >
@@ -253,7 +253,7 @@ function NoteForm({
   return (
     <form
       aria-label="내부 메모 작성"
-      className="flex flex-col gap-3 rounded-card-flat border border-dashed border-primary bg-primary-soft p-5 text-ink"
+      className="flex flex-col gap-3 rounded-card-flat border border-dashed border-tag-amber-ink bg-tag-amber p-5 text-tag-amber-ink"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
