@@ -18,6 +18,7 @@ import type {
   SubscriptionCurrent,
 } from "@/features/billing/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockAuthContext, setMockAuthContext } from "./auth";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -169,6 +170,9 @@ export type BillingMockState = {
     trialRemainingSeconds: number | null;
   };
   grant: { signedIn: boolean; revoked: boolean; exportPolls: number };
+  /** 승인되지 않는 카드(authKey가 declined-card인 등록)로 결제 중이면 true. */
+  cardDeclines: boolean;
+  nextInvoiceId: number;
 };
 
 export function createBillingState(): BillingMockState {
@@ -198,6 +202,8 @@ export function createBillingState(): BillingMockState {
       trialRemainingSeconds: null,
     },
     grant: { signedIn: false, revoked: false, exportPolls: 0 },
+    cardDeclines: false,
+    nextInvoiceId: 600,
   };
 }
 
@@ -308,6 +314,88 @@ function plans(): BillingPlanListResponse {
   };
 }
 
+const RETURN_PERIOD_MS = 30 * 86_400_000;
+
+function recordPaidInvoice(): number {
+  const invoiceId = billingState.nextInvoiceId++;
+  billingState.invoices = [
+    buildInvoiceItem({ invoiceId, amount: 59900, status: "PAID", refundableAmount: 59900 }),
+    ...billingState.invoices.filter((item) => item.status !== "FAILED"),
+  ];
+  return invoiceId;
+}
+
+function resumeAccess(): void {
+  const context = getMockAuthContext();
+  if (context?.accessCondition === "PAYMENT_OVERDUE") {
+    setMockAuthContext({ ...context, accessCondition: "ACTIVE", returnPeriodEndsAt: null });
+  }
+}
+
+/**
+ * 무료 이용이 끝난 구독의 첫 결제를 처리한다. 결제수단이나 동의가 없으면 결제 대기가 되고,
+ * 카드가 승인되지 않으면 곧바로 종료되어 반환기간에 들어가며, 승인되면 구독이 시작된다.
+ * 실제 서버에서는 체험 종료 시각의 결제 배치가 하는 일을 조회 때 따라잡는다.
+ */
+function settleTrialEnd(): void {
+  const subscription = billingState.subscription;
+  if (subscription.status !== "TRIAL" || !subscription.trialEndsAt) return;
+  const endedAt = Date.parse(subscription.trialEndsAt);
+  if (Date.now() < endedAt) return;
+  const { hasBillingKey, hasValidConsent } = subscription.readiness;
+  if (!hasBillingKey || !hasValidConsent) {
+    billingState.subscription = {
+      ...subscription,
+      status: "PRE_PAYMENT",
+      prePaymentSince: subscription.trialEndsAt,
+      trialEndsAt: null,
+    };
+    return;
+  }
+  if (billingState.cardDeclines) {
+    const returnEnds = new Date(endedAt + RETURN_PERIOD_MS).toISOString();
+    const invoiceId = billingState.nextInvoiceId++;
+    billingState.invoices = [
+      buildInvoiceItem({
+        invoiceId,
+        status: "FAILED",
+        periodStart: subscription.trialEndsAt,
+        refundableAmount: 0,
+      }),
+      ...billingState.invoices,
+    ];
+    billingState.subscription = {
+      ...subscription,
+      status: "ENDED",
+      trialEndsAt: null,
+      canRetryPayment: true,
+      isInReturnPeriod: true,
+      returnPeriodEndsAt: returnEnds,
+      outstandingAmount: 59900,
+    };
+    const context = getMockAuthContext();
+    if (context?.accessCondition === "ACTIVE") {
+      setMockAuthContext({
+        ...context,
+        accessCondition: "PAYMENT_OVERDUE",
+        returnPeriodEndsAt: returnEnds,
+      });
+    }
+    return;
+  }
+  const invoiceId = recordPaidInvoice();
+  void invoiceId;
+  const nextCharge = new Date(endedAt + 30 * 86_400_000).toISOString();
+  billingState.subscription = {
+    ...subscription,
+    status: "ACTIVE",
+    trialEndsAt: null,
+    currentPeriodEnd: nextCharge,
+    nextChargeAt: nextCharge,
+    nextChargeAmount: 59900,
+  };
+}
+
 function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
   const amount = noticeId ? 64900 : 59900;
   return {
@@ -408,7 +496,10 @@ export const billingHandlers = [
   http.get("/api/public/pricing", () => HttpResponse.json(MOCK_PUBLIC_PRICING)),
   http.get("/api/public/company-info", () => HttpResponse.json(EMPTY_COMPANY_INFO)),
   http.get("/api/billing/plans", () => HttpResponse.json(plans())),
-  http.get("/api/subscriptions/current", () => HttpResponse.json(billingState.subscription)),
+  http.get("/api/subscriptions/current", () => {
+    settleTrialEnd();
+    return HttpResponse.json(billingState.subscription);
+  }),
   http.get("/api/billing/promotion-periods/current", () => HttpResponse.json(null)),
   http.get("/api/billing/promotion-periods", () => {
     return HttpResponse.json([
@@ -461,9 +552,14 @@ export const billingHandlers = [
     }
     if (body.customerKey !== "customer-key-0001")
       return mockErrors.validation([{ field: "customerKey", message: "일치하지 않습니다." }]);
+    billingState.cardDeclines = body.authKey === "declined-card";
     billingState.subscription = {
       ...billingState.subscription,
-      paymentMethod: { cardIssuer: "신한카드", cardLast4: "1234", registeredAt: NOW },
+      paymentMethod: {
+        cardIssuer: "신한카드",
+        cardLast4: billingState.cardDeclines ? "0000" : "1234",
+        registeredAt: NOW,
+      },
       readiness: { ...billingState.subscription.readiness, hasBillingKey: true },
     };
     return HttpResponse.json({
@@ -503,16 +599,46 @@ export const billingHandlers = [
     });
   }),
   http.post("/api/subscriptions/first-payment", () => {
-    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
-    return HttpResponse.json({ status: "ACTIVE", invoiceId: 501, paymentStatus: "PAID" });
+    settleTrialEnd();
+    const subscription = billingState.subscription;
+    if (subscription.status !== "PRE_PAYMENT") {
+      return errorResponse(409, "INVALID_TRANSITION", "지금은 첫 결제를 할 수 없습니다.");
+    }
+    if (billingState.cardDeclines) {
+      return errorResponse(402, "PAYMENT_FAILED", "결제가 승인되지 않았습니다.");
+    }
+    const invoiceId = recordPaidInvoice();
+    billingState.subscription = {
+      ...billingState.subscription,
+      status: "ACTIVE",
+      prePaymentSince: null,
+    };
+    return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/retry-payment", () => {
+    settleTrialEnd();
+    const subscription = billingState.subscription;
+    const pastDue =
+      subscription.status === "PAST_DUE_GRACE" || subscription.status === "PAST_DUE_RESTRICTED";
+    const inReturn = subscription.status === "ENDED" && subscription.isInReturnPeriod;
+    if (!pastDue && !inReturn) {
+      return errorResponse(409, "INVALID_TRANSITION", "지금은 재결제를 할 수 없습니다.");
+    }
+    if (billingState.cardDeclines) {
+      return errorResponse(402, "PAYMENT_FAILED", "결제가 승인되지 않았습니다.");
+    }
+    const invoiceId = recordPaidInvoice();
     billingState.subscription = {
       ...billingState.subscription,
       status: "ACTIVE",
       canRetryPayment: false,
+      outstandingAmount: 0,
+      isInReturnPeriod: false,
+      returnPeriodEndsAt: null,
+      pastDueSince: null,
     };
-    return HttpResponse.json({ status: "ACTIVE", invoiceId: 501, paymentStatus: "PAID" });
+    resumeAccess();
+    return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
     const effectiveAt = billingState.subscription.currentPeriodEnd;

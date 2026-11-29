@@ -564,6 +564,8 @@ type BillingState = {
   notices: MockNotice[];
   agreements: MockAgreement[];
   nextId: { taxDoc: number; notice: number; agreement: number };
+  /** 결제대행사가 주문마다 알려 준 최종 결과. 결과가 없으면 확인 중으로 남는다. */
+  pgOutcomes: Record<string, "DONE" | "ABORTED">;
 };
 
 function freshState(): BillingState {
@@ -578,6 +580,7 @@ function freshState(): BillingState {
     notices: seedNotices(now),
     agreements: seedAgreements(),
     nextId: { taxDoc: 70, notice: 20, agreement: 10 },
+    pgOutcomes: {},
   };
 }
 
@@ -588,6 +591,37 @@ function findSchedule(scheduleId: number): MockSchedule | null {
     state.schedules.find((row) => row.scheduleId === scheduleId) ??
     findMockPriceSchedule(scheduleId)
   );
+}
+
+/**
+ * 확인 중인 결제를 같은 주문 ID로 다시 조회해 결제대행사의 최종 결과를 반영한다.
+ * 승인되면 시도와 청구서가 성공, 승인되지 않으면 둘 다 실패로 확정된다.
+ * 한 번 확정된 시도는 다시 바뀌지 않아 같은 주문이 두 번 승인되지 않는다.
+ */
+function runPgVerification(): void {
+  const stamp = new Date().toISOString();
+  state.invoices = state.invoices.map((row) => {
+    if (row.status !== "VERIFYING") return row;
+    const pending = row.chargeAttempts.find((attempt) => attempt.result === "VERIFYING");
+    const outcome = pending ? state.pgOutcomes[pending.pgOrderId] : undefined;
+    if (!pending || !outcome) return row;
+    const approved = outcome === "DONE";
+    return {
+      ...row,
+      status: approved ? "PAID" : "FAILED",
+      paidAt: approved ? stamp : null,
+      chargeAttempts: row.chargeAttempts.map((attempt) =>
+        attempt === pending
+          ? {
+              ...attempt,
+              result: approved ? "SUCCESS" : "FAILED",
+              resolvedAt: stamp,
+              failureReason: approved ? null : "결제대행사가 결제를 승인하지 않았습니다",
+            }
+          : attempt,
+      ),
+    };
+  });
 }
 
 export function resetMockOpsBilling(): void {
@@ -777,6 +811,7 @@ export const opsBillingHandlers: RequestHandler[] = [
   http.get("/api/ops/billing/invoices", ({ request }) => {
     const rejected = requireMockOps(["BILLING"]);
     if (rejected) return rejected;
+    runPgVerification();
     const url = new URL(request.url);
     const officeId = param(url, "officeId");
     const status = param(url, "status");
@@ -791,9 +826,20 @@ export const opsBillingHandlers: RequestHandler[] = [
     return HttpResponse.json(page(rows, url));
   }),
 
+  // 결제대행사 쪽의 최종 결과를 정하는 모의 전용 처리다. 실제 서버에는 없고 결제대행사가 알려 주는 값에 해당한다.
+  http.post("/api/mock-control/pg-outcome", async ({ request }) => {
+    const body = (await request.json()) as { orderId?: string; outcome?: "DONE" | "ABORTED" };
+    if (!body.orderId || (body.outcome !== "DONE" && body.outcome !== "ABORTED")) {
+      return mockErrors.validation([{ field: "outcome", message: "결과를 정해 주세요." }]);
+    }
+    state.pgOutcomes = { ...state.pgOutcomes, [body.orderId]: body.outcome };
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get("/api/ops/billing/invoices/:id", ({ params }) => {
     const rejected = requireMockOps(["BILLING"]);
     if (rejected) return rejected;
+    runPgVerification();
     const row = state.invoices.find((item) => String(item.invoiceId) === String(params.id));
     if (!row) return mockErrors.notFound();
     return HttpResponse.json({
