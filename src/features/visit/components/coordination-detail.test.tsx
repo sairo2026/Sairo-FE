@@ -216,7 +216,12 @@ describe("방문 조율 상세", () => {
     const input = within(dialog).getByLabelText("발급된 링크") as HTMLInputElement;
     expect(input.value).toContain("https://sairo.example.com/visit-responses/");
     await user.click(within(dialog).getByRole("button", { name: "링크 복사" }));
-    expect(await within(dialog).findByText("복사했습니다.")).not.toBeNull();
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toContain("링크를 복사했습니다.");
+    expect(toast.className).toContain("bg-primary text-white");
+    expect(dialog.contains(toast)).toBe(false);
+    expect(within(dialog).queryByText("링크를 복사했습니다.")).toBeNull();
+    expect(input.value).toContain("https://sairo.example.com/visit-responses/");
     expect(writeText).toHaveBeenCalledWith(input.value);
   });
 

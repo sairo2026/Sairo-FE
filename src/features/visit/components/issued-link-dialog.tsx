@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
+import { useToast } from "@/shared/components/ui/toast";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 
 export type IssuedLink = { publicUrl: string; expiresAt: string };
@@ -21,15 +22,17 @@ export function IssuedLinkDialog({
   guidance?: ReactNode;
   onClose: () => void;
 }) {
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const { showToast } = useToast();
+  const [copyFailed, setCopyFailed] = useState(false);
 
   async function copy() {
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link.publicUrl);
-      setCopyState("copied");
+      setCopyFailed(false);
+      showToast("링크를 복사했습니다.", "success");
     } catch {
-      setCopyState("failed");
+      setCopyFailed(true);
     }
   }
 
@@ -60,12 +63,7 @@ export function IssuedLinkDialog({
             <Button size="sm" onClick={() => void copy()}>
               링크 복사
             </Button>
-            {copyState === "copied" ? (
-              <span role="status" className="text-caption text-ink-2">
-                복사했습니다.
-              </span>
-            ) : null}
-            {copyState === "failed" ? (
+            {copyFailed ? (
               <span role="alert" className="text-caption text-danger">
                 복사하지 못했습니다. 링크를 직접 선택해 복사해 주세요.
               </span>
