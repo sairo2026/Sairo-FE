@@ -222,6 +222,19 @@ describe("콘텐츠 보안 정책 헤더", () => {
     expect(first.headers.get("Content-Security-Policy-Report-Only")).toBeNull();
   });
 
+  it("화면 CSP의 이미지 출처는 CSP_MEDIA_SOURCES가 있으면 그 출처를, 없으면 서울 리전 S3를 쓴다", () => {
+    vi.stubEnv("COMING_SOON", "false");
+    const fallback = proxy(new NextRequest("https://app.sairo.agency/properties/1"));
+    expect(fallback.headers.get("Content-Security-Policy")).toContain(
+      "img-src 'self' blob: data: https://*.s3.ap-northeast-2.amazonaws.com;",
+    );
+    vi.stubEnv("CSP_MEDIA_SOURCES", "https://bucket-a.s3.ap-northeast-2.amazonaws.com");
+    const configured = proxy(new NextRequest("https://app.sairo.agency/properties/1"));
+    expect(configured.headers.get("Content-Security-Policy")).toContain(
+      "img-src 'self' blob: data: https://bucket-a.s3.ap-northeast-2.amazonaws.com;",
+    );
+  });
+
   it("CSP_MODE=report-only이면 전체 정책은 보고 전용으로 붙이고 기준선만 강제한다", () => {
     vi.stubEnv("COMING_SOON", "false");
     vi.stubEnv("CSP_MODE", "report-only");

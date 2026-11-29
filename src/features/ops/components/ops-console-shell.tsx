@@ -14,6 +14,7 @@ import { activeMenuKey, requiredRolesFor, visibleMenu } from "../model/menu";
 import { useOpsSession } from "../model/ops-session";
 import { OPS_ROLE_LABELS, hasAnyRole } from "../model/roles";
 import { OpsForbiddenNotice } from "./common/ops-role-gate";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 function logoutOperator() {
   return apiFetch<void>("/api/ops/auth/logout", {
@@ -37,6 +38,7 @@ export function OpsConsoleShell({ children }: { children: ReactNode }) {
     try {
       await logoutOperator();
     } finally {
+      announceSessionChange({ type: "signed-out", scope: "operator" });
       queryClient.removeQueries({ queryKey: operatorQueryKey });
       queryClient.clear();
       router.replace(AUTH_ROUTES.opsLogin);

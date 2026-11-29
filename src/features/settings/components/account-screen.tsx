@@ -30,6 +30,7 @@ import {
 import { useCurrentOffice, useLoginHistory } from "../hooks/settings-queries";
 import { SETTINGS_COPY as COPY, describeSettingsError } from "../model/copy";
 import { MarketingConsent } from "./marketing-consent";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const NAME_MAX = 50;
 
@@ -354,6 +355,7 @@ function SecurityCard() {
   const logout = useMutation({
     mutationFn: logoutSession,
     onSuccess: () => {
+      announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace("/login");
     },

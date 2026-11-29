@@ -15,6 +15,7 @@ import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-sc
 import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeAccess } from "../model/access-notice";
 import { AUTH_ROUTES } from "../model/routes";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 function pickRedirectTarget(
   isUnauthenticated: boolean,
@@ -35,6 +36,7 @@ export function AccessNoticeScreen() {
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: () => {
+      announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace(AUTH_ROUTES.login);
     },

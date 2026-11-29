@@ -19,6 +19,7 @@ import { authContextQueryKey } from "../hooks/use-auth-context";
 import { RECONSENT_COPY } from "../model/legal-copy";
 import { AUTH_ROUTES } from "../model/routes";
 import { MARKETING_TERMS_CODE } from "./terms-agreement-section";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const reconsentQueryKey = ["auth", "terms-reconsent"] as const;
 
@@ -51,6 +52,7 @@ export function ReconsentNotice() {
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: () => {
+      announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace(AUTH_ROUTES.login);
     },

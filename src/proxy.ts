@@ -9,6 +9,7 @@ import {
   createNonce,
   cspHeaderName,
   resolveCspMode,
+  resolveMediaSources,
 } from "@/shared/lib/csp";
 import {
   COMING_SOON_PATH,
@@ -99,6 +100,7 @@ export function proxy(request: NextRequest) {
     nonce,
     process.env.NODE_ENV === "development",
     isHttpLoopback(request),
+    resolveMediaSources(process.env),
   );
   headers.set(CSP_NONCE_HEADER, nonce);
   headers.set("Content-Security-Policy", policy);

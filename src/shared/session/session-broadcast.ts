@@ -1,0 +1,82 @@
+/**
+ * 같은 브라우저의 다른 탭에 로그인·로그아웃을 알린다.
+ * 세션 쿠키는 탭끼리 같이 쓰지만 화면에 남은 조회 결과는 탭마다 따로 있어서, 알리지 않으면
+ * 다른 탭은 다음 조작 전까지 이전 계정의 화면을 그대로 보여 준다.
+ * BroadcastChannel을 쓰고, 없는 브라우저에서는 localStorage의 storage 이벤트로 대신 알린다.
+ */
+
+export type SessionScope = "member" | "operator";
+
+export type SessionChange = {
+  type: "signed-out" | "signed-in";
+  scope: SessionScope;
+};
+
+type SessionMessage = SessionChange & { source: string; at: number };
+
+export const SESSION_CHANNEL_NAME = "sairo-session";
+export const SESSION_STORAGE_KEY = "sairo:session-change";
+
+// 같은 탭이 보낸 알림을 그 탭이 다시 처리하지 않도록 탭마다 다른 값을 붙인다.
+const TAB_ID =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random()}`;
+
+function hasBroadcastChannel(): boolean {
+  return typeof BroadcastChannel !== "undefined";
+}
+
+function parseMessage(value: unknown): SessionMessage | null {
+  if (typeof value !== "object" || value === null) return null;
+  const message = value as Partial<SessionMessage>;
+  if (message.type !== "signed-out" && message.type !== "signed-in") return null;
+  if (message.scope !== "member" && message.scope !== "operator") return null;
+  if (typeof message.source !== "string" || message.source === TAB_ID) return null;
+  return message as SessionMessage;
+}
+
+/** 이 탭에서 일어난 로그인·로그아웃을 다른 탭에 알린다. 알리지 못해도 이 탭의 처리는 그대로 진행한다. */
+export function announceSessionChange(change: SessionChange): void {
+  if (typeof window === "undefined") return;
+  const message: SessionMessage = { ...change, source: TAB_ID, at: Date.now() };
+  try {
+    if (hasBroadcastChannel()) {
+      const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+      channel.postMessage(message);
+      channel.close();
+      return;
+    }
+    // storage 이벤트는 값이 바뀔 때만 다른 탭에 전달되므로 시각과 탭 값을 넣어 매번 다른 값으로 쓰고 바로 지운다.
+    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(message));
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // 저장소가 막힌 환경에서는 다른 탭이 다음 요청에서 세션 만료를 받아 로그인 화면으로 간다.
+  }
+}
+
+/** 다른 탭이 보낸 로그인·로그아웃 알림을 받는다. 반환한 함수를 부르면 더 받지 않는다. */
+export function subscribeSessionChanges(listener: (change: SessionChange) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const deliver = (value: unknown) => {
+    const message = parseMessage(value);
+    if (message) listener({ type: message.type, scope: message.scope });
+  };
+
+  if (hasBroadcastChannel()) {
+    const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+    channel.onmessage = (event: MessageEvent) => deliver(event.data);
+    return () => channel.close();
+  }
+
+  function onStorage(event: StorageEvent) {
+    if (event.key !== SESSION_STORAGE_KEY || !event.newValue) return;
+    try {
+      deliver(JSON.parse(event.newValue));
+    } catch {
+      // 다른 코드가 같은 키에 쓴 값은 무시한다.
+    }
+  }
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
