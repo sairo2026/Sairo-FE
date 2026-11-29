@@ -41,7 +41,7 @@ function MessageBox({ title, text }: { title: string; text: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line p-4">
       <h3 className="text-body font-semibold text-ink">{title}</h3>
-      <pre className="whitespace-pre-wrap text-caption text-ink-2">{text}</pre>
+      <pre className="whitespace-pre-wrap break-keep font-sans text-caption text-ink-2">{text}</pre>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => void copy()}>
           안내문 복사
