@@ -201,7 +201,9 @@ describe("이메일 로그인", () => {
       "이메일 또는 비밀번호가 맞지 않습니다. 5회 불일치 시 15분 뒤 다시 시도할 수 있습니다.",
       "남은 시도 4회",
     ]);
-    expect(alert.className).toContain("text-danger");
+    expect(alert.className).toContain("text-status-error");
+    expect(alert.className).toContain("border-status-error");
+    expect(alert.className).toContain("bg-white");
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
@@ -225,7 +227,7 @@ describe("이메일 로그인", () => {
     await user.type(screen.getByLabelText("이메일 주소"), "nobody@example.com");
     await user.type(screen.getByLabelText("비밀번호"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "로그인하기" }));
-    expect((await screen.findByRole("alert")).className).toContain("border-danger");
+    expect((await screen.findByRole("alert")).className).toContain("border-status-error");
     await user.click(screen.getByRole("button", { name: "로그인하기" }));
     await screen.findByText("남은 시도 3회");
     await user.click(screen.getByRole("button", { name: "로그인하기" }));
@@ -256,7 +258,9 @@ describe("이메일 로그인", () => {
     expect(timer.textContent).toBe("15:00");
     const notice = screen.getByRole("alert");
     expect(notice.textContent).toContain("로그인에 5회 실패해 잠시 막았습니다.");
-    expect(notice.className).toContain("text-danger");
+    expect(notice.className).toContain("text-status-error");
+    expect(notice.className).toContain("border-status-error");
+    expect(notice.className).toContain("bg-white");
     expect(screen.getByRole("button", { name: "로그인하기" }).getAttribute("aria-disabled")).toBe(
       "true",
     );
