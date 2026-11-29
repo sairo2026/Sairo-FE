@@ -113,7 +113,7 @@ export function MarketingConsent({ me, isReadOnly }: { me: MeResponse; isReadOnl
       {needsReconsent && !isConfirming ? (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-control bg-primary-soft px-4 py-3 text-ink"
+          className="flex flex-col gap-2 rounded-control bg-tag-amber px-4 py-3 text-tag-amber-ink"
         >
           <p className="text-caption">{CONSENT_HISTORY_COPY.reconsentBanner}</p>
           <div>
