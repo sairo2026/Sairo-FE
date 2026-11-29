@@ -202,7 +202,7 @@ function JobTable({ onFeedback }: { onFeedback: (message: string, isError: boole
       />
       <ConfirmDialog
         isOpen={target !== null}
-        title="작업을 다시 실행할까요?"
+        title="작업을 다시 실행하시겠습니까?"
         message={
           target
             ? `${target.jobName} 실행 ${target.runId}를 원래 멱등키로 다시 실행합니다. 처리 내용은 감사 로그에 기록됩니다.`

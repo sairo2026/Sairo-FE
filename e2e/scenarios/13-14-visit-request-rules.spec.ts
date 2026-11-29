@@ -48,7 +48,7 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
       expect(selected.status).toBe(200);
       await page.getByRole("button", { name: "박중개 신청 선택" }).click();
       await page
-        .getByRole("dialog", { name: "이 신청을 선택할까요" })
+        .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
         .getByRole("button", { name: "선택하기" })
         .click();
       await expect(

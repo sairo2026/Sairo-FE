@@ -103,7 +103,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
   const cancelDialog = (
     <ConfirmDialog
       isOpen={confirmingCancel}
-      title="신청을 철회할까요"
+      title="신청을 철회하시겠습니까"
       message="철회하면 지금까지 올린 서류로는 심사를 이어갈 수 없고 새로 신청해야 합니다."
       confirmLabel="철회"
       isPending={cancelMutation.isPending}

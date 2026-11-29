@@ -158,7 +158,7 @@ export function ChargeResultCard({
       </div>
       <ConfirmDialog
         isOpen={target !== null}
-        title="실패한 결제 작업을 다시 실행할까요?"
+        title="실패한 결제 작업을 다시 실행하시겠습니까?"
         message={
           target
             ? `실행 ${target.runId}를 원래 멱등키로 다시 실행합니다. 서버가 현재 상태를 다시 검사해 이미 성공한 결제는 다시 청구하지 않습니다. 처리 내용은 감사 로그에 기록됩니다.`

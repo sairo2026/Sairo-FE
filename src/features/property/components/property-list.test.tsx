@@ -207,7 +207,7 @@ describe("매물 목록", () => {
       await user.click(screen.getByLabelText("국민대 앞 아파트 선택"));
       await user.click(screen.getByRole("button", { name: "보관" }));
       const confirm = await screen.findByRole("dialog", {
-        name: "선택한 매물 1건을 보관할까요?",
+        name: "선택한 매물 1건을 보관하시겠습니까?",
       });
       await user.click(within(confirm).getByRole("button", { name: "보관" }));
       const notice = await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });

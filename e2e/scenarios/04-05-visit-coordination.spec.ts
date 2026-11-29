@@ -125,7 +125,7 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
       await expect(page.getByText("정릉부동산 · 박중개")).toBeVisible();
       await page.getByRole("button", { name: "김중개 신청 선택" }).click();
       await page
-        .getByRole("dialog", { name: "이 신청을 선택할까요" })
+        .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
         .getByRole("button", { name: "선택하기" })
         .click();
       await expect(page.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();

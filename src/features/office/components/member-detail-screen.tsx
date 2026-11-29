@@ -290,7 +290,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
 
       <ConfirmDialog
         isOpen={dialog === "reinstate"}
-        title="접근 정지를 해제할까요"
+        title="접근 정지를 해제하시겠습니까"
         message="해제하면 이 구성원이 다시 사무소 데이터를 볼 수 있습니다."
         confirmLabel="해제"
         isPending={reinstateMutation.isPending}
