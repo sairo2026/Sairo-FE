@@ -105,10 +105,30 @@ describe("환불 상세 표시", () => {
     expect(screen.getByText("더 처리할 수 있는 작업이 없습니다.")).toBeTruthy();
   });
 
-  it("PG 확인 중인 환불은 대사 화면 확인을 안내한다", async () => {
+  it("PG 확인 중인 환불은 취소 재요청 없이 결과 확인만 할 수 있다", async () => {
     renderDetail(8);
-    expect(await screen.findByText(/PG 결과를 확인하는 중입니다/)).toBeTruthy();
+    expect(await screen.findByText(/PG 취소 결과를 확인하는 중입니다/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "환불 실행" })).toBeNull();
+    expect(screen.getByRole("button", { name: "결과 확인" })).toBeTruthy();
+    expect(screen.queryByText("더 처리할 수 있는 작업이 없습니다.")).toBeNull();
+  });
+
+  it("확인 중인 환불의 결과 확인은 실행 요청으로 PG 결과를 받아 완료를 알린다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    let calls = 0;
+    server.use(
+      http.post("/api/ops/refund-requests/8/execute", () => {
+        calls += 1;
+        return HttpResponse.json({ refundId: 8, status: "COMPLETED", failureReason: null });
+      }),
+    );
+    renderDetail(8);
+    await user.click(await screen.findByRole("button", { name: "결과 확인" }));
+    const dialog = screen.getByRole("dialog", { name: "환불 결과를 확인하시겠습니까?" });
+    await user.click(within(dialog).getByRole("button", { name: "결과 확인" }));
+    expect(await screen.findByText("환불을 완료했습니다.")).toBeTruthy();
+    expect(calls).toBe(1);
   });
 
   it("거절된 환불은 거절 사유를 보인다", async () => {
@@ -393,7 +413,7 @@ describe("환불 실행", () => {
     await screen.findByText("사건별 환불 권리액");
     await user.click(screen.getByRole("button", { name: "환불 실행" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
-    expect(await screen.findByText(/PG 결과를 확인하는 중입니다. 대사 화면/)).toBeTruthy();
+    expect(await screen.findByText(/PG가 아직 취소 결과를 주지 않았습니다/)).toBeTruthy();
   });
 
   it("환불이 실패하면 실패 사유를 보인다", async () => {
