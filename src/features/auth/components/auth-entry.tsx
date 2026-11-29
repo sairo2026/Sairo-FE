@@ -10,7 +10,7 @@ const ENTRY_ERRORS: Record<string, string> = {
 };
 
 const ENTRY_NOTICES: Record<string, string> = {
-  withdrawn: "회원 탈퇴가 완료되었습니다. 그동안 사이로를 이용해 주셔서 감사합니다.",
+  withdrawn: "회원 탈퇴가 완료되었습니다.",
 };
 
 export function AuthEntry({

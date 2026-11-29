@@ -6,6 +6,7 @@ import type {
   ApproverConditionImpactPreviewResponse,
 } from "@/lib/api/contracts/visit.schema";
 import type { ApproverCompareItem } from "@/features/visit/api/approver.api";
+import { addDays, todayKst } from "@/features/visit/model/time";
 import { errorResponse, mockErrors } from "../error-responses";
 import {
   getMockVisitState,
@@ -72,7 +73,7 @@ export function buildMockCondition(
     versionNo: 1,
     status: "ACTIVE",
     appliesFrom: "2026-11-10T00:00:00+09:00",
-    appliesUntil: "2026-12-31T23:59:59+09:00",
+    appliesUntil: `${addDays(todayKst(), 90)}T23:59:59+09:00`,
     maxVisitsPerDay: 3,
     minGapMinutes: 30,
     minLeadMinutes: null,
