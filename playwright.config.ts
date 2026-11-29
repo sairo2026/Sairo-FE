@@ -40,6 +40,26 @@ export default defineConfig({
       },
     },
     {
+      name: "firefox",
+      testIgnore: visualCaptureIgnore,
+      use: { ...devices["Desktop Firefox"], viewport: { width: 1280, height: 800 } },
+    },
+    {
+      name: "webkit",
+      testIgnore: visualCaptureIgnore,
+      use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
+    },
+    {
+      name: "mobile-webkit",
+      testIgnore: [
+        ...visualCaptureIgnore,
+        /roles\//,
+        /scenarios\/(?!04-05|13-14|15-17)/,
+        "**/landmarks.spec.ts",
+      ],
+      use: { ...devices["iPhone 13"] },
+    },
+    {
       name: "firefox-smoke",
       testMatch:
         /(report-only-csp|ops-refund-reprocess|office-start-mobile|auth-purpose-copy|install-pwa|customer-time-reuse|customer-portal-index)\.spec\.ts/,
