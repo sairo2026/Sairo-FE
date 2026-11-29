@@ -73,7 +73,7 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
     await expect(page.getByText("정릉부동산 · 박중개")).toBeVisible();
     await page.getByRole("button", { name: "박중개 신청 선택" }).click();
     await page
-      .getByRole("dialog", { name: "이 신청을 선택할까요" })
+      .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
       .getByRole("button", { name: "선택하기" })
       .click();
     await expect(page.getByText(/시간이 겹치는 다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();

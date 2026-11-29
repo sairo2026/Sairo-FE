@@ -830,7 +830,7 @@ function MembershipStatusBody({ membership }: { membership: MembershipStatus }) 
 
       <ConfirmDialog
         isOpen={confirmingCancel}
-        title={isDecliningInvite ? "초대를 거절할까요" : "참여 요청을 철회할까요"}
+        title={isDecliningInvite ? "초대를 거절하시겠습니까" : "참여 요청을 철회하시겠습니까"}
         message={
           isDecliningInvite
             ? "거절하면 초대가 닫힙니다. 다시 참여하려면 대표에게 새 초대를 요청해야 합니다."

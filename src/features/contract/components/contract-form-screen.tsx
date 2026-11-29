@@ -247,7 +247,7 @@ function FormBody({
         <ConfirmDialog
           isOpen={confirmDelete}
           title="초안 삭제"
-          message="이 계약 초안을 삭제할까요? 당사자 입력값과 함께 완전히 삭제되며 되돌릴 수 없습니다."
+          message="이 계약 초안을 삭제하시겠습니까? 당사자 입력값과 함께 완전히 삭제되며 되돌릴 수 없습니다."
           confirmLabel="삭제"
           isPending={remove.isPending}
           onConfirm={() => remove.mutate()}

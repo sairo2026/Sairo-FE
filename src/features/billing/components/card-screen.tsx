@@ -37,7 +37,7 @@ const CARD_REMOVE_WARNING_STATUSES = [
   "PAST_DUE_RESTRICTED",
 ];
 const CARD_REMOVE_MESSAGE =
-  "등록된 카드를 해제할까요? 해제해도 이미 결제된 내역은 그대로 남습니다.";
+  "등록된 카드를 해제하시겠습니까? 해제해도 이미 결제된 내역은 그대로 남습니다.";
 const CARD_REMOVE_WARNING =
   "등록된 카드를 해제하면 다음 결제부터 자동결제가 되지 않아 이용이 중단될 수 있습니다. 해제하지 않고 다른 카드로 교체하는 것을 권합니다. 이미 결제된 내역은 그대로 남습니다.";
 

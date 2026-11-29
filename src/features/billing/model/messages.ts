@@ -34,7 +34,7 @@ export const COPY = {
   cancelDone: (date: string) =>
     `해지가 예약됐습니다. 종료 예정 ${date}. 다음 결제는 진행되지 않습니다.`,
   cancelWithdrawConfirm: (date: string | null, amount: string | null) =>
-    `해지 예약을 취소하면 구독이 계속되고${date ? ` ${date}에` : ""}${amount ? ` 월 이용료 ${amount}(부가가치세 포함)이` : ""} 결제됩니다. 해지 예약을 취소할까요?`,
+    `해지 예약을 취소하면 구독이 계속되고${date ? ` ${date}에` : ""}${amount ? ` 월 이용료 ${amount}(부가가치세 포함)이` : ""} 결제됩니다. 해지 예약을 취소하시겠습니까?`,
   cancelWithdrawDone: "해지 예약이 취소됐습니다.",
   cancelledNote: (date: string) =>
     `해지가 예약되어 ${date}에 구독이 끝납니다. 다음 결제는 진행되지 않습니다.`,
@@ -53,7 +53,7 @@ export const COPY = {
     `환불 요청이 승인되지 않았습니다. 사유: ${reason}. 이 결정에 이의가 있으시면 고객지원으로 문의해 주세요.`,
   ownerOnly: "결제는 사무소 대표만 할 수 있습니다. 대표에게 결제수단 확인을 요청해 주세요.",
   payConfirm: (amount: string | null, card: string | null) =>
-    `${card ? `${card}로 ` : ""}${amount ? `${amount}(부가가치세 포함)을 ` : ""}지금 결제합니다. 승인되면 구독이 시작되고 결제 내역에서 확인하실 수 있습니다. 계속할까요?`,
+    `${card ? `${card}로 ` : ""}${amount ? `${amount}(부가가치세 포함)을 ` : ""}지금 결제합니다. 승인되면 구독이 시작되고 결제 내역에서 확인하실 수 있습니다. 계속하시겠습니까?`,
   payDone: "결제가 완료됐습니다.",
   payVerifying:
     "결제사에 결제 결과를 확인하고 있습니다. 같은 결제를 다시 요청하지 않으셔도 되며 확인이 끝나면 이 화면의 상태가 자동으로 바뀝니다.",

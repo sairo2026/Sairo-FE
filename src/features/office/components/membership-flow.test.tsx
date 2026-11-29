@@ -363,7 +363,7 @@ describe("승인 대기와 초대 수락", () => {
     expect(screen.queryByRole("button", { name: "요청 철회" })).toBeNull();
     await user.click(await screen.findByRole("button", { name: "초대 거절" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("초대를 거절할까요")).not.toBeNull();
+    expect(within(dialog).getByText("초대를 거절하시겠습니까")).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "거절" }));
     expect(
       await screen.findByText("초대를 거절했습니다.", { selector: "p[role=status]" }),

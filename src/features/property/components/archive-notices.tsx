@@ -121,7 +121,7 @@ export function BulkArchiveDialog({
     <Modal
       size="notice"
       isOpen
-      title={`선택한 매물 ${targets.length}건을 보관할까요?`}
+      title={`선택한 매물 ${targets.length}건을 보관하시겠습니까?`}
       onClose={onClose}
       footer={
         <>

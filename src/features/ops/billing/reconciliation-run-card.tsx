@@ -122,7 +122,7 @@ export function ReconciliationRunCard({
       </div>
       <ConfirmDialog
         isOpen={isConfirming}
-        title="대사를 다시 실행할까요?"
+        title="대사를 다시 실행하시겠습니까?"
         message={`${businessDate} 영업일의 대사를 원래 멱등키로 다시 실행합니다. 처리 내용은 감사 로그에 기록됩니다.`}
         confirmLabel="다시 실행"
         isPending={rerun.isPending}

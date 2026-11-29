@@ -11,7 +11,7 @@ import { takeStepUpReturn } from "@/shared/lib/step-up-return";
 export const KAKAO_STEP_UP_CALLBACK_PATH = "/auth/kakao/step-up/callback";
 
 const CANCELLED_MESSAGE =
-  "카카오 확인이 취소되었거나 시간이 지나 끝나지 않았습니다. 하던 화면에서 다시 시도해 주세요.";
+  "카카오 확인이 취소되었거나 시간이 지나 끝나지 않았습니다. 이전 화면에서 다시 시도해 주세요.";
 
 const FAILURE_MESSAGES: Record<string, string> = {
   STEP_UP_ACCOUNT_MISMATCH:
@@ -20,7 +20,7 @@ const FAILURE_MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: "로그인이 끝났습니다. 다시 로그인한 뒤 진행해 주세요.",
 };
 
-const FALLBACK_MESSAGE = "카카오로 본인 확인을 하지 못했습니다. 하던 화면에서 다시 시도해 주세요.";
+const FALLBACK_MESSAGE = "카카오로 본인 확인을 하지 못했습니다. 이전 화면에서 다시 시도해 주세요.";
 
 export function KakaoStepUpCallback({ error }: { error: string | null }) {
   const router = useRouter();

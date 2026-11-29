@@ -417,11 +417,11 @@ describe("이메일 가입 완료", () => {
     await toPasswordStep(user);
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abc");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect(await screen.findByText("8~12자 이내로 설정해 주십시오.")).not.toBeNull();
+    expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
     await user.clear(screen.getByLabelText(/^비밀번호 설정\*?$/));
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234abcd1");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect(await screen.findByText("8~12자 이내로 설정해 주십시오.")).not.toBeNull();
+    expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
   });
 
   it("안전성이 낮은 비밀번호는 막고 두 칸이 다르면 안내한다", async () => {

@@ -184,7 +184,7 @@ function NoticeCard({ notice }: { notice: Notice }) {
       <ConfirmDialog
         isOpen={confirming}
         title="가격 인상 거절"
-        message="거절하면 응답 기한이 지난 뒤 결제되지 않고 구독이 종료됩니다. 종료 뒤 자료 반환 30일이 있습니다. 거절할까요?"
+        message="거절하면 응답 기한이 지난 뒤 결제되지 않고 구독이 종료됩니다. 종료 뒤 자료 반환 30일이 있습니다. 거절하시겠습니까?"
         confirmLabel="거절"
         isPending={decline.isPending}
         onConfirm={() => decline.mutate()}

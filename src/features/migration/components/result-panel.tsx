@@ -206,7 +206,7 @@ export function ResultPanel({ batch, isLocked }: Props) {
         ) : null}
         <ConfirmDialog
           isOpen={isCancelling}
-          title="이전을 취소할까요?"
+          title="이전을 취소하시겠습니까?"
           message={IMPORT_COPY.cancelConfirm}
           confirmLabel="이전 취소"
           isPending={cancelMutation.isPending}

@@ -211,7 +211,7 @@ function PreviewBody({
       </div>
       <ConfirmDialog
         isOpen={isConfirming}
-        title="이전을 실행할까요?"
+        title="이전을 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,
           data.summary.errorRowCount,
