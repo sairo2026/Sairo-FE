@@ -205,7 +205,7 @@ export function ApproverWorkspace({
         </Link>
       )}
       {pendingCount > 0 && tab !== "requests" && !readOnly ? (
-        <FormNotice>
+        <p className="text-caption text-ink">
           {`선택을 기다리는 방문 신청이 ${pendingCount}건 있습니다.`}{" "}
           <button
             type="button"
@@ -214,7 +214,7 @@ export function ApproverWorkspace({
           >
             신청 비교·선택으로 이동
           </button>
-        </FormNotice>
+        </p>
       ) : null}
       <Card>
         <Tabs
