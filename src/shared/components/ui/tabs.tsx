@@ -59,7 +59,7 @@ export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) 
               onClick={() => onActiveKeyChange(item.key)}
               onKeyDown={(event) => handleKeyDown(event, item.key)}
               className={cn(
-                "-mb-px shrink-0 whitespace-nowrap border-b-2 pb-3 text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
+                "-mb-px min-w-0 break-keep border-b-2 pb-3 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
                 isActive
                   ? "border-primary text-primary"
                   : "border-transparent text-ink transition-colors hover:border-primary-line hover:bg-primary-soft hover:text-primary active:bg-primary-line",
