@@ -72,6 +72,8 @@ export function LegalDocumentModal({
   title?: string;
 }) {
   const blocks = useDocumentBlocks(document, effectiveDate);
+  // 본문 첫머리에 시행 버전과 시행일이 있는 문서는 머리 줄에서 같은 정보를 반복하지 않는다.
+  const bodyShowsVersion = document.body.includes("시행 버전 {버전}");
   const current = findLegalDocument(document.slug);
   const fullPath =
     current?.version === document.version
@@ -86,11 +88,15 @@ export function LegalDocumentModal({
       footer={<Button onClick={onClose}>닫기</Button>}
     >
       <p className="mb-4 text-caption text-ink-2">
-        시행 버전 {document.version}
-        {(effectiveDate ?? document.effectiveDate)
-          ? ` · 시행일 ${effectiveDate ?? document.effectiveDate}`
-          : ""}
-        {" · "}
+        {bodyShowsVersion ? null : (
+          <>
+            시행 버전 {document.version}
+            {(effectiveDate ?? document.effectiveDate)
+              ? ` · 시행일 ${effectiveDate ?? document.effectiveDate}`
+              : ""}
+            {" · "}
+          </>
+        )}
         <Link href={fullPath} target="_blank" rel="noreferrer" className="text-primary underline">
           전문 페이지 열기
         </Link>
