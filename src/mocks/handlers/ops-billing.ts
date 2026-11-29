@@ -624,6 +624,45 @@ function runPgVerification(): void {
   });
 }
 
+/**
+ * 한 사무소가 받은 가격 변경 안내를 사무소 쪽 목록 모양으로 돌려준다.
+ * 운영자가 만든 안내가 사무소 화면에 이어지도록 쓴다.
+ */
+export function listMockNoticesForOffice(officeId: number, memberCount: number) {
+  return state.notices
+    .filter((row) => row.officeId === officeId)
+    .map((row) => {
+      const increase = row.changeKind === "INCREASE";
+      const currentAmount = memberCount * 20_000 - 100;
+      return {
+        noticeId: row.noticeId,
+        changeKind: row.changeKind,
+        fromPriceVersion: row.fromPriceVersion,
+        toPriceVersion: row.toPriceVersion,
+        memberCount,
+        currentAmountInclVat: currentAmount,
+        newAmountInclVat: increase ? currentAmount + 5000 : currentAmount,
+        notifiedAt: row.notifiedAt,
+        effectiveAt: row.effectiveAt,
+        appliesFromPeriodStart: row.effectiveAt,
+        responseDueAt: row.responseDueAt,
+        decision: row.decision,
+        decidedAt: row.decidedAt,
+        consentRequired: increase,
+      };
+    });
+}
+
+/** 사무소 대표의 동의·거절을 운영 콘솔의 안내 결정에 반영한다. 대기 중인 안내만 바뀐다. */
+export function decideMockNotice(noticeId: number, decision: "AGREED" | "DECLINED"): boolean {
+  const found = state.notices.find((row) => row.noticeId === noticeId);
+  if (!found || found.decision !== "PENDING") return false;
+  state.notices = state.notices.map((row) =>
+    row === found ? { ...row, decision, decidedAt: new Date().toISOString() } : row,
+  );
+  return true;
+}
+
 export function resetMockOpsBilling(): void {
   Object.assign(state, freshState());
 }
@@ -768,7 +807,9 @@ function targetNotices(scheduleId: number, officeIds: number[] | null) {
   const candidates = [7, 8, 9, 42, 43, 44];
   const skipped: { officeId: number; reason: string }[] = [];
   const created: number[] = [];
-  for (const officeId of candidates) {
+  // 사무소를 직접 고르면 목록에 없는 사무소도 안내 대상이 된다.
+  const targets = officeIds === null ? candidates : [...new Set(officeIds)];
+  for (const officeId of targets) {
     if (officeIds !== null && !officeIds.includes(officeId)) continue;
     if (officeId === 43) skipped.push({ officeId, reason: "START_CUSTOMER_PRICE_LOCK" });
     else if (officeId === 44) skipped.push({ officeId, reason: "NO_PAYING_SUBSCRIPTION" });

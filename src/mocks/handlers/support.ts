@@ -7,6 +7,7 @@ import type {
   SupportInquiryResponse,
 } from "@/lib/api/contracts/support.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { addMockPrivacyRequest, getMockOpsPrivacy } from "./ops-privacy";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -107,6 +108,20 @@ function initialState(): MockSupportInquiryState {
 }
 
 export const supportInquiryState: MockSupportInquiryState = initialState();
+
+/** 운영자가 권리 요청을 처리하면 요청자가 보는 상태와 본인확인, 결정 사유, 완료 시각도 따라 바뀐다. */
+function withOpsProgress(item: PrivacyRequestResponse): PrivacyRequestResponse {
+  const progress = getMockOpsPrivacy(item.requestId);
+  return progress
+    ? {
+        ...item,
+        status: progress.status as PrivacyRequestResponse["status"],
+        identityStatus: progress.identityStatus as PrivacyRequestResponse["identityStatus"],
+        decisionReason: progress.decisionReason,
+        completedAt: progress.completedAt,
+      }
+    : item;
+}
 
 export function resetSupportInquiryState() {
   Object.assign(supportInquiryState, initialState());
@@ -356,9 +371,9 @@ export const supportHandlers = [
     const page = Number(url.searchParams.get("page") ?? 0);
     const size = Number(url.searchParams.get("size") ?? 25);
     const status = url.searchParams.get("status");
-    const filtered = supportInquiryState.privacyRequests.filter(
-      (item) => !status || item.status === status,
-    );
+    const filtered = supportInquiryState.privacyRequests
+      .map(withOpsProgress)
+      .filter((item) => !status || item.status === status);
     return HttpResponse.json({
       items: filtered.slice(page * size, page * size + size).map((item) => ({
         requestId: item.requestId,
@@ -388,6 +403,15 @@ export const supportHandlers = [
     });
     supportInquiryState.nextPrivacyRequestId += 1;
     supportInquiryState.privacyRequests.unshift(created);
+    addMockPrivacyRequest({
+      requestId: created.requestId,
+      officeId: 12,
+      requestType: created.requestType,
+      receivedAt: new Date().toISOString(),
+      legalDueAt: created.legalDueAt,
+      internalDueAt: created.internalDueAt,
+      identityStatus: "PENDING",
+    });
     return HttpResponse.json(
       {
         requestId: created.requestId,
@@ -407,7 +431,7 @@ export const supportHandlers = [
     const item = supportInquiryState.privacyRequests.find(
       (entry) => String(entry.requestId) === String(params.requestId),
     );
-    return item ? HttpResponse.json(item) : mockErrors.notFound();
+    return item ? HttpResponse.json(withOpsProgress(item)) : mockErrors.notFound();
   }),
 
   http.post("/api/public/privacy-intakes", async ({ request }) => {

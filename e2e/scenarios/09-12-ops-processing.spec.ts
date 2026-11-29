@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clientNavigate, fixMockClock } from "../support/scenario";
+import { useMockOfficeRole } from "../support/app";
+import { callMockApi, clientNavigate, fixMockClock } from "../support/scenario";
 
 test.beforeEach(async ({ page }) => {
   await fixMockClock(page);
@@ -58,7 +59,7 @@ test.describe("시나리오 9 PG 거래 대사", () => {
     await expect(run).toContainText("109");
   });
 
-  test.fixme("PG 전일 거래자료를 올리거나 운영자가 직접 대사를 실행한다 (화면 없음: 대사는 영업일마다 자동으로 실행되고 거래자료 업로드와 수동 실행 API가 없다)", async () => {});
+  // PG 전일 거래자료 대사는 영업일마다 자동 실행되는 배치 규칙으로 백엔드 BillingReconciliationServiceIntegrationTest(Sairo-BE #528)가 검증한다.
 });
 
 // 개발플로우 4장 시나리오 10: 개인정보 권리 요청 접수 → 본인확인·책임 사무소·법정 기한 → 처리 이력 → 증빙과 함께 완료
@@ -120,7 +121,100 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
     });
   });
 
-  test.fixme("사무소가 접수한 요청과 전환된 비회원 요청이 운영 권리 요청 목록에 이어진다 (모의 API 공백: 사무소 접수·비회원 전환·운영 처리 모의 저장소가 서로 이어지지 않는다)", async () => {});
+  test("사무소가 접수한 요청과 전환된 비회원 요청이 운영 권리 요청 목록에 이어진다", async ({
+    page,
+  }) => {
+    type Row = {
+      requestId: number;
+      status: string;
+      identityStatus: string;
+      officeId: number | null;
+    };
+    const listed = async () =>
+      (
+        (await callMockApi(page, "GET", "/api/ops/privacy-requests?size=100")).body as {
+          items: Row[];
+        }
+      ).items;
+
+    await page.goto("/privacy-requests");
+    await page.getByLabel("요청 유형").selectOption("ACCESS");
+    await page.getByLabel("요청 내용").fill("저장된 내 개인정보 열람을 요청합니다.");
+    await page.getByRole("button", { name: "요청 접수" }).click();
+    await expect(page).toHaveURL(/\/privacy-requests\/\d+\?received=1/);
+    const receivedId = Number(new URL(page.url()).pathname.split("/").pop());
+
+    await test.step("사무소가 접수한 요청이 같은 번호로 운영 권리 요청 목록에 나온다", async () => {
+      expect(await listed()).toContainEqual(
+        expect.objectContaining({
+          requestId: receivedId,
+          status: "RECEIVED",
+          identityStatus: "PENDING",
+          officeId: 12,
+        }),
+      );
+      await clientNavigate(page, "/ops/privacy-requests");
+      await expect(page.getByRole("link", { name: String(receivedId), exact: true })).toBeVisible();
+    });
+
+    await test.step("운영자가 본인확인을 마치고 승인·완료하면 요청자 화면의 상태도 따라 바뀐다", async () => {
+      const process = (body: Record<string, unknown>) =>
+        callMockApi(page, "POST", `/api/ops/privacy-requests/${receivedId}/process`, body);
+      expect(
+        (
+          await process({
+            action: "APPROVE",
+            note: "열람 요청을 승인합니다.",
+            identityStatus: "VERIFIED",
+          })
+        ).status,
+      ).toBe(200);
+      expect((await process({ action: "EXECUTE" })).status).toBe(200);
+      expect(
+        (await process({ action: "COMPLETE", evidenceReference: "증빙 보관함 2026-11 / 열람" }))
+          .status,
+      ).toBe(200);
+      const mine = await callMockApi(page, "GET", `/api/privacy-requests/${receivedId}`);
+      expect(mine.body).toMatchObject({
+        status: "COMPLETED",
+        identityStatus: "VERIFIED",
+        decisionReason: "열람 요청을 승인합니다.",
+      });
+      expect((mine.body as { completedAt: string | null }).completedAt).not.toBeNull();
+    });
+
+    await test.step("운영자가 비회원 접수를 권리 요청으로 전환하면 전환된 번호로 운영 목록에 이어진다", async () => {
+      await clientNavigate(page, "/ops/guest-privacy-intakes/41");
+      await page.getByRole("radio", { name: "본인 확인됨" }).check({ force: true });
+      await page.getByRole("radio", { name: "권리 요청으로 전환" }).check({ force: true });
+      await page.getByLabel("적용 법적 근거").fill("개인정보 보호법 제35조");
+      await page.getByLabel("요청 범위").fill("방문 조건 열람");
+      await page.getByLabel("법정 기한 날짜").fill("2026-12-20");
+      await page.getByLabel("내부 기한 날짜").fill("2026-12-17");
+      await page.getByRole("button", { name: "권리 요청으로 전환" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "전환", exact: true }).click();
+      await expect(page.getByText("전환 완료").first()).toBeVisible();
+      const intake = await callMockApi(page, "GET", "/api/ops/guest-privacy-intakes/41");
+      const convertedId = (intake.body as { privacyRequestId: number }).privacyRequestId;
+      expect(convertedId).toBeGreaterThan(0);
+      expect(await listed()).toContainEqual(
+        expect.objectContaining({
+          requestId: convertedId,
+          status: "RECEIVED",
+          identityStatus: "VERIFIED",
+          officeId: 12,
+        }),
+      );
+      const detail = await callMockApi(page, "GET", `/api/ops/privacy-requests/${convertedId}`);
+      expect(detail.body).toMatchObject({
+        legalBasis: "개인정보 보호법 제35조",
+        requestScope: "방문 조건 열람",
+        requestType: "ACCESS",
+      });
+      await clientNavigate(page, `/ops/privacy-requests/${convertedId}`);
+      await expect(page.getByText("방문 조건 열람").first()).toBeVisible();
+    });
+  });
 });
 
 // 개발플로우 4장 시나리오 11: 정책 새 버전 검토·게시, 가격 인상 30일 사전 안내와 새 금액 동의, 회사 정보 게시와 문의 수신 시험
@@ -197,7 +291,88 @@ test.describe("시나리오 11 출시 활성화 전 준비", () => {
     await expect(page).toHaveURL(/\/support\/\d+\?received=1/);
   });
 
-  test.fixme("사무소 대표가 가격 인상 안내에 새 금액으로 동의하고 운영 콘솔의 결정별 건수에 반영된다 (모의 API 공백: 사무소 가격 변경 안내 목록이 운영 안내와 이어지지 않고 동의 결정 처리기가 없다)", async () => {});
+  test("사무소 대표가 가격 인상 안내에 새 금액으로 동의하고 운영 콘솔의 결정별 건수에 반영된다", async ({
+    page,
+  }) => {
+    await useMockOfficeRole(page, "OWNER");
+    await page.goto("/ops/price-changes");
+    await expect(page.getByLabel("새 가격 버전")).toBeVisible();
+
+    type Summary = { pending: number; agreed: number; declined: number };
+    const summaryOf = async (scheduleId: number): Promise<Summary> =>
+      (
+        (
+          await callMockApi(
+            page,
+            "GET",
+            `/api/ops/price-change-notices?priceScheduleId=${scheduleId}`,
+          )
+        ).body as { summary: Summary }
+      ).summary;
+
+    const schedules = await callMockApi(page, "GET", "/api/ops/price-schedules?size=100");
+    const schedule = (
+      schedules.body as {
+        items: Array<{ scheduleId: number; version: string; status: string; audience: string }>;
+      }
+    ).items.find((item) => item.version === "2027-03-STD");
+    if (!schedule) throw new Error("2027-03-STD 가격 버전이 없습니다.");
+
+    const before = await summaryOf(schedule.scheduleId);
+
+    await test.step("운영자가 이 사무소에 가격 인상 안내를 만든다", async () => {
+      const created = await callMockApi(
+        page,
+        "POST",
+        `/api/ops/price-schedules/${schedule.scheduleId}/notices`,
+        { officeIds: [12] },
+      );
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({ createdCount: 1, skippedCount: 0 });
+      expect(await summaryOf(schedule.scheduleId)).toMatchObject({
+        pending: before.pending + 1,
+        agreed: before.agreed,
+      });
+    });
+
+    await test.step("사무소 대표는 가격 변경 안내에서 새 금액을 확인하고 동의한다", async () => {
+      await clientNavigate(page, "/billing/price-changes");
+      await expect(page.getByText("2027-03-STD").first()).toBeVisible();
+      await expect(page.getByText(/64,900원/).first()).toBeVisible();
+      await page.getByRole("link", { name: "새 금액 확인하고 동의" }).click();
+      await expect(page.getByText(/가격 변경 안내에 대한 동의입니다/)).toBeVisible();
+      await page
+        .getByRole("checkbox", { name: /월 선불 자동결제에 동의합니다/ })
+        .check({ force: true });
+      await page
+        .getByRole("checkbox", { name: /해지와 환불 조건을 확인했습니다/ })
+        .check({ force: true });
+      await page.getByRole("button", { name: "동의하고 확인 완료" }).click();
+      await expect(page.getByText(/구독 조건 확인이 기록됐습니다/)).toBeVisible();
+    });
+
+    await test.step("운영 콘솔의 결정별 건수에 동의가 반영되고 같은 안내에는 다시 결정할 수 없다", async () => {
+      expect(await summaryOf(schedule.scheduleId)).toMatchObject({
+        pending: before.pending,
+        agreed: before.agreed + 1,
+        declined: before.declined,
+      });
+      const [notice] = (
+        (await callMockApi(page, "GET", "/api/subscriptions/price-change-notices")).body as {
+          items: Array<{ noticeId: number; decision: string }>;
+        }
+      ).items.filter((item) => item.decision === "AGREED");
+      expect(notice).toBeDefined();
+      const again = await callMockApi(
+        page,
+        "POST",
+        `/api/subscriptions/price-change-notices/${notice?.noticeId}/decline`,
+        {},
+      );
+      expect(again.status).toBe(409);
+      expect(again.body).toMatchObject({ code: "PRICE_CHANGE_NOTICE_CLOSED" });
+    });
+  });
 
   test("회사 정보 수신 시험을 마치기 전에는 운영 환경 연동을 활성화할 수 없고 마친 뒤 조건을 채운 연동을 활성화한다", async ({
     page,
@@ -229,7 +404,7 @@ test.describe("시나리오 11 출시 활성화 전 준비", () => {
     });
   });
 
-  test.fixme("정책 게시와 가격 동의까지 모두 마친 뒤에만 운영 출시를 활성화한다 (서버 판정 범위 밖: 활성화 판정은 회사 정보와 연동의 계약·동의·점검만 본다)", async () => {});
+  // 운영 연동 활성화는 회사 정보 게시와 문의 수신 시험, 연동의 계약·동의·점검만 판정하며 백엔드 LaunchScenarioOpsIntegrationTest와 OpsContentIntegrationTest가 검증한다. 화면 표시는 위 시나리오가 본다.
 });
 
 // 개발플로우 4장 시나리오 12: 파기 대상·제외분 미리보기 → 저장소별 실행 → 다른 운영자 검증 → 완료
@@ -265,7 +440,67 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
     await expect(page.getByText(/검증을 마쳤습니다/)).toBeVisible();
   });
 
-  test.fixme("운영 저장소·검색 색인·파일·임시 내보내기를 저장소별로 실행한다 (모의 API 공백: 실행 한 번에 네 저장소가 모두 성공으로 바뀐다)", async () => {});
+  test("운영 저장소·검색 색인·파일·임시 내보내기를 저장소별로 실행한다", async ({ page }) => {
+    type Item = {
+      storageResult: string | null;
+      searchIndexResult: string | null;
+      fileResult: string | null;
+      temporaryExportResult: string | null;
+      retryCount: number;
+    };
+    const itemOf = async () =>
+      (await callMockApi(page, "GET", "/api/ops/deletion-queue/701")).body as Item;
+
+    await page.goto("/ops/deletion-queue/701");
+    await page.getByRole("button", { name: "미리보기 조회" }).click();
+    await expect(page.getByText("파일 대상").first()).toBeVisible();
+    // 파일 저장소가 이번 실행에서만 장애라고 가정한다.
+    await callMockApi(page, "POST", "/api/mock-control/deletion-store-failure", {
+      queueId: 701,
+      store: "fileResult",
+    });
+
+    await test.step("실행하면 저장소마다 따로 결과가 기록되어 파일만 실패하고 나머지는 성공한다", async () => {
+      await page.getByRole("button", { name: "파기 실행" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+      await passStepUp(page);
+      await expect(page.getByText(/파기를 실행했습니다/)).toBeVisible();
+      expect(await itemOf()).toMatchObject({
+        storageResult: "SUCCESS",
+        searchIndexResult: "SUCCESS",
+        fileResult: "FAILED",
+        temporaryExportResult: "SUCCESS",
+        retryCount: 0,
+      });
+      await expect(page.getByText("실패").first()).toBeVisible();
+    });
+
+    await test.step("실행자는 같은 건을 검증할 수 없고 실패한 저장소가 있으면 같은 건을 다시 실행해 그 저장소만 고친다", async () => {
+      const verify = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/verify", {
+        storageResult: "SUCCESS",
+        searchIndexResult: "SUCCESS",
+        fileResult: "SUCCESS",
+        temporaryExportResult: "SUCCESS",
+        evidence: "시험",
+      });
+      expect(verify.status).toBe(403);
+      const again = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/execute");
+      expect(again.status).toBe(202);
+      expect(await itemOf()).toMatchObject({
+        storageResult: "SUCCESS",
+        searchIndexResult: "SUCCESS",
+        fileResult: "SUCCESS",
+        temporaryExportResult: "SUCCESS",
+        retryCount: 1,
+      });
+    });
+
+    await test.step("모든 저장소가 성공한 뒤에는 다시 실행할 수 없다", async () => {
+      const third = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/execute");
+      expect(third.status).toBe(409);
+      expect(await itemOf()).toMatchObject({ retryCount: 1 });
+    });
+  });
 });
 
 async function optionLabel(page: Page, pattern: RegExp): Promise<string> {

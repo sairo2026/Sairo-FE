@@ -19,8 +19,12 @@ import type {
 } from "@/features/billing/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
+import { decideMockNotice, listMockNoticesForOffice } from "./ops-billing";
+import { listMockPriceSchedules } from "./ops-content";
 
 const NOW = "2026-11-10T09:00:00+09:00";
+/** 화면을 쓰는 사무소 번호. 운영 콘솔의 가격 변경 안내가 이 사무소 화면에 이어진다. */
+const OWN_OFFICE_ID = 12;
 
 export const MOCK_PUBLIC_PRICING: PublicPricing = {
   priceVersion: "2026-STANDARD",
@@ -493,7 +497,18 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
-  http.get("/api/public/pricing", () => HttpResponse.json(MOCK_PUBLIC_PRICING)),
+  http.get("/api/public/pricing", () => {
+    // 지금 시행 중인 표준 가격 버전이 없으면 공개 요금표를 보여줄 수 없다.
+    const inForce = listMockPriceSchedules().some(
+      (row) =>
+        row.audience === "STANDARD" &&
+        (row.status === "ACTIVE" || row.status === "ENDED") &&
+        Date.parse(row.effectiveAt) <= Date.now(),
+    );
+    return inForce
+      ? HttpResponse.json(MOCK_PUBLIC_PRICING)
+      : errorResponse(404, "PRICE_SCHEDULE_NOT_PUBLISHED", "시행 중인 요금표가 없습니다.");
+  }),
   http.get("/api/public/company-info", () => HttpResponse.json(EMPTY_COMPANY_INFO)),
   http.get("/api/billing/plans", () => HttpResponse.json(plans())),
   http.get("/api/subscriptions/current", () => {
@@ -585,7 +600,18 @@ export const billingHandlers = [
       totalAmountInclVat: number;
       amountLimit: number;
       termsVersion: string;
+      priceChangeNoticeId?: number | null;
     };
+    // 가격 인상 안내에 대한 동의라면 그 안내가 동의로 결정된다.
+    if (body.priceChangeNoticeId != null && !decideMockNotice(body.priceChangeNoticeId, "AGREED")) {
+      const local = billingState.notices.find((item) => item.noticeId === body.priceChangeNoticeId);
+      if (!local) {
+        return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
+      }
+      billingState.notices = billingState.notices.map((item) =>
+        item === local ? { ...item, decision: "AGREED", decidedAt: NOW } : item,
+      );
+    }
     billingState.subscription = {
       ...billingState.subscription,
       readiness: { ...billingState.subscription.readiness, hasValidConsent: true },
@@ -705,9 +731,32 @@ export const billingHandlers = [
     return HttpResponse.json(billingState.agreement);
   }),
   http.get("/api/subscriptions/price-change-notices", ({ request }) =>
-    HttpResponse.json(pageOf(billingState.notices, new URL(request.url))),
+    HttpResponse.json(
+      pageOf(
+        [
+          ...billingState.notices,
+          ...listMockNoticesForOffice(OWN_OFFICE_ID, billingState.subscription.memberCount),
+        ],
+        new URL(request.url),
+      ),
+    ),
   ),
   http.post("/api/subscriptions/price-change-notices/:noticeId/decline", ({ params }) => {
+    const opsNotice = listMockNoticesForOffice(
+      OWN_OFFICE_ID,
+      billingState.subscription.memberCount,
+    ).find((item) => item.noticeId === Number(params.noticeId));
+    if (opsNotice) {
+      if (!decideMockNotice(opsNotice.noticeId, "DECLINED")) {
+        return errorResponse(409, "PRICE_CHANGE_NOTICE_CLOSED", "이미 처리된 안내입니다.");
+      }
+      return HttpResponse.json({
+        noticeId: opsNotice.noticeId,
+        decision: "DECLINED",
+        decidedAt: NOW,
+        subscriptionEndsAt: opsNotice.appliesFromPeriodStart,
+      });
+    }
     const notice = billingState.notices.find((item) => item.noticeId === Number(params.noticeId));
     if (!notice) return mockErrors.notFound();
     if (notice.decision !== "PENDING" || !notice.consentRequired) {
