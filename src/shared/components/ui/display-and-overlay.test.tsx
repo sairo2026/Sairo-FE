@@ -50,11 +50,21 @@ describe("Badge 계열", () => {
     expect(badge.className).not.toContain("bg-status-warning-bg");
   });
 
-  it("상태 코드를 지정한 타일은 표시 문구가 달라도 의미 그룹을 유지한다", () => {
-    render(<ScheduleTag tone="red" label="일부 확정" count={2} statusGroup="progress" />);
-    const tile = screen.getByText("일부 확정").parentElement;
-    expect(tile?.getAttribute("data-status-group")).toBe("progress");
-    expect(tile?.className).toContain("bg-status-progress-bg");
+  it("상태별 건수 칸은 상태 이름이 같은 의미 그룹이어도 상태마다 정한 색을 쓴다", () => {
+    render(
+      <>
+        <ScheduleTag tone="rose" label="시간 수집 중" count={1} />
+        <ScheduleTag tone="orange" label="조율 가능" count={2} />
+        <ScheduleTag tone="silver" label="미방문 종료" count={3} />
+        <ScheduleTag tone="crimson" label="취소" count={4} />
+      </>,
+    );
+    const classOf = (label: string) => screen.getByText(label).parentElement?.className ?? "";
+    expect(classOf("시간 수집 중")).toContain("bg-tag-rose");
+    expect(classOf("조율 가능")).toContain("bg-tag-orange");
+    expect(classOf("미방문 종료")).toContain("bg-tag-silver");
+    expect(classOf("취소")).toContain("bg-tag-crimson");
+    expect(classOf("조율 가능")).not.toContain("bg-status-progress-bg");
   });
 
   it("거래유형 태그를 표시한다", () => {

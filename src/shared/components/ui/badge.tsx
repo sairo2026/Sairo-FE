@@ -171,33 +171,22 @@ export type ScheduleTagProps = {
   tone: BadgeTone;
   label: string;
   count: number;
-  statusGroup?: SemanticStatus;
   /** 링크 안에 놓아 눌러서 이동하는 타일일 때만 켠다. 호버·눌림에서 타일 색이 한 단계 진해진다. */
   isInteractive?: boolean;
   className?: string;
 };
 
-/** 홈의 조율 현황 칸. 상태 이름과 건수를 한 덩어리로 보여준다. 색만으로 뜻을 전하지 않도록 이름을 함께 쓴다. */
-export function ScheduleTag({
-  tone,
-  label,
-  count,
-  statusGroup,
-  isInteractive,
-  className,
-}: ScheduleTagProps) {
-  const status = statusGroup ?? semanticStatus(label);
+/**
+ * 홈과 방문 조율 목록의 상태별 건수 칸. 아홉 상태를 한눈에 구분하도록 상태마다 정해진 색을 쓴다.
+ * 표 안의 작은 상태 칩과 달리 다섯 의미 그룹으로 묶지 않는다. 색만으로 뜻을 전하지 않도록 이름을 함께 쓴다.
+ */
+export function ScheduleTag({ tone, label, count, isInteractive, className }: ScheduleTagProps) {
   return (
     <span
       data-tone={tone}
-      data-status-group={status ?? undefined}
       className={cn(
         "flex h-[92px] w-[132px] flex-col items-center justify-center gap-2 rounded-control px-5 py-2",
-        status
-          ? semanticStatusClass[status]
-          : tone === "gray"
-            ? "border border-line bg-white text-ink-2"
-            : toneClass[tone],
+        tone === "gray" ? "border border-line bg-white text-ink-2" : toneClass[tone],
         isInteractive && "clickable-tile",
         className,
       )}
