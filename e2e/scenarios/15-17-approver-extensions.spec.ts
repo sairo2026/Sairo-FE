@@ -534,13 +534,17 @@ test.describe("시나리오 17 날짜별 조건", () => {
       await putCondition({ singleVisitMaxMinutes: 20 }, { singleVisitMaxMinutes: unlimited });
       await page.getByRole("button", { name: "일정 저장" }).click();
       await expect(page.getByText(/일정 구성을 저장했습니다/)).toBeVisible();
-      expect((await detailOf(page)).candidateProperties[0]?.applicableSlots).toHaveLength(1);
+      await expect
+        .poll(async () => (await detailOf(page)).candidateProperties[0]?.applicableSlots.length)
+        .toBe(1);
 
       await putCondition({ singleVisitMaxMinutes: null }, { singleVisitMaxMinutes: value(20) });
       await page.getByRole("button", { name: "일정 저장" }).click();
       await expect(page.getByText(/일정 구성을 저장했습니다/)).toBeVisible();
-      const blocked = await detailOf(page);
-      expect(blocked.candidateProperties[0]?.applicableSlots).toHaveLength(0);
+      // 앞선 저장의 안내 문구가 남아 있으므로 저장 결과는 API로 기다린다.
+      await expect
+        .poll(async () => (await detailOf(page)).candidateProperties[0]?.applicableSlots.length)
+        .toBe(0);
       await expect(page.getByText(/신청 가능 구간 0개/).first()).toBeVisible();
       const refused = await submit(801, 8011, "10:00", "10:30");
       expect(refused.status).toBe(422);
@@ -549,7 +553,9 @@ test.describe("시나리오 17 날짜별 조건", () => {
       await putCondition({ singleVisitMaxMinutes: 20 }, { singleVisitMaxMinutes: unlimited });
       await page.getByRole("button", { name: "일정 저장" }).click();
       await expect(page.getByText(/일정 구성을 저장했습니다/)).toBeVisible();
-      expect((await detailOf(page)).candidateProperties[0]?.applicableSlots).toHaveLength(1);
+      await expect
+        .poll(async () => (await detailOf(page)).candidateProperties[0]?.applicableSlots.length)
+        .toBe(1);
     });
 
     await test.step("그날만 사전 신청 시간이 3일이면 이틀 뒤 방문 신청이 거절되고 제한 없음이면 접수된다", async () => {
