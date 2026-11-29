@@ -71,10 +71,13 @@ async function runStep(page, st) {
       scope.getByRole("radio", { name }).nth(nth),
       scope.getByText(name).nth(nth),
     ];
+    const kinds = ["button", "link", "tab", "menuitem", "checkbox", "radio", "text"];
     let done = false;
-    for (const c of cands) {
+    for (let k = 0; k < cands.length; k++) {
+      const c = cands[k];
       if (await c.count()) {
         await c.click({ timeout: 5000, force: !!st.force });
+        page.__clickKinds = [...(page.__clickKinds ?? []), kinds[k]];
         done = true;
         break;
       }
@@ -231,8 +234,9 @@ async function capture(browser, s) {
   const text = await page.evaluate(() => document.body.innerText);
   writeFileSync(join(OUT, `${s.id}.txt`), text);
   const finalUrl = new URL(page.url()).pathname;
+  const clickKinds = page.__clickKinds ?? [];
   await ctx.close();
-  return { finalUrl };
+  return { finalUrl, clickKinds };
 }
 
 /** 사무소 등록 설명(늘 보이는 문단)의 줄 수를 잰다. */
@@ -289,7 +293,7 @@ async function measureOfficeIntro(browser) {
     const t0 = Date.now();
     try {
       const r = await capture(browser, s);
-      report.push({ id: s.id, ok: true, ms: Date.now() - t0, finalUrl: r.finalUrl });
+      report.push({ id: s.id, ok: true, ms: Date.now() - t0, finalUrl: r.finalUrl, clickKinds: r.clickKinds });
       console.log(`OK ${s.id} ${Date.now() - t0}ms ${r.finalUrl}`);
     } catch (e) {
       report.push({ id: s.id, ok: false, err: String(e).replace(/\x1b\[[0-9;]*m/g, "").slice(0, 700) });
