@@ -181,7 +181,7 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
         .getByRole("button", { name: "결과 저장" })
         .click();
       await expect(page.getByText(/승인자 평가 입력 기한은/)).toBeVisible();
-      expect((await detailOf(page)).status).toBe("CONFIRMED");
+      await expect.poll(async () => (await detailOf(page)).status).toBe("CONFIRMED");
     });
 
     await test.step("모든 방문의 결과를 기록하면 조율이 방문 완료가 된다", async () => {
@@ -190,9 +190,9 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
         .getByRole("dialog", { name: /결과 기록$/ })
         .getByRole("button", { name: "결과 저장" })
         .click();
-      await expect(page.getByText("방문 완료", { exact: true }).first()).toBeVisible();
+      // 첫 방문의 방문 완료 표시가 이미 보이므로 화면 대신 저장 결과를 기다린다.
+      await expect.poll(async () => (await detailOf(page)).status).toBe("VISIT_COMPLETED");
       const detail = await detailOf(page);
-      expect(detail.status).toBe("VISIT_COMPLETED");
       expect(detail.scheduleItems.map((item) => item.result)).toEqual(["COMPLETED", "COMPLETED"]);
     });
   });
@@ -248,10 +248,14 @@ test.describe("시나리오 5 점유자 변경에 따른 재조율", () => {
       await dialog.getByLabel("철회 사유").fill("점유자 변경");
       await dialog.getByRole("button", { name: "철회 접수" }).click();
       await expect(page.getByText("재조율 필요").first()).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            (await detailOf(page)).scheduleItems.find((item) => item.candidatePropertyId === 8011)
+              ?.state,
+        )
+        .toBe("RESCHEDULE_REQUIRED");
       const { scheduleItems } = await detailOf(page);
-      expect(scheduleItems.find((item) => item.candidatePropertyId === 8011)?.state).toBe(
-        "RESCHEDULE_REQUIRED",
-      );
       expect(scheduleItems.find((item) => item.candidatePropertyId === 8012)?.state).toBe("VALID");
     });
 
@@ -272,7 +276,7 @@ test.describe("시나리오 5 점유자 변경에 따른 재조율", () => {
       await form.getByLabel("희망 종료").fill("11:00");
       await form.getByRole("button", { name: "변경 신청 제출" }).click();
       await expect(page.getByText(/변경 신청을 올렸습니다/)).toBeVisible();
-      expect((await detailOf(page)).status).toBe("RESCHEDULE_REQUIRED");
+      await expect.poll(async () => (await detailOf(page)).status).toBe("RESCHEDULE_REQUIRED");
     });
 
     await test.step("새 출입승인의 승인자가 선택하면 영향 방문이 해소되어 확정 완료로 돌아간다", async () => {

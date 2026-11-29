@@ -11,10 +11,14 @@ test.describe("약관 버전 주소의 응답 상태", () => {
   test("현재·직전 시행 버전은 정상 상태로 보여준다", async ({ page }) => {
     const previous = await page.goto("/legal/terms?version=1.0");
     expect(previous?.status()).toBe(200);
-    await expect(page.getByText("이 문서는 시행 버전 1.0입니다.")).toBeVisible();
+    await expect(
+      page.getByText("시행 버전 1.0 / 시행일 2026년 11월 10일", { exact: true }),
+    ).toBeVisible();
     const current = await page.goto("/legal/terms?version=1.1");
     expect(current?.status()).toBe(200);
-    await expect(page.getByText(/시행 버전 1.1은 2026년 12월 16일부터 시행합니다/)).toBeVisible();
+    await expect(
+      page.getByText("시행 버전 1.1 / 시행일 2026년 12월 16일", { exact: true }),
+    ).toBeVisible();
   });
 
   test("없는 직전 약관 주소는 약관 목록으로 이동한다", async ({ page }) => {
