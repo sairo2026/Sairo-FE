@@ -487,6 +487,27 @@ describe("확정 방문 변경과 재승인", () => {
     });
   }
 
+  function startAhead(...itemIds: number[]) {
+    const coordination = required(getMockVisitState().coordinations[0]);
+    setMockVisitState({
+      coordinations: [
+        {
+          ...coordination,
+          scheduleItems: coordination.scheduleItems?.map((item) => {
+            const order = itemIds.indexOf(item.itemId);
+            if (order < 0) return item;
+            const start = Date.now() + 86_400_000 + order * 3_600_000;
+            return {
+              ...item,
+              scheduledStartAt: new Date(start).toISOString(),
+              scheduledEndAt: new Date(start + 1_800_000).toISOString(),
+            };
+          }),
+        },
+      ],
+    });
+  }
+
   it("영향받는 방문과 고정되는 방문을 구분해 보여준다", async () => {
     confirmed(true);
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
@@ -526,7 +547,7 @@ describe("확정 방문 변경과 재승인", () => {
     const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
     expect(
       within(section)
-        .getByRole("button", { name: "이 변경안으로 재승인 요청" })
+        .getByRole("button", { name: /이 변경안으로 재승인 요청/ })
         .hasAttribute("disabled"),
     ).toBe(true);
     await user.click(within(section).getByText("방문 순서 검토"));
@@ -555,31 +576,17 @@ describe("확정 방문 변경과 재승인", () => {
     ).not.toBeNull();
     expect(requestedItem).toHaveBeenCalledWith("5002");
     expect(within(lastVisit).queryByRole("button", { name: "변경 신청 제출" })).toBeNull();
-    expect(within(section).queryByRole("button", { name: "이 방문 제외" })).toBeNull();
+    expect(within(section).queryByRole("button", { name: /이 방문 제외/ })).toBeNull();
     expect(getMockVisitRequestState().requests).toHaveLength(0);
   });
 
   it("명시적으로 저장할 때만 가운데 방문을 취소하고 양옆 확정 방문은 유지한다", async () => {
     confirmed(false);
-    const coordination = required(getMockVisitState().coordinations[0]);
-    const futureStart = new Date(Date.now() + 86_400_000).toISOString();
-    const futureEnd = new Date(Date.now() + 88_200_000).toISOString();
-    setMockVisitState({
-      coordinations: [
-        {
-          ...coordination,
-          scheduleItems: coordination.scheduleItems?.map((item) =>
-            item.itemId === 5001
-              ? { ...item, scheduledStartAt: futureStart, scheduledEndAt: futureEnd }
-              : item,
-          ),
-        },
-      ],
-    });
+    startAhead(5001);
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
     const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
-    const exclude = within(section).getByRole("button", { name: "이 방문 제외" });
+    const exclude = within(section).getByRole("button", { name: "가운데 매물 이 방문 제외" });
     const results = () =>
       getMockVisitState().coordinations[0]?.scheduleItems?.map((item) => item.result);
     await user.click(exclude);
@@ -595,12 +602,138 @@ describe("확정 방문 변경과 재승인", () => {
     await waitFor(() => expect(results()).toEqual(["SCHEDULED", "CANCELLED", "SCHEDULED"]));
   });
 
+  it("변경이 필요한 방문이 여러 건이면 버튼 이름에 매물명을 넣어 구분한다", async () => {
+    confirmed(true);
+    const coordination = required(getMockVisitState().coordinations[0]);
+    const alternative = required(coordination.alternatives[0]);
+    setMockVisitState({
+      coordinations: [
+        {
+          ...coordination,
+          scheduleItems: coordination.scheduleItems?.map((item) =>
+            item.itemId === 5002 ? { ...item, state: "RESCHEDULE_REQUIRED" } : item,
+          ),
+          alternatives: [
+            alternative,
+            {
+              ...alternative,
+              scheduleItemId: 5002,
+              candidatePropertyId: 8012,
+              startAt: "2026-11-12T11:00:00+09:00",
+              endAt: "2026-11-12T11:30:00+09:00",
+            },
+          ],
+        },
+      ],
+    });
+    startAhead(5001, 5002);
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
+    for (const name of ["가운데 매물", "마지막 매물"]) {
+      expect(within(section).getByRole("button", { name: `${name} 이 방문 제외` })).not.toBeNull();
+      expect(
+        within(section).getByRole("button", { name: `${name} 이 변경안으로 재승인 요청` }),
+      ).not.toBeNull();
+    }
+    expect(within(section).getAllByRole("button", { name: /이 방문 제외/ })).toHaveLength(2);
+  });
+
+  it("방문 제외 저장이 버전 충돌로 실패하면 최신 일정을 다시 불러와 변경 안내를 보여준다", async () => {
+    confirmed(false);
+    startAhead(5001);
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
+    const selectedVersion = required(getMockVisitState().coordinations[0]).version;
+    await user.click(within(section).getByRole("button", { name: "가운데 매물 이 방문 제외" }));
+    const dialog = () => within(screen.getByRole("dialog", { name: "가운데 매물 방문 제외" }));
+    const changedNotice = /방문 일정이 바뀌었거나 예정 시각이 지났습니다/;
+    expect(dialog().queryByText(changedNotice)).toBeNull();
+    const coordination = required(getMockVisitState().coordinations[0]);
+    setMockVisitState({ coordinations: [{ ...coordination, version: selectedVersion + 1 }] });
+    const sentVersions: Array<string | null> = [];
+    server.use(
+      http.patch("/api/visit-schedule-items/5001/result", ({ request }) => {
+        sentVersions.push(request.headers.get("If-Match"));
+        return mockErrors.versionConflict(selectedVersion + 1);
+      }),
+    );
+    await user.selectOptions(dialog().getByLabelText("취소 사유"), "CUSTOMER_REASON");
+    await user.click(dialog().getByRole("button", { name: "이 방문 취소 저장" }));
+    expect(await dialog().findByText(changedNotice)).not.toBeNull();
+    expect(sentVersions).toEqual([String(selectedVersion)]);
+    expect(
+      dialog().getByRole("button", { name: "이 방문 취소 저장" }).hasAttribute("disabled"),
+    ).toBe(true);
+    const results = getMockVisitState().coordinations[0]?.scheduleItems?.map((item) => item.result);
+    expect(results).toEqual(["SCHEDULED", "SCHEDULED", "SCHEDULED"]);
+  });
+
+  it("다음 방문의 변경 구간을 다시 확인하지 못하면 제출을 막고 다시 확인할 수 있게 한다", async () => {
+    confirmed(true);
+    const coordination = required(getMockVisitState().coordinations[0]);
+    const alternative = required(coordination.alternatives[0]);
+    setMockVisitState({
+      coordinations: [
+        {
+          ...coordination,
+          candidateProperties: coordination.candidateProperties.map((candidate) =>
+            candidate.candidatePropertyId === 8012
+              ? { ...candidate, applicableSlots: [SLOT] }
+              : candidate,
+          ),
+          alternatives: [
+            alternative,
+            {
+              ...alternative,
+              startAt: "2026-11-13T14:00:00+09:00",
+              endAt: "2026-11-13T14:30:00+09:00",
+            },
+          ],
+        },
+      ],
+    });
+    let failing = false;
+    server.use(
+      http.get("/api/visit-coordinations/801", ({ request }) => {
+        if (failing && new URL(request.url).searchParams.has("changeScheduleItemId")) {
+          return mockErrors.server();
+        }
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
+    expect(within(section).getByRole("heading", { name: "같은 날짜의 다른 시간" })).not.toBeNull();
+    expect(within(section).getByRole("heading", { name: "다른 날짜" })).not.toBeNull();
+    const lastVisit = within(
+      required(
+        within(section).getByText("마지막 매물", { exact: true }).closest("li") ?? undefined,
+      ),
+    );
+    const check = within(section).getByRole("button", { name: "마지막 매물 변경 구간 확인" });
+    await user.click(check);
+    const submit = () => lastVisit.getByRole("button", { name: "변경 신청 제출" });
+    await waitFor(() => expect(submit().hasAttribute("disabled")).toBe(false));
+    await user.click(lastVisit.getByRole("button", { name: "취소" }));
+    failing = true;
+    await user.click(check);
+    const retry = await lastVisit.findByRole("button", { name: "변경 구간 다시 확인" });
+    expect(lastVisit.getByText("현재 구간을 확인하지 못했습니다.")).not.toBeNull();
+    expect(submit().hasAttribute("disabled")).toBe(true);
+    failing = false;
+    await user.click(retry);
+    await waitFor(() => expect(submit().hasAttribute("disabled")).toBe(false));
+    expect(lastVisit.queryByRole("button", { name: "변경 구간 다시 확인" })).toBeNull();
+    expect(getMockVisitRequestState().requests).toHaveLength(0);
+  });
+
   it("부소장에게 방문 순서나 취소 변경 검토 동작을 제공하지 않는다", async () => {
     confirmed(true);
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
     expect(within(section).queryByText("방문 순서 검토")).toBeNull();
-    expect(within(section).queryByRole("button", { name: "이 방문 제외" })).toBeNull();
+    expect(within(section).queryByRole("button", { name: /이 방문 제외/ })).toBeNull();
     expect(
       within(section).queryByRole("button", { name: "마지막 매물 변경 구간 확인" }),
     ).toBeNull();
@@ -614,7 +747,7 @@ describe("확정 방문 변경과 재승인", () => {
     const visitRow = (name: string) =>
       required(within(section).getByText(name, { exact: true }).closest("li") ?? undefined);
     const middle = within(visitRow("가운데 매물"));
-    await user.click(middle.getByRole("button", { name: "이 변경안으로 재승인 요청" }));
+    await user.click(middle.getByRole("button", { name: /이 변경안으로 재승인 요청/ }));
     expect(await middle.findByText(/변경 신청을 올렸습니다/)).not.toBeNull();
     expect(visitRow("첫 번째 매물").textContent).toContain("2026-11-13 09:00");
     expect(visitRow("가운데 매물").textContent).toContain("2026-11-13 10:00");
@@ -659,7 +792,7 @@ describe("확정 방문 변경과 재승인", () => {
     );
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
-    await user.click(await screen.findByRole("button", { name: "이 변경안으로 재승인 요청" }));
+    await user.click(await screen.findByRole("button", { name: /이 변경안으로 재승인 요청/ }));
     expect(await screen.findByText("승인자가 허용한 시간대가 아닙니다.")).not.toBeNull();
   });
 
@@ -671,7 +804,7 @@ describe("확정 방문 변경과 재승인", () => {
     expect(screen.queryByRole("button", { name: "직접 구간 골라 변경 신청" })).toBeNull();
     expect(
       screen
-        .getByRole("button", { name: "이 변경안으로 재승인 요청" })
+        .getByRole("button", { name: /이 변경안으로 재승인 요청/ })
         .getAttribute("aria-disabled"),
     ).toBe("true");
   });
