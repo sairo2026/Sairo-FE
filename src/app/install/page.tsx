@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
+import { ButtonLink } from "@/shared/components/ui/button";
 import { InstallAction } from "./install-action";
 
 export const metadata: Metadata = {
@@ -43,22 +44,16 @@ export default function InstallPage() {
         </section>
 
         <section className="mt-8" aria-labelledby="web-title">
-          <h2 id="web-title" className="text-body font-semibold">
+          <h2 id="web-title" className="text-h3 font-semibold">
             설치 없이 웹에서 바로 이용하기
           </h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Link
-              href="/login"
-              className="inline-flex min-h-12 items-center justify-center rounded-control border border-primary px-5 text-body font-semibold text-primary hover:bg-surface"
-            >
+            <ButtonLink href="/login" variant="outlined" className="w-full min-w-0 px-5">
               로그인하러 가기
-            </Link>
-            <Link
-              href="/signup"
-              className="inline-flex min-h-12 items-center justify-center rounded-control border border-line px-5 text-body font-semibold text-ink hover:bg-surface"
-            >
+            </ButtonLink>
+            <ButtonLink href="/signup" variant="cancel" className="w-full min-w-0 px-5">
               회원가입하러 가기
-            </Link>
+            </ButtonLink>
           </div>
         </section>
 
