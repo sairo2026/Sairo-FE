@@ -9,6 +9,8 @@ import {
   subscribeApiAuthEvents,
   subscribeStepUpCompleted,
 } from "@/shared/api/auth-events";
+import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
+import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import { AUTH_ROUTES } from "../model/routes";
@@ -57,6 +59,25 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       }
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       if (pathnameRef.current !== AUTH_ROUTES.reconsent) router.replace(AUTH_ROUTES.reconsent);
+    });
+  }, [queryClient, router]);
+
+  // 같은 브라우저의 다른 탭에서 로그아웃하거나 다른 계정으로 로그인하면 이 탭에 남은 이전 계정의 조회 결과를 지우고
+  // 로그아웃이면 로그인 화면으로, 로그인이면 업무 첫 화면으로 보낸다. 회원 화면과 운영 콘솔은 세션이 따로라 각자의 알림만 따른다.
+  useEffect(() => {
+    return subscribeSessionChanges((change) => {
+      const isOps = isOpsPath(pathnameRef.current);
+      if ((change.scope === "operator") !== isOps) return;
+      const wasSignedIn =
+        queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
+      if (!wasSignedIn) return;
+      setIsSessionExpired(false);
+      queryClient.clear();
+      if (change.type === "signed-out") {
+        router.replace(isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login);
+      } else {
+        router.replace(isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH);
+      }
     });
   }, [queryClient, router]);
 

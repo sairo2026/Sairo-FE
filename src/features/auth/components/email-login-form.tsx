@@ -17,6 +17,7 @@ import { LOGIN_LOCKED_LEAD, LOGIN_MISMATCH_COPY, describeLoginMismatch } from ".
 import type { LoginMismatchView } from "../model/login-lock";
 import { landingPathFor, safeNextPath } from "../model/landing";
 import { AuthFrame } from "@/shared/components/feedback/form-frame";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const loginSchema = z.object({
   email: z
@@ -48,7 +49,8 @@ export function EmailLoginForm({ next }: { next?: string }) {
     setMismatch(undefined);
     try {
       const result = await login({ email: values.email.trim(), password: values.password });
-      // 다른 계정이 쓰던 목록과 상세가 남아 보이지 않도록 이전 조회 결과를 모두 지운다.
+      // 다른 계정이 쓰던 목록과 상세가 남아 보이지 않도록 이전 조회 결과를 모두 지우고 다른 탭에도 알린다.
+      announceSessionChange({ type: "signed-in", scope: "member" });
       queryClient.clear();
       router.replace(safeNextPath(next) ?? landingPathFor(result));
     } catch (error) {

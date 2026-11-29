@@ -12,6 +12,7 @@ import { fieldErrorMap, formatWait } from "@/shared/lib/api-messages";
 import { verifyOperatorMfa } from "../api/ops-auth-api";
 import { useNow } from "../model/use-now";
 import { OpsNotice, OpsPublicFrame, primaryLinkClass } from "./ops-public-frame";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const MAX_FAILURES = 5;
 const DEFAULT_LOCK_SECONDS = 900;
@@ -69,6 +70,7 @@ export function OpsMfaScreen() {
     setProblem(null);
     try {
       const operator = await verifyOperatorMfa(code);
+      announceSessionChange({ type: "signed-in", scope: "operator" });
       queryClient.setQueryData(operatorQueryKey, {
         operatorId: operator.operatorId,
         name: operator.name,

@@ -37,6 +37,7 @@ import {
 import { TermsVersionChangedDialog } from "./terms-version-changed-dialog";
 import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { breakSentences } from "@/shared/lib/sentences";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
@@ -161,6 +162,7 @@ export function KakaoSignupForm() {
         kakaoReferenceEmail: referenceEmail.trim() === "" ? null : referenceEmail.trim(),
         agreedTerms: selectedSignupAgreements(terms, selection, false),
       });
+      announceSessionChange({ type: "signed-in", scope: "member" });
       queryClient.clear();
       router.replace(landingPathFor(result));
     } catch (error) {
