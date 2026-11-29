@@ -688,7 +688,7 @@ export function PropertyForm(props: FormProps) {
           </div>
           <CustomerNamePicker
             label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
-            placeholder="매물 소유자의 이름을 입력해 주세요."
+            placeholder="소유자 이름을 입력해 주세요."
             selected={owner}
             existingNames={linkedNames("OWNER")}
             disabled={isReadOnly}
@@ -696,7 +696,7 @@ export function PropertyForm(props: FormProps) {
           />
           <CustomerNamePicker
             label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
-            placeholder="현재 매물 점유자의 이름을 입력해 주세요."
+            placeholder="점유자 이름을 입력해 주세요."
             selected={occupant}
             existingNames={linkedNames("OCCUPANT")}
             disabled={isReadOnly}

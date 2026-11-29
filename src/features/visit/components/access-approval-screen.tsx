@@ -129,6 +129,7 @@ function ApprovalFormModal({
   return (
     <Modal
       isOpen={isOpen}
+      size="form"
       title="출입승인 등록"
       onClose={onClose}
       footer={
@@ -144,7 +145,7 @@ function ApprovalFormModal({
     >
       <form
         noValidate
-        className="scroll-area flex max-h-[60vh] flex-col gap-4 overflow-auto"
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           submit();

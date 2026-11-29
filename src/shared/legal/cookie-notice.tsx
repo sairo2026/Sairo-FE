@@ -19,7 +19,7 @@ export function CookieNotice({ variant = "default", className }: CookieNoticePro
       {extra ? ` ${extra}` : null}
       <Link
         href="/legal/privacy"
-        className="ml-2 inline-block font-semibold underline clickable-link"
+        className="mt-2 block w-fit font-semibold underline clickable-link"
       >
         {COOKIE_NOTICE_COPY.linkLabel}
       </Link>

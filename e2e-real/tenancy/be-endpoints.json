@@ -1,0 +1,5082 @@
+[
+  {
+    "method": "PATCH",
+    "path": "/api/me",
+    "controller": "AccountSettingsController",
+    "handler": "updateMe",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/me/notification-preferences",
+    "controller": "AccountSettingsController",
+    "handler": "updateNotificationPreferences",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/contact/email/verification",
+    "controller": "AccountSettingsController",
+    "handler": "sendContactEmailVerification",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/contact/email/verify",
+    "controller": "AccountSettingsController",
+    "handler": "verifyContactEmail",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/me/contact",
+    "controller": "AccountSettingsController",
+    "handler": "changeContact",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/terms-agreements",
+    "controller": "AccountSettingsController",
+    "handler": "termsAgreements",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/withdrawal-preview",
+    "controller": "AccountSettingsController",
+    "handler": "withdrawalPreview",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me",
+    "controller": "AccountSettingsController",
+    "handler": "withdraw",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AccountSettingsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/kakao/start",
+    "controller": "AuthController",
+    "handler": "start",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/kakao/callback",
+    "controller": "AuthController",
+    "handler": "callback",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/context",
+    "controller": "AuthSessionController",
+    "handler": "context",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "controller": "AuthSessionController",
+    "handler": "login",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/logout",
+    "controller": "AuthSessionController",
+    "handler": "logout",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signup/email/verification",
+    "controller": "AuthSessionController",
+    "handler": "sendSignupEmailVerification",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signup/email/verify",
+    "controller": "AuthSessionController",
+    "handler": "verifySignupEmail",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/phone-verification",
+    "controller": "AuthSessionController",
+    "handler": "sendPhoneVerification",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/phone-verification/verify",
+    "controller": "AuthSessionController",
+    "handler": "verifyPhone",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signup/email",
+    "controller": "AuthSessionController",
+    "handler": "signupEmail",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/signup/kakao",
+    "controller": "AuthSessionController",
+    "handler": "signupKakao",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/recovery-options",
+    "controller": "AuthSessionController",
+    "handler": "recoveryOptions",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/AuthSessionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/webhooks/kakao/unlink",
+    "controller": "KakaoWebhookController",
+    "handler": "unlink",
+    "access": "EXTERNAL_WEBHOOK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/KakaoWebhookController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/login-methods/email/verification",
+    "controller": "LoginMethodController",
+    "handler": "sendEmailVerification",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/login-methods/email/verify",
+    "controller": "LoginMethodController",
+    "handler": "verifyEmail",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/login-methods/email",
+    "controller": "LoginMethodController",
+    "handler": "linkEmail",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/login-methods/kakao/start",
+    "controller": "LoginMethodController",
+    "handler": "startKakao",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/login-methods/kakao",
+    "controller": "LoginMethodController",
+    "handler": "linkKakao",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/login-methods/{method}",
+    "controller": "LoginMethodController",
+    "handler": "unlink",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/LoginMethodController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me",
+    "controller": "MeController",
+    "handler": "me",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/MeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/session",
+    "controller": "MeController",
+    "handler": "session",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/MeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/login-history",
+    "controller": "MeController",
+    "handler": "loginHistory",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/MeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/password/reset-request",
+    "controller": "PasswordStepUpController",
+    "handler": "requestReset",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/PasswordStepUpController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/password/reset",
+    "controller": "PasswordStepUpController",
+    "handler": "reset",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/PasswordStepUpController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/step-up/password",
+    "controller": "PasswordStepUpController",
+    "handler": "stepUpWithPassword",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/PasswordStepUpController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/step-up/kakao/start",
+    "controller": "PasswordStepUpController",
+    "handler": "startKakaoStepUp",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/PasswordStepUpController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/step-up/kakao/callback",
+    "controller": "PasswordStepUpController",
+    "handler": "kakaoStepUpCallback",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/PasswordStepUpController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/terms",
+    "controller": "TermsController",
+    "handler": "terms",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/TermsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/terms-agreements",
+    "controller": "TermsController",
+    "handler": "recordAgreement",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/TermsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/terms-reconsent",
+    "controller": "TermsController",
+    "handler": "reconsent",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/TermsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/marketing-unsubscribe",
+    "controller": "TermsController",
+    "handler": "unsubscribe",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/auth/controller/TermsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/archive-grants",
+    "controller": "ArchiveGrantController",
+    "handler": "create",
+    "access": "OPERATOR",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ArchiveGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/archive-grants/current",
+    "controller": "ArchiveGrantController",
+    "handler": "current",
+    "access": "ARCHIVE_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ArchiveGrantController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/archive-grants/{grantId}/documents/export",
+    "controller": "ArchiveGrantController",
+    "handler": "createExport",
+    "access": "ARCHIVE_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ArchiveGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/archive-grants/{grantId}/documents/exports/{exportId}",
+    "controller": "ArchiveGrantController",
+    "handler": "exportStatus",
+    "access": "ARCHIVE_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ArchiveGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/plans",
+    "controller": "BillingController",
+    "handler": "plans",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/subscriptions/current",
+    "controller": "BillingController",
+    "handler": "current",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/billing-key/session",
+    "controller": "BillingController",
+    "handler": "openBillingKeySession",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/billing-key",
+    "controller": "BillingController",
+    "handler": "registerBillingKey",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/subscriptions/billing-key",
+    "controller": "BillingController",
+    "handler": "deleteBillingKey",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/subscriptions/purchase-consent/preview",
+    "controller": "BillingController",
+    "handler": "previewPurchaseConsent",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/purchase-consent",
+    "controller": "BillingController",
+    "handler": "recordPurchaseConsent",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/invoices",
+    "controller": "BillingController",
+    "handler": "invoices",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/invoices/{invoiceId}",
+    "controller": "BillingController",
+    "handler": "invoice",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/refund-requests",
+    "controller": "BillingController",
+    "handler": "createRefundRequest",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/refund-requests",
+    "controller": "BillingController",
+    "handler": "refundRequests",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/refund-requests/{refundId}",
+    "controller": "BillingController",
+    "handler": "refundRequest",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/subscriptions/start-customer-agreement",
+    "controller": "BillingController",
+    "handler": "startCustomerAgreement",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/start-customer-agreement/acknowledge",
+    "controller": "BillingController",
+    "handler": "acknowledgeStartCustomerAgreement",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/subscriptions/price-change-notices",
+    "controller": "BillingController",
+    "handler": "priceChangeNotices",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/price-change-notices/{noticeId}/decline",
+    "controller": "BillingController",
+    "handler": "declinePriceChangeNotice",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/tax-recipient",
+    "controller": "BillingController",
+    "handler": "taxRecipient",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/billing/tax-recipient",
+    "controller": "BillingController",
+    "handler": "saveTaxRecipient",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/first-payment",
+    "controller": "BillingController",
+    "handler": "firstPayment",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/retry-payment",
+    "controller": "BillingController",
+    "handler": "retryPayment",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/cancel",
+    "controller": "BillingController",
+    "handler": "cancelSubscription",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/subscriptions/cancel/withdraw",
+    "controller": "BillingController",
+    "handler": "withdrawCancellation",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/current/auth-status",
+    "controller": "BillingController",
+    "handler": "authStatus",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/BillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/grant-auth/return",
+    "controller": "GrantAuthController",
+    "handler": "authenticateReturn",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/GrantAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/grant-auth/archive",
+    "controller": "GrantAuthController",
+    "handler": "authenticateArchive",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/GrantAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/offices/current/close",
+    "controller": "OfficeCloseController",
+    "handler": "close",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/OfficeCloseController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/promotion-periods",
+    "controller": "PromotionPeriodController",
+    "handler": "mine",
+    "access": "OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/PromotionPeriodController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/billing/promotion-periods/current",
+    "controller": "PromotionPeriodController",
+    "handler": "current",
+    "access": "OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/PromotionPeriodController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/billing/promotion-periods/redeem",
+    "controller": "PromotionPeriodController",
+    "handler": "redeem",
+    "access": "OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/PromotionPeriodController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/pricing",
+    "controller": "PublicPricingController",
+    "handler": "pricing",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/PublicPricingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/return-grants/current",
+    "controller": "ReturnGrantController",
+    "handler": "current",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ReturnGrantController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/return-grants/{grantId}/export",
+    "controller": "ReturnGrantController",
+    "handler": "createExport",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ReturnGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/return-grants/{grantId}/exports/{exportId}",
+    "controller": "ReturnGrantController",
+    "handler": "exportStatus",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/billing/controller/ReturnGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts",
+    "controller": "ContractController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}",
+    "controller": "ContractController",
+    "handler": "detail",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/contracts/{contractId}/draft",
+    "controller": "ContractController",
+    "handler": "updateDraft",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/contracts/{contractId}/draft",
+    "controller": "ContractController",
+    "handler": "deleteDraft",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/sign",
+    "controller": "ContractController",
+    "handler": "sign",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/corrections",
+    "controller": "ContractController",
+    "handler": "correct",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/revisions",
+    "controller": "ContractController",
+    "handler": "revisions",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/contracts/{contractId}/status",
+    "controller": "ContractController",
+    "handler": "changeStatus",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/contracts/{contractId}/settlement-status",
+    "controller": "ContractController",
+    "handler": "changeSettlementStatus",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/renew",
+    "controller": "ContractController",
+    "handler": "renew",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/status-history",
+    "controller": "ContractController",
+    "handler": "statusHistory",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/duplicate-exclusion",
+    "controller": "ContractController",
+    "handler": "excludeDuplicate",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/documents",
+    "controller": "ContractRecordController",
+    "handler": "uploadDocument",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/documents/{documentId}/revision",
+    "controller": "ContractRecordController",
+    "handler": "reviseDocument",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/documents/{documentId}",
+    "controller": "ContractRecordController",
+    "handler": "downloadDocument",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/fees",
+    "controller": "ContractRecordController",
+    "handler": "createFee",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/fees",
+    "controller": "ContractRecordController",
+    "handler": "fees",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contract-fees/{feeId}/revisions",
+    "controller": "ContractRecordController",
+    "handler": "reviseFee",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contract-fees/{feeId}/transactions",
+    "controller": "ContractRecordController",
+    "handler": "feeTransaction",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/contracts/{contractId}/payment-schedules",
+    "controller": "ContractRecordController",
+    "handler": "createSchedule",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/payment-schedules",
+    "controller": "ContractRecordController",
+    "handler": "schedules",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/payment-schedules/{scheduleId}/transactions",
+    "controller": "ContractRecordController",
+    "handler": "pay",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/contracts/{contractId}/followup-tasks",
+    "controller": "ContractRecordController",
+    "handler": "followups",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/contract-followup-tasks/{taskId}",
+    "controller": "ContractRecordController",
+    "handler": "submitFollowup",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/ContractRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/contracts/drafts",
+    "controller": "PropertyContractController",
+    "handler": "createDraft",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/PropertyContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/contracts",
+    "controller": "PropertyContractController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/contract/controller/PropertyContractController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers/merge",
+    "controller": "CustomerConsultationController",
+    "handler": "merge",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerConsultationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customers/{customerId}/consultations",
+    "controller": "CustomerConsultationController",
+    "handler": "listConsultations",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerConsultationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers/{customerId}/consultations",
+    "controller": "CustomerConsultationController",
+    "handler": "createConsultation",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerConsultationController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/customer-consultations/{consultationId}",
+    "controller": "CustomerConsultationController",
+    "handler": "updateConsultation",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerConsultationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customer-consultations/{consultationId}/revisions",
+    "controller": "CustomerConsultationController",
+    "handler": "revisions",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerConsultationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customers",
+    "controller": "CustomerController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers",
+    "controller": "CustomerController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customers/duplicate-candidates",
+    "controller": "CustomerController",
+    "handler": "duplicateCandidates",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customers/{customerId}",
+    "controller": "CustomerController",
+    "handler": "detail",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/customers/{customerId}",
+    "controller": "CustomerController",
+    "handler": "update",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/customers/{customerId}",
+    "controller": "CustomerController",
+    "handler": "delete",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers/{customerId}/restore",
+    "controller": "CustomerController",
+    "handler": "restore",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/customers/{customerId}/assistant-view",
+    "controller": "CustomerController",
+    "handler": "assistantView",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/owner-occupants",
+    "controller": "CustomerRelationController",
+    "handler": "createOwnerOccupant",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/owner-occupants/{linkId}",
+    "controller": "CustomerRelationController",
+    "handler": "updateOwnerOccupant",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers/{customerId}/property-interests",
+    "controller": "CustomerRelationController",
+    "handler": "createInterest",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/customer-property-interests/{interestId}",
+    "controller": "CustomerRelationController",
+    "handler": "updateInterest",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/customers/{customerId}/demand-conditions",
+    "controller": "CustomerRelationController",
+    "handler": "createDemandCondition",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/demand-conditions/{conditionId}",
+    "controller": "CustomerRelationController",
+    "handler": "updateDemandCondition",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/demand-conditions/{conditionId}/candidate-properties",
+    "controller": "CustomerRelationController",
+    "handler": "candidateProperties",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/customer/controller/CustomerRelationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/home",
+    "controller": "HomeController",
+    "handler": "summary",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/HomeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/notifications",
+    "controller": "NotificationController",
+    "handler": "list",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/NotificationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/notifications/read-all",
+    "controller": "NotificationController",
+    "handler": "readAll",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/NotificationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/notifications/{notificationId}/read",
+    "controller": "NotificationController",
+    "handler": "read",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/NotificationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/tasks",
+    "controller": "TaskController",
+    "handler": "list",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/TaskController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/tasks",
+    "controller": "TaskController",
+    "handler": "create",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/TaskController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/tasks/{taskId}",
+    "controller": "TaskController",
+    "handler": "update",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/TaskController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/tasks/{taskId}",
+    "controller": "TaskController",
+    "handler": "delete",
+    "access": "STAFF (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/home/controller/TaskController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/policy-documents",
+    "controller": "PolicyDocumentController",
+    "handler": "inForce",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/legal/controller/PolicyDocumentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/privacy-requests",
+    "controller": "PrivacyRequestController",
+    "handler": "create",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/legal/controller/PrivacyRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/privacy-requests/me",
+    "controller": "PrivacyRequestController",
+    "handler": "list",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/legal/controller/PrivacyRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/privacy-requests/{requestId}",
+    "controller": "PrivacyRequestController",
+    "handler": "detail",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/legal/controller/PrivacyRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/company-info",
+    "controller": "PublicCompanyInfoController",
+    "handler": "companyInfo",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/legal/controller/PublicCompanyInfoController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/exports",
+    "controller": "ExportController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ExportController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/exports",
+    "controller": "ExportController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ExportController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/exports/allowed-tables",
+    "controller": "ExportController",
+    "handler": "allowedTables",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ExportController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/exports/{exportId}",
+    "controller": "ExportController",
+    "handler": "get",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ExportController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/offices/current/export-policy",
+    "controller": "ExportController",
+    "handler": "updatePolicy",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ExportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-batches",
+    "controller": "ImportBatchController",
+    "handler": "upload",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches",
+    "controller": "ImportBatchController",
+    "handler": "list",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches/{batchId}",
+    "controller": "ImportBatchController",
+    "handler": "detail",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/import-batches/{batchId}/sheet",
+    "controller": "ImportBatchController",
+    "handler": "selectSheet",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches/{batchId}/mapping-suggestion",
+    "controller": "ImportBatchController",
+    "handler": "mappingSuggestion",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/import-batches/{batchId}/mapping",
+    "controller": "ImportBatchController",
+    "handler": "confirmMapping",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches/{batchId}/preview",
+    "controller": "ImportBatchController",
+    "handler": "preview",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-batches/{batchId}/execute",
+    "controller": "ImportBatchController",
+    "handler": "execute",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-batches/{batchId}/cancel",
+    "controller": "ImportBatchController",
+    "handler": "cancel",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-batches/{batchId}/retry-failed",
+    "controller": "ImportBatchController",
+    "handler": "retryFailed",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches/{batchId}/rows",
+    "controller": "ImportBatchController",
+    "handler": "rows",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/import-batches/{batchId}/rows/{rowNumber}/correction",
+    "controller": "ImportBatchController",
+    "handler": "correctRow",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-batches/{batchId}/failed-rows.csv",
+    "controller": "ImportBatchController",
+    "handler": "failedRowsCsv",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportBatchController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests",
+    "controller": "ImportSupportRequestController",
+    "handler": "create",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-support-requests",
+    "controller": "ImportSupportRequestController",
+    "handler": "list",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/import-support-requests/{requestId}",
+    "controller": "ImportSupportRequestController",
+    "handler": "detail",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests/{requestId}/accept-quote",
+    "controller": "ImportSupportRequestController",
+    "handler": "acceptQuote",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests/{requestId}/payment/confirm",
+    "controller": "ImportSupportRequestController",
+    "handler": "confirmPayment",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests/{requestId}/approve",
+    "controller": "ImportSupportRequestController",
+    "handler": "approve",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests/{requestId}/request-changes",
+    "controller": "ImportSupportRequestController",
+    "handler": "requestChanges",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/import-support-requests/{requestId}/cancel",
+    "controller": "ImportSupportRequestController",
+    "handler": "cancel",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/migration/controller/ImportSupportRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/search",
+    "controller": "MembershipController",
+    "handler": "search",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/offices/{officeId}/memberships",
+    "controller": "MembershipController",
+    "handler": "create",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memberships/me",
+    "controller": "MembershipController",
+    "handler": "latest",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/cancel",
+    "controller": "MembershipController",
+    "handler": "cancel",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/reapplication-start",
+    "controller": "MembershipController",
+    "handler": "startReapplication",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/accept-invitation",
+    "controller": "MembershipController",
+    "handler": "acceptInvitation",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/approve",
+    "controller": "MembershipController",
+    "handler": "approve",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/reject",
+    "controller": "MembershipController",
+    "handler": "reject",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/offices/current/memberships/invite",
+    "controller": "MembershipController",
+    "handler": "invite",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/invitation/cancel",
+    "controller": "MembershipController",
+    "handler": "cancelInvitation",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/invitation/resend",
+    "controller": "MembershipController",
+    "handler": "resendInvitation",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memberships/{membershipId}",
+    "controller": "MembershipController",
+    "handler": "detail",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/memberships/{membershipId}/role",
+    "controller": "MembershipController",
+    "handler": "changeRole",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/suspend",
+    "controller": "MembershipController",
+    "handler": "suspend",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/{membershipId}/reinstate",
+    "controller": "MembershipController",
+    "handler": "reinstate",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memberships/{membershipId}",
+    "controller": "MembershipController",
+    "handler": "revoke",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memberships/me/leave",
+    "controller": "MembershipController",
+    "handler": "leave",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/MembershipController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/current",
+    "controller": "OfficeController",
+    "handler": "current",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/offices/current",
+    "controller": "OfficeController",
+    "handler": "updateCurrent",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/office-change-requests",
+    "controller": "OfficeController",
+    "handler": "createChangeRequest",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/office-change-requests",
+    "controller": "OfficeController",
+    "handler": "listChangeRequests",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/current/memberships",
+    "controller": "OfficeMemberController",
+    "handler": "memberships",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/offices/current/employment-roster",
+    "controller": "OfficeMemberController",
+    "handler": "createRoster",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/current/employment-roster",
+    "controller": "OfficeMemberController",
+    "handler": "roster",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/offices/current/employment-roster/{rosterId}",
+    "controller": "OfficeMemberController",
+    "handler": "updateRoster",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/offices/current/owner-transfer",
+    "controller": "OfficeMemberController",
+    "handler": "createTransfer",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/current/owner-transfer",
+    "controller": "OfficeMemberController",
+    "handler": "currentTransfer",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/owner-transfers/{transferId}",
+    "controller": "OfficeMemberController",
+    "handler": "transfer",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/owner-transfers/{transferId}/accept",
+    "controller": "OfficeMemberController",
+    "handler": "accept",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/owner-transfers/{transferId}/reject",
+    "controller": "OfficeMemberController",
+    "handler": "reject",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/owner-transfers/{transferId}/withdraw",
+    "controller": "OfficeMemberController",
+    "handler": "withdraw",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeMemberController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/offices/lookup",
+    "controller": "OfficeRegistrationController",
+    "handler": "lookup",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/office-registrations",
+    "controller": "OfficeRegistrationController",
+    "handler": "create",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/office-registrations/{registrationId}/evidence",
+    "controller": "OfficeRegistrationController",
+    "handler": "submitEvidence",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/office-registrations/me",
+    "controller": "OfficeRegistrationController",
+    "handler": "latest",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/office-registrations/{registrationId}/cancel",
+    "controller": "OfficeRegistrationController",
+    "handler": "cancel",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/office-registrations/{registrationId}/reapplication-start",
+    "controller": "OfficeRegistrationController",
+    "handler": "startReapplication",
+    "access": "AUTHENTICATED (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/office/controller/OfficeRegistrationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/auth/kakao/start",
+    "controller": "OperatorAuthController",
+    "handler": "startKakao",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/auth/kakao/callback",
+    "controller": "OperatorAuthController",
+    "handler": "kakaoCallback",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/mfa/verify",
+    "controller": "OperatorAuthController",
+    "handler": "verifyMfa",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/step-up",
+    "controller": "OperatorAuthController",
+    "handler": "stepUp",
+    "access": "OPERATOR",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/logout",
+    "controller": "OperatorAuthController",
+    "handler": "logout",
+    "access": "OPERATOR",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/me",
+    "controller": "OperatorAuthController",
+    "handler": "me",
+    "access": "OPERATOR",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/invitations/preview",
+    "controller": "OperatorInvitationAuthController",
+    "handler": "preview",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorInvitationAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/invitations/kakao-start",
+    "controller": "OperatorInvitationAuthController",
+    "handler": "kakaoStart",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorInvitationAuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/auth/invitations/kakao/callback",
+    "controller": "OperatorInvitationAuthController",
+    "handler": "kakaoCallback",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorInvitationAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/invitations/mfa-enrollment",
+    "controller": "OperatorInvitationAuthController",
+    "handler": "enrollMfa",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorInvitationAuthController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/auth/invitations/accept",
+    "controller": "OperatorInvitationAuthController",
+    "handler": "accept",
+    "access": "PUBLIC (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorInvitationAuthController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/operators",
+    "controller": "OperatorManagementController",
+    "handler": "operators",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/operators/{operatorId}/roles",
+    "controller": "OperatorManagementController",
+    "handler": "assignRoles",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/operators/{operatorId}/disable",
+    "controller": "OperatorManagementController",
+    "handler": "disable",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/operators/{operatorId}/enable",
+    "controller": "OperatorManagementController",
+    "handler": "enable",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/operator-invitations",
+    "controller": "OperatorManagementController",
+    "handler": "createInvitation",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/operator-invitations",
+    "controller": "OperatorManagementController",
+    "handler": "invitations",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/operator-invitations/{invitationId}/cancel",
+    "controller": "OperatorManagementController",
+    "handler": "cancelInvitation",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/audit-log",
+    "controller": "OperatorManagementController",
+    "handler": "auditLog",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorManagementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/office-change-requests",
+    "controller": "OperatorOfficeChangeController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOfficeChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-change-requests/{requestId}/approve",
+    "controller": "OperatorOfficeChangeController",
+    "handler": "approve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOfficeChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-change-requests/{requestId}/reject",
+    "controller": "OperatorOfficeChangeController",
+    "handler": "reject",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOfficeChangeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/operators/options",
+    "controller": "OperatorOptionController",
+    "handler": "options",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOptionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/owner-transfers",
+    "controller": "OperatorOwnerTransferController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOwnerTransferController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/owner-transfers/{transferId}/approve",
+    "controller": "OperatorOwnerTransferController",
+    "handler": "approve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorOwnerTransferController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/office-registrations",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/office-registrations/{registrationId}",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "detail",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/ops/office-registrations/{registrationId}/checklist",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "updateChecklist",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-registrations/{registrationId}/approve",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "approve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-registrations/{registrationId}/request-supplement",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "requestSupplement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-registrations/{registrationId}/evidence/download-url",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "downloadUrl",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/office-registrations/{registrationId}/reject",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "reject",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/offices/{officeId}/revoke",
+    "controller": "OperatorRegistrationReviewController",
+    "handler": "revoke",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "REVIEW(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OperatorRegistrationReviewController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/billing/invoices",
+    "controller": "OpsBillingController",
+    "handler": "invoices",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/billing/invoices/{invoiceId}",
+    "controller": "OpsBillingController",
+    "handler": "invoice",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/refund-requests",
+    "controller": "OpsBillingController",
+    "handler": "refundQueue",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/refund-requests/{refundId}",
+    "controller": "OpsBillingController",
+    "handler": "refund",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/refund-requests/{refundId}/review",
+    "controller": "OpsBillingController",
+    "handler": "review",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/refund-requests/{refundId}/execute",
+    "controller": "OpsBillingController",
+    "handler": "execute",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/refund-requests/{refundId}/reopen",
+    "controller": "OpsBillingController",
+    "handler": "reopen",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/refund-requests/{refundId}/resolve-manually",
+    "controller": "OpsBillingController",
+    "handler": "resolveManually",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/billing/reconciliation",
+    "controller": "OpsBillingController",
+    "handler": "reconciliation",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/billing/reconciliation/{entryId}/resolve",
+    "controller": "OpsBillingController",
+    "handler": "resolve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/billing/tax-documents",
+    "controller": "OpsBillingController",
+    "handler": "taxDocuments",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/billing/invoices/{invoiceId}/tax-documents",
+    "controller": "OpsBillingController",
+    "handler": "recordTaxDocument",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/billing/tax-documents/{documentId}/amend",
+    "controller": "OpsBillingController",
+    "handler": "amendTaxDocument",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsBillingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/home",
+    "controller": "OpsConsoleController",
+    "handler": "home",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/offices",
+    "controller": "OpsConsoleController",
+    "handler": "offices",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/offices/{officeId}",
+    "controller": "OpsConsoleController",
+    "handler": "office",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN,REVIEW,SUPPORT,BILLING,MIGRATION,PRIVACY,OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/members",
+    "controller": "OpsConsoleController",
+    "handler": "members",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN,REVIEW,SUPPORT,BILLING,MIGRATION,PRIVACY,OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/members/{userId}",
+    "controller": "OpsConsoleController",
+    "handler": "member",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN,REVIEW,SUPPORT,BILLING,MIGRATION,PRIVACY,OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/members/{userId}/emergency-suspend",
+    "controller": "OpsConsoleController",
+    "handler": "emergencySuspend",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsConsoleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/announcements",
+    "controller": "OpsContentController",
+    "handler": "announcements",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/announcements",
+    "controller": "OpsContentController",
+    "handler": "createAnnouncement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/announcements/{announcementId}/submit-review",
+    "controller": "OpsContentController",
+    "handler": "submitAnnouncementReview",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/announcements/{announcementId}/preview",
+    "controller": "OpsContentController",
+    "handler": "previewAnnouncement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/announcements/{announcementId}/publish",
+    "controller": "OpsContentController",
+    "handler": "publishAnnouncement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/announcements/{announcementId}/end",
+    "controller": "OpsContentController",
+    "handler": "endAnnouncement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/announcements/{announcementId}/revisions",
+    "controller": "OpsContentController",
+    "handler": "reviseAnnouncement",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/policy-documents",
+    "controller": "OpsContentController",
+    "handler": "policies",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/policy-documents",
+    "controller": "OpsContentController",
+    "handler": "createPolicy",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/policy-documents/{documentId}/submit-review",
+    "controller": "OpsContentController",
+    "handler": "submitPolicyReview",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/policy-documents/{documentId}/publish",
+    "controller": "OpsContentController",
+    "handler": "publishPolicy",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/company-service-info",
+    "controller": "OpsContentController",
+    "handler": "companyInfos",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/company-service-info",
+    "controller": "OpsContentController",
+    "handler": "createCompanyInfo",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/company-service-info/{infoId}/inquiry-test",
+    "controller": "OpsContentController",
+    "handler": "recordInquiryTest",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsContentController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/deletion-queue",
+    "controller": "OpsDeletionQueueController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/deletion-queue/{queueId}",
+    "controller": "OpsDeletionQueueController",
+    "handler": "get",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/deletion-queue/{queueId}/preview",
+    "controller": "OpsDeletionQueueController",
+    "handler": "preview",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/deletion-queue/{queueId}/exclude",
+    "controller": "OpsDeletionQueueController",
+    "handler": "exclude",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/deletion-queue/{queueId}/execute",
+    "controller": "OpsDeletionQueueController",
+    "handler": "execute",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/deletion-queue/{queueId}/verify",
+    "controller": "OpsDeletionQueueController",
+    "handler": "verify",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/deletion-queue/{queueId}/cancel",
+    "controller": "OpsDeletionQueueController",
+    "handler": "cancel",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsDeletionQueueController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/enterprise-leads",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/enterprise-leads/{leadId}",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "detail",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/assign",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "assign",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/consultation-start",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "startConsultation",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/quote",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "issueQuote",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/contract",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "contract",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/close",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "close",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/enterprise-leads/{leadId}/reopen",
+    "controller": "OpsEnterpriseLeadController",
+    "handler": "reopen",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsEnterpriseLeadController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/import-support-requests",
+    "controller": "OpsImportSupportController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/import-support-requests/{requestId}",
+    "controller": "OpsImportSupportController",
+    "handler": "detail",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/quote",
+    "controller": "OpsImportSupportController",
+    "handler": "quote",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/reject",
+    "controller": "OpsImportSupportController",
+    "handler": "reject",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/start",
+    "controller": "OpsImportSupportController",
+    "handler": "start",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/ops/import-support-requests/{requestId}/mapping",
+    "controller": "OpsImportSupportController",
+    "handler": "mapping",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/submit-review",
+    "controller": "OpsImportSupportController",
+    "handler": "submitReview",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/execute",
+    "controller": "OpsImportSupportController",
+    "handler": "execute",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/import-support-requests/{requestId}/deliver",
+    "controller": "OpsImportSupportController",
+    "handler": "deliver",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "MIGRATION(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsImportSupportController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/terms-hash-checks",
+    "controller": "OpsLegalOpsController",
+    "handler": "termsHashChecks",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/terms-hash-checks",
+    "controller": "OpsLegalOpsController",
+    "handler": "runTermsHashCheck",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/retention-rules",
+    "controller": "OpsLegalOpsController",
+    "handler": "retentionRules",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/ops/retention-rules/{ruleCode}",
+    "controller": "OpsLegalOpsController",
+    "handler": "updateRetentionRule",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/kakao-unlink-events",
+    "controller": "OpsLegalOpsController",
+    "handler": "kakaoUnlinkEvents",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/kakao-unlink-events/{eventId}/retry",
+    "controller": "OpsLegalOpsController",
+    "handler": "retryKakaoUnlink",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsLegalOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/start-customer-agreements",
+    "controller": "OpsPricingController",
+    "handler": "agreements",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS,BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/start-customer-agreements",
+    "controller": "OpsPricingController",
+    "handler": "create",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/start-customer-agreements/{agreementId}/approve",
+    "controller": "OpsPricingController",
+    "handler": "approve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/start-customer-agreements/{agreementId}/revoke",
+    "controller": "OpsPricingController",
+    "handler": "revoke",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/price-change-notices",
+    "controller": "OpsPricingController",
+    "handler": "notices",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/price-schedules/{scheduleId}/notices",
+    "controller": "OpsPricingController",
+    "handler": "createNotices",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPricingController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/privacy-requests",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "requests",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/privacy-requests/{requestId}",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "request",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/privacy-requests/{requestId}/process",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "process",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/return-grants",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "returnGrants",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/archive-grants",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "archiveGrants",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/return-grants/{grantId}/transfer",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "transferReturnGrant",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/archive-grants/{grantId}/transfer",
+    "controller": "OpsPrivacyOpsController",
+    "handler": "transferArchiveGrant",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyOpsController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/guest-privacy-intakes",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "intakes",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/guest-privacy-intakes/{intakeId}",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "intake",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/guest-privacy-intakes/{intakeId}/resolve",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "resolve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/authority-requests",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "authorityRequests",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY,SECURITY_ADMIN",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/authority-requests",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "recordAuthorityRequest",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/authority-requests/{requestId}/close",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "closeAuthorityRequest",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY,SECURITY_ADMIN",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/integrations/{integrationId}/contract-copies",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "contractCopies",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/integrations/{integrationId}/contract-copies",
+    "controller": "OpsPrivacyRecordController",
+    "handler": "registerContractCopy",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPrivacyRecordController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/promotions/campaigns",
+    "controller": "OpsPromotionController",
+    "handler": "campaigns",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/campaigns",
+    "controller": "OpsPromotionController",
+    "handler": "create",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/campaigns/{id}/activate",
+    "controller": "OpsPromotionController",
+    "handler": "activate",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/campaigns/{id}/end",
+    "controller": "OpsPromotionController",
+    "handler": "end",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/promotions/grants",
+    "controller": "OpsPromotionController",
+    "handler": "grants",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/campaigns/{id}/grants",
+    "controller": "OpsPromotionController",
+    "handler": "grant",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/grants/{id}/revoke",
+    "controller": "OpsPromotionController",
+    "handler": "revoke",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/promotions/grants/{id}/reconcile-period",
+    "controller": "OpsPromotionController",
+    "handler": "reconcilePeriod",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsPromotionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/support-inquiries",
+    "controller": "OpsSupportInquiryController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/support-inquiries/{inquiryId}",
+    "controller": "OpsSupportInquiryController",
+    "handler": "detail",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/support-inquiries/{inquiryId}/assign",
+    "controller": "OpsSupportInquiryController",
+    "handler": "assign",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/support-inquiries/{inquiryId}/answer",
+    "controller": "OpsSupportInquiryController",
+    "handler": "answer",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/support-inquiries/{inquiryId}/notes",
+    "controller": "OpsSupportInquiryController",
+    "handler": "addNote",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/support-inquiries/{inquiryId}/attachments",
+    "controller": "OpsSupportInquiryController",
+    "handler": "upload",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/support-inquiries/{inquiryId}/attachments/{attachmentId}",
+    "controller": "OpsSupportInquiryController",
+    "handler": "download",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/ops/support-inquiries/{inquiryId}/priority",
+    "controller": "OpsSupportInquiryController",
+    "handler": "changePriority",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/system-jobs",
+    "controller": "OpsSystemController",
+    "handler": "systemJobs",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS,BILLING,PRIVACY,MIGRATION",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/system-jobs/{jobName}/rerun",
+    "controller": "OpsSystemController",
+    "handler": "rerun",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING,PRIVACY,MIGRATION,OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/incidents",
+    "controller": "OpsSystemController",
+    "handler": "incidents",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/incidents",
+    "controller": "OpsSystemController",
+    "handler": "createIncident",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/ops/incidents/{incidentId}",
+    "controller": "OpsSystemController",
+    "handler": "updateIncident",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/integrations",
+    "controller": "OpsSystemController",
+    "handler": "integrations",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS,PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/ops/integrations/{integrationId}",
+    "controller": "OpsSystemController",
+    "handler": "updateIntegration",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/integrations/{integrationId}/check",
+    "controller": "OpsSystemController",
+    "handler": "checkIntegration",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/privacy-incidents",
+    "controller": "OpsSystemController",
+    "handler": "privacyIncidents",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/privacy-incidents",
+    "controller": "OpsSystemController",
+    "handler": "createPrivacyIncident",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/ops/privacy-incidents/{privacyIncidentId}",
+    "controller": "OpsSystemController",
+    "handler": "updatePrivacyIncident",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsSystemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/price-schedules",
+    "controller": "OpsTrialPriceController",
+    "handler": "prices",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/price-schedules",
+    "controller": "OpsTrialPriceController",
+    "handler": "createPrice",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/price-schedules/{scheduleId}/approve",
+    "controller": "OpsTrialPriceController",
+    "handler": "approvePrice",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "BILLING",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/trial-events",
+    "controller": "OpsTrialPriceController",
+    "handler": "events",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/trial-events",
+    "controller": "OpsTrialPriceController",
+    "handler": "createEvent",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/trial-events/{eventId}/preview",
+    "controller": "OpsTrialPriceController",
+    "handler": "previewEvent",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/trial-events/{eventId}/approve",
+    "controller": "OpsTrialPriceController",
+    "handler": "approveEvent",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/trial-events/{eventId}/stop",
+    "controller": "OpsTrialPriceController",
+    "handler": "stopEvent",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/business-calendar",
+    "controller": "OpsTrialPriceController",
+    "handler": "calendar",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/ops/business-calendar/{date}",
+    "controller": "OpsTrialPriceController",
+    "handler": "updateCalendar",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "OPS",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/OpsTrialPriceController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/raw-access-requests",
+    "controller": "RawAccessController",
+    "handler": "create",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/raw-access-requests",
+    "controller": "RawAccessController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/raw-access-requests/{requestId}",
+    "controller": "RawAccessController",
+    "handler": "detail",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/raw-access-requests/{requestId}/approve",
+    "controller": "RawAccessController",
+    "handler": "approve",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/raw-access-requests/{requestId}/reject",
+    "controller": "RawAccessController",
+    "handler": "reject",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "PRIVACY",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/raw-access-requests/{requestId}/execute",
+    "controller": "RawAccessController",
+    "handler": "execute",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/raw-access-grants/{grantId}/revoke",
+    "controller": "RawAccessController",
+    "handler": "revoke",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SECURITY_ADMIN",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/raw-access-grants/{grantId}/file",
+    "controller": "RawAccessController",
+    "handler": "file",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/raw-access-grants/{grantId}/content",
+    "controller": "RawAccessController",
+    "handler": "content",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/ops/controller/RawAccessController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/property-categories",
+    "controller": "PropertyCategoryController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/property-categories",
+    "controller": "PropertyCategoryController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/property-categories/{categoryId}",
+    "controller": "PropertyCategoryController",
+    "handler": "update",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/property-categories/{categoryId}/fields",
+    "controller": "PropertyCategoryController",
+    "handler": "listFields",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/property-categories/{categoryId}/fields",
+    "controller": "PropertyCategoryController",
+    "handler": "createField",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/property-categories/{categoryId}/fields/{fieldDefinitionId}",
+    "controller": "PropertyCategoryController",
+    "handler": "updateField",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyCategoryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties",
+    "controller": "PropertyController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties",
+    "controller": "PropertyController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/duplicate-check",
+    "controller": "PropertyController",
+    "handler": "duplicateCheck",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}",
+    "controller": "PropertyController",
+    "handler": "detail",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/properties/{propertyId}",
+    "controller": "PropertyController",
+    "handler": "update",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/photos",
+    "controller": "PropertyController",
+    "handler": "uploadPhoto",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/properties/{propertyId}/photos/{photoId}",
+    "controller": "PropertyController",
+    "handler": "updatePhoto",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/properties/{propertyId}/photos/{photoId}",
+    "controller": "PropertyController",
+    "handler": "deletePhoto",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/properties/{propertyId}/fields/{fieldDefinitionId}",
+    "controller": "PropertyController",
+    "handler": "putFieldValue",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/offers",
+    "controller": "PropertyLifecycleController",
+    "handler": "listOffers",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/offers",
+    "controller": "PropertyLifecycleController",
+    "handler": "createOffer",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/properties/{propertyId}/offers/{offerId}",
+    "controller": "PropertyLifecycleController",
+    "handler": "updateOffer",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/properties/{propertyId}/category",
+    "controller": "PropertyLifecycleController",
+    "handler": "changeCategory",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/properties/{propertyId}",
+    "controller": "PropertyLifecycleController",
+    "handler": "delete",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/restore",
+    "controller": "PropertyLifecycleController",
+    "handler": "restore",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/property/controller/PropertyLifecycleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/entity-lifecycle-events/{eventId}/corrections",
+    "controller": "EntityLifecycleCorrectionController",
+    "handler": "correct",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/EntityLifecycleCorrectionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settlements",
+    "controller": "SettlementController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settlements/{yearMonth}",
+    "controller": "SettlementController",
+    "handler": "get",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settlements/{yearMonth}/details",
+    "controller": "SettlementController",
+    "handler": "details",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settlements/{yearMonth}/export",
+    "controller": "SettlementController",
+    "handler": "export",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settlements/{yearMonth}/memo",
+    "controller": "SettlementController",
+    "handler": "memo",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/settlements/{yearMonth}/memo",
+    "controller": "SettlementController",
+    "handler": "putMemo",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/settlement/controller/SettlementController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enterprise-leads",
+    "controller": "EnterpriseLeadController",
+    "handler": "create",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/EnterpriseLeadController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/enterprise-leads/{leadId}",
+    "controller": "EnterpriseLeadController",
+    "handler": "status",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/EnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enterprise-leads/{leadId}/quotes/{quoteId}/accept",
+    "controller": "EnterpriseLeadController",
+    "handler": "accept",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/EnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enterprise-leads/{leadId}/quotes/{quoteId}/reject",
+    "controller": "EnterpriseLeadController",
+    "handler": "reject",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/EnterpriseLeadController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/support-inquiries",
+    "controller": "SupportInquiryController",
+    "handler": "create",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/support-inquiries/me",
+    "controller": "SupportInquiryController",
+    "handler": "list",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/support-inquiries/{inquiryId}",
+    "controller": "SupportInquiryController",
+    "handler": "detail",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/support-inquiries/{inquiryId}/replies",
+    "controller": "SupportInquiryController",
+    "handler": "reply",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/support-inquiries/{inquiryId}/attachments",
+    "controller": "SupportInquiryController",
+    "handler": "upload",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/support-inquiries/{inquiryId}/attachments/{attachmentId}",
+    "controller": "SupportInquiryController",
+    "handler": "download",
+    "access": "AUTHENTICATED",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/support/controller/SupportInquiryController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/apply-grants",
+    "controller": "ApplyGrantController",
+    "handler": "create",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/apply-grants",
+    "controller": "ApplyGrantController",
+    "handler": "list",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/apply-grants/{grantId}/revoke",
+    "controller": "ApplyGrantController",
+    "handler": "revoke",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apply-grants/received",
+    "controller": "ApplyGrantController",
+    "handler": "received",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/cross-office-requests",
+    "controller": "ApplyGrantController",
+    "handler": "crossOfficeRequests",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/cross-office-schedules",
+    "controller": "ApplyGrantController",
+    "handler": "crossOfficeSchedules",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApplyGrantController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-auth/otp",
+    "controller": "ApproverAccountController",
+    "handler": "otp",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-auth/verify",
+    "controller": "ApproverAccountController",
+    "handler": "verify",
+    "access": "PUBLIC",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/approver-portal/session",
+    "controller": "ApproverAccountController",
+    "handler": "logout",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/profile",
+    "controller": "ApproverAccountController",
+    "handler": "profile",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/profile/close",
+    "controller": "ApproverAccountController",
+    "handler": "close",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals",
+    "controller": "ApproverAccountController",
+    "handler": "approvals",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/link-decision",
+    "controller": "ApproverAccountController",
+    "handler": "decide",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/approver-portal/approvals/{approvalId}/link",
+    "controller": "ApproverAccountController",
+    "handler": "unlink",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/condition-bulk/preview",
+    "controller": "ApproverAccountController",
+    "handler": "bulkPreview",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/condition-bulk",
+    "controller": "ApproverAccountController",
+    "handler": "bulkApply",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverAccountController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals/{approvalId}/conditions",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "conditions",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/approver-portal/approvals/{approvalId}/conditions",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "putConditions",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/conditions/impact-preview",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "previewConditions",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals/{approvalId}/visit-requests",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "visitRequests",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/visit-requests/{requestId}/select",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "select",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals/{approvalId}/confirmed-schedules",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "confirmedSchedules",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals/{approvalId}/visit-reviews",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "reviews",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/approver-portal/approvals/{approvalId}/visit-reviews/{scheduleItemId}",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "upsertReview",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/visit-reviews/{scheduleItemId}/withdraw",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "withdrawReview",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/approver-portal/approvals/{approvalId}/preferred-brokers",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "preferredBrokers",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/preferred-brokers",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "designate",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/approvals/{approvalId}/preferred-brokers/{preferredBrokerId}/release",
+    "controller": "ApproverPortalApprovalController",
+    "handler": "release",
+    "access": "APPROVER_SESSION (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/approver-portal/privacy-intakes",
+    "controller": "ApproverPortalPrivacyIntakeController",
+    "handler": "receive",
+    "access": "APPROVER_SESSION",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ApproverPortalPrivacyIntakeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/{token}/portal/otp",
+    "controller": "CustomerVisitPortalController",
+    "handler": "send",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/{token}/portal/verify",
+    "controller": "CustomerVisitPortalController",
+    "handler": "verify",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}/portal",
+    "controller": "CustomerVisitPortalController",
+    "handler": "requests",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}/portal/reusable-times",
+    "controller": "CustomerVisitPortalController",
+    "handler": "reusableTimes",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}/portal/preferences",
+    "controller": "CustomerVisitPortalController",
+    "handler": "preference",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/{token}/portal/logout",
+    "controller": "CustomerVisitPortalController",
+    "handler": "logout",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/portal",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "requests",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/portal/preferences",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "preference",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/public/customer-visit-links/portal/preferences",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "savePreference",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/public/customer-visit-links/portal/preferences",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "deletePreference",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/portal/requests/{coordinationId}",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "request",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/portal/requests/{coordinationId}/confirmed",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "confirmed",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/portal/requests/{coordinationId}/reusable-times",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "reusableTimes",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/portal/requests/{coordinationId}/available-times",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "submit",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/portal/logout",
+    "controller": "CustomerVisitPortalIndexController",
+    "handler": "logout",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/CustomerVisitPortalIndexController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ops/visit-review-disputes",
+    "controller": "OpsVisitReviewController",
+    "handler": "list",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/OpsVisitReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/visit-review-disputes/{disputeId}/decision",
+    "controller": "OpsVisitReviewController",
+    "handler": "decide",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/OpsVisitReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ops/visit-reviews/{reviewId}/remove",
+    "controller": "OpsVisitReviewController",
+    "handler": "remove",
+    "access": "OPERATOR (class)",
+    "operatorRoles": "SUPPORT(class)",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/OpsVisitReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/access-approvals",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "register",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/access-approvals",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "history",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/approver-property-link",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "issueLink",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/approver-property-link",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "linkStatus",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/approver-property-link",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "revokeLink",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/approver-conditions",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "conditionHistory",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/properties/{propertyId}/access-approvals/{approvalId}/approver-conditions/proxy",
+    "controller": "PropertyAccessApprovalController",
+    "handler": "proxyCondition",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PropertyAccessApprovalController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/approver-property-links/{token}/conditions",
+    "controller": "PublicApproverConditionController",
+    "handler": "get",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverConditionController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/public/approver-property-links/{token}/conditions",
+    "controller": "PublicApproverConditionController",
+    "handler": "put",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverConditionController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-property-links/{token}/conditions/impact-preview",
+    "controller": "PublicApproverConditionController",
+    "handler": "preview",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverConditionController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/approver-property-links/{token}/visit-requests",
+    "controller": "PublicApproverRequestController",
+    "handler": "list",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-property-links/{token}/visit-requests/{requestId}/select",
+    "controller": "PublicApproverRequestController",
+    "handler": "select",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/approver-property-links/{token}/visit-reviews",
+    "controller": "PublicApproverReviewController",
+    "handler": "reviews",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/public/approver-property-links/{token}/visit-reviews/{scheduleItemId}",
+    "controller": "PublicApproverReviewController",
+    "handler": "upsert",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-property-links/{token}/visit-reviews/{scheduleItemId}/withdraw",
+    "controller": "PublicApproverReviewController",
+    "handler": "withdraw",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/approver-property-links/{token}/preferred-brokers",
+    "controller": "PublicApproverReviewController",
+    "handler": "preferredBrokers",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-property-links/{token}/preferred-brokers",
+    "controller": "PublicApproverReviewController",
+    "handler": "designate",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/approver-property-links/{token}/preferred-brokers/{preferredBrokerId}/release",
+    "controller": "PublicApproverReviewController",
+    "handler": "release",
+    "access": "GUEST_LINK (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverReviewController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/approver-property-links/{token}/confirmed-schedules",
+    "controller": "PublicApproverScheduleController",
+    "handler": "confirmedSchedules",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicApproverScheduleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/{token}/reusable-times",
+    "controller": "PublicCustomerVisitLinkController",
+    "handler": "reusableTimes",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicCustomerVisitLinkController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}/reusable-times",
+    "controller": "PublicCustomerVisitLinkController",
+    "handler": "browserReusableTimes",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicCustomerVisitLinkController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}/confirmed",
+    "controller": "PublicCustomerVisitLinkController",
+    "handler": "confirmed",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicCustomerVisitLinkController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/public/customer-visit-links/{token}",
+    "controller": "PublicCustomerVisitLinkController",
+    "handler": "get",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicCustomerVisitLinkController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/customer-visit-links/{token}/available-times",
+    "controller": "PublicCustomerVisitLinkController",
+    "handler": "submit",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicCustomerVisitLinkController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/public/privacy-intakes",
+    "controller": "PublicPrivacyIntakeController",
+    "handler": "receive",
+    "access": "GUEST_LINK",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/PublicPrivacyIntakeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/return-grants/{grantId}/visit-coordinations/{coordinationId}/cancel",
+    "controller": "ReturnGrantVisitController",
+    "handler": "cancel",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ReturnGrantVisitController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/return-grants/{grantId}/visit-coordinations/{coordinationId}/access-revocations",
+    "controller": "ReturnGrantVisitController",
+    "handler": "revokeAccess",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ReturnGrantVisitController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/return-grants/{grantId}/visit-schedule-items/{itemId}/result",
+    "controller": "ReturnGrantVisitController",
+    "handler": "recordResult",
+    "access": "RETURN_GRANT",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/ReturnGrantVisitController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-assistant-notices",
+    "controller": "VisitAssistantNoticeController",
+    "handler": "supervision",
+    "access": "OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitAssistantNoticeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-assistant-notices/{noticeId}/confirm",
+    "controller": "VisitAssistantNoticeController",
+    "handler": "confirm",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitAssistantNoticeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/reschedule",
+    "controller": "VisitCoordinationChangeController",
+    "handler": "reschedule",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/access-revocations",
+    "controller": "VisitCoordinationChangeController",
+    "handler": "revokeAccess",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/cancel",
+    "controller": "VisitCoordinationChangeController",
+    "handler": "cancel",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/clone",
+    "controller": "VisitCoordinationChangeController",
+    "handler": "cloneCancelled",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationChangeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations",
+    "controller": "VisitCoordinationController",
+    "handler": "create",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations",
+    "controller": "VisitCoordinationController",
+    "handler": "list",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations/{coordinationId}",
+    "controller": "VisitCoordinationController",
+    "handler": "detail",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/candidate-properties",
+    "controller": "VisitCoordinationController",
+    "handler": "addCandidate",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/visit-coordinations/{coordinationId}/candidate-properties/{candidateId}",
+    "controller": "VisitCoordinationController",
+    "handler": "removeCandidate",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/customer-link",
+    "controller": "VisitCoordinationController",
+    "handler": "issueLink",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/customer-link/reissue",
+    "controller": "VisitCoordinationController",
+    "handler": "reissueLink",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitCoordinationController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/visit-requests",
+    "controller": "VisitRequestController",
+    "handler": "submit",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations/{coordinationId}/visit-requests",
+    "controller": "VisitRequestController",
+    "handler": "list",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-requests/{requestId}",
+    "controller": "VisitRequestController",
+    "handler": "detail",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-requests/{requestId}/withdraw",
+    "controller": "VisitRequestController",
+    "handler": "withdraw",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-request-notices",
+    "controller": "VisitRequestNoticeController",
+    "handler": "list",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestNoticeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-request-notices/read-all",
+    "controller": "VisitRequestNoticeController",
+    "handler": "readAll",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestNoticeController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-request-notices/{noticeId}/read",
+    "controller": "VisitRequestNoticeController",
+    "handler": "read",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitRequestNoticeController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-trust/me",
+    "controller": "VisitReviewController",
+    "handler": "me",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitReviewController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-reviews/received",
+    "controller": "VisitReviewController",
+    "handler": "received",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitReviewController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-reviews/{reviewId}/disputes",
+    "controller": "VisitReviewController",
+    "handler": "dispute",
+    "access": "AGENT_OR_OWNER (class)",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitReviewController.java"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/visit-coordinations/{coordinationId}/schedule",
+    "controller": "VisitScheduleController",
+    "handler": "compose",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations/{coordinationId}/schedule/conflicts",
+    "controller": "VisitScheduleController",
+    "handler": "conflicts",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/visit-coordinations/{coordinationId}/manager",
+    "controller": "VisitScheduleController",
+    "handler": "changeManager",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations/{coordinationId}/confirmation-messages",
+    "controller": "VisitScheduleController",
+    "handler": "messages",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-coordinations/{coordinationId}/confirmation-deliveries",
+    "controller": "VisitScheduleController",
+    "handler": "recordDelivery",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-coordinations/{coordinationId}/confirmation-deliveries",
+    "controller": "VisitScheduleController",
+    "handler": "deliveries",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleController.java"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/visit-schedule-items/{itemId}/result",
+    "controller": "VisitScheduleItemController",
+    "handler": "recordResult",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleItemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-schedule-items/{itemId}/result-history",
+    "controller": "VisitScheduleItemController",
+    "handler": "resultHistory",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleItemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-schedule-items/{itemId}/assistant-notice",
+    "controller": "VisitScheduleItemController",
+    "handler": "recordNotice",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleItemController.java"
+  },
+  {
+    "method": "GET",
+    "path": "/api/visit-schedule-items/{itemId}/assistant-notices",
+    "controller": "VisitScheduleItemController",
+    "handler": "notices",
+    "access": "STAFF",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleItemController.java"
+  },
+  {
+    "method": "POST",
+    "path": "/api/visit-schedule-items/{itemId}/change-requests",
+    "controller": "VisitScheduleItemController",
+    "handler": "requestChange",
+    "access": "AGENT_OR_OWNER",
+    "operatorRoles": "",
+    "profile": "!migrate",
+    "file": "com/sairo/be/domain/visit/controller/VisitScheduleItemController.java"
+  }
+]

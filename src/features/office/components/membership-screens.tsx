@@ -430,7 +430,7 @@ function QualificationFields({
           value={qualificationNumber}
           onValueChange={(next) => onChange({ qualificationNumber: next })}
           error={errors.qualificationNumber}
-          hint={`앞뒤 공백을 제외하고 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
+          hint={`${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
         />
       ) : null}
       <Checklist

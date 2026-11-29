@@ -1,0 +1,160 @@
+import type { Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { capturedMessage } from "./support/messages";
+import { loginViaUi, newMember, openPublicPage, pageApi, PASSWORD } from "./support/flows";
+import { captureEvidence } from "./support/journey-world";
+
+// 여정 1·2: 공개 첫 화면에서 가입으로 들어가 이메일 인증 링크 재발송, 대체된 링크·이미 쓴 링크·위조 링크를
+// 거절하는지 실제 백엔드로 확인하고 가입을 끝낸다.
+
+test.describe.configure({ mode: "serial", timeout: 240_000 });
+test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
+
+const member = newMember("여정가입자");
+
+function isVerify(response: Response) {
+  return (
+    new URL(response.url()).pathname === "/api/auth/signup/email/verify" &&
+    response.request().method() === "POST"
+  );
+}
+
+function linkPath(body: string): string {
+  const link = body.match(/https?:\/\/\S+\/signup\/verify-email\?token=[^\s]+/)?.[0];
+  if (!link) throw new Error("verification link is missing from the captured mail");
+  const url = new URL(link);
+  return url.pathname + url.search;
+}
+
+async function openLink(page: Page, path: string) {
+  const verified = page.waitForResponse(isVerify);
+  await page.goto(path);
+  return verified;
+}
+
+test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링크 오류를 거쳐 이메일 가입을 마친다", async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.setTimeout(300_000);
+
+  await test.step("여정 1 공개 첫 화면의 가입하기로 이메일 가입 화면에 들어간다", async () => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "가입하기" }).first().click();
+    await expect(page).toHaveURL(/\/signup$/);
+    await page.getByRole("link", { name: "이메일로 회원가입하기" }).click();
+    await expect(page).toHaveURL(/\/signup\/email/);
+  });
+
+  let firstLink = "";
+  let firstMailBody = "";
+  await test.step("인증 링크를 받는다", async () => {
+    await page.getByLabel(/^이름/).fill(member.name);
+    await page.getByLabel(/^이메일 인증/).fill(member.email);
+    const sent = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/auth/signup/email/verification" &&
+        r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "인증 링크 받기" }).click();
+    const response = await sent;
+    expect(response.status()).toBe(202);
+    expect(await response.json()).toMatchObject({ resendAfterSeconds: 60 });
+    await expect(page.getByText(/인증 링크를 보냈습니다/)).toBeVisible();
+    firstMailBody = (
+      await capturedMessage(request, "mail", member.email, { match: /verify-email\?token=/ })
+    ).body;
+    firstLink = linkPath(firstMailBody);
+  });
+
+  let secondLink = "";
+  await test.step("여정 2 60초 대기 뒤 재발송하면 새 링크가 오고 이전 링크는 무효가 된다", async () => {
+    const resend = page.getByRole("button", { name: "재발송" });
+    await expect(resend).toBeDisabled();
+    await expect(resend).toBeEnabled({ timeout: 75_000 });
+    const sent = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/auth/signup/email/verification" &&
+        r.request().method() === "POST",
+    );
+    await resend.click();
+    expect((await sent).status()).toBe(202);
+    secondLink = linkPath(
+      (
+        await capturedMessage(request, "mail", member.email, {
+          match: /verify-email\?token=/,
+          excludeBody: firstMailBody,
+        })
+      ).body,
+    );
+    expect(secondLink).not.toBe(firstLink);
+
+    const superseded = await openLink(page, firstLink);
+    expect(superseded.status()).toBe(422);
+    expect(await superseded.json()).toMatchObject({ code: "TOKEN_INVALID" });
+    await expect(
+      page.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
+    ).toBeVisible();
+    await captureEvidence(page, "j02-superseded-link.png");
+  });
+
+  await test.step("새 링크는 한 번만 통과하고 다시 열거나 위조하면 거절된다", async () => {
+    const ok = await openLink(page, secondLink);
+    expect(ok.status()).toBe(200);
+    expect(await ok.json()).toHaveProperty("verifiedEmailTicket");
+    await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
+
+    const { context, page: other } = await openPublicPage(browser);
+    try {
+      const reused = await openLink(other, secondLink);
+      expect(reused.status()).toBe(422);
+      expect(await reused.json()).toMatchObject({ code: "TOKEN_INVALID" });
+      await expect(
+        other.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
+      ).toBeVisible();
+      await captureEvidence(other, "j02-reused-link.png");
+      const forged = await openLink(other, "/signup/verify-email?token=forged-token-value-0000");
+      expect(forged.status()).toBe(422);
+      expect(await forged.json()).toMatchObject({ code: "TOKEN_INVALID" });
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test.step("휴대폰 인증과 약관·비밀번호로 가입을 마친다", async () => {
+    await page.getByLabel(/^휴대폰 번호 인증/).fill(member.phone);
+    await page.getByRole("button", { name: "인증번호 받기" }).click();
+    const sms = await capturedMessage(request, "sms", member.phone);
+    const code = sms.body.match(/\b\d{6}\b/)?.[0];
+    if (!code) throw new Error("issued phone code is missing");
+    await page.getByLabel(/^인증번호/).fill(code);
+    await page.getByRole("button", { name: "확인", exact: true }).click();
+    await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
+    await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
+    await page.getByRole("button", { name: "다음" }).click();
+    await page.getByLabel(/^비밀번호 설정/).fill(PASSWORD);
+    await page.getByLabel(/^비밀번호 확인/).fill(PASSWORD);
+    const created = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/api/auth/signup/email" && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "회원가입하기" }).click();
+    const response = await created;
+    expect(response.status()).toBeLessThan(300);
+    await expect(page).toHaveURL(/\/office\/start$/, { timeout: 20_000 });
+    const me = await pageApi<{ email: string; displayName: string }>(page, "GET", "/api/me");
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ email: member.email, displayName: member.name });
+    await captureEvidence(page, "j01-signup-done.png");
+  });
+
+  await test.step("로그아웃 뒤 같은 계정으로 다시 로그인된다", async () => {
+    await page.goto("/account");
+    await page.getByRole("button", { name: "로그아웃" }).click();
+    await expect(page).toHaveURL(/\/login/);
+    expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
+    await loginViaUi(page, member.email, /\/office\/start$/);
+    console.log(`J1 email=${member.email}`);
+  });
+});
