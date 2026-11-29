@@ -28,7 +28,6 @@ import {
 } from "./terms-agreement-section";
 import type { TermsSelection } from "./terms-agreement-section";
 import {
-  KAKAO_EXTRA_INFO_NOTICE,
   KAKAO_LINK_NOTICE,
   KAKAO_LINK_SUMMARY,
   PHONE_VERIFICATION_NOTICE,
@@ -219,7 +218,6 @@ export function KakaoSignupForm() {
             void submit();
           }}
         >
-          <p className="text-caption text-ink-2">{KAKAO_EXTRA_INFO_NOTICE}</p>
           <TextField
             label="이름"
             value={name}

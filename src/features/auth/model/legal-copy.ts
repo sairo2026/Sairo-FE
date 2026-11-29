@@ -34,9 +34,6 @@ export const KAKAO_LINK_NOTICE =
 export const KAKAO_LINK_SUMMARY =
   "카카오 회원번호는 로그인 연결에 사용합니다. 카카오에서 연결을 끊어도 사이로 계정과 업무 데이터는 삭제되지 않습니다.";
 
-export const KAKAO_EXTRA_INFO_NOTICE =
-  "카카오 계정만으로는 가입이 끝나지 않습니다. 이름과 휴대폰 번호를 입력해야 계정이 만들어지며 문자 인증을 제공하는 동안에는 인증을 마쳐야 합니다.";
-
 export const COLLECTION_TABLE_COPY = {
   title: "개인정보 수집·이용 안내",
   intro:
