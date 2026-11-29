@@ -50,7 +50,7 @@ import { ConfirmationSection } from "./confirmation-section";
 import { LifecycleSection } from "./lifecycle-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
-import { ResultSection } from "./result-section";
+import { ResultSection, type VisitExclusion } from "./result-section";
 import { ChangeSection, RequestsSection } from "./request-section";
 import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
 import type { CandidateChoice } from "./pickers";
@@ -705,6 +705,11 @@ function DetailBody({ detail }: { detail: Detail }) {
   const isDeputy = role === "DEPUTY";
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
+  const [exclusion, setExclusion] = useState<VisitExclusion>();
+  function reviewExclusion(itemId: number) {
+    const item = detail.scheduleItems?.find((candidate) => candidate.itemId === itemId);
+    if (item) setExclusion({ item, version: detail.version });
+  }
   const stage = statusStage(detail.status, (detail.scheduleItems ?? []).length > 0);
   const stepIndex = coordinationStepIndex(detail.status);
   return (
@@ -750,8 +755,12 @@ function DetailBody({ detail }: { detail: Detail }) {
             onSuggested={setSuggestedStarts}
           />
           <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />
-          <ChangeSection detail={detail} />
-          <ResultSection detail={detail} />
+          <ChangeSection detail={detail} onExcludeVisit={reviewExclusion} />
+          <ResultSection
+            detail={detail}
+            exclusion={exclusion}
+            onExclusionClose={() => setExclusion(undefined)}
+          />
           <ConfirmationSection detail={detail} />
           <LifecycleSection detail={detail} />
           {isDeputy ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
