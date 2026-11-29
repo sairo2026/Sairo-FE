@@ -220,6 +220,49 @@ export function resetMockRegistrations(): void {
   state.nextOfficeId = 20;
 }
 
+/** 가입자가 낸 사무소 등록 신청을 운영 심사 목록에 올린다. 증빙을 낼 때 심사 대기 신청으로 들어간다. */
+export function submitMockApplicantRegistration(input: {
+  registrationId: number;
+  requestedOfficeName: string;
+  businessRegistrationNumber: string;
+  evidenceTypes: string[];
+}): void {
+  const createdAt = new Date().toISOString();
+  const row: MockRegistration = {
+    registrationId: input.registrationId,
+    requestedOfficeName: input.requestedOfficeName,
+    businessRegistrationNumber: input.businessRegistrationNumber,
+    status: "PENDING_REVIEW",
+    createdAt,
+    hasEvidence: input.evidenceTypes.length > 0,
+    officeId: null,
+    evidenceTypes: input.evidenceTypes,
+    checklist: emptyChecklist(),
+    rejectionReason: null,
+    history: [
+      { historyId: 1, fromStatus: "DRAFT", toStatus: "PENDING_REVIEW", reason: null, createdAt },
+    ],
+  };
+  state.registrations = [
+    ...state.registrations.filter((entry) => entry.registrationId !== input.registrationId),
+    row,
+  ];
+}
+
+export type MockRegistrationOutcome = {
+  status: string;
+  officeId: number | null;
+  rejectionReason: string | null;
+};
+
+/** 운영 심사 결과를 가입자 쪽 응답에 이어 준다. 심사 목록에 없는 신청이면 null이다. */
+export function getMockRegistrationOutcome(registrationId: number): MockRegistrationOutcome | null {
+  const row = state.registrations.find((entry) => entry.registrationId === registrationId);
+  return row
+    ? { status: row.status, officeId: row.officeId, rejectionReason: row.rejectionReason }
+    : null;
+}
+
 function pageOf<T>(items: T[], url: URL) {
   const page = Number(url.searchParams.get("page") ?? 0);
   const size = Number(url.searchParams.get("size") ?? 25);
