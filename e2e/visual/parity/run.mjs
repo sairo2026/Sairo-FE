@@ -228,6 +228,8 @@ async function capture(browser, s) {
     (s.steps ?? []).some((q) => (q.scrollTo || q.scrollLabel) && q.keep) || (await page.getByRole("dialog").count()) > 0;
   if (!keepScroll) await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(OUT, `${s.id}.png`) });
+  const text = await page.evaluate(() => document.body.innerText);
+  writeFileSync(join(OUT, `${s.id}.txt`), text);
   const finalUrl = new URL(page.url()).pathname;
   await ctx.close();
   return { finalUrl };
