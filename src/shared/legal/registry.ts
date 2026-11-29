@@ -25,8 +25,8 @@ export type LegalDocument = {
   body: string;
   /** 화면에 표시하는 시행일이다. 서버 약관 카탈로그의 효력 시각과 같은 날짜를 적는다. */
   effectiveDate?: string;
-  /** 직전 시행 버전의 본문이다. 시행 버전이 바뀐 문서만 가진다. */
-  previous?: { version: string; body: string };
+  /** 직전 시행 버전의 본문과 시행일이다. 시행 버전이 바뀐 문서만 가진다. */
+  previous?: { version: string; body: string; effectiveDate: string };
   termsCode?: string;
   policyKind?: string;
 };
@@ -41,7 +41,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.1",
     body: TERMS_BODY,
     effectiveDate: "2026년 12월 16일",
-    previous: { version: "1.0", body: TERMS_BODY_1_0 },
+    previous: { version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" },
     termsCode: "TOS",
     policyKind: "TERMS",
   },
@@ -52,7 +52,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.1",
     body: PRIVACY_BODY,
     effectiveDate: "2026년 12월 16일",
-    previous: { version: "1.0", body: PRIVACY_BODY_1_0 },
+    previous: { version: "1.0", body: PRIVACY_BODY_1_0, effectiveDate: "2026년 11월 10일" },
     termsCode: "PRIVACY",
     policyKind: "PRIVACY",
   },
@@ -63,7 +63,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.1",
     body: REFUND_BODY,
     effectiveDate: "2026년 11월 23일",
-    previous: { version: "1.0", body: REFUND_BODY_1_0 },
+    previous: { version: "1.0", body: REFUND_BODY_1_0, effectiveDate: "2026년 11월 10일" },
     policyKind: "REFUND",
   },
   {
@@ -73,7 +73,11 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.1",
     body: SUBSCRIPTION_TERMS_BODY,
     effectiveDate: "2026년 12월 16일",
-    previous: { version: "1.0", body: SUBSCRIPTION_TERMS_BODY_1_0 },
+    previous: {
+      version: "1.0",
+      body: SUBSCRIPTION_TERMS_BODY_1_0,
+      effectiveDate: "2026년 11월 10일",
+    },
     termsCode: "SUBSCRIPTION_PURCHASE",
   },
   {
@@ -149,7 +153,7 @@ export function previousLegalDocumentPath(slug: LegalDocumentSlug, version: stri
   return `/legal/previous/${slug}/${version}`;
 }
 
-/** 직전 시행 버전을 현재 문서와 같은 형태로 돌려준다. 시행일은 알 수 없어 비운다. */
+/** 직전 시행 버전을 현재 문서와 같은 형태로 돌려준다. */
 export function findPreviousLegalDocument(
   slug: string,
   version: string,
@@ -161,7 +165,7 @@ export function findPreviousLegalDocument(
     title: `${current.title} (시행 버전 ${version})`,
     version: current.previous.version,
     body: current.previous.body,
-    effectiveDate: undefined,
+    effectiveDate: current.previous.effectiveDate,
     previous: undefined,
   };
 }

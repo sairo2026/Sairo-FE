@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { effectiveLegalVersion, findLegalDocument, publishedLegalVersionPath } from "./registry";
+import {
+  effectiveLegalVersion,
+  findLegalDocument,
+  findPreviousLegalDocument,
+  publishedLegalVersionPath,
+} from "./registry";
+import { buildLegalValues } from "./use-legal-values";
 
 function doc(slug: string) {
   const found = findLegalDocument(slug);
@@ -22,4 +28,15 @@ describe("공개 약관의 한국시간 시행일", () => {
     expect(effectiveLegalVersion(doc("refund-policy"), now)).toBe("1.1");
     expect(effectiveLegalVersion(doc("marketing"), now)).toBe("1.0");
   });
+  it.each(["terms", "privacy", "refund-policy", "subscription-terms"])(
+    "%s 직전 시행 버전 1.0은 서버 약관 카탈로그와 같은 시행일을 본문에 채운다",
+    (slug) => {
+      const previous = findPreviousLegalDocument(slug, "1.0");
+      expect(previous?.effectiveDate).toBe("2026년 11월 10일");
+      expect(previous?.body).toContain("{시행일}");
+      expect(buildLegalValues("1.0", undefined, previous?.effectiveDate).시행일).toBe(
+        "2026년 11월 10일",
+      );
+    },
+  );
 });
