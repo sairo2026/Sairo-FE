@@ -98,6 +98,7 @@ describe("사무소 검색", () => {
     await user.type(screen.getByLabelText("사업자등록번호"), "9999999999");
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(await screen.findByText("검색 결과가 없습니다.")).not.toBeNull();
+    expect(screen.queryByText(/인증이 끝난 사무소만 검색됩니다/)).toBeNull();
     expect(screen.getByRole("link", { name: "새 사무소 생성하기" })).not.toBeNull();
   });
 

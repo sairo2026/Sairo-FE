@@ -83,7 +83,6 @@ export function InquiryNewScreen() {
               setErrors((current) => ({ ...current, content: "" }));
             }}
             error={errors.content || undefined}
-            hint={`${countCodePoints(content)} / ${INQUIRY_CONTENT_MAX}자`}
           />
           <TextField
             label={COPY.scopeLabel}

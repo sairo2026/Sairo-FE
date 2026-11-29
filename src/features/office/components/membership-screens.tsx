@@ -298,10 +298,7 @@ function SearchResults({
         role="status"
         className="flex flex-col gap-2 rounded-control bg-surface px-4 py-6 text-center"
       >
-        <p className="text-body font-semibold text-ink">검색 결과가 없습니다.</p>
-        <MutedNote>
-          인증이 끝난 사무소만 검색됩니다. 조건을 확인하거나 새 사무소를 생성해 주세요.
-        </MutedNote>
+        <p className="text-h4 font-medium text-ink">검색 결과가 없습니다.</p>
         <TextLink href="/office/register">새 사무소 생성하기</TextLink>
       </div>
     );

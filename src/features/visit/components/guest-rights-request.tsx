@@ -174,7 +174,6 @@ function RequestForm({
           setErrors((current) => ({ ...current, note: "" }));
         }}
         error={errors.note || undefined}
-        hint={`${countCodePoints(note)} / ${NOTE_MAX}자`}
         rows={4}
       />
       <p className="text-caption text-ink-2">{COPY.inputGuide}</p>
