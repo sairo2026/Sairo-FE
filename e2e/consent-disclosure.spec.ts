@@ -52,5 +52,5 @@ test("버전별 공개 약관 주소는 요청한 버전의 본문을 보여준�
     page.getByText("시행 버전 1.0 / 시행일 2026년 11월 10일", { exact: true }),
   ).toBeVisible();
   await page.goto("/legal/policies/TERMS/1.1");
-  await expect(page.getByText(/시행 버전 1.1은 2026년 12월 16일부터 시행합니다/)).toBeVisible();
+  await expect(page.getByText(/시행 버전 1.1은 2026년 12월 7일부터 시행합니다/)).toBeVisible();
 });
