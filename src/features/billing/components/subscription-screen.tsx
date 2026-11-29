@@ -492,7 +492,7 @@ function SubscriptionActions({
       </Modal>
       <ConfirmDialog
         isOpen={dialog === "withdraw"}
-        title="해지 예약 취소"
+        title="해지 예약을 취소하시겠습니까?"
         message={COPY.cancelWithdrawConfirm(
           subscription.nextChargeAt ? formatSeoulDate(subscription.nextChargeAt) : null,
           subscription.nextChargeAmount ? formatKrw(subscription.nextChargeAmount) : null,

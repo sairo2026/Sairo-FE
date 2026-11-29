@@ -321,7 +321,7 @@ describe("구독 현황", () => {
       await screen.findByText(/해지가 예약되어 2027-02-09 00:00에 구독이 끝납니다/),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "해지 예약 취소" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "해지 예약을 취소하시겠습니까?" });
     await user.click(within(dialog).getByRole("button", { name: "예약 취소" }));
     expect(await screen.findByText("해지 예약이 취소됐습니다.")).not.toBeNull();
     expect(await screen.findByRole("button", { name: "해지 예약" })).not.toBeNull();
