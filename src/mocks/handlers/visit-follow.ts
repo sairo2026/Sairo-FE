@@ -245,7 +245,16 @@ export const visitFollowHandlers = [
           }
         : entry,
     );
-    const status = settledStatus(nextItems, coordination.status);
+    // 집계 상태는 확정 이후 단계에서만 방문 결과로 정해진다. 신청을 받는 중인 조율은 상태를 그대로 둔다.
+    const status = [
+      "CONFIRMED",
+      "RESCHEDULE_REQUIRED",
+      "VISIT_COMPLETED",
+      "VISIT_INCOMPLETE",
+    ].includes(coordination.status)
+      ? settledStatus(nextItems, coordination.status)
+      : coordination.status;
+    bump(coordination, { scheduleItems: nextItems, status });
     if (body.result === "CANCELLED") {
       cancelConfirmedItem(
         coordination.coordinationId,
@@ -255,7 +264,6 @@ export const visitFollowHandlers = [
     } else {
       setMockConfirmedResult(item.itemId, body.result);
     }
-    bump(coordination, { scheduleItems: nextItems, status });
     settleCoordination(coordination.coordinationId);
     const history = state.histories[item.itemId] ?? [];
     state.histories = {

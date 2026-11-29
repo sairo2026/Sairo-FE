@@ -59,7 +59,12 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
       });
       expect(created.status).toBe(201);
       const propertyId = (created.body as { propertyId: number }).propertyId;
-      const offered = await callMockApi(page, "POST", `/api/properties/${propertyId}/offers`, offer);
+      const offered = await callMockApi(
+        page,
+        "POST",
+        `/api/properties/${propertyId}/offers`,
+        offer,
+      );
       expect(offered.status).toBe(201);
       return propertyId;
     }

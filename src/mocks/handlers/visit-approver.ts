@@ -601,11 +601,12 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
           { field: "If-Match", code: "REQUIRED", message: "버전 정보가 필요합니다." },
         ]);
       }
-      if (Number(header) !== target.version) {
-        return mockErrors.versionConflict(target.version);
-      }
+      // 백엔드는 이미 처리된 신청인지 먼저 보고 그다음에 버전을 비교한다.
       if (target.status !== "PENDING") {
         return errorResponse(409, "VISIT_REQUEST_INVALID_STATE", "처리할 수 없는 신청입니다.");
+      }
+      if (Number(header) !== target.version) {
+        return mockErrors.versionConflict(target.version);
       }
       if (Date.parse(target.requestedStartAt) <= Date.now()) {
         state.requests = state.requests.map((item) =>

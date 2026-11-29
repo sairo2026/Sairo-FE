@@ -158,7 +158,7 @@ export async function submitCalculatedRequest(
       expectedDurationMinutes: 30,
     },
   );
-  expect(submitted.status).toBe(201);
+  expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
   return (submitted.body as { requestId: number }).requestId;
 }
 
@@ -237,10 +237,11 @@ export async function submitBothRequests(page: Page): Promise<string> {
 }
 
 /** 두 후보 매물의 신청을 승인자가 모두 선택해 조율을 확정 완료로 만든다. */
-export async function confirmBothVisits(page: Page): Promise<void> {
+export async function confirmBothVisits(page: Page): Promise<string> {
   const secondLink = await submitBothRequests(page);
   await selectOnApproverLink(page, APPROVER_LINK, "이중개");
   await selectOnApproverLink(page, secondLink, "이중개");
   await clientNavigate(page, "/coordinations/801");
   await expect(page.getByText("확정 완료").first()).toBeVisible();
+  return secondLink;
 }
