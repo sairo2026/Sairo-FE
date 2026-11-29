@@ -151,7 +151,7 @@ describe("사무소 등록 신청", () => {
     );
     expect(description.closest("details")).toBeNull();
     expect(description.textContent).toContain("확인에만 사용합니다.");
-    expect(description.textContent?.match(/다\./g)?.length).toBe(2);
+    expect(description.textContent?.match(/다\./g)?.length).toBe(1);
     expect(description.textContent).not.toContain("보증하지");
     const scope = screen.getByText(/관할 등록관청의 기록과 일치함을 보증하지 않습니다/);
     expect(scope.closest("details")?.textContent).toContain("사무소 인증 안내 자세히 보기");
