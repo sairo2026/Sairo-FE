@@ -43,11 +43,18 @@ function NoticeList({ lines, label }: { lines: string[]; label: string }) {
     >
       <h2 className="text-body font-semibold text-ink">{label}</h2>
       <p>{lead}</p>
-      <ul className="flex list-disc flex-col gap-1 pl-5">
-        {items.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
+      {items.length > 0 ? (
+        <details>
+          <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            {label} 자세히 보기
+          </summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
+            {items.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }
