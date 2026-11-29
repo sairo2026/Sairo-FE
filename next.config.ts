@@ -38,6 +38,8 @@ const TOKEN_LINK_PATHS = [
 ];
 
 const nextConfig: NextConfig = {
+  // 응답에 프레임워크 이름을 드러내지 않는다.
+  poweredByHeader: false,
   turbopack: {
     // msw/browser는 node 조건에서 막혀 있어 서버 번들 분석이 실패한다. 브라우저에서만 실행되므로 파일로 직접 가리킨다.
     resolveAlias: {
