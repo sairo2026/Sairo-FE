@@ -134,7 +134,7 @@ describe("TextField", () => {
     const select = screen.getByLabelText("선택");
     expect(compact.className).toContain("h-[42px]");
     expect(compact.className).toContain("rounded-small");
-    expect(compact.className).toContain("border-control");
+    expect(compact.className).toContain("border-[#9ca3af]");
     expect(select.className).toContain("h-[42px]");
     expect(screen.getByLabelText("기본").parentElement?.className).toContain("h-[58px]");
   });
