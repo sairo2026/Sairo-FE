@@ -539,6 +539,12 @@ function classify(status: number, location: string): Verdict {
   return "INCONCLUSIVE";
 }
 
+// A request that must not show office A data passes only when an answer came back, it is not a
+// server error and it carries no office A marker. Status 0 means no answer, so nothing was checked.
+function noForeignDataPass(verdict: Verdict, status: number, leakedCount: number): boolean {
+  return leakedCount === 0 && verdict !== "ERROR" && status !== 0;
+}
+
 async function call(
   context: BrowserContext | APIRequestContext,
   method: string,
@@ -668,12 +674,14 @@ async function probe(
     }
   } else {
     const leaked = state.markers.filter((marker) => result.text.includes(marker));
-    pass = leaked.length === 0 && verdict !== "ERROR";
+    pass = noForeignDataPass(verdict, result.status, leaked.length);
     note = leaked.length
       ? `foreign markers: ${leaked.join(",")}`
       : verdict === "ERROR"
         ? result.text.slice(0, 300)
-        : "";
+        : result.status === 0
+          ? `no response: ${result.text.slice(0, 280)}`
+          : "";
   }
   const base = { case: caseName, url: target.url, method };
   let exception = "";
@@ -756,6 +764,17 @@ function writeOut(extra: Record<string, unknown> = {}) {
     ),
   );
 }
+
+test("판정 규칙: 응답이 없거나 서버 오류인 요청은 어떤 기대에서도 통과가 아니다", () => {
+  for (const status of [0, 400, 409, 415, 500, 503]) {
+    expect(classify(status, "")).not.toBe("BLOCKED");
+    expect(noForeignDataPass(classify(status, ""), status, 0)).toBe(status < 500 && status !== 0);
+  }
+  expect(classify(0, "")).toBe("INCONCLUSIVE");
+  expect(noForeignDataPass(classify(200, ""), 200, 0)).toBe(true);
+  expect(noForeignDataPass(classify(200, ""), 200, 1)).toBe(false);
+  expect(noForeignDataPass(classify(404, ""), 404, 0)).toBe(true);
+});
 
 test("격리 시험용 사무소 A·B와 역할별 계정, 운영자, 승인자·고객 세션을 준비한다", async ({
   browser,

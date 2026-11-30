@@ -147,7 +147,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   PAYMENT_VERIFYING: "직전 결제 결과를 확인하는 중입니다. 확인이 끝난 뒤 다시 시도해 주세요.",
   BILLING_AMOUNT_UNSUPPORTED: "이 금액은 자동결제로 청구할 수 없습니다. 청구 금액을 확인해 주세요.",
   REFUND_VERIFICATION_PENDING:
-    "같은 청구서에 취소 결과를 확인 중인 환불이 있습니다. 그 환불의 확인이 끝난 뒤 다시 실행해 주세요.",
+    "같은 청구서에 처리 중이거나 취소 결과를 확인 중인 환불이 있습니다. 그 환불이 끝난 뒤 다시 실행해 주세요.",
   CANCELLATION_ALREADY_EFFECTIVE:
     "이미 적용된 해지는 철회할 수 없습니다. 이용 상태를 확인해 주세요.",
   IMPORT_NOT_CANCELLABLE:

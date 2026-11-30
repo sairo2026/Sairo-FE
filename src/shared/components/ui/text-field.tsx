@@ -33,7 +33,7 @@ export type TextFieldProps = Omit<
   showPasswordToggle?: boolean;
   /** 인증용 전화번호 형식으로 변환하지 않고 업무 연락처 입력값을 보존한다. */
   allowInternational?: boolean;
-  /** compact는 필터 막대용으로 SelectField 기본 규격과 같은 42px 높이·작은 모서리·회색 테두리를 쓴다. */
+  /** compact는 필터 막대용으로 SelectField 기본 규격과 같은 42px 높이·작은 모서리를 쓰고 테두리는 기본 입력칸과 같다. */
   size?: "default" | "compact";
   /** caption은 라벨을 14/20으로 낮춘다. 값(16)보다 라벨이 크지 않아야 하는 화면에서 쓴다. */
   labelSize?: "body" | "caption";

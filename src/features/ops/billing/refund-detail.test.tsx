@@ -557,7 +557,7 @@ describe("환불 실행", () => {
     await user.click(await screen.findByRole("button", { name: "환불 실행" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
     expect(
-      await screen.findByText(/같은 청구서에 PG 취소 결과를 확인 중인 환불이 있어/),
+      await screen.findByText(/같은 청구서에 처리 중이거나 PG 취소 결과를 확인 중인 환불이 있어/),
     ).toBeTruthy();
     expect(screen.queryByText("환불을 완료했습니다.")).toBeNull();
   });
