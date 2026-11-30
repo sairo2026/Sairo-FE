@@ -2,7 +2,14 @@ import { expect, test } from "./support/test";
 import { openPublicPage, pageApi } from "./support/flows";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { capturedMessage } from "./support/messages";
-import { createProperty, dashed, issueApproval, phoneOf, shot, writeResult } from "./support/v8r2";
+import {
+  createProperty,
+  dashed,
+  issueApproval,
+  phoneOf,
+  shot,
+  writeResult,
+} from "./support/followup";
 import { dbConfigured, sqlRows } from "./support/tenancy-db";
 
 /**

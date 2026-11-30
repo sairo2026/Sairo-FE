@@ -2,7 +2,7 @@ import { expect, test } from "./support/test";
 import { pageApi } from "./support/flows";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { dbConfigured } from "./support/tenancy-db";
-import { shot, writeResult } from "./support/v8r2";
+import { shot, writeResult } from "./support/followup";
 
 /**
  * 2nd real-stack item 6: list screen render time on the seeded isolated DB (office A: 5,000

@@ -7,7 +7,7 @@ import { PASSWORD } from "./support/flows";
 import { ensureWorld, loginAs, updateWorld, type JourneyWorld } from "./support/journey-world";
 import { addMember } from "./support/office-setup";
 import { dbConfigured, sqlRows } from "./support/tenancy-db";
-import { outDir, shot, writeResult } from "./support/v8r2";
+import { outDir, shot, writeResult } from "./support/followup";
 
 /**
  * 2nd real-stack item 2: same browser profile, office A owner works → logs out → office B agent logs
@@ -141,7 +141,7 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     // start an unsaved edit (in-memory form) to see whether anything is persisted client-side
     await tab1.goto(`/customers/${aCustomer}/edit`).catch(() => undefined);
     const memo = tab1.getByLabel(/메모/).first();
-    if (await memo.count()) await memo.fill("A사무소 저장 안 한 메모 v8r2");
+    if (await memo.count()) await memo.fill("A사무소 저장 안 한 메모 followup");
     result.aSeen = aSeen;
     result.aStorage = await storageDump(tab1);
     const apiHeaders = await tab1.evaluate(async () => {
