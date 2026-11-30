@@ -179,7 +179,7 @@ async function createProperty(page: Page, name: string, manager: string) {
     .fill(`서울특별시 종로구 격리로 ${Math.floor(Math.random() * 900 + 10)}`);
   await page.getByLabel("담당 공인중개사").selectOption({ label: manager });
   await page.getByRole("button", { name: "활성 등록" }).click();
-  await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: slow(20_000) });
   return new URL(page.url()).pathname;
 }
 
