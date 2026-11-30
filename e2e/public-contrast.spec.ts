@@ -51,6 +51,6 @@ test.describe("공개 화면 글자 대비", () => {
         danger: style.getPropertyValue("--danger").trim(),
       };
     });
-    expect(tokens).toEqual({ muted: "#596273", danger: "#c81e1e" });
+    expect(tokens).toEqual({ muted: "#596273", danger: "#b42318" });
   });
 });
