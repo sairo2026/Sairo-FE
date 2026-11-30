@@ -6,7 +6,13 @@ import { capturedMessage } from "./support/messages";
 import { FRONT_ORIGIN } from "./support/env";
 import { openPublicPage, pageApi, PASSWORD, type Member } from "./support/flows";
 import { addMember, readyOffice } from "./support/office-setup";
-import { adminSession, enrollOperator, operatorStepUp, xsrfHeaders } from "./support/ops";
+import {
+  adminSession,
+  enrollOperator,
+  operatorStepUp,
+  storedOperatorLogin,
+  xsrfHeaders,
+} from "./support/ops";
 import {
   dbConfigured,
   officeDigest,
@@ -162,6 +168,7 @@ const state: {
   ownB?: OwnRefs;
   /** Office A's own ids, for principals that act inside office A. */
   ownA?: OwnRefs;
+  supportOperatorName?: string;
 } = { officeA: 0, officeB: 0, markers: [], sessions: new Map(), tokens: {}, notes: [] };
 
 function seoulDate(offsetDays: number): string {
@@ -620,7 +627,16 @@ async function probe(
   context: BrowserContext | APIRequestContext,
   endpoint: Endpoint,
   target: Target,
-  options: { expected?: Row["expected"]; own?: OwnRefs; watchForeignRows?: boolean } = {},
+  options: {
+    expected?: Row["expected"];
+    own?: OwnRefs;
+    watchForeignRows?: boolean;
+    /**
+     * The caller holds a live session, so a 401 means that session was lost, not that the request
+     * was refused. "role" also requires the 403 of a role check.
+     */
+    live?: "session" | "role";
+  } = {},
 ) {
   const expected = options.expected ?? "DENY";
   const method = endpoint.method === "ANY" ? "GET" : endpoint.method;
@@ -643,6 +659,13 @@ async function probe(
   if (expected === "DENY") {
     pass = verdict === "BLOCKED";
     if (!pass) note = result.text.slice(0, 300);
+    if (pass && options.live && result.status === 401) {
+      pass = false;
+      note = `401 for a live ${principal} session: the session was lost, nothing was checked`;
+    } else if (pass && options.live === "role" && result.status !== 403) {
+      pass = false;
+      note = `expected the role check's 403, got ${result.status}`;
+    }
   } else {
     const leaked = state.markers.filter((marker) => result.text.includes(marker));
     pass = leaked.length === 0 && verdict !== "ERROR";
@@ -988,9 +1011,10 @@ test("격리 시험용 사무소 A·B와 역할별 계정, 운영자, 승인자�
     match: /ops\/invitations\/accept/,
   });
   const link = mail.body.match(/https?:\/\/\S+\/ops\/invitations\/accept\?token=\S+/)?.[0] ?? "";
+  state.supportOperatorName = `support-only-${Date.now()}`;
   const support = await enrollOperator(
     browser,
-    `support-only-${Date.now()}`,
+    state.supportOperatorName,
     new URL(link).pathname + new URL(link).search,
   );
   state.sessions.set("operatorSupport", {
@@ -1070,7 +1094,7 @@ test("다른 사무소 대표·중개사는 A 사무소 리소스 ID로 읽기·
           session.context,
           endpoint,
           concretePath(endpoint, state.officeA, state.officeB),
-          { watchForeignRows: true },
+          { watchForeignRows: true, live: "session" },
         );
       } else if (endpoint.method === "GET") {
         await probe(
@@ -1108,19 +1132,32 @@ test("중개보조원·소속 중개사는 선언된 역할 밖의 엔드포인�
         session.context,
         endpoint,
         concretePath(endpoint, state.officeA, state.officeB),
-        { own: state.ownA },
+        { own: state.ownA, live: "role" },
       );
     }
   }
   writeOut();
 });
 
-test("운영자와 사무소 회원은 서로의 API를 쓸 수 없고 역할 없는 운영자 기능은 거절된다", async () => {
+test("운영자와 사무소 회원은 서로의 API를 쓸 수 없고 역할 없는 운영자 기능은 거절된다", async ({
+  browser,
+}) => {
   test.setTimeout(slow(600_000));
-  const support = state.sessions.get("operatorSupport");
+  let support = state.sessions.get("operatorSupport");
   const ownerB = state.sessions.get("ownerB");
   if (!support || !ownerB) throw new Error("sessions missing");
   await csrfControl("ownerB", ownerB.context);
+  // Operator sessions expire sooner than member sessions; the role check needs a live one.
+  const operatorAlive = async (context: BrowserContext) =>
+    (await call(context, "GET", "/api/ops/me", { headers: {}, kind: "none" })).status;
+  const operatorBefore = await operatorAlive(support.context);
+  if (operatorBefore !== 200) {
+    await support.context.close();
+    const relogin = await storedOperatorLogin(browser, state.supportOperatorName ?? "");
+    support = { name: "operatorSupport", context: relogin.context, page: relogin.page };
+    state.sessions.set("operatorSupport", support);
+  }
+  const operatorChecks: number[] = [operatorBefore, await operatorAlive(support.context)];
   for (const endpoint of ENDPOINTS) {
     const access = baseAccess(endpoint);
     const url = concretePath(endpoint, state.officeA, state.officeB);
@@ -1131,13 +1168,17 @@ test("운영자와 사무소 회원은 서로의 API를 쓸 수 없고 역할 �
         .split(",")
         .filter(Boolean);
       if (roles.length > 0 && !roles.includes("SUPPORT")) {
-        await probe("C6 운영자 역할 밖", "operatorSupport", support.context, endpoint, url);
+        await probe("C6 운영자 역할 밖", "operatorSupport", support.context, endpoint, url, {
+          live: "role",
+        });
       }
     } else if (MEMBER_ACCESS.has(access) && endpoint.method === "GET") {
       await probe("C7 운영자의 사무소 API", "operatorSupport", support.context, endpoint, url);
     }
   }
-  writeOut();
+  operatorChecks.push(await operatorAlive(support.context));
+  writeOut({ supportOperatorMe: operatorChecks });
+  expect(operatorChecks.slice(1), "support operator session live during C6").toEqual([200, 200]);
 });
 
 test("공개 링크·승인자·고객 포털 세션은 자기 범위 밖 리소스에 닿지 못한다", async ({
@@ -1157,7 +1198,7 @@ test("공개 링크·승인자·고객 포털 세션은 자기 범위 밖 리소
         approver.context,
         endpoint,
         concretePath(endpoint, state.officeA, state.officeB),
-        { watchForeignRows: true },
+        { watchForeignRows: true, live: "session" },
       );
     }
     if (access === "GUEST_LINK") {
@@ -1181,7 +1222,7 @@ test("공개 링크·승인자·고객 포털 세션은 자기 범위 밖 리소
           customer.context,
           endpoint,
           concretePath(endpoint, state.officeA, state.officeB),
-          { watchForeignRows: true },
+          { watchForeignRows: true, live: "session" },
         );
       }
       if (endpoint.path.includes("{token}")) {
