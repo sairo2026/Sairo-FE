@@ -94,7 +94,7 @@ export function TextField({
           isCompact
             ? "h-[42px] gap-2 rounded-small border px-[10px]"
             : "h-[58px] gap-4 rounded-control border px-5",
-          isCompact ? "border-[#9ca3af]" : "border-control",
+          "border-control",
         )}
       >
         <input
