@@ -270,7 +270,7 @@ describe("Modal", () => {
       <ConfirmDialog
         isOpen
         title="삭제"
-        message="삭제할까요?"
+        message="삭제하시겠습니까?"
         onConfirm={onConfirm}
         onCancel={onCancel}
       />,
@@ -282,7 +282,7 @@ describe("Modal", () => {
         isOpen
         isPending
         title="삭제"
-        message="삭제할까요?"
+        message="삭제하시겠습니까?"
         onConfirm={onConfirm}
         onCancel={onCancel}
       />,

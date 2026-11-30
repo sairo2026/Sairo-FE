@@ -179,6 +179,12 @@ describe("월간 메모", () => {
     return { ...view, box: box as HTMLTextAreaElement };
   }
 
+  it("글자 수 표시 없이 입력란과 저장 버튼만 보인다", async () => {
+    const { box } = await renderMemo();
+    expect(box).not.toBeNull();
+    expect(screen.queryByText(/\d+ \/ 2000자/)).toBeNull();
+  });
+
   it("아직 없는 메모는 비어 있고 처음 저장하면 작성자가 표시된다", async () => {
     const user = userEvent.setup();
     const { box } = await renderMemo();

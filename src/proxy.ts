@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { UNKNOWN_LEGAL_VERSION_PATH, legalVersionGate } from "@/shared/legal/version-gate";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import {
   BASELINE_CONTENT_SECURITY_POLICY,
@@ -8,6 +9,7 @@ import {
   createNonce,
   cspHeaderName,
   resolveCspMode,
+  resolveMediaSources,
 } from "@/shared/lib/csp";
 import {
   COMING_SOON_PATH,
@@ -44,6 +46,15 @@ function nextWithEdgeToken(request: NextRequest, headers: Headers): NextResponse
 }
 
 function passOrSendToWorkHome(request: NextRequest, headers: Headers): NextResponse {
+  const legalGate = legalVersionGate(request.nextUrl.pathname, request.nextUrl.searchParams);
+  if (legalGate === "not-found") {
+    return NextResponse.rewrite(new URL(UNKNOWN_LEGAL_VERSION_PATH, request.url), {
+      request: { headers },
+    });
+  }
+  if (legalGate === "to-legal-index") {
+    return NextResponse.redirect(new URL("/legal", request.url));
+  }
   const hasMemberSession = request.cookies.has(MEMBER_SESSION_COOKIE);
   if (!shouldSendToWorkHome(request.nextUrl.pathname, hasMemberSession)) {
     return nextWithEdgeToken(request, headers);
@@ -89,6 +100,7 @@ export function proxy(request: NextRequest) {
     nonce,
     process.env.NODE_ENV === "development",
     isHttpLoopback(request),
+    resolveMediaSources(process.env),
   );
   headers.set(CSP_NONCE_HEADER, nonce);
   headers.set("Content-Security-Policy", policy);

@@ -10,7 +10,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { FIELD_LABEL_CLASS } from "@/shared/components/ui/field-label";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
@@ -296,13 +296,12 @@ function SearchResults({
     return (
       <div
         role="status"
-        className="flex flex-col gap-2 rounded-control bg-surface px-4 py-6 text-center"
+        className="flex flex-col items-center gap-4 rounded-control bg-surface px-4 py-6 text-center"
       >
-        <p className="text-body font-semibold text-ink">검색 결과가 없습니다.</p>
-        <MutedNote>
-          인증이 끝난 사무소만 검색됩니다. 조건을 확인하거나 새 사무소를 생성해 주세요.
-        </MutedNote>
-        <TextLink href="/office/register">새 사무소 생성하기</TextLink>
+        <p className="text-h4 font-medium text-ink">검색 결과가 없습니다.</p>
+        <ButtonLink href="/office/register" variant="outlined">
+          새 사무소 생성하기
+        </ButtonLink>
       </div>
     );
   }
@@ -431,7 +430,7 @@ function QualificationFields({
           value={qualificationNumber}
           onValueChange={(next) => onChange({ qualificationNumber: next })}
           error={errors.qualificationNumber}
-          hint={`앞뒤 공백을 제외하고 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
+          hint={`${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
         />
       ) : null}
       <Checklist
@@ -833,7 +832,7 @@ function MembershipStatusBody({ membership }: { membership: MembershipStatus }) 
 
       <ConfirmDialog
         isOpen={confirmingCancel}
-        title={isDecliningInvite ? "초대를 거절할까요" : "참여 요청을 철회할까요"}
+        title={isDecliningInvite ? "초대를 거절하시겠습니까" : "참여 요청을 철회하시겠습니까"}
         message={
           isDecliningInvite
             ? "거절하면 초대가 닫힙니다. 다시 참여하려면 대표에게 새 초대를 요청해야 합니다."

@@ -459,3 +459,16 @@ a:active > .clickable-tile {
   border: 2px solid #eef0f6;
   border-radius: 8px;
 }
+
+/* 인쇄 전용 규칙이다. 안쪽 스크롤 영역의 높이 제한과 스크롤을 풀어 보이는 행만이 아니라 모든 행을 찍는다. */
+@media print {
+  .scroll-area {
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .scroll-area tr,
+  .scroll-area li {
+    break-inside: avoid;
+  }
+}

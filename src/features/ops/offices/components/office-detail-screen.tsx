@@ -9,7 +9,7 @@ import { Card } from "@/shared/components/ui/card";
 import { Tabs } from "@/shared/components/ui/tabs";
 import type { TabItem } from "@/shared/components/ui/tabs";
 import type { DataTableColumn } from "@/shared/components/ui/data-table";
-import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { formatBillingPeriod, formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../../components/common/ops-detail-list";
 import { OpsScreen } from "../../components/common/ops-screen";
 import { OpsStatusBadge } from "../../components/common/ops-status-badge";
@@ -133,8 +133,7 @@ function BillingTab({ officeId }: { officeId: number }) {
     {
       key: "period",
       header: "청구 기간",
-      render: (row) =>
-        `${formatSeoulDate(row.billingPeriodStart)} ~ ${formatSeoulDate(row.billingPeriodEnd)}`,
+      render: (row) => formatBillingPeriod(row.billingPeriodStart, row.billingPeriodEnd),
     },
     { key: "amount", header: "금액", render: (row) => formatKrw(row.vatIncludedAmount) },
     {

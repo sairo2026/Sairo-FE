@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api/client";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
+import { FileField } from "@/shared/components/ui/file-field";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
@@ -337,16 +338,13 @@ function AttachmentUpload({
         void submit();
       }}
     >
-      <label htmlFor="inquiry-attachment-file" className="text-caption font-semibold text-ink">
-        첨부 파일 선택
-      </label>
-      <input
+      <FileField
         key={inputKey}
         id="inquiry-attachment-file"
-        type="file"
+        label="첨부 파일 선택"
         accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-        aria-invalid={fileError ? true : undefined}
-        onChange={(event) => select(event.target.files?.[0] ?? null)}
+        file={file}
+        onFileChange={select}
       />
       <p className="text-caption text-ink-2">
         운영자 첨부는 문의당 {ATTACHMENT_LIMIT}개까지, 파일당 20MB 이하의 PDF, JPG, PNG만 올릴 수

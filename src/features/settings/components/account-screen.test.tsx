@@ -146,6 +146,26 @@ describe("내 정보와 연락처", () => {
     expect(getMockMe().displayName).toBe("김중개");
   });
 
+  it("표시 이름 라벨은 값(16)보다 낮은 14/20 글자이고 입력값은 16을 유지한다", async () => {
+    seedMe();
+    open();
+    const input = await screen.findByLabelText("표시 이름");
+    const label = screen.getByText("표시 이름", { selector: "label" });
+    expect(label.className).toContain("text-caption");
+    expect(label.className).not.toContain("text-body");
+    expect(input.className).toContain("text-body");
+  });
+
+  it("연락처 목록의 라벨과 값은 같은 글자 기준선에 놓인다", async () => {
+    seedMe();
+    open();
+    await screen.findByDisplayValue("카카오 사용자");
+    const label = screen.getByText("이메일", { selector: "dt" });
+    expect(label.parentElement?.parentElement?.className).toContain("items-baseline");
+    expect(label.className).not.toContain("self-center");
+    expect(label.className).toContain("text-caption");
+  });
+
   it("저장이 거절되면 문구를 보여준다", async () => {
     seedMe();
     server.use(http.patch("/api/me", () => mockErrors.rateLimited(20)));

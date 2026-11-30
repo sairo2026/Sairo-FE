@@ -35,6 +35,27 @@ type DialogProps = {
   onClose: () => void;
 };
 
+/** 수동 완료로 닫는 환불의 상태다. 실패한 환불과 자동 확인으로 확정하지 못한 확인 중 환불을 닫을 수 있다. */
+export type ManualResolveTarget = "failed" | "verifying";
+
+const MANUAL_RESOLVE_COPY: Record<
+  ManualResolveTarget,
+  { title: string; lead: string; reasonHint: string; confirmLabel: string }
+> = {
+  failed: {
+    title: "실패한 환불 수동 완료",
+    lead: "PG 관리자 화면에서 직접 취소한 환불을 근거와 함께 완료로 닫습니다. PG로는 다시 요청하지 않고 청구서 환불 상태를 맞춥니다.",
+    reasonHint: "PG 관리자 화면에서 직접 취소한 경위를 적어 주세요.",
+    confirmLabel: "PG 콘솔에서 직접 취소한 것을 확인했습니다",
+  },
+  verifying: {
+    title: "확인 중인 환불 수동 완료",
+    lead: "자동 확인으로 결과를 확정하지 못한 환불을 PG 관리자 화면의 취소 내역을 근거로 완료로 닫습니다. PG로는 다시 요청하지 않고 청구서 환불 상태를 맞춥니다.",
+    reasonHint: "PG 관리자 화면에서 확인한 취소 내역과 수동 완료하는 이유를 적어 주세요.",
+    confirmLabel: "PG 관리자 화면에서 이 환불의 취소 내역을 확인했습니다",
+  },
+};
+
 function ReopenForm({ isOpen, onSubmit, onClose }: DialogProps) {
   const [confirmed, setConfirmed] = useState(false);
   return (
@@ -69,22 +90,25 @@ function ReopenForm({ isOpen, onSubmit, onClose }: DialogProps) {
   );
 }
 
-function ManualResolveForm({ isOpen, onSubmit, onClose }: DialogProps) {
+type ManualResolveProps = DialogProps & { target?: ManualResolveTarget };
+
+function ManualResolveForm({ isOpen, onSubmit, onClose, target = "failed" }: ManualResolveProps) {
   const [confirmed, setConfirmed] = useState(false);
   const [reference, setReference] = useState("");
+  const copy = MANUAL_RESOLVE_COPY[target];
   return (
     <OpsReasonDialog
       isOpen={isOpen}
-      title="실패한 환불 수동 완료"
+      title={copy.title}
       size="form"
       reasonLabel="직접 처리한 사유"
-      reasonHint="PG 관리자 화면에서 직접 취소한 경위를 적어 주세요."
+      reasonHint={copy.reasonHint}
       maxLength={1000}
       confirmLabel="수동 완료"
       isReady={confirmed && reference.trim() !== ""}
       description={
         <Description
-          lead="PG 관리자 화면에서 직접 취소한 환불을 근거와 함께 완료로 닫습니다. PG로는 다시 요청하지 않고 청구서 환불 상태를 맞춥니다."
+          lead={copy.lead}
           danger="PG에서 실제로 취소된 금액이 환불 금액과 같은지 확인한 뒤에만 완료해 주세요. 완료하면 되돌릴 수 없습니다."
         />
       }
@@ -104,7 +128,7 @@ function ManualResolveForm({ isOpen, onSubmit, onClose }: DialogProps) {
         hint="PG 관리자 화면의 취소 거래 번호 등을 적어 주세요. 완료 기록에 MANUAL: 근거로 남습니다."
       />
       <Checkbox
-        label="PG 콘솔에서 직접 취소한 것을 확인했습니다"
+        label={copy.confirmLabel}
         requirement="required"
         checked={confirmed}
         onCheckedChange={setConfirmed}
@@ -117,6 +141,8 @@ export function RefundReopenDialog(props: DialogProps) {
   return <ReopenForm key={`reopen-${props.isOpen}`} {...props} />;
 }
 
-export function RefundManualResolveDialog(props: DialogProps) {
-  return <ManualResolveForm key={`manual-${props.isOpen}`} {...props} />;
+export function RefundManualResolveDialog(props: ManualResolveProps) {
+  return (
+    <ManualResolveForm key={`manual-${props.target ?? "failed"}-${props.isOpen}`} {...props} />
+  );
 }

@@ -55,6 +55,12 @@ export function formatSeoulDate(value: string | Date): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
+/** 청구기간을 "2026-11-01 ~ 2026-12-01"로 표시한다. 시작이 없는 일회성 청구서는 확정일만 보여준다. */
+export function formatBillingPeriod(start: string | null, end: string): string {
+  if (start === null) return `${formatSeoulDate(end)} 일회성 청구`;
+  return `${formatSeoulDate(start)} ~ ${formatSeoulDate(end)}`;
+}
+
 /** 시간 슬롯 표시: "8월 20일 오전 10:30". 오전·오후는 로케일 데이터에 기대지 않고 직접 붙인다. */
 export function formatTimeSlot(value: string | Date): string {
   const date = toDate(value);
@@ -88,8 +94,7 @@ export function formatArea(area: number | null | undefined): string {
   return `${area.toFixed(2)}㎡`;
 }
 
-export const CONTACT_NUMBER_ERROR =
-  "연락처는 숫자 7~15자리로 입력해 주세요. +는 맨 앞에만 쓸 수 있고 공백, 하이픈, 괄호를 사용할 수 있습니다.";
+export const CONTACT_NUMBER_ERROR = "연락처는 숫자 7~15자리로 입력해 주세요.";
 
 const CONTACT_MAX_LENGTH = 30;
 const CONTACT_CHARACTERS = /^\+?[0-9() -]+$/;

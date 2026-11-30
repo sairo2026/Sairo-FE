@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import { recordMockAgreement } from "./settings";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { mockErrors } from "../error-responses";
+import { getMockRegistrationOutcome } from "./ops-registrations";
 
 export const MOCK_ACTIVE_CONTEXT: AuthContextResponse = {
   accessCondition: "ACTIVE",
@@ -81,6 +82,39 @@ function takeContextFault(): number | null {
   return contextFaults.shift() ?? null;
 }
 
+/**
+ * 심사 중인 신청을 운영자가 처리하면 가입자의 접근 상태도 따라 바뀐다.
+ * 승인되면 신청자가 대표로 등록되어 구독 전 상태가 되고, 반려되면 반려 사유를 가진 채 인증 전 상태로 돌아간다.
+ */
+function applyRegistrationOutcome(context: AuthContextResponse): AuthContextResponse {
+  if (context.accessCondition !== "OFFICE_UNDER_REVIEW" || !context.pendingRegistrationId) {
+    return context;
+  }
+  const outcome = getMockRegistrationOutcome(context.pendingRegistrationId);
+  if (outcome?.status === "APPROVED" && outcome.officeId !== null) {
+    return {
+      ...context,
+      accessCondition: "VERIFIED_UNPAID",
+      officeId: outcome.officeId,
+      role: "OWNER",
+      pendingRegistrationId: null,
+    };
+  }
+  if (outcome?.status === "REJECTED") {
+    return {
+      ...context,
+      accessCondition: "PRE_VERIFICATION",
+      pendingRegistrationId: null,
+      unresolvedRejection: {
+        kind: "REGISTRATION",
+        registrationId: context.pendingRegistrationId,
+        reason: outcome.rejectionReason,
+      },
+    };
+  }
+  return context;
+}
+
 export const authHandlers = [
   http.get("/api/auth/context", () => {
     const fault = takeContextFault();
@@ -92,7 +126,7 @@ export const authHandlers = [
       });
     }
     if (!state.context) return mockErrors.unauthenticated();
-    return HttpResponse.json(state.context);
+    return HttpResponse.json(applyRegistrationOutcome(state.context));
   }),
 
   http.post("/api/auth/login", async ({ request }) => {

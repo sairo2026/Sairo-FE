@@ -145,6 +145,9 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "이 계약에서는 할 수 없는 처리입니다. 계약 유형과 현재 상태를 확인해 주세요.",
   VERSION_CONFLICT: "다른 곳에서 먼저 수정되었습니다. 새로 고친 뒤 다시 시도해 주세요.",
   PAYMENT_VERIFYING: "직전 결제 결과를 확인하는 중입니다. 확인이 끝난 뒤 다시 시도해 주세요.",
+  BILLING_AMOUNT_UNSUPPORTED: "이 금액은 자동결제로 청구할 수 없습니다. 청구 금액을 확인해 주세요.",
+  REFUND_VERIFICATION_PENDING:
+    "같은 청구서에 처리 중이거나 취소 결과를 확인 중인 환불이 있습니다. 그 환불이 끝난 뒤 다시 실행해 주세요.",
   CANCELLATION_ALREADY_EFFECTIVE:
     "이미 적용된 해지는 철회할 수 없습니다. 이용 상태를 확인해 주세요.",
   IMPORT_NOT_CANCELLABLE:
@@ -295,6 +298,8 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   SMS_UNAVAILABLE: "지금은 인증번호를 문자로 보낼 수 없습니다. 잠시 뒤에 다시 시도해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:
     "지금 결제 시스템을 점검하고 있습니다. 카드 정보는 저장되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
+  SESSION_STORE_UNAVAILABLE:
+    "로그인 상태를 잠시 확인할 수 없습니다. 몇 초 뒤에 다시 시도해 주세요.",
 };
 
 /** 필드 오류 코드별 문구. 입력 칸 아래에 붙으므로 항목 이름 없이 읽혀도 뜻이 통해야 한다. */

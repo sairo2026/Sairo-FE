@@ -30,6 +30,7 @@ import {
 import { useCurrentOffice, useLoginHistory } from "../hooks/settings-queries";
 import { SETTINGS_COPY as COPY, describeSettingsError } from "../model/copy";
 import { MarketingConsent } from "./marketing-consent";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const NAME_MAX = 50;
 
@@ -88,6 +89,7 @@ function ProfileCard({ me }: { me: MeResponse }) {
       <div className="flex flex-col gap-4">
         <TextField
           label={COPY.nameLabel}
+          labelSize="caption"
           value={name}
           onValueChange={(value) => {
             setName(value);
@@ -119,7 +121,6 @@ function ContactCard({ me }: { me: MeResponse }) {
     <Card title={COPY.contactTitle}>
       <div className="flex flex-col gap-4">
         <DetailList
-          alignLabels
           items={[
             {
               label: COPY.email,
@@ -354,6 +355,7 @@ function SecurityCard() {
   const logout = useMutation({
     mutationFn: logoutSession,
     onSuccess: () => {
+      announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace("/login");
     },

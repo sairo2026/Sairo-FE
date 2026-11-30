@@ -55,10 +55,10 @@ export function LegalMarkdown({ blocks, isCompact = false }: LegalMarkdownProps)
       {blocks.map((block, index) => {
         if (block.type === "heading") {
           const isMajor = block.level === offset;
+          // 좁은 영역(모달·카드 안)에서는 큰 제목도 본문 크기로 둔다. 두 글자 크기 클래스를 함께 붙이면 정의 순서에 따라 큰 쪽이 이긴다.
           const headingClass = cn(
             "font-semibold text-ink",
-            isMajor ? "mt-5 text-h2" : "mt-3 text-body",
-            isCompact && isMajor && "text-body",
+            isMajor ? (isCompact ? "mt-5 text-body" : "mt-5 text-h2") : "mt-3 text-body",
           );
           const id = `legal-section-${index}`;
           return isMajor ? (

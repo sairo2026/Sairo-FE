@@ -217,7 +217,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
         ) : null}
         <TextField
           label="할 일 제목"
-          placeholder="이 업무를 간단히 설명하는 제목을 작성해 주세요."
+          placeholder="업무 제목을 입력해 주세요."
           required
           value={values.title}
           onValueChange={(v) => set("title", v)}
@@ -297,7 +297,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
             className="rounded-control border border-line p-4 outline-none"
           >
             <p id={deleteMessageId} className="text-body text-ink">
-              이 업무를 삭제할까요? 삭제하면 되돌릴 수 없습니다.
+              이 업무를 삭제하시겠습니까? 삭제하면 되돌릴 수 없습니다.
             </p>
             <div className="mt-3 flex gap-2">
               <Button variant="cancel" size="sm" onClick={() => setConfirmDelete(false)}>

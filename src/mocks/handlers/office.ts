@@ -12,6 +12,11 @@ import type {
 } from "@/lib/api/contracts/office.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
+import {
+  getMockRegistrationOutcome,
+  resetMockRegistrations,
+  submitMockApplicantRegistration,
+} from "./ops-registrations";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 const LATER = "2026-11-17T09:00:00+09:00";
@@ -137,6 +142,10 @@ function initialState(): OfficeMockState {
 
 const state: OfficeMockState = initialState();
 
+/** 신청 작성 단계에서 받은 값. 증빙을 내면 운영 심사 목록으로 넘긴다. */
+let draftApplication: { requestedOfficeName: string; businessRegistrationNumber: string } | null =
+  null;
+
 export function setMockOfficeState(partial: Partial<OfficeMockState>): void {
   Object.assign(state, partial);
 }
@@ -147,6 +156,8 @@ export function getMockOfficeState(): OfficeMockState {
 
 export function resetMockOfficeState(): void {
   Object.assign(state, initialState());
+  draftApplication = null;
+  resetMockRegistrations();
 }
 
 export { member as buildMockMember };
@@ -196,6 +207,10 @@ export const officeHandlers = [
       entityType: body.entityType === "CORPORATION" ? "CORPORATION" : "INDIVIDUAL",
     };
     state.registration = created;
+    draftApplication = {
+      requestedOfficeName: body.requestedOfficeName ?? "",
+      businessRegistrationNumber: body.businessRegistrationNumber ?? "",
+    };
     return HttpResponse.json(
       {
         registrationId: 31,
@@ -212,7 +227,7 @@ export const officeHandlers = [
     );
   }),
 
-  http.post("/api/office-registrations/:registrationId/evidence", () => {
+  http.post("/api/office-registrations/:registrationId/evidence", async ({ request }) => {
     if (state.evidenceMode === "invalid-file") {
       return mockErrors.validation([
         {
@@ -231,6 +246,16 @@ export const officeHandlers = [
       currentRevisionNo: 1,
       entityType: state.registration?.entityType ?? "INDIVIDUAL",
     };
+    const submitted = await request.formData().catch(() => null);
+    const evidenceTypes = submitted
+      ? [...new Set(submitted.getAll("evidenceType").map((value) => String(value)))]
+      : [];
+    submitMockApplicantRegistration({
+      registrationId: 31,
+      requestedOfficeName: draftApplication?.requestedOfficeName ?? "신청 사무소",
+      businessRegistrationNumber: draftApplication?.businessRegistrationNumber ?? "",
+      evidenceTypes,
+    });
     // 증빙 제출로 심사가 시작되면 신청자의 접근 상태도 심사 중으로 바뀐다.
     const context = getMockAuthContext();
     if (context?.accessCondition === "PRE_VERIFICATION") {
@@ -252,6 +277,13 @@ export const officeHandlers = [
 
   http.get("/api/office-registrations/me", () => {
     if (!state.registration) return mockErrors.notFound();
+    const outcome = getMockRegistrationOutcome(state.registration.registrationId);
+    if (outcome && outcome.status !== state.registration.status) {
+      state.registration = {
+        ...state.registration,
+        status: outcome.status as OfficeRegistrationStatusResponse["status"],
+      };
+    }
     return HttpResponse.json(state.registration);
   }),
 

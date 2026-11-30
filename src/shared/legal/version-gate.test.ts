@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { LEGAL_DOCUMENTS } from "./registry";
+import { legalVersionGate } from "./version-gate";
+
+function gate(url: string) {
+  const parsed = new URL(url, "https://app.sairo.agency");
+  return legalVersionGate(parsed.pathname, parsed.searchParams);
+}
+
+describe("약관 버전 주소 판정", () => {
+  it.each(LEGAL_DOCUMENTS.map((document) => [document.slug, document.version]))(
+    "%s 문서의 현재 버전 %s 주소는 그대로 보여준다",
+    (slug, version) => {
+      expect(gate(`/legal/${slug}?version=${version}`)).toBe("pass");
+    },
+  );
+
+  it("직전 시행 버전 주소는 그대로 보여준다", () => {
+    expect(gate("/legal/terms?version=1.0")).toBe("pass");
+    expect(gate("/legal/previous/terms/1.0")).toBe("pass");
+    expect(gate("/legal/policies/TERMS/1.0")).toBe("pass");
+    expect(gate("/legal/policies/terms/1.1")).toBe("pass");
+  });
+
+  it("버전을 지정하지 않은 약관 주소와 약관 외 주소는 판정하지 않는다", () => {
+    expect(gate("/legal/terms")).toBe("pass");
+    expect(gate("/legal")).toBe("pass");
+    expect(gate("/pricing?version=9.9")).toBe("pass");
+    expect(gate("/legal/unknown-slug?version=9.9")).toBe("pass");
+  });
+
+  it.each([
+    "/legal/terms?version=9.9",
+    "/legal/terms?version=",
+    "/legal/privacy?version=1.0&version=1.1",
+    "/legal/policies/TERMS/9.9",
+    "/legal/policies/UNKNOWN/1.0",
+    "/legal/policies/%E0%A4%A/1.0",
+  ])("게시하지 않은 버전 주소 %s 는 404로 보낸다", (url) => {
+    expect(gate(url)).toBe("not-found");
+  });
+
+  it("요금 정책 주소는 화면이 요금 안내로 이동시키므로 판정하지 않는다", () => {
+    expect(gate("/legal/policies/PRICING/9.9")).toBe("pass");
+  });
+
+  it("없는 직전 버전 주소는 약관 목록으로 보낸다", () => {
+    expect(gate("/legal/previous/terms/9.9")).toBe("to-legal-index");
+    expect(gate("/legal/previous/terms/1.1")).toBe("to-legal-index");
+    expect(gate("/legal/previous/unknown/1.0")).toBe("to-legal-index");
+  });
+});

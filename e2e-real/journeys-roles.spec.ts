@@ -1,0 +1,465 @@
+import type { Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { loginViaUi, pageApi, PASSWORD, type Member } from "./support/flows";
+import { addMember } from "./support/office-setup";
+import {
+  captureEvidence,
+  ensureWorld,
+  expireMemberSessions,
+  loginAs,
+  redisConfigured,
+  updateWorld,
+  type JourneyWorld,
+} from "./support/journey-world";
+
+// 여정 7·22·31·32·34·36: 역할별 허용·거부, 알림, 서버 쪽 세션 만료, 권한 회수, 다중 소속 불가, 탈퇴.
+
+test.describe.configure({ mode: "serial", timeout: 240_000 });
+test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
+
+const FORBIDDEN_TITLE = "접근 권한이 없습니다";
+let world: JourneyWorld;
+let agent: Member;
+
+function responseFor(page: Page, method: string, path: RegExp | string) {
+  return page.waitForResponse((r: Response) => {
+    const url = new URL(r.url());
+    return (
+      r.request().method() === method &&
+      (typeof path === "string" ? url.pathname === path : path.test(url.pathname))
+    );
+  });
+}
+
+/** Resolves with the first matching response that is not the 401 STEP_UP_REQUIRED retry trigger. */
+function settled(page: Page, method: string, path: string) {
+  return page.waitForResponse(
+    (r: Response) =>
+      r.request().method() === method && new URL(r.url()).pathname === path && r.status() !== 401,
+  );
+}
+
+/** The FE asks for the password again when the API answers 401 STEP_UP_REQUIRED. */
+async function passStepUpIfAsked(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "본인 확인이 필요합니다" });
+  const asked = await dialog
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!asked) return false;
+  await dialog.getByLabel("비밀번호", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  return true;
+}
+
+async function expectForbiddenScreen(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toBeVisible();
+}
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  world = await ensureWorld(browser, request);
+});
+
+test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면과 API가 막히고 허용 업무는 된다", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(300_000);
+  if (world.agent && !world.agentConsumed) {
+    agent = world.agent;
+  } else {
+    const owner = await loginAs(browser, world.a.owner.email);
+    const added = await addMember(
+      owner.page,
+      browser,
+      request,
+      "AGENT",
+      `여정A소속중개사${Date.now().toString(36).slice(-4)}`,
+    );
+    agent = added.member;
+    await added.close();
+    await owner.context.close();
+    world = updateWorld({ agent, agentConsumed: false });
+  }
+
+  await test.step("중개보조원: 대표 전용·중개사 전용 화면은 권한 없음 화면이다", async () => {
+    const { context, page } = await loginAs(browser, world.deputy.email);
+    try {
+      const menu = page.getByRole("navigation", { name: "주요 메뉴" });
+      await expect(menu.getByRole("link")).toHaveText([
+        "홈 (오늘 할 일)",
+        "방문 조율",
+        "사무소 관리",
+      ]);
+      for (const path of [
+        "/members/requests",
+        "/billing",
+        "/office/close",
+        "/import",
+        "/exports",
+        "/contracts",
+        "/properties",
+        "/customers",
+      ]) {
+        await expectForbiddenScreen(page, path);
+      }
+      await captureEvidence(page, "j07-deputy-forbidden-customers.png");
+      const denied: [string, string, unknown?][] = [
+        [
+          "POST",
+          "/api/offices/current/memberships/invite",
+          { email: "x@example.com", role: "AGENT" },
+        ],
+        ["POST", "/api/offices/current/close", {}],
+        ["GET", "/api/import-batches"],
+        ["GET", "/api/exports"],
+        ["GET", "/api/contracts"],
+        ["GET", "/api/properties"],
+        ["GET", "/api/customers"],
+        ["GET", "/api/billing/promotion-periods"],
+        ["PUT", "/api/offices/current/export-policy", { allowedTables: ["CUSTOMER"] }],
+      ];
+      for (const [method, path, body] of denied) {
+        const result = await pageApi<{ code: string }>(page, method, path, body);
+        expect(result.status, `${method} ${path}`).toBe(403);
+        expect(result.body.code).toBe("FORBIDDEN");
+      }
+      for (const path of ["/api/home", "/api/notifications", "/api/offices/current/memberships"]) {
+        expect((await pageApi(page, "GET", path)).status, path).toBe(200);
+      }
+      await page.goto("/members");
+      await expect(
+        page.getByText("자격과 접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다."),
+      ).toBeVisible();
+      await page.goto("/coordinations");
+      await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test.step("소속공인중개사: 대표 전용은 막히고 매물·고객·계약·내보내기 화면은 열린다", async () => {
+    const { context, page } = await loginAs(browser, agent.email);
+    try {
+      for (const path of ["/members/requests", "/billing", "/office/close", "/import"]) {
+        await expectForbiddenScreen(page, path);
+      }
+      const denied: [string, string, unknown?][] = [
+        [
+          "POST",
+          "/api/offices/current/memberships/invite",
+          { email: "x@example.com", role: "AGENT" },
+        ],
+        ["POST", "/api/offices/current/close", {}],
+        ["GET", "/api/import-batches"],
+        ["PUT", "/api/offices/current/export-policy", { allowedTables: ["CUSTOMER"] }],
+        ["POST", "/api/exports", { scope: "FULL" }],
+        ["POST", "/api/exports", { scope: "TABLES", tables: ["CUSTOMER"] }],
+      ];
+      for (const [method, path, body] of denied) {
+        const result = await pageApi<{ code: string }>(page, method, path, body);
+        expect(result.status, `${method} ${path} ${JSON.stringify(result.body)}`).toBe(403);
+      }
+      for (const path of ["/api/contracts", "/api/properties", "/api/customers", "/api/exports"]) {
+        expect((await pageApi(page, "GET", path)).status, path).toBe(200);
+      }
+      for (const path of ["/properties", "/customers", "/contracts", "/exports"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+      }
+      await page.goto("/exports");
+      await captureEvidence(page, "j07-agent-exports.png");
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test("여정 22 참여 요청 알림이 대표 알림함과 API에 나오고 읽음 처리된다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    const listed = responseFor(page, "GET", "/api/notifications");
+    await page.goto("/notifications");
+    const listResponse = await listed;
+    expect(listResponse.status()).toBe(200);
+    const body = (await listResponse.json()) as {
+      items: { notificationId: number; type: string; message: string; read: boolean }[];
+    };
+    const item = body.items
+      .filter(
+        (entry) =>
+          entry.type === "MEMBERSHIP_APPROVAL_NEEDED" &&
+          entry.message.includes(`${agent.name}님이`),
+      )
+      .sort((x, y) => y.notificationId - x.notificationId)[0];
+    expect(item, JSON.stringify(body.items)).toBeTruthy();
+    if (!item) return;
+    await expect(page.getByText(item.message).first()).toBeVisible();
+    await captureEvidence(page, "j22-owner-notifications.png");
+    if (!item.read) {
+      const [read] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "POST" &&
+            new URL(r.url()).pathname === `/api/notifications/${item.notificationId}/read`,
+          { timeout: 45_000 },
+        ),
+        page.getByRole("button", { name: `${item.message} 읽음 처리` }).click(),
+      ]);
+      expect(read.status()).toBe(204);
+    }
+    const after = await pageApi<{ items: { notificationId: number; read: boolean }[] }>(
+      page,
+      "GET",
+      "/api/notifications?unreadOnly=false&page=0&size=50",
+    );
+    expect(after.body.items.find((n) => n.notificationId === item.notificationId)?.read).toBe(true);
+    const unread = await pageApi<{ items: { notificationId: number }[] }>(
+      page,
+      "GET",
+      "/api/notifications?unreadOnly=true&page=0&size=50",
+    );
+    expect(unread.body.items.some((n) => n.notificationId === item.notificationId)).toBe(false);
+    console.log(`J22 notificationId=${item.notificationId}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("여정 31 서버에서 세션을 끝내면 다음 요청이 401이고 로그인 화면을 거쳐 다시 일한다", async ({
+  browser,
+}) => {
+  test.skip(
+    !redisConfigured(),
+    "E2E_REDIS_CONTAINER/E2E_REDIS_DB 가 없으면 서버 세션을 지울 수 없다",
+  );
+  const { context, page } = await loginAs(browser, world.deputy.email);
+  try {
+    const me = await pageApi<{ userId: number }>(page, "GET", "/api/me");
+    expect(me.status).toBe(200);
+    await page.goto("/home");
+    await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
+    const removed = expireMemberSessions(me.body.userId);
+    expect(removed.length).toBeGreaterThan(0);
+    console.log(`J31 userId=${me.body.userId} removedSessions=${removed.length}`);
+
+    const direct = await pageApi<{ code: string }>(page, "GET", "/api/home");
+    expect(direct.status).toBe(401);
+    expect(direct.body.code).toBe("UNAUTHENTICATED");
+
+    await page
+      .getByRole("navigation", { name: "주요 메뉴" })
+      .getByRole("link", { name: "방문 조율" })
+      .click();
+    const expired = page.getByRole("dialog", { name: "로그인 시간이 끝났습니다" });
+    // The FE either shows the expiry dialog (cached context) or its access gate redirects to /login.
+    await expect
+      .poll(async () => (await expired.isVisible()) || /\/login/.test(page.url()), {
+        timeout: 15_000,
+      })
+      .toBe(true);
+    await captureEvidence(page, "j31-session-expired.png");
+    if (await expired.isVisible()) {
+      console.log("J31 expiry dialog shown");
+      await expired.getByRole("button", { name: "로그인하기" }).click();
+    } else {
+      console.log(`J31 redirected to ${page.url()}`);
+    }
+    await expect(page).toHaveURL(/\/login/);
+    await loginViaUi(page, world.deputy.email, /\/home$/);
+    expect((await pageApi(page, "GET", "/api/home")).status).toBe(200);
+    await page.goto("/coordinations");
+    await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+let agentMembershipId = 0;
+
+test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다음 요청부터 거부되고 자료가 보이지 않는다", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  world = updateWorld({ agentConsumed: true });
+  const owner = await loginAs(browser, world.a.owner.email);
+  const member = await loginAs(browser, agent.email);
+  try {
+    expect((await pageApi(member.page, "GET", "/api/contracts")).status).toBe(200);
+    await member.page.goto("/contracts");
+    await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
+
+    await test.step("대표가 역할을 중개보조원으로 바꾼다", async () => {
+      await owner.page.goto("/members");
+      await owner.page.getByRole("link", { name: `${agent.name} 상세` }).click();
+      await expect(owner.page).toHaveURL(/\/members\/\d+$/);
+      agentMembershipId = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+      await owner.page.getByRole("button", { name: "역할 변경" }).click();
+      const dialog = owner.page.getByRole("dialog", { name: "역할 변경" });
+      await dialog.getByLabel("새 역할").selectOption({ label: "중개보조원" });
+      const changed = settled(owner.page, "PATCH", `/api/memberships/${agentMembershipId}/role`);
+      await dialog.getByRole("button", { name: "변경", exact: true }).click();
+      await passStepUpIfAsked(owner.page);
+      const response = await changed;
+      expect(response.status()).toBe(200);
+      expect(await response.json()).toMatchObject({ role: "DEPUTY" });
+      await expect(owner.page.getByText("역할을 변경했습니다.")).toBeVisible();
+      const reread = await pageApi<{ role: string; status: string }>(
+        owner.page,
+        "GET",
+        `/api/memberships/${agentMembershipId}`,
+      );
+      expect(reread.body).toMatchObject({ role: "DEPUTY", status: "APPROVED" });
+    });
+
+    await test.step("구성원의 살아 있는 세션은 즉시 중개보조원 권한이 된다", async () => {
+      const contracts = await pageApi<{ code: string }>(member.page, "GET", "/api/contracts");
+      expect(contracts.status).toBe(403);
+      await member.page.goto("/contracts");
+      await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toBeVisible();
+      await captureEvidence(member.page, "j32-role-downgraded-contracts.png");
+      const notices = await pageApi<{ items: { type: string; message: string }[] }>(
+        member.page,
+        "GET",
+        "/api/notifications",
+      );
+      expect(notices.status).toBe(200);
+      expect(
+        notices.body.items.some((n) => n.type === "SECURITY_ALERT" && /역할/.test(n.message)),
+      ).toBe(true);
+    });
+
+    await test.step("대표가 구성원을 내보낸다", async () => {
+      await owner.page.goto(`/members/${agentMembershipId}`);
+      await owner.page.getByRole("button", { name: "내보내기" }).click();
+      const dialog = owner.page.getByRole("dialog", { name: "구성원 내보내기" });
+      await dialog.getByLabel("사유").fill("여정 시험의 권한 회수");
+      const removed = settled(owner.page, "DELETE", `/api/memberships/${agentMembershipId}`);
+      await dialog.getByRole("button", { name: "내보내기" }).click();
+      await passStepUpIfAsked(owner.page);
+      const response = await removed;
+      expect(response.status()).toBe(204);
+      await expect(owner.page).toHaveURL(/\/members$/);
+      await expect(owner.page.getByRole("link", { name: `${agent.name} 상세` })).toHaveCount(0);
+      const list = await pageApi<{ items: { membershipId: number }[] }>(
+        owner.page,
+        "GET",
+        "/api/offices/current/memberships",
+      );
+      expect(list.body.items.some((m) => m.membershipId === agentMembershipId)).toBe(false);
+    });
+
+    await test.step("내보낸 구성원의 다음 요청은 401이고 다시 로그인하면 내보내짐 안내만 보인다", async () => {
+      const next = await pageApi<{ code: string }>(member.page, "GET", "/api/home");
+      expect(next.status).toBe(401);
+      await member.page.goto("/home");
+      await expect(member.page).toHaveURL(/\/login/);
+      await loginViaUi(member.page, agent.email, /\/removed$/);
+      await expect(
+        member.page.getByRole("heading", { name: "사무소에서 내보내졌습니다" }),
+      ).toBeVisible();
+      await captureEvidence(member.page, "j32-removed.png");
+      const context = await pageApi<{ accessCondition: string; removalReason?: string }>(
+        member.page,
+        "GET",
+        "/api/auth/context",
+      );
+      expect(context.body).toMatchObject({ accessCondition: "REMOVED" });
+      for (const path of ["/api/properties", "/api/customers", "/api/home", "/api/notifications"]) {
+        expect((await pageApi(member.page, "GET", path)).status, path).toBe(403);
+      }
+      await member.page.goto("/customers");
+      await expect(member.page).toHaveURL(/\/(access|removed)/);
+    });
+  } finally {
+    await owner.context.close();
+    await member.context.close();
+  }
+});
+
+test("여정 34 한 사용자는 두 사무소에 동시에 소속될 수 없고 사무소 전환 기능이 없다", async ({
+  browser,
+}) => {
+  const ownerB = await loginAs(browser, world.b.owner.email);
+  const deputy = await loginAs(browser, world.deputy.email);
+  try {
+    await ownerB.page.goto("/members/requests");
+    await ownerB.page.getByLabel("초대할 이메일").fill(world.deputy.email);
+    await ownerB.page.getByLabel("역할", { exact: true }).selectOption("DEPUTY");
+    const invited = responseFor(ownerB.page, "POST", "/api/offices/current/memberships/invite");
+    await ownerB.page.getByRole("button", { name: "초대 보내기" }).click();
+    const response = await invited;
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PENDING_MEMBERSHIP_EXISTS" });
+    await expect(
+      ownerB.page.getByText("이미 소속되어 있거나 진행 중인 참여 요청·초대가 있습니다."),
+    ).toBeVisible();
+    await captureEvidence(ownerB.page, "j34-invite-conflict.png");
+
+    const join = await pageApi<{ code: string }>(
+      deputy.page,
+      "POST",
+      `/api/offices/${world.b.officeId}/memberships`,
+      { role: "DEPUTY", employmentReportConfirmed: true, trainingConfirmed: true },
+    );
+    expect(join.status).toBe(409);
+    expect(join.body.code).toBe("PENDING_MEMBERSHIP_EXISTS");
+    const mine = await pageApi<{ officeId: number; status: string }>(
+      deputy.page,
+      "GET",
+      "/api/memberships/me",
+    );
+    expect(mine.body).toMatchObject({ officeId: world.a.officeId, status: "APPROVED" });
+    await deputy.page.goto("/office/join");
+    await expect(deputy.page).not.toHaveURL(/\/office\/join/);
+  } finally {
+    await ownerB.context.close();
+    await deputy.context.close();
+  }
+});
+
+test("여정 36 내보내진 구성원이 회원 탈퇴하면 로그인할 수 없고 계정이 탈퇴 상태가 된다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, agent.email, /\/removed$/);
+  try {
+    const preview = await pageApi<{ isOwner: boolean; isLastOwner: boolean }>(
+      page,
+      "GET",
+      "/api/me/withdrawal-preview",
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ isOwner: false, isLastOwner: false });
+    const me = await pageApi<{ userId: number }>(page, "GET", "/api/me");
+    await page.goto("/account/withdrawal");
+    await expect(page.getByRole("heading", { name: "회원 탈퇴" })).toBeVisible();
+    await page.getByLabel("위 내용을 확인했습니다.").check({ force: true });
+    const withdrawn = settled(page, "DELETE", "/api/me");
+    await page.getByRole("button", { name: "탈퇴하기" }).click();
+    await passStepUpIfAsked(page);
+    const response = await withdrawn;
+    expect(response.status()).toBeLessThan(300);
+    await expect(page).toHaveURL(/\/login\?notice=withdrawn/);
+    await expect(
+      page.getByText("회원 탈퇴가 완료되었습니다. 그동안 사이로를 이용해 주셔서 감사합니다."),
+    ).toBeVisible();
+    await captureEvidence(page, "j36-withdrawn.png");
+    expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
+
+    await page.getByRole("link", { name: "이메일로 로그인하기" }).click();
+    await page.getByLabel(/^이메일/).fill(agent.email);
+    await page.getByLabel(/^비밀번호/).fill(PASSWORD);
+    const login = responseFor(page, "POST", "/api/auth/login");
+    await page.getByRole("button", { name: "로그인하기", exact: true }).click();
+    const failed = await login;
+    expect(failed.status()).toBe(401);
+    expect(await failed.json()).toMatchObject({ code: "INVALID_CREDENTIALS" });
+    await expect(page.getByText(/이메일 또는 비밀번호가 맞지 않습니다/)).toBeVisible();
+    console.log(`J36 withdrawn userId=${me.body.userId} email=${agent.email}`);
+  } finally {
+    await context.close();
+  }
+});

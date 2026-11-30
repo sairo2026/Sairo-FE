@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { settle, useMockOfficeRole } from "../support/app";
+import { callMockApi, clientNavigate } from "../support/scenario";
 
 // 개발플로우 4장 시나리오 1: 이메일 회원가입 → 사무소 등록 신청 → 운영자 승인 → 로그인
 test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그인까지", () => {
@@ -104,7 +105,77 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
     await expect(page.getByRole("button", { name: "사무소 인증 회수" })).toBeVisible();
   });
 
-  test.fixme("운영자 승인이 가입자의 신청 31번과 접근 상태에 반영된다 (모의 API 공백: 사무소 신청과 운영 심사 목록이 서로 다른 모의 저장소)", async () => {});
+  test("운영자 승인이 가입자의 신청 31번과 접근 상태에 반영된다", async ({ page }) => {
+    await useMockOfficeRole(page, "NEW");
+    await page.goto("/office/register");
+    await page.getByLabel("중개사무소 사업자등록번호").fill("1234567890");
+    await page.getByLabel("중개사무소 등록관청").fill("서울특별시 종로구");
+    await page.getByLabel("중개사무소 개설등록번호").fill("11110-2026-00099");
+    await page.getByRole("button", { name: "다음" }).click();
+    await page.getByLabel("사무소명").fill("새사무소");
+    await page.getByLabel("사무소 대표자명").fill("김대표");
+    await page.getByLabel("사무소 대표 연락처").fill("01011112222");
+    await page.getByLabel("중개사무소 주소").fill("서울시 종로구 1");
+    await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
+    await page.getByRole("button", { name: "다음" }).click();
+    await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=31/);
+    for (const type of [
+      "BROKERAGE_LICENSE",
+      "BUSINESS_CERTIFICATE",
+      "REPRESENTATIVE_QUALIFICATION",
+    ]) {
+      await page.locator(`input[data-evidence-type="${type}"]`).setInputFiles({
+        name: `${type.toLowerCase()}.png`,
+        mimeType: "image/png",
+        buffer: Buffer.from("e2e"),
+      });
+    }
+    await page.getByRole("button", { name: "등록", exact: true }).click();
+    await expect(page).toHaveURL(/\/office\/review/);
+
+    await test.step("심사 중에는 신청이 심사 중이고 접근 상태도 심사 중이다", async () => {
+      const registration = await callMockApi(page, "GET", "/api/office-registrations/me");
+      expect(registration.body).toMatchObject({ registrationId: 31, status: "PENDING_REVIEW" });
+      const context = await callMockApi(page, "GET", "/api/auth/context");
+      expect(context.body).toMatchObject({
+        accessCondition: "OFFICE_UNDER_REVIEW",
+        pendingRegistrationId: 31,
+      });
+    });
+
+    await test.step("운영 심사 목록에 신청 31번이 올라오고 항목을 모두 확인해 승인한다", async () => {
+      await clientNavigate(page, "/ops/registrations");
+      await settle(page);
+      await page.getByRole("link", { name: "31", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "인증 신청 31" })).toBeVisible();
+      await expect(page.getByText("새사무소").first()).toBeVisible();
+      for (const item of [
+        "제출 버전 확인",
+        "확인 출처 조회",
+        "등록관계 확인",
+        "자격·교육 확인",
+        "고용명부 대조",
+      ]) {
+        await page.getByLabel(item).click({ force: true });
+        await expect(page.getByLabel(item)).toBeChecked();
+      }
+      await page.getByRole("button", { name: "승인", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "승인", exact: true }).click();
+      await expect(page.getByText("인증 신청을 승인했습니다.")).toBeVisible();
+    });
+
+    await test.step("가입자의 신청 31번이 승인되고 구독 전 대표 상태가 된다", async () => {
+      const registration = await callMockApi(page, "GET", "/api/office-registrations/me");
+      expect(registration.body).toMatchObject({ registrationId: 31, status: "APPROVED" });
+      const context = await callMockApi(page, "GET", "/api/auth/context");
+      expect(context.body).toMatchObject({
+        accessCondition: "VERIFIED_UNPAID",
+        role: "OWNER",
+        pendingRegistrationId: null,
+      });
+      expect((context.body as { officeId: number }).officeId).toBeGreaterThan(0);
+    });
+  });
 
   test("승인 뒤 이메일로 로그인하면 업무 홈으로 들어간다", async ({ page }) => {
     await page.goto("/login");

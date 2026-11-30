@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockOperator, requireMockOps } from "./ops-session";
+import { addMockPrivacyRequest } from "./ops-privacy";
 
 const SUPPORT = ["SUPPORT"] as const;
 const PRIVACY = ["PRIVACY"] as const;
@@ -1562,6 +1563,22 @@ const intakeHandlers: RequestHandler[] = [
       intakeState.nextPrivacyRequestId += 1;
       intake.status = "CONVERTED";
       intake.privacyRequestId = intakeState.nextPrivacyRequestId;
+      // 전환된 접수는 같은 번호의 권리 요청으로 운영 권리 요청 목록에 이어진다.
+      addMockPrivacyRequest({
+        requestId: intake.privacyRequestId,
+        officeId: intake.officeId,
+        requestType: intake.requestType,
+        receivedAt: intake.receivedAt,
+        legalDueAt: Number.isNaN(legalDue)
+          ? new Date(Date.now() + 10 * 86_400_000).toISOString()
+          : new Date(legalDue).toISOString(),
+        internalDueAt: Number.isNaN(internalDue)
+          ? new Date(Date.now() + 7 * 86_400_000).toISOString()
+          : new Date(internalDue).toISOString(),
+        identityStatus: verification === "VERIFIED" ? "VERIFIED" : "PENDING",
+        legalBasis: text(body.legalBasis),
+        requestScope: text(body.requestScope),
+      });
     } else {
       intake.status = "CLOSED";
       intake.closedReason = text(body.closeReason);

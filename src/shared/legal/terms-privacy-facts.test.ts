@@ -67,13 +67,13 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     );
   });
 
-  it("이전 시행 버전 본문은 시행일 없이 직전 버전을 보여준다", () => {
+  it("이전 시행 버전 본문은 서버 카탈로그의 시행일과 함께 직전 버전을 보여준다", () => {
     for (const slug of ["terms", "privacy", "subscription-terms", "refund-policy"] as const) {
       const current = findLegalDocument(slug);
       const previous = findPreviousLegalDocument(slug, "1.0");
       expect(current?.effectiveDate).toBeTruthy();
       expect(previous?.version).toBe("1.0");
-      expect(previous?.effectiveDate).toBeUndefined();
+      expect(previous?.effectiveDate).toBe("2026년 11월 10일");
       expect(previous?.body).not.toBe(current?.body);
     }
     expect(findPreviousLegalDocument("terms", "0.9")).toBeUndefined();

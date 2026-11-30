@@ -298,6 +298,7 @@ describe("구독 현황", () => {
     show();
     await user.click(await screen.findByRole("button", { name: "해지 예약" }));
     const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("구독 해지를 예약하시겠습니까?")).not.toBeNull();
     expect(dialog.textContent).toContain(
       "2027-02-09 00:00에 구독이 끝나고 그 뒤로는 결제되지 않습니다",
     );
@@ -320,7 +321,7 @@ describe("구독 현황", () => {
       await screen.findByText(/해지가 예약되어 2027-02-09 00:00에 구독이 끝납니다/),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "해지 예약 취소" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "해지 예약을 취소하시겠습니까?" });
     await user.click(within(dialog).getByRole("button", { name: "예약 취소" }));
     expect(await screen.findByText("해지 예약이 취소됐습니다.")).not.toBeNull();
     expect(await screen.findByRole("button", { name: "해지 예약" })).not.toBeNull();
@@ -529,6 +530,7 @@ describe("구독 흐름 보완", () => {
     show();
     await user.click(await screen.findByRole("button", { name: "구독 해지" }));
     const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("구독을 해지하시겠습니까?")).not.toBeNull();
     expect(dialog.textContent).toContain("구독이 지금 바로 종료됩니다");
     expect(dialog.textContent).toContain("아직 결제되지 않은 청구서는 취소 처리");
     expect(within(dialog).queryByRole("link", { name: "지금 바로 종료" })).toBeNull();

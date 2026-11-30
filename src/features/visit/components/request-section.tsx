@@ -379,6 +379,7 @@ function ChangeItem({
                 <AlternativeRow
                   key={`${entry.scheduleItemId}-${entry.startAt}`}
                   entry={entry}
+                  propertyName={candidate?.propertyName}
                   disabled={!canChange || isReadOnly}
                   onChoose={() =>
                     mutation.mutate({
@@ -408,7 +409,12 @@ function ChangeItem({
               </Button>
             ) : null}
             {onExclude && hasNotStarted(item.scheduledStartAt) ? (
-              <Button size="sm" variant="outlined" onClick={() => onExclude(item.itemId)}>
+              <Button
+                size="sm"
+                variant="outlined"
+                aria-label={candidate ? `${candidate.propertyName} 이 방문 제외` : undefined}
+                onClick={() => onExclude(item.itemId)}
+              >
                 이 방문 제외
               </Button>
             ) : null}
@@ -479,11 +485,13 @@ function ChangeItem({
 
 function AlternativeRow({
   entry,
+  propertyName,
   disabled,
   isPending,
   onChoose,
 }: {
   entry: Alternative;
+  propertyName?: string;
   disabled: boolean;
   isPending: boolean;
   onChoose: () => void;
@@ -500,6 +508,7 @@ function AlternativeRow({
       </span>
       <Button
         size="sm"
+        aria-label={propertyName ? `${propertyName} 이 변경안으로 재승인 요청` : undefined}
         disabled={disabled || !allChecksPassed(entry)}
         isLoading={isPending}
         onClick={onChoose}
@@ -549,14 +558,14 @@ function VisitOrderReview({
           </ol>
           {options.length > 0 ? (
             <ul className="mt-2 space-y-1">
-              {options.map(({ scheduleItemId, startAt }) => {
+              {options.map(({ scheduleItemId, startAt }, optionIndex) => {
                 const order = scheduled
                   .map((visit) => (visit.itemId === scheduleItemId ? { ...visit, startAt } : visit))
                   .sort(sortByStart)
                   .map(({ name }) => name)
                   .join(" → ");
                 return (
-                  <li key={startAt}>
+                  <li key={`${scheduleItemId}-${optionIndex}-${startAt}`}>
                     {formatSeoulDateTime(startAt)} 선택 시 · {order}
                   </li>
                 );

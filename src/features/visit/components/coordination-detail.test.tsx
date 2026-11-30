@@ -216,7 +216,12 @@ describe("방문 조율 상세", () => {
     const input = within(dialog).getByLabelText("발급된 링크") as HTMLInputElement;
     expect(input.value).toContain("https://sairo.example.com/visit-responses/");
     await user.click(within(dialog).getByRole("button", { name: "링크 복사" }));
-    expect(await within(dialog).findByText("복사했습니다.")).not.toBeNull();
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toContain("링크를 복사했습니다.");
+    expect(toast.className).toContain("bg-primary text-white");
+    expect(dialog.contains(toast)).toBe(false);
+    expect(within(dialog).queryByText("링크를 복사했습니다.")).toBeNull();
+    expect(input.value).toContain("https://sairo.example.com/visit-responses/");
     expect(writeText).toHaveBeenCalledWith(input.value);
   });
 
@@ -447,6 +452,12 @@ describe("방문 조율 상세", () => {
     expect(
       within(rows[0] as HTMLElement).getByText(/이 매물 때문에 일정을 저장하지 못했습니다/),
     ).not.toBeNull();
+    expect(
+      screen.getByText(/이미 확정된 다른 방문의 순서와 이동시간 사이에 들어갈 시간이 없습니다/),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(/방문 순서나 방문 소요시간, 이동시간을 조정해 다시 저장해 주세요/),
+    ).not.toBeNull();
     expect(screen.queryByText("원문 메시지")).toBeNull();
   });
 
@@ -635,6 +646,28 @@ describe("방문 조율 상세", () => {
     });
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     expect(await screen.findByText(/담당이 바뀌어 일정을 다시 조율해야 합니다/)).not.toBeNull();
+  });
+
+  it("확정했던 일정이 재조율 중이면 이전 일정의 확정 안내를 보여주지 않고 오류도 띄우지 않는다", async () => {
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "RESCHEDULE_REQUIRED",
+          confirmedScheduleVersion: 3,
+          rescheduleAlert: {
+            triggerType: "ACCESS_REVOKED",
+            reason: "출입승인이 철회되었습니다.",
+            raisedAt: "2026-11-10T10:00:00+09:00",
+            approvalId: 7001,
+          },
+        }),
+      ],
+    });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    expect(await screen.findByText(/출입승인이 철회되었습니다/)).not.toBeNull();
+    expect(screen.queryByText("확정 안내")).toBeNull();
+    expect(screen.queryByText(/지금 상태에서는 처리할 수 없습니다/)).toBeNull();
   });
 
   it("읽기 전용 상태에서는 변경 버튼이 막힌다", async () => {

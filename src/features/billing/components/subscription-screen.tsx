@@ -463,7 +463,7 @@ function SubscriptionActions({
       />
       <Modal
         isOpen={dialog === "cancel"}
-        title={endsImmediately ? "구독 해지" : "해지 예약"}
+        title={endsImmediately ? "구독을 해지하시겠습니까?" : "구독 해지를 예약하시겠습니까?"}
         onClose={() => setDialog(null)}
         footer={
           <>
@@ -492,7 +492,7 @@ function SubscriptionActions({
       </Modal>
       <ConfirmDialog
         isOpen={dialog === "withdraw"}
-        title="해지 예약 취소"
+        title="해지 예약을 취소하시겠습니까?"
         message={COPY.cancelWithdrawConfirm(
           subscription.nextChargeAt ? formatSeoulDate(subscription.nextChargeAt) : null,
           subscription.nextChargeAmount ? formatKrw(subscription.nextChargeAmount) : null,

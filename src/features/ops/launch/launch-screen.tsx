@@ -185,7 +185,7 @@ function ActivationCard({ companyMissingItems }: { companyMissingItems: readonly
       </div>
       <ConfirmDialog
         isOpen={target !== null}
-        title="운영 환경에서 활성화할까요?"
+        title="운영 환경에서 활성화하시겠습니까?"
         message={
           target
             ? `연동 ${target.integrationId}(${target.provider}, ${target.functionCode})을 운영 환경에서 활성화합니다. 활성화 뒤에는 실제 고객 요청이 이 공급자로 전달됩니다.`

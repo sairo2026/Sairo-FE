@@ -11,7 +11,12 @@ import { Card } from "@/shared/components/ui/card";
 import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
-import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import {
+  formatBillingPeriod,
+  formatKrw,
+  formatSeoulDate,
+  formatSeoulDateTime,
+} from "@/shared/lib/format";
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
 import { billingKeys, useInvoice } from "../hooks/billing-queries";
@@ -136,7 +141,7 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
           items={[
             {
               label: "청구기간",
-              value: `${formatSeoulDate(invoice.periodStart)} ~ ${formatSeoulDate(invoice.periodEnd)}`,
+              value: formatBillingPeriod(invoice.periodStart, invoice.periodEnd),
             },
             { label: "상태", value: <InvoiceStatusBadge status={invoice.status} /> },
             { label: "이용 인원", value: `${invoice.memberCount}명` },

@@ -187,6 +187,13 @@ describe("문의 작성", () => {
     expect(screen.getByText("문의 내용은 2000자까지 입력할 수 있습니다.")).not.toBeNull();
   });
 
+  it("입력한 글자 수 표시는 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<InquiryNewScreen />, { role: "AGENT" });
+    await user.type(screen.getByLabelText("문의 내용"), "화면이 멈춥니다");
+    expect(screen.queryByText(/\d+ \/ 2000자/)).toBeNull();
+  });
+
   it("접수하면 접수 완료 표시와 함께 상세로 이동한다", async () => {
     const user = userEvent.setup();
     renderOffice(<InquiryNewScreen />, { role: "AGENT" });

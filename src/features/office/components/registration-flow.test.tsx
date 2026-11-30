@@ -146,11 +146,19 @@ describe("사무소 등록 신청", () => {
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
     expect(await screen.findByLabelText("사무소명")).not.toBeNull();
-    expect(screen.getByText(/자격증 사본으로 확인/)).not.toBeNull();
-    expect(screen.getByText(/관할 등록관청의 기록과 일치함을 보증하지 않습니다/)).not.toBeNull();
-    expect(
-      screen.getByText(/제출한 서류는 사이로가 사무소를 확인하는 데만 사용합니다/),
-    ).not.toBeNull();
+    const description = screen.getByText(
+      /사무소 확인을 위해 개설등록증, 사업자등록증, 대표 자격증 사본을 받으며/,
+    );
+    expect(description.closest("details")).toBeNull();
+    expect(description.textContent).toContain("확인에만 사용합니다.");
+    expect(description.textContent?.match(/다\./g)?.length).toBe(1);
+    expect(description.textContent).not.toContain("보증하지");
+    const scope = screen.getByText(/관할 등록관청의 기록과 일치함을 보증하지 않습니다/);
+    expect(scope.closest("details")?.textContent).toContain("사무소 인증 안내 자세히 보기");
+    expect(scope.textContent).toContain("등록관청 신고는 사무소가 직접 해야 합니다.");
+    expect(screen.queryByText(/사이로의 사무소 인증은 등록관청 기록과의 일치를/)).toBeNull();
+    expect(screen.queryByText(/대표 자격은 다음 단계에서/)).toBeNull();
+    expect(screen.queryByText(/제출하면 작성 중 상태의 신청이 만들어지고/)).toBeNull();
   });
 
   it("조회가 실패하면 오류를 안내한다", async () => {

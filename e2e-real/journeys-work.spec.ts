@@ -1,0 +1,448 @@
+import { readFileSync } from "node:fs";
+import type { Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { PNG_BYTES } from "./support/files";
+import { pageApi } from "./support/flows";
+import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+
+// 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
+// 자료 이전·내보내기, 다른 사무소 자료의 화면 단위 격리.
+
+test.describe.configure({ mode: "serial", timeout: 240_000 });
+test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
+
+const RUN = Date.now().toString(36).slice(-5);
+const PROPERTY_NAME = `여정계약매물${RUN}`;
+const CUSTOMER_NAME = `여정격리고객${RUN}`;
+const IMPORT_NAMES = [`여정이전고객가${RUN}`, `여정이전고객나${RUN}`] as const;
+const PDF_BYTES = Buffer.from(
+  `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% journey ${RUN}\n`,
+);
+
+let world: JourneyWorld;
+const ids = { property: 0, customer: 0, contract: 0, coordination: 0, inquiry: 0, attachment: 0 };
+
+function responseFor(page: Page, method: string, path: RegExp | string) {
+  return page.waitForResponse((r: Response) => {
+    const url = new URL(r.url());
+    return (
+      r.request().method() === method &&
+      (typeof path === "string" ? url.pathname === path : path.test(url.pathname))
+    );
+  });
+}
+
+function seoulParts(offsetMs = 0): { date: string; time: string } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(Date.now() + offsetMs));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    time: `${get("hour")}:${get("minute")}`,
+  };
+}
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  world = await ensureWorld(browser, request);
+});
+
+test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태를 바꾼다", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    await page.goto("/properties/new");
+    await page.getByLabel(/^매물명/).fill(PROPERTY_NAME);
+    await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
+    await page.getByLabel("매물 주소").fill(`서울특별시 종로구 여정로 ${RUN}`);
+    await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+    const createdProperty = responseFor(page, "POST", "/api/properties");
+    await page.getByRole("button", { name: "활성 등록" }).click();
+    expect((await createdProperty).status()).toBe(201);
+    await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
+    ids.property = Number(new URL(page.url()).pathname.split("/").at(-1));
+
+    await page.goto(`/contracts/new?propertyId=${ids.property}`);
+    await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
+    await page.getByLabel(/거래 유형/).selectOption("SALE");
+    await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    const draft = responseFor(page, "POST", `/api/properties/${ids.property}/contracts/drafts`);
+    await page.getByRole("button", { name: "초안 저장" }).click();
+    const draftResponse = await draft;
+    expect(draftResponse.status()).toBe(201);
+    ids.contract = ((await draftResponse.json()) as { contractId: number }).contractId;
+    await expect(page).toHaveURL(new RegExp(`/contracts/${ids.contract}$`));
+    const states = page.getByRole("list", { name: "계약 세 가지 상태" });
+    await expect(states).toContainText("초안");
+    const asDraft = await pageApi<{ contractStatus: string }>(
+      page,
+      "GET",
+      `/api/contracts/${ids.contract}`,
+    );
+    expect(asDraft.body.contractStatus).toBe("DRAFT");
+
+    await page.getByRole("link", { name: "초안 수정" }).click();
+    await expect(page).toHaveURL(new RegExp(`/contracts/${ids.contract}/edit$`));
+    const yesterday = seoulParts(-86_400_000).date;
+    await page.getByLabel("체결일", { exact: true }).fill(yesterday);
+    await page.getByLabel("매도·임대인 1 이름").fill("여정매도인");
+    await page.getByLabel("매수·임차인 1 이름").fill("여정매수인");
+    await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
+    await page.getByLabel("잔금 예정일", { exact: true }).fill(seoulParts(30 * 86_400_000).date);
+    const signed = responseFor(page, "POST", `/api/contracts/${ids.contract}/sign`);
+    await page.getByRole("button", { name: "체결 등록" }).click();
+    expect((await signed).status()).toBe(200);
+    await expect(page).toHaveURL(new RegExp(`/contracts/${ids.contract}$`));
+    await expect(states).toContainText("체결");
+    const asSigned = await pageApi<{
+      contractStatus: string;
+      salePrice: number;
+      signedDate: string;
+    }>(page, "GET", `/api/contracts/${ids.contract}`);
+    expect(asSigned.body).toMatchObject({ contractStatus: "SIGNED", signedDate: yesterday });
+
+    await page.goto("/contracts");
+    const row = page
+      .getByRole("table", { name: "계약 목록" })
+      .getByRole("row")
+      .filter({
+        has: page.locator(`a[href="/contracts/${ids.contract}"]`),
+      });
+    await expect(row).toContainText("체결");
+    await captureEvidence(page, "j10-contract-list-signed.png");
+
+    await page.goto(`/contracts/${ids.contract}`);
+    await page.getByRole("button", { name: "상태 변경" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "계약 상태 변경" });
+    await dialog.getByLabel("바꿀 상태").selectOption({ label: "취소" });
+    const effective = seoulParts(-5 * 60_000);
+    await dialog.getByLabel("실제 효력 날짜").fill(effective.date);
+    await dialog.getByLabel("실제 효력 시간").fill(effective.time);
+    await dialog.getByLabel("사유", { exact: true }).fill("여정 시험의 매수인 사정 취소");
+    const changed = responseFor(page, "PATCH", `/api/contracts/${ids.contract}/status`);
+    await dialog.getByRole("button", { name: "상태 변경" }).click();
+    expect((await changed).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    await expect(states).toContainText("취소");
+    const history = await pageApi<{ items: { toStatus: string; track?: string }[] }>(
+      page,
+      "GET",
+      `/api/contracts/${ids.contract}/status-history`,
+    );
+    expect(history.status).toBe(200);
+    expect(JSON.stringify(history.body)).toContain("CANCELLED");
+    const asCancelled = await pageApi<{ contractStatus: string }>(
+      page,
+      "GET",
+      `/api/contracts/${ids.contract}`,
+    );
+    expect(asCancelled.body.contractStatus).toBe("CANCELLED");
+    await captureEvidence(page, "j10-contract-cancelled.png");
+    console.log(`J10 contractId=${ids.contract} propertyId=${ids.property}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 사무소와 다른 사용자는 받을 수 없다", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    await test.step("문의 첨부 PDF를 올리고 내려받아 바이트를 비교한다", async () => {
+      await page.goto("/support/new");
+      await page.getByLabel(/^문의 유형/).selectOption("BUG");
+      await page.getByLabel(/^문의 내용/).fill(`여정 첨부 시험 ${RUN}`);
+      const created = responseFor(page, "POST", "/api/support-inquiries");
+      await page.getByRole("button", { name: "문의 접수" }).click();
+      expect((await created).status()).toBe(201);
+      await expect(page).toHaveURL(/\/support\/\d+/);
+      ids.inquiry = Number(new URL(page.url()).pathname.split("/").at(-1));
+      const uploaded = responseFor(
+        page,
+        "POST",
+        `/api/support-inquiries/${ids.inquiry}/attachments`,
+      );
+      await page.locator("#inquiry-attachment").setInputFiles({
+        name: `journey-${RUN}.pdf`,
+        mimeType: "application/pdf",
+        buffer: PDF_BYTES,
+      });
+      const upload = await uploaded;
+      expect(upload.status()).toBe(201);
+      const body = (await upload.json()) as { attachmentId: number; sizeBytes: number };
+      ids.attachment = body.attachmentId;
+      expect(body.sizeBytes).toBe(PDF_BYTES.length);
+      const link = page.getByRole("link", { name: "내려받기" });
+      await expect(async () => {
+        await page.reload();
+        await expect(link).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      const downloading = page.waitForEvent("download");
+      await link.click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toBe(`journey-${RUN}.pdf`);
+      const saved = await download.path();
+      expect(Buffer.compare(readFileSync(saved), PDF_BYTES)).toBe(0);
+      const direct = await context.request.get(
+        `${new URL(page.url()).origin}/api/support-inquiries/${ids.inquiry}/attachments/${ids.attachment}`,
+      );
+      expect(direct.status()).toBe(200);
+      expect(direct.headers()["content-type"]).toContain("application/pdf");
+      expect(direct.headers()["content-disposition"]).toContain("attachment");
+      expect(Buffer.compare(await direct.body(), PDF_BYTES)).toBe(0);
+      await captureEvidence(page, "j28-attachment-ready.png");
+    });
+
+    await test.step("매물 사진을 올리면 원본 그대로 저장 키가 생긴다", async () => {
+      await page.goto(`/properties/${ids.property}/edit`);
+      const uploaded = responseFor(page, "POST", `/api/properties/${ids.property}/photos`);
+      await page.getByLabel("사진 파일 선택").setInputFiles({
+        name: "journey.png",
+        mimeType: "image/png",
+        buffer: PNG_BYTES,
+      });
+      const photo = await uploaded;
+      expect(photo.status()).toBe(201);
+      const body = (await photo.json()) as { photoId: number; objectKey: string; url: string };
+      expect(body.objectKey).toMatch(new RegExp(`^properties/${ids.property}/.+\\.png$`));
+      const detail = await pageApi<{ photos?: { photoId: number }[] }>(
+        page,
+        "GET",
+        `/api/properties/${ids.property}`,
+      );
+      expect(JSON.stringify(detail.body)).toContain(String(body.photoId));
+      console.log(`J28 photoId=${body.photoId} url host=${new URL(body.url).host}`);
+    });
+
+    await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
+      await page.goto("/settlements");
+      const downloading = page.waitForEvent("download");
+      await page.getByRole("button", { name: "CSV 내려받기" }).click();
+      const download = await downloading;
+      const text = readFileSync(await download.path(), "utf-8");
+      expect(text.split(/\r?\n/)[0]).toMatch(/^yearMonth,/);
+      expect(download.suggestedFilename()).toMatch(/^settlement-\d{4}-\d{2}\.csv$/);
+    });
+  } finally {
+    await context.close();
+  }
+
+  await test.step("같은 사무소의 다른 사용자와 다른 사무소 대표는 첨부를 받을 수 없다", async () => {
+    for (const email of [world.deputy.email, world.b.owner.email]) {
+      const other = await loginAs(browser, email);
+      try {
+        const denied = await other.context.request.get(
+          `${new URL(other.page.url()).origin}/api/support-inquiries/${ids.inquiry}/attachments/${ids.attachment}`,
+        );
+        expect(denied.status(), email).toBe(404);
+        expect(Buffer.compare(await denied.body(), PDF_BYTES)).not.toBe(0);
+      } finally {
+        await other.context.close();
+      }
+    }
+    const ownerB = await loginAs(browser, world.b.owner.email);
+    try {
+      const photo = await pageApi(ownerB.page, "GET", `/api/properties/${ids.property}`);
+      expect(photo.status).toBe(404);
+    } finally {
+      await ownerB.context.close();
+    }
+  });
+});
+
+test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    let batchId = 0;
+    await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
+      const digits = String(Date.now()).slice(-8);
+      const csv = `고객번호,고객명,연락처
+J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)}
+J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
+`;
+      await page.goto("/import");
+      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.locator("#import-file").setInputFiles({
+        name: `journey-${RUN}.csv`,
+        mimeType: "text/csv",
+        buffer: Buffer.from(csv, "utf-8"),
+      });
+      const created = responseFor(page, "POST", "/api/import-batches");
+      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      const upload = await created;
+      expect(upload.status()).toBeLessThan(300);
+      batchId = ((await upload.json()) as { batchId: number }).batchId;
+      await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
+      await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
+      const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
+      await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+      expect((await mapped).status()).toBe(200);
+      await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
+      await page.getByRole("button", { name: "이전 실행" }).click();
+      const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
+      const executed = responseFor(page, "POST", `/api/import-batches/${batchId}/execute`);
+      await confirm.getByRole("button", { name: "실행", exact: true }).click();
+      expect((await executed).status()).toBeLessThan(300);
+      await expect(page.getByText(/전체 2건 중 성공 2건, 실패 0건/)).toBeVisible({
+        timeout: 30_000,
+      });
+      await captureEvidence(page, "j29-import-result.png");
+      const detail = await pageApi<{
+        status: string;
+        counts: { total: number; succeeded: number };
+      }>(page, "GET", `/api/import-batches/${batchId}`);
+      expect(detail.body).toMatchObject({
+        status: "COMPLETED",
+        counts: { total: 2, succeeded: 2 },
+      });
+      for (const name of IMPORT_NAMES) {
+        const found = await pageApi<{ items: { name: string }[] }>(
+          page,
+          "GET",
+          `/api/customers?keyword=${encodeURIComponent(name)}`,
+        );
+        expect(found.body.items.map((item) => item.name)).toContain(name);
+      }
+      await page.goto("/customers");
+      await expect(page.getByText(IMPORT_NAMES[0]).first()).toBeVisible();
+      console.log(`J29 batchId=${batchId}`);
+    });
+
+    await test.step("고객 표 내보내기를 만들고 완료 상태와 내려받기 주소를 확인한다", async () => {
+      await page.goto("/exports");
+      await page.getByRole("radio", { name: "표 선택" }).check({ force: true });
+      await page
+        .getByRole("group", { name: "내보낼 표" })
+        .getByLabel("고객", { exact: true })
+        .check({ force: true });
+      const created = responseFor(page, "POST", "/api/exports");
+      await page.getByRole("button", { name: "내보내기 만들기" }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      const { exportId } = (await response.json()) as { exportId: number };
+      await expect(page.getByText("내보내기가 완료되었습니다.")).toBeVisible({ timeout: 30_000 });
+      const link = page.getByRole("link", { name: "파일 내려받기" });
+      await expect(link).toHaveAttribute(
+        "href",
+        new RegExp(`exports/${world.a.officeId}/${exportId}-.+\\.zip`),
+      );
+      const status = await pageApi<{ status: string; downloadUrl: string }>(
+        page,
+        "GET",
+        `/api/exports/${exportId}`,
+      );
+      expect(status.body.status).toBe("COMPLETED");
+      await captureEvidence(page, "j29-export-completed.png");
+      console.log(`J29 exportId=${exportId} downloadHost=${new URL(status.body.downloadUrl).host}`);
+      const ownerB = await loginAs(browser, world.b.owner.email);
+      try {
+        expect((await pageApi(ownerB.page, "GET", `/api/exports/${exportId}`)).status).toBe(404);
+        expect((await pageApi(ownerB.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(
+          404,
+        );
+      } finally {
+        await ownerB.context.close();
+      }
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 찾을 수 없고 목록·검색에도 없다", async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    await owner.page.goto("/customers/new");
+    await owner.page.getByLabel(/^이름/).fill(CUSTOMER_NAME);
+    await owner.page.getByLabel("연락처", { exact: true }).fill("01077776666");
+    await owner.page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await owner.page.getByLabel(/^수집 경로/).fill("전화 문의");
+    await owner.page.getByLabel(/^처리 근거/).selectOption("CONSENT");
+    await owner.page.getByLabel(/^수집 목적/).fill("매물 상담");
+    await owner.page.getByLabel(/^보유 기한/).fill("2029-11-10");
+    await owner.page.getByRole("button", { name: "등록", exact: true }).click();
+    await expect(owner.page).toHaveURL(/\/customers\/\d+$/);
+    ids.customer = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+
+    await owner.page.goto("/coordinations/new");
+    await owner.page
+      .getByRole("radio", { name: new RegExp(CUSTOMER_NAME) })
+      .first()
+      .check({ force: true });
+    await owner.page
+      .getByRole("checkbox", { name: `${PROPERTY_NAME} 선택` })
+      .check({ force: true });
+    await owner.page.getByRole("button", { name: "조율 만들기" }).click();
+    await expect(owner.page).toHaveURL(/\/coordinations\/\d+$/);
+    ids.coordination = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+  } finally {
+    await owner.context.close();
+  }
+
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const targets: [string, string][] = [
+      [`/properties/${ids.property}`, `/api/properties/${ids.property}`],
+      [`/customers/${ids.customer}`, `/api/customers/${ids.customer}`],
+      [`/contracts/${ids.contract}`, `/api/contracts/${ids.contract}`],
+      [`/coordinations/${ids.coordination}`, `/api/visit-coordinations/${ids.coordination}`],
+    ];
+    for (const [screen, api] of targets) {
+      const apiResponse = page.waitForResponse(
+        (r) => new URL(r.url()).pathname === api && r.request().method() === "GET",
+      );
+      await page.goto(screen);
+      const status = (await apiResponse).status();
+      console.log(`J33 ${api} -> ${status}`);
+      expect([403, 404], `${api} ${status}`).toContain(status);
+      await expect(
+        page.getByRole("heading", { name: /찾을 수 없습니다|접근 권한이 없습니다/ }).first(),
+      ).toBeVisible();
+      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, "여정매도인", "여정매수인"]) {
+        await expect(page.getByText(secret)).toHaveCount(0);
+      }
+      const name = screen.split("/")[1];
+      await captureEvidence(page, `j33-b-opens-a-${name}.png`);
+    }
+    for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, ...IMPORT_NAMES]) {
+        await expect(page.getByText(secret)).toHaveCount(0);
+      }
+    }
+    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME, IMPORT_NAMES[0]]) {
+      for (const list of ["/api/properties", "/api/customers"]) {
+        const found = await pageApi<{ items: unknown[]; totalElements: number }>(
+          page,
+          "GET",
+          `${list}?keyword=${encodeURIComponent(keyword)}`,
+        );
+        expect(found.status).toBe(200);
+        expect(found.body.items, `${list} ${keyword}`).toHaveLength(0);
+      }
+    }
+    const contracts = await pageApi<{ items: { contractId: number }[] }>(
+      page,
+      "GET",
+      "/api/contracts",
+    );
+    expect(contracts.body.items.some((c) => c.contractId === ids.contract)).toBe(false);
+    console.log(`J33 ids=${JSON.stringify(ids)}`);
+  } finally {
+    await context.close();
+  }
+});

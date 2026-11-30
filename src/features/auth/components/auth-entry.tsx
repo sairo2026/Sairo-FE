@@ -4,14 +4,13 @@ import { Card } from "@/shared/components/ui/card";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { CookieNotice } from "@/shared/legal/cookie-notice";
 import { KAKAO_LINK_NOTICE, KAKAO_LINK_SUMMARY } from "../model/legal-copy";
-import { breakSentences } from "@/shared/lib/sentences";
 
 const ENTRY_ERRORS: Record<string, string> = {
   auth_failed: "카카오 로그인에 실패했습니다. 다시 시도해 주세요.",
 };
 
 const ENTRY_NOTICES: Record<string, string> = {
-  withdrawn: "회원 탈퇴가 완료되었습니다. 그동안 사이로를 이용해 주셔서 감사합니다.",
+  withdrawn: "회원 탈퇴가 완료되었습니다.",
 };
 
 export function AuthEntry({
@@ -68,12 +67,10 @@ export function AuthEntry({
               <div className="mt-1 space-y-3">
                 <p className="text-caption text-ink-2">{KAKAO_LINK_SUMMARY}</p>
                 <details className="rounded-control border border-line bg-surface px-4 py-3">
-                  <summary className="cursor-pointer text-body font-medium text-ink">
+                  <summary className="cursor-pointer text-caption font-semibold text-ink">
                     카카오 계정 연결·해제 안내 자세히 보기
                   </summary>
-                  <p className="mt-3 whitespace-pre-line text-caption text-ink-2">
-                    {breakSentences(KAKAO_LINK_NOTICE)}
-                  </p>
+                  <p className="mt-3 break-keep text-caption text-ink-2">{KAKAO_LINK_NOTICE}</p>
                 </details>
               </div>
             )}

@@ -43,6 +43,14 @@ describe("결제 내역", () => {
     expect(within(row).getAllByText("59,900원").length).toBeGreaterThan(0);
   });
 
+  it("구독 이용기간이 없는 일회성 청구서는 확정일과 일회성 청구로 보여준다", async () => {
+    billingState.invoices = [
+      buildInvoiceItem({ periodStart: null, periodEnd: "2026-11-20T10:00:00+09:00" }),
+    ];
+    renderOffice(<InvoicesScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "2026-11-20 일회성 청구" })).not.toBeNull();
+  });
+
   it("결제 내역이 없으면 빈 안내를 보여준다", async () => {
     billingState.invoices = [];
     renderOffice(<InvoicesScreen />, { role: "OWNER" });
@@ -97,6 +105,14 @@ describe("청구서 상세와 환불 신청", () => {
     expect(
       screen.getByText(/청구 금액 59,900원\(부가세 5,445원 포함\)\. 공급가액 54,455원\./),
     ).not.toBeNull();
+  });
+
+  it("일회성 청구서 상세는 청구기간 대신 확정일과 일회성 청구를 보여준다", async () => {
+    billingState.invoices = [
+      buildInvoiceItem({ periodStart: null, periodEnd: "2026-11-20T10:00:00+09:00" }),
+    ];
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    expect(await screen.findByText("2026-11-20 일회성 청구")).not.toBeNull();
   });
 
   it("없는 청구서는 찾을 수 없음 화면을 보여준다", async () => {

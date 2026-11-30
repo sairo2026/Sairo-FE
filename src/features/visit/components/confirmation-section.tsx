@@ -41,7 +41,7 @@ function MessageBox({ title, text }: { title: string; text: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line p-4">
       <h3 className="text-body font-semibold text-ink">{title}</h3>
-      <pre className="whitespace-pre-wrap text-caption text-ink-2">{text}</pre>
+      <pre className="whitespace-pre-wrap break-keep font-sans text-caption text-ink-2">{text}</pre>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => void copy()}>
           안내문 복사
@@ -153,9 +153,19 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
   );
 }
 
+/** 확정 안내는 일정이 확정됐거나 확정 직전·방문 종료 상태일 때만 보인다. 재조율 중에는 이전 일정 안내를 보내지 않는다. */
+const CONFIRMATION_STATUSES = new Set<Detail["status"]>([
+  "FINAL_CONFIRMATION_REQUIRED",
+  "APPLYING",
+  "CONFIRMED",
+  "VISIT_COMPLETED",
+  "VISIT_INCOMPLETE",
+]);
+
 export function ConfirmationSection({ detail }: { detail: Detail }) {
   const { isReadOnly } = useOfficeAccess();
-  const enabled = detail.confirmedScheduleVersion !== null && detail.status !== "CANCELLED";
+  const enabled =
+    detail.confirmedScheduleVersion !== null && CONFIRMATION_STATUSES.has(detail.status);
   const messages = useConfirmationMessages(detail.coordinationId, enabled);
   const deliveries = useConfirmationDeliveries(detail.coordinationId, enabled);
   if (!enabled) return null;

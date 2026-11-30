@@ -43,7 +43,7 @@ export default function InstallPage() {
         </section>
 
         <section className="mt-8" aria-labelledby="web-title">
-          <h2 id="web-title" className="text-body font-semibold">
+          <h2 id="web-title" className="text-h3 font-semibold">
             설치 없이 웹에서 바로 이용하기
           </h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">

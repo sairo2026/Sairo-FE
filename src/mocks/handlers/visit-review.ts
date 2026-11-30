@@ -6,9 +6,16 @@ import type {
   BrokerVisitTrustSummaryResponse,
 } from "@/lib/api/contracts/visit.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockPropertyState } from "./property";
 import { getMockVisitState } from "./visit";
-import { getMockApproverState, linkResolver, portalResolver } from "./visit-approver";
-import type { ApproverResolver } from "./visit-approver";
+import {
+  createVersion,
+  getMockApproverState,
+  linkResolver,
+  portalResolver,
+  previewConditionImpact,
+} from "./visit-approver";
+import type { ApproverResolver, MockPortalApproval, UpsertBody } from "./visit-approver";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -44,6 +51,11 @@ export type ReviewMockState = {
   reauthDone: boolean;
   bulkImpactIds: number[];
   bulkLimit: number;
+  /** 마지막으로 인증번호를 보낸 번호와 그때 쓴 승인자 링크. 인증이 끝나면 이 번호로 등록된 출입승인을 찾는다. */
+  otpPhone: string | null;
+  otpLinkToken: string | null;
+  /** 연결 제안을 거절한 출입승인. 다시 제안하지 않는다. */
+  rejectedApprovalIds: number[];
   nextId: number;
 };
 
@@ -119,6 +131,9 @@ function initialState(): ReviewMockState {
     reauthDone: false,
     bulkImpactIds: [],
     bulkLimit: 20,
+    otpPhone: null,
+    otpLinkToken: null,
+    rejectedApprovalIds: [],
     nextId: 9500,
   };
 }
@@ -384,7 +399,91 @@ function reviewHandlers(prefix: string, resolver: ApproverResolver) {
 
 const SENSITIVE = /\d{6}-?[1-4]\d{6}/;
 
-function previewItem(approvalId: number) {
+function portalItemOf(
+  approvalId: number,
+  linkState: MockPortalApproval["linkState"],
+): MockPortalApproval | null {
+  const visit = getMockVisitState();
+  const approval = visit.approvals.find((item) => item.approvalId === approvalId);
+  if (!approval) return null;
+  const property = getMockPropertyState().properties.find(
+    (item) => item.propertyId === approval.propertyId,
+  );
+  const approver = getMockApproverState();
+  const condition = approver.conditions.find(
+    (item) => item.approvalId === approvalId && item.status === "ACTIVE",
+  );
+  const upcoming = approver.confirmed
+    .filter((item) => item.approvalId === approvalId && item.result === "SCHEDULED")
+    .sort((a, b) => Date.parse(a.scheduledStartAt) - Date.parse(b.scheduledStartAt));
+  const now = Date.now();
+  return {
+    approvalId,
+    linkState,
+    propertyDisplayName: property?.name ?? null,
+    propertyAddress: property?.address ?? null,
+    propertyRegion: "성북구",
+    approverType: approval.approverType,
+    approvalRole: approval.approvalRole,
+    ownerOfficeName: "사이로 공인중개사사무소",
+    officeContactPhone: "02-1234-5678",
+    approvalValidFrom: approval.validFrom,
+    approvalValidUntil: approval.validUntil,
+    approvalActive:
+      !approval.revokedAt &&
+      Date.parse(approval.validFrom) <= now &&
+      now < Date.parse(approval.validUntil),
+    activeConditionVersionNo: condition?.versionNo ?? null,
+    conditionAppliesUntil: condition?.appliesUntil ?? null,
+    pendingRequestCount: approver.requests.filter(
+      (item) => item.approvalId === approvalId && item.status === "PENDING",
+    ).length,
+    upcomingConfirmedVisitCount: upcoming.length,
+    nextConfirmedVisitAt: upcoming[0]?.scheduledStartAt ?? null,
+  };
+}
+
+/**
+ * 번호 인증이 끝나면 계정의 연결을 맞춘다. 인증에 쓴 링크의 출입승인은 바로 연결하고,
+ * 같은 번호로 등록된 다른 출입승인은 연결 제안으로 올린다. 이미 정한 연결과 거절한 제안은 그대로 둔다.
+ */
+function syncPortalApprovals(): number | null {
+  const approver = getMockApproverState();
+  const claimed = state.otpLinkToken ? (approver.tokens[state.otpLinkToken] ?? null) : null;
+  const known = new Set(approver.portalApprovals.map((item) => item.approvalId));
+  const additions: MockPortalApproval[] = [];
+  if (claimed && !known.has(claimed.approvalId)) {
+    const item = portalItemOf(claimed.approvalId, "LINKED");
+    if (item) additions.push(item);
+    known.add(claimed.approvalId);
+  }
+  for (const approval of getMockVisitState().approvals) {
+    const digits = (approval.approverPhone ?? "").replace(/\D/g, "");
+    if (!state.otpPhone || digits !== state.otpPhone) continue;
+    if (known.has(approval.approvalId) || state.rejectedApprovalIds.includes(approval.approvalId)) {
+      continue;
+    }
+    const item = portalItemOf(approval.approvalId, "PENDING_CONFIRM");
+    if (item) additions.push(item);
+    known.add(approval.approvalId);
+  }
+  approver.portalApprovals = [...approver.portalApprovals, ...additions];
+  return claimed?.approvalId ?? null;
+}
+
+type BulkCondition = Omit<UpsertBody, "impactAcknowledged" | "acknowledgedNoticeVersion">;
+
+function conditionOf(raw: unknown): BulkCondition | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const condition = raw as Partial<BulkCondition>;
+  return Array.isArray(condition.windows) &&
+    typeof condition.appliesFrom === "string" &&
+    typeof condition.appliesUntil === "string"
+    ? (condition as BulkCondition)
+    : null;
+}
+
+function previewItem(approvalId: number, condition: BulkCondition | null) {
   const target = getMockApproverState().portalApprovals.find(
     (item) => item.approvalId === approvalId,
   );
@@ -392,23 +491,28 @@ function previewItem(approvalId: number) {
   if (!target || target.linkState !== "LINKED") ineligibleReason = "NOT_LINKED";
   else if (target.approvalRole !== "PRIMARY") ineligibleReason = "NOT_PRIMARY";
   else if (!target.approvalActive) ineligibleReason = "APPROVAL_INACTIVE";
-  const hasImpact = ineligibleReason === null && state.bulkImpactIds.includes(approvalId);
+  const eligible = ineligibleReason === null;
+  const impacted = eligible && condition ? previewConditionImpact(approvalId, condition) : [];
+  const hasImpact = eligible && (state.bulkImpactIds.includes(approvalId) || impacted.length > 0);
   return {
     approvalId,
     propertyDisplayName: target?.propertyDisplayName ?? null,
-    eligible: ineligibleReason === null,
+    eligible,
     ineligibleReason,
     hasImpact,
-    affectedItems: hasImpact
-      ? [
-          {
-            scheduleItemId: approvalId * 10,
-            scheduledStartAt: "2026-11-12T10:00:00+09:00",
-            scheduledEndAt: "2026-11-12T11:00:00+09:00",
-            violatedRules: ["WINDOW_MISMATCH"],
-          },
-        ]
-      : [],
+    affectedItems:
+      impacted.length > 0
+        ? impacted
+        : hasImpact
+          ? [
+              {
+                scheduleItemId: approvalId * 10,
+                scheduledStartAt: "2026-11-12T10:00:00+09:00",
+                scheduledEndAt: "2026-11-12T11:00:00+09:00",
+                violatedRules: ["WINDOW_MISMATCH"],
+              },
+            ]
+          : [],
   };
 }
 
@@ -510,6 +614,8 @@ export const visitReviewHandlers = [
       const guard = portalGuard();
       if (guard) return guard;
     }
+    state.otpPhone = digits;
+    state.otpLinkToken = body.linkToken ?? null;
     return HttpResponse.json({ accepted: true, expiresInSeconds: 300, resendAfterSeconds: 60 });
   }),
 
@@ -529,13 +635,14 @@ export const visitReviewHandlers = [
     }
     approver.portalSession = true;
     if (body.purpose === "REAUTH") state.reauthDone = true;
+    const claimedApprovalId = body.purpose === "REAUTH" ? null : syncPortalApprovals();
     return HttpResponse.json({
       profileId: 1,
       maskedPhone: state.profilePhone,
       sessionIdleTimeoutMinutes: 60,
       sessionExpiresAt: "2026-11-10T21:00:00+09:00",
       reauthValidUntil: body.purpose === "REAUTH" ? "2026-11-10T09:10:00+09:00" : null,
-      claimedApprovalId: null,
+      claimedApprovalId,
       profileCreated: body.purpose === "CLAIM",
       linkedApprovalCount: approver.portalApprovals.filter((item) => item.linkState === "LINKED")
         .length,
@@ -613,6 +720,7 @@ export const visitReviewHandlers = [
         return HttpResponse.json({ approvalId: target.approvalId, linkState: "LINKED" });
       }
       approver.portalApprovals = approver.portalApprovals.filter((item) => item !== target);
+      state.rejectedApprovalIds = [...state.rejectedApprovalIds, target.approvalId];
       return HttpResponse.json({ approvalId: target.approvalId, linkState: "REJECTED" });
     },
   ),
@@ -632,9 +740,12 @@ export const visitReviewHandlers = [
   http.post("/api/approver-portal/condition-bulk/preview", async ({ request }) => {
     const guard = portalGuard();
     if (guard) return guard;
-    const body = (await request.json()) as { approvalIds: number[] };
+    const body = (await request.json()) as { approvalIds: number[]; condition?: unknown };
     if (body.approvalIds.length > state.bulkLimit) return bulkLimitExceeded();
-    return HttpResponse.json({ items: body.approvalIds.map(previewItem) });
+    const condition = conditionOf(body.condition);
+    return HttpResponse.json({
+      items: body.approvalIds.map((approvalId) => previewItem(approvalId, condition)),
+    });
   }),
 
   http.post("/api/approver-portal/condition-bulk", async ({ request }) => {
@@ -642,15 +753,17 @@ export const visitReviewHandlers = [
     if (guard) return guard;
     const body = (await request.json()) as {
       approvalIds: number[];
+      condition?: unknown;
       impactAcknowledgedApprovalIds?: number[] | null;
       acknowledgedNoticeVersion: string;
     };
+    const condition = conditionOf(body.condition);
     if (body.approvalIds.length > state.bulkLimit) return bulkLimitExceeded();
     if (body.acknowledgedNoticeVersion !== getMockApproverState().noticeVersion) {
       return noticeChanged();
     }
     const items = body.approvalIds.map((approvalId) => {
-      const preview = previewItem(approvalId);
+      const preview = previewItem(approvalId, condition);
       if (!preview.eligible) {
         return {
           approvalId,
@@ -672,11 +785,29 @@ export const visitReviewHandlers = [
           affectedItemCount: preview.affectedItems.length,
         };
       }
+      // 조건을 실제로 새 버전으로 적용하고 연결 목록의 활성 조건도 따라 바꾼다.
+      const created = condition
+        ? createVersion(
+            approvalId,
+            { ...condition, impactAcknowledged: acknowledged, acknowledgedNoticeVersion: "" },
+            "DIRECT",
+          )
+        : null;
+      const approver = getMockApproverState();
+      approver.portalApprovals = approver.portalApprovals.map((item) =>
+        item.approvalId === approvalId && created
+          ? {
+              ...item,
+              activeConditionVersionNo: created.versionNo,
+              conditionAppliesUntil: created.appliesUntil,
+            }
+          : item,
+      );
       return {
         approvalId,
         result: "APPLIED" as const,
-        conditionId: state.nextId++,
-        versionNo: 2,
+        conditionId: created?.conditionId ?? state.nextId++,
+        versionNo: created?.versionNo ?? 2,
         failureCode: null,
         affectedItemCount: preview.affectedItems.length,
       };

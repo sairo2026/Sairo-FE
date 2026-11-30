@@ -53,3 +53,12 @@ export const MOCK_NOW = "2026-11-10T09:30:00+09:00";
 export async function fixMockClock(page: Page, at: string = MOCK_NOW): Promise<void> {
   await page.clock.setFixedTime(new Date(at));
 }
+
+/**
+ * 고정한 시계에서는 조회 캐시가 늙지 않아 다른 화면에서 바뀐 상태가 다시 불러와지지 않는다.
+ * 시계를 조회 신선도 기간(30초)보다 조금 더 앞으로 옮겨 다음 화면 진입 때 다시 불러오게 한다.
+ */
+export async function expireQueryCache(page: Page): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(new Date(now + 31_000));
+}

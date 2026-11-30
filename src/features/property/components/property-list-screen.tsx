@@ -436,12 +436,14 @@ export function PropertyListScreen() {
           <TextField
             label="면적 하한(㎡)"
             kind="number"
+            size="compact"
             value={draft.areaMin}
             onValueChange={(value) => update("areaMin", value)}
           />
           <TextField
             label="면적 상한(㎡)"
             kind="number"
+            size="compact"
             value={draft.areaMax}
             onValueChange={(value) => update("areaMax", value)}
           />
@@ -450,6 +452,7 @@ export function PropertyListScreen() {
               <TextField
                 label={`${priceBasisLabel(draft.dealType)} 하한(만원)`}
                 kind="number"
+                size="compact"
                 disabled={draft.dealType === ""}
                 value={draft.priceMin}
                 onValueChange={(value) => update("priceMin", value)}
@@ -457,6 +460,7 @@ export function PropertyListScreen() {
               <TextField
                 label={`${priceBasisLabel(draft.dealType)} 상한(만원)`}
                 kind="number"
+                size="compact"
                 disabled={draft.dealType === ""}
                 value={draft.priceMax}
                 onValueChange={(value) => update("priceMax", value)}

@@ -1,7 +1,9 @@
+import { connection } from "next/server";
 import type { Metadata } from "next";
 import { LegalIndexScreen } from "@/features/billing/components/legal-document-screen";
 import { PublicBusinessFooterServer } from "@/features/billing/components/public-business-footer.server";
 import { PublicSiteLayout } from "@/shared/layouts/layouts";
+import { legalRequestTime } from "@/shared/legal/registry";
 import { INDEXABLE_ROBOTS, publicPageSocialMetadata } from "@/shared/lib/site-metadata";
 
 export const metadata: Metadata = {
@@ -15,10 +17,12 @@ export const metadata: Metadata = {
   ),
 };
 
-export default function Page() {
+export default async function Page() {
+  await connection();
+  const asOf = legalRequestTime();
   return (
     <PublicSiteLayout footer={<PublicBusinessFooterServer />}>
-      <LegalIndexScreen />
+      <LegalIndexScreen asOf={asOf} />
     </PublicSiteLayout>
   );
 }

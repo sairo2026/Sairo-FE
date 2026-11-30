@@ -400,7 +400,7 @@ function CustomerTimePanel({ detail, isReadOnly }: { detail: Detail; isReadOnly:
       )}
       <Modal
         isOpen={isConfirmingReissue}
-        title="고객 링크를 재발급할까요"
+        title="고객 링크를 재발급하시겠습니까"
         onClose={() => setIsConfirmingReissue(false)}
         footer={
           <>

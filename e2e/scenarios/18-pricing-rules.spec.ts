@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixMockClock } from "../support/scenario";
+import { callMockApi, clientNavigate, fixMockClock } from "../support/scenario";
 
 test.beforeEach(async ({ page }) => {
   await fixMockClock(page);
@@ -90,9 +90,71 @@ test.describe("시나리오 18 요금 규칙", () => {
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
   });
 
-  test.fixme("최초 인증 완료 시각의 이벤트 선택 경계, 15번째 자리 동시 승인, 청구 시작과 가격 버전 고정, 가격 보장 종료 45일 전 안내, 거절·무응답 종료, 인하 안내 적용 (백엔드 배치·청구 규칙으로 화면이 없다)", async () => {});
+  // 이벤트 선택 경계, 15번째 자리 동시 승인, 청구 시작과 가격 버전 고정, 가격 보장 종료 45일 전 안내, 거절·무응답 종료, 인하 안내 적용은 백엔드 배치·청구 규칙으로 LaunchScenarioBillingIntegrationTest와 OpsPricingIntegrationTest가 검증한다.
 
-  test.fixme("시행 중인 표준 가격 버전이 없으면 공개 요금 조회가 404 PRICE_SCHEDULE_NOT_PUBLISHED를 안내한다 (모의 API 공백: 공개 요금 모의 응답이 늘 200이다)", async () => {});
+  test("시행 중인 표준 가격 버전이 없으면 공개 요금 조회가 404 PRICE_SCHEDULE_NOT_PUBLISHED를 안내한다", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await expect(page.getByRole("heading", { level: 1, name: "로그인" })).toBeVisible();
+    const inForce = await callMockApi(page, "GET", "/api/public/pricing");
+    expect(inForce.status).toBe(200);
 
-  test.fixme("사무소 대표가 승인된 시작 고객 합의와 가격 보장 기간을 확인한다 (모의 API 공백: 사무소 시작 고객 합의 응답이 늘 비어 있다)", async () => {});
+    // 가격 버전의 시행 시각보다 앞선 시각에는 시행 중인 표준 가격 버전이 없다.
+    await fixMockClock(page, "2026-08-01T09:00:00+09:00");
+    const empty = await callMockApi(page, "GET", "/api/public/pricing");
+    expect(empty.status).toBe(404);
+    expect(empty.body).toMatchObject({ code: "PRICE_SCHEDULE_NOT_PUBLISHED" });
+
+    await clientNavigate(page, "/pricing");
+    await expect(page.getByText(/결제는 진행되지 않았습니다/)).toBeVisible();
+    await expect(page.getByText(/월 39,900원/)).toHaveCount(0);
+  });
+
+  test("사무소 대표가 승인된 시작 고객 합의와 가격 보장 기간을 확인한다", async ({ page }) => {
+    await page.goto("/ops/start-customer-agreements");
+    await expect(page.getByRole("table", { name: "시작 고객 합의 목록" })).toBeVisible();
+
+    await test.step("승인 전에는 사무소 화면에 합의가 없다", async () => {
+      await callMockApi(page, "POST", "/api/mock-control/acting-office", { officeId: 43 });
+      const before = await callMockApi(page, "GET", "/api/subscriptions/start-customer-agreement");
+      expect(before.status).toBe(404);
+      await callMockApi(page, "POST", "/api/mock-control/acting-office", { officeId: 12 });
+    });
+
+    await test.step("다른 운영자가 등록한 사무소 43의 합의를 승인한다", async () => {
+      await page.getByRole("button", { name: "합의 2 승인" }).click();
+      await page
+        .getByRole("dialog", { name: "시작 고객 합의 승인" })
+        .getByRole("button", { name: "승인", exact: true })
+        .click();
+      await expect(page.getByRole("status", { name: "승인 결과" })).toContainText(
+        "합의 2를 승인했습니다.",
+      );
+    });
+
+    await test.step("사무소 대표는 승인된 합의의 무료 종료와 가격 보장 기간을 확인하고 확인을 기록한다", async () => {
+      await callMockApi(page, "POST", "/api/mock-control/acting-office", { officeId: 43 });
+      await clientNavigate(page, "/billing/start-agreement");
+      await expect(page.getByText("2027-07-01 00:00").first()).toBeVisible();
+      await expect(page.getByText("2027-07-START")).toBeVisible();
+      await expect(page.getByText("2027-07-01 00:00 ~ 2028-07-01 00:00")).toBeVisible();
+      await expect(page.getByText(/주간 사용 확인: 예/)).toBeVisible();
+      await page.getByRole("button", { name: "합의 내용 확인" }).click();
+      await expect(page.getByText(/에 확인했습니다\./)).toBeVisible();
+      const agreement = await callMockApi(
+        page,
+        "GET",
+        "/api/subscriptions/start-customer-agreement",
+      );
+      expect(agreement.body).toMatchObject({
+        agreementId: 2,
+        status: "APPROVED",
+        priceVersion: "2027-07-START",
+      });
+      expect(
+        (agreement.body as { ownerAcknowledgedAt: string | null }).ownerAcknowledgedAt,
+      ).not.toBeNull();
+    });
+  });
 });

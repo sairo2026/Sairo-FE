@@ -364,11 +364,15 @@ function seedDeletion(): MockDeletion[] {
       backupExpiresAt: at(30 * DAY),
     }),
     deletion(706, { cancelledAt: at(-2 * DAY) }),
+    // 다른 운영자가 실행하고 검증에서 파일 실패가 기록된 건. 서버는 검증 실패면 검증 일시를 비운다.
     deletion(707, {
       ...executedResults,
       executedByOperatorId: 9,
       fileResult: "FAILED",
       retryCount: 2,
+      result: "FAILED",
+      verifiedByOperatorId: SELF,
+      verificationEvidence: "파일 저장소 삭제 실패 확인",
     }),
   ];
 }
@@ -381,7 +385,60 @@ const state = {
   nextEventId: 9000,
   nextGrantId: 100,
   excluded: new Set<number>(),
+  /** 다음 실행에서 실패할 저장소. 한 번 실패하면 복구된 것으로 본다. */
+  storeFailures: new Map<number, Set<StoreKey>>(),
 };
+
+type StoreKey = "storageResult" | "searchIndexResult" | "fileResult" | "temporaryExportResult";
+const STORE_KEYS: readonly StoreKey[] = [
+  "storageResult",
+  "searchIndexResult",
+  "fileResult",
+  "temporaryExportResult",
+];
+
+/** 사무소가 접수하거나 비회원 접수에서 전환된 권리 요청을 운영 권리 요청 목록에 올린다. */
+export function addMockPrivacyRequest(input: {
+  requestId: number;
+  officeId: number | null;
+  requestType: string;
+  receivedAt: string;
+  legalDueAt: string;
+  internalDueAt: string;
+  identityStatus: "PENDING" | "VERIFIED" | "FAILED";
+  legalBasis?: string;
+  requestScope?: string;
+  handlerType?: "SAIRO" | "OFFICE";
+}): void {
+  if (state.privacy.some((row) => row.requestId === input.requestId)) return;
+  state.privacy = [
+    ...state.privacy,
+    privacy(input.requestId, input.requestType, "RECEIVED", {
+      officeId: input.officeId,
+      receivedAt: input.receivedAt,
+      legalDueAt: input.legalDueAt,
+      internalDueAt: input.internalDueAt,
+      identityStatus: input.identityStatus,
+      legalBasis: input.legalBasis ?? BASIS,
+      requestScope: input.requestScope ?? "본인 계정 정보",
+      handlerType: input.handlerType ?? "SAIRO",
+      version: 1,
+    }),
+  ];
+}
+
+/** 운영자가 처리한 결과를 요청자 쪽 화면에 돌려주려고 읽는다. 운영 목록에 없으면 undefined다. */
+export function getMockOpsPrivacy(requestId: number) {
+  const row = state.privacy.find((item) => item.requestId === requestId);
+  return row
+    ? {
+        status: row.status,
+        identityStatus: row.identityStatus,
+        decisionReason: row.decisionReason,
+        completedAt: row.completedAt,
+      }
+    : undefined;
+}
 
 export function resetMockPrivacy(): void {
   state.privacy = seedPrivacy();
@@ -391,6 +448,7 @@ export function resetMockPrivacy(): void {
   state.nextEventId = 9000;
   state.nextGrantId = 100;
   state.excluded = new Set();
+  state.storeFailures = new Map();
 }
 
 function findPrivacy(id: unknown): MockPrivacy | undefined {
@@ -692,6 +750,20 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     });
   }),
 
+  // 외부 저장소의 장애를 시험으로 만드는 모의 전용 처리다. 지정한 저장소가 다음 실행 한 번 실패한다.
+  http.post("/api/mock-control/deletion-store-failure", async ({ request }) => {
+    const body = await readBody(request);
+    const queueId = Number(body.queueId);
+    const store = STORE_KEYS.find((key) => key === body.store);
+    if (!Number.isInteger(queueId) || !store) {
+      return mockErrors.validation([{ field: "store", message: "저장소를 확인해 주세요." }]);
+    }
+    const next = new Set(state.storeFailures.get(queueId) ?? []);
+    next.add(store);
+    state.storeFailures.set(queueId, next);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.post("/api/ops/deletion-queue/:id/execute", ({ params }) => {
     const rejected = requireMockOps(PRIVACY);
     if (rejected) return rejected;
@@ -699,13 +771,30 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     if (!row) return mockErrors.notFound();
     const stepUp = requireMockStepUp();
     if (stepUp) return stepUp;
-    if (row.cancelledAt !== null || row.executedAt !== null) return invalid();
+    // 백엔드 OpsDeletionQueueService.execute처럼 처음 실행하는 건과 검증에서 실패로 기록된 건만 실행한다.
+    // 실행 직후 검증 전인 건은 저장소 결과에 실패가 있어도 다시 실행할 수 없다.
+    const retry = row.executedAt !== null && row.result === "FAILED";
+    if (
+      row.cancelledAt !== null ||
+      (row.result !== null && !retry) ||
+      (row.executedAt !== null && !retry)
+    ) {
+      return invalid();
+    }
+    const failures = state.storeFailures.get(row.queueId) ?? new Set<StoreKey>();
+    // 저장소마다 따로 결과를 남긴다. 다시 실행할 때도 성공한 저장소를 포함해 계획 전체를 다시 실행한다.
+    for (const key of STORE_KEYS) {
+      row[key] = failures.has(key) ? "FAILED" : "SUCCESS";
+      failures.delete(key);
+    }
+    state.storeFailures.set(row.queueId, failures);
     row.executedAt = new Date().toISOString();
     row.executedByOperatorId = selfId();
-    row.storageResult = "SUCCESS";
-    row.searchIndexResult = "SUCCESS";
-    row.fileResult = "SUCCESS";
-    row.temporaryExportResult = "SUCCESS";
+    row.result = null;
+    row.verifiedAt = null;
+    row.verifiedByOperatorId = null;
+    row.verificationEvidence = null;
+    if (retry) row.retryCount += 1;
     return HttpResponse.json(
       {
         queueId: row.queueId,
@@ -728,7 +817,7 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     const row = findDeletion(params.id);
     if (!row) return mockErrors.notFound();
     const body = await readBody(request);
-    if (row.executedAt === null || row.cancelledAt !== null || row.verifiedAt !== null) {
+    if (row.executedAt === null || row.cancelledAt !== null || row.result !== null) {
       return invalid();
     }
     if (row.executedByOperatorId === selfId()) {
@@ -761,10 +850,12 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     row.fileResult = file ?? null;
     row.temporaryExportResult = temp ?? null;
     row.backupExpiresAt = typeof body.backupExpiresAt === "string" ? body.backupExpiresAt : null;
-    row.verifiedAt = new Date().toISOString();
+    // 백엔드처럼 모든 저장소가 성공이거나 근거 있는 제외일 때만 성공이고, 실패면 검증 일시를 비운다.
+    const success = values.every((value) => value === "SUCCESS" || value === "EXCLUDED");
+    row.verifiedAt = success ? new Date().toISOString() : null;
     row.verifiedByOperatorId = selfId();
     row.verificationEvidence = nonEmpty(body.evidence);
-    row.result = values.some((value) => value === "FAILED") ? "FAILED" : "SUCCESS";
+    row.result = success ? "SUCCESS" : "FAILED";
     return HttpResponse.json({
       queueId: row.queueId,
       result: row.result,
