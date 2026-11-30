@@ -13,7 +13,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { SystemJobsScreen } from "./system-jobs-screen";
-import { RERUN_ROLE_TABLE, rerunBlock } from "./system-jobs-model";
+import { RERUN_ROLE_TABLE, SystemJobListSchema, jobOutcome, rerunBlock } from "./system-jobs-model";
 import type { SystemJobRun } from "./system-jobs-model";
 
 vi.mock("next/navigation", () => ({
@@ -97,6 +97,32 @@ describe("시스템 작업 모델", () => {
     expect(rerunBlock(run({ jobName: "billing-reconciliation", rerunRoles: [] }), ["OPS"])).toBe(
       "NOT_RERUNNABLE",
     );
+  });
+});
+
+describe("건너뛴 실행 구분", () => {
+  it("서버가 준 결과 구분을 응답 검증에서 버리지 않는다", () => {
+    const parsed = SystemJobListSchema.parse({
+      items: [run({ status: "SUCCESS", outcome: "SKIPPED", errorCode: "NOT_CONFIGURED" })],
+      page: 0,
+      size: 25,
+      totalElements: 1,
+    });
+    expect(parsed.items[0]?.outcome).toBe("SKIPPED");
+  });
+
+  it("결과 구분이 없는 응답은 성공인데 사유 코드가 있으면 건너뜀으로 본다", () => {
+    expect(jobOutcome(run({ status: "SUCCESS", errorCode: "NOT_CONFIGURED" }))).toBe("SKIPPED");
+    expect(jobOutcome(run({ status: "SUCCESS", errorCode: null }))).toBe("SUCCESS");
+    expect(jobOutcome(run({ status: "FAILED", errorCode: "TIMEOUT" }))).toBe("FAILED");
+  });
+
+  it("건너뛴 실행은 재실행하지 않고 건너뜀 이유로 막는다", () => {
+    expect(
+      rerunBlock(run({ status: "SUCCESS", outcome: "SKIPPED", errorCode: "NOT_CONFIGURED" }), [
+        "BILLING",
+      ]),
+    ).toBe("SKIPPED");
   });
 });
 
@@ -231,6 +257,56 @@ describe("시스템 작업 화면", () => {
     await user.click(screen.getByRole("button", { name: "조회" }));
     await waitFor(() => expect(screen.queryByText("retention-sweep")).toBeNull());
     expect(screen.getByText("legal-link-log-purge")).toBeTruthy();
+  });
+
+  it("건너뛴 실행은 성공이 아닌 건너뜀으로 보이고 사유를 함께 보인다", async () => {
+    server.use(
+      http.get("/api/ops/system-jobs", () =>
+        HttpResponse.json({
+          items: [
+            run({
+              runId: 700,
+              jobName: "ops-integration-check",
+              jobType: "INTEGRATION_CHECK",
+              rerunRoles: ["OPS"],
+              status: "SUCCESS",
+              outcome: "SKIPPED",
+              errorCode: "NOT_CONFIGURED",
+            }),
+          ],
+          page: 0,
+          size: 25,
+          totalElements: 1,
+        }),
+      ),
+    );
+    renderOpsScreen(<SystemJobsScreen />, ["OPS"]);
+    const table = await screen.findByRole("table", { name: "시스템 작업 실행 이력" });
+    await within(table).findByText("ops-integration-check");
+    expect(within(table).getByText("건너뜀")).toBeTruthy();
+    expect(within(table).queryByText("성공")).toBeNull();
+    expect(within(table).getByText("사유: 실행 수단이 설정되지 않음(NOT_CONFIGURED)")).toBeTruthy();
+    expect(isDisabled(within(table).getByRole("button", { name: "실행 700 재실행" }))).toBe(true);
+    expect(within(table).getByText("건너뛴 실행은 다시 실행할 수 없습니다.")).toBeTruthy();
+  });
+
+  it("결과 필터에서 건너뜀을 고르면 건너뛴 실행만 조회한다", async () => {
+    const statuses: (string | null)[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.includes("/api/ops/system-jobs")) {
+        statuses.push(new URL(request.url).searchParams.get("status"));
+      }
+    });
+    renderJobs();
+    await screen.findByText("retention-sweep");
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("결과"), "SKIPPED");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    await waitFor(() => expect(screen.queryByText("retention-sweep")).toBeNull());
+    expect(statuses).toContain("SKIPPED");
+    expect(screen.getByRole("button", { name: "실행 100 재실행" })).toBeTruthy();
+    expect(screen.getAllByText("건너뜀").length).toBeGreaterThan(0);
+    server.events.removeAllListeners();
   });
 
   it("작업 이름 필터를 적용하고 초기화한다", async () => {
