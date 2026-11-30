@@ -283,6 +283,9 @@ function refund(id: number, patch: Partial<MockRefund>): MockRefund {
   };
 }
 
+/** 결과를 모르는 PG 취소가 남아 있는 환불 상태다. 같은 청구서에 이 상태가 있으면 새 취소 실행을 막는다. */
+const UNSETTLED_REFUND_STATUSES: readonly RefundStatus[] = ["PROCESSING", "VERIFYING"];
+
 const FAILURE_TEXT = "결제대행사가 취소를 거절했습니다. 코드 ALREADY_CANCELED_PAYMENT";
 
 function seedRefunds(): MockRefund[] {
@@ -1017,7 +1020,27 @@ export const opsBillingHandlers: RequestHandler[] = [
         "SELF_APPROVAL_FORBIDDEN",
         "검토 승인한 운영자는 실행할 수 없습니다.",
       );
+    // 확인 중인 환불은 취소를 다시 보내지 않고 PG 조회로 확정한다. 모의 서버는 조회로 확정하지 못한 경우를 따라 상태를 그대로 둔다.
+    if (row.status === "VERIFYING")
+      return HttpResponse.json({
+        refundId: row.refundId,
+        status: row.status,
+        failureReason: null,
+      });
     if (row.status !== "APPROVED") return invalidTransition();
+    // 같은 청구서에 결과를 모르는 취소가 남아 있으면 새 취소를 보내지 않는다.
+    const unsettled = state.refunds.some(
+      (item) =>
+        item.invoiceId === row.invoiceId &&
+        item.refundId !== row.refundId &&
+        UNSETTLED_REFUND_STATUSES.includes(item.status),
+    );
+    if (unsettled)
+      return errorResponse(
+        409,
+        "REFUND_VERIFICATION_PENDING",
+        "같은 청구서에 PG 취소 결과를 확인하지 못한 환불이 있어 새 PG 취소를 실행할 수 없음",
+      );
     row.status = "COMPLETED";
     row.pgRefundId = "ef56********";
     row.resolvedAt = new Date().toISOString();
@@ -1075,7 +1098,7 @@ export const opsBillingHandlers: RequestHandler[] = [
         "SELF_APPROVAL_FORBIDDEN",
         "검토 승인한 운영자는 수동 완료할 수 없습니다.",
       );
-    if (row.status !== "FAILED") return invalidTransition();
+    if (row.status !== "FAILED" && row.status !== "VERIFYING") return invalidTransition();
     row.status = "COMPLETED";
     row.failureReason = null;
     row.pgRefundId = `MANU${"*".repeat(Math.max(reference.length - 4, 0))}`.slice(0, 15);
