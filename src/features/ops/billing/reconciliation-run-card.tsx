@@ -6,11 +6,16 @@ import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
-import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { describeOpsError } from "../model/ops-errors";
 import { useOpsSession } from "../model/ops-session";
 import { useRerunSystemJob, useSystemJobs } from "../system-jobs/system-jobs-api";
-import { JOB_STATUS, RERUN_BLOCK_MESSAGE, rerunBlock } from "../system-jobs/system-jobs-model";
+import {
+  JOB_STATUS,
+  RERUN_BLOCK_MESSAGE,
+  jobOutcome,
+  rerunBlock,
+} from "../system-jobs/system-jobs-model";
+import { JobOutcomeCell } from "../system-jobs/job-outcome-cell";
 import { RECONCILIATION_JOB, reconciliationRunFor } from "./billing-job-model";
 import { describeBillingError } from "./billing-model";
 
@@ -37,7 +42,7 @@ export function ReconciliationRunCard({
       const result = await rerun.mutateAsync({ jobName: run.jobName, runId: run.runId });
       onRerunDone();
       setFeedback({
-        message: `${businessDate} 대사를 다시 실행했습니다. 현재 결과는 ${JOB_STATUS[result.status]?.label ?? result.status}입니다.`,
+        message: `${businessDate} 대사를 다시 실행했습니다. 현재 결과는 ${JOB_STATUS[jobOutcome(result)]?.label ?? result.status}입니다.`,
         isError: false,
       });
     } catch (caught) {
@@ -77,7 +82,7 @@ export function ReconciliationRunCard({
                 { label: "대사 영업일", value: businessDate },
                 {
                   label: "실행 결과",
-                  value: <OpsStatusBadge status={run.status} map={JOB_STATUS} />,
+                  value: <JobOutcomeCell run={run} />,
                 },
                 { label: "실행 ID", value: run.runId },
                 { label: "시도 횟수", value: `${run.attemptCount}회` },
@@ -86,7 +91,7 @@ export function ReconciliationRunCard({
                   label: "종료 시각",
                   value: run.finishedAt ? formatSeoulDateTime(run.finishedAt) : null,
                 },
-                { label: "오류 코드", value: run.errorCode },
+                { label: "오류 코드", value: jobOutcome(run) === "SKIPPED" ? null : run.errorCode },
                 {
                   label: "다음 실행",
                   value: run.nextRunAt ? formatSeoulDateTime(run.nextRunAt) : null,

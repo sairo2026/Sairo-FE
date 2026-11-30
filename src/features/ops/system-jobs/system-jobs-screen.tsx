@@ -9,20 +9,20 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsFilterBar } from "../components/common/ops-filter-bar";
 import { OpsScreen } from "../components/common/ops-screen";
-import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
 import { OPS_ROLE_LABELS } from "../model/roles";
 import { useOpsSession } from "../model/ops-session";
 import { FormMessage } from "../system-common/system-fields";
 import { describeSystemError } from "../system-common/system-form";
+import { JobOutcomeCell } from "./job-outcome-cell";
 import { useRerunSystemJob, useSystemJobs } from "./system-jobs-api";
 import {
   JOB_NAME_PATTERN,
-  JOB_STATUS,
   JOB_STATUS_OPTIONS,
   RERUN_BLOCK_MESSAGE,
   RERUN_ROLE_TABLE,
   jobNameLabel,
+  jobOutcome,
   rerunBlock,
 } from "./system-jobs-model";
 import type { SystemJobRun } from "./system-jobs-model";
@@ -165,10 +165,14 @@ function JobTable({ onFeedback }: { onFeedback: (message: string, isError: boole
           {
             key: "status",
             header: "결과",
-            render: (row) => <OpsStatusBadge status={row.status} map={JOB_STATUS} />,
+            render: (row) => <JobOutcomeCell run={row} />,
           },
           { key: "attempt", header: "시도 횟수", render: (row) => `${row.attemptCount}회` },
-          { key: "error", header: "오류 코드", render: (row) => row.errorCode ?? "-" },
+          {
+            key: "error",
+            header: "오류 코드",
+            render: (row) => (jobOutcome(row) === "SKIPPED" ? "-" : (row.errorCode ?? "-")),
+          },
           {
             key: "next",
             header: "다음 실행",

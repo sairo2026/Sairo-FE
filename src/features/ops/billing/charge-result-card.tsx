@@ -8,11 +8,16 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { opsKeys } from "../api/ops-api";
-import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { describeOpsError } from "../model/ops-errors";
 import { useOpsSession } from "../model/ops-session";
 import { useRerunSystemJob, useSystemJobs } from "../system-jobs/system-jobs-api";
-import { JOB_STATUS, RERUN_BLOCK_MESSAGE, rerunBlock } from "../system-jobs/system-jobs-model";
+import {
+  JOB_STATUS,
+  RERUN_BLOCK_MESSAGE,
+  jobOutcome,
+  rerunBlock,
+} from "../system-jobs/system-jobs-model";
+import { JobOutcomeCell } from "../system-jobs/job-outcome-cell";
 import type { SystemJobRun } from "../system-jobs/system-jobs-model";
 import { CHARGE_JOB_LABELS, isChargeJob } from "./billing-job-model";
 import { describeBillingError } from "./billing-model";
@@ -54,7 +59,7 @@ export function ChargeResultCard({
       const result = await rerun.mutateAsync({ jobName: current.jobName, runId: current.runId });
       await client.invalidateQueries({ queryKey: opsKeys.scope("billing") });
       setFeedback({
-        message: `실행 ${current.runId}를 원래 주문으로 다시 실행했습니다. 현재 결과는 ${JOB_STATUS[result.status]?.label ?? result.status}입니다.`,
+        message: `실행 ${current.runId}를 원래 주문으로 다시 실행했습니다. 현재 결과는 ${JOB_STATUS[jobOutcome(result)]?.label ?? result.status}입니다.`,
         isError: false,
       });
     } catch (caught) {
@@ -117,10 +122,14 @@ export function ChargeResultCard({
             {
               key: "status",
               header: "결과",
-              render: (row) => <OpsStatusBadge status={row.status} map={JOB_STATUS} />,
+              render: (row) => <JobOutcomeCell run={row} />,
             },
             { key: "attempt", header: "시도 횟수", render: (row) => `${row.attemptCount}회` },
-            { key: "error", header: "오류 코드", render: (row) => row.errorCode ?? "-" },
+            {
+              key: "error",
+              header: "오류 코드",
+              render: (row) => (jobOutcome(row) === "SKIPPED" ? "-" : (row.errorCode ?? "-")),
+            },
             {
               key: "started",
               header: "시작 시각",
