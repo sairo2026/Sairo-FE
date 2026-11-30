@@ -11,8 +11,11 @@ import {
 } from "@/shared/api/auth-events";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
+import type { SessionScope } from "@/shared/session/session-broadcast";
+import { markSessionChangeAnnounced } from "@/shared/session/session-principal";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
+import { useSessionPrincipalSync } from "../hooks/use-session-principal-sync";
 import { AUTH_ROUTES } from "../model/routes";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { StepUpDialog } from "./step-up-dialog";
@@ -71,6 +74,8 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       const wasSignedIn =
         queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
       if (!wasSignedIn) return;
+      // 이 탭이 이동한 화면에서 새 주체를 확인해도 다른 탭은 이미 알고 있으므로 다시 알리지 않는다.
+      if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
       setIsSessionExpired(false);
       queryClient.clear();
       if (change.type === "signed-out") {
@@ -80,6 +85,20 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       }
     });
   }, [queryClient, router]);
+
+  // 카카오 로그인처럼 서버가 바로 업무 화면으로 보낸 로그인은 착지한 화면이 주체 변화를 확인해 다른 탭에 알린다.
+  // 이 탭이 이전 주체의 화면을 띄운 채로 새 주체를 알게 되면 이 탭의 조회 결과도 지우고 첫 화면으로 보낸다.
+  const resetForNewPrincipal = useCallback(
+    (scope: SessionScope) => {
+      const isOps = isOpsPath(pathnameRef.current);
+      if ((scope === "operator") !== isOps) return;
+      setIsSessionExpired(false);
+      queryClient.clear();
+      router.replace(isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH);
+    },
+    [queryClient, router],
+  );
+  useSessionPrincipalSync(queryClient, resetForNewPrincipal);
 
   useEffect(() => {
     setStepUpHandler(() => {

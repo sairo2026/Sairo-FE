@@ -1,3 +1,5 @@
+import { forgetSessionPrincipal, markSessionChangeAnnounced } from "./session-principal";
+
 /**
  * 같은 브라우저의 다른 탭에 로그인·로그아웃을 알린다.
  * 세션 쿠키는 탭끼리 같이 쓰지만 화면에 남은 조회 결과는 탭마다 따로 있어서, 알리지 않으면
@@ -36,9 +38,24 @@ function parseMessage(value: unknown): SessionMessage | null {
   return message as SessionMessage;
 }
 
-/** 이 탭에서 일어난 로그인·로그아웃을 다른 탭에 알린다. 알리지 못해도 이 탭의 처리는 그대로 진행한다. */
+/**
+ * 이 탭에서 일어난 로그인·로그아웃을 다른 탭에 알린다. 알리지 못해도 이 탭의 처리는 그대로 진행한다.
+ * 로그인을 알렸으면 착지한 화면이 같은 로그인을 다시 알리지 않게 표시하고, 로그아웃이면 기억한 주체를 지운다.
+ */
 export function announceSessionChange(change: SessionChange): void {
   if (typeof window === "undefined") return;
+  if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
+  else forgetSessionPrincipal(change.scope);
+  postSessionChange(change);
+}
+
+/** 로그인한 화면에 도착해 주체가 바뀐 것을 알게 됐을 때 다른 탭에 로그인을 알린다. */
+export function announceDetectedSignIn(scope: SessionScope): void {
+  if (typeof window === "undefined") return;
+  postSessionChange({ type: "signed-in", scope });
+}
+
+function postSessionChange(change: SessionChange): void {
   const message: SessionMessage = { ...change, source: TAB_ID, at: Date.now() };
   try {
     if (hasBroadcastChannel()) {
