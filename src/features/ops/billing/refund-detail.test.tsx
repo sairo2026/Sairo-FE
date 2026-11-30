@@ -105,11 +105,18 @@ describe("환불 상세 표시", () => {
     expect(screen.getByText("더 처리할 수 있는 작업이 없습니다.")).toBeTruthy();
   });
 
-  it("PG 확인 중인 환불은 취소 재요청 없이 결과 확인만 할 수 있다", async () => {
+  it("PG 확인 중인 환불은 취소 재요청 없이 결과 확인과 수동 완료만 할 수 있다", async () => {
     renderDetail(8);
     expect(await screen.findByText(/PG 취소 결과를 확인하는 중입니다/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "환불 실행" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
     expect(screen.getByRole("button", { name: "결과 확인" })).toBeTruthy();
+    expect(isBlocked(screen.getByRole("button", { name: "수동 완료" }))).toBe(false);
+    expect(
+      screen.getByText(
+        /자동 확인이 안 되면 PG 관리자 화면의 취소 내역을 확인해 수동 완료로 닫아 주세요/,
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText("더 처리할 수 있는 작업이 없습니다.")).toBeNull();
   });
 
@@ -134,8 +141,11 @@ describe("환불 상세 표시", () => {
     renderDetail(3);
     expect(await screen.findByText(/PG 취소 결과를 확인하는 중입니다/)).toBeTruthy();
     expect(isBlocked(screen.getByRole("button", { name: "결과 확인" }))).toBe(true);
+    expect(isBlocked(screen.getByRole("button", { name: "수동 완료" }))).toBe(true);
     expect(
-      screen.getByText(/정책 외 보상은 검토 승인한 운영자가 결과를 확인할 수 없습니다/),
+      screen.getByText(
+        /정책 외 보상은 검토 승인한 운영자가 결과를 확인하거나 수동 완료할 수 없습니다/,
+      ),
     ).toBeTruthy();
   });
 
@@ -162,6 +172,64 @@ describe("환불 상세 표시", () => {
     await user.click(within(dialog).getByRole("button", { name: "결과 확인" }));
     expect(await screen.findByText("환불을 완료했습니다.")).toBeTruthy();
     expect(calls).toBe(1);
+  });
+
+  it("모의 서버에서 결과 확인으로 확정되지 않으면 확인 중 안내를 보이고 상태를 그대로 둔다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    renderDetail(8);
+    await user.click(await screen.findByRole("button", { name: "결과 확인" }));
+    const dialog = screen.getByRole("dialog", { name: "환불 결과를 확인하시겠습니까?" });
+    await user.click(within(dialog).getByRole("button", { name: "결과 확인" }));
+    expect(await screen.findByText(/PG가 아직 취소 결과를 주지 않았습니다/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "수동 완료" })).toBeTruthy();
+  });
+
+  it("확인 중인 환불은 취소 내역 근거와 확인으로 수동 완료하고 요청 본문이 맞다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    let body: unknown = null;
+    server.use(
+      http.post("/api/ops/refund-requests/8/resolve-manually", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ refundId: 8, status: "COMPLETED" });
+      }),
+    );
+    renderDetail(8);
+    await user.click(await screen.findByRole("button", { name: "수동 완료" }));
+    const dialog = screen.getByRole("dialog", { name: "확인 중인 환불 수동 완료" });
+    expect(within(dialog).getByText(/자동 확인으로 결과를 확정하지 못한 환불/)).toBeTruthy();
+    const submit = within(dialog).getByRole("button", { name: "수동 완료" });
+    await user.type(within(dialog).getByLabelText(/PG 취소 근거/), "TOSS-CANCEL-8");
+    await user.type(within(dialog).getByLabelText(/직접 처리한 사유/), "취소 내역 확인");
+    expect(isBlocked(submit)).toBe(true);
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /PG 관리자 화면에서 이 환불의 취소 내역을 확인했습니다/,
+      }),
+    );
+    await user.click(submit);
+    expect(await screen.findByText("수동 처리로 환불을 완료했습니다.")).toBeTruthy();
+    expect(body).toEqual({
+      reference: "TOSS-CANCEL-8",
+      reason: "취소 내역 확인",
+      pgCancelConfirmed: true,
+    });
+  });
+
+  it("모의 서버에서 확인 중인 환불을 수동 완료하면 환불 완료가 되고 버튼이 사라진다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    renderDetail(8);
+    await user.click(await screen.findByRole("button", { name: "수동 완료" }));
+    const dialog = screen.getByRole("dialog", { name: "확인 중인 환불 수동 완료" });
+    await user.type(within(dialog).getByLabelText(/PG 취소 근거/), "TOSS-CANCEL-8");
+    await user.type(within(dialog).getByLabelText(/직접 처리한 사유/), "취소 내역 확인");
+    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "수동 완료" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "수동 완료" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "결과 확인" })).toBeNull();
+    expect(screen.getByText("환불 완료", { selector: "span" })).toBeTruthy();
   });
 
   it("거절된 환불은 거절 사유를 보인다", async () => {
@@ -477,6 +545,21 @@ describe("환불 실행", () => {
     await user.click(screen.getByRole("button", { name: "환불 실행" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
     expect(await screen.findByText(/이미 처리되었거나/)).toBeTruthy();
+  });
+
+  it("같은 청구서에 확인 중인 환불이 있으면 새 실행의 409를 안내한다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    renderDetail(2);
+    await screen.findByText("사건별 환불 권리액");
+    await user.click(screen.getByRole("button", { name: "승인" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    await user.click(await screen.findByRole("button", { name: "환불 실행" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
+    expect(
+      await screen.findByText(/같은 청구서에 PG 취소 결과를 확인 중인 환불이 있어/),
+    ).toBeTruthy();
+    expect(screen.queryByText("환불을 완료했습니다.")).toBeNull();
   });
 
   it("실행 요청의 429는 요청 한도 안내를 보인다", async () => {

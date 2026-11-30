@@ -447,6 +447,12 @@ describe("방문 조율 상세", () => {
     expect(
       within(rows[0] as HTMLElement).getByText(/이 매물 때문에 일정을 저장하지 못했습니다/),
     ).not.toBeNull();
+    expect(
+      screen.getByText(/이미 확정된 다른 방문의 순서와 이동시간 사이에 들어갈 시간이 없습니다/),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(/방문 순서나 방문 소요시간, 이동시간을 조정해 다시 저장해 주세요/),
+    ).not.toBeNull();
     expect(screen.queryByText("원문 메시지")).toBeNull();
   });
 
