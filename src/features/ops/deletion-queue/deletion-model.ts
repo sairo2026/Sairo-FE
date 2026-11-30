@@ -24,7 +24,7 @@ export const DELETION_PHASE: OpsStatusMap = {
   PENDING: { label: "실행 대기", tone: "blue" },
   AWAITING_VERIFICATION: { label: "검증 대기", tone: "amber" },
   COMPLETED: { label: "완료", tone: "green" },
-  FAILED: { label: "실패", tone: "red" },
+  FAILED: { label: "검증 실패", tone: "red" },
   EXCLUDED: { label: "보존 제외", tone: "amber" },
 };
 
@@ -59,13 +59,17 @@ export function targetTypeLabel(value: string): string {
   return TARGET_TYPE_LABELS[value] ?? value;
 }
 
-/** 검증 전에는 실행이 끝났어도 완료로 보이지 않는다. */
+/**
+ * 검증 전에는 실행이 끝났어도 완료로 보이지 않는다.
+ * 서버는 실행하면 결과를 비우고, 검증에서 실패하면 결과를 FAILED로 두고 검증 일시는 비운다.
+ * 그래서 실행 뒤 결과가 없을 때만 검증 대기이고, 결과가 FAILED이면 검증 일시가 없어도 검증 실패다.
+ */
 export function phaseOf(item: DeletionItem): DeletionPhase {
   if (item.cancelledAt) return "CANCELLED";
   if (item.executedAt === null) return item.result === "EXCLUDED" ? "EXCLUDED" : "PENDING";
-  if (item.verifiedAt === null) return "AWAITING_VERIFICATION";
   if (item.result === "FAILED") return "FAILED";
   if (item.result === "EXCLUDED") return "EXCLUDED";
+  if (item.result === null || item.verifiedAt === null) return "AWAITING_VERIFICATION";
   return "COMPLETED";
 }
 

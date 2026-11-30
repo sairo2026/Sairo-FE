@@ -117,8 +117,15 @@ describe("파기 상태와 입력 규칙", () => {
     expect(
       phaseOf(item({ ...executed, result: "SUCCESS", verifiedAt: "2026-11-10T01:00:00+09:00" })),
     ).toBe("COMPLETED");
+  });
+
+  it("검증에서 실패로 기록되면 서버가 검증 일시를 비워도 검증 대기가 아닌 검증 실패다", () => {
+    const executed = { executedAt: "2026-11-10T00:00:00+09:00", fileResult: "FAILED" as const };
+    expect(phaseOf(item({ ...executed, result: null, verifiedAt: null }))).toBe(
+      "AWAITING_VERIFICATION",
+    );
     expect(
-      phaseOf(item({ ...executed, result: "FAILED", verifiedAt: "2026-11-10T01:00:00+09:00" })),
+      phaseOf(item({ ...executed, result: "FAILED", verifiedAt: null, verifiedByOperatorId: 9 })),
     ).toBe("FAILED");
   });
 
@@ -550,14 +557,69 @@ describe("파기 검증", () => {
     expect(screen.getAllByText("완료").length).toBeGreaterThan(0);
   });
 
-  it("실패한 저장소가 있으면 검증해도 완료로 표시하지 않는다", async () => {
+  it("실패한 저장소가 있으면 검증해도 완료로 표시하지 않고 다시 실행할 수 있게 한다", async () => {
     const user = await openDetail(704);
     await fillResults(user);
     await user.selectOptions(screen.getByLabelText("파일 결과"), "FAILED");
     await user.type(screen.getByLabelText("검증 증빙"), "파일 삭제 실패 확인");
     await user.click(screen.getByRole("button", { name: "검증 기록" }));
     expect(await screen.findByText(/실패한 저장소가 있어 완료로 표시되지 않습니다/)).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText("실패").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("검증 실패").length).toBeGreaterThan(0));
+    expect(screen.queryByText("파기 결과 검증")).toBeNull();
+    expect(screen.queryByText("검증 대기")).toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.getByText("검증에서 실패로 기록됨")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "파기 다시 실행" })).toBeTruthy();
+  });
+
+  it("검증에서 실패한 건을 다시 실행하면 계획 전체를 다시 실행하고 검증 대기로 돌아간다", async () => {
+    markMockStepUp();
+    let executeCalls = 0;
+    server.events.on("request:start", ({ request }) => {
+      if (
+        request.method === "POST" &&
+        request.url.endsWith("/api/ops/deletion-queue/707/execute")
+      ) {
+        executeCalls += 1;
+      }
+    });
+    const user = await openDetail(707);
+    expect(screen.getAllByText("검증 실패").length).toBeGreaterThan(0);
+    expect(screen.queryByText("파기 결과 검증")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "파기 다시 실행" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/파기 계획 전체를 처음부터 다시 실행합니다/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "실행" }));
+    expect(await screen.findByText(/파기를 처음부터 다시 실행했습니다/)).toBeTruthy();
+    expect(await screen.findByText("파기 결과 검증")).toBeTruthy();
+    expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
+    expect(screen.getByText("3회")).toBeTruthy();
+    expect(screen.getByText("검증 전")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "파기 다시 실행" })).toBeNull();
+    expect(executeCalls).toBe(1);
+    server.events.removeAllListeners();
+  });
+
+  it("실행 직후 검증 전인 건은 저장소 결과에 실패가 있어도 다시 실행할 수 없다", async () => {
+    server.use(
+      http.get("/api/ops/deletion-queue/:id", () =>
+        HttpResponse.json(
+          item({
+            queueId: 704,
+            executedAt: "2026-11-10T00:00:00+09:00",
+            executedByOperatorId: 9,
+            storageResult: "SUCCESS",
+            searchIndexResult: "SUCCESS",
+            fileResult: "FAILED",
+            temporaryExportResult: "SUCCESS",
+          }),
+        ),
+      ),
+    );
+    await openDetail(704);
+    expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
+    expect(screen.getByText("파기 결과 검증")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "파기 다시 실행" })).toBeNull();
   });
 
   it("본인이 실행한 건은 검증할 수 없고 상태가 그대로다", async () => {
