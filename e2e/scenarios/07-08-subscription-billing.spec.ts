@@ -181,7 +181,11 @@ test.describe("시나리오 8 갱신 결제 타임아웃과 결과 확인", () =
     });
   });
 
-  test("확인 중인 결제가 중복 승인 없이 결제 성공 또는 확정 실패로 끝난다", async ({ page }) => {
+  // 모의 API는 운영 청구서 목록을 조회할 때 결제대행사 응답을 반영한다. 실제 서버는 결제대행사 조회·대사 작업으로 확정한다.
+  // 이 시험은 화면 표시와 결제 시도 수만 확인하며 결제대행사 쪽 중복 승인 방지는 이 시험의 범위가 아니다.
+  test("확인 중인 결제가 결제대행사 응답에 따라 같은 주문의 결제 성공 또는 확정 실패로 표시된다", async ({
+    page,
+  }) => {
     const ORDER_ID = "inv2-att2-c9d1";
     const invoiceOf = async () =>
       (await callMockApi(page, "GET", "/api/ops/billing/invoices/2")).body as {
