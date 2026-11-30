@@ -17,7 +17,7 @@ test.describe("약관 버전 주소의 응답 상태", () => {
     const current = await page.goto("/legal/terms?version=1.1");
     expect(current?.status()).toBe(200);
     await expect(
-      page.getByText("시행 버전 1.1 / 시행일 2026년 12월 7일", { exact: true }),
+      page.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일", { exact: true }),
     ).toBeVisible();
   });
 
