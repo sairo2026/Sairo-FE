@@ -468,7 +468,9 @@ function DeletionBody({ item }: { item: DeletionItem }) {
 
       <ConfirmDialog
         isOpen={dialog === "execute" || dialog === "retry"}
-        title={dialog === "retry" ? "파기를 처음부터 다시 실행하시겠습니까?" : "파기를 실행하시겠습니까?"}
+        title={
+          dialog === "retry" ? "파기를 처음부터 다시 실행하시겠습니까?" : "파기를 실행하시겠습니까?"
+        }
         message={
           dialog === "retry"
             ? "파기 계획 전체를 처음부터 다시 실행합니다. 5분 이내 재인증이 필요하고 되돌릴 수 없으며 처리 기록은 감사 로그에 남습니다."
