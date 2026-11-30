@@ -307,6 +307,29 @@ export async function seedOffice(page: Page, input: SeedInput): Promise<SeededOf
     }
   }
 
+  // A signed lease ending within 90 days gets a D-90 follow-up task (ContractSupport.syncFollowups).
+  const lease = await api("leaseContract", "POST", `/api/properties/${propertyId}/contracts`, {
+    dealType: "JEONSE",
+    managingMembershipId: input.ownerMembershipId,
+    signedDate: seoulDay(0),
+    depositAmount: 300_000_000,
+    leaseStartDate: seoulDay(-300),
+    leaseEndDate: seoulDay(60),
+    balanceDueDatePendingReason: "잔금일 협의 중",
+    sellerLandlordParties: [{ name: `${label}임대인`, phone: "010-2222-3333" }],
+    buyerTenantParties: [{ name: `${label}임차인`, phone: "010-4444-5555", customerId }],
+  });
+  const leaseId = idOf(lease, "contractId");
+  if (leaseId)
+    remember(
+      "followupTaskId",
+      Number(
+        sqlValue(
+          `select id from contract_followup_task where contract_id = ${leaseId} order by id limit 1`,
+        ) ?? 0,
+      ) || undefined,
+    );
+
   // visit: an apply grant to the other office, revoked at once so it grants nothing
   const approvalId = Number(
     sqlValue(

@@ -50,6 +50,8 @@ type CallResult = {
   code: string;
   location: string;
   contentType: string;
+  /** Times the request was resent after a 503 SESSION_STORE_UNAVAILABLE or a dropped connection. */
+  retries: number;
 };
 
 /**
@@ -105,6 +107,7 @@ type Row = {
   missingForeignIds: string[];
   /** Office A tables whose rows changed across this single request (cross-office writes only). */
   foreignRowsChanged: string[];
+  transientRetries: number;
 };
 
 const ENDPOINTS = JSON.parse(
@@ -291,7 +294,12 @@ function resolveVar(name: string, path: string, foreign: number, attacker: numbe
       value = viaProperty("property_access_approval");
       break;
     case "requestId":
-      if (path.includes("privacy-requests")) value = pick("privacy_request");
+      if (path.includes("privacy-requests"))
+        // A member's own privacy request belongs to the requesting user, not to an office.
+        value = via(
+          "privacy_request",
+          `select p.id from privacy_request p where p.requester_user_id not in (select user_id from office_membership where office_id = ${attacker}) order by (p.requester_user_id in (select user_id from office_membership where office_id = ${foreign})) desc, p.id desc limit 1`,
+        );
       else if (path.includes("import-support")) value = pick("import_support_request");
       else if (path.includes("refund")) value = pick("refund_request");
       else if (path.includes("raw-access"))
@@ -535,29 +543,63 @@ async function call(
   if ("request" in context) Object.assign(headers, await xsrfHeaders(context));
   if (probeRequestValue.kind === "json") headers["Content-Type"] = "application/json";
   const target = `${FRONT_ORIGIN}${url}${probeRequestValue.query ? `?${probeRequestValue.query}` : ""}`;
-  const response = await request.fetch(target, {
-    method,
-    headers,
-    data: probeRequestValue.kind === "json" ? probeRequestValue.json : undefined,
-    multipart: probeRequestValue.kind === "multipart" ? probeRequestValue.multipart : undefined,
-    maxRedirects: 0,
-    failOnStatusCode: false,
-    timeout: 60_000,
-  });
-  const text = await response.text().catch(() => "");
-  let code = "";
-  try {
-    code = (JSON.parse(text) as { code?: string }).code ?? "";
-  } catch {
-    code = "";
+  let retries = 0;
+  for (;;) {
+    let response;
+    try {
+      response = await request.fetch(target, {
+        method,
+        headers,
+        data: probeRequestValue.kind === "json" ? probeRequestValue.json : undefined,
+        multipart: probeRequestValue.kind === "multipart" ? probeRequestValue.multipart : undefined,
+        maxRedirects: 0,
+        failOnStatusCode: false,
+        timeout: 60_000,
+      });
+    } catch (error) {
+      // A reset or timed-out connection carries no answer at all; send it again, and if it never
+      // answers record status 0, which counts as a failure.
+      if (retries < 4) {
+        retries += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        continue;
+      }
+      return {
+        status: 0,
+        text: String(error).slice(0, 300),
+        code: "",
+        location: "",
+        contentType: "",
+        retries,
+      };
+    }
+    const text = await response.text().catch(() => "");
+    let code = "";
+    let retryAfterSeconds = 5;
+    try {
+      const body = JSON.parse(text) as { code?: string; retryAfterSeconds?: number };
+      code = body.code ?? "";
+      retryAfterSeconds = body.retryAfterSeconds ?? retryAfterSeconds;
+    } catch {
+      code = "";
+    }
+    // The BE answers 503 SESSION_STORE_UNAVAILABLE with a retry hint when Redis is too slow to
+    // read the session; it says nothing about authorization, so the same request is sent again.
+    // A write that changed office A before failing is still caught by the per-request digest.
+    if (response.status() === 503 && code === "SESSION_STORE_UNAVAILABLE" && retries < 4) {
+      retries += 1;
+      await new Promise((resolve) => setTimeout(resolve, retryAfterSeconds * 1000));
+      continue;
+    }
+    return {
+      status: response.status(),
+      text,
+      code,
+      location: response.headers()["location"] ?? "",
+      contentType: response.headers()["content-type"] ?? "",
+      retries,
+    };
   }
-  return {
-    status: response.status(),
-    text,
-    code,
-    location: response.headers()["location"] ?? "",
-    contentType: response.headers()["content-type"] ?? "",
-  };
 }
 
 const rows: Row[] = [];
@@ -639,6 +681,7 @@ async function probe(
     requestKind: requestValue.kind,
     missingForeignIds: target.missing,
     foreignRowsChanged,
+    transientRetries: result.retries,
   });
 }
 
@@ -677,6 +720,7 @@ function writeOut(extra: Record<string, unknown> = {}) {
         passed: rows.filter((row) => row.pass && !row.exception).length,
         exceptions: rows.filter((row) => row.exception).length,
         failed: rows.filter((row) => !row.pass).length,
+        transientRetries: rows.reduce((sum, row) => sum + row.transientRetries, 0),
         acceptedRejections: ACCEPTED_REJECTIONS.map(({ id, reason }) => ({ id, reason })),
         csrfControls,
         summary,
