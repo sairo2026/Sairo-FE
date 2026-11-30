@@ -46,28 +46,31 @@ export async function seedOffice(page: Page, input: SeedInput): Promise<SeededOf
     body?: unknown,
     headers: Record<string, string> = {},
   ): Promise<T | null> => {
-    const result = await page.evaluate(
-      async ({ method, path, body, headers }) => {
-        const xsrf = document.cookie
-          .split("; ")
-          .find((entry) => entry.startsWith("XSRF-TOKEN="))
-          ?.split("=")[1];
-        const response = await fetch(path, {
-          method,
-          credentials: "same-origin",
-          headers: {
-            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-            ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
-            ...headers,
-          },
-          body: body === undefined ? undefined : JSON.stringify(body),
-        });
-        return { status: response.status, text: await response.text() };
-      },
-      { method, path, body, headers },
-    );
-    log.push(`${name}: ${result.status} ${result.status < 300 ? "" : result.text.slice(0, 300)}`);
-    if (result.status >= 300) return null;
+    const result = await page
+      .evaluate(
+        async ({ method, path, body, headers }) => {
+          const xsrf = document.cookie
+            .split("; ")
+            .find((entry) => entry.startsWith("XSRF-TOKEN="))
+            ?.split("=")[1];
+          const response = await fetch(path, {
+            method,
+            credentials: "same-origin",
+            headers: {
+              ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+              ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+              ...headers,
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          return { status: response.status, text: await response.text() };
+        },
+        { method, path, body, headers },
+      )
+      .catch((error: unknown) => ({ status: 0, text: String(error).slice(0, 200) }));
+    const ok = result.status > 0 && result.status < 300;
+    log.push(`${name}: ${result.status} ${ok ? "" : result.text.slice(0, 300)}`);
+    if (!ok) return null;
     try {
       return (result.text ? JSON.parse(result.text) : {}) as T;
     } catch {
@@ -79,12 +82,20 @@ export async function seedOffice(page: Page, input: SeedInput): Promise<SeededOf
     path: string,
     multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }>,
   ): Promise<Record<string, unknown> | null> => {
-    const response = await page.context().request.post(`${FRONT_ORIGIN}${path}`, {
-      headers: await xsrfHeaders(page.context()),
-      multipart,
-      failOnStatusCode: false,
-      timeout: 60_000,
-    });
+    const response = await page
+      .context()
+      .request.post(`${FRONT_ORIGIN}${path}`, {
+        headers: await xsrfHeaders(page.context()),
+        multipart,
+        failOnStatusCode: false,
+        timeout: 60_000,
+        maxRetries: 2,
+      })
+      .catch((error: unknown) => {
+        log.push(`${name}: no response ${String(error).slice(0, 120)}`);
+        return null;
+      });
+    if (!response) return null;
     const text = await response.text();
     log.push(`${name}: ${response.status()} ${response.ok() ? "" : text.slice(0, 300)}`);
     if (!response.ok()) return null;
@@ -370,17 +381,24 @@ async function seedVisit(page: Page, input: SeedInput, ids: Record<string, numbe
   if (!visit) return;
   const request = page.context().request;
   const call = async (name: string, method: string, path: string, body: unknown, headers = {}) => {
-    const response = await request.fetch(`${FRONT_ORIGIN}${path}`, {
-      method,
-      headers: {
-        ...(await xsrfHeaders(page.context())),
-        "Content-Type": "application/json",
-        ...headers,
-      },
-      data: body,
-      failOnStatusCode: false,
-      timeout: 60_000,
-    });
+    const response = await request
+      .fetch(`${FRONT_ORIGIN}${path}`, {
+        method,
+        headers: {
+          ...(await xsrfHeaders(page.context())),
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        data: body,
+        failOnStatusCode: false,
+        timeout: 60_000,
+        maxRetries: 2,
+      })
+      .catch((error: unknown) => {
+        log.push(`${name}: no response ${String(error).slice(0, 120)}`);
+        return null;
+      });
+    if (!response) return null;
     const text = await response.text();
     log.push(`${name}: ${response.status()} ${response.ok() ? "" : text.slice(0, 300)}`);
     if (!response.ok()) return null;
