@@ -440,16 +440,20 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
     await expect(page.getByText(/검증을 마쳤습니다/)).toBeVisible();
   });
 
-  test("운영 저장소·검색 색인·파일·임시 내보내기를 저장소별로 실행한다", async ({ page }) => {
+  test("저장소별 실행 결과를 남기고 검증에서 실패한 건만 계획 전체를 다시 실행한다", async ({
+    page,
+  }) => {
     type Item = {
       storageResult: string | null;
       searchIndexResult: string | null;
       fileResult: string | null;
       temporaryExportResult: string | null;
       retryCount: number;
+      result: string | null;
+      verifiedAt: string | null;
     };
-    const itemOf = async () =>
-      (await callMockApi(page, "GET", "/api/ops/deletion-queue/701")).body as Item;
+    const itemOf = async (queueId: number) =>
+      (await callMockApi(page, "GET", `/api/ops/deletion-queue/${queueId}`)).body as Item;
 
     await page.goto("/ops/deletion-queue/701");
     await page.getByRole("button", { name: "미리보기 조회" }).click();
@@ -465,17 +469,18 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
       await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
       await passStepUp(page);
       await expect(page.getByText(/파기를 실행했습니다/)).toBeVisible();
-      expect(await itemOf()).toMatchObject({
+      expect(await itemOf(701)).toMatchObject({
         storageResult: "SUCCESS",
         searchIndexResult: "SUCCESS",
         fileResult: "FAILED",
         temporaryExportResult: "SUCCESS",
         retryCount: 0,
+        result: null,
       });
-      await expect(page.getByText("실패").first()).toBeVisible();
+      await expect(page.getByText("검증 대기").first()).toBeVisible();
     });
 
-    await test.step("실행자는 같은 건을 검증할 수 없고 실패한 저장소가 있으면 같은 건을 다시 실행해 그 저장소만 고친다", async () => {
+    await test.step("실행 직후에는 검증 전이라 다시 실행할 수 없고 실행자는 같은 건을 검증할 수 없다", async () => {
       const verify = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/verify", {
         storageResult: "SUCCESS",
         searchIndexResult: "SUCCESS",
@@ -485,20 +490,48 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
       });
       expect(verify.status).toBe(403);
       const again = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/execute");
-      expect(again.status).toBe(202);
-      expect(await itemOf()).toMatchObject({
-        storageResult: "SUCCESS",
+      expect(again.status).toBe(409);
+      expect(await itemOf(701)).toMatchObject({ retryCount: 0, result: null });
+      await expect(page.getByRole("button", { name: "파기 다시 실행" })).toHaveCount(0);
+    });
+
+    await test.step("다른 운영자가 실행한 건을 검증에서 실패로 기록하면 검증 실패가 되고 다시 실행할 수 있다", async () => {
+      await page.goto("/ops/deletion-queue/704");
+      for (const label of ["운영 저장소 결과", "검색 색인 결과", "임시 내보내기 결과"]) {
+        await page.getByLabel(label).selectOption("SUCCESS");
+      }
+      await page.getByLabel("파일 결과").selectOption("FAILED");
+      await page.getByLabel("검증 증빙").fill("파일 저장소 삭제 실패 확인");
+      await page.getByRole("button", { name: "검증 기록" }).click();
+      await expect(page.getByText(/실패한 저장소가 있어 완료로 표시되지 않습니다/)).toBeVisible();
+      expect(await itemOf(704)).toMatchObject({ result: "FAILED", verifiedAt: null });
+      await expect(page.getByText("검증 실패").first()).toBeVisible();
+      await expect(page.getByText("파기 결과 검증")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "파기 다시 실행" })).toBeVisible();
+    });
+
+    await test.step("다시 실행하면 성공했던 저장소까지 계획 전체를 다시 실행하고 검증 대기로 돌아간다", async () => {
+      // 이전 실행에서 성공한 운영 저장소가 이번 실행에서만 장애라고 가정한다. 다시 실행이 성공한 저장소도 다시 실행했는지 결과로 드러난다.
+      await callMockApi(page, "POST", "/api/mock-control/deletion-store-failure", {
+        queueId: 704,
+        store: "storageResult",
+      });
+      await page.getByRole("button", { name: "파기 다시 실행" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+      // 이 화면은 새로 열어 모의 상태가 처음으로 돌아왔으므로 재인증을 다시 거친다.
+      await passStepUp(page);
+      await expect(page.getByText(/파기를 처음부터 다시 실행했습니다/)).toBeVisible();
+      expect(await itemOf(704)).toMatchObject({
+        storageResult: "FAILED",
         searchIndexResult: "SUCCESS",
         fileResult: "SUCCESS",
         temporaryExportResult: "SUCCESS",
         retryCount: 1,
+        result: null,
+        verifiedAt: null,
       });
-    });
-
-    await test.step("모든 저장소가 성공한 뒤에는 다시 실행할 수 없다", async () => {
-      const third = await callMockApi(page, "POST", "/api/ops/deletion-queue/701/execute");
-      expect(third.status).toBe(409);
-      expect(await itemOf()).toMatchObject({ retryCount: 1 });
+      await expect(page.getByText("검증 대기").first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "파기 다시 실행" })).toHaveCount(0);
     });
   });
 });
