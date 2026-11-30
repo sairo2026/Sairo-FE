@@ -517,8 +517,9 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
         store: "storageResult",
       });
       await page.getByRole("button", { name: "파기 다시 실행" }).click();
-      // 앞 단계에서 마친 재인증이 5분 동안 유효해 다시 묻지 않는다.
       await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+      // 이 화면은 새로 열어 모의 상태가 처음으로 돌아왔으므로 재인증을 다시 거친다.
+      await passStepUp(page);
       await expect(page.getByText(/파기를 처음부터 다시 실행했습니다/)).toBeVisible();
       expect(await itemOf(704)).toMatchObject({
         storageResult: "FAILED",
