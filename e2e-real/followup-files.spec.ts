@@ -16,7 +16,7 @@ import {
   outDir,
   shot,
   writeResult,
-} from "./support/v8r2";
+} from "./support/followup";
 
 /**
  * 2nd real-stack item 3: real bytes through the PRODUCT S3ObjectStorage / ClamAvAttachmentScanner
@@ -36,8 +36,8 @@ const EICAR = Buffer.from(
 function pdfWith(body: Buffer): Buffer {
   return Buffer.concat([Buffer.from("%PDF-1.4\n% "), body, Buffer.from("\n%%EOF\n")]);
 }
-const CLEAN_PDF = pdfWith(Buffer.from(`v8r2 clean ${randomBytes(48).toString("hex")}`));
-const CONTRACT_PDF = pdfWith(Buffer.from(`v8r2 contract ${randomBytes(4096).toString("hex")}`));
+const CLEAN_PDF = pdfWith(Buffer.from(`followup clean ${randomBytes(48).toString("hex")}`));
+const CONTRACT_PDF = pdfWith(Buffer.from(`followup contract ${randomBytes(4096).toString("hex")}`));
 
 let world: JourneyWorld;
 const ids: Record<string, number | string> = {};
@@ -89,7 +89,7 @@ test("3-1 매물 사진: 실제 S3 어댑터 업로드 → 서명 주소 내려�
   await page.goto(`/properties/${propertyId}/edit`);
   const uploaded = responseFor(page, "POST", `/api/properties/${propertyId}/photos`);
   await page.getByLabel("사진 파일 선택").setInputFiles({
-    name: "v8r2.png",
+    name: "followup.png",
     mimeType: "image/png",
     buffer: PNG_BYTES,
   });
@@ -175,7 +175,7 @@ test("3-1 매물 사진: 실제 S3 어댑터 업로드 → 서명 주소 내려�
   });
   const bPhoto = (await (await bUpload).json()) as { url: string; objectKey: string };
   const swapped = new URL(bPhoto.url);
-  swapped.pathname = `/sairo-v8-files/${body.objectKey}`;
+  swapped.pathname = `/${process.env.HARNESS_S3_BUCKET ?? "sairo-real-files"}/${body.objectKey}`;
   const swappedResponse = await b.context.request.get(swapped.toString());
   const bApi = await pageApi(b.page, "GET", `/api/properties/${propertyId}`);
   const bPhotoDelete = await pageApi(
@@ -395,11 +395,11 @@ test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ br
   const { context, page } = await openAs(browser, world.a.owner.email);
   const out: Record<string, unknown> = {};
   const digits = String(Date.now()).slice(-8);
-  const xlsxPath = process.env.V8R2_XLSX ?? join(outDir(), "import.xlsx");
+  const xlsxPath = process.env.REAL_FOLLOWUP_XLSX ?? join(outDir(), "import.xlsx");
   const files = [
     {
       kind: "csv",
-      name: `v8r2-${RUN}.csv`,
+      name: `followup-${RUN}.csv`,
       mimeType: "text/csv",
       buffer: Buffer.from(
         `고객번호,고객명,연락처\nC-${RUN}-1,파일이전고객가${RUN},010-${digits.slice(0, 4)}-${digits.slice(4)}\nC-${RUN}-2,파일이전고객나${RUN},010-${digits.slice(4)}-${digits.slice(0, 4)}\n`,
@@ -409,7 +409,7 @@ test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ br
     },
     {
       kind: "xlsx",
-      name: `v8r2-${RUN}.xlsx`,
+      name: `followup-${RUN}.xlsx`,
       mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       buffer: readFileSync(xlsxPath),
       names: ["엑셀이전고객가", "엑셀이전고객나", "엑셀이전고객다"],
@@ -435,7 +435,7 @@ test("3-4 가져오기: CSV와 XLSX 파일로 고객 이전 실행", async ({ br
         .innerText()
         .catch(() => "");
     }
-    await page.getByLabel("원본 시스템 이름").fill(`v8r2-${file.kind}`);
+    await page.getByLabel("원본 시스템 이름").fill(`followup-${file.kind}`);
     const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
     await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
     const mappedStatus = (await mapped).status();

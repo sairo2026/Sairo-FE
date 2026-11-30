@@ -642,6 +642,28 @@ describe("방문 조율 상세", () => {
     expect(await screen.findByText(/담당이 바뀌어 일정을 다시 조율해야 합니다/)).not.toBeNull();
   });
 
+  it("확정했던 일정이 재조율 중이면 이전 일정의 확정 안내를 보여주지 않고 오류도 띄우지 않는다", async () => {
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "RESCHEDULE_REQUIRED",
+          confirmedScheduleVersion: 3,
+          rescheduleAlert: {
+            triggerType: "ACCESS_REVOKED",
+            reason: "출입승인이 철회되었습니다.",
+            raisedAt: "2026-11-10T10:00:00+09:00",
+            approvalId: 7001,
+          },
+        }),
+      ],
+    });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    expect(await screen.findByText(/출입승인이 철회되었습니다/)).not.toBeNull();
+    expect(screen.queryByText("확정 안내")).toBeNull();
+    expect(screen.queryByText(/지금 상태에서는 처리할 수 없습니다/)).toBeNull();
+  });
+
   it("읽기 전용 상태에서는 변경 버튼이 막힌다", async () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
       role: "OWNER",

@@ -17,7 +17,7 @@ import {
   type OperatorSession,
 } from "./support/ops";
 import { dbConfigured, sqlRows, sqlValue } from "./support/tenancy-db";
-import { shot, writeResult } from "./support/v8r2";
+import { shot, writeResult } from "./support/followup";
 
 /**
  * 2nd real-stack item 4: every operator role (OperatorRole enum, 8 values) as its own synthetic
@@ -49,7 +49,7 @@ const LABEL: Record<Role, string> = {
   EXEC_VIEW: "경영조회",
 };
 const WORK: Role[] = ROLES.filter((r) => r !== "EXEC_VIEW");
-// rc/v8-fe-20261129 6ec5714 src/features/ops/model/menu.ts (OPS_MENU), [] = every operator.
+// src/features/ops/model/menu.ts (OPS_MENU), [] = every operator.
 const MENU: { key: string; label: string; href: string; roles: Role[] }[] = [
   { key: "home", label: "운영 홈", href: "/ops", roles: [] },
   { key: "offices", label: "고객사", href: "/ops/offices", roles: [...ROLES] },
@@ -237,7 +237,7 @@ test("4-0 보안관리자가 역할별 합성 운영자를 초대하고 각자 �
       if (hasStoredOperator(name)) continue;
       await operatorStepUp(admin);
       const role = roleOf(name);
-      const email = `v8r2-${name.toLowerCase()}-${RUN}@example.com`.replace(/_/g, "-");
+      const email = `followup-${name.toLowerCase()}-${RUN}@example.com`.replace(/_/g, "-");
       await admin.page.goto("/ops/operators/invitations");
       await admin.page
         .getByLabel("이름", { exact: true })
@@ -456,7 +456,7 @@ test("4-3 역할 안 쓰기 동작과 2인 승인 규칙", async ({ browser, req
       "OPS",
       "장애 등록 POST /api/ops/incidents",
       await call(ops.context, "POST", "/api/ops/incidents", {
-        title: `v8r2 장애 기록 ${RUN}`,
+        title: `followup 장애 기록 ${RUN}`,
         affectedServices: ["API"],
         affectedOfficeIds: [],
         startedAt: new Date(Date.now() - 600_000).toISOString(),
@@ -464,7 +464,7 @@ test("4-3 역할 안 쓰기 동작과 2인 승인 규칙", async ({ browser, req
       }),
     );
     const trial = await call(ops.context, "POST", "/api/ops/trial-events", {
-      name: `v8r2 체험 ${RUN}`,
+      name: `followup 체험 ${RUN}`,
       startsAt: future(400),
       endsAt: future(430),
     });
@@ -592,7 +592,7 @@ test("4-3 역할 안 쓰기 동작과 2인 승인 규칙", async ({ browser, req
       "/api/import-support-requests",
       {
         importBatchId: batchId,
-        sourceSystem: "v8r2-legacy",
+        sourceSystem: "followup-legacy",
         estimatedRowCount: 5,
       },
     );
@@ -626,7 +626,7 @@ test("4-3 역할 안 쓰기 동작과 2인 승인 규칙", async ({ browser, req
       "운영자 초대 POST /api/ops/operator-invitations",
       await call(sec.context, "POST", "/api/ops/operator-invitations", {
         inviteeName: "검증예비운영자",
-        inviteeEmail: `v8r2-spare-${RUN}@example.com`,
+        inviteeEmail: `followup-spare-${RUN}@example.com`,
         roles: ["EXEC_VIEW"],
       }),
     );
@@ -748,7 +748,7 @@ test("4-4 보완: 겹치지 않는 체험 이벤트의 2인 승인, 실행 전 �
   // Seeded system trial event 4 runs to 2028-03-31, so use a 2029 window.
   const ops = await login("op_OPS");
   const trial = await call(ops.context, "POST", "/api/ops/trial-events", {
-    name: `v8r2 체험 2029 ${RUN}`,
+    name: `followup 체험 2029 ${RUN}`,
     startsAt: process.env.TRIAL_START ?? "2029-07-01T00:00:00+09:00",
     endsAt: process.env.TRIAL_END ?? "2029-07-31T00:00:00+09:00",
   });
@@ -791,7 +791,7 @@ test("4-4 보완: 겹치지 않는 체험 이벤트의 2인 승인, 실행 전 �
     "/api/import-support-requests",
     {
       importBatchId: batchId,
-      sourceSystem: "v8r2-legacy",
+      sourceSystem: "followup-legacy",
       estimatedRowCount: 1,
     },
   );

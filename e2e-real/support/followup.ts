@@ -5,7 +5,7 @@ import { API_ORIGIN, FRONT_ORIGIN } from "./env";
 import { sqlValue } from "./tenancy-db";
 
 /**
- * Second real-stack verification helpers. Results and screenshots go to V8R2_OUT (outside the repo).
+ * Second real-stack verification helpers. Results and screenshots go to REAL_FOLLOWUP_OUT (outside the repo).
  * Every request outside the loopback stack is aborted and recorded, so a run can prove it never
  * reached a production host.
  */
@@ -14,8 +14,8 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export const blockedHosts: string[] = [];
 
 export function outDir(): string {
-  const dir = process.env.V8R2_OUT;
-  if (!dir) throw new Error("V8R2_OUT is required");
+  const dir = process.env.REAL_FOLLOWUP_OUT;
+  if (!dir) throw new Error("REAL_FOLLOWUP_OUT is required");
   return dir;
 }
 
