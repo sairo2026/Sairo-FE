@@ -464,6 +464,19 @@ export const visitFollowHandlers = [
       return errorResponse(409, "INVALID_TRANSITION", "확정된 일정이 없습니다.");
     }
     if (
+      coordination.status !== "FINAL_CONFIRMATION_REQUIRED" &&
+      coordination.status !== "APPLYING" &&
+      coordination.status !== "CONFIRMED" &&
+      coordination.status !== "VISIT_COMPLETED" &&
+      coordination.status !== "VISIT_INCOMPLETE"
+    ) {
+      return errorResponse(
+        409,
+        "INVALID_TRANSITION",
+        "지금 상태에서는 확정 안내를 만들 수 없습니다.",
+      );
+    }
+    if (
       coordination.status === "FINAL_CONFIRMATION_REQUIRED" ||
       coordination.status === "APPLYING"
     ) {
