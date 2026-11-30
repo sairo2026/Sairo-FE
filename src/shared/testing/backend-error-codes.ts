@@ -66,6 +66,7 @@ export const BACKEND_ERROR_CODES: ReadonlyArray<readonly [code: string, status: 
   ["VERSION_CONFLICT", 409],
   ["PAYMENT_VERIFYING", 409],
   ["REFUND_VERIFICATION_PENDING", 409],
+  ["BILLING_AMOUNT_UNSUPPORTED", 409],
   ["CANCELLATION_ALREADY_EFFECTIVE", 409],
   ["IMPORT_NOT_CANCELLABLE", 409],
   ["APPROVAL_INVALIDATED", 409],
@@ -155,6 +156,7 @@ export const BACKEND_ERROR_CODES: ReadonlyArray<readonly [code: string, status: 
   ["INTERNAL_ERROR", 500],
   ["SMS_UNAVAILABLE", 503],
   ["PAYMENT_SYSTEM_UNAVAILABLE", 503],
+  ["SESSION_STORE_UNAVAILABLE", 503],
 ];
 
 export const BACKEND_FIELD_ERROR_CODES: readonly string[] = [
