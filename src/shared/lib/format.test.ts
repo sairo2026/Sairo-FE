@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   countCodePoints,
   formatArea,
+  formatBillingPeriod,
   formatCount,
   formatDDay,
   formatKrw,
@@ -19,6 +20,13 @@ describe("format", () => {
     expect(formatSeoulDateTime("2026-11-10T05:30:00Z")).toBe("2026-11-10 14:30");
     expect(formatSeoulDate("2026-11-10T16:00:00Z")).toBe("2026-11-11");
     expect(formatSeoulDateTime("잘못된 값")).toBe("-");
+  });
+
+  it("청구기간은 서울 날짜로 잇고 시작이 없으면 일회성 청구로 표시한다", () => {
+    expect(formatBillingPeriod("2026-10-31T15:00:00Z", "2026-11-30T15:00:00Z")).toBe(
+      "2026-11-01 ~ 2026-12-01",
+    );
+    expect(formatBillingPeriod(null, "2026-11-20T01:00:00Z")).toBe("2026-11-20 일회성 청구");
   });
 
   it("시간 슬롯을 월 일 오전/오후 시각으로 표시한다", () => {

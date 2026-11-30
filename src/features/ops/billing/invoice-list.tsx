@@ -5,7 +5,7 @@ import { useState } from "react";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
-import { formatKrw, formatSeoulDate } from "@/shared/lib/format";
+import { formatBillingPeriod, formatKrw, formatSeoulDate } from "@/shared/lib/format";
 import { OpsFilterBar } from "../components/common/ops-filter-bar";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
@@ -95,8 +95,7 @@ export function InvoiceListScreen() {
           {
             key: "period",
             header: "청구기간",
-            render: (row) =>
-              `${formatSeoulDate(row.billingPeriodStart)} ~ ${formatSeoulDate(row.billingPeriodEnd)}`,
+            render: (row) => formatBillingPeriod(row.billingPeriodStart, row.billingPeriodEnd),
           },
           {
             key: "amount",

@@ -1,12 +1,12 @@
 import {
   OpsAuditLogResponseSchema,
-  OpsBillingInvoiceListResponseSchema,
   OpsImportSupportRequestListResponseSchema,
   OpsSupportInquiryListResponseSchema,
   OperatorOfficeListResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
 import { apiFetch } from "@/shared/api/client";
 import { opsKeys, opsPath } from "../../api/ops-api";
+import { OpsInvoiceListWireSchema } from "../../billing/invoice-wire";
 import { OfficeDetailWireSchema } from "./wire";
 import type { OpsListParams } from "../../api/ops-api";
 
@@ -47,7 +47,7 @@ function tabParams(officeId: number, page: number, size: number): OpsListParams 
 
 export function fetchOfficeInvoices(officeId: number, page: number, size: number) {
   return apiFetch(opsPath("/api/ops/billing/invoices", tabParams(officeId, page, size)), {
-    schema: OpsBillingInvoiceListResponseSchema,
+    schema: OpsInvoiceListWireSchema,
   });
 }
 

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
-import { resetMockOpsBilling } from "@/mocks/handlers/ops-billing";
+import { addMockOpsInvoice, resetMockOpsBilling } from "@/mocks/handlers/ops-billing";
 import { resetMockOpsSession, setMockOperatorRoles } from "@/mocks/handlers/ops-session";
 import { resetMockOpsSystemMonitor } from "@/mocks/handlers/ops-system-monitor";
 import { server, startMockServer } from "@/mocks/server";
@@ -53,6 +53,21 @@ describe("청구서 상세", () => {
     expect(screen.getByText("동의 문안 버전")).toBeTruthy();
     expect(screen.getByText("동의 금액 한도")).toBeTruthy();
     expect(screen.getByText("구매 동의 사건 ID")).toBeTruthy();
+  });
+
+  it("구독이 없는 일회성 청구서는 비어 있는 구독과 동의 근거를 빈 값으로 보인다", async () => {
+    addMockOpsInvoice(99, {
+      subscriptionId: null,
+      billingPeriodStart: null,
+      billingPeriodEnd: "2026-11-20T01:00:00Z",
+      consentVersion: null,
+      purchaseConsentId: null,
+    });
+    renderDetail(99);
+    expect(await screen.findByText("청구 스냅샷")).toBeTruthy();
+    expect(screen.getByText("2026-11-20 일회성 청구")).toBeTruthy();
+    const consent = screen.getByText("동의 근거").closest("section") as HTMLElement;
+    expect(within(consent).getAllByText("-").length).toBe(2);
   });
 
   it("결제 시도별 PG 주문 ID와 결과를 보인다", async () => {

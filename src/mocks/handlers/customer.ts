@@ -1,9 +1,9 @@
 import { http, HttpResponse } from "msw";
 import type {
   CustomerConsultationListResponse,
-  CustomerDetailResponse,
   CustomerListResponse,
 } from "@/lib/api/contracts/customer.schema";
+import type { CustomerDetail as CustomerDetailResponse } from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { getMockPropertyState, setMockPropertyState } from "./property";
@@ -150,6 +150,18 @@ function initialState(): CustomerMockState {
             signedDate: "2026-12-01",
             leaseStartDate: null,
             leaseEndDate: null,
+          },
+        ],
+        pastContracts: [
+          {
+            contractId: 6,
+            propertyId: 504,
+            propertyName: "길음역 오피스텔",
+            dealType: "MONTHLY",
+            contractStatus: "DRAFT",
+            signedDate: null,
+            leaseStartDate: "2024-11-01",
+            leaseEndDate: "2026-10-31",
           },
         ],
         visits: [
