@@ -66,7 +66,7 @@ export function AuthEntry({
             {isLogin ? null : (
               <div className="mt-1 space-y-3">
                 <p className="text-caption text-ink-2">{KAKAO_LINK_SUMMARY}</p>
-                <details className="rounded-control border border-line bg-surface px-4 py-3">
+                <details className="rounded-control border border-line bg-white px-4 py-3">
                   <summary className="cursor-pointer text-caption font-semibold text-ink">
                     카카오 계정 연결·해제 안내 자세히 보기
                   </summary>
