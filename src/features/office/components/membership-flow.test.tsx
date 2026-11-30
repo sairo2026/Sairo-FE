@@ -98,7 +98,12 @@ describe("사무소 검색", () => {
     await user.type(screen.getByLabelText("사업자등록번호"), "9999999999");
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(await screen.findByText("검색 결과가 없습니다.")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "새 사무소 생성하기" })).not.toBeNull();
+    expect(screen.queryByText(/인증이 끝난 사무소만 검색됩니다/)).toBeNull();
+    const create = screen.getByRole("link", { name: "새 사무소 생성하기" });
+    expect(create.getAttribute("href")).toBe("/office/register");
+    expect(create.className).toContain("h-12");
+    expect(create.className).toContain("border-primary");
+    expect(create.className).not.toContain("underline");
   });
 
   it("검색이 실패하면 다시 시도할 수 있다", async () => {
@@ -362,7 +367,7 @@ describe("승인 대기와 초대 수락", () => {
     expect(screen.queryByRole("button", { name: "요청 철회" })).toBeNull();
     await user.click(await screen.findByRole("button", { name: "초대 거절" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("초대를 거절할까요")).not.toBeNull();
+    expect(within(dialog).getByText("초대를 거절하시겠습니까")).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "거절" }));
     expect(
       await screen.findByText("초대를 거절했습니다.", { selector: "p[role=status]" }),

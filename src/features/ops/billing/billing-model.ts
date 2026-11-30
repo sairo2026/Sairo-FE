@@ -74,6 +74,8 @@ const BILLING_MESSAGE_BY_CODE: Record<string, string> = {
     "이미 처리되었거나 지금 상태에서는 할 수 없는 처리입니다. 새로 고침해 주세요.",
   SELF_APPROVAL_FORBIDDEN:
     "정책 외 보상은 검토 승인한 운영자가 직접 실행할 수 없습니다. 다른 결제담당이 실행해 주세요.",
+  REFUND_VERIFICATION_PENDING:
+    "같은 청구서에 처리 중이거나 PG 취소 결과를 확인 중인 환불이 있어 새 취소를 보내지 않았습니다. 그 환불이 끝나거나 결과 확인·수동 완료가 끝난 뒤 다시 실행해 주세요.",
 };
 
 export function describeBillingError(error: unknown, fallback = "처리하지 못했습니다."): string {

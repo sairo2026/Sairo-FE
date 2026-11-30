@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { useMockOfficeRole } from "../support/app";
-import { fixMockClock } from "../support/scenario";
+import { callMockApi, clientNavigate, fixMockClock } from "../support/scenario";
 
 test.beforeEach(async ({ page }) => {
   await fixMockClock(page);
@@ -60,7 +60,78 @@ test.describe("시나리오 7 체험부터 첫 결제 실패와 반환기간, �
     await expect(page.getByRole("link", { name: "내려받기" })).toBeVisible();
   });
 
-  test.fixme("체험이 끝나 첫 결제가 실패하면 즉시 종료와 반환기간으로 바뀌고 대표가 직접 재결제해 구독이 재개된다 (모의 API 공백: 모의 구독 상태가 체험에서 바뀌지 않고 첫 결제와 재결제가 늘 성공한다)", async () => {});
+  test("체험이 끝나 첫 결제가 실패하면 즉시 종료와 반환기간으로 바뀌고 대표가 직접 재결제해 구독이 재개된다", async ({
+    page,
+  }) => {
+    await useMockOfficeRole(page, "OWNER");
+
+    await test.step("승인되지 않는 카드를 등록하고 구독 구매에 동의한다", async () => {
+      await page.goto(
+        "/billing/card/result?authKey=declined-card&customerKey=customer-key-0001&v=1.0",
+      );
+      await expect(page.getByText(/결제수단이 등록됐습니다/)).toBeVisible();
+      const preview = await callMockApi(page, "GET", "/api/subscriptions/purchase-consent/preview");
+      expect(preview.status).toBe(200);
+      const consent = preview.body as {
+        termsVersion: string;
+        totalAmountInclVat: number;
+        amountLimit: number;
+      };
+      const agreed = await callMockApi(page, "POST", "/api/subscriptions/purchase-consent", {
+        termsVersion: consent.termsVersion,
+        totalAmountInclVat: consent.totalAmountInclVat,
+        amountLimit: consent.amountLimit,
+      });
+      expect(agreed.status).toBe(200);
+      const before = await callMockApi(page, "GET", "/api/subscriptions/current");
+      expect(before.body).toMatchObject({ status: "TRIAL" });
+    });
+
+    await test.step("체험 종료 시각이 지나 첫 결제가 거절되면 구독은 즉시 종료되고 반환기간에 들어간다", async () => {
+      await fixMockClock(page, "2027-01-09T00:30:00+09:00");
+      await clientNavigate(page, "/billing");
+      await expect(page.getByText("구독이 종료됐습니다.")).toBeVisible();
+      await expect(page.getByText(/까지 자료를 내보낼 수 있습니다/)).toBeVisible();
+      const ended = await callMockApi(page, "GET", "/api/subscriptions/current");
+      expect(ended.body).toMatchObject({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        trialEndsAt: null,
+      });
+      const invoices = await callMockApi(page, "GET", "/api/billing/invoices");
+      expect((invoices.body as { items: Array<{ status: string }> }).items[0]).toMatchObject({
+        status: "FAILED",
+      });
+    });
+
+    await test.step("같은 카드로 직접 재결제해도 승인되지 않아 종료 상태가 그대로다", async () => {
+      await page.getByRole("button", { name: "다시 구독하기" }).click();
+      await expect(page.getByText(/카드사에서 결제를 승인하지 않았습니다/)).toBeVisible();
+      expect((await callMockApi(page, "GET", "/api/subscriptions/current")).body).toMatchObject({
+        status: "ENDED",
+      });
+    });
+
+    await test.step("새 카드를 등록한 뒤 대표가 직접 재결제하면 구독이 재개된다", async () => {
+      await clientNavigate(
+        page,
+        "/billing/card/result?authKey=ok&customerKey=customer-key-0001&v=1.0",
+      );
+      await expect(page.getByText(/결제수단이 등록됐습니다/)).toBeVisible();
+      await clientNavigate(page, "/billing");
+      await page.getByRole("button", { name: "다시 구독하기" }).click();
+      await expect(page.getByText(/결제가 완료됐습니다/)).toBeVisible();
+      const resumed = await callMockApi(page, "GET", "/api/subscriptions/current");
+      expect(resumed.body).toMatchObject({
+        status: "ACTIVE",
+        isInReturnPeriod: false,
+        canRetryPayment: false,
+      });
+      const context = await callMockApi(page, "GET", "/api/auth/context");
+      expect(context.body).toMatchObject({ accessCondition: "ACTIVE" });
+    });
+  });
 });
 
 // 개발플로우 4장 시나리오 8: 갱신 PG 타임아웃 → 확인 중 유지 → 같은 주문 ID와 멱등키로 결과 확인 → 성공 또는 확정 실패
@@ -110,5 +181,68 @@ test.describe("시나리오 8 갱신 결제 타임아웃과 결과 확인", () =
     });
   });
 
-  test.fixme("확인 중인 결제가 중복 승인 없이 결제 성공 또는 확정 실패로 끝난다 (모의 API 공백: 모의 청구서의 확인 중 상태가 바뀌지 않고 사무소 청구서는 확인 중 상태를 받지 않는다)", async () => {});
+  // 모의 API는 운영 청구서 목록을 조회할 때 결제대행사 응답을 반영한다. 실제 서버는 결제대행사 조회·대사 작업으로 확정한다.
+  // 이 시험은 화면 표시와 결제 시도 수만 확인하며 결제대행사 쪽 중복 승인 방지는 이 시험의 범위가 아니다.
+  test("확인 중인 결제가 결제대행사 응답에 따라 같은 주문의 결제 성공 또는 확정 실패로 표시된다", async ({
+    page,
+  }) => {
+    const ORDER_ID = "inv2-att2-c9d1";
+    const invoiceOf = async () =>
+      (await callMockApi(page, "GET", "/api/ops/billing/invoices/2")).body as {
+        status: string;
+        paidAt: string | null;
+        chargeAttempts: Array<{ pgOrderId: string; result: string; failureReason: string | null }>;
+      };
+
+    await page.goto("/ops/billing/invoices/2");
+    await expect(page.getByText("확인 중인 주문 ID: inv2-att2-c9d1")).toBeVisible();
+
+    await test.step("결제대행사가 아직 답하지 않으면 다시 조회해도 확인 중으로 남고 시도는 늘지 않는다", async () => {
+      await page.getByRole("button", { name: "최신 결과 불러오기" }).click();
+      await expect(page.getByText("확인 중인 주문 ID: inv2-att2-c9d1")).toBeVisible();
+      const row = await invoiceOf();
+      expect(row.status).toBe("VERIFYING");
+      expect(row.chargeAttempts).toHaveLength(2);
+    });
+
+    await test.step("결제대행사가 승인했다고 답하면 같은 주문이 결제 성공으로 확정되고 시도는 늘지 않는다", async () => {
+      await callMockApi(page, "POST", "/api/mock-control/pg-outcome", {
+        orderId: ORDER_ID,
+        outcome: "DONE",
+      });
+      await page.getByRole("button", { name: "최신 결과 불러오기" }).click();
+      await expect(page.getByText("확인 중인 주문 ID: inv2-att2-c9d1")).toHaveCount(0);
+      const row = await invoiceOf();
+      expect(row.status).toBe("PAID");
+      expect(row.paidAt).not.toBeNull();
+      expect(row.chargeAttempts).toHaveLength(2);
+      await expect(page.getByText("결제 완료").first()).toBeVisible();
+      expect(row.chargeAttempts.filter((attempt) => attempt.result === "SUCCESS")).toEqual([
+        expect.objectContaining({ pgOrderId: ORDER_ID }),
+      ]);
+      // 여러 번 다시 조회해도 결과는 바뀌지 않는다.
+      await callMockApi(page, "POST", "/api/mock-control/pg-outcome", {
+        orderId: ORDER_ID,
+        outcome: "ABORTED",
+      });
+      expect((await invoiceOf()).status).toBe("PAID");
+    });
+
+    await test.step("결제대행사가 승인하지 않았다고 답하면 같은 주문이 확정 실패로 끝난다", async () => {
+      await page.goto("/ops/billing/invoices/2");
+      await expect(page.getByText("확인 중인 주문 ID: inv2-att2-c9d1")).toBeVisible();
+      await callMockApi(page, "POST", "/api/mock-control/pg-outcome", {
+        orderId: ORDER_ID,
+        outcome: "ABORTED",
+      });
+      await page.getByRole("button", { name: "최신 결과 불러오기" }).click();
+      await expect(page.getByText("확인 중인 주문 ID: inv2-att2-c9d1")).toHaveCount(0);
+      const row = await invoiceOf();
+      expect(row.status).toBe("FAILED");
+      expect(row.paidAt).toBeNull();
+      expect(row.chargeAttempts.filter((attempt) => attempt.result === "SUCCESS")).toHaveLength(0);
+      await expect(page.getByText("결제 실패").first()).toBeVisible();
+      expect(row.chargeAttempts[1]).toMatchObject({ pgOrderId: ORDER_ID, result: "FAILED" });
+    });
+  });
 });

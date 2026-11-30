@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ScheduleTag } from "./badge";
@@ -85,5 +87,43 @@ describe("색 타일의 클릭 가능 표시", () => {
     );
     expect(screen.getByText("조율 가능").parentElement?.className).toContain("clickable-tile");
     expect(screen.getByText("확정 완료").parentElement?.className).not.toContain("clickable-tile");
+  });
+
+  it("인쇄할 때는 스크롤 안내를 감춘다", () => {
+    render(
+      <ScrollArea label="매물 목록" className="max-h-[224px]">
+        <ul>
+          <li>가</li>
+        </ul>
+      </ScrollArea>,
+    );
+    expect(screen.getByTestId("more-below-hint").className).toContain("print:hidden");
+  });
+});
+
+describe("목록 인쇄", () => {
+  const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+
+  function printBlock(): string {
+    const start = css.indexOf("@media print {");
+    expect(start).toBeGreaterThanOrEqual(0);
+    let depth = 0;
+    for (let index = css.indexOf("{", start); index < css.length; index += 1) {
+      if (css[index] === "{") depth += 1;
+      if (css[index] === "}") depth -= 1;
+      if (depth === 0) return css.slice(start, index + 1);
+    }
+    return "";
+  }
+
+  it("인쇄 전용 규칙으로만 스크롤 영역의 높이 제한과 스크롤을 풀어 모든 행을 찍는다", () => {
+    const block = printBlock();
+    const rule = /\.scroll-area\s*\{([^}]*)\}/.exec(block)?.[1] ?? "";
+    expect(rule).toContain("max-height: none !important");
+    expect(rule).toContain("height: auto !important");
+    expect(rule).toContain("overflow: visible !important");
+    // 화면용 .scroll-area 규칙에는 높이·overflow를 바꾸는 선언이 없어야 한다.
+    const screenRules = css.replace(block, "");
+    expect(screenRules).not.toMatch(/\.scroll-area\s*\{[^}]*(max-height|overflow)/);
   });
 });

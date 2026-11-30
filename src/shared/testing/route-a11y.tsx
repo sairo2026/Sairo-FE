@@ -12,6 +12,7 @@ import { resetMockOpsSession } from "@/mocks/handlers/ops-session";
 import { MOCK_PRIMARY_TOKEN } from "@/mocks/handlers/visit-approver";
 import { startMockServer } from "@/mocks/server";
 import { RouteInterrupt, navigationState } from "./navigation-mock";
+import type * as NextServer from "next/server";
 
 // 서버 컴포넌트는 jsdom에서 렌더할 수 없으므로 서버 조회 없이 클라이언트 조회로 대체한다.
 vi.mock("@/features/billing/components/public-business-footer.server", async () => ({
@@ -25,6 +26,11 @@ vi.mock("@/features/billing/components/pricing-summary.server", async () => ({
 vi.mock("@/features/billing/components/public-pricing-screen.server", async () => ({
   PublicPricingScreenServer: (await import("@/features/billing/components/public-pricing-screen"))
     .PublicPricingScreen,
+}));
+// jsdom 렌더에는 요청 범위가 없으므로 요청 시점 렌더링 표시만 통과시킨다.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof NextServer>()),
+  connection: async () => {},
 }));
 
 type PageModule = {

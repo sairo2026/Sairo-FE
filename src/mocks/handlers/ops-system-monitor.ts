@@ -286,7 +286,21 @@ function seedJobs(): JobRun[] {
       startedAt: startOfTodayKst(),
       finishedAt: startOfTodayKst(),
     }),
+    // 연동 점검 수단이 설정되지 않아 건너뛴 실행. 서버는 성공으로 저장하고 사유를 오류 코드에 남긴다.
+    job(100, "ops-integration-check", { status: "SUCCESS", errorCode: "NOT_CONFIGURED" }),
   ];
+}
+
+/** 백엔드 SystemJobRunService.outcome처럼 성공인데 사유 코드가 있으면 건너뛴 실행으로 구분한다. */
+function outcomeOf(row: Pick<JobRun, "status" | "errorCode">): string {
+  return row.status === "SUCCESS" && row.errorCode !== null ? "SKIPPED" : row.status;
+}
+
+/** 백엔드 결과 필터처럼 SKIPPED는 건너뛴 실행만, 나머지는 저장 상태로 고른다. */
+function matchesJobStatus(row: JobRun, status: string | null): boolean {
+  if (!status) return true;
+  if (status === "SKIPPED") return outcomeOf(row) === "SKIPPED";
+  return row.status === status;
 }
 
 function seedIncidents(): Incident[] {
@@ -629,9 +643,9 @@ const jobHandlers: RequestHandler[] = [
     const officeId = url.searchParams.get("officeId");
     const rows = state.jobs
       .filter((row) => !name || row.jobName.includes(name))
-      .filter((row) => !status || row.status === status)
+      .filter((row) => matchesJobStatus(row, status))
       .filter((row) => !officeId || String(row.officeId) === officeId)
-      .map((row) => ({ ...row, ...jobTypeOf(row.jobName) }));
+      .map((row) => ({ ...row, ...jobTypeOf(row.jobName), outcome: outcomeOf(row) }));
     if (name && !/^[a-z][a-z0-9-]{0,99}$/.test(name)) {
       return bad("jobName", "작업 이름 형식이 아닙니다.");
     }
@@ -675,6 +689,7 @@ const jobHandlers: RequestHandler[] = [
         runId: created.runId,
         jobName: created.jobName,
         status: created.status,
+        outcome: outcomeOf(created),
         startedAt: created.startedAt,
         attemptCount: created.attemptCount,
         nextRunAt: null,

@@ -8,6 +8,10 @@ async function headersFor(source: string) {
 }
 
 describe("보안 응답 헤더 설정", () => {
+  it("응답에 프레임워크 이름(X-Powered-By)을 붙이지 않는다", () => {
+    expect(nextConfig.poweredByHeader).toBe(false);
+  });
+
   it("모든 경로에 프레임 삽입·형식 추측 방지와 권한 제한을 적용한다", async () => {
     const headers = await headersFor("/:path*");
     const byKey = Object.fromEntries(headers.map((h) => [h.key, h.value]));

@@ -159,6 +159,23 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByRole("link", { name: "비밀번호 찾기" })).not.toBeNull();
   });
 
+  it("이미 가입한 이메일의 복구 링크는 오류 문구와 같은 줄 오른쪽에 두고 좁은 폭에서만 줄바꿈한다", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow />);
+    await screen.findByText("기본 가입 정보 입력");
+    await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
+    await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
+    const message = await screen.findByText("이미 가입된 이메일입니다.");
+    const row = message.parentElement as HTMLElement;
+    const links = screen.getByRole("link", { name: "이메일로 로그인" })
+      .parentElement as HTMLElement;
+    expect(links.parentElement).toBe(row);
+    expect(row.className).toContain("flex-wrap");
+    expect(row.className).toContain("justify-between");
+    expect(row.className).toContain("gap-x-4");
+    expect(links.className).toContain("whitespace-nowrap");
+  });
+
   it("링크 발송이 너무 잦으면 기다릴 시간을 알려준다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
@@ -417,11 +434,11 @@ describe("이메일 가입 완료", () => {
     await toPasswordStep(user);
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abc");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect(await screen.findByText("8~12자 이내로 설정해 주십시오.")).not.toBeNull();
+    expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
     await user.clear(screen.getByLabelText(/^비밀번호 설정\*?$/));
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234abcd1");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect(await screen.findByText("8~12자 이내로 설정해 주십시오.")).not.toBeNull();
+    expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
   });
 
   it("안전성이 낮은 비밀번호는 막고 두 칸이 다르면 안내한다", async () => {

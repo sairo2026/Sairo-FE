@@ -25,8 +25,13 @@ export default defineConfig({
     },
     {
       name: "mobile",
-      // 시나리오, 역할 순회, 랜드마크 구조는 데스크톱에서 검사한다.
-      testIgnore: [...visualCaptureIgnore, /(scenarios|roles)\//, "**/landmarks.spec.ts"],
+      // 역할 순회와 랜드마크 구조는 데스크톱에서 검사한다. 시나리오는 방문 조율 흐름(고객 링크·승인자 링크 포함)만 모바일에서도 검사한다.
+      testIgnore: [
+        ...visualCaptureIgnore,
+        /roles\//,
+        /scenarios\/(?!04-05|13-14|15-17)/,
+        "**/landmarks.spec.ts",
+      ],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 360, height: 740 },

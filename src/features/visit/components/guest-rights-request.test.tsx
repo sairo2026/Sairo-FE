@@ -78,6 +78,13 @@ describe("내 정보 요청하기", () => {
     ).not.toBeNull();
   });
 
+  it("요청 내용 입력란에 글자 수 표시가 없다", async () => {
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByLabelText(/요청 내용/), "열람 요청");
+    expect(within(dialog).queryByText(/\d+ \/ 1000자/)).toBeNull();
+  });
+
   it("대상 정보가 없으면 버튼 없이 문구만 보여준다", () => {
     renderWithQuery(<LinkCommonNotices audience="customer" {...CONTEXT} />);
     expect(screen.queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();

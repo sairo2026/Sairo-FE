@@ -2,17 +2,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { BillingInvoiceListResponse } from "@/lib/api/contracts/billing.schema";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
-import { formatKrw, formatSeoulDate } from "@/shared/lib/format";
+import { formatBillingPeriod, formatKrw } from "@/shared/lib/format";
+import type { InvoiceList } from "../api/wire";
 import { useInvoices } from "../hooks/billing-queries";
 import { INVOICE_STATUS, labelOf } from "../model/labels";
 import { describeBillingError } from "../model/messages";
 
-type Row = BillingInvoiceListResponse["items"][number];
+type Row = InvoiceList["items"][number];
 
 export function InvoiceStatusBadge({ status }: { status: string }) {
   const label = labelOf(INVOICE_STATUS, status);
@@ -61,7 +61,7 @@ export function InvoicesScreen() {
                 href={`/billing/invoices/${row.invoiceId}`}
                 className="font-semibold text-primary hover:underline"
               >
-                {formatSeoulDate(row.periodStart)} ~ {formatSeoulDate(row.periodEnd)}
+                {formatBillingPeriod(row.periodStart, row.periodEnd)}
               </Link>
             ),
           },

@@ -136,6 +136,15 @@ describe("신청 허용 관리", () => {
     expect(getMockVisitRequestState().grants).toHaveLength(1);
   });
 
+  it("허용 추가 창은 입력이 길어도 스크롤되어 낮은 화면에서 저장 버튼에 닿을 수 있다", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "허용 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.className).toContain("max-h-[90vh]");
+    expect(dialog.querySelector(".overflow-y-auto")).not.toBeNull();
+  });
+
   it("서버가 필드 오류를 돌려주면 해당 입력에 표시한다", async () => {
     server.use(
       http.post("/api/properties/501/access-approvals/7001/apply-grants", () =>

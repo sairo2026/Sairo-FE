@@ -606,7 +606,7 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
   await expect(approver.getByText(/실API공인중개사사무소/).first()).toBeVisible();
   await approver.getByRole("button", { name: `${owner.name} 신청 선택` }).click();
   await approver
-    .getByRole("dialog", { name: "이 신청을 선택할까요" })
+    .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
     .getByRole("button", { name: "선택하기" })
     .click();
   await expect(approver.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
@@ -787,7 +787,7 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
     async function chooseRequest() {
       await approver.getByRole("button", { name: `${owner.name} 신청 선택` }).click();
       await approver
-        .getByRole("dialog", { name: "이 신청을 선택할까요" })
+        .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
         .getByRole("button", { name: "선택하기" })
         .click();
       await expect(approver.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();

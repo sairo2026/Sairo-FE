@@ -28,7 +28,6 @@ import {
 } from "./terms-agreement-section";
 import type { TermsSelection } from "./terms-agreement-section";
 import {
-  KAKAO_EXTRA_INFO_NOTICE,
   KAKAO_LINK_NOTICE,
   KAKAO_LINK_SUMMARY,
   PHONE_VERIFICATION_NOTICE,
@@ -37,6 +36,7 @@ import {
 import { TermsVersionChangedDialog } from "./terms-version-changed-dialog";
 import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { breakSentences } from "@/shared/lib/sentences";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
@@ -161,6 +161,7 @@ export function KakaoSignupForm() {
         kakaoReferenceEmail: referenceEmail.trim() === "" ? null : referenceEmail.trim(),
         agreedTerms: selectedSignupAgreements(terms, selection, false),
       });
+      announceSessionChange({ type: "signed-in", scope: "member" });
       queryClient.clear();
       router.replace(landingPathFor(result));
     } catch (error) {
@@ -219,7 +220,6 @@ export function KakaoSignupForm() {
             void submit();
           }}
         >
-          <p className="text-caption text-ink-2">{KAKAO_EXTRA_INFO_NOTICE}</p>
           <TextField
             label="이름"
             value={name}

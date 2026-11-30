@@ -275,7 +275,7 @@ export function ApproverRequestList({
       </p>
       <Modal
         isOpen={target !== undefined}
-        title="이 신청을 선택할까요"
+        title="이 신청을 선택하시겠습니까"
         onClose={() => setTarget(undefined)}
         footer={
           <>

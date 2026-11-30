@@ -9,15 +9,19 @@ import {
   findPreviousLegalDocument,
   legalDocumentPath,
   previousLegalDocumentPath,
+  effectiveLegalVersion,
+  publishedLegalVersionPath,
 } from "@/shared/legal/registry";
 import type { LegalDocumentSlug } from "@/shared/legal/registry";
 
 export function LegalDocumentScreen({
   slug,
   previousVersion,
+  upcomingDate,
 }: {
   slug: LegalDocumentSlug;
   previousVersion?: string;
+  upcomingDate?: string;
 }) {
   const current = findLegalDocument(slug);
   const document = previousVersion ? findPreviousLegalDocument(slug, previousVersion) : current;
@@ -27,19 +31,34 @@ export function LegalDocumentScreen({
       <div>
         {previousVersion ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
-            이 문서는 시행 버전 {previousVersion}입니다.{" "}
-            <Link href={legalDocumentPath(slug)} className="text-primary underline">
-              다른 버전 {current.version} 보기
+            {upcomingDate
+              ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
+              : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
+            <Link
+              href={publishedLegalVersionPath(slug, current.version)}
+              className="text-primary underline"
+            >
+              {upcomingDate
+                ? `개정 버전 ${current.version} 보기`
+                : `다른 버전 ${current.version} 보기`}
             </Link>
           </p>
         ) : current.previous ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
-            시행 버전 {current.version}은 {current.effectiveDate}부터 시행합니다.{" "}
+            {upcomingDate
+              ? `이 문서는 ${upcomingDate}부터 시행하는 개정 버전 ${current.version}입니다.`
+              : `시행 버전 ${current.version}은 ${current.effectiveDate}부터 시행합니다.`}{" "}
             <Link
-              href={previousLegalDocumentPath(slug, current.previous.version)}
+              href={
+                upcomingDate
+                  ? publishedLegalVersionPath(slug, current.previous.version)
+                  : previousLegalDocumentPath(slug, current.previous.version)
+              }
               className="text-primary underline"
             >
-              다른 버전 {current.previous.version} 보기
+              {upcomingDate
+                ? `현재 시행 버전 ${current.previous.version} 보기`
+                : `다른 버전 ${current.previous.version} 보기`}
             </Link>
           </p>
         ) : null}
@@ -61,7 +80,7 @@ export function LegalDocumentScreen({
   );
 }
 
-export function LegalIndexScreen() {
+export function LegalIndexScreen({ asOf }: { asOf: number }) {
   return (
     <div>
       <PageHeader
@@ -77,7 +96,9 @@ export function LegalIndexScreen() {
             >
               <span className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-h3 font-semibold text-ink">{item.title}</span>
-                <span className="text-caption text-ink-2">시행 버전 {item.version}</span>
+                <span className="text-caption text-ink-2">
+                  시행 버전 {effectiveLegalVersion(item, asOf)}
+                </span>
               </span>
               <span className="mt-1 block text-body text-ink-2">{item.summary}</span>
             </Link>

@@ -1,7 +1,7 @@
 import type { ApiError } from "@/shared/api/client";
 
 export const SCHEDULE_BLOCKED_COPY =
-  "일정을 구성하지 못했습니다. 승인자 조건이 등록되지 않았거나 적용 기간이 끝난 매물이 있거나, 고객이 가능한 시간 안에 방문이 들어가지 않습니다. 아래에서 매물별로 확인해 주세요.";
+  "일정을 구성하지 못했습니다. 승인자 조건이 등록되지 않았거나 적용 기간이 끝난 매물이 있거나, 고객이 가능한 시간 안에 방문이 들어가지 않거나, 이미 확정된 다른 방문의 순서와 이동시간 사이에 들어갈 시간이 없습니다. 아래에서 매물별로 확인하고 방문 순서나 방문 소요시간, 이동시간을 조정해 다시 저장해 주세요.";
 
 export type BlockedReason =
   "SERVER_REPORTED" | "CONDITION_MISSING" | "CONDITION_EXPIRED" | "UNKNOWN";

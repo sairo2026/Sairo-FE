@@ -215,9 +215,58 @@ function seedChanges(): MockChange[] {
 const state = { registrations: seedRegistrations(), changes: seedChanges(), nextOfficeId: 20 };
 
 export function resetMockRegistrations(): void {
+  applicantRegistrationIds.clear();
   state.registrations = seedRegistrations();
   state.changes = seedChanges();
   state.nextOfficeId = 20;
+}
+
+/** 가입자가 낸 사무소 등록 신청을 운영 심사 목록에 올린다. 증빙을 낼 때 심사 대기 신청으로 들어간다. */
+/** 가입자가 낸 신청 번호. 운영 목록의 다른 사무소 신청과 가입자 쪽 응답을 헷갈리지 않게 구분한다. */
+const applicantRegistrationIds = new Set<number>();
+
+export function submitMockApplicantRegistration(input: {
+  registrationId: number;
+  requestedOfficeName: string;
+  businessRegistrationNumber: string;
+  evidenceTypes: string[];
+}): void {
+  const createdAt = new Date().toISOString();
+  applicantRegistrationIds.add(input.registrationId);
+  const row: MockRegistration = {
+    registrationId: input.registrationId,
+    requestedOfficeName: input.requestedOfficeName,
+    businessRegistrationNumber: input.businessRegistrationNumber,
+    status: "PENDING_REVIEW",
+    createdAt,
+    hasEvidence: input.evidenceTypes.length > 0,
+    officeId: null,
+    evidenceTypes: input.evidenceTypes,
+    checklist: emptyChecklist(),
+    rejectionReason: null,
+    history: [
+      { historyId: 1, fromStatus: "DRAFT", toStatus: "PENDING_REVIEW", reason: null, createdAt },
+    ],
+  };
+  state.registrations = [
+    ...state.registrations.filter((entry) => entry.registrationId !== input.registrationId),
+    row,
+  ];
+}
+
+export type MockRegistrationOutcome = {
+  status: string;
+  officeId: number | null;
+  rejectionReason: string | null;
+};
+
+/** 운영 심사 결과를 가입자 쪽 응답에 이어 준다. 심사 목록에 없는 신청이면 null이다. */
+export function getMockRegistrationOutcome(registrationId: number): MockRegistrationOutcome | null {
+  if (!applicantRegistrationIds.has(registrationId)) return null;
+  const row = state.registrations.find((entry) => entry.registrationId === registrationId);
+  return row
+    ? { status: row.status, officeId: row.officeId, rejectionReason: row.rejectionReason }
+    : null;
 }
 
 function pageOf<T>(items: T[], url: URL) {

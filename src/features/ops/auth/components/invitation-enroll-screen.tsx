@@ -14,6 +14,7 @@ import { acceptInvitation, enrollInvitationMfa } from "../api/ops-auth-api";
 import type { MfaEnrollment } from "../api/ops-auth-api";
 import { formatRemaining, useNow } from "../model/use-now";
 import { OpsNotice, OpsPublicFrame, primaryLinkClass } from "./ops-public-frame";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const OTP_PATTERN = /^\d{6}$/;
 
@@ -120,6 +121,7 @@ export function InvitationEnrollScreen() {
     setMessage(null);
     try {
       const operator = await acceptInvitation(code);
+      announceSessionChange({ type: "signed-in", scope: "operator" });
       queryClient.setQueryData(operatorQueryKey, {
         operatorId: operator.operatorId,
         name: operator.name,

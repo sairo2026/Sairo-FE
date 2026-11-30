@@ -204,7 +204,7 @@ function VerifyCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Not
         text:
           response.result === "SUCCESS"
             ? "검증을 마쳤습니다. 이 파기 건은 완료로 표시됩니다."
-            : "검증을 기록했습니다. 실패한 저장소가 있어 완료로 표시되지 않습니다.",
+            : "검증을 기록했습니다. 실패한 저장소가 있어 완료로 표시되지 않습니다. 파기를 다시 실행해 주세요.",
       });
     } catch (error) {
       setMessage(describeDeletionError(error, "검증하지 못했습니다."));
@@ -265,19 +265,22 @@ function DeletionBody({ item }: { item: DeletionItem }) {
   const actions = useDeletionActions(item.queueId);
   const [wantsPreview, setWantsPreview] = useState(false);
   const preview = useDeletionPreview(item.queueId, wantsPreview);
-  const [dialog, setDialog] = useState<"cancel" | "execute" | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "execute" | "retry" | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const phase = phaseOf(item);
   const isPending = phase === "PENDING";
   const previewSeen = preview.isSuccess;
 
   async function execute() {
+    const isRetry = dialog === "retry";
     setNotice(null);
     try {
       await actions.execute.mutateAsync();
       setNotice({
         tone: "ok",
-        text: "파기를 실행했습니다. 실행자와 다른 운영자가 검증하면 완료로 표시됩니다.",
+        text: isRetry
+          ? "파기를 처음부터 다시 실행했습니다. 실행자와 다른 운영자가 다시 검증하면 완료로 표시됩니다."
+          : "파기를 실행했습니다. 실행자와 다른 운영자가 검증하면 완료로 표시됩니다.",
       });
     } catch (error) {
       setNotice({
@@ -322,7 +325,11 @@ function DeletionBody({ item }: { item: DeletionItem }) {
             { label: "재시도 횟수", value: `${item.retryCount}회` },
             {
               label: "검증 일시",
-              value: item.verifiedAt ? formatSeoulDateTime(item.verifiedAt) : "검증 전",
+              value: item.verifiedAt
+                ? formatSeoulDateTime(item.verifiedAt)
+                : phase === "FAILED"
+                  ? "검증에서 실패로 기록됨"
+                  : "검증 전",
             },
             { label: "검증 증빙", value: item.verificationEvidence },
             { label: "보존 제외 사유", value: item.exclusionReason },
@@ -444,10 +451,31 @@ function DeletionBody({ item }: { item: DeletionItem }) {
 
       {phase === "AWAITING_VERIFICATION" ? <VerifyCard item={item} onDone={setNotice} /> : null}
 
+      {phase === "FAILED" ? (
+        <Card title="파기 다시 실행">
+          <div className="flex flex-col gap-3">
+            <p className="text-caption text-ink-2">
+              검증에서 실패로 기록된 건입니다. 다시 실행하면 성공한 저장소를 포함해 파기 계획 전체를
+              처음부터 다시 실행하고, 실행자와 다른 운영자가 다시 검증해야 완료로 표시됩니다. 5분
+              이내 재인증이 필요하고 처리 기록은 감사 로그에 남습니다.
+            </p>
+            <div>
+              <Button onClick={() => setDialog("retry")}>파기 다시 실행</Button>
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
       <ConfirmDialog
-        isOpen={dialog === "execute"}
-        title="파기 실행"
-        message="미리보기로 확인한 대상을 파기합니다. 5분 이내 재인증이 필요하고 되돌릴 수 없으며 처리 기록은 감사 로그에 남습니다."
+        isOpen={dialog === "execute" || dialog === "retry"}
+        title={
+          dialog === "retry" ? "파기를 처음부터 다시 실행하시겠습니까?" : "파기를 실행하시겠습니까?"
+        }
+        message={
+          dialog === "retry"
+            ? "파기 계획 전체를 처음부터 다시 실행합니다. 5분 이내 재인증이 필요하고 되돌릴 수 없으며 처리 기록은 감사 로그에 남습니다."
+            : "미리보기로 확인한 대상을 파기합니다. 5분 이내 재인증이 필요하고 되돌릴 수 없으며 처리 기록은 감사 로그에 남습니다."
+        }
         confirmLabel="실행"
         isPending={actions.execute.isPending}
         onConfirm={() => void execute()}

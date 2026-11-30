@@ -1,9 +1,9 @@
 import { http, HttpResponse } from "msw";
 import type {
   CustomerConsultationListResponse,
-  CustomerDetailResponse,
   CustomerListResponse,
 } from "@/lib/api/contracts/customer.schema";
+import type { CustomerDetail as CustomerDetailResponse } from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { getMockPropertyState, setMockPropertyState } from "./property";
@@ -150,6 +150,18 @@ function initialState(): CustomerMockState {
             signedDate: "2026-12-01",
             leaseStartDate: null,
             leaseEndDate: null,
+          },
+        ],
+        pastContracts: [
+          {
+            contractId: 6,
+            propertyId: 504,
+            propertyName: "길음역 오피스텔",
+            dealType: "MONTHLY",
+            contractStatus: "DRAFT",
+            signedDate: null,
+            leaseStartDate: "2024-11-01",
+            leaseEndDate: "2026-10-31",
           },
         ],
         visits: [
@@ -835,21 +847,60 @@ export const customerHandlers = [
     });
   }),
 
-  http.get("/api/demand-conditions/:conditionId/candidate-properties", () =>
-    HttpResponse.json({
-      items: [
-        {
-          propertyId: 501,
-          name: "국민대 앞 아파트",
-          dealType: "MONTHLY",
-          depositAmount: 20_000_000,
-          salePrice: null,
-          monthlyRentAmount: 900_000,
-        },
-      ],
-    }),
-  ),
+  http.get("/api/demand-conditions/:conditionId/candidate-properties", ({ params }) => {
+    const owner = state.customers.find((customer) =>
+      customer.demandConditions.some((item) => String(item.conditionId) === params.conditionId),
+    );
+    const condition = owner?.demandConditions.find(
+      (item) => String(item.conditionId) === params.conditionId,
+    );
+    if (!owner || !condition) return mockErrors.notFound();
+    return HttpResponse.json({ items: findCandidateProperties(condition) });
+  }),
 ];
+
+type DemandConditionLike = (typeof state.customers)[number]["demandConditions"][number];
+
+function inRange(value: number | null, min: number | null, max: number | null): boolean {
+  if (min !== null && (value === null || value < min)) return false;
+  if (max !== null && (value === null || value > max)) return false;
+  return true;
+}
+
+/**
+ * 실제 서버와 같은 단순 필터. 삭제되지 않은 매물의 진행 중(AVAILABLE, NEGOTIATING) 제안 가운데
+ * 거래유형이 같고, 카테고리·금액 범위·전용면적·주소 속 희망 지역이 모두 맞는 것만 돌려준다.
+ */
+function findCandidateProperties(condition: DemandConditionLike) {
+  const regions = condition.regions.map((item) => item.regionName.toLowerCase());
+  const items = [];
+  for (const property of getMockPropertyState().properties) {
+    if (property.deletedAt) continue;
+    if (condition.categoryId !== null && property.categoryId !== condition.categoryId) continue;
+    const area = property.exclusiveAreaSqm ?? null;
+    if (!inRange(area, condition.areaMin, condition.areaMax)) continue;
+    if (regions.length > 0) {
+      const address = (property.address ?? "").toLowerCase();
+      if (!regions.some((region) => address.includes(region))) continue;
+    }
+    for (const offer of property.offers) {
+      if (offer.dealType !== condition.dealType) continue;
+      if (offer.status !== "AVAILABLE" && offer.status !== "NEGOTIATING") continue;
+      if (!inRange(offer.salePrice, condition.priceMin, condition.priceMax)) continue;
+      if (!inRange(offer.depositAmount, condition.depositMin, condition.depositMax)) continue;
+      if (!inRange(offer.monthlyRentAmount, condition.rentMin, condition.rentMax)) continue;
+      items.push({
+        propertyId: property.propertyId,
+        name: property.name,
+        dealType: offer.dealType,
+        depositAmount: offer.depositAmount,
+        salePrice: offer.salePrice,
+        monthlyRentAmount: offer.monthlyRentAmount,
+      });
+    }
+  }
+  return items;
+}
 
 function findRangeError(body: Record<string, unknown>) {
   const pairs: Array<[string, string]> = [

@@ -32,7 +32,7 @@ export const SETTINGS_COPY = {
   roleAgent: "소속공인중개사",
   roleDeputy: "중개보조원",
   leave: "사무소 나가기",
-  leaveConfirmTitle: "사무소에서 나갈까요?",
+  leaveConfirmTitle: "사무소에서 나가시겠습니까?",
   leaveConfirm:
     "소속이 풀리고 이 사무소의 업무 화면에 더 이상 들어갈 수 없습니다. 계정은 그대로 유지됩니다.",
   leaveDone: "사무소에서 나왔습니다.",

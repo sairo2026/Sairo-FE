@@ -97,6 +97,10 @@ describe("고객 상세", () => {
     expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
     expect(screen.getByText(/· 전세 · 초안/)).not.toBeNull();
     expect(screen.getByText("지난 계약")).not.toBeNull();
+    expect(screen.getByRole("link", { name: "길음역 오피스텔" }).getAttribute("href")).toBe(
+      "/contracts/6",
+    );
+    expect(screen.getByText(/· 월세 · 초안 · 체결일 미정/)).not.toBeNull();
     await openTab(user, "방문·업무");
     expect(screen.getByText("확정 완료")).not.toBeNull();
     expect(screen.getByRole("link", { name: "2026-11-12 ~ 2026-11-14" })).not.toBeNull();

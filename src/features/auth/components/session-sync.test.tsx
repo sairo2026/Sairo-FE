@@ -1,0 +1,282 @@
+// @vitest-environment jsdom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "@/shared/api/query-client";
+import { SESSION_CHANNEL_NAME, announceSessionChange } from "@/shared/session/session-broadcast";
+import {
+  SESSION_PRINCIPAL_STORAGE_PREFIX,
+  consumeSessionChangeAnnounced,
+} from "@/shared/session/session-principal";
+import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
+import type * as AccountApi from "../api/account.api";
+import { AuthEventsProvider } from "./auth-events-provider";
+
+const navigation = vi.hoisted(() => ({
+  replace: vi.fn(),
+  pathname: "/properties",
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: navigation.replace }),
+  usePathname: () => navigation.pathname,
+}));
+
+const account = vi.hoisted(() => ({ userId: 1 }));
+
+vi.mock("../api/account.api", async (importOriginal) => ({
+  ...(await importOriginal<typeof AccountApi>()),
+  fetchMe: vi.fn(async () => ({ userId: account.userId })),
+}));
+
+const channels: BroadcastChannel[] = [];
+
+beforeEach(() => {
+  navigation.replace.mockClear();
+  navigation.pathname = "/properties";
+  account.userId = 1;
+  window.localStorage.clear();
+  consumeSessionChangeAnnounced("member");
+  consumeSessionChangeAnnounced("operator");
+});
+
+afterEach(() => {
+  cleanup();
+  for (const channel of channels.splice(0)) channel.close();
+});
+
+function renderTab(seed: (client: ReturnType<typeof createQueryClient>) => void) {
+  const queryClient = createQueryClient();
+  seed(queryClient);
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <AuthEventsProvider>
+        <p>화면</p>
+      </AuthEventsProvider>
+    </QueryClientProvider>,
+  );
+  return { queryClient, unmount: view.unmount };
+}
+
+function renderProvider(seed: (client: ReturnType<typeof createQueryClient>) => void) {
+  return renderTab(seed).queryClient;
+}
+
+type BroadcastRecord = { type: string; scope: string; source: string; at: number };
+
+/** 다른 탭에서 듣는 것처럼 이 브라우저에 오가는 로그인·로그아웃 알림을 모은다. */
+function listenBroadcasts(): BroadcastRecord[] {
+  const received: BroadcastRecord[] = [];
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+  channels.push(channel);
+  channel.onmessage = (event: MessageEvent) => received.push(event.data as BroadcastRecord);
+  return received;
+}
+
+function storedPrincipal(scope: "member" | "operator") {
+  const value = window.localStorage.getItem(`${SESSION_PRINCIPAL_STORAGE_PREFIX}${scope}`);
+  return value ? (JSON.parse(value) as { userId: number; officeId: number | null }) : null;
+}
+
+function rememberPrincipal(scope: "member" | "operator", userId: number, officeId: number | null) {
+  window.localStorage.setItem(
+    `${SESSION_PRINCIPAL_STORAGE_PREFIX}${scope}`,
+    JSON.stringify({ userId, officeId }),
+  );
+}
+
+function memberContext(officeId: number) {
+  return { accessCondition: "ACTIVE", officeId, role: "OWNER", reconsentRequired: false };
+}
+
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+function sendFromOtherTab(type: "signed-out" | "signed-in", scope: "member" | "operator") {
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+  channels.push(channel);
+  channel.postMessage({ type, scope, source: "other-tab", at: Date.now() });
+}
+
+function seedMember(client: ReturnType<typeof createQueryClient>) {
+  client.setQueryData(authContextQueryKey, { userId: 1 });
+  client.setQueryData(["properties", "list"], { items: [{ propertyId: 7 }] });
+}
+
+describe("다른 탭의 로그인·로그아웃 반영", () => {
+  it("다른 탭에서 로그아웃하면 이전 계정의 조회 결과를 지우고 로그인 화면으로 보낸다", async () => {
+    const queryClient = renderProvider(seedMember);
+    sendFromOtherTab("signed-out", "member");
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    expect(queryClient.getQueryData(authContextQueryKey)).toBeUndefined();
+    expect(queryClient.getQueryData(["properties", "list"])).toBeUndefined();
+  });
+
+  it("다른 탭에서 다른 계정으로 로그인하면 조회 결과를 지우고 업무 첫 화면으로 보낸다", async () => {
+    const queryClient = renderProvider(seedMember);
+    sendFromOtherTab("signed-in", "member");
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+    expect(queryClient.getQueryData(["properties", "list"])).toBeUndefined();
+  });
+
+  it("로그인하지 않은 화면은 그대로 둔다", async () => {
+    navigation.pathname = "/pricing";
+    const queryClient = renderProvider((client) => client.setQueryData(["pricing"], { plans: [] }));
+    sendFromOtherTab("signed-out", "member");
+    sendFromOtherTab("signed-out", "operator");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(["pricing"])).toEqual({ plans: [] });
+  });
+
+  it("회원 화면은 운영자 로그아웃 알림을 따르지 않는다", async () => {
+    const queryClient = renderProvider(seedMember);
+    sendFromOtherTab("signed-out", "operator");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(authContextQueryKey)).toEqual({ userId: 1 });
+  });
+
+  it("운영 콘솔은 운영자 로그아웃 알림을 받으면 운영자 로그인 화면으로 보낸다", async () => {
+    navigation.pathname = "/ops/registrations";
+    const queryClient = renderProvider((client) =>
+      client.setQueryData(operatorQueryKey, { operatorId: 3, name: "운영자", roles: [] }),
+    );
+    sendFromOtherTab("signed-out", "member");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(navigation.replace).not.toHaveBeenCalled();
+
+    sendFromOtherTab("signed-out", "operator");
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+    expect(queryClient.getQueryData(operatorQueryKey)).toBeUndefined();
+  });
+});
+
+describe("로그인한 화면에 도착했을 때 주체 변화 알림", () => {
+  it("세션이 만료된 뒤 다른 계정으로 카카오 로그인해 도착하면 다른 탭이 이전 계정의 조회 결과를 지운다", async () => {
+    // A 계정 고객 목록을 띄운 탭. 이 탭이 열릴 때 이 브라우저가 A 계정을 기억한다.
+    const tabA = renderTab((client) => {
+      client.setQueryData(authContextQueryKey, memberContext(10));
+      client.setQueryData(["customers", "list"], { items: [{ customerId: 7, name: "A 고객" }] });
+    });
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+
+    // 공유 세션이 만료된 뒤 다른 탭에서 B 계정이 카카오로 로그인하면 서버가 업무 화면으로 바로 보낸다.
+    const received = listenBroadcasts();
+    account.userId = 2;
+    const landing = renderTab((client) =>
+      client.setQueryData(authContextQueryKey, memberContext(20)),
+    );
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toMatchObject({ type: "signed-in", scope: "member" });
+    expect(storedPrincipal("member")).toEqual({ userId: 2, officeId: 20 });
+    expect(navigation.replace).not.toHaveBeenCalled();
+
+    // 시험에서는 두 화면이 같은 탭 값을 쓰므로 도착한 탭을 닫고 같은 알림을 다른 탭 값으로 A 탭에 전달한다.
+    landing.unmount();
+    const relay = new BroadcastChannel(SESSION_CHANNEL_NAME);
+    channels.push(relay);
+    relay.postMessage({ ...received[0], source: "other-tab" });
+
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+    expect(tabA.queryClient.getQueryData(["customers", "list"])).toBeUndefined();
+    expect(tabA.queryClient.getQueryData(authContextQueryKey)).toBeUndefined();
+  });
+
+  it("같은 계정으로 다시 로그인해 도착하면 다른 탭에 알리지 않는다", async () => {
+    rememberPrincipal("member", 1, 10);
+    const received = listenBroadcasts();
+    renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(10)));
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+    await settle();
+    expect(received).toHaveLength(0);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("이메일 로그인 화면이 이미 알린 로그인은 도착한 화면이 다시 알리지 않는다", async () => {
+    rememberPrincipal("member", 1, 10);
+    const received = listenBroadcasts();
+    account.userId = 2;
+    announceSessionChange({ type: "signed-in", scope: "member" });
+    renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(20)));
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 2, officeId: 20 }));
+    await settle();
+    expect(received).toHaveLength(1);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("다른 탭의 로그인 알림을 받아 이동한 탭은 도착한 화면에서 다시 알리지 않는다", async () => {
+    const tab = renderTab((client) => {
+      client.setQueryData(authContextQueryKey, memberContext(10));
+      client.setQueryData(["customers", "list"], { items: [{ customerId: 7 }] });
+    });
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+    const received = listenBroadcasts();
+    sendFromOtherTab("signed-in", "member");
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+
+    account.userId = 2;
+    tab.queryClient.setQueryData(authContextQueryKey, memberContext(20));
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 2, officeId: 20 }));
+    await settle();
+    expect(received.filter((message) => message.source !== "other-tab")).toHaveLength(0);
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("이전 계정 화면을 띄운 탭이 새 계정의 세션 조회를 받으면 다른 탭에 알리고 이 탭도 정리한다", async () => {
+    const tab = renderTab((client) => {
+      client.setQueryData(authContextQueryKey, memberContext(10));
+      client.setQueryData(["customers", "list"], { items: [{ customerId: 7 }] });
+    });
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+    const received = listenBroadcasts();
+
+    account.userId = 2;
+    tab.queryClient.setQueryData(authContextQueryKey, memberContext(20));
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+    expect(tab.queryClient.getQueryData(["customers", "list"])).toBeUndefined();
+    expect(received).toHaveLength(1);
+    expect(received[0]).toMatchObject({ type: "signed-in", scope: "member" });
+  });
+
+  it("사무소가 없다가 생긴 같은 사용자는 같은 주체로 보고 알리지 않는다", async () => {
+    rememberPrincipal("member", 1, null);
+    const received = listenBroadcasts();
+    renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(10)));
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+    await settle();
+    expect(received).toHaveLength(0);
+  });
+
+  it("로그아웃을 알리면 기억한 주체를 지워 다음 로그인과 비교하지 않는다", () => {
+    rememberPrincipal("member", 1, 10);
+    announceSessionChange({ type: "signed-out", scope: "member" });
+    expect(storedPrincipal("member")).toBeNull();
+  });
+
+  it("운영 콘솔도 다른 운영자가 도착하면 알리고 인증 화면이 이미 알린 로그인은 다시 알리지 않는다", async () => {
+    navigation.pathname = "/ops/registrations";
+    rememberPrincipal("operator", 3, null);
+    const received = listenBroadcasts();
+    const first = renderTab((client) =>
+      client.setQueryData(operatorQueryKey, { operatorId: 4, name: "운영자", roles: [] }),
+    );
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toMatchObject({ type: "signed-in", scope: "operator" });
+    expect(storedPrincipal("operator")).toEqual({ userId: 4, officeId: null });
+    first.unmount();
+
+    // 인증 앱 확인을 마친 화면이 먼저 알리고 운영자 정보를 넣는 경로.
+    announceSessionChange({ type: "signed-in", scope: "operator" });
+    renderProvider((client) =>
+      client.setQueryData(operatorQueryKey, { operatorId: 5, name: "운영자", roles: [] }),
+    );
+    await vi.waitFor(() =>
+      expect(storedPrincipal("operator")).toEqual({ userId: 5, officeId: null }),
+    );
+    await settle();
+    expect(received).toHaveLength(2);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+});

@@ -17,6 +17,7 @@ import { Checkbox } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { fetchWithdrawalPreview, withdrawAccount } from "../api/account.api";
 import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-copy";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const previewQueryKey = ["auth", "withdrawal-preview"] as const;
 
@@ -100,6 +101,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const mutation = useMutation({
     mutationFn: withdrawAccount,
     onSuccess: () => {
+      announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace("/login?notice=withdrawn");
     },

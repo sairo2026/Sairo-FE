@@ -338,7 +338,7 @@ export function OwnerTransferScreen() {
                 </div>
                 <ConfirmDialog
                   isOpen={confirmWithdraw}
-                  title="대표 이전을 철회할까요"
+                  title="대표 이전을 철회하시겠습니까"
                   message="철회하면 진행 중인 이전이 끝나고 지금 대표가 그대로 유지됩니다."
                   confirmLabel="철회"
                   isPending={withdraw.isPending}

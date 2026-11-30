@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { useFocusTrapDialog } from "@/shared/hooks/use-focus-trap-dialog";
+import { useMoreBelow } from "@/shared/hooks/use-more-below";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "./button";
+import { MoreBelowHint } from "./scroll-more-hint";
 
 export type ModalProps = {
   isOpen: boolean;
@@ -55,18 +57,54 @@ export function Modal({
         <h2 id={titleId} className="whitespace-pre-line text-h1 font-bold text-ink">
           {title}
         </h2>
-        <div
-          className={cn(
-            compactTitleGap ? "mt-4 text-body text-ink-2" : "mt-8 text-body text-ink-2",
-            (size === "wide" || size === "form") && "scroll-area min-h-0 flex-1 overflow-y-auto",
-            size === "terms" &&
-              "scroll-area-slim h-[400px] min-h-0 flex-1 overflow-y-auto rounded-xl border border-line bg-surface py-6 pl-6 pr-8",
-          )}
-        >
-          {children}
-        </div>
+        {size === "wide" || size === "form" || size === "terms" ? (
+          <ScrollingBody size={size} compactTitleGap={compactTitleGap}>
+            {children}
+          </ScrollingBody>
+        ) : (
+          <div
+            className={compactTitleGap ? "mt-4 text-body text-ink-2" : "mt-8 text-body text-ink-2"}
+          >
+            {children}
+          </div>
+        )}
         {footer ? <div className="mt-8 flex flex-wrap justify-center gap-4">{footer}</div> : null}
       </div>
+    </div>
+  );
+}
+
+/** 높이가 제한된 대화상자 본문. 아래에 내용이 더 있으면 공통 스크롤 안내를 띄운다. */
+function ScrollingBody({
+  size,
+  compactTitleGap,
+  children,
+}: {
+  size: "wide" | "form" | "terms";
+  compactTitleGap: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const hasMore = useMoreBelow(ref);
+  return (
+    <div className={cn("relative flex min-h-0 flex-1 flex-col", compactTitleGap ? "mt-4" : "mt-8")}>
+      <div
+        ref={ref}
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto text-body text-ink-2",
+          size === "terms"
+            ? "scroll-area-slim h-[400px] rounded-xl border border-line bg-surface py-6 pl-6 pr-8"
+            : "scroll-area",
+        )}
+      >
+        {children}
+      </div>
+      <MoreBelowHint
+        isVisible={hasMore}
+        tone={size === "terms" ? "surface" : "white"}
+        placement="absolute"
+        className={size === "terms" ? "rounded-b-xl" : undefined}
+      />
     </div>
   );
 }

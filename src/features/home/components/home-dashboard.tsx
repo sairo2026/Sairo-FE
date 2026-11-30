@@ -89,7 +89,7 @@ function StatCard({
         </span>
         {hint ? <span className="text-caption font-normal text-muted">{hint}</span> : null}
       </span>
-      <span className="text-[56px] font-semibold leading-[52px] text-primary">{value}</span>
+      <span className="mt-auto text-[56px] font-semibold leading-[52px] text-primary">{value}</span>
     </Link>
   );
 }

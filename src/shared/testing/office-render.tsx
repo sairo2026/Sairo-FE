@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { createQueryClient } from "@/shared/api/query-client";
+import { ToastProvider } from "@/shared/components/ui/toast";
 import { OfficeAccessProvider } from "@/shared/session/office-access-context";
 import type { OfficeRole } from "@/shared/session/office-access-context";
 
@@ -39,7 +40,7 @@ export function renderOffice(ui: ReactNode, options: RenderOptions = {}) {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <OfficeAccessProvider value={{ context, role, isReadOnly: options.isReadOnly ?? false }}>
-        {ui}
+        <ToastProvider>{ui}</ToastProvider>
       </OfficeAccessProvider>
     </QueryClientProvider>,
   );

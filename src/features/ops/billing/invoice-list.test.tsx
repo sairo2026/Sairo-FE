@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
-import { resetMockOpsBilling } from "@/mocks/handlers/ops-billing";
+import { addMockOpsInvoice, resetMockOpsBilling } from "@/mocks/handlers/ops-billing";
 import { resetMockOpsSession, setMockOperatorRoles } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
@@ -42,6 +42,20 @@ describe("청구서 목록", () => {
     expect(screen.getAllByText("결제 완료").length).toBeGreaterThan(0);
     expect(screen.getAllByText("결제 확인 중").length).toBeGreaterThan(0);
     expect(screen.getByRole("columnheader", { name: "VAT 포함 금액" })).toBeTruthy();
+  });
+
+  it("구독이 없는 일회성 청구서는 확정일과 일회성 청구로 보인다", async () => {
+    addMockOpsInvoice(99, {
+      subscriptionId: null,
+      billingPeriodStart: null,
+      billingPeriodEnd: "2026-11-20T01:00:00Z",
+      consentVersion: null,
+      purchaseConsentId: null,
+    });
+    renderList();
+    const link = await screen.findByRole("link", { name: "99" });
+    const row = link.closest("tr") as HTMLElement;
+    expect(within(row).getByText("2026-11-20 일회성 청구")).toBeTruthy();
   });
 
   it("청구서 번호는 상세 화면으로 연결된다", async () => {

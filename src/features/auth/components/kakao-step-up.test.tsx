@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
+import { MOCK_ME } from "@/mocks/handlers/account";
 import { resetMockAuthState } from "@/mocks/handlers/auth";
 import { server, startMockServer } from "@/mocks/server";
 import { getStepUpHandler, setStepUpHandler } from "@/shared/api/auth-events";
@@ -96,27 +97,68 @@ describe("카카오 재인증 콜백", () => {
 });
 
 describe("재인증 대화상자와 카카오 이동", () => {
-  it("카카오로 확인을 누르면 지금 화면을 기억하고 카카오 재인증으로 이동한다", async () => {
-    const assign = vi.fn();
+  function openStepUpDialog(loginMethods?: string[]) {
+    const { queryClient } = renderWithQuery(
+      <AuthEventsProvider>
+        <p>화면</p>
+      </AuthEventsProvider>,
+    );
+    if (loginMethods) queryClient.setQueryData(["auth", "me"], { ...MOCK_ME, loginMethods });
+    const handler = getStepUpHandler();
+    if (!handler) throw new Error("재인증 처리기가 없습니다.");
+    void handler();
+  }
+
+  function stubLocation(assign: () => void) {
     vi.stubGlobal("location", {
       ...window.location,
       pathname: "/settings/office/close",
       search: "?step=confirm",
       assign,
     });
+  }
+
+  it("카카오 전용 계정은 비밀번호 칸 없이 확인 하나만 보이고 누르면 카카오 재인증으로 이동한다", async () => {
+    const assign = vi.fn();
+    stubLocation(assign);
     const user = userEvent.setup();
-    renderWithQuery(
-      <AuthEventsProvider>
-        <p>화면</p>
-      </AuthEventsProvider>,
-    );
-    const handler = getStepUpHandler();
-    if (!handler) throw new Error("재인증 처리기가 없습니다.");
-    void handler();
-    await user.click(await screen.findByRole("button", { name: "카카오로 확인" }));
+    openStepUpDialog(["KAKAO"]);
+    await screen.findByRole("button", { name: "확인" });
+    expect(screen.queryByLabelText("비밀번호")).toBeNull();
+    expect(screen.getByText("확인을 누르면 카카오 계정으로 본인 확인을 진행합니다.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "카카오 계정으로 확인" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "확인" }));
     expect(assign).toHaveBeenCalledWith("/api/auth/step-up/kakao/start");
     vi.unstubAllGlobals();
     expect(takeStepUpReturn()).toBe("/settings/office/close?step=confirm");
+  });
+
+  it("이메일 계정은 비밀번호 칸과 확인만 보이고 카카오 확인 링크는 없다", async () => {
+    openStepUpDialog(["EMAIL"]);
+    expect(await screen.findByLabelText("비밀번호")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "확인" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "카카오 계정으로 확인" })).toBeNull();
+  });
+
+  it("이메일과 카카오를 함께 쓰는 계정은 비밀번호 확인과 함께 카카오 확인 링크를 보인다", async () => {
+    const assign = vi.fn();
+    stubLocation(assign);
+    const user = userEvent.setup();
+    openStepUpDialog(["EMAIL", "KAKAO"]);
+    expect(await screen.findByLabelText("비밀번호")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "확인" })).toHaveLength(1);
+    await user.click(await screen.findByRole("button", { name: "카카오 계정으로 확인" }));
+    expect(assign).toHaveBeenCalledWith("/api/auth/step-up/kakao/start");
+    vi.unstubAllGlobals();
+    expect(takeStepUpReturn()).toBe("/settings/office/close?step=confirm");
+  });
+
+  it("로그인 방법을 불러오지 못해도 비밀번호 확인과 카카오 확인을 모두 쓸 수 있다", async () => {
+    server.use(http.get("/api/me", () => mockErrors.server()));
+    openStepUpDialog();
+    expect(await screen.findByLabelText("비밀번호")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "카카오 계정으로 확인" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "확인" })).toBeTruthy();
   });
 
   it("카카오 확인을 마치고 돌아오면 하던 작업을 다시 진행하라고 알리고 닫을 수 있다", async () => {

@@ -334,7 +334,7 @@ describe("비밀번호 찾기와 재설정", () => {
     await user.type(screen.getByLabelText("새 비밀번호"), "short");
     await user.type(screen.getByLabelText("새 비밀번호 확인"), "short");
     await user.click(screen.getByRole("button", { name: "비밀번호 변경" }));
-    expect(await screen.findByText("8~12자 이내로 설정해 주십시오.")).not.toBeNull();
+    expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
   });
 
   it("두 비밀번호가 다르면 안내한다", async () => {

@@ -208,7 +208,7 @@ export function LoginMethodsScreen() {
       <p className="mt-4 text-caption text-ink-2">{WITHDRAWAL_COPY.kakaoUnlinkNotice}</p>
       <ConfirmDialog
         isOpen={pendingUnlink !== null}
-        title="로그인 방식을 해제할까요"
+        title="로그인 방식을 해제하시겠습니까"
         message={
           pendingUnlink === "kakao"
             ? WITHDRAWAL_COPY.kakaoUnlinkConfirm

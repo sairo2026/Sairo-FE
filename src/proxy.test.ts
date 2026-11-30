@@ -222,6 +222,19 @@ describe("콘텐츠 보안 정책 헤더", () => {
     expect(first.headers.get("Content-Security-Policy-Report-Only")).toBeNull();
   });
 
+  it("화면 CSP의 이미지 출처는 CSP_MEDIA_SOURCES가 있으면 그 출처를, 없으면 서울 리전 S3를 쓴다", () => {
+    vi.stubEnv("COMING_SOON", "false");
+    const fallback = proxy(new NextRequest("https://app.sairo.agency/properties/1"));
+    expect(fallback.headers.get("Content-Security-Policy")).toContain(
+      "img-src 'self' blob: data: https://*.s3.ap-northeast-2.amazonaws.com;",
+    );
+    vi.stubEnv("CSP_MEDIA_SOURCES", "https://bucket-a.s3.ap-northeast-2.amazonaws.com");
+    const configured = proxy(new NextRequest("https://app.sairo.agency/properties/1"));
+    expect(configured.headers.get("Content-Security-Policy")).toContain(
+      "img-src 'self' blob: data: https://bucket-a.s3.ap-northeast-2.amazonaws.com;",
+    );
+  });
+
   it("CSP_MODE=report-only이면 전체 정책은 보고 전용으로 붙이고 기준선만 강제한다", () => {
     vi.stubEnv("COMING_SOON", "false");
     vi.stubEnv("CSP_MODE", "report-only");
@@ -254,5 +267,24 @@ describe("프록시 적용 범위", () => {
     expect(pattern.test("/email/sairo-logo.png")).toBe(false);
     expect(pattern.test("/brand/sairo-logo-horizontal.png")).toBe(false);
     expect(pattern.test("/properties")).toBe(true);
+  });
+
+  it("게시하지 않은 약관 버전 주소는 404 화면 주소로 고쳐 쓴다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/terms?version=9.9"));
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      "https://app.sairo.agency/legal/unknown-version",
+    );
+  });
+
+  it("게시한 약관 버전 주소는 그대로 보낸다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/terms?version=1.0"));
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("없는 직전 약관 주소는 약관 목록으로 이동시킨다", () => {
+    const response = proxy(new NextRequest("https://app.sairo.agency/legal/previous/terms/9.9"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://app.sairo.agency/legal");
   });
 });

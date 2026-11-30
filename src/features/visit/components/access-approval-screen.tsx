@@ -129,6 +129,7 @@ function ApprovalFormModal({
   return (
     <Modal
       isOpen={isOpen}
+      size="form"
       title="출입승인 등록"
       onClose={onClose}
       footer={
@@ -144,7 +145,7 @@ function ApprovalFormModal({
     >
       <form
         noValidate
-        className="scroll-area flex max-h-[60vh] flex-col gap-4 overflow-auto"
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -395,7 +396,7 @@ function ApprovalRow({
       />
       <ConfirmDialog
         isOpen={isRevoking}
-        title="승인자 링크 폐기"
+        title="승인자 링크를 폐기하시겠습니까?"
         message="이 출입승인의 활성 링크를 폐기합니다. 승인자는 이 링크로 더 이상 접속할 수 없습니다."
         confirmLabel="폐기"
         isPending={revoke.isPending}

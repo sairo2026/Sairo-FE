@@ -1,0 +1,87 @@
+import type { SessionScope } from "./session-broadcast";
+
+/**
+ * 이 브라우저가 마지막으로 본 로그인 주체를 기억한다.
+ * 카카오 로그인처럼 서버가 세션을 만든 뒤 업무 화면으로 바로 보내는 경로는 로그인 화면이 다른 탭에 알릴 기회가 없다.
+ * 그래서 로그인한 화면에 처음 도착했을 때 주체가 바뀌었는지 이 값으로 판단한다.
+ */
+export type SessionPrincipal = {
+  userId: number;
+  officeId: number | null;
+};
+
+export const SESSION_PRINCIPAL_STORAGE_PREFIX = "sairo:session-principal:";
+
+// 로그인 화면이 이미 다른 탭에 알렸거나 이 탭이 다른 탭의 알림을 받아 이동하는 중이면
+// 착지한 화면에서 같은 변화를 다시 알리지 않는다. 착지까지 걸리는 시간만 기억한다.
+const ANNOUNCED_TTL_MS = 2 * 60_000;
+const announcedAt: Partial<Record<SessionScope, number>> = {};
+
+function storageKey(scope: SessionScope): string {
+  return `${SESSION_PRINCIPAL_STORAGE_PREFIX}${scope}`;
+}
+
+function parsePrincipal(value: string | null): SessionPrincipal | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as Partial<SessionPrincipal>;
+    if (typeof parsed.userId !== "number") return null;
+    return {
+      userId: parsed.userId,
+      officeId: typeof parsed.officeId === "number" ? parsed.officeId : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 사용자가 다르면 다른 주체다. 같은 사용자라도 소속 사무소가 둘 다 있는데 서로 다르면 다른 주체로 본다.
+ * 사무소가 없다가 생기는 경우는 가입·인증 진행이라 같은 주체로 본다.
+ */
+export function isDifferentPrincipal(previous: SessionPrincipal, next: SessionPrincipal): boolean {
+  if (previous.userId !== next.userId) return true;
+  return (
+    previous.officeId !== null && next.officeId !== null && previous.officeId !== next.officeId
+  );
+}
+
+/** 이번 주체를 기억하고 그 전에 이 브라우저가 기억하던 주체를 돌려준다. 저장소가 막혀 있으면 null이다. */
+export function rememberSessionPrincipal(
+  scope: SessionScope,
+  principal: SessionPrincipal,
+): SessionPrincipal | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const previous = parsePrincipal(window.localStorage.getItem(storageKey(scope)));
+    window.localStorage.setItem(storageKey(scope), JSON.stringify(principal));
+    return previous;
+  } catch {
+    return null;
+  }
+}
+
+/** 로그아웃하면 기억한 주체를 지운다. */
+export function forgetSessionPrincipal(scope: SessionScope): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(storageKey(scope));
+  } catch {
+    // 저장소가 막힌 환경에서는 기억한 값도 없다.
+  }
+}
+
+/** 이 탭의 다음 착지에서 확인할 로그인 변화를 이미 다른 탭이 알고 있다고 표시한다. */
+export function markSessionChangeAnnounced(scope: SessionScope, now: number = Date.now()): void {
+  announcedAt[scope] = now;
+}
+
+/** 표시가 있고 아직 유효하면 true를 돌려주고 표시를 지운다. */
+export function consumeSessionChangeAnnounced(
+  scope: SessionScope,
+  now: number = Date.now(),
+): boolean {
+  const at = announcedAt[scope];
+  delete announcedAt[scope];
+  return at !== undefined && now - at <= ANNOUNCED_TTL_MS;
+}

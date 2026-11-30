@@ -43,18 +43,18 @@ type MockAttempt = {
 type MockInvoice = {
   invoiceId: number;
   officeId: number;
-  subscriptionId: number;
-  billingPeriodStart: string;
+  subscriptionId: number | null;
+  billingPeriodStart: string | null;
   billingPeriodEnd: string;
   amount: number;
   memberCountSnapshot: number;
   unitPriceSnapshot: number;
   vatIncludedAmount: number;
   priceVersion: string;
-  consentVersion: string;
+  consentVersion: string | null;
   consentAmountLimit: number;
   consentedAt: string;
-  purchaseConsentId: number;
+  purchaseConsentId: number | null;
   status: InvoiceStatus;
   dueAt: string;
   paidAt: string | null;
@@ -282,6 +282,9 @@ function refund(id: number, patch: Partial<MockRefund>): MockRefund {
     ...patch,
   };
 }
+
+/** 결과를 모르는 PG 취소가 남아 있는 환불 상태다. 같은 청구서에 이 상태가 있으면 새 취소 실행을 막는다. */
+const UNSETTLED_REFUND_STATUSES: readonly RefundStatus[] = ["PROCESSING", "VERIFYING"];
 
 const FAILURE_TEXT = "결제대행사가 취소를 거절했습니다. 코드 ALREADY_CANCELED_PAYMENT";
 
@@ -564,6 +567,8 @@ type BillingState = {
   notices: MockNotice[];
   agreements: MockAgreement[];
   nextId: { taxDoc: number; notice: number; agreement: number };
+  /** 결제대행사가 주문마다 알려 준 최종 결과. 결과가 없으면 확인 중으로 남는다. */
+  pgOutcomes: Record<string, "DONE" | "ABORTED">;
 };
 
 function freshState(): BillingState {
@@ -578,6 +583,7 @@ function freshState(): BillingState {
     notices: seedNotices(now),
     agreements: seedAgreements(),
     nextId: { taxDoc: 70, notice: 20, agreement: 10 },
+    pgOutcomes: {},
   };
 }
 
@@ -590,8 +596,122 @@ function findSchedule(scheduleId: number): MockSchedule | null {
   );
 }
 
+/**
+ * 확인 중인 결제를 같은 주문 ID로 다시 조회해 결제대행사의 최종 결과를 반영한다.
+ * 승인되면 시도와 청구서가 성공, 승인되지 않으면 둘 다 실패로 확정된다.
+ * 한 번 확정된 시도는 다시 바뀌지 않아 같은 주문이 두 번 승인되지 않는다.
+ */
+function runPgVerification(): void {
+  const stamp = new Date().toISOString();
+  state.invoices = state.invoices.map((row) => {
+    if (row.status !== "VERIFYING") return row;
+    const pending = row.chargeAttempts.find((attempt) => attempt.result === "VERIFYING");
+    const outcome = pending ? state.pgOutcomes[pending.pgOrderId] : undefined;
+    if (!pending || !outcome) return row;
+    const approved = outcome === "DONE";
+    return {
+      ...row,
+      status: approved ? "PAID" : "FAILED",
+      paidAt: approved ? stamp : null,
+      chargeAttempts: row.chargeAttempts.map((attempt) =>
+        attempt === pending
+          ? {
+              ...attempt,
+              result: approved ? "SUCCESS" : "FAILED",
+              resolvedAt: stamp,
+              failureReason: approved ? null : "결제대행사가 결제를 승인하지 않았습니다",
+            }
+          : attempt,
+      ),
+    };
+  });
+}
+
+/**
+ * 한 사무소가 받은 가격 변경 안내를 사무소 쪽 목록 모양으로 돌려준다.
+ * 운영자가 만든 안내가 사무소 화면에 이어지도록 쓴다.
+ */
+export function listMockNoticesForOffice(officeId: number, memberCount: number) {
+  return state.notices
+    .filter((row) => row.officeId === officeId)
+    .map((row) => {
+      const increase = row.changeKind === "INCREASE";
+      const currentAmount = memberCount * 20_000 - 100;
+      return {
+        noticeId: row.noticeId,
+        changeKind: row.changeKind,
+        fromPriceVersion: row.fromPriceVersion,
+        toPriceVersion: row.toPriceVersion,
+        memberCount,
+        currentAmountInclVat: currentAmount,
+        newAmountInclVat: increase ? currentAmount + 5000 : currentAmount,
+        notifiedAt: row.notifiedAt,
+        effectiveAt: row.effectiveAt,
+        appliesFromPeriodStart: row.effectiveAt,
+        responseDueAt: row.responseDueAt,
+        decision: row.decision,
+        decidedAt: row.decidedAt,
+        consentRequired: increase,
+      };
+    });
+}
+
+/** 사무소 대표의 동의·거절을 운영 콘솔의 안내 결정에 반영한다. 대기 중인 안내만 바뀐다. */
+export function decideMockNotice(noticeId: number, decision: "AGREED" | "DECLINED"): boolean {
+  const found = state.notices.find((row) => row.noticeId === noticeId);
+  if (!found || found.decision !== "PENDING") return false;
+  state.notices = state.notices.map((row) =>
+    row === found ? { ...row, decision, decidedAt: new Date().toISOString() } : row,
+  );
+  return true;
+}
+
+/** 사무소가 승인된 시작 고객 합의를 볼 수 있게 운영 합의를 사무소 쪽 응답 모양으로 돌려준다. 승인 전에는 undefined다. */
+export function getMockApprovedAgreementForOffice(officeId: number, memberCount: number) {
+  const row = state.agreements
+    .filter((item) => item.officeId === officeId && item.status === "APPROVED")
+    .sort((a, b) => b.agreementId - a.agreementId)[0];
+  if (!row) return undefined;
+  return {
+    agreementId: row.agreementId,
+    status: row.status,
+    freeEndsAt: row.priceStartsAt,
+    priceVersion: row.priceVersion,
+    priceStartsAt: row.priceStartsAt,
+    priceEndsAt: row.priceEndsAt,
+    monthlyAmountPreview: {
+      memberCount,
+      amountInclVat: 39_900 + Math.max(memberCount - 1, 0) * 10_000,
+    },
+    conditions: {
+      weeklyUseConfirmed: true,
+      monthlyInterviewConfirmed: true,
+      casePublicationConsent: false,
+    },
+    agreementTextVersion: "1.0",
+    contractedOn: row.contractedOn,
+    ownerAcknowledgedAt: row.ownerAcknowledgedAt,
+    version: row.version,
+  };
+}
+
+/** 대표가 합의 내용을 확인했다고 기록한다. */
+export function acknowledgeMockAgreement(officeId: number): boolean {
+  const row = state.agreements.find(
+    (item) => item.officeId === officeId && item.status === "APPROVED",
+  );
+  if (!row) return false;
+  row.ownerAcknowledgedAt = row.ownerAcknowledgedAt ?? new Date().toISOString();
+  return true;
+}
+
 export function resetMockOpsBilling(): void {
   Object.assign(state, freshState());
+}
+
+/** 일회성 청구서처럼 시드에 없는 청구서를 시험에서 더한다. */
+export function addMockOpsInvoice(id: number, patch: Partial<MockInvoice>): void {
+  state.invoices.push(invoice(id, patch));
 }
 
 function me(): number {
@@ -734,7 +854,9 @@ function targetNotices(scheduleId: number, officeIds: number[] | null) {
   const candidates = [7, 8, 9, 42, 43, 44];
   const skipped: { officeId: number; reason: string }[] = [];
   const created: number[] = [];
-  for (const officeId of candidates) {
+  // 사무소를 직접 고르면 목록에 없는 사무소도 안내 대상이 된다.
+  const targets = officeIds === null ? candidates : [...new Set(officeIds)];
+  for (const officeId of targets) {
     if (officeIds !== null && !officeIds.includes(officeId)) continue;
     if (officeId === 43) skipped.push({ officeId, reason: "START_CUSTOMER_PRICE_LOCK" });
     else if (officeId === 44) skipped.push({ officeId, reason: "NO_PAYING_SUBSCRIPTION" });
@@ -777,6 +899,7 @@ export const opsBillingHandlers: RequestHandler[] = [
   http.get("/api/ops/billing/invoices", ({ request }) => {
     const rejected = requireMockOps(["BILLING"]);
     if (rejected) return rejected;
+    runPgVerification();
     const url = new URL(request.url);
     const officeId = param(url, "officeId");
     const status = param(url, "status");
@@ -791,9 +914,20 @@ export const opsBillingHandlers: RequestHandler[] = [
     return HttpResponse.json(page(rows, url));
   }),
 
+  // 결제대행사 쪽의 최종 결과를 정하는 모의 전용 처리다. 실제 서버에는 없고 결제대행사가 알려 주는 값에 해당한다.
+  http.post("/api/mock-control/pg-outcome", async ({ request }) => {
+    const body = (await request.json()) as { orderId?: string; outcome?: "DONE" | "ABORTED" };
+    if (!body.orderId || (body.outcome !== "DONE" && body.outcome !== "ABORTED")) {
+      return mockErrors.validation([{ field: "outcome", message: "결과를 정해 주세요." }]);
+    }
+    state.pgOutcomes = { ...state.pgOutcomes, [body.orderId]: body.outcome };
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get("/api/ops/billing/invoices/:id", ({ params }) => {
     const rejected = requireMockOps(["BILLING"]);
     if (rejected) return rejected;
+    runPgVerification();
     const row = state.invoices.find((item) => String(item.invoiceId) === String(params.id));
     if (!row) return mockErrors.notFound();
     return HttpResponse.json({
@@ -886,7 +1020,27 @@ export const opsBillingHandlers: RequestHandler[] = [
         "SELF_APPROVAL_FORBIDDEN",
         "검토 승인한 운영자는 실행할 수 없습니다.",
       );
+    // 확인 중인 환불은 취소를 다시 보내지 않고 PG 조회로 확정한다. 모의 서버는 조회로 확정하지 못한 경우를 따라 상태를 그대로 둔다.
+    if (row.status === "VERIFYING")
+      return HttpResponse.json({
+        refundId: row.refundId,
+        status: row.status,
+        failureReason: null,
+      });
     if (row.status !== "APPROVED") return invalidTransition();
+    // 같은 청구서에 결과를 모르는 취소가 남아 있으면 새 취소를 보내지 않는다.
+    const unsettled = state.refunds.some(
+      (item) =>
+        item.invoiceId === row.invoiceId &&
+        item.refundId !== row.refundId &&
+        UNSETTLED_REFUND_STATUSES.includes(item.status),
+    );
+    if (unsettled)
+      return errorResponse(
+        409,
+        "REFUND_VERIFICATION_PENDING",
+        "같은 청구서에 PG 취소 결과를 확인하지 못한 환불이 있어 새 PG 취소를 실행할 수 없음",
+      );
     row.status = "COMPLETED";
     row.pgRefundId = "ef56********";
     row.resolvedAt = new Date().toISOString();
@@ -944,7 +1098,7 @@ export const opsBillingHandlers: RequestHandler[] = [
         "SELF_APPROVAL_FORBIDDEN",
         "검토 승인한 운영자는 수동 완료할 수 없습니다.",
       );
-    if (row.status !== "FAILED") return invalidTransition();
+    if (row.status !== "FAILED" && row.status !== "VERIFYING") return invalidTransition();
     row.status = "COMPLETED";
     row.failureReason = null;
     row.pgRefundId = `MANU${"*".repeat(Math.max(reference.length - 4, 0))}`.slice(0, 15);

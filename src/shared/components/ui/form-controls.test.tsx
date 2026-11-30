@@ -122,6 +122,36 @@ describe("TextField", () => {
     expect(onAction).toHaveBeenCalled();
   });
 
+  it("compact 크기는 SelectField 기본 규격과 같은 42px 높이를 쓰고 기본은 58px을 유지한다", () => {
+    render(
+      <>
+        <TextField label="기본" value="" onValueChange={() => {}} />
+        <TextField label="작게" size="compact" value="" onValueChange={() => {}} />
+        <SelectField label="선택" value="" options={[]} onValueChange={() => {}} />
+      </>,
+    );
+    const compact = screen.getByLabelText("작게").parentElement as HTMLElement;
+    const select = screen.getByLabelText("선택");
+    expect(compact.className).toContain("h-[42px]");
+    expect(compact.className).toContain("rounded-small");
+    expect(compact.className).toContain("border-control");
+    expect(select.className).toContain("h-[42px]");
+    expect(screen.getByLabelText("기본").parentElement?.className).toContain("h-[58px]");
+  });
+
+  it("labelSize caption은 라벨을 14/20으로 낮추고 기본 라벨은 16을 유지한다", () => {
+    render(
+      <>
+        <TextField label="기본 라벨" value="" onValueChange={() => {}} />
+        <TextField label="작은 라벨" labelSize="caption" value="" onValueChange={() => {}} />
+      </>,
+    );
+    const small = screen.getByText("작은 라벨");
+    expect(small.className).toContain("text-caption");
+    expect(small.className).not.toContain("text-body");
+    expect(screen.getByText("기본 라벨").className).toContain("text-body");
+  });
+
   it("최대 글자 수는 입력 제한에만 사용하고 화면에 표시하지 않는다", () => {
     render(<TextField label="제목" value="가나" maxLength={100} onValueChange={() => {}} />);
     expect(screen.queryByText("2/100")).toBeNull();

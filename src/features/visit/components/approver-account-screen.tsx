@@ -367,7 +367,7 @@ export function ApproverAccountScreen() {
       <ApproverPrivacyNotice retentionDays={query.data.privacyNotice.retentionDays} />
       <Modal
         isOpen={unlinkTarget !== undefined}
-        title="연결을 해제할까요"
+        title="연결을 해제하시겠습니까"
         onClose={() => setUnlinkTarget(undefined)}
         footer={
           <>

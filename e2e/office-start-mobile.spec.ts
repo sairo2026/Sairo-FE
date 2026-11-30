@@ -22,7 +22,7 @@ test("사무소 시작 선택과 다음 동작은 좁은 화면에서도 보인�
   await next.click();
   await expect(page).toHaveURL(/\/office\/join$/);
 
-  if (testInfo.project.name === "mobile") {
+  if (testInfo.project.use.isMobile) {
     await page.setViewportSize({ width: 640, height: 740 });
     await page.goto("/office/start");
     await settle(page);
