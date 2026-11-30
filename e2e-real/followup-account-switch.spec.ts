@@ -7,7 +7,14 @@ import { PASSWORD } from "./support/flows";
 import { ensureWorld, loginAs, updateWorld, type JourneyWorld } from "./support/journey-world";
 import { addMember } from "./support/office-setup";
 import { dbConfigured, sqlRows } from "./support/tenancy-db";
-import { outDir, shot, writeResult } from "./support/followup";
+import {
+  createCustomer,
+  createProperty,
+  outDir,
+  phoneOf,
+  shot,
+  writeResult,
+} from "./support/followup";
 
 /**
  * 2nd real-stack item 2: same browser profile, office A owner works → logs out → office B agent logs
@@ -159,6 +166,23 @@ test.beforeAll(async ({ browser, request }) => {
     await added.close();
     await owner.context.close();
     world = updateWorld({ bAgent: added.member } as Partial<JourneyWorld>) as typeof world;
+  }
+  // Office A needs its own property and customer, or the screens carry no A data to leak.
+  const hasData = sqlRows<{ n: number }>(
+    `select (select count(*) from property where office_id = ${world.a.officeId}) + (select count(*) from customer where office_id = ${world.a.officeId}) n`,
+  )[0];
+  if (!hasData || Number(hasData.n) < 2) {
+    const owner = await loginAs(browser, world.a.owner.email);
+    const suffix = Date.now().toString(36).slice(-4);
+    await createProperty(owner.page, `전환A매물${suffix}`, world.a.owner.name);
+    await createCustomer(
+      owner.page,
+      `전환A고객${suffix}`,
+      `switch-a-${suffix}@example.com`,
+      world.a.owner.name,
+      phoneOf("71"),
+    );
+    await owner.context.close();
   }
   markers = aMarkers(world.a.officeId);
 });
@@ -340,7 +364,18 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
   const back = result.backButton as { url: string; markers: string[] }[];
   const newWindow = result.newWindowDirectAUrl as { markers: string[] };
   const newWindowCustomer = result.newWindowDirectACustomer as { markers: string[] };
+  const aSeen = result.aSeen as Record<string, string[]>;
+  const kindsSeen = new Set(
+    Object.values(aSeen)
+      .flat()
+      .map((m) => m.split(":")[0]),
+  );
   const checks: Record<string, string[]> = {
+    "baseline: account A screens showed its office, property and customer markers": [
+      "office",
+      "property",
+      "customer",
+    ].filter((kind) => !kindsSeen.has(kind)),
     "baseline: tab 2 showed account A before logout":
       twoTabs.tab2Before.length > 0 ? [] : ["no A marker on tab 2 before logout"],
     "other tab: logout reached tab 2 without interaction": twoTabs.logoutPropagated
