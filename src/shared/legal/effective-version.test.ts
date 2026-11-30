@@ -18,8 +18,8 @@ describe("공개 약관의 한국시간 시행일", () => {
     "%s는 공고 중인 다음 버전을 명시적으로 열 수 있고 자정에 전환된다",
     (slug) => {
       const document = doc(slug);
-      expect(effectiveLegalVersion(document, Date.parse("2026-12-06T14:59:59.999Z"))).toBe("1.0");
-      expect(effectiveLegalVersion(document, Date.parse("2026-12-06T15:00:00.000Z"))).toBe("1.1");
+      expect(effectiveLegalVersion(document, Date.parse("2026-11-30T14:59:59.999Z"))).toBe("1.0");
+      expect(effectiveLegalVersion(document, Date.parse("2026-11-30T15:00:00.000Z"))).toBe("1.1");
       expect(publishedLegalVersionPath(document.slug, "1.1")).toBe(`/legal/${slug}?version=1.1`);
     },
   );
