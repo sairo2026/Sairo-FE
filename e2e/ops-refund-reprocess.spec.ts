@@ -84,7 +84,7 @@ test.describe("실패한 환불 재처리 (모의 API)", () => {
     await page.getByRole("dialog").getByRole("button", { name: "환불 실행" }).click();
     await passStepUp(page);
     await expect(
-      page.getByText(/같은 청구서에 PG 취소 결과를 확인 중인 환불이 있어/),
+      page.getByText(/같은 청구서에 처리 중이거나 PG 취소 결과를 확인 중인 환불이 있어/),
     ).toBeVisible();
     await expect(page.getByText("환불을 완료했습니다.")).toHaveCount(0);
   });
