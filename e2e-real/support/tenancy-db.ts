@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 /**
- * Read-only access to the isolated E2E database and Redis containers.
+ * Access to the isolated E2E database and Redis containers (read-only except sqlExec).
  * Only used when E2E_DB_CONTAINER/E2E_DB_NAME (and E2E_REDIS_CONTAINER/E2E_REDIS_DB) point at a
  * local throwaway stack; the tenancy matrix is skipped otherwise.
  */
@@ -45,6 +45,34 @@ export function sqlRows<T = Record<string, unknown>>(sql: string): T[] {
     { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   );
   return JSON.parse(out.trim() || "[]") as T[];
+}
+
+/**
+ * One write statement on the throwaway database. Only the tenancy seed uses it, for a row that the
+ * API can create only after real time has passed (an approver's review of a finished visit).
+ */
+export function sqlExec(sql: string): string {
+  if (!dbConfigured()) throw new Error("E2E_DB_CONTAINER and E2E_DB_NAME are required");
+  cachedUser ||= pgUser();
+  return execFileSync(
+    "docker",
+    [
+      "exec",
+      "-i",
+      DB_CONTAINER,
+      "psql",
+      "-U",
+      cachedUser,
+      "-d",
+      DB_NAME,
+      "-tA",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      sql,
+    ],
+    { encoding: "utf-8" },
+  ).trim();
 }
 
 export function sqlValue(sql: string): string | null {
