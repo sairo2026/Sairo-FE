@@ -113,6 +113,39 @@ describe("환불 상세 표시", () => {
     expect(screen.queryByText("더 처리할 수 있는 작업이 없습니다.")).toBeNull();
   });
 
+  it("내가 승인한 정책 외 보상이 확인 중이면 결과 확인이 꺼지고 이유를 안내한다", async () => {
+    server.use(
+      http.get("/api/ops/refund-requests/3", () =>
+        HttpResponse.json({
+          ...REVIEWING_SERVICE_FAILURE,
+          refundId: 3,
+          reasonCode: "POLICY_COMPENSATION",
+          reasonEventType: "POLICY_COMPENSATION",
+          reasonEventId: "case-3",
+          status: "VERIFYING",
+          refundAmount: 5000,
+          reviewedByOperatorId: 1,
+          reviewedByOperatorName: "운영 김사이",
+          reviewedAt: "2026-11-02T09:00:00+09:00",
+          pgRefundId: "cd34********",
+        }),
+      ),
+    );
+    renderDetail(3);
+    expect(await screen.findByText(/PG 취소 결과를 확인하는 중입니다/)).toBeTruthy();
+    expect(isBlocked(screen.getByRole("button", { name: "결과 확인" }))).toBe(true);
+    expect(
+      screen.getByText(/정책 외 보상은 검토 승인한 운영자가 결과를 확인할 수 없습니다/),
+    ).toBeTruthy();
+  });
+
+  it("다른 운영자가 승인한 확인 중 환불에는 결과 확인을 막는 안내가 없다", async () => {
+    renderDetail(8);
+    expect(await screen.findByText(/PG 취소 결과를 확인하는 중입니다/)).toBeTruthy();
+    expect(isBlocked(screen.getByRole("button", { name: "결과 확인" }))).toBe(false);
+    expect(screen.queryByText(/결과를 확인할 수 없습니다/)).toBeNull();
+  });
+
   it("확인 중인 환불의 결과 확인은 실행 요청으로 PG 결과를 받아 완료를 알린다", async () => {
     const user = userEvent.setup();
     markMockStepUp();

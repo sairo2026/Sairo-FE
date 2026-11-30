@@ -315,6 +315,12 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
                 PG 취소 결과를 확인하는 중입니다. 결과는 자동으로 확인되며, 바로 확인하려면 결과
                 확인을 눌러 주세요. 취소 요청을 다시 보내지는 않습니다.
               </p>
+              {isSelfExecution ? (
+                <p role="note" className="text-caption text-danger">
+                  정책 외 보상은 검토 승인한 운영자가 결과를 확인할 수 없습니다. 다른 결제담당이
+                  확인해 주세요.
+                </p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button disabled={isSelfExecution} onClick={() => setDialog("verify")}>
                   결과 확인
