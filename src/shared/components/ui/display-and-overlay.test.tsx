@@ -31,6 +31,15 @@ describe("Badge 계열", () => {
     ["재조율 필요", "warning"],
     ["재검증 실패", "danger"],
     ["취소", "neutral"],
+    ["유료 정상", "success"],
+    ["확인 완료", "success"],
+    ["수락", "success"],
+    ["성공", "success"],
+    ["승인", "success"],
+    ["거절", "danger"],
+    ["승인 무효", "danger"],
+    ["검증 대기", "progress"],
+    ["대표 검수", "progress"],
   ])("%s 상태는 %s 의미 그룹 색을 쓴다", (label, group) => {
     render(<Badge tone="red">{label}</Badge>);
     const badge = screen.getByText(label);
