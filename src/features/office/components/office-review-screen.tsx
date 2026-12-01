@@ -120,7 +120,9 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
         <div className="flex flex-col gap-3 text-left">
           <MutedNote>{REVIEW_SUMMARY}</MutedNote>
           <details className="text-caption text-ink-2">
-            <summary className="cursor-pointer font-semibold text-ink">자세히 보기</summary>
+            <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              심사 안내 자세히 보기
+            </summary>
             <div className="mt-2 flex flex-col gap-2">
               <p>{REVIEW_DETAIL}</p>
               <p>{REREVIEW_NOTE}</p>
