@@ -153,6 +153,45 @@ describe("카드 등록", () => {
     expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
   });
 
+  it.each(["USER_CANCEL", "PAY_PROCESS_CANCELED"])(
+    "등록창에서 사용자가 취소(%s)하면 장애 안내 없이 취소 안내를 보여준다",
+    async (code) => {
+      const launcher = fakeLauncher({
+        requestBillingAuth: vi.fn().mockRejectedValue({ code, message: "사용자가 취소했습니다." }),
+      });
+      const user = userEvent.setup();
+      renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+        ).toBeNull(),
+      );
+      await user.click(screen.getByRole("button", { name: "카드 등록" }));
+      expect(await screen.findByText(/카드 등록이 완료되지 않았습니다/)).not.toBeNull();
+      expect(screen.queryByText(/카드 등록 준비 중 문제가 생겼습니다/)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("등록창이 사용자 취소가 아닌 오류로 거절되면 기존처럼 문제 안내를 보여준다", async () => {
+    const launcher = fakeLauncher({
+      requestBillingAuth: vi.fn().mockRejectedValue({ code: "INVALID_CARD_NUMBER" }),
+    });
+    const user = userEvent.setup();
+    renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    await user.click(screen.getByRole("button", { name: "카드 등록" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "카드 등록 준비 중 문제가 생겼습니다",
+    );
+  });
+
   it("적용할 가격 버전이 없어도 카드 등록 안내를 확인할 수 있다", async () => {
     server.use(
       http.get("/api/subscriptions/current", () =>
