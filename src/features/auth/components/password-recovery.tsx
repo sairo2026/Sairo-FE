@@ -175,7 +175,7 @@ export function PasswordResetForm({ token }: { token: string | null }) {
         return;
       }
       setFormError(
-        describeAuthError(error, "비밀번호를 바꾸지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
+        describeAuthError(error, "비밀번호를 변경하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
       );
     } finally {
       setIsBusy(false);

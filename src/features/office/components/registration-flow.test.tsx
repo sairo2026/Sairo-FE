@@ -438,6 +438,24 @@ describe("심사 상태", () => {
     expect(await screen.findByText(/^서류를 확인하고 있습니다\./)).not.toBeNull();
   });
 
+  it("심사 진행 중 설명은 첫 문장만 두고 나머지는 자세히 보기에 접는다", async () => {
+    setMockOfficeState({
+      registration: {
+        registrationId: 31,
+        status: "PENDING_REVIEW",
+        currentRevisionNo: 1,
+        entityType: "INDIVIDUAL",
+      },
+    });
+    renderOffice(<OfficeReviewScreen />);
+    const summary = await screen.findByText("서류를 확인하고 있습니다.");
+    expect(summary.closest("details")).toBeNull();
+    const more = screen.getByText("심사 안내 자세히 보기").closest("details");
+    expect(more).not.toBeNull();
+    expect(more?.textContent).toContain("접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다");
+    expect(more?.textContent).toContain("재심사하거나 인증이 회수될 수 있습니다");
+  });
+
   it("작성 중이면 증빙 이어가기와 철회를 보여준다", async () => {
     setMockOfficeState({
       registration: {
