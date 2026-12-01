@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import type { OfficeRegistrationStatusResponse } from "@/lib/api/contracts/office.schema";
@@ -20,10 +20,12 @@ import {
   FlowFrame,
   MutedNote,
   StatusBadge,
-  TextLink,
 } from "@/shared/components/feedback/page-parts";
 
 const REVIEW_TARGET_NOTE = REVIEW_STATUS_COPY.pending;
+/** 설명은 첫 문장만 두고 나머지는 자세히 보기로 접는다(규칙 1.1). */
+const [REVIEW_SUMMARY, ...REVIEW_DETAIL_PARTS] = REVIEW_TARGET_NOTE.split(/(?<=\.)\s+/);
+const REVIEW_DETAIL = REVIEW_DETAIL_PARTS.join(" ");
 const REREVIEW_NOTE =
   "인증 완료 뒤에도 핵심 정보가 바뀌거나 허위 확인이 드러나면 재심사하거나 인증이 회수될 수 있습니다.";
 
@@ -116,8 +118,14 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
     return (
       <div className="flex flex-col items-start gap-8">
         <div className="flex flex-col gap-3 text-left">
-          <MutedNote>{REVIEW_TARGET_NOTE}</MutedNote>
-          <MutedNote>{REREVIEW_NOTE}</MutedNote>
+          <MutedNote>{REVIEW_SUMMARY}</MutedNote>
+          <details className="text-caption text-ink-2">
+            <summary className="cursor-pointer font-semibold text-ink">자세히 보기</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              <p>{REVIEW_DETAIL}</p>
+              <p>{REREVIEW_NOTE}</p>
+            </div>
+          </details>
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
           <Button variant="ghost" size="sm" onClick={() => setConfirmingCancel(true)}>
@@ -204,7 +212,11 @@ export function OfficeReviewScreen() {
           registration === null ? (
             <div className="flex flex-col gap-4">
               <p className="text-body text-ink-2">진행 중인 사무소 인증 신청이 없습니다.</p>
-              <TextLink href="/office/start">사무소 생성/참여 선택으로 이동</TextLink>
+              <div>
+                <ButtonLink href="/office/start" variant="outlined">
+                  사무소 생성/참여 선택으로 이동
+                </ButtonLink>
+              </div>
             </div>
           ) : (
             <StatusBody registration={registration} />

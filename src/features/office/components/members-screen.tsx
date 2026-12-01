@@ -54,7 +54,7 @@ export function QuotaBanner() {
       role={quota.exceeded ? "alert" : "status"}
       className={
         quota.exceeded
-          ? "rounded-control bg-tag-red px-4 py-3 text-caption text-tag-red-ink"
+          ? "rounded-control border border-status-error bg-status-danger-bg px-5 py-4 text-caption text-status-danger-text"
           : "rounded-control bg-primary-soft px-4 py-3 text-caption text-ink-2"
       }
     >

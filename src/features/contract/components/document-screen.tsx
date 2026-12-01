@@ -270,13 +270,10 @@ function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
       {isDraft ? (
         <FormNotice>초안 계약에는 서류를 올릴 수 없습니다. 체결 뒤 올려 주세요.</FormNotice>
       ) : missing.length > 0 ? (
-        <p
-          role="alert"
-          className="rounded-control bg-tag-red px-4 py-3 text-caption text-tag-red-ink"
-        >
+        <FormAlert>
           아직 첨부되지 않은 서류:{" "}
           {missing.map((type) => labelOf(DOCUMENT_TYPE_LABEL, type)).join(", ")}
-        </p>
+        </FormAlert>
       ) : null}
       <div>
         <Button
