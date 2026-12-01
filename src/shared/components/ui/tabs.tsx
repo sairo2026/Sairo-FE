@@ -37,11 +37,7 @@ export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) 
   const active = items.find((item) => item.key === activeKey);
   return (
     <div>
-      <div
-        role="tablist"
-        aria-label={label}
-        className={TAB_ROW_CLASS}
-      >
+      <div role="tablist" aria-label={label} className={TAB_ROW_CLASS}>
         {items.map((item) => {
           const isActive = item.key === activeKey;
           return (
