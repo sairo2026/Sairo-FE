@@ -533,7 +533,7 @@ function InquiryBody({ detail, refetch }: { detail: InquiryDetail; refetch: () =
       <Card title="답변과 내부 메모 이력">
         <p className="mb-3 text-caption text-ink-2">
           공개 답변 {publicAnswers.length}건은 고객에게 보입니다. 이전 공개 답변은 수정하거나
-          삭제하지 않고 이력으로 보존합니다. 노란 점선 상자는 내부 메모이며 고객에게 보이지
+          삭제하지 않고 이력으로 보존합니다. 연보라 점선 상자는 내부 메모이며 고객에게 보이지
           않습니다.
         </p>
         <NoticeLine notice={downloadNotice} />
