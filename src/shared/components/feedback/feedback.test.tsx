@@ -139,6 +139,13 @@ describe("빈 상태와 로딩", () => {
     expect(screen.getByRole("button", { name: "등록" })).not.toBeNull();
   });
 
+  it("빈 상태의 주 문구는 Heading/H4 스타일(text-h4, Medium)을 쓴다", () => {
+    render(<EmptyState title="진행 중인 요청이 없습니다." />);
+    const title = screen.getByText("진행 중인 요청이 없습니다.");
+    expect(title.className).toContain("text-h4");
+    expect(title.className).toContain("font-medium");
+  });
+
   it("스켈레톤은 진행 중임을 한 번만 알린다", () => {
     render(
       <>
