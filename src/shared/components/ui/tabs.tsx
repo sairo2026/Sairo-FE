@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
+import { TAB_ROW_CLASS } from "./link-tabs";
 
 export type TabItem = { key: string; label: string; panel: ReactNode; isDisabled?: boolean };
 
@@ -39,7 +40,7 @@ export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) 
       <div
         role="tablist"
         aria-label={label}
-        className="flex gap-6 overflow-x-auto border-b border-line"
+        className={TAB_ROW_CLASS}
       >
         {items.map((item) => {
           const isActive = item.key === activeKey;
@@ -59,7 +60,7 @@ export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) 
               onClick={() => onActiveKeyChange(item.key)}
               onKeyDown={(event) => handleKeyDown(event, item.key)}
               className={cn(
-                "-mb-px min-w-0 break-keep border-b-2 pb-3 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
+                "min-w-0 break-keep border-b-2 pb-3 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
                 isActive
                   ? "border-primary text-primary"
                   : "border-transparent text-ink transition-colors hover:border-primary-line hover:bg-primary-soft hover:text-primary active:bg-primary-line",
