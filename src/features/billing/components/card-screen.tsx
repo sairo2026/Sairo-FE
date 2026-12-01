@@ -81,6 +81,11 @@ function CardView({
     },
     onError: (caught) => {
       setInfo(undefined);
+      if (isUserCancel(caught)) {
+        setError(undefined);
+        setInfo(COPY.regCanceled);
+        return;
+      }
       if (caught instanceof PaymentWidgetUnavailableError) {
         setError(COPY.regPreparing);
         return;
@@ -191,6 +196,14 @@ function CardView({
       />
     </div>
   );
+}
+
+const TOSS_CANCEL_CODES = ["USER_CANCEL", "PAY_PROCESS_CANCELED"];
+
+/** 결제대행사 SDK는 사용자가 등록창을 닫거나 취소하면 오류 객체로 거절한다. 장애가 아니라 사용자의 선택이다. */
+function isUserCancel(caught: unknown): boolean {
+  if (typeof caught !== "object" || caught === null || !("code" in caught)) return false;
+  return TOSS_CANCEL_CODES.includes(String(caught.code));
 }
 
 export function CardScreen({

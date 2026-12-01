@@ -37,7 +37,7 @@ export function ScheduleBlockedCandidates({
       {rows.map(({ candidate, reason }) => (
         <li
           key={candidate.candidatePropertyId}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-tag-yellow px-4 py-3 text-caption text-tag-yellow-ink"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-primary-soft px-4 py-3 text-caption text-ink"
         >
           <span className="flex flex-col gap-1">
             <span className="font-semibold">{candidate.propertyName}</span>
