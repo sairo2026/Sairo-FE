@@ -613,7 +613,7 @@ function SchedulePanel({
                 {conflicts.data.conflicts.map((item) => (
                   <li
                     key={`${item.candidatePropertyId}-${item.conflictingScheduleItemId}`}
-                    className="rounded-control bg-tag-yellow px-4 py-2 text-caption text-tag-yellow-ink"
+                    className="rounded-control bg-primary-soft px-4 py-2 text-caption text-ink"
                   >
                     {nameOf(item.candidatePropertyId)} ·{" "}
                     {labelOf(CONFLICT_TYPE_LABEL, item.conflictType)} ·{" "}

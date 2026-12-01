@@ -206,7 +206,7 @@ export function ConditionForm({
           <p
             key={date}
             role="status"
-            className="rounded-control bg-tag-yellow px-4 py-3 text-caption text-tag-yellow-ink"
+            className="rounded-control bg-primary-soft px-4 py-3 text-caption text-ink"
           >
             {date}에는 제외할 시간대만 있고 가능한 시간대가 없어 그날 전체가 방문 불가로 처리됩니다.
             일부 시간만 막으려면 같은 날짜에 이 날짜만 가능한 시간을 함께 입력해 주세요.

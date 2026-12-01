@@ -111,7 +111,7 @@ function MessageCard({
         data-visibility={message.visibility}
         className={
           isInternal
-            ? "rounded-card-flat border border-dashed border-tag-amber-ink bg-tag-amber px-5 py-4 text-tag-amber-ink"
+            ? "rounded-card-flat border border-dashed border-primary bg-primary-soft px-5 py-4 text-ink"
             : "rounded-card-flat border border-primary-line bg-white px-5 py-4 text-ink"
         }
       >
@@ -253,7 +253,7 @@ function NoteForm({
   return (
     <form
       aria-label="내부 메모 작성"
-      className="flex flex-col gap-3 rounded-card-flat border border-dashed border-tag-amber-ink bg-tag-amber p-5 text-tag-amber-ink"
+      className="flex flex-col gap-3 rounded-card-flat border border-dashed border-primary bg-primary-soft p-5 text-ink"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -533,7 +533,7 @@ function InquiryBody({ detail, refetch }: { detail: InquiryDetail; refetch: () =
       <Card title="답변과 내부 메모 이력">
         <p className="mb-3 text-caption text-ink-2">
           공개 답변 {publicAnswers.length}건은 고객에게 보입니다. 이전 공개 답변은 수정하거나
-          삭제하지 않고 이력으로 보존합니다. 노란 점선 상자는 내부 메모이며 고객에게 보이지
+          삭제하지 않고 이력으로 보존합니다. 연보라 점선 상자는 내부 메모이며 고객에게 보이지
           않습니다.
         </p>
         <NoticeLine notice={downloadNotice} />

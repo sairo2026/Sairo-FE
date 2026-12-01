@@ -76,7 +76,7 @@ function LastOwnerRestriction() {
   return (
     <section
       role="alert"
-      className="flex flex-col gap-3 rounded-control bg-tag-amber px-4 py-4 text-tag-amber-ink"
+      className="flex flex-col gap-3 rounded-control bg-primary-soft px-4 py-4 text-ink"
     >
       <p className="text-body">{WITHDRAWAL_COPY.lastOwner.body}</p>
       <div className="flex flex-wrap gap-4 text-body font-semibold">
