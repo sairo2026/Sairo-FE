@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { OfficeDetailScreen } from "@/features/ops/offices/components/office-detail-screen";
 
-export const metadata: Metadata = { title: "고객사 상세 | 사이로" };
+export const metadata: Metadata = { title: "고객사 상세 | 사이로 운영" };
 
 export default async function OpsOfficeDetailPage({
   params,

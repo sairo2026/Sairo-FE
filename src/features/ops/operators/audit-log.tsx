@@ -34,15 +34,16 @@ const EMPTY: Filters = {
   to: "",
 };
 
-const ACTION_OPTIONS = [
-  { value: "", label: "전체" },
-  ...Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label })),
-];
+/** 필터 목록은 한글 이름 가나다 순으로 보인다. 값은 서버가 받는 코드 그대로다. */
+function byKoreanLabel(labels: Record<string, string>) {
+  return Object.entries(labels)
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, "ko"));
+}
 
-const TARGET_OPTIONS = [
-  { value: "", label: "전체" },
-  ...Object.entries(AUDIT_TARGET_LABELS).map(([value, label]) => ({ value, label })),
-];
+const ACTION_OPTIONS = [{ value: "", label: "전체" }, ...byKoreanLabel(AUDIT_ACTION_LABELS)];
+
+const TARGET_OPTIONS = [{ value: "", label: "전체" }, ...byKoreanLabel(AUDIT_TARGET_LABELS)];
 
 function AuditTable() {
   const [draft, setDraft] = useState<Filters>(EMPTY);

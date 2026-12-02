@@ -21,8 +21,10 @@ export function OpsScreen({
 }) {
   return (
     <OpsRoleGate roles={roles}>
-      <PageHeader title={title} description={description} actions={actions} />
-      <div className="flex flex-col gap-6">{children}</div>
+      <div className="flex flex-col gap-6">
+        <PageHeader title={title} description={description} actions={actions} />
+        <div className="flex flex-col gap-6">{children}</div>
+      </div>
     </OpsRoleGate>
   );
 }
