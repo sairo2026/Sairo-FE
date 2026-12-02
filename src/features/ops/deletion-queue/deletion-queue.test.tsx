@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockPrivacy } from "@/mocks/handlers/ops-privacy";
-import { markMockStepUp, resetMockOpsSession } from "@/mocks/handlers/ops-session";
+import { markMockStepUp, resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
@@ -39,8 +39,8 @@ function renderQueue(roles: OpsRole[] = ["PRIVACY"]) {
   return renderOpsScreen(<DeletionQueueScreen />, roles);
 }
 
-async function openDetail(queueId: number, anchor = "파기 건 정보") {
-  renderOpsScreen(<DeletionDetailScreen queueId={queueId} />, ["PRIVACY"]);
+async function openDetail(queueId: number, anchor = "파기 건 정보", operatorId = 1) {
+  renderOpsScreen(<DeletionDetailScreen queueId={queueId} />, ["PRIVACY"], operatorId);
   await screen.findByText(anchor);
   return userEvent.setup();
 }
@@ -488,16 +488,28 @@ describe("보존 예외", () => {
     expect(await screen.findByText(/실행자와 다른 운영자가 처리해 주세요/)).toBeTruthy();
   });
 
-  it("다른 승인자로 등록하면 제외 건수가 늘어난다", async () => {
+  it("요청과 지정 운영자의 재인증 승인 후에만 보존 예외를 확정한다", async () => {
     const user = await openDetail(701);
-    await loadPreview(user);
-    expect(screen.getByText("3건")).toBeTruthy();
     await user.type(screen.getByLabelText("보존 근거"), "분쟁 보류");
     await user.type(screen.getByLabelText("승인자 운영자 번호"), "9");
     fillDates(futureInput);
     await user.click(screen.getByRole("button", { name: "보존 예외 등록" }));
-    expect(await screen.findByText(/보존 예외를 등록했습니다/)).toBeTruthy();
-    expect(await screen.findByText("4건")).toBeTruthy();
+    expect(await screen.findByText(/보존 예외를 요청했습니다/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "보존 예외 승인 대기" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "보존 예외 승인" })).toBeNull();
+
+    cleanup();
+    setMockOperator({ operatorId: 9, name: "시험 승인자", roles: ["PRIVACY"] });
+    const approver = await openDetail(701, "파기 건 정보", 9);
+    await approver.click(screen.getByRole("button", { name: "보존 예외 승인" }));
+    await approver.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/보존 예외를 승인했습니다/)).toBeNull();
+
+    markMockStepUp();
+    await approver.click(await screen.findByRole("button", { name: "보존 예외 승인" }));
+    await approver.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText(/보존 예외를 승인했습니다/)).toBeTruthy();
   });
 
   it("실행을 시작한 건에는 보존 예외 영역이 없다", async () => {

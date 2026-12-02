@@ -64,6 +64,15 @@ export function useDeletionActions(queueId: number) {
         }),
       onSuccess: refresh,
     }),
+    approveHold: useMutation({
+      mutationFn: (requestVersion: number) =>
+        apiFetch(path("exclude/approve"), {
+          method: "POST",
+          body: { requestVersion },
+          schema: DeletionQueueExcludeResponseSchema,
+        }),
+      onSettled: refresh,
+    }),
     cancel: useMutation({
       mutationFn: (reason: string) =>
         apiFetch(path("cancel"), {

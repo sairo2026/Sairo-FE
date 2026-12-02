@@ -17,11 +17,18 @@ export const STORE_RESULT: OpsStatusMap = {
 };
 
 export type DeletionPhase =
-  "CANCELLED" | "PENDING" | "AWAITING_VERIFICATION" | "COMPLETED" | "FAILED" | "EXCLUDED";
+  | "CANCELLED"
+  | "PENDING"
+  | "PENDING_APPROVAL"
+  | "AWAITING_VERIFICATION"
+  | "COMPLETED"
+  | "FAILED"
+  | "EXCLUDED";
 
 export const DELETION_PHASE: OpsStatusMap = {
   CANCELLED: { label: "취소됨", tone: "gray" },
   PENDING: { label: "실행 대기", tone: "blue" },
+  PENDING_APPROVAL: { label: "보존 예외 승인 대기", tone: "amber" },
   AWAITING_VERIFICATION: { label: "검증 대기", tone: "amber" },
   COMPLETED: { label: "완료", tone: "green" },
   FAILED: { label: "검증 실패", tone: "red" },
@@ -66,7 +73,11 @@ export function targetTypeLabel(value: string): string {
  */
 export function phaseOf(item: DeletionItem): DeletionPhase {
   if (item.cancelledAt) return "CANCELLED";
-  if (item.executedAt === null) return item.result === "EXCLUDED" ? "EXCLUDED" : "PENDING";
+  if (item.executedAt === null) {
+    if (item.result === "EXCLUDED") return "EXCLUDED";
+    const expiry = item.holdExpiresAt ? Date.parse(item.holdExpiresAt) : 0;
+    return item.holdRequestVersion && expiry > Date.now() ? "PENDING_APPROVAL" : "PENDING";
+  }
   if (item.result === "FAILED") return "FAILED";
   if (item.result === "EXCLUDED") return "EXCLUDED";
   if (item.result === null || item.verifiedAt === null) return "AWAITING_VERIFICATION";

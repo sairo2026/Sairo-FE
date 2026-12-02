@@ -36,6 +36,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   COMPANY_SERVICE_INFO_CREATED: "회사 정보 등록",
   DELETION_QUEUE_CANCELLED: "파기 대상 취소",
   DELETION_QUEUE_EXCLUDED: "파기 대상 제외",
+  DELETION_QUEUE_HOLD_REQUESTED: "보존 예외 요청",
   DELETION_QUEUE_EXECUTED: "파기 실행",
   DELETION_QUEUE_PREVIEWED: "파기 미리보기",
   DELETION_QUEUE_VERIFIED: "파기 검증",

@@ -284,6 +284,9 @@ type MockDeletion = {
   retryCount: number;
   exclusionReason: string | null;
   holdApprovedByOperatorId: number | null;
+  holdRequestedByOperatorId?: number;
+  holdRequestedApproverId?: number;
+  holdRequestVersion?: number;
   holdExpiresAt: string | null;
   exclusionReviewedAt: string | null;
   verifiedByOperatorId: number | null;
@@ -715,18 +718,59 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     if (approver === selfId()) {
       return errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "승인자는 실행자와 달라야 합니다.");
     }
-    if (row.executedAt !== null || row.cancelledAt !== null) return invalid();
-    state.excluded.add(row.queueId);
+    if (
+      row.executedAt !== null ||
+      row.cancelledAt !== null ||
+      row.result !== null ||
+      (row.holdRequestVersion && row.holdExpiresAt && Date.parse(row.holdExpiresAt) > Date.now())
+    )
+      return invalid();
     row.exclusionReason = reason;
     row.holdExpiresAt = String(body.holdExpiresAt);
     row.exclusionReviewedAt = String(body.exclusionReviewedAt);
-    row.holdApprovedByOperatorId = approver as number;
+    row.holdRequestedByOperatorId = selfId();
+    row.holdRequestedApproverId = Number(approver);
+    row.holdRequestVersion = (row.holdRequestVersion ?? 0) + 1;
     return HttpResponse.json({
       queueId: row.queueId,
-      result: "EXCLUDED",
+      result: "PENDING_APPROVAL",
       exclusionReason: reason,
       holdExpiresAt: body.holdExpiresAt,
       exclusionReviewedAt: body.exclusionReviewedAt,
+      holdRequestVersion: row.holdRequestVersion,
+    });
+  }),
+
+  http.post("/api/ops/deletion-queue/:id/exclude/approve", async ({ params, request }) => {
+    const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
+    if (rejected) return rejected;
+    const row = findDeletion(params.id);
+    if (!row) return mockErrors.notFound();
+    const { requestVersion } = await readBody(request);
+    if (
+      row.executedAt !== null ||
+      row.cancelledAt !== null ||
+      row.result !== null ||
+      !row.holdRequestVersion ||
+      row.holdRequestVersion !== requestVersion ||
+      !row.holdExpiresAt ||
+      Date.parse(row.holdExpiresAt) <= Date.now()
+    )
+      return invalid();
+    if (row.holdRequestedByOperatorId === selfId()) {
+      return errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "작성자는 직접 승인할 수 없습니다.");
+    }
+    if (row.holdRequestedApproverId !== selfId()) return mockErrors.forbidden();
+    state.excluded.add(row.queueId);
+    row.result = "EXCLUDED";
+    row.holdApprovedByOperatorId = selfId();
+    return HttpResponse.json({
+      queueId: row.queueId,
+      result: row.result,
+      exclusionReason: row.exclusionReason,
+      holdExpiresAt: row.holdExpiresAt,
+      exclusionReviewedAt: row.exclusionReviewedAt,
+      holdRequestVersion: row.holdRequestVersion,
     });
   }),
 
