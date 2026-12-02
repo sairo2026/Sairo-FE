@@ -69,7 +69,8 @@ describe("환불 상세 표시", () => {
     expect(await screen.findByText("사건별 환불 권리액")).toBeTruthy();
     expect(screen.getByText("기환불 누계")).toBeTruthy();
     expect(screen.getByText("처리 중 예약액")).toBeTruthy();
-    expect(screen.getByText("INVOICE")).toBeTruthy();
+    expect(screen.getByText("사건 종류").parentElement?.textContent).toContain("청구서");
+    expect(screen.queryByText("INVOICE")).toBeNull();
     expect(screen.getByText("att-77")).toBeTruthy();
     expect(screen.getByText("중복 결제")).toBeTruthy();
   });

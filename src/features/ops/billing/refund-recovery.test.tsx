@@ -63,7 +63,8 @@ async function fillResolve(user: User, dialog: HTMLElement) {
 describe("실패한 환불 상세", () => {
   it("승인 지연 사유와 실패 사유와 재처리 버튼과 고지를 보인다", async () => {
     renderDetail(10);
-    expect(await screen.findByText("승인 지연")).toBeTruthy();
+    // 사유와 사건 종류가 모두 '승인 지연'이다.
+    expect(await screen.findAllByText("승인 지연")).toHaveLength(2);
     expect(screen.getByText("실패 사유")).toBeTruthy();
     expect(screen.getByText("결제대행사가 취소를 처리하지 못했습니다.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 열기" })).toBeTruthy();
