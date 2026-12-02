@@ -302,5 +302,5 @@ async function measureOfficeIntro(browser) {
   }
   await browser.close();
   writeFileSync(join(OUT, `report-${shard}.json`), JSON.stringify(report, null, 1));
-  process.exit(0);
+  process.exitCode = report.some((row) => !row.ok) ? 1 : 0;
 })();

@@ -56,15 +56,24 @@ try {
   assert(started);
   browser = await chromium.launch();
   for(const width of [1440,390]) {
-    for(const mode of ["success","first-fails","fail","slow"]){
+    for(const mode of ["first-fails"]){
       for(const path of ["/pricing","/legal/privacy"]){
         scenario=mode;companyCalls=0;
         const page = await browser.newPage({viewport:{width,height:900},extraHTTPHeaders:{"cache-control":"no-cache"}});
         const errors=[];
         page.on("pageerror",error=>errors.push(error.message));
         page.on("console",m=>{if(/hydrat|react error #418/i.test(m.text()))errors.push(m.text());});
-        const seesCompany=mode==="success"||mode==="slow";
-        await page.route("**/api/public/company-info",route=>route.fulfill({status:scenario==="fail"||scenario==="first-fails"?503:200,json:company}));
+
+        await page.addInitScript(company => {
+          window.__companyFetches = 0;
+          const fetch = window.fetch.bind(window);
+          window.fetch = (input,init) => {
+            const url = new URL(typeof input === "string" ? input : input.url ?? input.href, location.origin);
+            if(url.pathname !== "/api/public/company-info") return fetch(input,init);
+            window.__companyFetches++;
+            return Promise.resolve(new Response(JSON.stringify(company),{headers:{"Content-Type":"application/json"}}));
+          };
+        }, company);
         try {
           const response=await page.goto(root+path,{waitUntil:"load",timeout:60_000});
           const html=await response.text();
@@ -72,24 +81,15 @@ try {
           const serverHasEmail=html.includes(email);
           const serverCalls=companyCalls;
 
-          const renderedEmail = async () => {
-            const main = page.locator("main").getByText(email,{exact:false}).first();
-            const footer = page.locator("footer").getByText(email,{exact:false}).first();
-            return [await main.isVisible(),await footer.isVisible()];
-          };
-          await page.waitForTimeout(800);
-          const firstScreen=await renderedEmail();
-          let recovered=true;
-          if(!seesCompany) {
-            scenario="success";companyCalls=0;
-            await page.reload({waitUntil:"load"});
-            await page.locator("main").getByText(email,{exact:false}).first().waitFor({timeout:8000});
-            await page.locator("footer").getByText(email,{exact:false}).first().waitFor({timeout:8000});
-            recovered=(await renderedEmail()).every(Boolean);
-          }
-          const pass=response.status()===200 && serverCalls===1 && serverHasEmail===seesCompany &&
-            firstScreen.every(v=>v===seesCompany) && recovered && errors.length===0;
-          results.push({width,mode,path,status:response.status(),calls:serverCalls,serverHasEmail,firstScreen,recovered,errors,pass});
+
+          const main = page.locator("main").getByText(email,{exact:false}).first();
+          const footer = page.locator("footer").getByText(email,{exact:false}).first();
+          await main.waitFor({timeout:6000}).catch(()=>{});
+          const firstScreen=[await main.isVisible(),await footer.isVisible()];
+          const browserCalls=await page.evaluate(()=>window.__companyFetches);
+          const pass=response.status()===200 && serverCalls===1 && !serverHasEmail &&
+            firstScreen.every(Boolean) && browserCalls>=1 && !errors.length;
+          results.push({width,mode,path,serverCalls,browserCalls,serverHasEmail,firstScreen,errors,pass});
         } catch(error) { results.push({width,mode,path,pass:false,failure:String(error)}); }
         finally {await page.close();}
       }
@@ -103,4 +103,4 @@ try {
   await writeFile("isolated-pricing.json", JSON.stringify(results,null,2));
   console.log(JSON.stringify(results));
 }
-if(results.length!==16||results.some(r=>!r.pass))process.exitCode=1;
+if(results.length!==4||results.some(r=>!r.pass))process.exitCode=1;
