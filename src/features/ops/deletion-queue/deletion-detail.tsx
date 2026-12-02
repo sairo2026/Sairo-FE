@@ -70,14 +70,23 @@ const EMPTY_EXCLUDE: ExcludeInput = {
 function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Notice) => void }) {
   const { operatorId } = useOpsSession();
   const actions = useDeletionActions(item.queueId);
-  const [input, setInput] = useState(EMPTY_EXCLUDE);
+  const isLegacyHold = item.holdApprovalStatus === "LEGACY_UNVERIFIED";
+  const [input, setInput] = useState({
+    ...EMPTY_EXCLUDE,
+    exclusionReason: isLegacyHold ? (item.exclusionReason ?? "") : "",
+  });
   const [errors, setErrors] = useState<ExcludeErrors>({});
   const [isPending, setIsPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const set = (key: keyof ExcludeInput) => (value: string) => setInput({ ...input, [key]: value });
 
   async function submit() {
-    const found = validateExclude(input, operatorId, Date.now());
+    const found = validateExclude(
+      input,
+      operatorId,
+      Date.now(),
+      isLegacyHold ? item.holdExpiresAt : null,
+    );
     setErrors(found);
     setServerError(null);
     const hold = toSeoulIso(input.holdDate, input.holdTime);
@@ -96,7 +105,9 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
         tone: "ok",
         text:
           result.result === "PENDING_APPROVAL"
-            ? "보존 예외를 요청했습니다. 지정된 운영자가 승인하면 제외됩니다."
+            ? isLegacyHold
+              ? "독립 확인을 요청했습니다. 기존 보류는 유지되며 지정된 운영자가 별도로 승인합니다."
+              : "보존 예외를 요청했습니다. 지정된 운영자가 승인하면 제외됩니다."
             : "보존 예외를 등록했습니다. 미리보기에서 제외 건수를 다시 확인해 주세요.",
       });
     } catch (error) {
@@ -107,12 +118,18 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
   }
 
   return (
-    <Card title="보존 예외">
+    <Card title={isLegacyHold ? "기존 보존 예외 독립 확인" : "보존 예외"}>
       <div className="flex flex-col gap-4">
         <p className="text-caption text-ink-2">
           법정 보존이나 분쟁 보류로 파기할 수 없는 대상은 근거와 승인자, 보류 만료 시각, 재검토
           예정일을 남겨 제외합니다. 승인자는 실행자와 달라야 하며 처리 기록은 감사 로그에 남습니다.
         </p>
+        {isLegacyHold && item.holdExpiresAt ? (
+          <p className="text-caption text-ink-2">
+            기존 보류 만료 시각은 {formatSeoulDateTime(item.holdExpiresAt)}입니다. 독립 확인을
+            요청할 때 만료 시각을 앞당길 수 없습니다.
+          </p>
+        ) : null}
         <p className="text-caption text-ink-2">
           예외 대상: {targetTypeLabel(item.targetType)} {item.targetId}
         </p>
@@ -166,7 +183,7 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
         ) : null}
         <div>
           <Button variant="outlined" isLoading={isPending} onClick={() => void submit()}>
-            보존 예외 등록
+            {isLegacyHold ? "독립 확인 요청" : "보존 예외 등록"}
           </Button>
         </div>
       </div>
@@ -372,6 +389,8 @@ function DeletionBody({ item }: { item: DeletionItem }) {
 
       <NoticeLine notice={notice} />
 
+      {phase === "LEGACY_UNVERIFIED" ? <ExcludeCard item={item} onDone={setNotice} /> : null}
+
       {isHoldPending ? (
         <Card title="보존 예외 승인 대기">
           <div className="flex flex-col gap-4">
@@ -392,7 +411,8 @@ function DeletionBody({ item }: { item: DeletionItem }) {
               ]}
             />
             <p className="text-caption text-ink-2">
-              지정된 개인정보담당 운영자가 5분 이내에 재인증하고 승인해야 파기 대상에서 제외됩니다.
+              보류 기간 동안 파기를 진행할 수 없습니다. 지정된 개인정보담당 운영자가 5분 이내에
+              재인증하고 승인하면 보존 예외가 확정됩니다.
             </p>
             <div>
               {canApproveHold && item.holdRequestVersion ? (
@@ -400,9 +420,6 @@ function DeletionBody({ item }: { item: DeletionItem }) {
                   보존 예외 승인
                 </Button>
               ) : null}
-              <Button variant="ghost" onClick={() => setDialog("cancel")}>
-                대기 건 취소
-              </Button>
             </div>
           </div>
         </Card>

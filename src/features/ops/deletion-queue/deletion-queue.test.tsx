@@ -133,6 +133,13 @@ describe("파기 상태와 입력 규칙", () => {
     expect(phaseOf(item({ cancelledAt: "2026-11-10T00:00:00+09:00" }))).toBe("CANCELLED");
   });
 
+  it("기존 보존에 독립 승인 이력이 없으면 별도 상태로 표시한다", () => {
+    expect(phaseOf(item({ result: "EXCLUDED", holdApprovalStatus: "LEGACY_UNVERIFIED" }))).toBe(
+      "LEGACY_UNVERIFIED",
+    );
+    expect(phaseOf(item({ result: "EXCLUDED", holdApprovalStatus: "APPROVED" }))).toBe("EXCLUDED");
+  });
+
   it("서울 시각 날짜와 시각을 오프셋이 붙은 문자열로 합친다", () => {
     expect(toSeoulIso("2030-01-01", "09:00")).toBe("2030-01-01T09:00:00+09:00");
     expect(toSeoulIso("", "09:00")).toBeNull();
@@ -515,6 +522,36 @@ describe("보존 예외", () => {
   it("실행을 시작한 건에는 보존 예외 영역이 없다", async () => {
     await openDetail(703);
     expect(screen.queryByRole("button", { name: "보존 예외 등록" })).toBeNull();
+  });
+
+  it("기존 보존 예외 독립 확인 요청에서 만료 시각을 앞당길 수 없다", async () => {
+    const submit = vi.fn();
+    server.use(
+      http.get("/api/ops/deletion-queue/701", () =>
+        HttpResponse.json(
+          item({
+            result: "EXCLUDED",
+            holdApprovalStatus: "LEGACY_UNVERIFIED",
+            holdExpiresAt: "2031-01-01T09:00:00+09:00",
+            exclusionReason: "기존 시험 보류 사유",
+          }),
+        ),
+      ),
+      http.post("/api/ops/deletion-queue/701/exclude", () => {
+        submit();
+        return mockErrors.server();
+      }),
+    );
+    const user = await openDetail(701);
+    expect(screen.getByText("보존 중 · 독립 승인 미확인")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "파기 실행" })).toBeNull();
+    await user.type(screen.getByLabelText("승인자 운영자 번호"), "9");
+    fillDates(futureInput);
+    await user.click(screen.getByRole("button", { name: "독립 확인 요청" }));
+    expect(
+      await screen.findByText("만료 시각은 기존 보류 만료 시각보다 앞당길 수 없습니다."),
+    ).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
   });
 });
 

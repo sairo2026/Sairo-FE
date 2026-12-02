@@ -287,6 +287,7 @@ type MockDeletion = {
   holdRequestedByOperatorId?: number;
   holdRequestedApproverId?: number;
   holdRequestVersion?: number;
+  holdApprovalStatus?: "LEGACY_UNVERIFIED" | "PENDING_APPROVAL" | "APPROVED";
   holdExpiresAt: string | null;
   exclusionReviewedAt: string | null;
   verifiedByOperatorId: number | null;
@@ -703,11 +704,14 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     const review =
       typeof body.exclusionReviewedAt === "string" ? Date.parse(body.exclusionReviewedAt) : NaN;
     const approver = body.approvedByOperatorId;
+    const isLegacyHold = row.holdApprovalStatus === "LEGACY_UNVERIFIED";
     const errors: { field: string; message: string }[] = [];
     if (reason === null)
       errors.push({ field: "exclusionReason", message: "근거를 입력해 주세요." });
     if (!Number.isFinite(hold))
       errors.push({ field: "holdExpiresAt", message: "만료 시각을 확인해 주세요." });
+    else if (isLegacyHold && row.holdExpiresAt && hold < Date.parse(row.holdExpiresAt))
+      errors.push({ field: "holdExpiresAt", message: "기존 보류 만료 시각보다 앞설 수 없습니다." });
     if (!Number.isFinite(review)) {
       errors.push({ field: "exclusionReviewedAt", message: "재검토 예정일을 확인해 주세요." });
     }
@@ -721,10 +725,13 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     if (
       row.executedAt !== null ||
       row.cancelledAt !== null ||
-      row.result !== null ||
+      (row.result !== null && !isLegacyHold) ||
       (row.holdRequestVersion && row.holdExpiresAt && Date.parse(row.holdExpiresAt) > Date.now())
     )
       return invalid();
+    row.result = null;
+    row.holdApprovedByOperatorId = null;
+    row.holdApprovalStatus = "PENDING_APPROVAL";
     row.exclusionReason = reason;
     row.holdExpiresAt = String(body.holdExpiresAt);
     row.exclusionReviewedAt = String(body.exclusionReviewedAt);
@@ -763,6 +770,7 @@ export const opsPrivacyHandlers: RequestHandler[] = [
     if (row.holdRequestedApproverId !== selfId()) return mockErrors.forbidden();
     state.excluded.add(row.queueId);
     row.result = "EXCLUDED";
+    row.holdApprovalStatus = "APPROVED";
     row.holdApprovedByOperatorId = selfId();
     return HttpResponse.json({
       queueId: row.queueId,
