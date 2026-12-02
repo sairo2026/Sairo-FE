@@ -2,11 +2,12 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockPrivacy } from "@/mocks/handlers/ops-privacy";
 import { markMockStepUp, resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
+import { setStepUpHandler } from "@/shared/api/auth-events";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { DeletionDetailScreen } from "./deletion-detail";
@@ -28,6 +29,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockOpsSession();
+  setStepUpHandler(null);
   resetMockPrivacy();
   vi.restoreAllMocks();
 });
@@ -556,6 +558,8 @@ describe("보존 예외", () => {
 });
 
 describe("파기 검증", () => {
+  beforeEach(() => markMockStepUp());
+
   async function fillResults(user: ReturnType<typeof userEvent.setup>, value = "SUCCESS") {
     for (const label of ["운영 저장소 결과", "검색 색인 결과", "파일 결과", "임시 내보내기 결과"]) {
       await user.selectOptions(screen.getByLabelText(label), value);
@@ -604,6 +608,30 @@ describe("파기 검증", () => {
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("파기 결과 검증")).toBeNull());
     expect(screen.getAllByText("완료").length).toBeGreaterThan(0);
+  });
+
+  it("재인증 취소 후 입력을 유지하고 새 재인증으로 검증을 완료한다", async () => {
+    resetMockOpsSession();
+    const reauthenticate = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(async () => {
+        markMockStepUp();
+        return true;
+      });
+    setStepUpHandler(reauthenticate);
+    const user = await openDetail(704);
+    await fillResults(user);
+    await user.type(screen.getByLabelText("검증 증빙"), "재인증 전 점검 기록");
+    await user.click(screen.getByRole("button", { name: "검증 기록" }));
+    await screen.findByRole("alert");
+    expect((screen.getByLabelText("검증 증빙") as HTMLTextAreaElement).value).toBe(
+      "재인증 전 점검 기록",
+    );
+    expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "검증 기록" }));
+    expect(await screen.findByText(/검증을 마쳤습니다/)).toBeTruthy();
+    expect(reauthenticate).toHaveBeenCalledTimes(2);
   });
 
   it("실패한 저장소가 있으면 검증해도 완료로 표시하지 않고 다시 실행할 수 있게 한다", async () => {

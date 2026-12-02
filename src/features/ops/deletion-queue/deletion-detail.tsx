@@ -240,6 +240,10 @@ function VerifyCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Not
           실행자와 다른 운영자가 저장소별 결과를 확인해 입력합니다. 모든 결과가 입력되어 검증을
           마치기 전에는 이 건을 완료로 표시하지 않습니다.
         </p>
+        <p className="text-caption text-ink-2">
+          검증 기록 중 재인증이 필요하면 운영자 확인 코드를 입력해 주세요. 재인증을 마치면 입력한
+          검증 내용을 이어서 제출합니다.
+        </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {VERIFY_FIELDS.map((field) => (
             <SelectField

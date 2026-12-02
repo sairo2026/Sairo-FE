@@ -864,7 +864,7 @@ export const opsPrivacyHandlers: RequestHandler[] = [
   }),
 
   http.post("/api/ops/deletion-queue/:id/verify", async ({ params, request }) => {
-    const rejected = requireMockOps(PRIVACY);
+    const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
     if (rejected) return rejected;
     const row = findDeletion(params.id);
     if (!row) return mockErrors.notFound();
