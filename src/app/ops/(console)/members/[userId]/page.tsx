@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MemberDetailScreen } from "@/features/ops/members/components/member-detail-screen";
 
-export const metadata: Metadata = { title: "회원 상세 | 사이로" };
+export const metadata: Metadata = { title: "회원 상세 | 사이로 운영" };
 
 export default async function OpsMemberDetailPage({
   params,
