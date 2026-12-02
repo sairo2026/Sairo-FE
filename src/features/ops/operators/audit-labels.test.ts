@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { REFUND_EVENT_TYPE_LABELS } from "../billing/billing-model";
-import { AUDIT_ACTION_LABELS, AUDIT_TARGET_LABELS } from "./operator-model";
+import {
+  AUDIT_ACTION_LABELS,
+  AUDIT_TARGET_LABELS,
+  auditActionLabel,
+  auditTargetLabel,
+} from "./operator-model";
 
 /**
  * 서버(BE)가 감사 이력에 남기는 행위·대상 코드와 환불 사건 종류. 운영 화면에 영문 코드가 그대로 보이지 않도록
@@ -206,9 +211,11 @@ describe("운영 화면 한글 이름 누락 방지", () => {
     expect(all.filter((label) => /[A-Z]{3,}|_/.test(label))).toEqual([]);
   });
 
-  it("이름에 없는 코드는 화면에서 코드를 그대로 보여 준다", () => {
-    expect(AUDIT_ACTION_LABELS["NOT_A_REAL_ACTION"] ?? "NOT_A_REAL_ACTION").toBe(
-      "NOT_A_REAL_ACTION",
-    );
-  });
+  it.each(["NEW_CODE", "constructor", "__proto__"])(
+    "알 수 없는 감사 코드는 한글로 안내한다 (%s)",
+    (code) => {
+      expect(auditActionLabel(code)).toBe("알 수 없는 행위");
+      expect(auditTargetLabel(code)).toBe("알 수 없는 대상");
+    },
+  );
 });

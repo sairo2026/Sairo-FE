@@ -18,11 +18,7 @@ export const INVITATION_VALID_HOURS = 72;
 
 /**
  * 감사 이력 행위 종류의 한글 이름. 서버(BE)가 감사 기록을 남기는 코드를 모두 담는다.
- * 코드가 늘면 여기에 더한다. 없는 코드는 화면에 코드를 그대로 보이고 audit-labels.test.ts가 누락을 막는다.
- */
-/**
- * 감사 이력 행위 종류의 한글 이름. 서버(BE)가 감사 기록을 남기는 코드를 모두 담는다.
- * 코드가 늘면 여기에 더한다. 없는 코드는 화면에 코드를 그대로 보이고 audit-labels.test.ts가 누락을 막는다.
+ * 코드가 늘면 여기에 더한다. audit-labels.test.ts가 알려진 코드의 누락을 막는다.
  */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ANNOUNCEMENT_CREATED: "공지 작성",
@@ -144,6 +140,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 };
 
 /** 감사 이력 대상 종류의 한글 이름. */
+export function auditActionLabel(code: string): string {
+  return (
+    (Object.hasOwn(AUDIT_ACTION_LABELS, code) ? AUDIT_ACTION_LABELS[code] : undefined) ??
+    "알 수 없는 행위"
+  );
+}
+
 export const AUDIT_TARGET_LABELS: Record<string, string> = {
   ANNOUNCEMENT: "공지",
   ARCHIVE_GRANT: "보관 권한",
@@ -185,6 +188,13 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   TRIAL_EVENT: "체험 이벤트",
   VISIT_REVIEW: "방문 평가",
 };
+
+export function auditTargetLabel(code: string): string {
+  return (
+    (Object.hasOwn(AUDIT_TARGET_LABELS, code) ? AUDIT_TARGET_LABELS[code] : undefined) ??
+    "알 수 없는 대상"
+  );
+}
 
 const OPERATOR_MESSAGES: Record<string, string> = {
   INVITATION_ALREADY_PENDING:

@@ -5,7 +5,7 @@ import {
   legalRequestTime,
   type LegalDocumentSlug,
 } from "@/shared/legal/registry";
-import { LegalDocumentScreen } from "./legal-document-screen";
+import { LegalDocumentScreenServer } from "./legal-document-screen.server";
 
 export type LegalVersionQuery = Promise<{ version?: string | string[] }>;
 
@@ -24,7 +24,7 @@ export async function CanonicalLegalDocument({
   const selected = version ?? effectiveVersion;
   if (selected !== document.version && selected !== document.previous?.version) notFound();
   return (
-    <LegalDocumentScreen
+    <LegalDocumentScreenServer
       slug={slug}
       previousVersion={selected === document.version ? undefined : selected}
       upcomingDate={effectiveVersion === document.version ? undefined : document.effectiveDate}
