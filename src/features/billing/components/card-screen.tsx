@@ -249,7 +249,9 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     },
   });
   const hasParams = Boolean(authKey && customerKey) && !failCode;
-  const hasCallbackParams = authKey != null || customerKey != null || version != null;
+  const hasCallbackParams = [authKey, customerKey, version].some(
+    (value) => typeof value === "string",
+  );
   const subscription = useSubscription();
   const card = subscription.data?.paymentMethod;
 
