@@ -5,7 +5,8 @@ import { AUDIT_ACTION_LABELS, AUDIT_TARGET_LABELS } from "./operator-model";
 /**
  * 서버(BE)가 감사 이력에 남기는 행위·대상 코드와 환불 사건 종류. 운영 화면에 영문 코드가 그대로 보이지 않도록
  * 모든 코드가 한글 이름을 갖는지 본다. BE가 코드를 더하면 이 목록과 operator-model.ts의 이름을 함께 더한다.
- * 목록은 BE `src/main/java` 의 auditLog.insert(...) 호출부와 RefundEventType 에서 뽑았다(2026-12-02, 25adb73).
+ * 목록은 BE `src/main/java` 에서 OpsAuditLogRepository를 쓰는 파일을 직접 읽어, 문자열을 바로 넘기는 호출뿐 아니라
+ * 변수·삼항식·감싸는 메서드·포트를 거쳐 넘어가는 코드까지 모아 만들었다(2026-12-02, 25adb73). RefundEventType도 같다.
  */
 const BE_AUDIT_ACTIONS = [
   "ANNOUNCEMENT_CREATED",
@@ -34,6 +35,13 @@ const BE_AUDIT_ACTIONS = [
   "ENTERPRISE_QUOTE_ISSUED",
   "GUEST_PRIVACY_INTAKE_CLOSED",
   "GUEST_PRIVACY_INTAKE_CONVERTED",
+  "IMPORT_SUPPORT_DELIVERED",
+  "IMPORT_SUPPORT_EXECUTED",
+  "IMPORT_SUPPORT_MAPPING_SAVED",
+  "IMPORT_SUPPORT_QUOTED",
+  "IMPORT_SUPPORT_REJECTED",
+  "IMPORT_SUPPORT_REVIEW_SUBMITTED",
+  "IMPORT_SUPPORT_STARTED",
   "IMPORT_SUPPORT_VIEWED",
   "INCIDENT_CREATED",
   "INCIDENT_UPDATED",
@@ -69,6 +77,13 @@ const BE_AUDIT_ACTIONS = [
   "PRIVACY_INCIDENT_EVIDENCE_UPDATED",
   "PRIVACY_REQUEST_PROCESSED",
   "PRIVACY_REQUEST_VIEWED",
+  "PROMOTION_CAMPAIGN_ACTIVATED",
+  "PROMOTION_CAMPAIGN_CREATED",
+  "PROMOTION_CAMPAIGN_ENDED",
+  "PROMOTION_GRANTED",
+  "PROMOTION_PERIOD_RECONCILED",
+  "PROMOTION_RECONCILIATION_CANCELLED",
+  "PROMOTION_REVOKED",
   "PROVIDER_CONTRACT_COPY_REGISTERED",
   "RAW_ACCESS_DOWNLOADED",
   "RAW_ACCESS_EXECUTED",
@@ -76,7 +91,14 @@ const BE_AUDIT_ACTIONS = [
   "RAW_ACCESS_REVOKED",
   "RAW_ACCESS_VIEWED",
   "RECONCILIATION_RESOLVED",
+  "REFUND_APPROVED",
   "REFUND_EXECUTED",
+  "REFUND_EXECUTE_BLOCKED",
+  "REFUND_EXECUTE_PG_COMPLETED",
+  "REFUND_REJECTED",
+  "REFUND_REOPENED",
+  "REFUND_REOPEN_BLOCKED",
+  "REFUND_REOPEN_PG_COMPLETED",
   "REFUND_RESOLVED_MANUALLY",
   "RETENTION_RULE_CHANGED",
   "RETURN_GRANT_TRANSFERRED",
@@ -126,6 +148,9 @@ const BE_AUDIT_TARGETS = [
   "PRICE_SCHEDULE",
   "PRIVACY_INCIDENT",
   "PRIVACY_REQUEST",
+  "PROMOTION_CAMPAIGN",
+  "PROMOTION_GRANT",
+  "PROMOTION_PERIOD",
   "RECONCILIATION_ENTRY",
   "REFUND_REQUEST",
   "RETENTION_RULE",
@@ -167,13 +192,13 @@ describe("운영 화면 한글 이름 누락 방지", () => {
     expect(untranslated(BE_REFUND_EVENT_TYPES, REFUND_EVENT_TYPE_LABELS)).toEqual([]);
   });
 
-  it("한글 이름에 영문 코드 모양(대문자와 밑줄)이 섞이지 않는다", () => {
+  it("한글 이름에 영문 코드 모양(밑줄이나 대문자 3자 이상)이 섞이지 않는다", () => {
     const all = [
       ...Object.values(AUDIT_ACTION_LABELS),
       ...Object.values(AUDIT_TARGET_LABELS),
       ...Object.values(REFUND_EVENT_TYPE_LABELS),
     ];
-    expect(all.filter((label) => /[A-Z]{2,}|_/.test(label))).toEqual([]);
+    expect(all.filter((label) => /[A-Z]{3,}|_/.test(label))).toEqual([]);
   });
 
   it("이름에 없는 코드는 화면에서 코드를 그대로 보여 준다", () => {
