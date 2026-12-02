@@ -864,7 +864,7 @@ export const opsPrivacyHandlers: RequestHandler[] = [
   }),
 
   http.post("/api/ops/deletion-queue/:id/verify", async ({ params, request }) => {
-    const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
+    const rejected = requireMockOps(PRIVACY);
     if (rejected) return rejected;
     const row = findDeletion(params.id);
     if (!row) return mockErrors.notFound();
@@ -879,6 +879,8 @@ export const opsPrivacyHandlers: RequestHandler[] = [
         "실행자는 같은 건을 검증할 수 없습니다.",
       );
     }
+    const stepUp = requireMockStepUp();
+    if (stepUp) return stepUp;
     if (nonEmpty(body.evidence) === null) {
       return mockErrors.validation([{ field: "evidence", message: "증빙을 입력해 주세요." }]);
     }

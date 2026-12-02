@@ -700,6 +700,9 @@ describe("파기 검증", () => {
   });
 
   it("본인이 실행한 건은 검증할 수 없고 상태가 그대로다", async () => {
+    resetMockOpsSession();
+    const reauthenticate = vi.fn();
+    setStepUpHandler(reauthenticate);
     const user = await openDetail(703);
     await fillResults(user);
     await user.type(screen.getByLabelText("검증 증빙"), "점검");
@@ -711,6 +714,7 @@ describe("파기 검증", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "검증 기록" })).toBeTruthy();
+    expect(reauthenticate).not.toHaveBeenCalled();
   });
 
   it("검증을 마친 건은 검증 일시를 보이고 검증 영역이 없다", async () => {
