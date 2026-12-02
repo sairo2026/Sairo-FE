@@ -70,14 +70,23 @@ const EMPTY_EXCLUDE: ExcludeInput = {
 function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Notice) => void }) {
   const { operatorId } = useOpsSession();
   const actions = useDeletionActions(item.queueId);
-  const [input, setInput] = useState(EMPTY_EXCLUDE);
+  const isLegacyHold = item.holdApprovalStatus === "LEGACY_UNVERIFIED";
+  const [input, setInput] = useState({
+    ...EMPTY_EXCLUDE,
+    exclusionReason: isLegacyHold ? (item.exclusionReason ?? "") : "",
+  });
   const [errors, setErrors] = useState<ExcludeErrors>({});
   const [isPending, setIsPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const set = (key: keyof ExcludeInput) => (value: string) => setInput({ ...input, [key]: value });
 
   async function submit() {
-    const found = validateExclude(input, operatorId, Date.now());
+    const found = validateExclude(
+      input,
+      operatorId,
+      Date.now(),
+      isLegacyHold ? item.holdExpiresAt : null,
+    );
     setErrors(found);
     setServerError(null);
     const hold = toSeoulIso(input.holdDate, input.holdTime);
@@ -85,7 +94,7 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
     if (Object.keys(found).length > 0 || hold === null || review === null) return;
     setIsPending(true);
     try {
-      await actions.exclude.mutateAsync({
+      const result = await actions.exclude.mutateAsync({
         exclusionReason: input.exclusionReason.trim(),
         holdExpiresAt: hold,
         exclusionReviewedAt: review,
@@ -94,7 +103,12 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
       setInput(EMPTY_EXCLUDE);
       onDone({
         tone: "ok",
-        text: "보존 예외를 등록했습니다. 미리보기에서 제외 건수를 다시 확인해 주세요.",
+        text:
+          result.result === "PENDING_APPROVAL"
+            ? isLegacyHold
+              ? "독립 확인을 요청했습니다. 기존 보류는 유지되며 지정된 운영자가 별도로 승인합니다."
+              : "보존 예외를 요청했습니다. 지정된 운영자가 승인하면 제외됩니다."
+            : "보존 예외를 등록했습니다. 미리보기에서 제외 건수를 다시 확인해 주세요.",
       });
     } catch (error) {
       setServerError(describeDeletionError(error, "보존 예외를 등록하지 못했습니다."));
@@ -104,12 +118,18 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
   }
 
   return (
-    <Card title="보존 예외">
+    <Card title={isLegacyHold ? "기존 보존 예외 독립 확인" : "보존 예외"}>
       <div className="flex flex-col gap-4">
         <p className="text-caption text-ink-2">
           법정 보존이나 분쟁 보류로 파기할 수 없는 대상은 근거와 승인자, 보류 만료 시각, 재검토
           예정일을 남겨 제외합니다. 승인자는 실행자와 달라야 하며 처리 기록은 감사 로그에 남습니다.
         </p>
+        {isLegacyHold && item.holdExpiresAt ? (
+          <p className="text-caption text-ink-2">
+            기존 보류 만료 시각은 {formatSeoulDateTime(item.holdExpiresAt)}입니다. 독립 확인을
+            요청할 때 만료 시각을 앞당길 수 없습니다.
+          </p>
+        ) : null}
         <p className="text-caption text-ink-2">
           예외 대상: {targetTypeLabel(item.targetType)} {item.targetId}
         </p>
@@ -163,7 +183,7 @@ function ExcludeCard({ item, onDone }: { item: DeletionItem; onDone: (notice: No
         ) : null}
         <div>
           <Button variant="outlined" isLoading={isPending} onClick={() => void submit()}>
-            보존 예외 등록
+            {isLegacyHold ? "독립 확인 요청" : "보존 예외 등록"}
           </Button>
         </div>
       </div>
@@ -220,6 +240,10 @@ function VerifyCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Not
           실행자와 다른 운영자가 저장소별 결과를 확인해 입력합니다. 모든 결과가 입력되어 검증을
           마치기 전에는 이 건을 완료로 표시하지 않습니다.
         </p>
+        <p className="text-caption text-ink-2">
+          검증 기록 중 재인증이 필요하면 운영자 확인 코드를 입력해 주세요. 재인증을 마치면 입력한
+          검증 내용을 이어서 제출합니다.
+        </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {VERIFY_FIELDS.map((field) => (
             <SelectField
@@ -262,13 +286,20 @@ function VerifyCard({ item, onDone }: { item: DeletionItem; onDone: (notice: Not
 }
 
 function DeletionBody({ item }: { item: DeletionItem }) {
+  const { operatorId } = useOpsSession();
   const actions = useDeletionActions(item.queueId);
   const [wantsPreview, setWantsPreview] = useState(false);
   const preview = useDeletionPreview(item.queueId, wantsPreview);
   const [dialog, setDialog] = useState<"cancel" | "execute" | "retry" | null>(null);
+  const [approvalVersion, setApprovalVersion] = useState<number>();
   const [notice, setNotice] = useState<Notice | null>(null);
   const phase = phaseOf(item);
   const isPending = phase === "PENDING";
+  const isHoldPending = phase === "PENDING_APPROVAL";
+  const canApproveHold =
+    isHoldPending &&
+    item.holdRequestedApproverId === operatorId &&
+    item.holdRequestedByOperatorId !== operatorId;
   const previewSeen = preview.isSuccess;
 
   async function execute() {
@@ -289,6 +320,24 @@ function DeletionBody({ item }: { item: DeletionItem }) {
       });
     }
     setDialog(null);
+  }
+
+  async function approveHold(version: number) {
+    setNotice(null);
+    try {
+      const response = await actions.approveHold.mutateAsync(version);
+      setNotice(
+        response.result === "EXCLUDED"
+          ? { tone: "ok", text: "보존 예외를 승인했습니다. 파기 대상에서 제외됐습니다." }
+          : { tone: "error", text: "승인 결과를 확인하지 못했습니다. 화면을 다시 확인해 주세요." },
+      );
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        text: describeDeletionError(error, "보존 예외를 승인하지 못했습니다."),
+      });
+    }
+    setApprovalVersion(undefined);
   }
 
   return (
@@ -343,6 +392,54 @@ function DeletionBody({ item }: { item: DeletionItem }) {
       </Card>
 
       <NoticeLine notice={notice} />
+
+      {phase === "LEGACY_UNVERIFIED" ? <ExcludeCard item={item} onDone={setNotice} /> : null}
+
+      {isHoldPending ? (
+        <Card title="보존 예외 승인 대기">
+          <div className="flex flex-col gap-4">
+            <OpsDetailList
+              items={[
+                { label: "요청자 운영자 번호", value: item.holdRequestedByOperatorId },
+                { label: "지정 승인자 운영자 번호", value: item.holdRequestedApproverId },
+                {
+                  label: "보류 만료 시각",
+                  value: item.holdExpiresAt ? formatSeoulDateTime(item.holdExpiresAt) : null,
+                },
+                {
+                  label: "재검토 예정일",
+                  value: item.exclusionReviewedAt
+                    ? formatSeoulDateTime(item.exclusionReviewedAt)
+                    : null,
+                },
+              ]}
+            />
+            <p className="text-caption text-ink-2">
+              보류 기간 동안 파기를 진행할 수 없습니다. 지정된 개인정보담당 운영자가 5분 이내에
+              재인증하고 승인하면 보존 예외가 확정됩니다.
+            </p>
+            <div>
+              {canApproveHold && item.holdRequestVersion ? (
+                <Button onClick={() => setApprovalVersion(item.holdRequestVersion ?? undefined)}>
+                  보존 예외 승인
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </Card>
+      ) : null}
+
+      <ConfirmDialog
+        isOpen={approvalVersion !== undefined}
+        title="보존 예외 승인"
+        message="요청 내용과 보류 만료 시각을 확인했습니다. 이 대상을 파기에서 제외하시겠습니까?"
+        confirmLabel="승인"
+        isPending={actions.approveHold.isPending}
+        onConfirm={() => {
+          if (approvalVersion !== undefined) void approveHold(approvalVersion);
+        }}
+        onCancel={() => setApprovalVersion(undefined)}
+      />
 
       {phase === "CANCELLED" ? (
         <p role="status" className="rounded-card-flat bg-surface px-4 py-3 text-caption text-ink">

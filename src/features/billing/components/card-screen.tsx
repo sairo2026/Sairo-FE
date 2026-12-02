@@ -249,6 +249,9 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     },
   });
   const hasParams = Boolean(authKey && customerKey) && !failCode;
+  const hasCallbackParams = [authKey, customerKey, version].some(
+    (value) => typeof value === "string",
+  );
   const subscription = useSubscription();
   const card = subscription.data?.paymentMethod;
 
@@ -272,26 +275,25 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     );
   }
   if (!hasParams) {
-    // 등록에 성공하면 주소의 인증 값을 지우므로, 새로고침하거나 뒤로 와도 이미 등록된 카드는 등록 완료로 안내한다.
-    if (!failCode && subscription.isPending) {
+    const isCleanResultUrl = !failCode && !hasCallbackParams;
+    if (isCleanResultUrl && subscription.isPending) {
       return <PageSkeleton label="결제수단을 불러오는 중입니다." />;
     }
-    if (!failCode && card && subscription.data) {
+    // 새로고침한 결과 화면에서는 현재 등록 상태만 조회할 수 있다.
+    if (isCleanResultUrl && card && subscription.data) {
+      const date = firstBillingText(subscription.data);
       return (
         <Result title="카드 등록 결과">
           <FormNotice>
-            {CARD_NOTICE_COPY.done(
-              card.cardIssuer ?? null,
-              card.cardLast4 ?? null,
-              firstBillingText(subscription.data),
-            )}
+            현재 등록된 카드 {cardLabel(card.cardIssuer, card.cardLast4)}.
+            {date ? ` 첫 결제 예정일은 ${date}입니다.` : ""}
           </FormNotice>
           <ReadinessNextStep subscription={subscription.data} completed="card" />
         </Result>
       );
     }
     // 새로고침 뒤 결제수단 조회가 실패하면 등록 여부를 알 수 없으므로 '완료되지 않았다'고 단정하지 않는다.
-    if (!failCode && subscription.isError && !subscription.data) {
+    if (isCleanResultUrl && subscription.isError && !subscription.data) {
       return (
         <Result title="카드 등록 결과">
           <FormAlert>
@@ -312,7 +314,7 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     return (
       <Result title="카드 등록 결과">
         <FormAlert>
-          {failCode === "PAY_PROCESS_CANCELED" || !failCode
+          {isCleanResultUrl || TOSS_CANCEL_CODES.includes(failCode ?? "")
             ? COPY.regCanceled
             : "카드를 등록하지 못했습니다. 카드 정보를 확인하거나 다른 카드로 다시 시도해 주세요. 결제된 금액은 없습니다."}
         </FormAlert>

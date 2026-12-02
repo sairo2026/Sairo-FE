@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { Card } from "@/shared/components/ui/card";
@@ -12,6 +13,7 @@ import { ApproverPrivacyNotice } from "./approver-privacy-notice";
 
 export function ApproverLoginScreen({ token }: { token?: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const normalized = token === undefined ? null : normalizeLinkToken(token);
   const base = approverBase({ kind: "link", token: normalized ?? "" });
   const enabled = normalized !== null;
@@ -38,7 +40,10 @@ export function ApproverLoginScreen({ token }: { token?: string }) {
           linkToken={normalized}
           noticeVersion={noticeVersion}
           submitLabel={isClaim ? "인증하고 계정 만들기" : "로그인"}
-          onVerified={() => router.push("/approver/account")}
+          onVerified={() => {
+            queryClient.clear();
+            router.push("/approver/account");
+          }}
         />
       </Card>
       <ApproverPrivacyNotice retentionDays={conditions.data?.privacyNotice.retentionDays} />

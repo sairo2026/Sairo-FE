@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { PublicPricingResponseSchema } from "@/lib/api/contracts/billing.schema";
 import type { PublicPricingResponse } from "@/lib/api/contracts/billing.schema";
 import { PublicCompanyInfoResponseSchema } from "@/lib/api/contracts/public-site.schema";
@@ -23,9 +24,10 @@ async function loadPublicJson<T>(path: string, schema: ZodType<T>): Promise<T | 
   }
 }
 
-export function loadPublicCompanyInfo(): Promise<PublicCompanyInfoResponse | undefined> {
-  return loadPublicJson("/api/public/company-info", PublicCompanyInfoResponseSchema);
-}
+// 타임아웃 신호를 전달하는 fetch는 Next.js의 요청 내 중복 제거 대상이 아니다.
+export const loadPublicCompanyInfo = cache((): Promise<PublicCompanyInfoResponse | undefined> =>
+  loadPublicJson("/api/public/company-info", PublicCompanyInfoResponseSchema),
+);
 
 export function loadPublicPricing(): Promise<PublicPricingResponse | undefined> {
   return loadPublicJson("/api/public/pricing", PublicPricingResponseSchema);

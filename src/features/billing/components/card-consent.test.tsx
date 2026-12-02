@@ -355,7 +355,7 @@ describe("카드 등록 결과", () => {
     expect(screen.getByRole("link", { name: "구독 현황으로" })).not.toBeNull();
   });
 
-  it("성공 뒤 새로고침해 주소에 인증 정보가 없어도 등록된 카드는 등록 완료로 안내한다", async () => {
+  it("새로고침 후에는 현재 등록된 카드를 보여 주고 이번 인증의 성공을 단정하지 않는다", async () => {
     billingState.subscription = buildSubscription({
       paymentMethod: {
         cardIssuer: "신한카드",
@@ -365,11 +365,28 @@ describe("카드 등록 결과", () => {
       readiness: { hasBillingKey: true, hasValidConsent: false },
     });
     renderOffice(<CardResultScreen />, { role: "OWNER" });
-    expect(
-      await screen.findByText(/결제수단이 등록됐습니다. 등록 카드 신한카드 끝자리 1234/),
-    ).not.toBeNull();
+    expect(await screen.findByText(/현재 등록된 카드 신한카드 끝자리 1234/)).not.toBeNull();
+    expect(screen.queryByText(/이번 등록으로 결제된 금액은 없습니다/)).toBeNull();
     expect(screen.queryByText(/카드 등록이 완료되지 않았습니다/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    { failCode: "PAY_PROCESS_CANCELED" },
+    { failCode: "USER_CANCEL" },
+    { failCode: "INVALID_CARD" },
+    { authKey: "incomplete-callback", version: "1.0" },
+  ])("취소·실패·누락된 인증 정보에 기존 카드를 이번 등록 결과로 표시하지 않는다 (%j)", (params) => {
+    billingState.subscription = buildSubscription({
+      paymentMethod: {
+        cardIssuer: "신한카드",
+        cardLast4: "1234",
+        registeredAt: "2026-11-10T09:00:00+09:00",
+      },
+    });
+    renderOffice(<CardResultScreen {...params} />, { role: "OWNER" });
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(screen.queryByText(/등록된 카드|결제수단이 등록됐습니다/)).toBeNull();
   });
 
   it("성공 뒤 새로고침했는데 결제수단 조회가 실패하면 완료되지 않았다고 단정하지 않고 다시 시도할 수 있다", async () => {

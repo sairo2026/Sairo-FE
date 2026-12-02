@@ -2,11 +2,12 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockPrivacy } from "@/mocks/handlers/ops-privacy";
-import { markMockStepUp, resetMockOpsSession } from "@/mocks/handlers/ops-session";
+import { markMockStepUp, resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
+import { setStepUpHandler } from "@/shared/api/auth-events";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { DeletionDetailScreen } from "./deletion-detail";
@@ -28,6 +29,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockOpsSession();
+  setStepUpHandler(null);
   resetMockPrivacy();
   vi.restoreAllMocks();
 });
@@ -39,8 +41,8 @@ function renderQueue(roles: OpsRole[] = ["PRIVACY"]) {
   return renderOpsScreen(<DeletionQueueScreen />, roles);
 }
 
-async function openDetail(queueId: number, anchor = "파기 건 정보") {
-  renderOpsScreen(<DeletionDetailScreen queueId={queueId} />, ["PRIVACY"]);
+async function openDetail(queueId: number, anchor = "파기 건 정보", operatorId = 1) {
+  renderOpsScreen(<DeletionDetailScreen queueId={queueId} />, ["PRIVACY"], operatorId);
   await screen.findByText(anchor);
   return userEvent.setup();
 }
@@ -131,6 +133,13 @@ describe("파기 상태와 입력 규칙", () => {
 
   it("취소 시각이 있으면 취소됨이다", () => {
     expect(phaseOf(item({ cancelledAt: "2026-11-10T00:00:00+09:00" }))).toBe("CANCELLED");
+  });
+
+  it("기존 보존에 독립 승인 이력이 없으면 별도 상태로 표시한다", () => {
+    expect(phaseOf(item({ result: "EXCLUDED", holdApprovalStatus: "LEGACY_UNVERIFIED" }))).toBe(
+      "LEGACY_UNVERIFIED",
+    );
+    expect(phaseOf(item({ result: "EXCLUDED", holdApprovalStatus: "APPROVED" }))).toBe("EXCLUDED");
   });
 
   it("서울 시각 날짜와 시각을 오프셋이 붙은 문자열로 합친다", () => {
@@ -488,25 +497,69 @@ describe("보존 예외", () => {
     expect(await screen.findByText(/실행자와 다른 운영자가 처리해 주세요/)).toBeTruthy();
   });
 
-  it("다른 승인자로 등록하면 제외 건수가 늘어난다", async () => {
+  it("요청과 지정 운영자의 재인증 승인 후에만 보존 예외를 확정한다", async () => {
     const user = await openDetail(701);
-    await loadPreview(user);
-    expect(screen.getByText("3건")).toBeTruthy();
     await user.type(screen.getByLabelText("보존 근거"), "분쟁 보류");
     await user.type(screen.getByLabelText("승인자 운영자 번호"), "9");
     fillDates(futureInput);
     await user.click(screen.getByRole("button", { name: "보존 예외 등록" }));
-    expect(await screen.findByText(/보존 예외를 등록했습니다/)).toBeTruthy();
-    expect(await screen.findByText("4건")).toBeTruthy();
+    expect(await screen.findByText(/보존 예외를 요청했습니다/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "보존 예외 승인 대기" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "보존 예외 승인" })).toBeNull();
+
+    cleanup();
+    setMockOperator({ operatorId: 9, name: "시험 승인자", roles: ["PRIVACY"] });
+    const approver = await openDetail(701, "파기 건 정보", 9);
+    await approver.click(screen.getByRole("button", { name: "보존 예외 승인" }));
+    await approver.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/보존 예외를 승인했습니다/)).toBeNull();
+
+    markMockStepUp();
+    await approver.click(await screen.findByRole("button", { name: "보존 예외 승인" }));
+    await approver.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText(/보존 예외를 승인했습니다/)).toBeTruthy();
   });
 
   it("실행을 시작한 건에는 보존 예외 영역이 없다", async () => {
     await openDetail(703);
     expect(screen.queryByRole("button", { name: "보존 예외 등록" })).toBeNull();
   });
+
+  it("기존 보존 예외 독립 확인 요청에서 만료 시각을 앞당길 수 없다", async () => {
+    const submit = vi.fn();
+    server.use(
+      http.get("/api/ops/deletion-queue/701", () =>
+        HttpResponse.json(
+          item({
+            result: "EXCLUDED",
+            holdApprovalStatus: "LEGACY_UNVERIFIED",
+            holdExpiresAt: "2031-01-01T09:00:00+09:00",
+            exclusionReason: "기존 시험 보류 사유",
+          }),
+        ),
+      ),
+      http.post("/api/ops/deletion-queue/701/exclude", () => {
+        submit();
+        return mockErrors.server();
+      }),
+    );
+    const user = await openDetail(701);
+    expect(screen.getByText("보존 중 · 독립 승인 미확인")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "파기 실행" })).toBeNull();
+    await user.type(screen.getByLabelText("승인자 운영자 번호"), "9");
+    fillDates(futureInput);
+    await user.click(screen.getByRole("button", { name: "독립 확인 요청" }));
+    expect(
+      await screen.findByText("만료 시각은 기존 보류 만료 시각보다 앞당길 수 없습니다."),
+    ).toBeTruthy();
+    expect(submit).not.toHaveBeenCalled();
+  });
 });
 
 describe("파기 검증", () => {
+  beforeEach(() => markMockStepUp());
+
   async function fillResults(user: ReturnType<typeof userEvent.setup>, value = "SUCCESS") {
     for (const label of ["운영 저장소 결과", "검색 색인 결과", "파일 결과", "임시 내보내기 결과"]) {
       await user.selectOptions(screen.getByLabelText(label), value);
@@ -555,6 +608,30 @@ describe("파기 검증", () => {
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("파기 결과 검증")).toBeNull());
     expect(screen.getAllByText("완료").length).toBeGreaterThan(0);
+  });
+
+  it("재인증 취소 후 입력을 유지하고 새 재인증으로 검증을 완료한다", async () => {
+    resetMockOpsSession();
+    const reauthenticate = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(async () => {
+        markMockStepUp();
+        return true;
+      });
+    setStepUpHandler(reauthenticate);
+    const user = await openDetail(704);
+    await fillResults(user);
+    await user.type(screen.getByLabelText("검증 증빙"), "재인증 전 점검 기록");
+    await user.click(screen.getByRole("button", { name: "검증 기록" }));
+    await screen.findByRole("alert");
+    expect((screen.getByLabelText("검증 증빙") as HTMLTextAreaElement).value).toBe(
+      "재인증 전 점검 기록",
+    );
+    expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "검증 기록" }));
+    expect(await screen.findByText(/검증을 마쳤습니다/)).toBeTruthy();
+    expect(reauthenticate).toHaveBeenCalledTimes(2);
   });
 
   it("실패한 저장소가 있으면 검증해도 완료로 표시하지 않고 다시 실행할 수 있게 한다", async () => {
@@ -623,6 +700,9 @@ describe("파기 검증", () => {
   });
 
   it("본인이 실행한 건은 검증할 수 없고 상태가 그대로다", async () => {
+    resetMockOpsSession();
+    const reauthenticate = vi.fn();
+    setStepUpHandler(reauthenticate);
     const user = await openDetail(703);
     await fillResults(user);
     await user.type(screen.getByLabelText("검증 증빙"), "점검");
@@ -634,6 +714,7 @@ describe("파기 검증", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "검증 기록" })).toBeTruthy();
+    expect(reauthenticate).not.toHaveBeenCalled();
   });
 
   it("검증을 마친 건은 검증 일시를 보이고 검증 영역이 없다", async () => {

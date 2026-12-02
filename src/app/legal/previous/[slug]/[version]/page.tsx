@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { LegalDocumentScreen } from "@/features/billing/components/legal-document-screen";
+import { LegalDocumentScreenServer } from "@/features/billing/components/legal-document-screen.server";
 import { PublicBusinessFooterServer } from "@/features/billing/components/public-business-footer.server";
 import { PublicSiteLayout } from "@/shared/layouts/layouts";
 import { findPreviousLegalDocument } from "@/shared/legal/registry";
@@ -23,7 +23,7 @@ export default async function Page({
   if (!document) redirect("/legal");
   return (
     <PublicSiteLayout footer={<PublicBusinessFooterServer />}>
-      <LegalDocumentScreen slug={slug as LegalDocumentSlug} previousVersion={version} />
+      <LegalDocumentScreenServer slug={slug as LegalDocumentSlug} previousVersion={version} />
     </PublicSiteLayout>
   );
 }
