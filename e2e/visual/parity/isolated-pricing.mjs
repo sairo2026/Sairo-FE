@@ -63,18 +63,33 @@ try {
         const errors=[];
         page.on("pageerror",error=>errors.push(error.message));
         page.on("console",m=>{if(/hydrat|react error #418/i.test(m.text()))errors.push(m.text());});
-        await page.route("**/api/public/company-info",route=>route.fulfill({json:company}));
+        const seesCompany=mode==="success"||mode==="slow";
+        await page.route("**/api/public/company-info",route=>route.fulfill({status:scenario==="fail"||scenario==="first-fails"?503:200,json:company}));
         try {
           const response=await page.goto(root+path,{waitUntil:"load",timeout:60_000});
           const html=await response.text();
 
           const serverHasEmail=html.includes(email);
           const serverCalls=companyCalls;
-          const seesCompany=mode==="success"||mode==="slow";
-          await page.locator("main").getByText(email,{exact:false}).first().waitFor({timeout:8000});
-          await page.locator("footer").getByText(email,{exact:false}).first().waitFor({timeout:8000});
-          const pass=response.status()===200 && serverCalls===1 && serverHasEmail===seesCompany && errors.length===0;
-          results.push({width,mode,path,status:response.status(),calls:serverCalls,serverHasEmail,hydratedMainAndFooter:true,errors,pass});
+
+          const renderedEmail = async () => {
+            const main = page.locator("main").getByText(email,{exact:false}).first();
+            const footer = page.locator("footer").getByText(email,{exact:false}).first();
+            return [await main.isVisible(),await footer.isVisible()];
+          };
+          await page.waitForTimeout(800);
+          const firstScreen=await renderedEmail();
+          let recovered=true;
+          if(!seesCompany) {
+            scenario="success";companyCalls=0;
+            await page.reload({waitUntil:"load"});
+            await page.locator("main").getByText(email,{exact:false}).first().waitFor({timeout:8000});
+            await page.locator("footer").getByText(email,{exact:false}).first().waitFor({timeout:8000});
+            recovered=(await renderedEmail()).every(Boolean);
+          }
+          const pass=response.status()===200 && serverCalls===1 && serverHasEmail===seesCompany &&
+            firstScreen.every(v=>v===seesCompany) && recovered && errors.length===0;
+          results.push({width,mode,path,status:response.status(),calls:serverCalls,serverHasEmail,firstScreen,recovered,errors,pass});
         } catch(error) { results.push({width,mode,path,pass:false,failure:String(error)}); }
         finally {await page.close();}
       }
