@@ -39481,7 +39481,29 @@
         }
       ],
       "opsRoles": null,
-      "phoneRequired": true
+      "phoneRequired": false,
+      "fetchRules": [
+        {
+          "url": "/api/public/customer-visit-links/customer-token-0000001/portal$",
+          "method": "GET",
+          "mode": "json",
+          "body": {
+            "available": true,
+            "verified": false,
+            "items": []
+          }
+        },
+        {
+          "url": "/api/public/customer-visit-links/customer-token-0000001/portal/otp$",
+          "method": "POST",
+          "mode": "json",
+          "body": {
+            "accepted": true,
+            "maskedEmail": "p***@example.test",
+            "expiresInSeconds": 300
+          }
+        }
+      ]
     },
     {
       "id": "U-1082",

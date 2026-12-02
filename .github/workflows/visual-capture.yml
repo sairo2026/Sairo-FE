@@ -64,6 +64,7 @@ jobs:
 
 
   pricing-isolation:
+    if: ${{ inputs.ids == '' || inputs.ids == 'ssr-only' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     container:
