@@ -16,7 +16,7 @@ import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
-import { formatSeoulDateTime } from "@/shared/lib/format";
+import { formatSeoulDateTime, normalizeContactNumber } from "@/shared/lib/format";
 import { createChangeRequest, updateOfficePhone } from "../api/office.api";
 import { officeKeys, useChangeRequests, useCurrentOffice } from "../hooks/office-queries";
 import {
@@ -95,7 +95,7 @@ function PhoneEditor({ office }: { office: OfficeDetailResponse }) {
   const [notice, setNotice] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () => updateOfficePhone(phone, office.version),
+    mutationFn: () => updateOfficePhone(normalizeContactNumber(phone) ?? phone, office.version),
     onSuccess: async () => {
       setIsEditing(false);
       setNotice("대표 연락처를 저장했습니다.");
@@ -115,7 +115,7 @@ function PhoneEditor({ office }: { office: OfficeDetailResponse }) {
   function save() {
     setNotice(undefined);
     if (!isValidPhone(phone)) {
-      setError("연락처를 010-0000-0000 형식으로 입력해 주세요.");
+      setError("연락처는 숫자 7~15자리로 입력해 주세요.");
       return;
     }
     setError(undefined);
@@ -153,6 +153,7 @@ function PhoneEditor({ office }: { office: OfficeDetailResponse }) {
       <TextField
         label="대표 연락처"
         kind="tel"
+        allowInternational
         value={phone}
         onValueChange={(next) => {
           setPhone(next);
@@ -188,7 +189,12 @@ function ChangeRequestDialog({ isOpen, onClose }: { isOpen: boolean; onClose: ()
             ([key, value]) =>
               (CHANGE_FIELDS[changeType] ?? []).some((f) => f.key === key) && value.trim() !== "",
           )
-          .map(([key, value]) => [key, value.trim()]),
+          .map(([key, value]) => [
+            key,
+            key === "representativePhone"
+              ? (normalizeContactNumber(value) ?? value.trim())
+              : value.trim(),
+          ]),
       );
       return createChangeRequest({
         changeType: changeType as "ADDRESS" | "REGISTRATION_INFO" | "REPRESENTATIVE",
@@ -268,6 +274,7 @@ function ChangeRequestDialog({ isOpen, onClose }: { isOpen: boolean; onClose: ()
               key={field.key}
               label={field.label}
               kind={field.kind}
+              allowInternational={field.kind === "tel"}
               value={values[field.key] ?? ""}
               onValueChange={(next) => {
                 setValues((current) => ({

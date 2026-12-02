@@ -69,6 +69,14 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     expect(screen).toContain("구간별 요금");
   });
 
+  it("요금 페이지 본문의 문의 안내도 푸터 없이 서버 응답 HTML에 문의 이메일이 들어 있다", async () => {
+    // 본문과 푸터가 같은 회사 정보 쿼리를 쓰므로 둘 다 서버 값으로 시작해야 하이드레이션 오류가 나지 않는다.
+    stubFetch(backendResponse);
+    const html = await renderFirstHtml(PublicPricingScreenServer());
+    expect(MOCK_COMPANY_INFO.supportEmail).toBeTruthy();
+    expect(html).toContain(MOCK_COMPANY_INFO.supportEmail as string);
+  });
+
   it("서버 조회가 실패하면 현재처럼 불러오는 중 상태로 시작해 클라이언트가 이어받는다", async () => {
     stubFetch(() => new Response(null, { status: 503 }));
     const footer = await renderFirstHtml(PublicBusinessFooterServer());

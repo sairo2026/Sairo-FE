@@ -1,10 +1,11 @@
 "use client";
 
+import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { COMMERCE_NOTICE_COPY } from "../model/legal-copy";
 
-export function CommerceNotice() {
-  const company = useLegalCompanyInfo();
+export function CommerceNotice({ initialData }: { initialData?: LegalCompanyInfo }) {
+  const company = useLegalCompanyInfo(initialData);
   return (
     <section
       aria-label="청약철회, 환불, 전자상거래 표시 안내"

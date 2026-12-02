@@ -13,6 +13,7 @@ import { formatBusinessNumber, validateLookup, validateRegistration } from "../m
 import type { EntityType, FieldErrors, LookupField, RegistrationField } from "../model/validation";
 import { Button } from "@/shared/components/ui/button";
 import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
+import { normalizeContactNumber } from "@/shared/lib/format";
 import { TextField } from "@/shared/components/ui/text-field";
 import { REGISTRATION_NOTICE_COPY } from "../model/legal-copy";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
@@ -117,7 +118,7 @@ export function OfficeRegistrationForm() {
       businessRegistrationNumber: businessNumber,
       requestedOfficeName: officeName,
       requestedRepresentativeName: representativeName,
-      requestedRepresentativePhone: phone,
+      requestedRepresentativePhone: normalizeContactNumber(phone) ?? phone,
       requestedAddress: address,
       applicantRegistrationRelation: relation,
     };
@@ -289,6 +290,7 @@ export function OfficeRegistrationForm() {
           <TextField
             label="사무소 대표 연락처"
             kind="tel"
+            allowInternational
             value={phone}
             onValueChange={(next) => {
               setPhone(next);

@@ -16,6 +16,7 @@ import {
   validateReason,
   validateRegistration,
   validateRoster,
+  isValidPhone,
 } from "./validation";
 
 const VALID_REGISTRATION = {
@@ -196,4 +197,26 @@ describe("오류 문구", () => {
     expect(describeRemaining("2026-11-10T03:30:00Z", now)).toBe("3시간 30분 남음");
     expect(describeRemaining("2026-11-10T00:10:00Z", now)).toBe("10분 남음");
   });
+});
+
+describe("사무소 대표 연락처 규칙", () => {
+  it.each([
+    "010-1234-5678",
+    "01012345678",
+    "02-123-4567",
+    "050712345678",
+    "0507-1234-5678",
+    "1588-1234",
+    "+82 10-1234-5678",
+    "(02) 1234-5678",
+  ])("서버가 받는 %s 형식을 막지 않는다", (value) => {
+    expect(isValidPhone(value)).toBe(true);
+  });
+
+  it.each(["", "0101", "123456", "전화번호", "1234567890123456", "010-1234-5678 #3"])(
+    "서버가 거절하는 %j 는 막는다",
+    (value) => {
+      expect(isValidPhone(value)).toBe(false);
+    },
+  );
 });
