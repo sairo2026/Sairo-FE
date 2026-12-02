@@ -41,7 +41,7 @@ const api = createServer(async (req,res) => {
   res.writeHead(404).end("{}");
 });
 await new Promise(resolve => api.listen(apiPort,"127.0.0.1",resolve));
-const child = spawn(process.execPath, ["node_modules/next/dist/bin/next","dev","-p",String(port)], {
+const child = spawn(process.execPath, ["node_modules/next/dist/bin/next","start","-p",String(port)], {
   env:{...process.env,API_PROXY_TARGET:"http://127.0.0.1:"+apiPort,NEXT_TELEMETRY_DISABLED:"1"},
   stdio:["ignore","inherit","inherit"],
 });
@@ -62,7 +62,7 @@ try {
         const page = await browser.newPage({viewport:{width,height:900},extraHTTPHeaders:{"cache-control":"no-cache"}});
         const errors=[];
         page.on("pageerror",error=>errors.push(error.message));
-        page.on("console",m=>{if(/hydrat|react error #418/i.test(m.text()))errors.push(m.text());});
+        page.on("console",m=>{if(/hydrat|react error #418|script-src|content security policy/i.test(m.text()))errors.push(m.text().slice(0,240));});
 
         await page.addInitScript(company => {
           window.__companyFetches = 0;
