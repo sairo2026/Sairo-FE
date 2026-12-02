@@ -342,6 +342,10 @@ export const DeletionQueueListResponseSchema = z.object({
       retryCount: z.number(),
       exclusionReason: z.string().nullable(),
       holdApprovedByOperatorId: z.number().nullable(),
+      holdRequestedByOperatorId: z.number().nullish(),
+      holdRequestedApproverId: z.number().nullish(),
+      holdRequestVersion: z.number().int().positive().nullish(),
+      holdApprovalStatus: z.enum(["LEGACY_UNVERIFIED", "PENDING_APPROVAL", "APPROVED"]).nullish(),
       holdExpiresAt: z.string().nullable(),
       exclusionReviewedAt: z.string().nullable(),
       verifiedByOperatorId: z.number().nullable(),
@@ -379,6 +383,10 @@ export const DeletionQueueDetailResponseSchema = z.object({
   retryCount: z.number(),
   exclusionReason: z.string().nullable(),
   holdApprovedByOperatorId: z.number().nullable(),
+  holdRequestedByOperatorId: z.number().nullish(),
+  holdRequestedApproverId: z.number().nullish(),
+  holdRequestVersion: z.number().int().positive().nullish(),
+  holdApprovalStatus: z.enum(["LEGACY_UNVERIFIED", "PENDING_APPROVAL", "APPROVED"]).nullish(),
   holdExpiresAt: z.iso.datetime({ offset: true }).nullable(),
   exclusionReviewedAt: z.iso.datetime({ offset: true }).nullable(),
   verifiedByOperatorId: z.number().nullable(),
@@ -401,10 +409,11 @@ export type DeletionQueueExcludeRequest = z.infer<typeof DeletionQueueExcludeReq
 
 export const DeletionQueueExcludeResponseSchema = z.object({
   queueId: z.number(),
-  result: z.string(),
+  result: z.enum(["PENDING_APPROVAL", "EXCLUDED"]),
   exclusionReason: z.string(),
   holdExpiresAt: z.string(),
   exclusionReviewedAt: z.string(),
+  holdRequestVersion: z.number().int().positive().nullish(),
 });
 export type DeletionQueueExcludeResponse = z.infer<typeof DeletionQueueExcludeResponseSchema>;
 

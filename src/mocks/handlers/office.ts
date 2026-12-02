@@ -10,6 +10,7 @@ import type {
   OfficeSearchResponse,
   OwnerTransferCurrentResponse,
 } from "@/lib/api/contracts/office.schema";
+import { isContactNumber, trimContactNumber } from "@/shared/lib/format";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
 import {
@@ -191,6 +192,16 @@ export const officeHandlers = [
 
   http.post("/api/office-registrations", async ({ request }) => {
     const body = (await request.json()) as Record<string, string>;
+    if (
+      typeof body.requestedRepresentativePhone !== "string" ||
+      !isContactNumber(body.requestedRepresentativePhone)
+    ) {
+      return invalid(
+        "requestedRepresentativePhone",
+        "INVALID_FORMAT",
+        "연락처 형식이 올바르지 않습니다.",
+      );
+    }
     if (body.requestedOfficeName === "진행중사무소") {
       return errorResponse(409, "PENDING_REGISTRATION_EXISTS", "진행 중 신청이 있습니다.");
     }
@@ -313,15 +324,22 @@ export const officeHandlers = [
 
   http.patch("/api/offices/current", async ({ request }) => {
     const body = (await request.json()) as { representativePhone?: string };
+    if (Object.keys(body).length !== 1 || typeof body.representativePhone !== "string") {
+      return invalid(
+        "representativePhone",
+        "NOT_ALLOWED",
+        "representativePhone만 보낼 수 있습니다.",
+      );
+    }
+    if (!isContactNumber(body.representativePhone)) {
+      return invalid("representativePhone", "INVALID_FORMAT", "연락처 형식이 올바르지 않습니다.");
+    }
     if (request.headers.get("If-Match") !== String(state.office.version)) {
       return mockErrors.versionConflict(state.office.version);
     }
-    if (!body.representativePhone || !/^0\d{1,2}-\d{3,4}-\d{4}$/.test(body.representativePhone)) {
-      return invalid("representativePhone", "INVALID_VALUE", "연락처 형식이 올바르지 않습니다.");
-    }
     state.office = {
       ...state.office,
-      representativePhone: body.representativePhone,
+      representativePhone: trimContactNumber(body.representativePhone),
       version: state.office.version + 1,
     };
     return HttpResponse.json(state.office);
@@ -332,6 +350,14 @@ export const officeHandlers = [
       changeType: ChangeItem["changeType"];
       requestedValues: Record<string, unknown>;
     };
+    const values = body.requestedValues;
+    if (body.changeType === "REPRESENTATIVE" && values && "representativePhone" in values) {
+      const phone = values.representativePhone;
+      if (typeof phone !== "string" || !isContactNumber(phone)) {
+        return invalid("representativePhone", "INVALID_FORMAT", "연락처 형식이 올바르지 않습니다.");
+      }
+      values.representativePhone = trimContactNumber(phone);
+    }
     const item: ChangeItem = {
       requestId: state.changeRequests.length + 1,
       changeType: body.changeType,

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalDocumentView } from "@/shared/legal/legal-document-view";
 import {
@@ -18,10 +19,12 @@ export function LegalDocumentScreen({
   slug,
   previousVersion,
   upcomingDate,
+  initialCompanyInfo,
 }: {
   slug: LegalDocumentSlug;
   previousVersion?: string;
   upcomingDate?: string;
+  initialCompanyInfo?: LegalCompanyInfo;
 }) {
   const current = findLegalDocument(slug);
   const document = previousVersion ? findPreviousLegalDocument(slug, previousVersion) : current;
@@ -62,7 +65,7 @@ export function LegalDocumentScreen({
             </Link>
           </p>
         ) : null}
-        <LegalDocumentView document={document} />
+        <LegalDocumentView document={document} initialCompanyInfo={initialCompanyInfo} />
       </div>
       <nav aria-label="다른 약관과 정책" className="border-t border-line pt-6">
         <p className="mb-3 text-caption font-semibold text-ink">다른 약관과 정책</p>

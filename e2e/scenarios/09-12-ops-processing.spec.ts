@@ -437,6 +437,7 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
     }
     await page.getByLabel("검증 증빙").fill("저장소별 삭제 로그 확인");
     await page.getByRole("button", { name: "검증 기록" }).click();
+    await passStepUp(page);
     await expect(page.getByText(/검증을 마쳤습니다/)).toBeVisible();
   });
 
@@ -503,6 +504,7 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
       await page.getByLabel("파일 결과").selectOption("FAILED");
       await page.getByLabel("검증 증빙").fill("파일 저장소 삭제 실패 확인");
       await page.getByRole("button", { name: "검증 기록" }).click();
+      await passStepUp(page);
       await expect(page.getByText(/실패한 저장소가 있어 완료로 표시되지 않습니다/)).toBeVisible();
       expect(await itemOf(704)).toMatchObject({ result: "FAILED", verifiedAt: null });
       await expect(page.getByText("검증 실패").first()).toBeVisible();
@@ -518,9 +520,9 @@ test.describe("시나리오 12 파기 실행과 검증", () => {
       });
       await page.getByRole("button", { name: "파기 다시 실행" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
-      // 이 화면은 새로 열어 모의 상태가 처음으로 돌아왔으므로 재인증을 다시 거친다.
-      await passStepUp(page);
+      // 방금 검증하면서 재인증했다. 같은 화면에서 유효 시간 안에는 재인증을 다시 요청하지 않는다.
       await expect(page.getByText(/파기를 처음부터 다시 실행했습니다/)).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "운영자 재인증" })).toHaveCount(0);
       expect(await itemOf(704)).toMatchObject({
         storageResult: "FAILED",
         searchIndexResult: "SUCCESS",
