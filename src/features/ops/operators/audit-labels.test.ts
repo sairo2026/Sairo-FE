@@ -6,7 +6,7 @@ import { AUDIT_ACTION_LABELS, AUDIT_TARGET_LABELS } from "./operator-model";
  * 서버(BE)가 감사 이력에 남기는 행위·대상 코드와 환불 사건 종류. 운영 화면에 영문 코드가 그대로 보이지 않도록
  * 모든 코드가 한글 이름을 갖는지 본다. BE가 코드를 더하면 이 목록과 operator-model.ts의 이름을 함께 더한다.
  * 목록은 BE `src/main/java` 에서 OpsAuditLogRepository를 쓰는 파일을 직접 읽어, 문자열을 바로 넘기는 호출뿐 아니라
- * 변수·삼항식·감싸는 메서드·포트를 거쳐 넘어가는 코드까지 모아 만들었다(2026-12-02, 25adb73). RefundEventType도 같다.
+ * 변수·삼항식·감싸는 메서드·포트를 거쳐 넘어가는 코드까지 모아 만들었다(2026-12-02, BE main fc17086). RefundEventType도 같다.
  */
 const BE_AUDIT_ACTIONS = [
   "ANNOUNCEMENT_CREATED",
@@ -15,6 +15,7 @@ const BE_AUDIT_ACTIONS = [
   "ANNOUNCEMENT_REVIEW_SUBMITTED",
   "ANNOUNCEMENT_REVISED",
   "ANNOUNCEMENT_SCHEDULED",
+  "ARCHIVE_GRANT_ISSUED",
   "ARCHIVE_GRANT_TRANSFERRED",
   "AUTHORITY_REQUEST_CLOSED",
   "AUTHORITY_REQUEST_RECORDED",
@@ -85,9 +86,12 @@ const BE_AUDIT_ACTIONS = [
   "PROMOTION_RECONCILIATION_CANCELLED",
   "PROMOTION_REVOKED",
   "PROVIDER_CONTRACT_COPY_REGISTERED",
+  "RAW_ACCESS_APPROVED",
   "RAW_ACCESS_DOWNLOADED",
   "RAW_ACCESS_EXECUTED",
   "RAW_ACCESS_INVALIDATED",
+  "RAW_ACCESS_REJECTED",
+  "RAW_ACCESS_REQUESTED",
   "RAW_ACCESS_REVOKED",
   "RAW_ACCESS_VIEWED",
   "RECONCILIATION_RESOLVED",
@@ -132,6 +136,7 @@ const BE_AUDIT_TARGETS = [
   "DELETION_QUEUE",
   "ENTERPRISE_LEAD",
   "GUEST_PRIVACY_INTAKE",
+  "IMPORT_BATCH",
   "IMPORT_SUPPORT_REQUEST",
   "INCIDENT",
   "INTEGRATION",

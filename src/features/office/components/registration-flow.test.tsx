@@ -189,7 +189,7 @@ describe("사무소 등록 신청", () => {
     await screen.findByLabelText("사무소명");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getByText("사무소명을 입력해 주세요.")).not.toBeNull();
-    expect(screen.getByText("연락처를 010-0000-0000 형식으로 입력해 주세요.")).not.toBeNull();
+    expect(screen.getByText("연락처는 숫자 7~15자리로 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("신청자의 등록관계를 선택해 주세요.")).not.toBeNull();
   });
 
@@ -199,8 +199,9 @@ describe("사무소 등록 신청", () => {
     await fillLookup(user);
     await screen.findByLabelText("사무소명");
     await fillDetails(user);
+    // 입력은 자르거나 바꾸지 않고 보존한다. 표준 휴대폰 표기로 맞추는 것은 제출할 때다.
     expect((screen.getByLabelText("사무소 대표 연락처") as HTMLInputElement).value).toBe(
-      "010-1111-2222",
+      "01011112222",
     );
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() =>
@@ -455,6 +456,29 @@ describe("심사 상태", () => {
     expect(more?.textContent).toContain("접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다");
     expect(more?.textContent).toContain("재심사하거나 인증이 회수될 수 있습니다");
   });
+
+  it.each(["DRAFT", "SUPPLEMENT_REQUESTED"] as const)(
+    "%s 상태에서는 화면 제목과 어긋나는 요약 문장을 빼고 심사 안내를 전부 접어 둔다",
+    async (status) => {
+      setMockOfficeState({
+        registration: {
+          registrationId: 31,
+          status,
+          currentRevisionNo: 1,
+          entityType: "INDIVIDUAL",
+        },
+      });
+      renderOffice(<OfficeReviewScreen />);
+      const more = (await screen.findByText("심사 안내 자세히 보기")).closest("details");
+      expect(more?.textContent).toContain("서류를 확인하고 있습니다.");
+      expect(more?.textContent).toContain(
+        "접수 후 2영업일 안에 결과를 안내하는 것을 목표로 합니다",
+      );
+      // 요약 문장이 접힌 안내 밖에 따로 보이지 않는다.
+      const visible = screen.getAllByText(/서류를 확인하고 있습니다\./);
+      expect(visible.every((node) => node.closest("details") !== null)).toBe(true);
+    },
+  );
 
   it("작성 중이면 증빙 이어가기와 철회를 보여준다", async () => {
     setMockOfficeState({

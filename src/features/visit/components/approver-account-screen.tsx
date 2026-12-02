@@ -239,7 +239,8 @@ export function ApproverAccountScreen() {
   const logout = useMutation({
     mutationFn: logoutApprover,
     onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: ["visit", "review", "portal"] });
+      // 다른 승인자가 같은 탭에서 이어서 인증할 수 있으므로 이전 승인자의 조회 결과를 모두 지운다.
+      queryClient.clear();
       router.push("/approver/account/login");
     },
     onError: (caught) =>

@@ -16,8 +16,15 @@ import { CommerceNotice } from "./commerce-notice";
 import type { PublicPricing } from "../api/wire";
 import { usePublicPricing } from "../hooks/billing-queries";
 import { breakSentences } from "@/shared/lib/sentences";
+import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 
-export function PublicPricingScreen({ initialData }: { initialData?: PublicPricing }) {
+export function PublicPricingScreen({
+  initialData,
+  initialCompanyInfo,
+}: {
+  initialData?: PublicPricing;
+  initialCompanyInfo?: LegalCompanyInfo;
+}) {
   const query = usePublicPricing(initialData);
 
   if (query.isPending) return <PageSkeleton label="요금표를 불러오는 중입니다." />;
@@ -149,7 +156,7 @@ export function PublicPricingScreen({ initialData }: { initialData?: PublicPrici
         </div>
       ) : null}
 
-      <CommerceNotice />
+      <CommerceNotice initialData={initialCompanyInfo} />
 
       <div className="flex flex-col items-start gap-2">
         <Link

@@ -31,6 +31,33 @@ const REREVIEW_NOTE =
 
 const CANCELLABLE = ["DRAFT", "PENDING_REVIEW", "SUPPLEMENT_REQUESTED"];
 
+/**
+ * 심사 안내는 첫 문장만 보이고 나머지는 '심사 안내 자세히 보기'에 접는다(규칙 1.1). 내용은 지우지 않는다.
+ * 작성 중·보완 요청 상태에서는 '서류를 확인하고 있습니다'가 화면 제목·안내와 어긋나므로 요약 문장을 빼고 전체를 접어 둔다.
+ */
+function ReviewTargetNote({
+  extra,
+  isSummaryShown = true,
+}: {
+  extra?: string;
+  isSummaryShown?: boolean;
+}) {
+  return (
+    <>
+      {isSummaryShown ? <MutedNote>{REVIEW_SUMMARY}</MutedNote> : null}
+      <details className="text-caption text-ink-2">
+        <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          심사 안내 자세히 보기
+        </summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <p>{isSummaryShown ? REVIEW_DETAIL : REVIEW_TARGET_NOTE}</p>
+          {extra ? <p>{extra}</p> : null}
+        </div>
+      </details>
+    </>
+  );
+}
+
 function evidenceHref(registrationId: number) {
   return `/office/register/evidence?registrationId=${registrationId}`;
 }
@@ -118,16 +145,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
     return (
       <div className="flex flex-col items-start gap-8">
         <div className="flex flex-col gap-3 text-left">
-          <MutedNote>{REVIEW_SUMMARY}</MutedNote>
-          <details className="text-caption text-ink-2">
-            <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              심사 안내 자세히 보기
-            </summary>
-            <div className="mt-2 flex flex-col gap-2">
-              <p>{REVIEW_DETAIL}</p>
-              <p>{REREVIEW_NOTE}</p>
-            </div>
-          </details>
+          <ReviewTargetNote extra={REREVIEW_NOTE} />
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
           <Button variant="ghost" size="sm" onClick={() => setConfirmingCancel(true)}>
@@ -163,7 +181,7 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
       {status === "REJECTED" ? <MutedNote>{REVIEW_STATUS_COPY.rejectedTail}</MutedNote> : null}
       {status === "REVOKED" ? <MutedNote>{REVIEW_STATUS_COPY.revokedTail}</MutedNote> : null}
       {status === "DRAFT" || status === "SUPPLEMENT_REQUESTED" ? (
-        <MutedNote>{REVIEW_TARGET_NOTE}</MutedNote>
+        <ReviewTargetNote isSummaryShown={false} />
       ) : null}
       {status === "APPROVED" ? <MutedNote>{REREVIEW_NOTE}</MutedNote> : null}
 
