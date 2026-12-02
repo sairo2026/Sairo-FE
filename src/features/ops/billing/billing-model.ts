@@ -42,6 +42,16 @@ export const REFUND_REASON_LABELS: Record<string, string> = {
   POLICY_COMPENSATION: "정책 외 보상",
 };
 
+/** 환불 신청이 걸린 사건의 종류. BE RefundEventType과 값이 같고, 환불 사유 표기와 같은 말을 쓴다. */
+export const REFUND_EVENT_TYPE_LABELS: Record<string, string> = {
+  INVOICE: "청구서",
+  SUBSCRIPTION_CANCELLATION: "구독 해지",
+  AUTH_SUSPENSION: "인증 중단",
+  SERVICE_INCIDENT: "서비스 장애",
+  LATE_APPROVAL: "승인 지연",
+  POLICY_COMPENSATION: "정책 외 보상",
+};
+
 export const RECONCILIATION_STATUS: OpsStatusMap = {
   MATCHED: { label: "일치", tone: "green" },
   AMOUNT_MISMATCH: { label: "금액 불일치", tone: "red" },

@@ -20,6 +20,7 @@ import { BillingNav } from "./billing-nav";
 import { RefundManualResolveDialog, RefundReopenDialog } from "./refund-recovery-dialogs";
 import {
   BILLING_PRIVACY_NOTICE,
+  REFUND_EVENT_TYPE_LABELS,
   REFUND_REASON_LABELS,
   REFUND_REVIEWABLE,
   REFUND_STATUS,
@@ -178,7 +179,10 @@ function RecordCard({ detail }: { detail: OpsRefundDetailResponse }) {
               </Link>
             ),
           },
-          { label: "사건 종류", value: detail.reasonEventType },
+          {
+            label: "사건 종류",
+            value: REFUND_EVENT_TYPE_LABELS[detail.reasonEventType] ?? detail.reasonEventType,
+          },
           { label: "사건 ID", value: detail.reasonEventId },
           { label: "신청 일시", value: formatSeoulDateTime(detail.requestedAt) },
           { label: "사건별 환불 권리액", value: formatKrw(detail.entitlementAmount) },
