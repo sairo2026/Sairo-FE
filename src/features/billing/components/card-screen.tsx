@@ -272,6 +272,43 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     );
   }
   if (!hasParams) {
+    // 등록에 성공하면 주소의 인증 값을 지우므로, 새로고침하거나 뒤로 와도 이미 등록된 카드는 등록 완료로 안내한다.
+    if (!failCode && subscription.isPending) {
+      return <PageSkeleton label="결제수단을 불러오는 중입니다." />;
+    }
+    if (!failCode && card && subscription.data) {
+      return (
+        <Result title="카드 등록 결과">
+          <FormNotice>
+            {CARD_NOTICE_COPY.done(
+              card.cardIssuer ?? null,
+              card.cardLast4 ?? null,
+              firstBillingText(subscription.data),
+            )}
+          </FormNotice>
+          <ReadinessNextStep subscription={subscription.data} completed="card" />
+        </Result>
+      );
+    }
+    // 새로고침 뒤 결제수단 조회가 실패하면 등록 여부를 알 수 없으므로 '완료되지 않았다'고 단정하지 않는다.
+    if (!failCode && subscription.isError && !subscription.data) {
+      return (
+        <Result title="카드 등록 결과">
+          <FormAlert>
+            {describeBillingError(
+              subscription.error,
+              "결제수단 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+            )}
+          </FormAlert>
+          <div>
+            <Button variant="ghost" onClick={() => void subscription.refetch()}>
+              다시 시도
+            </Button>
+          </div>
+          <TextLink href="/billing">구독 현황으로</TextLink>
+        </Result>
+      );
+    }
     return (
       <Result title="카드 등록 결과">
         <FormAlert>

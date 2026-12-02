@@ -126,6 +126,22 @@ describe("사무소 정보", () => {
     expect(screen.queryByText(/서버:/)).toBeNull();
   });
 
+  it("대표 연락처 입력이 서버가 받는 번호를 자르거나 바꾸지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "대표 연락처 변경" }));
+    const input = screen.getByLabelText("대표 연락처") as HTMLInputElement;
+    await user.clear(input);
+    await user.type(input, "0507-1234-5678");
+    expect(input.value).toBe("0507-1234-5678");
+    await user.clear(input);
+    await user.type(input, "+82 10-1234-5678");
+    expect(input.value).toBe("+82 10-1234-5678");
+    await user.clear(input);
+    await user.type(input, "050712345678");
+    expect(input.value).toBe("050712345678");
+  });
+
   it("연락처 형식이 틀리면 저장하지 않고 안내한다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
@@ -134,7 +150,7 @@ describe("사무소 정보", () => {
     await user.clear(input);
     await user.type(input, "0101");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    expect(screen.getByText("연락처를 010-0000-0000 형식으로 입력해 주세요.")).not.toBeNull();
+    expect(screen.getByText("연락처는 숫자 7~15자리로 입력해 주세요.")).not.toBeNull();
   });
 
   it("다른 사용자가 먼저 수정했으면 충돌을 안내하고 최신 값을 다시 불러온다", async () => {
@@ -181,9 +197,7 @@ describe("사무소 정보", () => {
     await user.selectOptions(within(dialog).getByLabelText("변경 종류"), "REPRESENTATIVE");
     await user.click(within(dialog).getByRole("button", { name: "변경 신청" }));
     expect(within(dialog).getByText("새 대표자 이름을 입력해 주세요.")).not.toBeNull();
-    expect(
-      within(dialog).getByText("연락처를 010-0000-0000 형식으로 입력해 주세요."),
-    ).not.toBeNull();
+    expect(within(dialog).getByText("연락처는 숫자 7~15자리로 입력해 주세요.")).not.toBeNull();
   });
 
   it("심사 중인 변경 신청이 있으면 심사 중이라고 안내한다", async () => {

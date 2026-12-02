@@ -279,6 +279,23 @@ describe("승인자 내 매물 모아보기", () => {
     expect(getMockApproverState().portalSession).toBe(false);
   });
 
+  it("로그아웃하면 이전 승인자의 조회 결과를 캐시에서 모두 지운다", async () => {
+    login([portalApproval({ approvalId: 1 })]);
+    const client = createQueryClient();
+    client.setQueryData(["visit", "review", "profile"], { maskedPhone: "010-****-1111" });
+    client.setQueryData(["approver", "other"], { linkedCount: 3 });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverAccountScreen />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "로그아웃" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/approver/account/login"));
+    expect(client.getQueryData(["visit", "review", "profile"])).toBeUndefined();
+    expect(client.getQueryData(["approver", "other"])).toBeUndefined();
+  });
+
   it("서버 오류는 다시 시도할 수 있다", async () => {
     login();
     server.use(http.get("/api/approver-portal/approvals", () => mockErrors.server()));

@@ -355,6 +355,59 @@ describe("카드 등록 결과", () => {
     expect(screen.getByRole("link", { name: "구독 현황으로" })).not.toBeNull();
   });
 
+  it("성공 뒤 새로고침해 주소에 인증 정보가 없어도 등록된 카드는 등록 완료로 안내한다", async () => {
+    billingState.subscription = buildSubscription({
+      paymentMethod: {
+        cardIssuer: "신한카드",
+        cardLast4: "1234",
+        registeredAt: "2026-11-10T09:00:00+09:00",
+      },
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    renderOffice(<CardResultScreen />, { role: "OWNER" });
+    expect(
+      await screen.findByText(/결제수단이 등록됐습니다. 등록 카드 신한카드 끝자리 1234/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/카드 등록이 완료되지 않았습니다/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("성공 뒤 새로고침했는데 결제수단 조회가 실패하면 완료되지 않았다고 단정하지 않고 다시 시도할 수 있다", async () => {
+    server.use(
+      http.get("/api/subscriptions/current", () => errorResponse(500, "INTERNAL", "오류")),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CardResultScreen />, { role: "OWNER" });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).not.toContain("카드 등록이 완료되지 않았습니다");
+    server.resetHandlers();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    // 다시 불러오면 카드가 없는 상태가 확인되므로 그때는 완료되지 않았다고 안내한다.
+    expect(await screen.findByText(/카드 등록이 완료되지 않았습니다/)).not.toBeNull();
+  });
+
+  it("인증 정보도 등록된 카드도 없이 열리면 완료되지 않았다고 안내한다", async () => {
+    renderOffice(<CardResultScreen />, { role: "OWNER" });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "카드 등록이 완료되지 않았습니다",
+    );
+  });
+
+  it("카드사 창에서 취소하고 돌아오면 이미 카드가 있어도 취소 안내를 보여준다", async () => {
+    billingState.subscription = buildSubscription({
+      paymentMethod: {
+        cardIssuer: "신한카드",
+        cardLast4: "1234",
+        registeredAt: "2026-11-10T09:00:00+09:00",
+      },
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    renderOffice(<CardResultScreen failCode="PAY_PROCESS_CANCELED" />, { role: "OWNER" });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "카드 등록이 완료되지 않았습니다",
+    );
+  });
+
   it("카드사가 승인하지 않으면 결제된 금액이 없다고 안내한다", async () => {
     renderOffice(
       <CardResultScreen authKey="bad-auth" customerKey="customer-key-0001" version="1.0" />,
