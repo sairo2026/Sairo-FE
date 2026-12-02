@@ -31,6 +31,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ANNOUNCEMENT_REVIEW_SUBMITTED: "공지 검토 요청",
   ANNOUNCEMENT_REVISED: "공지 수정",
   ANNOUNCEMENT_SCHEDULED: "공지 게시 예약",
+  ARCHIVE_GRANT_ISSUED: "보관 권한 발급",
   ARCHIVE_GRANT_TRANSFERRED: "보관 권한 이전",
   AUTHORITY_REQUEST_CLOSED: "수사기관 요청 종결",
   AUTHORITY_REQUEST_RECORDED: "수사기관 요청 기록",

@@ -7,12 +7,12 @@ import type { EvidenceType } from "./labels";
 
 export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 
+import { isContactNumber } from "@/shared/lib/format";
 import { EVIDENCE_NOTICE_COPY } from "./legal-copy";
 
 export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
 const EVIDENCE_MIME_PATTERN = /^(image\/(png|jpe?g)|application\/pdf)$/i;
 const EVIDENCE_EXTENSION_PATTERN = /\.(png|jpe?g|pdf)$/i;
-const PHONE_PATTERN = /^0\d{1,2}-\d{3,4}-\d{4}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type EntityType = "INDIVIDUAL" | "CORPORATION";
@@ -65,8 +65,8 @@ export function validateRegistration(values: RegistrationValues): FieldErrors<Re
   if (values.businessRegistrationNumber.replace(/\D/g, "").length !== 10) {
     errors.businessRegistrationNumber = "사업자등록번호 10자리를 입력해 주세요.";
   }
-  if (!PHONE_PATTERN.test(values.requestedRepresentativePhone)) {
-    errors.requestedRepresentativePhone = "연락처를 010-0000-0000 형식으로 입력해 주세요.";
+  if (!isContactNumber(values.requestedRepresentativePhone)) {
+    errors.requestedRepresentativePhone = "연락처는 숫자 7~15자리로 입력해 주세요.";
   }
   if (values.applicantRegistrationRelation.trim() === "") {
     errors.applicantRegistrationRelation = "신청자의 등록관계를 선택해 주세요.";
@@ -214,8 +214,8 @@ export function validateChangeRequest(
     need("address", "새 주소", 300);
   } else if (changeType === "REPRESENTATIVE") {
     need("representativeName", "새 대표자 이름", 50);
-    if (!PHONE_PATTERN.test(values.representativePhone ?? "")) {
-      errors.representativePhone = "연락처를 010-0000-0000 형식으로 입력해 주세요.";
+    if (!isContactNumber(values.representativePhone ?? "")) {
+      errors.representativePhone = "연락처는 숫자 7~15자리로 입력해 주세요.";
     }
   } else if (changeType === "REGISTRATION_INFO") {
     const keys = ["registrationAuthority", "realEstateLicenseNumber", "businessRegistrationNumber"];
@@ -232,6 +232,7 @@ export function validateChangeRequest(
   return errors;
 }
 
+/** 서버(OfficeInputRules.phone)와 같은 연락처 규칙: 숫자 7~15자리와 + ( ) - 공백, 30자 이하. */
 export function isValidPhone(value: string): boolean {
-  return PHONE_PATTERN.test(value);
+  return isContactNumber(value);
 }
