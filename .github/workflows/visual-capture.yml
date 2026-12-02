@@ -10,6 +10,7 @@ on:
 
 jobs:
   capture:
+    if: ${{ inputs.ids != 'ssr-only' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:

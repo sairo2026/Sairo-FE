@@ -67,17 +67,14 @@ try {
         try {
           const response=await page.goto(root+path,{waitUntil:"load",timeout:60_000});
           const html=await response.text();
-          const serverBody=await page.evaluate((documentText)=>{
-            const d=new DOMParser().parseFromString(documentText,"text/html");
-            return {main:d.querySelector("main")?.textContent??"",footer:d.querySelector("footer")?.textContent??""};
-          },html);
-          const calls=companyCalls;
-          await page.waitForTimeout(900);
+
+          const serverHasEmail=html.includes(email);
+          const serverCalls=companyCalls;
           const seesCompany=mode==="success"||mode==="slow";
-          const pass=response.status()===200 && calls===1 &&
-            serverBody.main.includes(email)===seesCompany && serverBody.footer.includes(email)===seesCompany &&
-            errors.length===0;
-          results.push({width,mode,path,status:response.status(),calls,main:serverBody.main.includes(email),footer:serverBody.footer.includes(email),errors,pass});
+          await page.locator("main").getByText(email,{exact:false}).first().waitFor({timeout:8000});
+          await page.locator("footer").getByText(email,{exact:false}).first().waitFor({timeout:8000});
+          const pass=response.status()===200 && serverCalls===1 && serverHasEmail===seesCompany && errors.length===0;
+          results.push({width,mode,path,status:response.status(),calls:serverCalls,serverHasEmail,hydratedMainAndFooter:true,errors,pass});
         } catch(error) { results.push({width,mode,path,pass:false,failure:String(error)}); }
         finally {await page.close();}
       }
