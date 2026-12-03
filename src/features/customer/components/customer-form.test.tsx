@@ -169,7 +169,8 @@ describe("고객 등록", () => {
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
     await fillRequired(user);
     await user.type(screen.getByLabelText("연락처"), "01099998888");
-    const form = screen.getByRole("button", { name: "등록" }).closest("form")!;
+    const form = screen.getByRole("button", { name: "등록" }).closest("form");
+    if (!form) throw new Error("고객 등록 폼을 찾을 수 없습니다.");
 
     fireEvent.submit(form);
     fireEvent.submit(form);
