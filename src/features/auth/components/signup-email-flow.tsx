@@ -83,6 +83,8 @@ export function SignupEmailFlow({ token }: { token?: string }) {
   const email = emailInput ?? draft.email;
   const phone = phoneInput ?? draft.phone;
   const [emailTicket, setEmailTicket] = useState<string | null>(null);
+  const verifiedEmailPlaceholder =
+    emailTicket && !email.trim() ? "인증한 이메일로 가입합니다." : undefined;
   const [phoneTicket, setPhoneTicket] = useState<string | null>(null);
   const [selection, setSelection] = useState<TermsSelection>({});
   const [password, setPassword] = useState("");
@@ -354,7 +356,7 @@ export function SignupEmailFlow({ token }: { token?: string }) {
                 }}
                 inputMode="email"
                 autoComplete="email"
-                placeholder="email@email.com"
+                placeholder={verifiedEmailPlaceholder ?? "email@email.com"}
                 actionLabel={emailTicket ? undefined : emailLinkSent ? "재발송" : "인증 링크 받기"}
                 onAction={() => void sendEmailLink()}
                 isActionDisabled={isBusy || resend.remaining > 0}
@@ -392,7 +394,7 @@ export function SignupEmailFlow({ token }: { token?: string }) {
                       : undefined
                 }
                 hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다."
-                required
+                required={!verifiedEmailPlaceholder}
               />
             </div>
             <PhoneVerificationField
@@ -444,6 +446,7 @@ export function SignupEmailFlow({ token }: { token?: string }) {
               onValueChange={() => {}}
               readOnly
               autoComplete="email"
+              placeholder={verifiedEmailPlaceholder}
             />
             <TextField
               label="비밀번호 설정"
