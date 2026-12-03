@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
@@ -192,7 +192,12 @@ export function CustomerForm(props: FormProps) {
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
-  const [duplicates, setDuplicates] = useState<DuplicateItem[] | null>(null);
+  const [duplicates, setDuplicates] = useState<{
+    items: DuplicateItem[];
+    values: CustomerFormValues;
+  } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
   const members = useAssignableMembers();
 
   function setField<K extends CustomerFormField>(key: K, value: CustomerFormValues[K]) {
@@ -202,16 +207,16 @@ export function CustomerForm(props: FormProps) {
 
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (submittedValues: CustomerFormValues) => {
       if (detail) {
         await updateCustomer(
           detail.customerId,
-          toUpdateRequest(values),
+          toUpdateRequest(submittedValues),
           current?.version ?? detail.version,
         );
         return detail.customerId;
       }
-      const request = toCreateRequest(values);
+      const request = toCreateRequest(submittedValues);
       const created = await createCustomer(request, createKeys.keyFor(request));
       createKeys.discard();
       return created.customerId;
@@ -235,26 +240,47 @@ export function CustomerForm(props: FormProps) {
     },
   });
 
-  async function submit() {
+  async function submit(confirmedValues?: CustomerFormValues) {
+    if (isReadOnly || submitting.current || (duplicates && !confirmedValues)) return;
+
+    const submittedValues = confirmedValues ?? values;
     setFormError(undefined);
     setIsConflict(false);
-    const nextErrors = validateCustomerForm(values, { isCreate: !isEdit, original: current });
+    const nextErrors = validateCustomerForm(submittedValues, {
+      isCreate: !isEdit,
+      original: current,
+    });
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    const phone = normalizeContactNumber(values.phone);
-    if (!isEdit && values.name.trim() !== "" && phone !== null) {
-      try {
-        const result = await findDuplicateCustomers(values.name.trim(), phone);
-        if (result.items.length > 0) {
-          setDuplicates(result.items);
+    submitting.current = true;
+    setIsSubmitting(true);
+    let saved = false;
+    try {
+      const phone = normalizeContactNumber(submittedValues.phone);
+      const name = submittedValues.name.trim();
+      if (!isEdit && !confirmedValues && name !== "" && phone !== null) {
+        try {
+          const result = await findDuplicateCustomers(name, phone);
+          if (result.items.length > 0) {
+            setDuplicates({ items: result.items, values: submittedValues });
+            return;
+          }
+        } catch (caught) {
+          setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
           return;
         }
-      } catch (caught) {
-        setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
-        return;
+      }
+      setDuplicates(null);
+      saved = await saveMutation.mutateAsync(submittedValues).then(
+        () => true,
+        () => false,
+      );
+    } finally {
+      if (!saved) {
+        submitting.current = false;
+        setIsSubmitting(false);
       }
     }
-    saveMutation.mutate();
   }
 
   const nameLabel = values.isCorporation ? "법인명" : "이름";
@@ -283,153 +309,154 @@ export function CustomerForm(props: FormProps) {
             </Button>
           </div>
         ) : null}
-        <div className="flex max-w-[762px] flex-col gap-2 rounded-card-flat bg-surface px-6 py-5">
-          <p className="text-body font-semibold text-ink">고객 정보 입력 안내</p>
-          <p className="text-caption text-ink-2">
-            주민등록번호와 전체 금융계좌번호는 입력할 수 없습니다. 입력하면 저장되지 않습니다.
-          </p>
-        </div>
-
-        <div className={FORM_GRID_CLASS}>
-          <RadioGroup
-            variant="segmented"
-            legend="고객 구분"
-            name="customer-kind"
-            value={values.isCorporation ? "corporation" : "individual"}
-            options={[
-              { value: "individual", label: "개인" },
-              { value: "corporation", label: "법인" },
-            ]}
-            onValueChange={(value) => setField("isCorporation", value === "corporation")}
-          />
-          <SelectField
-            label="담당 공인중개사"
-            required
-            value={values.managingMembershipId}
-            placeholder="담당자를 선택해 주세요."
-            options={(members.data ?? []).map((item) => ({
-              value: String(item.membershipId),
-              label: item.displayName,
-            }))}
-            onValueChange={(value) => setField("managingMembershipId", value)}
-            error={errors.managingMembershipId}
-          />
-          <TextField
-            label={nameLabel}
-            placeholder="고객의 이름을 입력해 주세요."
-            required
-            value={values.name}
-            maxLength={100}
-            onValueChange={(value) => setField("name", value)}
-            error={errors.name}
-          />
-          <TextField
-            label="연락처"
-            placeholder="고객의 연락처를 입력해 주세요."
-            kind="tel"
-            allowInternational
-            value={values.phone}
-            onValueChange={(value) => setField("phone", value)}
-            error={errors.phone}
-          />
-          <TextField
-            label="이메일 주소"
-            placeholder="고객의 이메일 주소를 입력해 주세요."
-            value={values.email}
-            onValueChange={(value) => setField("email", value)}
-            error={errors.email}
-          />
-          <TextField
-            label="보조 연락처"
-            placeholder="보조 연락처를 입력해 주세요."
-            kind="tel"
-            allowInternational
-            value={values.secondaryPhone}
-            hint="대리 연락자를 쓰는 경우 번호를 넣고 업무 메모에 대리인 정보를 적어 주세요."
-            onValueChange={(value) => setField("secondaryPhone", value)}
-            error={errors.secondaryPhone}
-          />
-          <div className="lg:col-span-2">
-            <TextAreaField
-              label="업무 메모"
-              placeholder="업무에 필요한 내용을 적어 주세요."
-              hint={CUSTOMER_COLLECTION_COPY.memoGuide}
-              value={values.memo}
-              onValueChange={(value) => setField("memo", value)}
-              error={errors.memo}
-            />
+        <fieldset className="contents" disabled={isSubmitting || duplicates !== null}>
+          <div className="flex max-w-[762px] flex-col gap-2 rounded-card-flat bg-surface px-6 py-5">
+            <p className="text-body font-semibold text-ink">고객 정보 입력 안내</p>
+            <p className="text-caption text-ink-2">
+              주민등록번호와 전체 금융계좌번호는 입력할 수 없습니다. 입력하면 저장되지 않습니다.
+            </p>
           </div>
-        </div>
 
-        <Section title="개인정보 수집 안내">
-          <p className="text-caption text-ink-2">
-            고객 정보를 왜 모으는지, 어떤 근거로 처리하는지, 언제까지 보관하는지 기록합니다.
-          </p>
           <div className={FORM_GRID_CLASS}>
-            <TextField
-              label="수집 경로"
+            <RadioGroup
+              variant="segmented"
+              legend="고객 구분"
+              name="customer-kind"
+              value={values.isCorporation ? "corporation" : "individual"}
+              options={[
+                { value: "individual", label: "개인" },
+                { value: "corporation", label: "법인" },
+              ]}
+              onValueChange={(value) => setField("isCorporation", value === "corporation")}
+            />
+            <SelectField
+              label="담당 공인중개사"
               required
-              value={values.dataSource}
-              hint={CUSTOMER_COLLECTION_COPY.sourceHint}
-              onValueChange={(value) => setField("dataSource", value)}
-              error={errors.dataSource}
+              value={values.managingMembershipId}
+              placeholder="담당자를 선택해 주세요."
+              options={(members.data ?? []).map((item) => ({
+                value: String(item.membershipId),
+                label: item.displayName,
+              }))}
+              onValueChange={(value) => setField("managingMembershipId", value)}
+              error={errors.managingMembershipId}
             />
             <TextField
-              label="수집 목적"
+              label={nameLabel}
+              placeholder="고객의 이름을 입력해 주세요."
               required
-              value={values.dataPurpose}
-              onValueChange={(value) => setField("dataPurpose", value)}
-              error={errors.dataPurpose}
+              value={values.name}
+              maxLength={100}
+              onValueChange={(value) => setField("name", value)}
+              error={errors.name}
             />
-            <div className="flex flex-col gap-3">
-              <SelectField
-                label="처리 근거"
-                required={!isEdit}
-                value={values.processingBasis}
-                placeholder="처리 근거를 선택해 주세요."
-                options={PROCESSING_BASES.map((value) => ({
-                  value,
-                  label: PROCESSING_BASIS_LABEL[value] ?? value,
-                }))}
-                onValueChange={(value) => setField("processingBasis", value)}
-                error={errors.processingBasis}
+            <TextField
+              label="연락처"
+              placeholder="고객의 연락처를 입력해 주세요."
+              kind="tel"
+              allowInternational
+              value={values.phone}
+              onValueChange={(value) => setField("phone", value)}
+              error={errors.phone}
+            />
+            <TextField
+              label="이메일 주소"
+              placeholder="고객의 이메일 주소를 입력해 주세요."
+              value={values.email}
+              onValueChange={(value) => setField("email", value)}
+              error={errors.email}
+            />
+            <TextField
+              label="보조 연락처"
+              placeholder="보조 연락처를 입력해 주세요."
+              kind="tel"
+              allowInternational
+              value={values.secondaryPhone}
+              hint="대리 연락자를 쓰는 경우 번호를 넣고 업무 메모에 대리인 정보를 적어 주세요."
+              onValueChange={(value) => setField("secondaryPhone", value)}
+              error={errors.secondaryPhone}
+            />
+            <div className="lg:col-span-2">
+              <TextAreaField
+                label="업무 메모"
+                placeholder="업무에 필요한 내용을 적어 주세요."
+                hint={CUSTOMER_COLLECTION_COPY.memoGuide}
+                value={values.memo}
+                onValueChange={(value) => setField("memo", value)}
+                error={errors.memo}
               />
-              <p className="text-caption text-ink-2">{CUSTOMER_COLLECTION_COPY.basisHint}</p>
-            </div>
-            <div className="flex flex-col gap-3">
-              <DateTimeField
-                label="보유 기한"
-                kind="date"
-                required
-                value={values.retentionUntil}
-                onValueChange={(value) => setField("retentionUntil", value)}
-                error={errors.retentionUntil}
-              />
-              <p className="text-caption text-ink-2">{CUSTOMER_COLLECTION_COPY.retentionHint}</p>
             </div>
           </div>
-        </Section>
 
-        <div className="flex flex-wrap gap-4">
-          <Link
-            href={detail ? `/customers/${detail.customerId}` : "/customers"}
-            className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary-soft px-10 text-body font-medium text-ink-2 hover:bg-primary-line"
-          >
-            취소
-          </Link>
-          <Button type="submit" isLoading={saveMutation.isPending} disabled={isReadOnly}>
-            {isEdit ? "저장" : "등록"}
-          </Button>
-        </div>
+          <Section title="개인정보 수집 안내">
+            <p className="text-caption text-ink-2">
+              고객 정보를 왜 모으는지, 어떤 근거로 처리하는지, 언제까지 보관하는지 기록합니다.
+            </p>
+            <div className={FORM_GRID_CLASS}>
+              <TextField
+                label="수집 경로"
+                required
+                value={values.dataSource}
+                hint={CUSTOMER_COLLECTION_COPY.sourceHint}
+                onValueChange={(value) => setField("dataSource", value)}
+                error={errors.dataSource}
+              />
+              <TextField
+                label="수집 목적"
+                required
+                value={values.dataPurpose}
+                onValueChange={(value) => setField("dataPurpose", value)}
+                error={errors.dataPurpose}
+              />
+              <div className="flex flex-col gap-3">
+                <SelectField
+                  label="처리 근거"
+                  required={!isEdit}
+                  value={values.processingBasis}
+                  placeholder="처리 근거를 선택해 주세요."
+                  options={PROCESSING_BASES.map((value) => ({
+                    value,
+                    label: PROCESSING_BASIS_LABEL[value] ?? value,
+                  }))}
+                  onValueChange={(value) => setField("processingBasis", value)}
+                  error={errors.processingBasis}
+                />
+                <p className="text-caption text-ink-2">{CUSTOMER_COLLECTION_COPY.basisHint}</p>
+              </div>
+              <div className="flex flex-col gap-3">
+                <DateTimeField
+                  label="보유 기한"
+                  kind="date"
+                  required
+                  value={values.retentionUntil}
+                  onValueChange={(value) => setField("retentionUntil", value)}
+                  error={errors.retentionUntil}
+                />
+                <p className="text-caption text-ink-2">{CUSTOMER_COLLECTION_COPY.retentionHint}</p>
+              </div>
+            </div>
+          </Section>
+
+          <div className="flex flex-wrap gap-4">
+            <Link
+              href={detail ? `/customers/${detail.customerId}` : "/customers"}
+              className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary-soft px-10 text-body font-medium text-ink-2 hover:bg-primary-line"
+            >
+              취소
+            </Link>
+            <Button type="submit" isLoading={isSubmitting} disabled={isReadOnly}>
+              {isEdit ? "저장" : "등록"}
+            </Button>
+          </div>
+        </fieldset>
 
         {duplicates ? (
           <DuplicateDialog
-            items={duplicates}
-            isPending={saveMutation.isPending}
+            items={duplicates.items}
+            isPending={isSubmitting}
             onUseExisting={(customerId) => router.push(`/customers/${customerId}`)}
             onCreateNew={() => {
-              setDuplicates(null);
-              saveMutation.mutate();
+              void submit(duplicates.values);
             }}
             onClose={() => setDuplicates(null)}
           />
