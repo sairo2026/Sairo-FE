@@ -161,7 +161,7 @@ function InvitationTable({ onNotice }: { onNotice: (notice: Notice) => void }) {
         emptyMessage="초대 내역이 없습니다."
         columns={[
           { key: "name", header: "이름", render: (row) => row.inviteeName },
-          { key: "email", header: "이메일", render: (row) => row.inviteeEmail },
+          { key: "email", header: "초대 수신 이메일", render: (row) => row.inviteeEmail },
           {
             key: "roles",
             header: "부여 역할",

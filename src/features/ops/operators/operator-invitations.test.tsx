@@ -77,9 +77,10 @@ describe("운영자 초대 화면", () => {
     expect(screen.queryByRole("button", { name: "초대 보내기" })).toBeNull();
   });
 
-  it("초대 목록은 상태와 만료 시각과 초대한 사람을 보인다", async () => {
+  it("초대 목록은 초대 수신 이메일, 상태, 만료 시각과 초대한 사람을 보인다", async () => {
     renderScreen();
     await loaded();
+    expect(screen.getByRole("columnheader", { name: "초대 수신 이메일" })).toBeTruthy();
     expect(within(rowOf("정수락")).getByText("수락")).toBeTruthy();
     expect(within(rowOf("한만료")).getByText("만료")).toBeTruthy();
     expect(within(rowOf("오취소")).getByText("취소")).toBeTruthy();
