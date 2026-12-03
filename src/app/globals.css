@@ -175,13 +175,15 @@ textarea {
   outline-offset: 2px;
 }
 
-.text-field-control:has(> input:focus-visible) {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
-}
+@supports selector(:has(*)) {
+  .text-field-control:has(> input:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
 
-.text-field-control > input:focus-visible {
-  outline: none;
+  .text-field-control > input:focus-visible {
+    outline: none;
+  }
 }
 
 @layer components {
