@@ -5,11 +5,11 @@ import { createQueryClient } from "@/shared/api/query-client";
 import { OpsSessionProvider } from "../../model/ops-session";
 import type { OpsRole } from "../../model/roles";
 
-export function renderOpsScreen(ui: ReactNode, roles: OpsRole[]) {
+export function renderOpsScreen(ui: ReactNode, roles: OpsRole[], operatorId = 1) {
   const queryClient = createQueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <OpsSessionProvider value={{ operatorId: 1, name: "운영 김사이", roles }}>
+      <OpsSessionProvider value={{ operatorId, name: "운영 김사이", roles }}>
         {ui}
       </OpsSessionProvider>
     </QueryClientProvider>,

@@ -13,9 +13,14 @@ import {
 } from "./registry";
 import type { LegalDocument } from "./registry";
 import { buildLegalValues, useLegalCompanyInfo } from "./use-legal-values";
+import type { LegalCompanyInfo } from "./use-legal-values";
 
-function useDocumentBlocks(document: LegalDocument, effectiveDate?: string) {
-  const company = useLegalCompanyInfo();
+function useDocumentBlocks(
+  document: LegalDocument,
+  effectiveDate?: string,
+  initialCompanyInfo?: LegalCompanyInfo,
+) {
+  const company = useLegalCompanyInfo(initialCompanyInfo);
   return useMemo(
     () =>
       prepareLegalBlocks(
@@ -29,11 +34,13 @@ function useDocumentBlocks(document: LegalDocument, effectiveDate?: string) {
 export function LegalDocumentView({
   document,
   effectiveDate,
+  initialCompanyInfo,
 }: {
   document: LegalDocument;
   effectiveDate?: string;
+  initialCompanyInfo?: LegalCompanyInfo;
 }) {
-  const blocks = useDocumentBlocks(document, effectiveDate);
+  const blocks = useDocumentBlocks(document, effectiveDate, initialCompanyInfo);
   const toc = legalTocEntries(blocks);
   return (
     <article>

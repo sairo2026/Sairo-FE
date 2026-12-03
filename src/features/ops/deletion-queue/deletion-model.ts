@@ -17,11 +17,20 @@ export const STORE_RESULT: OpsStatusMap = {
 };
 
 export type DeletionPhase =
-  "CANCELLED" | "PENDING" | "AWAITING_VERIFICATION" | "COMPLETED" | "FAILED" | "EXCLUDED";
+  | "CANCELLED"
+  | "PENDING"
+  | "PENDING_APPROVAL"
+  | "LEGACY_UNVERIFIED"
+  | "AWAITING_VERIFICATION"
+  | "COMPLETED"
+  | "FAILED"
+  | "EXCLUDED";
 
 export const DELETION_PHASE: OpsStatusMap = {
   CANCELLED: { label: "취소됨", tone: "gray" },
   PENDING: { label: "실행 대기", tone: "blue" },
+  PENDING_APPROVAL: { label: "보존 예외 승인 대기", tone: "amber" },
+  LEGACY_UNVERIFIED: { label: "보존 중 · 독립 승인 미확인", tone: "amber" },
   AWAITING_VERIFICATION: { label: "검증 대기", tone: "amber" },
   COMPLETED: { label: "완료", tone: "green" },
   FAILED: { label: "검증 실패", tone: "red" },
@@ -66,7 +75,12 @@ export function targetTypeLabel(value: string): string {
  */
 export function phaseOf(item: DeletionItem): DeletionPhase {
   if (item.cancelledAt) return "CANCELLED";
-  if (item.executedAt === null) return item.result === "EXCLUDED" ? "EXCLUDED" : "PENDING";
+  if (item.holdApprovalStatus === "LEGACY_UNVERIFIED") return "LEGACY_UNVERIFIED";
+  if (item.executedAt === null) {
+    if (item.result === "EXCLUDED") return "EXCLUDED";
+    const expiry = item.holdExpiresAt ? Date.parse(item.holdExpiresAt) : 0;
+    return item.holdRequestVersion && expiry > Date.now() ? "PENDING_APPROVAL" : "PENDING";
+  }
   if (item.result === "FAILED") return "FAILED";
   if (item.result === "EXCLUDED") return "EXCLUDED";
   if (item.result === null || item.verifiedAt === null) return "AWAITING_VERIFICATION";
@@ -114,6 +128,7 @@ export function validateExclude(
   input: ExcludeInput,
   operatorId: number,
   now: number,
+  existingHoldExpiry?: string | null,
 ): ExcludeErrors {
   const errors: ExcludeErrors = {};
   if (input.exclusionReason.trim() === "") errors.exclusionReason = "보존 근거를 입력해 주세요.";
@@ -126,6 +141,9 @@ export function validateExclude(
   const hold = toSeoulIso(input.holdDate, input.holdTime);
   if (hold === null) errors.holdDate = "보존·분쟁 보류 만료 시각을 입력해 주세요.";
   else if (Date.parse(hold) <= now) errors.holdDate = "만료 시각은 지금 이후여야 합니다.";
+  else if (existingHoldExpiry && Date.parse(hold) < Date.parse(existingHoldExpiry)) {
+    errors.holdDate = "만료 시각은 기존 보류 만료 시각보다 앞당길 수 없습니다.";
+  }
   const review = toSeoulIso(input.reviewDate, input.reviewTime);
   if (review === null) errors.reviewDate = "재검토 예정일을 입력해 주세요.";
   else if (Date.parse(review) <= now) errors.reviewDate = "재검토 예정일은 지금 이후여야 합니다.";

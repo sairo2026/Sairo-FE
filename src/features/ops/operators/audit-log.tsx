@@ -8,10 +8,13 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsFilterBar } from "../components/common/ops-filter-bar";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
+import { OPS_ROLE_LABELS, toOpsRoles } from "../model/roles";
 import { useAuditLog } from "./operator-api";
 import {
   AUDIT_ACTION_LABELS,
   AUDIT_TARGET_LABELS,
+  auditActionLabel,
+  auditTargetLabel,
   seoulDayStart,
   seoulNextDayStart,
 } from "./operator-model";
@@ -142,17 +145,31 @@ function AuditTable() {
           {
             key: "action",
             header: "행위",
-            render: (row) => AUDIT_ACTION_LABELS[row.actionType] ?? row.actionType,
+            render: (row) => auditActionLabel(row.actionType),
           },
           {
             key: "target",
             header: "대상",
             render: (row) =>
               row.targetType
-                ? `${AUDIT_TARGET_LABELS[row.targetType] ?? row.targetType}${row.targetId ? ` ${row.targetId}` : ""}`
+                ? `${auditTargetLabel(row.targetType)}${row.targetId ? ` ${row.targetId}` : ""}`
                 : "-",
           },
-          { key: "detail", header: "상세", render: (row) => row.detail ?? "-" },
+          {
+            key: "detail",
+            header: "상세",
+            render: (row) => {
+              if (!row.detail) return "-";
+              if (
+                row.actionType !== "OPERATOR_ROLE_GRANTED" &&
+                row.actionType !== "OPERATOR_ROLE_REVOKED"
+              ) {
+                return row.detail;
+              }
+              const [role] = toOpsRoles([row.detail]);
+              return role ? OPS_ROLE_LABELS[role] : "알 수 없는 역할";
+            },
+          },
         ]}
       />
     </div>
