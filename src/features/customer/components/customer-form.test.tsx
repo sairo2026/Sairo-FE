@@ -180,6 +180,36 @@ describe("고객 등록", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it("중복 후보 확인과 저장에는 같은 입력을 사용한다", async () => {
+    const user = userEvent.setup();
+    const checkedNames: (string | null)[] = [];
+    const releaseCheck = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
+        checkedNames.push(new URL(request.url).searchParams.get("name"));
+        await releaseCheck.promise;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    await fillRequired(user, "확인할 고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    const name = screen.getByLabelText<HTMLInputElement>(/^이름/);
+
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    try {
+      await waitFor(() => expect(checkedNames).toEqual(["확인할 고객"]));
+      expect(name.matches(":disabled")).toBe(true);
+      await user.type(name, " 변경");
+      expect(name.value).toBe("확인할 고객");
+    } finally {
+      releaseCheck.resolve();
+    }
+
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(getMockCustomerState().customers[0]?.name).toBe("확인할 고객");
+  });
+
   it("등록 실패 뒤 같은 입력으로 다시 제출할 수 있다", async () => {
     const user = userEvent.setup();
     server.use(
