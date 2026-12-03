@@ -67,6 +67,8 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     const captured = captureBody("/api/auth/signup/email");
     renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
+    const verifiedEmail = screen.getByPlaceholderText("인증한 이메일로 가입합니다.");
+    expect(verifiedEmail).not.toHaveAttribute("required");
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
     expect(screen.getByText(/이메일로 본인을 확인하며/)).not.toBeNull();
     await user.type(screen.getByLabelText(/^이름/), "김중개");
@@ -74,6 +76,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("heading", { name: "비밀번호 설정" });
+    expect(screen.getByPlaceholderText("인증한 이메일로 가입합니다.")).toHaveAttribute("readonly");
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
