@@ -90,7 +90,7 @@ export function TextField({
       </FieldLabel>
       <div
         className={cn(
-          "flex items-center bg-white focus-within:border-primary",
+          "text-field-control flex items-center bg-white focus-within:border-primary",
           isCompact
             ? "h-[42px] gap-2 rounded-small border px-[10px]"
             : "h-[58px] gap-4 rounded-control border px-5",
