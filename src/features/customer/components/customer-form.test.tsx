@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -147,6 +147,65 @@ describe("고객 등록", () => {
     expect(navigation.push).toHaveBeenCalledWith(`/customers/${created?.customerId}`);
   });
 
+  it("중복 후보 확인과 등록이 진행 중이면 다음 제출을 무시한다", async () => {
+    const user = userEvent.setup();
+    const check = vi.fn(() => HttpResponse.json({ items: [] }));
+    const create = vi.fn(() =>
+      HttpResponse.json(
+        {
+          customerId: 503,
+          officeId: 1,
+          deletedAt: null,
+          createdAt: "2026-12-03T00:00:00+09:00",
+          updatedAt: "2026-12-03T00:00:00+09:00",
+          version: 1,
+          processingBasis: "CONSENT",
+        },
+        { status: 201 },
+      ),
+    );
+    server.use(http.get("/api/customers/duplicate-candidates", check));
+    server.use(http.post("/api/customers", create));
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    await fillRequired(user);
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    const form = screen.getByRole("button", { name: "등록" }).closest("form")!;
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/customers/503"));
+
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("등록 실패 뒤 같은 입력으로 다시 제출할 수 있다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(
+        "/api/customers",
+        () =>
+          HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "오류", traceId: "t" },
+            { status: 500 },
+          ),
+        { once: true },
+      ),
+    );
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    await fillRequired(user);
+    const button = screen.getByRole("button", { name: "등록" });
+
+    await user.click(button);
+    expect(
+      await screen.findByText("일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요."),
+    ).not.toBeNull();
+    await user.click(button);
+
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(getMockCustomerState().customers[0]?.name).toBe("신규고객");
+  });
+
   it("같은 이름과 연락처가 있으면 자동으로 합치지 않고 기존 고객을 쓸지 묻는다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
@@ -169,7 +228,9 @@ describe("고객 등록", () => {
     await fillRequired(user, "김수요");
     await user.type(screen.getByLabelText("연락처"), "01012345678");
     await user.click(screen.getByRole("button", { name: "등록" }));
-    await user.click(await screen.findByRole("button", { name: "새 고객으로 등록" }));
+    const createNew = await screen.findByRole("button", { name: "새 고객으로 등록" });
+    fireEvent.click(createNew);
+    fireEvent.click(createNew);
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
     expect(getMockCustomerState().customers).toHaveLength(4);
   });

@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
@@ -193,6 +193,8 @@ export function CustomerForm(props: FormProps) {
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
   const [duplicates, setDuplicates] = useState<DuplicateItem[] | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitting = useRef(false);
   const members = useAssignableMembers();
 
   function setField<K extends CustomerFormField>(key: K, value: CustomerFormValues[K]) {
@@ -235,26 +237,43 @@ export function CustomerForm(props: FormProps) {
     },
   });
 
-  async function submit() {
+  async function submit(confirmedDuplicate = false) {
+    if (isReadOnly || submitting.current || (duplicates && !confirmedDuplicate)) return;
+
     setFormError(undefined);
     setIsConflict(false);
     const nextErrors = validateCustomerForm(values, { isCreate: !isEdit, original: current });
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    const phone = normalizeContactNumber(values.phone);
-    if (!isEdit && values.name.trim() !== "" && phone !== null) {
-      try {
-        const result = await findDuplicateCustomers(values.name.trim(), phone);
-        if (result.items.length > 0) {
-          setDuplicates(result.items);
+    submitting.current = true;
+    setIsSubmitting(true);
+    let saved = false;
+    try {
+      const phone = normalizeContactNumber(values.phone);
+      const name = values.name.trim();
+      if (!isEdit && !confirmedDuplicate && name !== "" && phone !== null) {
+        try {
+          const result = await findDuplicateCustomers(name, phone);
+          if (result.items.length > 0) {
+            setDuplicates(result.items);
+            return;
+          }
+        } catch (caught) {
+          setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
           return;
         }
-      } catch (caught) {
-        setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
-        return;
+      }
+      setDuplicates(null);
+      saved = await saveMutation.mutateAsync().then(
+        () => true,
+        () => false,
+      );
+    } finally {
+      if (!saved) {
+        submitting.current = false;
+        setIsSubmitting(false);
       }
     }
-    saveMutation.mutate();
   }
 
   const nameLabel = values.isCorporation ? "법인명" : "이름";
@@ -417,7 +436,7 @@ export function CustomerForm(props: FormProps) {
           >
             취소
           </Link>
-          <Button type="submit" isLoading={saveMutation.isPending} disabled={isReadOnly}>
+          <Button type="submit" isLoading={isSubmitting} disabled={isReadOnly}>
             {isEdit ? "저장" : "등록"}
           </Button>
         </div>
@@ -425,11 +444,10 @@ export function CustomerForm(props: FormProps) {
         {duplicates ? (
           <DuplicateDialog
             items={duplicates}
-            isPending={saveMutation.isPending}
+            isPending={isSubmitting}
             onUseExisting={(customerId) => router.push(`/customers/${customerId}`)}
             onCreateNew={() => {
-              setDuplicates(null);
-              saveMutation.mutate();
+              void submit(true);
             }}
             onClose={() => setDuplicates(null)}
           />
