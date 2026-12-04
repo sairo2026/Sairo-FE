@@ -26,6 +26,7 @@ import {
   NOTE_MAX_LENGTH,
   NEEDS_EVIDENCE,
   PRIVACY_STATUS,
+  formatPrivacyEventDetail,
   PROCESS_ACTIONS,
   REQUEST_TYPE_LABELS,
   unavailableReason,
@@ -277,7 +278,8 @@ function PrivacyBody({ detail }: { detail: PrivacyDetail }) {
                 {event.previousStatus
                   ? `${PRIVACY_STATUS[event.previousStatus]?.label ?? event.previousStatus} → `
                   : ""}
-                {PRIVACY_STATUS[event.newStatus]?.label ?? event.newStatus} · {event.actionDetail}
+                {PRIVACY_STATUS[event.newStatus]?.label ?? event.newStatus} ·{" "}
+                {formatPrivacyEventDetail(event.actionDetail)}
                 {event.actorOperatorName ? ` · ${event.actorOperatorName}` : ""}
               </li>
             ))}

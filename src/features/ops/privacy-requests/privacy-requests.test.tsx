@@ -72,7 +72,14 @@ describe("개인정보 요청 큐", () => {
     expect(screen.getAllByText("확인 대기").length).toBeGreaterThan(0);
     expect(screen.getAllByText("확인 완료").length).toBeGreaterThan(0);
     expect(screen.getAllByText("보완 대기").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/개인정보 보호법 제35조/).length).toBeGreaterThan(0);
+    for (const requestId of ["501", "503", "505", "507"]) {
+      const row = closestRow(screen.getByRole("link", { name: requestId }));
+      expect(within(row).getByText(/개인정보처리방침 제9조.*10일 안에 결과 통지/)).toBeTruthy();
+    }
+    const officeRequest = closestRow(screen.getByRole("link", { name: "502" }));
+    expect(
+      within(officeRequest).getByText("요청자가 제출한 삭제 요청 근거를 확인했습니다."),
+    ).toBeTruthy();
   });
 
   it("책임 사무소가 없으면 사이로로 보이고 있으면 번호를 보인다", async () => {
@@ -321,10 +328,14 @@ describe("개인정보 요청 상세", () => {
   it("전달을 기록하면 담당 운영자가 기록되고 이력이 늘어난다", async () => {
     const user = await openDetail(501);
     await user.selectOptions(screen.getByLabelText("처리 단계"), "FORWARD");
+    await user.selectOptions(screen.getByLabelText("본인확인 결과"), "VERIFIED");
     await user.click(screen.getByRole("button", { name: "처리 기록" }));
     expect(await screen.findByText("책임 사무소에 전달을(를) 기록했습니다.")).toBeTruthy();
     await waitFor(() => expect(screen.getAllByText("운영 김사이").length).toBeGreaterThan(0));
     expect(screen.getAllByText(/전달됨/).length).toBeGreaterThan(0);
+    expect(
+      await screen.findByText(/처리 책임자에게 전달했다\. \(본인확인: 확인 완료\)/),
+    ).toBeTruthy();
   });
 
   it("승인을 기록하면 상태와 결정 사유가 반영된다", async () => {

@@ -156,6 +156,14 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   COMPLETE: "완료",
 };
 
+export function formatPrivacyEventDetail(detail: string): string {
+  return detail.replace(
+    / \(본인확인: (PENDING|VERIFIED|FAILED)\)$/,
+    (_, identity: "PENDING" | "VERIFIED" | "FAILED") =>
+      ` (본인확인: ${IDENTITY_STATUS[identity].label})`,
+  );
+}
+
 export type GrantKind = "return" | "archive";
 
 export type TransferInput = {
