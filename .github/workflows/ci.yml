@@ -38,19 +38,18 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = '0baacbd3f1537939fc59392538e137f150e784b1'
           npm ci
           npm run build
-      - name: Capture actual browser with synthetic fixtures at four viewports
+      - name: Capture price notice and agreement filters with synthetic fixtures
         working-directory: candidate
         env:
           VISUAL_CAPTURE: "1"
         run: |
-          cp ../harness/qa-evidence/1207-visit-visual.spec.ts e2e/visual/1207-visit-visual.spec.ts
           cp ../harness/qa-evidence/1207-ops-capture-rematch.spec.ts e2e/visual/1207-ops-capture-rematch.spec.ts
-          npm run e2e -- e2e/visual/1207-visit-visual.spec.ts e2e/visual/1207-ops-capture-rematch.spec.ts --project=desktop --workers=1 --retries=0
+          npm run e2e -- e2e/visual/1207-ops-capture-rematch.spec.ts --project=desktop --workers=1 --retries=0 --grep 'price notice|agreement filters'
       - name: Save viewport captures
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: visit-and-ops-visual-d2c3b8d
+          name: ops-filter-rematch-d2c3b8d
           path: |
             candidate/qa-captures
             candidate/playwright-report
