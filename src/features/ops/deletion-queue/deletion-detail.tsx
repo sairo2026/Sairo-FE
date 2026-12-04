@@ -583,7 +583,7 @@ function DeletionBody({ item }: { item: DeletionItem }) {
         title="파기 대기 건 취소"
         description="취소하면 예약 파기 대상에서 빠지고 이 건은 실행할 수 없습니다. 취소 시각과 사유는 감사 로그에 남습니다."
         reasonLabel="취소 사유"
-        confirmLabel="취소"
+        confirmLabel="파기 예약 취소"
         onSubmit={async (reason) => {
           await actions.cancel.mutateAsync(reason);
           setNotice({ tone: "ok", text: "파기 대기 건을 취소했습니다." });

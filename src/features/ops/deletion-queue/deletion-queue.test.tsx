@@ -63,9 +63,7 @@ function rowOf(id: string) {
 }
 
 function confirmCancel(dialog: HTMLElement) {
-  const button = within(dialog).getAllByRole("button", { name: "취소" }).at(-1);
-  if (!button) throw new Error("취소 확인 버튼이 없습니다.");
-  return button;
+  return within(dialog).getByRole("button", { name: "파기 예약 취소", exact: true });
 }
 
 function item(patch: Partial<DeletionItem>): DeletionItem {
@@ -392,6 +390,9 @@ describe("파기 취소", () => {
     const dialog = screen.getByRole("dialog");
     const submit = confirmCancel(dialog);
     expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(within(dialog).getByRole("button", { name: "취소", exact: true }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "대기 건 취소" })).toBeTruthy();
   });
 
   it("사유를 적어 취소하면 취소 시각이 보이고 실행할 수 없다", async () => {
