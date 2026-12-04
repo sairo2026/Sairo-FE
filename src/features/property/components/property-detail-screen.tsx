@@ -91,7 +91,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
             {
               label: "관리비",
               value:
-                property.maintenanceFeeAmount == null
+                typeof property.maintenanceFeeAmount !== "number"
                   ? null
                   : `${formatKrw(property.maintenanceFeeAmount)}${property.maintenanceFeeItems ? ` (${property.maintenanceFeeItems})` : ""}`,
             },
@@ -106,22 +106,28 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
             {
               label: "전용면적",
               value:
-                property.exclusiveAreaSqm == null
+                typeof property.exclusiveAreaSqm !== "number"
                   ? "미확인"
                   : formatArea(property.exclusiveAreaSqm),
             },
             {
               label: "공급면적",
-              value: property.supplyAreaSqm == null ? "미확인" : formatArea(property.supplyAreaSqm),
+              value:
+                typeof property.supplyAreaSqm !== "number"
+                  ? "미확인"
+                  : formatArea(property.supplyAreaSqm),
             },
             {
               label: "대지면적",
-              value: property.landAreaSqm == null ? "미확인" : formatArea(property.landAreaSqm),
+              value:
+                typeof property.landAreaSqm !== "number"
+                  ? "미확인"
+                  : formatArea(property.landAreaSqm),
             },
             {
               label: "연면적",
               value:
-                property.grossFloorAreaSqm == null
+                typeof property.grossFloorAreaSqm !== "number"
                   ? "미확인"
                   : formatArea(property.grossFloorAreaSqm),
             },
