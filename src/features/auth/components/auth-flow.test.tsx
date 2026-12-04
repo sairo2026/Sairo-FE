@@ -445,6 +445,61 @@ describe("OpsAccessGate", () => {
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
     expect(screen.queryByText("운영 콘솔")).toBeNull();
   });
+
+  it.each(["focus", "visibilitychange"])(
+    "%s 복귀 후 운영자 인증이 만료되면 보호 화면과 이전 조회 결과를 지운다",
+    async (event) => {
+      let expired = false;
+      server.use(
+        http.get("/api/ops/me", () =>
+          expired
+            ? mockErrors.unauthenticated()
+            : Response.json({ operatorId: 1, name: "운영", roles: ["PRIVACY"] }),
+        ),
+      );
+      const { queryClient } = renderWithQuery(
+        <OpsAccessGate>
+          <p>운영 콘솔</p>
+        </OpsAccessGate>,
+      );
+      await screen.findByText("운영 콘솔");
+      const protectedKey = ["ops", "operators", "invitations"];
+      const memberKey = ["auth", "context"];
+      queryClient.setQueryData(protectedKey, ["기존 조회 결과"]);
+      queryClient.setQueryData(memberKey, MOCK_ACTIVE_CONTEXT);
+
+      expired = true;
+      window.dispatchEvent(new Event(event));
+
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+      expect(screen.queryByText("운영 콘솔")).toBeNull();
+      expect(queryClient.getQueryData(protectedKey)).toBeUndefined();
+      expect(queryClient.getQueryData(memberKey)).toEqual(MOCK_ACTIVE_CONTEXT);
+    },
+  );
+
+  it("복귀 중 일시적인 인증 조회 오류가 나도 작성 중인 내용은 보존한다", async () => {
+    const verify = vi.fn(() => Response.json({ operatorId: 1, name: "운영", roles: ["PRIVACY"] }));
+    server.use(http.get("/api/ops/me", verify));
+    const { queryClient } = renderWithQuery(
+      <OpsAccessGate>
+        <label>
+          처리 사유 <input />
+        </label>
+      </OpsAccessGate>,
+    );
+    const reason = await screen.findByRole<HTMLInputElement>("textbox", { name: "처리 사유" });
+    await userEvent.type(reason, "작성 중");
+    verify.mockImplementation(() => Response.json({ code: "INTERNAL_ERROR" }, { status: 500 }));
+
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(queryClient.getQueryState(["ops", "me"])?.status).toBe("error"));
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("textbox", { name: "처리 사유" })).toBe(reason);
+    expect(reason.value).toBe("작성 중");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
 });
 
 describe("AccessNoticeScreen", () => {
@@ -555,6 +610,20 @@ describe("AuthEventsProvider", () => {
     await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
     expect(navigation.replace).toHaveBeenCalledWith("/login");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("운영자 API가 세션 만료를 알리면 대화상자 뒤에도 이전 화면을 표시하지 않는다", async () => {
+    navigation.pathname = "/ops/operators/invitations";
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["ops", "me"], { operatorId: 1, name: "운영", roles: [] });
+    server.use(http.get("/api/ops/operator-invitations", () => mockErrors.unauthenticated()));
+
+    await expect(apiFetch("/api/ops/operator-invitations")).rejects.toMatchObject({ status: 401 });
+
+    expect(await screen.findByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+    expect(screen.queryByText("화면")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
+    expect(navigation.replace).toHaveBeenCalledWith("/ops/login");
   });
 
   it("로그인한 적이 없으면 대화상자 없이 로그인으로 보낸다", async () => {

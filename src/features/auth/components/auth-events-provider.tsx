@@ -132,7 +132,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {children}
+      {isSessionExpired && isOpsPath(pathname) ? null : children}
       {isSessionExpired ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
       {hasStepUpNotice ? (
         <div
