@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -57,8 +58,9 @@ describe("공인중개사 초대로 추가", () => {
       }),
     );
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-    await screen.findByRole("option", { name: "이중개" });
-    await user.selectOptions(screen.getByLabelText(MANAGER_LABEL), DIRECT_ENTRY);
+    const manager = screen.getByLabelText(MANAGER_LABEL);
+    await within(manager).findByRole("option", { name: "+ 직접 입력" });
+    await user.selectOptions(manager, DIRECT_ENTRY);
     await user.type(screen.getByLabelText(EMAIL_LABEL), " new.agent@example.com ");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect(
@@ -72,7 +74,9 @@ describe("공인중개사 초대로 추가", () => {
   it("이메일 형식이 틀리면 보내지 않고 서버 오류는 문구로 알린다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-    await user.selectOptions(screen.getByLabelText(MANAGER_LABEL), DIRECT_ENTRY);
+    const manager = screen.getByLabelText(MANAGER_LABEL);
+    await within(manager).findByRole("option", { name: "+ 직접 입력" });
+    await user.selectOptions(manager, DIRECT_ENTRY);
     await user.type(screen.getByLabelText(EMAIL_LABEL), "not-an-email");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect(await screen.findByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
@@ -83,6 +87,34 @@ describe("공인중개사 초대로 추가", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("사이로에 가입한 이메일이 아닙니다"),
     );
+  });
+
+  it.each([
+    [
+      "접수 제한",
+      () => HttpResponse.json({ ...launchAvailabilityFixture, officeAdmission: false }),
+    ],
+    [
+      "가용성 조회 실패",
+      () => HttpResponse.json({ code: "INTERNAL_SERVER_ERROR" }, { status: 500 }),
+    ],
+  ])("%s 상태에서는 초대 옵션 없이 기존 담당자를 선택할 수 있다", async (_, response) => {
+    const invite = vi.fn(() => HttpResponse.json({}));
+    server.use(
+      http.get("/api/public/launch-availability", response),
+      http.post("/api/offices/current/memberships/invite", invite),
+    );
+
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+
+    await screen.findByText(/공인중개사 초대는 현재 이용할 수 없습니다/);
+    const member = await screen.findByRole<HTMLOptionElement>("option", { name: "이중개" });
+    expect(directEntryOption()).toBeUndefined();
+    expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
+    const manager = screen.getByLabelText<HTMLSelectElement>(MANAGER_LABEL);
+    await userEvent.setup().selectOptions(manager, member.value);
+    expect(manager.value).toBe(member.value);
+    expect(invite).not.toHaveBeenCalled();
   });
 
   it("대표가 아니면 직접 추가 입구를 보이지 않는다", async () => {

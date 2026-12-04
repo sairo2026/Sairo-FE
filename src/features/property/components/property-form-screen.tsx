@@ -1,6 +1,9 @@
 "use client";
 
-import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+import {
+  useCustomerIntake,
+  useLaunchAvailability,
+} from "@/shared/components/feedback/launch-availability";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -287,6 +290,9 @@ export function PropertyForm(props: FormProps) {
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const intake = useCustomerIntake();
+  const launch = useLaunchAvailability();
+  const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
+  const canInviteManager = role === "OWNER" && !isReadOnly && admissionsOpen;
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
   const pendingActivate = useRef(false);
@@ -774,16 +780,18 @@ export function PropertyForm(props: FormProps) {
                 <div className="flex min-w-0 flex-col gap-3">
                   <SelectField
                     label="담당 공인중개사"
-                    value={isManagerEntryOpen ? DIRECT_ENTRY : values.managingMembershipId}
+                    value={
+                      isManagerEntryOpen && canInviteManager
+                        ? DIRECT_ENTRY
+                        : values.managingMembershipId
+                    }
                     options={[
                       { value: "", label: "선택 안 함" },
                       ...(members.data ?? []).map((item) => ({
                         value: String(item.membershipId),
                         label: item.displayName,
                       })),
-                      ...(role === "OWNER" && !isReadOnly
-                        ? [{ value: DIRECT_ENTRY, label: "+ 직접 입력" }]
-                        : []),
+                      ...(canInviteManager ? [{ value: DIRECT_ENTRY, label: "+ 직접 입력" }] : []),
                     ]}
                     onValueChange={(value) => {
                       setIsManagerEntryOpen(value === DIRECT_ENTRY);
@@ -791,7 +799,14 @@ export function PropertyForm(props: FormProps) {
                     }}
                     error={errors.managingMembershipId}
                   />
+                  {role === "OWNER" && !isReadOnly && !launch.isPending && !admissionsOpen ? (
+                    <p className="text-caption text-ink-2" role="status">
+                      공인중개사 초대는 현재 이용할 수 없습니다. 이미 소속된 공인중개사는 담당자로
+                      선택할 수 있습니다.
+                    </p>
+                  ) : null}
                   <ManagerInviteAdd
+                    admissionsOpen={admissionsOpen}
                     open={isManagerEntryOpen}
                     onOpenChange={setIsManagerEntryOpen}
                   />

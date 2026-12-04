@@ -30,6 +30,7 @@ function describeInviteError(error: unknown) {
   if (isApiCode(error, "PENDING_MEMBERSHIP_EXISTS")) {
     return "이미 소속되어 있거나 진행 중인 참여 요청·초대가 있습니다.";
   }
+  if (isApiCode(error, "FEATURE_NOT_OPEN")) return "현재 공인중개사를 초대할 수 없습니다.";
   if (isApiCode(error, "FORBIDDEN")) return "이 작업을 할 권한이 없습니다.";
   return describeAuthError(error, "초대를 보내지 못했습니다. 다시 시도해 주세요.");
 }
@@ -40,12 +41,14 @@ function describeInviteError(error: unknown) {
  * 초대받은 분이 수락하고 대표가 승인해야 담당 공인중개사 목록에 나타난다.
  */
 export function ManagerInviteAdd({
+  admissionsOpen,
   open,
   onOpenChange,
 }: {
+  admissionsOpen: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-} = {}) {
+}) {
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
   const [localOpen, setLocalOpen] = useState(false);
@@ -69,9 +72,11 @@ export function ManagerInviteAdd({
     onError: (caught) => setError(describeInviteError(caught)),
   });
 
-  if (role !== "OWNER") return null;
+  const canInvite = role === "OWNER" && !isReadOnly && admissionsOpen;
+  if (!canInvite) return null;
 
   function submit() {
+    if (!canInvite || mutation.isPending) return;
     if (!EMAIL_PATTERN.test(email.trim())) {
       return setError("이메일 주소를 올바르게 입력해 주세요.");
     }
@@ -113,7 +118,7 @@ export function ManagerInviteAdd({
               }}
               className="h-[42px] min-w-[200px] flex-1 rounded-control border border-control bg-white px-4 text-body text-ink"
             />
-            <Button size="sm" isLoading={mutation.isPending} disabled={isReadOnly} onClick={submit}>
+            <Button size="sm" isLoading={mutation.isPending} onClick={submit}>
               초대 보내기
             </Button>
             <Button
@@ -140,7 +145,6 @@ export function ManagerInviteAdd({
           <Button
             variant="ghost"
             className="h-[42px] min-w-0 shrink-0 px-4 text-body font-medium text-ink-2"
-            disabled={isReadOnly}
             onClick={() => {
               setNotice(undefined);
               setIsOpen(true);
