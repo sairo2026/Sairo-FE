@@ -147,15 +147,19 @@ function InviteForm({
   );
 }
 
-function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: number) => void }) {
+function PendingTable({
+  admissionsOpen,
+  onInvitationChanged,
+}: {
+  admissionsOpen: boolean;
+  onInvitationChanged: (id: number) => void;
+}) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const query = useMemberships({ status: "PENDING", page: page - 1, size });
   const capacity = useSeatCapacity();
-  const launch = useLaunchAvailability();
-  const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
   const seatLimitReached = seatsRequireAdjustment(capacity.data);
   const [rejecting, setRejecting] = useState<PendingRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -315,7 +319,7 @@ function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: numbe
                       <Button
                         size="sm"
                         variant="outlined"
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || !admissionsOpen}
                         isLoading={busy && resend.isPending}
                         aria-label={`${row.displayName} 초대 재발송`}
                         onClick={() => {
@@ -403,7 +407,7 @@ export function MemberRequestsScreen() {
         </FormNotice>
       )}
       <Card title="승인 대기">
-        <PendingTable onInvitationChanged={clearSentInvitation} />
+        <PendingTable admissionsOpen={admissionsOpen} onInvitationChanged={clearSentInvitation} />
       </Card>
     </div>
   );
