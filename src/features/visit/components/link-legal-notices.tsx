@@ -56,6 +56,14 @@ function NoticeList({ lines, label }: { lines: string[]; label: string }) {
           </ul>
         </details>
       ) : null}
+      <a
+        href="/legal/privacy"
+        target="_blank"
+        rel="noreferrer"
+        className="w-fit rounded-sm font-semibold text-primary underline clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        개인정보처리방침<span className="sr-only"> (새 탭)</span>
+      </a>
     </section>
   );
 }

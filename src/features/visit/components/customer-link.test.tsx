@@ -79,6 +79,9 @@ describe("automatic browser reuse", () => {
     expect(
       await screen.findByText(/이 브라우저에서 이전에 확인한 유효한 시간을 표시했습니다/),
     ).not.toBeNull();
+    expect(
+      screen.getByRole("link", { name: "개인정보처리방침 (새 탭)" }).getAttribute("href"),
+    ).toBe("/legal/privacy");
     expect(screen.getByText(/10:00~11:00/)).not.toBeNull();
     expect(submissions).toBe(0);
   });
