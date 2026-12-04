@@ -112,16 +112,22 @@ describe("고객 포털 방문 요청", () => {
     expect(screen.queryByText("[내 정보 요청하기]")).toBeNull();
   });
 
-  it("만료된 포털 요청은 시간 입력을 열지 않는다", async () => {
-    server.use(
-      http.get("*/api/public/customer-visit-links/portal/requests/:id", () =>
-        HttpResponse.json({ code: "PUBLIC_LINK_NOT_FOUND" }, { status: 404 }),
-      ),
-    );
-    renderRequest(71);
-    expect(await screen.findByText("요청을 열 수 없습니다")).not.toBeNull();
-    expect(screen.queryByText("가능한 시간 선택")).toBeNull();
-  });
+  it.each([404, 410])(
+    "접근할 수 없는 포털 요청 %i에서 개인정보 문의를 안내한다",
+    async (status) => {
+      server.use(
+        http.get("*/api/public/customer-visit-links/portal/requests/:id", () =>
+          HttpResponse.json({ code: "PUBLIC_LINK_NOT_FOUND" }, { status }),
+        ),
+      );
+      renderRequest(71);
+      expect(await screen.findByText("요청을 열 수 없습니다")).not.toBeNull();
+      expect(screen.queryByText("가능한 시간 선택")).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "개인정보 관련 문의 안내" }).getAttribute("href"),
+      ).toBe("/legal/privacy");
+    },
+  );
 
   it("포털에서 시간 제출 후에도 성공 안내를 유지한다", async () => {
     let submissions = 0;

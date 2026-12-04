@@ -10,6 +10,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { LeadDetailScreen } from "./lead-detail";
+import { formatClosedReason } from "./lead-model";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -103,8 +104,16 @@ describe("기업 도입 문의 상세 표시", () => {
   it("종료된 문의는 종료 사유 코드의 이름과 메모를 보인다", async () => {
     await loaded(606);
     expect(screen.getByText("고객 무응답")).toBeTruthy();
+    const history = within(screen.getByRole("list", { name: "진행 이력" }));
+    expect(history.getByText(/고객 무응답: 14일간 회신 없음/)).toBeTruthy();
+    expect(history.queryByText(/NO_RESPONSE/)).toBeNull();
     expect(screen.getByText("14일간 회신 없음")).toBeTruthy();
   });
+});
+
+it("알려지지 않은 종료 사유와 콜론이 있는 메모를 그대로 보존한다", () => {
+  expect(formatClosedReason("추가 확인: 연락처 재확인")).toBe("추가 확인: 연락처 재확인");
+  expect(formatClosedReason("OTHER: 메모: 2차 확인")).toBe("기타: 메모: 2차 확인");
 });
 
 describe("견적 버전 표시", () => {

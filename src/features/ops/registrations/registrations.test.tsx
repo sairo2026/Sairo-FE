@@ -148,7 +148,13 @@ describe("사무소 정보 변경 신청 탭", () => {
     const dialog = screen.getByRole("dialog");
     const submit = within(dialog).getByRole("button", { name: "반려" });
     expect(submit.getAttribute("aria-disabled")).toBe("true");
-    await user.type(within(dialog).getByLabelText("반려 사유(고객 공개)"), "증빙이 부족합니다");
+    expect(
+      within(dialog).getByText("반려 사유는 해당 사무소 대표가 확인할 수 있습니다."),
+    ).toBeTruthy();
+    await user.type(
+      within(dialog).getByLabelText("반려 사유(사무소 대표에게 표시)"),
+      "증빙이 부족합니다",
+    );
     await user.click(submit);
     expect(await screen.findByText("변경 신청을 반려했습니다.")).toBeTruthy();
   });
@@ -359,7 +365,7 @@ describe("보완 요청·반려·회수", () => {
     const dialog = screen.getByRole("dialog");
     const submit = within(dialog).getByRole("button", { name: "보완 요청" });
     await user.type(
-      within(dialog).getByLabelText("보완 사유(고객 공개)"),
+      within(dialog).getByLabelText("보완 사유(등록 신청자에게 표시)"),
       "서류를 다시 올려 주세요",
     );
     expect(submit.getAttribute("aria-disabled")).toBe("true");
@@ -377,7 +383,7 @@ describe("보완 요청·반려·회수", () => {
     await user.click(screen.getByRole("button", { name: "보완 요청" }));
     const dialog = screen.getByRole("dialog");
     await user.type(
-      within(dialog).getByLabelText("보완 사유(고객 공개)"),
+      within(dialog).getByLabelText("보완 사유(등록 신청자에게 표시)"),
       "서류를 다시 올려 주세요",
     );
     fireEvent.change(within(dialog).getByLabelText("보완 기한 날짜"), {
@@ -388,16 +394,18 @@ describe("보완 요청·반려·회수", () => {
     await waitFor(() => expect(screen.getAllByText("보완 요청").length).toBeGreaterThan(0));
   });
 
-  it("반려는 고객 공개 사유가 있어야 한다", async () => {
+  it("반려는 등록 신청자에게 표시할 사유가 있어야 한다", async () => {
     const user = userEvent.setup();
     renderOps(<RegistrationDetailScreen registrationId={101} />);
     await screen.findByText("한강공인중개사사무소");
+    expect(screen.getByText("대표 본인")).toBeTruthy();
+    expect(screen.queryByText("REPRESENTATIVE", { exact: true })).toBeNull();
     await user.click(screen.getByRole("button", { name: "반려" }));
     const dialog = screen.getByRole("dialog");
     const submit = within(dialog).getByRole("button", { name: "반려" });
     expect(submit.getAttribute("aria-disabled")).toBe("true");
     await user.type(
-      within(dialog).getByLabelText("반려 사유(고객 공개)"),
+      within(dialog).getByLabelText("반려 사유(등록 신청자에게 표시)"),
       "등록증이 확인되지 않습니다",
     );
     await user.click(submit);
@@ -416,7 +424,7 @@ describe("보완 요청·반려·회수", () => {
     await screen.findByText("한강공인중개사사무소");
     await user.click(screen.getByRole("button", { name: "반려" }));
     const dialog = screen.getByRole("dialog");
-    await user.type(within(dialog).getByLabelText("반려 사유(고객 공개)"), "사유");
+    await user.type(within(dialog).getByLabelText("반려 사유(등록 신청자에게 표시)"), "사유");
     await user.click(within(dialog).getByRole("button", { name: "반려" }));
     expect(await within(dialog).findByRole("alert")).toBeTruthy();
   });

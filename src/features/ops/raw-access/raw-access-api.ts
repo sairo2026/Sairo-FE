@@ -13,6 +13,7 @@ import type { RawAccessRequestCreateRequest } from "@/lib/api/contracts/ops.sche
 import { ApiError, apiFetch } from "@/shared/api/client";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { opsKeys, opsPath } from "../api/ops-api";
+import { grantState } from "./raw-access-model";
 
 const SCOPE = "raw-access";
 const BASE = "/api/ops/raw-access-requests";
@@ -33,6 +34,11 @@ export function useRawAccessDetail(requestId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "detail", requestId),
     queryFn: () => apiFetch(`${BASE}/${requestId}`, { schema: RawAccessDetailResponseSchema }),
+    refetchOnWindowFocus: "always",
+    refetchInterval: ({ state: { data } }) =>
+      data?.requestType === "RAW_VIEW" && grantState(data, Date.now()) === "ACTIVE"
+        ? 30_000
+        : false,
   });
 }
 
@@ -84,6 +90,7 @@ export function useRawAccessActions(requestId: number) {
       onSuccess: refresh,
     }),
     viewContent: useMutation({
+      gcTime: 0,
       mutationFn: (grantId: number) =>
         apiFetch(`/api/ops/raw-access-grants/${grantId}/content`, {
           schema: RawAccessContentResponseSchema,

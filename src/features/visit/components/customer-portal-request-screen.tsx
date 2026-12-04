@@ -9,7 +9,11 @@ import { ButtonLink } from "@/shared/components/ui/button";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { fetchCustomerPortalRequest } from "../api/follow.api";
 import { CandidateSummary, ManagerLine, TimeForm } from "./customer-link-screen";
-import { CustomerLinkPrivacyNotice, LinkCommonNotices } from "./link-legal-notices";
+import {
+  CustomerLinkPrivacyNotice,
+  LinkCommonNotices,
+  PublicPrivacyContactLink,
+} from "./link-legal-notices";
 
 export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId: number }) {
   const request = useQuery({
@@ -31,6 +35,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
           kind="not-found"
           title="요청을 열 수 없습니다"
           description="본인 확인이 만료됐거나 응답 기간이 지났습니다. 사무소에서 받은 방문 요청 링크로 다시 확인해 주세요."
+          actions={<PublicPrivacyContactLink />}
         />
       );
     }

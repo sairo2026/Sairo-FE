@@ -300,6 +300,7 @@ function DeletionBody({ item }: { item: DeletionItem }) {
     isHoldPending &&
     item.holdRequestedApproverId === operatorId &&
     item.holdRequestedByOperatorId !== operatorId;
+  const isExecutor = item.executedByOperatorId !== null && item.executedByOperatorId === operatorId;
   const previewSeen = preview.isSuccess;
 
   async function execute() {
@@ -546,7 +547,18 @@ function DeletionBody({ item }: { item: DeletionItem }) {
         </>
       ) : null}
 
-      {phase === "AWAITING_VERIFICATION" ? <VerifyCard item={item} onDone={setNotice} /> : null}
+      {phase === "AWAITING_VERIFICATION" ? (
+        isExecutor ? (
+          <Card title="파기 결과 검증">
+            <p className="text-caption text-ink-2">
+              본인이 실행한 건은 검증할 수 없습니다. 다른 개인정보담당 운영자가 결과를 검증해야
+              완료로 표시됩니다.
+            </p>
+          </Card>
+        ) : (
+          <VerifyCard item={item} onDone={setNotice} />
+        )
+      ) : null}
 
       {phase === "FAILED" ? (
         <Card title="파기 다시 실행">
@@ -583,7 +595,7 @@ function DeletionBody({ item }: { item: DeletionItem }) {
         title="파기 대기 건 취소"
         description="취소하면 예약 파기 대상에서 빠지고 이 건은 실행할 수 없습니다. 취소 시각과 사유는 감사 로그에 남습니다."
         reasonLabel="취소 사유"
-        confirmLabel="취소"
+        confirmLabel="파기 예약 취소"
         onSubmit={async (reason) => {
           await actions.cancel.mutateAsync(reason);
           setNotice({ tone: "ok", text: "파기 대기 건을 취소했습니다." });

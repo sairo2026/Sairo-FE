@@ -37,6 +37,13 @@ export const CLOSED_REASONS: Record<string, string> = {
   OTHER: "기타",
 };
 
+export function formatClosedReason(reason: string): string {
+  const separator = reason.indexOf(": ");
+  const code = separator === -1 ? reason : reason.slice(0, separator);
+  if (!Object.hasOwn(CLOSED_REASONS, code)) return reason;
+  return CLOSED_REASONS[code] + (separator === -1 ? "" : reason.slice(separator));
+}
+
 export const EVENT_LABELS: Record<string, string> = {
   RECEIVED: "문의 접수",
   ASSIGNED: "담당 배정",

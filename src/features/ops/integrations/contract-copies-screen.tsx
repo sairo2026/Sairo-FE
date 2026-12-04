@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ApiError } from "@/shared/api/client";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -195,6 +196,8 @@ function CopyList({ items }: { items: ContractCopy[] }) {
 function CopiesBody({ integrationId }: { integrationId: number }) {
   const query = useContractCopies(integrationId);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const unavailable =
+    query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
   return (
     <>
       <p className="text-caption text-ink-2">
@@ -206,7 +209,9 @@ function CopiesBody({ integrationId }: { integrationId: number }) {
       <QueryGate query={query} loadingLabel="계약서 사본을 불러오는 중입니다">
         {(data) => <CopyList items={data.items} />}
       </QueryGate>
-      <CopyForm integrationId={integrationId} onDone={setFeedback} />
+      {query.data && !unavailable ? (
+        <CopyForm integrationId={integrationId} onDone={setFeedback} />
+      ) : null}
     </>
   );
 }

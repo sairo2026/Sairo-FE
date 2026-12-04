@@ -92,7 +92,7 @@ export function MarketingUnsubscribe({ token }: { token: string | null }) {
   return (
     <AuthFrame
       title="공지·혜택 안내 수신 거부"
-      description="공지·혜택 안내 이메일 수신을 거부하시겠습니까?"
+      description="이벤트·혜택 등 이메일 광고성 정보의 수신을 거부하시겠습니까? 필수 서비스 안내는 계속 받습니다."
       width="sm"
     >
       <div className="flex flex-col gap-4">

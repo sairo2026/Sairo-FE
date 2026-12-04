@@ -63,9 +63,7 @@ function rowOf(id: string) {
 }
 
 function confirmCancel(dialog: HTMLElement) {
-  const button = within(dialog).getAllByRole("button", { name: "취소" }).at(-1);
-  if (!button) throw new Error("취소 확인 버튼이 없습니다.");
-  return button;
+  return within(dialog).getByRole("button", { name: "파기 예약 취소" });
 }
 
 function item(patch: Partial<DeletionItem>): DeletionItem {
@@ -392,6 +390,9 @@ describe("파기 취소", () => {
     const dialog = screen.getByRole("dialog");
     const submit = confirmCancel(dialog);
     expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "대기 건 취소" })).toBeTruthy();
   });
 
   it("사유를 적어 취소하면 취소 시각이 보이고 실행할 수 없다", async () => {
@@ -699,11 +700,26 @@ describe("파기 검증", () => {
     expect(screen.queryByRole("button", { name: "파기 다시 실행" })).toBeNull();
   });
 
-  it("본인이 실행한 건은 검증할 수 없고 상태가 그대로다", async () => {
+  it("실행자에게는 검증 입력 대신 다른 운영자가 확인해야 한다는 안내를 표시한다", async () => {
     resetMockOpsSession();
     const reauthenticate = vi.fn();
     setStepUpHandler(reauthenticate);
-    const user = await openDetail(703);
+    await openDetail(703);
+    expect(screen.getByText(/본인이 실행한 건은 검증할 수 없습니다/)).toBeTruthy();
+    expect(screen.getAllByText("검증 대기").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "검증 기록" })).toBeNull();
+    expect(reauthenticate).not.toHaveBeenCalled();
+  });
+
+  it("서버에서 실행자와 동일하다고 응답하면 검증 대기를 유지하고 안내한다", async () => {
+    const reauthenticate = vi.fn();
+    setStepUpHandler(reauthenticate);
+    server.use(
+      http.post("/api/ops/deletion-queue/:id/verify", () =>
+        errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "자기 검증"),
+      ),
+    );
+    const user = await openDetail(704);
     await fillResults(user);
     await user.type(screen.getByLabelText("검증 증빙"), "점검");
     await user.click(screen.getByRole("button", { name: "검증 기록" }));

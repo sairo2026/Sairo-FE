@@ -15,6 +15,7 @@ const CODE_VALID_SECONDS = 300;
 export type PhoneVerificationFieldProps = {
   label?: string;
   verificationRequired?: boolean;
+  unverifiedNotice?: string;
   purpose: "SIGNUP" | "CHANGE";
   phone: string;
   onPhoneChange: (phone: string) => void;
@@ -26,6 +27,7 @@ export type PhoneVerificationFieldProps = {
 export function PhoneVerificationField({
   label,
   verificationRequired = true,
+  unverifiedNotice = PHONE_UNVERIFIED_NOTICE,
   purpose,
   phone,
   onPhoneChange,
@@ -142,7 +144,7 @@ export function PhoneVerificationField({
           error={phoneError}
           required
         />
-        <p className="text-caption text-ink-2">{PHONE_UNVERIFIED_NOTICE}</p>
+        <p className="text-caption text-ink-2">{unverifiedNotice}</p>
       </div>
     );
   }
