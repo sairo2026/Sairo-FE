@@ -103,6 +103,9 @@ describe("기업 도입 문의 상세 표시", () => {
   it("종료된 문의는 종료 사유 코드의 이름과 메모를 보인다", async () => {
     await loaded(606);
     expect(screen.getByText("고객 무응답")).toBeTruthy();
+    const history = within(screen.getByRole("list", { name: "진행 이력" }));
+    expect(history.getByText(/고객 무응답/)).toBeTruthy();
+    expect(history.queryByText(/NO_RESPONSE/)).toBeNull();
     expect(screen.getByText("14일간 회신 없음")).toBeTruthy();
   });
 });

@@ -203,7 +203,7 @@ function LeadBody({ lead, refetch }: { lead: LeadDetail; refetch: () => void }) 
             {
               label: "종료 사유",
               value: lead.closedReason
-                ? (CLOSED_REASONS[lead.closedReason] ?? lead.closedReason)
+                ? (CLOSED_REASONS[lead.closedReason] ?? "종료 사유 확인 필요")
                 : null,
             },
             { label: "종료 메모", value: lead.closedNote },
@@ -265,7 +265,9 @@ function LeadBody({ lead, refetch }: { lead: LeadDetail; refetch: () => void }) 
                 {row.fromStatus
                   ? ` · ${LEAD_STATUS[row.fromStatus]?.label ?? row.fromStatus} → ${LEAD_STATUS[row.toStatus]?.label ?? row.toStatus}`
                   : ` · ${LEAD_STATUS[row.toStatus]?.label ?? row.toStatus}`}
-                {row.reason ? ` · ${row.reason}` : ""}
+                {row.reason
+                  ? ` · ${row.eventType === "CLOSED" ? (CLOSED_REASONS[row.reason] ?? "종료 사유 확인 필요") : row.reason}`
+                  : ""}
               </li>
             ))}
           </ol>
