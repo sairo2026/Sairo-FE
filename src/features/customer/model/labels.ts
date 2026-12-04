@@ -63,15 +63,6 @@ export const DEAL_TYPE_LABEL: Record<DealType, string> = {
   MONTHLY: "월세",
 };
 
-export const CONTRACT_STATUS_LABEL: Record<string, string> = {
-  DRAFT: "초안",
-  SIGNED: "체결",
-  ENDED: "종료",
-  TERMINATED: "해지",
-  CANCELLED: "취소",
-  VOID: "무효",
-};
-
 export const TASK_STATUS_LABEL: Record<string, string> = {
   TODO: "할 일",
   DONE: "완료",

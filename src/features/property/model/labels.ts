@@ -77,15 +77,6 @@ export const VISIT_RESULT_LABEL = {
   CANCELLED: "취소",
 } as const;
 
-export const CONTRACT_STATUS_LABEL = {
-  DRAFT: "초안",
-  SIGNED: "체결",
-  ENDED: "종료",
-  TERMINATED: "해지",
-  CANCELLED: "취소",
-  VOID: "무효",
-} as const;
-
 export const SALE_PREMIUM_CATEGORY_NAME = "분양권";
 
 export function labelOf(map: Readonly<Record<string, string>>, key: string | null | undefined) {

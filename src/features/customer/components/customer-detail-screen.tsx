@@ -17,11 +17,11 @@ import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { deleteCustomer, restoreCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
 import {
-  CONTRACT_STATUS_LABEL,
   CUSTOMER_ROLE_LABEL,
   CUSTOMER_ROLE_TONE,
   DEAL_TYPE_LABEL,

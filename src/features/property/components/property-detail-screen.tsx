@@ -29,12 +29,12 @@ import {
   CHECK_ARCHIVE_RESULT,
   archiveCompletionTitle,
 } from "./archive-notices";
+import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
 import { isCoordinationStatus, statusLabel } from "@/features/visit/model/labels";
 import { propertyKeys, usePropertyDetail } from "../hooks/property-queries";
 import { dealTypeLabel, daysUntil } from "../model/format";
 import {
-  CONTRACT_STATUS_LABEL,
   LEASE_SOURCE_LABEL,
   OCCUPANCY_LABEL,
   OWNER_OCCUPANT_ROLE_LABEL,
