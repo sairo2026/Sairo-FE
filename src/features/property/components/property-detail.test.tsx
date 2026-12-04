@@ -255,6 +255,58 @@ describe("매물 보관과 복원", () => {
     expect(navigation.push).toHaveBeenCalledWith("/properties");
   });
 
+  it("이전 계약이 있는 임시저장 매물은 삭제 대신 실제 보관 결과를 보여준다", async () => {
+    withProperty({
+      propertyId: 502,
+      name: "이전 계약이 있는 임시저장 매물",
+      registrationStage: "DRAFT",
+      contracts: [
+        {
+          contractId: 8,
+          dealType: "MONTHLY",
+          contractStatus: "TERMINATED",
+          signedDate: "2026-09-15",
+          leaseStartDate: null,
+          leaseEndDate: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
+    expect(
+      await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." }),
+    ).not.toBeNull();
+    expect(getMockPropertyState().properties[0]?.deletedAt).toBeTruthy();
+  });
+
+  it("임시저장의 결과 조회 실패는 삭제 완료로 표시하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    server.use(http.get("/api/properties/502", () => mockErrors.server()));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
+    const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
+    expect(within(notice).getByText(/보관 매물 보기/)).not.toBeNull();
+    expect(getMockPropertyState().properties.some((item) => item.propertyId === 502)).toBe(false);
+  });
+
+  it("이미 바뀐 매물 버전은 표시한 상태로 보관할 수 없다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+    const newest = getMockPropertyState().properties.map((item) =>
+      item.propertyId === 502 ? { ...item, version: item.version + 1 } : item,
+    );
+    setMockPropertyState({ properties: newest });
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
+    expect(await screen.findByRole("alert")).not.toBeNull();
+    const property = getMockPropertyState().properties.find((item) => item.propertyId === 502);
+    expect(property).toBeDefined();
+    expect(property?.deletedAt).toBeFalsy();
+  });
+
   it("서버가 진행 중인 계약을 알려 오면 오류 문구를 보여준다", async () => {
     server.use(http.delete("/api/properties/501", () => conflict("PROPERTY_HAS_ACTIVE_CONTRACT")));
     const user = userEvent.setup();
