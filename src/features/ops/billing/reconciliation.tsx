@@ -206,13 +206,18 @@ export function ReconciliationScreen() {
         businessDate={applied.businessDate}
         onRerunDone={() => void query.refetch()}
       />
-      <ul aria-label="대사 결과 건수" className="flex flex-wrap gap-4 text-caption text-ink-2">
-        {counts.map((item) => (
-          <li key={item.status}>
-            {RECONCILIATION_STATUS[item.status]?.label} {item.count}건
-          </li>
-        ))}
-      </ul>
+      {query.data ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-caption text-ink-2">
+          <p id="reconciliation-page-counts">현재 페이지 대사 결과 건수</p>
+          <ul aria-labelledby="reconciliation-page-counts" className="flex flex-wrap gap-4">
+            {counts.map((item) => (
+              <li key={item.status}>
+                {RECONCILIATION_STATUS[item.status]?.label} {item.count}건
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {notice ? (
         <p role="status" className="text-caption text-ink">
           {notice}
