@@ -11,7 +11,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createChangeRequest, createVisitRequest, withdrawVisitRequest } from "../api/request.api";
 import type { RequestListItem } from "../api/request.api";
-import { useChangeSlots, useVisitRequests } from "../hooks/request-queries";
+import { requestKeys, useChangeSlots, useVisitRequests } from "../hooks/request-queries";
 import { visitKeys } from "../hooks/visit-queries";
 import { ITEM_RESULT_LABEL, labelOf } from "../model/labels";
 import { describeRequestQuota, describeVisitError, violatedRuleCodes } from "../model/messages";
@@ -72,13 +72,34 @@ export function RequestStatusBadge({ status }: { status: string }) {
 }
 
 export function WithdrawButton({ request }: { request: RequestListItem }) {
+  const queryClient = useQueryClient();
   const refresh = useRefreshAll();
   const { isReadOnly, role } = useOfficeAccess();
   const [error, setError] = useState<string>();
   const mutation = useMutation({
     mutationFn: () => withdrawVisitRequest(request.requestId, request.version ?? 1),
-    onSuccess: async () => {
+    onSuccess: async (withdrawn) => {
       setError(undefined);
+      const key = requestKeys.requests(withdrawn.coordinationId);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData<{ items: RequestListItem[] }>(
+        key,
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((item) =>
+              item.requestId === withdrawn.requestId && (item.version ?? 0) <= withdrawn.version
+                ? {
+                    ...item,
+                    status: withdrawn.status,
+                    statusReason: withdrawn.statusReason,
+                    closedAt: withdrawn.closedAt,
+                    version: withdrawn.version,
+                  }
+                : item,
+            ),
+          },
+      );
       await refresh();
     },
     onError: async (caught) => {
@@ -123,20 +144,25 @@ function CandidateRequests({
   const refresh = useRefreshAll();
   const { role, isReadOnly } = useOfficeAccess();
   const [isOpen, setIsOpen] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [submittedRequest, setSubmittedRequest] =
+    useState<Pick<RequestListItem, "requestId" | "status">>();
   const mutation = useMutation({
     mutationFn: (body: RequestBody) =>
       createVisitRequest(detail.coordinationId, {
         candidatePropertyId: candidate.candidatePropertyId,
         ...body,
       }),
-    onSuccess: async () => {
+    onSuccess: async (submitted) => {
       setIsOpen(false);
-      setNotice("방문 신청을 제출했습니다. 승인자가 신청을 비교해 선택할 때까지 기다려 주세요.");
+      setSubmittedRequest({ requestId: submitted.requestId, status: submitted.status });
       await refresh();
     },
   });
   const own = requests.filter((item) => item.candidatePropertyId === candidate.candidatePropertyId);
+  const submittedRequestStatus =
+    own.find((item) => item.requestId === submittedRequest?.requestId)?.status ??
+    submittedRequest?.status;
+  const submittedRequestIsPending = submittedRequestStatus === "PENDING";
   const state = candidate.grantState;
   let blocked: string | undefined;
   const hasScheduledItem = (detail.scheduleItems ?? []).some(
@@ -152,7 +178,8 @@ function CandidateRequests({
   } else if (!SUBMITTABLE.includes(detail.status)) {
     blocked = "지금 조율 상태에서는 새 신청을 낼 수 없습니다.";
   }
-  const hasActive = own.some((item) => ACTIVE_REQUEST_STATUSES.includes(item.status));
+  const hasActive =
+    submittedRequestIsPending || own.some((item) => ACTIVE_REQUEST_STATUSES.includes(item.status));
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3">
       <span className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink">
@@ -200,7 +227,11 @@ function CandidateRequests({
           ))}
         </ul>
       ) : null}
-      {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {submittedRequestIsPending ? (
+        <FormNotice>
+          방문 신청을 제출했습니다. 승인자가 신청을 비교해 선택할 때까지 기다려 주세요.
+        </FormNotice>
+      ) : null}
       {isOpen ? (
         <RequestForm
           slots={candidate.applicableSlots}
@@ -221,7 +252,7 @@ function CandidateRequests({
           disabled={isReadOnly || hasActive}
           onClick={() => {
             mutation.reset();
-            setNotice(undefined);
+            setSubmittedRequest(undefined);
             setIsOpen(true);
           }}
         >
