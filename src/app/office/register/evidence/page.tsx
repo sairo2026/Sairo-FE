@@ -1,3 +1,4 @@
+import { LaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import type { Metadata } from "next";
 import { AccountScreenFrame } from "@/features/auth/components/account-screen-frame";
 import { OfficeEvidenceScreen } from "@/features/office/components/office-evidence-screen";
@@ -17,11 +18,16 @@ export default async function Page({ searchParams }: Props) {
   const { registrationId, entity, warning } = await searchParams;
   return (
     <AccountScreenFrame>
-      <OfficeEvidenceScreen
-        registrationId={parseId(registrationId)}
-        entity={entity === "CORPORATION" ? "CORPORATION" : "INDIVIDUAL"}
-        warning={warning ?? null}
-      />
+      <LaunchAvailability
+        feature="officeAdmission"
+        back={{ href: "/office/review", label: "심사 상태 확인" }}
+      >
+        <OfficeEvidenceScreen
+          registrationId={parseId(registrationId)}
+          entity={entity === "CORPORATION" ? "CORPORATION" : "INDIVIDUAL"}
+          warning={warning ?? null}
+        />
+      </LaunchAvailability>
     </AccountScreenFrame>
   );
 }

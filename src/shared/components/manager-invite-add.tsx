@@ -39,10 +39,18 @@ function describeInviteError(error: unknown) {
  * 새 인적사항을 받지 않고 기존 구성원 초대(사이로 가입 이메일, 소속공인중개사)를 그대로 보낸다.
  * 초대받은 분이 수락하고 대표가 승인해야 담당 공인중개사 목록에 나타난다.
  */
-export function ManagerInviteAdd() {
+export function ManagerInviteAdd({
+  open,
+  onOpenChange,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+} = {}) {
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
-  const [isOpen, setIsOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const isOpen = open ?? localOpen;
+  const setIsOpen = onOpenChange ?? setLocalOpen;
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -127,7 +135,7 @@ export function ManagerInviteAdd() {
             </p>
           ) : null}
         </>
-      ) : (
+      ) : open === undefined ? (
         <div>
           <Button
             variant="ghost"
@@ -141,7 +149,7 @@ export function ManagerInviteAdd() {
             직접 입력해서 추가하기
           </Button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

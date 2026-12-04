@@ -31,6 +31,7 @@ export function formatWait(totalSeconds: number): string {
 
 /** 오류 코드별 사용자 문구. 무슨 일이 생겼는지와 다음에 할 일을 한두 문장으로 쓴다. */
 export const ERROR_CODE_COPY: Record<string, string> = {
+  FEATURE_NOT_OPEN: "현재 이용할 수 없는 기능입니다.",
   // 400
   INVALID_REQUEST: "입력한 내용을 확인해 주세요. 표시된 항목을 고친 뒤 다시 시도해 주세요.",
   ENCRYPTED_FILE_REJECTED:

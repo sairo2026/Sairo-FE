@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
@@ -40,10 +40,66 @@ function yesterday(): string {
 }
 
 describe("홈 대시보드", () => {
+  it("선택한 날의 서버 일정과 장소를 보여주고 다른 달로 이동한다", async () => {
+    const user = userEvent.setup();
+    const seoul = new Date(Date.now() + 9 * 3_600_000);
+    const today = seoul.toISOString().slice(0, 10);
+    const next = new Date(Date.UTC(seoul.getUTCFullYear(), seoul.getUTCMonth() + 1, 1))
+      .toISOString()
+      .slice(0, 10);
+    const dates: string[] = [];
+    server.use(
+      http.get("/api/home/calendar", ({ request }) => {
+        const date = new URL(request.url).searchParams.get("date") ?? "";
+        dates.push(date);
+        return HttpResponse.json({
+          date,
+          monthDays: [{ date, visitCount: 1, taskCount: 1 }],
+          visits: [
+            {
+              scheduleItemId: 815,
+              coordinationId: 507,
+              scheduledStartAt: `${date}T12:00:00+09:00`,
+              scheduledEndAt: `${date}T12:30:00+09:00`,
+              propertyName: "서버 반환 방문 대상",
+              status: "SCHEDULED",
+            },
+          ],
+          tasks: [
+            {
+              taskId: 912,
+              title: "서버 반환 계약 업무",
+              dueDate: date,
+              dueTime: "15:30:00",
+              sourceType: "CONTRACT_BALANCE",
+              sourceId: 643,
+            },
+          ],
+        });
+      }),
+    );
+    renderOffice(<HomeDashboard />);
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    expect(
+      (await within(calendar).findByRole("link", { name: /서버 반환 방문 대상/ })).getAttribute(
+        "href",
+      ),
+    ).toBe("/coordinations/507");
+    expect(
+      within(calendar)
+        .getByRole("link", { name: /서버 반환 계약 업무.*15:30/ })
+        .getAttribute("href"),
+    ).toBe("/contracts/643");
+    await user.click(within(calendar).getByRole("button", { name: "다음 달" }));
+    await waitFor(() => expect(dates).toContain(next));
+    expect(dates).toContain(today);
+  });
+
   it("불러오는 동안 로딩을 보여주고 오늘 방문·업무·조율 현황을 표시한다", async () => {
     renderOffice(<HomeDashboard />, { role: "OWNER" });
     expect(document.querySelector("[aria-busy=true]")).not.toBeNull();
-    expect(await screen.findByText("서울특별시 성북구 정릉로 77")).not.toBeNull();
+    const work = await screen.findByRole("region", { name: "오늘 업무 리스트" });
+    expect(within(work).getByText("서울특별시 성북구 정릉로 77")).not.toBeNull();
     expect(screen.getByRole("button", { name: "업무 방문 안내 문자 확인 열기" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "계약 만기 D-90 2건" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "오늘 방문 목록 1건" })).not.toBeNull();
@@ -181,8 +237,8 @@ describe("홈 대시보드", () => {
     });
     renderOffice(<HomeDashboard />);
     expect(await screen.findByRole("link", { name: "신청 대기 4건" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "재검증 실패 1건" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "시간 마감 2건" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "조건 확인 실패 1건" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "마감된 신청 2건" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "읽지 않은 방문 신청 알림 3건" })).toBeTruthy();
   });
 
@@ -211,7 +267,7 @@ describe("홈 대시보드", () => {
 
   it("신청 현황 카드는 신청 상태가 조율 상태와 달라 필터 없는 조율 목록으로 이어진다", async () => {
     renderOffice(<HomeDashboard />);
-    for (const name of ["신청 대기 0건", "재검증 실패 0건", "시간 마감 0건"]) {
+    for (const name of ["신청 대기 0건", "조건 확인 실패 0건", "마감된 신청 0건"]) {
       const link = await screen.findByRole("link", { name });
       expect(link.getAttribute("href")).toBe("/coordinations");
       expect(link.className).toContain("clickable-card");
@@ -291,7 +347,11 @@ describe("홈 대시보드", () => {
       ],
     });
     renderOffice(<HomeDashboard />, { role: "DEPUTY" });
-    expect(await screen.findByText("내 일반서무")).not.toBeNull();
+    const tasks = await screen.findByRole("region", { name: "오늘 업무 리스트" });
+    expect(await within(tasks).findByText("내 일반서무")).not.toBeNull();
+    const calendar = screen.getByRole("region", { name: "캘린더" });
+    expect(within(calendar).getByRole("button", { name: /내 일반서무/ })).not.toBeNull();
+    expect(within(calendar).queryByText("남의 업무")).toBeNull();
     expect(screen.queryByText("남의 업무")).toBeNull();
     expect(screen.queryByText("계약 만기 D-90")).toBeNull();
     expect(screen.queryByText("임대 만기 90일 전 후속업무")).toBeNull();

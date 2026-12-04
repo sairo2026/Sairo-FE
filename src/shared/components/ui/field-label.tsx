@@ -7,12 +7,13 @@ import { cn } from "@/shared/lib/cn";
 export const FIELD_GAP_CLASS = "gap-5";
 export const FIELD_LABEL_CLASS = "text-body font-semibold text-ink";
 
-export const OFFICE_FIELD_GAP_CLASS = "gap-5";
-export const OFFICE_FIELD_LABEL_CLASS = "text-body font-bold text-ink";
+export const OFFICE_FIELD_GAP_CLASS = "gap-5 lg:gap-2";
+export const OFFICE_FIELD_LABEL_CLASS =
+  "text-body font-bold text-ink lg:text-caption lg:font-semibold";
 
 const OfficeFieldContext = createContext(false);
 
-/** 사무소 업무 폼에서도 입력 라벨과 컨트롤의 간격을 전역 20px 규칙에 맞춘다. */
+/** 사무소 업무 폼에서도 입력 라벨과 컨트롤의 간격을 PC에서 1204의 8px 라벨 간격을 적용한다. */
 export function OfficeFieldScope({ children }: { children: ReactNode }) {
   return <OfficeFieldContext.Provider value>{children}</OfficeFieldContext.Provider>;
 }
@@ -37,7 +38,7 @@ function withOptionalMark(children: ReactNode): ReactNode {
     <>
       {base}
       {gap}
-      <span className={cn("font-semibold text-muted", gap === "" && "ml-1")}>(선택)</span>
+      <span className={cn("font-normal text-ink-2", gap === "" && "ml-1")}>(선택)</span>
     </>
   );
 }
@@ -66,7 +67,10 @@ export function FieldLabel({
   const labelClass =
     size === "caption" ? baseLabelClass.replace("text-body", "text-caption") : baseLabelClass;
   const star = required ? (
-    <span aria-hidden="true" className="ml-1 text-required">
+    <span
+      aria-hidden="true"
+      className={cn("ml-1 text-required", isOffice && "lg:text-status-error")}
+    >
       *
     </span>
   ) : null;

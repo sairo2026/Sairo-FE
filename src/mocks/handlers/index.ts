@@ -1,3 +1,4 @@
+import { http, HttpResponse } from "msw";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
@@ -30,6 +31,18 @@ import { opsContentHandlers } from "./ops-content";
 import { opsSystemHandlers } from "./ops-system";
 
 export const handlers = [
+  http.get("/api/public/launch-availability", () =>
+    HttpResponse.json(
+      {
+        memberSignup: true,
+        officeAdmission: true,
+        customerIntake: true,
+        customerEmailVerification: true,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    ),
+  ),
+
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,

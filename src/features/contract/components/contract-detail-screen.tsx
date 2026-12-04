@@ -9,6 +9,9 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import { Tabs } from "@/shared/components/ui/tabs";
+import { cn } from "@/shared/lib/cn";
+import { daysUntil } from "@/features/property/model/format";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -45,7 +48,7 @@ function PartyList({
   parties: ContractDetailResponse["sellerLandlordParties"];
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1 rounded-xl bg-surface p-4">
       <h3 className="text-caption font-semibold text-ink-2">{title}</h3>
       {parties.length === 0 ? (
         <MutedNote>입력된 당사자가 없습니다.</MutedNote>
@@ -75,19 +78,23 @@ function TrackCard({
   title,
   badge,
   note,
-  action,
+  warning,
 }: {
   title: string;
   badge: React.ReactNode;
   note?: string;
-  action?: React.ReactNode;
+  warning?: boolean;
 }) {
   return (
-    <li className="flex flex-col gap-3 rounded-card-flat border border-line bg-white px-5 py-4">
+    <li
+      className={cn(
+        "flex flex-col gap-3 rounded-card-flat border bg-white p-5",
+        warning ? "border-status-warning-text" : "border-line",
+      )}
+    >
       <span className="text-caption font-semibold text-ink-2">{title}</span>
       <span>{badge}</span>
       {note ? <span className="text-caption text-muted">{note}</span> : null}
-      {action}
     </li>
   );
 }
@@ -100,7 +107,28 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const revisionNumbers = revisionNumberMap(revisions.data?.items ?? []);
   const isDraft = detail.contractStatus === "DRAFT";
   const lease = isLease(detail.dealType);
+  const [historyTab, setHistoryTab] = useState("status");
   const close = () => setDialog(null);
+  const maturity = lease && detail.leasePeriodStatus === "MATURITY_CONFIRMATION_NEEDED";
+  const leaseDays = daysUntil(detail.leaseEndDate, new Date());
+  const balanceDays = daysUntil(detail.balanceDueDate, new Date());
+  const hasMaturityTask = !isDraft && detail.contractStatus === "SIGNED" && maturity;
+  const hasBalanceTask =
+    !isDraft &&
+    detail.contractStatus === "SIGNED" &&
+    detail.settlementStatus === "UNDECIDED" &&
+    balanceDays !== null &&
+    balanceDays <= 0;
+  const followups = detail.openFollowupTaskCount;
+  const todoCount = Number(hasMaturityTask) + Number(hasBalanceTask) + Number(followups > 0);
+  const base = `/contracts/${detail.contractId}`;
+  const leaseEndNote =
+    detail.leaseEndDate && leaseDays !== null && leaseDays <= 0
+      ? `${formatSeoulDate(detail.leaseEndDate)} 종료 · ${leaseDays === 0 ? "오늘" : `${-leaseDays}일 지남`}`
+      : undefined;
+  const actionClass =
+    "inline-flex h-10 items-center justify-center rounded-control border border-line px-4 text-body font-semibold text-ink clickable-control";
+  const cardClass = "min-w-0 rounded-card-flat border border-line bg-white p-4 sm:p-6";
 
   return (
     <div className="flex flex-col gap-8">
@@ -124,7 +152,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
                 초안 수정
               </Link>
             ) : null}
-            {canRenew(detail) ? (
+            {canRenew(detail) && !hasMaturityTask ? (
               <Link
                 href={`/contracts/${detail.contractId}/renew`}
                 className="inline-flex h-12 items-center rounded-control border border-primary bg-primary-soft px-5 text-body font-semibold text-primary hover:bg-primary-line"
@@ -161,159 +189,304 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
         <TrackCard
           title="계약 상태"
           badge={
-            <Badge tone={CONTRACT_STATUS_TONE[detail.contractStatus] ?? "gray"}>
+            <Badge size="large" tone={CONTRACT_STATUS_TONE[detail.contractStatus] ?? "gray"}>
               {labelOf(CONTRACT_STATUS_LABEL, detail.contractStatus)}
             </Badge>
           }
-          action={
-            !isDraft ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={isReadOnly}
-                onClick={() => setDialog("status")}
-              >
-                상태 변경
-              </Button>
-            ) : null
-          }
+          note={detail.signedDate ? `체결일 ${formatSeoulDate(detail.signedDate)}` : undefined}
         />
         <TrackCard
           title="임대기간"
+          warning={maturity}
           badge={
             lease && detail.leasePeriodStatus ? (
-              <Badge tone={LEASE_STATUS_TONE[detail.leasePeriodStatus] ?? "gray"}>
-                {labelOf(LEASE_STATUS_LABEL, detail.leasePeriodStatus)}
+              <Badge
+                size="large"
+                tone={LEASE_STATUS_TONE[detail.leasePeriodStatus] ?? "gray"}
+                statusGroup={maturity ? "warning" : undefined}
+              >
+                {maturity ? "만기 지남" : labelOf(LEASE_STATUS_LABEL, detail.leasePeriodStatus)}
               </Badge>
             ) : (
-              <Badge tone="gray">{lease ? "체결 전" : "해당 없음"}</Badge>
+              <Badge size="large" tone="gray" statusGroup="neutral">
+                {lease ? "체결 전" : "해당 없음"}
+              </Badge>
             )
           }
           note={
-            lease
-              ? "날짜에 따라 자동으로 계산되며 계약 상태를 바꾸지 않습니다."
-              : "매매는 임대기간 상태가 없습니다."
+            maturity && leaseEndNote
+              ? leaseEndNote
+              : lease
+                ? "날짜에 따라 자동으로 계산되며 계약 상태를 바꾸지 않습니다."
+                : "매매는 임대기간 상태가 없습니다."
           }
         />
         <TrackCard
           title="잔금 상태"
           badge={
-            <Badge tone={SETTLEMENT_STATUS_TONE[detail.settlementStatus] ?? "gray"}>
+            <Badge size="large" tone={SETTLEMENT_STATUS_TONE[detail.settlementStatus] ?? "gray"}>
               {labelOf(SETTLEMENT_STATUS_LABEL, detail.settlementStatus)}
             </Badge>
           }
-          note="잔금 예정일을 바꿔도 자동으로 바뀌지 않고 담당자가 기록한 값만 표시합니다."
-          action={
-            !isDraft ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={isReadOnly}
-                onClick={() => setDialog("settlement")}
-              >
-                잔금 상태 기록
-              </Button>
-            ) : null
+          note={
+            detail.balanceDueDate ? `예정일 ${formatSeoulDate(detail.balanceDueDate)}` : undefined
           }
         />
       </ul>
-      <section aria-labelledby="values-title" className="flex flex-col gap-4">
-        <h2 id="values-title" className="text-h3 font-semibold text-ink">
-          현재 계약 정보
-        </h2>
-        <DetailList
-          items={[
-            {
-              label: "체결일",
-              value: detail.signedDate ? formatSeoulDate(detail.signedDate) : "-",
-            },
-            ...(detail.dealType === "SALE"
-              ? [{ label: "매매가", value: formatKrw(detail.salePrice) }]
-              : [
-                  { label: "보증금", value: formatKrw(detail.depositAmount) },
-                  ...(detail.dealType === "MONTHLY"
-                    ? [{ label: "월세", value: formatKrw(detail.monthlyRentAmount) }]
-                    : []),
-                  {
-                    label: "임대기간",
-                    value: `${detail.leaseStartDate ? formatSeoulDate(detail.leaseStartDate) : "-"} ~ ${detail.leaseEndDate ? formatSeoulDate(detail.leaseEndDate) : "-"}`,
-                  },
-                ]),
-            {
-              label: "잔금 예정일",
-              value: detail.balanceDueDate
-                ? formatSeoulDate(detail.balanceDueDate)
-                : `미정${detail.balanceDueDatePendingReason ? ` (${detail.balanceDueDatePendingReason})` : ""}`,
-            },
-            { label: "업무 메모", value: detail.memo ?? "-" },
-            {
-              label: "이전 계약",
-              value: detail.previousContractId ? (
-                <Link
-                  href={`/contracts/${detail.previousContractId}`}
-                  className="font-semibold text-primary hover:underline"
+      <div className="grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {todoCount > 0 ? (
+            <section aria-labelledby="contract-todo" className={cn(cardClass, "border-primary")}>
+              <h2 id="contract-todo" className="text-h3 font-semibold text-ink">
+                지금 할 일 <span className="text-primary">{todoCount}건</span>
+              </h2>
+              <ul className="mt-4 flex flex-col gap-4">
+                {hasMaturityTask ? (
+                  <li className="flex flex-col gap-2 rounded-xl bg-surface p-4">
+                    <h3 className="font-semibold text-ink">임대 만기가 지났습니다</h3>
+                    <p className="text-caption text-ink-2">
+                      {leaseEndNote ? `${leaseEndNote}. ` : ""}재계약할지, 계약을 끝낼지 확인해
+                      주세요.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {canRenew(detail) && !isReadOnly ? (
+                        <Link
+                          href={`${base}/renew`}
+                          className="inline-flex h-10 items-center rounded-control bg-primary px-4 font-semibold text-white hover:bg-primary-hover"
+                        >
+                          재계약
+                        </Link>
+                      ) : null}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={isReadOnly}
+                        onClick={() => setDialog("status")}
+                      >
+                        상태 변경
+                      </Button>
+                    </div>
+                  </li>
+                ) : null}
+                {hasBalanceTask ? (
+                  <li className="flex flex-col gap-2 rounded-xl bg-surface p-4">
+                    <h3 className="font-semibold text-ink">잔금 상태를 기록해 주세요</h3>
+                    <p className="text-caption text-ink-2">
+                      잔금 예정일이 지났으며 상태는 미정입니다.
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="self-start"
+                      disabled={isReadOnly}
+                      onClick={() => setDialog("settlement")}
+                    >
+                      잔금 상태 기록
+                    </Button>
+                  </li>
+                ) : null}
+                {followups > 0 ? (
+                  <li className="flex flex-col gap-2 rounded-xl bg-surface p-4">
+                    <h3 className="font-semibold text-ink">후속 업무 {followups}건</h3>
+                    <p className="text-caption text-ink-2">
+                      아직 제출하지 않은 후속 업무가 있습니다.
+                    </p>
+                    <Link
+                      href={`${base}/followups`}
+                      className={cn(actionClass, "self-start bg-white")}
+                    >
+                      후속 업무 보기
+                    </Link>
+                  </li>
+                ) : null}
+              </ul>
+            </section>
+          ) : null}
+          <section aria-labelledby="values-title" className={cn(cardClass, "flex flex-col gap-4")}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="values-title" className="text-h3 font-semibold text-ink">
+                현재 계약 정보
+              </h2>
+              {!isDraft ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={isReadOnly}
+                  onClick={() => setDialog("correction")}
                 >
-                  계약 {detail.previousContractId}
-                </Link>
-              ) : (
-                "-"
-              ),
-            },
-          ]}
-        />
-        <PartyList title="매도·임대인" parties={detail.sellerLandlordParties} />
-        <PartyList title="매수·임차인" parties={detail.buyerTenantParties} />
-        {!isDraft ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outlined"
-              disabled={isReadOnly}
-              onClick={() => setDialog("correction")}
-            >
-              핵심정보 정정
-            </Button>
-            {role === "OWNER" && !detail.duplicateExcluded ? (
-              <Button variant="ghost" disabled={isReadOnly} onClick={() => setDialog("duplicate")}>
-                중복 제외
-              </Button>
+                  핵심정보 정정
+                </Button>
+              ) : null}
+            </div>
+            <DetailList
+              layout="stacked"
+              items={[
+                { label: "거래 유형", value: labelOf(DEAL_TYPE_LABEL, detail.dealType) },
+                {
+                  label: "체결일",
+                  value: detail.signedDate ? formatSeoulDate(detail.signedDate) : "-",
+                },
+                ...(detail.dealType === "SALE"
+                  ? [{ label: "매매가", emphasis: true, value: formatKrw(detail.salePrice) }]
+                  : [
+                      { label: "보증금", emphasis: true, value: formatKrw(detail.depositAmount) },
+                      ...(detail.dealType === "MONTHLY"
+                        ? [
+                            {
+                              label: "월세",
+                              emphasis: true,
+                              value: formatKrw(detail.monthlyRentAmount),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: "임대기간",
+                        value: `${detail.leaseStartDate ? formatSeoulDate(detail.leaseStartDate) : "-"} ~ ${detail.leaseEndDate ? formatSeoulDate(detail.leaseEndDate) : "-"}`,
+                      },
+                    ]),
+                {
+                  label: "잔금 예정일",
+                  value: detail.balanceDueDate
+                    ? formatSeoulDate(detail.balanceDueDate)
+                    : `미정${detail.balanceDueDatePendingReason ? ` (${detail.balanceDueDatePendingReason})` : ""}`,
+                },
+                { label: "업무 메모", value: detail.memo ?? "-" },
+                {
+                  label: "이전 계약",
+                  value: detail.previousContractId ? (
+                    <Link
+                      href={`/contracts/${detail.previousContractId}`}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      계약 {detail.previousContractId}
+                    </Link>
+                  ) : (
+                    "-"
+                  ),
+                },
+              ]}
+            />
+            <div className="border-t border-line pt-5">
+              <h3 className="mb-3 text-body font-semibold text-ink">계약 당사자</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <PartyList title="매도·임대인" parties={detail.sellerLandlordParties} />
+                <PartyList title="매수·임차인" parties={detail.buyerTenantParties} />
+              </div>
+            </div>
+          </section>
+          <section aria-labelledby="contract-history" className={cardClass}>
+            <h2 id="contract-history" className="mb-4 text-h3 font-semibold text-ink">
+              변경 이력
+            </h2>
+            {isDraft ? (
+              <StatusHistorySection contractId={detail.contractId} />
+            ) : (
+              <Tabs
+                label="계약 변경 이력"
+                activeKey={historyTab}
+                onActiveKeyChange={setHistoryTab}
+                items={[
+                  {
+                    key: "status",
+                    label: "상태",
+                    panel: <StatusHistorySection contractId={detail.contractId} />,
+                  },
+                  {
+                    key: "version",
+                    label: "버전",
+                    panel: <RevisionSection contractId={detail.contractId} />,
+                  },
+                ]}
+              />
+            )}
+          </section>
+        </div>
+        <aside
+          className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24"
+          aria-label="계약 서류 및 관리"
+        >
+          <section
+            aria-labelledby="documents-title"
+            className={cn(cardClass, "flex flex-col gap-3")}
+          >
+            <h2 id="documents-title" className="text-h3 font-semibold text-ink">
+              첨부 서류
+            </h2>
+            {detail.documents.length === 0 ? (
+              <MutedNote>
+                {isDraft
+                  ? "초안에는 서류를 올릴 수 없습니다. 체결 뒤 올려 주세요."
+                  : "첨부된 서류가 없습니다."}
+              </MutedNote>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {detail.documents.map((document) => (
+                  <li
+                    key={document.documentId}
+                    className="flex flex-wrap items-center gap-3 rounded-card-flat border border-line px-5 py-3 text-body text-ink"
+                  >
+                    <span className="font-semibold">
+                      {labelOf(DOCUMENT_TYPE_LABEL, document.documentType)}
+                    </span>
+                    <span className="text-caption text-ink-2">문서 버전 {document.versionNo}</span>
+                    <span className="text-caption text-ink-2">
+                      계약 버전{" "}
+                      {document.contractRevisionId
+                        ? (revisionNumbers.get(document.contractRevisionId) ?? "-")
+                        : "-"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!isDraft ? (
+              <Link href={`${base}/documents`} className={actionClass}>
+                서류 올리기
+              </Link>
             ) : null}
-          </div>
-        ) : null}
-      </section>
-      <section aria-labelledby="documents-title" className="flex flex-col gap-3">
-        <h2 id="documents-title" className="text-h3 font-semibold text-ink">
-          첨부 서류
-        </h2>
-        {detail.documents.length === 0 ? (
-          <MutedNote>
-            {isDraft
-              ? "초안에는 서류를 올릴 수 없습니다. 체결 뒤 올려 주세요."
-              : "첨부된 서류가 없습니다."}
-          </MutedNote>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {detail.documents.map((document) => (
-              <li
-                key={document.documentId}
-                className="flex flex-wrap items-center gap-3 rounded-card-flat border border-line px-5 py-3 text-body text-ink"
-              >
-                <span className="font-semibold">
-                  {labelOf(DOCUMENT_TYPE_LABEL, document.documentType)}
-                </span>
-                <span className="text-caption text-ink-2">문서 버전 {document.versionNo}</span>
-                <span className="text-caption text-ink-2">
-                  계약 버전{" "}
-                  {document.contractRevisionId
-                    ? (revisionNumbers.get(document.contractRevisionId) ?? "-")
-                    : "-"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      {!isDraft ? <RevisionSection contractId={detail.contractId} /> : null}
-      <StatusHistorySection contractId={detail.contractId} />
+          </section>
+          {!isDraft ? (
+            <section
+              className={cn(cardClass, "flex flex-col gap-2")}
+              aria-labelledby="contract-management"
+            >
+              <h2 id="contract-management" className="text-body font-semibold text-ink">
+                계약 관리
+              </h2>
+              {!hasMaturityTask ? (
+                <Button variant="ghost" disabled={isReadOnly} onClick={() => setDialog("status")}>
+                  상태 변경
+                </Button>
+              ) : null}
+              {!hasBalanceTask ? (
+                <Button
+                  variant="ghost"
+                  disabled={isReadOnly}
+                  onClick={() => setDialog("settlement")}
+                >
+                  잔금 상태 기록
+                </Button>
+              ) : null}
+              <p className="text-caption text-ink-2">
+                잔금 예정일을 바꿔도 자동으로 바뀌지 않고 담당자가 기록한 값만 표시합니다.
+              </p>
+              {role === "OWNER" && !detail.duplicateExcluded ? (
+                <div className="border-t border-line pt-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="border-0 text-danger"
+                    disabled={isReadOnly}
+                    onClick={() => setDialog("duplicate")}
+                  >
+                    중복 제외
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </aside>
+      </div>
       {dialog === "status" ? <StatusDialog detail={detail} onClose={close} /> : null}
       {dialog === "settlement" ? <SettlementStatusDialog detail={detail} onClose={close} /> : null}
       {dialog === "correction" ? <CorrectionDialog detail={detail} onClose={close} /> : null}

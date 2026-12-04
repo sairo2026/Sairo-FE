@@ -87,13 +87,16 @@ type DuplicateMatch = {
   registrationStage: string;
 };
 
-const FORM_GRID_CLASS =
-  "grid grid-cols-1 gap-x-[45px] gap-y-[30px] lg:grid-cols-[repeat(2,minmax(0,510px))]";
+const FORM_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2";
 const DETAIL_SECTION_ID = "property-detail-fields";
+const DIRECT_ENTRY = "direct-entry";
 
 function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section id={id} className="flex flex-col gap-5 pt-4">
+    <section
+      id={id}
+      className="flex min-w-0 scroll-mt-28 flex-col gap-5 rounded-card-flat border border-line bg-white p-4 sm:p-6"
+    >
       <h2 className="text-h3 font-semibold text-ink">{title}</h2>
       {children}
     </section>
@@ -179,6 +182,7 @@ function CategoryChangeDialog({
   const queryClient = useQueryClient();
   const categories = usePropertyCategories();
   const [target, setTarget] = useState("");
+  const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string>();
   const mutation = useMutation({
     mutationFn: () => changePropertyCategory(propertyId, Number(target), version),
@@ -209,7 +213,7 @@ function CategoryChangeDialog({
           </Button>
           <Button
             isLoading={mutation.isPending}
-            disabled={target === ""}
+            disabled={target === "" || isAdding}
             onClick={() => {
               setError(undefined);
               mutation.mutate();
@@ -225,15 +229,20 @@ function CategoryChangeDialog({
         <div className="flex flex-wrap items-end gap-3">
           <SelectField
             label="새 카테고리"
-            value={target}
+            value={isAdding ? DIRECT_ENTRY : target}
             placeholder="카테고리를 선택해 주세요."
-            options={options}
-            onValueChange={setTarget}
+            options={[...options, { value: DIRECT_ENTRY, label: "+ 직접 입력" }]}
+            onValueChange={(value) => {
+              setIsAdding(value === DIRECT_ENTRY);
+              if (value !== DIRECT_ENTRY) setTarget(value);
+            }}
           />
-          <CategoryQuickAdd
-            disabled={mutation.isPending}
-            onCreated={(id) => setTarget(String(id))}
-          />
+          {isAdding ? (
+            <CategoryQuickAdd
+              onClose={() => setIsAdding(false)}
+              onCreated={(id) => setTarget(String(id))}
+            />
+          ) : null}
         </div>
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
@@ -253,7 +262,7 @@ type FormProps =
 export function PropertyForm(props: FormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const isEdit = props.mode === "edit";
   const detail = props.mode === "edit" ? props.detail : null;
 
@@ -273,9 +282,13 @@ export function PropertyForm(props: FormProps) {
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
+  const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
   const pendingActivate = useRef(false);
+  const submissionInProgress = useRef(false);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const photoSeq = useRef(0);
 
   const categories = usePropertyCategories();
@@ -456,42 +469,61 @@ export function PropertyForm(props: FormProps) {
   });
 
   async function submit(activate: boolean) {
+    if (submissionInProgress.current || isReadOnly || duplicates) return;
     setFormError(undefined);
     setIsConflict(false);
     setNotice(undefined);
-    pendingActivate.current = activate;
     if (!validateAll(activate)) return;
-    if (!isEdit && values.address.trim() !== "" && values.duplicateOverrideReason === "") {
-      try {
-        const result = await checkDuplicateProperty(
-          values.address.trim(),
-          values.addressDetail.trim(),
-        );
-        if (result.matches.length > 0) {
-          setDuplicates(result.matches);
+    pendingActivate.current = activate;
+    submissionInProgress.current = true;
+    try {
+      if (!isEdit && values.address.trim() !== "" && values.duplicateOverrideReason === "") {
+        setCheckingDuplicate(true);
+        try {
+          const result = await checkDuplicateProperty(
+            values.address.trim(),
+            values.addressDetail.trim(),
+          );
+          if (result.matches.length > 0) {
+            setDuplicates(result.matches);
+            return;
+          }
+        } catch (caught) {
+          setFormError(
+            describePropertyError(caught, "같은 주소의 매물이 있는지 확인하지 못했습니다."),
+          );
           return;
+        } finally {
+          setCheckingDuplicate(false);
         }
-      } catch (caught) {
-        setFormError(
-          describePropertyError(caught, "같은 주소의 매물이 있는지 확인하지 못했습니다."),
-        );
-        return;
       }
+      await saveMutation
+        .mutateAsync({ activate, overrideReason: values.duplicateOverrideReason })
+        .catch(() => {});
+    } finally {
+      submissionInProgress.current = false;
     }
-    saveMutation.mutate({ activate, overrideReason: values.duplicateOverrideReason });
   }
 
-  function confirmDuplicate() {
+  async function confirmDuplicate() {
+    if (submissionInProgress.current || isReadOnly) return;
     if (values.duplicateOverrideReason.trim() === "") {
       setDuplicateError("별도 등록 사유를 입력해 주세요.");
       return;
     }
+    submissionInProgress.current = true;
     setDuplicateError(undefined);
     setDuplicates(null);
-    saveMutation.mutate({
-      activate: pendingActivate.current,
-      overrideReason: values.duplicateOverrideReason.trim(),
-    });
+    try {
+      await saveMutation
+        .mutateAsync({
+          activate: pendingActivate.current,
+          overrideReason: values.duplicateOverrideReason.trim(),
+        })
+        .catch(() => {});
+    } finally {
+      submissionInProgress.current = false;
+    }
   }
 
   function addQueuedPhotos(files: File[]) {
@@ -581,15 +613,19 @@ export function PropertyForm(props: FormProps) {
       .map((item) => item.customerName);
   }
 
-  const isBusy = saveMutation.isPending;
+  const isBusy = checkingDuplicate || saveMutation.isPending;
   const title = isEdit ? "매물 수정" : "매물 등록";
   const isDraft = !isEdit || current?.registrationStage === "DRAFT";
+  const requiredFields = [
+    { label: "매물명", complete: Boolean(values.name.trim()) },
+    { label: "건물 카테고리", complete: isEdit || categoryId !== null },
+  ];
 
   return (
     <OfficeFieldScope>
       <form
         noValidate
-        className="flex max-w-[1065px] flex-col gap-6"
+        className="flex min-w-0 flex-col gap-6"
         onSubmit={(event) => {
           event.preventDefault();
           void submit(false);
@@ -643,285 +679,347 @@ export function PropertyForm(props: FormProps) {
         ) : null}
         {notice ? <FormNotice>{notice}</FormNotice> : null}
 
-        <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-          {renderPhotos("picker")}
-          <div className="flex w-full max-w-[510px] flex-col gap-[30px]">
-            <TextField
-              label="매물 주소"
-              placeholder="매물의 주소를 입력해 주세요."
-              value={values.address}
-              onValueChange={(value) => {
-                setField("address", value);
-                setField("duplicateOverrideReason", "");
-              }}
-              error={errors.address}
-            />
-            <TextField
-              label="매물 상세 주소 (선택)"
-              placeholder="호수 등 매물의 상세 주소를 입력해 주세요."
-              value={values.addressDetail}
-              onValueChange={(value) => setField("addressDetail", value)}
-              error={errors.addressDetail}
-            />
-          </div>
-        </div>
-
-        <div className={FORM_GRID_CLASS}>
-          <div className="lg:col-span-2 lg:max-w-[510px]">
-            <TextField
-              label="매물명"
-              placeholder="매물을 간단하게 저장할 이름을 입력해 주세요."
-              required
-              value={values.name}
-              maxLength={100}
-              onValueChange={(value) => setField("name", value)}
-              error={errors.name}
-            />
-          </div>
-          <div className="lg:col-span-2 lg:max-w-[510px]">
-            <DealPriceFields
-              values={values}
-              errors={errors}
-              disabled={isReadOnly || isOfferLocked}
-              onChange={setField}
-            />
-          </div>
-          <CustomerNamePicker
-            label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
-            placeholder="소유자 이름을 입력해 주세요."
-            selected={owner}
-            existingNames={linkedNames("OWNER")}
-            disabled={isReadOnly}
-            onSelect={setOwner}
-          />
-          <CustomerNamePicker
-            label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
-            placeholder="점유자 이름을 입력해 주세요."
-            selected={occupant}
-            existingNames={linkedNames("OCCUPANT")}
-            disabled={isReadOnly}
-            onSelect={setOccupant}
-          />
-          <div className="flex min-w-0 flex-col gap-3">
-            <SelectField
-              label="담당 공인중개사"
-              value={values.managingMembershipId}
-              options={[
-                { value: "", label: "선택 안 함" },
-                ...(members.data ?? []).map((item) => ({
-                  value: String(item.membershipId),
-                  label: item.displayName,
-                })),
-              ]}
-              onValueChange={(value) => setField("managingMembershipId", value)}
-              error={errors.managingMembershipId}
-            />
-            <ManagerInviteAdd />
-          </div>
-          {isEdit ? (
-            <div className={cn("flex flex-col", OFFICE_FIELD_GAP_CLASS)}>
-              <p className={OFFICE_FIELD_LABEL_CLASS}>건물 카테고리</p>
-              <div className="flex items-center gap-3">
-                <span className="text-body font-medium text-ink">{current?.categoryName}</span>
-                <Button
-                  variant="outlined"
-                  size="sm"
-                  disabled={isReadOnly}
-                  onClick={() => setIsCategoryDialogOpen(true)}
-                >
-                  카테고리 변경
-                </Button>
+        <div className="grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-6" inert={checkingDuplicate}>
+            <Section title="기본 정보">
+              <div className={FORM_GRID_CLASS}>
+                <div className="sm:col-span-2">
+                  <TextField
+                    label="매물명"
+                    placeholder="매물을 간단하게 저장할 이름을 입력해 주세요."
+                    required
+                    value={values.name}
+                    maxLength={100}
+                    onValueChange={(value) => setField("name", value)}
+                    error={errors.name}
+                  />
+                </div>
+                <TextField
+                  label="매물 주소"
+                  placeholder="매물의 주소를 입력해 주세요."
+                  value={values.address}
+                  onValueChange={(value) => {
+                    setField("address", value);
+                    setField("duplicateOverrideReason", "");
+                  }}
+                  error={errors.address}
+                />
+                <TextField
+                  label="매물 상세 주소 (선택)"
+                  placeholder="호수 등 매물의 상세 주소를 입력해 주세요."
+                  value={values.addressDetail}
+                  onValueChange={(value) => setField("addressDetail", value)}
+                  error={errors.addressDetail}
+                />
+                {isEdit ? (
+                  <div className={cn("flex flex-col", OFFICE_FIELD_GAP_CLASS)}>
+                    <p className={OFFICE_FIELD_LABEL_CLASS}>건물 카테고리</p>
+                    <div className="flex items-center gap-3">
+                      <span className="text-body font-medium text-ink">
+                        {current?.categoryName}
+                      </span>
+                      <Button
+                        variant="outlined"
+                        size="sm"
+                        disabled={isReadOnly}
+                        onClick={() => setIsCategoryDialogOpen(true)}
+                      >
+                        카테고리 변경
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                    <SelectField
+                      label="건물 카테고리"
+                      required
+                      value={isCategoryEntryOpen ? DIRECT_ENTRY : values.categoryId}
+                      placeholder="선택"
+                      options={[
+                        ...(categories.data?.items ?? [])
+                          .filter((item) => item.active)
+                          .map((item) => ({ value: String(item.categoryId), label: item.name })),
+                        ...(!isReadOnly ? [{ value: DIRECT_ENTRY, label: "+ 직접 입력" }] : []),
+                      ]}
+                      onValueChange={(value) => {
+                        setIsCategoryEntryOpen(value === DIRECT_ENTRY);
+                        if (value === DIRECT_ENTRY) return;
+                        setField("categoryId", value);
+                        setFieldRaw({});
+                        setFieldErrors({});
+                      }}
+                      error={errors.categoryId}
+                    />
+                    {isCategoryEntryOpen ? (
+                      <CategoryQuickAdd
+                        onClose={() => setIsCategoryEntryOpen(false)}
+                        onCreated={(id) => {
+                          setField("categoryId", String(id));
+                          setFieldRaw({});
+                          setFieldErrors({});
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                )}
+                <div className="flex min-w-0 flex-col gap-3">
+                  <SelectField
+                    label="담당 공인중개사"
+                    value={isManagerEntryOpen ? DIRECT_ENTRY : values.managingMembershipId}
+                    options={[
+                      { value: "", label: "선택 안 함" },
+                      ...(members.data ?? []).map((item) => ({
+                        value: String(item.membershipId),
+                        label: item.displayName,
+                      })),
+                      ...(role === "OWNER" && !isReadOnly
+                        ? [{ value: DIRECT_ENTRY, label: "+ 직접 입력" }]
+                        : []),
+                    ]}
+                    onValueChange={(value) => {
+                      setIsManagerEntryOpen(value === DIRECT_ENTRY);
+                      if (value !== DIRECT_ENTRY) setField("managingMembershipId", value);
+                    }}
+                    error={errors.managingMembershipId}
+                  />
+                  <ManagerInviteAdd
+                    open={isManagerEntryOpen}
+                    onOpenChange={setIsManagerEntryOpen}
+                  />
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-wrap items-end gap-3">
-              <SelectField
-                label="건물 카테고리"
-                required
-                value={values.categoryId}
-                placeholder="선택"
-                options={(categories.data?.items ?? [])
-                  .filter((item) => item.active)
-                  .map((item) => ({ value: String(item.categoryId), label: item.name }))}
-                onValueChange={(value) => {
-                  setField("categoryId", value);
-                  setFieldRaw({});
-                  setFieldErrors({});
-                }}
-                error={errors.categoryId}
+            </Section>
+            <Section title="거래 조건">
+              <DealTypeChips
+                values={values}
+                disabled={isReadOnly || isOfferLocked}
+                lockedHint={
+                  isOfferLocked
+                    ? "진행 중인 거래 제안이 있어 거래 유형과 가격은 매물 상세의 거래 제안에서 바꿉니다."
+                    : undefined
+                }
+                onChange={setField}
               />
-              <CategoryQuickAdd
-                disabled={isReadOnly}
-                onCreated={(id) => {
-                  setField("categoryId", String(id));
-                  setFieldRaw({});
-                  setFieldErrors({});
-                }}
+              <DealPriceFields
+                values={values}
+                errors={errors}
+                disabled={isReadOnly || isOfferLocked}
+                onChange={setField}
               />
-            </div>
-          )}
-          <DealTypeChips
-            values={values}
-            disabled={isReadOnly || isOfferLocked}
-            lockedHint={
-              isOfferLocked
-                ? "진행 중인 거래 제안이 있어 거래 유형과 가격은 매물 상세의 거래 제안에서 바꿉니다."
-                : undefined
-            }
-            onChange={setField}
-          />
-          <SelectField
-            label="점유상태"
-            value={values.occupancyStatus}
-            options={OCCUPANCY_STATUSES.map((value) => ({ value, label: OCCUPANCY_LABEL[value] }))}
-            onValueChange={(value) => setField("occupancyStatus", value)}
-          />
-        </div>
 
-        <Section title="면적·입주">
-          <div className={FORM_GRID_CLASS}>
-            <TextField
-              label="전용면적 (㎡)"
-              inputMode="decimal"
-              value={values.exclusiveAreaSqm}
-              onValueChange={(value) => setField("exclusiveAreaSqm", value)}
-              error={errors.exclusiveAreaSqm}
-            />
-            <TextField
-              label="공급면적 (㎡)"
-              inputMode="decimal"
-              value={values.supplyAreaSqm}
-              onValueChange={(value) => setField("supplyAreaSqm", value)}
-              error={errors.supplyAreaSqm}
-            />
-            <TextField
-              label="대지면적 (㎡)"
-              inputMode="decimal"
-              value={values.landAreaSqm}
-              onValueChange={(value) => setField("landAreaSqm", value)}
-              error={errors.landAreaSqm}
-            />
-            <TextField
-              label="연면적 (㎡)"
-              inputMode="decimal"
-              value={values.grossFloorAreaSqm}
-              onValueChange={(value) => setField("grossFloorAreaSqm", value)}
-              error={errors.grossFloorAreaSqm}
-            />
-            <DateTimeField
-              label="입주 가능일"
-              kind="date"
-              value={values.moveInDate}
-              onValueChange={(value) => setField("moveInDate", value)}
-              error={errors.moveInDate}
-            />
-            <div className="flex items-end pb-3">
-              <Checkbox
-                label="입주 가능일 협의"
-                checked={values.moveInNegotiable}
-                onCheckedChange={(value) => setField("moveInNegotiable", value)}
+              <div className={FORM_GRID_CLASS}>
+                <TextField
+                  label="관리비 (원)"
+                  unit="원"
+                  kind="number"
+                  value={values.maintenanceFeeAmount}
+                  onValueChange={(value) => setField("maintenanceFeeAmount", value)}
+                  error={errors.maintenanceFeeAmount}
+                />
+                <TextField
+                  label="관리비 포함 항목"
+                  value={values.maintenanceFeeItems}
+                  onValueChange={(value) => setField("maintenanceFeeItems", value)}
+                  error={errors.maintenanceFeeItems}
+                />
+              </div>
+            </Section>
+            <Section title="면적·입주">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                <TextField
+                  label="전용면적 (㎡)"
+                  unit="㎡"
+                  inputMode="decimal"
+                  value={values.exclusiveAreaSqm}
+                  onValueChange={(value) => setField("exclusiveAreaSqm", value)}
+                  error={errors.exclusiveAreaSqm}
+                />
+                <TextField
+                  label="공급면적 (㎡)"
+                  unit="㎡"
+                  inputMode="decimal"
+                  value={values.supplyAreaSqm}
+                  onValueChange={(value) => setField("supplyAreaSqm", value)}
+                  error={errors.supplyAreaSqm}
+                />
+                <TextField
+                  label="대지면적 (㎡)"
+                  unit="㎡"
+                  inputMode="decimal"
+                  value={values.landAreaSqm}
+                  onValueChange={(value) => setField("landAreaSqm", value)}
+                  error={errors.landAreaSqm}
+                />
+                <TextField
+                  label="연면적 (㎡)"
+                  unit="㎡"
+                  inputMode="decimal"
+                  value={values.grossFloorAreaSqm}
+                  onValueChange={(value) => setField("grossFloorAreaSqm", value)}
+                  error={errors.grossFloorAreaSqm}
+                />
+              </div>
+              <div className={FORM_GRID_CLASS}>
+                <div className="flex min-w-0 flex-col gap-2">
+                  <DateTimeField
+                    label="입주 가능일"
+                    kind="date"
+                    value={values.moveInDate}
+                    onValueChange={(value) => setField("moveInDate", value)}
+                    error={errors.moveInDate}
+                  />
+                  <div className="flex items-end">
+                    <Checkbox
+                      label="입주 가능일 협의"
+                      checked={values.moveInNegotiable}
+                      onCheckedChange={(value) => setField("moveInNegotiable", value)}
+                    />
+                  </div>
+                </div>
+                <SelectField
+                  label="점유상태"
+                  value={values.occupancyStatus}
+                  options={OCCUPANCY_STATUSES.map((value) => ({
+                    value,
+                    label: OCCUPANCY_LABEL[value],
+                  }))}
+                  onValueChange={(value) => setField("occupancyStatus", value)}
+                />
+                <DateTimeField
+                  label="참고 임대 만기일"
+                  kind="date"
+                  value={values.referenceLeaseEndDate}
+                  onValueChange={(value) => setField("referenceLeaseEndDate", value)}
+                  error={errors.referenceLeaseEndDate}
+                />
+                <TextField
+                  label="만기일 확인 출처"
+                  value={values.referenceLeaseEndSource}
+                  onValueChange={(value) => setField("referenceLeaseEndSource", value)}
+                  error={errors.referenceLeaseEndSource}
+                />
+              </div>
+            </Section>
+            <Section title="소유자·점유자">
+              <div className={FORM_GRID_CLASS}>
+                <CustomerNamePicker
+                  label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
+                  placeholder="소유자 이름을 입력해 주세요."
+                  selected={owner}
+                  existingNames={linkedNames("OWNER")}
+                  disabled={isReadOnly}
+                  onSelect={setOwner}
+                />
+                <CustomerNamePicker
+                  label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
+                  placeholder="점유자 이름을 입력해 주세요."
+                  selected={occupant}
+                  existingNames={linkedNames("OCCUPANT")}
+                  disabled={isReadOnly}
+                  onSelect={setOccupant}
+                />
+              </div>
+            </Section>
+            <Section title="설명·메모">
+              <TextAreaField
+                label="설명"
+                value={values.description}
+                onValueChange={(value) => setField("description", value)}
+                error={errors.description}
               />
-            </div>
-            <TextField
-              label="관리비 (원)"
-              kind="number"
-              value={values.maintenanceFeeAmount}
-              onValueChange={(value) => setField("maintenanceFeeAmount", value)}
-              error={errors.maintenanceFeeAmount}
-            />
-            <TextField
-              label="관리비 포함 항목"
-              value={values.maintenanceFeeItems}
-              onValueChange={(value) => setField("maintenanceFeeItems", value)}
-              error={errors.maintenanceFeeItems}
-            />
-            <DateTimeField
-              label="참고 임대 만기일"
-              kind="date"
-              value={values.referenceLeaseEndDate}
-              onValueChange={(value) => setField("referenceLeaseEndDate", value)}
-              error={errors.referenceLeaseEndDate}
-            />
-            <TextField
-              label="만기일 확인 출처"
-              value={values.referenceLeaseEndSource}
-              onValueChange={(value) => setField("referenceLeaseEndSource", value)}
-              error={errors.referenceLeaseEndSource}
-            />
+              <TextAreaField
+                label="사무소 내부 메모"
+                value={values.memo}
+                onValueChange={(value) => setField("memo", value)}
+                error={errors.memo}
+              />
+            </Section>
+
+            <Section id={DETAIL_SECTION_ID} title="카테고리 전용 정보">
+              {categoryId === null ? (
+                <p className="text-caption text-ink-2">
+                  카테고리를 선택하면 전용 입력 항목이 나타납니다.
+                </p>
+              ) : definitions.isPending ? (
+                <p role="status" className="text-caption text-ink-2">
+                  입력 항목을 불러오는 중입니다.
+                </p>
+              ) : definitions.isError ? (
+                <FormAlert>
+                  전용 입력 항목을 불러오지 못했습니다.{" "}
+                  <button
+                    type="button"
+                    className="underline clickable-link"
+                    onClick={() => void definitions.refetch()}
+                  >
+                    다시 시도
+                  </button>
+                </FormAlert>
+              ) : (
+                <CustomFieldsSection
+                  definitions={definitions.data.items}
+                  values={displayedValues}
+                  errors={fieldErrors}
+                  disabled={isReadOnly}
+                  onChange={(id, raw) => {
+                    setFieldRaw((existing) => ({ ...existing, [id]: raw }));
+                    setFieldErrors((existing) => ({ ...existing, [id]: undefined }));
+                  }}
+                />
+              )}
+            </Section>
           </div>
-        </Section>
-
-        <Section title="설명·메모">
-          <TextAreaField
-            label="설명"
-            value={values.description}
-            onValueChange={(value) => setField("description", value)}
-            error={errors.description}
-          />
-          <TextAreaField
-            label="사무소 내부 메모"
-            value={values.memo}
-            onValueChange={(value) => setField("memo", value)}
-            error={errors.memo}
-          />
-        </Section>
-
-        <Section id={DETAIL_SECTION_ID} title="카테고리 전용 정보">
-          {categoryId === null ? (
-            <p className="text-caption text-ink-2">
-              카테고리를 선택하면 전용 입력 항목이 나타납니다.
-            </p>
-          ) : definitions.isPending ? (
-            <p role="status" className="text-caption text-ink-2">
-              입력 항목을 불러오는 중입니다.
-            </p>
-          ) : definitions.isError ? (
-            <FormAlert>
-              전용 입력 항목을 불러오지 못했습니다.{" "}
-              <button
-                type="button"
-                className="underline clickable-link"
-                onClick={() => void definitions.refetch()}
-              >
-                다시 시도
-              </button>
-            </FormAlert>
-          ) : (
-            <CustomFieldsSection
-              definitions={definitions.data.items}
-              values={displayedValues}
-              errors={fieldErrors}
-              disabled={isReadOnly}
-              onChange={(id, raw) => {
-                setFieldRaw((existing) => ({ ...existing, [id]: raw }));
-                setFieldErrors((existing) => ({ ...existing, [id]: undefined }));
-              }}
-            />
-          )}
-        </Section>
-
-        <Section title="사진">{renderPhotos("list")}</Section>
-
-        <div className="flex flex-wrap gap-4">
-          <Link
-            href={detail ? `/properties/${detail.propertyId}` : "/properties"}
-            className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary-soft px-10 text-body font-medium text-ink-2 hover:bg-primary-line"
+          <aside
+            aria-label="사진 및 등록 전 확인"
+            className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24 min-[1200px]:max-h-[calc(100dvh-7rem)] min-[1200px]:overflow-y-auto"
           >
-            취소
-          </Link>
-          <Button
-            type="submit"
-            variant={isDraft ? "outlined" : "submit"}
-            isLoading={isBusy}
-            disabled={isReadOnly}
-          >
-            {isEdit ? "저장" : "임시저장"}
-          </Button>
-          {isDraft ? (
-            <Button isLoading={isBusy} disabled={isReadOnly} onClick={() => void submit(true)}>
-              {isEdit ? "활성 등록으로 전환" : "활성 등록"}
-            </Button>
-          ) : null}
+            <Section title="사진">
+              {renderPhotos("picker")}
+              <div className="min-w-0 min-[1200px]:max-h-[min(15rem,25dvh)] min-[1200px]:overflow-auto">
+                {renderPhotos("list")}
+              </div>
+            </Section>
+            <Section title={isEdit ? "저장 전 확인" : "등록 전 확인"}>
+              <dl className="flex flex-col gap-2 text-caption">
+                {requiredFields.map(({ label, complete }) => (
+                  <div key={label} className="flex justify-between gap-2">
+                    <dt>{label}</dt>
+                    <dd
+                      className={complete ? "text-status-success-text" : "text-status-warning-text"}
+                    >
+                      {complete ? "입력됨" : "필수"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  href={detail ? `/properties/${detail.propertyId}` : "/properties"}
+                  className="inline-flex h-10 items-center justify-center rounded-control border border-line bg-white px-4 text-body font-medium text-ink-2 hover:bg-primary-line"
+                >
+                  취소
+                </Link>
+                <Button
+                  type="submit"
+                  variant={isDraft ? "outlined" : "submit"}
+                  isLoading={isBusy}
+                  disabled={isReadOnly}
+                >
+                  {isEdit ? "저장" : "임시저장"}
+                </Button>
+                {isDraft ? (
+                  <Button
+                    className="col-span-2 -order-1"
+                    isLoading={isBusy}
+                    disabled={isReadOnly}
+                    onClick={() => void submit(true)}
+                  >
+                    {isEdit ? "활성 등록으로 전환" : "활성 등록"}
+                  </Button>
+                ) : null}
+              </div>
+            </Section>
+          </aside>
         </div>
 
         {duplicates ? (
@@ -934,7 +1032,7 @@ export function PropertyForm(props: FormProps) {
               setField("duplicateOverrideReason", value);
               setDuplicateError(undefined);
             }}
-            onConfirm={confirmDuplicate}
+            onConfirm={() => void confirmDuplicate()}
             onClose={() => setDuplicates(null)}
           />
         ) : null}

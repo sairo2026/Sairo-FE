@@ -62,9 +62,7 @@ function StatCard({
             <path fillRule="evenodd" d={STAT_ICON_PATH[icon]} />
           </svg>
         ) : null}
-        <span
-          className={`flex items-center justify-between font-bold text-ink ${icon ? "text-h1" : "text-h3"}`}
-        >
+        <span className="flex items-center justify-between text-h3 font-semibold text-ink">
           {title}
           <span aria-hidden="true" className="clickable-arrow text-ink-2">
             {icon ? (
@@ -88,7 +86,7 @@ function StatCard({
         </span>
         {hint ? <span className="text-caption font-normal text-muted">{hint}</span> : null}
       </span>
-      <span className="mt-auto text-[56px] font-semibold leading-[52px] text-primary">{value}</span>
+      <span className="mt-auto text-h1 font-bold text-primary">{value}</span>
     </Link>
   );
 }
@@ -181,7 +179,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           }
         />
       </div>
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,292px))]">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           href="/coordinations"
           title="오늘 방문 목록"
@@ -208,19 +206,19 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
       </div>
       {isEmptyOffice ? <FirstUseGuide isOwner={isOwner} needsCard={needsCard} /> : null}
       <section aria-labelledby="home-visit-requests" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 id="home-visit-requests" className="text-h3 font-semibold text-ink">
             방문 신청 현황
           </h2>
           <Link
             href={VISIT_REQUEST_NOTICES_HREF}
             aria-label={`읽지 않은 방문 신청 알림 ${summary.unreadVisitRequestNoticeCount}건`}
-            className="text-caption font-semibold text-primary underline clickable-link"
+            className="inline-flex min-h-8 items-center rounded-control px-3 text-caption font-semibold text-primary hover:bg-primary-soft clickable-link"
           >
             읽지 않은 방문 신청 알림 {summary.unreadVisitRequestNoticeCount}건
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,292px))]">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             href={coordinationListPath()}
             title="신청 대기"
@@ -230,21 +228,21 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           />
           <StatCard
             href={coordinationListPath()}
-            title="재검증 실패"
+            title="조건 확인 실패"
             hint="선택된 뒤 최신 조건과 일정 확인에 실패한 신청입니다."
             value={summary.visitRequestSummary.revalidationFailedCount}
             label="건"
           />
           <StatCard
             href={coordinationListPath()}
-            title="시간 마감"
+            title="마감된 신청"
             hint="같은 매물의 다른 신청이 확정되어 마감된 신청입니다."
             value={summary.visitRequestSummary.timeClosedCount}
             label="건"
           />
         </div>
       </section>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section
           aria-labelledby="home-tasks"
           className="flex flex-col gap-5 rounded-card border border-line bg-white p-6"
@@ -258,7 +256,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
               aria-label="+ 업무 만들기"
               disabled={isReadOnly}
               onClick={() => setCreating(true)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white hover:bg-primary-hover active:bg-primary-pressed disabled:bg-ink-3"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-white hover:bg-primary-hover active:bg-primary-pressed disabled:bg-ink-3"
             >
               <svg
                 aria-hidden="true"
@@ -380,27 +378,34 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             업무 전체 보기
           </Link>
         </section>
-        <div className="flex flex-col gap-5">
-          <section
-            aria-labelledby="home-status"
-            className="rounded-card border border-line bg-white p-6"
-          >
-            <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
-              방문 조율 현황
-            </h2>
-            <CoordinationStatusTiles heading="h3" countFor={(status) => counts.get(status) ?? 0} />
-          </section>
-          <section
-            aria-labelledby="home-calendar"
-            className="rounded-card border border-line bg-white p-6"
-          >
-            <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
-              캘린더
-            </h2>
-            <MiniCalendar days={summary.calendarDays} />
-          </section>
-        </div>
+        <section
+          aria-labelledby="home-calendar"
+          className="min-w-0 rounded-card-flat border border-line bg-white p-3 sm:p-6"
+        >
+          <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
+            캘린더
+          </h2>
+          <MiniCalendar
+            days={summary.calendarDays}
+            visits={summary.todayScheduledVisits}
+            tasks={summary.openTasks}
+            onOpenTask={setOpenTaskId}
+          />
+        </section>
       </div>
+      <section
+        aria-labelledby="home-status"
+        className="rounded-card-flat border border-line bg-white p-4 sm:p-6"
+      >
+        <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
+          방문 조율 현황
+        </h2>
+        <CoordinationStatusTiles
+          heading="h3"
+          layout="dashboard"
+          countFor={(status) => counts.get(status) ?? 0}
+        />
+      </section>
       {isDeputy ? (
         <FormNotice>중개보조원 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
       ) : null}

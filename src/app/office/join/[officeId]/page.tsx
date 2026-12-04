@@ -1,3 +1,4 @@
+import { LaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import type { Metadata } from "next";
 import { AccountScreenFrame } from "@/features/auth/components/account-screen-frame";
 import { notFound } from "next/navigation";
@@ -11,7 +12,12 @@ export default async function Page({ params }: { params: Promise<{ officeId: str
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   return (
     <AccountScreenFrame>
-      <MembershipRequestForm officeId={id} />
+      <LaunchAvailability
+        feature="officeAdmission"
+        back={{ href: "/office/membership", label: "소속 상태 확인" }}
+      >
+        <MembershipRequestForm officeId={id} />
+      </LaunchAvailability>
     </AccountScreenFrame>
   );
 }

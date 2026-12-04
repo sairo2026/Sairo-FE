@@ -7,11 +7,12 @@ import { cn } from "@/shared/lib/cn";
 
 const HINT_TEXT = "아래로 스크롤하면 더 볼 수 있습니다";
 
-type HintTone = "white" | "surface";
+type HintTone = "white" | "surface" | "plain";
 
 const GRADIENT: Record<HintTone, string> = {
-  white: "from-white via-white/85 to-transparent",
-  surface: "from-surface via-surface/85 to-transparent",
+  white: "bg-gradient-to-t from-white via-white/85 to-transparent",
+  surface: "bg-gradient-to-t from-surface via-surface/85 to-transparent",
+  plain: "",
 };
 
 function HintPill() {
@@ -54,7 +55,7 @@ export function MoreBelowHint({
       data-visible={isVisible}
       className={cn(
         // 인쇄할 때는 스크롤 영역을 모두 펼쳐 찍으므로 안내를 감춘다.
-        "pointer-events-none inset-x-0 bottom-0 flex items-end justify-center bg-gradient-to-t transition-opacity duration-150 print:hidden",
+        "pointer-events-none inset-x-0 bottom-0 flex items-end justify-center transition-opacity duration-150 print:hidden",
         placement === "fixed" ? "fixed z-30 h-20" : "absolute z-10 h-14",
         GRADIENT[tone],
         isVisible ? "opacity-100" : "opacity-0",

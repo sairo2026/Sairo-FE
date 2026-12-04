@@ -57,75 +57,106 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
   const days = daysUntil(property.leaseEndDate, new Date());
   return (
     <div className="flex flex-col gap-6">
-      <DetailList
-        items={[
-          {
-            label: "주소",
-            value: property.address
-              ? `${property.address}${property.addressDetail ? ` ${property.addressDetail}` : ""}`
-              : "-",
-          },
-          { label: "카테고리", value: property.categoryName },
-          { label: "담당 공인중개사", value: property.managingMemberName ?? "-" },
-          {
-            label: "전용면적",
-            value: formatArea(property.exclusiveAreaSqm),
-          },
-          {
-            label: "공급면적",
-            value: formatArea(property.supplyAreaSqm),
-          },
-          {
-            label: "대지면적",
-            value: formatArea(property.landAreaSqm),
-          },
-          {
-            label: "연면적",
-            value: formatArea(property.grossFloorAreaSqm),
-          },
-          {
-            label: "입주 가능일",
-            value: property.moveInNegotiable
-              ? "협의"
-              : property.moveInDate
-                ? formatSeoulDate(property.moveInDate)
-                : "-",
-          },
-          {
-            label: "관리비",
-            value:
-              property.maintenanceFeeAmount === null || property.maintenanceFeeAmount === undefined
-                ? "-"
-                : `${formatKrw(property.maintenanceFeeAmount)}${property.maintenanceFeeItems ? ` (${property.maintenanceFeeItems})` : ""}`,
-          },
-          { label: "점유상태", value: labelOf(OCCUPANCY_LABEL, property.occupancyStatus) },
-          {
-            label: "임대 만기",
-            value: property.leaseEndDate
-              ? `${formatSeoulDate(property.leaseEndDate)} · ${labelOf(LEASE_SOURCE_LABEL, property.leaseEndSource)}${days === null ? "" : ` · ${formatDDay(days)}`}`
-              : property.referenceLeaseEndDate
-                ? `${formatSeoulDate(property.referenceLeaseEndDate)} · 참고 (${property.referenceLeaseEndSource ?? "출처 없음"})`
-                : "-",
-          },
-          { label: "설명", value: property.description ?? "-" },
-          { label: "내부 메모", value: property.memo ?? "-" },
-        ]}
-      />
-      <section aria-labelledby="custom-fields-title" className="flex flex-col gap-3">
-        <h3 id="custom-fields-title" className="text-body font-semibold text-ink">
-          카테고리 전용 정보
-        </h3>
-        {property.customFields.length === 0 ? (
-          <MutedNote>입력된 전용 정보가 없습니다.</MutedNote>
-        ) : (
-          <DetailList
-            items={property.customFields.map((item) => ({
-              label: item.fieldName,
-              value: customValueText(item.fieldType, item.value),
-            }))}
-          />
-        )}
+      <section className="flex min-w-0 flex-col gap-4">
+        <h3 className="text-body font-semibold text-ink">기본</h3>
+        <DetailList
+          layout="stacked"
+          items={[
+            {
+              label: "주소",
+              wide: true,
+              value: property.address
+                ? [property.address, property.addressDetail].filter(Boolean).join(" ")
+                : null,
+            },
+            { label: "카테고리", value: property.categoryName },
+            { label: "담당 공인중개사", value: property.managingMemberName },
+            {
+              label: "입주 가능일",
+              value: property.moveInNegotiable
+                ? "협의"
+                : property.moveInDate
+                  ? formatSeoulDate(property.moveInDate)
+                  : null,
+            },
+            { label: "점유상태", value: labelOf(OCCUPANCY_LABEL, property.occupancyStatus) },
+            {
+              label: "임대 만기",
+              value: property.leaseEndDate
+                ? `${formatSeoulDate(property.leaseEndDate)} · ${labelOf(LEASE_SOURCE_LABEL, property.leaseEndSource)}${days === null ? "" : ` · ${formatDDay(days)}`}`
+                : property.referenceLeaseEndDate
+                  ? `${formatSeoulDate(property.referenceLeaseEndDate)} · 참고 (${property.referenceLeaseEndSource ?? "출처 없음"})`
+                  : null,
+            },
+            {
+              label: "관리비",
+              value:
+                property.maintenanceFeeAmount == null
+                  ? null
+                  : `${formatKrw(property.maintenanceFeeAmount)}${property.maintenanceFeeItems ? ` (${property.maintenanceFeeItems})` : ""}`,
+            },
+          ]}
+        />
       </section>
+      <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
+        <h3 className="text-body font-semibold text-ink">면적</h3>
+        <DetailList
+          layout="four"
+          items={[
+            {
+              label: "전용면적",
+              value:
+                property.exclusiveAreaSqm == null
+                  ? "미확인"
+                  : formatArea(property.exclusiveAreaSqm),
+            },
+            {
+              label: "공급면적",
+              value: property.supplyAreaSqm == null ? "미확인" : formatArea(property.supplyAreaSqm),
+            },
+            {
+              label: "대지면적",
+              value: property.landAreaSqm == null ? "미확인" : formatArea(property.landAreaSqm),
+            },
+            {
+              label: "연면적",
+              value:
+                property.grossFloorAreaSqm == null
+                  ? "미확인"
+                  : formatArea(property.grossFloorAreaSqm),
+            },
+          ]}
+        />
+      </section>
+      <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
+        <h3 className="text-body font-semibold text-ink">설명·메모</h3>
+        <DetailList
+          layout="stacked"
+          items={[
+            { label: "설명", value: property.description, wide: true },
+            { label: "내부 메모", value: property.memo, wide: true },
+          ]}
+        />
+      </section>
+      <details className="border-t border-line pt-6">
+        <summary className="flex min-h-8 cursor-pointer items-center justify-between gap-4 font-semibold text-ink">
+          <span>카테고리 전용 정보 · {property.categoryName}</span>
+          <span className="text-caption text-primary">펼치기 ▾</span>
+        </summary>
+        <div className="mt-4">
+          {property.customFields.length === 0 ? (
+            <MutedNote>입력된 전용 정보가 없습니다.</MutedNote>
+          ) : (
+            <DetailList
+              layout="stacked"
+              items={property.customFields.map((item) => ({
+                label: item.fieldName,
+                value: customValueText(item.fieldType, item.value),
+              }))}
+            />
+          )}
+        </div>
+      </details>
       {property.archivedCustomFields.length > 0 ? (
         <section aria-labelledby="archived-fields-title" className="flex flex-col gap-3">
           <h3 id="archived-fields-title" className="text-body font-semibold text-ink">
@@ -393,6 +424,9 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const isArchived = Boolean(property.deletedAt);
+  const isDraft = property.registrationStage === "DRAFT";
+  const linkClass =
+    "inline-flex h-10 items-center rounded-control border border-line px-4 text-body font-semibold text-ink clickable-control";
 
   const restoreMutation = useMutation({
     mutationFn: () => restoreProperty(property.propertyId),
@@ -416,52 +450,26 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             items={[{ label: "매물 관리", href: "/properties" }, { label: "매물 상세" }]}
           />
           <h1 className="text-h1 font-bold text-ink">{property.name}</h1>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Badge tone={toneOf(STAGE_TONE, property.registrationStage)}>
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge
+              tone={toneOf(STAGE_TONE, property.registrationStage)}
+              statusGroup={isDraft ? "neutral" : "success"}
+            >
               {labelOf(STAGE_LABEL, property.registrationStage)}
             </Badge>
-            {isArchived ? <Badge tone="red">보관됨</Badge> : null}
+            {isArchived ? (
+              <Badge tone="gray" statusGroup="neutral">
+                보관됨
+              </Badge>
+            ) : null}
+            <span className="text-caption text-ink-2">
+              {property.categoryName}
+              {property.managingMemberName ? ` · 담당 ${property.managingMemberName}` : ""}
+            </span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-4">
-          {isArchived ? null : (
-            <>
-              <Link
-                href={`/properties/${property.propertyId}/access-approvals`}
-                className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
-              >
-                출입승인
-              </Link>
-              <Link
-                href={`/properties/${property.propertyId}/cross-office`}
-                className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
-              >
-                다른 사무소 신청 현황
-              </Link>
-              {property.registrationStage === "DRAFT" ? (
-                <span className="inline-flex h-12 items-center text-caption text-ink-2">
-                  활성 등록을 마치면 방문 조율을 시작할 수 있습니다.
-                </span>
-              ) : (
-                <Link
-                  href={`/coordinations/new?propertyId=${property.propertyId}`}
-                  className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
-                >
-                  방문 조율 시작
-                </Link>
-              )}
-              <Link
-                href={`/contracts/new?propertyId=${property.propertyId}`}
-                className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
-              >
-                계약 등록
-              </Link>
-            </>
-          )}
-          <Link
-            href="/properties"
-            className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary-soft px-10 text-body font-medium text-ink-2 hover:bg-primary-line"
-          >
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/properties" className={linkClass}>
             목록
           </Link>
           {isArchived ? (
@@ -474,19 +482,38 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             </Button>
           ) : (
             <>
-              <Button
-                variant="outlined"
-                disabled={isReadOnly}
-                onClick={() => setIsArchiveOpen(true)}
-              >
-                보관
-              </Button>
-              <Link
-                href={`/properties/${property.propertyId}/edit`}
-                className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary px-10 text-body font-bold text-white hover:bg-primary-hover"
-              >
+              <details className="relative">
+                <summary aria-label="더보기" className={`${linkClass} cursor-pointer list-none`}>
+                  ⋯
+                </summary>
+                <div className="absolute left-0 top-full z-10 mt-2 w-max min-w-36 rounded-control border border-line bg-white p-2 shadow-popup">
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      setIsArchiveOpen(true);
+                    }}
+                    className="min-h-8 w-full rounded-control px-2 text-left text-caption font-semibold text-danger hover:bg-status-danger-bg disabled:text-ink-3"
+                  >
+                    보관
+                  </button>
+                </div>
+              </details>
+              <Link href={`/properties/${property.propertyId}/edit`} className={linkClass}>
                 수정
               </Link>
+              <Link href={`/contracts/new?propertyId=${property.propertyId}`} className={linkClass}>
+                계약 등록
+              </Link>
+              {!isDraft ? (
+                <Link
+                  href={`/coordinations/new?propertyId=${property.propertyId}`}
+                  className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-body font-semibold text-white hover:bg-primary-hover"
+                >
+                  방문 조율 시작
+                </Link>
+              ) : null}
             </>
           )}
         </div>
@@ -496,33 +523,96 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       {isArchived ? (
         <FormNotice>보관된 매물입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
       ) : null}
-      <Card>
-        <Tabs
-          label="매물 상세"
-          activeKey={tab}
-          onActiveKeyChange={setTab}
-          items={[
-            { key: "info", label: "기본 정보", panel: <BasicInfo property={property} /> },
-            {
-              key: "offers",
-              label: "거래 제안",
-              panel: (
-                <OffersPanel
-                  propertyId={property.propertyId}
-                  categoryName={property.categoryName}
-                  isArchived={isArchived}
-                />
-              ),
-            },
-            {
-              key: "relations",
-              label: "소유·점유·이력",
-              panel: <RelationPanel property={property} />,
-            },
-            { key: "photos", label: "사진", panel: <PhotosPanel property={property} /> },
-          ]}
-        />
-      </Card>
+      {isDraft && !isArchived ? (
+        <p className="text-caption text-ink-2">
+          활성 등록을 마치면 방문 조율을 시작할 수 있습니다.
+        </p>
+      ) : null}
+      <div
+        className={
+          isArchived
+            ? undefined
+            : "grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
+        }
+      >
+        <Card className="min-w-0">
+          <Tabs
+            label="매물 상세"
+            activeKey={tab}
+            onActiveKeyChange={setTab}
+            items={[
+              { key: "info", label: "기본 정보", panel: <BasicInfo property={property} /> },
+              {
+                key: "offers",
+                label: "거래 제안",
+                panel: (
+                  <OffersPanel
+                    propertyId={property.propertyId}
+                    categoryName={property.categoryName}
+                    isArchived={isArchived}
+                  />
+                ),
+              },
+              {
+                key: "relations",
+                label: "소유·점유·이력",
+                panel: <RelationPanel property={property} />,
+              },
+              { key: "photos", label: "사진", panel: <PhotosPanel property={property} /> },
+            ]}
+          />
+        </Card>
+        {isArchived ? null : (
+          <aside className="rounded-card-flat border border-line bg-white p-6 min-[1200px]:sticky min-[1200px]:top-24">
+            <h2 className="text-body font-semibold text-ink">관련 업무</h2>
+            <ul className="mt-2 divide-y divide-line">
+              {[
+                {
+                  href: "access-approvals",
+                  label: "출입승인",
+                  description: "승인자와 출입 조건을 관리합니다.",
+                },
+                {
+                  href: "cross-office",
+                  label: "다른 사무소 신청 현황",
+                  description: "같은 매물에 들어온 다른 사무소의 방문 신청을 봅니다.",
+                },
+              ].map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={`/properties/${property.propertyId}/${item.href}`}
+                    aria-label={item.label}
+                    className="flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row"
+                  >
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="text-body font-semibold text-ink">{item.label}</span>
+                      <span className="text-caption text-ink-2">{item.description}</span>
+                    </span>
+                    <span aria-hidden="true">›</span>
+                  </Link>
+                </li>
+              ))}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setTab("relations")}
+                  className="flex min-h-8 w-full items-center justify-between gap-3 rounded-control py-4 text-left clickable-row"
+                >
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="text-body font-semibold text-ink">진행 중인 방문 조율</span>
+                    <span className="text-caption text-ink-2">
+                      {property.activeCoordinations.length
+                        ? `진행 중인 방문 조율 ${property.activeCoordinations.length}건을 확인합니다.`
+                        : "이 매물이 포함된 조율이 없습니다."}
+                    </span>
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              </li>
+            </ul>
+          </aside>
+        )}
+      </div>
       {isArchiveOpen ? (
         <ArchiveDialog property={property} onClose={() => setIsArchiveOpen(false)} />
       ) : null}

@@ -6,6 +6,7 @@ import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { TAB_ROW_CLASS } from "@/shared/components/ui/link-tabs";
 import { cn } from "@/shared/lib/cn";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useContract, useContractProperty } from "../hooks/contract-queries";
@@ -30,10 +31,16 @@ export function ContractSubNav({
   openFollowupTaskCount?: number;
 }) {
   return (
-    <nav aria-label="계약 하위 메뉴" className="flex flex-wrap gap-2">
+    <nav aria-label="계약 하위 메뉴" className={TAB_ROW_CLASS}>
       <Link
         href={`/contracts/${contractId}`}
-        className="inline-flex h-10 items-center rounded-control border border-line px-4 text-caption font-medium text-ink-2 clickable-control"
+        aria-current={active === undefined ? "page" : undefined}
+        className={cn(
+          "inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 pb-2 text-body font-semibold",
+          active === undefined
+            ? "border-primary text-primary"
+            : "border-transparent text-ink-2 clickable-link",
+        )}
       >
         계약 상세
       </Link>
@@ -43,17 +50,17 @@ export function ContractSubNav({
           href={`/contracts/${contractId}/${item.key}`}
           aria-current={active === item.key ? "page" : undefined}
           className={cn(
-            "inline-flex h-10 items-center rounded-control border px-4 text-caption font-medium",
+            "inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 pb-2 text-body font-semibold",
             active === item.key
-              ? "border-primary bg-primary-soft text-primary"
-              : "border-line text-ink-2 clickable-control",
+              ? "border-primary text-primary"
+              : "border-transparent text-ink-2 clickable-link",
           )}
         >
           {item.label}
           {item.key === "followups" && openFollowupTaskCount > 0 ? (
             <span
               aria-label={`제출하지 않은 후속업무 ${openFollowupTaskCount}건`}
-              className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-tag-red px-1.5 text-caption font-bold text-tag-red-ink"
+              className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-status-danger-bg px-1.5 text-caption font-bold text-status-danger-text"
             >
               {openFollowupTaskCount}
             </span>

@@ -291,6 +291,9 @@ function monthProblem(yearMonth: string | readonly string[] | undefined) {
 const SENSITIVE = /\d{6}-?[1-4]\d{6}/;
 
 export const workHandlers = [
+  http.get("/api/home/calendar", () =>
+    HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+  ),
   http.get("/api/home", () => {
     const tasks = visibleTasks().filter((task) => task.status === "TODO");
     const deputy = state.callerRole === "DEPUTY";

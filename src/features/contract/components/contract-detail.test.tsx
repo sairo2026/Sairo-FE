@@ -108,7 +108,7 @@ describe("계약 상세 세 가지 상태", () => {
     });
     renderOffice(<ContractDetailScreen contractId={9501} />, { role: "OWNER" });
     const tracks = await screen.findByRole("list", { name: "계약 세 가지 상태" });
-    expect(within(tracks).getByText("만기 도래·확인 필요")).not.toBeNull();
+    expect(within(tracks).getByText("만기 지남")).not.toBeNull();
     expect(within(tracks).getByText("체결")).not.toBeNull();
   });
 
@@ -303,7 +303,8 @@ describe("효력시각별 이력과 정정 버전", () => {
     expect(screen.getByText(/시스템 자동/)).not.toBeNull();
     expect(screen.getByText("이전 기록 정정")).not.toBeNull();
     expect(screen.getByText("처음 → 체결")).not.toBeNull();
-    expect(screen.getByText("버전 1")).not.toBeNull();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "버전" }));
+    expect(await screen.findByText("버전 1")).not.toBeNull();
   });
 
   it("핵심정보를 정정하면 새 버전이 추가되고 바뀐 항목만 이전과 현재로 보여준다", async () => {
@@ -315,6 +316,7 @@ describe("효력시각별 이력과 정정 버전", () => {
     fillEffective(dialog, "정정 효력");
     await user.type(within(dialog).getByLabelText("정정 사유"), "체결일 오기록");
     await user.click(within(dialog).getByRole("button", { name: "정정 버전 등록" }));
+    await user.click(screen.getByRole("tab", { name: "버전" }));
     expect(await screen.findByText("버전 2")).not.toBeNull();
     expect(screen.getByText("정정 사유: 체결일 오기록")).not.toBeNull();
     expect(screen.getByText("체결일: 2026-10-01 → 2026-10-03")).not.toBeNull();

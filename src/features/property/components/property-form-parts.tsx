@@ -45,9 +45,10 @@ export function DealPriceFields({ values, errors, disabled, onChange }: DealFiel
         : "가격 (보증금, 원)";
   const priceKey = values.dealType === "SALE" ? "salePrice" : "depositAmount";
   return (
-    <div className="flex min-w-0 flex-col gap-[30px]">
+    <div className="grid min-w-0 gap-x-6 gap-y-5 sm:grid-cols-2">
       <TextField
         label={priceLabel}
+        unit="원"
         kind="number"
         placeholder="매물이 거래되는 가격을 입력해 주세요."
         disabled={disabled}
@@ -59,6 +60,7 @@ export function DealPriceFields({ values, errors, disabled, onChange }: DealFiel
       {values.dealType === "MONTHLY" ? (
         <TextField
           label="가격 (월세, 원)"
+          unit="원"
           kind="number"
           placeholder="월세 금액을 입력해 주세요."
           disabled={disabled}
@@ -92,6 +94,8 @@ export function DealTypeChips({
           <Chip
             key={dealType}
             size="lg"
+            emphasis="subtle"
+            className="lg:min-h-10 lg:px-4"
             isSelected={values.dealType === dealType}
             disabled={disabled}
             onClick={() => onChange("dealType", dealType)}
@@ -197,16 +201,15 @@ export function CustomerNamePicker({
   );
 }
 
-/** "직접 입력해서 추가하기" 버튼과 입력 줄. 새 카테고리를 만들고 바로 선택한다. */
+/** 선택 목록에서 직접 입력을 선택하면 카테고리를 만들고 바로 선택한다. */
 export function CategoryQuickAdd({
-  disabled,
+  onClose,
   onCreated,
 }: {
-  disabled: boolean;
+  onClose: () => void;
   onCreated: (categoryId: number) => void;
 }) {
   const queryClient = useQueryClient();
-  const [isOpen, setIsOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const mutation = useMutation({
@@ -216,7 +219,7 @@ export function CategoryQuickAdd({
       onCreated(created.categoryId);
       setName("");
       setError(undefined);
-      setIsOpen(false);
+      onClose();
     },
     onError: (caught) =>
       setError(describePropertyError(caught, "카테고리를 만들지 못했습니다. 다시 시도해 주세요.")),
@@ -232,18 +235,6 @@ export function CategoryQuickAdd({
     mutation.mutate();
   }
 
-  if (!isOpen) {
-    return (
-      <Button
-        variant="ghost"
-        className="h-[42px] min-w-0 shrink-0 px-4 text-body font-medium text-ink-2"
-        disabled={disabled}
-        onClick={() => setIsOpen(true)}
-      >
-        직접 입력해서 추가하기
-      </Button>
-    );
-  }
   return (
     <div className={cn("flex w-full min-w-0 flex-col", OFFICE_FIELD_GAP_CLASS)}>
       <p className={OFFICE_FIELD_LABEL_CLASS}>새 카테고리 이름</p>
@@ -272,7 +263,7 @@ export function CategoryQuickAdd({
           variant="ghost"
           disabled={mutation.isPending}
           onClick={() => {
-            setIsOpen(false);
+            onClose();
             setName("");
             setError(undefined);
           }}
