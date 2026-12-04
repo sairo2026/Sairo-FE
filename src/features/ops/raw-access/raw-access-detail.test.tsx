@@ -282,12 +282,28 @@ describe("원문 보기", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
   });
 
-  it("회수된 접근은 원문을 읽을 수 없다고 안내한다", async () => {
+  it.each([
+    [9, /회수된 접근입니다/],
+    [10, /접근 시간 60분이 지나 만료되었습니다/],
+  ])("회수되거나 만료된 열람은 원문 보기 없이 접근 상태를 알린다 (%s)", async (id, message) => {
+    renderDetail(id, ["OPS"]);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "원문 보기" })).toBeNull();
+  });
+
+  it("이미 열람한 뒤 접근을 회수하면 원문과 열람 버튼이 사라진다", async () => {
     const user = userEvent.setup();
     markMockStepUp();
-    renderDetail(9, ["OPS"]);
+    renderDetail(6, ["OPS", "SECURITY_ADMIN"]);
     await user.click(await screen.findByRole("button", { name: "원문 보기" }));
-    expect(await screen.findByText("회수된 접근이라 받을 수 없습니다.")).toBeTruthy();
+    expect(await screen.findByText("사무소 예시")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "접근 회수" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("회수 사유"), "업무 종료");
+    await user.click(dialog.getByRole("button", { name: "접근 회수" }));
+    expect(await screen.findByText(/회수된 접근입니다/)).toBeTruthy();
+    expect(screen.queryByText("사무소 예시")).toBeNull();
+    expect(screen.queryByRole("button", { name: "원문 보기" })).toBeNull();
   });
 
   it("다운로드 승인에는 원문 보기가 없다", async () => {

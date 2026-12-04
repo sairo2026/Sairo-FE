@@ -164,12 +164,15 @@ describe("역할별 표시", () => {
     expect(screen.queryByRole("button", { name: "합의 2 취소" })).toBeNull();
   });
 
-  it("결제담당만 있으면 등록 폼은 숨기고 읽기 전용 안내와 승인 버튼을 보인다", async () => {
+  it("결제담당에게 등록 제한과 승인·취소 권한을 안내한다", async () => {
     renderScreen(["BILLING"]);
     await loaded();
     expect(screen.queryByRole("button", { name: "합의 등록" })).toBeNull();
-    expect(screen.getByText(/합의 등록은 운영담당만 할 수 있습니다/)).toBeTruthy();
+    const limits = screen.getByText(/합의 등록은 운영담당만 할 수 있습니다/);
+    expect(limits.textContent).toMatch(/다른 운영자가 등록한 합의를 승인할 수 있으며/);
+    expect(limits.textContent).toContain("합의를 취소할 수 있습니다.");
     expect(screen.getByRole("button", { name: "합의 2 승인" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "합의 2 취소" })).toBeTruthy();
   });
 });
 

@@ -60,9 +60,9 @@ describe("대사 결과 목록", () => {
     }
   });
 
-  it("결과별 건수를 보인다", async () => {
+  it("현재 페이지의 결과별 건수를 보인다", async () => {
     renderScreen();
-    const counts = await screen.findByRole("list", { name: "대사 결과 건수" });
+    const counts = await screen.findByRole("list", { name: "현재 페이지 대사 결과 건수" });
     await waitFor(() => expect(within(counts).getByText("금액 불일치 2건")).toBeTruthy());
     expect(within(counts).getByText("일치 1건")).toBeTruthy();
     expect(within(counts).getByText("PG에만 존재 1건")).toBeTruthy();
@@ -101,13 +101,15 @@ describe("대사 결과 목록", () => {
     expect(screen.getByRole("button", { name: "항목 2 해결 기록" })).toBeTruthy();
   });
 
-  it("미해결만 보기를 켜면 해결된 항목이 빠진다", async () => {
+  it("미해결만 보기를 켜면 해결된 차이와 일치 건이 빠진다", async () => {
     const user = userEvent.setup();
     renderScreen();
     await screen.findByText("PG 수수료 차이");
     await user.click(screen.getByLabelText("미해결 차이만"));
     await user.click(screen.getByRole("button", { name: "조회" }));
     await waitFor(() => expect(screen.queryByText("PG 수수료 차이")).toBeNull());
+    const table = screen.getByRole("table", { name: "대사 결과 목록" });
+    expect(within(table).queryByRole("cell", { name: "일치" })).toBeNull();
   });
 
   it("담당 운영자를 골라 걸러낸다", async () => {
@@ -154,6 +156,7 @@ describe("대사 결과 목록", () => {
     );
     renderScreen();
     expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "현재 페이지 대사 결과 건수" })).toBeNull();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("button", { name: "항목 2 해결 기록" })).toBeTruthy();
@@ -188,17 +191,19 @@ describe("대사 차이 해결", () => {
     expect(called).toBe(false);
   });
 
-  it("원인과 근거를 입력해 해결하면 해결됨으로 바뀐다", async () => {
+  it("원인과 근거를 기록한 뒤에도 금액 차이를 보존하고 다시 처리하지 않는다", async () => {
     const user = userEvent.setup();
     renderScreen();
     const dialog = await openResolve(user, 2);
     await user.type(within(dialog).getByLabelText("차이 원인"), "PG 수수료 차이");
-    await user.type(within(dialog).getByLabelText("해결 근거"), "정산서 대조 완료");
+    await user.type(within(dialog).getByLabelText("해결 근거"), "PG 수수료 차감 근거 확인");
     await user.click(within(dialog).getByRole("button", { name: "해결 기록" }));
     expect(await screen.findByText("대사 항목 2의 해결 내용을 기록했습니다.")).toBeTruthy();
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "항목 2 해결 기록" })).toBeNull(),
     );
+    const resolved = await screen.findByRole("row", { name: /PG 수수료 차감 근거 확인/ });
+    expect(within(resolved).getByText("금액 불일치")).toBeTruthy();
   });
 
   it("담당자를 지정해 보낸다", async () => {
@@ -209,7 +214,7 @@ describe("대사 차이 해결", () => {
         sent = await request.json();
         return HttpResponse.json({
           entryId: 3,
-          status: "MATCHED",
+          status: "PG_ONLY",
           differenceReason: "a",
           resolutionEvidence: "b",
           assignedOperatorId: 2,

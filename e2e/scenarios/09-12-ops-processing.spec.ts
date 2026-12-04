@@ -20,7 +20,7 @@ test.describe("시나리오 9 PG 거래 대사", () => {
     await page.goto("/ops/billing/reconciliation");
 
     await test.step("일치·금액 불일치·PG에만 존재·내부에만 존재·확인 중 건수가 나온다", async () => {
-      const counts = page.getByRole("list", { name: "대사 결과 건수" });
+      const counts = page.getByRole("list", { name: "현재 페이지 대사 결과 건수" });
       for (const text of [
         "일치 1건",
         "금액 불일치 2건",
@@ -47,6 +47,10 @@ test.describe("시나리오 9 PG 거래 대사", () => {
       await dialog.getByRole("button", { name: "해결 기록" }).click();
       await expect(page.getByText("대사 항목 2의 해결 내용을 기록했습니다.")).toBeVisible();
       await expect(page.getByRole("button", { name: "항목 2 해결 기록" })).toHaveCount(0);
+      await page.getByLabel("미해결 차이만").uncheck({ force: true });
+      await page.getByRole("button", { name: "조회" }).click();
+      const resolved = page.getByRole("row").filter({ hasText: "PG 정산서와 대조 완료" });
+      await expect(resolved.getByText("금액 불일치", { exact: true })).toBeVisible();
     });
   });
 

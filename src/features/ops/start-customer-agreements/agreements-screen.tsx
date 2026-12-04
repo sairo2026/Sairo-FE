@@ -296,7 +296,8 @@ export function AgreementsScreen() {
         <RegisterCard cohorts={cohorts} />
       ) : (
         <p role="note" className="text-caption text-ink-2">
-          합의 등록은 운영담당만 할 수 있습니다. 이 화면에서는 목록을 읽기 전용으로 봅니다.
+          합의 등록은 운영담당만 할 수 있습니다. 결제담당은 다른 운영자가 등록한 합의를 승인할 수
+          있으며, 필요한 경우 합의를 취소할 수 있습니다.
         </p>
       )}
       <OpsFilterBar

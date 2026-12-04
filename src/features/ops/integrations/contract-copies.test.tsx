@@ -148,15 +148,17 @@ describe("공급자 계약서 사본 화면", () => {
     expect(screen.getByRole("alert").textContent).toContain("저장 키와 해시를 등록해 주세요");
   });
 
-  it("없는 연동이면 찾을 수 없다는 화면을 보인다", async () => {
+  it("없는 연동이면 찾을 수 없다는 화면을 보이고 사본 등록을 제공하지 않는다", async () => {
     renderCopies(999);
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "사본 등록" })).toBeNull();
   });
 
   it("목록 조회가 403이면 권한 화면을 보인다", async () => {
     server.use(http.get("/api/ops/integrations/:id/contract-copies", () => mockErrors.forbidden()));
     renderCopies();
     expect(await screen.findByText("접근 권한이 없습니다")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "사본 등록" })).toBeNull();
   });
 
   it("목록 조회가 429이면 잠시 기다리라는 화면을 보인다", async () => {
@@ -176,8 +178,27 @@ describe("공급자 계약서 사본 화면", () => {
       }),
     );
     renderCopies();
-    await userEvent.setup().click(await screen.findByRole("button", { name: "다시 시도" }));
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("button", { name: "사본 등록" })).toBeNull();
+    await userEvent.setup().click(retry);
     expect(await screen.findByText("이 연동에 등록된 계약서 사본이 없습니다")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "사본 등록" })).toBeTruthy();
+  });
+
+  it("이미 확인한 대상은 일시 오류 때 입력을 보존하고 접근을 잃으면 등록을 숨긴다", async () => {
+    const { queryClient } = renderCopies();
+    await screen.findByRole("table", { name: "계약서 사본 목록" });
+    fireEvent.change(screen.getByLabelText(/^버전 이름/), { target: { value: "작성 중" } });
+
+    server.use(http.get("/api/ops/integrations/:id/contract-copies", () => mockErrors.server()));
+    await queryClient.invalidateQueries();
+    expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(screen.getByLabelText(/^버전 이름/)).toHaveProperty("value", "작성 중");
+
+    server.use(http.get("/api/ops/integrations/:id/contract-copies", () => mockErrors.forbidden()));
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText("접근 권한이 없습니다")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "사본 등록" })).toBeNull();
   });
 
   it("개인정보담당이 아니면 접근 불가 안내를 보인다", () => {

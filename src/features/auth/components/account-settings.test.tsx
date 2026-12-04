@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -445,12 +445,16 @@ describe("약관 개정 재동의", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const user = userEvent.setup();
     renderWithQuery(<ReconsentNotice />);
     expect(
-      await screen.findByRole("checkbox", { name: /이메일 공지·혜택 안내 수신 동의/ }),
+      await screen.findByRole("checkbox", { name: /이메일로 이벤트·혜택 등 광고성 정보/ }),
     ).toHaveProperty("checked", false);
-    await user.click(screen.getByRole("button", { name: "필수 약관에 동의하고 계속" }));
+    expect(screen.getByText(/필수 서비스 안내는 계속 받습니다/)).toBeTruthy();
+    const agree = screen.getByRole("button", { name: "필수 약관에 동의하고 계속" });
+    act(() => {
+      agree.click();
+      agree.click();
+    });
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
     expect(recorded).toEqual(["TOS"]);
   });

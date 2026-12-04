@@ -161,8 +161,8 @@ function SupplementForm({
     <OpsReasonDialog
       isOpen
       title="보완 요청"
-      description="사유와 보완 기한은 신청한 사무소에 공개됩니다."
-      reasonLabel="보완 사유(고객 공개)"
+      description="사무소 등록 신청자가 보완 사유와 기한을 확인할 수 있습니다."
+      reasonLabel="보완 사유(등록 신청자에게 표시)"
       confirmLabel="보완 요청"
       isReady={isFuture}
       onSubmit={(reason) => onSubmit(reason, dueAt ?? "")}
@@ -305,7 +305,13 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
             { label: "개설등록번호", value: detail.realEstateLicenseNumber },
             { label: "개설등록관청", value: detail.registrationAuthority },
             { label: "사업자 구분", value: detail.entityType === "CORPORATION" ? "법인" : "개인" },
-            { label: "신청자 등록관계", value: detail.applicantRegistrationRelation },
+            {
+              label: "신청자 등록관계",
+              value:
+                detail.applicantRegistrationRelation === "REPRESENTATIVE"
+                  ? "대표 본인"
+                  : detail.applicantRegistrationRelation,
+            },
             { label: "심사 대상 제출 버전", value: `${detail.currentRevisionNo}` },
             { label: "반려 사유", value: detail.rejectionReason },
           ]}
@@ -395,8 +401,8 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
       <OpsReasonDialog
         isOpen={dialog === "reject"}
         title="인증 신청 반려"
-        description="반려 사유는 신청한 사무소에 공개됩니다."
-        reasonLabel="반려 사유(고객 공개)"
+        description="반려 사유는 사무소 등록 신청자가 확인할 수 있습니다."
+        reasonLabel="반려 사유(등록 신청자에게 표시)"
         confirmLabel="반려"
         onSubmit={async (reason) => {
           await actions.reject.mutateAsync(reason);

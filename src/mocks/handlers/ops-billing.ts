@@ -1119,7 +1119,7 @@ export const opsBillingHandlers: RequestHandler[] = [
       .filter((row) => row.businessDate === date)
       .filter((row) => (status ? row.status === status : true))
       .filter((row) => (assigned ? String(row.assignedOperatorId) === assigned : true))
-      .filter((row) => (unresolved ? row.resolvedAt === null : true));
+      .filter((row) => (unresolved ? row.resolvedAt === null && row.status !== "MATCHED" : true));
     return HttpResponse.json(page(rows, url));
   }),
 
@@ -1143,7 +1143,6 @@ export const opsBillingHandlers: RequestHandler[] = [
     row.resolutionEvidence = textOf(body.resolutionEvidence);
     row.assignedOperatorId = assignee;
     row.resolvedAt = new Date().toISOString();
-    row.status = "MATCHED";
     return HttpResponse.json({
       entryId: row.entryId,
       status: row.status,

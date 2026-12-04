@@ -70,7 +70,8 @@ type MockPrivacy = {
   handlerType: "SAIRO" | "OFFICE";
 };
 
-const BASIS = "개인정보 보호법 제35조 열람 요구, 10일 이내 처리";
+const MEMBER_PRIVACY_BASIS =
+  "개인정보처리방침 제9조(정보주체의 권리와 행사 방법), 접수일부터 10일 안에 결과 통지";
 
 function privacy(
   requestId: number,
@@ -85,7 +86,7 @@ function privacy(
     identityStatus: "VERIFIED",
     status,
     receivedAt: at(-3 * DAY),
-    legalBasis: BASIS,
+    legalBasis: MEMBER_PRIVACY_BASIS,
     requestScope: "본인 계정 정보",
     legalDueAt: at(7 * DAY),
     internalDueAt: at(4 * DAY),
@@ -121,6 +122,7 @@ function seedPrivacy(): MockPrivacy[] {
       legalDueAt: at(3 * DAY),
       officeId: 42,
       handlerType: "OFFICE",
+      legalBasis: "요청자가 제출한 삭제 요청 근거를 확인했습니다.",
     }),
     privacy(503, "CORRECTION", "RECEIVED", {
       internalDueAt: at(-5 * DAY),
@@ -180,6 +182,17 @@ const ACTION_RULES: Record<string, { from: string[] | null; to: string; identity
   REJECT: { from: DECISION_FROM, to: "REJECTED", identity: false },
   EXECUTE: { from: ["APPROVED", "PARTIALLY_RESTRICTED"], to: "EXECUTING", identity: false },
   COMPLETE: { from: ["RECEIVED", "REVIEWING", "EXECUTING"], to: "COMPLETED", identity: false },
+};
+
+const ACTION_DETAILS: Record<string, string> = {
+  FORWARD: "처리 책임자에게 전달했다.",
+  REQUEST_COOPERATION: "협조를 요청했다.",
+  REQUEST_SUPPLEMENT: "보완을 요청했다.",
+  APPROVE: "요청을 승인했다.",
+  RESTRICT: "일부 제한을 결정했다.",
+  EXECUTE: "실행을 시작했다.",
+  REJECT: "요청을 거절했다.",
+  COMPLETE: "처리를 완료했다.",
 };
 
 type MockReturnGrant = {
@@ -423,7 +436,7 @@ export function addMockPrivacyRequest(input: {
       legalDueAt: input.legalDueAt,
       internalDueAt: input.internalDueAt,
       identityStatus: input.identityStatus,
-      legalBasis: input.legalBasis ?? BASIS,
+      legalBasis: input.legalBasis ?? MEMBER_PRIVACY_BASIS,
       requestScope: input.requestScope ?? "본인 계정 정보",
       handlerType: input.handlerType ?? "SAIRO",
       version: 1,
@@ -535,9 +548,11 @@ export const opsPrivacyHandlers: RequestHandler[] = [
         { field: "evidenceReference", message: "완료 증빙 위치를 입력해 주세요." },
       ]);
     }
-    if (body.identityStatus === "VERIFIED" || body.identityStatus === "FAILED") {
-      row.identityStatus = body.identityStatus;
-    }
+    const identity =
+      body.identityStatus === "VERIFIED" || body.identityStatus === "FAILED"
+        ? body.identityStatus
+        : null;
+    if (identity) row.identityStatus = identity;
     const terminal = row.status === "COMPLETED" || row.status === "REJECTED";
     if (terminal || (rule.from !== null && !rule.from.includes(row.status))) return invalid();
     if (rule.identity && row.identityStatus !== "VERIFIED") {
@@ -567,7 +582,10 @@ export const opsPrivacyHandlers: RequestHandler[] = [
       eventType: action,
       previousStatus: previous,
       newStatus: row.status,
-      actionDetail: note ?? evidence ?? action,
+      actionDetail:
+        (note ?? ACTION_DETAILS[action]) +
+        (evidence ? ` (증빙: ${evidence})` : "") +
+        (identity ? ` (본인확인: ${identity})` : ""),
       actorOperatorName: selfName(),
       occurredAt,
     });

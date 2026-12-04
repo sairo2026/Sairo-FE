@@ -234,6 +234,7 @@ export function KakaoSignupForm() {
           <div className="flex flex-col gap-2">
             <PhoneVerificationField
               verificationRequired={phoneRequired}
+              unverifiedNotice="카카오 계정 확인으로 가입하며 휴대폰 번호는 인증 없이 저장됩니다."
               purpose="SIGNUP"
               phone={phone}
               onPhoneChange={(next) => {

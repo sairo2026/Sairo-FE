@@ -24,10 +24,10 @@ import {
 import {
   ACTION_LABELS,
   ACTOR_LABELS,
-  CLOSED_REASONS,
   EVENT_LABELS,
   LEAD_STATUS,
   STAGES,
+  formatClosedReason,
   quoteState,
 } from "./lead-model";
 import type { LeadAction, LeadDetail } from "./lead-model";
@@ -202,9 +202,7 @@ function LeadBody({ lead, refetch }: { lead: LeadDetail; refetch: () => void }) 
             },
             {
               label: "종료 사유",
-              value: lead.closedReason
-                ? (CLOSED_REASONS[lead.closedReason] ?? lead.closedReason)
-                : null,
+              value: lead.closedReason ? formatClosedReason(lead.closedReason) : null,
             },
             { label: "종료 메모", value: lead.closedNote },
             {
@@ -265,7 +263,9 @@ function LeadBody({ lead, refetch }: { lead: LeadDetail; refetch: () => void }) 
                 {row.fromStatus
                   ? ` · ${LEAD_STATUS[row.fromStatus]?.label ?? row.fromStatus} → ${LEAD_STATUS[row.toStatus]?.label ?? row.toStatus}`
                   : ` · ${LEAD_STATUS[row.toStatus]?.label ?? row.toStatus}`}
-                {row.reason ? ` · ${row.reason}` : ""}
+                {row.reason
+                  ? ` · ${row.eventType === "CLOSED" ? formatClosedReason(row.reason) : row.reason}`
+                  : ""}
               </li>
             ))}
           </ol>

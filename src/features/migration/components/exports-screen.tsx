@@ -101,7 +101,9 @@ function CreateForm({
   onCreated: (exportId: number) => void;
 }) {
   const queryClient = useQueryClient();
-  const { isReadOnly } = useOfficeAccess();
+  const { context, isReadOnly } = useOfficeAccess();
+  const canExportDuringRestriction = context.accessCondition === "PAYMENT_OVERDUE";
+  const exportRestricted = isReadOnly && !canExportDuringRestriction;
   const [scope, setScope] = useState(isOwner ? "FULL" : "TABLES");
   const [selected, setSelected] = useState<string[]>([]);
   const [tableError, setTableError] = useState<string>();
@@ -143,6 +145,11 @@ function CreateForm({
       <h2 id="export-section-1" className="text-h3 font-semibold text-ink">
         {COPY.createTitle}
       </h2>
+      {isReadOnly && canExportDuringRestriction ? (
+        <p className="text-caption text-ink-2">
+          업무 데이터 수정은 제한되지만 허용된 자료를 내보낼 수 있습니다.
+        </p>
+      ) : null}
       <div className="flex flex-col gap-5">
         {isOwner ? (
           <RadioGroup
@@ -184,7 +191,7 @@ function CreateForm({
         <div>
           <Button
             isLoading={mutation.isPending}
-            disabled={isReadOnly || (scope === "TABLES" && noTables)}
+            disabled={exportRestricted || (scope === "TABLES" && noTables)}
             onClick={submit}
           >
             {COPY.submit}

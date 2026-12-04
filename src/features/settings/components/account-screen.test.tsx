@@ -358,7 +358,9 @@ describe("알림 수신 설정", () => {
     seedMe();
     const user = userEvent.setup();
     open();
-    expect(await screen.findByText(/공지·혜택 안내 수신 동의 내용이 바뀌었습니다/)).not.toBeNull();
+    expect(
+      await screen.findByText(/이메일 광고성 정보 수신 동의 내용이 바뀌었습니다/),
+    ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "바뀐 내용 확인하고 다시 동의" }));
     await user.click(
       screen.getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
