@@ -16,7 +16,7 @@ jobs:
       - name: Checkout frozen frontend
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ecccee8848bc409c3d0b917d893a3af4a11e0cc7
+          ref: d2c3b8dafe27ff68ca2403be2307b17fef1d1a9c
           path: candidate
           persist-credentials: false
       - name: Checkout read-only visual harness
@@ -35,14 +35,13 @@ jobs:
         env:
           NEXT_PUBLIC_API_MOCKING: enabled
         run: |
-          test "$(git rev-parse 'HEAD^{tree}')" = 'd3677ebab4260f6a1d51355544c8ec11a34a98ee'
+          test "$(git rev-parse 'HEAD^{tree}')" = '0baacbd3f1537939fc59392538e137f150e784b1'
           npm ci
           npm run build
       - name: Capture actual browser with synthetic fixtures at four viewports
         working-directory: candidate
         env:
-          VISUAL_CAPTURE: '1'
-          HOME: /root
+          VISUAL_CAPTURE: "1"
         run: |
           cp ../harness/qa-evidence/1207-visit-visual.spec.ts e2e/visual/1207-visit-visual.spec.ts
           npm run e2e -- e2e/visual/1207-visit-visual.spec.ts --project=desktop --retries=0
@@ -50,7 +49,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: visit-visual-ecccee8
+          name: visit-visual-d2c3b8d
           path: |
             candidate/qa-captures
             candidate/playwright-report
