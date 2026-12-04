@@ -691,6 +691,44 @@ describe("참여 요청과 초대 관리", () => {
     expect(await screen.findByText("초대받은분")).not.toBeNull();
   });
 
+  it("같은 초대가 취소됐을 때만 새 초대의 발송 안내를 지운다", async () => {
+    setMockOfficeState({
+      members: [
+        pendingMember({
+          membershipId: 23,
+          displayName: "기존 초대",
+          requestSource: "INVITE",
+          invitationAcceptedAt: null,
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    await user.type(screen.getByLabelText("초대할 이메일"), "new@example.com");
+    await user.selectOptions(screen.getByLabelText("역할"), "AGENT");
+    await user.click(screen.getByRole("button", { name: "초대 보내기" }));
+    const sent = /초대를 보냈습니다.*수락할 수 있습니다/;
+    expect(await screen.findByText(sent)).not.toBeNull();
+
+    await user.click(await screen.findByRole("button", { name: "기존 초대 초대 취소" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "기존 초대 초대 취소" })).toBeNull(),
+    );
+    expect(screen.getByText(sent)).not.toBeNull();
+
+    server.use(
+      http.post("/api/memberships/60/invitation/cancel", () => mockErrors.server(), { once: true }),
+    );
+    const cancel = () => screen.findByRole("button", { name: "초대받은분 초대 취소" });
+    await user.click(await cancel());
+    expect(await screen.findByRole("alert")).not.toBeNull();
+    expect(screen.getByText(sent)).not.toBeNull();
+
+    await user.click(await cancel());
+    expect(await screen.findByText("초대를 취소했습니다.")).not.toBeNull();
+    expect(screen.queryByText(sent)).toBeNull();
+  });
+
   it("가입하지 않은 이메일은 오류로 안내한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });

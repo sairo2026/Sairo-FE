@@ -34,27 +34,31 @@ import { validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
+type SentInvitation = { membershipId: number; expiresAt: string };
 
 function yesNo(value: boolean | null | undefined) {
   if (value === null || value === undefined) return "-";
   return value ? "확인" : "미확인";
 }
 
-function InviteForm() {
+function InviteForm({
+  sentInvitation,
+  onSentInvitationChange,
+}: {
+  sentInvitation: SentInvitation | null;
+  onSentInvitationChange: (invitation: SentInvitation | null) => void;
+}) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
 
   const mutation = useMutation({
     mutationFn: () => inviteMember({ email: email.trim(), role: role as "AGENT" | "DEPUTY" }),
     onSuccess: async (result) => {
-      setNotice(
-        `초대를 보냈습니다. ${formatSeoulDateTime(result.expiresAt)}까지 수락할 수 있습니다.`,
-      );
+      onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
       setEmail("");
       setRole("");
       await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
@@ -70,7 +74,7 @@ function InviteForm() {
   });
 
   function submit() {
-    setNotice(undefined);
+    onSentInvitationChange(null);
     setFormError(undefined);
     const problems = validateInvite({ email, role });
     setErrors(problems);
@@ -120,7 +124,12 @@ function InviteForm() {
             error={errors.role}
           />
         </div>
-        {notice ? <FormNotice>{notice}</FormNotice> : null}
+        {sentInvitation ? (
+          <FormNotice>
+            초대를 보냈습니다. {formatSeoulDateTime(sentInvitation.expiresAt)}까지 수락할 수
+            있습니다.
+          </FormNotice>
+        ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         <div>
           <Button type="submit" isLoading={mutation.isPending} disabled={isReadOnly}>
@@ -132,7 +141,7 @@ function InviteForm() {
   );
 }
 
-function PendingTable() {
+function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: number) => void }) {
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [page, setPage] = useState(1);
@@ -150,7 +159,8 @@ function PendingTable() {
   const approve = useMutation({
     mutationFn: (id: number) => approveMembership(id),
     onMutate: (id) => setBusyId(id),
-    onSuccess: async () => {
+    onSuccess: async (_, id) => {
+      onInvitationChanged(id);
       setNotice("참여를 승인했습니다.");
       await refresh();
     },
@@ -163,7 +173,8 @@ function PendingTable() {
 
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => rejectMembership(id, reason),
-    onSuccess: async () => {
+    onSuccess: async (_, { id }) => {
+      onInvitationChanged(id);
       setRejecting(null);
       setNotice("참여 요청을 거절했습니다.");
       await refresh();
@@ -178,7 +189,8 @@ function PendingTable() {
   const cancel = useMutation({
     mutationFn: (id: number) => cancelInvitation(id),
     onMutate: (id) => setBusyId(id),
-    onSuccess: async () => {
+    onSuccess: async (_, id) => {
+      onInvitationChanged(id);
       setNotice("초대를 취소했습니다.");
       await refresh();
     },
@@ -192,7 +204,8 @@ function PendingTable() {
   const resend = useMutation({
     mutationFn: (id: number) => resendInvitation(id),
     onMutate: (id) => setBusyId(id),
-    onSuccess: async (result) => {
+    onSuccess: async (result, id) => {
+      onInvitationChanged(id);
       setNotice(
         `초대를 다시 보냈습니다. ${formatSeoulDateTime(result.expiresAt)}까지 수락할 수 있습니다.`,
       );
@@ -337,6 +350,12 @@ function PendingTable() {
 
 export function MemberRequestsScreen() {
   const { role } = useOfficeAccess();
+  const [sentInvitation, setSentInvitation] = useState<SentInvitation | null>(null);
+
+  function clearSentInvitation(id: number) {
+    setSentInvitation((current) => (current?.membershipId === id ? null : current));
+  }
+
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
   return (
     <div className="flex flex-col gap-6">
@@ -356,9 +375,9 @@ export function MemberRequestsScreen() {
         가입 신청은 요청 후 30일, 초대는 발송 후 7일까지 유효하며 재발송하면 만료일이 7일로 다시
         계산됩니다. 초대는 대상자가 수락하기 전에는 승인할 수 없습니다.
       </MutedNote>
-      <InviteForm />
+      <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />
       <Card title="승인 대기">
-        <PendingTable />
+        <PendingTable onInvitationChanged={clearSentInvitation} />
       </Card>
     </div>
   );
