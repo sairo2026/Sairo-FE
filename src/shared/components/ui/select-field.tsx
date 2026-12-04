@@ -270,6 +270,7 @@ export function RadioGroup({
 export type CheckboxProps = {
   label?: ReactNode;
   ariaLabel?: string;
+  "aria-describedby"?: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -287,6 +288,7 @@ export type CheckboxProps = {
 export function Checkbox({
   label,
   ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   checked,
   onCheckedChange,
   disabled,
@@ -317,6 +319,7 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         aria-invalid={isInvalid ? true : undefined}
         onChange={(event) => onCheckedChange(event.target.checked)}
         className={HIDDEN_INPUT_CLASS}

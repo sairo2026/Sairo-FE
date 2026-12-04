@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -51,6 +51,7 @@ export function validateTaxForm(form: TaxForm): Record<string, string> {
 }
 
 function TaxForm({ initial }: { initial: TaxRecipient }) {
+  const issuanceTimingId = useId();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<TaxForm>({
     businessNumber: initial.businessNumber ?? "",
@@ -149,11 +150,17 @@ function TaxForm({ initial }: { initial: TaxRecipient }) {
           onValueChange={(next) => update("taxType", next)}
           error={errors.taxType}
         />
-        <Checkbox
-          checked={form.issueRequested}
-          onCheckedChange={(next) => update("issueRequested", next)}
-          label="세금계산서 발급을 요청합니다"
-        />
+        <div className="flex flex-col gap-1">
+          <Checkbox
+            checked={form.issueRequested}
+            onCheckedChange={(next) => update("issueRequested", next)}
+            label="세금계산서 발급을 요청합니다"
+            aria-describedby={issuanceTimingId}
+          />
+          <div id={issuanceTimingId}>
+            <MutedNote>{TAX_COPY.issuanceTiming}</MutedNote>
+          </div>
+        </div>
         <MutedNote>{TAX_COPY.paymentMethod}</MutedNote>
         <MutedNote>{TAX_COPY.receipt}</MutedNote>
         {saved ? <FormNotice>{TAX_COPY.saved}</FormNotice> : null}
