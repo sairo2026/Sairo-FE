@@ -627,10 +627,11 @@ export const officeHandlers = [
     if (body.email === "member@example.com") {
       return errorResponse(409, "PENDING_MEMBERSHIP_EXISTS", "이미 소속된 사용자입니다.");
     }
+    const membershipId = Math.max(59, ...state.members.map((item) => item.membershipId)) + 1;
     state.members = [
       ...state.members,
       member({
-        membershipId: 60 + state.members.length,
+        membershipId,
         displayName: "초대받은분",
         role: body.role ?? "AGENT",
         status: "PENDING",
@@ -645,7 +646,7 @@ export const officeHandlers = [
       }),
     ];
     return HttpResponse.json({
-      membershipId: 60,
+      membershipId,
       status: "PENDING",
       role: body.role ?? "AGENT",
       officeId: 12,

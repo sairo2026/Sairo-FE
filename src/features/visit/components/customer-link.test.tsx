@@ -545,7 +545,8 @@ describe("고객 공개 링크 화면", () => {
     await user.click(screen.getByRole("button", { name: "10:30" }));
     expect(screen.getByText(/앞서 보낸 가능한 시간이 모두 취소됩니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "제출한 시간 모두 취소" }));
-    expect(await screen.findByText("가능한 시간을 제출했습니다.")).not.toBeNull();
+    expect(await screen.findByText("제출한 시간을 모두 취소했습니다.")).not.toBeNull();
+    expect(screen.queryByText("가능한 시간을 제출했습니다.")).toBeNull();
     expect(getMockVisitFollowState().customerSubmitted).toHaveLength(0);
   });
 

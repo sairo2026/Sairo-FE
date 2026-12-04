@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type {
+  AvailableTimesSubmitRequest,
   PublicConfirmedVisitResponse,
   PublicVisitLinkResponse,
 } from "@/lib/api/contracts/visit.schema";
@@ -429,15 +430,10 @@ export function TimeForm({
   });
   const drafts = blocksToDrafts(selected);
   const mutation = useMutation({
-    mutationFn: () => {
-      const request = {
-        timeSlots: toSubmitSlots(drafts),
-        acknowledgedNoticeVersion: link.privacyNotice.noticeVersion,
-      };
-      return portalCoordinationId === undefined
+    mutationFn: (request: AvailableTimesSubmitRequest) =>
+      portalCoordinationId === undefined
         ? submitCustomerTimes(token ?? "", request)
-        : submitCustomerPortalTimes(portalCoordinationId, request);
-    },
+        : submitCustomerPortalTimes(portalCoordinationId, request),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey:
@@ -494,7 +490,10 @@ export function TimeForm({
     setFormError(result.formError);
     if (!result.formError && Object.keys(result.errors).length === 0) {
       submissionStarted.current = true;
-      mutation.mutate();
+      mutation.mutate({
+        timeSlots: toSubmitSlots(drafts),
+        acknowledgedNoticeVersion: link.privacyNotice.noticeVersion,
+      });
     }
   }
 
@@ -711,7 +710,13 @@ export function TimeForm({
             : describeVisitError(mutation.error, "시간을 제출하지 못했습니다. 다시 시도해 주세요.")}
         </FormAlert>
       ) : null}
-      {mutation.isSuccess ? <FormNotice>가능한 시간을 제출했습니다.</FormNotice> : null}
+      {mutation.isSuccess ? (
+        <FormNotice>
+          {mutation.variables.timeSlots.length === 0
+            ? "제출한 시간을 모두 취소했습니다."
+            : "가능한 시간을 제출했습니다."}
+        </FormNotice>
+      ) : null}
       {isClosed ? <FormNotice>지금은 가능한 시간을 제출하거나 고칠 수 없습니다.</FormNotice> : null}
       {isWithdrawAll && !isClosed ? (
         <FormNotice>
