@@ -2,8 +2,7 @@ import { describeApiError } from "@/shared/lib/error-copy";
 
 export const IMPORT_COPY = {
   uploadTitle: "데이터 이전",
-  uploadDescription:
-    "예전에 쓰던 엑셀 파일을 올려 고객, 매물, 계약 자료를 옮깁니다. 대표만 할 수 있습니다.",
+  uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
   quota: (remaining: number, limit: number) =>
     `이번 달 직접 실행 ${remaining}회 남음 (월 ${limit}회)`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",

@@ -536,6 +536,7 @@ export function PropertyListScreen() {
             propertyId: row.propertyId,
             name: row.name,
             registrationStage: row.registrationStage,
+            version: row.version,
           }))}
           onClose={() => setIsArchiveOpen(false)}
           onFinished={(archivedIds) => {

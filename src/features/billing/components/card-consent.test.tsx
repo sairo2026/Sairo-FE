@@ -711,6 +711,7 @@ describe("구독 구매 동의", () => {
     expect(staleKey).toBeTruthy();
     expect(confirmedKey).toBeTruthy();
     expect(confirmedKey).not.toBe(staleKey);
+    expect(screen.queryByText(/인원이 늘어 결제 금액이 동의한 금액보다 커졌습니다/)).toBeNull();
   });
 
   it("약관 버전이 바뀌면 새 조건을 확인하라고 안내한다", async () => {

@@ -134,6 +134,8 @@ describe("서비스 첫 화면", () => {
     expect(
       screen.getByText(/거래의 당사자나 중개인이 아니며 거래를 알선하지 않습니다/),
     ).not.toBeNull();
+    expect(screen.getByText(/엑셀이나 CSV로 관리하던 고객과 매물 자료/)).not.toBeNull();
+    expect(screen.getByText(/XLS, XLSX, CSV 파일을 올려 고객과 매물 자료/)).not.toBeNull();
     expect(hrefOf("요금 안내 보기")).toBe("/pricing");
     expect(hrefOf("환불정책 보기")).toBe("/legal/refund-policy");
   });

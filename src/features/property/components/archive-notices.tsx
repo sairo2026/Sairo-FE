@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { archiveProperty } from "../api/property.api";
+import type { PropertyArchiveResult } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
 import { describePropertyError } from "../model/messages";
 
@@ -13,19 +14,21 @@ export type ArchiveTarget = {
   propertyId: number;
   name: string;
   registrationStage: string;
+  version: number;
 };
 
 export type ArchiveOutcome =
-  { target: ArchiveTarget; ok: true } | { target: ArchiveTarget; ok: false; reason: string };
+  | { target: ArchiveTarget; ok: true; result: PropertyArchiveResult }
+  | { target: ArchiveTarget; ok: false; reason: string };
 
-/** 임시저장 매물은 참조가 없으면 완전히 삭제되고, 그 밖의 매물은 보관된다. */
-export function archiveCompletionTitle(targets: readonly ArchiveTarget[]): string {
-  if (targets.length === 0) return "처리할 수 있는 매물이 없습니다.";
-  const draftCount = targets.filter((item) => item.registrationStage === "DRAFT").length;
-  if (draftCount === targets.length) return "매물 삭제가 완료되었습니다.";
-  if (draftCount === 0) return "매물 보관이 완료되었습니다.";
-  return "매물 보관·삭제가 완료되었습니다.";
+export function archiveCompletionTitle(results: readonly PropertyArchiveResult[]): string {
+  if (results.length === 0) return "처리할 수 있는 매물이 없습니다.";
+  if (results.includes("unconfirmed")) return "매물 처리 결과를 확인해 주세요.";
+  return "매물 보관이 완료되었습니다.";
 }
+
+export const CHECK_ARCHIVE_RESULT =
+  "서버가 요청을 처리했지만 보관 또는 삭제 결과를 확인하지 못했습니다. 처리한 사무소의 매물 목록에서 ‘보관된 매물만 보기’로 확인해 주세요.";
 
 /** 보관 또는 삭제를 마친 뒤 보여 주는 안내. 확인을 누르면 다음 화면으로 넘어간다. */
 export function ArchiveCompletedModal({
@@ -68,8 +71,8 @@ export function BulkArchiveDialog({
       const results: ArchiveOutcome[] = [];
       for (const target of targets) {
         try {
-          await archiveProperty(target.propertyId);
-          results.push({ target, ok: true });
+          const result = await archiveProperty(target);
+          results.push({ target, ok: true, result });
         } catch (caught) {
           results.push({
             target,
@@ -87,15 +90,17 @@ export function BulkArchiveDialog({
   });
 
   if (outcomes) {
-    const done = outcomes.filter((item) => item.ok).map((item) => item.target);
+    const done = outcomes.filter((item) => item.ok);
+    const results = done.map((item) => item.result);
     const failed = outcomes.filter(
       (item): item is Extract<ArchiveOutcome, { ok: false }> => !item.ok,
     );
     return (
       <ArchiveCompletedModal
-        title={archiveCompletionTitle(done)}
-        onConfirm={() => onFinished(done.map((item) => item.propertyId))}
+        title={archiveCompletionTitle(results)}
+        onConfirm={() => onFinished(done.map((item) => item.target.propertyId))}
       >
+        {results.includes("unconfirmed") ? <p>{CHECK_ARCHIVE_RESULT}</p> : null}
         {failed.length > 0 ? (
           <div className="flex flex-col gap-3">
             <p>
