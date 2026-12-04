@@ -192,8 +192,8 @@ function CustomerPortalPanel({
       <h3 className="text-body font-semibold text-ink">내 방문 요청 확인</h3>
       <p className="mt-1 text-caption text-ink-2">
         {onReuse
-          ? "이전 링크가 없어도 등록된 이메일로 본인을 확인하면 같은 사무소의 방문 요청과 유효한 시간을 볼 수 있습니다. 시간을 확인하고 고친 뒤 이번 요청에 직접 제출해 주세요."
-          : "등록된 이메일로 본인을 확인하면 같은 사무소의 방문 요청과 확정 일정을 한곳에서 볼 수 있습니다."}
+          ? "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 유효한 시간을 확인할 수 있습니다. 이번 요청의 시간은 확인하고 고친 뒤 제출해 주세요."
+          : "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 확정 일정을 확인할 수 있습니다."}
       </p>
       {items ? (
         <div className="mt-3 flex flex-col items-start gap-3">
@@ -1005,6 +1005,11 @@ export function CustomerLinkScreen({ token }: { token: string | undefined }) {
         <InfoCell label="응답 마감" value={formatSeoulDateTime(link.linkExpiresAt)} isAlert />
       </div>
       <CandidateSummary link={link} />
+      <CustomerLinkPrivacyNotice
+        officeName={link.officeName}
+        officeContactPhone={link.officeContactPhone}
+        retentionDays={link.privacyNotice.retentionDays}
+      />
       <Tabs
         label="방문 안내"
         activeKey={tab}
@@ -1029,11 +1034,6 @@ export function CustomerLinkScreen({ token }: { token: string | undefined }) {
         ]}
       />
       {isConfirmed || isArranging ? <CustomerPortalPanel token={normalized} /> : null}
-      <CustomerLinkPrivacyNotice
-        officeName={link.officeName}
-        officeContactPhone={link.officeContactPhone}
-        retentionDays={link.privacyNotice.retentionDays}
-      />
       <LinkCommonNotices
         audience="customer"
         rightsTarget={{

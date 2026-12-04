@@ -188,7 +188,13 @@ describe("verified customer request view", () => {
     expect(await screen.findByText(/저장한 기본 선호: 월/)).not.toBeNull();
     cleanup();
     renderWithClient(secondToken);
-    await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+    const sendCodeButton = await screen.findByRole("button", { name: "인증번호 받기" });
+    const deliveryNotice = screen.getByText(/이 사무소에 등록된 이메일로 인증번호를 보냅니다/);
+    expect(
+      deliveryNotice.compareDocumentPosition(sendCodeButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(screen.queryByText(/이름이나 연락처는 입력하지 않습니다/)).toBeNull();
+    await user.click(sendCodeButton);
     await user.type(screen.getByLabelText("인증번호"), "123456");
     await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
     await screen.findByText(/저장한 기본 선호: 금/);
