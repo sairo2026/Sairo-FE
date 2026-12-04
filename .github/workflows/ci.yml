@@ -7,48 +7,51 @@ permissions:
   contents: read
 
 jobs:
-  isolated-browser-build:
-    runs-on: windows-2025
+  isolated-visual-check:
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      EXPECTED_SHA: ecccee8848bc409c3d0b917d893a3af4a11e0cc7
-      EXPECTED_TREE: d3677ebab4260f6a1d51355544c8ec11a34a98ee
-      API_PROXY_TARGET: http://127.0.0.1:8085
-      NEXT_PUBLIC_API_MOCKING: disabled
-      NEXT_TELEMETRY_DISABLED: '1'
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
     steps:
-      - name: Checkout frozen product candidate
+      - name: Checkout frozen frontend
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ecccee8848bc409c3d0b917d893a3af4a11e0cc7
+          path: candidate
           persist-credentials: false
-      - name: Verify exact source
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD) -ne $env:EXPECTED_SHA -or (git rev-parse 'HEAD^{tree}') -ne $env:EXPECTED_TREE) {
-            throw 'Frozen candidate identity mismatch'
-          }
-          git diff --exit-code
+      - name: Checkout read-only visual harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: harness
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
           cache: npm
-      - name: Install from lockfile
-        run: npm ci
-      - name: Build isolated production-mode frontend
-        run: npm run build
-      - name: Verify mock API is excluded
-        run: npm run check:bundle
-      - name: Package compiled product only
-        shell: pwsh
+          cache-dependency-path: candidate/package-lock.json
+      - name: Install and build exact frontend
+        working-directory: candidate
+        env:
+          NEXT_PUBLIC_API_MOCKING: enabled
         run: |
-          @{commit=$env:EXPECTED_SHA; tree=$env:EXPECTED_TREE; api=$env:API_PROXY_TARGET; run=$env:GITHUB_RUN_ID} | ConvertTo-Json | Set-Content -LiteralPath isolated-build.json
-          tar --exclude=.next/cache --exclude=.next/trace --exclude=.next/trace-build -czf portable-fe.tgz .next isolated-build.json
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-      - name: Upload isolated bundle
+          test "$(git rev-parse 'HEAD^{tree}')" = 'd3677ebab4260f6a1d51355544c8ec11a34a98ee'
+          npm ci
+          npm run build
+      - name: Capture actual browser with synthetic fixtures at four viewports
+        working-directory: candidate
+        env:
+          VISUAL_CAPTURE: '1'
+          HOME: /root
+        run: |
+          cp ../harness/qa-evidence/1207-visit-visual.spec.ts e2e/visual/1207-visit-visual.spec.ts
+          npm run e2e -- e2e/visual/1207-visit-visual.spec.ts --project=desktop --retries=0
+      - name: Save viewport captures
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: isolated-fe-ecccee8
-          path: portable-fe.tgz
-          retention-days: 1
+          name: visit-visual-ecccee8
+          path: |
+            candidate/qa-captures
+            candidate/playwright-report
+          retention-days: 3
