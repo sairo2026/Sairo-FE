@@ -1,7 +1,5 @@
 "use client";
 
-import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -17,7 +15,7 @@ import { RowResults } from "./row-results";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
-type Props = { batch: ImportBatchDetail; isLocked: boolean };
+type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
 
 const CLOCK_REFRESH_MS = 30_000;
 
@@ -65,8 +63,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
   );
 }
 
-export function ResultPanel({ batch, isLocked }: Props) {
-  const intake = useCustomerIntake();
+export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
   const [isCancelling, setIsCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -138,7 +135,7 @@ export function ResultPanel({ batch, isLocked }: Props) {
         ) : null}
         {counts ? <SkippedReasons counts={counts} /> : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
-          <RowResults batch={batch} counts={counts} isLocked={isLocked} />
+          <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
         ) : null}
         {batch.failureReason && !isExecuting ? (
           <FormNotice>{batch.failureReason}</FormNotice>
@@ -187,21 +184,14 @@ export function ResultPanel({ batch, isLocked }: Props) {
         {isCompleted || isFailed ? (
           <div className="flex flex-wrap gap-3">
             {counts && (counts.failed > 0 || (isFailed && counts.unprocessed > 0)) ? (
-              <>
-                {intake.notice ? (
-                  <p className="basis-full text-caption text-ink-2" role="status">
-                    {intake.notice}
-                  </p>
-                ) : null}
-                <Button
-                  variant="outlined"
-                  disabled={isLocked || !intake.allowed}
-                  isLoading={retryMutation.isPending}
-                  onClick={() => retryMutation.mutate(batch.batchId)}
-                >
-                  실패한 줄만 다시 처리
-                </Button>
-              </>
+              <Button
+                variant="outlined"
+                disabled={isInputLocked}
+                isLoading={retryMutation.isPending}
+                onClick={() => retryMutation.mutate(batch.batchId)}
+              >
+                실패한 줄만 다시 처리
+              </Button>
             ) : null}
             {isCompleted ? (
               <Button
