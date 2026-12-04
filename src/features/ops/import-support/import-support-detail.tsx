@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import Link from "next/link";
 import { useState } from "react";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -229,6 +231,7 @@ function PreviewCard({ detail }: { detail: ImportSupportDetail }) {
 type Dialog = "reject" | "execute" | "deliver" | null;
 
 function ImportSupportBody({ detail }: { detail: ImportSupportDetail }) {
+  const intake = useCustomerIntake();
   const actions = useImportSupportActions(detail.requestId, detail.version);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -439,7 +442,16 @@ function ImportSupportBody({ detail }: { detail: ImportSupportDetail }) {
             ) : null}
             <div className="flex flex-wrap gap-3">
               {allowed.has("EXECUTE") ? (
-                <Button onClick={() => setDialog("execute")}>승인한 버전으로 실행</Button>
+                <>
+                  {intake.notice ? (
+                    <p className="basis-full text-caption text-ink-2" role="status">
+                      {intake.notice}
+                    </p>
+                  ) : null}
+                  <Button disabled={!intake.allowed} onClick={() => setDialog("execute")}>
+                    승인한 버전으로 실행
+                  </Button>
+                </>
               ) : null}
               {allowed.has("DELIVER") ? (
                 <Button onClick={() => setDialog("deliver")}>납품 확인</Button>
@@ -462,7 +474,7 @@ function ImportSupportBody({ detail }: { detail: ImportSupportDetail }) {
         onClose={() => setDialog(null)}
       />
       <ConfirmDialog
-        isOpen={dialog === "execute"}
+        isOpen={dialog === "execute" && intake.allowed}
         title="승인한 버전으로 실행"
         message={`대표가 승인한 매핑 버전 ${detail.approvedMappingVersionNo ?? "-"}으로 이전을 실행합니다. 실행은 한 번만 시작할 수 있고 처리 기록은 감사 로그에 남습니다.`}
         confirmLabel="실행"

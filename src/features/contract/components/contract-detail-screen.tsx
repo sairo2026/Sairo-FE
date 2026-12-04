@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import Link from "next/link";
 import { useState } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
@@ -101,6 +103,7 @@ function TrackCard({
 
 function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const { role, isReadOnly } = useOfficeAccess();
+  const intake = useCustomerIntake();
   const [dialog, setDialog] = useState<Dialog>(null);
   const property = useContractProperty(detail.propertyId);
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");
@@ -144,7 +147,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
             >
               매물 보기
             </Link>
-            {isDraft ? (
+            {isDraft && intake.allowed ? (
               <Link
                 href={`/contracts/${detail.contractId}/edit`}
                 className="inline-flex h-12 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover"
@@ -152,7 +155,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
                 초안 수정
               </Link>
             ) : null}
-            {canRenew(detail) && !hasMaturityTask ? (
+            {canRenew(detail) && !hasMaturityTask && intake.allowed ? (
               <Link
                 href={`/contracts/${detail.contractId}/renew`}
                 className="inline-flex h-12 items-center rounded-control border border-primary bg-primary-soft px-5 text-body font-semibold text-primary hover:bg-primary-line"
@@ -167,6 +170,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
         contractId={detail.contractId}
         openFollowupTaskCount={detail.openFollowupTaskCount}
       />
+      {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
       {detail.duplicateExcluded ? (
         <FormNotice>
           중복 제외된 계약입니다. 제외 시각{" "}
@@ -249,7 +253,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
                       주세요.
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {canRenew(detail) && !isReadOnly ? (
+                      {canRenew(detail) && !isReadOnly && intake.allowed ? (
                         <Link
                           href={`${base}/renew`}
                           className="inline-flex h-10 items-center rounded-control bg-primary px-4 font-semibold text-white hover:bg-primary-hover"
@@ -311,7 +315,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !intake.allowed}
                   onClick={() => setDialog("correction")}
                 >
                   핵심정보 정정
@@ -489,7 +493,9 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
       </div>
       {dialog === "status" ? <StatusDialog detail={detail} onClose={close} /> : null}
       {dialog === "settlement" ? <SettlementStatusDialog detail={detail} onClose={close} /> : null}
-      {dialog === "correction" ? <CorrectionDialog detail={detail} onClose={close} /> : null}
+      {dialog === "correction" && intake.allowed ? (
+        <CorrectionDialog detail={detail} onClose={close} />
+      ) : null}
       {dialog === "duplicate" ? <DuplicateDialog detail={detail} onClose={close} /> : null}
     </div>
   );

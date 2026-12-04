@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -82,6 +84,7 @@ function PreviewBody({
   onSizeChange: (size: PageSize) => void;
 }) {
   const queryClient = useQueryClient();
+  const intake = useCustomerIntake();
   const batches = useImportBatches();
   const remaining = batches.data?.remainingThisMonth;
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -198,11 +201,16 @@ function PreviewBody({
         ]}
       />
       {error ? <FormAlert>{error}</FormAlert> : null}
+      {intake.notice ? (
+        <p className="text-caption text-ink-2" role="status">
+          {intake.notice}
+        </p>
+      ) : null}
       {isQuotaOut ? <FormAlert>{IMPORT_COPY.quotaExhausted}</FormAlert> : null}
       {hasNothingToImport ? <FormAlert>{IMPORT_COPY.nothingToImport}</FormAlert> : null}
       <div>
         <Button
-          disabled={isLocked || isQuotaOut || hasNothingToImport}
+          disabled={isLocked || !intake.allowed || isQuotaOut || hasNothingToImport}
           isLoading={mutation.isPending}
           onClick={() => setIsConfirming(true)}
         >
@@ -210,7 +218,7 @@ function PreviewBody({
         </Button>
       </div>
       <ConfirmDialog
-        isOpen={isConfirming}
+        isOpen={isConfirming && intake.allowed}
         title="이전을 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,

@@ -484,7 +484,9 @@ describe("매물 등록 요청 멱등 키", () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await fillBasics(user);
-      await user.type(screen.getByLabelText("소유자 (선택)"), "김수요");
+      const owner = screen.getByLabelText("소유자 (선택)");
+      await waitFor(() => expect(owner.hasAttribute("disabled")).toBe(false));
+      await user.type(owner, "김수요");
       await user.click(screen.getAllByRole("button", { name: "검색" })[0] as HTMLElement);
       await user.click(
         (await screen.findAllByRole("button", { name: /^김수요/ }))[0] as HTMLElement,
@@ -504,7 +506,9 @@ describe("매물 등록 요청 멱등 키", () => {
     it("일치하는 고객이 없으면 고객 관리에서 먼저 등록하라고 안내한다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-      await user.type(screen.getByLabelText("점유자 (선택)"), "없는사람");
+      const occupant = screen.getByLabelText("점유자 (선택)");
+      await waitFor(() => expect(occupant.hasAttribute("disabled")).toBe(false));
+      await user.type(occupant, "없는사람");
       await user.click(screen.getAllByRole("button", { name: "검색" })[1] as HTMLElement);
       expect(await screen.findByText(/고객 관리에서 먼저 등록한 뒤 연결해 주세요/)).not.toBeNull();
     });

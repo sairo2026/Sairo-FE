@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { notFound } from "next/navigation";
 import { OfficeAccessShell } from "@/features/auth/components/office-access-gate";
 import { CustomerEditScreen } from "@/features/customer/components/customer-form-screen";
@@ -11,7 +12,12 @@ export default async function Page({ params }: { params: Promise<{ customerId: s
   if (!Number.isSafeInteger(id) || id < 1) notFound();
   return (
     <OfficeAccessShell activeKey="customers">
-      <CustomerEditScreen customerId={id} />
+      <LaunchAvailability
+        feature="customerIntake"
+        back={{ href: `/customers/${id}`, label: "고객 상세 보기" }}
+      >
+        <CustomerEditScreen customerId={id} />
+      </LaunchAvailability>
     </OfficeAccessShell>
   );
 }

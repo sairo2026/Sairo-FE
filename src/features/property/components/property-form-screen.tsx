@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -284,6 +286,7 @@ export function PropertyForm(props: FormProps) {
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
+  const intake = useCustomerIntake();
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
   const pendingActivate = useRef(false);
@@ -473,6 +476,12 @@ export function PropertyForm(props: FormProps) {
     setFormError(undefined);
     setIsConflict(false);
     setNotice(undefined);
+    if (!intake.allowed && (owner || occupant)) {
+      setFormError(
+        "소유자·점유자 연결을 지금 저장할 수 없습니다. 연결 선택을 비운 뒤 매물을 저장해 주세요.",
+      );
+      return;
+    }
     if (!validateAll(activate)) return;
     pendingActivate.current = activate;
     submissionInProgress.current = true;
@@ -907,7 +916,7 @@ export function PropertyForm(props: FormProps) {
                   placeholder="소유자 이름을 입력해 주세요."
                   selected={owner}
                   existingNames={linkedNames("OWNER")}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !intake.allowed}
                   onSelect={setOwner}
                 />
                 <CustomerNamePicker
@@ -915,10 +924,23 @@ export function PropertyForm(props: FormProps) {
                   placeholder="점유자 이름을 입력해 주세요."
                   selected={occupant}
                   existingNames={linkedNames("OCCUPANT")}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !intake.allowed}
                   onSelect={setOccupant}
                 />
               </div>
+              {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
+              {!intake.allowed && (owner || occupant) ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setOwner(null);
+                    setOccupant(null);
+                  }}
+                >
+                  연결 선택 비우기
+                </Button>
+              ) : null}
             </Section>
             <Section title="설명·메모">
               <TextAreaField

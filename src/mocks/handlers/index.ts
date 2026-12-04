@@ -30,17 +30,16 @@ import { opsPrivacyHandlers } from "./ops-privacy";
 import { opsContentHandlers } from "./ops-content";
 import { opsSystemHandlers } from "./ops-system";
 
+export const launchAvailabilityFixture = {
+  memberSignup: true,
+  officeAdmission: true,
+  customerIntake: true,
+  customerEmailVerification: true,
+};
+
 export const handlers = [
   http.get("/api/public/launch-availability", () =>
-    HttpResponse.json(
-      {
-        memberSignup: true,
-        officeAdmission: true,
-        customerIntake: true,
-        customerEmailVerification: true,
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    ),
+    HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
   ),
 
   http.get("/api/subscriptions/seat-capacity", () =>

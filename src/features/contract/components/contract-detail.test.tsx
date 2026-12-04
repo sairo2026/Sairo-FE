@@ -61,7 +61,7 @@ describe("계약 상세 세 가지 상태", () => {
     expect(within(tracks).getByText("기간 중")).not.toBeNull();
     expect(within(tracks).getByText("예정")).not.toBeNull();
     expect(screen.getByText(/자동으로 바뀌지 않고 담당자가 기록한 값만 표시/)).not.toBeNull();
-    expect(screen.getByRole("link", { name: "재계약" })).not.toBeNull();
+    expect(await screen.findByRole("link", { name: "재계약" })).not.toBeNull();
   });
 
   it("제출하지 않은 후속업무가 있으면 후속업무 메뉴에 건수를 보이고 없으면 숨긴다", async () => {
@@ -310,7 +310,9 @@ describe("효력시각별 이력과 정정 버전", () => {
   it("핵심정보를 정정하면 새 버전이 추가되고 바뀐 항목만 이전과 현재로 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "핵심정보 정정" }));
+    const correction = await screen.findByRole("button", { name: "핵심정보 정정" });
+    await waitFor(() => expect(correction.hasAttribute("disabled")).toBe(false));
+    await user.click(correction);
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("체결일"), { target: { value: "2026-10-03" } });
     fillEffective(dialog, "정정 효력");
@@ -327,7 +329,9 @@ describe("효력시각별 이력과 정정 버전", () => {
   it("정정에는 사유와 효력시각이 필요하다", async () => {
     const user = userEvent.setup();
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "핵심정보 정정" }));
+    const correction = await screen.findByRole("button", { name: "핵심정보 정정" });
+    await waitFor(() => expect(correction.hasAttribute("disabled")).toBe(false));
+    await user.click(correction);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "정정 버전 등록" }));
     expect(await within(dialog).findByText("사유를 입력해 주세요.")).not.toBeNull();
@@ -342,7 +346,9 @@ describe("효력시각별 이력과 정정 버전", () => {
     );
     const user = userEvent.setup();
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "핵심정보 정정" }));
+    const correction = await screen.findByRole("button", { name: "핵심정보 정정" });
+    await waitFor(() => expect(correction.hasAttribute("disabled")).toBe(false));
+    await user.click(correction);
     const dialog = await screen.findByRole("dialog");
     fillEffective(dialog, "정정 효력");
     await user.type(within(dialog).getByLabelText("정정 사유"), "정정");
@@ -360,7 +366,9 @@ describe("효력시각별 이력과 정정 버전", () => {
       ),
     );
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "핵심정보 정정" }));
+    const correction = await screen.findByRole("button", { name: "핵심정보 정정" });
+    await waitFor(() => expect(correction.hasAttribute("disabled")).toBe(false));
+    await user.click(correction);
     const dialog = await screen.findByRole("dialog");
     fillEffective(dialog, "정정 효력");
     await user.type(within(dialog).getByLabelText("정정 사유"), "정정");

@@ -11,6 +11,7 @@ import {
   setMockCustomerState,
 } from "@/mocks/handlers/customer";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
+import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { CustomerDetailScreen } from "./customer-detail-screen";
@@ -57,6 +58,21 @@ describe("고객 상세", () => {
     expect(screen.getByText("방문상담")).not.toBeNull();
     expect(screen.getByText("2029-11-10")).not.toBeNull();
     expect(screen.getByText(/소유 · 국민대 앞 아파트/)).not.toBeNull();
+  });
+
+  it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ ...launchAvailabilityFixture, customerIntake: false }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await screen.findByText(/현재 고객·계약 자료를 등록하거나 수정할 수 없고/);
+    expect(screen.getByText("010-1234-5678")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
+    await openTab(user, "상담 이력");
+    expect(screen.queryByRole("button", { name: "상담 등록" })).toBeNull();
   });
 
   it("없는 고객이면 찾을 수 없음 화면을 보여준다", async () => {

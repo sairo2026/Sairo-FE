@@ -277,7 +277,9 @@ describe("미리보기와 실행", () => {
   it("실행 전 확인을 거쳐 진행 상태가 갱신되고 완료 결과를 보여준다", async () => {
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     expect(
       screen.getByText(
         /51개 행을 새로 이전합니다. 오류 행 8개와 중복으로 제외되는 행 1개는 이전되지 않습니다/,
@@ -351,7 +353,9 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(await screen.findByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).not.toBeNull();
   });
@@ -364,7 +368,9 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(
       await screen.findByText(/유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다/),
@@ -423,7 +429,9 @@ describe("실행 결과", () => {
   it("실패한 줄만 다시 처리하면 월 횟수를 더 쓰지 않는다", async () => {
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "실패한 줄만 다시 처리" }));
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
     expect(await screen.findByText(/이번 달 실행 횟수는 더 사용하지 않습니다/)).not.toBeNull();
     expect(migrationState.remainingThisMonth).toBe(3);
   });

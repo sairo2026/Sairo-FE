@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
+import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ImportUploadScreen } from "./import-upload-screen";
@@ -55,7 +56,7 @@ describe("데이터 이전 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
-    expect(screen.getByText("이번 달 직접 실행 3회 남음 (월 5회)")).not.toBeNull();
+    expect(await screen.findByText("이번 달 직접 실행 3회 남음 (월 5회)")).not.toBeNull();
     expect(screen.getByText("데이터 이전 업로드 안내")).not.toBeNull();
     expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
@@ -63,6 +64,20 @@ describe("데이터 이전 업로드 화면", () => {
         .map((option) => option.value)
         .filter(Boolean),
     ).toEqual(["CUSTOMER", "PROPERTY"]);
+  });
+
+  it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ ...launchAvailabilityFixture, customerIntake: false }),
+      ),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await screen.findByText(/데이터 가져오기도 제한됩니다/);
+    expect(screen.getByRole("link", { name: "고객목록.xlsx" }).getAttribute("href")).toMatch(
+      /\/import\//,
+    );
+    expect(screen.queryByLabelText("이전할 자료")).toBeNull();
   });
 
   it("이력이 없으면 빈 안내를 보여준다", async () => {

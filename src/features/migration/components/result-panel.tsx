@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -64,6 +66,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
 }
 
 export function ResultPanel({ batch, isLocked }: Props) {
+  const intake = useCustomerIntake();
   const queryClient = useQueryClient();
   const [isCancelling, setIsCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -184,14 +187,21 @@ export function ResultPanel({ batch, isLocked }: Props) {
         {isCompleted || isFailed ? (
           <div className="flex flex-wrap gap-3">
             {counts && (counts.failed > 0 || (isFailed && counts.unprocessed > 0)) ? (
-              <Button
-                variant="outlined"
-                disabled={isLocked}
-                isLoading={retryMutation.isPending}
-                onClick={() => retryMutation.mutate(batch.batchId)}
-              >
-                실패한 줄만 다시 처리
-              </Button>
+              <>
+                {intake.notice ? (
+                  <p className="basis-full text-caption text-ink-2" role="status">
+                    {intake.notice}
+                  </p>
+                ) : null}
+                <Button
+                  variant="outlined"
+                  disabled={isLocked || !intake.allowed}
+                  isLoading={retryMutation.isPending}
+                  onClick={() => retryMutation.mutate(batch.batchId)}
+                >
+                  실패한 줄만 다시 처리
+                </Button>
+              </>
             ) : null}
             {isCompleted ? (
               <Button
