@@ -269,7 +269,7 @@ export function DataTable<Row>({
             </div>
           ) : null}
           {!errorMessage && !isLoading && rows.length === 0 ? (
-            <p className="px-4 py-12 text-center text-body text-ink-2">{emptyMessage}</p>
+            <p className="px-4 py-12 text-center text-h4 font-medium text-ink-2">{emptyMessage}</p>
           ) : null}
         </TableScroll>
       </div>

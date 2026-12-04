@@ -204,10 +204,14 @@ describe("세금계산서 수신 정보", () => {
     renderOffice(<TaxRecipientScreen />, { role: "OWNER" });
     expect(await screen.findByText(/사무소 정보로 채운 초기값입니다/)).not.toBeNull();
     expect(
-      screen.getByText(
-        /세금계산서를 받으시려면 사업자등록번호와 수신 이메일을 입력해 주세요. 청구가 시작되기 전에는 세금계산서가 발급되지 않습니다./,
-      ),
+      screen.getByText("세금계산서를 받으시려면 사업자등록번호와 수신 이메일을 입력해 주세요."),
     ).not.toBeNull();
+    const issuanceTiming = screen.getByText(
+      "청구가 시작되기 전에는 세금계산서가 발급되지 않습니다.",
+    );
+    const issuanceRequest = screen.getByRole("checkbox", { name: "세금계산서 발급을 요청합니다" });
+    const descriptionId = issuanceRequest.getAttribute("aria-describedby");
+    expect(document.getElementById(descriptionId ?? "")?.contains(issuanceTiming)).toBe(true);
     expect(screen.getByText(/현금영수증 발급 대상 결제 수단이 없습니다/)).not.toBeNull();
   });
 

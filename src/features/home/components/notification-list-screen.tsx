@@ -300,10 +300,7 @@ export function NotificationListScreen({
   const [tab, setTab] = useState<string>(initialTab);
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="알림함"
-        description="앱 안에서만 전달되는 알림을 모아 봅니다. 방문과 공지·혜택 알림은 설정에서 끌 수 있고 로그인·보안과 서비스 필수 알림은 끌 수 없습니다."
-      />
+      <PageHeader title="알림함" description="앱 안에서만 전달되는 알림을 모아 봅니다." />
       <Tabs
         label="알림 종류"
         activeKey={tab}
