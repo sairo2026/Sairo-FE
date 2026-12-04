@@ -159,6 +159,7 @@ describe("고객사 상세", () => {
     };
     renderDetail(["SUPPORT"]);
     expect(await screen.findByText("유료 정상")).not.toBeNull();
+    expect(screen.getByText("요금제").nextElementSibling?.textContent).toBe("다인");
     expect(screen.getByText(/2026-10-01 09:00 발급, 2026-10-31 09:00 만료/)).not.toBeNull();
     expect(screen.getByText("보관 권한").nextElementSibling?.textContent).toBe("발급 이력 없음");
   });
@@ -167,6 +168,20 @@ describe("고객사 상세", () => {
     renderDetail(["SUPPORT"], 502);
     expect(await screen.findByText("구독 없음")).not.toBeNull();
     expect(screen.getByText("회수")).not.toBeNull();
+    expect(screen.getByText("요금제").nextElementSibling?.textContent).toBe("-");
+  });
+
+  it.each([
+    ["SOLO", "1인"],
+    ["ENTERPRISE", "기업"],
+    ["UNRECOGNIZED_PLAN", "확인 필요"],
+  ])("요금제 %s는 고객사 상세에서 %s로 보인다", async (plan, label) => {
+    const office = mockOffices.items[0];
+    if (!office?.detail.subscription) throw new Error("모의 구독이 없습니다.");
+    office.detail.subscription.plan = plan;
+    renderDetail(["BILLING"]);
+    const term = await screen.findByText("요금제");
+    expect(term.nextElementSibling?.textContent).toBe(label);
   });
 
   it("결제 전 구독은 현재 기간 종료가 없어도 상세를 열고 미정으로 보인다", async () => {

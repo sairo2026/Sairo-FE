@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { PLAN_LABEL } from "@/features/billing/model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -278,6 +279,8 @@ function BasicInfo({ detail }: { detail: Detail }) {
 
 function SubscriptionInfo({ detail }: { detail: Detail }) {
   const { subscription, returnGrant, archiveGrant } = detail;
+  const plan = subscription?.plan;
+  const planLabel = plan && (Object.hasOwn(PLAN_LABEL, plan) ? PLAN_LABEL[plan] : "확인 필요");
   return (
     <Card title="구독과 반환·보관" tone="flat">
       <OpsDetailList
@@ -290,7 +293,7 @@ function SubscriptionInfo({ detail }: { detail: Detail }) {
               "구독 없음"
             ),
           },
-          { label: "요금제", value: subscription?.plan },
+          { label: "요금제", value: planLabel },
           {
             label: "체험 종료",
             value: subscription?.trialEndsAt ? formatSeoulDateTime(subscription.trialEndsAt) : null,

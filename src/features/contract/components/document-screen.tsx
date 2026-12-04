@@ -8,6 +8,7 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { FileField } from "@/shared/components/ui/file-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -130,26 +131,17 @@ function UploadDialog({
             error={errors.documentType}
           />
         )}
-        <div className="flex flex-col gap-2">
-          <label htmlFor="document-file" className="text-caption font-semibold text-ink">
-            파일 (PDF, JPG, PNG, {DOCUMENT_MAX_BYTES / 1024 / 1024}MB 이하)
-          </label>
-          <input
-            id="document-file"
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setErrors((current) => ({ ...current, file: "" }));
-            }}
-            aria-invalid={errors.file ? true : undefined}
-          />
-          {errors.file ? (
-            <p role="alert" className="text-caption text-danger">
-              {errors.file}
-            </p>
-          ) : null}
-        </div>
+        <FileField
+          id="document-file"
+          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_BYTES / 1024 / 1024}MB 이하)`}
+          accept="application/pdf,image/jpeg,image/png"
+          file={file}
+          error={errors.file}
+          onFileChange={(selected) => {
+            setFile(selected);
+            setErrors((current) => ({ ...current, file: "" }));
+          }}
+        />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <DateTimeField
             label="작성일"
