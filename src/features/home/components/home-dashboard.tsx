@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useSubscription } from "@/features/billing/hooks/billing-queries";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
-import { REQUEST_STATUS_LABEL } from "@/features/visit/model/request-labels";
+import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -229,14 +229,14 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           />
           <StatCard
             href={coordinationListPath()}
-            title={REQUEST_STATUS_LABEL.REVALIDATION_FAILED}
+            title={ENDED_REQUEST_LABEL.REVALIDATION_FAILED}
             hint="선택된 뒤 최신 조건과 일정 확인에 실패한 신청입니다."
             value={summary.visitRequestSummary.revalidationFailedCount}
             label="건"
           />
           <StatCard
             href={coordinationListPath()}
-            title={REQUEST_STATUS_LABEL.TIME_CLOSED}
+            title={ENDED_REQUEST_LABEL.TIME_CLOSED}
             hint="같은 매물의 다른 신청이 확정되어 마감된 신청입니다."
             value={summary.visitRequestSummary.timeClosedCount}
             label="건"
