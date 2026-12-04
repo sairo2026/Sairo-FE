@@ -32,16 +32,21 @@ import type { RawAccessDetail } from "./raw-access-model";
 type Notice = { tone: "ok" | "error"; text: string };
 type DialogKind = "execute" | "reject" | "revoke" | "approve" | null;
 
-function useNow(intervalMs: number, refreshKey: unknown): number {
+function useNow(intervalMs: number, refreshKey: unknown, deadline: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = setTimeout(() => setNow(Date.now()), 0);
     const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    const deadlineTimer =
+      deadline > Date.now()
+        ? setTimeout(() => setNow(Date.now()), deadline - Date.now())
+        : undefined;
     return () => {
       clearTimeout(refresh);
       clearInterval(timer);
+      clearTimeout(deadlineTimer);
     };
-  }, [intervalMs, refreshKey]);
+  }, [intervalMs, refreshKey, deadline]);
   return now;
 }
 
@@ -189,7 +194,7 @@ function RawAccessBody({ detail }: { detail: RawAccessDetail }) {
   const session = useOpsSession();
   const isPrivacy = useHasOpsRole(["PRIVACY"]);
   const isSecurityAdmin = useHasOpsRole(["SECURITY_ADMIN"]);
-  const now = useNow(30_000, detail);
+  const now = useNow(30_000, detail, Date.parse(detail.grant?.expiresAt ?? ""));
   const actions = useRawAccessActions(detail.requestId);
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -204,6 +209,12 @@ function RawAccessBody({ detail }: { detail: RawAccessDetail }) {
     detail.status === "APPROVED" && !detail.grant && isExecutor && !approvalExpired;
   const canRevoke = isSecurityAdmin && isRevocable(detail, now);
   const grantId = detail.grant?.grantId ?? detail.grantId ?? null;
+  const canView = !isDownload && isExecutor && grantState(detail, now) === "ACTIVE";
+  const { reset: resetViewedContent } = actions.viewContent;
+
+  useEffect(() => {
+    if (!canView) resetViewedContent();
+  }, [canView, resetViewedContent]);
 
   async function run(task: () => Promise<unknown>, success: string, failure: string) {
     setNotice(null);
@@ -217,7 +228,7 @@ function RawAccessBody({ detail }: { detail: RawAccessDetail }) {
   }
 
   async function view() {
-    if (grantId === null) return;
+    if (grantId === null || !canView || grantState(detail, Date.now()) !== "ACTIVE") return;
     setNotice(null);
     try {
       await actions.viewContent.mutateAsync(grantId);
@@ -253,7 +264,7 @@ function RawAccessBody({ detail }: { detail: RawAccessDetail }) {
         onRevoke={() => setDialog("revoke")}
         isDownloading={actions.fetchFile.isPending}
       />
-      {!isDownload && detail.grant && isExecutor ? (
+      {canView ? (
         <Card title="원문 보기">
           <div className="flex flex-col gap-3">
             <p className="text-caption text-ink-2">
