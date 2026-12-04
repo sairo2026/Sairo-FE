@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -613,6 +613,47 @@ describe("구독 구매 동의", () => {
     expect(billingState.subscription.readiness.hasValidConsent).toBe(false);
   });
 
+  it("연속 클릭은 한 번만 처리하고 같은 요청을 다시 시도할 때 기존 키를 보낸다", async () => {
+    const received: { key: string | null; body: unknown }[] = [];
+    server.use(
+      http.post("/api/subscriptions/purchase-consent", async ({ request }) => {
+        received.push({ key: request.headers.get("Idempotency-Key"), body: await request.json() });
+        if (received.length === 1) return errorResponse(500, "INTERNAL_ERROR", "Temporary failure");
+        return HttpResponse.json({
+          termsVersion: "1.0",
+          totalAmountInclVat: 59900,
+          vatAmount: 5445,
+          amountLimit: 59900,
+          agreedAt: "2026-11-10T09:00:00+09:00",
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const form = renderOffice(<ConsentScreen />, { role: "OWNER" });
+    for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
+    const save = screen.getByRole("button", { name: "동의하고 확인 완료" });
+    act(() => {
+      fireEvent.click(save);
+      fireEvent.click(save);
+    });
+    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    expect(received).toHaveLength(1);
+    expect(received[0]?.key).toBeTruthy();
+
+    await user.click(save);
+    await screen.findByText(/구독 조건 확인이 기록됐습니다/);
+    expect(received).toHaveLength(2);
+    expect(received[1]).toEqual(received[0]);
+
+    form.unmount();
+    renderOffice(<ConsentScreen />, { role: "OWNER" });
+    for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "동의하고 확인 완료" }));
+    await screen.findByText(/구독 조건 확인이 기록됐습니다/);
+    expect(received).toHaveLength(3);
+    expect(received[2]?.key).not.toBe(received[0]?.key);
+  });
+
   it("동의를 마쳤고 카드도 있으면 결제 준비 완료를 알린다", async () => {
     billingState.subscription = buildSubscription({
       readiness: { hasBillingKey: true, hasValidConsent: false },
@@ -631,12 +672,27 @@ describe("구독 구매 동의", () => {
   });
 
   it("서버 재계산값과 다르면 미리보기를 다시 받아 재확인을 받는다", async () => {
+    let staleKey: string | null = null;
+    let confirmedKey: string | null = null;
     server.use(
       http.post(
         "/api/subscriptions/purchase-consent",
-        () => errorResponse(409, "CONSENT_TERMS_MISMATCH", "불일치"),
+        ({ request }) => {
+          staleKey = request.headers.get("Idempotency-Key");
+          return errorResponse(409, "CONSENT_TERMS_MISMATCH", "불일치");
+        },
         { once: true },
       ),
+      http.post("/api/subscriptions/purchase-consent", ({ request }) => {
+        confirmedKey = request.headers.get("Idempotency-Key");
+        return HttpResponse.json({
+          termsVersion: "1.0",
+          totalAmountInclVat: 59900,
+          vatAmount: 5445,
+          amountLimit: 59900,
+          agreedAt: "2026-11-10T09:00:00+09:00",
+        });
+      }),
     );
     const user = userEvent.setup();
     renderOffice(<ConsentScreen />, { role: "OWNER" });
@@ -649,6 +705,12 @@ describe("구독 구매 동의", () => {
       const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
       expect(boxes.every((box) => !box.checked)).toBe(true);
     });
+    for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    await user.click(screen.getByRole("button", { name: "동의하고 확인 완료" }));
+    await screen.findByText(/구독 조건 확인이 기록됐습니다/);
+    expect(staleKey).toBeTruthy();
+    expect(confirmedKey).toBeTruthy();
+    expect(confirmedKey).not.toBe(staleKey);
   });
 
   it("약관 버전이 바뀌면 새 조건을 확인하라고 안내한다", async () => {

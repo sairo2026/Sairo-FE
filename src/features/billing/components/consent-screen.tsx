@@ -1,9 +1,13 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import type { PurchaseConsentPreviewResponse } from "@/lib/api/contracts/billing.schema";
+import { useRef, useState } from "react";
+import type {
+  PurchaseConsentPreviewResponse,
+  SubscriptionPurchaseConsentRequest,
+} from "@/lib/api/contracts/billing.schema";
 import { ApiError } from "@/shared/api/client";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -27,6 +31,24 @@ import { CommerceNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
 
 const REFETCH_CODES = ["CONSENT_TERMS_MISMATCH", "TERMS_VERSION_CHANGED"];
+
+function consentRequest(
+  preview: PurchaseConsentPreviewResponse,
+): SubscriptionPurchaseConsentRequest {
+  return {
+    termsVersion: preview.termsVersion,
+    plan: preview.plan,
+    memberCount: preview.memberCount,
+    priceVersion: preview.priceVersion,
+    priceChangeNoticeId: preview.priceChangeNoticeId,
+    totalAmountInclVat: preview.totalAmountInclVat,
+    amountLimit: preview.amountLimit,
+    periodStart: preview.periodStart,
+    periodEnd: preview.periodEnd,
+    nextChargeAt: preview.nextChargeAt,
+    agreed: true,
+  };
+}
 
 function consentErrorMessage(caught: unknown, serverMessages: Record<string, string>): string {
   if (caught instanceof ApiError) {
@@ -65,23 +87,14 @@ function ConsentForm({
   const [checkError, setCheckError] = useState<string>();
   const [error, setError] = useState<string>();
   const [done, setDone] = useState(false);
+  const submitting = useRef(false);
+  const intent = useIdempotencyKeyHolder();
 
   const mutation = useMutation({
-    mutationFn: () =>
-      submitPurchaseConsent({
-        termsVersion: preview.termsVersion,
-        plan: preview.plan,
-        memberCount: preview.memberCount,
-        priceVersion: preview.priceVersion,
-        priceChangeNoticeId: preview.priceChangeNoticeId,
-        totalAmountInclVat: preview.totalAmountInclVat,
-        amountLimit: preview.amountLimit,
-        periodStart: preview.periodStart,
-        periodEnd: preview.periodEnd,
-        nextChargeAt: preview.nextChargeAt,
-        agreed: true,
-      }),
+    mutationFn: (body: SubscriptionPurchaseConsentRequest) =>
+      submitPurchaseConsent(body, intent.keyFor(body)),
     onSuccess: async () => {
+      intent.discard();
       await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
       setError(undefined);
       setDone(true);
@@ -89,6 +102,7 @@ function ConsentForm({
     onError: (caught) => {
       const message = consentErrorMessage(caught, preview.errorMessages);
       if (caught instanceof ApiError && REFETCH_CODES.includes(caught.code)) {
+        intent.discard();
         setAutoCharge(false);
         setCancelRefund(false);
         onStale(message);
@@ -96,16 +110,21 @@ function ConsentForm({
       }
       setError(message);
     },
+    onSettled: () => {
+      submitting.current = false;
+    },
   });
 
   function submit() {
+    if (submitting.current) return;
     setError(undefined);
     if (!autoCharge || !cancelRefund) {
       setCheckError(COPY.consentChecksMissing);
       return;
     }
     setCheckError(undefined);
-    mutation.mutate();
+    submitting.current = true;
+    mutation.mutate(consentRequest(preview));
   }
 
   if (done) {
@@ -187,12 +206,14 @@ function ConsentForm({
         <div className="flex flex-col gap-3">
           <Checkbox
             checked={autoCharge}
+            disabled={mutation.isPending}
             onCheckedChange={setAutoCharge}
             label={<CheckItemText text={preview.checkItems[0] ?? ""} />}
             requirement="required"
           />
           <Checkbox
             checked={cancelRefund}
+            disabled={mutation.isPending}
             onCheckedChange={setCancelRefund}
             label={<CheckItemText text={preview.checkItems[1] ?? ""} />}
             requirement="required"
@@ -235,7 +256,12 @@ export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: st
       <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
         {(preview) => (
           <ConsentForm
-            key={`${preview.termsVersion}-${preview.totalAmountInclVat}-${preview.periodStart}`}
+            key={JSON.stringify([
+              consentRequest(preview),
+              preview.checkItems,
+              preview.cancellationTerms,
+              preview.refundTerms,
+            ])}
             preview={preview}
             onStale={(message) => {
               setStale(message);

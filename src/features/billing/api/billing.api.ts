@@ -116,10 +116,14 @@ export function fetchConsentPreview(params: { plan?: string; priceChangeNoticeId
   });
 }
 
-export function submitPurchaseConsent(request: SubscriptionPurchaseConsentRequest) {
+export function submitPurchaseConsent(
+  request: SubscriptionPurchaseConsentRequest,
+  idempotencyKey?: string,
+) {
   return apiFetch("/api/subscriptions/purchase-consent", {
     method: "POST",
     body: request,
+    idempotencyKey,
     schema: SubscriptionPurchaseConsentResponseSchema,
   });
 }
