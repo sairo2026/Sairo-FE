@@ -28,7 +28,6 @@ import { ApproverRequestList } from "./approver-requests";
 import { ConditionEditor } from "./condition-editor";
 import { portalApprovalBase } from "../api/review.api";
 import { ApproverPreferredPanel } from "./approver-preferred";
-import { ApproverReviewPanel } from "./approver-reviews";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
 import { ApproverLinkPrivacyNotice, LinkCommonNotices } from "./link-legal-notices";
 
@@ -259,11 +258,6 @@ export function ApproverWorkspace({
                   noticeVersion={noticeVersion ?? null}
                 />
               ) : null,
-            },
-            {
-              key: "reviews",
-              label: "방문 평가",
-              panel: <ApproverReviewPanel base={base} readOnly={readOnly} />,
             },
             {
               key: "preferred",

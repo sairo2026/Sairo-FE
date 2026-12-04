@@ -63,27 +63,30 @@ function seed() {
   });
 }
 
-describe("신뢰 요약과 받은 평가", () => {
-  it("로딩 뒤 요약 카드와 고정 안내와 받은 평가 목록을 보여준다", async () => {
+describe("받은 평가와 이의 내역", () => {
+  it("로딩 뒤 본인이 받은 평가를 보여준다", async () => {
     seed();
     renderOffice(<TrustSummaryScreen />, { role: "AGENT" });
     expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
     expect(await screen.findByText("국민대 앞 아파트")).not.toBeNull();
-    expect(screen.getByText(/점수나 순위가 아니고/)).not.toBeNull();
-    expect(screen.getByText(/완료 방문 12건 · 평가 반영 방문 8건/)).not.toBeNull();
-    expect(screen.getByText(/집계 기간 최근 12개월/)).not.toBeNull();
-    expect(screen.getByText(/약속한 시각에 방문 시작: 대부분 지킴/)).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "받은 평가와 이의 내역" })).not.toBeNull();
     expect(screen.queryByText("동료 매물")).toBeNull();
     expect(screen.queryByRole("tab", { name: "사무소 전체" })).toBeNull();
   });
 
-  it("자료 없음과 표본 부족은 낮은 평가가 아니라고 안내한다", async () => {
-    setMockVisitReviewState({
-      trust: { ...getMockVisitReviewState().trust, state: "INSUFFICIENT", overallBand: null },
-    });
+  it("신뢰 요약 서버를 호출하지 않고 본인 평가의 접근을 유지한다", async () => {
+    let summaryRequests = 0;
+    server.use(
+      http.get("/api/visit-trust/me", () => {
+        summaryRequests += 1;
+        return mockErrors.server();
+      }),
+    );
+    seed();
     renderOffice(<TrustSummaryScreen />, { role: "AGENT" });
-    expect(await screen.findByText("표본 부족")).not.toBeNull();
-    expect(screen.getAllByText(/낮은 평가가 아닙니다/).length).toBeGreaterThan(0);
+    expect(await screen.findByText("국민대 앞 아파트")).not.toBeNull();
+    expect(summaryRequests).toBe(0);
+    expect(screen.queryByRole("heading", { name: "내 신뢰 요약" })).toBeNull();
   });
 
   it("중개보조원에게는 화면을 보이지 않는다", () => {
@@ -91,14 +94,12 @@ describe("신뢰 요약과 받은 평가", () => {
     expect(screen.getByText("접근 권한이 없습니다")).not.toBeNull();
   });
 
-  it("대표는 사무소 전체 탭으로 전환해 동료의 평가도 본다", async () => {
+  it("대표도 본인의 평가만 조회할 수 있다", async () => {
     seed();
-    const user = userEvent.setup();
     renderOffice(<TrustSummaryScreen />, { role: "OWNER" });
     await screen.findByText("국민대 앞 아파트");
-    await user.click(screen.getByRole("tab", { name: "사무소 전체" }));
-    expect(await screen.findByText("동료 매물")).not.toBeNull();
-    expect(screen.getByText("박중개")).not.toBeNull();
+    expect(screen.queryByRole("tab", { name: "사무소 전체" })).toBeNull();
+    expect(screen.queryByText("동료 매물")).toBeNull();
   });
 
   it("받은 평가가 없으면 빈 안내를 보여준다", async () => {
@@ -106,10 +107,11 @@ describe("신뢰 요약과 받은 평가", () => {
     expect(await screen.findByText("받은 평가가 없습니다.")).not.toBeNull();
   });
 
-  it("요약 조회가 실패하면 다시 시도할 수 있다", async () => {
-    server.use(http.get("/api/visit-trust/me", () => mockErrors.server()));
+  it("본인 평가 조회가 실패하면 다시 시도할 수 있다", async () => {
+    server.use(http.get("/api/visit-reviews/received", () => mockErrors.server()));
     renderOffice(<TrustSummaryScreen />, { role: "AGENT" });
-    expect(await screen.findByText("문제가 발생했습니다")).not.toBeNull();
+    expect(await screen.findByText("받은 평가를 불러오지 못했습니다.")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 
   it("목록 조회가 429이면 오류 표를 보여준다", async () => {
@@ -142,8 +144,8 @@ describe("평가 이의 제기", () => {
   it("사유를 고르고 설명을 입력해 접수하면 이의 처리 중이 된다", async () => {
     const user = userEvent.setup();
     await openDispute(user);
-    expect(screen.getByText(/평가당 한 번이며/)).not.toBeNull();
-    expect(screen.getByText(/7영업일은 목표일일 뿐/)).not.toBeNull();
+    expect(screen.getByText(/한 번만 이의를 제기/)).not.toBeNull();
+    expect(screen.getByText(/처리 목표는 7영업일/)).not.toBeNull();
     await user.selectOptions(screen.getByLabelText("이의 사유"), "FACT_INCORRECT");
     await user.type(screen.getByLabelText("사유 설명"), "그날 방문하지 않았습니다.");
     await user.click(screen.getByRole("button", { name: "이의 제기" }));

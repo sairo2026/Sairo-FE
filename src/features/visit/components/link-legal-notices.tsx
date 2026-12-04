@@ -93,6 +93,9 @@ export function LinkCommonNotices({
       <p>{LINK_COMMON_COPY.sharing}</p>
       {audience === "approver" ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
       {audience === "approver" ? <p>{LINK_COMMON_COPY.approvalWithdrawal}</p> : null}
+      {audience === "approver" && rightsTarget ? (
+        <p>이전에 제출한 평가의 확인이나 철회는 내 정보 요청하기에서 신청할 수 있습니다.</p>
+      ) : null}
       <p>
         {linkRightsFooter(context)}{" "}
         {rightsTarget ? (

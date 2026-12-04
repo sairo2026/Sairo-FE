@@ -18,8 +18,9 @@ import {
 } from "@/mocks/handlers/visit-review";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { approverBase } from "../api/approver.api";
 import { ApproverLinkScreen } from "./approver-link-screen";
-import { allSkipped } from "./approver-reviews";
+import { allSkipped, ApproverReviewPanel } from "./approver-reviews";
 
 let stopServer: () => void;
 
@@ -48,9 +49,15 @@ async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(await screen.findByRole("tab", { name }));
 }
 
-async function openReviews(user: ReturnType<typeof userEvent.setup>, token?: string) {
-  renderLink(token);
-  await openTab(user, "방문 평가");
+function renderIsolatedReviews(token = MOCK_PRIMARY_TOKEN) {
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <ApproverReviewPanel
+        base={approverBase({ kind: "link", token })}
+        readOnly={token === MOCK_CO_APPROVER_TOKEN}
+      />
+    </QueryClientProvider>,
+  );
 }
 
 function answer(question: string, label: string) {
@@ -58,7 +65,7 @@ function answer(question: string, label: string) {
   return within(group).getByLabelText(label);
 }
 
-describe("승인자 방문 평가", () => {
+describe("격리된 기존 승인자 방문 평가 컴포넌트", () => {
   it("모든 답이 답하지 않음이면 제출 버튼이 비활성이다", () => {
     expect(allSkipped({ punctuality: "SKIP", advanceContact: "SKIP", asRequested: "SKIP" })).toBe(
       true,
@@ -70,8 +77,7 @@ describe("승인자 방문 평가", () => {
 
   it("로딩 뒤 고정 안내와 완료 방문 목록을 보여주고 자유 서술과 별점은 없다", async () => {
     setMockVisitReviewState({ reviews: [buildMockReview({ scheduleItemId: 5001 })] });
-    const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     expect(await screen.findByText(/정릉부동산 김중개/)).not.toBeNull();
     expect(screen.getByText(/낮은 평가를 받은 것이 아닙니다/)).not.toBeNull();
     expect(screen.getByText(/남은 수정 횟수 2회/)).not.toBeNull();
@@ -83,8 +89,7 @@ describe("승인자 방문 평가", () => {
   });
 
   it("빈 목록이면 안내를 보여준다", async () => {
-    const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
   });
 
@@ -101,7 +106,7 @@ describe("승인자 방문 평가", () => {
       ),
     );
     const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await screen.findByText(/정릉부동산 김중개/);
     await user.click(answer("약속한 방문 시각", "예"));
     await user.click(answer("방문 전에 방문 확인", "아니오"));
@@ -126,7 +131,7 @@ describe("승인자 방문 평가", () => {
       ],
     });
     const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await user.click(await screen.findByRole("button", { name: "평가 철회" }));
     expect(await screen.findByText(/평가를 철회했습니다/)).not.toBeNull();
     expect(await screen.findByText("철회됨")).not.toBeNull();
@@ -152,8 +157,7 @@ describe("승인자 방문 평가", () => {
         }),
       ],
     });
-    const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await screen.findAllByText(/정릉부동산 김중개/);
     expect(screen.getAllByText(/기한이 지났거나 잠긴 평가는 읽기 전용입니다/).length).toBe(2);
     expect(screen.getByText(/수정 횟수를 모두 사용해 더 이상 바꿀 수 없습니다/)).not.toBeNull();
@@ -164,8 +168,7 @@ describe("승인자 방문 평가", () => {
     setMockVisitReviewState({
       reviews: [buildMockReview({ scheduleItemId: 5001, approvalId: 7002 })],
     });
-    const user = userEvent.setup();
-    await openReviews(user, MOCK_CO_APPROVER_TOKEN);
+    renderIsolatedReviews(MOCK_CO_APPROVER_TOKEN);
     expect(await screen.findByText(/공동 승인자는 평가를 읽기만 할 수 있습니다/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "김중개 평가 제출" })).toBeNull();
   });
@@ -187,7 +190,7 @@ describe("승인자 방문 평가", () => {
       ),
     );
     const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await user.click(await screen.findByRole("button", { name: "김중개 평가 수정" }));
     expect(await screen.findByText(/다른 사용자가 먼저 수정했습니다/)).not.toBeNull();
   });
@@ -209,7 +212,7 @@ describe("승인자 방문 평가", () => {
       ),
     );
     const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await user.click(await screen.findByRole("button", { name: "김중개 평가 수정" }));
     expect(await screen.findByText(/이의가 접수되었거나 수정 횟수를 모두 사용해/)).not.toBeNull();
   });
@@ -220,8 +223,7 @@ describe("승인자 방문 평가", () => {
         mockErrors.server(),
       ),
     );
-    const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     expect(await screen.findByText("문제가 발생했습니다")).not.toBeNull();
     expect(screen.getByRole("button", { name: /다시 시도/ })).not.toBeNull();
   });
@@ -232,8 +234,7 @@ describe("승인자 방문 평가", () => {
         mockErrors.rateLimited(30),
       ),
     );
-    const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
   });
 });
@@ -362,7 +363,7 @@ describe("승인자 선호 중개사", () => {
       ],
     });
     const user = userEvent.setup();
-    await openReviews(user);
+    renderIsolatedReviews();
     await user.click(await screen.findByRole("button", { name: "선호 중개사로 지정" }));
     expect(await screen.findByText("선호 중개사로 지정했습니다.")).not.toBeNull();
   });

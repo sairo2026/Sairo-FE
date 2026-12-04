@@ -63,7 +63,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
   it("필수 약관은 필수, 마케팅은 선택으로 표시하고 둘 다 처음에는 체크되어 있지 않다", () => {
     render(<Harness />);
     const tos = screen.getByRole("checkbox", { name: /이용약관에 동의합니다/ });
-    const marketing = screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ });
+    const marketing = screen.getByRole("checkbox", { name: /광고성 정보를 받고/ });
     expect((tos as HTMLInputElement).checked).toBe(false);
     expect((marketing as HTMLInputElement).checked).toBe(false);
     expect(tos.closest("label")?.textContent).toContain("(필수)");
@@ -84,7 +84,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
       (screen.getByRole("checkbox", { name: /이용약관에 동의합니다/ }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(
-      (screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }) as HTMLInputElement).checked,
+      (screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }) as HTMLInputElement).checked,
     ).toBe(false);
     expect((all as HTMLInputElement).checked).toBe(true);
     expect(screen.getByTestId("ready").textContent).toBe("true");
@@ -92,7 +92,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
 
   it("필수 약관 전체 동의를 풀어도 사용자가 직접 체크한 선택 항목은 유지된다", async () => {
     render(<Harness />);
-    await userEvent.click(screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }));
     const all = screen.getByRole("checkbox", { name: "필수 약관 전체 동의" });
     await userEvent.click(all);
     await userEvent.click(all);
@@ -100,7 +100,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
       (screen.getByRole("checkbox", { name: /이용약관에 동의합니다/ }) as HTMLInputElement).checked,
     ).toBe(false);
     expect(
-      (screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }) as HTMLInputElement).checked,
+      (screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(screen.getByTestId("ready").textContent).toBe("false");
   });
@@ -116,7 +116,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
   it("필수 약관에 체크해야 진행할 수 있고 선택 항목은 진행 조건이 아니다", async () => {
     render(<Harness />);
     expect(screen.getByTestId("ready").textContent).toBe("false");
-    await userEvent.click(screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }));
     expect(screen.getByTestId("ready").textContent).toBe("false");
     await userEvent.click(screen.getByRole("checkbox", { name: /이용약관에 동의합니다/ }));
     expect(screen.getByTestId("ready").textContent).toBe("true");
@@ -126,8 +126,8 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole("checkbox", { name: /이용약관에 동의합니다/ }));
     expect(screen.getByTestId("ready").textContent).toBe("true");
-    await userEvent.click(screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }));
-    await userEvent.click(screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /광고성 정보를 받고/ }));
     expect(screen.getByTestId("ready").textContent).toBe("true");
   });
 
@@ -190,7 +190,7 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
       item.termsCode === "MARKETING" ? { ...item, version: "9.9" } : item,
     );
     render(<TermsAgreementSection items={items} selection={{ TOS: true }} onChange={() => {}} />);
-    expect(screen.getByRole("checkbox", { name: /공지·혜택 안내를 받고/ })).toHaveProperty(
+    expect(screen.getByRole("checkbox", { name: /광고성 정보를 받고/ })).toHaveProperty(
       "disabled",
       true,
     );

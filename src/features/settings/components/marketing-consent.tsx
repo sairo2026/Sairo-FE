@@ -109,6 +109,9 @@ export function MarketingConsent({ me, isReadOnly }: { me: MeResponse; isReadOnl
           onCheckedChange={handleToggle}
         />
       </div>
+      <p className="text-caption text-ink-2">
+        계정 인증, 보안, 결제와 약관 변경에 필요한 안내는 이 설정과 관계없이 전달됩니다.
+      </p>
       {!hasEmail ? <p className="text-caption text-ink-2">{TOGGLE.noEmail}</p> : null}
       {needsReconsent && !isConfirming ? (
         <div
