@@ -398,6 +398,8 @@ describe("보완 요청·반려·회수", () => {
     const user = userEvent.setup();
     renderOps(<RegistrationDetailScreen registrationId={101} />);
     await screen.findByText("한강공인중개사사무소");
+    expect(screen.getByText("대표 본인")).toBeTruthy();
+    expect(screen.queryByText("REPRESENTATIVE", { exact: true })).toBeNull();
     await user.click(screen.getByRole("button", { name: "반려" }));
     const dialog = screen.getByRole("dialog");
     const submit = within(dialog).getByRole("button", { name: "반려" });

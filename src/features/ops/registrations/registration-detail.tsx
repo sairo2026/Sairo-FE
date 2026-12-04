@@ -305,7 +305,13 @@ function RegistrationBody({ detail }: { detail: RegistrationDetail }) {
             { label: "개설등록번호", value: detail.realEstateLicenseNumber },
             { label: "개설등록관청", value: detail.registrationAuthority },
             { label: "사업자 구분", value: detail.entityType === "CORPORATION" ? "법인" : "개인" },
-            { label: "신청자 등록관계", value: detail.applicantRegistrationRelation },
+            {
+              label: "신청자 등록관계",
+              value:
+                detail.applicantRegistrationRelation === "REPRESENTATIVE"
+                  ? "대표 본인"
+                  : detail.applicantRegistrationRelation,
+            },
             { label: "심사 대상 제출 버전", value: `${detail.currentRevisionNo}` },
             { label: "반려 사유", value: detail.rejectionReason },
           ]}
