@@ -22,11 +22,11 @@ export const REQUEST_TYPE_LABELS: Record<string, string> = {
   PORTABILITY: "이전",
 };
 
-export const IDENTITY_STATUS: OpsStatusMap = {
+export const IDENTITY_STATUS = {
   PENDING: { label: "확인 대기", tone: "amber" },
   VERIFIED: { label: "확인 완료", tone: "green" },
   FAILED: { label: "확인 실패", tone: "red" },
-};
+} satisfies OpsStatusMap;
 
 export const PRIVACY_STATUS: OpsStatusMap = {
   RECEIVED: { label: "접수", tone: "blue" },

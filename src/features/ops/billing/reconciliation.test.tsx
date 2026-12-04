@@ -109,7 +109,7 @@ describe("대사 결과 목록", () => {
     await user.click(screen.getByRole("button", { name: "조회" }));
     await waitFor(() => expect(screen.queryByText("PG 수수료 차이")).toBeNull());
     const table = screen.getByRole("table", { name: "대사 결과 목록" });
-    expect(within(table).queryByRole("cell", { name: "일치", exact: true })).toBeNull();
+    expect(within(table).queryByRole("cell", { name: "일치" })).toBeNull();
   });
 
   it("담당 운영자를 골라 걸러낸다", async () => {

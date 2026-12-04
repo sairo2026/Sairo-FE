@@ -436,7 +436,7 @@ export function addMockPrivacyRequest(input: {
       legalDueAt: input.legalDueAt,
       internalDueAt: input.internalDueAt,
       identityStatus: input.identityStatus,
-      legalBasis: input.legalBasis ?? BASIS,
+      legalBasis: input.legalBasis ?? MEMBER_PRIVACY_BASIS,
       requestScope: input.requestScope ?? "본인 계정 정보",
       handlerType: input.handlerType ?? "SAIRO",
       version: 1,
