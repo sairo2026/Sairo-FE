@@ -522,14 +522,16 @@ describe("운영자 첨부 올리기", () => {
     expect(await screen.findByText(/첨부\.pdf/)).toBeTruthy();
   });
 
-  it("서버가 개수 초과를 파일 항목 오류로 돌려주면 그대로 안내한다", async () => {
+  it("서버가 첨부 한도 초과를 돌려주면 최대 개수와 크기를 안내한다", async () => {
     const user = userEvent.setup();
     renderDetail(504);
     await screen.findByText("화면이 멈춥니다.");
     await user.upload(fileInput(), new File(["x"], "여섯번째.pdf", { type: "application/pdf" }));
     await user.click(screen.getByRole("button", { name: "첨부 올리기" }));
     expect(
-      await screen.findByText("파일 항목 오류: 허용 범위를 벗어났습니다. 값을 확인해 주세요."),
+      await screen.findByText(
+        /파일 항목 오류: 운영자 첨부는 문의당 5개, 파일 하나는 20MB가 한도입니다/,
+      ),
     ).toBeTruthy();
   });
 
