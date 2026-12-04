@@ -245,12 +245,14 @@ describe("매물 보관과 복원", () => {
     expect(navigation.push).toHaveBeenCalledWith("/properties");
   });
 
-  it("임시저장 매물을 삭제하면 삭제 완료 안내를 보여준다", async () => {
+  it("참조 없는 임시저장을 서버가 지워도 후속 404만으로 삭제 완료를 확정하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "보관" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
-    const notice = await screen.findByRole("dialog", { name: "매물 삭제가 완료되었습니다." });
+    const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
+    expect(within(notice).getByText(/보관된 매물만 보기/)).not.toBeNull();
+    expect(getMockPropertyState().properties.some((item) => item.propertyId === 502)).toBe(false);
     await user.click(within(notice).getByRole("button", { name: "확인" }));
     expect(navigation.push).toHaveBeenCalledWith("/properties");
   });
@@ -281,6 +283,36 @@ describe("매물 보관과 복원", () => {
     expect(getMockPropertyState().properties[0]?.deletedAt).toBeTruthy();
   });
 
+  it("다른 사무소에서 보관 결과를 조회해 404를 받아도 삭제로 표시하지 않는다", async () => {
+    withProperty({
+      propertyId: 502,
+      name: "참조가 남은 임시저장 매물",
+      registrationStage: "DRAFT",
+      contracts: [
+        {
+          contractId: 8,
+          dealType: "MONTHLY",
+          contractStatus: "TERMINATED",
+          signedDate: "2026-09-15",
+          leaseStartDate: null,
+          leaseEndDate: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "보관" }));
+
+    // 보관은 원래 사무소에서 처리되지만 후속 상세 조회는 바뀐 사무소에서 처리된다.
+    server.use(http.get("/api/properties/502", () => mockErrors.notFound()));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
+
+    const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
+    expect(within(notice).getByText(/보관된 매물만 보기/)).not.toBeNull();
+    expect(screen.queryByText("매물 삭제가 완료되었습니다.")).toBeNull();
+    expect(getMockPropertyState().properties[0]?.deletedAt).toBeTruthy();
+  });
+
   it("임시저장의 결과 조회 실패는 삭제 완료로 표시하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
@@ -288,7 +320,7 @@ describe("매물 보관과 복원", () => {
     server.use(http.get("/api/properties/502", () => mockErrors.server()));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
     const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
-    expect(within(notice).getByText(/보관 매물 보기/)).not.toBeNull();
+    expect(within(notice).getByText(/보관된 매물만 보기/)).not.toBeNull();
     expect(getMockPropertyState().properties.some((item) => item.propertyId === 502)).toBe(false);
   });
 

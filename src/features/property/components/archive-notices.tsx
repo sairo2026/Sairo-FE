@@ -24,13 +24,11 @@ export type ArchiveOutcome =
 export function archiveCompletionTitle(results: readonly PropertyArchiveResult[]): string {
   if (results.length === 0) return "처리할 수 있는 매물이 없습니다.";
   if (results.includes("unconfirmed")) return "매물 처리 결과를 확인해 주세요.";
-  if (results.every((result) => result === "deleted")) return "매물 삭제가 완료되었습니다.";
-  if (results.every((result) => result === "archived")) return "매물 보관이 완료되었습니다.";
-  return "매물 보관·삭제가 완료되었습니다.";
+  return "매물 보관이 완료되었습니다.";
 }
 
 export const CHECK_ARCHIVE_RESULT =
-  "서버가 요청을 처리했지만 보관 또는 삭제 결과를 확인하지 못했습니다. 매물 목록의 ‘보관 매물 보기’에서 확인해 주세요.";
+  "서버가 요청을 처리했지만 보관 또는 삭제 결과를 확인하지 못했습니다. 처리한 사무소의 매물 목록에서 ‘보관된 매물만 보기’로 확인해 주세요.";
 
 /** 보관 또는 삭제를 마친 뒤 보여 주는 안내. 확인을 누르면 다음 화면으로 넘어간다. */
 export function ArchiveCompletedModal({

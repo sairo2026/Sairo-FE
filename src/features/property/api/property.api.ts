@@ -30,8 +30,7 @@ import type {
   PropertyPhotoUpdateRequest,
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
-import { API_ERROR_CODES } from "@/lib/api/contracts/errors";
-import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
+import { apiFetch, withQuery } from "@/shared/api/client";
 
 export type PropertyListParams = {
   keyword?: string;
@@ -105,7 +104,7 @@ export function changePropertyCategory(propertyId: number, categoryId: number, v
   });
 }
 
-export type PropertyArchiveResult = "archived" | "deleted" | "unconfirmed";
+export type PropertyArchiveResult = "archived" | "unconfirmed";
 
 export async function archiveProperty({
   propertyId,
@@ -129,12 +128,9 @@ export async function archiveProperty({
       schema: PropertyDetailResponseSchema,
     });
     return updated.deletedAt ? "archived" : "unconfirmed";
-  } catch (error) {
-    return error instanceof ApiError &&
-      error.status === 404 &&
-      error.code === API_ERROR_CODES.resourceNotFound
-      ? "deleted"
-      : "unconfirmed";
+  } catch {
+    // 조회의 404는 삭제된 경우와 처리 당시 사무소에 접근할 수 없는 경우를 구분하지 못한다.
+    return "unconfirmed";
   }
 }
 
