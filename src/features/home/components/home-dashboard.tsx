@@ -388,7 +388,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
               방문 조율 현황
             </h2>
-            <CoordinationStatusTiles countFor={(status) => counts.get(status) ?? 0} />
+            <CoordinationStatusTiles heading="h3" countFor={(status) => counts.get(status) ?? 0} />
           </section>
           <section
             aria-labelledby="home-calendar"

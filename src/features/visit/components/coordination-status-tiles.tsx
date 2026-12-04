@@ -21,16 +21,22 @@ const GROUPS = [
 
 type Props = {
   countFor: (status: CoordinationStatus) => number;
+  heading?: "h2" | "h3";
   selected?: string;
   onSelect?: (status: CoordinationStatus) => void;
 };
 
-export function CoordinationStatusTiles({ countFor, selected, onSelect }: Props) {
+export function CoordinationStatusTiles({
+  countFor,
+  heading: Heading = "h2",
+  selected,
+  onSelect,
+}: Props) {
   return (
     <div role="group" aria-label="상태별 건수" className="@container flex flex-col gap-10">
       {GROUPS.map((group) => (
         <div key={group.label} className="flex flex-col gap-4">
-          <h3 className="text-body font-semibold text-ink">{group.label}</h3>
+          <Heading className="text-body font-semibold text-ink">{group.label}</Heading>
           <ul aria-label={group.label} className="flex flex-wrap items-center gap-2">
             {group.statuses.map((status, index) => {
               const label = status === "CONFIRMED" ? "방문 예정" : statusLabel(status);

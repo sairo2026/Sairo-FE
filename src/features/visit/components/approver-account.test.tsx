@@ -323,14 +323,15 @@ describe("승인자 내 매물 모아보기", () => {
 });
 
 describe("승인자 계정 화면의 매물 업무", () => {
-  it("세션 경로로 조건과 신청과 평가와 선호 화면을 같은 구성으로 연다", async () => {
+  it("세션 경로에서 신규 평가 입력을 숨기고 기존 평가의 권리 요청과 선호 설정을 유지한다", async () => {
     login([portalApproval({ approvalId: 7001 })]);
     const user = userEvent.setup();
     renderPage(<ApproverPortalApprovalScreen approvalId={7001} />);
     expect(await screen.findByDisplayValue("30")).not.toBeNull();
     expect(screen.getByRole("link", { name: "내 매물 모아보기로 돌아가기" })).not.toBeNull();
-    await user.click(screen.getByRole("tab", { name: "방문 평가" }));
-    expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+    expect(screen.queryByRole("tab", { name: "방문 평가" })).toBeNull();
+    expect(screen.getByText(/이전에 제출한 평가의 확인이나 철회/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "내 정보 요청하기" })).not.toBeNull();
     await user.click(screen.getByRole("tab", { name: "선호 중개사" }));
     expect(await screen.findByText("지정할 수 있는 후보가 없습니다")).not.toBeNull();
   });
