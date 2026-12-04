@@ -158,6 +158,31 @@ describe("매물 상세", () => {
   });
 });
 
+describe("매물 연결 계약 상태", () => {
+  it("해제된 계약을 계약 상세와 같은 해제 문구와 링크로 보여준다", async () => {
+    withProperty({
+      propertyId: 501,
+      name: "합성 매물",
+      contracts: [
+        {
+          contractId: 9101,
+          dealType: "MONTHLY",
+          contractStatus: "TERMINATED",
+          signedDate: "2026-09-15",
+          leaseStartDate: null,
+          leaseEndDate: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
+    expect(screen.getByRole("link", { name: "월세 · 해제" }).getAttribute("href")).toBe(
+      "/contracts/9101",
+    );
+  });
+});
+
 describe("매물 진행 중인 방문 조율", () => {
   it("진행 중인 방문 조율 고객명이 조율 상세 링크가 된다", async () => {
     withProperty({

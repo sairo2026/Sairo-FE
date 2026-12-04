@@ -108,6 +108,36 @@ describe("고객 상세", () => {
     expect(screen.getByText(/계약서 초안 확인 · 기한 2026-11-15 · 할 일/)).not.toBeNull();
   });
 
+  it("해제된 계약을 지난 계약에서 해제로 보여주고 상세로 연결한다", async () => {
+    setMockCustomerState({
+      customers: [
+        buildMockCustomer({
+          customerId: 301,
+          name: "합성 고객",
+          pastContracts: [
+            {
+              contractId: 9101,
+              propertyId: 501,
+              propertyName: "합성 매물",
+              dealType: "MONTHLY",
+              contractStatus: "TERMINATED",
+              signedDate: "2026-09-15",
+              leaseStartDate: null,
+              leaseEndDate: null,
+            },
+          ],
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await openTab(user, "계약");
+    expect(screen.getByRole("link", { name: "합성 매물" }).getAttribute("href")).toBe(
+      "/contracts/9101",
+    );
+    expect(screen.getByText(/월세 · 해제/)).not.toBeNull();
+  });
+
   it("체결일이 없는 초안 계약은 체결일 미정으로 보여준다", async () => {
     const base = getMockCustomerState().customers.find((item) => item.customerId === 301);
     server.use(
