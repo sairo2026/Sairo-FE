@@ -123,20 +123,23 @@ function CandidateRequests({
   const refresh = useRefreshAll();
   const { role, isReadOnly } = useOfficeAccess();
   const [isOpen, setIsOpen] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [submittedRequestId, setSubmittedRequestId] = useState<number>();
   const mutation = useMutation({
     mutationFn: (body: RequestBody) =>
       createVisitRequest(detail.coordinationId, {
         candidatePropertyId: candidate.candidatePropertyId,
         ...body,
       }),
-    onSuccess: async () => {
+    onSuccess: async (submitted) => {
       setIsOpen(false);
-      setNotice("방문 신청을 제출했습니다. 승인자가 신청을 비교해 선택할 때까지 기다려 주세요.");
+      setSubmittedRequestId(submitted.requestId);
       await refresh();
     },
   });
   const own = requests.filter((item) => item.candidatePropertyId === candidate.candidatePropertyId);
+  const submittedRequestIsPending = own.some(
+    (item) => item.requestId === submittedRequestId && item.status === "PENDING",
+  );
   const state = candidate.grantState;
   let blocked: string | undefined;
   const hasScheduledItem = (detail.scheduleItems ?? []).some(
@@ -200,7 +203,11 @@ function CandidateRequests({
           ))}
         </ul>
       ) : null}
-      {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {submittedRequestIsPending ? (
+        <FormNotice>
+          방문 신청을 제출했습니다. 승인자가 신청을 비교해 선택할 때까지 기다려 주세요.
+        </FormNotice>
+      ) : null}
       {isOpen ? (
         <RequestForm
           slots={candidate.applicableSlots}
@@ -221,7 +228,7 @@ function CandidateRequests({
           disabled={isReadOnly || hasActive}
           onClick={() => {
             mutation.reset();
-            setNotice(undefined);
+            setSubmittedRequestId(undefined);
             setIsOpen(true);
           }}
         >

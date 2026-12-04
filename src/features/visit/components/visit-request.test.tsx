@@ -371,6 +371,23 @@ describe("방문 신청", () => {
     expect(await screen.findByText("신청 철회")).not.toBeNull();
   });
 
+  it("같은 화면에서 제출 후 철회하면 승인자 선택을 기다리라는 안내를 숨긴다", async () => {
+    prepare();
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    await openForm(user);
+    await pickSlot(user);
+    await user.click(screen.getByRole("button", { name: "방문 신청 제출" }));
+    await screen.findByText(/방문 신청을 제출했습니다/);
+    const { requestId } = required(getMockVisitRequestState().requests[0]);
+
+    await user.click(await screen.findByRole("button", { name: `신청 ${requestId} 철회` }));
+
+    expect(await screen.findByText("신청 철회")).not.toBeNull();
+    expect(screen.queryByText(/승인자가 신청을 비교해 선택할 때까지 기다려 주세요/)).toBeNull();
+    expect(await screen.findByRole("button", { name: "방문 신청" })).not.toBeNull();
+  });
+
   it("철회가 버전 충돌이면 안내하고 목록을 다시 받는다", async () => {
     prepare();
     setMockVisitRequestState({ requests: [buildMockOfficeRequest({ requestId: 9501 })] });
