@@ -1,9 +1,14 @@
 import { describeApiError } from "@/shared/lib/error-copy";
 
+const pricingVatSummary = "표시된 금액은 부가가치세를 포함한 월 이용료입니다.";
+const pricingChargeNotice =
+  "실제 청구 금액은 청구일의 이용 인원과 요금표 기준으로 계산되며, 결제 전 화면에서 다시 확인하실 수 있습니다.";
+
 export const COPY = {
   pricingTitle: "사무소 단위 월 구독 요금",
-  pricingVatNotice:
-    "표시된 금액은 부가가치세를 포함한 월 이용료입니다. 실제 청구 금액은 청구일의 이용 인원과 요금표 기준으로 계산되며, 결제 전 화면에서 다시 확인하실 수 있습니다.",
+  pricingVatSummary,
+  pricingChargeNotice,
+  pricingVatNotice: `${pricingVatSummary} ${pricingChargeNotice}`,
   pricingRefundSummary:
     "사이로는 월 선불 자동결제 구독 서비스이며 무료 체험 기간에는 결제가 발생하지 않습니다. 해지를 예약하면 이미 결제한 이용기간이 끝날 때까지 이용할 수 있고 다음 결제부터 청구되지 않으며, 이미 결제한 기간은 환불하지 않습니다. 사무소를 지금 바로 종료하거나 사무소 인증이 중단된 경우에는 남은 이용기간을 일할 계산하여 환불합니다. 사이로의 서비스 장애로 이용하지 못한 경우에는 회사가 장애의 영향을 확인해 정한 금액을 환불하며 이미 결제한 금액을 넘지 않습니다. 결제 오류나 중복 결제는 전액 환불합니다.",
   pricingRefundLink: "환불정책 전문 보기",
