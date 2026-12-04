@@ -44,12 +44,13 @@ jobs:
           VISUAL_CAPTURE: "1"
         run: |
           cp ../harness/qa-evidence/1207-visit-visual.spec.ts e2e/visual/1207-visit-visual.spec.ts
-          npm run e2e -- e2e/visual/1207-visit-visual.spec.ts --project=desktop --retries=0
+          cp ../harness/qa-evidence/1207-ops-capture-rematch.spec.ts e2e/visual/1207-ops-capture-rematch.spec.ts
+          npm run e2e -- e2e/visual/1207-visit-visual.spec.ts e2e/visual/1207-ops-capture-rematch.spec.ts --project=desktop --workers=1 --retries=0
       - name: Save viewport captures
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: visit-visual-d2c3b8d
+          name: visit-and-ops-visual-d2c3b8d
           path: |
             candidate/qa-captures
             candidate/playwright-report
