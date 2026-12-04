@@ -283,15 +283,16 @@ export function ApplyGrantsScreen({
       <Card>
         <div className="flex flex-col gap-4">
           <FormNotice>
-            허용은 대표 승인자 출입승인에서만 할 수 있고 새 출입승인을 등록하면 허용이 옮겨지지
-            않습니다. 허용으로 주는 권한은 방문 신청뿐이며 승인자 연락처, 조건 값, 링크 발급,
-            재허용, 매물 수정은 포함되지 않습니다.
+            {[
+              "허용은 대표 승인자 출입승인에서만 할 수 있고 새 출입승인을 등록하면 허용이 옮겨지지 않습니다.",
+              "허용으로 주는 권한은 방문 신청뿐이며 승인자 연락처, 조건 값, 링크 발급, 재허용, 매물 수정은 포함되지 않습니다.",
+              GRANT_NOTICE_COPY.scope,
+            ].join(" ")}
           </FormNotice>
-          <FormNotice>{GRANT_NOTICE_COPY.scope}</FormNotice>
           {!isPrimary ? (
             <FormAlert>공동 승인자 출입승인에는 신청을 허용할 수 없습니다.</FormAlert>
           ) : null}
-          {notice ? <FormNotice>{notice}</FormNotice> : null}
+          {notice ? <FormNotice variant="inline">{notice}</FormNotice> : null}
           <QueryGate query={grants} loadingLabel="허용 목록을 불러오는 중입니다.">
             {(data) =>
               data.items.length === 0 ? (

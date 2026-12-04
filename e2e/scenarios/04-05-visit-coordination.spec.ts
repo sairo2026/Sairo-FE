@@ -44,8 +44,13 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
       await page
         .getByRole("radio", { name: /김수요/ })
         .first()
-        .check({ force: true });
-      await page.getByRole("checkbox", { name: "국민대 앞 아파트 선택" }).check({ force: true });
+        .check();
+      const candidate = page
+        .getByRole("group", { name: "우리 사무소 매물 목록" })
+        .getByRole("checkbox", { name: "국민대 앞 아파트 선택" });
+      await candidate.scrollIntoViewIfNeeded();
+      await candidate.check();
+      await expect(page.getByText("후보 매물 선택 (1/20)", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "조율 만들기" }).click();
       await expect(page).toHaveURL(/\/coordinations\/81\d\d$/);
       await expect(page.getByText("시간 수집 중").first()).toBeVisible();
