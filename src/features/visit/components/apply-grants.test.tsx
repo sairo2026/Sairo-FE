@@ -76,9 +76,11 @@ describe("신청 허용 관리", () => {
     expect(screen.getByText("적용 중")).not.toBeNull();
     expect(screen.getAllByText("회수").length).toBeGreaterThan(0);
     expect(screen.getByText(/특정 중개사 · 최중개/)).not.toBeNull();
-    expect(
-      screen.getByText(/승인자 연락처, 조건 값, 링크 발급, 재허용, 매물 수정은 포함되지 않습니다/),
-    ).not.toBeNull();
+    const scopeNotice = screen.getByRole("status");
+    expect(scopeNotice.textContent).toContain(
+      "승인자 연락처, 조건 값, 링크 발급, 재허용, 매물 수정은 포함되지 않습니다.",
+    );
+    expect(scopeNotice.textContent).toContain("허용받은 사무소는 매물 표시명");
   });
 
   it("허용이 없으면 빈 안내를 보여준다", async () => {
