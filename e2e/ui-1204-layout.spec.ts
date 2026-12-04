@@ -50,7 +50,7 @@ test("매물 등록의 사진과 등록 확인은 큰 화면에서 따라오며 
   await expect(controls.getByLabel("사진 파일 선택")).toBeAttached();
   await expect(controls.getByRole("button", { name: "활성 등록", exact: true })).toBeVisible();
   const mobile = Boolean(info.project.use.isMobile);
-  const input = page.getByLabel("매물명", { exact: true });
+  const input = page.getByRole("textbox", { name: /^매물명/ });
   const initial = await controls.evaluate((element) => ({
     top: element.getBoundingClientRect().top,
     position: getComputedStyle(element).position,

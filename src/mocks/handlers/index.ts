@@ -42,9 +42,6 @@ export const handlers = [
     HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
   ),
 
-  http.get("/api/subscriptions/seat-capacity", () =>
-    HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
-  ),
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,

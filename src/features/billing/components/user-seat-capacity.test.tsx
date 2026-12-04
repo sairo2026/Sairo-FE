@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { billingKeys } from "../hooks/billing-queries";
 import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 
 const endpoint = "/api/subscriptions/seat-capacity";
@@ -29,6 +30,18 @@ afterEach(() => {
 afterAll(() => stop());
 
 describe("사무소 사용자 정원", () => {
+  it("이전 서버의 404에서는 정원 카드와 오류를 표시하지 않습니다", async () => {
+    server.use(
+      http.get(endpoint, () => HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 })),
+    );
+    const { queryClient } = renderOffice(<UserSeatCapacity />);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(billingKeys.seatCapacity)?.status).toBe("error"),
+    );
+    expect(screen.queryByText("서비스 사용자 정원")).toBeNull();
+    expect(screen.queryByText("사용자 정원을 확인하지 못했습니다.")).toBeNull();
+  });
+
   it("경과 계약에는 서버의 전체 이용자 수만 표시하고 상한을 단정하지 않는다", async () => {
     server.use(http.get(endpoint, () => HttpResponse.json(legacy)));
     renderOffice(<UserSeatCapacity />);

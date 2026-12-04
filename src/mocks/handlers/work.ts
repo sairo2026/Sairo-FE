@@ -291,9 +291,41 @@ function monthProblem(yearMonth: string | readonly string[] | undefined) {
 const SENSITIVE = /\d{6}-?[1-4]\d{6}/;
 
 export const workHandlers = [
-  http.get("/api/home/calendar", () =>
-    HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
-  ),
+  http.get("/api/home/calendar", ({ request }) => {
+    const date = new URL(request.url).searchParams.get("date") ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+      return mockErrors.validation([{ field: "date", message: "날짜를 입력해 주세요." }]);
+
+    const monthDays = state.calendarDays.filter((day) => day.date.slice(0, 7) === date.slice(0, 7));
+    const visits = state.todayVisits.flatMap((visit) => {
+      const start = Date.parse(visit.scheduledStartAt);
+      if (new Date(start + 9 * 3_600_000).toISOString().slice(0, 10) !== date) return [];
+      return [
+        {
+          scheduleItemId: visit.scheduleItemId,
+          coordinationId: visit.coordinationId,
+          scheduledStartAt: visit.scheduledStartAt,
+          scheduledEndAt: new Date(start + 30 * 60_000).toISOString(),
+          propertyName:
+            getMockPropertyState().properties.find(
+              (property) => property.address === visit.propertyAddress,
+            )?.name ?? null,
+          status: "CONFIRMED",
+        },
+      ];
+    });
+    const tasks = visibleTasks()
+      .filter((task) => task.dueDate === date && task.status === "TODO")
+      .map(({ taskId, title, dueDate, dueTime, sourceType, sourceId }) => ({
+        taskId,
+        title,
+        dueDate,
+        dueTime: dueTime ?? null,
+        sourceType,
+        sourceId: sourceId ?? null,
+      }));
+    return HttpResponse.json({ date, monthDays, visits, tasks });
+  }),
   http.get("/api/home", () => {
     const tasks = visibleTasks().filter((task) => task.status === "TODO");
     const deputy = state.callerRole === "DEPUTY";

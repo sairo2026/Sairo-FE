@@ -337,6 +337,20 @@ describe("홈 대시보드", () => {
     expect(screen.getByText("제출할 후속업무가 없습니다.")).not.toBeNull();
   });
 
+  it("일별 API가 없는 이전 서버에서도 당월 일정과 오늘 업무를 표시합니다", async () => {
+    server.use(
+      http.get("/api/home/calendar", () =>
+        HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+      ),
+    );
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    expect(
+      await within(calendar).findByRole("button", { name: /방문 안내 문자 확인/ }),
+    ).not.toBeNull();
+    expect(within(calendar).queryByRole("button", { name: "다음 달" })).toBeNull();
+  });
+
   it("중개보조원 홈은 계약 만기 카드와 후속업무를 숨기고 본인 업무만 보여준다", async () => {
     setMockWorkState({
       callerRole: "DEPUTY",
