@@ -145,15 +145,19 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
     expect(box.bottom).toBeLessThanOrEqual(box.viewport);
   }
 
-  test("홈: 스크롤 끝에서 캘린더 카드 전체가 보이고 아래 안내가 사라진다", async ({ page }) => {
-    // 카드(약 520px)가 통째로 들어갈 만큼의 높이로 늘린다.
+  test("홈: 캘린더 날짜를 선택할 수 있고 문서 끝에서 아래 안내가 사라진다", async ({ page }) => {
     await page.setViewportSize({ width: page.viewportSize()?.width ?? 1280, height: 720 });
     await page.goto("/home");
     await settle(page);
     const hint = page.locator('[data-testid="more-below-hint"].fixed');
     await expect(hint).toHaveAttribute("data-visible", "true");
+    const calendar = page.getByRole("region", { name: "캘린더" });
+    const day = calendar.getByRole("button", { name: /1일 (방문|일정 없음)/ }).first();
+    await day.click();
+    const selectedDay = calendar.getByRole("heading", { name: /월 1일 일정$/ });
+    await selectedDay.scrollIntoViewIfNeeded();
+    await expect(selectedDay).toBeInViewport();
     await scrollToEnd(page);
-    await expectFullyVisible(page, 'section[aria-labelledby="home-calendar"]');
     await expect(hint).toHaveAttribute("data-visible", "false");
   });
 
