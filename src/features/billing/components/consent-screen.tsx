@@ -75,9 +75,11 @@ function CheckItemText({ text }: { text: string }) {
 function ConsentForm({
   preview,
   onStale,
+  onRecorded,
 }: {
   preview: PurchaseConsentPreviewResponse;
   onStale: (message: string) => void;
+  onRecorded: () => void;
 }) {
   const queryClient = useQueryClient();
   const subscription = useSubscription();
@@ -97,6 +99,7 @@ function ConsentForm({
       intent.discard();
       await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
       setError(undefined);
+      onRecorded();
       setDone(true);
     },
     onError: (caught) => {
@@ -263,6 +266,7 @@ export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: st
               preview.refundTerms,
             ])}
             preview={preview}
+            onRecorded={() => setStale(undefined)}
             onStale={(message) => {
               setStale(message);
               void query.refetch();
