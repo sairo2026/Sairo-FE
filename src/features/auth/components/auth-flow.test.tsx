@@ -477,6 +477,29 @@ describe("OpsAccessGate", () => {
       expect(queryClient.getQueryData(memberKey)).toEqual(MOCK_ACTIVE_CONTEXT);
     },
   );
+
+  it("복귀 중 일시적인 인증 조회 오류가 나도 작성 중인 내용은 보존한다", async () => {
+    const verify = vi.fn(() => Response.json({ operatorId: 1, name: "운영", roles: ["PRIVACY"] }));
+    server.use(http.get("/api/ops/me", verify));
+    const { queryClient } = renderWithQuery(
+      <OpsAccessGate>
+        <label>
+          처리 사유 <input />
+        </label>
+      </OpsAccessGate>,
+    );
+    const reason = await screen.findByRole<HTMLInputElement>("textbox", { name: "처리 사유" });
+    await userEvent.type(reason, "작성 중");
+    verify.mockImplementation(() => Response.json({ code: "INTERNAL_ERROR" }, { status: 500 }));
+
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(queryClient.getQueryState(["ops", "me"])?.status).toBe("error"));
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("textbox", { name: "처리 사유" })).toBe(reason);
+    expect(reason.value).toBe("작성 중");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
 });
 
 describe("AccessNoticeScreen", () => {

@@ -49,7 +49,7 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
 
   if (isReconnecting(query)) return <ReconnectingScreen onRetry={() => void query.refetch()} />;
   if (query.isPending || to !== null) return <PageSkeleton label="운영자 확인 중입니다." />;
-  if (query.isError) {
+  if (!query.data) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
