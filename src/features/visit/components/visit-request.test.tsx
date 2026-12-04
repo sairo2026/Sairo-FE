@@ -388,6 +388,32 @@ describe("방문 신청", () => {
     expect(await screen.findByRole("button", { name: "방문 신청" })).not.toBeNull();
   });
 
+  it("철회에 성공하고 목록 재조회가 실패해도 철회된 상태를 유지한다", async () => {
+    prepare();
+    server.use(
+      http.get("/api/visit-coordinations/801/visit-requests", () => {
+        const { requests } = getMockVisitRequestState();
+        return requests[0]?.status === "WITHDRAWN"
+          ? mockErrors.server()
+          : HttpResponse.json({ items: requests });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    await openForm(user);
+    await pickSlot(user);
+    await user.click(screen.getByRole("button", { name: "방문 신청 제출" }));
+    await screen.findByText(/방문 신청을 제출했습니다/);
+    const { requestId } = required(getMockVisitRequestState().requests[0]);
+
+    await user.click(screen.getByRole("button", { name: `신청 ${requestId} 철회` }));
+
+    await screen.findByText(/신청 목록을 불러오지 못했습니다/);
+    expect(screen.getByText("신청 철회")).not.toBeNull();
+    expect(screen.queryByText(/승인자가 신청을 비교해 선택할 때까지 기다려 주세요/)).toBeNull();
+    expect(screen.queryByRole("button", { name: `신청 ${requestId} 철회` })).toBeNull();
+  });
+
   it("철회가 버전 충돌이면 안내하고 목록을 다시 받는다", async () => {
     prepare();
     setMockVisitRequestState({ requests: [buildMockOfficeRequest({ requestId: 9501 })] });

@@ -11,7 +11,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createChangeRequest, createVisitRequest, withdrawVisitRequest } from "../api/request.api";
 import type { RequestListItem } from "../api/request.api";
-import { useChangeSlots, useVisitRequests } from "../hooks/request-queries";
+import { requestKeys, useChangeSlots, useVisitRequests } from "../hooks/request-queries";
 import { visitKeys } from "../hooks/visit-queries";
 import { ITEM_RESULT_LABEL, labelOf } from "../model/labels";
 import { describeRequestQuota, describeVisitError, violatedRuleCodes } from "../model/messages";
@@ -72,13 +72,34 @@ export function RequestStatusBadge({ status }: { status: string }) {
 }
 
 export function WithdrawButton({ request }: { request: RequestListItem }) {
+  const queryClient = useQueryClient();
   const refresh = useRefreshAll();
   const { isReadOnly, role } = useOfficeAccess();
   const [error, setError] = useState<string>();
   const mutation = useMutation({
     mutationFn: () => withdrawVisitRequest(request.requestId, request.version ?? 1),
-    onSuccess: async () => {
+    onSuccess: async (withdrawn) => {
       setError(undefined);
+      const key = requestKeys.requests(withdrawn.coordinationId);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      queryClient.setQueryData<{ items: RequestListItem[] }>(
+        key,
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((item) =>
+              item.requestId === withdrawn.requestId && (item.version ?? 0) <= withdrawn.version
+                ? {
+                    ...item,
+                    status: withdrawn.status,
+                    statusReason: withdrawn.statusReason,
+                    closedAt: withdrawn.closedAt,
+                    version: withdrawn.version,
+                  }
+                : item,
+            ),
+          },
+      );
       await refresh();
     },
     onError: async (caught) => {
