@@ -82,7 +82,7 @@ export const FEATURE_COPY = {
     },
     {
       title: "데이터 이전·내보내기",
-      body: "엑셀이나 CSV로 관리하던 고객, 매물, 계약 자료를 옮겨 올 수 있습니다.",
+      body: "엑셀이나 CSV로 관리하던 고객과 매물 자료를 옮겨 올 수 있습니다.",
       points: [
         "XLS·XLSX·CSV 파일 업로드",
         "열 이름 매핑 제안과 미리보기",
@@ -147,7 +147,7 @@ export const FAQ_COPY: { title: string; items: readonly FaqItem[] } = {
     {
       question: "기존에 쓰던 엑셀 자료를 옮길 수 있나요?",
       answer:
-        "대표가 XLS, XLSX, CSV 파일을 올려 고객, 매물, 계약 자료를 옮길 수 있습니다. 반영하기 전에 미리보기에서 내용을 확인합니다.",
+        "대표가 XLS, XLSX, CSV 파일을 올려 고객과 매물 자료를 옮길 수 있습니다. 반영하기 전에 미리보기에서 내용을 확인합니다.",
     },
     {
       question: "요금은 어떻게 정해지나요?",

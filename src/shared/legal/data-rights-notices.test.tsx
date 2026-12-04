@@ -14,6 +14,7 @@ afterEach(cleanup);
 describe("데이터 이전과 내보내기 안내", () => {
   it("업로드 안내는 책임과 보관과 실행 횟수를 알린다", () => {
     render(<DataMigrationUploadNotice />);
+    expect(screen.getByText(/기존 프로그램의 고객과 매물 자료/)).not.toBeNull();
     expect(screen.getByText(/개인정보를 올리고 처리하는 책임은 사무소에 있습니다/)).not.toBeNull();
     expect(
       screen.getByText(/원본 파일은 이전이 끝나면 정해진 기간 안에 삭제됩니다/),
