@@ -266,7 +266,7 @@ export function OwnerTransferScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="대표 이전"
-        description="대표 자리를 다른 소속공인중개사에게 넘깁니다. 수락과 운영자 승인을 거쳐 완료됩니다."
+        description="다른 소속공인중개사에게 대표 권한을 넘깁니다."
         actions={
           <Link
             href="/members"

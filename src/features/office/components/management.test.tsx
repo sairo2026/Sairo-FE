@@ -933,6 +933,7 @@ describe("대표 이전", () => {
     });
     const user = userEvent.setup();
     renderOffice(<OwnerTransferScreen />, { role: "AGENT" });
+    expect(await screen.findByText(/수락한 뒤 운영자가 승인하면 사무소 관리 책임/)).not.toBeNull();
     await user.click(await screen.findByRole("button", { name: "수락" }));
     expect(await screen.findByText(/운영자 승인을 기다립니다/)).not.toBeNull();
     await waitFor(() => expect(screen.queryByRole("button", { name: "수락" })).toBeNull());

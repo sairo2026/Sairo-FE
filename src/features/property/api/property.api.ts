@@ -104,8 +104,34 @@ export function changePropertyCategory(propertyId: number, categoryId: number, v
   });
 }
 
-export function archiveProperty(propertyId: number) {
-  return apiFetch(`/api/properties/${propertyId}`, { method: "DELETE" });
+export type PropertyArchiveResult = "archived" | "unconfirmed";
+
+export async function archiveProperty({
+  propertyId,
+  registrationStage,
+  version,
+}: {
+  propertyId: number;
+  registrationStage: string;
+  version: number;
+}): Promise<PropertyArchiveResult> {
+  const path = `/api/properties/${propertyId}`;
+  await apiFetch(path, { method: "DELETE", headers: ifMatch(version) });
+  if (registrationStage !== "DRAFT") return "archived";
+
+  // 임시저장도 참조가 있으면 보관되며 두 성공 경로의 응답은 모두 204다.
+  try {
+    const updated = await apiFetch(path, {
+      cache: "no-store",
+      retry: false,
+      timeoutMs: 5_000,
+      schema: PropertyDetailResponseSchema,
+    });
+    return updated.deletedAt ? "archived" : "unconfirmed";
+  } catch {
+    // 조회의 404는 삭제된 경우와 처리 당시 사무소에 접근할 수 없는 경우를 구분하지 못한다.
+    return "unconfirmed";
+  }
 }
 
 export function restoreProperty(propertyId: number) {

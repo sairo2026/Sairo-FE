@@ -256,7 +256,7 @@ describe("매물 목록", () => {
         within(await screen.findByRole("dialog")).getByRole("button", { name: "보관" }),
       );
       const notice = await screen.findByRole("dialog", {
-        name: "매물 보관·삭제가 완료되었습니다.",
+        name: "매물 처리 결과를 확인해 주세요.",
       });
       const failed = within(within(notice).getByRole("list", { name: "처리하지 못한 매물" }));
       expect(failed.getByText("방문 조율 중인 매물")).not.toBeNull();
@@ -269,6 +269,45 @@ describe("매물 목록", () => {
       expect((screen.getByLabelText("방문 조율 중인 매물 선택") as HTMLInputElement).checked).toBe(
         true,
       );
+    });
+
+    it("일괄 보관에서 다른 사무소의 후속 404를 삭제 성공으로 표시하지 않는다", async () => {
+      setMockPropertyState({
+        properties: [
+          buildMockProperty({ propertyId: 501, name: "활성 매물", registrationStage: "ACTIVE" }),
+          buildMockProperty({
+            propertyId: 502,
+            name: "참조가 남은 임시저장 매물",
+            registrationStage: "DRAFT",
+            contracts: [
+              {
+                contractId: 8,
+                dealType: "MONTHLY",
+                contractStatus: "TERMINATED",
+                signedDate: "2026-09-15",
+                leaseStartDate: null,
+                leaseEndDate: null,
+              },
+            ],
+          }),
+        ],
+      });
+      server.use(http.get("/api/properties/502", () => mockErrors.notFound()));
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByRole("link", { name: "참조가 남은 임시저장 매물" });
+
+      await user.click(screen.getByLabelText("전체 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const confirm = screen.getByRole("dialog", { name: "선택한 매물 2건을 보관하시겠습니까?" });
+      await user.click(within(confirm).getByRole("button", { name: "보관" }));
+
+      const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
+      expect(within(notice).getByText(/보관된 매물만 보기/)).not.toBeNull();
+      expect(screen.queryByText("매물 보관·삭제가 완료되었습니다.")).toBeNull();
+      const archived = getMockPropertyState().properties;
+      expect(archived).toHaveLength(2);
+      expect(archived.every((property) => Boolean(property.deletedAt))).toBe(true);
     });
 
     it("결제가 지연된 읽기 전용 상태에서는 선택과 보관을 막는다", async () => {

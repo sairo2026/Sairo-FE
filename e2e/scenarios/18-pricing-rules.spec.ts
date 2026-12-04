@@ -88,6 +88,20 @@ test.describe("시나리오 18 요금 규칙", () => {
     await expect(page.getByRole("heading", { name: "사무소 단위 월 구독 요금" })).toBeVisible();
     await expect(page.getByText(/월 39,900원/).first()).toBeVisible();
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
+    await expect(page.getByText(/실제 청구 금액은 청구일의 이용 인원과 요금표 기준/)).toBeVisible();
+    const summary = page.getByText("표시된 금액은 부가가치세를 포함한 월 이용료입니다.", {
+      exact: true,
+    });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const lines = await summary.evaluate(async (element) => {
+        await document.fonts.ready;
+        return (
+          element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)
+        );
+      });
+      expect(lines).toBeLessThanOrEqual(2);
+    }
   });
 
   // 이벤트 선택 경계, 15번째 자리 동시 승인, 청구 시작과 가격 버전 고정, 가격 보장 종료 45일 전 안내, 거절·무응답 종료, 인하 안내 적용은 백엔드 배치·청구 규칙으로 LaunchScenarioBillingIntegrationTest와 OpsPricingIntegrationTest가 검증한다.

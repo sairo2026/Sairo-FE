@@ -57,6 +57,12 @@ describe("데이터 이전 업로드 화면", () => {
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
     expect(screen.getByText("이번 달 직접 실행 3회 남음 (월 5회)")).not.toBeNull();
     expect(screen.getByText("데이터 이전 업로드 안내")).not.toBeNull();
+    expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
+    expect(
+      Array.from((screen.getByLabelText("이전할 자료") as HTMLSelectElement).options)
+        .map((option) => option.value)
+        .filter(Boolean),
+    ).toEqual(["CUSTOMER", "PROPERTY"]);
   });
 
   it("이력이 없으면 빈 안내를 보여준다", async () => {

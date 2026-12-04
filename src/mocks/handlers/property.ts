@@ -445,16 +445,24 @@ export const propertyHandlers = [
     return HttpResponse.json(next);
   }),
 
-  http.delete("/api/properties/:propertyId", ({ params }) => {
+  http.delete("/api/properties/:propertyId", ({ request, params }) => {
     const property = findProperty(params.propertyId);
     if (!property) return mockErrors.notFound();
+    if (request.headers.has("If-Match")) {
+      const version = checkVersion(request, property.version);
+      if (version !== "ok") return versionFailure(version, property.version);
+    }
     if (property.activeCoordinations.length > 0) {
       return errorResponse(409, "PROPERTY_HAS_ACTIVE_COORDINATION", "진행 중인 조율이 있습니다.");
     }
     if (property.contracts.some((item) => item.contractStatus === "SIGNED")) {
       return errorResponse(409, "PROPERTY_HAS_ACTIVE_CONTRACT", "진행 중인 계약이 있습니다.");
     }
-    if (property.registrationStage === "DRAFT" && property.visits.length === 0) {
+    if (
+      property.registrationStage === "DRAFT" &&
+      property.visits.length === 0 &&
+      property.contracts.length === 0
+    ) {
       state.properties = state.properties.filter((item) => item !== property);
     } else {
       bumped(property, { deletedAt: NOW });

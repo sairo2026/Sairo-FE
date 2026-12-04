@@ -52,7 +52,7 @@ export function PublicPricingScreen({
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={COPY.pricingTitle} description={COPY.pricingVatNotice} />
+      <PageHeader title={COPY.pricingTitle} description={COPY.pricingVatSummary} />
       {pricing.provisionalPrice ? (
         <p className="flex flex-wrap items-center gap-2 text-body text-ink">
           <Badge tone="amber">{PRICING_COPY.preChargeBadge}</Badge>
@@ -61,6 +61,7 @@ export function PublicPricingScreen({
       ) : null}
 
       <Card title="구간별 요금">
+        <p className="text-body text-ink-2">{COPY.pricingChargeNotice}</p>
         <ul className="flex flex-col divide-y divide-line">
           {pricing.plans.map((tier) => (
             <li
