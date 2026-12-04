@@ -2,6 +2,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import {
+  seatsRequireAdjustment,
+  UserSeatCapacity,
+} from "@/features/billing/components/user-seat-capacity";
+import { billingKeys, useSeatCapacity } from "@/features/billing/hooks/billing-queries";
+import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -147,13 +153,20 @@ function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: numbe
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const query = useMemberships({ status: "PENDING", page: page - 1, size });
+  const capacity = useSeatCapacity();
+  const launch = useLaunchAvailability();
+  const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
+  const seatLimitReached = seatsRequireAdjustment(capacity.data);
   const [rejecting, setRejecting] = useState<PendingRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: officeKeys.memberships }),
+      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
+    ]);
   }
 
   const approve = useMutation({
@@ -271,7 +284,9 @@ function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: numbe
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    disabled={isReadOnly || waitingAcceptance}
+                    disabled={
+                      isReadOnly || waitingAcceptance || seatLimitReached || !admissionsOpen
+                    }
                     isLoading={busy && approve.isPending}
                     aria-label={`${row.displayName} 승인`}
                     onClick={() => {
@@ -350,6 +365,8 @@ function PendingTable({ onInvitationChanged }: { onInvitationChanged: (id: numbe
 
 export function MemberRequestsScreen() {
   const { role } = useOfficeAccess();
+  const launch = useLaunchAvailability();
+  const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
   const [sentInvitation, setSentInvitation] = useState<SentInvitation | null>(null);
 
   function clearSentInvitation(id: number) {
@@ -375,7 +392,16 @@ export function MemberRequestsScreen() {
         가입 신청은 요청 후 30일, 초대는 발송 후 7일까지 유효하며 재발송하면 만료일이 7일로 다시
         계산됩니다. 초대는 대상자가 수락하기 전에는 승인할 수 없습니다.
       </MutedNote>
-      <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />
+      <UserSeatCapacity />
+      {admissionsOpen ? (
+        <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />
+      ) : (
+        <FormNotice>
+          {launch.isPending
+            ? "신규 초대와 승인 가능 상태를 확인하고 있습니다."
+            : "현재 신규 초대와 참여 승인을 진행할 수 없습니다. 기존 요청은 계속 확인할 수 있습니다."}
+        </FormNotice>
+      )}
       <Card title="승인 대기">
         <PendingTable onInvitationChanged={clearSentInvitation} />
       </Card>

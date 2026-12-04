@@ -3,6 +3,7 @@
 import { ROSTER_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { UserSeatCapacity } from "@/features/billing/components/user-seat-capacity";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -499,6 +500,7 @@ export function MembersScreen() {
             {`${MEMBERSHIP_NOTICE_COPY.ownerResponsibility} ${MEMBERSHIP_NOTICE_COPY.withdrawnMember}`}
           </FormNotice>
           <QuotaBanner />
+          <UserSeatCapacity />
           <Tabs
             label="구성원 보기"
             activeKey={tab}

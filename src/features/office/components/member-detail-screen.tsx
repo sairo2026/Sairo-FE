@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { billingKeys } from "@/features/billing/hooks/billing-queries";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -66,6 +67,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       queryKey: officeKeys.membershipDetail(detail.membershipId),
     });
     await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
+    await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
   }
 
   function handleError(caught: unknown, fallback: string) {
@@ -103,13 +105,16 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       setNotice("접근 정지를 해제했습니다.");
       await refreshAll();
     },
-    onError: (caught) => handleError(caught, "정지를 해제하지 못했습니다. 다시 시도해 주세요."),
+    onError: async (caught) => {
+      handleError(caught, "정지를 해제하지 못했습니다. 다시 시도해 주세요.");
+      await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+    },
   });
 
   const revokeMutation = useMutation({
     mutationFn: (reason: string) => revokeMembership(detail.membershipId, reason),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
+      await refreshAll();
       router.push("/members");
     },
     onError: (caught) => handleError(caught, "내보내지 못했습니다. 다시 시도해 주세요."),

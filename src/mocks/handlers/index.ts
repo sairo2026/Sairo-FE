@@ -43,6 +43,9 @@ export const handlers = [
     ),
   ),
 
+  http.get("/api/subscriptions/seat-capacity", () =>
+    HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+  ),
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,

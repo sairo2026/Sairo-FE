@@ -31,6 +31,8 @@ export function formatWait(totalSeconds: number): string {
 
 /** 오류 코드별 사용자 문구. 무슨 일이 생겼는지와 다음에 할 일을 한두 문장으로 쓴다. */
 export const ERROR_CODE_COPY: Record<string, string> = {
+  OFFICE_SEAT_LIMIT_EXCEEDED:
+    "사무소에 남은 사용자 정원이 없습니다. 구성원 현황을 새로 확인해 주세요.",
   FEATURE_NOT_OPEN: "현재 이용할 수 없는 기능입니다.",
   // 400
   INVALID_REQUEST: "입력한 내용을 확인해 주세요. 표시된 항목을 고친 뒤 다시 시도해 주세요.",

@@ -188,12 +188,12 @@ export async function duplicatePropertyDialog(page: Page): Promise<void> {
 }
 
 export async function openArchiveDialog(page: Page): Promise<void> {
+  await page.getByLabel("더보기", { exact: true }).click();
   await page.getByRole("button", { name: "보관", exact: true }).click();
 }
 
 export async function archiveCompleted(page: Page): Promise<void> {
-  await page.getByLabel("더보기", { exact: true }).click();
-  await page.getByRole("button", { name: "보관", exact: true }).click();
+  await openArchiveDialog(page);
   await page.getByRole("dialog").getByRole("button", { name: "보관", exact: true }).click();
   await page.getByRole("dialog", { name: "매물 보관이 완료되었습니다." }).waitFor();
 }

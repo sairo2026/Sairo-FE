@@ -457,17 +457,18 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
           />
           <h1 className="text-h1 font-bold text-ink">{property.name}</h1>
           <div className="flex flex-wrap items-center gap-3">
-            <Badge
-              tone={toneOf(STAGE_TONE, property.registrationStage)}
-              statusGroup={isDraft ? "neutral" : "success"}
-            >
-              {labelOf(STAGE_LABEL, property.registrationStage)}
-            </Badge>
             {isArchived ? (
               <Badge tone="gray" statusGroup="neutral">
                 보관됨
               </Badge>
-            ) : null}
+            ) : (
+              <Badge
+                tone={toneOf(STAGE_TONE, property.registrationStage)}
+                statusGroup={isDraft ? "neutral" : "success"}
+              >
+                {labelOf(STAGE_LABEL, property.registrationStage)}
+              </Badge>
+            )}
             <span className="text-caption text-ink-2">
               {property.categoryName}
               {property.managingMemberName ? ` · 담당 ${property.managingMemberName}` : ""}

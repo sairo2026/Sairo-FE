@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { useHomeCalendar } from "../hooks/home-queries";
 import { isApiStatus } from "@/shared/lib/api-messages";
 import { Button } from "@/shared/components/ui/button";
@@ -110,6 +110,26 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
     setSelection({ year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, date: 1 });
   }
 
+  function moveDayFocus(event: KeyboardEvent<HTMLButtonElement>, day: number) {
+    const offsets: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -7,
+      ArrowDown: 7,
+    };
+    const offset = offsets[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    const next = day + offset;
+    const last = new Date(Date.UTC(view.year, view.month, 0)).getUTCDate();
+    if (next < 1 || next > last) return;
+    setSelection({ ...view, date: next });
+    event.currentTarget
+      .closest('[role="grid"]')
+      ?.querySelector<HTMLButtonElement>(`[data-day="${next}"]`)
+      ?.focus();
+  }
+
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -154,9 +174,12 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
                 <div key={day} role="gridcell" aria-selected={day === selected} className="min-w-0">
                   <button
                     type="button"
+                    data-day={day}
+                    tabIndex={day === selected ? 0 : -1}
                     aria-label={label}
                     aria-current={monthMatchesToday && day === today.date ? "date" : undefined}
                     onClick={() => setSelection({ ...view, date: day })}
+                    onKeyDown={(event) => moveDayFocus(event, day)}
                     className={cn(
                       "flex min-h-16 w-full flex-col items-center gap-0.5 rounded-control py-1 text-caption hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary",
                       day === selected ? "ring-1 ring-inset ring-primary" : "text-ink",

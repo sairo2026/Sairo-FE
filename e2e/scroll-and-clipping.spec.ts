@@ -157,6 +157,10 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
     const selectedDay = calendar.getByRole("heading", { name: /월 1일 일정$/ });
     await selectedDay.scrollIntoViewIfNeeded();
     await expect(selectedDay).toBeInViewport();
+    await day.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(calendar.getByRole("button", { name: /^\d+월 2일 / })).toBeFocused();
+    await expect(calendar.getByRole("heading", { name: /월 2일 일정$/ })).toBeVisible();
     await scrollToEnd(page);
     await expect(hint).toHaveAttribute("data-visible", "false");
   });

@@ -29,7 +29,7 @@ export function useFieldGapClass() {
 const OPTIONAL_SUFFIX = /^(.*?)(\s*)\(선택\)$/;
 
 /** 라벨 끝의 "(선택)"은 본문보다 옅고 가는 글씨로 보여 필수 항목과 구분한다. 글자 내용과 띄어쓰기는 그대로다. */
-function withOptionalMark(children: ReactNode): ReactNode {
+function withOptionalMark(children: ReactNode, isOffice: boolean): ReactNode {
   if (typeof children !== "string") return children;
   const matched = OPTIONAL_SUFFIX.exec(children);
   if (!matched) return children;
@@ -38,7 +38,15 @@ function withOptionalMark(children: ReactNode): ReactNode {
     <>
       {base}
       {gap}
-      <span className={cn("font-normal text-ink-2", gap === "" && "ml-1")}>(선택)</span>
+      <span
+        className={cn(
+          "font-semibold text-muted",
+          isOffice && "lg:font-normal lg:text-ink-2",
+          gap === "" && "ml-1",
+        )}
+      >
+        (선택)
+      </span>
     </>
   );
 }
@@ -77,14 +85,14 @@ export function FieldLabel({
   if (as === "legend") {
     return (
       <legend className={cn(labelClass, "text-h3", isOffice ? "mb-2" : "mb-3", className)}>
-        {withOptionalMark(children)}
+        {withOptionalMark(children, isOffice)}
         {star}
       </legend>
     );
   }
   return (
     <label htmlFor={htmlFor} className={cn(labelClass, isOffice && "leading-5", className)}>
-      {withOptionalMark(children)}
+      {withOptionalMark(children, isOffice)}
       {star}
     </label>
   );

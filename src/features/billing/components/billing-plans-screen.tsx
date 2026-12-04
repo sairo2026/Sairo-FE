@@ -1,5 +1,6 @@
 "use client";
 
+import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
 import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
@@ -34,6 +35,8 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         />
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
+      <UserSeatCapacity />
+      <SeatPlanPreview />
       <p className="text-body text-ink-2">{COPY.pricingVatNotice}</p>
       {data.plans
         .filter((plan) => plan.tiers.length > 0)
