@@ -6,6 +6,10 @@ import { MembershipInvitationResponseSchema } from "@/lib/api/contracts/office.s
 import { apiFetch } from "@/shared/api/client";
 import { describeAuthError, isApiCode } from "@/shared/lib/api-messages";
 import { cn } from "@/shared/lib/cn";
+import {
+  isOfficeAdmissionOpen,
+  LAUNCH_AVAILABILITY_QUERY_KEY,
+} from "@/shared/components/feedback/launch-availability";
 import { Button } from "@/shared/components/ui/button";
 import {
   OFFICE_FIELD_GAP_CLASS,
@@ -77,6 +81,10 @@ export function ManagerInviteAdd({
 
   function submit() {
     if (!canInvite || mutation.isPending) return;
+    const availability = queryClient.getQueryState<{ officeAdmission: boolean }>(
+      LAUNCH_AVAILABILITY_QUERY_KEY,
+    );
+    if (!isOfficeAdmissionOpen(availability)) return;
     if (!EMAIL_PATTERN.test(email.trim())) {
       return setError("이메일 주소를 올바르게 입력해 주세요.");
     }

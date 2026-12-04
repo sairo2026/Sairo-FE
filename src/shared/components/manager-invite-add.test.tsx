@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
+import { LAUNCH_AVAILABILITY_QUERY_KEY } from "@/shared/components/feedback/launch-availability";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyCreateScreen } from "@/features/property/components/property-form-screen";
 
@@ -115,6 +116,67 @@ describe("공인중개사 초대로 추가", () => {
     await userEvent.setup().selectOptions(manager, member.value);
     expect(manager.value).toBe(member.value);
     expect(invite).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "접수 종료",
+      () => HttpResponse.json({ ...launchAvailabilityFixture, officeAdmission: false }),
+    ],
+    ["재조회 실패", () => HttpResponse.json({ code: "INTERNAL_SERVER_ERROR" }, { status: 500 })],
+  ])("접수 중에서 %s로 재조회하는 동안 마우스와 Enter 제출을 막는다", async (_, response) => {
+    const user = userEvent.setup();
+    const invite = vi.fn(() => HttpResponse.json({}));
+    server.use(http.post("/api/offices/current/memberships/invite", invite));
+    const { queryClient } = renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const manager = screen.getByLabelText(MANAGER_LABEL);
+    await within(manager).findByRole("option", { name: "+ 직접 입력" });
+    await user.selectOptions(manager, DIRECT_ENTRY);
+    const email = screen.getByLabelText(EMAIL_LABEL);
+    await user.type(email, "new.agent@example.com");
+    const submitButton = screen.getByRole("button", { name: "초대 보내기" });
+
+    const releaseResponse = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/public/launch-availability", async () => {
+        await releaseResponse.promise;
+        return response();
+      }),
+    );
+    try {
+      act(() => {
+        void queryClient.invalidateQueries({ queryKey: LAUNCH_AVAILABILITY_QUERY_KEY });
+        expect(queryClient.getQueryState(LAUNCH_AVAILABILITY_QUERY_KEY)?.fetchStatus).toBe(
+          "fetching",
+        );
+        fireEvent.keyDown(email, { key: "Enter" });
+        fireEvent.click(submitButton);
+      });
+      await screen.findByText("공인중개사 초대 가능 여부를 확인하고 있습니다.");
+      expect(directEntryOption()).toBeUndefined();
+      expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
+    } finally {
+      releaseResponse.resolve();
+    }
+    await screen.findByText(/공인중개사 초대는 현재 이용할 수 없습니다/);
+    expect(directEntryOption()).toBeUndefined();
+    expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
+    expect(invite).not.toHaveBeenCalled();
+  });
+
+  it("조회가 성공한 뒤 접수가 닫히면 서버의 403을 안내한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/offices/current/memberships/invite", () =>
+        HttpResponse.json({ code: "FEATURE_NOT_OPEN" }, { status: 403 }),
+      ),
+    );
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const manager = screen.getByLabelText(MANAGER_LABEL);
+    await within(manager).findByRole("option", { name: "+ 직접 입력" });
+    await user.selectOptions(manager, DIRECT_ENTRY);
+    await user.type(screen.getByLabelText(EMAIL_LABEL), "new.agent@example.com{Enter}");
+    expect(await screen.findByText("현재 공인중개사를 초대할 수 없습니다.")).not.toBeNull();
   });
 
   it("대표가 아니면 직접 추가 입구를 보이지 않는다", async () => {

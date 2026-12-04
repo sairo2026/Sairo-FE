@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  isOfficeAdmissionOpen,
   useCustomerIntake,
   useLaunchAvailability,
 } from "@/shared/components/feedback/launch-availability";
@@ -291,7 +292,7 @@ export function PropertyForm(props: FormProps) {
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const intake = useCustomerIntake();
   const launch = useLaunchAvailability();
-  const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
+  const admissionsOpen = isOfficeAdmissionOpen(launch);
   const canInviteManager = role === "OWNER" && !isReadOnly && admissionsOpen;
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
@@ -799,10 +800,11 @@ export function PropertyForm(props: FormProps) {
                     }}
                     error={errors.managingMembershipId}
                   />
-                  {role === "OWNER" && !isReadOnly && !launch.isPending && !admissionsOpen ? (
+                  {role === "OWNER" && !isReadOnly && !admissionsOpen ? (
                     <p className="text-caption text-ink-2" role="status">
-                      공인중개사 초대는 현재 이용할 수 없습니다. 이미 소속된 공인중개사는 담당자로
-                      선택할 수 있습니다.
+                      {launch.isFetching
+                        ? "공인중개사 초대 가능 여부를 확인하고 있습니다."
+                        : "공인중개사 초대는 현재 이용할 수 없습니다. 이미 소속된 공인중개사는 담당자로 선택할 수 있습니다."}
                     </p>
                   ) : null}
                   <ManagerInviteAdd

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import type { QueryState } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { z } from "zod";
 import { apiFetch } from "@/shared/api/client";
@@ -18,6 +19,21 @@ const schema = z.object({
 
 type LaunchFeature = keyof z.infer<typeof schema>;
 
+export const LAUNCH_AVAILABILITY_QUERY_KEY = ["public", "launch-availability"] as const;
+
+export function isOfficeAdmissionOpen(
+  availability?: Pick<
+    QueryState<Pick<z.infer<typeof schema>, "officeAdmission">>,
+    "data" | "status" | "fetchStatus"
+  >,
+) {
+  return (
+    availability?.status === "success" &&
+    availability.fetchStatus === "idle" &&
+    availability.data?.officeAdmission === true
+  );
+}
+
 export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
   memberSignup: "신규 회원가입을 아직 받지 않습니다. 기존 회원은 로그인할 수 있습니다.",
   officeAdmission:
@@ -30,7 +46,7 @@ export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
 
 export function useLaunchAvailability() {
   return useQuery({
-    queryKey: ["public", "launch-availability"],
+    queryKey: LAUNCH_AVAILABILITY_QUERY_KEY,
     queryFn: () =>
       apiFetch("/api/public/launch-availability", {
         schema,
