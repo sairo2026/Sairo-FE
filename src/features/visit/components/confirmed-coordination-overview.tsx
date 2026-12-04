@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { Badge } from "@/shared/components/ui/badge";
 import { Card } from "@/shared/components/ui/card";
@@ -138,6 +139,7 @@ export function CoordinationNextSteps({
 export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
   const link = detail.customerLink;
   const visits = scheduledVisits(detail);
+  const [now] = useState(() => Date.now());
   return (
     <Card tone="flat" title="조율 요약" className="min-w-0 p-6">
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-3 text-caption">
@@ -165,7 +167,7 @@ export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
         </dd>
         <dt className="text-ink-2">고객 링크</dt>
         <dd className="text-ink">
-          {link ? LINK_VALIDITY_LABEL[linkValidity(link, new Date())] : "발급 전"}
+          {link ? LINK_VALIDITY_LABEL[linkValidity(link, now)] : "발급 전"}
         </dd>
       </dl>
       <h3 className="mb-2 mt-4 font-semibold text-ink">확정 일정 {visits.length}건</h3>
