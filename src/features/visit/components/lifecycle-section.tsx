@@ -32,15 +32,17 @@ function useRefreshAll() {
   return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
 }
 
-function RescheduleBlock({ detail }: { detail: Detail }) {
+function RescheduleBlock({ detail, isReadOnly }: { detail: Detail; isReadOnly: boolean }) {
   const refresh = useRefreshAll();
   const [reason, setReason] = useState("");
+  const [isOpen, setOpen] = useState(false);
   const [result, setResult] = useState<VisitCoordinationRescheduleResponse | null>(null);
   const mutation = useMutation({
     mutationFn: () =>
       rescheduleCoordination(detail.coordinationId, detail.version, reason.trim() || null),
     onSuccess: async (response) => {
       setResult(response);
+      setOpen(false);
       await refresh();
     },
   });
@@ -57,31 +59,63 @@ function RescheduleBlock({ detail }: { detail: Detail }) {
             이미 끝난 방문과 영향이 없는 확정 방문은 그대로 고정되고 변경이 필요한 방문만 다시
             구성합니다. 확정 방문은 자동으로 바뀌거나 취소되지 않습니다.
           </p>
-          <TextField
-            label="재조율이 필요한 이유"
-            value={reason}
-            maxLength={REASON_LIMIT}
-            onValueChange={setReason}
-          />
           <div>
             <Button
               size="sm"
               variant="outlined"
-              isLoading={mutation.isPending}
-              onClick={() => mutation.mutate()}
+              disabled={isReadOnly}
+              onClick={() => {
+                mutation.reset();
+                setOpen(true);
+              }}
             >
               재조율 필요로 전환
             </Button>
           </div>
+          <Modal
+            isOpen={isOpen}
+            title="재조율 필요로 전환"
+            onClose={() => {
+              if (!mutation.isPending) setOpen(false);
+            }}
+            footer={
+              <>
+                <Button
+                  variant="cancel"
+                  disabled={mutation.isPending}
+                  onClick={() => setOpen(false)}
+                >
+                  돌아가기
+                </Button>
+                <Button
+                  isLoading={mutation.isPending}
+                  disabled={isReadOnly}
+                  onClick={() => mutation.mutate()}
+                >
+                  재조율 필요로 전환
+                </Button>
+              </>
+            }
+          >
+            <TextField
+              label="재조율이 필요한 이유"
+              value={reason}
+              maxLength={REASON_LIMIT}
+              onValueChange={setReason}
+              disabled={mutation.isPending}
+            />
+            {mutation.isError ? (
+              <FormAlert>
+                {describeVisitError(mutation.error, "재조율로 전환하지 못했습니다.")}
+              </FormAlert>
+            ) : null}
+          </Modal>
         </>
       ) : (
         <p className="text-caption text-ink-2">
           재조율이 필요한 상태입니다. 변경이 필요한 방문은 일정 구성에서 다시 정하고 확정합니다.
         </p>
       )}
-      {mutation.isError ? (
-        <FormAlert>{describeVisitError(mutation.error, "재조율로 전환하지 못했습니다.")}</FormAlert>
-      ) : null}
       {result ? (
         <div className="flex flex-col gap-2" role="status">
           <FormNotice>재조율 필요로 전환했습니다. 변경이 필요한 방문을 확인해 주세요.</FormNotice>
@@ -336,7 +370,7 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
   return (
     <section className="flex flex-col gap-3" aria-labelledby="lifecycle-title" id="lifecycle">
       <h2 id="lifecycle-title" className="text-h3 font-semibold text-ink">
-        재조율과 취소
+        {detail.status === "CONFIRMED" ? "조율 관리" : "재조율과 취소"}
       </h2>
       {isReadOnly ? (
         <FormNotice>
@@ -345,7 +379,7 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
         </FormNotice>
       ) : null}
       {detail.status === "RESCHEDULE_REQUIRED" || detail.status === "CONFIRMED" ? (
-        <RescheduleBlock detail={detail} />
+        <RescheduleBlock detail={detail} isReadOnly={isReadOnly} />
       ) : null}
       {!isClosed ? (
         <div className="flex flex-wrap gap-2">

@@ -81,7 +81,15 @@ describe("승인자 링크 개인정보 안내", () => {
 });
 
 describe("고객 링크 개인정보 안내", () => {
-  it("받는 항목은 방문 가능한 시간뿐이다", () => {
+  it("방문 시간 입력을 유지하며 공개 개인정보처리방침을 별도 탭에서 열 수 있다", () => {
+    renderWithQuery(<CustomerLinkPrivacyNotice />);
+    const policy = screen.getByRole("link", { name: "개인정보처리방침 (새 탭)" });
+    expect(policy.getAttribute("href")).toBe("/legal/privacy");
+    expect(policy.getAttribute("target")).toBe("_blank");
+    expect(policy.getAttribute("rel")).toBe("noreferrer");
+  });
+
+  it("방문 가능 시간 제출로 안내 범위를 한정한다", () => {
     renderWithQuery(
       <CustomerLinkPrivacyNotice
         officeName="새봄공인중개사사무소"
@@ -89,6 +97,7 @@ describe("고객 링크 개인정보 안내", () => {
         retentionDays={30}
       />,
     );
+    expect(screen.getByText(/방문 가능한 시간을 제출하면/)).not.toBeNull();
     expect(screen.getByText("받는 항목: 방문 가능한 시간")).not.toBeNull();
     expect(screen.getByText("보관: 조율이 끝난 뒤 30일이 지나면 삭제합니다.")).not.toBeNull();
     expect(

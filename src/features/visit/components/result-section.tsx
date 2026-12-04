@@ -11,6 +11,7 @@ import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { cn } from "@/shared/lib/cn";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { recordItemResult } from "../api/follow.api";
@@ -116,7 +117,7 @@ function ResultDialog({
   cancelOnly?: boolean;
   exclusionChanged?: boolean;
   onClose: () => void;
-  onRecorded: (reviewWindowEndsAt: string | null) => void;
+  onRecorded: () => void;
 }) {
   const isCorrection = item.result !== "SCHEDULED";
   const notStarted = !isCorrection && hasNotStarted(item.scheduledStartAt);
@@ -150,9 +151,9 @@ function ResultDialog({
             ? (values.cancelReason as (typeof CANCEL_REASON_CODES)[number])
             : null,
       }),
-    onSuccess: async (response) => {
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: visitKeys.all });
-      onRecorded(response.reviewWindowEndsAt ?? null);
+      onRecorded();
     },
     onError: async () => {
       if (cancelOnly) await queryClient.invalidateQueries({ queryKey: visitKeys.all });
@@ -278,17 +279,19 @@ export function ResultSection({
   detail,
   exclusion,
   onExclusionClose,
+  onRequestChange,
 }: {
   detail: Detail;
   exclusion?: VisitExclusion;
   onExclusionClose?: () => void;
+  onRequestChange?: (itemId: number) => void;
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
-  const [window, setWindow] = useState<string | null>(null);
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
   if (items.length === 0 && !exclusion) return null;
   const cancelled = detail.status === "CANCELLED";
+  const confirmedLayout = detail.status === "CONFIRMED" && role !== "DEPUTY";
   const nameOf = (id: number) =>
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === id);
   const exclusionChanged = exclusion
@@ -310,32 +313,41 @@ export function ResultSection({
   return (
     <section className="flex flex-col gap-3" aria-labelledby="result-title" id="results">
       <h2 id="result-title" tabIndex={-1} className="text-h3 font-semibold text-ink">
-        방문 결과 기록
+        {confirmedLayout ? `확정된 방문 ${items.length}건` : "방문 결과 기록"}
       </h2>
       <p className="text-caption text-ink-2">
         방문 완료는 예정 시각이 지나도 자동으로 처리되지 않고 이곳에서 기록해야 합니다. 정정하면
         이전 결과와 사유가 이력에 남습니다.
       </p>
-      {window ? (
-        <FormNotice>
-          승인자 평가 입력 기한은 {formatSeoulDateTime(window)}입니다. 평가를 받으려면 승인자 링크를
-          다시 발급해 승인자에게 직접 전달해 주세요. 평가는 승인자만 입력하며 직원이 대신 입력할 수
-          없습니다.
-        </FormNotice>
-      ) : null}
-      <ul className="flex flex-col">
+      <ul className={cn("flex flex-col", confirmedLayout && "gap-4")}>
         {items.map((item) => {
           const candidate = nameOf(item.candidatePropertyId);
           return (
-            <li key={item.itemId} className="flex flex-col gap-2 border-b border-line py-3">
+            <li
+              key={item.itemId}
+              className={cn(
+                "flex flex-col gap-2",
+                confirmedLayout
+                  ? "rounded-card-flat border border-line p-5"
+                  : "border-b border-line py-3",
+              )}
+            >
               <span className="flex flex-wrap items-center gap-2 text-body text-ink">
                 <span className="font-semibold">{candidate?.propertyName ?? ""}</span>
-                <span className="text-caption text-ink-2">
-                  {item.scheduledStartAt ? formatSeoulDateTime(item.scheduledStartAt) : ""}
-                </span>
-                <Badge tone={item.result === "SCHEDULED" ? "blue" : "gray"}>
-                  {labelOf(ITEM_RESULT_LABEL, item.result)}
-                </Badge>
+                {confirmedLayout && candidate && item.result === "SCHEDULED" ? (
+                  <Badge tone={item.state === "RESCHEDULE_REQUIRED" ? "amber" : "green"}>
+                    {item.state === "RESCHEDULE_REQUIRED" ? "재조율 필요" : "확정"}
+                  </Badge>
+                ) : (
+                  <>
+                    <span className="text-caption text-ink-2">
+                      {item.scheduledStartAt ? formatSeoulDateTime(item.scheduledStartAt) : ""}
+                    </span>
+                    <Badge tone={item.result === "SCHEDULED" ? "blue" : "gray"}>
+                      {labelOf(ITEM_RESULT_LABEL, item.result)}
+                    </Badge>
+                  </>
+                )}
                 {item.resultRecordedAt ? (
                   <span className="text-caption text-ink-2">
                     입력 {formatSeoulDateTime(item.resultRecordedAt)} · 정정 {item.correctionCount}
@@ -343,10 +355,61 @@ export function ResultSection({
                   </span>
                 ) : null}
               </span>
+              {confirmedLayout && candidate && item.scheduledStartAt ? (
+                <>
+                  {candidate.propertyAddress ? (
+                    <p className="text-caption text-ink-2">{candidate.propertyAddress}</p>
+                  ) : null}
+                  <dl className="grid gap-3 rounded-control bg-surface p-4 text-caption sm:grid-cols-3">
+                    <div>
+                      <dt className="text-ink-2">방문 시간</dt>
+                      <dd className="font-semibold text-ink">
+                        {formatSeoulDateTime(item.scheduledStartAt)}
+                        {item.scheduledEndAt
+                          ? ` ~ ${
+                              kstParts(item.scheduledStartAt).date ===
+                              kstParts(item.scheduledEndAt).date
+                                ? kstParts(item.scheduledEndAt).time
+                                : formatSeoulDateTime(item.scheduledEndAt)
+                            }`
+                          : ""}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-2">방문·이동</dt>
+                      <dd className="font-semibold text-ink">
+                        방문 {candidate.visitDurationMinutes}분 · 이동{" "}
+                        {candidate.travelDurationMinutes}분
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-ink-2">방문 결과</dt>
+                      <dd className="font-semibold text-ink">
+                        {labelOf(ITEM_RESULT_LABEL, item.result)}
+                      </dd>
+                    </div>
+                  </dl>
+                </>
+              ) : null}
               {item.result === "SCHEDULED" && hasNotStarted(item.scheduledStartAt) ? (
                 <p className="text-caption text-ink-2">{NOT_STARTED_NOTICE}</p>
               ) : null}
               <span className="flex flex-wrap items-center gap-2">
+                {onRequestChange && item.result === "SCHEDULED" ? (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    disabled={isReadOnly}
+                    onClick={() => {
+                      onRequestChange(item.itemId);
+                      const row = document.getElementById(`change-visit-${item.itemId}`);
+                      row?.focus({ preventScroll: true });
+                      row?.scrollIntoView({ block: "nearest" });
+                    }}
+                  >
+                    일정 변경
+                  </Button>
+                ) : null}
                 <Button
                   size="sm"
                   variant="outlined"
@@ -355,19 +418,17 @@ export function ResultSection({
                 >
                   {item.result === "SCHEDULED" ? "결과 기록" : "결과 정정"}
                 </Button>
-                {item.result === "COMPLETED" && candidate ? (
-                  candidate.crossOffice ? (
-                    <span className="text-caption text-ink-2">
-                      평가 링크는 매물을 가진 {candidate.ownerOfficeName}에서 발급합니다.
-                    </span>
-                  ) : (
-                    <Link
-                      href={`/properties/${candidate.propertyId}/access-approvals`}
-                      className="text-caption font-semibold text-primary hover:underline"
-                    >
-                      승인자 링크 발급 화면으로 이동
-                    </Link>
-                  )
+                {role !== "DEPUTY" &&
+                candidate &&
+                !candidate.crossOffice &&
+                (item.result === "COMPLETED" ||
+                  (confirmedLayout && item.result === "SCHEDULED")) ? (
+                  <Link
+                    href={`/properties/${candidate.propertyId}/access-approvals`}
+                    className="text-caption font-semibold text-primary hover:underline"
+                  >
+                    승인자 링크 발급 화면으로 이동
+                  </Link>
                 ) : null}
               </span>
               {role === "DEPUTY" || role === "AGENT" || role === "OWNER" ? (
@@ -389,8 +450,7 @@ export function ResultSection({
           cancelOnly={Boolean(exclusion)}
           exclusionChanged={exclusionChanged}
           onClose={closeResult}
-          onRecorded={(endsAt) => {
-            setWindow(endsAt);
+          onRecorded={() => {
             closeResult();
             if (exclusion)
               requestAnimationFrame(() => document.getElementById("result-title")?.focus());

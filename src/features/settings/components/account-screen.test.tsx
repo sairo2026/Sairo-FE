@@ -264,7 +264,7 @@ describe("알림 수신 설정", () => {
     seedMe();
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
     expect(
       await screen.findByText(
         /이메일 공지·혜택 안내 수신을 껐습니다. .+에 처리되었습니다. 처리 결과를 14일 이내에 이메일로도 알려 드립니다/,
@@ -286,11 +286,13 @@ describe("알림 수신 설정", () => {
     });
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
     const panel = screen.getByRole("region", { name: "공지·혜택 안내 수신 동의" });
     await user.click(within(panel).getByRole("button", { name: "동의하고 켜기" }));
     expect(within(panel).getByText("동의에 체크해야 켤 수 있습니다.")).not.toBeNull();
-    await user.click(within(panel).getByLabelText(/^공지·혜택 안내 수신에 동의합니다\./));
+    await user.click(
+      within(panel).getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
+    );
     await user.click(within(panel).getByRole("button", { name: "동의하고 켜기" }));
     expect(await screen.findByText(/공지·혜택 안내 수신에 동의했습니다. 처리 시각/)).not.toBeNull();
     await waitFor(() => expect(getMockMe().notificationPreferences.channels.MARKETING).toBe(true));
@@ -311,7 +313,7 @@ describe("알림 수신 설정", () => {
     });
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
     await user.click(screen.getByRole("button", { name: "전문 보기" }));
     expect(screen.getByRole("dialog")).not.toBeNull();
   });
@@ -319,7 +321,7 @@ describe("알림 수신 설정", () => {
   it("이메일이 없으면 수신 선택을 막고 안내한다", async () => {
     seedMe({ email: null, emailVerified: false });
     open();
-    const toggle = await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" });
+    const toggle = await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" });
     expect((toggle as HTMLButtonElement).disabled).toBe(true);
     expect(
       screen.getByText("이메일을 연결하면 공지·혜택 안내 수신을 선택할 수 있습니다."),
@@ -340,8 +342,10 @@ describe("알림 수신 설정", () => {
     );
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
-    await user.click(screen.getByLabelText(/^공지·혜택 안내 수신에 동의합니다\./));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
+    await user.click(
+      screen.getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
+    );
     await user.click(screen.getByRole("button", { name: "동의하고 켜기" }));
     expect(
       (await screen.findAllByText("이메일을 연결하면 공지·혜택 안내 수신을 선택할 수 있습니다."))
@@ -356,7 +360,9 @@ describe("알림 수신 설정", () => {
     open();
     expect(await screen.findByText(/공지·혜택 안내 수신 동의 내용이 바뀌었습니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "바뀐 내용 확인하고 다시 동의" }));
-    await user.click(screen.getByLabelText(/^공지·혜택 안내 수신에 동의합니다\./));
+    await user.click(
+      screen.getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
+    );
     await user.click(screen.getByRole("button", { name: "동의하고 켜기" }));
     expect(await screen.findByText(/공지·혜택 안내 수신에 동의했습니다/)).not.toBeNull();
     await waitFor(() => expect(settingsState.termsHistory[0]?.version).toBe("2.0"));
@@ -376,8 +382,10 @@ describe("알림 수신 설정", () => {
     );
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
-    await user.click(screen.getByLabelText(/^공지·혜택 안내 수신에 동의합니다\./));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
+    await user.click(
+      screen.getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
+    );
     await user.click(screen.getByRole("button", { name: "동의하고 켜기" }));
     expect(await screen.findByText(/약관 내용이 바뀌었습니다/)).not.toBeNull();
   });

@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useSubscription } from "@/features/billing/hooks/billing-queries";
-import { COORDINATION_STATUSES, statusLabel, statusTone } from "@/features/visit/model/labels";
+import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { ScheduleTag } from "@/shared/components/ui/badge";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -389,20 +388,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
               방문 조율 현황
             </h2>
-            <ul className="flex flex-wrap gap-3">
-              {COORDINATION_STATUSES.map((status) => (
-                <li key={status}>
-                  <Link href={coordinationListPath(status)} className="block rounded-control">
-                    <ScheduleTag
-                      tone={statusTone(status)}
-                      label={statusLabel(status)}
-                      count={counts.get(status) ?? 0}
-                      isInteractive
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <CoordinationStatusTiles heading="h3" countFor={(status) => counts.get(status) ?? 0} />
           </section>
           <section
             aria-labelledby="home-calendar"

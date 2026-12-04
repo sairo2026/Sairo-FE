@@ -84,7 +84,7 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText("약관을 불러오는 중입니다.")).not.toBeNull();
     expect(await screen.findByLabelText(/이용약관에 동의합니다/)).not.toBeNull();
     expect(screen.getByText("개인정보처리방침을 확인했습니다.")).not.toBeNull();
-    expect(screen.getByLabelText(/공지·혜택 안내를 받고/)).not.toBeNull();
+    expect(screen.getByLabelText(/광고성 정보를 받고/)).not.toBeNull();
     expect(screen.getAllByRole("button", { name: /전문 보기/ })).toHaveLength(3);
     expect(screen.getAllByText("시행 버전 1.0")).toHaveLength(2);
   });
@@ -228,7 +228,7 @@ describe("이메일 가입 기본 정보", () => {
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     const tos = screen.getByLabelText(/이용약관에 동의합니다/) as HTMLInputElement;
-    const marketing = screen.getByLabelText(/공지·혜택 안내를 받고/) as HTMLInputElement;
+    const marketing = screen.getByLabelText(/광고성 정보를 받고/) as HTMLInputElement;
     expect(tos.checked).toBe(false);
     expect(marketing.checked).toBe(false);
     await user.click(marketing);

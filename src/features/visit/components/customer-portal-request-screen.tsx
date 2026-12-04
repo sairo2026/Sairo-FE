@@ -66,12 +66,12 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         </p>
       </section>
       <CandidateSummary link={data} />
-      <TimeForm key={coordinationId} portalCoordinationId={coordinationId} link={data} />
       <CustomerLinkPrivacyNotice
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}
         retentionDays={data.privacyNotice.retentionDays}
       />
+      <TimeForm key={coordinationId} portalCoordinationId={coordinationId} link={data} />
       <LinkCommonNotices
         audience="customer"
         rightsFallback={

@@ -290,8 +290,10 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
     const secondApprover = await confirmBothVisits(page);
 
     await test.step("확정 완료 조율을 재조율 필요로 전환하면 확정 방문이 모두 변경 필요가 된다", async () => {
-      await page.getByLabel("재조율이 필요한 이유").fill("고객 사정");
       await page.getByRole("button", { name: "재조율 필요로 전환" }).click();
+      const reschedule = page.getByRole("dialog", { name: "재조율 필요로 전환" });
+      await reschedule.getByLabel("재조율이 필요한 이유").fill("고객 사정");
+      await reschedule.getByRole("button", { name: "재조율 필요로 전환" }).click();
       await expect(page.getByText(/재조율 필요로 전환했습니다/)).toBeVisible();
       const detail = await detailOf(page);
       expect(detail.status).toBe("RESCHEDULE_REQUIRED");

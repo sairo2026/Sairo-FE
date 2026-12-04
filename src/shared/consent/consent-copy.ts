@@ -21,8 +21,8 @@ export const CONSENT_HISTORY_COPY = {
     "이전 기록(경로 미기록)",
   ],
   marketingToggle: {
-    label: "이메일로 공지·혜택 안내 받기",
-    confirmBeforeOn: "공지·혜택 안내 수신에 동의합니다.",
+    label: "이메일 광고성 정보 수신",
+    confirmBeforeOn: "공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다.",
     onDone: (processedAt: string) => `공지·혜택 안내 수신에 동의했습니다. 처리 시각 ${processedAt}`,
     offDone: (processedAt: string) =>
       `이메일 공지·혜택 안내 수신을 껐습니다. ${processedAt}에 처리되었습니다. 처리 결과를 14일 이내에 이메일로도 알려 드립니다.`,

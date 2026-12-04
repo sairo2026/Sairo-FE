@@ -78,6 +78,9 @@ describe("고객 포털 방문 요청", () => {
     await user.click(
       await screen.findByRole("button", { name: "기본 선호를 이번 요청에 표시하기" }),
     );
+    expect(
+      screen.getByRole("link", { name: "개인정보처리방침 (새 탭)" }).getAttribute("href"),
+    ).toBe("/legal/privacy");
     expect(await screen.findByText(/선호 요일에 맞는 날짜를 표시했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: /11월 16일/ }).getAttribute("aria-pressed")).toBe(
       "true",

@@ -79,6 +79,9 @@ describe("automatic browser reuse", () => {
     expect(
       await screen.findByText(/이 브라우저에서 이전에 확인한 유효한 시간을 표시했습니다/),
     ).not.toBeNull();
+    expect(
+      screen.getByRole("link", { name: "개인정보처리방침 (새 탭)" }).getAttribute("href"),
+    ).toBe("/legal/privacy");
     expect(screen.getByText(/10:00~11:00/)).not.toBeNull();
     expect(submissions).toBe(0);
   });
@@ -188,7 +191,13 @@ describe("verified customer request view", () => {
     expect(await screen.findByText(/저장한 기본 선호: 월/)).not.toBeNull();
     cleanup();
     renderWithClient(secondToken);
-    await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+    const sendCodeButton = await screen.findByRole("button", { name: "인증번호 받기" });
+    const deliveryNotice = screen.getByText(/이 사무소에 등록된 이메일로 인증번호를 보냅니다/);
+    expect(
+      deliveryNotice.compareDocumentPosition(sendCodeButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(screen.queryByText(/이름이나 연락처는 입력하지 않습니다/)).toBeNull();
+    await user.click(sendCodeButton);
     await user.type(screen.getByLabelText("인증번호"), "123456");
     await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
     await screen.findByText(/저장한 기본 선호: 금/);
@@ -615,6 +624,9 @@ describe("고객 공개 링크 화면", () => {
       /이 링크는 사용할 수 없습니다. 만료되었거나 새 링크로 바뀌었을 수 있습니다. 새 링크가 필요하면 방문을 조율하는 사무소로 문의해 주세요. 입력하신 내용은 정해진 보관 기간이 지나면 삭제됩니다./;
     renderLink(MOCK_CUSTOMER_EXPIRED_TOKEN);
     expect(await screen.findByText(expected)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "개인정보 관련 문의 안내" }).getAttribute("href")).toBe(
+      "/legal/privacy",
+    );
     cleanup();
     renderLink("unknown-token-0000001");
     expect(await screen.findByText(expected)).not.toBeNull();

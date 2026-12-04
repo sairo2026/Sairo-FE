@@ -162,7 +162,23 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
       await selectOnApproverLink(page, secondLink, "이중개");
       await clientNavigate(page, "/coordinations/801");
       await expect(page.getByText("확정 완료").first()).toBeVisible();
-      await expect(page.getByRole("heading", { name: "방문 결과 기록" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "확정된 방문 2건" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "지금 할 일" })).toBeVisible();
+      const changeButtons = page.getByRole("button", { name: "일정 변경", exact: true });
+      await expect(changeButtons).toHaveCount(2);
+      await changeButtons.first().click();
+      const selectedChange = page.locator('[id^="change-visit-"]').first();
+      await expect(selectedChange).toBeFocused();
+      await expect(
+        selectedChange.getByRole("button", { name: /^(닫기|변경 신청 제출)$/ }).first(),
+      ).toBeVisible();
+      expect((await detailOf(page)).status).toBe("CONFIRMED");
+      const pastCandidates = page
+        .locator("details")
+        .filter({ has: page.locator("summary", { hasText: /후보 매물/ }) });
+      await expect(pastCandidates).not.toHaveAttribute("open");
+      await pastCandidates.locator("summary").click();
+      await expect(pastCandidates).toHaveAttribute("open", "");
       await clientNavigate(page, "/coordinations/801/requests");
       await expect(page.getByText("확정", { exact: true }).first()).toBeVisible();
       expect((await requestsOf(page)).map((item) => item.status)).toEqual([
@@ -177,7 +193,7 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
     // 방문 시각이 지난 뒤에만 방문 완료를 기록할 수 있다.
     await fixMockClock(page, "2026-11-12T13:00:00+09:00");
     await clientNavigate(page, "/coordinations/801");
-    await expect(page.getByRole("heading", { name: "방문 결과 기록" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "확정된 방문 2건" })).toBeVisible();
 
     await test.step("첫 방문을 완료로 기록해도 남은 방문이 있으면 조율은 확정 완료로 남는다", async () => {
       await page.getByRole("button", { name: "결과 기록" }).first().click();
@@ -185,7 +201,8 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
         .getByRole("dialog", { name: /결과 기록$/ })
         .getByRole("button", { name: "결과 저장" })
         .click();
-      await expect(page.getByText(/승인자 평가 입력 기한은/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "결과 정정" })).toBeVisible();
+      await expect(page.getByText(/승인자 평가 입력 기한은/)).toHaveCount(0);
       await expect.poll(async () => (await detailOf(page)).status).toBe("CONFIRMED");
     });
 

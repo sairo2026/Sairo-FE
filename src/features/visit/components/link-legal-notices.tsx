@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
@@ -55,6 +56,14 @@ function NoticeList({ lines, label }: { lines: string[]; label: string }) {
           </ul>
         </details>
       ) : null}
+      <a
+        href="/legal/privacy"
+        target="_blank"
+        rel="noreferrer"
+        className="w-fit rounded-sm font-semibold text-primary underline clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        개인정보처리방침<span className="sr-only"> (새 탭)</span>
+      </a>
     </section>
   );
 }
@@ -77,6 +86,14 @@ export function CustomerLinkPrivacyNotice(props: LinkNoticeInput) {
   return <NoticeList lines={customerNoticeLines(context)} label="개인정보 수집 안내" />;
 }
 
+export function PublicPrivacyContactLink() {
+  return (
+    <Link href="/legal/privacy" className="font-semibold text-primary underline clickable-link">
+      개인정보 관련 문의 안내
+    </Link>
+  );
+}
+
 export function LinkCommonNotices({
   audience,
   rightsTarget,
@@ -90,10 +107,12 @@ export function LinkCommonNotices({
   const context = useLinkNoticeContext(input);
   return (
     <section aria-label="링크 이용 안내" className="flex flex-col gap-2 text-caption text-ink-2">
-      <p>{LINK_COMMON_COPY.inputScope}</p>
       <p>{LINK_COMMON_COPY.sharing}</p>
       {audience === "approver" ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
       {audience === "approver" ? <p>{LINK_COMMON_COPY.approvalWithdrawal}</p> : null}
+      {audience === "approver" && rightsTarget ? (
+        <p>이전에 제출한 평가의 확인이나 철회는 내 정보 요청하기에서 신청할 수 있습니다.</p>
+      ) : null}
       <p>
         {linkRightsFooter(context)}{" "}
         {rightsTarget ? (

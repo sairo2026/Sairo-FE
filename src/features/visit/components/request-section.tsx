@@ -612,9 +612,13 @@ function VisitOrderReview({
 export function ChangeSection({
   detail,
   onExcludeVisit,
+  requestedItemId,
+  onCloseRequestedItem,
 }: {
   detail: Detail;
   onExcludeVisit?: (itemId: number) => void;
+  requestedItemId?: number;
+  onCloseRequestedItem?: () => void;
 }) {
   const [openItemIds, setOpenItemIds] = useState<ReadonlySet<number>>(() => new Set());
   const items = detail.scheduleItems ?? [];
@@ -636,6 +640,7 @@ export function ChangeSection({
   }
 
   function close(itemId: number) {
+    if (itemId === requestedItemId) onCloseRequestedItem?.();
     setOpenItemIds((current) => {
       const remaining = new Set(current);
       remaining.delete(itemId);
@@ -659,7 +664,7 @@ export function ChangeSection({
             detail={detail}
             item={item}
             scheduled={scheduled}
-            isOpen={openItemIds.has(item.itemId)}
+            isOpen={requestedItemId === item.itemId || openItemIds.has(item.itemId)}
             onOpen={open}
             onClose={() => close(item.itemId)}
             onExclude={onExcludeVisit}

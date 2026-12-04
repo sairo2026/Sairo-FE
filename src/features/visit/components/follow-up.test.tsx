@@ -113,15 +113,15 @@ describe("방문 결과 기록", () => {
     expect(validateResult({ ...base, result: "" }, false).result).toContain("선택");
   });
 
-  it("완료로 기록하면 평가 기한과 승인자 링크 안내를 보여준다", async () => {
+  it("완료를 기록하고 평가 요청 안내 없이 기존 승인자 링크를 유지한다", async () => {
     prepare();
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "결과 기록" }));
     fillCompleted();
     await user.click(screen.getByRole("button", { name: "결과 저장" }));
-    expect(await screen.findByText(/승인자 평가 입력 기한은/)).not.toBeNull();
-    expect(screen.getByText(/직원이 대신 입력할 수 없습니다/)).not.toBeNull();
+    await screen.findByRole("button", { name: "결과 정정" });
+    expect(screen.queryByText(/승인자 평가 입력 기한은/)).toBeNull();
     expect(getMockVisitState().coordinations[0]?.scheduleItems?.[0]?.result).toBe("COMPLETED");
     expect(getMockVisitState().coordinations[0]?.status).toBe("VISIT_COMPLETED");
     expect(
@@ -129,7 +129,7 @@ describe("방문 결과 기록", () => {
     ).not.toBeNull();
   });
 
-  it("허용받은 사무소 매물의 완료 방문에는 링크 대신 매물을 가진 사무소가 발급한다고 안내한다", async () => {
+  it("허용받은 사무소 매물의 완료 방문은 다른 사무소의 승인자 링크를 제공하지 않는다", async () => {
     prepare({
       scheduleItems: [
         {
@@ -145,9 +145,8 @@ describe("방문 결과 기록", () => {
       ],
     });
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-    expect(
-      await screen.findByText(/평가 링크는 매물을 가진 다른 사무소에서 발급합니다/),
-    ).not.toBeNull();
+    await screen.findByRole("button", { name: "결과 정정" });
+    expect(screen.queryByText(/평가 링크는 매물을 가진/)).toBeNull();
     expect(screen.queryByRole("link", { name: "승인자 링크 발급 화면으로 이동" })).toBeNull();
   });
 
@@ -353,8 +352,10 @@ describe("재조율과 취소", () => {
     setMockVisitFollowState({ noAlternativeItemIds: [9101] });
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-    await user.type(await screen.findByLabelText("재조율이 필요한 이유"), "점유자 변경");
-    await user.click(screen.getByRole("button", { name: "재조율 필요로 전환" }));
+    await user.click(await screen.findByRole("button", { name: "재조율 필요로 전환" }));
+    const reschedule = await screen.findByRole("dialog", { name: "재조율 필요로 전환" });
+    await user.type(within(reschedule).getByLabelText("재조율이 필요한 이유"), "점유자 변경");
+    await user.click(within(reschedule).getByRole("button", { name: "재조율 필요로 전환" }));
     expect(await screen.findByText(/재조율 필요로 전환했습니다/)).not.toBeNull();
     expect(screen.getByText(/대안 없음, 이번 조율에서 제외하려면/)).not.toBeNull();
     expect(getMockVisitState().coordinations[0]?.status).toBe("RESCHEDULE_REQUIRED");
@@ -495,7 +496,9 @@ describe("확정 안내 전달", () => {
     prepare();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     expect(await screen.findByText("고객 안내문")).not.toBeNull();
-    expect(screen.getByText(/승인자 안내문 · 국민대 앞 아파트/)).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "승인자 안내문" })).not.toBeNull();
+    const summary = screen.getByRole("region", { name: "지금 할 일" });
+    expect(within(summary).getByRole("link", { name: /고객에게 확정 안내 전달/ })).not.toBeNull();
     expect(screen.getByText(/승인자용 안내문이 만들어지지 않고/)).not.toBeNull();
     expect(screen.getByText("기록된 전달이 없습니다.")).not.toBeNull();
   });
