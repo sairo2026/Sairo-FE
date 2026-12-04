@@ -62,16 +62,23 @@ describe("데이터 내보내기", () => {
     expect(screen.getByText(/이 주소는 10분 뒤 만료됩니다/)).not.toBeNull();
   }, 15000);
 
-  it("전체 내보내기는 본인 확인이 필요하면 안내한다", async () => {
-    supportState.stepUpValid = false;
-    server.use(
-      http.post("/api/exports", () => errorResponse(401, "STEP_UP_REQUIRED", "본인 확인")),
-    );
-    const user = userEvent.setup();
-    renderOffice(<ExportsScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "내보내기 만들기" }));
-    expect(await screen.findByText(/본인 확인이 필요합니다/)).not.toBeNull();
-  });
+  it.each([false, true])(
+    "전체 내보내기는 읽기 전용 여부(%s)와 관계없이 본인 확인을 요구한다",
+    async (isReadOnly) => {
+      supportState.stepUpValid = false;
+      server.use(
+        http.post("/api/exports", () => errorResponse(401, "STEP_UP_REQUIRED", "본인 확인")),
+      );
+      const user = userEvent.setup();
+      renderOffice(<ExportsScreen />, {
+        role: "OWNER",
+        isReadOnly,
+        context: { accessCondition: isReadOnly ? "PAYMENT_OVERDUE" : "ACTIVE" },
+      });
+      await user.click(await screen.findByRole("button", { name: "내보내기 만들기" }));
+      expect(await screen.findByText(/본인 확인이 필요합니다/)).not.toBeNull();
+    },
+  );
 
   it("표를 고르지 않으면 오류를 보여주고 고르면 만든다", async () => {
     const user = userEvent.setup();
@@ -99,7 +106,11 @@ describe("데이터 내보내기", () => {
   it("허용된 표가 없으면 안내하고 만들기를 막는다", async () => {
     migrationState.callerRole = "AGENT";
     supportState.exportPolicy = [];
-    renderOffice(<ExportsScreen />, { role: "AGENT" });
+    renderOffice(<ExportsScreen />, {
+      role: "AGENT",
+      isReadOnly: true,
+      context: { accessCondition: "PAYMENT_OVERDUE" },
+    });
     expect(
       await screen.findByText(/대표가 허용한 표가 없어 내려받을 수 있는 데이터가 없습니다/),
     ).not.toBeNull();
@@ -259,12 +270,48 @@ describe("데이터 내보내기", () => {
     expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
   });
 
-  it("읽기 전용이면 만들기를 막는다", async () => {
-    renderOffice(<ExportsScreen />, { role: "OWNER", isReadOnly: true });
+  it("읽기 전용 사무소에서도 대표는 내보내기를 만들 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, {
+      role: "OWNER",
+      isReadOnly: true,
+      context: { accessCondition: "PAYMENT_OVERDUE" },
+    });
+    const exportButton = await screen.findByRole("button", { name: "내보내기 만들기" });
+    await user.click(exportButton);
+    expect(await screen.findByText(/내보내기를 만들고 있습니다/)).not.toBeNull();
+    expect(supportState.exports[0]?.scope).toBe("FULL");
+    expect(
+      screen.getByRole("button", { name: "허용 목록 저장" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("인증 회수가 내보내기 예외로 취급되지 않는다", async () => {
+    renderOffice(<ExportsScreen />, {
+      role: "OWNER",
+      isReadOnly: true,
+      context: { accessCondition: "AUTH_REVOKED" },
+    });
     expect(
       (await screen.findByRole("button", { name: "내보내기 만들기" })).getAttribute(
         "aria-disabled",
       ),
     ).toBe("true");
+  });
+
+  it("읽기 전용 사무소의 소속공인중개사는 허용된 표를 내보낼 수 있다", async () => {
+    migrationState.callerRole = "AGENT";
+    supportState.exportPolicy = ["CUSTOMER"];
+    const user = userEvent.setup();
+    renderOffice(<ExportsScreen />, {
+      role: "AGENT",
+      isReadOnly: true,
+      context: { accessCondition: "PAYMENT_OVERDUE" },
+    });
+    await user.click(await screen.findByRole("checkbox", { name: "고객" }));
+    await user.click(screen.getByRole("button", { name: "내보내기 만들기" }));
+    expect(await screen.findByText(/내보내기를 만들고 있습니다/)).not.toBeNull();
+    expect(supportState.exports[0]?.scope).toBe("TABLES");
+    expect(screen.queryByRole("checkbox", { name: "계약" })).toBeNull();
   });
 });
