@@ -161,8 +161,8 @@ export function ChangeRequestPanel() {
       <OpsReasonDialog
         isOpen={rejecting !== null}
         title="변경 신청 반려"
-        description="반려 사유는 신청한 사무소에 공개됩니다."
-        reasonLabel="반려 사유(고객 공개)"
+        description="반려 사유는 해당 사무소 대표가 확인할 수 있습니다."
+        reasonLabel="반려 사유(사무소 대표에게 표시)"
         confirmLabel="반려"
         onSubmit={async (reason) => {
           if (!rejecting) return;
