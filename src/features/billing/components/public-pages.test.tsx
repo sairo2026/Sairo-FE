@@ -272,6 +272,18 @@ describe("공개 사업자 정보 하단", () => {
 });
 
 describe("약관과 환불정책 페이지", () => {
+  it("광고 동의 문서에서 현재 내 정보 설정 이름과 이동 경로를 안내한다", () => {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <LegalDocumentScreen slug="marketing" />
+      </QueryClientProvider>,
+    );
+    const settings = screen.getByRole("link", { name: "내 정보" });
+    expect(settings.getAttribute("href")).toBe("/account");
+    expect(settings.parentElement?.textContent).toContain("이메일 광고성 정보 수신");
+    expect(screen.getByText(/이메일로 공지·혜택 안내 받기/)).not.toBeNull();
+  });
+
   it("이용약관 조항과 목차를 보여준다", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>

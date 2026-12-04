@@ -50,7 +50,7 @@ export const APPROVER_VISIBLE_INFO_NOTICE =
 export function customerNoticeLines(context: LinkNoticeContext): string[] {
   const days = context.retentionDays;
   return [
-    `${subjectParticle(officeOf(context))} 방문 일정을 조율하기 위해 아래 정보를 받습니다.`,
+    `방문 가능한 시간을 제출하면 ${subjectParticle(officeOf(context))} 일정 조율을 위해 제출한 시간을 받습니다.`,
     "받는 항목: 방문 가능한 시간",
     "이용 목적: 방문 일정 조율과 확정 안내",
     days === null
@@ -63,8 +63,6 @@ export function customerNoticeLines(context: LinkNoticeContext): string[] {
 }
 
 export const LINK_COMMON_COPY = {
-  inputScope:
-    "이 화면에서는 방문과 관련한 시간과 조건만 입력합니다. 이름이나 연락처는 입력하지 않습니다.",
   aboveSubmit: "제출하면 위 안내를 확인한 것으로 처리됩니다.",
   noticeChanged: "개인정보 안내가 바뀌었습니다. 내용을 확인한 뒤 다시 제출해 주세요.",
   sharing: "이 링크는 받으신 분만 사용해 주세요. 다른 사람에게 전달하지 말아 주세요.",

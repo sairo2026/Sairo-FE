@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CONSENT_HISTORY_COPY } from "@/shared/consent/consent-copy";
 import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalDocumentView } from "@/shared/legal/legal-document-view";
@@ -63,6 +64,15 @@ export function LegalDocumentScreen({
                 ? `현재 시행 버전 ${current.previous.version} 보기`
                 : `다른 버전 ${current.previous.version} 보기`}
             </Link>
+          </p>
+        ) : null}
+        {slug === "marketing" ? (
+          <p className="mb-4 text-body text-ink-2">
+            이메일 수신 설정은{" "}
+            <Link href="/account" className="text-primary underline">
+              내 정보
+            </Link>
+            의 ‘{CONSENT_HISTORY_COPY.marketingToggle.label}’에서 변경할 수 있습니다.
           </p>
         ) : null}
         <LegalDocumentView document={document} initialCompanyInfo={initialCompanyInfo} />

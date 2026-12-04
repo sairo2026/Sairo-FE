@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -13,6 +14,7 @@ import { Card } from "@/shared/components/ui/card";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { cn } from "@/shared/lib/cn";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -47,6 +49,7 @@ import { CoordinationStatusBadge } from "./coordination-status-badge";
 import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
 import { ConfirmationSection } from "./confirmation-section";
+import { CoordinationNextSteps, CoordinationSummaryCard } from "./confirmed-coordination-overview";
 import { LifecycleSection } from "./lifecycle-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
@@ -700,12 +703,39 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
   );
 }
 
+function PastStage({
+  title,
+  summary,
+  isCollapsed,
+  children,
+}: {
+  title: string;
+  summary?: string;
+  isCollapsed: boolean;
+  children: ReactNode;
+}) {
+  if (!isCollapsed) return children;
+  return (
+    <details className="rounded-control border border-line p-4">
+      <summary className="cursor-pointer break-keep text-body font-semibold text-ink">
+        {title}
+        {summary ? (
+          <span className="ml-3 text-caption font-medium text-ink-2">{summary}</span>
+        ) : null}
+      </summary>
+      <div className="mt-4">{children}</div>
+    </details>
+  );
+}
+
 function DetailBody({ detail }: { detail: Detail }) {
   const { role, isReadOnly } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
+  const isConfirmedView = detail.status === "CONFIRMED" && !isDeputy;
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
   const [exclusion, setExclusion] = useState<VisitExclusion>();
+  const [changeTarget, setChangeTarget] = useState<number>();
   function reviewExclusion(itemId: number) {
     const item = detail.scheduleItems?.find((candidate) => candidate.itemId === itemId);
     if (item) setExclusion({ item, version: detail.version });
@@ -719,11 +749,13 @@ function DetailBody({ detail }: { detail: Detail }) {
           <Breadcrumb
             items={[{ label: "방문 조율", href: "/coordinations" }, { label: "조율 상세" }]}
           />
-          <h1 className="text-h1 font-bold text-ink">방문 조율 상세</h1>
           <div className="flex flex-wrap items-center gap-3 text-body text-ink">
-            <CustomerSummary detail={detail} isDeputy={isDeputy} />
+            <h1 className="text-h1 font-bold text-ink">
+              {isConfirmedView ? `${detail.customerName} 고객 방문 조율` : "방문 조율 상세"}
+            </h1>
             <CoordinationStatusBadge status={detail.status} label={stage.label} />
           </div>
+          {!isConfirmedView ? <CustomerSummary detail={detail} isDeputy={isDeputy} /> : null}
           {stage.hint ? <p className="text-caption text-ink-2">{stage.hint}</p> : null}
           <p className="text-caption text-ink-2">
             담당 {detail.managerName} · 방문 가능 {formatSeoulDate(detail.periodStartDate)} ~{" "}
@@ -732,7 +764,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         </div>
         <Link
           href="/coordinations"
-          className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
+          className="inline-flex h-10 items-center rounded-control border border-line bg-white px-4 text-caption font-medium text-ink-2 clickable-control"
         >
           목록
         </Link>
@@ -744,26 +776,107 @@ function DetailBody({ detail }: { detail: Detail }) {
           {formatSeoulDateTime(alert.raisedAt)})
         </FormAlert>
       ) : null}
-      <Card>
-        <div className="flex flex-col gap-8">
-          <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />
-          <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />
-          <SchedulePanel
-            key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
-            detail={detail}
-            isReadOnly={isReadOnly}
-            onSuggested={setSuggestedStarts}
-          />
-          <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />
-          <ChangeSection detail={detail} onExcludeVisit={reviewExclusion} />
-          <ResultSection
-            detail={detail}
-            exclusion={exclusion}
-            onExclusionClose={() => setExclusion(undefined)}
-          />
-          <ConfirmationSection detail={detail} />
-          <LifecycleSection detail={detail} />
-          {isDeputy ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
+      <Card className={isConfirmedView ? "border-0 bg-transparent p-0" : undefined}>
+        <div
+          className={cn(
+            "flex flex-col",
+            isConfirmedView
+              ? "gap-6 xl:grid xl:items-start xl:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
+              : "gap-8",
+          )}
+        >
+          <div className={isConfirmedView ? "flex min-w-0 flex-col gap-6" : "contents"}>
+            {isConfirmedView ? (
+              <CoordinationNextSteps detail={detail} canRecordDelivery={!isReadOnly} />
+            ) : null}
+            <div
+              className={
+                isConfirmedView
+                  ? "order-last flex flex-col gap-5 rounded-card-flat border border-line bg-white p-6"
+                  : "contents"
+              }
+            >
+              {isConfirmedView ? (
+                <div className="space-y-1">
+                  <h2 className="text-h4 font-semibold text-ink">지난 단계</h2>
+                  <p className="text-caption text-ink-2">
+                    후보 매물과 방문 시간, 일정 구성, 방문 신청 내역을 펼쳐서 확인할 수 있습니다.
+                  </p>
+                </div>
+              ) : null}
+              <PastStage
+                title="후보 매물"
+                summary={`${detail.candidateProperties.length}개`}
+                isCollapsed={isConfirmedView}
+              >
+                <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />
+              </PastStage>
+              <PastStage
+                title="고객 가능 시간"
+                summary={`${detail.customerTimeSlots.length}개`}
+                isCollapsed={isConfirmedView}
+              >
+                <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />
+              </PastStage>
+              <PastStage title="일정 구성" isCollapsed={isConfirmedView}>
+                <SchedulePanel
+                  key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
+                  detail={detail}
+                  isReadOnly={isReadOnly}
+                  onSuggested={setSuggestedStarts}
+                />
+              </PastStage>
+              <PastStage title="방문 신청" isCollapsed={isConfirmedView}>
+                <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />
+              </PastStage>
+            </div>
+            <div
+              className={
+                isConfirmedView
+                  ? "flex flex-col gap-5 rounded-card-flat border border-line bg-white p-6"
+                  : "contents"
+              }
+            >
+              <ResultSection
+                detail={detail}
+                exclusion={exclusion}
+                onExclusionClose={() => setExclusion(undefined)}
+                onRequestChange={isConfirmedView ? setChangeTarget : undefined}
+              />
+              <ChangeSection
+                detail={detail}
+                onExcludeVisit={reviewExclusion}
+                requestedItemId={changeTarget}
+                onCloseRequestedItem={() => setChangeTarget(undefined)}
+              />
+            </div>
+            <div
+              className={
+                isConfirmedView && detail.confirmedScheduleVersion !== null
+                  ? "rounded-card-flat border border-line bg-white p-6"
+                  : "contents"
+              }
+            >
+              <ConfirmationSection detail={detail} />
+            </div>
+          </div>
+          <aside
+            className={
+              isConfirmedView ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-6" : "contents"
+            }
+          >
+            {isConfirmedView ? <CoordinationSummaryCard detail={detail} /> : null}
+            <div
+              className={
+                isConfirmedView
+                  ? "flex flex-col gap-4 rounded-card-flat border border-line bg-white p-6"
+                  : "contents"
+              }
+            >
+              <LifecycleSection detail={detail} />
+              {isDeputy ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
+            </div>
+          </aside>
         </div>
       </Card>
     </div>

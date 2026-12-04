@@ -98,6 +98,9 @@ describe("승인자 링크 화면 조건 등록", () => {
   it("만료된 링크는 사무소에 새 링크를 요청하라고 안내한다", async () => {
     renderLink(MOCK_EXPIRED_TOKEN);
     expect(await screen.findByText(/링크가 만료되었습니다/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "개인정보 관련 문의 안내" }).getAttribute("href")).toBe(
+      "/legal/privacy",
+    );
   });
 
   it("요청이 많으면 잠시 뒤 다시 시도하라고 안내한다", async () => {
@@ -266,7 +269,15 @@ describe("승인자 링크 화면 조건 등록", () => {
 });
 
 describe("승인자 링크 화면 신청 비교와 선택", () => {
-  it("신청 목록에 이전 방문 이력과 신뢰 요약과 선호 표시를 보여주고 고객 정보는 없다", async () => {
+  it("평가 입력 탭을 숨기고 과거 평가의 확인·철회 요청 경로를 제공한다", async () => {
+    renderLink();
+    await screen.findByRole("tab", { name: "신청 비교·선택" });
+    expect(screen.queryByRole("tab", { name: "방문 평가" })).toBeNull();
+    expect(await screen.findByText(/이전에 제출한 평가의 확인이나 철회/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "내 정보 요청하기" })).not.toBeNull();
+  });
+
+  it("신청 비교는 방문 이력과 선호 표시를 유지하고 신뢰 요약과 고객 정보는 표시하지 않는다", async () => {
     const user = userEvent.setup();
     renderLink();
     await openTab(user, "신청 비교·선택");
@@ -276,9 +287,7 @@ describe("승인자 링크 화면 신청 비교와 선택", () => {
     expect(
       screen.getByText(/겹치는 신청은 승인 대기로 함께 보이며 확정 예약이 아닙니다/),
     ).not.toBeNull();
-    expect(screen.getByText(/자료 없음과 표본 부족은 낮은 평가가 아닙니다/)).not.toBeNull();
-    expect(screen.getByText(/약속한 시각에 방문 시작: 대부분 지킴/)).not.toBeNull();
-    expect(screen.getByText(/아직 제공하지 않는 미확인 항목/)).not.toBeNull();
+    expect(screen.queryByText(/신뢰 요약|평가 반영/)).toBeNull();
     expect(screen.queryByText(/고객 이름|고객 연락처/)).toBeNull();
   });
 

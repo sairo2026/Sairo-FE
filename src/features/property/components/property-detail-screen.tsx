@@ -190,7 +190,7 @@ function RelationPanel({ property }: { property: PropertyDetailResponse }) {
                 >
                   {item.customerName}
                 </Link>
-                <CoordinationStatusBadge status={item.status} compact />
+                <CoordinationStatusBadge status={item.status} />
               </li>
             ))}
           </ul>

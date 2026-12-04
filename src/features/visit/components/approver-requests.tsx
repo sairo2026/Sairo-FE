@@ -14,50 +14,9 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import {
-  APPLICANT_RELATION_LABEL,
-  TRUST_BAND_LABEL,
-  TRUST_INDICATOR_LABEL,
-  TRUST_STATE_LABEL,
-  labelOf,
-} from "../model/labels";
+import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { approverFailureLines } from "../model/revalidation-reasons";
-
-type Trust = NonNullable<ApproverCompareItem["applicantTrust"]>;
-
-function TrustSummary({ trust }: { trust: Trust | null | undefined }) {
-  const state = trust?.state ?? "NO_DATA";
-  const neutral = state !== "AVAILABLE";
-  return (
-    <div className="flex flex-col gap-2 rounded-control bg-surface px-4 py-3 text-caption text-ink-2">
-      <p className="font-semibold text-ink">
-        신뢰 요약 · {labelOf(TRUST_STATE_LABEL, state)}
-        {trust?.overallBand ? ` · ${labelOf(TRUST_BAND_LABEL, trust.overallBand)}` : ""}
-      </p>
-      {neutral ? (
-        <p>자료 없음과 표본 부족은 낮은 평가가 아닙니다.</p>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {(trust?.indicators ?? []).map((item) => (
-            <li key={item.indicator}>
-              {labelOf(TRUST_INDICATOR_LABEL, item.indicator)}:{" "}
-              {item.band ? labelOf(TRUST_BAND_LABEL, item.band) : "요약 없음"} (응답{" "}
-              {item.answeredCount ?? 0}건 중 예 {item.yesCount ?? 0}건)
-            </li>
-          ))}
-        </ul>
-      )}
-      {trust ? (
-        <p>
-          완료 방문 {trust.completedVisitCount ?? 0}건 · 평가 반영 방문{" "}
-          {trust.evaluatedVisitCount ?? 0}건
-        </p>
-      ) : null}
-      <p>사무소가 아니라 중개사 한 명의 응답 요약이며 점수나 순위가 아닙니다.</p>
-    </div>
-  );
-}
 
 function RequestCard({
   item,
@@ -108,7 +67,6 @@ function RequestCard({
         <div className="sm:col-span-2">요청사항: {item.requestNote ?? "입력 없음"}</div>
         <div>제출 시각: {formatSeoulDateTime(item.submittedAt)}</div>
       </dl>
-      <TrustSummary trust={item.applicantTrust} />
       <div>
         <Button
           size="sm"
@@ -239,8 +197,7 @@ export function ApproverRequestList({
       ) : (
         <FormNotice>
           겹치는 신청은 승인 대기로 함께 보이며 확정 예약이 아닙니다. 선택하면 시스템이 최신 조건,
-          권한, 일정 충돌을 다시 확인한 뒤 확정합니다. 표시 순서와 신뢰 요약은 참고용이며 선택
-          기준이 아닙니다.
+          권한, 일정 충돌을 다시 확인한 뒤 확정합니다. 각 신청의 시간과 조건을 확인해 선택해 주세요.
         </FormNotice>
       )}
       {items.length === 0 ? (

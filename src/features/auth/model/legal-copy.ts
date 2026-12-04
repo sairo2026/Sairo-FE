@@ -5,7 +5,8 @@ export const SIGNUP_TERMS_COPY = {
   selectAllRequiredLabel: "필수 약관 전체 동의",
   tosLabel: "만 14세 이상이며 사이로 이용약관에 동의합니다.",
   privacyLabel: "개인정보처리방침을 확인했습니다.",
-  marketingLabel: "이메일로 공지·혜택 안내를 받고, 이를 위한 개인정보 수집·이용에 동의합니다.",
+  marketingLabel:
+    "이메일로 이벤트·혜택 등 광고성 정보를 받고, 이를 위한 개인정보 수집·이용에 동의합니다.",
   marketingSummary:
     "이메일 주소와 이름을 새 기능·이벤트·혜택 안내 이메일에 씁니다. 문자로는 광고를 보내지 않습니다. 동의를 철회하거나 회원 탈퇴할 때까지 보관합니다. 동의하지 않아도 사이로의 모든 기능을 그대로 쓸 수 있습니다.",
   footerNotice:

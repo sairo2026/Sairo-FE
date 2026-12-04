@@ -106,8 +106,10 @@ describe("동의 내역", () => {
     seedMe(false);
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }));
-    await user.click(screen.getByLabelText(/^공지·혜택 안내 수신에 동의합니다\./));
+    await user.click(await screen.findByRole("switch", { name: "이메일 광고성 정보 수신" }));
+    await user.click(
+      screen.getByLabelText(/^공지·혜택 등 광고성 정보의 이메일 수신에 동의합니다\./),
+    );
     await user.click(screen.getByRole("button", { name: "동의하고 켜기" }));
     expect(await screen.findByText(/공지·혜택 안내 수신에 동의했습니다/)).not.toBeNull();
     const history = screen.getByRole("table", { name: "동의·철회 이력" });
@@ -162,7 +164,7 @@ describe("동의 내역", () => {
       within(current).getByRole("button", { name: "철회" }).getAttribute("aria-disabled"),
     ).toBe("true");
     expect(
-      (screen.getByRole("switch", { name: "이메일로 공지·혜택 안내 받기" }) as HTMLButtonElement)
+      (screen.getByRole("switch", { name: "이메일 광고성 정보 수신" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
   });

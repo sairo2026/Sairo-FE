@@ -10,22 +10,15 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
-import { ScheduleTag } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { CoordinationStatusBadge } from "./coordination-status-badge";
+import { CoordinationStatusTiles } from "./coordination-status-tiles";
 import { useCoordinationList } from "../hooks/visit-queries";
-import {
-  COORDINATION_STATUS_GROUP,
-  COORDINATION_STATUSES,
-  NEXT_ACTION_HASH,
-  isCoordinationStatus,
-  statusLabel,
-  statusTone,
-} from "../model/labels";
+import { NEXT_ACTION_HASH, isCoordinationStatus, statusLabel } from "../model/labels";
 import { describeVisitError } from "../model/messages";
 
 export function CoordinationListScreen({ initialStatus }: { initialStatus?: string }) {
@@ -77,33 +70,17 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
             조율 만들기
           </CreateLink>
           <SecondaryLink href="/granted-properties">허용받은 매물</SecondaryLink>
-          <SecondaryLink href="/coordinations/trust">신뢰 요약·받은 평가</SecondaryLink>
+          <SecondaryLink href="/coordinations/trust">받은 평가와 이의 내역</SecondaryLink>
           {role === "OWNER" ? (
             <SecondaryLink href="/coordinations/supervision">보조원 고지 감독</SecondaryLink>
           ) : null}
         </div>
       )}
-      <ul aria-label="상태별 건수" className="flex flex-wrap gap-3">
-        {COORDINATION_STATUSES.map((key) => (
-          <li key={key}>
-            <button
-              type="button"
-              aria-pressed={status === key}
-              onClick={() => select(key)}
-              className="block rounded-control"
-            >
-              <ScheduleTag
-                tone={statusTone(key)}
-                statusGroup={COORDINATION_STATUS_GROUP[key]}
-                label={statusLabel(key)}
-                count={counts ? counts[key] : 0}
-                isInteractive
-                className={status === key ? "ring-2 ring-primary" : undefined}
-              />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <CoordinationStatusTiles
+        countFor={(key) => counts?.[key] ?? 0}
+        selected={status}
+        onSelect={select}
+      />
       <DataTable
         caption="방문 조율 목록"
         rows={rows}

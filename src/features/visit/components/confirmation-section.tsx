@@ -9,6 +9,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { cn } from "@/shared/lib/cn";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createConfirmationDelivery } from "../api/follow.api";
 import {
@@ -28,7 +29,15 @@ const UNAVAILABLE_NOTICE: Record<string, string> = {
 };
 const UNAVAILABLE_FALLBACK = "아직 안내문이 만들어지지 않았습니다.";
 
-function MessageBox({ title, text }: { title: string; text: string }) {
+function MessageBox({
+  title,
+  recipient,
+  text,
+}: {
+  title: string;
+  recipient?: string;
+  text: string;
+}) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
     try {
@@ -41,7 +50,10 @@ function MessageBox({ title, text }: { title: string; text: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-control border border-line p-4">
       <h3 className="text-body font-semibold text-ink">{title}</h3>
-      <pre className="whitespace-pre-wrap break-keep font-sans text-caption text-ink-2">{text}</pre>
+      {recipient ? <p className="text-caption text-ink-2">{recipient}</p> : null}
+      <pre className="whitespace-pre-wrap break-words rounded-control bg-surface p-3 font-sans text-caption text-ink-2">
+        {text}
+      </pre>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => void copy()}>
           안내문 복사
@@ -163,7 +175,7 @@ const CONFIRMATION_STATUSES = new Set<Detail["status"]>([
 ]);
 
 export function ConfirmationSection({ detail }: { detail: Detail }) {
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const enabled =
     detail.confirmedScheduleVersion !== null && CONFIRMATION_STATUSES.has(detail.status);
   const messages = useConfirmationMessages(detail.coordinationId, enabled);
@@ -173,6 +185,7 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === candidateId)
       ?.propertyName ?? "";
   const crossCandidates = detail.candidateProperties.filter((entry) => entry.crossOffice);
+  const isConfirmed = detail.status === "CONFIRMED" && role !== "DEPUTY";
   return (
     <section className="flex flex-col gap-3" aria-labelledby="confirm-title" id="confirmation">
       <h2 id="confirm-title" className="text-h3 font-semibold text-ink">
@@ -193,14 +206,21 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
         </FormNotice>
       ) : (
         <div className="flex flex-col gap-3">
-          <MessageBox title="고객 안내문" text={messages.data.customerMessage} />
-          {messages.data.approverMessages.map((entry) => (
+          <div className={cn("grid min-w-0 grid-cols-1 gap-3", isConfirmed && "sm:grid-cols-2")}>
             <MessageBox
-              key={entry.approvalId}
-              title={`승인자 안내문 · ${nameOf(entry.candidatePropertyId)} · ${entry.approverName}`}
-              text={entry.message}
+              title="고객 안내문"
+              recipient={isConfirmed ? detail.customerName : undefined}
+              text={messages.data.customerMessage}
             />
-          ))}
+            {messages.data.approverMessages.map((entry) => (
+              <MessageBox
+                key={entry.approvalId}
+                title="승인자 안내문"
+                recipient={`${entry.approverName} · ${nameOf(entry.candidatePropertyId)}`}
+                text={entry.message}
+              />
+            ))}
+          </div>
           {crossCandidates.length > 0 ? (
             <FormNotice>
               허용받은 매물({crossCandidates.map((entry) => entry.propertyName).join(", ")})은

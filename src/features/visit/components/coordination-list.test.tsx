@@ -44,7 +44,9 @@ describe("방문 조율 목록", () => {
     expect(screen.getByText("2개")).not.toBeNull();
     const card = screen.getByRole("button", { name: /^조율 가능/ });
     expect(within(card).getByText("1건")).not.toBeNull();
-    expect(screen.getAllByRole("listitem").length).toBeGreaterThanOrEqual(9);
+    const completed = screen.getByRole("list", { name: "조율 끝" });
+    expect(within(completed).getByRole("button", { name: /^방문 예정/ })).not.toBeNull();
+    expect(within(completed).getAllByRole("button")).toHaveLength(4);
   });
 
   it("상태 카드를 누르면 해당 상태만 보이고 다시 누르면 해제된다", async () => {

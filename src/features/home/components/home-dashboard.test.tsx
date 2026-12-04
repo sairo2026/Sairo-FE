@@ -199,12 +199,14 @@ describe("홈 대시보드", () => {
     const status = await screen.findByRole("region", { name: "방문 조율 현황" });
     const links = within(status).getAllByRole("link");
     expect(links).toHaveLength(COORDINATION_STATUSES.length);
-    COORDINATION_STATUSES.forEach((value, index) => {
-      expect(links[index]?.getAttribute("href")).toBe(`/coordinations?status=${value}`);
-      expect(links[index]?.textContent).toContain(statusLabel(value));
-      const tile = links[index]?.querySelector("[data-tone]");
-      expect(tile?.className).toContain("clickable-tile");
+    COORDINATION_STATUSES.forEach((value) => {
+      const link = links.find(
+        (item) => item.getAttribute("href") === `/coordinations?status=${value}`,
+      );
+      expect(link?.textContent).toContain(value === "CONFIRMED" ? "방문 예정" : statusLabel(value));
     });
+    expect(within(status).getByRole("list", { name: "조율 중" }).children).toHaveLength(5);
+    expect(within(status).getByRole("list", { name: "조율 끝" }).children).toHaveLength(4);
   });
 
   it("신청 현황 카드는 신청 상태가 조율 상태와 달라 필터 없는 조율 목록으로 이어진다", async () => {

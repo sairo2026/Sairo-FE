@@ -132,7 +132,7 @@ function ActivityPanel({ customer }: { customer: CustomerDetail }) {
                 key={visit.coordinationId}
                 className="flex flex-wrap items-center gap-2 text-body text-ink"
               >
-                <CoordinationStatusBadge status={visit.status} compact />
+                <CoordinationStatusBadge status={visit.status} />
                 <Link
                   href={`/coordinations/${visit.coordinationId}`}
                   className="font-semibold text-primary hover:underline"
