@@ -813,7 +813,9 @@ function seedLeads(): MockLead[] {
       closedAt: iso(-2 * DAY),
       history: [
         event("RECEIVED", null, "RECEIVED", { actorType: "CUSTOMER", actorOperatorName: null }),
-        event("CLOSED", "CONSULTING", "CLOSED", { reason: "NO_RESPONSE" }),
+        event("CLOSED", "CONSULTING", "CLOSED", {
+          reason: "NO_RESPONSE: 14일간 회신 없음",
+        }),
       ],
     },
     {
@@ -1143,7 +1145,8 @@ const leadHandlers: RequestHandler[] = [
     lead.closedNote = note === "" ? null : note;
     lead.closedFromStatus = from;
     lead.closedAt = new Date().toISOString();
-    touch(lead, "CLOSED", event("CLOSED", from, "CLOSED", { reason }));
+    const historyReason = note === "" ? reason : `${reason}: ${note}`;
+    touch(lead, "CLOSED", event("CLOSED", from, "CLOSED", { reason: historyReason }));
     return HttpResponse.json({
       leadId: lead.leadId,
       status: lead.status,
