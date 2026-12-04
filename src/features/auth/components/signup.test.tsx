@@ -614,7 +614,9 @@ describe("카카오 가입 보완 입력", () => {
     );
     expect(screen.queryByText(/마케팅 정보 수신 동의/)).toBeNull();
     expect(
-      screen.getByText("이메일을 연결하면 내 정보에서 공지·혜택 안내 수신을 선택할 수 있습니다."),
+      screen.getByText(
+        "이메일을 연결하면 내 정보에서 이메일 광고성 정보 수신을 선택할 수 있습니다.",
+      ),
     ).not.toBeNull();
     expect(screen.getByLabelText(/^휴대폰 번호/)).not.toBeNull();
   });

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TermsReconsentResponse } from "@/lib/api/contracts/auth.schema";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -16,7 +16,7 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { findLegalDocumentByTermsCode } from "@/shared/legal/registry";
 import { fetchTermsReconsent, logout, recordTermsAgreement } from "../api/auth-context.api";
 import { authContextQueryKey } from "../hooks/use-auth-context";
-import { RECONSENT_COPY } from "../model/legal-copy";
+import { RECONSENT_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
 import { AUTH_ROUTES } from "../model/routes";
 import { MARKETING_TERMS_CODE } from "./terms-agreement-section";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
@@ -48,6 +48,7 @@ export function ReconsentNotice() {
   const queryClient = useQueryClient();
   const [isDeclined, setIsDeclined] = useState(false);
   const [optionalSelected, setOptionalSelected] = useState<Record<string, boolean>>({});
+  const submitInFlight = useRef(false);
   const query = useQuery({ queryKey: reconsentQueryKey, queryFn: fetchTermsReconsent });
   const logoutMutation = useMutation({
     mutationFn: logout,
@@ -67,6 +68,9 @@ export function ReconsentNotice() {
       if (error instanceof ApiError && error.code === "TERMS_VERSION_CHANGED") {
         void query.refetch();
       }
+    },
+    onSettled: () => {
+      submitInFlight.current = false;
     },
   });
 
@@ -129,8 +133,10 @@ export function ReconsentNotice() {
                       }))
                     }
                   />
-                  {findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.termsCode}에
-                  동의합니다(선택).
+                  {item.termsCode === MARKETING_TERMS_CODE
+                    ? SIGNUP_TERMS_COPY.marketingLabel
+                    : `${findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.termsCode}에 동의합니다.`}{" "}
+                  (선택)
                 </label>
               ) : null}
               {item.changeSummary ? (
@@ -179,7 +185,11 @@ export function ReconsentNotice() {
         <div className="mt-6 flex flex-wrap gap-2">
           <Button
             isLoading={agreeMutation.isPending}
-            onClick={() => agreeMutation.mutate({ items, optionalSelected })}
+            onClick={() => {
+              if (submitInFlight.current) return;
+              submitInFlight.current = true;
+              agreeMutation.mutate({ items, optionalSelected });
+            }}
           >
             필수 약관에 동의하고 계속
           </Button>

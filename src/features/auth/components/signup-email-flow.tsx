@@ -39,7 +39,11 @@ import {
   visibleTerms,
 } from "./terms-agreement-section";
 import type { TermsSelection } from "./terms-agreement-section";
-import { PHONE_VERIFICATION_NOTICE, SIGNUP_TERMS_COPY } from "../model/legal-copy";
+import {
+  EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE,
+  PHONE_VERIFICATION_NOTICE,
+  SIGNUP_TERMS_COPY,
+} from "../model/legal-copy";
 import { TermsVersionChangedDialog } from "./terms-version-changed-dialog";
 import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
@@ -399,6 +403,7 @@ export function SignupEmailFlow({ token }: { token?: string }) {
             </div>
             <PhoneVerificationField
               verificationRequired={phoneRequired}
+              unverifiedNotice={EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE}
               purpose="SIGNUP"
               phone={phone}
               onPhoneChange={setPhone}

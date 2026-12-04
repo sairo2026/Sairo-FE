@@ -14,7 +14,8 @@ export const SIGNUP_TERMS_COPY = {
   requiredOnlyNotice: "필수 항목에 동의하지 않으면 계정을 만들 수 없습니다.",
   requiredError: "이용약관에 동의해야 가입할 수 있습니다.",
   versionMismatchError: "약관 버전이 갱신되었습니다. 새로고침 후에도 계속되면 문의해 주세요.",
-  noEmailMarketingNotice: "이메일을 연결하면 내 정보에서 공지·혜택 안내 수신을 선택할 수 있습니다.",
+  noEmailMarketingNotice:
+    "이메일을 연결하면 내 정보에서 이메일 광고성 정보 수신을 선택할 수 있습니다.",
   changedBadge: "바뀜",
   versionCaption: (version: string) => `시행 버전 ${version}`,
 } as const;
@@ -27,7 +28,9 @@ export const PRIVACY_NOTICE_COPY = {
 export const PHONE_VERIFICATION_NOTICE =
   "입력한 휴대폰 번호는 계정 소유 확인과 계정 복구에만 사용합니다. 인증번호는 문자로 보내며 5분 안에 입력해 주세요.";
 
-export const PHONE_UNVERIFIED_NOTICE =
+export const PHONE_UNVERIFIED_NOTICE = "휴대폰 번호는 문자 인증 없이 저장됩니다.";
+
+export const EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE =
   "이메일로 본인을 확인하며 휴대폰 번호는 인증 없이 저장됩니다.";
 
 export const KAKAO_LINK_NOTICE =
