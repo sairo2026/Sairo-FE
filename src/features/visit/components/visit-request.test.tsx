@@ -121,6 +121,27 @@ describe("방문 신청", () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
   });
 
+  it("제출 성공 후 목록을 불러오지 못해도 제출 결과를 보여준다", async () => {
+    prepare();
+    server.use(
+      http.get("/api/visit-coordinations/801/visit-requests", () => {
+        const { requests } = getMockVisitRequestState();
+        return requests.length === 0 ? HttpResponse.json({ items: [] }) : mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    await openForm(user);
+    await pickSlot(user);
+    await user.click(screen.getByRole("button", { name: "방문 신청 제출" }));
+
+    await screen.findByText(/신청 목록을 불러오지 못했습니다/);
+    expect(screen.getByText(/방문 신청을 제출했습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "신청 진행 중" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+  });
+
   it("구간을 고르면 구간 전체가 아니라 일정 구성의 방문 소요시간만큼만 채운다", async () => {
     prepare({ visitDurationMinutes: 30 });
     const user = userEvent.setup();

@@ -144,7 +144,8 @@ function CandidateRequests({
   const refresh = useRefreshAll();
   const { role, isReadOnly } = useOfficeAccess();
   const [isOpen, setIsOpen] = useState(false);
-  const [submittedRequestId, setSubmittedRequestId] = useState<number>();
+  const [submittedRequest, setSubmittedRequest] =
+    useState<Pick<RequestListItem, "requestId" | "status">>();
   const mutation = useMutation({
     mutationFn: (body: RequestBody) =>
       createVisitRequest(detail.coordinationId, {
@@ -153,14 +154,15 @@ function CandidateRequests({
       }),
     onSuccess: async (submitted) => {
       setIsOpen(false);
-      setSubmittedRequestId(submitted.requestId);
+      setSubmittedRequest({ requestId: submitted.requestId, status: submitted.status });
       await refresh();
     },
   });
   const own = requests.filter((item) => item.candidatePropertyId === candidate.candidatePropertyId);
-  const submittedRequestIsPending = own.some(
-    (item) => item.requestId === submittedRequestId && item.status === "PENDING",
-  );
+  const submittedRequestStatus =
+    own.find((item) => item.requestId === submittedRequest?.requestId)?.status ??
+    submittedRequest?.status;
+  const submittedRequestIsPending = submittedRequestStatus === "PENDING";
   const state = candidate.grantState;
   let blocked: string | undefined;
   const hasScheduledItem = (detail.scheduleItems ?? []).some(
@@ -176,7 +178,8 @@ function CandidateRequests({
   } else if (!SUBMITTABLE.includes(detail.status)) {
     blocked = "지금 조율 상태에서는 새 신청을 낼 수 없습니다.";
   }
-  const hasActive = own.some((item) => ACTIVE_REQUEST_STATUSES.includes(item.status));
+  const hasActive =
+    submittedRequestIsPending || own.some((item) => ACTIVE_REQUEST_STATUSES.includes(item.status));
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3">
       <span className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink">
@@ -249,7 +252,7 @@ function CandidateRequests({
           disabled={isReadOnly || hasActive}
           onClick={() => {
             mutation.reset();
-            setSubmittedRequestId(undefined);
+            setSubmittedRequest(undefined);
             setIsOpen(true);
           }}
         >
