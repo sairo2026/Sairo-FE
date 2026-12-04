@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
@@ -75,6 +76,14 @@ export function ApproverLinkPrivacyNotice(props: LinkNoticeInput & { isPreRegist
 export function CustomerLinkPrivacyNotice(props: LinkNoticeInput) {
   const context = useLinkNoticeContext(props);
   return <NoticeList lines={customerNoticeLines(context)} label="개인정보 수집 안내" />;
+}
+
+export function PublicPrivacyContactLink() {
+  return (
+    <Link href="/legal/privacy" className="font-semibold text-primary underline clickable-link">
+      개인정보 관련 문의 안내
+    </Link>
+  );
 }
 
 export function LinkCommonNotices({

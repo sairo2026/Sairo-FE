@@ -29,7 +29,11 @@ import { ConditionEditor } from "./condition-editor";
 import { portalApprovalBase } from "../api/review.api";
 import { ApproverPreferredPanel } from "./approver-preferred";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
-import { ApproverLinkPrivacyNotice, LinkCommonNotices } from "./link-legal-notices";
+import {
+  ApproverLinkPrivacyNotice,
+  LinkCommonNotices,
+  PublicPrivacyContactLink,
+} from "./link-legal-notices";
 
 function LinkProblem({ error }: { error: unknown }) {
   const expired = isApiCode(error, "PUBLIC_LINK_EXPIRED");
@@ -42,6 +46,7 @@ function LinkProblem({ error }: { error: unknown }) {
           ? "링크가 만료되었습니다. 방문을 조율하는 사무소에 새 링크를 요청해 주세요."
           : "링크가 잘못되었거나 만료되었습니다. 받은 링크를 다시 확인해 주세요."
       }
+      actions={<PublicPrivacyContactLink />}
     />
   );
 }

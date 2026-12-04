@@ -40,11 +40,21 @@ export function CoordinationNextSteps({
     canLoadDelivery && message?.available && message.scheduleVersion === version
       ? [
           ...(message.customerMessage
-            ? [{ key: "customer", label: "고객에게 확정 안내 전달", record: customerDelivered }]
+            ? [
+                {
+                  key: "customer",
+                  label: "고객에게 확정 안내 전달",
+                  propertyName: undefined,
+                  record: customerDelivered,
+                },
+              ]
             : []),
           ...message.approverMessages.map((approver) => ({
             key: `approver-${approver.approvalId}`,
             label: `승인자(${approver.approverName})에게 확정 안내 전달`,
+            propertyName: detail.candidateProperties.find(
+              (candidate) => candidate.candidatePropertyId === approver.candidatePropertyId,
+            )?.propertyName,
             record: current?.find(
               (record) =>
                 record.recipientType === "APPROVER" &&
@@ -81,7 +91,7 @@ export function CoordinationNextSteps({
         </a>
       ) : null}
       <ol className="flex flex-col gap-2">
-        {entries.map(({ key, label, record }, index) => (
+        {entries.map(({ key, label, propertyName, record }, index) => (
           <li key={key}>
             <a
               href="#confirmation"
@@ -94,7 +104,12 @@ export function CoordinationNextSteps({
                 >
                   {index + 1}
                 </span>
-                {label}
+                <span>
+                  {label}
+                  {propertyName ? (
+                    <span className="block font-normal text-ink-2">{propertyName}</span>
+                  ) : null}
+                </span>
               </span>
               <Badge tone={record?.delivered ? "green" : "gray"}>
                 {deliveries.isError

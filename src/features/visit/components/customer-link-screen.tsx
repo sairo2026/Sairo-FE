@@ -45,7 +45,11 @@ import {
 import { LINK_COMMON_COPY, linkExpiredNotice } from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
-import { CustomerLinkPrivacyNotice, LinkCommonNotices } from "./link-legal-notices";
+import {
+  CustomerLinkPrivacyNotice,
+  LinkCommonNotices,
+  PublicPrivacyContactLink,
+} from "./link-legal-notices";
 import { kstParts, todayKst } from "../model/time";
 import {
   blocksToDrafts,
@@ -77,6 +81,7 @@ function LinkProblem() {
       kind="not-found"
       title="링크를 열 수 없습니다"
       description={`${linkExpiredNotice(EMPTY_NOTICE_CONTEXT)} 입력하신 내용은 정해진 보관 기간이 지나면 삭제됩니다.`}
+      actions={<PublicPrivacyContactLink />}
     />
   );
 }

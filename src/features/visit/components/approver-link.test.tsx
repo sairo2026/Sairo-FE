@@ -98,6 +98,9 @@ describe("승인자 링크 화면 조건 등록", () => {
   it("만료된 링크는 사무소에 새 링크를 요청하라고 안내한다", async () => {
     renderLink(MOCK_EXPIRED_TOKEN);
     expect(await screen.findByText(/링크가 만료되었습니다/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "개인정보 관련 문의 안내" }).getAttribute("href")).toBe(
+      "/legal/privacy",
+    );
   });
 
   it("요청이 많으면 잠시 뒤 다시 시도하라고 안내한다", async () => {
