@@ -34,6 +34,9 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
+// 무료 종료 시각은 실제 현재 시각과 비교하므로 날짜를 고정하지 않고 오늘 기준으로 만든다.
+const inDays = (days: number) => new Date(new Date().getTime() + days * 86_400_000).toISOString();
+
 describe("알림 패널", () => {
   it("대표의 카드 미등록 안내를 홈 본문 대신 알림 패널에 보여준다", async () => {
     renderOffice(<NotificationPanel onClose={vi.fn()} onNavigate={vi.fn()} />, { role: "OWNER" });
@@ -52,7 +55,7 @@ describe("알림 패널", () => {
       memberLimit: 3,
       monthlyAmountWon: 59000,
       startsAt: "2026-12-14T10:00:00+09:00",
-      endsAt: "2027-03-14T10:00:00+09:00",
+      endsAt: inDays(90),
       status: "ACTIVE",
     };
 
@@ -87,7 +90,7 @@ describe("알림 패널", () => {
             campaignName: "출시 프로모션",
             campaignCode: "LAUNCH",
             startsAt: "2026-12-14T10:00:00+09:00",
-            freeEndsAt: "2027-03-14T10:00:00+09:00",
+            freeEndsAt: inDays(90),
             nextFreeRenewalAt: null,
             conversionStatus: "NONE",
             potentialPaidAmount: null,
@@ -99,11 +102,8 @@ describe("알림 패널", () => {
     });
 
     it.each([
-      [
-        "전환 대기로 끝난 이용권",
-        { status: "CONVERSION_PENDING", endsAt: "2027-03-14T10:00:00+09:00" },
-      ],
-      ["취소된 이용권", { status: "REVOKED", endsAt: "2027-03-14T10:00:00+09:00" }],
+      ["전환 대기로 끝난 이용권", { status: "CONVERSION_PENDING", endsAt: inDays(90) }],
+      ["취소된 이용권", { status: "REVOKED", endsAt: inDays(90) }],
       ["종료 시각이 지난 이용권", { status: "ACTIVE", endsAt: "2026-12-01T10:00:00+09:00" }],
     ])("%s은 무료 이용으로 보지 않고 카드 등록을 안내한다", async (_name, ended) => {
       server.use(
@@ -126,14 +126,14 @@ describe("알림 패널", () => {
       expect(await within(panel).findByRole("link", { name: "카드 등록 안내" })).not.toBeNull();
     });
 
-    it("무료 프로모션이 전환 대기나 확인 필요로 끝났으면 카드 등록을 안내한다", async () => {
+    it("무료 프로모션이 전환 대기로 끝났으면 카드 등록을 안내한다", async () => {
       server.use(
         http.get("/api/billing/promotion-periods/current", () =>
           HttpResponse.json({
             campaignName: "출시 프로모션",
             campaignCode: "LAUNCH",
             startsAt: "2026-12-14T10:00:00+09:00",
-            freeEndsAt: "2027-03-14T10:00:00+09:00",
+            freeEndsAt: inDays(90),
             nextFreeRenewalAt: null,
             conversionStatus: "CONVERSION_PENDING",
             potentialPaidAmount: 59000,
@@ -145,6 +145,35 @@ describe("알림 패널", () => {
       });
       const panel = await screen.findByRole("dialog", { name: "알림" });
       expect(await within(panel).findByRole("link", { name: "카드 등록 안내" })).not.toBeNull();
+    });
+
+    it("서버 대사를 기다리는 확인 필요 상태는 무료 기간이 계속되므로 카드 등록을 안내하지 않는다", async () => {
+      server.use(
+        http.get("/api/billing/promotion-periods/current", () =>
+          HttpResponse.json({
+            campaignName: "출시 프로모션",
+            campaignCode: "LAUNCH",
+            startsAt: "2026-12-14T10:00:00+09:00",
+            freeEndsAt: inDays(90),
+            nextFreeRenewalAt: null,
+            conversionStatus: "RECONCILIATION_REQUIRED",
+            potentialPaidAmount: null,
+          }),
+        ),
+        http.get("/api/subscriptions/launch-promotion", () =>
+          HttpResponse.json({
+            eligibility: null,
+            currentTrialEndsAt: null,
+            application: {
+              enabled: true,
+              canApply: false,
+              issuedTrial: { ...issuedTrial, status: "RECONCILIATION_REQUIRED" },
+            },
+          }),
+        ),
+      );
+      const panel = await openedPanel();
+      expect(within(panel).queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
     });
 
     it("무료 이용 여부를 확인하지 못하면 이전처럼 카드 등록을 안내한다", async () => {
