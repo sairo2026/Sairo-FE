@@ -92,6 +92,10 @@ export const PLAN_LABEL: Record<string, string> = {
   SOLO: "1인",
   TEAM: "다인",
   ENTERPRISE: "기업",
+  PERSONAL: "개인",
+  PRO: "프로",
+  BUSINESS: "비즈니스",
+  BUSINESS_MAX: "비즈니스 맥스",
 };
 
 export function labelOf<T extends Record<string, unknown>>(map: T, key: string | null | undefined) {

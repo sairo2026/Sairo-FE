@@ -13,6 +13,10 @@ import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import {
+  LAUNCH_NOTICE,
+  useLaunchAvailability,
+} from "@/shared/components/feedback/launch-availability";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -155,6 +159,9 @@ function CustomerPortalPanel({
     enabled: Boolean(onReuse) && existing.data?.verified === true,
     retry: false,
   });
+  const availability = useLaunchAvailability();
+  const emailAllowed =
+    availability.data?.customerEmailVerification === true && !availability.isError;
   const send = useMutation({ mutationFn: () => sendCustomerPortalCode(token) });
   const loadTimes = useMutation({
     mutationFn: () => previewCustomerPortalTimes(token),
@@ -196,9 +203,15 @@ function CustomerPortalPanel({
     <div className="rounded-control border border-line bg-surface px-3.5 py-3">
       <h3 className="text-body font-semibold text-ink">내 방문 요청 확인</h3>
       <p className="mt-1 text-caption text-ink-2">
-        {onReuse
-          ? "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 유효한 시간을 확인할 수 있습니다. 이번 요청의 시간은 확인하고 고친 뒤 제출해 주세요."
-          : "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 확정 일정을 확인할 수 있습니다."}
+        {!items && !emailAllowed
+          ? availability.isError
+            ? "이메일 인증을 사용할 수 있는지 확인하지 못했습니다. 방문 가능 시간은 계속 제출할 수 있습니다."
+            : availability.isPending
+              ? "이메일 인증을 사용할 수 있는지 확인하고 있습니다."
+              : LAUNCH_NOTICE.customerEmailVerification
+          : onReuse
+            ? "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 유효한 시간을 확인할 수 있습니다. 이번 요청의 시간은 확인하고 고친 뒤 제출해 주세요."
+            : "본인 확인을 위해 이 사무소에 등록된 이메일로 인증번호를 보냅니다. 인증하면 같은 사무소의 방문 요청과 확정 일정을 확인할 수 있습니다."}
       </p>
       {items ? (
         <div className="mt-3 flex flex-col items-start gap-3">
@@ -263,7 +276,7 @@ function CustomerPortalPanel({
             이 기기에서 방문 요청 보기 종료
           </Button>
         </div>
-      ) : (
+      ) : emailAllowed ? (
         <div className="mt-3 flex flex-col gap-2">
           <Button
             size="sm"
@@ -301,14 +314,16 @@ function CustomerPortalPanel({
           ) : null}
           {send.isError ? (
             <FormAlert>
-              인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.
+              {send.error instanceof ApiError && send.error.code === "FEATURE_NOT_OPEN"
+                ? LAUNCH_NOTICE.customerEmailVerification
+                : "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요."}
             </FormAlert>
           ) : null}
           {verify.isError ? (
             <FormAlert>인증번호를 확인하지 못했습니다. 번호와 유효시간을 확인해 주세요.</FormAlert>
           ) : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { OFFICE_NAV_ITEMS, SideNavItem } from "@/shared/components/ui/side-nav-item";
 import { WindowScrollHint } from "@/shared/components/ui/scroll-more-hint";
@@ -127,14 +128,14 @@ export function OfficeLayout({
           </header>
           <main
             className={cn(
-              "px-5 pt-10 pb-28 sm:px-8",
-              tone === "board" ? "lg:pt-7 lg:pr-8 lg:pl-7" : "lg:pt-8 lg:pr-8 lg:pl-9",
+              "mx-auto w-full max-w-[1220px] px-5 pt-8 pb-16 sm:px-8 xl:px-11",
+              activeKey === "home" && "2xl:max-w-[1460px]",
             )}
           >
-            {children}
+            <OfficeFieldScope>{children}</OfficeFieldScope>
           </main>
         </div>
-        <WindowScrollHint tone="white" className="lg:left-[220px]" />
+        <WindowScrollHint tone="plain" className="lg:left-[220px]" />
       </div>
     </ToastProvider>
   );

@@ -225,7 +225,7 @@ describe("알림함", () => {
     renderOffice(<NotificationListScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("tab", { name: "방문 신청 알림" }));
     const panel = await screen.findByRole("tabpanel");
-    expect(await within(panel).findByText("시간 마감")).not.toBeNull();
+    expect(await within(panel).findByText("마감된 신청")).not.toBeNull();
     await user.click(within(panel).getByRole("button", { name: SINGLE_READ_BUTTON }));
     await waitFor(() => expect(read).toBe(true));
   });
@@ -252,7 +252,7 @@ describe("알림함", () => {
     const panel = await screen.findByRole("tabpanel");
     const toneOf = async (label: string) =>
       (await within(panel).findByText(label)).closest("[data-tone]")?.getAttribute("data-tone");
-    const tones = [await toneOf("재검증 실패"), await toneOf("선택됨"), await toneOf("확정")];
+    const tones = [await toneOf("조건 확인 실패"), await toneOf("선택됨"), await toneOf("확정")];
     expect(tones).toEqual(["red", "teal", "green"]);
   });
 

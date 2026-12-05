@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
@@ -73,10 +74,12 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
 
 function Body({ batch }: { batch: ImportBatchDetail }) {
   const { isReadOnly } = useOfficeAccess();
+  const intake = useCustomerIntake();
   const list = useImportBatches();
   const linked = list.data?.items.find((item) => item.batchId === batch.batchId);
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
+  const isInputLocked = isLocked || !intake.allowed;
   const status = BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
@@ -94,6 +97,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         }
       />
       <DataMigrationUploadNotice />
+      {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (
         <FormNotice>{IMPORT_COPY.managedBySupport}</FormNotice>
       ) : null}
@@ -104,7 +108,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       ) : null}
       {isEditable ? (
         <Card title="이전할 시트">
-          <SheetSelector batch={batch} isLocked={isLocked} />
+          <SheetSelector batch={batch} isLocked={isInputLocked} />
           <p className="text-caption text-ink-2">
             {batch.rowCount !== null && batch.rowCount !== undefined
               ? `${batch.rowCount}행을 이전 대상으로 읽었습니다.`
@@ -113,10 +117,12 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         </Card>
       ) : null}
       {isEditable ? (
-        <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isLocked} />
+        <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
       ) : null}
-      {hasMapping ? <PreviewPanel batchId={batch.batchId} isLocked={isLocked} /> : null}
-      {!isEditable ? <ResultPanel batch={batch} isLocked={isLocked} /> : null}
+      {hasMapping ? <PreviewPanel batchId={batch.batchId} isLocked={isInputLocked} /> : null}
+      {!isEditable ? (
+        <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
+      ) : null}
     </div>
   );
 }

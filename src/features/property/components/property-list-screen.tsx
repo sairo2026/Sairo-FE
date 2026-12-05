@@ -291,7 +291,10 @@ export function PropertyListScreen() {
       header: "상태",
       widthClass: "w-[120px]",
       render: (row: Row) => (
-        <Badge tone={toneOf(STAGE_TONE, row.registrationStage)}>
+        <Badge
+          tone={toneOf(STAGE_TONE, row.registrationStage)}
+          statusGroup={row.registrationStage === "ACTIVE" ? "success" : "neutral"}
+        >
           {labelOf(STAGE_LABEL, row.registrationStage)}
         </Badge>
       ),

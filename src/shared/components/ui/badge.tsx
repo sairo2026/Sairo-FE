@@ -84,11 +84,11 @@ const STATUS_LABELS: Record<SemanticStatus, readonly string[]> = {
     "미납 유예",
     "일부 지급",
   ],
-  danger: ["재검증 실패", "반려", "미납 제한", "인증 중단", "무효", "승인 무효", "거절"],
+  danger: ["조건 확인 실패", "반려", "미납 제한", "인증 중단", "무효", "승인 무효", "거절"],
   neutral: [
     "미방문 종료",
     "취소",
-    "시간 마감",
+    "마감된 신청",
     "기간 만료",
     "신청 철회",
     "확정 취소",
@@ -119,10 +119,11 @@ export type BadgeProps = {
   className?: string;
   /** null keeps a deliberately muted badge, such as a read notification, neutral. */
   statusGroup?: SemanticStatus | null;
+  size?: "default" | "large";
 };
 
 /** 상태 표시 배지. 색만으로 뜻을 전하지 않도록 항상 글자를 함께 쓴다. */
-export function Badge({ tone, children, className, statusGroup }: BadgeProps) {
+export function Badge({ tone, children, className, statusGroup, size = "default" }: BadgeProps) {
   const status =
     statusGroup === null
       ? null
@@ -132,7 +133,12 @@ export function Badge({ tone, children, className, statusGroup }: BadgeProps) {
       data-tone={tone}
       data-status-group={status ?? undefined}
       className={cn(
-        "inline-flex h-9 min-w-[100px] items-center justify-center whitespace-nowrap rounded-control px-5 text-caption font-semibold",
+        "inline-flex items-center justify-center whitespace-nowrap rounded-control font-semibold",
+        size === "large"
+          ? "h-9 px-3 text-body"
+          : status
+            ? "h-7 px-2.5 text-caption"
+            : "h-9 min-w-[100px] px-5 text-caption",
         status ? semanticStatusClass[status] : toneClass[tone],
         className,
       )}

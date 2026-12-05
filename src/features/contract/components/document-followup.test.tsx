@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -14,6 +14,7 @@ import {
   getMockContractExtraState,
   resetMockContractExtraState,
 } from "@/mocks/handlers/contract-extra";
+import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { validateDocumentFile } from "../model/document";
@@ -65,7 +66,9 @@ function pdf(name = "계약서.pdf", size = 10) {
 }
 
 async function openUpload(user: User) {
-  await user.click(await screen.findByRole("button", { name: "+ 서류 올리기" }));
+  const upload = await screen.findByRole("button", { name: "+ 서류 올리기" });
+  await waitFor(() => expect(upload.hasAttribute("disabled")).toBe(false));
+  await user.click(upload);
   return screen.findByRole("dialog");
 }
 
@@ -202,7 +205,9 @@ describe("서류 첨부", () => {
     });
     const user = userEvent.setup();
     renderOffice(<DocumentScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "거래계약서 정정본 올리기" }));
+    const revision = await screen.findByRole("button", { name: "거래계약서 정정본 올리기" });
+    await waitFor(() => expect(revision.hasAttribute("disabled")).toBe(false));
+    await user.click(revision);
     const dialog = await screen.findByRole("dialog");
     await user.upload(within(dialog).getByLabelText(/^파일/), pdf("정정본.pdf"));
     fireEvent.change(within(dialog).getByLabelText("작성일"), { target: { value: "2026-10-10" } });
@@ -212,6 +217,30 @@ describe("서류 첨부", () => {
     expect(await screen.findByText("문서 버전 2")).not.toBeNull();
     expect(screen.getByText("문서 버전 1")).not.toBeNull();
     expect(screen.getAllByText("최신")).toHaveLength(1);
+  });
+
+  it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ ...launchAvailabilityFixture, customerIntake: false }),
+      ),
+    );
+    setMockContractState({
+      contracts: [buildMockContract({ contractId: 9101, documents: [document()] })],
+    });
+    const user = userEvent.setup();
+    renderOffice(<DocumentScreen contractId={9101} />, { role: "OWNER" });
+    await screen.findByText(/현재 고객·계약 자료를 등록하거나 수정할 수 없고/);
+    expect(screen.getByRole("button", { name: "+ 서류 올리기" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(
+      screen.getByRole("button", { name: "거래계약서 정정본 올리기" }).hasAttribute("disabled"),
+    ).toBe(true);
+    await user.click(screen.getByRole("button", { name: "거래계약서 버전 1 다운로드 링크 받기" }));
+    expect((await screen.findByRole("link", { name: "파일 열기" })).getAttribute("href")).toContain(
+      "/documents/1",
+    );
   });
 
   it("다운로드 링크를 받으면 만료 시각과 함께 보여준다", async () => {

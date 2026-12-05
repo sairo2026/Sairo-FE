@@ -51,19 +51,31 @@ function PhotoPicker({
   onPick: (files: File[]) => void;
 }) {
   const noticeId = useId();
+  const disabled = Boolean(isBusy) || count >= PHOTO_MAX_COUNT;
 
   return (
-    <div className="flex w-[276px] max-w-full shrink-0 flex-col gap-2">
+    <div className="flex w-full min-w-0 flex-col gap-2">
       <p id={noticeId} className="text-caption text-ink-2">
         {PROPERTY_ENTRY_COPY.photoNoticeSummary}
       </p>
-      <label className="relative flex h-[207px] w-[276px] max-w-full cursor-pointer items-center justify-center rounded-[6.5px] bg-primary-soft text-body font-medium text-primary hover:bg-primary-line has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary">
-        클릭해서 사진 업로드
+      <label
+        className="relative flex min-h-28 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-control bg-surface p-4 text-center font-semibold text-primary hover:bg-primary-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-disabled:cursor-not-allowed has-disabled:text-ink-3"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (!disabled && event.dataTransfer.files.length > 0)
+            onPick(Array.from(event.dataTransfer.files));
+        }}
+      >
+        클릭하거나 끌어다 놓아 올리기
+        <span className="text-caption font-normal text-ink-2">
+          {count} / {PHOTO_MAX_COUNT}장
+        </span>
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple
-          disabled={isBusy || count >= PHOTO_MAX_COUNT}
+          disabled={disabled}
           className="sr-only"
           aria-label="사진 파일 선택"
           aria-describedby={noticeId}
@@ -128,7 +140,7 @@ export function QueuedPhotoList({
         </p>
       ) : null}
       {photos.length > 0 && part !== "picker" ? (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1200px]:grid-cols-1">
           {photos.map((photo, index) => (
             <li
               key={photo.key}
@@ -192,7 +204,7 @@ export function SavedPhotoList({
       {part === "picker" ? null : photos.length === 0 ? (
         <p className="text-caption text-ink-2">등록된 사진이 없습니다.</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1200px]:grid-cols-1">
           {photos.map((photo) => (
             <SavedPhotoItem
               key={`${photo.photoId}-${photo.description ?? ""}-${photo.sortOrder}`}

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { cn } from "@/shared/lib/cn";
-import { FieldLabel, useFieldGapClass } from "./field-label";
+import { FieldLabel, useFieldGapClass, useIsOfficeField } from "./field-label";
 
 export type DateTimeFieldProps = {
   label: string;
@@ -31,6 +31,7 @@ export function DateTimeField({
   className,
 }: DateTimeFieldProps) {
   const fieldGapClass = useFieldGapClass();
+  const isOffice = useIsOfficeField();
   const id = useId();
   const errorId = `${id}-error`;
   return (
@@ -52,6 +53,7 @@ export function DateTimeField({
         className={cn(
           "h-[58px] rounded-control border bg-white px-5 text-body font-medium text-ink focus:border-primary disabled:cursor-not-allowed disabled:text-ink-3",
           error ? "border-danger" : "border-control",
+          isOffice && "lg:h-12 lg:px-4 lg:font-normal",
         )}
       />
       {error ? (

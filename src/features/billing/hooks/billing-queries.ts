@@ -20,6 +20,7 @@ import {
   listPriceChangeNotices,
   listRefundRequests,
 } from "../api/billing.api";
+import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
@@ -29,6 +30,8 @@ export const billingKeys = {
   publicPricing: ["billing", "public-pricing"] as const,
   companyInfo: ["billing", "company-info"] as const,
   plans: ["billing", "plans"] as const,
+  seatCapacity: ["billing", "seat-capacity"] as const,
+  seatPlanPreview: ["billing", "seat-plan-preview"] as const,
   subscription: ["billing", "subscription"] as const,
   promotionPeriods: ["billing", "promotion-periods"] as const,
   currentPromotion: ["billing", "current-promotion"] as const,
@@ -68,6 +71,24 @@ export function useCompanyInfo(initialData?: PublicCompanyInfoResponse) {
     queryFn: fetchPublicCompanyInfo,
     retry: false,
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useSeatCapacity(enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.seatCapacity,
+    queryFn: fetchSeatCapacity,
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSeatPlanPreview(enabled: boolean) {
+  return useQuery({
+    queryKey: billingKeys.seatPlanPreview,
+    queryFn: fetchSeatPlanPreview,
+    enabled,
+    retry: false,
   });
 }
 

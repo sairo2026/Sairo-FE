@@ -468,7 +468,9 @@ describe("승인 뒤 실행과 납품", () => {
 
   it("승인한 버전으로 실행하면 실행 중 상태를 보이고 납품은 아직 막혀 있다", async () => {
     const { user } = await openDetail(408);
-    await user.click(screen.getByRole("button", { name: "승인한 버전으로 실행" }));
+    const execute = await screen.findByRole("button", { name: "승인한 버전으로 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/매핑 버전 1으로 이전을 실행합니다/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "실행" }));
@@ -480,7 +482,9 @@ describe("승인 뒤 실행과 납품", () => {
 
   it("실행이 끝나면 납품 확인 버튼이 열린다", async () => {
     const { user, queryClient } = await openDetail(408);
-    await user.click(screen.getByRole("button", { name: "승인한 버전으로 실행" }));
+    const execute = await screen.findByRole("button", { name: "승인한 버전으로 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
     await screen.findByText(/이전을 실행하는 중입니다/);
     finishMockImportExecution(408);
@@ -497,7 +501,9 @@ describe("승인 뒤 실행과 납품", () => {
       ),
     );
     const { user } = await openDetail(408);
-    await user.click(screen.getByRole("button", { name: "승인한 버전으로 실행" }));
+    const execute = await screen.findByRole("button", { name: "승인한 버전으로 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
     expect(
       await screen.findByText(

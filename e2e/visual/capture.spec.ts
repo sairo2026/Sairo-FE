@@ -73,6 +73,16 @@ const SHOTS: readonly Shot[] = [
     },
   },
   { name: "34-매물-상세", path: "/properties/501", role: "OWNER" },
+  {
+    name: "65-홈-방문-조율-현황",
+    path: "/home",
+    role: "OWNER",
+    act: async (page) => {
+      const tiles = page.getByRole("region", { name: "방문 조율 현황" });
+      await expect(tiles.getByRole("link")).toHaveCount(9);
+      await tiles.scrollIntoViewIfNeeded();
+    },
+  },
   { name: "35-고객-상세", path: "/customers/301", role: "OWNER" },
   { name: "36-매물-등록-전체", path: "/properties/new", role: "OWNER", full: true },
   { name: "37-고객-등록-전체", path: "/customers/new", role: "OWNER", full: true },

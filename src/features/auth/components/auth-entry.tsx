@@ -6,6 +6,7 @@ import { CookieNotice } from "@/shared/legal/cookie-notice";
 import { KAKAO_LINK_NOTICE, KAKAO_LINK_SUMMARY } from "../model/legal-copy";
 
 const ENTRY_ERRORS: Record<string, string> = {
+  FEATURE_NOT_OPEN: "신규 회원가입을 아직 받지 않습니다. 기존 계정으로 로그인해 주세요.",
   auth_failed: "카카오 로그인에 실패했습니다. 다시 시도해 주세요.",
 };
 

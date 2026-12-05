@@ -3,7 +3,7 @@
 import { useId } from "react";
 import type { ReactNode, SelectHTMLAttributes } from "react";
 import { cn } from "@/shared/lib/cn";
-import { FieldLabel, useFieldGapClass } from "./field-label";
+import { FieldLabel, useFieldGapClass, useIsOfficeField } from "./field-label";
 import { RequirementMark } from "./requirement-mark";
 
 export type SelectOption = { value: string; label: string; isDisabled?: boolean };
@@ -58,6 +58,7 @@ export function SelectField({
   ...rest
 }: SelectFieldProps) {
   const fieldGapClass = useFieldGapClass();
+  const isOffice = useIsOfficeField();
   const generatedId = useId();
   const selectId = id ?? generatedId;
   const errorId = `${selectId}-error`;
@@ -80,7 +81,12 @@ export function SelectField({
           {label}
         </FieldLabel>
       )}
-      <div className={cn("relative max-w-full", isBlock ? "w-full" : "min-w-[115px] self-start")}>
+      <div
+        className={cn(
+          "relative max-w-full",
+          isBlock ? "w-full" : cn("min-w-[115px] self-start", isOffice && !isInline && "lg:w-full"),
+        )}
+      >
         <select
           {...rest}
           id={selectId}
@@ -95,6 +101,7 @@ export function SelectField({
               ? "h-[58px] rounded-control border bg-white pl-5 pr-12"
               : "h-[42px] rounded-small border bg-white pl-[10px] pr-10",
             error ? "border-danger" : isBlock ? "border-control" : "border-[#9ca3af]",
+            isOffice && !isInline && "lg:h-12 lg:rounded-control lg:pl-4",
           )}
         >
           {placeholder ? (

@@ -6,7 +6,7 @@ import {
 } from "@/lib/api/contracts/work.schema";
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { HomeSummaryWireSchema } from "./wire";
+import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
 
 export type TaskListParams = {
   status?: string;
@@ -19,6 +19,10 @@ export type NotificationListParams = { unreadOnly: boolean; page: number; size: 
 
 export function getHomeSummary() {
   return apiFetch("/api/home", { schema: HomeSummaryWireSchema });
+}
+
+export function getHomeCalendar(date: string) {
+  return apiFetch(withQuery("/api/home/calendar", { date }), { schema: HomeCalendarWireSchema });
 }
 
 export function listTasks(params: TaskListParams) {

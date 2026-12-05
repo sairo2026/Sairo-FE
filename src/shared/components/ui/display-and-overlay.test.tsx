@@ -29,7 +29,7 @@ describe("Badge 계열", () => {
     ["신청 대기", "progress"],
     ["확정", "success"],
     ["재조율 필요", "warning"],
-    ["재검증 실패", "danger"],
+    ["조건 확인 실패", "danger"],
     ["취소", "neutral"],
     ["유료 정상", "success"],
     ["확인 완료", "success"],

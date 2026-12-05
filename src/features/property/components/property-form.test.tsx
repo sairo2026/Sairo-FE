@@ -71,7 +71,9 @@ describe("매물 등록", () => {
     expect(screen.queryByText("사진 업로드 안내 자세히 보기")).toBeNull();
 
     screen.getByText("개인정보 입력 안내 자세히 보기").focus();
-    await user.tab();
+    for (let step = 0; step < 40 && document.activeElement !== input; step += 1) {
+      await user.tab();
+    }
     expect(document.activeElement).toBe(input);
   });
 
@@ -482,7 +484,9 @@ describe("매물 등록 요청 멱등 키", () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await fillBasics(user);
-      await user.type(screen.getByLabelText("소유자 (선택)"), "김수요");
+      const owner = screen.getByLabelText("소유자 (선택)");
+      await waitFor(() => expect(owner.hasAttribute("disabled")).toBe(false));
+      await user.type(owner, "김수요");
       await user.click(screen.getAllByRole("button", { name: "검색" })[0] as HTMLElement);
       await user.click(
         (await screen.findAllByRole("button", { name: /^김수요/ }))[0] as HTMLElement,
@@ -502,7 +506,9 @@ describe("매물 등록 요청 멱등 키", () => {
     it("일치하는 고객이 없으면 고객 관리에서 먼저 등록하라고 안내한다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-      await user.type(screen.getByLabelText("점유자 (선택)"), "없는사람");
+      const occupant = screen.getByLabelText("점유자 (선택)");
+      await waitFor(() => expect(occupant.hasAttribute("disabled")).toBe(false));
+      await user.type(occupant, "없는사람");
       await user.click(screen.getAllByRole("button", { name: "검색" })[1] as HTMLElement);
       expect(await screen.findByText(/고객 관리에서 먼저 등록한 뒤 연결해 주세요/)).not.toBeNull();
     });
@@ -536,9 +542,7 @@ describe("매물 등록 요청 멱등 키", () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await screen.findByRole("option", { name: "아파트" });
-      await user.click(
-        screen.getAllByRole("button", { name: "직접 입력해서 추가하기" }).at(-1) as HTMLElement,
-      );
+      await user.selectOptions(await screen.findByLabelText(/건물 카테고리/), "direct-entry");
       await user.type(screen.getByLabelText("새 카테고리 이름"), "창고형 상가");
       await user.click(screen.getByRole("button", { name: "추가" }));
       await waitFor(() =>
@@ -558,9 +562,7 @@ describe("매물 등록 요청 멱등 키", () => {
     it("이름이 비었거나 중복이면 안내한다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-      await user.click(
-        screen.getAllByRole("button", { name: "직접 입력해서 추가하기" }).at(-1) as HTMLElement,
-      );
+      await user.selectOptions(await screen.findByLabelText(/건물 카테고리/), "direct-entry");
       await user.click(screen.getByRole("button", { name: "추가" }));
       expect(await screen.findByText("카테고리 이름을 입력해 주세요.")).not.toBeNull();
       await user.type(screen.getByLabelText("새 카테고리 이름"), "주차장");

@@ -210,7 +210,7 @@ function PreviewBody({
         </Button>
       </div>
       <ConfirmDialog
-        isOpen={isConfirming}
+        isOpen={isConfirming && !isLocked}
         title="이전을 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,

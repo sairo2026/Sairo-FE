@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -243,7 +245,8 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const isArchived = Boolean(customer.deletedAt) || customer.status === "ARCHIVED";
-  const canEdit = !isReadOnly && !isArchived;
+  const intake = useCustomerIntake();
+  const canEdit = intake.allowed && !isReadOnly && !isArchived;
 
   const restoreMutation = useMutation({
     mutationFn: () => restoreCustomer(customer.customerId),
@@ -297,12 +300,14 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
               >
                 방문 조율 시작
               </Link>
-              <Link
-                href={`/customers/${customer.customerId}/edit`}
-                className="inline-flex h-12 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover"
-              >
-                수정
-              </Link>
+              {canEdit ? (
+                <Link
+                  href={`/customers/${customer.customerId}/edit`}
+                  className="inline-flex h-12 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover"
+                >
+                  수정
+                </Link>
+              ) : null}
               <Button variant="ghost" disabled={isReadOnly} onClick={() => setIsRemoveOpen(true)}>
                 {customer.deletable ? "오입력 삭제" : "보관"}
               </Button>
@@ -310,6 +315,7 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
           )}
         </div>
       </header>
+      {intake.notice && !isArchived ? <FormNotice>{intake.notice}</FormNotice> : null}
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
