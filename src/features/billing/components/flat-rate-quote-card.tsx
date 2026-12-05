@@ -64,14 +64,15 @@ export function FlatRateQuoteCard() {
   return (
     <Card title="신규 정액제 견적" tone="panel">
       <div className="flex flex-col gap-4">
-        <p className="text-body text-ink-2">
+        <p className="text-caption text-ink-2">
           견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로
           구독 또는 결제가 시작되지는 않습니다.
         </p>
         <div className="flex flex-wrap gap-2">
           {offer.data.plans.map((plan) => (
             <Button
-              variant="outlined"
+              variant="neutral"
+              size="action"
               key={plan.planCode}
               disabled={busy}
               onClick={() => openQuote(plan.planCode)}
@@ -105,16 +106,19 @@ export function FlatRateQuoteCard() {
               <TextLink href={termsUrl}>견적 약관 {quote.termsVersion} 보기</TextLink>
             ) : null}
             {quote.acceptedAt ? (
-              <p role="status">견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
+              <p role="status" className="text-caption text-ink-2">
+                견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.
+              </p>
             ) : null}
             {canAccept ? (
               <>
                 <Checkbox
                   label="견적 금액과 약관을 확인했고 견적 수락에 동의합니다."
+                  markerSize="small"
                   checked={agreed}
                   onCheckedChange={setAgreed}
                 />
-                <Button disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
+                <Button size="form" disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
                   견적 수락 기록
                 </Button>
               </>

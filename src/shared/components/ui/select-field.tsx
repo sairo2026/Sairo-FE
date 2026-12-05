@@ -289,6 +289,7 @@ export type CheckboxProps = {
   requirement?: "required" | "optional";
   /** form은 가입 약관 목록용 규격이다. 높이 36, 선택 전 테두리 1px과 연한 채움을 쓴다. */
   variant?: "default" | "form";
+  markerSize?: "default" | "small";
 };
 
 /** 선택 전·호버·선택·포커스·비활성·오류 상태를 표시하는 체크박스. 라벨 전체가 클릭 영역이다. */
@@ -305,6 +306,7 @@ export function Checkbox({
   className,
   requirement,
   variant = "default",
+  markerSize = "default",
 }: CheckboxProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -334,7 +336,8 @@ export function Checkbox({
       <span
         aria-hidden="true"
         className={cn(
-          "flex h-7 w-7 shrink-0 items-center justify-center rounded-small text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary",
+          "flex shrink-0 items-center justify-center rounded-small text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary",
+          markerSize === "small" ? "size-5" : "h-7 w-7",
           isForm ? "border" : "border-[1.5px]",
           disabled
             ? checked
@@ -350,7 +353,12 @@ export function Checkbox({
         )}
       >
         {checked ? (
-          <svg viewBox="0 0 16 16" width="20" height="20" fill="none">
+          <svg
+            viewBox="0 0 16 16"
+            width={markerSize === "small" ? 16 : 20}
+            height={markerSize === "small" ? 16 : 20}
+            fill="none"
+          >
             <path
               d={CHECK_PATH}
               stroke="currentColor"

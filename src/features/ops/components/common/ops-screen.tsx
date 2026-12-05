@@ -9,12 +9,14 @@ import { OpsRoleGate } from "./ops-role-gate";
 export function OpsScreen({
   title,
   description,
+  descriptionSize,
   roles,
   actions,
   children,
 }: {
   title: string;
   description?: string;
+  descriptionSize?: "body" | "caption";
   roles: readonly OpsRole[];
   actions?: ReactNode;
   children: ReactNode;
@@ -22,7 +24,12 @@ export function OpsScreen({
   return (
     <OpsRoleGate roles={roles}>
       <div className="flex flex-col gap-6">
-        <PageHeader title={title} description={description} actions={actions} />
+        <PageHeader
+          title={title}
+          description={description}
+          descriptionSize={descriptionSize}
+          actions={actions}
+        />
         <div className="flex flex-col gap-6">{children}</div>
       </div>
     </OpsRoleGate>

@@ -13,6 +13,15 @@ test("특별 프로모션 양식은 PC와 모바일에서 1204 카드와 입력 
       await expect(card).toHaveCSS("padding", "24px");
     }
 
+    await expect(page.getByText(/정식 사무소 식별 근거를 확인하고/)).toHaveCSS("font-size", "14px");
+    await expect(identity.getByText(/확인한 사무소 정보와 내부 근거 코드만/)).toHaveCSS(
+      "font-size",
+      "14px",
+    );
+    const search = lookup.getByRole("button", { name: "조회", exact: true });
+    await expect(search).toHaveCSS("height", "40px");
+    await expect(search).toHaveCSS("padding-inline-start", "16px");
+
     for (const label of ["제안 번호", "등록 관청", "개설등록번호", "내부 근거 코드"]) {
       const input = page.getByRole("textbox", { name: label, exact: true });
       const control = input.locator("..");

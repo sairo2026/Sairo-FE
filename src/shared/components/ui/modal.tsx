@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useFocusTrapDialog } from "@/shared/hooks/use-focus-trap-dialog";
 import { useMoreBelow } from "@/shared/hooks/use-more-below";
 import { cn } from "@/shared/lib/cn";
-import { Button } from "./button";
+import { Button, type ButtonProps } from "./button";
 import { MoreBelowHint } from "./scroll-more-hint";
 
 export type ModalProps = {
@@ -112,7 +112,8 @@ function ScrollingBody({
 export type ConfirmDialogProps = {
   isOpen: boolean;
   title: string;
-  message: string;
+  message: ReactNode;
+  buttonSize?: ButtonProps["size"];
   confirmLabel?: string;
   cancelLabel?: string;
   isPending?: boolean;
@@ -124,6 +125,7 @@ export function ConfirmDialog({
   isOpen,
   title,
   message,
+  buttonSize,
   confirmLabel = "확인",
   cancelLabel = "취소",
   isPending = false,
@@ -137,10 +139,10 @@ export function ConfirmDialog({
       onClose={onCancel}
       footer={
         <>
-          <Button variant="cancel" onClick={onCancel}>
+          <Button variant="cancel" size={buttonSize} onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant="submit" isLoading={isPending} onClick={onConfirm}>
+          <Button variant="submit" size={buttonSize} isLoading={isPending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>

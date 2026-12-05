@@ -10,7 +10,7 @@ export function LaunchOfferCatalog({ offer }: { offer: PublicLaunchOffer }) {
         {offer.plans.map((plan) => (
           <li key={plan.planCode} className="rounded-card-flat border border-line bg-white p-6">
             <h3 className="text-h3 font-semibold text-ink">{plan.displayName}</h3>
-            <p className="mt-2 text-body text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
+            <p className="mt-1 text-caption text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
             <p className="mt-3 text-body font-semibold text-ink">
               월 {formatKrw(plan.monthlyAmountWon)}
             </p>
@@ -22,7 +22,7 @@ export function LaunchOfferCatalog({ offer }: { offer: PublicLaunchOffer }) {
         {offer.businessMaxAvailableForInquiry ? (
           <li className="rounded-card-flat border border-line bg-white p-6">
             <h3 className="text-h3 font-semibold text-ink">비즈니스 맥스</h3>
-            <p className="mt-2 text-body text-ink-2">본사와 별도 협의</p>
+            <p className="mt-1 text-caption text-ink-2">본사와 별도 협의</p>
             <Link
               href="/pricing#pricing-contact"
               className="mt-2 inline-flex min-h-8 items-center font-semibold text-primary clickable-link"
@@ -33,7 +33,7 @@ export function LaunchOfferCatalog({ offer }: { offer: PublicLaunchOffer }) {
         ) : null}
       </ul>
       {!offer.purchaseEnabled ? (
-        <p className="text-body text-ink-2">신규 요금제 구매를 준비 중입니다.</p>
+        <p className="text-caption text-ink-2">신규 요금제 구매를 준비 중입니다.</p>
       ) : null}
       {offer.plannedGeneralPromotion ? (
         <LaunchPromotionPreview policy={offer.plannedGeneralPromotion} />

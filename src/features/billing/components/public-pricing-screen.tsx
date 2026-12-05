@@ -61,6 +61,7 @@ export function PublicPricingScreen({
     <div className="flex flex-col gap-8">
       <PageHeader
         title={COPY.pricingTitle}
+        descriptionSize="caption"
         description={
           offer
             ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
@@ -78,12 +79,12 @@ export function PublicPricingScreen({
 
       {!offer && pricing ? (
         <>
-          <Card title="기존 구독 요금 참고">
-            <p className="text-body text-ink-2">
+          <Card title="기존 구독 요금 참고" tone="panel">
+            <p className="text-caption text-ink-2">
               아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서
               확인할 수 있습니다.
             </p>
-            <p className="text-body text-ink-2">{COPY.pricingChargeNotice}</p>
+            <p className="text-caption text-ink-2">{COPY.pricingChargeNotice}</p>
             <ul className="flex flex-col divide-y divide-line">
               {pricing.plans.map((tier) => (
                 <li
@@ -100,7 +101,7 @@ export function PublicPricingScreen({
             </ul>
           </Card>
 
-          <Card title={PRICING_COPY.tierGuideTitle}>
+          <Card title={PRICING_COPY.tierGuideTitle} tone="panel">
             <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink">
               {PRICING_COPY.tierGuide.map((line) => (
                 <li key={line}>{line}</li>
@@ -108,7 +109,7 @@ export function PublicPricingScreen({
             </ul>
           </Card>
 
-          <Card title="인원별 월 금액 예시">
+          <Card title="인원별 월 금액 예시" tone="panel">
             <table className="w-full text-left text-body">
               <caption className="sr-only">1명부터 10명까지 인원별 월 금액 예시</caption>
               <thead>
@@ -144,7 +145,7 @@ export function PublicPricingScreen({
         </>
       ) : null}
 
-      <Card title={PRICING_COPY.paymentTitle}>
+      <Card title={PRICING_COPY.paymentTitle} tone="panel">
         <p className="text-body text-ink">{PRICING_COPY.payment}</p>
         <p className="mt-3 whitespace-pre-line text-body text-ink">
           {breakSentences(COPY.pricingRefundSummary)}{" "}

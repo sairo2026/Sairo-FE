@@ -72,10 +72,10 @@ function TargetForm() {
   if (!availability.data) {
     return (
       <Card title="특별 대상 등록 준비" tone="panel">
-        <p className="mb-4 text-body text-ink-2">
+        <p className="mb-4 text-caption text-ink-2">
           현재 특별 대상 관리 서버가 연결되어 있지 않습니다.
         </p>
-        <Button variant="outlined" onClick={() => void availability.refetch()}>
+        <Button variant="neutral" size="action" onClick={() => void availability.refetch()}>
           다시 확인
         </Button>
       </Card>
@@ -111,7 +111,7 @@ function TargetForm() {
             ]}
           />
         ) : (
-          <p className="text-body text-ink-2">현재 공개 승인된 일반 출시 혜택이 없습니다.</p>
+          <p className="text-caption text-ink-2">현재 공개 승인된 일반 출시 혜택이 없습니다.</p>
         )}
       </Card>
       {failure ? <FormAlert>{failure}</FormAlert> : null}
@@ -130,7 +130,8 @@ function TargetForm() {
             }}
           />
           <Button
-            variant="outlined"
+            variant="neutral"
+            size="action"
             disabled={!validId || busy}
             onClick={() => {
               setError(null);
@@ -163,7 +164,7 @@ function TargetForm() {
       {canPropose || (canApprove && target?.status === "PROPOSED") ? (
         <Card title="정식 식별 정보 확인" tone="panel">
           <div className="flex flex-col gap-4">
-            <p className="text-body text-ink-2">
+            <p className="text-caption text-ink-2">
               확인한 사무소 정보와 내부 근거 코드만 입력합니다. 결제 담당자는 확인한 정보를 다시
               입력해 승인합니다.
             </p>
@@ -211,12 +212,17 @@ function TargetForm() {
             />
             <div className="flex flex-wrap gap-2">
               {canPropose ? (
-                <Button variant="outlined" disabled={busy} onClick={() => submitIdentity(false)}>
+                <Button
+                  variant="outlined"
+                  size="action"
+                  disabled={busy}
+                  onClick={() => submitIdentity(false)}
+                >
                   특별 대상 제안
                 </Button>
               ) : null}
               {canApprove && target?.status === "PROPOSED" ? (
-                <Button disabled={busy} onClick={() => setConfirming(true)}>
+                <Button size="form" disabled={busy} onClick={() => setConfirming(true)}>
                   별도 승인
                 </Button>
               ) : null}
@@ -227,7 +233,12 @@ function TargetForm() {
       <ConfirmDialog
         isOpen={confirming}
         title="확인한 특별 대상을 승인할까요?"
-        message="다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다."
+        message={
+          <span className="text-caption">
+            다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다.
+          </span>
+        }
+        buttonSize="form"
         confirmLabel="특별 대상 승인"
         onConfirm={() => {
           setConfirming(false);
@@ -244,6 +255,7 @@ export function LaunchPromotionTargetsScreen() {
     <OpsScreen
       title="출시 프로모션 특별 대상"
       description="정식 사무소 식별 근거를 확인하고 다른 담당자의 승인을 기록합니다."
+      descriptionSize="caption"
       roles={ROLES}
     >
       <TargetForm />
