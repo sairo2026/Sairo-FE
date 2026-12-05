@@ -176,7 +176,7 @@ INSERT INTO billing_flat_rate_price_version (
 )
 SELECT p.code, 1, p.member_limit, p.monthly_amount_won, true, 1000,
        t.terms_code, t.terms_version, t.content_hash, TIMESTAMPTZ '2026-12-07 09:00:00+09',
-       'SYNTHETIC-QA-V52'
+       'SYNTHETIC-QA-LAUNCH'
 FROM billing_seat_plan p
 CROSS JOIN LATERAL (
   SELECT terms_code, terms_version, content_hash
@@ -205,17 +205,18 @@ DO $assert$
 BEGIN
   IF (SELECT count(*) FROM billing_flat_rate_price_version) <> 3
     OR (SELECT count(*) FROM promotion_campaign WHERE code LIKE 'LAUNCH_DEC_2026_%') <> 3
-    OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '52' AND success) THEN
-    RAISE EXCEPTION 'A V52 disposable launch fixture is incomplete';
+    OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '52' AND success)
+    OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '53' AND success) THEN
+    RAISE EXCEPTION 'A disposable launch fixture or schema migration is incomplete';
   END IF;
 END;
 $assert$;
 COMMIT;
 SQL
-  echo 'Unable to prepare the three price versions and three launch campaigns in V52.' >&2
+  echo 'Unable to prepare the three price versions and three launch campaigns in V53.' >&2
   exit 1
 fi
-echo 'Disposable DB has Flyway V52 and the synthetic launch catalog.'
+echo 'Disposable DB has Flyway V53 and the synthetic launch catalog.'
 
 setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend.log" 2>&1 &
 frontend_pid=$!
@@ -251,11 +252,13 @@ sql -c "
     'zeroWonPeriods', (SELECT count(*) FROM promotion_period WHERE charged_amount = 0),
     'chargedWon', (SELECT coalesce(sum(charged_amount), 0) FROM promotion_period),
     'invoices', (SELECT count(*) FROM billing_invoice),
-    'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt)
+    'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt),
+    'operatorSelfNameAudits', (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED')
   );
 "
 if ((status != 0)); then exit "$status"; fi
-[[ "$(sql -c 'SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
+[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
-  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt);')" == t ]]
+  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+  (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]

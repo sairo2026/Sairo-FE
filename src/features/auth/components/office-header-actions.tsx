@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError } from "@/shared/api/client";
 import { NotificationPanel } from "@/features/home/components/notification-panel";
 import { useHomeSummary } from "@/features/home/hooks/home-queries";
@@ -140,9 +141,12 @@ export function OfficeHeaderActions() {
           />
         ) : null}
       </button>
-      {panelOpen ? (
-        <NotificationPanel onClose={closePanel} onNavigate={() => setPanelOpen(false)} />
-      ) : null}
+      {panelOpen
+        ? createPortal(
+            <NotificationPanel onClose={closePanel} onNavigate={() => setPanelOpen(false)} />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

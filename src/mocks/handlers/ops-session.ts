@@ -43,6 +43,10 @@ export function getMockOperator(): MockOperator | null {
   return state.operator;
 }
 
+export function updateMockOperatorName(name: string): void {
+  if (state.operator) state.operator = { ...state.operator, name };
+}
+
 /** 5분 이내 재인증을 마친 것으로 만든다. 재인증이 필요한 처리를 시험할 때 쓴다. */
 export function markMockStepUp(): void {
   state.stepUpUntil = Date.now() + STEP_UP_VALID_MS;

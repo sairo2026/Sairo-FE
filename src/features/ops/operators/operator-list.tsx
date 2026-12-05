@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { Checkbox } from "@/shared/components/ui/select-field";
+import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsReasonDialog } from "../components/common/ops-reason-dialog";
 import { OpsScreen } from "../components/common/ops-screen";
@@ -15,7 +17,12 @@ import { useOpsSession } from "../model/ops-session";
 import { OPS_ROLES, OPS_ROLE_LABELS } from "../model/roles";
 import type { OpsRole } from "../model/roles";
 import { useOperatorActions, useOperatorList } from "./operator-api";
-import { OPERATOR_STATUS, describeOperatorError } from "./operator-model";
+import {
+  OPERATOR_DISPLAY_NAME_MAX,
+  OPERATOR_STATUS,
+  describeOperatorError,
+  validateOperatorDisplayName,
+} from "./operator-model";
 
 type OperatorRow = {
   operatorId: number;
@@ -25,6 +32,94 @@ type OperatorRow = {
 };
 
 type Notice = { tone: "ok" | "error"; text: string };
+
+function DisplayNameDialog({
+  isPending,
+  onSubmit,
+  onClose,
+}: {
+  isPending: boolean;
+  onSubmit: (name: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const formId = useId();
+  const submitting = useRef(false);
+  const [name, setName] = useState("");
+  const [fieldError, setFieldError] = useState<string>();
+  const [requestError, setRequestError] = useState<string>();
+
+  function close() {
+    if (!submitting.current) onClose();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const result = validateOperatorDisplayName(name);
+    setFieldError(result.error);
+    setRequestError(undefined);
+    if (result.name === undefined) return;
+
+    submitting.current = true;
+    try {
+      await onSubmit(result.name);
+    } catch (error) {
+      setRequestError(describeOperatorError(error, "표시 이름을 변경하지 못했습니다."));
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  return (
+    <Modal
+      isOpen
+      title="내 표시 이름 변경"
+      onClose={close}
+      footer={
+        <>
+          <Button variant="cancel" disabled={isPending} onClick={close}>
+            취소
+          </Button>
+          <Button form={formId} type="submit" isLoading={isPending}>
+            저장
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={(event) => void submit(event)}
+        noValidate
+        className="flex flex-col gap-4"
+      >
+        <p className="text-caption text-ink-2">
+          표시 이름을 변경하려면 5분 이내 재인증이 필요합니다. 변경 기록은 감사 로그에 남습니다.
+        </p>
+        <TextField
+          label="표시 이름"
+          name="name"
+          value={name}
+          onValueChange={(value) => {
+            setName(value);
+            setFieldError(undefined);
+            setRequestError(undefined);
+          }}
+          required
+          autoComplete="off"
+          disabled={isPending}
+          hint={`최대 ${OPERATOR_DISPLAY_NAME_MAX}자까지 입력할 수 있습니다.`}
+          error={fieldError}
+          size="form"
+        />
+        {requestError ? (
+          <p role="alert" className="text-caption text-danger">
+            {requestError}
+          </p>
+        ) : null}
+      </form>
+    </Modal>
+  );
+}
 
 function RoleDialog({
   operator,
@@ -99,11 +194,11 @@ function RoleDialog({
   );
 }
 
-function OperatorTable() {
-  const session = useOpsSession();
+function OperatorTable({ operatorId }: { operatorId: number }) {
   const paging = useOpsPaging();
-  const query = useOperatorList({ page: paging.page, size: paging.size });
+  const query = useOperatorList(operatorId, { page: paging.page, size: paging.size });
   const actions = useOperatorActions();
+  const [isChangingDisplayName, setIsChangingDisplayName] = useState(false);
   const [roleTarget, setRoleTarget] = useState<OperatorRow | null>(null);
   const [disableTarget, setDisableTarget] = useState<OperatorRow | null>(null);
   const [enableTarget, setEnableTarget] = useState<OperatorRow | null>(null);
@@ -167,20 +262,31 @@ function OperatorTable() {
           {
             key: "actions",
             header: "처리",
-            render: (row) => (
-              <span className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`${row.name} 역할 지정`}
-                  onClick={() => setRoleTarget(row)}
-                >
-                  역할 지정
-                </Button>
-                {row.status === "ACTIVE" ? (
-                  row.operatorId === session.operatorId ? (
-                    <span className="text-caption text-ink-2">본인 계정</span>
-                  ) : (
+            render: (row) =>
+              row.operatorId === operatorId ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  {row.status === "ACTIVE" ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setIsChangingDisplayName(true)}
+                    >
+                      표시 이름 변경
+                    </Button>
+                  ) : null}
+                  <span className="text-caption text-ink-2">본인 계정</span>
+                </span>
+              ) : (
+                <span className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${row.name} 역할 지정`}
+                    onClick={() => setRoleTarget(row)}
+                  >
+                    역할 지정
+                  </Button>
+                  {row.status === "ACTIVE" ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -189,22 +295,32 @@ function OperatorTable() {
                     >
                       비활성화
                     </Button>
-                  )
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`${row.name} 재활성화`}
-                    onClick={() => setEnableTarget(row)}
-                  >
-                    재활성화
-                  </Button>
-                )}
-              </span>
-            ),
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${row.name} 재활성화`}
+                      onClick={() => setEnableTarget(row)}
+                    >
+                      재활성화
+                    </Button>
+                  )}
+                </span>
+              ),
           },
         ]}
       />
+      {isChangingDisplayName ? (
+        <DisplayNameDialog
+          isPending={actions.changeDisplayName.isPending}
+          onSubmit={async (name) => {
+            await actions.changeDisplayName.mutateAsync({ operatorId, name });
+            setNotice({ tone: "ok", text: "표시 이름을 변경했습니다." });
+            setIsChangingDisplayName(false);
+          }}
+          onClose={() => setIsChangingDisplayName(false)}
+        />
+      ) : null}
       {roleTarget ? (
         <RoleDialog
           key={roleTarget.operatorId}
@@ -251,10 +367,11 @@ function OperatorTable() {
 }
 
 export function OperatorListScreen() {
+  const { operatorId } = useOpsSession();
   return (
     <OpsScreen
       title="운영자"
-      description="운영자 계정과 역할을 관리합니다. 역할 지정, 비활성화, 재활성화는 모두 5분 이내 재인증이 필요하고 감사 로그에 남습니다."
+      description="운영자 계정과 역할을 관리합니다. 표시 이름 변경, 역할 지정, 비활성화, 재활성화는 모두 5분 이내 재인증이 필요하고 감사 로그에 남습니다."
       roles={["SECURITY_ADMIN"]}
       actions={
         <span className="flex gap-4 text-body font-semibold text-primary">
@@ -267,7 +384,7 @@ export function OperatorListScreen() {
         </span>
       }
     >
-      <OperatorTable />
+      <OperatorTable key={operatorId} operatorId={operatorId} />
     </OpsScreen>
   );
 }
