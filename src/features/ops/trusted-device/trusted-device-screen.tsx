@@ -33,7 +33,9 @@ export function TrustedDeviceScreen() {
   const session = useOpsSession();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const query = useTrustedDevices(session.operatorId);
+  // 서버가 세션을 끝낸 뒤에는 목록을 다시 읽지 않는다. 비운 조회가 다시 요청되면 만료로 보여 로그인 화면이 가려진다.
+  const [isEnding, setIsEnding] = useState(false);
+  const query = useTrustedDevices(session.operatorId, !isEnding);
   const actions = useTrustedDeviceActions(session.operatorId);
   const [label, setLabel] = useState("");
   const [fieldError, setFieldError] = useState<string>();
@@ -46,6 +48,7 @@ export function TrustedDeviceScreen() {
 
   function endSessionHere() {
     // 서버가 이 기기의 세션을 끝냈다. 다른 탭에도 알리고 남은 조회 결과를 모두 지운 뒤 로그인 화면으로 보낸다.
+    setIsEnding(true);
     clearTrustedDeviceHint();
     announceSessionChange({ type: "signed-out", scope: "operator" });
     queryClient.clear();
@@ -86,12 +89,14 @@ export function TrustedDeviceScreen() {
         endSessionHere();
         return;
       }
+      await actions.refresh();
       setNotice({ tone: "ok", text: "선택한 기기의 신뢰를 해제했습니다." });
     } catch (error) {
       setNotice({
         tone: "error",
         text: describeOpsError(error, "신뢰 기기를 해제하지 못했습니다."),
       });
+      void actions.refresh();
     }
     setPending(null);
   }

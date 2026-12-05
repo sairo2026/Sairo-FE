@@ -98,6 +98,55 @@ describe("알림 패널", () => {
       expect(within(panel).queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
     });
 
+    it.each([
+      [
+        "전환 대기로 끝난 이용권",
+        { status: "CONVERSION_PENDING", endsAt: "2027-03-14T10:00:00+09:00" },
+      ],
+      ["취소된 이용권", { status: "REVOKED", endsAt: "2027-03-14T10:00:00+09:00" }],
+      ["종료 시각이 지난 이용권", { status: "ACTIVE", endsAt: "2026-12-01T10:00:00+09:00" }],
+    ])("%s은 무료 이용으로 보지 않고 카드 등록을 안내한다", async (_name, ended) => {
+      server.use(
+        http.get("/api/subscriptions/launch-promotion", () =>
+          HttpResponse.json({
+            eligibility: null,
+            currentTrialEndsAt: null,
+            application: {
+              enabled: true,
+              canApply: false,
+              issuedTrial: { ...issuedTrial, ...ended },
+            },
+          }),
+        ),
+      );
+      renderOffice(<NotificationPanel onClose={vi.fn()} onNavigate={vi.fn()} />, {
+        role: "OWNER",
+      });
+      const panel = await screen.findByRole("dialog", { name: "알림" });
+      expect(await within(panel).findByRole("link", { name: "카드 등록 안내" })).not.toBeNull();
+    });
+
+    it("무료 프로모션이 전환 대기나 확인 필요로 끝났으면 카드 등록을 안내한다", async () => {
+      server.use(
+        http.get("/api/billing/promotion-periods/current", () =>
+          HttpResponse.json({
+            campaignName: "출시 프로모션",
+            campaignCode: "LAUNCH",
+            startsAt: "2026-12-14T10:00:00+09:00",
+            freeEndsAt: "2027-03-14T10:00:00+09:00",
+            nextFreeRenewalAt: null,
+            conversionStatus: "CONVERSION_PENDING",
+            potentialPaidAmount: 59000,
+          }),
+        ),
+      );
+      renderOffice(<NotificationPanel onClose={vi.fn()} onNavigate={vi.fn()} />, {
+        role: "OWNER",
+      });
+      const panel = await screen.findByRole("dialog", { name: "알림" });
+      expect(await within(panel).findByRole("link", { name: "카드 등록 안내" })).not.toBeNull();
+    });
+
     it("무료 이용 여부를 확인하지 못하면 이전처럼 카드 등록을 안내한다", async () => {
       server.use(http.get("/api/subscriptions/launch-promotion", () => HttpResponse.error()));
       renderOffice(<NotificationPanel onClose={vi.fn()} onNavigate={vi.fn()} />, {

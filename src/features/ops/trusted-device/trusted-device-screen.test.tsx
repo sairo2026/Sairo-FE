@@ -2,6 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   markMockStepUp,
@@ -97,6 +98,27 @@ describe("신뢰 기기 화면", () => {
     await waitFor(() => expect(screen.queryByText("집 노트북")).toBeNull());
     expect(screen.getByText("사무실 PC")).toBeTruthy();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("세션을 끝내는 해제 직후에는 목록을 다시 읽어 만료로 보이게 하지 않는다", async () => {
+    setMockTrustedDevices({ devices: [device("a", "사무실 PC")], currentId: "a" });
+    writeTrustedDeviceHint(1);
+    let listReads = 0;
+    server.use(
+      http.get("/api/ops/auth/trusted-devices", () => {
+        listReads += 1;
+        return HttpResponse.json([{ ...device("a", "사무실 PC"), current: true }]);
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByText("사무실 PC");
+    expect(listReads).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: "사무실 PC 신뢰 해제" }));
+    await user.click(await screen.findByRole("button", { name: "해제" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/ops/login"));
+    expect(listReads).toBe(1);
   });
 
   it("지금 쓰는 기기를 해제하면 로그인 화면으로 보내고 표시를 지운다", async () => {

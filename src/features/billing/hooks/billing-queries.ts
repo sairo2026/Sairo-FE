@@ -142,6 +142,27 @@ export function useCurrentPromotion() {
  * 대표에게 카드 등록을 안내해야 하는지 정한다. 무료 이용 중인 사무소는 카드 없이 이용하므로 안내하지 않는다.
  * 무료 이용 여부를 확인하기 전에는 안내하지 않아 안내가 떴다가 사라지지 않게 하고, 확인에 실패하면 이전처럼 카드 안내를 보인다.
  */
+const ENDED_GRANT_CONVERSIONS = ["CONVERSION_PENDING", "RECONCILIATION_REQUIRED"];
+
+/** 지금 무료로 이용 중인지만 본다. 종료·취소·전환 대기 상태나 종료 시각이 지난 이용권은 무료로 보지 않는다. */
+export function isFreeUseActive(
+  grant: { conversionStatus: string; freeEndsAt: string } | null | undefined,
+  issued: { status: string; endsAt: string } | null | undefined,
+  nowMs: number,
+): boolean {
+  const grantActive =
+    grant !== null &&
+    grant !== undefined &&
+    !ENDED_GRANT_CONVERSIONS.includes(grant.conversionStatus) &&
+    new Date(grant.freeEndsAt).getTime() > nowMs;
+  const issuedActive =
+    issued !== null &&
+    issued !== undefined &&
+    issued.status === "ACTIVE" &&
+    new Date(issued.endsAt).getTime() > nowMs;
+  return grantActive || issuedActive;
+}
+
 export function useNeedsCardNotice(isOwner: boolean): boolean {
   const subscription = useSubscription(isOwner);
   const grant = useQuery({
@@ -159,9 +180,7 @@ export function useNeedsCardNotice(isOwner: boolean): boolean {
   if (!isOwner || subscription.data?.readiness.hasBillingKey !== false) return false;
   const settled = (query: { isPending: boolean }) => !query.isPending;
   if (!settled(grant) || !settled(issued)) return false;
-  const isFree =
-    (grant.data ?? null) !== null || (issued.data?.application?.issuedTrial ?? null) !== null;
-  return !isFree;
+  return !isFreeUseActive(grant.data, issued.data?.application?.issuedTrial, new Date().getTime());
 }
 
 export function useLaunchPromotion(quoteId?: string) {

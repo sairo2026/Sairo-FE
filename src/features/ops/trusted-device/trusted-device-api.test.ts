@@ -17,8 +17,11 @@ let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
 });
+const locksRequest = vi.fn((_name: string, callback: () => Promise<boolean>) => callback());
 beforeEach(() => {
   window.localStorage.clear();
+  locksRequest.mockClear();
+  vi.stubGlobal("navigator", { ...navigator, locks: { request: locksRequest } });
 });
 afterEach(() => {
   setSessionRecoveryHandler(null);
@@ -115,11 +118,18 @@ describe("운영자 세션 복구", () => {
   it("탭 사이 순서는 Web Locks로 맞춘다", async () => {
     writeTrustedDeviceHint(1);
     expiredServer({});
-    const request = vi.fn((_name: string, callback: () => Promise<boolean>) => callback());
-    vi.stubGlobal("navigator", { ...navigator, locks: { request } });
     await expect(recoverOperatorSession(1)).resolves.toBe(true);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls[0]?.[0]).toBe("sairo-ops-trusted-device-refresh");
+    expect(locksRequest).toHaveBeenCalledTimes(1);
+    expect(locksRequest.mock.calls[0]?.[0]).toBe("sairo-ops-trusted-device-refresh");
+  });
+
+  it("Web Locks를 쓸 수 없으면 두 탭이 같은 토큰을 쓰지 않도록 복구하지 않는다", async () => {
+    writeTrustedDeviceHint(1);
+    const { calls } = expiredServer({});
+    vi.stubGlobal("navigator", { ...navigator, locks: undefined });
+    await expect(recoverOperatorSession(1)).resolves.toBe(false);
+    expect(calls).toEqual({ refresh: 0, me: 0 });
+    expect(readTrustedDeviceHint()).toBe(1);
   });
 
   it("서버가 갱신을 거절하면 표시를 지우고 다시 시도하지 않는다", async () => {

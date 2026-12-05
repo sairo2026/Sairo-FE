@@ -72,11 +72,12 @@ async function fetchTrustedDevices(): Promise<TrustedDeviceState> {
   }
 }
 
-export function useTrustedDevices(operatorId: number) {
+export function useTrustedDevices(operatorId: number, enabled = true) {
   const query = useQuery({
     queryKey: [...trustedDeviceKey, operatorId],
     queryFn: fetchTrustedDevices,
     retry: false,
+    enabled,
   });
   const state = query.data;
   useEffect(() => {
@@ -91,6 +92,7 @@ export function useTrustedDevices(operatorId: number) {
 export function useTrustedDeviceActions(operatorId: number) {
   const client = useQueryClient();
   const key = [...trustedDeviceKey, operatorId];
+  // 현재 기기나 전체를 해제하면 서버가 이 세션을 끝낸다. 그 직후 목록을 다시 읽으면 만료로 보이므로 화면이 직접 다시 읽는다.
   const settle = () => client.invalidateQueries({ queryKey: key });
   return {
     enroll: useMutation({
@@ -109,18 +111,17 @@ export function useTrustedDeviceActions(operatorId: number) {
       },
       onError: settle,
     }),
+    refresh: settle,
     revoke: useMutation({
       mutationFn: (id: string) =>
         apiFetch(`${TRUSTED_DEVICE_PATHS.devices}/${encodeURIComponent(id)}`, {
           method: "DELETE",
           schema: z.void(),
         }),
-      onSettled: settle,
     }),
     revokeAll: useMutation({
       mutationFn: () =>
         apiFetch(TRUSTED_DEVICE_PATHS.devices, { method: "DELETE", schema: z.void() }),
-      onSettled: settle,
     }),
   };
 }
@@ -161,6 +162,14 @@ async function refreshOnce(expectedOperatorId: number): Promise<boolean> {
   return isSameOperatorSignedIn(expectedOperatorId);
 }
 
+async function refreshWithLock(locks: LockManager, expectedOperatorId: number): Promise<boolean> {
+  try {
+    return await locks.request(REFRESH_LOCK_NAME, () => refreshOnce(expectedOperatorId));
+  } catch {
+    return false;
+  }
+}
+
 let inFlight: Promise<boolean> | null = null;
 
 /**
@@ -171,17 +180,15 @@ export function recoverOperatorSession(expectedOperatorId: number | undefined): 
   if (expectedOperatorId === undefined || readTrustedDeviceHint() !== expectedOperatorId) {
     return Promise.resolve(false);
   }
-  inFlight ??= (async () => {
-    try {
-      const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-      if (locks)
-        return await locks.request(REFRESH_LOCK_NAME, () => refreshOnce(expectedOperatorId));
-      return await refreshOnce(expectedOperatorId);
-    } catch {
-      return false;
-    } finally {
+  // 탭 사이 순서를 맞출 수 없으면 두 탭이 같은 갱신 토큰을 쓸 수 있어 복구하지 않는다.
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) return Promise.resolve(false);
+  // 정리는 대입이 끝난 뒤에 실행되도록 finally를 약속에 붙인다. 안에서 정리하면 먼저 끝나는 경로가 낡은 결과를 남긴다.
+  const running =
+    inFlight ??
+    refreshWithLock(locks, expectedOperatorId).finally(() => {
       inFlight = null;
-    }
-  })();
-  return inFlight;
+    });
+  inFlight = running;
+  return running;
 }
