@@ -74,9 +74,19 @@ test("신규 대표가 승인된 사무소에서 0원 이용권을 신청하고 
     await test.step("공개 가격표가 실제 서버의 요금·정원과 무료 정책을 보여준다", async () => {
       await page.goto("/");
       await expect(page.locator("main")).toBeVisible();
-      const response = responseFor(page, "GET", offerPath);
+      // The pricing route can render the live offer on the server without a client fetch.
+      const response = await request.get(offerPath);
+      expect(response.status()).toBe(200);
+      const offer = await response.json();
+      expect(offer).toMatchObject({
+        published: true,
+        purchaseEnabled: false,
+        plannedGeneralPromotion: { freeCalendarMonths: 3 },
+      });
+      expect(offer.plans).toEqual(
+        expect.arrayContaining([expect.objectContaining({ planCode: "PRO", memberLimit: 3 })]),
+      );
       await page.goto("/pricing");
-      expect((await response).status()).toBe(200);
       await expect(page.getByText(/59,000/).first()).toBeVisible();
       await expect(page.getByText(/가입일.*3개월/).first()).toBeVisible();
     });
