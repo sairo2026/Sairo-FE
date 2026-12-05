@@ -158,6 +158,10 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     const expiry = sessionExpiryRef.current;
     if (!expiry) return;
     const destination = expiry.scope === "operator" ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
+    if (destination === pathnameRef.current) {
+      updateSessionExpiry(null);
+      return;
+    }
     updateSessionExpiry({ scope: expiry.scope, destination });
     router.replace(destination);
   }, [router, updateSessionExpiry]);

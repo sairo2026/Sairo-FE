@@ -650,6 +650,22 @@ describe("AuthEventsProvider", () => {
     expect(navigation.replace).toHaveBeenCalledWith("/ops/login");
   });
 
+  it("브라우저 뒤로 가기로 로그인에 도착한 회원의 만료 상태를 정리한다", async () => {
+    const { queryClient, navigateTo } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+
+    navigateTo("/login");
+    expect(await screen.findByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
+    navigateTo("/home");
+
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("새 화면")).not.toBeNull();
+  });
+
   it("로그인한 적이 없으면 대화상자 없이 로그인으로 보낸다", async () => {
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
