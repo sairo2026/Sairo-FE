@@ -64,7 +64,7 @@ export function PublicPricingScreen({
         description={
           offer
             ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
-            : "전체 사용자 정원을 기준으로 한 신규 요금제를 준비하고 있습니다."
+            : COPY.pricingVatSummary
         }
       />
       {!offer && pricing?.provisionalPrice ? (
@@ -83,6 +83,7 @@ export function PublicPricingScreen({
               아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서
               확인할 수 있습니다.
             </p>
+            <p className="text-body text-ink-2">{COPY.pricingChargeNotice}</p>
             <ul className="flex flex-col divide-y divide-line">
               {pricing.plans.map((tier) => (
                 <li
