@@ -41,6 +41,9 @@ export async function measureLayout(page: Page) {
         }
 
         for (const element of document.querySelectorAll("h1, h2, h3")) {
+          // 스크린리더 전용 제목은 화면에 보이는 글자 잘림에 포함하지 않는다.
+          const bounds = element.getBoundingClientRect();
+          if (bounds.width <= 1 || bounds.height <= 1) continue;
           const style = getComputedStyle(element);
           if (
             /hidden|clip/.test(style.overflowX) &&
