@@ -11,6 +11,11 @@ export function LaunchOfferCatalog({
   offer: PublicLaunchOffer;
   compact?: boolean;
 }) {
+  const planClass = compact
+    ? "rounded-xl bg-surface p-4"
+    : "rounded-card-flat border border-line bg-white p-6";
+  const titleClass = compact ? "text-body font-bold text-ink" : "text-h3 font-semibold text-ink";
+
   return (
     <div className="flex flex-col gap-6">
       <ul
@@ -18,8 +23,8 @@ export function LaunchOfferCatalog({
         className={cn("grid gap-4 sm:grid-cols-2", !compact && "xl:grid-cols-4")}
       >
         {offer.plans.map((plan) => (
-          <li key={plan.planCode} className="rounded-card-flat border border-line bg-white p-6">
-            <h3 className="text-h3 font-semibold text-ink">{plan.displayName}</h3>
+          <li key={plan.planCode} className={planClass}>
+            <h3 className={titleClass}>{plan.displayName}</h3>
             <p className="mt-1 text-caption text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
             <div className="mt-4 flex flex-col gap-1">
               <p className="text-body font-semibold text-ink">
@@ -32,8 +37,8 @@ export function LaunchOfferCatalog({
           </li>
         ))}
         {offer.businessMaxAvailableForInquiry ? (
-          <li className="rounded-card-flat border border-line bg-white p-6">
-            <h3 className="text-h3 font-semibold text-ink">비즈니스 맥스</h3>
+          <li className={planClass}>
+            <h3 className={titleClass}>비즈니스 맥스</h3>
             <p className="mt-1 text-caption text-ink-2">본사와 별도 협의</p>
             <Link
               href="/pricing#pricing-contact"

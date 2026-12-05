@@ -17,6 +17,7 @@ import {
 import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
+import { LaunchTrialApplication } from "./launch-trial-application";
 
 function quoteTermsPath(url: string): string | null {
   const origin = "https://app.sairo.agency";
@@ -112,12 +113,15 @@ export function FlatRateQuoteCard() {
               </TextLink>
             ) : null}
             {quote.acceptedAt ? (
-              <div role="status" className="flex flex-col gap-1 text-caption text-ink-2">
-                <p>견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
-                <time dateTime={quote.acceptedAt}>
-                  {formatSeoulDateTime(quote.acceptedAt)} 수락
-                </time>
-              </div>
+              <>
+                <div role="status" className="flex flex-col gap-1 text-caption text-ink-2">
+                  <p>견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
+                  <time dateTime={quote.acceptedAt}>
+                    {formatSeoulDateTime(quote.acceptedAt)} 수락
+                  </time>
+                </div>
+                <LaunchTrialApplication key={quote.quoteId} quoteId={quote.quoteId} />
+              </>
             ) : null}
             {canAccept ? (
               <>

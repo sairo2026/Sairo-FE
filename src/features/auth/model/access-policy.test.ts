@@ -252,13 +252,13 @@ describe("접근 안내 문구", () => {
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     expect(owner?.actions.map((action) => action.href)).toContain("/billing");
     expect(agent?.actions.map((action) => action.href)).not.toContain("/billing");
-    expect(agent?.description).toContain("대표가 결제");
+    expect(agent?.description).toContain("대표가 사무소 이용을 시작하면");
   });
 
-  it("결제 전에는 직원에게 대표의 결제를 기다린다고 안내한다", () => {
+  it("이용 시작 전에는 직원에게 대표의 이용 시작을 기다린다고 안내한다", () => {
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     const owner = describeAccess(context("VERIFIED_UNPAID", { role: "OWNER" }));
-    expect(agent?.title).toBe("대표의 결제를 기다리고 있습니다");
+    expect(agent?.title).toBe("대표의 이용 시작을 기다리고 있습니다");
     expect(owner?.title).toBe("사무소 인증을 완료했습니다");
     expect(owner?.description).toContain("아직 사무소 업무 화면을 사용할 수 없습니다.");
   });
