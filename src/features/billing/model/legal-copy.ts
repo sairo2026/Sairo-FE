@@ -74,8 +74,7 @@ export const PRICING_COPY = {
   planFooter: (baseAmount: string) =>
     `월 ${baseAmount}(부가가치세 포함) · 매월 자동결제 · 사무소 1곳 기준`,
   preChargeBadge: "결제 준비 중",
-  provisional:
-    "현재 실청구 시작 전입니다. 모든 카드사의 심사가 끝난 뒤 사이로가 별도로 실결제 전환을 결정합니다.",
+  provisional: "현재 실청구 시작 전입니다. 유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다.",
   paymentTitle: "결제 안내",
   payment:
     "구독은 월 선불 자동결제입니다. 카드 정보는 결제대행사 결제창에서 직접 입력되며 사이로 서버에 저장되지 않습니다. 결제는 사무소 대표가 합니다.",
