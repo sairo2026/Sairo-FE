@@ -138,6 +138,32 @@ export function useCurrentPromotion() {
   return useQuery({ queryKey: billingKeys.currentPromotion, queryFn: fetchCurrentPromotion });
 }
 
+/**
+ * 대표에게 카드 등록을 안내해야 하는지 정한다. 무료 이용 중인 사무소는 카드 없이 이용하므로 안내하지 않는다.
+ * 무료 이용 여부를 확인하기 전에는 안내하지 않아 안내가 떴다가 사라지지 않게 하고, 확인에 실패하면 이전처럼 카드 안내를 보인다.
+ */
+export function useNeedsCardNotice(isOwner: boolean): boolean {
+  const subscription = useSubscription(isOwner);
+  const grant = useQuery({
+    queryKey: billingKeys.currentPromotion,
+    queryFn: fetchCurrentPromotion,
+    enabled: isOwner,
+    retry: false,
+  });
+  const issued = useQuery({
+    queryKey: billingKeys.launchPromotion,
+    queryFn: () => fetchLaunchPromotion(),
+    enabled: isOwner,
+    retry: false,
+  });
+  if (!isOwner || subscription.data?.readiness.hasBillingKey !== false) return false;
+  const settled = (query: { isPending: boolean }) => !query.isPending;
+  if (!settled(grant) || !settled(issued)) return false;
+  const isFree =
+    (grant.data ?? null) !== null || (issued.data?.application?.issuedTrial ?? null) !== null;
+  return !isFree;
+}
+
 export function useLaunchPromotion(quoteId?: string) {
   return useQuery({
     queryKey: quoteId ? [...billingKeys.launchPromotion, quoteId] : billingKeys.launchPromotion,
