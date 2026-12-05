@@ -71,7 +71,7 @@ export function TextField({
   showPasswordToggle = false,
   allowInternational,
   size = "default",
-  labelSize = "body",
+  labelSize,
   id,
   className,
   maxLength,
@@ -84,6 +84,7 @@ export function TextField({
   const messageId = `${inputId}-message`;
   const hasMessage = Boolean(error || hint || statusText);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const isForm = size === "form";
 
   function handleChange(raw: string) {
     if (kind === "tel") return onValueChange(formatPhone(raw, allowInternational));
@@ -92,10 +93,12 @@ export function TextField({
   }
 
   return (
-    <div
-      className={cn("flex min-w-0 flex-col", size === "form" ? "gap-2" : fieldGapClass, className)}
-    >
-      <FieldLabel htmlFor={inputId} required={required} size={labelSize}>
+    <div className={cn("flex min-w-0 flex-col", isForm ? "gap-2" : fieldGapClass, className)}>
+      <FieldLabel
+        htmlFor={inputId}
+        required={required}
+        size={labelSize ?? (isForm ? "caption" : "body")}
+      >
         {label}
       </FieldLabel>
       <div
@@ -121,8 +124,9 @@ export function TextField({
           aria-describedby={hasMessage ? messageId : undefined}
           onChange={(event) => handleChange(event.target.value)}
           className={cn(
-            "min-w-0 flex-1 self-stretch bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3",
-            isOffice && "lg:font-normal lg:placeholder:text-ink-2",
+            "min-w-0 flex-1 self-stretch bg-transparent text-body text-ink outline-none placeholder:font-normal disabled:cursor-not-allowed disabled:text-ink-3",
+            isForm ? "font-normal placeholder:text-ink-2" : "font-medium placeholder:text-muted",
+            isOffice && !isForm && "lg:font-normal lg:placeholder:text-ink-2",
           )}
         />
         {unit ? (
@@ -168,7 +172,7 @@ export function TextField({
           id={messageId}
           role={error ? "alert" : undefined}
           className={cn(
-            size !== "form" && "-mt-2",
+            !isForm && "-mt-2",
             "text-caption",
             isOffice && "lg:mt-0",
             error ? "text-danger" : statusText ? "text-primary" : "text-ink-2",

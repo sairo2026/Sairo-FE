@@ -185,10 +185,10 @@ function TargetForm() {
                 setIdentity({ ...identity, realEstateLicenseNumber })
               }
             />
-            <label className="flex flex-col gap-2 text-body font-medium text-ink">
+            <label className="flex flex-col gap-2 text-caption font-semibold text-ink">
               혜택 유형
               <select
-                className="min-h-12 rounded-control border border-control bg-white px-4"
+                className="min-h-12 rounded-control border border-control bg-white px-4 text-body font-normal"
                 value={identity.offer}
                 onChange={(event) =>
                   setIdentity({

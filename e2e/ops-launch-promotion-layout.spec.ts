@@ -14,13 +14,25 @@ test("특별 프로모션 양식은 PC와 모바일에서 1204 카드와 입력 
     }
 
     for (const label of ["제안 번호", "등록 관청", "개설등록번호", "내부 근거 코드"]) {
-      const control = page.getByRole("textbox", { name: label, exact: true }).locator("..");
+      const input = page.getByRole("textbox", { name: label, exact: true });
+      const control = input.locator("..");
+      const field = control.locator("..");
       await expect(control).toHaveCSS("height", "48px");
       await expect(control).toHaveCSS("border-radius", "8px");
-      await expect(control.locator("..")).toHaveCSS("row-gap", "8px");
+      await expect(control).toHaveCSS("padding-inline-start", "16px");
+      await expect(field).toHaveCSS("row-gap", "8px");
+      await expect(field.locator("label")).toHaveCSS("font-size", "14px");
+      await expect(field.locator("label")).toHaveCSS("font-weight", "600");
+      await expect(input).toHaveCSS("font-size", "16px");
+      await expect(input).toHaveCSS("font-weight", "400");
     }
 
-    await expect(page.getByLabel("혜택 유형")).toHaveCSS("height", "48px");
+    const select = page.getByLabel("혜택 유형");
+    await expect(select).toHaveCSS("height", "48px");
+    await expect(select.locator("..")).toHaveCSS("font-size", "14px");
+    await expect(select.locator("..")).toHaveCSS("font-weight", "600");
+    await expect(select).toHaveCSS("font-size", "16px");
+    await expect(select).toHaveCSS("font-weight", "400");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
