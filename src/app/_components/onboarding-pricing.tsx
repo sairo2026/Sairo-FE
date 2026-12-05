@@ -20,7 +20,7 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
     >
       <div className="flex flex-col items-start gap-4">
         {showPlans && hasPlans ? (
-          <details className="w-full rounded-xl bg-surface p-4">
+          <details className="w-full">
             <summary className="min-h-8 cursor-pointer text-caption leading-8 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               월 요금과 요금제별 이용 인원 보기
             </summary>

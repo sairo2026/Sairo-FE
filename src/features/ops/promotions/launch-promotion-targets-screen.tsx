@@ -23,7 +23,7 @@ import {
 } from "./launch-promotion-targets-api";
 
 const ROLES = ["OPS", "BILLING"] as const;
-const OFFER_NAMES = { INTERVIEW: "인터뷰 사무소 · 6개월", OUTREACH: "별도 접촉 사무소 · 3개월" };
+const OFFER_NAMES = { INTERVIEW: "인터뷰 사무소", OUTREACH: "별도 접촉 사무소" };
 const EMPTY_IDENTITY: TargetIdentity = {
   registrationAuthority: "",
   realEstateLicenseNumber: "",
