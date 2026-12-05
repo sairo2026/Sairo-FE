@@ -306,7 +306,9 @@ describe("승인자 링크 화면 신청 비교와 선택", () => {
     await user.type(within(dialog).getByLabelText("선택 메모 (선택 입력)"), "오전이 좋습니다");
     await user.click(within(dialog).getByRole("button", { name: "선택하기" }));
     expect(await screen.findByText(/선택한 신청이 확정되었습니다/)).not.toBeNull();
-    expect(screen.getByText(/시간이 겹치는 다른 신청 1건은 시간 마감되었습니다/)).not.toBeNull();
+    expect(
+      screen.getByText(/시간이 겹치는 다른 신청 1건은 ‘마감된 신청’으로 표시됩니다/),
+    ).not.toBeNull();
     expect(await screen.findByText("비교할 신청이 없습니다")).not.toBeNull();
     await openTab(user, "확정 일정");
     expect(await screen.findByText("사이로공인중개사 · 김중개")).not.toBeNull();

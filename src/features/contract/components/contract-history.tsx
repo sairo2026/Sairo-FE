@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 import type { ContractStatusHistoryResponse } from "@/lib/api/contracts/contract.schema";
 import type { ContractRevisionListResponse } from "@/lib/api/contracts/contract.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -8,7 +10,8 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
-import { useRevisions, useStatusHistory } from "../hooks/contract-queries";
+import { listRevisions, listStatusHistory } from "../api/contract.api";
+import { contractKeys } from "../hooks/contract-queries";
 import {
   DEAL_TYPE_LABEL,
   REVISION_TYPE_LABEL,
@@ -20,6 +23,116 @@ import {
 type Revision = ContractRevisionListResponse["items"][number];
 type Snapshot = Revision["currentSnapshot"];
 type HistoryItem = ContractStatusHistoryResponse["items"][number];
+
+const PREVIEW_COUNT = 2;
+const HISTORY_PAGE_SIZE = 25;
+
+type HistoryPage<T> = { items: T[]; totalElements: number; size: number };
+
+function ContractHistoryList<T>({
+  queryKeyForPage,
+  fetchPage,
+  loadingLabel,
+  empty,
+  as: List,
+  renderRow,
+}: {
+  queryKeyForPage: (page: number, size: number) => readonly unknown[];
+  fetchPage: (page: number, size: number) => Promise<HistoryPage<T>>;
+  loadingLabel: string;
+  empty: ReactNode;
+  as: "ol" | "ul";
+  renderRow: (item: T) => ReactNode;
+}) {
+  const rowsId = useId();
+  const [page, setPage] = useState(0);
+  const [isShowingAll, setIsShowingAll] = useState(false);
+  const first = useQuery({
+    queryKey: queryKeyForPage(0, HISTORY_PAGE_SIZE),
+    queryFn: () => fetchPage(0, HISTORY_PAGE_SIZE),
+  });
+  const size = first.data?.size ?? HISTORY_PAGE_SIZE;
+  const total = first.data?.totalElements ?? 0;
+  const lastPage = Math.max(0, Math.ceil(total / size) - 1);
+  const activePage = isShowingAll ? page : lastPage;
+  const active = useQuery({
+    queryKey: queryKeyForPage(activePage, size),
+    queryFn: () => fetchPage(activePage, size),
+    enabled: activePage > 0,
+  });
+  // The API orders these histories oldest first. The newest two may span two pages.
+  const needsPrevious = !isShowingAll && lastPage > 0 && total % size === 1;
+  const previous = useQuery({
+    queryKey: queryKeyForPage(lastPage - 1, size),
+    queryFn: () => fetchPage(lastPage - 1, size),
+    enabled: needsPrevious && lastPage > 1,
+  });
+
+  function renderList(items: T[], totalElements: number) {
+    if (items.length === 0) return empty;
+    const rows = isShowingAll ? items : items.slice(-PREVIEW_COUNT).reverse();
+    const pageCount = Math.max(1, Math.ceil(totalElements / size));
+    return (
+      <>
+        <List id={rowsId} className="flex flex-col divide-y divide-line border-y border-line">
+          {rows.map(renderRow)}
+        </List>
+        {totalElements > PREVIEW_COUNT ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex min-h-8 items-center text-caption font-semibold text-primary clickable-link"
+              aria-controls={rowsId}
+              aria-expanded={isShowingAll}
+              onClick={() => setIsShowingAll(!isShowingAll)}
+            >
+              {isShowingAll ? "최근 이력만 보기" : "이력 전체 보기"}
+            </button>
+            {isShowingAll && pageCount > 1 ? (
+              <div className="flex items-center gap-2 text-caption text-ink-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                >
+                  이전
+                </Button>
+                <span>
+                  {page + 1} / {pageCount}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={page + 1 >= pageCount}
+                  onClick={() => setPage(page + 1)}
+                >
+                  다음
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <QueryGate query={activePage === 0 ? first : active} loadingLabel={loadingLabel}>
+      {(data) =>
+        needsPrevious ? (
+          <QueryGate query={lastPage === 1 ? first : previous} loadingLabel={loadingLabel}>
+            {(leading) =>
+              renderList([...leading.items.slice(-1), ...data.items], data.totalElements)
+            }
+          </QueryGate>
+        ) : (
+          renderList(data.items, data.totalElements)
+        )
+      }
+    </QueryGate>
+  );
+}
 
 function moneyText(value: number | null): string {
   return value === null ? "없음" : formatKrw(value);
@@ -68,50 +181,52 @@ export function revisionNumberMap(items: Revision[]): Map<number, number> {
 }
 
 export function RevisionSection({ contractId }: { contractId: number }) {
-  const query = useRevisions(contractId);
   return (
     <section aria-labelledby="revision-title" className="flex flex-col gap-3">
       <h2 id="revision-title" className="text-h3 font-semibold text-ink">
         버전 이력
       </h2>
-      <QueryGate query={query} loadingLabel="버전 이력을 불러오는 중입니다.">
-        {(data) =>
-          data.items.length === 0 ? (
-            <EmptyState
-              title="아직 체결 버전이 없습니다."
-              description="초안에는 버전 이력이 없습니다."
-            />
-          ) : (
-            <ol className="flex flex-col gap-3">
-              {data.items.map((revision) => (
-                <li
-                  key={revision.revisionId}
-                  className="flex flex-col gap-2 rounded-card-flat border border-line px-5 py-4"
-                >
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-body font-bold text-ink">버전 {revision.revisionNo}</span>
-                    <Badge tone={revision.revisionType === "SIGNED" ? "green" : "amber"}>
-                      {labelOf(REVISION_TYPE_LABEL, revision.revisionType)}
-                    </Badge>
-                    <span className="text-caption text-ink-2">
-                      효력 {formatSeoulDateTime(revision.effectiveAt)} · 기록{" "}
-                      {formatSeoulDateTime(revision.recordedAt)}
-                    </span>
-                  </div>
-                  {revision.reason ? (
-                    <p className="text-caption text-ink-2">정정 사유: {revision.reason}</p>
-                  ) : null}
-                  <ul className="list-disc pl-5 text-caption text-ink">
-                    {describeRevisionChanges(revision).map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ol>
-          )
+      <ContractHistoryList
+        key={contractId}
+        as="ol"
+        queryKeyForPage={(page, size) =>
+          page === 0
+            ? contractKeys.revisions(contractId)
+            : [...contractKeys.revisions(contractId), page, size]
         }
-      </QueryGate>
+        fetchPage={(page, size) =>
+          page === 0 ? listRevisions(contractId) : listRevisions(contractId, page, size)
+        }
+        loadingLabel="버전 이력을 불러오는 중입니다."
+        empty={
+          <EmptyState
+            title="아직 체결 버전이 없습니다."
+            description="초안에는 버전 이력이 없습니다."
+          />
+        }
+        renderRow={(revision) => (
+          <li key={revision.revisionId} className="flex flex-col gap-2 py-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-body font-bold text-ink">버전 {revision.revisionNo}</span>
+              <Badge tone={revision.revisionType === "SIGNED" ? "green" : "amber"}>
+                {labelOf(REVISION_TYPE_LABEL, revision.revisionType)}
+              </Badge>
+              <span className="text-caption text-ink-2">
+                효력 {formatSeoulDateTime(revision.effectiveAt)} · 기록{" "}
+                {formatSeoulDateTime(revision.recordedAt)}
+              </span>
+            </div>
+            {revision.reason ? (
+              <p className="text-caption text-ink-2">정정 사유: {revision.reason}</p>
+            ) : null}
+            <ul className="list-disc pl-5 text-caption text-ink">
+              {describeRevisionChanges(revision).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </li>
+        )}
+      />
     </section>
   );
 }
@@ -122,73 +237,41 @@ function historyChange(item: HistoryItem): string {
 }
 
 export function StatusHistorySection({ contractId }: { contractId: number }) {
-  const [page, setPage] = useState(0);
-  const size = 25;
-  const query = useStatusHistory(contractId, page, size);
   return (
     <section aria-labelledby="history-title" className="flex flex-col gap-3">
       <h2 id="history-title" className="text-h3 font-semibold text-ink">
         상태 변경 이력
       </h2>
-      <QueryGate query={query} loadingLabel="상태 이력을 불러오는 중입니다.">
-        {(data) =>
-          data.items.length === 0 ? (
-            <EmptyState title="상태 변경 이력이 없습니다." />
-          ) : (
-            <>
-              <ul className="flex flex-col gap-2">
-                {data.items.map((item, index) => (
-                  <li
-                    key={`${item.track}-${item.createdAt}-${index}`}
-                    className="flex flex-col gap-1 rounded-card-flat border border-line px-5 py-3"
-                  >
-                    <span className="flex flex-wrap items-center gap-2">
-                      <Badge tone="gray" className="h-7 min-w-0 px-3 text-caption">
-                        {labelOf(TRACK_LABEL, item.track)}
-                      </Badge>
-                      <span className="font-semibold text-ink">{historyChange(item)}</span>
-                      {item.supersedesHistoryId ? (
-                        <Badge tone="amber" className="h-7 min-w-0 px-3 text-caption">
-                          이전 기록 정정
-                        </Badge>
-                      ) : null}
-                    </span>
-                    <span className="text-caption text-ink-2">
-                      효력 {formatSeoulDateTime(item.effectiveAt)} · 기록{" "}
-                      {formatSeoulDateTime(item.createdAt)} ·{" "}
-                      {item.changedByMemberName ?? "시스템 자동"}
-                    </span>
-                    {item.reason ? (
-                      <span className="text-caption text-ink-2">사유: {item.reason}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-              <div className="flex items-center justify-center gap-3 text-caption text-ink-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  이전
-                </Button>
-                <span>
-                  {page + 1} / {Math.max(1, Math.ceil(data.totalElements / size))}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={(page + 1) * size >= data.totalElements}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  다음
-                </Button>
-              </div>
-            </>
-          )
-        }
-      </QueryGate>
+      <ContractHistoryList
+        key={contractId}
+        as="ul"
+        queryKeyForPage={(page, size) => contractKeys.history(contractId, page, size)}
+        fetchPage={(page, size) => listStatusHistory(contractId, page, size)}
+        loadingLabel="상태 이력을 불러오는 중입니다."
+        empty={<EmptyState title="상태 변경 이력이 없습니다." />}
+        renderRow={(item) => (
+          <li key={item.historyId} className="flex flex-col gap-1 py-4">
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge tone="gray" className="h-7 min-w-0 px-3 text-caption">
+                {labelOf(TRACK_LABEL, item.track)}
+              </Badge>
+              <span className="font-semibold text-ink">{historyChange(item)}</span>
+              {item.supersedesHistoryId ? (
+                <Badge tone="amber" className="h-7 min-w-0 px-3 text-caption">
+                  이전 기록 정정
+                </Badge>
+              ) : null}
+            </span>
+            <span className="text-caption text-ink-2">
+              효력 {formatSeoulDateTime(item.effectiveAt)} · 기록{" "}
+              {formatSeoulDateTime(item.createdAt)} · {item.changedByMemberName ?? "시스템 자동"}
+            </span>
+            {item.reason ? (
+              <span className="text-caption text-ink-2">사유: {item.reason}</span>
+            ) : null}
+          </li>
+        )}
+      />
     </section>
   );
 }

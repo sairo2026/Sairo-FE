@@ -259,6 +259,71 @@ describe("방문 조율 상세", () => {
     expect(await screen.findByRole("button", { name: "링크 재발급" })).not.toBeNull();
   });
 
+  it("확정 방문의 지난 단계에 실제 응답을 요약하고 행에서 자세한 내용을 열 수 있다", async () => {
+    const startsAt = "2026-11-11T10:00:00+09:00";
+    const endsAt = "2026-11-11T11:30:00+09:00";
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "CONFIRMED",
+          candidateProperties: [
+            buildMockCandidate({
+              candidatePropertyId: 8011,
+              propertyId: 501,
+              propertyName: "확정 확인용 매물",
+            }),
+          ],
+          customerTimeSlots: [{ startsAt, endsAt }],
+          scheduleItems: [
+            {
+              itemId: 301,
+              candidatePropertyId: 8011,
+              correctionCount: 0,
+              resultRecordedAt: null,
+              state: "VALID",
+              result: "SCHEDULED",
+              scheduledStartAt: startsAt,
+              scheduledEndAt: "2026-11-11T10:30:00+09:00",
+            },
+          ],
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/visit-coordinations/801/visit-requests", () =>
+        Response.json({
+          items: [
+            {
+              requestId: 901,
+              propertyId: 501,
+              propertyOfficeId: 12,
+              crossOffice: false,
+              candidatePropertyId: 8011,
+              requestKind: "NEW",
+              status: "CONFIRMED",
+              requestedStartAt: startsAt,
+              requestedEndAt: endsAt,
+              submittedAt: startsAt,
+            },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+
+    const past = within(await screen.findByRole("region", { name: "지난 단계" }));
+    const row = past.getByText("1개 · 확정 확인용 매물").closest("summary");
+    expect(row?.parentElement?.hasAttribute("open")).toBe(false);
+    expect(past.getByText("2026-11-11 10:00 ~ 11:30")).not.toBeNull();
+    expect(past.getByText("방문 30분 · 이동 15분", { selector: "summary span" })).not.toBeNull();
+    expect(await past.findByText("1건 확정 · 신청 1건")).not.toBeNull();
+    if (!row) throw new Error("후보 매물 펼치기 행을 찾을 수 없습니다.");
+    await user.click(row);
+    expect(row.parentElement?.hasAttribute("open")).toBe(true);
+  });
+
   it("고객 링크의 사용 가능·만료·폐기 상태를 배지로 보여주고 만료되면 재발급을 안내한다", async () => {
     const base = {
       linkId: 9001,

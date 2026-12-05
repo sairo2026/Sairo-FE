@@ -302,9 +302,38 @@ describe("효력시각별 이력과 정정 버전", () => {
     expect(await screen.findByText("시작 전 → 기간 중")).not.toBeNull();
     expect(screen.getByText(/시스템 자동/)).not.toBeNull();
     expect(screen.getByText("이전 기록 정정")).not.toBeNull();
+    expect(screen.queryByText("처음 → 체결")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "이력 전체 보기" }));
     expect(screen.getByText("처음 → 체결")).not.toBeNull();
     await userEvent.setup().click(screen.getByRole("tab", { name: "버전" }));
     expect(await screen.findByText("버전 1")).not.toBeNull();
+  });
+
+  it("최신 두 건이 다른 페이지에 있어도 함께 표시하고 전체 보기는 원래 순서로 이동한다", async () => {
+    const history = Array.from({ length: 51 }, (_, index) => ({
+      historyId: index + 1,
+      track: "CONTRACT",
+      fromStatus: null,
+      toStatus: "SIGNED",
+      reason: `상태 기록 ${index + 1}`,
+      effectiveAt: "2026-10-01T00:00:00+09:00",
+      createdAt: "2026-10-01T10:00:00+09:00",
+    }));
+    setMockContractState({ contracts: [buildMockContract({ contractId: 9101 }, { history })] });
+    const user = userEvent.setup();
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
+
+    const section = within(await screen.findByRole("region", { name: "상태 변경 이력" }));
+    expect(await section.findAllByRole("listitem")).toHaveLength(2);
+    expect(
+      section.getAllByRole("listitem").map((row) => row.textContent?.match(/상태 기록 \d+/)?.[0]),
+    ).toEqual(["상태 기록 51", "상태 기록 50"]);
+    await user.click(section.getByRole("button", { name: "이력 전체 보기" }));
+    expect(section.getByText("사유: 상태 기록 1")).not.toBeNull();
+    await user.click(section.getByRole("button", { name: "다음" }));
+    expect(await section.findByText("사유: 상태 기록 26")).not.toBeNull();
+    await user.click(section.getByRole("button", { name: "최근 이력만 보기" }));
+    expect(section.getByText("사유: 상태 기록 51")).not.toBeNull();
   });
 
   it("핵심정보를 정정하면 새 버전이 추가되고 바뀐 항목만 이전과 현재로 보여준다", async () => {

@@ -1,0 +1,72 @@
+name: Launch trial real browser
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - main
+    paths:
+      - ".github/workflows/launch-trial-real.yml"
+      - "e2e-real/**"
+      - "playwright.real.config.ts"
+      - "scripts/launch-trial-real-ci.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launch-trial-real:
+    if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      LAUNCH_BE_REF: a3751866c1cbaa11060d178763f29fe5ffb83d56
+      API_PROXY_TARGET: http://127.0.0.1:8080
+      NEXT_PUBLIC_API_MOCKING: disabled
+
+    steps:
+      - name: Check out FE
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: frontend
+          persist-credentials: false
+
+      - name: Check out pinned BE
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sairo2026/Sairo-BE
+          ref: ${{ env.LAUNCH_BE_REF }}
+          path: backend
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "21.0.13.1+2"
+          cache: gradle
+          cache-dependency-path: backend/*.gradle
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build FE without a mock API
+        run: |
+          npm run build
+          npm run check:bundle
+
+      - name: Run isolated real BE browser journey
+        run: bash scripts/launch-trial-real-ci.sh

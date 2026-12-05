@@ -49,5 +49,9 @@ export function stepUpWithPassword(request: StepUpPasswordRequest) {
 export const KAKAO_STEP_UP_START_PATH = "/api/auth/step-up/kakao/start";
 
 export function fetchOperatorMe() {
-  return apiFetch("/api/ops/me", { schema: OpsMeResponseSchema, skipAuthEvents: true });
+  return apiFetch("/api/ops/me", {
+    schema: OpsMeResponseSchema,
+    skipAuthEvents: true,
+    cache: "no-store",
+  });
 }
