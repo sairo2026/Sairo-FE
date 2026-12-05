@@ -141,7 +141,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
-    expect(screen.getByText("사이로 출시 기념 혜택 예정")).not.toBeNull();
+    expect(screen.getByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
     expect(screen.queryByText("무료 이용 기간")).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
     expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();

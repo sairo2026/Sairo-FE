@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
+import { LaunchPromotionStatus } from "./launch-promotion-status";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -559,6 +560,7 @@ function SubscriptionView({
           />
         </div>
       </Card>
+      <LaunchPromotionStatus />
       <UserSeatCapacity />
       <Card title="결제수단">
         {subscription.paymentMethod ? (

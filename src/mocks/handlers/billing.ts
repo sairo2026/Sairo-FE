@@ -537,6 +537,9 @@ export const billingHandlers = [
     return HttpResponse.json(billingState.subscription);
   }),
   http.get("/api/billing/promotion-periods/current", () => HttpResponse.json(null)),
+  http.get("/api/subscriptions/launch-promotion", () =>
+    HttpResponse.json({ eligibility: null, currentTrialEndsAt: null }),
+  ),
   http.get("/api/billing/promotion-periods", () => {
     return HttpResponse.json([
       {

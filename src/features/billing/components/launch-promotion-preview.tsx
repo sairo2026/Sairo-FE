@@ -14,10 +14,13 @@ export function LaunchPromotionPreview() {
       aria-label="출시 프로모션 안내"
       className="rounded-card-flat border border-primary-line bg-primary-soft px-5 py-4 sm:px-6"
     >
-      <p className="text-body font-semibold text-ink">사이로 출시 기념 혜택 예정</p>
+      <p className="text-body font-semibold text-ink">사이로 정식 출시 기념 혜택 예정</p>
       <p className="mt-2 break-keep text-body text-ink-2">
         2026년 12월 7일부터 2027년 3월 31일까지 가입한 신규 사무소에 가입일로부터 3개월 무료 이용을
         제공할 예정입니다.
+      </p>
+      <p className="mt-2 break-keep text-caption text-ink-2">
+        2027년 4월 1일 이후 일반 신규 가입에는 정상 요금이 적용될 예정입니다.
       </p>
       <p className="mt-2 break-keep text-caption text-ink-2">
         {admissionOpen

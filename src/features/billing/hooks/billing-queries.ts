@@ -21,6 +21,7 @@ import {
   listRefundRequests,
 } from "../api/billing.api";
 import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
+import { fetchLaunchPromotion } from "../api/launch-promotion.api";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
@@ -35,6 +36,7 @@ export const billingKeys = {
   subscription: ["billing", "subscription"] as const,
   promotionPeriods: ["billing", "promotion-periods"] as const,
   currentPromotion: ["billing", "current-promotion"] as const,
+  launchPromotion: ["billing", "launch-promotion"] as const,
   cardNotice: ["billing", "card-notice"] as const,
   consentPreview: (plan?: string, noticeId?: number) =>
     ["billing", "consent-preview", plan ?? "", noticeId ?? 0] as const,
@@ -123,6 +125,14 @@ export function usePromotionPeriods() {
 
 export function useCurrentPromotion() {
   return useQuery({ queryKey: billingKeys.currentPromotion, queryFn: fetchCurrentPromotion });
+}
+
+export function useLaunchPromotion() {
+  return useQuery({
+    queryKey: billingKeys.launchPromotion,
+    queryFn: fetchLaunchPromotion,
+    retry: false,
+  });
 }
 
 export function useCardNotice() {
