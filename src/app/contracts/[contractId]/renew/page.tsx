@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { notFound } from "next/navigation";
 import { OfficeAccessShell } from "@/features/auth/components/office-access-gate";
 import { ContractRenewScreen } from "@/features/contract/components/contract-renew-screen";
@@ -11,7 +12,12 @@ export default async function Page({ params }: { params: Promise<{ contractId: s
   if (!Number.isInteger(id) || id <= 0) notFound();
   return (
     <OfficeAccessShell activeKey="contracts">
-      <ContractRenewScreen contractId={id} />
+      <LaunchAvailability
+        feature="customerIntake"
+        back={{ href: `/contracts/${id}`, label: "계약 상세 보기" }}
+      >
+        <ContractRenewScreen contractId={id} />
+      </LaunchAvailability>
     </OfficeAccessShell>
   );
 }

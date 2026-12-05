@@ -193,7 +193,7 @@ describe("매물 진행 중인 방문 조율", () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("tab", { name: "소유·점유·이력" }));
-    expect(screen.getByText("진행 중인 방문 조율")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "진행 중인 방문 조율" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "이수요" }).getAttribute("href")).toBe(
       "/coordinations/9",
     );
@@ -219,6 +219,7 @@ describe("매물 보관과 복원", () => {
     });
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/정리하기 전에는 보관할 수 없습니다/)).not.toBeNull();
@@ -250,6 +251,7 @@ describe("매물 보관과 복원", () => {
     });
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/김신청 · 신청 진행/)).not.toBeNull();
@@ -261,6 +263,7 @@ describe("매물 보관과 복원", () => {
   it("보관하면 완료 안내를 보여주고 확인을 누르면 목록으로 이동한다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
     const notice = await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });
@@ -273,6 +276,7 @@ describe("매물 보관과 복원", () => {
   it("참조 없는 임시저장을 서버가 지워도 후속 404만으로 삭제 완료를 확정하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
     const notice = await screen.findByRole("dialog", { name: "매물 처리 결과를 확인해 주세요." });
@@ -300,6 +304,7 @@ describe("매물 보관과 복원", () => {
     });
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
     expect(
@@ -326,6 +331,7 @@ describe("매물 보관과 복원", () => {
     });
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
 
     // 보관은 원래 사무소에서 처리되지만 후속 상세 조회는 바뀐 사무소에서 처리된다.
@@ -341,6 +347,7 @@ describe("매물 보관과 복원", () => {
   it("임시저장의 결과 조회 실패는 삭제 완료로 표시하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     server.use(http.get("/api/properties/502", () => mockErrors.server()));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
@@ -352,6 +359,7 @@ describe("매물 보관과 복원", () => {
   it("이미 바뀐 매물 버전은 표시한 상태로 보관할 수 없다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const newest = getMockPropertyState().properties.map((item) =>
       item.propertyId === 502 ? { ...item, version: item.version + 1 } : item,
@@ -368,6 +376,7 @@ describe("매물 보관과 복원", () => {
     server.use(http.delete("/api/properties/501", () => conflict("PROPERTY_HAS_ACTIVE_CONTRACT")));
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "보관" }));
     expect(await screen.findByText(/진행 중인 계약이 있어 보관할 수 없습니다/)).not.toBeNull();
@@ -376,6 +385,7 @@ describe("매물 보관과 복원", () => {
   it("임시저장 매물은 완전 삭제된다는 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyDetailScreen propertyId={502} />, { role: "OWNER" });
+    await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "보관" }));
     expect(screen.getByText(/완전히 삭제됩니다/)).not.toBeNull();
   });
@@ -415,6 +425,7 @@ describe("매물 보관과 복원", () => {
 
   it("읽기 전용 상태에서는 보관 버튼이 막힌다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER", isReadOnly: true });
+    await userEvent.setup().click(await screen.findByLabelText("더보기"));
     const button = await screen.findByRole("button", { name: "보관" });
     expect(button.hasAttribute("disabled")).toBe(true);
   });

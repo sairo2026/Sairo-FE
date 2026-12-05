@@ -92,7 +92,7 @@ describe("방문 신청 현황", () => {
     expect(screen.getByText("신청 현황을 불러오는 중입니다.")).not.toBeNull();
     expect(await screen.findByRole("button", { name: "전체 3" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "신청 대기 1" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "시간 마감 1" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "마감된 신청 1" })).not.toBeNull();
     expect(screen.getByText("허용받은 사무소 매물")).not.toBeNull();
     expect(
       screen.getByText(/재검증에 실패한 신청은 종결되며 다시 신청하려면 새 신청/),
@@ -103,9 +103,9 @@ describe("방문 신청 현황", () => {
     seed();
     const user = userEvent.setup();
     renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
-    await user.click(await screen.findByRole("button", { name: "재검증 실패 1" }));
+    await user.click(await screen.findByRole("button", { name: "조건 확인 실패 1" }));
     expect(screen.queryByRole("button", { name: "신청 9501 철회" })).toBeNull();
-    expect(screen.getAllByText("재검증 실패").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("조건 확인 실패").length).toBeGreaterThan(1);
   });
 
   it("재검증에 실패한 신청은 영문 코드 없이 사유와 다음 행동을 한국어로 보여준다", async () => {
@@ -195,7 +195,7 @@ describe("방문 신청 현황", () => {
     renderOffice(<RequestStatusScreen coordinationId={801} initialStatus="TIME_CLOSED" />, {
       role: "AGENT",
     });
-    const chip = await screen.findByRole("button", { name: "시간 마감 1" });
+    const chip = await screen.findByRole("button", { name: "마감된 신청 1" });
     expect(chip.getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByRole("button", { name: "신청 9501 철회" })).toBeNull();
   });
@@ -222,7 +222,7 @@ describe("방문 신청 현황", () => {
     expect(await screen.findByText(/자동으로 승격되지 않습니다/)).not.toBeNull();
     expect(screen.queryByText("빈자리 재개방")).toBeNull();
     expect(await screen.findAllByText("새 알림")).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "시간 마감 알림 확인" }));
+    await user.click(screen.getByRole("button", { name: "마감된 신청 알림 확인" }));
     await waitFor(() => expect(getMockVisitRequestState().notices[0]?.readAt).not.toBeNull());
     await waitFor(() => expect(screen.queryByText("새 알림")).toBeNull());
     expect(screen.queryByText(/알림을 확인 처리하지 못했습니다/)).toBeNull();
@@ -233,7 +233,7 @@ describe("방문 신청 현황", () => {
     server.use(http.post("/api/visit-request-notices/1/read", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
-    await user.click(await screen.findByRole("button", { name: "시간 마감 알림 확인" }));
+    await user.click(await screen.findByRole("button", { name: "마감된 신청 알림 확인" }));
     expect(await screen.findByText(/알림을 확인 처리하지 못했습니다|일시적인 오류/)).not.toBeNull();
   });
 

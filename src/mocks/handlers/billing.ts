@@ -19,6 +19,7 @@ import type {
 } from "@/features/billing/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockAuthContext, setMockAuthContext } from "./auth";
+import { getMockOfficeState } from "./office";
 import {
   acknowledgeMockAgreement,
   decideMockNotice,
@@ -518,6 +519,19 @@ export const billingHandlers = [
   }),
   http.get("/api/public/company-info", () => HttpResponse.json(EMPTY_COMPANY_INFO)),
   http.get("/api/billing/plans", () => HttpResponse.json(plans())),
+  http.get("/api/subscriptions/seat-capacity", () => {
+    return HttpResponse.json({
+      contractStatus: "LEGACY",
+      planCode: null,
+      occupiedSeats: getMockOfficeState().members.filter((member) => member.status === "APPROVED")
+        .length,
+      memberLimit: null,
+      remainingSeats: null,
+      monthlyAmountWon: null,
+      activatedAt: null,
+      expiresAt: null,
+    });
+  }),
   http.get("/api/subscriptions/current", () => {
     settleTrialEnd();
     return HttpResponse.json(billingState.subscription);

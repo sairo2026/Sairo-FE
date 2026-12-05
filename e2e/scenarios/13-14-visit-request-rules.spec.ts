@@ -205,7 +205,7 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
     await test.step("신청 현황은 시간 마감 신청이 자동으로 승격되지 않음을 안내한다", async () => {
       await expireQueryCache(page);
       await clientNavigate(page, `/coordinations/${otherCoordination}/requests`);
-      await expect(page.getByText("시간 마감").first()).toBeVisible();
+      await expect(page.getByText("마감된 신청").first()).toBeVisible();
       await expect(page.getByText(/자동으로 승격되지 않습니다/).first()).toBeVisible();
     });
   });

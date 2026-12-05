@@ -1,3 +1,4 @@
+import { http, HttpResponse } from "msw";
 import { billingHandlers } from "./billing";
 import { accountHandlers } from "./account";
 import { authHandlers } from "./auth";
@@ -29,7 +30,18 @@ import { opsPrivacyHandlers } from "./ops-privacy";
 import { opsContentHandlers } from "./ops-content";
 import { opsSystemHandlers } from "./ops-system";
 
+export const launchAvailabilityFixture = {
+  memberSignup: true,
+  officeAdmission: true,
+  customerIntake: true,
+  customerEmailVerification: true,
+};
+
 export const handlers = [
+  http.get("/api/public/launch-availability", () =>
+    HttpResponse.json(launchAvailabilityFixture, { headers: { "Cache-Control": "no-store" } }),
+  ),
+
   ...billingHandlers,
   ...authHandlers,
   ...accountHandlers,

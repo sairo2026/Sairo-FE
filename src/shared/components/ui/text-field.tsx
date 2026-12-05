@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { formatPhone } from "@/shared/lib/format";
-import { FieldLabel, useFieldGapClass } from "./field-label";
+import { FieldLabel, useFieldGapClass, useIsOfficeField } from "./field-label";
 
 export type TextFieldKind = "text" | "number" | "tel" | "password";
 
@@ -19,6 +19,7 @@ export type TextFieldProps = Omit<
   error?: string;
   /** 오류 메시지 오른쪽의 복구 동작. 오류 텍스트와 같은 줄에 둔다. */
   errorAction?: ReactNode;
+  unit?: string;
   hint?: string;
   /** 입력창 오른쪽의 작은 버튼(전송·인증·검색 등). */
   actionLabel?: string;
@@ -53,6 +54,7 @@ export function TextField({
   onValueChange,
   error,
   errorAction,
+  unit,
   hint,
   actionLabel,
   onAction,
@@ -70,6 +72,7 @@ export function TextField({
   ...rest
 }: TextFieldProps) {
   const fieldGapClass = useFieldGapClass();
+  const isOffice = useIsOfficeField();
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const messageId = `${inputId}-message`;
@@ -95,6 +98,7 @@ export function TextField({
             ? "h-[42px] gap-2 rounded-small border px-[10px]"
             : "h-[58px] gap-4 rounded-control border px-5",
           "border-control",
+          isOffice && !isCompact && "lg:h-12 lg:gap-2 lg:px-4",
         )}
       >
         <input
@@ -111,8 +115,16 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={hasMessage ? messageId : undefined}
           onChange={(event) => handleChange(event.target.value)}
-          className="min-w-0 flex-1 bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3"
+          className={cn(
+            "min-w-0 flex-1 bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3",
+            isOffice && "lg:font-normal lg:placeholder:text-ink-2",
+          )}
         />
+        {unit ? (
+          <span aria-hidden="true" className="shrink-0 text-caption text-ink-2">
+            {unit}
+          </span>
+        ) : null}
         {timerText ? (
           <span role="timer" className="text-body font-medium text-danger">
             {timerText}
@@ -123,7 +135,7 @@ export function TextField({
             type="button"
             onClick={onAction}
             disabled={isActionDisabled}
-            className="h-9 min-w-14 shrink-0 rounded-small bg-primary px-3 text-caption font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-8 min-w-14 shrink-0 rounded-control bg-primary px-3 text-caption font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {actionLabel}
           </button>
@@ -152,6 +164,7 @@ export function TextField({
           role={error ? "alert" : undefined}
           className={cn(
             "-mt-2 text-caption",
+            isOffice && "lg:mt-0",
             error ? "text-danger" : statusText ? "text-primary" : "text-ink-2",
           )}
         >

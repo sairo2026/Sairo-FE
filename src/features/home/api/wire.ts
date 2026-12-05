@@ -10,3 +10,28 @@ export const HomeSummaryWireSchema = HomeSummaryResponseSchema.extend({
   openFollowupTasks: z.array(FollowupTaskWireSchema),
 });
 export type HomeSummary = z.infer<typeof HomeSummaryWireSchema>;
+
+export const HomeCalendarWireSchema = z.object({
+  date: z.iso.date(),
+  monthDays: HomeSummaryResponseSchema.shape.calendarDays,
+  visits: z.array(
+    z.object({
+      scheduleItemId: z.number(),
+      coordinationId: z.number(),
+      scheduledStartAt: z.iso.datetime({ offset: true }),
+      scheduledEndAt: z.iso.datetime({ offset: true }),
+      propertyName: z.string().nullable(),
+      status: z.string(),
+    }),
+  ),
+  tasks: z.array(
+    z.object({
+      taskId: z.number(),
+      title: z.string(),
+      dueDate: z.iso.date(),
+      dueTime: z.iso.time().nullable(),
+      sourceType: z.string(),
+      sourceId: z.number().nullable(),
+    }),
+  ),
+});

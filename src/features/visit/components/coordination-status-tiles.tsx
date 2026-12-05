@@ -24,6 +24,7 @@ type Props = {
   heading?: "h2" | "h3";
   selected?: string;
   onSelect?: (status: CoordinationStatus) => void;
+  layout?: "compact" | "dashboard";
 };
 
 export function CoordinationStatusTiles({
@@ -31,13 +32,22 @@ export function CoordinationStatusTiles({
   heading: Heading = "h2",
   selected,
   onSelect,
+  layout = "compact",
 }: Props) {
   return (
     <div role="group" aria-label="상태별 건수" className="@container flex flex-col gap-10">
       {GROUPS.map((group) => (
         <div key={group.label} className="flex flex-col gap-4">
           <Heading className="text-body font-semibold text-ink">{group.label}</Heading>
-          <ul aria-label={group.label} className="flex flex-wrap items-center gap-2">
+          <ul
+            aria-label={group.label}
+            className={cn(
+              "gap-2",
+              layout === "dashboard"
+                ? "grid grid-cols-2 lg:grid-cols-5"
+                : "flex flex-wrap items-center",
+            )}
+          >
             {group.statuses.map((status, index) => {
               const label = status === "CONFIRMED" ? "방문 예정" : statusLabel(status);
               const content = (
@@ -47,13 +57,14 @@ export function CoordinationStatusTiles({
                 </>
               );
               const classes = cn(
-                "flex min-h-[88px] w-[calc((100cqw_-_8px)_/_2)] max-w-[140px] flex-col items-center justify-center gap-2 rounded-control px-3 py-4 text-center font-semibold tracking-[-0.02em] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:brightness-90 @max-[280px]:px-2",
+                "flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-control px-3 py-4 text-center font-semibold tracking-[-0.02em] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:brightness-90 @max-[280px]:px-2",
+                layout === "dashboard" ? "w-full" : "w-[calc((100cqw_-_8px)_/_2)] max-w-[140px]",
                 COORDINATION_STATUS_COLORS[status],
                 selected === status && "ring-2 ring-inset ring-primary",
               );
               return (
                 <li key={status} className="flex items-center gap-2">
-                  {group.label === "조율 중" && index > 0 ? (
+                  {layout === "compact" && group.label === "조율 중" && index > 0 ? (
                     status === "RESCHEDULE_REQUIRED" ? (
                       <span
                         aria-hidden="true"

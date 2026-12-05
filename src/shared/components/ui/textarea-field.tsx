@@ -3,7 +3,7 @@
 import { useId } from "react";
 import type { TextareaHTMLAttributes } from "react";
 import { cn } from "@/shared/lib/cn";
-import { FieldLabel, useFieldGapClass } from "./field-label";
+import { FieldLabel, useFieldGapClass, useIsOfficeField } from "./field-label";
 
 export type TextAreaFieldProps = Omit<
   TextareaHTMLAttributes<HTMLTextAreaElement>,
@@ -28,6 +28,7 @@ export function TextAreaField({
   ...rest
 }: TextAreaFieldProps) {
   const fieldGapClass = useFieldGapClass();
+  const isOffice = useIsOfficeField();
   const generatedId = useId();
   const fieldId = id ?? generatedId;
   const messageId = `${fieldId}-message`;
@@ -47,6 +48,7 @@ export function TextAreaField({
         className={cn(
           "rounded-control border bg-white px-5 py-4 text-body font-medium text-ink focus:border-primary disabled:cursor-not-allowed disabled:text-ink-3",
           error ? "border-danger" : "border-control",
+          isOffice && "lg:min-h-[120px] lg:resize-y lg:px-4 lg:py-3 lg:font-normal",
           className,
         )}
       />

@@ -37,15 +37,55 @@ export function StatusBadge({ tone, label }: { tone: BadgeTone; label: string })
 }
 
 /** 라벨과 값은 같은 글자 기준선에 맞춘다. 값이 배지를 품어도 첫 글자 줄이 라벨과 나란하다. */
-export function DetailList({ items }: { items: Array<{ label: string; value: ReactNode }> }) {
+export function DetailList({
+  items,
+  layout = "inline",
+}: {
+  items: Array<{ label: string; value: ReactNode; wide?: boolean; emphasis?: boolean }>;
+  layout?: "inline" | "stacked" | "four";
+}) {
+  const stacked = layout !== "inline";
   return (
-    <dl className="grid grid-cols-1 items-baseline gap-x-6 gap-y-4 sm:grid-cols-[160px_1fr]">
-      {items.map((item) => (
-        <div key={item.label} className="contents">
-          <dt className="text-caption font-semibold text-ink-2">{item.label}</dt>
-          <dd className="text-body text-ink">{item.value}</dd>
-        </div>
-      ))}
+    <dl
+      className={cn(
+        "grid min-w-0 gap-x-6",
+        stacked
+          ? "grid-cols-1 gap-y-5 sm:grid-cols-2"
+          : "items-baseline gap-y-4 sm:grid-cols-[160px_1fr]",
+        layout === "four" && "grid-cols-2 lg:grid-cols-4",
+      )}
+    >
+      {items.map((item) => {
+        const empty =
+          item.value === null ||
+          item.value === undefined ||
+          item.value === "" ||
+          item.value === "-" ||
+          item.value === "미입력" ||
+          item.value === "미확인";
+        return (
+          <div
+            key={item.label}
+            className={cn(
+              stacked ? "flex min-w-0 flex-col gap-1" : "contents",
+              stacked && item.wide && "col-span-full",
+            )}
+          >
+            <dt className={cn("text-caption text-ink-2", !stacked && "font-semibold")}>
+              {item.label}
+            </dt>
+            <dd
+              className={cn(
+                "text-body",
+                stacked && empty ? "text-ink-2" : "text-ink",
+                stacked && !empty && (item.emphasis ? "font-bold" : "font-medium"),
+              )}
+            >
+              {stacked && empty && item.value !== "미확인" ? "미입력" : item.value}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }

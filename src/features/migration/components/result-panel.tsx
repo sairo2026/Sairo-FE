@@ -15,7 +15,7 @@ import { RowResults } from "./row-results";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
-type Props = { batch: ImportBatchDetail; isLocked: boolean };
+type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
 
 const CLOCK_REFRESH_MS = 30_000;
 
@@ -63,7 +63,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
   );
 }
 
-export function ResultPanel({ batch, isLocked }: Props) {
+export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
   const [isCancelling, setIsCancelling] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -135,7 +135,7 @@ export function ResultPanel({ batch, isLocked }: Props) {
         ) : null}
         {counts ? <SkippedReasons counts={counts} /> : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
-          <RowResults batch={batch} counts={counts} isLocked={isLocked} />
+          <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
         ) : null}
         {batch.failureReason && !isExecuting ? (
           <FormNotice>{batch.failureReason}</FormNotice>
@@ -186,7 +186,7 @@ export function ResultPanel({ batch, isLocked }: Props) {
             {counts && (counts.failed > 0 || (isFailed && counts.unprocessed > 0)) ? (
               <Button
                 variant="outlined"
-                disabled={isLocked}
+                disabled={isInputLocked}
                 isLoading={retryMutation.isPending}
                 onClick={() => retryMutation.mutate(batch.batchId)}
               >

@@ -6,6 +6,10 @@ import { MembershipInvitationResponseSchema } from "@/lib/api/contracts/office.s
 import { apiFetch } from "@/shared/api/client";
 import { describeAuthError, isApiCode } from "@/shared/lib/api-messages";
 import { cn } from "@/shared/lib/cn";
+import {
+  isOfficeAdmissionOpen,
+  LAUNCH_AVAILABILITY_QUERY_KEY,
+} from "@/shared/components/feedback/launch-availability";
 import { Button } from "@/shared/components/ui/button";
 import {
   OFFICE_FIELD_GAP_CLASS,
@@ -30,6 +34,7 @@ function describeInviteError(error: unknown) {
   if (isApiCode(error, "PENDING_MEMBERSHIP_EXISTS")) {
     return "이미 소속되어 있거나 진행 중인 참여 요청·초대가 있습니다.";
   }
+  if (isApiCode(error, "FEATURE_NOT_OPEN")) return "현재 공인중개사를 초대할 수 없습니다.";
   if (isApiCode(error, "FORBIDDEN")) return "이 작업을 할 권한이 없습니다.";
   return describeAuthError(error, "초대를 보내지 못했습니다. 다시 시도해 주세요.");
 }
@@ -39,10 +44,20 @@ function describeInviteError(error: unknown) {
  * 새 인적사항을 받지 않고 기존 구성원 초대(사이로 가입 이메일, 소속공인중개사)를 그대로 보낸다.
  * 초대받은 분이 수락하고 대표가 승인해야 담당 공인중개사 목록에 나타난다.
  */
-export function ManagerInviteAdd() {
+export function ManagerInviteAdd({
+  admissionsOpen,
+  open,
+  onOpenChange,
+}: {
+  admissionsOpen: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
-  const [isOpen, setIsOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const isOpen = open ?? localOpen;
+  const setIsOpen = onOpenChange ?? setLocalOpen;
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -61,9 +76,15 @@ export function ManagerInviteAdd() {
     onError: (caught) => setError(describeInviteError(caught)),
   });
 
-  if (role !== "OWNER") return null;
+  const canInvite = role === "OWNER" && !isReadOnly && admissionsOpen;
+  if (!canInvite) return null;
 
   function submit() {
+    if (!canInvite || mutation.isPending) return;
+    const availability = queryClient.getQueryState<{ officeAdmission: boolean }>(
+      LAUNCH_AVAILABILITY_QUERY_KEY,
+    );
+    if (!isOfficeAdmissionOpen(availability)) return;
     if (!EMAIL_PATTERN.test(email.trim())) {
       return setError("이메일 주소를 올바르게 입력해 주세요.");
     }
@@ -105,7 +126,7 @@ export function ManagerInviteAdd() {
               }}
               className="h-[42px] min-w-[200px] flex-1 rounded-control border border-control bg-white px-4 text-body text-ink"
             />
-            <Button size="sm" isLoading={mutation.isPending} disabled={isReadOnly} onClick={submit}>
+            <Button size="sm" isLoading={mutation.isPending} onClick={submit}>
               초대 보내기
             </Button>
             <Button
@@ -127,12 +148,11 @@ export function ManagerInviteAdd() {
             </p>
           ) : null}
         </>
-      ) : (
+      ) : open === undefined ? (
         <div>
           <Button
             variant="ghost"
             className="h-[42px] min-w-0 shrink-0 px-4 text-body font-medium text-ink-2"
-            disabled={isReadOnly}
             onClick={() => {
               setNotice(undefined);
               setIsOpen(true);
@@ -141,7 +161,7 @@ export function ManagerInviteAdd() {
             직접 입력해서 추가하기
           </Button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

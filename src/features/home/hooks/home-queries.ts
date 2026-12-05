@@ -7,12 +7,13 @@ import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { listProperties } from "@/features/property/api/property.api";
 import { propertyKeys } from "@/features/property/hooks/property-queries";
 import { apiFetch } from "@/shared/api/client";
-import { getHomeSummary, listNotifications, listTasks } from "../api/home.api";
+import { getHomeCalendar, getHomeSummary, listNotifications, listTasks } from "../api/home.api";
 import type { NotificationListParams, TaskListParams } from "../api/home.api";
 
 export const homeKeys = {
   all: ["home"] as const,
   summary: ["home", "summary"] as const,
+  calendar: (date: string) => ["home", "calendar", date] as const,
   myMembership: ["home", "my-membership"] as const,
   taskCustomers: ["home", "task-customers"] as const,
   taskProperties: ["home", "task-properties"] as const,
@@ -22,6 +23,15 @@ export const homeKeys = {
 
 export function useHomeSummary() {
   return useQuery({ queryKey: homeKeys.summary, queryFn: getHomeSummary });
+}
+
+export function useHomeCalendar(date: string, available = true) {
+  return useQuery({
+    queryKey: homeKeys.calendar(date),
+    queryFn: () => getHomeCalendar(date),
+    enabled: available,
+    retry: false,
+  });
 }
 
 export function useTasks(params: TaskListParams, enabled = true) {

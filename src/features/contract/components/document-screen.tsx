@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
@@ -235,6 +237,7 @@ function DownloadButton({ contractId, document }: { contractId: number; document
 
 function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
   const { isReadOnly } = useOfficeAccess();
+  const intake = useCustomerIntake();
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");
   const numbers = new Map(
     (revisions.data?.items ?? []).map((item) => [item.revisionId, item.revisionNo]),
@@ -259,6 +262,7 @@ function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
         3년이며 작성일과 교부일 중 늦은 날을 기준으로 계산합니다.
       </FormNotice>
       <FormNotice>{CONTRACT_ENTRY_COPY.documents}</FormNotice>
+      {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isDraft ? (
         <FormNotice>초안 계약에는 서류를 올릴 수 없습니다. 체결 뒤 올려 주세요.</FormNotice>
       ) : missing.length > 0 ? (
@@ -269,7 +273,7 @@ function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
       ) : null}
       <div>
         <Button
-          disabled={isDraft || isReadOnly || missing.length === 0}
+          disabled={isDraft || isReadOnly || !intake.allowed || missing.length === 0}
           onClick={() => setDialog({ target: null })}
         >
           + 서류 올리기
@@ -328,7 +332,7 @@ function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || !intake.allowed}
                     aria-label={`${labelOf(DOCUMENT_TYPE_LABEL, document.documentType)} 정정본 올리기`}
                     onClick={() => setDialog({ target: document })}
                   >
@@ -340,7 +344,7 @@ function DocumentBody({ detail }: { detail: ContractDetailResponse }) {
           ))}
         </ul>
       )}
-      {dialog ? (
+      {dialog && intake.allowed ? (
         <UploadDialog detail={detail} target={dialog.target} onClose={() => setDialog(null)} />
       ) : null}
     </div>

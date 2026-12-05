@@ -1,5 +1,7 @@
 "use client";
 
+import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -177,6 +179,7 @@ function History({ items }: { items: Item[] }) {
 
 export function ImportUploadScreen() {
   const { role } = useOfficeAccess();
+  const intake = useCustomerIntake();
   const query = useImportBatches();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
 
@@ -187,7 +190,11 @@ export function ImportUploadScreen() {
       <QueryGate query={query} loadingLabel="이전 이력을 불러오는 중입니다.">
         {(data) => (
           <>
-            <UploadForm remaining={data.remainingThisMonth} />
+            {intake.allowed ? (
+              <UploadForm remaining={data.remainingThisMonth} />
+            ) : (
+              <FormNotice>{intake.notice}</FormNotice>
+            )}
             <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
               <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
                 {IMPORT_COPY.historyTitle}

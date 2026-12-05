@@ -781,7 +781,7 @@ function DetailBody({ detail }: { detail: Detail }) {
           className={cn(
             "flex flex-col",
             isConfirmedView
-              ? "gap-6 xl:grid xl:items-start xl:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
+              ? "gap-6 min-[1200px]:grid min-[1200px]:items-start min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
               : "gap-8",
           )}
         >
@@ -862,7 +862,9 @@ function DetailBody({ detail }: { detail: Detail }) {
           </div>
           <aside
             className={
-              isConfirmedView ? "flex min-w-0 flex-col gap-4 xl:sticky xl:top-6" : "contents"
+              isConfirmedView
+                ? "flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24"
+                : "contents"
             }
           >
             {isConfirmedView ? <CoordinationSummaryCard detail={detail} /> : null}

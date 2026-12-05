@@ -1,3 +1,4 @@
+import { LaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import type { Metadata } from "next";
 import { AuthEntry } from "@/features/auth/components/auth-entry";
 import { SignedInRedirect } from "@/features/auth/components/signed-in-redirect";
@@ -18,7 +19,12 @@ export default function SignupPage() {
   return (
     <>
       <SignedInRedirect />
-      <AuthEntry mode="signup" />
+      <LaunchAvailability
+        feature="memberSignup"
+        back={{ href: "/login", label: "기존 계정으로 로그인" }}
+      >
+        <AuthEntry mode="signup" />
+      </LaunchAvailability>
     </>
   );
 }

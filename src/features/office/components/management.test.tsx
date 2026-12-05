@@ -676,7 +676,7 @@ describe("참여 요청과 초대 관리", () => {
   it("초대는 이메일과 역할을 검증한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    await user.click(screen.getByRole("button", { name: "초대 보내기" }));
+    await user.click(await screen.findByRole("button", { name: "초대 보내기" }));
     expect(screen.getByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("역할을 선택해 주세요.")).not.toBeNull();
   });
@@ -684,7 +684,7 @@ describe("참여 요청과 초대 관리", () => {
   it("초대를 보내면 만료 시각을 안내하고 대기 목록에 나타난다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    await user.type(screen.getByLabelText("초대할 이메일"), "new@example.com");
+    await user.type(await screen.findByLabelText("초대할 이메일"), "new@example.com");
     await user.selectOptions(screen.getByLabelText("역할"), "AGENT");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect(await screen.findByText(/초대를 보냈습니다\. 2026-11-17 09:00까지/)).not.toBeNull();
@@ -704,7 +704,7 @@ describe("참여 요청과 초대 관리", () => {
     });
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    await user.type(screen.getByLabelText("초대할 이메일"), "new@example.com");
+    await user.type(await screen.findByLabelText("초대할 이메일"), "new@example.com");
     await user.selectOptions(screen.getByLabelText("역할"), "AGENT");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     const sent = /초대를 보냈습니다.*수락할 수 있습니다/;
@@ -729,10 +729,79 @@ describe("참여 요청과 초대 관리", () => {
     expect(screen.queryByText(sent)).toBeNull();
   });
 
+  it("외부 접수가 닫혀도 기존 초대 취소를 제공하고 신규 초대·승인·재발송을 막는다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: false,
+          officeAdmission: false,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    setMockOfficeState({
+      members: [
+        pendingMember({
+          membershipId: 23,
+          displayName: "초대대상",
+          requestSource: "INVITE",
+          invitationAcceptedAt: "2026-11-10T10:00:00+09:00",
+        }),
+      ],
+    });
+
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+
+    await screen.findByText(/현재 신규 초대와 참여 승인을 진행할 수 없습니다/);
+    expect(screen.queryByRole("button", { name: "초대 보내기" })).toBeNull();
+    for (const name of ["초대대상 승인", "초대대상 초대 재발송"]) {
+      expect((await screen.findByRole("button", { name })).hasAttribute("disabled")).toBe(true);
+    }
+    expect(
+      (await screen.findByRole("button", { name: "초대대상 초대 취소" })).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("동시에 정원이 채워지면 서버의 거절을 안내하고 남은 정원을 갱신한다", async () => {
+    let occupiedSeats = 2;
+    server.use(
+      http.get("/api/subscriptions/seat-capacity", () =>
+        HttpResponse.json({
+          contractStatus: "ACTIVE",
+          planCode: "PRO",
+          occupiedSeats,
+          remainingSeats: 3 - occupiedSeats,
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          activatedAt: null,
+          expiresAt: null,
+        }),
+      ),
+      http.post("/api/memberships/23/approve", () => {
+        occupiedSeats = 3;
+        return errorResponse(409, "OFFICE_SEAT_LIMIT_EXCEEDED", "정원 초과");
+      }),
+    );
+    setMockOfficeState({
+      members: [pendingMember({ membershipId: 23, displayName: "대기자" })],
+    });
+
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+
+    await screen.findByRole("button", { name: "초대 보내기" });
+    await screen.findByText("1명");
+    const approve = await screen.findByRole("button", { name: "대기자 승인" });
+    await userEvent.setup().click(approve);
+    expect((await screen.findByRole("alert")).textContent).toContain("남은 사용자 정원");
+    expect(await screen.findByText(/남은 정원이 없어 새 사용자를 승인하거나/)).not.toBeNull();
+    expect(approve.hasAttribute("disabled")).toBe(true);
+  });
+
   it("가입하지 않은 이메일은 오류로 안내한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    await user.type(screen.getByLabelText("초대할 이메일"), "unknown@example.com");
+    await user.type(await screen.findByLabelText("초대할 이메일"), "unknown@example.com");
     await user.selectOptions(screen.getByLabelText("역할"), "DEPUTY");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect((await screen.findByRole("alert")).textContent).toContain("먼저 사이로에 가입한 뒤");
@@ -741,7 +810,7 @@ describe("참여 요청과 초대 관리", () => {
   it("이미 소속된 이메일은 중복 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    await user.type(screen.getByLabelText("초대할 이메일"), "member@example.com");
+    await user.type(await screen.findByLabelText("초대할 이메일"), "member@example.com");
     await user.selectOptions(screen.getByLabelText("역할"), "DEPUTY");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect((await screen.findByRole("alert")).textContent).toContain("이미 소속되어 있거나");
@@ -825,7 +894,8 @@ describe("참여 요청과 초대 관리", () => {
   it("읽기 전용 상태에서는 초대와 승인을 막는다", async () => {
     setMockOfficeState({ members: [pendingMember({ membershipId: 25, displayName: "읽기전용" })] });
     renderOffice(<MemberRequestsScreen />, { role: "OWNER", isReadOnly: true });
-    expect(screen.getByRole("button", { name: "초대 보내기" }).hasAttribute("disabled")).toBe(true);
+    const invite = await screen.findByRole("button", { name: "초대 보내기" });
+    expect(invite.hasAttribute("disabled")).toBe(true);
     const approve = await screen.findByRole("button", { name: "읽기전용 승인" });
     expect(approve.hasAttribute("disabled")).toBe(true);
   });

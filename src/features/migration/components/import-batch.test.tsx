@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -37,10 +38,30 @@ function openBatch(
 }
 
 async function fillSourceSystem(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(await screen.findByLabelText(/원본 시스템 이름/), "양셀-2026");
+  const source = await screen.findByLabelText(/원본 시스템 이름/);
+  await waitFor(() => expect(source.hasAttribute("disabled")).toBe(false));
+  await user.type(source, "양셀-2026");
+}
+
+function closeCustomerIntake() {
+  server.use(
+    http.get("/api/public/launch-availability", () =>
+      HttpResponse.json({ ...launchAvailabilityFixture, customerIntake: false }),
+    ),
+  );
 }
 
 describe("매핑 검토", () => {
+  it("접수 제한 때에는 기존 시트와 매핑을 보여주고 저장만 막는다", async () => {
+    closeCustomerIntake();
+    openBatch(302);
+    await screen.findByText(/데이터 가져오기도 제한됩니다/);
+    const sheet = await screen.findByLabelText("이전할 시트");
+    expect(sheet.hasAttribute("disabled")).toBe(true);
+    const mapping = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    expect(mapping.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("link", { name: "이전 이력" }).getAttribute("href")).toBe("/import");
+  });
   it("추천 매핑과 샘플 값, 연결 안 된 열을 보여준다", async () => {
     openBatch(302);
     const row = (await screen.findByRole("rowheader", { name: "번호" })).closest(
@@ -57,7 +78,9 @@ describe("매핑 검토", () => {
   it("원본 시스템 이름이 없으면 저장하지 않는다", async () => {
     const user = userEvent.setup();
     openBatch(302);
-    await user.click(await screen.findByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const mapping = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await waitFor(() => expect(mapping.hasAttribute("disabled")).toBe(false));
+    await user.click(mapping);
     expect(screen.getByText("원본 시스템 이름을 입력해 주세요.")).not.toBeNull();
     expect(migrationState.batches[1]?.mappingSaved).toBe(false);
   });
@@ -210,7 +233,9 @@ describe("시트 선택", () => {
       updatedAt: "2026-11-10T09:00:00+09:00",
       version: 1,
     });
-    await user.selectOptions(await screen.findByLabelText("이전할 시트"), "메모");
+    const sheet = await screen.findByLabelText("이전할 시트");
+    await waitFor(() => expect(sheet.hasAttribute("disabled")).toBe(false));
+    await user.selectOptions(sheet, "메모");
     await waitFor(() => expect(seen).toEqual(["1"]));
     expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
   });
@@ -277,7 +302,9 @@ describe("미리보기와 실행", () => {
   it("실행 전 확인을 거쳐 진행 상태가 갱신되고 완료 결과를 보여준다", async () => {
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     expect(
       screen.getByText(
         /51개 행을 새로 이전합니다. 오류 행 8개와 중복으로 제외되는 행 1개는 이전되지 않습니다/,
@@ -351,7 +378,9 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(await screen.findByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).not.toBeNull();
   });
@@ -364,7 +393,9 @@ describe("미리보기와 실행", () => {
     );
     const user = userEvent.setup();
     await toPreview(user);
-    await user.click(screen.getByRole("button", { name: "이전 실행" }));
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
     await user.click(screen.getByRole("button", { name: "실행" }));
     expect(
       await screen.findByText(/유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다/),
@@ -373,6 +404,18 @@ describe("미리보기와 실행", () => {
 });
 
 describe("실행 결과", () => {
+  it("접수 제한 때에도 실패 CSV와 전체 취소를 유지하고 행 수정과 재처리를 막는다", async () => {
+    closeCustomerIntake();
+    openBatch(301);
+    await screen.findByText(/데이터 가져오기도 제한됩니다/);
+    const report = await screen.findByRole("link", { name: "실패한 줄 내려받기 (CSV)" });
+    expect(report.hasAttribute("download")).toBe(true);
+    expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
+    const retry = screen.getByRole("button", { name: "실패한 줄만 다시 처리" });
+    expect(retry.hasAttribute("disabled")).toBe(true);
+    const cancel = screen.getByRole("button", { name: "이전 취소" });
+    expect(cancel.hasAttribute("disabled")).toBe(false);
+  });
   it("완료된 이전의 건수와 실패 사유를 보여준다", async () => {
     openBatch(301);
     expect(await screen.findByText("실행 결과")).not.toBeNull();
@@ -423,7 +466,9 @@ describe("실행 결과", () => {
   it("실패한 줄만 다시 처리하면 월 횟수를 더 쓰지 않는다", async () => {
     const user = userEvent.setup();
     openBatch(301);
-    await user.click(await screen.findByRole("button", { name: "실패한 줄만 다시 처리" }));
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
     expect(await screen.findByText(/이번 달 실행 횟수는 더 사용하지 않습니다/)).not.toBeNull();
     expect(migrationState.remainingThisMonth).toBe(3);
   });

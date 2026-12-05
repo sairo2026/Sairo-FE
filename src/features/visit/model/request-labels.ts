@@ -1,12 +1,16 @@
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import { BROKER_REASON_COPY, REVALIDATION_REASON_CODES } from "./revalidation-reasons";
 
+export const ENDED_REQUEST_LABEL = {
+  REVALIDATION_FAILED: "조건 확인 실패",
+  TIME_CLOSED: "마감된 신청",
+} as const;
+
 export const REQUEST_STATUS_LABEL: Record<string, string> = {
   PENDING: "신청 대기",
   SELECTED: "선택됨",
   CONFIRMED: "확정",
-  REVALIDATION_FAILED: "재검증 실패",
-  TIME_CLOSED: "시간 마감",
+  ...ENDED_REQUEST_LABEL,
   EXPIRED: "기간 만료",
   WITHDRAWN: "신청 철회",
   CANCELLED: "확정 취소",
@@ -45,9 +49,8 @@ export const REQUEST_KIND_LABEL: Record<string, string> = {
 };
 
 export const NOTICE_TYPE_LABEL: Record<string, string> = {
-  TIME_CLOSED: "시간 마감",
   SELECTED: "선택됨",
-  REVALIDATION_FAILED: "재검증 실패",
+  ...ENDED_REQUEST_LABEL,
   CONFIRMED: "확정",
   CONDITION_CHANGE_IMPACT: "조건 변경 영향",
   REAPPROVAL_REQUESTED: "재승인 요청",
