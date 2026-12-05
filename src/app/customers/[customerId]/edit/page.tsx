@@ -14,6 +14,7 @@ export default async function Page({ params }: { params: Promise<{ customerId: s
     <OfficeAccessShell activeKey="customers">
       <LaunchAvailability
         feature="customerIntake"
+        withinMain
         back={{ href: `/customers/${id}`, label: "고객 상세 보기" }}
       >
         <CustomerEditScreen customerId={id} />

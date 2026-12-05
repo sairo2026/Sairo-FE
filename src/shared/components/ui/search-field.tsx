@@ -28,7 +28,7 @@ export function SearchField({
     <form
       role="search"
       onSubmit={handleSubmit}
-      className="flex h-[58px] items-center gap-4 rounded-control border border-control bg-white px-5 focus-within:border-primary"
+      className="flex h-[58px] items-center gap-4 rounded-control border border-control bg-white px-5 focus-within:border-primary lg:h-12 lg:gap-2 lg:px-4"
     >
       <label htmlFor={id} className="sr-only">
         {label}
@@ -40,7 +40,7 @@ export function SearchField({
         placeholder={placeholder}
         maxLength={100}
         onChange={(event) => onValueChange(event.target.value)}
-        className="min-w-0 flex-1 bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted"
+        className="min-w-0 flex-1 self-stretch bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted"
       />
       <button
         type="submit"

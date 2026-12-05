@@ -6,6 +6,7 @@ const desktop = [
   { width: 1920, height: 1080 },
   { width: 1440, height: 900 },
   { width: 1366, height: 768 },
+  { width: 1280, height: 800 },
   { width: 1024, height: 768 },
 ];
 const narrow = [
@@ -34,6 +35,38 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
     }));
     expect(layout.columns).toBe(viewport.width >= 1024 ? 5 : 2);
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  }
+});
+
+test("입력창과 검색창의 안쪽 위를 눌러도 바로 입력할 수 있다", async ({ page }, info) => {
+  await useMockOfficeRole(page, "OWNER");
+  const fields = [
+    { path: "/properties/new", control: page.getByRole("textbox", { name: /^매물명/ }) },
+    {
+      path: "/properties",
+      control: page.getByPlaceholder("매물명, 주소 또는 연결 고객명을 입력해 주세요."),
+    },
+    { path: "/contracts", control: page.getByPlaceholder("당사자 이름") },
+  ];
+
+  for (const { path, control } of fields) {
+    await page.goto(path);
+    await settle(page);
+    const frame = control.locator("..");
+    const viewports = info.project.use.isMobile ? narrow.slice(1) : [{ width: 1440, height: 900 }];
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await frame.scrollIntoViewIfNeeded();
+      const fieldBox = await control.boundingBox();
+      const frameBox = await frame.boundingBox();
+      expect(fieldBox).not.toBeNull();
+      expect(frameBox).not.toBeNull();
+      if (!fieldBox || !frameBox) throw new Error(`입력창 위치를 확인할 수 없음: ${path}`);
+      expect(fieldBox.height).toBeGreaterThanOrEqual(32);
+      await control.blur();
+      await page.mouse.click(fieldBox.x + fieldBox.width / 2, frameBox.y + 4);
+      await expect(control).toBeFocused();
+    }
   }
 });
 

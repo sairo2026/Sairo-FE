@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -47,10 +47,31 @@ describe("신규 서비스 이용 가능 범위", () => {
     );
     signup();
     expect(await screen.findByText(/신규 회원가입을 아직 받지 않습니다/)).not.toBeNull();
+    expect(
+      within(screen.getByRole("main")).getByRole("heading", { name: "서비스 이용 안내" }),
+    ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "회원가입 제출" })).toBeNull();
     expect(screen.getByRole("link", { name: "기존 계정으로 로그인" }).getAttribute("href")).toBe(
       "/login",
     );
+  });
+
+  it("업무 영역 안에서 접수를 막을 때 main을 중첩하지 않는다", async () => {
+    server.use(http.get("/api/public/launch-availability", () => HttpResponse.json(availability)));
+    renderOffice(
+      <main>
+        <LaunchAvailability
+          feature="customerIntake"
+          back={{ href: "/customers", label: "고객 목록 보기" }}
+          withinMain
+        >
+          <button type="button">고객 등록</button>
+        </LaunchAvailability>
+      </main>,
+    );
+    const notice = await screen.findByRole("region", { name: "서비스 이용 안내" });
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(within(notice).getByRole("link", { name: "고객 목록 보기" })).not.toBeNull();
   });
 
   it("조회 실패 때 접수 화면을 열지 않고 재확인 성공 뒤에만 제출 화면을 표시한다", async () => {
