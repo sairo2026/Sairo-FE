@@ -50,7 +50,7 @@ const NOTICE_STATES: readonly NoticeState[] = [
   },
   {
     role: "AGENT_UNPAID",
-    title: "대표의 결제를 기다리고 있습니다",
+    title: "대표의 이용 시작을 기다리고 있습니다",
     links: ["내 계정", "지원 문의"],
     open: ACCOUNT_OPEN,
   },
