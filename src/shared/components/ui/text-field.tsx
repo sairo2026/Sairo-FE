@@ -116,7 +116,7 @@ export function TextField({
           aria-describedby={hasMessage ? messageId : undefined}
           onChange={(event) => handleChange(event.target.value)}
           className={cn(
-            "min-w-0 flex-1 bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3",
+            "min-w-0 flex-1 self-stretch bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3",
             isOffice && "lg:font-normal lg:placeholder:text-ink-2",
           )}
         />
@@ -145,7 +145,7 @@ export function TextField({
             type="button"
             onClick={() => setIsPasswordVisible((current) => !current)}
             aria-label={`입력값 ${isPasswordVisible ? "숨기기" : "보기"}: ${label}`}
-            className="shrink-0 text-caption font-semibold text-primary hover:text-primary-hover focus-visible:rounded-small focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="min-h-8 shrink-0 text-caption font-semibold text-primary hover:text-primary-hover focus-visible:rounded-small focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {isPasswordVisible ? "숨기기" : "보기"}
           </button>
