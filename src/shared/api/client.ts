@@ -2,7 +2,7 @@ import { API_ERROR_CODES, ApiErrorBodySchema } from "@/lib/api/contracts/errors"
 import type { ZodType } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
 import type { ApiErrorInput, FieldErrorItem } from "./api-error";
-import { emitApiAuthEvent, getStepUpHandler } from "./auth-events";
+import { emitApiAuthEvent, getSessionRecoveryHandler, getStepUpHandler } from "./auth-events";
 
 export { ApiContractError, ApiError, ApiNetworkError };
 export type { ApiErrorInput as ApiErrorBody, FieldErrorItem };
@@ -174,7 +174,7 @@ async function sendOnce<T>(
   path: string,
   options: ApiFetchOptions<T>,
   requestId: string,
-  hasRetriedAfterStepUp: boolean,
+  retried: { stepUp: boolean; recovery: boolean },
 ): Promise<unknown> {
   const { body, headers, signal, method, timeoutMs, idempotencyKey, skipAuthEvents, skipStepUp } =
     options;
@@ -211,9 +211,22 @@ async function sendOnce<T>(
     );
 
     const stepUpHandler = getStepUpHandler();
-    if (error.isStepUpRequired && !skipStepUp && !hasRetriedAfterStepUp && stepUpHandler) {
-      if (await stepUpHandler()) return sendOnce(path, options, requestId, true);
+    if (error.isStepUpRequired && !skipStepUp && !retried.stepUp && stepUpHandler) {
+      if (await stepUpHandler()) {
+        return sendOnce(path, options, requestId, { ...retried, stepUp: true });
+      }
       throw error;
+    }
+    const recoverSession = getSessionRecoveryHandler();
+    if (
+      error.isSessionExpired &&
+      !skipAuthEvents &&
+      !retried.recovery &&
+      path.startsWith("/api/ops/") &&
+      recoverSession &&
+      (await recoverSession())
+    ) {
+      return sendOnce(path, options, requestId, { ...retried, recovery: true });
     }
     if (!skipAuthEvents) {
       if (error.isSessionExpired) emitApiAuthEvent({ type: "session-expired", error });
@@ -252,7 +265,7 @@ export async function apiFetch<T = unknown>(
   let data: unknown;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      data = await sendOnce(path, options, requestId, false);
+      data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
     } catch (error) {
       if (retry === null || attempt >= retry.attempts || !isRetryable(error)) throw error;

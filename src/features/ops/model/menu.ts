@@ -127,6 +127,7 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
     roles: ["PRIVACY", "SECURITY_ADMIN"],
   },
   { key: "raw-access", label: "원문 접근", href: "/ops/raw-access", roles: ALL },
+  { key: "security", label: "내 보안", href: "/ops/security", roles: ALL },
   {
     key: "operators",
     label: "운영자·감사",
