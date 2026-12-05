@@ -28,6 +28,7 @@ export async function registerOffice(
   request: APIRequestContext,
   label: string,
   officeName: string,
+  licenseNumber = `11110-2026-${uniqueDigits(5)}`,
 ): Promise<ReadyOffice> {
   const owner = newMember(label);
   await signupViaUi(page, request, owner);
@@ -36,7 +37,7 @@ export async function registerOffice(
   await expect(page).toHaveURL(/\/office\/register/);
   await page.getByLabel("중개사무소 사업자등록번호").fill(uniqueDigits(10));
   await page.getByLabel("등록관청").fill("서울특별시 종로구");
-  await page.getByLabel("개설등록번호").fill(`11110-2026-${uniqueDigits(5)}`);
+  await page.getByLabel("개설등록번호").fill(licenseNumber);
   await page.getByRole("button", { name: "다음" }).click();
   await page.getByLabel("사무소명").fill(officeName);
   await page.getByLabel("사무소 대표자명").fill(owner.name);
