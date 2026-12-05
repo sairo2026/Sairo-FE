@@ -1,4 +1,5 @@
 import { ApiError } from "@/shared/api/client";
+import { countCodePoints } from "@/shared/lib/format";
 import type { OpsStatusMap } from "../components/common/ops-status-badge";
 import { describeOpsError } from "../model/ops-errors";
 
@@ -15,6 +16,23 @@ export const INVITATION_STATUS: OpsStatusMap = {
 };
 
 export const INVITATION_VALID_HOURS = 72;
+
+export const OPERATOR_DISPLAY_NAME_MAX = 50;
+
+// BE의 String.strip()과 정규식 \s는 서로 다른 공백 문자를 대상으로 한다.
+const JAVA_WHITESPACE = String.raw`[\t-\r\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]`;
+const DISPLAY_NAME_EDGES = new RegExp("^" + JAVA_WHITESPACE + "+|" + JAVA_WHITESPACE + "+$", "g");
+const HTML_MARKUP = /<[\t-\r ]*[/!?]?[\t-\r ]*[a-zA-Z]|<[\t-\r ]*[/!?]/;
+
+export function validateOperatorDisplayName(value: string) {
+  const name = value.replace(DISPLAY_NAME_EDGES, "");
+  if (!name) return { error: "표시 이름을 입력해 주세요." };
+  if (countCodePoints(name) > OPERATOR_DISPLAY_NAME_MAX) {
+    return { error: `표시 이름은 ${OPERATOR_DISPLAY_NAME_MAX}자 이하로 입력해 주세요.` };
+  }
+  if (HTML_MARKUP.test(name)) return { error: "HTML은 입력할 수 없습니다." };
+  return { name };
+}
 
 /**
  * 감사 이력 행위 종류의 한글 이름. 서버(BE)가 감사 기록을 남기는 코드를 모두 담는다.
@@ -73,6 +91,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   OFFICE_REVOKED: "사무소 인증 회수",
   OPERATOR_BOOTSTRAP_INVITATION_CREATED: "최초 운영자 초대 생성",
   OPERATOR_DISABLED: "운영자 비활성화",
+  OPERATOR_DISPLAY_NAME_CHANGED: "운영자 표시 이름 변경",
   OPERATOR_ENABLED: "운영자 재활성화",
   OPERATOR_INVITATION_ACCEPTED: "운영자 초대 수락",
   OPERATOR_INVITATION_CANCELLED: "운영자 초대 취소",

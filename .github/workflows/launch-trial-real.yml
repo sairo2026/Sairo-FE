@@ -24,7 +24,7 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: a3751866c1cbaa11060d178763f29fe5ffb83d56
+      LAUNCH_BE_REF: 647e62a4898c5b2d8cbe3b0979158ee88541f713
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 

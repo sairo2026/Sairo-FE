@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/api-error";
+import { emitApiAuthEvent } from "@/shared/api/auth-events";
 import { createQueryClient } from "@/shared/api/query-client";
 import { SESSION_CHANNEL_NAME, announceSessionChange } from "@/shared/session/session-broadcast";
 import {
@@ -105,6 +107,28 @@ function seedMember(client: ReturnType<typeof createQueryClient>) {
 }
 
 describe("다른 탭의 로그인·로그아웃 반영", () => {
+  it("만료된 홈에서 다른 탭의 로그인을 받아도 이후 만료를 다시 처리한다", async () => {
+    navigation.pathname = "/home";
+    const queryClient = renderProvider(seedMember);
+    const expire = () =>
+      emitApiAuthEvent({
+        type: "session-expired",
+        error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+      });
+    act(expire);
+    expect(screen.queryByText("화면")).toBeNull();
+
+    sendFromOtherTab("signed-in", "member");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(navigation.replace).toHaveBeenCalledWith("/home");
+    expect(queryClient.getQueryData(["properties", "list"])).toBeUndefined();
+
+    seedMember(queryClient);
+    act(expire);
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+  });
+
   it("다른 탭에서 로그아웃하면 이전 계정의 조회 결과를 지우고 로그인 화면으로 보낸다", async () => {
     const queryClient = renderProvider(seedMember);
     sendFromOtherTab("signed-out", "member");
