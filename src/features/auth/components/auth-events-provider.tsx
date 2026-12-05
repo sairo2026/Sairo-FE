@@ -25,7 +25,8 @@ function isOpsPath(pathname: string): boolean {
   return pathname === "/ops" || pathname.startsWith("/ops/");
 }
 
-type StepUpRequest = { resolve: (isSuccess: boolean) => void; operatorId?: number };
+type StepUpRequest = { operatorId?: number };
+type SessionExpiry = { scope: SessionScope; destination: string | null };
 
 /**
  * API client가 알리는 세션 만료, 재동의 필요, 재인증 필요를 한곳에서 받아 처리한다.
@@ -35,24 +36,48 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const [isSessionExpired, setIsSessionExpired] = useState(false);
+  const [sessionExpiry, setSessionExpiry] = useState<SessionExpiry | null>(null);
+  const sessionExpiryRef = useRef<SessionExpiry | null>(null);
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null);
   const [hasStepUpNotice, setHasStepUpNotice] = useState(false);
   const pendingStepUp = useRef<Promise<boolean> | null>(null);
+  const stepUpResolver = useRef<((isSuccess: boolean) => void) | null>(null);
   const pathnameRef = useRef(pathname);
+
+  const finishStepUp = useCallback((isSuccess: boolean) => {
+    stepUpResolver.current?.(isSuccess);
+    stepUpResolver.current = null;
+    setStepUp(null);
+  }, []);
+
+  const updateSessionExpiry = useCallback((expiry: SessionExpiry | null) => {
+    sessionExpiryRef.current = expiry;
+    setSessionExpiry(expiry);
+  }, []);
 
   useEffect(() => {
     pathnameRef.current = pathname;
-  }, [pathname]);
+    if (sessionExpiryRef.current?.destination === pathname) updateSessionExpiry(null);
+  }, [pathname, updateSessionExpiry]);
 
   useEffect(() => {
     return subscribeApiAuthEvents((event) => {
       const isOps = isOpsPath(pathnameRef.current);
       if (event.type === "session-expired") {
+        if (sessionExpiryRef.current) return;
+        const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
         const wasSignedIn =
           queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
-        if (wasSignedIn) setIsSessionExpired(true);
-        else router.replace(isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login);
+        if (wasSignedIn) {
+          if (pathnameRef.current !== loginRoute) {
+            updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
+            setHasStepUpNotice(false);
+            finishStepUp(false);
+          }
+          queryClient.clear();
+        } else if (pathnameRef.current !== loginRoute) {
+          router.replace(loginRoute);
+        }
         return;
       }
       if (isOps) return;
@@ -64,7 +89,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       if (pathnameRef.current !== AUTH_ROUTES.reconsent) router.replace(AUTH_ROUTES.reconsent);
     });
-  }, [queryClient, router]);
+  }, [finishStepUp, queryClient, router, updateSessionExpiry]);
 
   // 같은 브라우저의 다른 탭에서 로그아웃하거나 다른 계정으로 로그인하면 이 탭에 남은 이전 계정의 조회 결과를 지우고
   // 로그아웃이면 로그인 화면으로, 로그인이면 업무 첫 화면으로 보낸다. 회원 화면과 운영 콘솔은 세션이 따로라 각자의 알림만 따른다.
@@ -74,18 +99,22 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       if ((change.scope === "operator") !== isOps) return;
       const wasSignedIn =
         queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
-      if (!wasSignedIn) return;
+      const expiry = sessionExpiryRef.current;
+      if (!wasSignedIn && expiry?.scope !== change.scope) return;
       // 이 탭이 이동한 화면에서 새 주체를 확인해도 다른 탭은 이미 알고 있으므로 다시 알리지 않는다.
       if (change.type === "signed-in") markSessionChangeAnnounced(change.scope);
-      setIsSessionExpired(false);
-      queryClient.clear();
-      if (change.type === "signed-out") {
-        router.replace(isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login);
-      } else {
-        router.replace(isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH);
+      const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
+      const homeRoute = isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH;
+      const destination = change.type === "signed-out" ? loginRoute : homeRoute;
+      if (expiry) {
+        updateSessionExpiry(
+          destination === pathnameRef.current ? null : { scope: change.scope, destination },
+        );
       }
+      queryClient.clear();
+      router.replace(destination);
     });
-  }, [queryClient, router]);
+  }, [queryClient, router, updateSessionExpiry]);
 
   // 카카오 로그인처럼 서버가 바로 업무 화면으로 보낸 로그인은 착지한 화면이 주체 변화를 확인해 다른 탭에 알린다.
   // 이 탭이 이전 주체의 화면을 띄운 채로 새 주체를 알게 되면 이 탭의 조회 결과도 지우고 첫 화면으로 보낸다.
@@ -93,22 +122,27 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     (scope: SessionScope) => {
       const isOps = isOpsPath(pathnameRef.current);
       if ((scope === "operator") !== isOps) return;
-      setIsSessionExpired(false);
+      const destination = isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH;
+      if (sessionExpiryRef.current) {
+        updateSessionExpiry(destination === pathnameRef.current ? null : { scope, destination });
+      }
       queryClient.clear();
-      router.replace(isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH);
+      router.replace(destination);
     },
-    [queryClient, router],
+    [queryClient, router, updateSessionExpiry],
   );
   useSessionPrincipalSync(queryClient, resetForNewPrincipal);
 
   useEffect(() => {
     setStepUpHandler(() => {
+      if (sessionExpiryRef.current) return Promise.resolve(false);
       if (pendingStepUp.current) return pendingStepUp.current;
       const operatorId = isOpsPath(pathnameRef.current)
         ? queryClient.getQueryData<OpsMeResponse>(operatorQueryKey)?.operatorId
         : undefined;
       const promise = new Promise<boolean>((resolve) => {
-        setStepUp({ resolve, operatorId });
+        stepUpResolver.current = resolve;
+        setStepUp({ operatorId });
       }).finally(() => {
         pendingStepUp.current = null;
       });
@@ -120,25 +154,21 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => subscribeStepUpCompleted(() => setHasStepUpNotice(true)), []);
 
-  const finishStepUp = useCallback(
-    (isSuccess: boolean) => {
-      stepUp?.resolve(isSuccess);
-      setStepUp(null);
-    },
-    [stepUp],
-  );
-
   const confirmSessionExpired = useCallback(() => {
-    setIsSessionExpired(false);
-    queryClient.clear();
-    router.replace(isOpsPath(pathnameRef.current) ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login);
-  }, [queryClient, router]);
+    const expiry = sessionExpiryRef.current;
+    if (!expiry) return;
+    const destination = expiry.scope === "operator" ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
+    updateSessionExpiry({ scope: expiry.scope, destination });
+    router.replace(destination);
+  }, [router, updateSessionExpiry]);
+
+  const hidePreviousScreen = sessionExpiry !== null && sessionExpiry.destination !== pathname;
 
   return (
     <>
-      {isSessionExpired && isOpsPath(pathname) ? null : children}
-      {isSessionExpired ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
-      {hasStepUpNotice ? (
+      {hidePreviousScreen ? null : children}
+      {hidePreviousScreen ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
+      {!hidePreviousScreen && hasStepUpNotice ? (
         <div
           role="status"
           className="fixed right-4 bottom-4 left-4 z-[60] flex items-center justify-between gap-3 rounded-control border border-primary bg-primary px-4 py-3 text-caption font-medium text-white shadow-popup sm:left-auto"
@@ -154,14 +184,14 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           </button>
         </div>
       ) : null}
-      {stepUp && isOpsPath(pathname) ? (
+      {!hidePreviousScreen && stepUp && isOpsPath(pathname) ? (
         <OpsStepUpDialog
           expectedOperatorId={stepUp.operatorId}
           onSuccess={() => finishStepUp(true)}
           onCancel={() => finishStepUp(false)}
         />
       ) : null}
-      {stepUp && !isOpsPath(pathname) ? (
+      {!hidePreviousScreen && stepUp && !isOpsPath(pathname) ? (
         <StepUpDialog onSuccess={() => finishStepUp(true)} onCancel={() => finishStepUp(false)} />
       ) : null}
     </>

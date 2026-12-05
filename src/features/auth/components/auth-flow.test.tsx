@@ -593,24 +593,47 @@ describe("ReconsentNotice", () => {
 
 describe("AuthEventsProvider", () => {
   function renderProvider() {
-    return renderWithQuery(
+    const provider = (message: string) => (
       <AuthEventsProvider>
-        <p>화면</p>
-      </AuthEventsProvider>,
+        <p>{message}</p>
+      </AuthEventsProvider>
     );
+    const view = renderWithQuery(provider("화면"));
+    return {
+      ...view,
+      navigateTo(path: string) {
+        navigation.pathname = path;
+        view.rerender(
+          <QueryClientProvider client={view.queryClient}>
+            {provider("새 화면")}
+          </QueryClientProvider>,
+        );
+      },
+    };
   }
 
-  it("로그인 중이던 사용자의 세션이 만료되면 대화상자를 보이고 확인하면 로그인으로 보낸다", async () => {
-    const { queryClient } = renderProvider();
+  it("회원 세션이 만료되면 이전 화면과 캐시를 지우고 로그인에 도착할 때까지 숨긴다", async () => {
+    const { queryClient, navigateTo } = renderProvider();
     queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    queryClient.setQueryData(["work"], ["사무소의 업무"]);
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
     await waitFor(() =>
       expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull(),
     );
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(queryClient.getQueryData(["work"])).toBeUndefined();
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    expect(navigation.replace).not.toHaveBeenCalled();
+
     await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
     expect(navigation.replace).toHaveBeenCalledWith("/login");
+    expect(screen.queryByText("화면")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
+
+    navigateTo("/login");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("새 화면")).not.toBeNull();
   });
 
   it("운영자 API가 세션 만료를 알리면 대화상자 뒤에도 이전 화면을 표시하지 않는다", async () => {
