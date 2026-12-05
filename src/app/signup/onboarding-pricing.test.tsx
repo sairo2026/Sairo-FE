@@ -79,6 +79,29 @@ it("가입 접수가 닫히면 기존 로그인과 출시 혜택 예정 안내�
   expect(screen.getAllByRole("main")).toHaveLength(1);
 });
 
+it("신규 접수 상태를 조회하지 못해도 오류 안내를 유지하고 사용자가 요청할 때만 다시 확인한다", async () => {
+  setMockAuthContext(null);
+  let requests = 0;
+  server.use(
+    http.get("/api/public/launch-availability", () => {
+      requests += 1;
+      return requests === 1
+        ? HttpResponse.json({}, { status: 404 })
+        : HttpResponse.json(launchAvailabilityFixture);
+    }),
+  );
+  renderWithQuery(<SignupPage />);
+
+  expect(await screen.findByText(/이용 가능 범위를 확인하지 못했습니다/)).not.toBeNull();
+  expect(screen.getByText(/출시 혜택의 상세 조건은 공개되는 대로/)).not.toBeNull();
+  expect(screen.queryByRole("link", { name: "이메일로 회원가입하기" })).toBeNull();
+  expect(requests).toBe(1);
+
+  await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+  expect(await screen.findByRole("link", { name: "이메일로 회원가입하기" })).not.toBeNull();
+  expect(requests).toBe(2);
+});
+
 it.each([
   [SignupEmailPage, "기본 가입 정보 입력"],
   [SignupKakaoPage, "카카오 회원가입"],

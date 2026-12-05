@@ -16,7 +16,8 @@ export function LaunchPromotionPreview({
 }: {
   policy?: NonNullable<PublicLaunchOffer["plannedGeneralPromotion"]>;
 }) {
-  const availability = useLaunchAvailability();
+  // The enclosing availability gate owns retries when this notice is mounted in its error state.
+  const availability = useLaunchAvailability({ retryOnMount: false });
   const admissionOpen = isOfficeAdmissionOpen(availability);
 
   return (
