@@ -93,7 +93,7 @@ export function TextField({
 
   return (
     <div
-      className={cn("flex min-w-0 flex-col", fieldGapClass, size === "form" && "gap-2", className)}
+      className={cn("flex min-w-0 flex-col", size === "form" ? "gap-2" : fieldGapClass, className)}
     >
       <FieldLabel htmlFor={inputId} required={required} size={labelSize}>
         {label}

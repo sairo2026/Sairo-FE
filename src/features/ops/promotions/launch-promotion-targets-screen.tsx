@@ -71,7 +71,7 @@ function TargetForm() {
   if (availability.isPending) return <p role="status">출시 혜택 기능을 확인하는 중입니다.</p>;
   if (!availability.data) {
     return (
-      <Card title="특별 대상 등록 준비" tone="flat" className="p-6">
+      <Card title="특별 대상 등록 준비" tone="panel">
         <p className="mb-4 text-body text-ink-2">
           현재 특별 대상 관리 서버가 연결되어 있지 않습니다.
         </p>
@@ -92,7 +92,7 @@ function TargetForm() {
 
   return (
     <>
-      <Card title="일반 출시 혜택" tone="flat" className="p-6">
+      <Card title="일반 출시 혜택" tone="panel">
         {availability.data.plannedGeneralPromotion ? (
           <DetailList
             items={[
@@ -115,7 +115,7 @@ function TargetForm() {
         )}
       </Card>
       {failure ? <FormAlert>{failure}</FormAlert> : null}
-      <Card title="제안 상태 조회" tone="flat" className="p-6">
+      <Card title="제안 상태 조회" tone="panel">
         <div className="flex flex-col items-start gap-4">
           <TextField
             label="제안 번호"
@@ -161,7 +161,7 @@ function TargetForm() {
         </div>
       </Card>
       {canPropose || (canApprove && target?.status === "PROPOSED") ? (
-        <Card title="정식 식별 정보 확인" tone="flat" className="p-6">
+        <Card title="정식 식별 정보 확인" tone="panel">
           <div className="flex flex-col gap-4">
             <p className="text-body text-ink-2">
               확인한 사무소 정보와 내부 근거 코드만 입력합니다. 결제 담당자는 확인한 정보를 다시

@@ -62,7 +62,7 @@ export function FlatRateQuoteCard() {
   }
 
   return (
-    <Card title="신규 정액제 견적" tone="flat" className="p-6">
+    <Card title="신규 정액제 견적" tone="panel">
       <div className="flex flex-col gap-4">
         <p className="text-body text-ink-2">
           견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로

@@ -14,7 +14,7 @@ export function LaunchPromotionStatus() {
   const { status, offer, freeMonths, joinedAt, eligibleStartsAt, eligibleEndsAt } = eligibility;
   if (status === "INELIGIBLE") {
     return (
-      <Card title="출시 기념 혜택" tone="flat" className="p-6">
+      <Card title="출시 기념 혜택" tone="panel">
         <MutedNote>이번 출시 혜택 대상이 아닙니다. 기존에 부여된 무료 기간은 유지됩니다.</MutedNote>
       </Card>
     );
@@ -23,7 +23,7 @@ export function LaunchPromotionStatus() {
 
   const offerName = offer === "GENERAL" ? "일반 출시 혜택" : "별도 약정 혜택";
   return (
-    <Card title="출시 기념 혜택" tone="flat" className="p-6">
+    <Card title="출시 기념 혜택" tone="panel">
       <p className="mb-4 text-body text-ink">
         {status === "AWAITING_AVAILABILITY"
           ? "혜택 대상입니다. 이용이 가능해지면 무료 이용 기간을 확인할 수 있습니다."
