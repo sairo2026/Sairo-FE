@@ -126,7 +126,7 @@ async function verifyOwnOperatorDisplayName(browser: Browser) {
     await expect(ownRow.getByRole("button", { name: /역할 지정|비활성화/ })).toHaveCount(0);
     await ownRow.getByRole("button", { name: "표시 이름 변경" }).click();
     const edit = admin.page.getByRole("dialog", { name: "내 표시 이름 변경" });
-    await expect(edit.getByLabel("표시 이름")).toHaveValue(before.name);
+    await expect(edit.getByLabel("표시 이름")).toHaveValue("");
     const name = "출시 검증 운영자";
     await edit.getByLabel("표시 이름").fill(name);
     const updated = responseFor(admin.page, "POST", path, 200);
