@@ -17,8 +17,11 @@ export type OperatorSession = {
 const lastTotpStep = new Map<string, number>();
 
 async function freshTotpCode(secret: string): Promise<string> {
+  const clockOffsetMs = Number(process.env.E2E_CLOCK_OFFSET_MS ?? 0);
+  if (!Number.isSafeInteger(clockOffsetMs))
+    throw new Error("E2E_CLOCK_OFFSET_MS must be an integer");
   while (true) {
-    const now = Date.now();
+    const now = Date.now() + clockOffsetMs;
     const step = Math.floor(now / 30_000);
     const remainingMs = 30_000 - (now % 30_000);
     if (remainingMs >= 10_000 && lastTotpStep.get(secret) !== step) {

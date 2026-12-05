@@ -9,6 +9,7 @@ import { coordinationListPath } from "@/features/visit/model/visit-routes";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { ButtonLink } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -372,12 +373,9 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
               )}
             </div>
           )}
-          <Link
-            href="/tasks"
-            className="text-caption font-semibold text-primary underline-offset-4 clickable-link"
-          >
+          <ButtonLink href="/tasks" variant="neutral" size="action" className="self-start">
             업무 전체 보기
-          </Link>
+          </ButtonLink>
         </section>
         <section
           aria-labelledby="home-calendar"

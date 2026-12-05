@@ -22,6 +22,7 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
   await page.goto("/home");
   await settle(page);
   const region = page.getByRole("region", { name: "방문 조율 현황" });
+  const taskLink = page.getByRole("link", { name: "업무 전체 보기" });
   const top = region.getByRole("list", { name: "조율 중" });
   const bottom = region.getByRole("list", { name: "조율 끝" });
   await expect(top.getByRole("link")).toHaveCount(5);
@@ -35,7 +36,11 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
     }));
     expect(layout.columns).toBe(viewport.width >= 1024 ? 5 : 2);
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+    expect(await taskLink.evaluate((link) => link.getBoundingClientRect().height)).toBe(40);
   }
+  await taskLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/tasks$/);
 });
 
 test("입력창과 검색창의 안쪽 위를 눌러도 바로 입력할 수 있다", async ({ page }, info) => {
