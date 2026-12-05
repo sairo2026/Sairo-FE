@@ -78,13 +78,13 @@ class LaunchTrialBrowserClock {
 }
 JAVA
 
-# Boot with production dependencies and just the required browser test classes. Unrelated
-# @Configuration classes on the full test runtime classpath can override application beans.
+# Start the packaged application with the browser fixtures in a separate loader path. The full
+# Gradle test runtime contains unrelated Spring configurations and must stay out of the process.
 cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
 gradle.projectsEvaluated {
     def backend = gradle.rootProject
     def fixtureRoot = backend.file(System.getenv('E2E_RUNTIME_DIR'))
-    def fixtures = backend.tasks.register('prepareLaunchBrowserFixtures', Sync) {
+    backend.tasks.register('prepareLaunchBrowserFixtures', Sync) {
         dependsOn backend.tasks.named('testClasses')
         into fixtureRoot
         from(backend.sourceSets.test.output.classesDirs) {
@@ -96,12 +96,25 @@ gradle.projectsEvaluated {
             include 'application-local-e2e.properties'
         }
     }
-    backend.tasks.named('bootRun') {
-        dependsOn fixtures
-        classpath = backend.sourceSets.main.runtimeClasspath + backend.files(fixtureRoot)
-    }
 }
 GRADLE
+
+report_backend_start_failure() {
+  echo 'The pinned BE did not become healthy. Detected error classes and conflicting bean names:' >&2
+  grep -Eo '\b[A-Za-z]*(Exception|Error)\b' "$private_dir/backend.log" | sort -u | head -n 12 >&2 || true
+  sed -nE "s/.*The bean '([A-Za-z0-9_.$-]+)'.*/Conflicting bean: \1/p" "$private_dir/backend.log" \
+    | sort -u | head -n 6 >&2 || true
+  grep -Eo 'com/sairo(/[A-Za-z0-9_.$-]+)+\.class' "$private_dir/backend.log" \
+    | sort -u | head -n 8 >&2 || true
+}
+
+if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
+  bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+  report_backend_start_failure
+  exit 1
+fi
+mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+[[ "${#boot_jars[@]}" == 1 ]]
 
 (
   cd "$backend_path"
@@ -119,7 +132,8 @@ GRADLE
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
-  exec setsid ./gradlew -I "$private_dir/fixtures.init.gradle" bootRun --no-daemon --max-workers=2
+  exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
+    org.springframework.boot.loader.launch.PropertiesLauncher
 ) >"$private_dir/backend.log" 2>&1 &
 backend_pid=$!
 
@@ -134,8 +148,7 @@ wait_for_http() {
 }
 
 if ! wait_for_http "$E2E_API_ORIGIN/actuator/health" "$backend_pid" 180; then
-  echo 'The pinned BE did not become healthy. Detected error classes:' >&2
-  grep -Eo '\b[A-Za-z]*(Exception|Error)\b' "$private_dir/backend.log" | sort -u | head -n 12 >&2 || true
+  report_backend_start_failure
   exit 1
 fi
 for attempt in {1..15}; do
