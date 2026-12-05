@@ -9,6 +9,7 @@ import { mockErrors } from "@/mocks/error-responses";
 import {
   EMPTY_COMPANY_INFO,
   MOCK_COMPANY_INFO,
+  MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
@@ -35,6 +36,43 @@ function renderPublic(ui: ReactNode) {
 }
 
 describe("공개 요금 페이지", () => {
+  it("공개 승인된 서버 정액과 정원을 그대로 표시하고 기존 추가 인원 요금을 숨긴다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+      http.get("/api/public/pricing", () => mockErrors.server()),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const catalog = await screen.findByRole("list", { name: "정액 요금제" });
+    expect(within(catalog).getAllByRole("listitem")).toHaveLength(4);
+    for (const [name, total, limit] of [
+      ["개인", "39,000원", 1],
+      ["프로", "59,000원", 3],
+      ["비즈니스", "79,000원", 5],
+    ] as const) {
+      const plan = within(catalog).getByRole("heading", { name }).parentElement as HTMLElement;
+      expect(plan.textContent).toContain(`월 ${total}`);
+      expect(plan.textContent).toContain(`전체 사용자 ${limit}명까지`);
+      expect(plan.textContent).toContain("부가세 포함");
+    }
+    expect(
+      within(catalog).getByRole("link", { name: "도입 문의 연락처" }).getAttribute("href"),
+    ).toBe("/pricing#pricing-contact");
+    expect(screen.queryByText(/39,900원|추가 1명당/)).toBeNull();
+    expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /구매하기|지금 결제/ })).toBeNull();
+  });
+
+  it("미공개 응답의 상품 데이터는 표시하지 않는다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: false }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    expect(await screen.findByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
+    expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
+  });
+
   it("불러오는 동안 로딩을 보여준다", () => {
     renderPublic(<PublicPricingScreen />);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();

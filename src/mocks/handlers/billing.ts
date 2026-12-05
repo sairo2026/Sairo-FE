@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type {
   BillingPlanListResponse,
   PriceChangeNoticeListResponse,
+  PublicLaunchOffer,
   PurchaseConsentPreviewResponse,
   RefundRequestListResponse,
   StartCustomerAgreementResponse,
@@ -33,6 +34,45 @@ const NOW = "2026-11-10T09:00:00+09:00";
 function ownOfficeId(): number {
   return getMockAuthContext()?.officeId ?? 12;
 }
+
+export const MOCK_LAUNCH_OFFER: PublicLaunchOffer = {
+  published: true,
+  plans: [
+    {
+      planCode: "PERSONAL",
+      displayName: "개인",
+      priceRevision: 1,
+      memberLimit: 1,
+      monthlyAmountWon: 39000,
+      vatIncluded: true,
+    },
+    {
+      planCode: "PRO",
+      displayName: "프로",
+      priceRevision: 1,
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      vatIncluded: true,
+    },
+    {
+      planCode: "BUSINESS",
+      displayName: "비즈니스",
+      priceRevision: 1,
+      memberLimit: 5,
+      monthlyAmountWon: 79000,
+      vatIncluded: true,
+    },
+  ],
+  businessMaxAvailableForInquiry: true,
+  quoteAcceptanceEnabled: false,
+  purchaseEnabled: false,
+  plannedGeneralPromotion: {
+    joinedFrom: "2026-12-07",
+    joinedThrough: "2027-03-31",
+    timeZone: "Asia/Seoul",
+    freeCalendarMonths: 3,
+  },
+};
 
 export const MOCK_PUBLIC_PRICING: PublicPricing = {
   priceVersion: "2026-STANDARD",
@@ -505,6 +545,16 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
+  http.get("/api/public/launch-offer", () =>
+    HttpResponse.json({
+      published: false,
+      plans: [],
+      businessMaxAvailableForInquiry: false,
+      quoteAcceptanceEnabled: false,
+      purchaseEnabled: false,
+      plannedGeneralPromotion: null,
+    }),
+  ),
   http.get("/api/public/pricing", () => {
     // 지금 시행 중인 표준 가격 버전이 없으면 공개 요금표를 보여줄 수 없다.
     const inForce = listMockPriceSchedules().some(

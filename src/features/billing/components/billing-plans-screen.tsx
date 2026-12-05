@@ -2,6 +2,7 @@
 
 import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
+import { FlatRateQuoteCard } from "./flat-rate-quote-card";
 import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
@@ -36,6 +37,7 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
       <UserSeatCapacity />
+      <FlatRateQuoteCard />
       <SeatPlanPreview />
       <h2 className="text-h2 font-semibold text-ink">기존 계약 요금 기준</h2>
       <p className="text-body text-ink-2">{COPY.pricingVatNotice}</p>

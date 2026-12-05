@@ -15,22 +15,28 @@ import { tierFormula, tierRange } from "../model/pricing-tier";
 import { describeBillingError, COPY } from "../model/messages";
 import { CommerceNotice } from "./commerce-notice";
 import { LaunchPromotionPreview } from "./launch-promotion-preview";
+import { LaunchOfferCatalog } from "./launch-offer-catalog";
 import type { PublicPricing } from "../api/wire";
-import { usePublicPricing } from "../hooks/billing-queries";
+import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
+import { usePublicLaunchOffer, usePublicPricing } from "../hooks/billing-queries";
 import { breakSentences } from "@/shared/lib/sentences";
 import type { LegalCompanyInfo } from "@/shared/legal/use-legal-values";
 
 export function PublicPricingScreen({
   initialData,
   initialCompanyInfo,
+  initialOffer,
 }: {
   initialData?: PublicPricing;
   initialCompanyInfo?: LegalCompanyInfo;
+  initialOffer?: PublicLaunchOffer;
 }) {
   const query = usePublicPricing(initialData);
+  const launchOffer = usePublicLaunchOffer(initialOffer);
+  const offer = launchOffer.isSuccess && launchOffer.data?.published ? launchOffer.data : null;
 
-  if (query.isPending) return <PageSkeleton label="요금표를 불러오는 중입니다." />;
-  if (query.isError) {
+  if (!offer && query.isPending) return <PageSkeleton label="요금표를 불러오는 중입니다." />;
+  if (!offer && query.isError) {
     const detail = describeBillingError(query.error, COPY.pricingLoadError);
     return (
       <section
@@ -49,77 +55,93 @@ export function PublicPricingScreen({
   }
 
   const pricing = query.data;
-  const imageUrl = pricing.plans.find((plan) => plan.imageUrl)?.imageUrl ?? null;
+  const imageUrl = offer ? null : (pricing?.plans.find((plan) => plan.imageUrl)?.imageUrl ?? null);
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
         title={COPY.pricingTitle}
-        description="전체 사용자 정원을 기준으로 한 신규 요금제를 준비하고 있습니다."
+        description={
+          offer
+            ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
+            : "전체 사용자 정원을 기준으로 한 신규 요금제를 준비하고 있습니다."
+        }
       />
-      {pricing.provisionalPrice ? (
+      {!offer && pricing?.provisionalPrice ? (
         <p className="flex flex-wrap items-center gap-2 text-body text-ink">
           <Badge tone="amber">{PRICING_COPY.preChargeBadge}</Badge>
           {PRICING_COPY.provisional}
         </p>
       ) : null}
 
-      <LaunchPromotionPreview />
+      {offer ? <LaunchOfferCatalog offer={offer} /> : <LaunchPromotionPreview />}
 
-      <Card title="기존 구독 요금 참고">
-        <p className="text-body text-ink-2">
-          아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서 확인할
-          수 있습니다.
-        </p>
-        <ul className="flex flex-col divide-y divide-line">
-          {pricing.plans.map((tier) => (
-            <li
-              key={`${tier.planCode}-${tier.minMembers}`}
-              className="flex flex-col gap-1 py-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <span className="text-body font-semibold text-ink">{tierRange(tier)}</span>
-              <span className="flex flex-col text-body text-ink-2 sm:items-end">
-                <span>{tierFormula(tier)} (부가세 포함)</span>
-                <span className="text-caption">{PRICING_COPY.planTerms}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {!offer && pricing ? (
+        <>
+          <Card title="기존 구독 요금 참고">
+            <p className="text-body text-ink-2">
+              아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서
+              확인할 수 있습니다.
+            </p>
+            <ul className="flex flex-col divide-y divide-line">
+              {pricing.plans.map((tier) => (
+                <li
+                  key={`${tier.planCode}-${tier.minMembers}`}
+                  className="flex flex-col gap-1 py-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <span className="text-body font-semibold text-ink">{tierRange(tier)}</span>
+                  <span className="flex flex-col text-body text-ink-2 sm:items-end">
+                    <span>{tierFormula(tier)} (부가세 포함)</span>
+                    <span className="text-caption">{PRICING_COPY.planTerms}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
 
-      <Card title={PRICING_COPY.tierGuideTitle}>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink">
-          {PRICING_COPY.tierGuide.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </Card>
+          <Card title={PRICING_COPY.tierGuideTitle}>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-ink">
+              {PRICING_COPY.tierGuide.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Card>
 
-      <Card title="인원별 월 금액 예시">
-        <table className="w-full text-left text-body">
-          <caption className="sr-only">1명부터 10명까지 인원별 월 금액 예시</caption>
-          <thead>
-            <tr className="text-body font-bold text-ink">
-              <th scope="col" className="h-[60px] border-b border-line py-0 text-left font-bold">
-                이용 인원
-              </th>
-              <th scope="col" className="h-[60px] border-b border-line py-0 text-left font-bold">
-                월 금액 (부가세 포함)
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pricing.examples.map((example) => (
-              <tr key={example.members} className="border-b border-line last:border-b-0">
-                <th scope="row" className="py-4 text-body font-medium">
-                  {example.members}명
-                </th>
-                <td className="py-4 text-body font-medium">{formatKrw(example.monthlyAmount)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+          <Card title="인원별 월 금액 예시">
+            <table className="w-full text-left text-body">
+              <caption className="sr-only">1명부터 10명까지 인원별 월 금액 예시</caption>
+              <thead>
+                <tr className="text-body font-bold text-ink">
+                  <th
+                    scope="col"
+                    className="h-[60px] border-b border-line py-0 text-left font-bold"
+                  >
+                    이용 인원
+                  </th>
+                  <th
+                    scope="col"
+                    className="h-[60px] border-b border-line py-0 text-left font-bold"
+                  >
+                    월 금액 (부가세 포함)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pricing.examples.map((example) => (
+                  <tr key={example.members} className="border-b border-line last:border-b-0">
+                    <th scope="row" className="py-4 text-body font-medium">
+                      {example.members}명
+                    </th>
+                    <td className="py-4 text-body font-medium">
+                      {formatKrw(example.monthlyAmount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </>
+      ) : null}
 
       <Card title={PRICING_COPY.paymentTitle}>
         <p className="text-body text-ink">{PRICING_COPY.payment}</p>
@@ -160,7 +182,9 @@ export function PublicPricingScreen({
         </div>
       ) : null}
 
-      <CommerceNotice initialData={initialCompanyInfo} />
+      <div id="pricing-contact" className="scroll-mt-4">
+        <CommerceNotice initialData={initialCompanyInfo} />
+      </div>
 
       <div className="flex flex-col items-start gap-2">
         <SignupEntryLink className="inline-flex h-14 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover" />

@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
 import { LaunchPromotionStatus } from "./launch-promotion-status";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -116,13 +116,20 @@ function StatusBody({
   promotion: CurrentPromotion;
 }) {
   const { status } = subscription;
-  const reminder = trialReminder(subscription.trialEndsAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (status !== "TRIAL") return;
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [status]);
+
+  const reminder = trialReminder(subscription.trialEndsAt, now);
   const isReady = subscription.readiness.hasBillingKey && subscription.readiness.hasValidConsent;
   const unusableCard = subscription.latestInvoice?.lastFailureCategory === "CARD_UNUSABLE";
 
   if (status === "TRIAL") {
     if (promotion) {
-      const remainingDays = daysUntil(promotion.freeEndsAt, Date.now());
+      const remainingDays = daysUntil(promotion.freeEndsAt, now);
       return (
         <div className="flex flex-col gap-3 text-body">
           <p className="font-semibold text-primary">무료 프로모션 이용 중</p>

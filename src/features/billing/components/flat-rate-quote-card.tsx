@@ -1,0 +1,125 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { Button } from "@/shared/components/ui/button";
+import { Card } from "@/shared/components/ui/card";
+import { Checkbox } from "@/shared/components/ui/select-field";
+import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import {
+  acceptFlatRateQuote,
+  createFlatRateQuote,
+  type FlatRateQuote,
+} from "../api/flat-rate-quote.api";
+import { usePublicLaunchOffer } from "../hooks/billing-queries";
+import { describeBillingError } from "../model/messages";
+import { PLAN_LABEL } from "../model/labels";
+
+function quoteTermsPath(url: string): string | null {
+  const origin = "https://app.sairo.agency";
+  try {
+    const value = new URL(url, origin);
+    if (value.origin === origin && value.pathname.startsWith("/legal/")) {
+      return value.pathname + value.search + value.hash;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function FlatRateQuoteCard() {
+  const offer = usePublicLaunchOffer();
+  const [quote, setQuote] = useState<FlatRateQuote | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const keys = useIdempotencyKeyHolder();
+  const create = useMutation({
+    mutationFn: (planCode: FlatRateQuote["planCode"]) =>
+      createFlatRateQuote(planCode, keys.keyFor({ planCode })),
+    onSuccess: (result) => {
+      keys.discard();
+      setQuote(result);
+    },
+  });
+  const accept = useMutation({ mutationFn: acceptFlatRateQuote, onSuccess: setQuote });
+  if (!offer.isSuccess || !offer.data?.published) return null;
+
+  const busy = create.isPending || accept.isPending;
+  const termsUrl = quote ? quoteTermsPath(quote.termsUrl) : null;
+  const canAccept = Boolean(
+    offer.data.quoteAcceptanceEnabled && quote?.acceptanceEnabled && !quote.acceptedAt && termsUrl,
+  );
+  const failure = create.error ?? accept.error;
+
+  function openQuote(planCode: FlatRateQuote["planCode"]) {
+    setQuote(null);
+    setAgreed(false);
+    accept.reset();
+    create.mutate(planCode);
+  }
+
+  return (
+    <Card title="신규 정액제 견적">
+      <p className="text-body text-ink-2">
+        견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로
+        구독 또는 결제가 시작되지는 않습니다.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {offer.data.plans.map((plan) => (
+          <Button
+            variant="outlined"
+            key={plan.planCode}
+            disabled={busy}
+            onClick={() => openQuote(plan.planCode)}
+          >
+            {plan.displayName} 견적 보기
+          </Button>
+        ))}
+      </div>
+      {failure ? (
+        <FormAlert>{describeBillingError(failure, "견적을 처리하지 못했습니다.")}</FormAlert>
+      ) : null}
+      {quote ? (
+        <>
+          <DetailList
+            items={[
+              { label: "요금제", value: PLAN_LABEL[quote.planCode] },
+              {
+                label: "전체 사용자",
+                value: `현재 ${quote.occupiedSeats}명 · 최대 ${quote.memberLimit}명`,
+              },
+              {
+                label: "월 이용료",
+                value: `${formatKrw(quote.totalAmountWon)} (${quote.vatIncluded ? "부가세 포함" : "부가세 포함 최종 금액"})`,
+              },
+              { label: "부가세", value: formatKrw(quote.vatAmountWon) },
+              { label: "가격 버전", value: quote.priceRevision },
+              { label: "견적 유효 시각", value: formatSeoulDateTime(quote.expiresAt) },
+            ]}
+          />
+          {termsUrl ? (
+            <TextLink href={termsUrl}>견적 약관 {quote.termsVersion} 보기</TextLink>
+          ) : null}
+          {quote.acceptedAt ? (
+            <p role="status">견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
+          ) : null}
+          {canAccept ? (
+            <>
+              <Checkbox
+                label="견적 금액과 약관을 확인했고 견적 수락에 동의합니다."
+                checked={agreed}
+                onCheckedChange={setAgreed}
+              />
+              <Button disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
+                견적 수락 기록
+              </Button>
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </Card>
+  );
+}

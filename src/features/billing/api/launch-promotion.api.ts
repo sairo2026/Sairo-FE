@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, apiFetch } from "@/shared/api/client";
+import { PublicLaunchOfferResponseSchema } from "@/lib/api/contracts/billing.schema";
 
 const dateTime = z.iso.datetime({ offset: true }).nullable();
 
@@ -18,6 +19,19 @@ const LaunchPromotionSchema = z.object({
 });
 
 export type LaunchPromotion = z.infer<typeof LaunchPromotionSchema>;
+
+export async function fetchPublicLaunchOffer() {
+  try {
+    return await apiFetch("/api/public/launch-offer", {
+      schema: PublicLaunchOfferResponseSchema,
+      cache: "no-store",
+      skipAuthEvents: true,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
 
 export async function fetchLaunchPromotion() {
   try {

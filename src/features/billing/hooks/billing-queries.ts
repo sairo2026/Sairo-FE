@@ -21,7 +21,8 @@ import {
   listRefundRequests,
 } from "../api/billing.api";
 import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
-import { fetchLaunchPromotion } from "../api/launch-promotion.api";
+import { fetchLaunchPromotion, fetchPublicLaunchOffer } from "../api/launch-promotion.api";
+import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
@@ -29,6 +30,7 @@ import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
 export const billingKeys = {
   all: ["billing"] as const,
   publicPricing: ["billing", "public-pricing"] as const,
+  publicLaunchOffer: ["billing", "public-launch-offer"] as const,
   companyInfo: ["billing", "company-info"] as const,
   plans: ["billing", "plans"] as const,
   seatCapacity: ["billing", "seat-capacity"] as const,
@@ -63,6 +65,15 @@ export function usePublicPricing(initialData?: PublicPricing) {
     queryKey: billingKeys.publicPricing,
     queryFn: fetchPublicPricing,
     initialData,
+  });
+}
+
+export function usePublicLaunchOffer(initialData?: PublicLaunchOffer) {
+  return useQuery({
+    queryKey: billingKeys.publicLaunchOffer,
+    queryFn: fetchPublicLaunchOffer,
+    initialData,
+    retry: false,
   });
 }
 
