@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import type { ReactNode } from "react";
@@ -11,8 +11,10 @@ import { mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState } from "@/mocks/handlers/office";
 import { resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
+import { getStepUpHandler } from "@/shared/api/auth-events";
 import { apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
+import * as AuthContextApi from "../api/auth-context.api";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
 import { OfficeAccessGate, OfficeAccessShell } from "./office-access-gate";
@@ -664,6 +666,56 @@ describe("AuthEventsProvider", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("새 화면")).not.toBeNull();
+  });
+
+  it("만료된 요청의 늦은 재인증 응답이 다음 요청을 완료하지 않는다", async () => {
+    const pendingResponse =
+      Promise.withResolvers<Awaited<ReturnType<typeof AuthContextApi.stepUpWithPassword>>>();
+    const stepUpApi = vi
+      .spyOn(AuthContextApi, "stepUpWithPassword")
+      .mockReturnValueOnce(pendingResponse.promise);
+    const user = userEvent.setup();
+    const { queryClient, navigateTo } = renderProvider();
+    const requestStepUp = getStepUpHandler();
+    if (!requestStepUp) throw new Error("재인증 처리기가 없습니다.");
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+
+    try {
+      let first: Promise<boolean> | undefined;
+      act(() => {
+        first = requestStepUp();
+      });
+      const firstDialog = await screen.findByRole("dialog", { name: "본인 확인이 필요합니다" });
+      await user.type(within(firstDialog).getByLabelText("비밀번호"), "example-password");
+      await user.click(within(firstDialog).getByRole("button", { name: "확인", exact: true }));
+      await waitFor(() => expect(stepUpApi).toHaveBeenCalledOnce());
+
+      server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+      await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+      await expect(first).resolves.toBe(false);
+      await user.click(await screen.findByRole("button", { name: "로그인하기" }));
+      navigateTo("/login");
+      navigateTo("/properties");
+      queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+
+      const onSecondComplete = vi.fn();
+      act(() => {
+        void requestStepUp().then(onSecondComplete);
+      });
+      const secondDialog = await screen.findByRole("dialog", { name: "본인 확인이 필요합니다" });
+      await act(async () => {
+        pendingResponse.resolve({
+          stepUpValid: true,
+          stepUpExpiresAt: "2026-12-07T09:10:00+09:00",
+        });
+      });
+      expect(onSecondComplete).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "본인 확인이 필요합니다" })).toBe(secondDialog);
+      await user.click(within(secondDialog).getByRole("button", { name: "취소" }));
+      await waitFor(() => expect(onSecondComplete).toHaveBeenCalledWith(false));
+    } finally {
+      stepUpApi.mockRestore();
+    }
   });
 
   it("로그인한 적이 없으면 대화상자 없이 로그인으로 보낸다", async () => {

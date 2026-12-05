@@ -25,7 +25,7 @@ function isOpsPath(pathname: string): boolean {
   return pathname === "/ops" || pathname.startsWith("/ops/");
 }
 
-type StepUpRequest = { operatorId?: number };
+type StepUpRequest = { resolve: (isSuccess: boolean) => void; operatorId?: number };
 type SessionExpiry = { scope: SessionScope; destination: string | null };
 
 /**
@@ -41,12 +41,14 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null);
   const [hasStepUpNotice, setHasStepUpNotice] = useState(false);
   const pendingStepUp = useRef<Promise<boolean> | null>(null);
-  const stepUpResolver = useRef<((isSuccess: boolean) => void) | null>(null);
+  const stepUpRequestRef = useRef<StepUpRequest | null>(null);
   const pathnameRef = useRef(pathname);
 
-  const finishStepUp = useCallback((isSuccess: boolean) => {
-    stepUpResolver.current?.(isSuccess);
-    stepUpResolver.current = null;
+  const finishStepUp = useCallback((request: StepUpRequest | null, isSuccess: boolean) => {
+    if (!request || stepUpRequestRef.current !== request) return;
+    stepUpRequestRef.current = null;
+    pendingStepUp.current = null;
+    request.resolve(isSuccess);
     setStepUp(null);
   }, []);
 
@@ -72,7 +74,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           if (pathnameRef.current !== loginRoute) {
             updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
             setHasStepUpNotice(false);
-            finishStepUp(false);
+            finishStepUp(stepUpRequestRef.current, false);
           }
           queryClient.clear();
         } else if (pathnameRef.current !== loginRoute) {
@@ -111,10 +113,12 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           destination === pathnameRef.current ? null : { scope: change.scope, destination },
         );
       }
+      finishStepUp(stepUpRequestRef.current, false);
+      setHasStepUpNotice(false);
       queryClient.clear();
       router.replace(destination);
     });
-  }, [queryClient, router, updateSessionExpiry]);
+  }, [finishStepUp, queryClient, router, updateSessionExpiry]);
 
   // 카카오 로그인처럼 서버가 바로 업무 화면으로 보낸 로그인은 착지한 화면이 주체 변화를 확인해 다른 탭에 알린다.
   // 이 탭이 이전 주체의 화면을 띄운 채로 새 주체를 알게 되면 이 탭의 조회 결과도 지우고 첫 화면으로 보낸다.
@@ -126,10 +130,12 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       if (sessionExpiryRef.current) {
         updateSessionExpiry(destination === pathnameRef.current ? null : { scope, destination });
       }
+      finishStepUp(stepUpRequestRef.current, false);
+      setHasStepUpNotice(false);
       queryClient.clear();
       router.replace(destination);
     },
-    [queryClient, router, updateSessionExpiry],
+    [finishStepUp, queryClient, router, updateSessionExpiry],
   );
   useSessionPrincipalSync(queryClient, resetForNewPrincipal);
 
@@ -141,10 +147,9 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
         ? queryClient.getQueryData<OpsMeResponse>(operatorQueryKey)?.operatorId
         : undefined;
       const promise = new Promise<boolean>((resolve) => {
-        stepUpResolver.current = resolve;
-        setStepUp({ operatorId });
-      }).finally(() => {
-        pendingStepUp.current = null;
+        const request = { resolve, operatorId };
+        stepUpRequestRef.current = request;
+        setStepUp(request);
       });
       pendingStepUp.current = promise;
       return promise;
@@ -152,7 +157,13 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     return () => setStepUpHandler(null);
   }, [queryClient]);
 
-  useEffect(() => subscribeStepUpCompleted(() => setHasStepUpNotice(true)), []);
+  useEffect(
+    () =>
+      subscribeStepUpCompleted(() => {
+        if (!sessionExpiryRef.current) setHasStepUpNotice(true);
+      }),
+    [],
+  );
 
   const confirmSessionExpired = useCallback(() => {
     const expiry = sessionExpiryRef.current;
@@ -191,12 +202,15 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       {!hidePreviousScreen && stepUp && isOpsPath(pathname) ? (
         <OpsStepUpDialog
           expectedOperatorId={stepUp.operatorId}
-          onSuccess={() => finishStepUp(true)}
-          onCancel={() => finishStepUp(false)}
+          onSuccess={() => finishStepUp(stepUp, true)}
+          onCancel={() => finishStepUp(stepUp, false)}
         />
       ) : null}
       {!hidePreviousScreen && stepUp && !isOpsPath(pathname) ? (
-        <StepUpDialog onSuccess={() => finishStepUp(true)} onCancel={() => finishStepUp(false)} />
+        <StepUpDialog
+          onSuccess={() => finishStepUp(stepUp, true)}
+          onCancel={() => finishStepUp(stepUp, false)}
+        />
       ) : null}
     </>
   );
