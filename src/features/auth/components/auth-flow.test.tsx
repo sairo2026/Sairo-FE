@@ -687,7 +687,7 @@ describe("AuthEventsProvider", () => {
       });
       const firstDialog = await screen.findByRole("dialog", { name: "본인 확인이 필요합니다" });
       await user.type(within(firstDialog).getByLabelText("비밀번호"), "example-password");
-      await user.click(within(firstDialog).getByRole("button", { name: "확인", exact: true }));
+      await user.click(within(firstDialog).getByRole("button", { name: /^확인$/ }));
       await waitFor(() => expect(stepUpApi).toHaveBeenCalledOnce());
 
       server.use(http.get("/api/work", () => mockErrors.unauthenticated()));

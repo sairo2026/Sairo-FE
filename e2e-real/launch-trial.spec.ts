@@ -9,6 +9,7 @@ import {
   operatorStepUp,
   operatorStepUpViaDialog,
   storedOperatorLogin,
+  xsrfHeaders,
 } from "./support/ops";
 import { sqlRows } from "./support/tenancy-db";
 
@@ -111,6 +112,49 @@ async function approveSpecialTarget(
   }
 }
 
+async function verifyOwnOperatorDisplayName(browser: Browser) {
+  const path = "/api/ops/operators/me/display-name";
+  const admin = await storedOperatorLogin(browser, "admin");
+  try {
+    const initial = await admin.context.request.get("/api/ops/me");
+    expect(initial.status()).toBe(200);
+    const before: { operatorId: number; name: string; roles: string[] } = await initial.json();
+    expect(before.roles).toContain("SECURITY_ADMIN");
+
+    await admin.page.goto("/ops/operators");
+    const ownRow = admin.page.getByRole("row").filter({ hasText: "본인 계정" });
+    await expect(ownRow.getByRole("button", { name: /역할 지정|비활성화/ })).toHaveCount(0);
+    await ownRow.getByRole("button", { name: "표시 이름 변경" }).click();
+    const edit = admin.page.getByRole("dialog", { name: "내 표시 이름 변경" });
+    await expect(edit.getByLabel("표시 이름")).toHaveValue(before.name);
+    const name = "출시 검증 운영자";
+    await edit.getByLabel("표시 이름").fill(name);
+    const updated = responseFor(admin.page, "POST", path, 200);
+    await edit.getByRole("button", { name: "저장", exact: true }).click();
+    await operatorStepUpViaDialog(admin, before.name);
+    expect(await (await updated).json()).toMatchObject({ operatorId: before.operatorId, name });
+    await expect(admin.page.getByText("표시 이름을 변경했습니다.")).toBeVisible();
+    const repeated = await admin.context.request.post(path, {
+      data: { name },
+      headers: await xsrfHeaders(admin.context),
+      maxRedirects: 0,
+    });
+    expect(repeated.status()).toBe(200);
+    expect(await repeated.json()).toMatchObject({ operatorId: before.operatorId, name });
+    await admin.page.reload();
+    await expect(ownRow).toContainText(name);
+    const readback = await admin.context.request.get("/api/ops/me");
+    expect(readback.status()).toBe(200);
+    expect(await readback.json()).toMatchObject({
+      operatorId: before.operatorId,
+      name,
+      roles: before.roles,
+    });
+  } finally {
+    await admin.context.close();
+  }
+}
+
 const scenarios = [
   { offer: "GENERAL", freeMonths: 3, endsOn: "2027-03-07" },
   { offer: "OUTREACH", freeMonths: 3, endsOn: "2027-03-07" },
@@ -179,6 +223,10 @@ for (const scenario of scenarios) {
           await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
           return office;
         });
+
+      if (scenario.offer === "GENERAL")
+        await test.step("운영자 본인 이름 변경을 재인증하고 서버에서 재조회한다", () =>
+          verifyOwnOperatorDisplayName(browser));
 
       const quoteId =
         await test.step("서버 견적과 실제 문서 확인 후 0원 신청 자격을 조회한다", async () => {
@@ -292,7 +340,7 @@ for (const scenario of scenarios) {
           await expect(page.getByText(/남은 정원이 없어 새 사용자를 승인/)).toBeVisible();
         });
 
-      await test.step("실제 V52 DB에 발급·좌석 약정·0원 기간 각 1건과 청구 0건을 확인한다", () => {
+      await test.step("실제 DB에 발급·좌석 약정·0원 기간 각 1건과 청구 0건을 확인한다", () => {
         expect(quoteId).toMatch(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i);
         expect(office.registrationId).toMatch(/^\d+$/);
         const rows = sqlRows(`

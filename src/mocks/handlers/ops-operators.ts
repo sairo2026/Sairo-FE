@@ -1,8 +1,14 @@
 import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { OPS_ROLES } from "@/features/ops/model/roles";
+import { validateOperatorDisplayName } from "@/features/ops/operators/operator-model";
 import { errorResponse, mockErrors } from "../error-responses";
-import { getMockOperator, requireMockOps, requireMockStepUp } from "./ops-session";
+import {
+  getMockOperator,
+  requireMockOps,
+  requireMockStepUp,
+  updateMockOperatorName,
+} from "./ops-session";
 
 type MockOperatorRow = {
   operatorId: number;
@@ -51,6 +57,7 @@ export const MOCK_AUDIT_ACTIONS = [
   "OPERATOR_ROLE_GRANTED",
   "OPERATOR_ROLE_REVOKED",
   "OPERATOR_DISABLED",
+  "OPERATOR_DISPLAY_NAME_CHANGED",
   "OPERATOR_ENABLED",
   "OPERATOR_INVITATION_CREATED",
   "OPERATOR_INVITATION_CANCELLED",
@@ -253,6 +260,39 @@ export const opsOperatorHandlers: RequestHandler[] = [
     });
   }),
 
+  http.post("/api/ops/operators/me/display-name", async ({ request }) => {
+    const rejected = requireMockOps(ADMIN);
+    if (rejected) return rejected;
+    const body = await readBody(request);
+    const result = validateOperatorDisplayName(typeof body.name === "string" ? body.name : "");
+    if (result.name === undefined) {
+      return mockErrors.validation([{ field: "name", message: result.error }]);
+    }
+    const stepUp = requireMockStepUp();
+    if (stepUp) return stepUp;
+    const actor = getMockOperator();
+    const row = actor && findOperator(String(actor.operatorId));
+    if (!row || row.status !== "ACTIVE") return mockErrors.unauthenticated();
+    if (!row.roles.includes("SECURITY_ADMIN")) return mockErrors.forbidden();
+
+    if (row.name !== result.name) {
+      const oldName = row.name;
+      row.name = result.name;
+      updateMockOperatorName(row.name);
+      state.audit.push({
+        auditId: state.audit.length + 1,
+        operatorAccountId: row.operatorId,
+        operatorName: row.name,
+        actionType: "OPERATOR_DISPLAY_NAME_CHANGED",
+        targetType: "OPERATOR",
+        targetId: row.operatorId,
+        detail: `표시 이름 ${oldName} → ${row.name}`,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    return HttpResponse.json(publicOperator(row));
+  }),
+
   http.post("/api/ops/operators/:id/roles", async ({ params, request }) => {
     const rejected = requireMockOps(ADMIN);
     if (rejected) return rejected;
@@ -273,6 +313,7 @@ export const opsOperatorHandlers: RequestHandler[] = [
     ) {
       return errorResponse(409, "LAST_SECURITY_ADMIN", "마지막 활성 보안관리자입니다.");
     }
+    if (row.operatorId === getMockOperator()?.operatorId) return mockErrors.forbidden();
     row.roles = roles;
     return HttpResponse.json(publicOperator(row));
   }),
