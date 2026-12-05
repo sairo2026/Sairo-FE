@@ -7,6 +7,7 @@ import {
   enrollOperator,
   hasStoredOperator,
   operatorStepUp,
+  operatorStepUpViaDialog,
   storedOperatorLogin,
 } from "./support/ops";
 import { sqlRows } from "./support/tenancy-db";
@@ -23,10 +24,12 @@ type Trial = {
   endsAt: string;
 };
 
-function responseFor(page: Page, method: string, path: string) {
+function responseFor(page: Page, method: string, path: string, status?: number) {
   return page.waitForResponse(
     (response) =>
-      response.request().method() === method && new URL(response.url()).pathname === path,
+      response.request().method() === method &&
+      new URL(response.url()).pathname === path &&
+      (status === undefined || response.status() === status),
   );
 }
 
@@ -75,11 +78,11 @@ async function approveSpecialTarget(
   const proposer = await storedOperatorLogin(browser, "reviewer");
   let targetId: number;
   try {
-    await operatorStepUp(proposer);
     await proposer.page.goto("/ops/launch-promotion-targets");
     await fillIdentity(proposer.page);
-    const proposed = responseFor(proposer.page, "POST", path);
+    const proposed = responseFor(proposer.page, "POST", path, 201);
     await proposer.page.getByRole("button", { name: "특별 대상 제안" }).click();
+    await operatorStepUpViaDialog(proposer, "출시 시험 심사담당 운영담당");
     const result = await proposed;
     expect(result.status()).toBe(201);
     const target: { id: number; status: string } = await result.json();
@@ -92,15 +95,15 @@ async function approveSpecialTarget(
 
   const approver = await storedOperatorLogin(browser, "billing");
   try {
-    await operatorStepUp(approver);
     await approver.page.goto("/ops/launch-promotion-targets");
     await approver.page.getByLabel("제안 번호").fill(String(targetId));
     await approver.page.getByRole("button", { name: "조회", exact: true }).click();
     await expect(approver.page.getByText("독립 승인 대기", { exact: true })).toBeVisible();
     await fillIdentity(approver.page);
     await approver.page.getByRole("button", { name: "별도 승인" }).click();
-    const approved = responseFor(approver.page, "POST", `${path}/${targetId}/approve`);
+    const approved = responseFor(approver.page, "POST", `${path}/${targetId}/approve`, 200);
     await approver.page.getByRole("dialog").getByRole("button", { name: "특별 대상 승인" }).click();
+    await operatorStepUpViaDialog(approver, "출시 시험 결제담당");
     expect((await approved).ok()).toBe(true);
     await expect(approver.page.getByText("승인 완료", { exact: true })).toBeVisible();
   } finally {

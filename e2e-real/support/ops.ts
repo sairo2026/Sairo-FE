@@ -1,5 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { routeKakaoStub } from "./kakao-stub";
 import { requireEnv } from "./env";
 import { totpCode } from "./totp";
@@ -32,8 +38,8 @@ async function freshTotpCode(secret: string): Promise<string> {
   }
 }
 
-async function enterFreshOperatorCode(page: Page, secret: string) {
-  const codeInput = page.getByLabel(/^확인 코드/);
+async function enterFreshOperatorCode(scope: Page | Locator, secret: string) {
+  const codeInput = scope.getByLabel(/^확인 코드/);
   await codeInput.pressSequentially(await freshTotpCode(secret), { delay: 20 });
   await expect(codeInput).toHaveValue(/^\d{6}$/);
   await codeInput.blur();
@@ -145,4 +151,13 @@ export async function operatorStepUp(session: OperatorSession) {
     headers: await xsrfHeaders(session.context),
   });
   expect(response.status()).toBeLessThan(300);
+}
+
+export async function operatorStepUpViaDialog(session: OperatorSession, expectedName: string) {
+  const dialog = session.page.getByRole("dialog", { name: "운영자 재인증" });
+  await expect(dialog.getByText(expectedName, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/재인증은 5분 동안 유효/)).toBeVisible();
+  await enterFreshOperatorCode(dialog, session.secret);
+  await dialog.getByRole("button", { name: "확인", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }

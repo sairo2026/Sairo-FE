@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function passStepUp(page: Page) {
   const dialog = page.getByRole("dialog", { name: "운영자 재인증" });
+  await expect(dialog.getByText(/현재 로그인한 운영자/)).toBeVisible();
   await dialog.getByLabel("확인 코드").fill("123456");
   await dialog.getByRole("button", { name: "확인", exact: true }).click();
 }
