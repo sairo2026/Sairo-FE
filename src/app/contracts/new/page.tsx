@@ -11,6 +11,7 @@ export default function Page() {
     <OfficeAccessShell activeKey="contracts">
       <LaunchAvailability
         feature="customerIntake"
+        withinMain
         back={{ href: "/contracts", label: "계약 목록 보기" }}
       >
         <Suspense>

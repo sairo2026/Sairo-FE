@@ -1,7 +1,9 @@
+import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { settle, useMockOfficeRole, type MockOfficeRole } from "../support/app";
 import { fixMockClock } from "../support/scenario";
 import * as step from "./capture-steps";
+import { measureLayout } from "./measure-layout";
 
 const CAPTURE = Boolean(process.env.VISUAL_CAPTURE);
 
@@ -276,6 +278,11 @@ test.describe("화면 캡처(디자인 비교용)", () => {
         path: `visual-captures/${shot.name}.png`,
         fullPage: shot.full === true,
       });
+      const layouts = await measureLayout(page);
+      await writeFile(
+        `visual-captures/${shot.name}.layout.json`,
+        JSON.stringify({ route: shot.path, role: shot.role, layouts }, null, 2) + "\n",
+      );
     });
   }
 });

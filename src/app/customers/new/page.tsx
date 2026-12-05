@@ -10,6 +10,7 @@ export default function Page() {
     <OfficeAccessShell activeKey="customers">
       <LaunchAvailability
         feature="customerIntake"
+        withinMain
         back={{ href: "/customers", label: "고객 목록 보기" }}
       >
         <CustomerCreateScreen />

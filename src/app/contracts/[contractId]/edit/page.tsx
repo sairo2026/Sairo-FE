@@ -14,6 +14,7 @@ export default async function Page({ params }: { params: Promise<{ contractId: s
     <OfficeAccessShell activeKey="contracts">
       <LaunchAvailability
         feature="customerIntake"
+        withinMain
         back={{ href: `/contracts/${id}`, label: "계약 상세 보기" }}
       >
         <ContractDraftEditScreen contractId={id} />
