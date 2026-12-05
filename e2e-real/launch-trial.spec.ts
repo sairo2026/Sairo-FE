@@ -198,8 +198,9 @@ test("신규 대표가 승인된 사무소에서 0원 이용권을 신청하고 
         WHERE e.quote_id = '${quoteId}' AND r.id = ${office.registrationId}
       `);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ member_limit: 3, zero_periods: 1, invoices: 0, attempts: 0 });
-      expect(Date.parse(String(rows[0].ends_at))).toBe(Date.parse(receipt.endsAt));
+      const [row] = rows;
+      expect(row).toMatchObject({ member_limit: 3, zero_periods: 1, invoices: 0, attempts: 0 });
+      expect(Date.parse(String(row?.ends_at))).toBe(Date.parse(receipt.endsAt));
     });
   } finally {
     await context.close();
