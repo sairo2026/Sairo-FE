@@ -16,6 +16,7 @@ import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
+import { ENDED_REQUEST_LABEL } from "../model/request-labels";
 import { approverFailureLines } from "../model/revalidation-reasons";
 
 function RequestCard({
@@ -178,7 +179,7 @@ export function ApproverRequestList({
             {formatSeoulDateTime(result.revalidation.checkedAt)}이며, 확정된 방문은 확정 일정 탭에서
             확인할 수 있습니다.
             {result.timeClosedRequestIds.length > 0
-              ? ` 시간이 겹치는 다른 신청 ${result.timeClosedRequestIds.length}건은 시간 마감되었습니다.`
+              ? ` 시간이 겹치는 다른 신청 ${result.timeClosedRequestIds.length}건은 ‘${ENDED_REQUEST_LABEL.TIME_CLOSED}’으로 표시됩니다.`
               : ""}
           </FormNotice>
         ) : (

@@ -374,9 +374,10 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           )}
           <Link
             href="/tasks"
-            className="text-caption font-semibold text-primary underline-offset-4 clickable-link"
+            className="flex h-10 items-center justify-between gap-3 rounded-control border border-line px-4 text-body font-semibold text-ink clickable-row"
           >
             업무 전체 보기
+            <span aria-hidden="true">›</span>
           </Link>
         </section>
         <section

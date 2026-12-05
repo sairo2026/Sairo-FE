@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import {
   setStepUpHandler,
   subscribeApiAuthEvents,
@@ -24,7 +25,7 @@ function isOpsPath(pathname: string): boolean {
   return pathname === "/ops" || pathname.startsWith("/ops/");
 }
 
-type StepUpRequest = { resolve: (isSuccess: boolean) => void };
+type StepUpRequest = { resolve: (isSuccess: boolean) => void; operatorId?: number };
 
 /**
  * API client가 알리는 세션 만료, 재동의 필요, 재인증 필요를 한곳에서 받아 처리한다.
@@ -103,8 +104,11 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setStepUpHandler(() => {
       if (pendingStepUp.current) return pendingStepUp.current;
+      const operatorId = isOpsPath(pathnameRef.current)
+        ? queryClient.getQueryData<OpsMeResponse>(operatorQueryKey)?.operatorId
+        : undefined;
       const promise = new Promise<boolean>((resolve) => {
-        setStepUp({ resolve });
+        setStepUp({ resolve, operatorId });
       }).finally(() => {
         pendingStepUp.current = null;
       });
@@ -112,7 +116,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       return promise;
     });
     return () => setStepUpHandler(null);
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => subscribeStepUpCompleted(() => setHasStepUpNotice(true)), []);
 
@@ -152,6 +156,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       ) : null}
       {stepUp && isOpsPath(pathname) ? (
         <OpsStepUpDialog
+          expectedOperatorId={stepUp.operatorId}
           onSuccess={() => finishStepUp(true)}
           onCancel={() => finishStepUp(false)}
         />

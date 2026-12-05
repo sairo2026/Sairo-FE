@@ -141,27 +141,56 @@ describe("사유 입력 대화상자", () => {
 });
 
 describe("운영자 재인증 대화상자", () => {
+  async function renderCurrentOperatorDialog(onSuccess = vi.fn()) {
+    setMockOperator({ operatorId: 1, name: "검증 운영자", roles: ["OPS"] });
+    withSession(["OPS"], <OpsStepUpDialog onSuccess={onSuccess} onCancel={vi.fn()} />);
+    await screen.findByText("검증 운영자", { selector: "strong" });
+  }
+
   it("6자리가 아니면 요청하지 않는다", async () => {
     const onSuccess = vi.fn();
-    render(<OpsStepUpDialog onSuccess={onSuccess} onCancel={vi.fn()} />);
+    await renderCurrentOperatorDialog(onSuccess);
     await userEvent.type(screen.getByLabelText("확인 코드"), "12");
     await userEvent.click(screen.getByRole("button", { name: "확인" }));
     expect(screen.getByText("인증 앱의 6자리 숫자를 입력해 주세요.")).toBeTruthy();
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  it("맞는 코드면 성공을 알린다", async () => {
-    setMockOperator({ operatorId: 1, name: "운영", roles: ["OPS"] });
+  it("현재 서버가 확인한 운영자 이름을 표시하고 맞는 코드면 성공을 알린다", async () => {
     const onSuccess = vi.fn();
-    render(<OpsStepUpDialog onSuccess={onSuccess} onCancel={vi.fn()} />);
+    await renderCurrentOperatorDialog(onSuccess);
+    expect(screen.queryByText("운영 김사이")).toBeNull();
     await userEvent.type(screen.getByLabelText("확인 코드"), MOCK_OTP_CODE);
     await userEvent.click(screen.getByRole("button", { name: "확인" }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
   });
 
+  it("업무를 시작한 운영자와 현재 운영자가 다르면 재인증을 진행하지 않는다", async () => {
+    setMockOperator({ operatorId: 2, name: "다른 시험 운영자", roles: ["OPS"] });
+    const onSuccess = vi.fn();
+    withSession(
+      ["OPS"],
+      <OpsStepUpDialog expectedOperatorId={1} onSuccess={onSuccess} onCancel={vi.fn()} />,
+    );
+    expect(await screen.findByText(/운영자 계정이 바뀌었습니다/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "확인" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText("다른 시험 운영자")).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("운영자를 확인할 수 없으면 코드 입력을 막고 다시 조회할 수 있게 한다", async () => {
+    setMockOperator({ operatorId: 1, name: "다시 조회한 운영자", roles: ["OPS"] });
+    server.use(http.get("/api/ops/me", () => mockErrors.server(), { once: true }));
+    withSession(["OPS"], <OpsStepUpDialog onSuccess={vi.fn()} onCancel={vi.fn()} />);
+    await screen.findByText(/현재 로그인한 운영자를 확인하지 못했습니다/);
+    expect(screen.getByLabelText("확인 코드")).toHaveProperty("disabled", true);
+    await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByText("다시 조회한 운영자")).toBeTruthy();
+    expect(screen.getByLabelText("확인 코드")).toHaveProperty("disabled", false);
+  });
+
   it("틀린 코드가 5회 쌓이면 잠금을 안내한다", async () => {
-    setMockOperator({ operatorId: 1, name: "운영", roles: ["OPS"] });
-    render(<OpsStepUpDialog onSuccess={vi.fn()} onCancel={vi.fn()} />);
+    await renderCurrentOperatorDialog();
     for (let attempt = 0; attempt < 5; attempt += 1) {
       await userEvent.type(screen.getByLabelText("확인 코드"), "000000");
       await userEvent.click(screen.getByRole("button", { name: "확인" }));
@@ -176,7 +205,7 @@ describe("운영자 재인증 대화상자", () => {
 
   it("서버 오류는 일반 안내로 바꾼다", async () => {
     server.use(http.post("/api/ops/auth/step-up", () => mockErrors.server()));
-    render(<OpsStepUpDialog onSuccess={vi.fn()} onCancel={vi.fn()} />);
+    await renderCurrentOperatorDialog();
     await userEvent.type(screen.getByLabelText("확인 코드"), MOCK_OTP_CODE);
     await userEvent.click(screen.getByRole("button", { name: "확인" }));
     expect(await screen.findByText(/재인증하지 못했습니다/)).toBeTruthy();

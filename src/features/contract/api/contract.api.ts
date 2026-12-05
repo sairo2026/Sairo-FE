@@ -116,8 +116,8 @@ export function createSignedContract(propertyId: number, request: ContractCreate
   });
 }
 
-export function listRevisions(contractId: number) {
-  return apiFetch(`/api/contracts/${contractId}/revisions`, {
+export function listRevisions(contractId: number, page?: number, size?: number) {
+  return apiFetch(withQuery(`/api/contracts/${contractId}/revisions`, { page, size }), {
     schema: ContractRevisionListResponseSchema,
   });
 }

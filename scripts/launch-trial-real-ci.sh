@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# This flow intentionally starts a disposable BE and DB on a GitHub-hosted runner only.
+[[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]]
+[[ "$API_PROXY_TARGET" == 'http://127.0.0.1:8080' && "$NEXT_PUBLIC_API_MOCKING" == 'disabled' ]]
+
+backend_path="$GITHUB_WORKSPACE/backend"
+[[ "$(git -C "$backend_path" rev-parse HEAD)" == "$LAUNCH_BE_REF" ]]
+printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
+  "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" \
+  "$LAUNCH_BE_REF" "$(git -C "$backend_path" rev-parse 'HEAD^{tree}')"
+
+private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
+export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
+export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
+export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
+export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
+export E2E_OPERATOR_STATE="$private_dir/operator.json"
+export E2E_RUNTIME_DIR="$private_dir/fixtures"
+export E2E_FIXTURE_TOKEN
+E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
+export POSTGRES_PASSWORD POSTGRES_USER=sairo_local POSTGRES_DB="$E2E_DB_NAME"
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+printf '::add-mask::%s\n' "$E2E_FIXTURE_TOKEN" "$POSTGRES_PASSWORD"
+
+cleanup() {
+  if [[ -n "${frontend_pid:-}" ]]; then kill -- "-$frontend_pid" 2>/dev/null || true; fi
+  if [[ -n "${backend_pid:-}" ]]; then kill -- "-$backend_pid" 2>/dev/null || true; fi
+  if [[ -n "${postgres_id:-}" ]]; then docker stop "$postgres_id" >/dev/null 2>&1 || true; fi
+  if [[ -n "${redis_id:-}" ]]; then docker stop "$redis_id" >/dev/null 2>&1 || true; fi
+  rm -rf -- "$private_dir"
+}
+trap cleanup EXIT
+
+postgres_id=$(docker run --detach --rm --name "$E2E_DB_CONTAINER" \
+  --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD --env POSTGRES_USER --env POSTGRES_DB \
+  postgres:17-alpine)
+redis_id=$(docker run --detach --rm --name "$E2E_REDIS_CONTAINER" \
+  --publish 127.0.0.1:6379:6379 redis:7.4-alpine)
+
+for attempt in {1..30}; do
+  if docker exec "$E2E_DB_CONTAINER" pg_isready -q -U "$POSTGRES_USER" -d "$E2E_DB_NAME" \
+     && docker exec "$E2E_REDIS_CONTAINER" redis-cli ping | grep -qx PONG; then
+    break
+  fi
+  if ((attempt == 30)); then
+    echo 'Disposable PostgreSQL or Redis did not start.' >&2
+    exit 1
+  fi
+  sleep 2
+done
+
+# Keep real elapsed time for OTPs and quote expiry while exercising the launch-date business rules.
+fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+export E2E_CLOCK_OFFSET_MS
+E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchTrialBrowserClock.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Profile;
+
+@Configuration(proxyBeanMethods = false)
+@Profile("local & local-e2e & !prod & !migrate")
+class LaunchTrialBrowserClock {
+  @Bean
+  @Primary
+  Clock launchTrialBusinessClock(@Value("${E2E_CLOCK_OFFSET_MS}") long offsetMillis) {
+    return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));
+  }
+}
+JAVA
+
+# Start the packaged application with the browser fixtures in a separate loader path. The full
+# Gradle test runtime contains unrelated Spring configurations and must stay out of the process.
+cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
+gradle.projectsEvaluated {
+    def backend = gradle.rootProject
+    def fixtureRoot = backend.file(System.getenv('E2E_RUNTIME_DIR'))
+    backend.tasks.register('prepareLaunchBrowserFixtures', Sync) {
+        dependsOn backend.tasks.named('testClasses')
+        into fixtureRoot
+        from(backend.sourceSets.test.output.classesDirs) {
+            include 'com/sairo/be/e2e/E2EMessagesController.class'
+            include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
+            include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+        }
+        from(backend.sourceSets.test.output.resourcesDir) {
+            include 'application-local-e2e.properties'
+        }
+    }
+}
+GRADLE
+
+report_backend_start_failure() {
+  echo 'The pinned BE did not become healthy. Detected error classes and conflicting bean names:' >&2
+  grep -Eo '\b[A-Za-z]*(Exception|Error)\b' "$private_dir/backend.log" | sort -u | head -n 12 >&2 || true
+  sed -nE "s/.*The bean '([A-Za-z0-9_.$-]+)'.*/Conflicting bean: \1/p" "$private_dir/backend.log" \
+    | sort -u | head -n 6 >&2 || true
+  grep -Eo 'com/sairo(/[A-Za-z0-9_.$-]+)+\.class' "$private_dir/backend.log" \
+    | sort -u | head -n 8 >&2 || true
+}
+
+if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
+  bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+  report_backend_start_failure
+  exit 1
+fi
+mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+[[ "${#boot_jars[@]}" == 1 ]]
+
+(
+  cd "$backend_path"
+  export SPRING_PROFILES_ACTIVE=local,local-e2e SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8080
+  export LOCAL_DB_HOST=127.0.0.1 LOCAL_DB_NAME="$E2E_DB_NAME"
+  export LOCAL_DB_USERNAME="$POSTGRES_USER" LOCAL_DB_PASSWORD="$POSTGRES_PASSWORD"
+  export REDIS_HOST=127.0.0.1 FRONTEND_BASE_URL="http://localhost:$E2E_PORT"
+  export KAKAO_REDIRECT_URI_LOCAL="$FRONTEND_BASE_URL/api/auth/kakao/callback"
+  export SAIRO_INTEGRATIONS_KAKAO_OAUTH=stub
+  export SAIRO_BOOTSTRAP_OPERATOR_ENABLED=true
+  export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
+  export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
+  export SAIRO_BILLING_CHARGING_STARTED=false
+  export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
+  export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
+  export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
+  export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
+  exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
+    org.springframework.boot.loader.launch.PropertiesLauncher
+) >"$private_dir/backend.log" 2>&1 &
+backend_pid=$!
+
+wait_for_http() {
+  local url="$1" pid="$2" attempts="$3"
+  for ((attempt = 0; attempt < attempts; attempt++)); do
+    if curl --fail --silent --max-time 3 "$url" >/dev/null; then return; fi
+    if ! kill -0 "$pid" 2>/dev/null; then return 1; fi
+    sleep 2
+  done
+  return 1
+}
+
+if ! wait_for_http "$E2E_API_ORIGIN/actuator/health" "$backend_pid" 180; then
+  report_backend_start_failure
+  exit 1
+fi
+for attempt in {1..15}; do
+  [[ -s "$E2E_BOOTSTRAP_INVITATION_FILE" ]] && break
+  sleep 1
+done
+if [[ ! -s "$E2E_BOOTSTRAP_INVITATION_FILE" ]]; then
+  echo 'The disposable BE did not create the synthetic operator invitation.' >&2
+  exit 1
+fi
+echo 'Pinned BE healthy with a disposable operator invitation.'
+
+sql() {
+  docker exec -i "$E2E_DB_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 \
+    -U "$POSTGRES_USER" -d "$E2E_DB_NAME" "$@"
+}
+
+# Seed only the approved test catalog and campaigns. The browser exercises the real API
+# to create users, offices, quotes, and entitlements against this migrated database.
+if ! sql >"$private_dir/seed.log" 2>&1 <<'SQL'; then
+BEGIN;
+INSERT INTO billing_flat_rate_price_version (
+  plan_code, revision, member_limit, displayed_monthly_amount_won, vat_included,
+  vat_rate_bp, terms_code, terms_version, terms_content_hash, effective_at, approval_reference
+)
+SELECT p.code, 1, p.member_limit, p.monthly_amount_won, true, 1000,
+       t.terms_code, t.terms_version, t.content_hash, TIMESTAMPTZ '2026-12-07 09:00:00+09',
+       'SYNTHETIC-QA-V52'
+FROM billing_seat_plan p
+CROSS JOIN LATERAL (
+  SELECT terms_code, terms_version, content_hash
+  FROM terms_catalog
+  WHERE terms_code = 'SUBSCRIPTION_PURCHASE'
+    AND effective_at <= TIMESTAMPTZ '2026-12-07 09:00:00+09'
+  ORDER BY effective_at DESC, terms_version DESC
+  LIMIT 1
+) t
+WHERE p.code IN ('PERSONAL', 'PRO', 'BUSINESS');
+
+INSERT INTO promotion_campaign (
+  name, code, application_starts_at, application_ends_at, free_months, status,
+  created_by_operator_id, activated_by_operator_id, self_redeemable
+)
+SELECT 'Synthetic launch ' || fixture.offer, 'LAUNCH_DEC_2026_' || fixture.offer,
+       TIMESTAMPTZ '2026-12-07 00:00:00+09', TIMESTAMPTZ '2027-04-01 00:00:00+09',
+       fixture.months, 'ACTIVE', maker.id, checker.id, false
+FROM (VALUES ('GENERAL', 3), ('OUTREACH', 3), ('INTERVIEW', 6)) AS fixture(offer, months)
+CROSS JOIN operator_account maker
+CROSS JOIN operator_account checker
+WHERE maker.kakao_provider_key = 'system:seed-maker'
+  AND checker.kakao_provider_key = 'system:seed-checker';
+
+DO $assert$
+BEGIN
+  IF (SELECT count(*) FROM billing_flat_rate_price_version) <> 3
+    OR (SELECT count(*) FROM promotion_campaign WHERE code LIKE 'LAUNCH_DEC_2026_%') <> 3
+    OR NOT EXISTS (SELECT FROM flyway_schema_history WHERE version = '52' AND success) THEN
+    RAISE EXCEPTION 'A V52 disposable launch fixture is incomplete';
+  END IF;
+END;
+$assert$;
+COMMIT;
+SQL
+  echo 'Unable to prepare the three price versions and three launch campaigns in V52.' >&2
+  exit 1
+fi
+echo 'Disposable DB has Flyway V52 and the synthetic launch catalog.'
+
+setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend.log" 2>&1 &
+frontend_pid=$!
+if ! wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 30; then
+  echo 'The production FE build did not start on loopback.' >&2
+  exit 1
+fi
+curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$E2E_PORT/api/public/launch-offer" \
+  | jq -e '.published == true and .purchaseEnabled == false and (.plans | length == 3)' >/dev/null
+echo 'FE proxy serves the pinned BE launch offer. Live purchase is disabled.'
+
+status=0
+npx playwright test --config=playwright.real.config.ts e2e-real/launch-trial.spec.ts \
+  --project=desktop --workers=1 --reporter=json --trace off \
+  >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
+
+# Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
+if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
+  jq -c '{
+    passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
+    failedCases: [
+      .. | objects | .specs[]? | select(any(.tests[].results[]; .status == "failed" or .status == "timedOut")) |
+      {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line]}
+    ]
+  }' "$private_dir/playwright.json"
+else
+  echo 'Chromium did not produce a Playwright result.' >&2
+fi
+
+sql -c "
+  SELECT json_build_object(
+    'entitlements', (SELECT count(*) FROM billing_launch_trial_entitlement),
+    'zeroWonPeriods', (SELECT count(*) FROM promotion_period WHERE charged_amount = 0),
+    'chargedWon', (SELECT coalesce(sum(charged_amount), 0) FROM promotion_period),
+    'invoices', (SELECT count(*) FROM billing_invoice),
+    'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt)
+  );
+"
+if ((status != 0)); then exit "$status"; fi
+[[ "$(sql -c 'SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
+  (SELECT count(*) FROM billing_launch_trial_entitlement) =
+    (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
+  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt);')" == t ]]
