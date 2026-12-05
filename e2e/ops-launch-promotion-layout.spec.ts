@@ -25,6 +25,10 @@ test("특별 프로모션 양식은 PC와 모바일에서 1204 카드와 입력 
     await expect(search).toBeDisabled();
     await expect(lookup.getByText("제안 번호를 입력하면 조회할 수 있습니다.")).toBeVisible();
 
+    const propose = identity.getByRole("button", { name: "특별 대상 제안", exact: true });
+    await expect(propose).toHaveCSS("height", "48px");
+    await expect(propose).toHaveCSS("padding-inline-start", "16px");
+
     for (const label of ["제안 번호", "등록 관청", "개설등록번호", "내부 근거 코드"]) {
       const input = page.getByRole("textbox", { name: label, exact: true });
       const control = input.locator("..");

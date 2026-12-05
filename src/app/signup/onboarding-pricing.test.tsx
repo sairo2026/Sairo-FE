@@ -63,11 +63,11 @@ it("가입 접수가 닫히면 기존 로그인과 출시 혜택 예정 안내�
   );
   renderWithQuery(<SignupPage />);
 
-  expect(await screen.findByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
-  expect(screen.getByText(/2026년 12월 7일부터 2027년 3월 31일까지/)).not.toBeNull();
   expect(
     await screen.findByText(/가입일로부터 3개월 무료 혜택을 제공할 예정입니다/),
   ).not.toBeNull();
+  expect(screen.getByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
+  expect(screen.getByText(/2026년 12월 7일부터 2027년 3월 31일까지/)).not.toBeNull();
   expect(screen.getByRole("link", { name: "요금 자세히 보기" }).getAttribute("href")).toBe(
     "/pricing",
   );
@@ -127,14 +127,15 @@ it("사무소 선택에서 서버가 공개한 요금과 전체 이용 인원을
   expect(screen.queryByRole("button", { name: /구매|결제/ })).toBeNull();
 });
 
-it("요금제 요청이 실패해도 사무소 등록 선택과 예정 안내를 유지한다", async () => {
+it("요금제 요청이 실패하면 조건을 단정하지 않고 사무소 등록 선택을 유지한다", async () => {
   navigation.pathname = "/office/start";
   setMockAuthContext(accessContext());
   server.use(http.get("/api/public/launch-offer", () => HttpResponse.json({}, { status: 500 })));
   renderWithQuery(<OfficeStartPage />);
 
   expect(await screen.findByText(/요금제를 불러오지 못했습니다/)).not.toBeNull();
-  expect(screen.getByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
+  expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
+  expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
   expect(screen.getByRole("radio", { name: /새 사무소 생성/ })).toHaveProperty("disabled", false);
   expect(screen.queryByText("월 요금과 요금제별 이용 인원 보기")).toBeNull();
 });

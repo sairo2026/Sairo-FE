@@ -69,7 +69,10 @@ describe("공개 요금 페이지", () => {
       ),
     );
     renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
+    expect(
+      await screen.findByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다."),
+    ).not.toBeNull();
+    expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
     expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
   });
 
@@ -109,8 +112,8 @@ describe("공개 요금 페이지", () => {
     expect(await screen.findByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
     expect(screen.getByText("결제 준비 중")).not.toBeNull();
     const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("2027년 3월 31일까지 가입한 신규 사무소");
-    expect(promotion.textContent).toContain("가입일로부터 3개월 무료");
+    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
     expect(screen.queryByText(/60일 동안 무료/)).toBeNull();
     expect(screen.getByText("요금 구간 안내")).not.toBeNull();
     expect(screen.getByText(/모든 구간의 기능은 같습니다/)).not.toBeNull();
@@ -166,7 +169,8 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    expect(promotion.textContent).toContain("가입일로부터 3개월 무료");
+    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toContain("3개월 무료");
     expect(screen.queryByText(/2027-04-01까지 무료/)).toBeNull();
     expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
   });
@@ -179,7 +183,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
-    expect(screen.getByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
+    expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
     expect(screen.queryByText("무료 이용 기간")).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
     expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();

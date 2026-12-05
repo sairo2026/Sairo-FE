@@ -125,7 +125,7 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: isOwner ? "사무소 인증을 완료했습니다" : "대표의 결제를 기다리고 있습니다",
         description: isOwner
-          ? "구독·결제에서 출시 혜택 적용 여부와 무료 종료일, 결제 가능 상태를 확인해 주세요."
+          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요."
           : "사무소 인증은 끝났고 대표가 결제를 마치면 업무 화면을 사용할 수 있습니다. 결제는 대표만 할 수 있습니다.",
         details: [],
         actions: [

@@ -90,7 +90,11 @@ test.describe("시나리오 18 요금 규칙", () => {
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
     await expect(page.getByText(/실제 청구 금액은 청구일의 이용 인원과 요금표 기준/)).toBeVisible();
     const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
-    await expect(promotion.getByText(/가입일로부터 3개월 무료/)).toHaveCSS("font-size", "14px");
+    await expect(promotion.getByText(/상세 조건은 공개되는 대로 안내합니다/)).toHaveCSS(
+      "font-size",
+      "14px",
+    );
+    await expect(promotion).not.toContainText(/2027년 3월 31일|3개월 무료/);
     const summary = page.getByText("표시된 금액은 부가가치세를 포함한 월 이용료입니다.", {
       exact: true,
     });

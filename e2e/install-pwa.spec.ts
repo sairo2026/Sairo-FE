@@ -10,7 +10,10 @@ test("PC 설치 안내와 설치 가능한 manifest를 제공한다", async ({ p
     "href",
     "/login",
   );
-  await expect(page.getByRole("link", { name: "가입 안내" })).toHaveAttribute("href", "/signup");
+  await expect(page.getByRole("link", { name: "회원가입하러 가기" })).toHaveAttribute(
+    "href",
+    "/signup",
+  );
   await page.getByRole("button", { name: "PC에 설치하기" }).click();
   await expect(page.getByRole("status")).toContainText("앱에서 열기");
   await expect(page.getByRole("status")).toContainText("설치 아이콘");

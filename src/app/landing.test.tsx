@@ -5,7 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
-import { MOCK_COMPANY_INFO, MOCK_PUBLIC_PRICING } from "@/mocks/handlers/billing";
+import {
+  MOCK_COMPANY_INFO,
+  MOCK_LAUNCH_OFFER,
+  MOCK_PUBLIC_PRICING,
+} from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { expectNoAxeViolations } from "@/shared/testing/route-a11y";
@@ -170,12 +174,31 @@ describe("서비스 첫 화면 요금 요약", () => {
   });
 
   it("가입 자격 마감과 사무소별 무료 이용 기간을 구분해 안내한다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: false,
+          officeAdmission: false,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
     renderLanding();
-    const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await screen.findByText(/가입일로부터 3개월 무료/);
+    const preview = screen.getByRole("region", { name: "출시 프로모션 안내" });
     expect(preview.textContent).toContain("2027년 3월 31일까지 가입한 신규 사무소");
     expect(preview.textContent).toContain("가입일로부터 3개월 무료");
     expect(preview.textContent).toContain("제공할 예정입니다");
     expect(screen.queryByText(/추가 1명당|60일 동안 무료/)).toBeNull();
+  });
+
+  it("서버가 출시 혜택을 공개하지 않으면 가입일이나 무료 기간을 표시하지 않는다", async () => {
+    renderLanding();
+    const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(preview.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(preview.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
   });
 
   it("기존 가격 버전의 금액이 바뀌어도 신규 가입의 금액으로 표시하지 않는다", async () => {
