@@ -78,18 +78,26 @@ export function LaunchAvailability({
   feature,
   children,
   back,
+  withinMain = false,
 }: {
   feature: LaunchFeature;
   children: ReactNode;
   back: { href: string; label: string };
+  withinMain?: boolean;
 }) {
   const availability = useLaunchAvailability();
-  if (availability.isPending)
-    return <PageSkeleton label="서비스 이용 가능 범위를 확인하는 중입니다." />;
+  const Area = withinMain ? "section" : "main";
+  if (availability.isPending) {
+    return (
+      <Area>
+        <PageSkeleton label="서비스 이용 가능 범위를 확인하는 중입니다." />
+      </Area>
+    );
+  }
   if (!availability.isError && availability.data?.[feature]) return <>{children}</>;
 
   return (
-    <section
+    <Area
       className="mx-auto my-8 flex w-full max-w-xl flex-col gap-4 rounded-card-flat border border-line bg-white p-6"
       aria-labelledby="launch-availability-title"
     >
@@ -111,6 +119,6 @@ export function LaunchAvailability({
           </Button>
         ) : null}
       </div>
-    </section>
+    </Area>
   );
 }
