@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { InstallAction } from "./install-action";
 
@@ -53,12 +54,10 @@ export default function InstallPage() {
             >
               로그인하러 가기
             </Link>
-            <Link
-              href="/signup"
+            <SignupEntryLink
+              label="회원가입하러 가기"
               className="inline-flex min-h-12 items-center justify-center rounded-control border border-line px-5 text-body font-semibold text-ink hover:bg-surface"
-            >
-              회원가입하러 가기
-            </Link>
+            />
           </div>
         </section>
 

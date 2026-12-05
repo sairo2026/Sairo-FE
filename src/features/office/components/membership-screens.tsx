@@ -7,6 +7,7 @@ import type { OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -96,7 +97,7 @@ type SearchMode = "business" | "name";
 
 type SubmittedSearch = { mode: SearchMode; businessNumber: string; name: string; region: string };
 
-export function OfficeSearchScreen() {
+export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode }) {
   const router = useRouter();
   const { context } = useOfficeAccess();
   const [mode, setMode] = useState<SearchMode>("business");
@@ -148,6 +149,7 @@ export function OfficeSearchScreen() {
       title={"기존에 등록된 사무소에 참여합니다.\n참여를 요청할 사무소의 정보를 입력해 주세요."}
     >
       <div className="flex flex-col gap-6">
+        {pricingNote}
         <div
           role="radiogroup"
           aria-label="검색 방법"
@@ -453,7 +455,13 @@ function QualificationFields({
   );
 }
 
-export function MembershipRequestForm({ officeId }: { officeId: number }) {
+export function MembershipRequestForm({
+  officeId,
+  pricingNote,
+}: {
+  officeId: number;
+  pricingNote?: ReactNode;
+}) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
   const storedOffice = useSyncExternalStore(
@@ -581,6 +589,7 @@ export function MembershipRequestForm({ officeId }: { officeId: number }) {
           }}
         />
         <MutedNote>{MEMBERSHIP_NOTICE_COPY.join}</MutedNote>
+        {pricingNote}
         {formError ? (
           <div className="flex flex-col gap-2">
             <FormAlert>{formError}</FormAlert>

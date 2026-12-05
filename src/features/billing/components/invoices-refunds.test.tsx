@@ -376,7 +376,7 @@ describe("요금제 안내", () => {
   it("구간 요금과 현재 인원 기준 예상 금액을 보여주고 인원을 바꿔 계산한다", async () => {
     const user = userEvent.setup();
     renderOffice(<BillingPlansScreen />, { role: "OWNER" });
-    expect(await screen.findByText("표준 가격")).not.toBeNull();
+    expect(await screen.findByText("기존 계약 가격")).not.toBeNull();
     expect(screen.getByText(/현재 과금 인원 3명 기준 59,900원\(부가세 포함\)/)).not.toBeNull();
     expect(screen.queryByText(/별도 견적|도입 문의/)).toBeNull();
     expect(screen.queryByText("기업 요금제")).toBeNull();
@@ -390,7 +390,7 @@ describe("요금제 안내", () => {
 
   it("구독 현황으로 돌아가는 링크와 카드 등록, 동의로 이어지는 링크를 보여준다", async () => {
     renderOffice(<BillingPlansScreen />, { role: "OWNER" });
-    await screen.findByText("표준 가격");
+    await screen.findByText("기존 계약 가격");
     expect(screen.getByRole("link", { name: "구독 현황으로" }).getAttribute("href")).toBe(
       "/billing",
     );

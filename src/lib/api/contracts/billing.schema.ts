@@ -471,6 +471,32 @@ export const PublicPricingResponseSchema = z.object({
 });
 export type PublicPricingResponse = z.infer<typeof PublicPricingResponseSchema>;
 
+export const PublicLaunchOfferResponseSchema = z.object({
+  published: z.boolean(),
+  plans: z.array(
+    z.object({
+      planCode: z.enum(["PERSONAL", "PRO", "BUSINESS"]),
+      displayName: z.string(),
+      priceRevision: z.number().int().positive(),
+      memberLimit: z.number().int().positive(),
+      monthlyAmountWon: z.number().int().nonnegative(),
+      vatIncluded: z.boolean(),
+    }),
+  ),
+  businessMaxAvailableForInquiry: z.boolean(),
+  quoteAcceptanceEnabled: z.boolean(),
+  purchaseEnabled: z.boolean(),
+  plannedGeneralPromotion: z
+    .object({
+      joinedFrom: z.iso.date(),
+      joinedThrough: z.iso.date(),
+      timeZone: z.literal("Asia/Seoul"),
+      freeCalendarMonths: z.number().int().positive(),
+    })
+    .nullable(),
+});
+export type PublicLaunchOffer = z.infer<typeof PublicLaunchOfferResponseSchema>;
+
 export const StartCustomerAgreementResponseSchema = z.object({
   agreementId: z.number(),
   status: z.string(),

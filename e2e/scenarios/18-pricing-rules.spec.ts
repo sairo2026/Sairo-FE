@@ -89,6 +89,12 @@ test.describe("시나리오 18 요금 규칙", () => {
     await expect(page.getByText(/월 39,900원/).first()).toBeVisible();
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
     await expect(page.getByText(/실제 청구 금액은 청구일의 이용 인원과 요금표 기준/)).toBeVisible();
+    const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
+    await expect(promotion.getByText(/상세 조건은 공개되는 대로 안내합니다/)).toHaveCSS(
+      "font-size",
+      "14px",
+    );
+    await expect(promotion).not.toContainText(/2027년 3월 31일|3개월 무료/);
     const summary = page.getByText("표시된 금액은 부가가치세를 포함한 월 이용료입니다.", {
       exact: true,
     });
@@ -102,6 +108,12 @@ test.describe("시나리오 18 요금 규칙", () => {
       });
       expect(lines).toBeLessThanOrEqual(2);
     }
+
+    await page.goto("/billing/plans");
+    await expect(page.getByRole("heading", { name: "기존 계약 요금 기준" })).toHaveCSS(
+      "font-size",
+      "20px",
+    );
   });
 
   // 이벤트 선택 경계, 15번째 자리 동시 승인, 청구 시작과 가격 버전 고정, 가격 보장 종료 45일 전 안내, 거절·무응답 종료, 인하 안내 적용은 백엔드 배치·청구 규칙으로 LaunchScenarioBillingIntegrationTest와 OpsPricingIntegrationTest가 검증한다.

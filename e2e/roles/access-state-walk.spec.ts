@@ -44,7 +44,7 @@ const ACCOUNT_OPEN = [
 const NOTICE_STATES: readonly NoticeState[] = [
   {
     role: "OWNER_UNPAID",
-    title: "결제를 기다리고 있습니다",
+    title: "사무소 인증을 완료했습니다",
     links: ["구독·결제", "내 계정", "지원 문의"],
     open: [...ACCOUNT_OPEN, ["/billing", "/billing"], ["/billing/plans", "/billing/plans"]],
   },

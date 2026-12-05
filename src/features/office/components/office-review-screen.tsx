@@ -20,6 +20,7 @@ import {
   FlowFrame,
   MutedNote,
   StatusBadge,
+  TextLink,
 } from "@/shared/components/feedback/page-parts";
 
 const REVIEW_TARGET_NOTE = REVIEW_STATUS_COPY.pending;
@@ -146,6 +147,9 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
       <div className="flex flex-col items-start gap-8">
         <div className="flex flex-col gap-3 text-left">
           <ReviewTargetNote extra={REREVIEW_NOTE} />
+          <MutedNote>
+            심사 승인 후 구독·결제에서 출시 혜택 적용 여부와 무료 종료일을 확인할 수 있습니다.
+          </MutedNote>
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
           <Button variant="ghost" size="sm" onClick={() => setConfirmingCancel(true)}>
@@ -183,7 +187,15 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
       {status === "DRAFT" || status === "SUPPLEMENT_REQUESTED" ? (
         <ReviewTargetNote isSummaryShown={false} />
       ) : null}
-      {status === "APPROVED" ? <MutedNote>{REREVIEW_NOTE}</MutedNote> : null}
+      {status === "APPROVED" ? (
+        <>
+          <MutedNote>{REREVIEW_NOTE}</MutedNote>
+          <MutedNote>
+            <TextLink href="/billing">구독·결제</TextLink>에서 실제 적용 요금제와 출시 혜택, 무료
+            종료일을 확인할 수 있습니다.
+          </MutedNote>
+        </>
+      ) : null}
 
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { Card } from "@/shared/components/ui/card";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -19,11 +20,13 @@ export function AuthEntry({
   errorCode,
   noticeCode,
   next,
+  pricingDetails,
 }: {
   mode: "login" | "signup";
   errorCode?: string;
   noticeCode?: string;
   next?: string;
+  pricingDetails?: ReactNode;
 }) {
   const isLogin = mode === "login";
   const errorMessage = errorCode ? ENTRY_ERRORS[errorCode] : undefined;
@@ -76,6 +79,7 @@ export function AuthEntry({
               </div>
             )}
           </div>
+          {pricingDetails}
           <p className="text-caption text-ink-2">
             {isLogin ? (
               <>

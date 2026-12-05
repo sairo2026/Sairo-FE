@@ -259,7 +259,8 @@ describe("접근 안내 문구", () => {
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     const owner = describeAccess(context("VERIFIED_UNPAID", { role: "OWNER" }));
     expect(agent?.title).toBe("대표의 결제를 기다리고 있습니다");
-    expect(owner?.title).toBe("결제를 기다리고 있습니다");
+    expect(owner?.title).toBe("사무소 인증을 완료했습니다");
+    expect(owner?.description).toContain("아직 사무소 업무 화면을 사용할 수 없습니다.");
   });
 
   it("참여 승인을 기다리는 사용자에게는 참여 요청 상태 화면으로 가는 동작을 첫 번째로 준다", () => {

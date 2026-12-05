@@ -58,6 +58,7 @@ export type FieldLabelProps = {
   /** caption은 text-caption 토큰(14/20, Body/Medium)이다. 표시 이름처럼 값보다 한 단계 낮은 필드 라벨에만 쓴다. */
   size?: "body" | "caption";
   className?: string;
+  statusRequired?: boolean;
   children: ReactNode;
 };
 
@@ -68,6 +69,7 @@ export function FieldLabel({
   as = "label",
   size = "body",
   className,
+  statusRequired = false,
   children,
 }: FieldLabelProps) {
   const isOffice = useContext(OfficeFieldContext);
@@ -77,7 +79,11 @@ export function FieldLabel({
   const star = required ? (
     <span
       aria-hidden="true"
-      className={cn("ml-1 text-required", isOffice && "lg:text-status-error")}
+      className={cn(
+        "ml-1",
+        statusRequired ? "text-status-error" : "text-required",
+        isOffice && "lg:text-status-error",
+      )}
     >
       *
     </span>

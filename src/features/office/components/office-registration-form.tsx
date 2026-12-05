@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useRefreshOfficeState } from "../hooks/office-queries";
@@ -31,7 +32,7 @@ function isLookupUnavailable(caught: unknown): boolean {
   return caught.status === 404 || caught.status >= 500;
 }
 
-export function OfficeRegistrationForm() {
+export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: ReactNode }) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
   const [step, setStep] = useState<Step>("lookup");
@@ -243,6 +244,7 @@ export function OfficeRegistrationForm() {
               다음
             </Button>
           </ButtonRow>
+          {existingOffice ? null : pricingDetails}
         </form>
       </FlowFrame>
     );
@@ -364,6 +366,7 @@ export function OfficeRegistrationForm() {
             다음
           </Button>
         </ButtonRow>
+        {pricingDetails}
       </form>
     </FlowFrame>
   );

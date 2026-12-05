@@ -34,8 +34,8 @@ export type TextFieldProps = Omit<
   showPasswordToggle?: boolean;
   /** 인증용 전화번호 형식으로 변환하지 않고 업무 연락처 입력값을 보존한다. */
   allowInternational?: boolean;
-  /** compact는 필터 막대용으로 SelectField 기본 규격과 같은 42px 높이·작은 모서리를 쓰고 테두리는 기본 입력칸과 같다. */
-  size?: "default" | "compact";
+  /** form은 업무 양식의 48px, compact는 필터 막대의 42px 입력 규격이다. */
+  size?: "default" | "form" | "compact";
   /** caption은 라벨을 14/20으로 낮춘다. 값(16)보다 라벨이 크지 않아야 하는 화면에서 쓴다. */
   labelSize?: "body" | "caption";
 };
@@ -45,6 +45,12 @@ const inputTypeByKind: Record<TextFieldKind, string> = {
   number: "text",
   tel: "tel",
   password: "password",
+};
+
+const controlClassBySize = {
+  default: "h-[58px] gap-4 rounded-control border px-5",
+  form: "h-12 gap-2 rounded-control border px-4",
+  compact: "h-[42px] gap-2 rounded-small border px-[10px]",
 };
 
 export function TextField({
@@ -65,7 +71,7 @@ export function TextField({
   showPasswordToggle = false,
   allowInternational,
   size = "default",
-  labelSize = "body",
+  labelSize,
   id,
   className,
   maxLength,
@@ -78,7 +84,7 @@ export function TextField({
   const messageId = `${inputId}-message`;
   const hasMessage = Boolean(error || hint || statusText);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
-  const isCompact = size === "compact";
+  const isForm = size === "form";
 
   function handleChange(raw: string) {
     if (kind === "tel") return onValueChange(formatPhone(raw, allowInternational));
@@ -87,18 +93,21 @@ export function TextField({
   }
 
   return (
-    <div className={cn("flex min-w-0 flex-col", fieldGapClass, className)}>
-      <FieldLabel htmlFor={inputId} required={required} size={labelSize}>
+    <div className={cn("flex min-w-0 flex-col", isForm ? "gap-2" : fieldGapClass, className)}>
+      <FieldLabel
+        htmlFor={inputId}
+        required={required}
+        size={labelSize ?? (isForm ? "caption" : "body")}
+        statusRequired={isForm}
+      >
         {label}
       </FieldLabel>
       <div
         className={cn(
           "text-field-control flex items-center bg-white focus-within:border-primary",
-          isCompact
-            ? "h-[42px] gap-2 rounded-small border px-[10px]"
-            : "h-[58px] gap-4 rounded-control border px-5",
+          controlClassBySize[size],
           "border-control",
-          isOffice && !isCompact && "lg:h-12 lg:gap-2 lg:px-4",
+          isOffice && size === "default" && "lg:h-12 lg:gap-2 lg:px-4",
         )}
       >
         <input
@@ -116,8 +125,9 @@ export function TextField({
           aria-describedby={hasMessage ? messageId : undefined}
           onChange={(event) => handleChange(event.target.value)}
           className={cn(
-            "min-w-0 flex-1 self-stretch bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted disabled:cursor-not-allowed disabled:text-ink-3",
-            isOffice && "lg:font-normal lg:placeholder:text-ink-2",
+            "min-w-0 flex-1 self-stretch bg-transparent text-body text-ink outline-none placeholder:font-normal disabled:cursor-not-allowed disabled:text-ink-3",
+            isForm ? "font-normal placeholder:text-ink-2" : "font-medium placeholder:text-muted",
+            isOffice && !isForm && "lg:font-normal lg:placeholder:text-ink-2",
           )}
         />
         {unit ? (
@@ -163,7 +173,8 @@ export function TextField({
           id={messageId}
           role={error ? "alert" : undefined}
           className={cn(
-            "-mt-2 text-caption",
+            !isForm && "-mt-2",
+            "text-caption",
             isOffice && "lg:mt-0",
             error ? "text-danger" : statusText ? "text-primary" : "text-ink-2",
           )}
