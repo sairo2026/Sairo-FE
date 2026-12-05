@@ -78,11 +78,13 @@ export function LaunchAvailability({
   feature,
   children,
   back,
+  unavailableDetails,
   withinMain = false,
 }: {
   feature: LaunchFeature;
   children: ReactNode;
   back: { href: string; label: string };
+  unavailableDetails?: ReactNode;
   withinMain?: boolean;
 }) {
   const availability = useLaunchAvailability();
@@ -109,6 +111,7 @@ export function LaunchAvailability({
           ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
+      {unavailableDetails}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">
           {back.label}

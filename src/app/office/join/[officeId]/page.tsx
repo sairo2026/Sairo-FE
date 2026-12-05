@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AccountScreenFrame } from "@/features/auth/components/account-screen-frame";
 import { notFound } from "next/navigation";
 import { MembershipRequestForm } from "@/features/office/components/membership-screens";
+import { OfficeJoinPricingNote } from "@/app/_components/onboarding-pricing";
 
 export const metadata: Metadata = { title: "참여 요청" };
 
@@ -15,8 +16,9 @@ export default async function Page({ params }: { params: Promise<{ officeId: str
       <LaunchAvailability
         feature="officeAdmission"
         back={{ href: "/office/membership", label: "소속 상태 확인" }}
+        unavailableDetails={<OfficeJoinPricingNote />}
       >
-        <MembershipRequestForm officeId={id} />
+        <MembershipRequestForm officeId={id} pricingNote={<OfficeJoinPricingNote />} />
       </LaunchAvailability>
     </AccountScreenFrame>
   );

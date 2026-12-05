@@ -507,8 +507,9 @@ describe("AccessNoticeScreen", () => {
     setMockAuthContext(contextOf({ accessCondition: "VERIFIED_UNPAID", role: "OWNER" }));
     renderWithQuery(<AccessNoticeScreen />);
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "결제를 기다리고 있습니다" })).not.toBeNull(),
+      expect(screen.getByRole("heading", { name: "사무소 인증을 완료했습니다" })).not.toBeNull(),
     );
+    expect(screen.getByText(/출시 혜택 적용 여부와 무료 종료일/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "구독·결제" }).getAttribute("href")).toBe("/billing");
     expect(screen.getByRole("link", { name: "내 계정" })).not.toBeNull();
   });

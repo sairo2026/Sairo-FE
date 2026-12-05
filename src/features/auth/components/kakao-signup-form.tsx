@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
@@ -41,7 +42,7 @@ import { announceSessionChange } from "@/shared/session/session-broadcast";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
 
-export function KakaoSignupForm() {
+export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const meQuery = useQuery({ queryKey: ["auth", "me"], queryFn: fetchMe, retry: false });
@@ -212,6 +213,7 @@ export function KakaoSignupForm() {
         title="카카오 회원가입"
         description="카카오 인증을 마쳤습니다. 가입 정보와 약관을 확인해 주세요."
       >
+        {pricingNote}
         <form
           noValidate
           className="flex flex-col gap-8"
