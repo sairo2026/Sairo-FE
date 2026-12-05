@@ -2,14 +2,46 @@
 
 import { DetailList } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
-import { formatSeoulDateTime } from "@/shared/lib/format";
+import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { useLaunchPromotion } from "../hooks/billing-queries";
+import { PLAN_LABEL } from "../model/labels";
+
+const GRANT_STATUS = new Map([
+  ["ACTIVE", "이용 중"],
+  ["SUSPENDED", "일시 중단"],
+  ["RECONCILIATION_REQUIRED", "확인 필요"],
+  ["CONVERSION_PENDING", "전환 대기"],
+  ["CANCELLED", "취소"],
+  ["REVOKED", "회수"],
+  ["ENDED", "종료"],
+]);
 
 export function LaunchPromotionStatus() {
   const query = useLaunchPromotion();
   const promotion = query.data;
   const eligibility = promotion?.eligibility;
-  if (!query.isSuccess || !promotion || !eligibility) return null;
+  if (!query.isSuccess || !promotion) return null;
+
+  const trial = promotion.application?.issuedTrial;
+  if (trial) {
+    return (
+      <Card title="출시 무료 이용권" tone="panel">
+        <DetailList
+          layout="stacked"
+          items={[
+            { label: "발급 상태", value: GRANT_STATUS.get(trial.status) ?? "상태 확인 필요" },
+            { label: "요금제", value: PLAN_LABEL[trial.planCode] },
+            { label: "전체 사용자 정원", value: `${trial.memberLimit}명` },
+            { label: "정상 월 이용료", value: formatKrw(trial.monthlyAmountWon) },
+            { label: "시작 시각", value: formatSeoulDateTime(trial.startsAt) },
+            { label: "종료 시각", value: formatSeoulDateTime(trial.endsAt), emphasis: true },
+          ]}
+        />
+      </Card>
+    );
+  }
+
+  if (!eligibility) return null;
 
   const { status, offer, freeMonths, joinedAt, eligibleStartsAt, eligibleEndsAt } = eligibility;
   if (status === "INELIGIBLE") {

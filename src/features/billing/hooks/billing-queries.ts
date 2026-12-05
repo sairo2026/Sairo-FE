@@ -138,10 +138,10 @@ export function useCurrentPromotion() {
   return useQuery({ queryKey: billingKeys.currentPromotion, queryFn: fetchCurrentPromotion });
 }
 
-export function useLaunchPromotion() {
+export function useLaunchPromotion(quoteId?: string) {
   return useQuery({
-    queryKey: billingKeys.launchPromotion,
-    queryFn: fetchLaunchPromotion,
+    queryKey: quoteId ? [...billingKeys.launchPromotion, quoteId] : billingKeys.launchPromotion,
+    queryFn: () => fetchLaunchPromotion(quoteId),
     retry: false,
   });
 }

@@ -4,6 +4,14 @@ import { PublicLaunchOfferResponseSchema } from "@/lib/api/contracts/billing.sch
 
 const dateTime = z.iso.datetime({ offset: true }).nullable();
 
+const trialTerms = z.object({
+  planCode: z.enum(["PERSONAL", "PRO", "BUSINESS"]),
+  memberLimit: z.number().int().positive(),
+  monthlyAmountWon: z.number().int().nonnegative(),
+  startsAt: z.iso.datetime({ offset: true }),
+  endsAt: z.iso.datetime({ offset: true }),
+});
+
 const LaunchPromotionSchema = z.object({
   eligibility: z
     .object({
@@ -16,6 +24,13 @@ const LaunchPromotionSchema = z.object({
     })
     .nullable(),
   currentTrialEndsAt: dateTime,
+  application: z
+    .object({
+      enabled: z.boolean(),
+      canApply: z.boolean(),
+      issuedTrial: trialTerms.extend({ status: z.string() }).nullable(),
+    })
+    .optional(),
 });
 
 export type LaunchPromotion = z.infer<typeof LaunchPromotionSchema>;
@@ -33,9 +48,10 @@ export async function fetchPublicLaunchOffer() {
   }
 }
 
-export async function fetchLaunchPromotion() {
+export async function fetchLaunchPromotion(quoteId?: string) {
+  const query = quoteId ? `?${new URLSearchParams({ quoteId })}` : "";
   try {
-    return await apiFetch("/api/subscriptions/launch-promotion", {
+    return await apiFetch(`/api/subscriptions/launch-promotion${query}`, {
       schema: LaunchPromotionSchema,
       cache: "no-store",
     });
@@ -44,4 +60,12 @@ export async function fetchLaunchPromotion() {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   }
+}
+
+export function applyLaunchTrial(quoteId: string) {
+  return apiFetch("/api/subscriptions/launch-promotion/apply", {
+    method: "POST",
+    body: { quoteId },
+    schema: trialTerms.extend({ quoteId: z.uuid(), chargedAmountWon: z.literal(0) }),
+  });
 }
