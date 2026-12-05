@@ -62,9 +62,13 @@ describe("카드 등록 전 안내", () => {
       vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_example");
       renderOffice(<Screen />, { role: "OWNER" });
       expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
-      expect(await screen.findByText(/2026년 11월 29일 확인 당시/)).not.toBeNull();
-      expect(screen.getByText(/모든 카드사의 심사가 끝난 뒤/)).not.toBeNull();
-      expect(screen.getByText(/국민·BC·삼성카드는 심사 중/)).not.toBeNull();
+      expect(
+        await screen.findByText(/2026년 12월 5일 기준 국민·하나·BC·신한·현대·롯데·농협·우리카드/),
+      ).not.toBeNull();
+      expect(screen.getByText(/삼성카드는 심사 중입니다/)).not.toBeNull();
+      expect(
+        screen.getByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
+      ).not.toBeNull();
     },
   );
 
@@ -78,7 +82,7 @@ describe("카드 등록 전 안내", () => {
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     const button = await screen.findByRole("button", { name: "카드 등록" });
     await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
-    expect(screen.queryByText(/2026년 11월 29일 확인 당시/)).toBeNull();
+    expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
     expect(button).not.toBeNull();
   });
@@ -87,7 +91,7 @@ describe("카드 등록 전 안내", () => {
     server.use(http.get("/api/public/pricing", () => HttpResponse.json({}, { status: 503 })));
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     expect(await screen.findByText(/실청구 시작 여부를 불러오지 못했습니다/)).not.toBeNull();
-    expect(screen.queryByText(/국민·BC·삼성카드는 심사 중/)).toBeNull();
+    expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
   });
 });
 
