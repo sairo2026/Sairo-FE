@@ -40,16 +40,24 @@ describe("구독 현황", () => {
         HttpResponse.json({
           campaignName: "출시 프로모션",
           campaignCode: "LAUNCH",
-          startsAt: "2027-01-31T14:30:00+09:00",
-          freeEndsAt: "2027-03-31T14:30:00+09:00",
-          nextFreeRenewalAt: "2027-02-28T14:30:00+09:00",
+          startsAt: "2027-03-30T14:30:00+09:00",
+          freeEndsAt: "2027-06-30T14:30:00+09:00",
+          nextFreeRenewalAt: "2027-04-30T14:30:00+09:00",
           conversionStatus: "CONFIRMATION_REQUIRED",
-          potentialPaidAmount: 49900,
+          potentialPaidAmount: 59000,
         }),
       ),
     );
     show();
     expect(await screen.findByText("무료 프로모션 이용 중")).not.toBeNull();
+    expect(screen.getByText("출시 프로모션")).not.toBeNull();
+    expect(screen.getByText("무료 이용 종료").nextElementSibling?.textContent).toContain(
+      "2027-06-30",
+    );
+    expect(screen.getByText("무료 이용 중 청구금액").nextElementSibling?.textContent).toBe("0원");
+    expect(screen.getByText("무료 기간 이후 예상 요금").nextElementSibling?.textContent).toBe(
+      "59,000원",
+    );
     expect(screen.getByText(/무료 이용 중에는 카드가 청구되지 않습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제 예정/)).toBeNull();
   });

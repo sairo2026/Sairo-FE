@@ -4,15 +4,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { ApiError } from "@/shared/api/client";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
+import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw } from "@/shared/lib/format";
-import { PRICING_COPY, trialNoticeText } from "../model/legal-copy";
+import { PRICING_COPY } from "../model/legal-copy";
 import { tierFormula, tierRange } from "../model/pricing-tier";
 import { describeBillingError, COPY } from "../model/messages";
 import { CommerceNotice } from "./commerce-notice";
+import { LaunchPromotionPreview } from "./launch-promotion-preview";
 import type { PublicPricing } from "../api/wire";
 import { usePublicPricing } from "../hooks/billing-queries";
 import { breakSentences } from "@/shared/lib/sentences";
@@ -47,12 +49,14 @@ export function PublicPricingScreen({
   }
 
   const pricing = query.data;
-  const trialText = trialNoticeText(pricing.generalTrial);
   const imageUrl = pricing.plans.find((plan) => plan.imageUrl)?.imageUrl ?? null;
 
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title={COPY.pricingTitle} description={COPY.pricingVatSummary} />
+      <PageHeader
+        title={COPY.pricingTitle}
+        description="전체 사용자 정원을 기준으로 한 신규 요금제를 준비하고 있습니다."
+      />
       {pricing.provisionalPrice ? (
         <p className="flex flex-wrap items-center gap-2 text-body text-ink">
           <Badge tone="amber">{PRICING_COPY.preChargeBadge}</Badge>
@@ -60,8 +64,13 @@ export function PublicPricingScreen({
         </p>
       ) : null}
 
-      <Card title="구간별 요금">
-        <p className="text-body text-ink-2">{COPY.pricingChargeNotice}</p>
+      <LaunchPromotionPreview />
+
+      <Card title="기존 구독 요금 참고">
+        <p className="text-body text-ink-2">
+          아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서 확인할
+          수 있습니다.
+        </p>
         <ul className="flex flex-col divide-y divide-line">
           {pricing.plans.map((tier) => (
             <li
@@ -112,12 +121,6 @@ export function PublicPricingScreen({
         </table>
       </Card>
 
-      {trialText ? (
-        <Card title="무료 이용 기간">
-          <p className="text-body font-semibold text-primary">{trialText}</p>
-        </Card>
-      ) : null}
-
       <Card title={PRICING_COPY.paymentTitle}>
         <p className="text-body text-ink">{PRICING_COPY.payment}</p>
         <p className="mt-3 whitespace-pre-line text-body text-ink">
@@ -160,12 +163,7 @@ export function PublicPricingScreen({
       <CommerceNotice initialData={initialCompanyInfo} />
 
       <div className="flex flex-col items-start gap-2">
-        <Link
-          href="/signup"
-          className="inline-flex h-14 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover"
-        >
-          {COPY.pricingEntry}
-        </Link>
+        <SignupEntryLink className="inline-flex h-14 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover" />
         <p className="text-caption text-ink-2">{COPY.pricingEntryNote}</p>
       </div>
     </div>

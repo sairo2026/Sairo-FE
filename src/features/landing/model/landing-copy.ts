@@ -152,7 +152,7 @@ export const FAQ_COPY: { title: string; items: readonly FaqItem[] } = {
     {
       question: "요금은 어떻게 정해지나요?",
       answer:
-        "사무소 단위 월 구독이며 이용 인원에 따라 금액이 달라집니다. 현재 적용 중인 금액은 요금 안내에서 확인할 수 있습니다.",
+        "사무소 단위 월 구독입니다. 대표와 중개보조원을 포함한 전체 이용 인원을 기준으로 요금제를 선택할 수 있습니다.",
       link: { label: "요금 안내 보기", href: "/pricing" },
     },
     {

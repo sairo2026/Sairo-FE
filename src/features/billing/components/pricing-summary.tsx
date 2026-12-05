@@ -3,14 +3,11 @@
 import Link from "next/link";
 import { ApiError } from "@/shared/api/client";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import { formatKrw } from "@/shared/lib/format";
 import type { PublicPricing } from "../api/wire";
 import { usePublicPricing } from "../hooks/billing-queries";
-import { PRICING_COPY, trialNoticeText } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
-import { tierFormula, tierRange } from "../model/pricing-tier";
+import { LaunchPromotionPreview } from "./launch-promotion-preview";
 
 const DETAIL_LINK_CLASS =
   "inline-flex min-h-12 items-center rounded-control border border-primary bg-primary-soft px-6 text-body font-semibold text-primary hover:bg-primary-line hover:shadow-[0_2px_8px_rgb(51_53_166/0.18)] active:bg-primary-line active:shadow-none";
@@ -56,33 +53,13 @@ export function PricingSummary({ initialData }: { initialData?: PublicPricing })
     );
   }
 
-  const pricing = query.data;
-  const trialText = trialNoticeText(pricing.generalTrial);
-
   return (
     <div className="flex flex-col gap-6">
-      {pricing.provisionalPrice ? (
-        <p className="flex flex-wrap items-center gap-2 text-body text-ink">
-          <Badge tone="amber">{PRICING_COPY.preChargeBadge}</Badge>
-          {PRICING_COPY.provisional}
-        </p>
-      ) : null}
-      <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" data-testid="pricing-summary-tiers">
-        {pricing.plans.map((tier) => (
-          <li
-            key={`${tier.planCode}-${tier.minMembers}`}
-            className="flex flex-col gap-2 rounded-card-flat border border-line bg-white px-6 py-5"
-          >
-            <h3 className="text-h3 font-semibold text-ink">{tierRange(tier)}</h3>
-            <p className="text-body text-ink-2">{tierFormula(tier)}</p>
-            <p className="text-caption text-ink-2">
-              {PRICING_COPY.planFooter(formatKrw(tier.baseAmount))}
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p className="text-caption text-ink-2">{COPY.pricingVatNotice}</p>
-      {trialText ? <p className="text-body font-semibold text-primary">{trialText}</p> : null}
+      <p className="text-body text-ink-2">
+        전체 사용자 정원을 기준으로 한 사무소 단위 월 요금제를 준비하고 있습니다. 기존 사무소는 구독
+        화면에서 현재 조건을 확인할 수 있습니다.
+      </p>
+      <LaunchPromotionPreview />
       <div>
         <Link href="/pricing" className={DETAIL_LINK_CLASS}>
           요금 자세히 보기

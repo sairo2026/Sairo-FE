@@ -57,7 +57,7 @@ export default function InstallPage() {
               href="/signup"
               className="inline-flex min-h-12 items-center justify-center rounded-control border border-line px-5 text-body font-semibold text-ink hover:bg-surface"
             >
-              회원가입하러 가기
+              가입 안내
             </Link>
           </div>
         </section>

@@ -45,7 +45,7 @@ function hrefOf(name: string | RegExp, container: HTMLElement = document.body): 
 describe("서비스 첫 화면", () => {
   it("제목은 하나이고 구역 제목이 순서대로 놓인다", async () => {
     renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
       "전화와 메모로 하던 조율을 기록이 남는 흐름으로",
@@ -59,10 +59,12 @@ describe("서비스 첫 화면", () => {
 
   it("로그인, 가입, 요금 구역으로 가는 진입 버튼을 둔다", async () => {
     renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     const header = screen.getByRole("banner");
     expect(hrefOf("로그인", header)).toBe("/login");
-    expect(hrefOf("가입하기", header)).toBe("/signup");
+    expect(
+      (await within(header).findByRole("link", { name: "가입하기" })).getAttribute("href"),
+    ).toBe("/signup");
     const main = screen.getByRole("main");
     expect(hrefOf("가입하고 시작하기", main)).toBe("/signup");
     expect(hrefOf("요금 보기", main)).toBe("#pricing");
@@ -72,9 +74,27 @@ describe("서비스 첫 화면", () => {
     expect(main.getAttribute("id")).toBe("main");
   });
 
+  it("가입이 닫혀 있으면 안내 링크를 유지하고 바로 시작할 수 있다고 표시하지 않는다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: false,
+          officeAdmission: false,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    renderLanding();
+    const header = screen.getByRole("banner");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(hrefOf("가입 안내", header)).toBe("/signup");
+    expect(screen.queryByRole("link", { name: "가입하고 시작하기" })).toBeNull();
+  });
+
   it("구역 이동 메뉴가 실제 구역을 가리킨다", async () => {
     const view = renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     const menu = screen.getByRole("navigation", { name: "첫 화면 메뉴" });
     for (const link of within(menu).getAllByRole("link")) {
       const target = link.getAttribute("href") ?? "";
@@ -85,7 +105,7 @@ describe("서비스 첫 화면", () => {
 
   it("방문 조율을 승인자 선택과 확정 전 재검증 방식으로 설명한다", async () => {
     renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     const steps = screen.getByRole("heading", { name: "방문 조율은 이렇게 진행됩니다" })
       .parentElement as HTMLElement;
     expect(
@@ -125,7 +145,7 @@ describe("서비스 첫 화면", () => {
 
   it("자주 묻는 질문은 펼침 요소로 답을 담고 정책 화면으로 연결한다", async () => {
     const view = renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     const items = view.container.querySelectorAll("#faq details");
     expect(items).toHaveLength(FAQ_COPY.items.length);
     for (const item of Array.from(items)) {
@@ -149,27 +169,16 @@ describe("서비스 첫 화면 요금 요약", () => {
     expect(status.textContent).toContain("요금표를 불러오는 중입니다.");
   });
 
-  it("서버가 준 구간과 금액, 무료 기간, 청구 시작 전 표지를 보여준다", async () => {
+  it("가입 자격 마감과 사무소별 무료 이용 기간을 구분해 안내한다", async () => {
     renderLanding();
-    const tiers = await screen.findByTestId("pricing-summary-tiers");
-    expect(
-      within(tiers)
-        .getAllByRole("heading", { level: 3 })
-        .map((node) => node.textContent),
-    ).toEqual(["1인", "2~4인", "5인 이상"]);
-    expect(within(tiers).getByText("월 39,900원")).not.toBeNull();
-    expect(within(tiers).getByText(/월 39,900원\(1명 포함\), 추가 1명당 10,000원/)).not.toBeNull();
-    expect(within(tiers).getByText(/월 69,900원\(4명 포함\), 추가 1명당 8,000원/)).not.toBeNull();
-    expect(within(tiers).queryByText("별도 견적")).toBeNull();
-    expect(screen.getByText(/부가가치세를 포함한 월 이용료입니다/)).not.toBeNull();
-    expect(
-      screen.getByText(/사무소 인증을 마친 날부터 60일 동안 무료로 사용합니다/),
-    ).not.toBeNull();
-    expect(screen.getByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
-    expect(screen.getByText("결제 준비 중")).not.toBeNull();
+    const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(preview.textContent).toContain("2027년 3월 31일까지 가입한 신규 사무소");
+    expect(preview.textContent).toContain("가입일로부터 3개월 무료");
+    expect(preview.textContent).toContain("제공할 예정입니다");
+    expect(screen.queryByText(/추가 1명당|60일 동안 무료/)).toBeNull();
   });
 
-  it("서버 값이 바뀌면 바뀐 금액을 그대로 보여준다", async () => {
+  it("기존 가격 버전의 금액이 바뀌어도 신규 가입의 금액으로 표시하지 않는다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
         HttpResponse.json({
@@ -190,12 +199,8 @@ describe("서비스 첫 화면 요금 요약", () => {
       ),
     );
     renderLanding();
-    const tiers = await screen.findByTestId("pricing-summary-tiers");
-    expect(within(tiers).getByText("월 12,300원")).not.toBeNull();
-    expect(within(tiers).queryByText(/39,900원/)).toBeNull();
-    expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
-    expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
-    expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(screen.queryByText(/12,300원|39,900원/)).toBeNull();
   });
 
   it("요금표를 불러오지 못하면 안내하고 다시 시도하면 요금을 보여준다", async () => {
@@ -210,14 +215,14 @@ describe("서비스 첫 화면 요금 요약", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     server.resetHandlers();
     await user.click(within(alert).getByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByTestId("pricing-summary-tiers")).not.toBeNull();
+    expect(await screen.findByRole("region", { name: "출시 프로모션 안내" })).not.toBeNull();
   });
 });
 
 describe("서비스 첫 화면 하단", () => {
   it("게시된 사업자 정보가 없으면 약관 링크 줄만 보여준다", async () => {
     renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     const footer = screen.getByRole("contentinfo");
     expect(within(footer).queryByTestId("business-info")).toBeNull();
     expect(hrefOf("이용약관", footer)).toBe("/legal/terms");
@@ -252,7 +257,7 @@ describe("서비스 첫 화면 접근성", () => {
   it("요금을 불러온 화면에 자동 점검 위반이 없다", async () => {
     server.use(http.get("/api/public/company-info", () => HttpResponse.json(MOCK_COMPANY_INFO)));
     const view = renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     await screen.findByTestId("business-info");
     await expectNoAxeViolations(view.container);
   });
@@ -267,7 +272,7 @@ describe("서비스 첫 화면 접근성", () => {
   it("스플래시가 재생 중이어도 자동 점검 위반이 없고 본문이 함께 그려져 있다", async () => {
     document.documentElement.dataset.splash = "play";
     const view = renderLanding();
-    await screen.findByTestId("pricing-summary-tiers");
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
     expect(screen.getByTestId("logo-splash")).not.toBeNull();
     expect(screen.getByRole("heading", { level: 1 })).not.toBeNull();
     await expectNoAxeViolations(view.container);

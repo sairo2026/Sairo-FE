@@ -121,13 +121,35 @@ function StatusBody({
 
   if (status === "TRIAL") {
     if (promotion) {
+      const remainingDays = daysUntil(promotion.freeEndsAt, Date.now());
       return (
         <div className="flex flex-col gap-3 text-body">
           <p className="font-semibold text-primary">무료 프로모션 이용 중</p>
-          <p>무료 이용 종료: {formatSeoulDateTime(promotion.freeEndsAt)}</p>
-          {promotion.nextFreeRenewalAt ? (
-            <p>다음 0원 갱신: {formatSeoulDateTime(promotion.nextFreeRenewalAt)}</p>
-          ) : null}
+          <DetailList
+            items={[
+              { label: "적용된 프로모션", value: promotion.campaignName },
+              { label: "무료 이용 시작", value: formatSeoulDateTime(promotion.startsAt) },
+              { label: "무료 이용 종료", value: formatSeoulDateTime(promotion.freeEndsAt) },
+              {
+                label: "남은 무료 기간",
+                value: remainingDays !== null && remainingDays > 0 ? `${remainingDays}일` : null,
+              },
+              { label: "무료 이용 중 청구금액", value: formatKrw(0) },
+              {
+                label: "무료 기간 이후 예상 요금",
+                value:
+                  promotion.potentialPaidAmount === null
+                    ? null
+                    : formatKrw(promotion.potentialPaidAmount),
+              },
+              {
+                label: "다음 0원 갱신",
+                value: promotion.nextFreeRenewalAt
+                  ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
+                  : null,
+              },
+            ]}
+          />
           <p className="text-ink-2">
             무료 이용 중에는 카드가 청구되지 않습니다. 유료 구독을 원하면 종료 후 결제 조건을 새로
             확인해 주세요.

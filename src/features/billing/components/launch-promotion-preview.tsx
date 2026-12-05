@@ -1,0 +1,29 @@
+"use client";
+
+import {
+  isOfficeAdmissionOpen,
+  useLaunchAvailability,
+} from "@/shared/components/feedback/launch-availability";
+
+export function LaunchPromotionPreview() {
+  const availability = useLaunchAvailability();
+  const admissionOpen = isOfficeAdmissionOpen(availability);
+
+  return (
+    <section
+      aria-label="출시 프로모션 안내"
+      className="rounded-card-flat border border-primary-line bg-primary-soft px-5 py-4 sm:px-6"
+    >
+      <p className="text-body font-semibold text-ink">사이로 출시 기념 혜택 예정</p>
+      <p className="mt-2 break-keep text-body text-ink-2">
+        2026년 12월 7일부터 2027년 3월 31일까지 가입한 신규 사무소에 가입일로부터 3개월 무료 이용을
+        제공할 예정입니다.
+      </p>
+      <p className="mt-2 break-keep text-caption text-ink-2">
+        {admissionOpen
+          ? "실제 적용 여부와 무료 종료일은 사무소 구독 화면에서 확인할 수 있습니다."
+          : "접수 일정과 실제 적용 여부는 가입 안내에서 확인할 수 있습니다."}
+      </p>
+    </section>
+  );
+}

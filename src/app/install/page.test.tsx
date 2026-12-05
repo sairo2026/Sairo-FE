@@ -25,9 +25,7 @@ describe("PC 설치 화면", () => {
     expect(screen.getByRole("link", { name: "로그인하러 가기" }).getAttribute("href")).toBe(
       "/login",
     );
-    expect(screen.getByRole("link", { name: "회원가입하러 가기" }).getAttribute("href")).toBe(
-      "/signup",
-    );
+    expect(screen.getByRole("link", { name: "가입 안내" }).getAttribute("href")).toBe("/signup");
     expect(screen.getByText(/Chrome·Edge에서 앱 창으로 열립니다/)).toBeTruthy();
   });
 
