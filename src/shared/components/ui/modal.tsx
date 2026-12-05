@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useFocusTrapDialog } from "@/shared/hooks/use-focus-trap-dialog";
 import { useMoreBelow } from "@/shared/hooks/use-more-below";
 import { cn } from "@/shared/lib/cn";
-import { Button } from "./button";
+import { Button, type ButtonProps } from "./button";
 import { MoreBelowHint } from "./scroll-more-hint";
 
 export type ModalProps = {
@@ -16,6 +16,7 @@ export type ModalProps = {
   footer?: ReactNode;
   size?: "default" | "wide" | "terms" | "notice" | "form";
   compactTitleGap?: boolean;
+  compactFooter?: boolean;
 };
 
 /** 포커스를 가두고 ESC로 닫으며 닫을 때 열기 전 요소로 포커스를 돌려주는 대화상자. */
@@ -27,6 +28,7 @@ export function Modal({
   footer,
   size = "default",
   compactTitleGap = false,
+  compactFooter = false,
 }: ModalProps) {
   const titleId = useId();
   const closeRef = useRef(onClose);
@@ -68,7 +70,13 @@ export function Modal({
             {children}
           </div>
         )}
-        {footer ? <div className="mt-8 flex flex-wrap justify-center gap-4">{footer}</div> : null}
+        {footer ? (
+          <div
+            className={cn("mt-8 flex flex-wrap justify-center", compactFooter ? "gap-2" : "gap-4")}
+          >
+            {footer}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -112,7 +120,8 @@ function ScrollingBody({
 export type ConfirmDialogProps = {
   isOpen: boolean;
   title: string;
-  message: string;
+  message: ReactNode;
+  buttonSize?: ButtonProps["size"];
   confirmLabel?: string;
   cancelLabel?: string;
   isPending?: boolean;
@@ -124,6 +133,7 @@ export function ConfirmDialog({
   isOpen,
   title,
   message,
+  buttonSize,
   confirmLabel = "확인",
   cancelLabel = "취소",
   isPending = false,
@@ -135,12 +145,18 @@ export function ConfirmDialog({
       isOpen={isOpen}
       title={title}
       onClose={onCancel}
+      compactTitleGap={buttonSize === "form"}
+      compactFooter={buttonSize === "form"}
       footer={
         <>
-          <Button variant="cancel" onClick={onCancel}>
+          <Button
+            variant={buttonSize === "form" ? "neutral" : "cancel"}
+            size={buttonSize}
+            onClick={onCancel}
+          >
             {cancelLabel}
           </Button>
-          <Button variant="submit" isLoading={isPending} onClick={onConfirm}>
+          <Button variant="submit" size={buttonSize} isLoading={isPending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>

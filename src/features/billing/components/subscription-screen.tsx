@@ -3,7 +3,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
-import { useState } from "react";
+import { LaunchPromotionStatus } from "./launch-promotion-status";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -115,20 +116,55 @@ function StatusBody({
   promotion: CurrentPromotion;
 }) {
   const { status } = subscription;
-  const reminder = trialReminder(subscription.trialEndsAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (status !== "TRIAL") return;
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [status]);
+
+  const reminder = trialReminder(subscription.trialEndsAt, now);
   const isReady = subscription.readiness.hasBillingKey && subscription.readiness.hasValidConsent;
   const unusableCard = subscription.latestInvoice?.lastFailureCategory === "CARD_UNUSABLE";
 
   if (status === "TRIAL") {
     if (promotion) {
+      const remainingDays = daysUntil(promotion.freeEndsAt, now);
       return (
-        <div className="flex flex-col gap-3 text-body">
+        <div className="flex flex-col gap-4 text-body">
           <p className="font-semibold text-primary">무료 프로모션 이용 중</p>
-          <p>무료 이용 종료: {formatSeoulDateTime(promotion.freeEndsAt)}</p>
-          {promotion.nextFreeRenewalAt ? (
-            <p>다음 0원 갱신: {formatSeoulDateTime(promotion.nextFreeRenewalAt)}</p>
-          ) : null}
-          <p className="text-ink-2">
+          <DetailList
+            layout="stacked"
+            items={[
+              { label: "적용된 프로모션", value: promotion.campaignName },
+              { label: "무료 이용 시작", value: formatSeoulDateTime(promotion.startsAt) },
+              {
+                label: "무료 이용 종료",
+                value: formatSeoulDateTime(promotion.freeEndsAt),
+                emphasis: true,
+              },
+              {
+                label: "남은 무료 기간",
+                value:
+                  remainingDays !== null && remainingDays > 0 ? `${remainingDays}일` : "미확인",
+              },
+              { label: "무료 이용 중 청구금액", value: formatKrw(0), emphasis: true },
+              {
+                label: "무료 기간 이후 예상 요금",
+                value:
+                  promotion.potentialPaidAmount === null
+                    ? "미확인"
+                    : formatKrw(promotion.potentialPaidAmount),
+              },
+              {
+                label: "다음 0원 갱신",
+                value: promotion.nextFreeRenewalAt
+                  ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
+                  : "미확인",
+              },
+            ]}
+          />
+          <p className="text-caption text-ink-2">
             무료 이용 중에는 카드가 청구되지 않습니다. 유료 구독을 원하면 종료 후 결제 조건을 새로
             확인해 주세요.
           </p>
@@ -518,7 +554,7 @@ function SubscriptionView({
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <Card title="구독 현황">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />
@@ -537,6 +573,7 @@ function SubscriptionView({
           />
         </div>
       </Card>
+      <LaunchPromotionStatus />
       <UserSeatCapacity />
       <Card title="결제수단">
         {subscription.paymentMethod ? (

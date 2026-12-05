@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billingDayLabel, consentSummaryLine, trialNoticeText } from "./legal-copy";
+import { billingDayLabel, consentSummaryLine } from "./legal-copy";
 
 describe("구독 구매 동의 요약 줄", () => {
   const base = {
@@ -33,27 +33,5 @@ describe("구독 구매 동의 요약 줄", () => {
 
   it("청구일은 서울 기준 일자로 만든다", () => {
     expect(billingDayLabel("2027-01-31T15:30:00Z")).toBe("1일");
-  });
-});
-
-describe("무료 기간 안내", () => {
-  it("고정 종료 방식은 가입 마감일과 무료 종료일과 첫 결제일을 쓴다", () => {
-    expect(
-      trialNoticeText({
-        freeEndMode: "FIXED_END",
-        fixedFreeEndsAt: "2027-04-01T00:00:00+09:00",
-        applicantWindowEndsAt: "2027-03-01T00:00:00+09:00",
-      }),
-    ).toBe(
-      "2027-03-01까지 가입한 사무소는 2027-04-01까지 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제는 2027-04-02부터 시작됩니다. 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.",
-    );
-  });
-
-  it("기간 방식은 무료 일수를 쓰고 이벤트가 없으면 아무 약속도 하지 않는다", () => {
-    expect(trialNoticeText({ freeEndMode: "DURATION", durationDays: 60 })).toBe(
-      "사무소 인증을 마친 날부터 60일 동안 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.",
-    );
-    expect(trialNoticeText(null)).toBeNull();
-    expect(trialNoticeText({ freeEndMode: "DURATION", durationDays: null })).toBeNull();
   });
 });

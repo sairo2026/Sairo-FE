@@ -5,13 +5,14 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/shared/lib/cn";
 
-export type ButtonVariant = "submit" | "cancel" | "outlined" | "ghost";
+export type ButtonVariant = "submit" | "cancel" | "outlined" | "ghost" | "neutral";
+type ButtonSize = "md" | "sm" | "action" | "form";
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   /** 처리 중에는 중복 제출을 막고 aria-busy를 알린다. */
   isLoading?: boolean;
-  size?: "md" | "sm";
+  size?: ButtonSize;
   fullWidth?: boolean;
   /** 안내 화면의 긴 단일 버튼. 폭 230을 쓴다. */
   isWide?: boolean;
@@ -20,11 +21,19 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const variantClass: Record<ButtonVariant, string> = {
-  submit: "bg-primary text-white font-bold hover:bg-primary-hover active:bg-primary-pressed",
-  cancel: "bg-primary-soft text-ink-2 font-medium hover:bg-primary-line active:bg-primary-line",
+  submit: "bg-primary text-white hover:bg-primary-hover active:bg-primary-pressed",
+  cancel: "bg-primary-soft text-ink-2 hover:bg-primary-line active:bg-primary-line",
   outlined:
-    "bg-primary-soft text-primary border border-primary font-semibold hover:bg-primary-line hover:shadow-[0_2px_8px_rgb(51_53_166/0.18)] active:bg-primary-line active:shadow-none",
-  ghost: "bg-white text-ink-2 border border-line font-medium clickable-control",
+    "bg-primary-soft text-primary border border-primary hover:bg-primary-line hover:shadow-[0_2px_8px_rgb(51_53_166/0.18)] active:bg-primary-line active:shadow-none",
+  ghost: "bg-white text-ink-2 border border-line clickable-control",
+  neutral: "bg-white text-ink border border-line clickable-control",
+};
+const variantWeight: Record<ButtonVariant, string> = {
+  submit: "font-bold",
+  cancel: "font-medium",
+  outlined: "font-semibold",
+  ghost: "font-medium",
+  neutral: "font-semibold",
 };
 
 const buttonBaseClass =
@@ -32,6 +41,8 @@ const buttonBaseClass =
 const buttonSizeClass = {
   md: "h-12 min-w-[120px] gap-2 px-10",
   sm: "h-9 gap-1.5 px-3.5 text-caption",
+  action: "h-10 gap-2 px-4",
+  form: "h-12 gap-2 px-4",
 } as const;
 
 const DOUBLE_CLICK_GUARD_MS = 300;
@@ -46,13 +57,19 @@ export function ButtonLink({
   href: string;
   children: ReactNode;
   variant?: ButtonVariant;
-  size?: "md" | "sm";
+  size?: ButtonSize;
   className?: string;
 }) {
   return (
     <Link
       href={href}
-      className={cn(buttonBaseClass, buttonSizeClass[size], variantClass[variant], className)}
+      className={cn(
+        buttonBaseClass,
+        buttonSizeClass[size],
+        variantClass[variant],
+        size === "action" || size === "form" ? "font-semibold" : variantWeight[variant],
+        className,
+      )}
     >
       {children}
     </Link>
@@ -74,6 +91,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const isBlocked = Boolean(disabled) || isLoading;
+  const isWorkSize = size === "action" || size === "form";
   const lockedUntil = useRef(0);
   // 처리가 끝나 다시 눌러도 되는 상태가 되면 잠금을 푼다.
   useEffect(() => {
@@ -110,8 +128,12 @@ export function Button({
         fullWidth && "w-full",
         isWide && !fullWidth && "w-[230px]",
         !disabled && variantClass[variant],
+        !disabled && (isWorkSize ? "font-semibold" : variantWeight[variant]),
         isLoading && "cursor-progress opacity-80",
-        disabled && "cursor-not-allowed border border-ink-3 bg-white font-semibold text-ink-3",
+        disabled &&
+          (isWorkSize
+            ? "cursor-not-allowed bg-status-neutral-bg font-semibold text-ink-3"
+            : "cursor-not-allowed border border-ink-3 bg-white font-semibold text-ink-3"),
         className,
       )}
     >

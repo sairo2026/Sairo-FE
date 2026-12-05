@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AuthEntry } from "@/features/auth/components/auth-entry";
 import { SignedInRedirect } from "@/features/auth/components/signed-in-redirect";
 import { INDEXABLE_ROBOTS, publicPageSocialMetadata } from "@/shared/lib/site-metadata";
+import { LaunchOnboardingPricing } from "@/app/_components/onboarding-pricing";
 
 export const metadata: Metadata = {
   title: "회원가입",
@@ -22,8 +23,9 @@ export default function SignupPage() {
       <LaunchAvailability
         feature="memberSignup"
         back={{ href: "/login", label: "기존 계정으로 로그인" }}
+        unavailableDetails={<LaunchOnboardingPricing />}
       >
-        <AuthEntry mode="signup" />
+        <AuthEntry mode="signup" pricingDetails={<LaunchOnboardingPricing />} />
       </LaunchAvailability>
     </>
   );

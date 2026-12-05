@@ -1,7 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MOCK_COMPANY_INFO, MOCK_PUBLIC_PRICING } from "@/mocks/handlers/billing";
+import {
+  MOCK_COMPANY_INFO,
+  MOCK_LAUNCH_OFFER,
+  MOCK_PUBLIC_PRICING,
+} from "@/mocks/handlers/billing";
 import { createQueryClient } from "@/shared/api/query-client";
 import { loadPublicCompanyInfo, loadPublicPricing } from "@/shared/lib/server-public-data";
 import { PricingSummaryServer } from "./pricing-summary.server";
@@ -63,10 +67,29 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     stubFetch(backendResponse);
     const summary = await renderFirstHtml(PricingSummaryServer());
     const screen = await renderFirstHtml(PublicPricingScreenServer());
-    expect(summary).toContain('data-testid="pricing-summary-tiers"');
+    expect(summary).toContain("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.");
+    expect(summary).not.toContain("가입일로부터 3개월 무료");
+    expect(summary).not.toContain("39,900원");
     expect(summary).not.toContain("요금표를 불러오는 중입니다");
     expect(screen).not.toContain("요금표를 불러오는 중입니다");
-    expect(screen).toContain("구간별 요금");
+    expect(screen).toContain("기존 구독 요금 참고");
+  });
+
+  it("공개 승인된 정액제와 적용 대상은 처음 HTML에도 서버 응답대로 들어 있다", async () => {
+    const fetchMock = stubFetch((url) =>
+      url.endsWith("/api/public/launch-offer")
+        ? Response.json(MOCK_LAUNCH_OFFER)
+        : backendResponse(url),
+    );
+    const summary = await renderFirstHtml(PricingSummaryServer());
+    const screen = await renderFirstHtml(PublicPricingScreenServer());
+    for (const html of [summary, screen]) {
+      expect(html).toContain("39,000원");
+      expect(html).toContain("2027년 3월 31일");
+      expect(html).not.toContain("39,900원");
+    }
+    const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/api/public/launch-offer"));
+    expect((call as unknown as [string, RequestInit])[1].cache).toBe("no-store");
   });
 
   it("요금 페이지 본문의 문의 안내도 푸터 없이 서버 응답 HTML에 문의 이메일이 들어 있다", async () => {

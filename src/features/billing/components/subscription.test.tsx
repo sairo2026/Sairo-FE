@@ -34,22 +34,89 @@ function show() {
 }
 
 describe("구독 현황", () => {
+  it("혜택 기간과 실제 적용된 무료 구독 종료일을 서버 응답에 맞춰 각각 표시한다", async () => {
+    server.use(
+      http.get("/api/subscriptions/launch-promotion", () =>
+        HttpResponse.json({
+          eligibility: {
+            status: "PERIOD_CALCULATED",
+            offer: "GENERAL",
+            freeMonths: 3,
+            joinedAt: "2027-03-30T14:30:00+09:00",
+            eligibleStartsAt: "2027-03-30T14:30:00+09:00",
+            eligibleEndsAt: "2027-06-30T14:30:00+09:00",
+          },
+          currentTrialEndsAt: "2027-07-15T14:30:00+09:00",
+        }),
+      ),
+    );
+    show();
+    expect(await screen.findByText("일반 출시 혜택 · 3개월 무료")).not.toBeNull();
+    expect(screen.getByText("확인된 혜택 기간").nextElementSibling?.textContent).toContain(
+      "2027-06-30",
+    );
+    expect(screen.getByText("현재 구독의 무료 종료일").nextElementSibling?.textContent).toContain(
+      "2027-07-15",
+    );
+  });
+
+  it("이용 개방 대기 중인 별도 약정의 종료일을 추정하지 않는다", async () => {
+    server.use(
+      http.get("/api/subscriptions/launch-promotion", () =>
+        HttpResponse.json({
+          eligibility: {
+            status: "AWAITING_AVAILABILITY",
+            offer: "INTERVIEW",
+            freeMonths: 6,
+            joinedAt: "2026-12-07T09:30:00+09:00",
+            eligibleStartsAt: null,
+            eligibleEndsAt: null,
+          },
+          currentTrialEndsAt: null,
+        }),
+      ),
+    );
+    show();
+    expect(await screen.findByText("별도 약정 혜택 · 6개월 무료")).not.toBeNull();
+    expect(screen.getByText("이용 가능일 확인 후 안내")).not.toBeNull();
+    expect(screen.getByText("확인된 무료 구독 없음")).not.toBeNull();
+  });
+
+  it("기존 BE에 출시 혜택 API가 없으면 기존 구독으로 계속 표시한다", async () => {
+    server.use(
+      http.get("/api/subscriptions/launch-promotion", () =>
+        HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+      ),
+    );
+    show();
+    expect(await screen.findByText("무료 이용 중")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "출시 기념 혜택" })).toBeNull();
+  });
+
   it("무료 프로모션은 카드 청구 예정으로 표시하지 않는다", async () => {
     server.use(
       http.get("/api/billing/promotion-periods/current", () =>
         HttpResponse.json({
           campaignName: "출시 프로모션",
           campaignCode: "LAUNCH",
-          startsAt: "2027-01-31T14:30:00+09:00",
-          freeEndsAt: "2027-03-31T14:30:00+09:00",
-          nextFreeRenewalAt: "2027-02-28T14:30:00+09:00",
+          startsAt: "2027-03-30T14:30:00+09:00",
+          freeEndsAt: "2027-06-30T14:30:00+09:00",
+          nextFreeRenewalAt: "2027-04-30T14:30:00+09:00",
           conversionStatus: "CONFIRMATION_REQUIRED",
-          potentialPaidAmount: 49900,
+          potentialPaidAmount: 59000,
         }),
       ),
     );
     show();
     expect(await screen.findByText("무료 프로모션 이용 중")).not.toBeNull();
+    expect(screen.getByText("출시 프로모션")).not.toBeNull();
+    expect(screen.getByText("무료 이용 종료").nextElementSibling?.textContent).toContain(
+      "2027-06-30",
+    );
+    expect(screen.getByText("무료 이용 중 청구금액").nextElementSibling?.textContent).toBe("0원");
+    expect(screen.getByText("무료 기간 이후 예상 요금").nextElementSibling?.textContent).toBe(
+      "59,000원",
+    );
     expect(screen.getByText(/무료 이용 중에는 카드가 청구되지 않습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제 예정/)).toBeNull();
   });

@@ -9,6 +9,7 @@ import { mockErrors } from "@/mocks/error-responses";
 import {
   EMPTY_COMPANY_INFO,
   MOCK_COMPANY_INFO,
+  MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
@@ -35,6 +36,46 @@ function renderPublic(ui: ReactNode) {
 }
 
 describe("공개 요금 페이지", () => {
+  it("공개 승인된 서버 정액과 정원을 그대로 표시하고 기존 추가 인원 요금을 숨긴다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+      http.get("/api/public/pricing", () => mockErrors.server()),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const catalog = await screen.findByRole("list", { name: "정액 요금제" });
+    expect(within(catalog).getAllByRole("listitem")).toHaveLength(4);
+    for (const [name, total, limit] of [
+      ["개인", "39,000원", 1],
+      ["프로", "59,000원", 3],
+      ["비즈니스", "79,000원", 5],
+    ] as const) {
+      const plan = within(catalog).getByRole("heading", { name }).parentElement as HTMLElement;
+      expect(plan.textContent).toContain(`월 ${total}`);
+      expect(plan.textContent).toContain(`전체 사용자 ${limit}명까지`);
+      expect(plan.textContent).toContain("부가세 포함");
+    }
+    expect(
+      within(catalog).getByRole("link", { name: "도입 문의 연락처" }).getAttribute("href"),
+    ).toBe("/pricing#pricing-contact");
+    expect(screen.queryByText(/39,900원|추가 1명당/)).toBeNull();
+    expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /구매하기|지금 결제/ })).toBeNull();
+  });
+
+  it("미공개 응답의 상품 데이터는 표시하지 않는다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: false }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    expect(
+      await screen.findByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다."),
+    ).not.toBeNull();
+    expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
+  });
+
   it("불러오는 동안 로딩을 보여준다", () => {
     renderPublic(<PublicPricingScreen />);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -56,13 +97,24 @@ describe("공개 요금 페이지", () => {
     expect(within(table).getByText("117,900원")).not.toBeNull();
   });
 
-  it("결제 심사 전 표지와 일반 체험 방식, 가입 진입 버튼을 보여준다", async () => {
+  it("60일 정책을 신규 가입 혜택으로 표시하지 않고 출시 계획을 안내한다", async () => {
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: false,
+          officeAdmission: false,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText(/현재 실청구 시작 전입니다/)).not.toBeNull();
     expect(screen.getByText("결제 준비 중")).not.toBeNull();
-    expect(
-      screen.getByText(/사무소 인증을 마친 날부터 60일 동안 무료로 사용합니다/),
-    ).not.toBeNull();
+    const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
+    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
+    expect(screen.queryByText(/60일 동안 무료/)).toBeNull();
     expect(screen.getByText("요금 구간 안내")).not.toBeNull();
     expect(screen.getByText(/모든 구간의 기능은 같습니다/)).not.toBeNull();
     expect(screen.getByText("청약철회와 환불")).not.toBeNull();
@@ -70,9 +122,7 @@ describe("공개 요금 페이지", () => {
     expect(screen.getByRole("link", { name: "구독·결제 약관" }).getAttribute("href")).toBe(
       "/legal/subscription-terms",
     );
-    expect(screen.getByRole("link", { name: "가입하고 카드 등록하기" }).getAttribute("href")).toBe(
-      "/signup",
-    );
+    expect(screen.getByRole("link", { name: "가입 안내" }).getAttribute("href")).toBe("/signup");
     expect(screen.getByText("카드를 등록해도 무료 기간 중에는 결제되지 않습니다.")).not.toBeNull();
     expect(screen.getByRole("link", { name: "환불정책" }).getAttribute("href")).toBe(
       "/legal/refund-policy",
@@ -102,7 +152,7 @@ describe("공개 요금 페이지", () => {
     );
   });
 
-  it("결제 심사 후에는 표지를 내리고 고정 종료 방식 문구를 보여준다", async () => {
+  it("기존 고정 종료 정책을 신규 무료 기간으로 표시하지 않는다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
         HttpResponse.json({
@@ -118,15 +168,14 @@ describe("공개 요금 페이지", () => {
       ),
     );
     renderPublic(<PublicPricingScreen />);
-    expect(
-      await screen.findByText(
-        "2027-03-01까지 가입한 사무소는 2027-04-01까지 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제는 2027-04-02부터 시작됩니다. 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.",
-      ),
-    ).not.toBeNull();
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toContain("3개월 무료");
+    expect(screen.queryByText(/2027-04-01까지 무료/)).toBeNull();
     expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
   });
 
-  it("활성 체험 이벤트가 없으면 무료 이용 기간 카드를 숨긴다", async () => {
+  it("운영 프로모션 없이도 예정임을 분명히 표시한다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
         HttpResponse.json({ ...MOCK_PUBLIC_PRICING, generalTrial: null }),
@@ -134,6 +183,7 @@ describe("공개 요금 페이지", () => {
     );
     renderPublic(<PublicPricingScreen />);
     expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
+    expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
     expect(screen.queryByText("무료 이용 기간")).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
     expect(screen.queryByText(/무료로 사용합니다/)).toBeNull();

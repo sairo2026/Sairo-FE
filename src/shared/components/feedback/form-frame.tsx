@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { Card } from "@/shared/components/ui/card";
+import { cn } from "@/shared/lib/cn";
 import { breakSentencesIn } from "@/shared/lib/sentences";
 
 const AUTH_CONTENT_GAPS = {
@@ -71,11 +72,20 @@ export function AuthFrame({
   );
 }
 
-export function FormAlert({ children }: { children: ReactNode }) {
+export function FormAlert({
+  children,
+  variant = "default",
+}: {
+  children: ReactNode;
+  variant?: "default" | "notice";
+}) {
   return (
     <p
       role="alert"
-      className="rounded-control border border-status-error bg-status-danger-bg px-5 py-4 text-caption text-status-danger-text"
+      className={cn(
+        "bg-status-danger-bg px-5 py-4 text-caption text-status-danger-text",
+        variant === "notice" ? "rounded-card-flat" : "rounded-control border border-status-error",
+      )}
     >
       {children}
     </p>

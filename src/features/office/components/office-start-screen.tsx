@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
@@ -25,7 +26,7 @@ const CHOICES: Array<{ key: Choice; title: string; description: string; image: s
   },
 ];
 
-export function OfficeStartScreen() {
+export function OfficeStartScreen({ pricingDetails }: { pricingDetails?: ReactNode }) {
   const router = useRouter();
   const { context } = useOfficeAccess();
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -116,6 +117,7 @@ export function OfficeStartScreen() {
                 다음
               </Button>
             </ButtonRow>
+            {!isBlocked ? pricingDetails : null}
           </div>
         );
       })()}

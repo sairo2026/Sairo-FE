@@ -71,8 +71,6 @@ export const PRICING_COPY = {
     "모든 구간의 기능은 같습니다. 구간은 과금 인원만 다릅니다.",
   ],
   planTerms: "매월 자동결제 · 사무소 1곳 기준",
-  planFooter: (baseAmount: string) =>
-    `월 ${baseAmount}(부가가치세 포함) · 매월 자동결제 · 사무소 1곳 기준`,
   preChargeBadge: "결제 준비 중",
   provisional: "현재 실청구 시작 전입니다. 유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다.",
   paymentTitle: "결제 안내",
@@ -85,35 +83,6 @@ export const PRICING_COPY = {
     { label: "개인정보처리방침", href: "/legal/privacy" },
   ],
 } as const;
-
-export type TrialNoticeInput = {
-  freeEndMode: string;
-  durationDays?: number | null;
-  fixedFreeEndsAt?: string | null;
-  applicantWindowEndsAt?: string | null;
-};
-
-function dayAfter(value: string): string {
-  const next = new Date(new Date(value).getTime() + 24 * 60 * 60 * 1000);
-  return formatSeoulDate(next);
-}
-
-export function trialNoticeText(trial: TrialNoticeInput | null | undefined): string | null {
-  if (!trial) return null;
-  if (trial.freeEndMode === "FIXED_END" && trial.fixedFreeEndsAt) {
-    const freeEnd = formatSeoulDate(trial.fixedFreeEndsAt);
-    const window = trial.applicantWindowEndsAt
-      ? `${formatSeoulDate(trial.applicantWindowEndsAt)}까지 가입한 사무소는 `
-      : "";
-    return `${window}${freeEnd}까지 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제는 ${dayAfter(
-      trial.fixedFreeEndsAt,
-    )}부터 시작됩니다. 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.`;
-  }
-  if (trial.freeEndMode === "DURATION" && trial.durationDays) {
-    return `사무소 인증을 마친 날부터 ${trial.durationDays}일 동안 무료로 사용합니다. 유료 전환 전에 안내를 드리고 결제 전에 금액과 결제일을 다시 안내하고 동의를 받습니다.`;
-  }
-  return null;
-}
 
 export const COMMERCE_NOTICE_COPY = {
   items: [

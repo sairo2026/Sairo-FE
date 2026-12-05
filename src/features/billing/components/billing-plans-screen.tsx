@@ -2,6 +2,7 @@
 
 import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
+import { FlatRateQuoteCard } from "./flat-rate-quote-card";
 import { useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
@@ -31,13 +32,17 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
       <div className="flex flex-wrap items-center gap-3">
         <StatusBadge
           tone={data.priceKind === "START_CUSTOMER" ? "teal" : "blue"}
-          label={data.priceKind === "START_CUSTOMER" ? "시작 고객 가격" : "표준 가격"}
+          label={data.priceKind === "START_CUSTOMER" ? "시작 고객 가격" : "기존 계약 가격"}
         />
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
       <UserSeatCapacity />
+      <FlatRateQuoteCard />
       <SeatPlanPreview />
-      <p className="text-body text-ink-2">{COPY.pricingVatNotice}</p>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-h3 font-semibold text-ink">기존 계약 요금 기준</h2>
+        <p className="text-caption text-ink-2">{COPY.pricingVatNotice}</p>
+      </div>
       {data.plans
         .filter((plan) => plan.tiers.length > 0)
         .map((plan) => (
@@ -62,7 +67,7 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
             </ul>
           </Card>
         ))}
-      <Card title="예상 금액">
+      <Card title="기존 계약 예상 금액">
         <p className="mb-3 text-body text-ink">
           현재 과금 인원 {data.memberCount}명 기준{" "}
           {current === null ? "미확인" : formatKrw(current)}(부가세 포함)

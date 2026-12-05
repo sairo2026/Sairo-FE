@@ -636,6 +636,9 @@ describe("심사 상태", () => {
     });
     const user = userEvent.setup();
     renderOffice(<OfficeReviewScreen />);
+    expect((await screen.findByRole("link", { name: "구독·결제" })).getAttribute("href")).toBe(
+      "/billing",
+    );
     await user.click(await screen.findByRole("button", { name: "확인" }));
     expect(navigation.push).toHaveBeenCalledWith("/home");
   });

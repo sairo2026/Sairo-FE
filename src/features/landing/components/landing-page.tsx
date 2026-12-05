@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -49,6 +50,9 @@ function EntryLink({
         {children}
       </a>
     );
+  }
+  if (href === "/signup" && typeof children === "string") {
+    return <SignupEntryLink className={className} label={children} />;
   }
   return (
     <Link href={href} className={className}>

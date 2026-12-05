@@ -44,7 +44,7 @@ export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
     "고객 이메일 인증번호를 현재 보내지 않습니다. 이메일 인증 없이 이번 방문 가능 시간을 제출할 수 있습니다.",
 };
 
-export function useLaunchAvailability() {
+export function useLaunchAvailability({ retryOnMount = true }: { retryOnMount?: boolean } = {}) {
   return useQuery({
     queryKey: LAUNCH_AVAILABILITY_QUERY_KEY,
     queryFn: () =>
@@ -56,6 +56,7 @@ export function useLaunchAvailability() {
         retry: false,
       }),
     retry: false,
+    retryOnMount,
   });
 }
 
@@ -78,11 +79,13 @@ export function LaunchAvailability({
   feature,
   children,
   back,
+  unavailableDetails,
   withinMain = false,
 }: {
   feature: LaunchFeature;
   children: ReactNode;
   back: { href: string; label: string };
+  unavailableDetails?: ReactNode;
   withinMain?: boolean;
 }) {
   const availability = useLaunchAvailability();
@@ -109,6 +112,7 @@ export function LaunchAvailability({
           ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
+      {unavailableDetails}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">
           {back.label}

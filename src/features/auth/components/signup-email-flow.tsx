@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
@@ -68,7 +69,13 @@ function readChangedTerms(error: ApiError, titles: Record<string, string>): Chan
   });
 }
 
-export function SignupEmailFlow({ token }: { token?: string }) {
+export function SignupEmailFlow({
+  token,
+  pricingNote,
+}: {
+  token?: string;
+  pricingNote?: ReactNode;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const termsQuery = useQuery({
@@ -327,6 +334,7 @@ export function SignupEmailFlow({ token }: { token?: string }) {
             <FormAlert>{tokenMessage}</FormAlert>
           </div>
         ) : null}
+        {pricingNote}
         {step === "info" ? (
           <form
             noValidate
