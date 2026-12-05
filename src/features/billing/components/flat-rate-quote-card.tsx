@@ -62,64 +62,66 @@ export function FlatRateQuoteCard() {
   }
 
   return (
-    <Card title="신규 정액제 견적">
-      <p className="text-body text-ink-2">
-        견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로
-        구독 또는 결제가 시작되지는 않습니다.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {offer.data.plans.map((plan) => (
-          <Button
-            variant="outlined"
-            key={plan.planCode}
-            disabled={busy}
-            onClick={() => openQuote(plan.planCode)}
-          >
-            {plan.displayName} 견적 보기
-          </Button>
-        ))}
+    <Card title="신규 정액제 견적" tone="flat" className="p-6">
+      <div className="flex flex-col gap-4">
+        <p className="text-body text-ink-2">
+          견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로
+          구독 또는 결제가 시작되지는 않습니다.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {offer.data.plans.map((plan) => (
+            <Button
+              variant="outlined"
+              key={plan.planCode}
+              disabled={busy}
+              onClick={() => openQuote(plan.planCode)}
+            >
+              {plan.displayName} 견적 보기
+            </Button>
+          ))}
+        </div>
+        {failure ? (
+          <FormAlert>{describeBillingError(failure, "견적을 처리하지 못했습니다.")}</FormAlert>
+        ) : null}
+        {quote ? (
+          <>
+            <DetailList
+              items={[
+                { label: "요금제", value: PLAN_LABEL[quote.planCode] },
+                {
+                  label: "전체 사용자",
+                  value: `현재 ${quote.occupiedSeats}명 · 최대 ${quote.memberLimit}명`,
+                },
+                {
+                  label: "월 이용료",
+                  value: `${formatKrw(quote.totalAmountWon)} (${quote.vatIncluded ? "부가세 포함" : "부가세 포함 최종 금액"})`,
+                },
+                { label: "부가세", value: formatKrw(quote.vatAmountWon) },
+                { label: "가격 버전", value: quote.priceRevision },
+                { label: "견적 유효 시각", value: formatSeoulDateTime(quote.expiresAt) },
+              ]}
+            />
+            {termsUrl ? (
+              <TextLink href={termsUrl}>견적 약관 {quote.termsVersion} 보기</TextLink>
+            ) : null}
+            {quote.acceptedAt ? (
+              <p role="status">견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
+            ) : null}
+            {canAccept ? (
+              <>
+                <Checkbox
+                  label="견적 금액과 약관을 확인했고 견적 수락에 동의합니다."
+                  checked={agreed}
+                  onCheckedChange={setAgreed}
+                />
+                <Button disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
+                  견적 수락 기록
+                </Button>
+              </>
+            ) : null}
+          </>
+        ) : null}
       </div>
-      {failure ? (
-        <FormAlert>{describeBillingError(failure, "견적을 처리하지 못했습니다.")}</FormAlert>
-      ) : null}
-      {quote ? (
-        <>
-          <DetailList
-            items={[
-              { label: "요금제", value: PLAN_LABEL[quote.planCode] },
-              {
-                label: "전체 사용자",
-                value: `현재 ${quote.occupiedSeats}명 · 최대 ${quote.memberLimit}명`,
-              },
-              {
-                label: "월 이용료",
-                value: `${formatKrw(quote.totalAmountWon)} (${quote.vatIncluded ? "부가세 포함" : "부가세 포함 최종 금액"})`,
-              },
-              { label: "부가세", value: formatKrw(quote.vatAmountWon) },
-              { label: "가격 버전", value: quote.priceRevision },
-              { label: "견적 유효 시각", value: formatSeoulDateTime(quote.expiresAt) },
-            ]}
-          />
-          {termsUrl ? (
-            <TextLink href={termsUrl}>견적 약관 {quote.termsVersion} 보기</TextLink>
-          ) : null}
-          {quote.acceptedAt ? (
-            <p role="status">견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
-          ) : null}
-          {canAccept ? (
-            <>
-              <Checkbox
-                label="견적 금액과 약관을 확인했고 견적 수락에 동의합니다."
-                checked={agreed}
-                onCheckedChange={setAgreed}
-              />
-              <Button disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
-                견적 수락 기록
-              </Button>
-            </>
-          ) : null}
-        </>
-      ) : null}
     </Card>
   );
 }

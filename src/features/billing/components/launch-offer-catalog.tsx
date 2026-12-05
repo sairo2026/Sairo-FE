@@ -8,7 +8,7 @@ export function LaunchOfferCatalog({ offer }: { offer: PublicLaunchOffer }) {
     <div className="flex flex-col gap-6">
       <ul aria-label="정액 요금제" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {offer.plans.map((plan) => (
-          <li key={plan.planCode} className="rounded-card-flat border border-line bg-white p-5">
+          <li key={plan.planCode} className="rounded-card-flat border border-line bg-white p-6">
             <h3 className="text-h3 font-semibold text-ink">{plan.displayName}</h3>
             <p className="mt-2 text-body text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
             <p className="mt-3 text-body font-semibold text-ink">
@@ -20,7 +20,7 @@ export function LaunchOfferCatalog({ offer }: { offer: PublicLaunchOffer }) {
           </li>
         ))}
         {offer.businessMaxAvailableForInquiry ? (
-          <li className="rounded-card-flat border border-line bg-white p-5">
+          <li className="rounded-card-flat border border-line bg-white p-6">
             <h3 className="text-h3 font-semibold text-ink">비즈니스 맥스</h3>
             <p className="mt-2 text-body text-ink-2">본사와 별도 협의</p>
             <Link

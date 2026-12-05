@@ -71,8 +71,10 @@ function TargetForm() {
   if (availability.isPending) return <p role="status">출시 혜택 기능을 확인하는 중입니다.</p>;
   if (!availability.data) {
     return (
-      <Card title="특별 대상 등록 준비">
-        <p className="text-body text-ink-2">현재 특별 대상 관리 서버가 연결되어 있지 않습니다.</p>
+      <Card title="특별 대상 등록 준비" tone="flat" className="p-6">
+        <p className="mb-4 text-body text-ink-2">
+          현재 특별 대상 관리 서버가 연결되어 있지 않습니다.
+        </p>
         <Button variant="outlined" onClick={() => void availability.refetch()}>
           다시 확인
         </Button>
@@ -90,7 +92,7 @@ function TargetForm() {
 
   return (
     <>
-      <Card title="일반 출시 혜택">
+      <Card title="일반 출시 혜택" tone="flat" className="p-6">
         {availability.data.plannedGeneralPromotion ? (
           <DetailList
             items={[
@@ -113,103 +115,112 @@ function TargetForm() {
         )}
       </Card>
       {failure ? <FormAlert>{failure}</FormAlert> : null}
-      <Card title="제안 상태 조회">
-        <TextField
-          label="제안 번호"
-          kind="number"
-          value={number}
-          disabled={busy}
-          onValueChange={(value) => {
-            setNumber(value);
-            setTarget(null);
-          }}
-        />
-        <Button
-          variant="outlined"
-          disabled={!validId || busy}
-          onClick={() => {
-            setError(null);
-            submit.reset();
-            lookup.mutate(targetId);
-          }}
-        >
-          조회
-        </Button>
-        {target ? (
-          <DetailList
-            items={[
-              { label: "제안 번호", value: target.id },
-              { label: "혜택", value: OFFER_NAMES[target.offer] },
-              { label: "정책 버전", value: target.policyVersion },
-              {
-                label: "상태",
-                value: target.status === "APPROVED" ? "승인 완료" : "독립 승인 대기",
-              },
-              { label: "제안 시각", value: formatSeoulDateTime(target.proposedAt) },
-              {
-                label: "승인 시각",
-                value: target.approvedAt ? formatSeoulDateTime(target.approvedAt) : null,
-              },
-            ]}
+      <Card title="제안 상태 조회" tone="flat" className="p-6">
+        <div className="flex flex-col items-start gap-4">
+          <TextField
+            label="제안 번호"
+            kind="number"
+            size="form"
+            className="w-full"
+            value={number}
+            disabled={busy}
+            onValueChange={(value) => {
+              setNumber(value);
+              setTarget(null);
+            }}
           />
-        ) : null}
+          <Button
+            variant="outlined"
+            disabled={!validId || busy}
+            onClick={() => {
+              setError(null);
+              submit.reset();
+              lookup.mutate(targetId);
+            }}
+          >
+            조회
+          </Button>
+          {target ? (
+            <DetailList
+              items={[
+                { label: "제안 번호", value: target.id },
+                { label: "혜택", value: OFFER_NAMES[target.offer] },
+                { label: "정책 버전", value: target.policyVersion },
+                {
+                  label: "상태",
+                  value: target.status === "APPROVED" ? "승인 완료" : "독립 승인 대기",
+                },
+                { label: "제안 시각", value: formatSeoulDateTime(target.proposedAt) },
+                {
+                  label: "승인 시각",
+                  value: target.approvedAt ? formatSeoulDateTime(target.approvedAt) : null,
+                },
+              ]}
+            />
+          ) : null}
+        </div>
       </Card>
       {canPropose || (canApprove && target?.status === "PROPOSED") ? (
-        <Card title="정식 식별 정보 확인">
-          <p className="text-body text-ink-2">
-            확인한 사무소 정보와 내부 근거 코드만 입력합니다. 결제 담당자는 확인한 정보를 다시
-            입력해 승인합니다.
-          </p>
-          <TextField
-            label="등록 관청"
-            value={identity.registrationAuthority}
-            maxLength={100}
-            onValueChange={(registrationAuthority) =>
-              setIdentity({ ...identity, registrationAuthority })
-            }
-          />
-          <TextField
-            label="개설등록번호"
-            value={identity.realEstateLicenseNumber}
-            maxLength={30}
-            onValueChange={(realEstateLicenseNumber) =>
-              setIdentity({ ...identity, realEstateLicenseNumber })
-            }
-          />
-          <label className="flex flex-col gap-2 text-body font-medium text-ink">
-            혜택 유형
-            <select
-              className="min-h-12 rounded-control border border-control bg-white px-4"
-              value={identity.offer}
-              onChange={(event) =>
-                setIdentity({
-                  ...identity,
-                  offer: event.target.value === "OUTREACH" ? "OUTREACH" : "INTERVIEW",
-                })
+        <Card title="정식 식별 정보 확인" tone="flat" className="p-6">
+          <div className="flex flex-col gap-4">
+            <p className="text-body text-ink-2">
+              확인한 사무소 정보와 내부 근거 코드만 입력합니다. 결제 담당자는 확인한 정보를 다시
+              입력해 승인합니다.
+            </p>
+            <TextField
+              label="등록 관청"
+              size="form"
+              value={identity.registrationAuthority}
+              maxLength={100}
+              onValueChange={(registrationAuthority) =>
+                setIdentity({ ...identity, registrationAuthority })
               }
-            >
-              <option value="INTERVIEW">{OFFER_NAMES.INTERVIEW}</option>
-              <option value="OUTREACH">{OFFER_NAMES.OUTREACH}</option>
-            </select>
-          </label>
-          <TextField
-            label="내부 근거 코드"
-            hint="원문이나 URL을 넣지 마세요."
-            value={identity.evidenceReference}
-            maxLength={200}
-            onValueChange={(evidenceReference) => setIdentity({ ...identity, evidenceReference })}
-          />
-          <div className="flex flex-wrap gap-2">
-            {canPropose ? (
-              <Button variant="outlined" disabled={busy} onClick={() => submitIdentity(false)}>
-                특별 대상 제안
-              </Button>
-            ) : null}
-            {canApprove && target?.status === "PROPOSED" ? (
-              <Button disabled={busy} onClick={() => setConfirming(true)}>
-                별도 승인
-              </Button>
-            ) : null}
+            />
+            <TextField
+              label="개설등록번호"
+              size="form"
+              value={identity.realEstateLicenseNumber}
+              maxLength={30}
+              onValueChange={(realEstateLicenseNumber) =>
+                setIdentity({ ...identity, realEstateLicenseNumber })
+              }
+            />
+            <label className="flex flex-col gap-2 text-body font-medium text-ink">
+              혜택 유형
+              <select
+                className="min-h-12 rounded-control border border-control bg-white px-4"
+                value={identity.offer}
+                onChange={(event) =>
+                  setIdentity({
+                    ...identity,
+                    offer: event.target.value === "OUTREACH" ? "OUTREACH" : "INTERVIEW",
+                  })
+                }
+              >
+                <option value="INTERVIEW">{OFFER_NAMES.INTERVIEW}</option>
+                <option value="OUTREACH">{OFFER_NAMES.OUTREACH}</option>
+              </select>
+            </label>
+            <TextField
+              label="내부 근거 코드"
+              size="form"
+              hint="원문이나 URL을 넣지 마세요."
+              value={identity.evidenceReference}
+              maxLength={200}
+              onValueChange={(evidenceReference) => setIdentity({ ...identity, evidenceReference })}
+            />
+            <div className="flex flex-wrap gap-2">
+              {canPropose ? (
+                <Button variant="outlined" disabled={busy} onClick={() => submitIdentity(false)}>
+                  특별 대상 제안
+                </Button>
+              ) : null}
+              {canApprove && target?.status === "PROPOSED" ? (
+                <Button disabled={busy} onClick={() => setConfirming(true)}>
+                  별도 승인
+                </Button>
+              ) : null}
+            </div>
           </div>
         </Card>
       ) : null}

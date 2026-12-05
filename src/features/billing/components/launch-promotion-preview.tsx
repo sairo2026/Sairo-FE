@@ -22,14 +22,14 @@ export function LaunchPromotionPreview({
   return (
     <section
       aria-label="출시 프로모션 안내"
-      className="rounded-card-flat border border-primary-line bg-primary-soft px-5 py-4 sm:px-6"
+      className="rounded-card-flat bg-status-progress-bg px-5 py-4"
     >
       <p className="text-body font-semibold text-ink">
         사이로 정식 출시 기념 혜택{admissionOpen && policy ? "" : " 예정"}
       </p>
       {policy ? (
         <>
-          <p className="mt-2 break-keep text-body text-ink-2">
+          <p className="mt-1 break-keep text-body text-ink-2">
             {`${dateFormatter.format(new Date(policy.joinedFrom))}부터 ${dateFormatter.format(new Date(policy.joinedThrough))}까지 가입한 신규 사무소는 가입일로부터 ${policy.freeCalendarMonths}개월 무료 혜택 대상입니다.`}
           </p>
           <p className="mt-2 break-keep text-caption text-ink-2">
@@ -38,7 +38,7 @@ export function LaunchPromotionPreview({
         </>
       ) : (
         <>
-          <p className="mt-2 break-keep text-body text-ink-2">
+          <p className="mt-1 break-keep text-body text-ink-2">
             2026년 12월 7일부터 2027년 3월 31일까지 가입한 신규 사무소에 가입일로부터 3개월 무료
             이용을 제공할 예정입니다.
           </p>
