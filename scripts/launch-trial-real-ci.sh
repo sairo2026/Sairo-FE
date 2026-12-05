@@ -18,6 +18,7 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
+export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
 export POSTGRES_PASSWORD POSTGRES_USER=sairo_local POSTGRES_DB="$E2E_DB_NAME"
@@ -29,8 +30,7 @@ cleanup() {
   if [[ -n "${backend_pid:-}" ]]; then kill -- "-$backend_pid" 2>/dev/null || true; fi
   if [[ -n "${postgres_id:-}" ]]; then docker stop "$postgres_id" >/dev/null 2>&1 || true; fi
   if [[ -n "${redis_id:-}" ]]; then docker stop "$redis_id" >/dev/null 2>&1 || true; fi
-  rm -f "$private_dir"/{invitation.txt,operator.json,backend.log,frontend.log,playwright.json,playwright.stderr,seed.log}
-  rmdir "$private_dir"
+  rm -rf -- "$private_dir"
 }
 trap cleanup EXIT
 
@@ -78,6 +78,31 @@ class LaunchTrialBrowserClock {
 }
 JAVA
 
+# Boot with production dependencies and just the required browser test classes. Unrelated
+# @Configuration classes on the full test runtime classpath can override application beans.
+cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
+gradle.projectsEvaluated {
+    def backend = gradle.rootProject
+    def fixtureRoot = backend.file(System.getenv('E2E_RUNTIME_DIR'))
+    def fixtures = backend.tasks.register('prepareLaunchBrowserFixtures', Sync) {
+        dependsOn backend.tasks.named('testClasses')
+        into fixtureRoot
+        from(backend.sourceSets.test.output.classesDirs) {
+            include 'com/sairo/be/e2e/E2EMessagesController.class'
+            include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
+            include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+        }
+        from(backend.sourceSets.test.output.resourcesDir) {
+            include 'application-local-e2e.properties'
+        }
+    }
+    backend.tasks.named('bootRun') {
+        dependsOn fixtures
+        classpath = backend.sourceSets.main.runtimeClasspath + backend.files(fixtureRoot)
+    }
+}
+GRADLE
+
 (
   cd "$backend_path"
   export SPRING_PROFILES_ACTIVE=local,local-e2e SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8080
@@ -94,7 +119,7 @@ JAVA
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
-  exec setsid ./gradlew bootTestRun --no-daemon --max-workers=2
+  exec setsid ./gradlew -I "$private_dir/fixtures.init.gradle" bootRun --no-daemon --max-workers=2
 ) >"$private_dir/backend.log" 2>&1 &
 backend_pid=$!
 
