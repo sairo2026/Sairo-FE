@@ -72,7 +72,7 @@ import org.springframework.context.annotation.Profile;
 class LaunchTrialBrowserClock {
   @Bean
   @Primary
-  Clock launchTrialBrowserClock(@Value("${E2E_CLOCK_OFFSET_MS}") long offsetMillis) {
+  Clock launchTrialBusinessClock(@Value("${E2E_CLOCK_OFFSET_MS}") long offsetMillis) {
     return Clock.offset(Clock.systemUTC(), Duration.ofMillis(offsetMillis));
   }
 }
