@@ -54,6 +54,7 @@ function TargetForm() {
   const busy = lookup.isPending || submit.isPending;
   const targetId = Number(number);
   const validId = Number.isSafeInteger(targetId) && targetId > 0;
+  const canApproveTarget = canApprove && target?.status === "PROPOSED";
 
   function submitIdentity(approve: boolean) {
     lookup.reset();
@@ -68,13 +69,20 @@ function TargetForm() {
     submit.mutate({ body: parsed.data, id: approve ? target?.id : undefined });
   }
 
-  if (availability.isPending) return <p role="status">출시 혜택 기능을 확인하는 중입니다.</p>;
+  if (availability.isPending) {
+    return (
+      <p role="status" className="text-caption text-ink-2">
+        출시 혜택 기능을 확인하는 중입니다.
+      </p>
+    );
+  }
   if (!availability.data) {
     return (
-      <Card title="특별 대상 등록 준비" tone="panel">
-        <p className="mb-4 text-caption text-ink-2">
-          현재 특별 대상 관리 서버가 연결되어 있지 않습니다.
-        </p>
+      <Card
+        title="특별 대상 등록 준비"
+        description="현재 특별 대상 관리 서버가 연결되어 있지 않습니다."
+        tone="panel"
+      >
         <Button variant="neutral" size="action" onClick={() => void availability.refetch()}>
           다시 확인
         </Button>
@@ -83,6 +91,7 @@ function TargetForm() {
   }
 
   const caught = submit.error ?? lookup.error;
+  const generalPromotion = availability.data.plannedGeneralPromotion;
   const failure =
     caught instanceof ApiError && caught.code === "APPROVAL_INVALIDATED"
       ? "입력한 사무소 정보와 근거 코드가 제안 기록과 일치하는지 확인해 주세요."
@@ -92,29 +101,33 @@ function TargetForm() {
 
   return (
     <>
-      <Card title="일반 출시 혜택" tone="panel">
-        {availability.data.plannedGeneralPromotion ? (
+      <Card
+        title="일반 출시 혜택"
+        description={!generalPromotion ? "현재 공개 승인된 일반 출시 혜택이 없습니다." : undefined}
+        tone="panel"
+      >
+        {generalPromotion ? (
           <DetailList
+            layout="stacked"
             items={[
               {
                 label: "가입 대상 시작일",
-                value: availability.data.plannedGeneralPromotion.joinedFrom,
+                value: generalPromotion.joinedFrom,
               },
               {
                 label: "가입 대상 마감일",
-                value: availability.data.plannedGeneralPromotion.joinedThrough,
+                value: generalPromotion.joinedThrough,
+                emphasis: true,
               },
               {
                 label: "무료 이용 기간",
-                value: `가입일 기준 ${availability.data.plannedGeneralPromotion.freeCalendarMonths}개월`,
+                value: `가입일 기준 ${generalPromotion.freeCalendarMonths}개월`,
               },
             ]}
           />
-        ) : (
-          <p className="text-caption text-ink-2">현재 공개 승인된 일반 출시 혜택이 없습니다.</p>
-        )}
+        ) : null}
       </Card>
-      {failure ? <FormAlert>{failure}</FormAlert> : null}
+      {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
       <Card title="제안 상태 조회" tone="panel">
         <div className="flex flex-col items-start gap-4">
           <TextField
@@ -122,6 +135,7 @@ function TargetForm() {
             kind="number"
             size="form"
             className="w-full"
+            hint={!validId ? "제안 번호를 입력하면 조회할 수 있습니다." : undefined}
             value={number}
             disabled={busy}
             onValueChange={(value) => {
@@ -143,6 +157,7 @@ function TargetForm() {
           </Button>
           {target ? (
             <DetailList
+              layout="stacked"
               items={[
                 { label: "제안 번호", value: target.id },
                 { label: "혜택", value: OFFER_NAMES[target.offer] },
@@ -150,6 +165,7 @@ function TargetForm() {
                 {
                   label: "상태",
                   value: target.status === "APPROVED" ? "승인 완료" : "독립 승인 대기",
+                  emphasis: true,
                 },
                 { label: "제안 시각", value: formatSeoulDateTime(target.proposedAt) },
                 {
@@ -161,35 +177,45 @@ function TargetForm() {
           ) : null}
         </div>
       </Card>
-      {canPropose || (canApprove && target?.status === "PROPOSED") ? (
-        <Card title="정식 식별 정보 확인" tone="panel">
+      {canPropose || canApproveTarget ? (
+        <Card
+          title="정식 식별 정보 확인"
+          description="확인한 사무소 정보와 내부 근거 코드를 입력합니다."
+          tone="panel"
+        >
           <div className="flex flex-col gap-4">
-            <p className="text-caption text-ink-2">
-              확인한 사무소 정보와 내부 근거 코드만 입력합니다. 결제 담당자는 확인한 정보를 다시
-              입력해 승인합니다.
-            </p>
-            <TextField
-              label="등록 관청"
-              size="form"
-              value={identity.registrationAuthority}
-              maxLength={100}
-              onValueChange={(registrationAuthority) =>
-                setIdentity({ ...identity, registrationAuthority })
-              }
-            />
-            <TextField
-              label="개설등록번호"
-              size="form"
-              value={identity.realEstateLicenseNumber}
-              maxLength={30}
-              onValueChange={(realEstateLicenseNumber) =>
-                setIdentity({ ...identity, realEstateLicenseNumber })
-              }
-            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="등록 관청"
+                size="form"
+                required
+                value={identity.registrationAuthority}
+                maxLength={100}
+                onValueChange={(registrationAuthority) =>
+                  setIdentity({ ...identity, registrationAuthority })
+                }
+              />
+              <TextField
+                label="개설등록번호"
+                size="form"
+                required
+                value={identity.realEstateLicenseNumber}
+                maxLength={30}
+                onValueChange={(realEstateLicenseNumber) =>
+                  setIdentity({ ...identity, realEstateLicenseNumber })
+                }
+              />
+            </div>
             <label className="flex flex-col gap-2 text-caption font-semibold text-ink">
-              혜택 유형
+              <span>
+                혜택 유형
+                <span aria-hidden="true" className="ml-1 text-status-error">
+                  *
+                </span>
+              </span>
               <select
                 className="min-h-12 rounded-control border border-control bg-white px-4 text-body font-normal"
+                required
                 value={identity.offer}
                 onChange={(event) =>
                   setIdentity({
@@ -205,7 +231,8 @@ function TargetForm() {
             <TextField
               label="내부 근거 코드"
               size="form"
-              hint="원문이나 URL을 넣지 마세요."
+              required
+              hint="원문과 URL은 입력하지 않습니다."
               value={identity.evidenceReference}
               maxLength={200}
               onValueChange={(evidenceReference) => setIdentity({ ...identity, evidenceReference })}
@@ -213,15 +240,15 @@ function TargetForm() {
             <div className="flex flex-wrap gap-2">
               {canPropose ? (
                 <Button
-                  variant="outlined"
-                  size="action"
+                  variant={canApproveTarget ? "outlined" : "submit"}
+                  size={canApproveTarget ? "action" : "form"}
                   disabled={busy}
                   onClick={() => submitIdentity(false)}
                 >
                   특별 대상 제안
                 </Button>
               ) : null}
-              {canApprove && target?.status === "PROPOSED" ? (
+              {canApproveTarget ? (
                 <Button size="form" disabled={busy} onClick={() => setConfirming(true)}>
                   별도 승인
                 </Button>
@@ -232,7 +259,7 @@ function TargetForm() {
       ) : null}
       <ConfirmDialog
         isOpen={confirming}
-        title="확인한 특별 대상을 승인할까요?"
+        title="특별 대상 승인 확인"
         message={
           <span className="text-caption">
             다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다.

@@ -98,6 +98,7 @@ export function TextField({
         htmlFor={inputId}
         required={required}
         size={labelSize ?? (isForm ? "caption" : "body")}
+        statusRequired={isForm}
       >
         {label}
       </FieldLabel>

@@ -104,6 +104,12 @@ test.describe("시나리오 18 요금 규칙", () => {
       });
       expect(lines).toBeLessThanOrEqual(2);
     }
+
+    await page.goto("/billing/plans");
+    await expect(page.getByRole("heading", { name: "기존 계약 요금 기준" })).toHaveCSS(
+      "font-size",
+      "20px",
+    );
   });
 
   // 이벤트 선택 경계, 15번째 자리 동시 승인, 청구 시작과 가격 버전 고정, 가격 보장 종료 45일 전 안내, 거절·무응답 종료, 인하 안내 적용은 백엔드 배치·청구 규칙으로 LaunchScenarioBillingIntegrationTest와 OpsPricingIntegrationTest가 검증한다.

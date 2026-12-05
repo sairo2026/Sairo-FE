@@ -131,34 +131,40 @@ function StatusBody({
     if (promotion) {
       const remainingDays = daysUntil(promotion.freeEndsAt, now);
       return (
-        <div className="flex flex-col gap-3 text-body">
+        <div className="flex flex-col gap-4 text-body">
           <p className="font-semibold text-primary">무료 프로모션 이용 중</p>
           <DetailList
+            layout="stacked"
             items={[
               { label: "적용된 프로모션", value: promotion.campaignName },
               { label: "무료 이용 시작", value: formatSeoulDateTime(promotion.startsAt) },
-              { label: "무료 이용 종료", value: formatSeoulDateTime(promotion.freeEndsAt) },
+              {
+                label: "무료 이용 종료",
+                value: formatSeoulDateTime(promotion.freeEndsAt),
+                emphasis: true,
+              },
               {
                 label: "남은 무료 기간",
-                value: remainingDays !== null && remainingDays > 0 ? `${remainingDays}일` : null,
+                value:
+                  remainingDays !== null && remainingDays > 0 ? `${remainingDays}일` : "미확인",
               },
-              { label: "무료 이용 중 청구금액", value: formatKrw(0) },
+              { label: "무료 이용 중 청구금액", value: formatKrw(0), emphasis: true },
               {
                 label: "무료 기간 이후 예상 요금",
                 value:
                   promotion.potentialPaidAmount === null
-                    ? null
+                    ? "미확인"
                     : formatKrw(promotion.potentialPaidAmount),
               },
               {
                 label: "다음 0원 갱신",
                 value: promotion.nextFreeRenewalAt
                   ? formatSeoulDateTime(promotion.nextFreeRenewalAt)
-                  : null,
+                  : "미확인",
               },
             ]}
           />
-          <p className="text-ink-2">
+          <p className="text-caption text-ink-2">
             무료 이용 중에는 카드가 청구되지 않습니다. 유료 구독을 원하면 종료 후 결제 조건을 새로
             확인해 주세요.
           </p>
@@ -548,7 +554,7 @@ function SubscriptionView({
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <Card title="구독 현황">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />

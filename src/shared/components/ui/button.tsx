@@ -132,7 +132,7 @@ export function Button({
         isLoading && "cursor-progress opacity-80",
         disabled &&
           (isWorkSize
-            ? "cursor-not-allowed bg-surface font-semibold text-ink-3"
+            ? "cursor-not-allowed bg-status-neutral-bg font-semibold text-ink-3"
             : "cursor-not-allowed border border-ink-3 bg-white font-semibold text-ink-3"),
         className,
       )}

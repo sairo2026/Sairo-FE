@@ -109,9 +109,20 @@ export function ButtonRow({
   );
 }
 
-export function TextLink({ href, children }: { href: string; children: ReactNode }) {
+export function TextLink({
+  href,
+  children,
+  className,
+}: {
+  href: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <Link href={href} className="text-caption font-semibold text-primary hover:underline">
+    <Link
+      href={href}
+      className={cn("text-caption font-semibold text-primary hover:underline", className)}
+    >
       {children}
     </Link>
   );

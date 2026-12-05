@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
-import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
+import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -62,12 +62,12 @@ export function FlatRateQuoteCard() {
   }
 
   return (
-    <Card title="신규 정액제 견적" tone="panel">
+    <Card
+      title="신규 정액제 견적"
+      description="서버가 확인한 견적과 사무소 인원을 표시하며, 수락해도 결제는 진행되지 않습니다."
+      tone="panel"
+    >
       <div className="flex flex-col gap-4">
-        <p className="text-caption text-ink-2">
-          견적에는 현재 사무소 인원과 서버가 확인한 월 이용료가 표시됩니다. 견적 확인이나 수락으로
-          구독 또는 결제가 시작되지는 않습니다.
-        </p>
         <div className="flex flex-wrap gap-2">
           {offer.data.plans.map((plan) => (
             <Button
@@ -82,11 +82,14 @@ export function FlatRateQuoteCard() {
           ))}
         </div>
         {failure ? (
-          <FormAlert>{describeBillingError(failure, "견적을 처리하지 못했습니다.")}</FormAlert>
+          <FormAlert variant="notice">
+            {describeBillingError(failure, "견적을 처리하지 못했습니다.")}
+          </FormAlert>
         ) : null}
         {quote ? (
           <>
             <DetailList
+              layout="stacked"
               items={[
                 { label: "요금제", value: PLAN_LABEL[quote.planCode] },
                 {
@@ -96,6 +99,7 @@ export function FlatRateQuoteCard() {
                 {
                   label: "월 이용료",
                   value: `${formatKrw(quote.totalAmountWon)} (${quote.vatIncluded ? "부가세 포함" : "부가세 포함 최종 금액"})`,
+                  emphasis: true,
                 },
                 { label: "부가세", value: formatKrw(quote.vatAmountWon) },
                 { label: "가격 버전", value: quote.priceRevision },
@@ -103,12 +107,17 @@ export function FlatRateQuoteCard() {
               ]}
             />
             {termsUrl ? (
-              <TextLink href={termsUrl}>견적 약관 {quote.termsVersion} 보기</TextLink>
+              <TextLink href={termsUrl} className="inline-flex min-h-8 items-center self-start">
+                견적 약관 {quote.termsVersion} 보기
+              </TextLink>
             ) : null}
             {quote.acceptedAt ? (
-              <p role="status" className="text-caption text-ink-2">
-                견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.
-              </p>
+              <div role="status" className="flex flex-col gap-1 text-caption text-ink-2">
+                <p>견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.</p>
+                <time dateTime={quote.acceptedAt}>
+                  {formatSeoulDateTime(quote.acceptedAt)} 수락
+                </time>
+              </div>
             ) : null}
             {canAccept ? (
               <>
@@ -118,9 +127,18 @@ export function FlatRateQuoteCard() {
                   checked={agreed}
                   onCheckedChange={setAgreed}
                 />
-                <Button size="form" disabled={!agreed || busy} onClick={() => accept.mutate(quote)}>
-                  견적 수락 기록
-                </Button>
+                <div className="flex flex-col items-start gap-2">
+                  <Button
+                    size="form"
+                    disabled={!agreed || busy}
+                    onClick={() => accept.mutate(quote)}
+                  >
+                    견적 수락 기록
+                  </Button>
+                  {!agreed ? (
+                    <MutedNote>견적 금액과 약관을 확인한 뒤 동의해 주세요.</MutedNote>
+                  ) : null}
+                </div>
               </>
             ) : null}
           </>

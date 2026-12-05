@@ -30,10 +30,11 @@ export function LaunchPromotionPreview({
       {policy ? (
         <>
           <p className="mt-1 break-keep text-caption text-ink-2">
-            {`${dateFormatter.format(new Date(policy.joinedFrom))}부터 ${dateFormatter.format(new Date(policy.joinedThrough))}까지 가입한 신규 사무소는 가입일로부터 ${policy.freeCalendarMonths}개월 무료 혜택 대상입니다.`}
+            {`${dateFormatter.format(new Date(policy.joinedFrom))}부터 ${dateFormatter.format(new Date(policy.joinedThrough))}까지 가입한 신규 사무소에 가입일로부터 ${policy.freeCalendarMonths}개월 무료 혜택을 ${admissionOpen ? "제공합니다." : "제공할 예정입니다."}`}
           </p>
           <p className="mt-2 break-keep text-caption text-ink-2">
-            가입 대상 마감일 이후 일반 신규 가입에는 정상 요금이 적용됩니다.
+            가입 대상 마감일 이후 일반 신규 가입에는 정상 요금이{" "}
+            {admissionOpen ? "적용됩니다." : "적용될 예정입니다."}
           </p>
         </>
       ) : (
@@ -50,7 +51,7 @@ export function LaunchPromotionPreview({
       <p className="mt-2 break-keep text-caption text-ink-2">
         {admissionOpen
           ? "실제 적용 여부와 무료 종료일은 사무소 구독 화면에서 확인할 수 있습니다."
-          : "접수 일정과 실제 적용 여부는 가입 안내에서 확인할 수 있습니다."}
+          : "실제 적용 여부와 무료 종료일은 사무소 등록 후 구독 화면에서 확인할 수 있습니다."}
       </p>
     </section>
   );

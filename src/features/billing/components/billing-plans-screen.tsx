@@ -39,8 +39,10 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
       <UserSeatCapacity />
       <FlatRateQuoteCard />
       <SeatPlanPreview />
-      <h2 className="text-h2 font-semibold text-ink">기존 계약 요금 기준</h2>
-      <p className="text-body text-ink-2">{COPY.pricingVatNotice}</p>
+      <div className="flex flex-col gap-1">
+        <h2 className="text-h3 font-semibold text-ink">기존 계약 요금 기준</h2>
+        <p className="text-caption text-ink-2">{COPY.pricingVatNotice}</p>
+      </div>
       {data.plans
         .filter((plan) => plan.tiers.length > 0)
         .map((plan) => (

@@ -58,7 +58,7 @@ export function PublicPricingScreen({
   const imageUrl = offer ? null : (pricing?.plans.find((plan) => plan.imageUrl)?.imageUrl ?? null);
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <PageHeader
         title={COPY.pricingTitle}
         descriptionSize="caption"
@@ -79,12 +79,12 @@ export function PublicPricingScreen({
 
       {!offer && pricing ? (
         <>
-          <Card title="기존 구독 요금 참고" tone="panel">
-            <p className="text-caption text-ink-2">
-              아래는 기존 요금표입니다. 사무소에 실제 적용되는 가격은 로그인한 뒤 구독 화면에서
-              확인할 수 있습니다.
-            </p>
-            <p className="text-caption text-ink-2">{COPY.pricingChargeNotice}</p>
+          <Card
+            title="기존 구독 요금 참고"
+            description="사무소에 적용되는 기존 계약 금액은 구독 화면에서 확인할 수 있습니다."
+            tone="panel"
+          >
+            <p className="mb-4 text-caption text-ink-2">{COPY.pricingChargeNotice}</p>
             <ul className="flex flex-col divide-y divide-line">
               {pricing.plans.map((tier) => (
                 <li
@@ -189,7 +189,7 @@ export function PublicPricingScreen({
       </div>
 
       <div className="flex flex-col items-start gap-2">
-        <SignupEntryLink className="inline-flex h-14 items-center rounded-control bg-primary px-6 text-body font-bold text-white hover:bg-primary-hover" />
+        <SignupEntryLink className="inline-flex h-12 items-center rounded-control bg-primary px-4 text-body font-semibold text-white hover:bg-primary-hover" />
         <p className="text-caption text-ink-2">{COPY.pricingEntryNote}</p>
       </div>
     </div>

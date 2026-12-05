@@ -69,9 +69,8 @@ export function PricingSummary({
         <LaunchOfferCatalog offer={offer} />
       ) : (
         <>
-          <p className="text-body text-ink-2">
-            전체 사용자 정원을 기준으로 한 사무소 단위 월 요금제를 준비하고 있습니다. 기존 사무소는
-            구독 화면에서 현재 조건을 확인할 수 있습니다.
+          <p className="text-caption text-ink-2">
+            사무소 전체 사용자를 기준으로 한 월 요금제를 준비하고 있습니다.
           </p>
           <LaunchPromotionPreview />
         </>
