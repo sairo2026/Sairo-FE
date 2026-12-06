@@ -130,7 +130,8 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
         <Card title="유료 정액 계약 확정" tone="panel">
           <FormAlert variant="notice">
             가격이나 약관이 바뀌어 이전에 받은 견적으로는 확정할 수 없습니다. 요금 안내에서 새
-            견적을 받고 내용을 다시 확인해 주세요. 새 견적을 받아도 청구와 결제는 시작되지 않습니다.
+            견적을 받고 내용을 다시 확인해 주세요. 새 견적을 받았는데도 이 안내가 계속되면 요금제와
+            사용자 수를 확인해 주세요. 새 견적을 받아도 청구와 결제는 시작되지 않습니다.
           </FormAlert>
         </Card>
       );

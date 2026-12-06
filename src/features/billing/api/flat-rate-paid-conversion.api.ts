@@ -35,7 +35,8 @@ const ConversionSchema = z.object({
   firstPaymentAvailable: z.boolean(),
   firstPaymentRequiresExplicitAction: z.boolean(),
   // 계약 종류와, 지금 이어갈 수 없는 이유. 서버가 주지 않으면 기존처럼 동작한다.
-  contractKind: z.enum(["LAUNCH_TRIAL_CONTINUATION", "GENERAL_FIRST_PAID"]).nullish(),
+  // 값이 늘어도 응답 전체가 거절되지 않도록 문자열로 받는다.
+  contractKind: z.string().nullish(),
   unavailableReason: z.string().nullish(),
 });
 

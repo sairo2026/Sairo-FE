@@ -148,10 +148,10 @@ export function FlatRatePaidConversionCard({
 
   if (data.state === "NOT_AVAILABLE") {
     return (
-      <Card title="유료로 이어가기" tone="panel">
+      <Card title="유료 이용 안내" tone="panel">
         <p role="status" className="text-caption text-ink-2">
-          사무소 자격을 확인하고 있습니다. 확인이 끝나면 이 화면에서 안내합니다. 확인 중에는 청구와
-          결제가 시작되지 않습니다.
+          사무소 자격을 확인하고 있습니다. 확인이 끝난 뒤 이 화면에서 확인할 수 있습니다. 확인
+          중에는 청구와 결제가 시작되지 않습니다.
         </p>
       </Card>
     );

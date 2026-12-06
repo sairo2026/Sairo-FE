@@ -83,7 +83,8 @@ describe("유료로 이어가기 카드", () => {
       role: "OWNER",
     });
     await settled(queryClient);
-    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+    expect(screen.queryByText("유료 이용 안내")).toBeNull();
+    expect(screen.queryByText(/사무소 자격을 확인하고 있습니다/)).toBeNull();
   });
 
   it("대표가 아니어서 조회가 거절되어도 화면을 막지 않는다", async () => {
