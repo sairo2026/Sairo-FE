@@ -11,6 +11,12 @@ on:
       - "playwright.real.config.ts"
       - "scripts/launch-trial-real-ci.sh"
   workflow_dispatch:
+    inputs:
+      be_ref:
+        description: "검증할 BE 커밋 전체 40자리 SHA. 비우면 운영 BE로 고정된 기본값을 쓴다."
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -24,7 +30,7 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: 647e62a4898c5b2d8cbe3b0979158ee88541f713
+      LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -34,6 +40,11 @@ jobs:
         with:
           path: frontend
           persist-credentials: false
+
+      - name: Validate BE ref
+        run: |
+          [[ "$LAUNCH_BE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "BE ref must be a full 40-character commit SHA." >&2; exit 1; }
+        working-directory: .
 
       - name: Check out pinned BE
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
