@@ -406,7 +406,7 @@ describe("요금제 안내", () => {
     await screen.findByRole("link", { name: "구독 화면에서 확인하기" });
     expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
     expect(screen.getByRole("link", { name: "카드 등록하기" })).not.toBeNull();
-    expect(screen.getByText(/유료 이용 동의는 구독 화면에서 안내합니다/)).not.toBeNull();
+    expect(screen.getByText(/유료 이용 동의가 필요하면 구독 화면에서 안내합니다/)).not.toBeNull();
   });
 
   it("구독 현황으로 돌아가는 링크와 카드 등록, 동의로 이어지는 링크를 보여준다", async () => {

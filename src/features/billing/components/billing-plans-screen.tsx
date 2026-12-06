@@ -102,7 +102,7 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
       <Card title="결제 준비">
         <p className="mb-3 text-body text-ink">
           {legacyClosed
-            ? "유료 이용 동의는 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."
+            ? "유료 이용 동의가 필요하면 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."
             : "카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서 결제되지 않습니다."}
         </p>
         <CardRegistrationNotice />
