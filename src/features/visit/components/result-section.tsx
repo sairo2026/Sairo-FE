@@ -351,7 +351,7 @@ function ConfirmedVisitCard({
       ) : null}
       {/* 안내 문구가 길어도 오른쪽 글자 버튼은 같은 줄에 두고(모바일 제외), 문구가 제자리에서 줄바꿈한다. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
           <Button size="action" variant="neutral" disabled={cancelled} onClick={onRecord}>
             {isScheduled ? "결과 기록" : "결과 정정"}
           </Button>
