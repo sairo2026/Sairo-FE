@@ -797,8 +797,35 @@ describe("유료 이어가기와 구독 화면", () => {
       status: "PRE_PAYMENT",
       readiness: { hasBillingKey: true, hasValidConsent: false },
     });
-    show();
-    expect(await screen.findByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+    const { queryClient } = show();
+    // 이어가기 조회가 끝난 뒤에도 링크가 남아 있어야 한다. 조회 전에는 어떤 경우에도 링크가 보이므로 끝나기를 기다린다.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "NOT_AVAILABLE",
+    });
+    expect(screen.getByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
     expect(screen.queryByText("유료로 이어가기")).toBeNull();
+  });
+
+  it("이어가기 계약이 있어도 카드가 숨은 상태(구독 종료)에서는 막힌 구매 동의 경로로 안내하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({ ...conversion, state: "FREE_PERIOD" }),
+      ),
+    );
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "FREE_PERIOD",
+    });
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+    expect(screen.queryByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).toBeNull();
   });
 });

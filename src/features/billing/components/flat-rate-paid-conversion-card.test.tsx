@@ -199,12 +199,7 @@ describe("유료로 이어가기 카드", () => {
       "결제 결과를 확인하는 중이면",
       buildSubscription({
         status: "PRE_PAYMENT",
-        latestInvoice: {
-          invoiceId: 1,
-          status: "VERIFYING",
-          amount: 59000,
-          lastFailureCategory: null,
-        } as never,
+        latestInvoice: { invoiceId: 1, status: "VERIFYING" },
       }),
     ],
   ])(

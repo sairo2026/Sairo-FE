@@ -72,15 +72,18 @@ function cardText(subscription: SubscriptionCurrent): string | null {
 
 function ReadinessList({
   subscription,
-  consentInConversionCard,
+  consentPath,
 }: {
   subscription: SubscriptionCurrent;
-  /** 유료 이어가기 계약이 있으면 이전 구매 동의 경로를 서버가 막으므로 동의는 이어가기 카드에서만 받는다. */
-  consentInConversionCard: boolean;
+  /**
+   * 유료 이어가기 계약이 있으면 이전 구매 동의 경로를 서버가 막는다. 카드가 보이면 동의는 카드에서 받고,
+   * 카드가 숨은 상태(결제 확인 중, 종료 등)에서도 막힌 경로로 안내하지 않는다.
+   */
+  consentPath: "legacy" | "conversion-card" | "none";
 }) {
   const items = [
     { ok: subscription.readiness.hasBillingKey, label: "카드 등록", href: "/billing/card" },
-    ...(consentInConversionCard
+    ...(consentPath !== "legacy"
       ? []
       : [
           {
@@ -111,7 +114,7 @@ function ReadinessList({
           </li>
         ))}
       </ul>
-      {consentInConversionCard ? (
+      {consentPath === "conversion-card" ? (
         <p className="text-caption text-ink-2">
           구독 구매 동의는 아래 유료로 이어가기에서 직접 확인하고 기록합니다.
         </p>
@@ -140,14 +143,14 @@ function StatusBody({
   promotion,
   freeUseActive,
   freeChecking,
-  paidConversion,
+  consentPath,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
   freeUseActive: boolean;
   freeChecking: boolean;
-  paidConversion: boolean;
+  consentPath: "legacy" | "conversion-card" | "none";
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -235,7 +238,7 @@ function StatusBody({
           </p>
         ) : (
           <>
-            <ReadinessList subscription={subscription} consentInConversionCard={paidConversion} />
+            <ReadinessList subscription={subscription} consentPath={consentPath} />
             {isReady ? null : (
               <MutedNote>
                 카드 등록과 구독 구매 동의를 마치지 않으면 무료 종료 뒤 구독을 종료하지 않고 결제 전
@@ -271,7 +274,7 @@ function StatusBody({
           {chargeAmount === null ? null : (
             <p>현재 요금 기준 예상 금액: {formatKrw(chargeAmount)}</p>
           )}
-          <ReadinessList subscription={subscription} consentInConversionCard={paidConversion} />
+          <ReadinessList subscription={subscription} consentPath={consentPath} />
           <TextLink href="/billing/promotion-periods">무료 이용내역 확인</TextLink>
         </div>
       );
@@ -309,7 +312,7 @@ function StatusBody({
             첫 청구 예정 {formatSeoulDateTime(subscription.firstBillingScheduledAt)}
           </p>
         ) : null}
-        <ReadinessList subscription={subscription} consentInConversionCard={paidConversion} />
+        <ReadinessList subscription={subscription} consentPath={consentPath} />
       </div>
     );
   }
@@ -383,7 +386,7 @@ function StatusBody({
           <>
             <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
             <MutedNote>다시 구독하려면 아래 준비를 마친 뒤 결제해 주세요.</MutedNote>
-            <ReadinessList subscription={subscription} consentInConversionCard={paidConversion} />
+            <ReadinessList subscription={subscription} consentPath={consentPath} />
           </>
         ) : null}
       </div>
@@ -407,7 +410,7 @@ function StatusBody({
       </MutedNote>
       {isReady || subscription.cancellationEffectiveAt ? null : (
         <>
-          <ReadinessList subscription={subscription} consentInConversionCard={paidConversion} />
+          <ReadinessList subscription={subscription} consentPath={consentPath} />
           <p className="text-body font-semibold text-danger">
             자동결제 준비가 끝나지 않아 다음 결제일에 결제되지 않을 수 있습니다.
           </p>
@@ -616,7 +619,14 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
-  const paidConversion = visiblePaidConversion(conversion.data, subscription) !== null;
+  const hasConversionContract =
+    conversion.data?.enabled === true && conversion.data.state !== "NOT_AVAILABLE";
+  const consentPath: "legacy" | "conversion-card" | "none" =
+    visiblePaidConversion(conversion.data, subscription) !== null
+      ? "conversion-card"
+      : hasConversionContract
+        ? "none"
+        : "legacy";
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -629,7 +639,7 @@ function SubscriptionView({
           </span>
         </div>
         <StatusBody
-          paidConversion={paidConversion}
+          consentPath={consentPath}
           subscription={subscription}
           chargeAmount={chargeAmount}
           promotion={promotion}
@@ -678,7 +688,7 @@ function SubscriptionView({
           <li>
             <RowLink href="/billing/plans">요금제 안내와 예상 금액</RowLink>
           </li>
-          {paidConversion ? null : (
+          {hasConversionContract ? null : (
             <li>
               <RowLink href="/billing/consent">구독 구매 동의</RowLink>
             </li>

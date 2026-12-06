@@ -217,6 +217,12 @@ export function FlatRatePaidConversionCard({
     >
       <div className="flex flex-col gap-4">
         <DetailList layout="stacked" items={terms(data)} />
+        {reconsent ? (
+          <p role="note" className="text-caption text-ink-2">
+            이미 유료로 이용 중인 사무소입니다. 이번 동의는 대표가 바뀌어 철회된 동의를 다시 받는
+            절차이며, 아래 문구는 서버가 정한 동의 문구 그대로입니다.
+          </p>
+        ) : null}
         <section aria-label="동의할 문구" className="flex flex-col gap-1">
           <p className="text-caption font-semibold text-ink">동의할 문구</p>
           <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
