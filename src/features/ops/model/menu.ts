@@ -64,6 +64,12 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
   },
   { key: "import-support", label: "이전 지원", href: "/ops/import-support", roles: ["MIGRATION"] },
   {
+    key: "launch-promotion-policies",
+    label: "출시 프로모션 정책",
+    href: "/ops/launch-promotion-policies",
+    roles: ["OPS", "BILLING"],
+  },
+  {
     key: "launch-promotion-targets",
     label: "출시 프로모션 특별 대상",
     href: "/ops/launch-promotion-targets",

@@ -1,0 +1,361 @@
+"use client";
+
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { ApiError } from "@/shared/api/client";
+import { DetailList } from "@/shared/components/feedback/page-parts";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
+import { Card } from "@/shared/components/ui/card";
+import { DataTable } from "@/shared/components/ui/data-table";
+import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { ConfirmDialog } from "@/shared/components/ui/modal";
+import { SelectField } from "@/shared/components/ui/select-field";
+import { TextField } from "@/shared/components/ui/text-field";
+import { formatSeoulDateTime } from "@/shared/lib/format";
+import { OpsScreen } from "../components/common/ops-screen";
+import { describeOpsError } from "../model/ops-errors";
+import { useHasOpsRole, useOpsSession } from "../model/ops-session";
+import {
+  EMPTY_POLICY_DRAFT,
+  FREE_MONTHS_MAX,
+  FREE_MONTHS_MIN,
+  POLICY_ACTIONS,
+  POLICY_ACTION_NAMES,
+  requestFromPolicy,
+  toPolicyRequest,
+  useLaunchPromotionPolicies,
+  useLaunchPromotionPolicyActions,
+} from "./launch-promotion-policy-api";
+import type { PolicyAction, PolicyDraft, PolicyView } from "./launch-promotion-policy-api";
+
+const ROLES = ["OPS", "BILLING"] as const;
+
+function terms(view: PolicyView) {
+  return [
+    { label: "조치", value: POLICY_ACTION_NAMES[view.action], emphasis: true },
+    { label: "적용 시작", value: formatSeoulDateTime(view.effectiveAt) },
+    { label: "가입 대상 시작일", value: view.joinedFrom },
+    { label: "가입 대상 마감일", value: view.joinedThrough },
+    { label: "무료 이용 기간", value: `가입일 기준 ${view.freeCalendarMonths}개월` },
+    { label: "내부 근거 코드", value: view.evidenceReference },
+  ];
+}
+
+/** 지금 적용 중인 정책이 멈춘 상태인지는 마지막으로 승인된 조치로만 알 수 있어 그 경우만 풀어 쓴다. */
+function currentItems(view: PolicyView) {
+  const state = view.action === "PAUSE" ? "일시 중지 중" : view.action === "END" ? "종료됨" : null;
+  return state ? [{ label: "상태", value: state, emphasis: true }, ...terms(view)] : terms(view);
+}
+
+/** 서버가 조치마다 받아 주는 조건. 제안은 조건이 어긋나도 등록되지만 승인 단계에서 서버가 거절하고 제안을 철회할 수 없어서 미리 알려 준다. */
+const ACTION_HINT: Record<PolicyAction, string> = {
+  SCHEDULE:
+    "적용 중인 정책이 없거나, 이전 정책이 종료됐거나, 이전 정책의 가입 마감일이 지난 뒤에만 새 정책을 예약할 수 있습니다.",
+  PAUSE: "적용 중인 정책과 같은 가입 기간·무료 개월로만 일시 중지할 수 있습니다.",
+  RESUME: "일시 중지된 정책과 같은 가입 기간·무료 개월로만 재개할 수 있습니다.",
+  END: "적용 중인 정책과 같은 가입 기간·무료 개월로만 종료할 수 있습니다.",
+  EXTEND:
+    "적용 중인 정책에서 가입 대상 마감일만 이전보다 뒤로 미룰 수 있습니다. 시작일과 무료 개월은 그대로 둡니다.",
+};
+
+const APPROVAL_INVALIDATED_COPY =
+  "승인하려는 내용이 저장된 제안과 일치하지 않거나 이미 처리된 제안이라 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
+
+function PolicyForm({ current }: { current: PolicyView | null }) {
+  const actions = useLaunchPromotionPolicyActions();
+  const [draft, setDraft] = useState<PolicyDraft>(EMPTY_POLICY_DRAFT);
+  const [fieldError, setFieldError] = useState<string>();
+  const [done, setDone] = useState<string | null>(null);
+
+  function change(patch: Partial<PolicyDraft>) {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setFieldError(undefined);
+    setDone(null);
+  }
+
+  // 중지·재개·종료·연장은 지금 적용 중인 조건에서만 바꿀 수 있어 적용 중인 값을 먼저 채운다.
+  function chooseAction(action: PolicyAction) {
+    if (action !== "SCHEDULE" && current) {
+      change({
+        action,
+        joinedFrom: current.joinedFrom,
+        joinedThrough: current.joinedThrough,
+        freeCalendarMonths: String(current.freeCalendarMonths),
+      });
+      return;
+    }
+    change({ action });
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (actions.propose.isPending) return;
+    const parsed = toPolicyRequest(draft);
+    if (!parsed.ok) return setFieldError(parsed.message);
+    setFieldError(undefined);
+    setDone(null);
+    try {
+      const created = await actions.propose.mutateAsync(parsed.request);
+      setDraft(EMPTY_POLICY_DRAFT);
+      setDone(`${created.id}번 제안을 등록했습니다. 다른 담당자의 승인 전에는 적용되지 않습니다.`);
+    } catch {
+      // 사유는 아래 알림으로 보인다.
+    }
+  }
+
+  const failure = actions.propose.error
+    ? describeOpsError(actions.propose.error, "정책 제안을 등록하지 못했습니다.")
+    : fieldError;
+
+  return (
+    <Card
+      title="정책 변경 제안"
+      description="조건을 정해 제안하면 결제담당자가 같은 내용을 확인해 승인합니다. 제안 등록에는 5분 이내 재인증이 필요합니다."
+      tone="panel"
+    >
+      <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SelectField
+            label="조치"
+            required
+            value={draft.action}
+            options={POLICY_ACTIONS.map((action) => ({
+              value: action,
+              label: POLICY_ACTION_NAMES[action],
+            }))}
+            onValueChange={(value) => chooseAction(value as PolicyAction)}
+          />
+          <TextField
+            label="무료 이용 개월 수"
+            kind="number"
+            size="form"
+            required
+            hint={`${FREE_MONTHS_MIN}~${FREE_MONTHS_MAX} 사이, 가입일 기준으로 셉니다.`}
+            value={draft.freeCalendarMonths}
+            onValueChange={(value) => change({ freeCalendarMonths: value })}
+          />
+          <DateTimeField
+            label="적용 시작 날짜"
+            kind="date"
+            required
+            value={draft.effectiveDate}
+            onValueChange={(value) => change({ effectiveDate: value })}
+          />
+          <DateTimeField
+            label="적용 시작 시각"
+            kind="time"
+            required
+            value={draft.effectiveTime}
+            onValueChange={(value) => change({ effectiveTime: value })}
+          />
+          <DateTimeField
+            label="가입 대상 시작일"
+            kind="date"
+            required
+            value={draft.joinedFrom}
+            onValueChange={(value) => change({ joinedFrom: value })}
+          />
+          <DateTimeField
+            label="가입 대상 마감일"
+            kind="date"
+            required
+            value={draft.joinedThrough}
+            onValueChange={(value) => change({ joinedThrough: value })}
+          />
+        </div>
+        <TextField
+          label="내부 근거 코드"
+          size="form"
+          required
+          hint="원문과 URL은 입력하지 않습니다. 영문·숫자로 시작하는 코드만 씁니다."
+          maxLength={200}
+          value={draft.evidenceReference}
+          onValueChange={(value) => change({ evidenceReference: value })}
+        />
+        <p className="text-caption text-ink-2">
+          날짜와 시각은 서울 시간입니다. {ACTION_HINT[draft.action]} 조건에 맞지 않는 제안도 등록은
+          되지만 승인할 수 없고 철회할 수 없습니다.
+        </p>
+        {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
+        {done ? (
+          <p role="status" className="text-caption text-ink-2">
+            {done}
+          </p>
+        ) : null}
+        <div>
+          <Button type="submit" isLoading={actions.propose.isPending}>
+            정책 변경 제안
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function PolicyBody() {
+  const session = useOpsSession();
+  const canPropose = useHasOpsRole(["OPS"]);
+  const canApprove = useHasOpsRole(["BILLING"]);
+  const query = useLaunchPromotionPolicies();
+  const actions = useLaunchPromotionPolicyActions();
+  const [approving, setApproving] = useState<PolicyView | null>(null);
+  const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  const data = query.data;
+  const current = data?.current ?? null;
+
+  async function confirmApprove() {
+    const target = approving;
+    if (!target) return;
+    // 재인증이 필요하면 공통 재인증 대화상자가 열리므로 확인 창은 요청 전에 닫아 두 창이 겹치지 않게 한다.
+    setApproving(null);
+    setNotice(null);
+    try {
+      await actions.approve.mutateAsync({ id: target.id, body: requestFromPolicy(target) });
+      setNotice({ tone: "ok", text: `${target.id}번 제안을 승인했습니다.` });
+    } catch (error) {
+      setNotice({
+        tone: "error",
+        text:
+          error instanceof ApiError && error.code === "APPROVAL_INVALIDATED"
+            ? APPROVAL_INVALIDATED_COPY
+            : describeOpsError(error, "승인하지 못했습니다."),
+      });
+    }
+  }
+
+  return (
+    <>
+      {notice ? (
+        <p
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={
+            notice.tone === "error" ? "text-caption text-danger" : "text-caption text-ink-2"
+          }
+        >
+          {notice.text}
+        </p>
+      ) : null}
+
+      <Card
+        title="지금 적용 중인 정책"
+        description={
+          query.isPending
+            ? "정책을 불러오는 중입니다."
+            : query.isError
+              ? "정책을 불러오지 못했습니다. 아래 기록에서 다시 시도해 주세요."
+              : current
+                ? undefined
+                : "승인되어 적용 중인 일반 출시 혜택 정책이 없습니다."
+        }
+        tone="panel"
+      >
+        {current ? <DetailList layout="stacked" items={currentItems(current)} /> : null}
+      </Card>
+
+      {canPropose ? <PolicyForm current={current} /> : null}
+
+      <DataTable<PolicyView>
+        caption="정책 변경 기록"
+        rows={data?.revisions ?? []}
+        totalCount={data?.revisions.length ?? 0}
+        page={0}
+        pageSize={100}
+        onPageChange={() => undefined}
+        onPageSizeChange={() => undefined}
+        getRowId={(row) => String(row.id)}
+        isLoading={query.isPending}
+        errorMessage={
+          query.isError
+            ? describeOpsError(query.error, "정책 기록을 불러오지 못했습니다.")
+            : undefined
+        }
+        onRetry={() => void query.refetch()}
+        emptyMessage="정책 변경 기록이 없습니다."
+        columns={[
+          { key: "id", header: "번호", render: (row) => row.id },
+          { key: "action", header: "조치", render: (row) => POLICY_ACTION_NAMES[row.action] },
+          {
+            key: "status",
+            header: "상태",
+            render: (row) =>
+              row.status === "APPROVED" ? (
+                <Badge tone="teal">승인 완료</Badge>
+              ) : (
+                <Badge tone="gray">독립 승인 대기</Badge>
+              ),
+          },
+          {
+            key: "effectiveAt",
+            header: "적용 시작",
+            render: (row) => formatSeoulDateTime(row.effectiveAt),
+          },
+          {
+            key: "joined",
+            header: "가입 대상",
+            render: (row) => `${row.joinedFrom} ~ ${row.joinedThrough}`,
+          },
+          {
+            key: "months",
+            header: "무료 기간",
+            render: (row) => `${row.freeCalendarMonths}개월`,
+          },
+          { key: "evidenceReference", header: "근거 코드", render: (row) => row.evidenceReference },
+          {
+            key: "actions",
+            header: "관리",
+            render: (row) =>
+              canApprove &&
+              row.status === "PROPOSED" &&
+              row.proposedByOperatorId !== session.operatorId ? (
+                <Button
+                  variant="cancel"
+                  size="action"
+                  disabled={actions.approve.isPending}
+                  onClick={() => setApproving(row)}
+                  aria-label={`${row.id}번 제안 승인`}
+                >
+                  승인
+                </Button>
+              ) : null,
+          },
+        ]}
+      />
+
+      <ConfirmDialog
+        isOpen={approving !== null}
+        title="정책 변경 승인 확인"
+        message={
+          approving ? (
+            <div className="flex flex-col gap-3 text-caption">
+              <span>
+                아래 내용과 똑같이 승인합니다. 다른 운영자가 제안한 기록만 승인할 수 있고, 승인
+                기록은 감사 로그에 남습니다. 승인에는 5분 이내 재인증이 필요합니다.
+              </span>
+              <DetailList layout="stacked" items={terms(approving)} />
+            </div>
+          ) : null
+        }
+        buttonSize="form"
+        confirmLabel="정책 승인"
+        onConfirm={() => void confirmApprove()}
+        onCancel={() => setApproving(null)}
+      />
+    </>
+  );
+}
+
+export function LaunchPromotionPolicyScreen() {
+  return (
+    <OpsScreen
+      title="출시 프로모션 정책"
+      description="일반 출시 혜택의 시작·중지·재개·종료·가입 마감 연장을 제안하고 다른 담당자가 승인합니다."
+      descriptionSize="caption"
+      roles={ROLES}
+    >
+      <PolicyBody />
+    </OpsScreen>
+  );
+}
