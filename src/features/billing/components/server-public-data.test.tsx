@@ -96,7 +96,8 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     const screen = await renderFirstHtml(PublicPricingScreenServer());
     for (const html of [summary, screen]) {
       expect(html).toContain("39,000원");
-      expect(html).toContain("2027년 3월 31일");
+      expect(html).not.toContain("2027년 3월 31일");
+      expect(html).not.toContain("3개월 무료");
       expect(html).not.toContain("39,900원");
     }
     const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/api/public/launch-offer"));

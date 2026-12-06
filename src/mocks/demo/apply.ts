@@ -6,7 +6,6 @@ import type {
 import { getMockMe, setMockMe } from "../handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "../handlers/auth";
 import {
-  MOCK_PUBLIC_PRICING,
   billingState,
   buildInvoiceItem,
   buildSubscription,
@@ -19,6 +18,7 @@ import { MOCK_OFFICE, buildMockMember, setMockOfficeState } from "../handlers/of
 import { setMockPropertyState } from "../handlers/property";
 import { settingsState } from "../handlers/settings";
 import { setMockVisitState } from "../handlers/visit";
+import { getMockVisitFollowState, setMockVisitFollowState } from "../handlers/visit-follow";
 import { setMockVisitRequestState } from "../handlers/visit-request";
 import { setMockWorkState } from "../handlers/work";
 import { buildActivity } from "./activity";
@@ -53,12 +53,11 @@ export type DemoSeedOptions = {
   storedRole?: string | null;
 };
 
+/** 새 정액 요금제 기준 월 금액(부가세 포함): 1명 개인, 3명 이하 프로, 5명 이하 비즈니스. */
 function plannedAmount(memberCount: number): number {
-  return (
-    MOCK_PUBLIC_PRICING.examples.find((item) => item.members === memberCount)?.monthlyAmount ??
-    MOCK_PUBLIC_PRICING.plans[0]?.baseAmount ??
-    0
-  );
+  if (memberCount <= 1) return 39000;
+  if (memberCount <= 3) return 59000;
+  return 79000;
 }
 
 function buildMembers(nowMs: number, catalog: DemoCatalog, activity: DemoActivity) {
@@ -151,6 +150,15 @@ function buildMembers(nowMs: number, catalog: DemoCatalog, activity: DemoActivit
 export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   const nowMs = options.nowMs ?? Date.now();
   setMockLaunchOfferPublished(true);
+  // 비회원 링크 화면이 지난 날짜로 열리지 않도록 응답 기간을 오늘 기준으로 맞춘다.
+  const follow = getMockVisitFollowState();
+  setMockVisitFollowState({
+    customerLink: {
+      ...follow.customerLink,
+      candidateWindow: { startDate: kstDate(nowMs, 1), endDate: kstDate(nowMs, 7) },
+      linkExpiresAt: kstAt(nowMs, 7, 18),
+    },
+  });
   const stored = options.storedRole === undefined ? readStoredRole() : options.storedRole;
   const persona = personaOf(stored);
   const me = DEMO_STAFF.find((item) => item.role === persona) ?? DEMO_STAFF[0];
@@ -302,9 +310,9 @@ export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   billingState.nextInvoiceId = 810;
   billingState.subscription = buildSubscription({
     status: "ACTIVE",
-    plan: "TEAM",
+    plan: memberCount <= 1 ? "PERSONAL" : memberCount <= 3 ? "PRO" : "BUSINESS",
     memberCount,
-    priceVersion: "2026-11",
+    priceVersion: "2026-12",
     trialEndsAt: null,
     currentPeriodEnd: periodEnd,
     nextChargeAt: periodEnd,
