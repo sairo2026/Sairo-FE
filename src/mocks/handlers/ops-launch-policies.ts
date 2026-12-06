@@ -15,6 +15,10 @@ type MockPolicy = {
   joinedThrough: string;
   freeCalendarMonths: number;
   evidenceReference: string;
+  publicTitle: string | null;
+  publicDescription: string | null;
+  internalDescription: string | null;
+  capacity: number | null;
   proposedAt: string;
   approvedAt: string | null;
   proposedByOperatorId: number | null;
@@ -30,6 +34,10 @@ const SEED: MockPolicy = {
   joinedThrough: "2027-03-13",
   freeCalendarMonths: 3,
   evidenceReference: "seed-policy-1",
+  publicTitle: null,
+  publicDescription: null,
+  internalDescription: null,
+  capacity: null,
   proposedAt: "2026-12-01T00:00:00Z",
   approvedAt: "2026-12-01T00:00:00Z",
   proposedByOperatorId: null,
@@ -46,12 +54,41 @@ type Terms = Pick<
   | "joinedThrough"
   | "freeCalendarMonths"
   | "evidenceReference"
+  | "publicTitle"
+  | "publicDescription"
+  | "internalDescription"
+  | "capacity"
 >;
+
+/** 서버와 같이 앞뒤 공백을 지우고 빈 값은 비어 있는 것으로 저장한다. 문자 수 상한을 넘으면 거절한다. */
+function readText(value: unknown, max: number): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const stripped = value.trim();
+  if (stripped === "") return null;
+  return stripped.length > max ? undefined : stripped;
+}
 
 function readTerms(body: unknown): Terms | null {
   if (typeof body !== "object" || body === null) return null;
   const value = body as Record<string, unknown>;
   const months = value.freeCalendarMonths;
+  const publicTitle = readText(value.publicTitle, 80);
+  const publicDescription = readText(value.publicDescription, 500);
+  const internalDescription = readText(value.internalDescription, 1000);
+  const capacity = value.capacity ?? null;
+  if (
+    publicTitle === undefined ||
+    publicDescription === undefined ||
+    internalDescription === undefined ||
+    (capacity !== null &&
+      (typeof capacity !== "number" ||
+        !Number.isInteger(capacity) ||
+        capacity < 1 ||
+        capacity > 100000))
+  ) {
+    return null;
+  }
   if (
     typeof value.action !== "string" ||
     !ACTIONS.includes(value.action) ||
@@ -76,6 +113,10 @@ function readTerms(body: unknown): Terms | null {
     joinedThrough: value.joinedThrough,
     freeCalendarMonths: months,
     evidenceReference: value.evidenceReference,
+    publicTitle,
+    publicDescription,
+    internalDescription,
+    capacity,
   };
 }
 
@@ -86,7 +127,11 @@ function sameTerms(a: Terms, b: Terms): boolean {
     a.joinedFrom === b.joinedFrom &&
     a.joinedThrough === b.joinedThrough &&
     a.freeCalendarMonths === b.freeCalendarMonths &&
-    a.evidenceReference === b.evidenceReference
+    a.evidenceReference === b.evidenceReference &&
+    a.publicTitle === b.publicTitle &&
+    a.publicDescription === b.publicDescription &&
+    a.internalDescription === b.internalDescription &&
+    a.capacity === b.capacity
   );
 }
 
@@ -110,6 +155,24 @@ export const opsLaunchPolicyHandlers: RequestHandler[] = [
     return HttpResponse.json(
       listFor(actor?.operatorId ?? 0, actor?.roles.includes("BILLING") ?? false),
     );
+  }),
+
+  http.get(`${ROOT}/:id/issuance`, ({ params }) => {
+    const rejected = requireMockOps(["OPS", "BILLING"]);
+    if (rejected) return rejected;
+    const policy = revisions.find((row) => row.id === Number(params.id));
+    if (!policy) return mockErrors.notFound();
+    if (policy.status !== "APPROVED") {
+      return errorResponse(409, "INVALID_TRANSITION", "승인된 개정만 조회할 수 있습니다.");
+    }
+    return HttpResponse.json({
+      policyId: policy.id,
+      capacity: policy.capacity,
+      remainingCapacity: policy.capacity === null ? null : policy.capacity,
+      recorded: 0,
+      activated: 0,
+      trialsIssued: 0,
+    });
   }),
 
   http.post(ROOT, async ({ request }) => {

@@ -12,25 +12,39 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
+import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsScreen } from "../components/common/ops-screen";
 import { describeOpsError } from "../model/ops-errors";
 import { useHasOpsRole, useOpsSession } from "../model/ops-session";
 import {
+  CAPACITY_MAX,
+  CAPACITY_MIN,
   EMPTY_POLICY_DRAFT,
   FREE_MONTHS_MAX,
   FREE_MONTHS_MIN,
+  INTERNAL_DESCRIPTION_MAX,
   POLICY_ACTIONS,
   POLICY_ACTION_NAMES,
+  PUBLIC_DESCRIPTION_MAX,
+  PUBLIC_TITLE_MAX,
+  copyFieldsFromPolicy,
   requestFromPolicy,
   toPolicyRequest,
+  useLaunchPromotionIssuance,
   useLaunchPromotionPolicies,
   useLaunchPromotionPolicyActions,
 } from "./launch-promotion-policy-api";
 import type { PolicyAction, PolicyDraft, PolicyView } from "./launch-promotion-policy-api";
 
 const ROLES = ["OPS", "BILLING"] as const;
+
+/** 승인하는 사람이 줄바꿈까지 그대로 확인하도록 줄을 살리고 긴 글이 칸을 넘지 않게 한다. */
+function multiline(text: string | null | undefined) {
+  if (text === null || text === undefined) return "없음";
+  return <span className="whitespace-pre-line break-words">{text}</span>;
+}
 
 function terms(view: PolicyView) {
   return [
@@ -40,6 +54,18 @@ function terms(view: PolicyView) {
     { label: "가입 대상 마감일", value: view.joinedThrough },
     { label: "무료 이용 기간", value: `가입일 기준 ${view.freeCalendarMonths}개월` },
     { label: "내부 근거 코드", value: view.evidenceReference },
+    { label: "고객 공개 제목", value: view.publicTitle ?? "없음" },
+    { label: "고객 공개 설명", value: multiline(view.publicDescription), wide: true },
+    {
+      label: "내부 설명 (고객에게 보이지 않음)",
+      value: multiline(view.internalDescription),
+      wide: true,
+    },
+    {
+      label: "일반 혜택 정원",
+      value:
+        view.capacity === null || view.capacity === undefined ? "상한 없음" : `${view.capacity}곳`,
+    },
   ];
 }
 
@@ -61,10 +87,11 @@ const ACTION_HINT: Record<PolicyAction, string> = {
 };
 
 const APPROVAL_INVALIDATED_COPY =
-  "승인하려는 내용이 저장된 제안과 일치하지 않거나 이미 처리된 제안이라 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
+  "승인하려는 내용이 저장된 제안과 일치하지 않거나, 이미 처리된 제안이거나, 제안한 운영자의 운영담당 권한이 더 이상 유효하지 않아 승인할 수 없습니다. 목록을 새로 확인해 주세요. 계속 승인되지 않으면 운영담당이 같은 내용으로 다시 제안해야 합니다.";
 
 function PolicyForm({ current }: { current: PolicyView | null }) {
   const actions = useLaunchPromotionPolicyActions();
+  const issuance = useLaunchPromotionIssuance(current?.id);
   const [draft, setDraft] = useState<PolicyDraft>(EMPTY_POLICY_DRAFT);
   const [fieldError, setFieldError] = useState<string>();
   const [done, setDone] = useState<string | null>(null);
@@ -83,6 +110,7 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
         joinedFrom: current.joinedFrom,
         joinedThrough: current.joinedThrough,
         freeCalendarMonths: String(current.freeCalendarMonths),
+        ...copyFieldsFromPolicy(current),
       });
       return;
     }
@@ -174,6 +202,50 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
           value={draft.evidenceReference}
           onValueChange={(value) => change({ evidenceReference: value })}
         />
+        <TextField
+          label="고객 공개 제목"
+          size="form"
+          hint={`고객에게 공개되는 제목입니다. 비워 두면 공개하지 않습니다. 승인된 뒤에는 바꿀 수 없습니다. 최대 ${PUBLIC_TITLE_MAX}자.`}
+          maxLength={PUBLIC_TITLE_MAX}
+          value={draft.publicTitle}
+          onValueChange={(value) => change({ publicTitle: value })}
+        />
+        <TextAreaField
+          label="고객 공개 설명"
+          rows={3}
+          hint={`고객에게 공개되는 설명입니다. 비워 두면 공개하지 않습니다. 최대 ${PUBLIC_DESCRIPTION_MAX}자.`}
+          maxLength={PUBLIC_DESCRIPTION_MAX}
+          value={draft.publicDescription}
+          onValueChange={(value) => change({ publicDescription: value })}
+        />
+        <TextAreaField
+          label="내부 설명"
+          rows={3}
+          hint={`운영자만 봅니다. 고객 응답에는 나가지 않습니다. 최대 ${INTERNAL_DESCRIPTION_MAX}자.`}
+          maxLength={INTERNAL_DESCRIPTION_MAX}
+          value={draft.internalDescription}
+          onValueChange={(value) => change({ internalDescription: value })}
+        />
+        <TextField
+          label="일반 혜택 정원"
+          kind="number"
+          size="form"
+          hint={`이 개정 하나를 근거로 일반 혜택에 기록할 수 있는 사무소 수의 상한입니다(${CAPACITY_MIN}~${CAPACITY_MAX}). 개정마다 따로 세고, 비우면 상한이 없습니다. 이미 기록된 사무소의 혜택은 줄이지 않습니다.`}
+          value={draft.capacity}
+          onValueChange={(value) => change({ capacity: value })}
+        />
+        {draft.capacity.trim() !== "" &&
+        (draft.action === "RESUME" || draft.action === "EXTEND") ? (
+          <p role="note" className="text-caption text-ink-2">
+            정원은 개정마다 새로 셉니다. 이전 개정에서 이미 받은 사무소는 이 개정의 정원에 포함되지
+            않습니다.
+            {issuance.data && current && current.action !== "PAUSE" && current.action !== "END"
+              ? ` 지금 적용 중인 ${current.id}번 개정(${POLICY_ACTION_NAMES[current.action]})에는 ${issuance.data.recorded}곳이 기록되어 있습니다.`
+              : ""}{" "}
+            지금 정원을 그대로 두면 이 개정에서 그만큼 더 받을 수 있게 되니, 필요하면 이미 받은
+            사무소 수를 고려해 바꿔 주세요.
+          </p>
+        ) : null}
         <p className="text-caption text-ink-2">
           날짜와 시각은 서울 시간입니다. {ACTION_HINT[draft.action]} 조건에 맞지 않는 제안도 등록은
           되지만 승인할 수 없고 철회할 수 없습니다.
@@ -191,6 +263,61 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
         </div>
       </form>
     </Card>
+  );
+}
+
+/** 승인된 개정 하나 기준으로 일반 혜택에 기록된 사무소 수. 조회에 실패해도 정책 화면은 그대로 쓴다. */
+function IssuanceSummary({ policy }: { policy: PolicyView }) {
+  const issuance = useLaunchPromotionIssuance(policy.id);
+  // 서버는 시작 예약·재개·연장 개정에서만 일반 혜택을 기록하므로 중지·종료 상태에서는 남은 정원이 의미가 없다.
+  const closed = policy.action === "PAUSE" || policy.action === "END";
+  if (issuance.isPending) {
+    return <p className="text-caption text-ink-2">발급 현황을 불러오는 중입니다.</p>;
+  }
+  if (issuance.isError) {
+    return (
+      <p role="alert" className="text-caption text-danger">
+        {describeOpsError(issuance.error, "발급 현황을 불러오지 못했습니다.")}
+      </p>
+    );
+  }
+  const value = issuance.data;
+  return (
+    <section aria-label="발급 현황" className="flex flex-col gap-2">
+      <p className="text-caption font-semibold text-ink">발급 현황 (이 개정 기준, 일반 혜택만)</p>
+      {closed ? (
+        <p role="note" className="text-caption text-ink-2">
+          지금 적용 중인 개정이 {POLICY_ACTION_NAMES[policy.action]} 조치라서 이 개정으로는 새 일반
+          혜택이 기록되지 않습니다. 아래는 이 개정 기준의 기존 기록입니다.
+        </p>
+      ) : null}
+      <DetailList
+        layout="stacked"
+        items={[
+          {
+            label: "정원",
+            value:
+              value.capacity === null || value.capacity === undefined
+                ? "상한 없음"
+                : `${value.capacity}곳`,
+          },
+          ...(closed
+            ? []
+            : [
+                {
+                  label: "남은 정원",
+                  value:
+                    value.remainingCapacity === null || value.remainingCapacity === undefined
+                      ? "해당 없음"
+                      : `${value.remainingCapacity}곳`,
+                },
+              ]),
+          { label: "기록된 사무소", value: `${value.recorded}곳` },
+          { label: "활성화된 사무소", value: `${value.activated}곳` },
+          { label: "무료 이용권 발급", value: `${value.trialsIssued}곳` },
+        ]}
+      />
+    </section>
   );
 }
 
@@ -252,7 +379,12 @@ function PolicyBody() {
         }
         tone="panel"
       >
-        {current ? <DetailList layout="stacked" items={currentItems(current)} /> : null}
+        {current ? (
+          <div className="flex flex-col gap-4">
+            <DetailList layout="stacked" items={currentItems(current)} />
+            <IssuanceSummary policy={current} />
+          </div>
+        ) : null}
       </Card>
 
       {canPropose ? <PolicyForm current={current} /> : null}
@@ -303,6 +435,14 @@ function PolicyBody() {
             render: (row) => `${row.freeCalendarMonths}개월`,
           },
           { key: "evidenceReference", header: "근거 코드", render: (row) => row.evidenceReference },
+          {
+            key: "capacity",
+            header: "정원",
+            render: (row) =>
+              row.capacity === null || row.capacity === undefined
+                ? "상한 없음"
+                : `${row.capacity}곳`,
+          },
           {
             key: "actions",
             header: "관리",
