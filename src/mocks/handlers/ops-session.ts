@@ -56,6 +56,7 @@ export function resetMockOpsSession(): void {
   state.operator = MOCK_OPERATOR;
   state.failedMfa = 0;
   state.stepUpUntil = null;
+  resetMockTrustedDevices();
 }
 
 /** 운영자 세션과 역할을 검사한다. 통과하면 null, 아니면 오류 응답을 돌려준다. */
@@ -111,6 +112,112 @@ function checkOtp(code: string | null): Response | null {
   return null;
 }
 
+export type MockTrustedDevice = {
+  id: string;
+  label: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+};
+
+type MockTrustedDeviceState = {
+  enabled: boolean;
+  devices: MockTrustedDevice[];
+  currentId: string | null;
+  refresh: "ok" | "rejected";
+};
+
+const trusted: MockTrustedDeviceState = {
+  enabled: true,
+  devices: [],
+  currentId: null,
+  refresh: "ok",
+};
+const MOCK_TRUSTED_DEVICE_MAX = 10;
+
+/** 신뢰 기기 기능의 켜짐 여부와 등록된 기기, 갱신 결과를 시험용으로 정한다. */
+export function setMockTrustedDevices(
+  options: Partial<Omit<MockTrustedDeviceState, "devices">> & { devices?: MockTrustedDevice[] },
+): void {
+  Object.assign(trusted, options);
+}
+
+export function resetMockTrustedDevices(): void {
+  Object.assign(trusted, { enabled: true, devices: [], currentId: null, refresh: "ok" });
+}
+
+function trustedList() {
+  return trusted.devices.map((device) => ({ ...device, current: device.id === trusted.currentId }));
+}
+
+function trustedGate(): Response | null {
+  const rejected = requireMockOps();
+  if (rejected) return rejected;
+  return trusted.enabled
+    ? null
+    : errorResponse(404, "RESOURCE_NOT_FOUND", "대상을 찾을 수 없습니다.");
+}
+
+const trustedDeviceHandlers: RequestHandler[] = [
+  http.get("/api/ops/auth/trusted-devices", () => {
+    const rejected = trustedGate();
+    return rejected ?? HttpResponse.json(trustedList());
+  }),
+  http.post("/api/ops/auth/trusted-devices", async ({ request }) => {
+    const rejected = trustedGate() ?? requireMockStepUp();
+    if (rejected) return rejected;
+    const body: unknown = await request.json().catch(() => null);
+    const label =
+      typeof body === "object" && body !== null && "label" in body && typeof body.label === "string"
+        ? body.label.trim()
+        : "";
+    if (label.length === 0 || label.length > 80) {
+      return mockErrors.validation([
+        { field: "label", message: "1자 이상 80자 이하로 입력해 주세요." },
+      ]);
+    }
+    if (trusted.currentId !== null || trusted.devices.length >= MOCK_TRUSTED_DEVICE_MAX) {
+      return errorResponse(409, "INVALID_TRANSITION", "지금 상태에서는 할 수 없는 처리입니다.");
+    }
+    const id = crypto.randomUUID();
+    trusted.devices.push({
+      id,
+      label,
+      createdAt: "2026-12-06T09:00:00+09:00",
+      lastActiveAt: "2026-12-06T09:00:00+09:00",
+      expiresAt: "2027-03-06T09:00:00+09:00",
+    });
+    trusted.currentId = id;
+    return HttpResponse.json(trustedList(), { status: 201 });
+  }),
+  http.delete("/api/ops/auth/trusted-devices/:id", ({ params }) => {
+    const rejected = trustedGate();
+    if (rejected) return rejected;
+    const id = String(params.id);
+    trusted.devices = trusted.devices.filter((device) => device.id !== id);
+    if (trusted.currentId === id) {
+      trusted.currentId = null;
+      state.operator = null;
+      state.stepUpUntil = null;
+    }
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.delete("/api/ops/auth/trusted-devices", () => {
+    const rejected = trustedGate();
+    if (rejected) return rejected;
+    trusted.devices = [];
+    trusted.currentId = null;
+    state.operator = null;
+    state.stepUpUntil = null;
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post("/api/ops/auth/refresh", () => {
+    if (!trusted.enabled || trusted.refresh === "rejected") return mockErrors.unauthenticated();
+    state.operator = state.operator ?? MOCK_OPERATOR;
+    return new HttpResponse(null, { status: 204 });
+  }),
+];
+
 export const opsSessionHandlers: RequestHandler[] = [
   http.get("/api/ops/me", () => {
     const rejected = requireMockOps();
@@ -145,4 +252,5 @@ export const opsSessionHandlers: RequestHandler[] = [
     state.stepUpUntil = null;
     return new HttpResponse(null, { status: 204 });
   }),
+  ...trustedDeviceHandlers,
 ];

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useSubscription } from "@/features/billing/hooks/billing-queries";
+import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
@@ -160,8 +160,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
   const isDeputy = role === "DEPUTY";
   const isOwner = role === "OWNER";
   const isEmptyOffice = useIsEmptyOffice(role !== null && !isDeputy && !isReadOnly);
-  const subscription = useSubscription(isOwner);
-  const needsCard = isOwner && subscription.data?.readiness.hasBillingKey === false;
+  const needsCard = useNeedsCardNotice(isOwner);
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const overdue = summary.openTasks.filter((task) => task.overdue);

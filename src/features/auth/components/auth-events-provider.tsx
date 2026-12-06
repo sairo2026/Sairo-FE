@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import {
+  setSessionRecoveryHandler,
   setStepUpHandler,
   subscribeApiAuthEvents,
   subscribeStepUpCompleted,
@@ -15,6 +16,7 @@ import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import { markSessionChangeAnnounced } from "@/shared/session/session-principal";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
+import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import { useSessionPrincipalSync } from "../hooks/use-session-principal-sync";
 import { AUTH_ROUTES } from "../model/routes";
@@ -138,6 +140,19 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     [finishStepUp, queryClient, router, updateSessionExpiry],
   );
   useSessionPrincipalSync(queryClient, resetForNewPrincipal);
+
+  // 운영 콘솔에서 만료된 세션은 이 브라우저가 신뢰 기기로 등록된 같은 운영자일 때만 서버의 갱신으로 되살린다.
+  // 이미 만료 안내가 떠 있으면 되살리지 않고 #701의 화면 보호를 그대로 따른다.
+  useEffect(() => {
+    setSessionRecoveryHandler(() => {
+      if (sessionExpiryRef.current || !isOpsPath(pathnameRef.current))
+        return Promise.resolve(false);
+      return recoverOperatorSession(
+        queryClient.getQueryData<OpsMeResponse>(operatorQueryKey)?.operatorId,
+      );
+    });
+    return () => setSessionRecoveryHandler(null);
+  }, [queryClient]);
 
   useEffect(() => {
     setStepUpHandler(() => {
