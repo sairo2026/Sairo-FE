@@ -160,7 +160,7 @@ describe("데이터 이전 업로드 화면", () => {
   it.each([
     [400, "ENCRYPTED_FILE_REJECTED", "암호가 걸린 파일은 올릴 수 없습니다"],
     [413, "FILE_TOO_LARGE", "파일 크기는 20MB를 넘을 수 없습니다."],
-    [400, "IMPORT_LIMIT_EXCEEDED", "시트당 1만 행, 100열을 넘는 파일은 올릴 수 없습니다"],
+    [400, "IMPORT_LIMIT_EXCEEDED", "시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요"],
     [400, "UNSUPPORTED_FILE_TYPE", "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다"],
   ])("서버가 %i %s로 거절하면 원인별 문구를 보여준다", async (status, code, text) => {
     server.use(http.post("/api/import-batches", () => errorResponse(status, code, "거절")));
