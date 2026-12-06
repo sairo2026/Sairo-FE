@@ -4,8 +4,9 @@ import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { FlatRateQuoteCard } from "./flat-rate-quote-card";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
+import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Card } from "@/shared/components/ui/card";
@@ -24,7 +25,13 @@ function rangeText(minMembers: number, maxMembers: number | null | undefined) {
 
 function PlansView({ data }: { data: BillingPlanListResponse }) {
   const [input, setInput] = useState(String(data.memberCount));
-  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string>();
+  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string | undefined>(() =>
+    typeof window === "undefined" ? undefined : readAcceptedQuoteId(),
+  );
+  const rememberAcceptedQuote = useCallback((quoteId: string) => {
+    writeAcceptedQuoteId(quoteId);
+    setAcceptedQuoteId(quoteId);
+  }, []);
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
@@ -39,7 +46,7 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
       <UserSeatCapacity />
-      <FlatRateQuoteCard onAccepted={setAcceptedQuoteId} />
+      <FlatRateQuoteCard onAccepted={rememberAcceptedQuote} />
       <FlatRateContractCard quoteId={acceptedQuoteId} />
       <SeatPlanPreview />
       <div className="flex flex-col gap-1">

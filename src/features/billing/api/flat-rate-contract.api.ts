@@ -65,6 +65,30 @@ export type FlatRateContract = z.infer<typeof ContractSchema>;
 
 export const flatRateContractKey = ["billing", "flat-rate-contract"] as const;
 
+/**
+ * 수락한 견적 번호를 이 탭에 잠시 기억한다. 일반 사무소의 첫 유료 후보는 이 번호가 있어야 확정할 내용을 읽을 수 있어
+ * 새로고침해도 카드가 사라지지 않게 하려는 용도이며, 비밀값이 아니고 서버가 소유자와 사무소를 다시 검증한다.
+ */
+const ACCEPTED_QUOTE_KEY = "sairo:accepted-flat-rate-quote";
+const QUOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readAcceptedQuoteId(): string | undefined {
+  try {
+    const value = window.sessionStorage.getItem(ACCEPTED_QUOTE_KEY);
+    return value !== null && QUOTE_ID.test(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeAcceptedQuoteId(quoteId: string): void {
+  try {
+    if (QUOTE_ID.test(quoteId)) window.sessionStorage.setItem(ACCEPTED_QUOTE_KEY, quoteId);
+  } catch {
+    // 저장소를 쓸 수 없으면 새로고침 뒤에 견적을 다시 수락해야 할 뿐 확정 흐름은 그대로 동작한다.
+  }
+}
+
 /** 일반 사무소의 첫 유료 후보는 수락한 견적 번호가 있어야 확정할 내용을 돌려주므로, 견적을 수락한 뒤에는 번호를 함께 보낸다. */
 export function readFlatRateContract(quoteId?: string) {
   const query = quoteId ? `?quoteId=${encodeURIComponent(quoteId)}` : "";

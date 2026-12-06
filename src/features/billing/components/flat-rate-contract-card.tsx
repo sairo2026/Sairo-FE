@@ -27,6 +27,7 @@ const STALE_OFFER_CODES = [
   "INVALID_TRANSITION",
   "OFFICE_SEAT_LIMIT_EXCEEDED",
   "RESOURCE_NOT_FOUND",
+  "FEATURE_NOT_OPEN",
 ];
 
 const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
@@ -91,6 +92,8 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   });
   const keys = useIdempotencyKeyHolder();
   const [agreed, setAgreed] = useState(false);
+  // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
+  const [stale, setStale] = useState(false);
   const confirm = useMutation({
     mutationFn: (offer: FlatRateContractOffer) =>
       confirmFlatRateContract(
@@ -99,6 +102,7 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
       ),
     onSuccess: (contract) => {
       keys.discard();
+      setStale(false);
       const next: FlatRateContractStatus = {
         enabled: status.data?.enabled ?? true,
         contract,
@@ -111,6 +115,7 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
       // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
       if (error instanceof ApiError && STALE_OFFER_CODES.includes(error.code ?? "")) {
         setAgreed(false);
+        setStale(true);
         void client.invalidateQueries({ queryKey: flatRateContractKey });
       }
     },
@@ -119,7 +124,17 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   const data = status.data;
   if (!data) return null;
   const { contract, offer } = data;
-  if (!contract && !(data.enabled && offer)) return null;
+  if (!contract && !(data.enabled && offer)) {
+    if (!stale) return null;
+    return (
+      <Card title="유료 정액 계약 확정" tone="panel">
+        <FormAlert variant="notice">
+          화면에 보인 내용이 최신 내용과 달라 확정하지 못했고, 지금은 확정할 수 있는 내용이
+          없습니다. 견적과 사용자 수, 약관을 확인한 뒤 요금 안내에서 다시 진행해 주세요.
+        </FormAlert>
+      </Card>
+    );
+  }
 
   if (contract) {
     const note = statusNote(contract);

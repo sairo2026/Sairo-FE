@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 
 const PATH = "/api/subscriptions/flat-rate-contract";
@@ -58,6 +59,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  window.sessionStorage.clear();
 });
 afterAll(() => stop());
 
@@ -209,4 +211,39 @@ describe("유료 정액 계약 확정 카드", () => {
       expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
     },
   );
+  it("거절 뒤 다시 읽었더니 확정할 내용이 없어져도 카드가 말없이 사라지지 않고 이유를 남긴다", async () => {
+    let posted = false;
+    server.use(
+      http.get(PATH, () =>
+        HttpResponse.json({
+          enabled: true,
+          contract: null,
+          offer: posted ? null : offer,
+          chargeEnabled: false,
+        }),
+      ),
+      http.post(PATH, () => {
+        posted = true;
+        return HttpResponse.json({ code: "OFFICE_SEAT_LIMIT_EXCEEDED" }, { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(await screen.findByText(/지금은 확정할 수 있는 내용이 없습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+  });
+});
+
+describe("수락한 견적 번호 기억", () => {
+  it("형식이 맞는 번호만 기억하고 읽는다", () => {
+    expect(readAcceptedQuoteId()).toBeUndefined();
+    writeAcceptedQuoteId("not-a-uuid");
+    expect(readAcceptedQuoteId()).toBeUndefined();
+    writeAcceptedQuoteId(offer.quoteId);
+    expect(readAcceptedQuoteId()).toBe(offer.quoteId);
+    window.sessionStorage.setItem("sairo:accepted-flat-rate-quote", "<script>");
+    expect(readAcceptedQuoteId()).toBeUndefined();
+  });
 });
