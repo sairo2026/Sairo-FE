@@ -28,10 +28,14 @@ export function readLaunchPromotionTarget(id: number) {
   return apiFetch(`${root}/${id}`, { schema: targetResponse, cache: "no-store" });
 }
 
-export function submitLaunchPromotionTarget(body: TargetIdentity, id?: number) {
-  return apiFetch(id ? `${root}/${id}/approve` : root, {
-    method: "POST",
-    body,
-    schema: targetResponse,
-  });
+export type TargetSubmission = "propose" | "approve" | "reconfirm";
+
+/** 제안, 별도 승인, 제안자 재확인은 같은 신원 정보를 보내고 경로만 다르다. */
+export function submitLaunchPromotionTarget(
+  body: TargetIdentity,
+  submission: TargetSubmission,
+  id?: number,
+) {
+  const path = submission === "propose" || id === undefined ? root : `${root}/${id}/${submission}`;
+  return apiFetch(path, { method: "POST", body, schema: targetResponse });
 }
