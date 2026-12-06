@@ -25,6 +25,8 @@ export type TextFieldProps = Omit<
   actionLabel?: string;
   onAction?: () => void;
   isActionDisabled?: boolean;
+  /** secondary는 연한 브랜드 바탕·브랜드 테두리의 보조 버튼이다. 검색처럼 입력을 돕는 동작에 쓴다. */
+  actionVariant?: "primary" | "secondary";
   /** 인증 대기 시간 등 오른쪽에 표시할 남은 시간. */
   timerText?: string;
   /** 인증 상태 문구. */
@@ -65,6 +67,7 @@ export function TextField({
   actionLabel,
   onAction,
   isActionDisabled,
+  actionVariant = "primary",
   timerText,
   statusText,
   required,
@@ -145,7 +148,12 @@ export function TextField({
             type="button"
             onClick={onAction}
             disabled={isActionDisabled}
-            className="min-h-8 min-w-14 shrink-0 rounded-control bg-primary px-3 text-caption font-semibold text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className={cn(
+              "min-h-8 min-w-14 shrink-0 rounded-control px-3 text-caption font-semibold disabled:cursor-not-allowed disabled:opacity-50",
+              actionVariant === "secondary"
+                ? "border border-primary bg-primary-soft text-primary hover:bg-primary-line"
+                : "bg-primary text-white hover:bg-primary-hover",
+            )}
           >
             {actionLabel}
           </button>

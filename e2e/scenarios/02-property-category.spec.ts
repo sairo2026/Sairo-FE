@@ -45,7 +45,9 @@ test("시나리오 2 매물을 활성 등록하고 커스텀 카테고리와 입
     await page.getByRole("link", { name: "매물 등록" }).click();
     const category = page.getByLabel(/^건물 카테고리/);
     await expect(category.locator("option", { hasText: "창고형 상가" })).toHaveCount(1);
-    await expect(page.getByText("카테고리를 선택하면 전용 입력 항목이 나타납니다.")).toBeVisible();
+    await expect(
+      page.getByText("기본 정보에서 건물 카테고리를 고르면 입력 항목이 나타납니다."),
+    ).toBeVisible();
     await category.selectOption({ label: "창고형 상가" });
     await expect(page.getByLabel(/^층고/)).toBeVisible();
   });

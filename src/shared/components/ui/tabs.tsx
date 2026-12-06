@@ -12,10 +12,18 @@ export type TabsProps = {
   items: TabItem[];
   activeKey: string;
   onActiveKeyChange: (key: string) => void;
+  /** card는 카드 위 끝에 붙는 탭 줄이다. 탭 위 20px·아래 14px 여백을 두고 고르지 않은 탭은 보조 글자색으로 둔다. */
+  variant?: "default" | "card";
 };
 
 /** 좌우 방향키·Home·End로 이동하는 탭. 선택된 탭은 밑줄과 기본 색으로 표시한다. */
-export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) {
+export function Tabs({
+  label,
+  items,
+  activeKey,
+  onActiveKeyChange,
+  variant = "default",
+}: TabsProps) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const enabled = items.filter((item) => !item.isDisabled);
 
@@ -56,10 +64,16 @@ export function Tabs({ label, items, activeKey, onActiveKeyChange }: TabsProps) 
               onClick={() => onActiveKeyChange(item.key)}
               onKeyDown={(event) => handleKeyDown(event, item.key)}
               className={cn(
-                "min-w-0 break-keep border-b-2 pb-3 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
+                "min-w-0 break-keep border-b-2 text-center text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:text-ink-3",
+                variant === "card" ? "pb-3.5 pt-5" : "pb-3",
                 isActive
                   ? "border-primary text-primary"
-                  : "border-transparent text-ink transition-colors hover:border-primary-line hover:bg-primary-soft hover:text-primary active:bg-primary-line",
+                  : cn(
+                      "border-transparent transition-colors",
+                      variant === "card" ? "text-ink-2" : "text-ink",
+                    ),
+                !isActive &&
+                  "hover:border-primary-line hover:bg-primary-soft hover:text-primary active:bg-primary-line",
               )}
             >
               {item.label}

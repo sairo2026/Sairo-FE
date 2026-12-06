@@ -46,10 +46,10 @@ describe("매물 등록", () => {
     const responsibility = screen.getByText(
       "매물과 소유자, 점유자 정보는 사무소가 업무를 위해 입력하며 개인정보의 처리 책임은 사무소에 있습니다.",
     );
-    const summary = screen.getByText("개인정보 입력 안내 자세히 보기");
+    const summary = screen.getByText("자세히 보기");
     const details = summary.closest("details");
     expect(details?.open).toBe(false);
-    expect(responsibility.nextElementSibling).toBe(details);
+    expect(responsibility.closest("summary")).toBe(summary.closest("summary"));
     await user.click(summary);
     expect(details?.open).toBe(true);
     const prohibition = screen.getByText(
@@ -70,7 +70,7 @@ describe("매물 등록", () => {
     expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")).toBe(notice);
     expect(screen.queryByText("사진 업로드 안내 자세히 보기")).toBeNull();
 
-    screen.getByText("개인정보 입력 안내 자세히 보기").focus();
+    screen.getByText("자세히 보기").closest("summary")?.focus();
     for (let step = 0; step < 40 && document.activeElement !== input; step += 1) {
       await user.tab();
     }
@@ -80,7 +80,9 @@ describe("매물 등록", () => {
   it("카테고리를 고르기 전에는 전용 입력 안내만 보여주고, 고르면 항목이 나타난다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
-    expect(screen.getByText("카테고리를 선택하면 전용 입력 항목이 나타납니다.")).not.toBeNull();
+    expect(
+      screen.getByText("기본 정보에서 건물 카테고리를 고르면 입력 항목이 나타납니다."),
+    ).not.toBeNull();
     await screen.findByRole("option", { name: "아파트" });
     await user.selectOptions(screen.getByLabelText(/카테고리/), "6");
     expect(await screen.findByLabelText("동·호")).not.toBeNull();
@@ -425,26 +427,26 @@ describe("매물 등록 요청 멱등 키", () => {
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       const monthly = screen.getByRole("button", { name: "월세" });
       expect(monthly.getAttribute("aria-pressed")).toBe("true");
-      expect(screen.getByLabelText("가격 (보증금, 원)")).not.toBeNull();
-      expect(screen.getByLabelText("가격 (월세, 원)")).not.toBeNull();
+      expect(screen.getByLabelText("보증금")).not.toBeNull();
+      expect(screen.getByLabelText("월세")).not.toBeNull();
     });
 
     it("전세나 매매를 고르면 금액 입력이 하나로 바뀐다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await user.click(screen.getByRole("button", { name: "전세" }));
-      expect(screen.getByLabelText("가격 (전세 보증금, 원)")).not.toBeNull();
-      expect(screen.queryByLabelText("가격 (월세, 원)")).toBeNull();
+      expect(screen.getByLabelText("전세 보증금")).not.toBeNull();
+      expect(screen.queryByLabelText("월세")).toBeNull();
       await user.click(screen.getByRole("button", { name: "매매" }));
-      expect(screen.getByLabelText("가격 (매매가, 원)")).not.toBeNull();
+      expect(screen.getByLabelText("매매가")).not.toBeNull();
     });
 
     it("가격을 입력하면 임시저장과 함께 거래 제안을 만든다", async () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await fillBasics(user);
-      await user.type(screen.getByLabelText("가격 (보증금, 원)"), "20000000");
-      await user.type(screen.getByLabelText("가격 (월세, 원)"), "900000");
+      await user.type(screen.getByLabelText("보증금"), "20000000");
+      await user.type(screen.getByLabelText("월세"), "900000");
       await user.click(screen.getByRole("button", { name: "임시저장" }));
       await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
       const created = getMockPropertyState().properties[0];
@@ -470,7 +472,7 @@ describe("매물 등록 요청 멱등 키", () => {
       const user = userEvent.setup();
       renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
       await fillBasics(user);
-      await user.type(screen.getByLabelText("가격 (보증금, 원)"), "20000000");
+      await user.type(screen.getByLabelText("보증금"), "20000000");
       await user.click(screen.getByRole("button", { name: "임시저장" }));
       expect(
         await screen.findByText(
@@ -519,7 +521,7 @@ describe("매물 등록 요청 멱등 키", () => {
       expect((screen.getByRole("button", { name: "전세" }) as HTMLButtonElement).disabled).toBe(
         true,
       );
-      expect((screen.getByLabelText("가격 (보증금, 원)") as HTMLInputElement).value).toBe(
+      expect((screen.getByLabelText("보증금") as HTMLInputElement).value).toBe(
         "20000000",
       );
       expect(screen.getByText("현재 연결된 고객: 김소유")).not.toBeNull();
@@ -529,7 +531,7 @@ describe("매물 등록 요청 멱등 키", () => {
       const user = userEvent.setup();
       renderOffice(<PropertyEditScreen propertyId={502} />, { role: "OWNER" });
       await user.click(await screen.findByRole("button", { name: "매매" }));
-      await user.type(screen.getByLabelText("가격 (매매가, 원)"), "250000000");
+      await user.type(screen.getByLabelText("매매가"), "250000000");
       await user.click(screen.getByRole("button", { name: "저장" }));
       await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/502"));
       const saved = getMockPropertyState().properties.find((item) => item.propertyId === 502);
