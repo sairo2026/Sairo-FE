@@ -1,0 +1,202 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiError } from "@/shared/api/client";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
+import { Button } from "@/shared/components/ui/button";
+import { Card } from "@/shared/components/ui/card";
+import { Checkbox } from "@/shared/components/ui/select-field";
+import { SecondaryLink } from "@/shared/components/ui/secondary-link";
+import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import {
+  consentFlatRatePaidConversion,
+  flatRatePaidConversionKey,
+  isConsentable,
+  readFlatRatePaidConversion,
+  type FlatRatePaidConversion,
+} from "../api/flat-rate-paid-conversion.api";
+import { billingKeys } from "../hooks/billing-queries";
+import { PLAN_LABEL } from "../model/labels";
+import { describeBillingError } from "../model/messages";
+
+/** 서버가 보여 준 내용이 최신과 달라졌을 수 있는 거절이다. 다시 읽고 처음부터 다시 확인하게 한다. */
+const STALE_CODES = [
+  "CONSENT_TERMS_MISMATCH",
+  "INVALID_REQUEST",
+  "INVALID_TRANSITION",
+  "PAYMENT_METHOD_REQUIRED",
+  "OFFICE_SEAT_LIMIT_EXCEEDED",
+  "RESOURCE_NOT_FOUND",
+  "FEATURE_NOT_OPEN",
+];
+
+function failureCopy(error: unknown): string {
+  const code = error instanceof ApiError ? error.code : undefined;
+  if (code === "PAYMENT_METHOD_REQUIRED") {
+    return "사용할 수 있는 카드가 확인되지 않아 동의를 기록하지 못했습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
+  }
+  if (code === "OFFICE_SEAT_LIMIT_EXCEEDED") {
+    return "현재 이용 인원이 이 요금제의 정원을 넘어 동의를 기록하지 못했습니다. 인원을 정리하거나 요금제를 다시 확인해 주세요.";
+  }
+  if (code !== undefined && STALE_CODES.includes(code)) {
+    return "화면에 보인 내용이 최신 내용과 달라 동의를 기록하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요.";
+  }
+  return describeBillingError(error, "동의를 기록하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.");
+}
+
+function terms(value: FlatRatePaidConversion) {
+  const planName =
+    value.planName ?? (value.planCode ? (PLAN_LABEL[value.planCode] ?? value.planCode) : null);
+  return [
+    ...(planName ? [{ label: "요금제", value: planName }] : []),
+    { label: "업무 이용 정원", value: `최대 ${value.memberLimit}명` },
+    {
+      label: "월 이용료",
+      value: `${formatKrw(value.monthlyAmountWon)} (${value.vatIncluded ? "부가세 포함" : "부가세 별도 표시 없음"})`,
+      emphasis: true,
+    },
+    { label: "부가세", value: formatKrw(value.vatAmountWon) },
+    ...(value.termsVersion ? [{ label: "약관 버전", value: value.termsVersion }] : []),
+  ];
+}
+
+const NO_AUTO_CHARGE =
+  "무료 이용이 끝나도 자동으로 결제되지 않습니다. 유료 이용은 대표가 직접 선택해야 시작되고, 무료 종료 뒤 30일 안에 선택하지 않으면 구독이 종료됩니다.";
+
+/**
+ * 무료 이용 이후 유료로 이어가기. 대표만 읽을 수 있고, 서버가 열지 않았거나 해당하지 않으면 아무것도 보이지 않는다.
+ * 동의는 청구가 아니다. 첫 결제는 동의한 뒤 구독 현황의 "지금 결제"를 대표가 직접 눌러야 시작되고, 결제가 성공하기 전에는 유료 이용이 열리지 않는다.
+ */
+export function FlatRatePaidConversionCard() {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: flatRatePaidConversionKey,
+    queryFn: readFlatRatePaidConversion,
+    retry: false,
+  });
+  const keys = useIdempotencyKeyHolder();
+  const [agreed, setAgreed] = useState(false);
+  const consent = useMutation({
+    mutationFn: (value: Parameters<typeof consentFlatRatePaidConversion>[0]) =>
+      consentFlatRatePaidConversion(value, keys.keyFor({ hash: value.statementHash })),
+    onSuccess: async (next) => {
+      keys.discard();
+      client.setQueryData(flatRatePaidConversionKey, next);
+      // 구독 현황의 "지금 결제"가 방금 기록한 동의를 보고 열리도록 다시 읽는다.
+      await client.invalidateQueries({ queryKey: billingKeys.subscription });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && STALE_CODES.includes(error.code ?? "")) {
+        setAgreed(false);
+        void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
+      }
+    },
+  });
+
+  const data = query.data;
+  if (!data?.enabled || data.state === "NOT_AVAILABLE" || data.state === "PAID") return null;
+
+  if (data.state === "FREE_PERIOD") {
+    return (
+      <Card title="유료로 이어가기" tone="panel">
+        <div className="flex flex-col gap-3">
+          <DetailList layout="stacked" items={terms(data)} />
+          <p className="text-caption text-ink-2">
+            {data.chargeNotBefore
+              ? `무료 이용이 끝난 뒤인 ${formatSeoulDateTime(data.chargeNotBefore)} 이후에 선택할 수 있습니다. `
+              : "무료 이용이 끝난 뒤에 선택할 수 있습니다. "}
+            {NO_AUTO_CHARGE}
+          </p>
+        </div>
+      </Card>
+    );
+  }
+
+  if (data.state === "CARD_REQUIRED") {
+    return (
+      <Card title="유료로 이어가기" tone="panel">
+        <div className="flex flex-col gap-3">
+          <DetailList layout="stacked" items={terms(data)} />
+          <p role="status" className="text-caption text-ink-2">
+            유료로 이어가려면 사용할 수 있는 결제수단이 필요합니다. 카드를 등록해도 결제되지 않고,
+            아래 단계에서 직접 동의하고 결제를 승인해야 유료 이용이 시작됩니다.
+          </p>
+          <div>
+            <SecondaryLink href="/billing/card" size="sm">
+              카드 등록
+            </SecondaryLink>
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
+  if (data.state === "CONSENTED") {
+    return (
+      <Card title="유료로 이어가기" tone="panel">
+        <div className="flex flex-col gap-4">
+          <DetailList
+            layout="stacked"
+            items={[
+              ...terms(data),
+              ...(data.consentedAt
+                ? [{ label: "동의 시각", value: formatSeoulDateTime(data.consentedAt) }]
+                : []),
+            ]}
+          />
+          {data.statement ? (
+            <section aria-label="동의한 문구" className="flex flex-col gap-1">
+              <p className="text-caption font-semibold text-ink">동의한 문구</p>
+              <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
+            </section>
+          ) : null}
+          <p role="status" className="text-caption text-ink-2">
+            {data.firstPaymentAvailable
+              ? "동의를 기록했습니다. 결제는 아직 시작되지 않았습니다. 위 구독 현황의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다."
+              : "동의를 기록했습니다. 결제는 시작되지 않았습니다."}
+          </p>
+        </div>
+      </Card>
+    );
+  }
+
+  // READY_FOR_CONSENT
+  if (!isConsentable(data)) return null;
+  const failure = consent.error ? failureCopy(consent.error) : null;
+  return (
+    <Card
+      title="유료로 이어가기"
+      description="아래 내용을 확인하고 동의를 기록합니다. 동의는 청구가 아니며, 첫 결제는 이어서 직접 승인해야 시작됩니다."
+      tone="panel"
+    >
+      <div className="flex flex-col gap-4">
+        <DetailList layout="stacked" items={terms(data)} />
+        <section aria-label="동의할 문구" className="flex flex-col gap-1">
+          <p className="text-caption font-semibold text-ink">동의할 문구</p>
+          <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
+        </section>
+        {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
+        <Checkbox
+          label="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
+          markerSize="small"
+          checked={agreed}
+          onCheckedChange={setAgreed}
+        />
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            size="form"
+            disabled={!agreed || consent.isPending}
+            isLoading={consent.isPending}
+            onClick={() => consent.mutate(data)}
+          >
+            유료 이어가기 동의 기록
+          </Button>
+          {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
+        </div>
+      </div>
+    </Card>
+  );
+}

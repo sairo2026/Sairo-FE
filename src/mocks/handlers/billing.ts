@@ -591,6 +591,30 @@ export const billingHandlers = [
   http.get("/api/subscriptions/flat-rate-contract", () =>
     HttpResponse.json({ enabled: false, contract: null, offer: null, chargeEnabled: false }),
   ),
+  // 서버 기본값과 같이 유료 이어가기 기능은 꺼져 있다.
+  http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+    HttpResponse.json({
+      enabled: false,
+      state: "NOT_AVAILABLE",
+      contractId: null,
+      planCode: null,
+      planName: null,
+      memberLimit: 0,
+      monthlyAmountWon: 0,
+      vatAmountWon: 0,
+      vatIncluded: true,
+      termsVersion: null,
+      chargeNotBefore: null,
+      cardReady: false,
+      cardEnvironment: null,
+      statement: null,
+      statementHash: null,
+      statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+      consentedAt: null,
+      firstPaymentAvailable: false,
+      firstPaymentRequiresExplicitAction: true,
+    }),
+  ),
   http.get("/api/subscriptions/launch-promotion", () =>
     HttpResponse.json({ eligibility: null, currentTrialEndsAt: null }),
   ),

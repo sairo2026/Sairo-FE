@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
 import { LaunchPromotionStatus } from "./launch-promotion-status";
+import { FlatRatePaidConversionCard } from "./flat-rate-paid-conversion-card";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -27,6 +28,7 @@ import {
   requestRetryPayment,
   withdrawCancellation,
 } from "../api/billing.api";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
   billingKeys,
   isFreeUseActive,
@@ -408,7 +410,12 @@ function SubscriptionActions({
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: billingKeys.subscription }),
+      // 결제 결과가 바뀌면 유료 이어가기 안내도 같은 기준으로 다시 읽는다.
+      queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
+    ]);
   const onError = async (caught: unknown) => {
     setDialog(null);
     setNotice(undefined);
@@ -607,6 +614,7 @@ function SubscriptionView({
           />
         </div>
       </Card>
+      <FlatRatePaidConversionCard />
       <LaunchPromotionStatus />
       <UserSeatCapacity />
       <Card title="결제수단">
