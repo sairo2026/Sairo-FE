@@ -8,6 +8,8 @@ export const MOCK_MARKERS = [
   "sairo-mock-office-role",
   "[MSW]",
   "sairo-demo-seed-marker",
+  // 시연 데이터 모듈을 표시 요소 없이 직접 가져와도 운영 번들 점검에 걸리도록 가상 고객 이름 일부를 표지로 쓴다.
+  "시연고객0",
 ];
 
 async function collectScripts(dir, found = []) {
