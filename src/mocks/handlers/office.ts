@@ -41,6 +41,8 @@ type OfficeMockState = {
   transfer: OwnerTransferCurrentResponse | null;
   changeRequests: ChangeItem[];
   detail: MembershipDetailResponse;
+  /** 시연 데이터 전용. 있으면 구성원마다 자기 상세를 돌려준다. */
+  detailFor?: (membershipId: number) => MembershipDetailResponse | null;
 };
 
 export const MOCK_OFFICE: OfficeDetailResponse = {
@@ -156,6 +158,7 @@ export function getMockOfficeState(): OfficeMockState {
 }
 
 export function resetMockOfficeState(): void {
+  delete state.detailFor;
   Object.assign(state, initialState());
   draftApplication = null;
   resetMockRegistrations();
@@ -536,6 +539,8 @@ export const officeHandlers = [
   }),
 
   http.get("/api/memberships/:membershipId", ({ params }) => {
+    const custom = state.detailFor?.(Number(params.membershipId));
+    if (custom) return HttpResponse.json(custom);
     if (String(state.detail.membershipId) !== params.membershipId) return mockErrors.notFound();
     return HttpResponse.json(state.detail);
   }),

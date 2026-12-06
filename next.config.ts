@@ -4,6 +4,8 @@ import { BASELINE_CONTENT_SECURITY_POLICY } from "./src/shared/lib/csp";
 const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8080";
 
 const IS_API_MOCKING = process.env.NEXT_PUBLIC_API_MOCKING === "enabled";
+// 시연 데이터는 모의 API와 함께 켠 시연 빌드에서만 번들에 넣는다.
+const IS_DEMO_MODE = IS_API_MOCKING && process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
 
 const PERMISSIONS_POLICY = [
   "camera=()",
@@ -47,10 +49,18 @@ const nextConfig: NextConfig = {
       zod: "./src/shared/lib/zod-entry.ts",
       "msw/browser": "./node_modules/msw/lib/browser/index.js",
       ...(IS_API_MOCKING ? {} : { "@/mocks/browser": "./src/mocks/browser-disabled.ts" }),
+      ...(IS_DEMO_MODE ? {} : { "@/mocks/demo": "./src/mocks/demo-disabled.tsx" }),
     },
   },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` }];
+    const api = { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` };
+    // 모의 API 작업자 스크립트는 모의 빌드에서만 쓴다. 운영에서는 public 파일이 그대로 열리지 않게 먼저 존재하지 않는 경로로 돌린다.
+    if (IS_API_MOCKING) return [api];
+    return {
+      beforeFiles: [{ source: "/mockServiceWorker.js", destination: "/__mock-worker-disabled" }],
+      afterFiles: [api],
+      fallback: [],
+    };
   },
   async headers() {
     const noReferrerHeaders = [

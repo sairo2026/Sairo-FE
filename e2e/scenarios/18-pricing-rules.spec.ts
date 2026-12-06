@@ -86,16 +86,16 @@ test.describe("시나리오 18 요금 규칙", () => {
   test("공개 요금 페이지는 시작 고객 가격을 보여주지 않는다", async ({ page }) => {
     await page.goto("/pricing");
     await expect(page.getByRole("heading", { name: "사무소 단위 월 구독 요금" })).toBeVisible();
-    await expect(page.getByText(/월 39,900원/).first()).toBeVisible();
+    await expect(page.getByText("새 요금제 안내")).toBeVisible();
+    await expect(page.getByText(/39,900원|69,900원|추가 1명당/)).toHaveCount(0);
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
-    await expect(page.getByText(/실제 청구 금액은 청구일의 이용 인원과 요금표 기준/)).toBeVisible();
     const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
     await expect(promotion.getByText(/상세 조건은 공개되는 대로 안내합니다/)).toHaveCSS(
       "font-size",
       "14px",
     );
     await expect(promotion).not.toContainText(/2027년 3월 31일|3개월 무료/);
-    const summary = page.getByText("표시된 금액은 부가가치세를 포함한 월 이용료입니다.", {
+    const summary = page.getByText("사무소 전체 사용자 수를 기준으로 한 월 정액 요금제입니다.", {
       exact: true,
     });
     for (const width of [320, 390]) {
@@ -133,8 +133,9 @@ test.describe("시나리오 18 요금 규칙", () => {
     expect(empty.body).toMatchObject({ code: "PRICE_SCHEDULE_NOT_PUBLISHED" });
 
     await clientNavigate(page, "/pricing");
-    await expect(page.getByText(/결제는 진행되지 않았습니다/)).toBeVisible();
-    await expect(page.getByText(/월 39,900원/)).toHaveCount(0);
+    // 공개 요금 화면은 옛 요금 API가 아니라 새 요금표 게시 여부만 따른다.
+    await expect(page.getByText("새 요금제 안내")).toBeVisible();
+    await expect(page.getByText(/39,900원/)).toHaveCount(0);
   });
 
   test("사무소 대표가 승인된 시작 고객 합의와 가격 보장 기간을 확인한다", async ({ page }) => {
