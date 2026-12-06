@@ -19,7 +19,7 @@ import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { LaunchTrialApplication } from "./launch-trial-application";
 
-function quoteTermsPath(url: string): string | null {
+export function quoteTermsPath(url: string): string | null {
   const origin = "https://app.sairo.agency";
   try {
     const value = new URL(url, origin);
