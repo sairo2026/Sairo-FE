@@ -316,9 +316,9 @@ describe("방문 조율 상세", () => {
     const past = within(await screen.findByRole("region", { name: "지난 단계" }));
     const row = past.getByText("1개 · 확정 확인용 매물").closest("summary");
     expect(row?.parentElement?.hasAttribute("open")).toBe(false);
-    expect(past.getByText("2026-11-11 10:00 ~ 11:30")).not.toBeNull();
+    expect(past.getByText(/^11월 11일 10:00~11:30 · 링크 /)).not.toBeNull();
     expect(past.getByText("방문 30분 · 이동 15분", { selector: "summary span" })).not.toBeNull();
-    expect(await past.findByText("1건 확정 · 신청 1건")).not.toBeNull();
+    expect(await past.findByText("1건 확정 · 신청 현황과 알림")).not.toBeNull();
     if (!row) throw new Error("후보 매물 펼치기 행을 찾을 수 없습니다.");
     await user.click(row);
     expect(row.parentElement?.hasAttribute("open")).toBe(true);

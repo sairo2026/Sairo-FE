@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -319,6 +319,8 @@ function ChangeItem({
   onOpen,
   onClose,
   onExclude,
+  isHidden = false,
+  onKeep,
 }: {
   detail: Detail;
   item: ScheduleItem;
@@ -328,6 +330,10 @@ function ChangeItem({
   onOpen: (itemId: number, focus?: boolean) => void;
   onClose: () => void;
   onExclude?: (itemId: number) => void;
+  /** 확정 화면에서 지금 처리할 일이 없는 방문은 접어 둔다. 상태를 잃지 않도록 화면에서만 숨긴다. */
+  isHidden?: boolean;
+  /** 신청 결과 안내가 숨겨지지 않도록 부모에게 이 방문을 계속 보여 달라고 알린다. */
+  onKeep?: () => void;
 }) {
   const refresh = useRefreshAll();
   const { role, isReadOnly } = useOfficeAccess();
@@ -339,13 +345,17 @@ function ChangeItem({
   const mutation = useMutation({
     mutationFn: (body: RequestBody) => createChangeRequest(item.itemId, body),
     onSuccess: async () => {
+      onKeep?.();
       onClose();
       setNotice(
         "변경 신청을 올렸습니다. 승인자가 재승인하기 전에는 기존 확정이 유지되고 시스템이 방문을 옮기지 않습니다.",
       );
       await refresh();
     },
-    onError: () => refresh(),
+    onError: () => {
+      onKeep?.();
+      return refresh();
+    },
   });
   const alternatives = detail.alternatives.filter((entry) => entry.scheduleItemId === item.itemId);
   const isAffected = item.state === "RESCHEDULE_REQUIRED";
@@ -380,7 +390,8 @@ function ChangeItem({
       id={`change-visit-${item.itemId}`}
       aria-label={candidate?.propertyName}
       tabIndex={-1}
-      className="flex flex-col gap-2 border-b border-line py-3"
+      hidden={isHidden}
+      className={isHidden ? undefined : "flex flex-col gap-2 border-b border-line py-3"}
     >
       <span className="flex flex-wrap items-center gap-2 text-body text-ink">
         <span className="font-semibold">{candidate?.propertyName ?? ""}</span>
@@ -388,7 +399,7 @@ function ChangeItem({
           {item.scheduledStartAt ? formatSeoulDateTime(item.scheduledStartAt) : "시각 미정"}
         </span>
         <Badge tone={isAffected ? "red" : "gray"}>{labelOf(ITEM_RESULT_LABEL, item.result)}</Badge>
-        <Badge tone={isAffected ? "red" : "green"}>
+        <Badge tone={isAffected ? "red" : "green"} statusGroup={isAffected ? "warning" : "success"}>
           {isAffected ? "변경 필요" : "영향 없이 고정"}
         </Badge>
         {item.travelFeasibleToNext === false ? (
@@ -614,13 +625,23 @@ export function ChangeSection({
   onExcludeVisit,
   requestedItemId,
   onCloseRequestedItem,
+  compact = false,
 }: {
   detail: Detail;
   onExcludeVisit?: (itemId: number) => void;
   requestedItemId?: number;
   onCloseRequestedItem?: () => void;
+  /** 확정 화면에서는 변경 신청을 연 방문이나 영향받는 방문만 보인다. 나머지는 매물 카드의 변경 신청으로 연다. */
+  compact?: boolean;
 }) {
   const [openItemIds, setOpenItemIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [keptItemIds, setKeptItemIds] = useState<ReadonlySet<number>>(() => new Set());
+  useEffect(() => {
+    if (requestedItemId === undefined) return;
+    const row = document.getElementById(`change-visit-${requestedItemId}`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  }, [requestedItemId]);
   const items = detail.scheduleItems ?? [];
   const scheduled = items
     .flatMap(({ itemId, candidatePropertyId, result, scheduledStartAt }) => {
@@ -633,6 +654,15 @@ export function ChangeSection({
     })
     .sort(sortByStart);
   if (items.length === 0) return null;
+  const isVisible = (item: ScheduleItem) =>
+    !compact ||
+    requestedItemId === item.itemId ||
+    openItemIds.has(item.itemId) ||
+    keptItemIds.has(item.itemId) ||
+    item.state === "RESCHEDULE_REQUIRED" ||
+    item.travelFeasibleToNext === false ||
+    detail.alternatives.some((entry) => entry.scheduleItemId === item.itemId);
+  const hasVisible = items.some(isVisible);
 
   function open(itemId: number, focus = false) {
     setOpenItemIds((current) => new Set(current).add(itemId));
@@ -648,7 +678,11 @@ export function ChangeSection({
     });
   }
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="change-title">
+    <section
+      hidden={!hasVisible}
+      className={hasVisible ? "flex flex-col gap-3" : undefined}
+      aria-labelledby="change-title"
+    >
       <h2 id="change-title" className="text-h3 font-semibold text-ink">
         확정 방문 변경과 재승인
       </h2>
@@ -668,6 +702,8 @@ export function ChangeSection({
             onOpen={open}
             onClose={() => close(item.itemId)}
             onExclude={onExcludeVisit}
+            isHidden={!isVisible(item)}
+            onKeep={() => setKeptItemIds((current) => new Set(current).add(item.itemId))}
           />
         ))}
       </ul>

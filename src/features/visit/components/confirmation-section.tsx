@@ -8,8 +8,8 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { cn } from "@/shared/lib/cn";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createConfirmationDelivery } from "../api/follow.api";
 import {
@@ -48,16 +48,22 @@ function MessageBox({
     }
   }
   return (
-    <div className="flex flex-col gap-2 rounded-control border border-line p-4">
-      <h3 className="text-body font-semibold text-ink">{title}</h3>
-      {recipient ? <p className="text-caption text-ink-2">{recipient}</p> : null}
-      <pre className="whitespace-pre-wrap break-words rounded-control bg-surface p-3 font-sans text-caption text-ink-2">
+    <div className="flex min-h-[240px] min-w-0 flex-col gap-3 rounded-xl bg-surface p-4">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-body font-semibold text-ink">{title}</h3>
+        {recipient ? <p className="text-caption text-ink-2">{recipient}</p> : null}
+      </div>
+      <pre className="flex-1 whitespace-pre-wrap break-words rounded-control border border-line bg-white p-3 font-sans text-caption text-ink">
         {text}
       </pre>
-      <div className="flex items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={() => void copy()}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void copy()}
+          className="inline-flex h-8 items-center rounded-control border border-primary bg-primary-soft px-3 text-caption font-semibold text-primary transition-colors hover:bg-primary-line"
+        >
           안내문 복사
-        </Button>
+        </button>
         {copied === "copied" ? (
           <span className="text-caption text-ink-2">복사했습니다.</span>
         ) : null}
@@ -109,59 +115,82 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-control border border-line p-4">
-      <h3 className="text-body font-semibold text-ink">전달 기록 추가</h3>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <SelectField
-          label="수신자"
-          value={recipient}
-          options={[
-            { value: "CUSTOMER", label: "고객" },
-            { value: "APPROVER", label: NOTICE_RECIPIENT_LABEL.APPROVER },
-          ]}
-          onValueChange={setRecipient}
-        />
-        {recipient === "APPROVER" ? (
+    <OfficeFieldScope>
+      <div className="flex flex-col gap-5">
+        <h3 className="text-body font-semibold text-ink">전달 기록 추가</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
           <SelectField
-            label="매물"
-            value={candidateId}
+            label="수신자"
+            value={recipient}
+            className="lg:w-[120px]"
             options={[
-              { value: "", label: "선택" },
-              ...approverCandidates.map((entry) => ({
-                value: String(entry.candidatePropertyId),
-                label: entry.propertyName,
-              })),
+              { value: "CUSTOMER", label: "고객" },
+              { value: "APPROVER", label: NOTICE_RECIPIENT_LABEL.APPROVER },
             ]}
-            onValueChange={setCandidateId}
+            onValueChange={setRecipient}
           />
-        ) : null}
-        <SelectField
-          label="전달 채널"
-          value={channel}
-          disabled={!delivered}
-          options={Object.entries(NOTICE_METHOD_LABEL).map(([value, label]) => ({ value, label }))}
-          onValueChange={setChannel}
-        />
-      </div>
-      <Checkbox label="전달했습니다" checked={delivered} onCheckedChange={setDelivered} />
-      {delivered ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <DateTimeField label="실제 전달 날짜" kind="date" value={date} onValueChange={setDate} />
-          <DateTimeField label="실제 전달 시각" kind="time" value={time} onValueChange={setTime} />
+          {recipient === "APPROVER" ? (
+            <SelectField
+              label="매물"
+              value={candidateId}
+              className="lg:w-[160px]"
+              options={[
+                { value: "", label: "선택" },
+                ...approverCandidates.map((entry) => ({
+                  value: String(entry.candidatePropertyId),
+                  label: entry.propertyName,
+                })),
+              ]}
+              onValueChange={setCandidateId}
+            />
+          ) : null}
+          <SelectField
+            label="전달 채널"
+            value={channel}
+            disabled={!delivered}
+            className="lg:w-[140px]"
+            options={Object.entries(NOTICE_METHOD_LABEL).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+            onValueChange={setChannel}
+          />
+          {delivered ? (
+            <>
+              <DateTimeField
+                label="실제 전달 날짜"
+                kind="date"
+                value={date}
+                onValueChange={setDate}
+                className="lg:min-w-[160px] lg:flex-1"
+              />
+              <DateTimeField
+                label="실제 전달 시각"
+                kind="time"
+                value={time}
+                onValueChange={setTime}
+                className="lg:w-[120px]"
+              />
+            </>
+          ) : null}
+          <Button size="form" className="self-end" isLoading={mutation.isPending} onClick={submit}>
+            기록 저장
+          </Button>
         </div>
-      ) : null}
-      {localError ? <FormAlert>{localError}</FormAlert> : null}
-      {mutation.isError ? (
-        <FormAlert>
-          {describeVisitError(mutation.error, "전달 기록을 저장하지 못했습니다.")}
-        </FormAlert>
-      ) : null}
-      <div>
-        <Button size="sm" isLoading={mutation.isPending} onClick={submit}>
-          전달 기록 저장
-        </Button>
+        <Checkbox
+          label="전달했습니다"
+          variant="form"
+          checked={delivered}
+          onCheckedChange={setDelivered}
+        />
+        {localError ? <FormAlert>{localError}</FormAlert> : null}
+        {mutation.isError ? (
+          <FormAlert>
+            {describeVisitError(mutation.error, "전달 기록을 저장하지 못했습니다.")}
+          </FormAlert>
+        ) : null}
       </div>
-    </div>
+    </OfficeFieldScope>
   );
 }
 
@@ -187,15 +216,16 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
   const crossCandidates = detail.candidateProperties.filter((entry) => entry.crossOffice);
   const isConfirmed = detail.status === "CONFIRMED" && role !== "DEPUTY";
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="confirm-title" id="confirmation">
-      <h2 id="confirm-title" className="text-h3 font-semibold text-ink">
-        확정 안내
-      </h2>
-      <p className="text-caption text-ink-2">
-        확정된 일정의 안내문은 직접 복사해 전달하고, 전달한 채널과 실제 시각을 기록합니다. 일정이
-        바뀌면 새 버전으로 다시 안내합니다. 고객에게는 발급한 링크를 다시 열면 확정 일정이 먼저
-        보인다고 안내해도 됩니다.
-      </p>
+    <section className="flex flex-col gap-5" aria-labelledby="confirm-title" id="confirmation">
+      <div className="flex flex-col gap-1">
+        <h2 id="confirm-title" className="text-h3 font-semibold text-ink">
+          확정 안내
+        </h2>
+        <p className="text-caption text-ink-2">
+          안내문을 복사해 직접 보내고, 보낸 채널과 시각을 기록합니다. 일정이 바뀌면 새 버전으로 다시
+          안내합니다.
+        </p>
+      </div>
       {messages.isPending ? (
         <p className="text-caption text-ink-2">안내문을 불러오는 중입니다.</p>
       ) : messages.isError ? (
@@ -205,8 +235,8 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
           {UNAVAILABLE_NOTICE[messages.data.unavailableReason ?? ""] ?? UNAVAILABLE_FALLBACK}
         </FormNotice>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div className={cn("grid min-w-0 grid-cols-1 gap-3", isConfirmed && "sm:grid-cols-2")}>
+        <>
+          <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             <MessageBox
               title="고객 안내문"
               recipient={isConfirmed ? detail.customerName : undefined}
@@ -214,7 +244,7 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
             />
             {messages.data.approverMessages.map((entry) => (
               <MessageBox
-                key={entry.approvalId}
+                key={`${entry.approvalId}-${entry.candidatePropertyId}`}
                 title="승인자 안내문"
                 recipient={`${entry.approverName} · ${nameOf(entry.candidatePropertyId)}`}
                 text={entry.message}
@@ -228,11 +258,14 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
             </FormNotice>
           ) : null}
           {!isReadOnly ? (
-            <DeliveryForm detail={detail} scheduleVersion={messages.data.scheduleVersion} />
+            <>
+              <hr className="border-line" />
+              <DeliveryForm detail={detail} scheduleVersion={messages.data.scheduleVersion} />
+            </>
           ) : null}
-        </div>
+        </>
       )}
-      <h3 className="text-body font-semibold text-ink">전달 기록</h3>
+      <h3 className="text-caption font-semibold text-ink">전달 기록</h3>
       {deliveries.isPending ? (
         <p className="text-caption text-ink-2">전달 기록을 불러오는 중입니다.</p>
       ) : deliveries.isError ? (
@@ -240,12 +273,14 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
           {describeVisitError(deliveries.error, "전달 기록을 불러오지 못했습니다.")}
         </FormAlert>
       ) : deliveries.data.items.length === 0 ? (
-        <p className="text-caption text-ink-2">기록된 전달이 없습니다.</p>
+        <p className="rounded-xl bg-surface p-4 text-caption text-ink-2">
+          아직 남긴 전달 기록이 없습니다.
+        </p>
       ) : (
-        <ul className="flex flex-col gap-1 text-caption text-ink">
+        <ul className="flex flex-col gap-2 rounded-xl bg-surface p-4 text-caption text-ink">
           {deliveries.data.items.map((entry) => (
             <li key={entry.deliveryId} className="flex flex-wrap items-center gap-2">
-              <Badge tone={entry.delivered ? "green" : "gray"}>
+              <Badge tone="gray" statusGroup={entry.delivered ? "success" : "danger"}>
                 {entry.delivered ? "전달함" : "전달 못 함"}
               </Badge>
               <span>

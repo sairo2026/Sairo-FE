@@ -280,9 +280,10 @@ describe("방문 결과 기록", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-    expect(await screen.findByText(NOT_STARTED_NOTICE)).not.toBeNull();
+    expect(await screen.findByText("결과는 10:00부터 기록할 수 있습니다.")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "결과 기록" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(NOT_STARTED_NOTICE)).not.toBeNull();
     const select = within(dialog).getByLabelText("방문 결과") as HTMLSelectElement;
     expect(Array.from(select.options).map((option) => option.value)).toEqual(["CANCELLED"]);
     expect(select.value).toBe("CANCELLED");
@@ -500,7 +501,7 @@ describe("확정 안내 전달", () => {
     const summary = screen.getByRole("region", { name: "지금 할 일" });
     expect(within(summary).getByRole("link", { name: /고객에게 확정 안내 전달/ })).not.toBeNull();
     expect(screen.getByText(/승인자용 안내문이 만들어지지 않고/)).not.toBeNull();
-    expect(screen.getByText("기록된 전달이 없습니다.")).not.toBeNull();
+    expect(screen.getByText("아직 남긴 전달 기록이 없습니다.")).not.toBeNull();
   });
 
   it("고객에게 전달한 사실을 채널과 시각으로 기록한다", async () => {
@@ -508,11 +509,11 @@ describe("확정 안내 전달", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await screen.findByText("고객 안내문");
-    await user.click(screen.getByRole("button", { name: "전달 기록 저장" }));
+    await user.click(screen.getByRole("button", { name: "기록 저장" }));
     expect(await screen.findByText("실제 전달 날짜와 시각을 입력해 주세요.")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("실제 전달 날짜"), { target: { value: "2026-11-10" } });
     fireEvent.change(screen.getByLabelText("실제 전달 시각"), { target: { value: "09:30" } });
-    await user.click(screen.getByRole("button", { name: "전달 기록 저장" }));
+    await user.click(screen.getByRole("button", { name: "기록 저장" }));
     await waitFor(() => expect(getMockVisitFollowState().deliveries).toHaveLength(1));
     expect(await screen.findByText("전달함")).not.toBeNull();
   });
@@ -529,7 +530,7 @@ describe("확정 안내 전달", () => {
     await screen.findByText("고객 안내문");
     fireEvent.change(screen.getByLabelText("실제 전달 날짜"), { target: { value: "2026-11-10" } });
     fireEvent.change(screen.getByLabelText("실제 전달 시각"), { target: { value: "09:30" } });
-    await user.click(screen.getByRole("button", { name: "전달 기록 저장" }));
+    await user.click(screen.getByRole("button", { name: "기록 저장" }));
     expect(await screen.findByText(/지금 상태에서는 처리할 수 없습니다/)).not.toBeNull();
   });
 
@@ -540,7 +541,7 @@ describe("확정 안내 전달", () => {
       await screen.findByText("모든 매물이 확정되면 고객 안내문과 승인자 안내문이 만들어집니다."),
     ).not.toBeNull();
     expect(screen.queryByText("고객 안내문")).toBeNull();
-    expect(screen.queryByRole("button", { name: "전달 기록 저장" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "기록 저장" })).toBeNull();
     expect(screen.queryByText("안내문을 불러오지 못했습니다.")).toBeNull();
   });
 
