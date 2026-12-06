@@ -49,7 +49,7 @@ function currentItems(view: PolicyView) {
   return state ? [{ label: "상태", value: state, emphasis: true }, ...terms(view)] : terms(view);
 }
 
-/** 서버가 조치마다 받아 주는 조건. 어긋나면 서버가 거절하므로 미리 알려 준다. */
+/** 서버가 조치마다 받아 주는 조건. 제안은 조건이 어긋나도 등록되지만 승인 단계에서 서버가 거절하고 제안을 철회할 수 없어서 미리 알려 준다. */
 const ACTION_HINT: Record<PolicyAction, string> = {
   SCHEDULE:
     "적용 중인 정책이 없거나, 이전 정책이 종료됐거나, 이전 정책의 가입 마감일이 지난 뒤에만 새 정책을 예약할 수 있습니다.",
@@ -61,7 +61,7 @@ const ACTION_HINT: Record<PolicyAction, string> = {
 };
 
 const APPROVAL_INVALIDATED_COPY =
-  "제안 내용이 바뀌었거나 제안자의 운영담당 역할이 회수되었거나 이미 다른 승인이 처리되어 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
+  "승인하려는 내용이 저장된 제안과 일치하지 않거나 이미 처리된 제안이라 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
 
 function PolicyForm({ current }: { current: PolicyView | null }) {
   const actions = useLaunchPromotionPolicyActions();
@@ -175,7 +175,8 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
           onValueChange={(value) => change({ evidenceReference: value })}
         />
         <p className="text-caption text-ink-2">
-          날짜와 시각은 서울 시간입니다. {ACTION_HINT[draft.action]}
+          날짜와 시각은 서울 시간입니다. {ACTION_HINT[draft.action]} 조건에 맞지 않는 제안도 등록은
+          되지만 승인할 수 없고 철회할 수 없습니다.
         </p>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
         {done ? (

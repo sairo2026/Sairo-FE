@@ -215,7 +215,9 @@ describe("출시 프로모션 정책 화면", () => {
     renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
     await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
-    expect(await screen.findByText(/제안 내용이 바뀌었거나/)).not.toBeNull();
+    expect(
+      await screen.findByText(/저장된 제안과 일치하지 않거나 이미 처리된 제안/),
+    ).not.toBeNull();
     expect(screen.getByRole("button", { name: "2번 제안 승인" })).not.toBeNull();
   });
   it("조회가 실패하면 정책이 없다고 말하지 않고 불러오지 못했다고 알린다", async () => {
