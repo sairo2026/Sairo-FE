@@ -120,10 +120,16 @@ export function RequestStatusScreen({
       <PageHeader
         title="방문 신청 현황"
         description="신청 대기와 종결된 신청, 마감과 선택 결과 알림을 확인합니다."
+        descriptionSize="caption"
+        breadcrumb={[
+          { label: "방문 조율", href: "/coordinations" },
+          { label: "조율 상세", href: `/coordinations/${coordinationId}` },
+          { label: "신청 현황" },
+        ]}
         actions={
           <Link
             href={`/coordinations/${coordinationId}`}
-            className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
+            className="inline-flex h-10 items-center rounded-control border border-line bg-white px-4 text-body font-semibold text-ink clickable-control"
           >
             조율 상세
           </Link>
@@ -139,7 +145,7 @@ export function RequestStatusScreen({
           const shown = filter ? visible.filter((item) => item.status === filter) : visible;
           return (
             <>
-              <Card>
+              <Card tone="panel">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap gap-2" role="group" aria-label="신청 상태 필터">
                     <Chip isSelected={filter === ""} onClick={() => setFilter("")}>
@@ -204,7 +210,7 @@ export function RequestStatusScreen({
                   )}
                 </div>
               </Card>
-              <Card>
+              <Card tone="panel">
                 <NoticePanel requestIds={data.items.map((item) => item.requestId)} />
               </Card>
             </>

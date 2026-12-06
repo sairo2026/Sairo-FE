@@ -727,7 +727,7 @@ function PastStage({
   if (!isCollapsed) return children;
   return (
     <details className="group border-t border-line">
-      <summary className="grid min-h-8 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-8 clickable-link group-last:pb-3 sm:grid-cols-[152px_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
+      <summary className="grid min-h-8 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-5 clickable-link group-last:pb-3 sm:py-8 sm:group-last:pb-3 sm:grid-cols-[152px_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-3 text-body font-semibold text-ink">
           <span
             className={cn(
