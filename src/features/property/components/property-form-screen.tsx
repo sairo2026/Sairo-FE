@@ -29,7 +29,8 @@ import {
   useFieldGapClass,
 } from "@/shared/components/ui/field-label";
 import { Modal } from "@/shared/components/ui/modal";
-import { PageHeader } from "@/shared/components/ui/page-header";
+import { Badge } from "@/shared/components/ui/badge";
+import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
@@ -71,7 +72,12 @@ import type {
   PropertyFormValues,
 } from "../model/form";
 import { seoulToday } from "../model/format";
-import { OCCUPANCY_LABEL, OCCUPANCY_STATUSES, OWNER_OCCUPANT_ROLE_LABEL } from "../model/labels";
+import {
+  DEAL_TYPE_LABEL,
+  OCCUPANCY_LABEL,
+  OCCUPANCY_STATUSES,
+  OWNER_OCCUPANT_ROLE_LABEL,
+} from "../model/labels";
 import { describePropertyError, fieldErrorMap, isApiCode } from "../model/messages";
 import { CustomFieldsSection } from "./custom-fields-section";
 import {
@@ -82,7 +88,13 @@ import {
 } from "./property-form-parts";
 import type { PartyPick } from "./property-form-parts";
 import type { FieldValueMap } from "./custom-fields-section";
-import { QueuedPhotoList, SavedPhotoList, toQueuedPhoto, validatePhotoFile } from "./photo-section";
+import {
+  PHOTO_MAX_COUNT,
+  QueuedPhotoList,
+  SavedPhotoList,
+  toQueuedPhoto,
+  validatePhotoFile,
+} from "./photo-section";
 import type { PhotoPart, QueuedPhoto } from "./photo-section";
 
 type DuplicateMatch = {
@@ -93,19 +105,121 @@ type DuplicateMatch = {
   registrationStage: string;
 };
 
-const FORM_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2";
-const DETAIL_SECTION_ID = "property-detail-fields";
+const FORM_GRID_CLASS = "grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2";
 const DIRECT_ENTRY = "direct-entry";
+const DIRECT_ENTRY_HINT = '목록 맨 아래 "+ 직접 입력"으로 추가';
+const SIDE_CARD_CLASS =
+  "flex min-w-0 flex-col gap-3 rounded-card-flat border border-line bg-white p-4 sm:p-6";
+const SIDE_CARD_TITLE_CLASS = "text-body font-bold text-ink";
 
-function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
+type InputScope = "required" | "all";
+
+const INPUT_SCOPES: ReadonlyArray<{ key: InputScope; label: string }> = [
+  { key: "required", label: "필수만" },
+  { key: "all", label: "전체 항목" },
+];
+
+/** 필수만 보기에서도 보이는 기본 정보·거래 조건 카드의 항목. 중복 확인 사유는 별도 확인 창에서 받는다. */
+const REQUIRED_SCOPE_FIELDS: ReadonlySet<string> = new Set<PropertyFormField>([
+  "name",
+  "categoryId",
+  "address",
+  "addressDetail",
+  "managingMembershipId",
+  "dealType",
+  "depositAmount",
+  "monthlyRentAmount",
+  "salePrice",
+  "maintenanceFeeAmount",
+  "maintenanceFeeItems",
+  "duplicateOverrideReason",
+]);
+
+/** 필수만 보기에서 접히는 카드(면적·입주, 설명·메모)의 항목. */
+const OPTIONAL_SCOPE_FIELDS = (Object.keys(EMPTY_PROPERTY_FORM) as PropertyFormField[]).filter(
+  (key) => !REQUIRED_SCOPE_FIELDS.has(key),
+);
+
+function Section({
+  title,
+  description,
+  isTight = false,
+  hidden,
+  children,
+}: {
+  title: string;
+  description?: string;
+  /** 카테고리 전용 정보처럼 안내 상자 하나만 담는 카드는 제목과의 간격을 12px로 좁힌다. */
+  isTight?: boolean;
+  hidden?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section
-      id={id}
-      className="flex min-w-0 scroll-mt-28 flex-col gap-5 rounded-card-flat border border-line bg-white p-4 sm:p-6"
+      hidden={hidden}
+      className={cn(
+        "flex min-w-0 scroll-mt-28 flex-col rounded-card-flat border border-line bg-white p-4 sm:p-6",
+        isTight ? "gap-3" : "gap-5",
+      )}
     >
-      <h2 className="text-h3 font-semibold text-ink">{title}</h2>
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="text-h3 font-semibold text-ink">{title}</h2>
+        {description ? <p className="text-caption text-ink-2">{description}</p> : null}
+      </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * 제목 오른쪽의 입력 범위 전환. 필수만을 고르면 선택 입력 카드를 접어 둔다. 입력한 값은 그대로 남아 함께 저장되므로,
+ * 접힌 카드에 값이 있으면 전환 아래에 그 수를 알린다. 안내는 레이아웃을 밀지 않도록 아래 여백 위에 겹쳐 둔다.
+ */
+function InputScopeToggle({
+  scope,
+  onScopeChange,
+  hiddenFilledCount,
+}: {
+  scope: InputScope;
+  onScopeChange: (scope: InputScope) => void;
+  hiddenFilledCount: number;
+}) {
+  return (
+    <div className="relative">
+      <div
+        role="group"
+        aria-label="입력 범위"
+        className="flex items-center gap-1 rounded-control border border-line bg-surface p-1"
+      >
+        {INPUT_SCOPES.map((item) => {
+          const isSelected = scope === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onScopeChange(item.key)}
+              className={cn(
+                "rounded-md border px-3.5 py-1.5 text-caption font-semibold transition-colors",
+                isSelected
+                  ? "border-line bg-white text-primary"
+                  : "border-transparent text-ink-2 hover:text-primary",
+              )}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+      <p
+        role="status"
+        className="absolute right-0 top-full mt-1 whitespace-nowrap text-caption text-ink-2"
+      >
+        {scope === "required" && hiddenFilledCount > 0
+          ? `입력된 항목 ${hiddenFilledCount}개 숨김 · 함께 저장됩니다`
+          : ""}
+      </p>
+    </div>
   );
 }
 
@@ -290,6 +404,7 @@ export function PropertyForm(props: FormProps) {
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
+  const [scope, setScope] = useState<InputScope>("all");
   const intake = useCustomerIntake();
   const launch = useLaunchAvailability();
   const admissionsOpen = isOfficeAdmissionOpen(launch);
@@ -461,6 +576,8 @@ export function PropertyForm(props: FormProps) {
       const mapped = fieldErrorMap(caught);
       if (Object.keys(mapped).length > 0) {
         setErrors((currentErrors) => ({ ...currentErrors, ...mapped }));
+        // 서버가 접어 둔 카드의 항목에 오류를 돌려주면 전체 항목을 펼쳐 오류가 보이게 한다.
+        if (Object.keys(mapped).some((key) => !REQUIRED_SCOPE_FIELDS.has(key))) setScope("all");
       }
       setFormError(
         describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
@@ -489,7 +606,11 @@ export function PropertyForm(props: FormProps) {
       );
       return;
     }
-    if (!validateAll(activate)) return;
+    if (!validateAll(activate)) {
+      // 접어 둔 카드에 오류가 있을 수 있으니 모든 항목을 펼쳐 오류를 보여 준다.
+      setScope("all");
+      return;
+    }
     pendingActivate.current = activate;
     submissionInProgress.current = true;
     try {
@@ -635,7 +756,21 @@ export function PropertyForm(props: FormProps) {
   const requiredFields = [
     { label: "매물명", complete: Boolean(values.name.trim()) },
     { label: "건물 카테고리", complete: isEdit || categoryId !== null },
+    { label: `거래 유형 · ${DEAL_TYPE_LABEL[values.dealType]}`, complete: true },
   ];
+  const photoCount = detail ? (current?.photos.length ?? 0) : queued.length;
+  // 매물 수정은 저장된 값을 모두 보며 고치도록 입력 범위 전환 없이 전체 항목만 보여 준다.
+  const isOptionalHidden = !isEdit && scope === "required";
+  const hiddenFilledCount = isOptionalHidden
+    ? OPTIONAL_SCOPE_FIELDS.filter((key) => values[key] !== EMPTY_PROPERTY_FORM[key]).length +
+      (owner ? 1 : 0) +
+      (occupant ? 1 : 0) +
+      (definitions.data?.items ?? []).filter(
+        (definition) => definition.active && rawOf(definition) !== "",
+      ).length
+    : 0;
+  const neutralLinkClass =
+    "inline-flex h-10 items-center justify-center rounded-control border border-line bg-white px-4 text-body font-semibold text-ink clickable-control";
 
   return (
     <OfficeFieldScope>
@@ -647,39 +782,38 @@ export function PropertyForm(props: FormProps) {
           void submit(false);
         }}
       >
-        <PageHeader
-          title={title}
-          actions={
-            <button
-              type="button"
-              onClick={() =>
-                document
-                  .getElementById(DETAIL_SECTION_ID)
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
-              }
-              className="inline-flex items-center justify-center gap-2 rounded-control bg-primary-soft px-5 py-3 text-body font-bold text-primary hover:bg-primary-line"
-            >
-              <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20" fill="none">
-                <path
-                  d="M3 17l1-4 9.5-9.5a1.4 1.4 0 012 0l1 1a1.4 1.4 0 010 2L7 16l-4 1z"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              상세 정보 입력
-            </button>
-          }
-        />
-        <div className="rounded-control bg-primary-soft px-4 py-3 text-caption text-ink-2">
-          <p>{PROPERTY_ENTRY_COPY.responsibilitySummary}</p>
-          <details className="mt-2">
-            <summary className="w-fit cursor-pointer rounded-sm font-semibold text-primary clickable-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              개인정보 입력 안내 자세히 보기
-            </summary>
-            <p className="mt-3">{PROPERTY_ENTRY_COPY.responsibilityDetails}</p>
-          </details>
+        <div className="flex min-w-0 flex-col gap-2">
+          <Breadcrumb
+            items={
+              detail
+                ? [
+                    { label: "매물 관리", href: "/properties" },
+                    { label: "매물 상세", href: `/properties/${detail.propertyId}` },
+                    { label: title },
+                  ]
+                : [{ label: "매물 관리", href: "/properties" }, { label: title }]
+            }
+          />
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="text-h1 font-bold text-ink">{title}</h1>
+            {isEdit ? null : (
+              <InputScopeToggle
+                scope={scope}
+                onScopeChange={setScope}
+                hiddenFilledCount={hiddenFilledCount}
+              />
+            )}
+          </header>
         </div>
+        <details className="rounded-xl bg-status-progress-bg px-4 py-3 text-caption text-ink">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0">{PROPERTY_ENTRY_COPY.responsibilitySummary}</span>
+            <span className="inline-flex h-8 shrink-0 items-center font-semibold text-primary clickable-link">
+              자세히 보기
+            </span>
+          </summary>
+          <p className="mt-1 pb-1 text-ink-2">{PROPERTY_ENTRY_COPY.responsibilityDetails}</p>
+        </details>
         {isReadOnly ? (
           <FormNotice>
             결제가 지연되어 읽기만 가능합니다. 저장하려면 결제를 먼저 마쳐 주세요.
@@ -697,22 +831,21 @@ export function PropertyForm(props: FormProps) {
 
         <div className="grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]">
           <div className="flex min-w-0 flex-col gap-6" inert={checkingDuplicate}>
-            <Section title="기본 정보">
-              <div className={FORM_GRID_CLASS}>
-                <div className="sm:col-span-2">
-                  <TextField
-                    label="매물명"
-                    placeholder="매물을 간단하게 저장할 이름을 입력해 주세요."
-                    required
-                    value={values.name}
-                    maxLength={100}
-                    onValueChange={(value) => setField("name", value)}
-                    error={errors.name}
-                  />
-                </div>
+            <Section title="기본 정보" description="매물을 구분하는 이름과 주소입니다.">
+              <TextField
+                label="매물명"
+                placeholder="예: 성북 장위동 래미안 107동 503호"
+                hint="목록과 방문 조율에서 보이는 이름입니다."
+                required
+                value={values.name}
+                maxLength={100}
+                onValueChange={(value) => setField("name", value)}
+                error={errors.name}
+              />
+              <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_220px]">
                 <TextField
                   label="매물 주소"
-                  placeholder="매물의 주소를 입력해 주세요."
+                  placeholder="도로명 또는 지번 주소"
                   value={values.address}
                   onValueChange={(value) => {
                     setField("address", value);
@@ -721,12 +854,14 @@ export function PropertyForm(props: FormProps) {
                   error={errors.address}
                 />
                 <TextField
-                  label="매물 상세 주소 (선택)"
-                  placeholder="호수 등 매물의 상세 주소를 입력해 주세요."
+                  label="상세 주소 (선택)"
+                  placeholder="동·호수"
                   value={values.addressDetail}
                   onValueChange={(value) => setField("addressDetail", value)}
                   error={errors.addressDetail}
                 />
+              </div>
+              <div className={FORM_GRID_CLASS}>
                 {isEdit ? (
                   <div className={cn("flex flex-col", OFFICE_FIELD_GAP_CLASS)}>
                     <p className={OFFICE_FIELD_LABEL_CLASS}>건물 카테고리</p>
@@ -745,7 +880,7 @@ export function PropertyForm(props: FormProps) {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                  <div className="flex min-w-0 flex-col gap-2">
                     <SelectField
                       label="건물 카테고리"
                       required
@@ -766,6 +901,9 @@ export function PropertyForm(props: FormProps) {
                       }}
                       error={errors.categoryId}
                     />
+                    {!isReadOnly ? (
+                      <p className="text-caption text-ink-2">{DIRECT_ENTRY_HINT}</p>
+                    ) : null}
                     {isCategoryEntryOpen ? (
                       <CategoryQuickAdd
                         onClose={() => setIsCategoryEntryOpen(false)}
@@ -778,7 +916,7 @@ export function PropertyForm(props: FormProps) {
                     ) : null}
                   </div>
                 )}
-                <div className="flex min-w-0 flex-col gap-3">
+                <div className="flex min-w-0 flex-col gap-2">
                   <SelectField
                     label="담당 공인중개사"
                     value={
@@ -800,6 +938,9 @@ export function PropertyForm(props: FormProps) {
                     }}
                     error={errors.managingMembershipId}
                   />
+                  {canInviteManager ? (
+                    <p className="text-caption text-ink-2">{DIRECT_ENTRY_HINT}</p>
+                  ) : null}
                   {role === "OWNER" && !isReadOnly && !admissionsOpen ? (
                     <p className="text-caption text-ink-2" role="status">
                       {launch.isFetching
@@ -835,51 +976,57 @@ export function PropertyForm(props: FormProps) {
 
               <div className={FORM_GRID_CLASS}>
                 <TextField
-                  label="관리비 (원)"
+                  label="관리비"
                   unit="원"
                   kind="number"
+                  placeholder="0"
                   value={values.maintenanceFeeAmount}
                   onValueChange={(value) => setField("maintenanceFeeAmount", value)}
                   error={errors.maintenanceFeeAmount}
                 />
                 <TextField
                   label="관리비 포함 항목"
+                  placeholder="예: 수도, 인터넷"
                   value={values.maintenanceFeeItems}
                   onValueChange={(value) => setField("maintenanceFeeItems", value)}
                   error={errors.maintenanceFeeItems}
                 />
               </div>
             </Section>
-            <Section title="면적·입주">
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Section title="면적·입주" hidden={isOptionalHidden}>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-4">
                 <TextField
-                  label="전용면적 (㎡)"
+                  label="전용면적"
                   unit="㎡"
                   inputMode="decimal"
+                  placeholder="0"
                   value={values.exclusiveAreaSqm}
                   onValueChange={(value) => setField("exclusiveAreaSqm", value)}
                   error={errors.exclusiveAreaSqm}
                 />
                 <TextField
-                  label="공급면적 (㎡)"
+                  label="공급면적"
                   unit="㎡"
                   inputMode="decimal"
+                  placeholder="0"
                   value={values.supplyAreaSqm}
                   onValueChange={(value) => setField("supplyAreaSqm", value)}
                   error={errors.supplyAreaSqm}
                 />
                 <TextField
-                  label="대지면적 (㎡)"
+                  label="대지면적"
                   unit="㎡"
                   inputMode="decimal"
+                  placeholder="0"
                   value={values.landAreaSqm}
                   onValueChange={(value) => setField("landAreaSqm", value)}
                   error={errors.landAreaSqm}
                 />
                 <TextField
-                  label="연면적 (㎡)"
+                  label="연면적"
                   unit="㎡"
                   inputMode="decimal"
+                  placeholder="0"
                   value={values.grossFloorAreaSqm}
                   onValueChange={(value) => setField("grossFloorAreaSqm", value)}
                   error={errors.grossFloorAreaSqm}
@@ -896,14 +1043,17 @@ export function PropertyForm(props: FormProps) {
                   />
                   <div className="flex items-end">
                     <Checkbox
-                      label="입주 가능일 협의"
+                      markerSize="small"
+                      label={
+                        <span className="text-caption">날짜 대신 &quot;협의&quot;로 표시</span>
+                      }
                       checked={values.moveInNegotiable}
                       onCheckedChange={(value) => setField("moveInNegotiable", value)}
                     />
                   </div>
                 </div>
                 <SelectField
-                  label="점유상태"
+                  label="점유 상태"
                   value={values.occupancyStatus}
                   options={OCCUPANCY_STATUSES.map((value) => ({
                     value,
@@ -920,17 +1070,22 @@ export function PropertyForm(props: FormProps) {
                 />
                 <TextField
                   label="만기일 확인 출처"
+                  placeholder="예: 임차인 구두 확인"
                   value={values.referenceLeaseEndSource}
                   onValueChange={(value) => setField("referenceLeaseEndSource", value)}
                   error={errors.referenceLeaseEndSource}
                 />
               </div>
             </Section>
-            <Section title="소유자·점유자">
+            <Section
+              title="소유자·점유자"
+              description="고객 관리에 등록된 사람을 검색해 연결합니다."
+              hidden={isOptionalHidden}
+            >
               <div className={FORM_GRID_CLASS}>
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
-                  placeholder="소유자 이름을 입력해 주세요."
+                  placeholder="이름으로 검색"
                   selected={owner}
                   existingNames={linkedNames("OWNER")}
                   disabled={isReadOnly || !intake.allowed}
@@ -938,7 +1093,7 @@ export function PropertyForm(props: FormProps) {
                 />
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
-                  placeholder="점유자 이름을 입력해 주세요."
+                  placeholder="이름으로 검색"
                   selected={occupant}
                   existingNames={linkedNames("OCCUPANT")}
                   disabled={isReadOnly || !intake.allowed}
@@ -959,25 +1114,27 @@ export function PropertyForm(props: FormProps) {
                 </Button>
               ) : null}
             </Section>
-            <Section title="설명·메모">
+            <Section title="설명·메모" hidden={isOptionalHidden}>
               <TextAreaField
                 label="설명"
+                placeholder="매물의 특징을 적어 주세요."
                 value={values.description}
                 onValueChange={(value) => setField("description", value)}
                 error={errors.description}
               />
               <TextAreaField
                 label="사무소 내부 메모"
+                placeholder="사무소 안에서만 보입니다."
                 value={values.memo}
                 onValueChange={(value) => setField("memo", value)}
                 error={errors.memo}
               />
             </Section>
 
-            <Section id={DETAIL_SECTION_ID} title="카테고리 전용 정보">
+            <Section title="카테고리 전용 정보" isTight hidden={isOptionalHidden}>
               {categoryId === null ? (
-                <p className="text-caption text-ink-2">
-                  카테고리를 선택하면 전용 입력 항목이 나타납니다.
+                <p className="rounded-xl bg-surface px-4 py-5 text-center text-caption text-ink-2">
+                  기본 정보에서 건물 카테고리를 고르면 입력 항목이 나타납니다.
                 </p>
               ) : definitions.isPending ? (
                 <p role="status" className="text-caption text-ink-2">
@@ -1012,52 +1169,77 @@ export function PropertyForm(props: FormProps) {
             aria-label="사진 및 등록 전 확인"
             className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24 min-[1200px]:max-h-[calc(100dvh-7rem)] min-[1200px]:overflow-y-auto"
           >
-            <Section title="사진">
-              {renderPhotos("picker")}
-              <div className="min-w-0 min-[1200px]:max-h-[min(15rem,25dvh)] min-[1200px]:overflow-auto">
-                {renderPhotos("list")}
+            <section aria-labelledby="property-photo-title" className={SIDE_CARD_CLASS}>
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="property-photo-title" className={SIDE_CARD_TITLE_CLASS}>
+                  사진
+                </h2>
+                <span className="text-caption text-ink-2">
+                  {photoCount} / {PHOTO_MAX_COUNT}장
+                </span>
               </div>
-            </Section>
-            <Section title={isEdit ? "저장 전 확인" : "등록 전 확인"}>
-              <dl className="flex flex-col gap-2 text-caption">
+              {renderPhotos("picker")}
+              {detail || queued.length > 0 ? (
+                <div className="min-w-0 min-[1200px]:max-h-[min(15rem,25dvh)] min-[1200px]:overflow-auto">
+                  {renderPhotos("list")}
+                </div>
+              ) : null}
+            </section>
+            <section aria-labelledby="property-submit-title" className={SIDE_CARD_CLASS}>
+              <h2 id="property-submit-title" className={SIDE_CARD_TITLE_CLASS}>
+                {isEdit ? "저장 전 확인" : "등록 전 확인"}
+              </h2>
+              <dl className="flex flex-col gap-3">
                 {requiredFields.map(({ label, complete }) => (
-                  <div key={label} className="flex justify-between gap-2">
-                    <dt>{label}</dt>
-                    <dd
-                      className={complete ? "text-status-success-text" : "text-status-warning-text"}
-                    >
-                      {complete ? "입력됨" : "필수"}
+                  <div key={label} className="flex items-center justify-between gap-2">
+                    <dt className="text-caption text-ink">{label}</dt>
+                    <dd>
+                      <Badge
+                        tone={complete ? "green" : "amber"}
+                        statusGroup={complete ? "success" : "warning"}
+                      >
+                        {complete ? "입력됨" : "필수"}
+                      </Badge>
                     </dd>
                   </div>
                 ))}
               </dl>
-              <div className="grid grid-cols-2 gap-2">
-                <Link
-                  href={detail ? `/properties/${detail.propertyId}` : "/properties"}
-                  className="inline-flex h-10 items-center justify-center rounded-control border border-line bg-white px-4 text-body font-medium text-ink-2 hover:bg-primary-line"
+              <div aria-hidden="true" className="h-px bg-line" />
+              {isDraft ? (
+                <Button
+                  size="form"
+                  fullWidth
+                  isLoading={isBusy}
+                  disabled={isReadOnly}
+                  onClick={() => void submit(true)}
                 >
-                  취소
-                </Link>
+                  {isEdit ? "활성 등록으로 전환" : "활성 등록"}
+                </Button>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="submit"
-                  variant={isDraft ? "outlined" : "submit"}
+                  variant={isDraft ? "neutral" : "submit"}
+                  size="action"
                   isLoading={isBusy}
                   disabled={isReadOnly}
                 >
                   {isEdit ? "저장" : "임시저장"}
                 </Button>
-                {isDraft ? (
-                  <Button
-                    className="col-span-2 -order-1"
-                    isLoading={isBusy}
-                    disabled={isReadOnly}
-                    onClick={() => void submit(true)}
-                  >
-                    {isEdit ? "활성 등록으로 전환" : "활성 등록"}
-                  </Button>
-                ) : null}
+                <Link
+                  href={detail ? `/properties/${detail.propertyId}` : "/properties"}
+                  className={neutralLinkClass}
+                >
+                  취소
+                </Link>
               </div>
-            </Section>
+              {isDraft ? (
+                <p className="text-caption text-ink-2">
+                  {isEdit ? "" : "필수 항목 2개를 채우면 임시저장할 수 있습니다. "}
+                  활성 등록에는 주소와 담당 공인중개사도 필요합니다.
+                </p>
+              ) : null}
+            </section>
           </aside>
         </div>
 
@@ -1098,11 +1280,13 @@ export function PropertyForm(props: FormProps) {
 
 function TextAreaField({
   label,
+  placeholder,
   value,
   onValueChange,
   error,
 }: {
   label: string;
+  placeholder?: string;
   value: string;
   onValueChange: (value: string) => void;
   error?: string;
@@ -1116,9 +1300,10 @@ function TextAreaField({
         id={id}
         rows={4}
         value={value}
+        placeholder={placeholder}
         aria-invalid={error ? true : undefined}
         onChange={(event) => onValueChange(event.target.value)}
-        className="rounded-control border border-line bg-surface px-5 py-4 text-body font-medium text-ink focus:border-primary focus:bg-white"
+        className="h-[120px] resize-y rounded-control border border-control bg-white px-4 py-3 text-body text-ink placeholder:text-ink-2 focus:border-primary"
       />
       {error ? (
         <p role="alert" className="text-caption text-danger">

@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -12,7 +12,6 @@ import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
-import { Card } from "@/shared/components/ui/card";
 import { Modal } from "@/shared/components/ui/modal";
 import { Tabs } from "@/shared/components/ui/tabs";
 import {
@@ -47,18 +46,52 @@ import {
 import { describePropertyError } from "../model/messages";
 import { OffersPanel } from "./offers-panel";
 
+const RELATED_ROW_CLASS =
+  "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
+const RELATED_CHEVRON_CLASS = "shrink-0 text-body font-bold text-ink-2";
+
 function customValueText(type: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "-";
   if (type === "BOOLEAN") return value === true ? "예" : "아니오";
   return String(value);
 }
 
+/** 계약 전에 확인해 둘 항목. 점유 상태가 미확인이거나 면적이 비어 있으면 센다. */
+function unconfirmedOf(property: PropertyDetailResponse) {
+  const missingAreas = [
+    property.exclusiveAreaSqm,
+    property.supplyAreaSqm,
+    property.landAreaSqm,
+    property.grossFloorAreaSqm,
+  ].filter((value) => typeof value !== "number").length;
+  const isOccupancyUnknown = !property.occupancyStatus || property.occupancyStatus === "UNKNOWN";
+  const parts = [
+    ...(isOccupancyUnknown ? ["점유 상태"] : []),
+    ...(missingAreas > 0 ? [`면적 ${missingAreas}개`] : []),
+  ];
+  return {
+    count: missingAreas + (isOccupancyUnknown ? 1 : 0),
+    // "점유 상태"와 "면적 N개"는 모두 받침 없이 끝나 조사 "가"가 맞다.
+    subject: parts.join("와 "),
+  };
+}
+
+const GROUP_TITLE_CLASS = "text-body font-bold text-ink";
+
 function BasicInfo({ property }: { property: PropertyDetailResponse }) {
   const days = daysUntil(property.leaseEndDate, new Date());
+  const unconfirmed = unconfirmedOf(property);
   return (
     <div className="flex flex-col gap-6">
       <section className="flex min-w-0 flex-col gap-4">
-        <h3 className="text-body font-semibold text-ink">기본</h3>
+        <div className="flex items-center gap-2">
+          <h3 className={GROUP_TITLE_CLASS}>기본</h3>
+          {unconfirmed.count > 0 ? (
+            <Badge tone="amber" statusGroup="warning">
+              미확인 {unconfirmed.count}개
+            </Badge>
+          ) : null}
+        </div>
         <DetailList
           layout="stacked"
           items={[
@@ -79,7 +112,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
                   ? formatSeoulDate(property.moveInDate)
                   : null,
             },
-            { label: "점유상태", value: labelOf(OCCUPANCY_LABEL, property.occupancyStatus) },
+            { label: "점유 상태", value: labelOf(OCCUPANCY_LABEL, property.occupancyStatus) },
             {
               label: "임대 만기",
               value: property.leaseEndDate
@@ -99,7 +132,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
         />
       </section>
       <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
-        <h3 className="text-body font-semibold text-ink">면적</h3>
+        <h3 className={GROUP_TITLE_CLASS}>면적</h3>
         <DetailList
           layout="four"
           items={[
@@ -135,19 +168,22 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
         />
       </section>
       <section className="flex min-w-0 flex-col gap-4 border-t border-line pt-6">
-        <h3 className="text-body font-semibold text-ink">설명·메모</h3>
+        <h3 className={GROUP_TITLE_CLASS}>설명·메모</h3>
         <DetailList
           layout="stacked"
           items={[
             { label: "설명", value: property.description, wide: true },
-            { label: "내부 메모", value: property.memo, wide: true },
+            { label: "내부 메모 (사무소 안에서만 보임)", value: property.memo, wide: true },
           ]}
         />
       </section>
-      <details className="border-t border-line pt-6">
-        <summary className="flex min-h-8 cursor-pointer items-center justify-between gap-4 font-semibold text-ink">
+      <details className="group border-t border-line pt-6">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-4 text-body font-bold text-ink [&::-webkit-details-marker]:hidden">
           <span>카테고리 전용 정보 · {property.categoryName}</span>
-          <span className="text-caption text-primary">펼치기 ▾</span>
+          <span className="inline-flex h-8 items-center text-caption font-semibold text-primary">
+            <span className="group-open:hidden">펼치기 ▾</span>
+            <span className="hidden group-open:inline">접기 ▴</span>
+          </span>
         </summary>
         <div className="mt-4">
           {property.customFields.length === 0 ? (
@@ -431,6 +467,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
   const [error, setError] = useState<string>();
   const isArchived = Boolean(property.deletedAt);
   const isDraft = property.registrationStage === "DRAFT";
+  const unconfirmed = unconfirmedOf(property);
   const linkClass =
     "inline-flex h-10 items-center rounded-control border border-line px-4 text-body font-semibold text-ink clickable-control";
 
@@ -489,24 +526,11 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             </Button>
           ) : (
             <>
-              <details className="relative">
-                <summary aria-label="더보기" className={`${linkClass} cursor-pointer list-none`}>
-                  ⋯
-                </summary>
-                <div className="absolute left-0 top-full z-10 mt-2 w-max min-w-36 rounded-control border border-line bg-white p-2 shadow-popup">
-                  <button
-                    type="button"
-                    disabled={isReadOnly}
-                    onClick={(event) => {
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                      setIsArchiveOpen(true);
-                    }}
-                    className="min-h-8 w-full rounded-control px-2 text-left text-caption font-semibold text-danger hover:bg-status-danger-bg disabled:text-ink-3"
-                  >
-                    보관
-                  </button>
-                </div>
-              </details>
+              <MoreMenu
+                triggerClassName={`${linkClass} w-10 justify-center px-0 font-bold`}
+                isArchiveDisabled={isReadOnly}
+                onArchive={() => setIsArchiveOpen(true)}
+              />
               <Link href={`/properties/${property.propertyId}/edit`} className={linkClass}>
                 수정
               </Link>
@@ -542,9 +566,10 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             : "grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
         }
       >
-        <Card className="min-w-0">
+        <section className="min-w-0 rounded-card-flat border border-line bg-white px-4 pb-4 sm:px-6 sm:pb-6">
           <Tabs
             label="매물 상세"
+            variant="card"
             activeKey={tab}
             onActiveKeyChange={setTab}
             items={[
@@ -568,60 +593,179 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
               { key: "photos", label: "사진", panel: <PhotosPanel property={property} /> },
             ]}
           />
-        </Card>
+        </section>
         {isArchived ? null : (
-          <aside className="rounded-card-flat border border-line bg-white p-6 min-[1200px]:sticky min-[1200px]:top-24">
-            <h2 className="text-body font-semibold text-ink">관련 업무</h2>
-            <ul className="mt-2 divide-y divide-line">
-              {[
-                {
-                  href: "access-approvals",
-                  label: "출입승인",
-                  description: "승인자와 출입 조건을 관리합니다.",
-                },
-                {
-                  href: "cross-office",
-                  label: "다른 사무소 신청 현황",
-                  description: "같은 매물에 들어온 다른 사무소의 방문 신청을 봅니다.",
-                },
-              ].map((item) => (
-                <li key={item.href}>
-                  <Link
-                    href={`/properties/${property.propertyId}/${item.href}`}
-                    aria-label={item.label}
-                    className="flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row"
+          <div className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
+            <aside
+              aria-labelledby="property-related-title"
+              className="rounded-card-flat border border-line bg-white p-6"
+            >
+              <h2 id="property-related-title" className="text-body font-bold text-ink">
+                관련 업무
+              </h2>
+              <ul className="divide-y divide-line">
+                {[
+                  {
+                    href: "access-approvals",
+                    label: "출입 승인",
+                    description: "승인자와 출입 조건을 관리합니다.",
+                  },
+                  {
+                    href: "cross-office",
+                    label: "다른 사무소 신청 현황",
+                    description: "같은 매물에 들어온 다른 사무소의 방문 신청을 봅니다.",
+                  },
+                ].map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={`/properties/${property.propertyId}/${item.href}`}
+                      aria-label={item.label}
+                      className={RELATED_ROW_CLASS}
+                    >
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-body font-semibold text-ink">{item.label}</span>
+                        <span className="text-caption text-ink-2">{item.description}</span>
+                      </span>
+                      <span aria-hidden="true" className={RELATED_CHEVRON_CLASS}>
+                        ›
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setTab("relations")}
+                    className={`${RELATED_ROW_CLASS} w-full text-left`}
                   >
-                    <span className="flex min-w-0 flex-col gap-1">
-                      <span className="text-body font-semibold text-ink">{item.label}</span>
-                      <span className="text-caption text-ink-2">{item.description}</span>
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-body font-semibold text-ink">진행 중인 방문 조율</span>
+                      <span className="text-caption text-ink-2">
+                        {property.activeCoordinations.length
+                          ? `진행 중인 방문 조율 ${property.activeCoordinations.length}건을 확인합니다.`
+                          : "이 매물이 포함된 조율이 없습니다."}
+                      </span>
                     </span>
-                    <span aria-hidden="true">›</span>
-                  </Link>
+                    <span aria-hidden="true" className={RELATED_CHEVRON_CLASS}>
+                      ›
+                    </span>
+                  </button>
                 </li>
-              ))}
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setTab("relations")}
-                  className="flex min-h-8 w-full items-center justify-between gap-3 rounded-control py-4 text-left clickable-row"
+              </ul>
+            </aside>
+            {unconfirmed.count > 0 ? (
+              <section
+                aria-labelledby="property-unconfirmed-title"
+                className="flex flex-col gap-2 rounded-card-flat bg-status-warning-bg p-5"
+              >
+                <h2
+                  id="property-unconfirmed-title"
+                  className="text-body font-semibold text-status-warning-text"
                 >
-                  <span className="flex min-w-0 flex-col gap-1">
-                    <span className="text-body font-semibold text-ink">진행 중인 방문 조율</span>
-                    <span className="text-caption text-ink-2">
-                      {property.activeCoordinations.length
-                        ? `진행 중인 방문 조율 ${property.activeCoordinations.length}건을 확인합니다.`
-                        : "이 매물이 포함된 조율이 없습니다."}
-                    </span>
-                  </span>
-                  <span aria-hidden="true">›</span>
-                </button>
-              </li>
-            </ul>
-          </aside>
+                  확인이 필요한 항목 {unconfirmed.count}개
+                </h2>
+                <p className="text-caption text-ink">
+                  {unconfirmed.subject}가 미확인입니다. 계약 등록 전에 확인해 채워 두세요.
+                </p>
+                <Link
+                  href={`/properties/${property.propertyId}/edit`}
+                  className="inline-flex h-8 w-fit items-center text-caption font-semibold text-primary hover:underline"
+                >
+                  수정해서 채우기
+                </Link>
+              </section>
+            ) : null}
+          </div>
         )}
       </div>
       {isArchiveOpen ? (
         <ArchiveDialog property={property} onClose={() => setIsArchiveOpen(false)} />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 상단 ⋯ 메뉴. 열면 첫 항목으로 포커스를 옮기고, Esc나 바깥 클릭으로 닫는다.
+ * Esc로 닫거나 항목을 고르면 ⋯ 버튼으로 포커스를 돌려준다(보관 확인 창이 닫힐 때도 ⋯로 돌아온다).
+ */
+function MoreMenu({
+  triggerClassName,
+  isArchiveDisabled,
+  onArchive,
+}: {
+  triggerClassName: string;
+  isArchiveDisabled: boolean;
+  onArchive: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuId = useId();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const firstItemRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    firstItemRef.current?.focus();
+    function onPointerDown(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="더보기"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
+        onClick={() => setIsOpen((open) => !open)}
+        className={triggerClassName}
+      >
+        ⋯
+      </button>
+      {isOpen ? (
+        <div
+          id={menuId}
+          className="absolute left-0 top-full z-10 mt-2 w-[220px] rounded-xl border border-line bg-white p-2 shadow-popup"
+        >
+          <button
+            ref={firstItemRef}
+            type="button"
+            disabled={isArchiveDisabled}
+            aria-labelledby="property-archive-menu-title"
+            aria-describedby="property-archive-menu-description"
+            onClick={() => {
+              // 확인 창이 닫힐 때 돌아올 자리로 ⋯ 버튼을 먼저 잡아 둔다.
+              triggerRef.current?.focus();
+              setIsOpen(false);
+              onArchive();
+            }}
+            className="flex w-full flex-col gap-0.5 rounded-control px-3 py-2.5 text-left text-caption hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span id="property-archive-menu-title" className="font-semibold text-ink">
+              매물 보관
+            </span>
+            <span id="property-archive-menu-description" className="text-ink-2">
+              목록에서 숨기고 기록은 남깁니다.
+            </span>
+          </button>
+        </div>
       ) : null}
     </div>
   );
