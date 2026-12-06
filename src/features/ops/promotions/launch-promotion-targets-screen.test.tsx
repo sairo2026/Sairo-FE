@@ -85,4 +85,86 @@ describe("운영자 특별 프로모션 대상", () => {
     expect(await screen.findByText(/직접 승인할 수 없습니다/)).not.toBeNull();
     expect(screen.getByText("독립 승인 대기")).not.toBeNull();
   });
+  it("운영담당은 이전 제안자의 역할이 회수된 제안을 같은 내용으로 재확인한다", async () => {
+    let sent: unknown = null;
+    server.use(
+      http.get("/api/ops/launch-promotion-targets/42", () => HttpResponse.json(proposed)),
+      http.post("/api/ops/launch-promotion-targets/42/reconfirm", async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(proposed);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionTargetsScreen />, ["OPS"]);
+    await user.type(await screen.findByRole("textbox", { name: "제안 번호" }), "42");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    await screen.findByText("독립 승인 대기");
+    await fillIdentity(user);
+    expect(screen.queryByRole("button", { name: "별도 승인" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "제안 재확인" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "제안 재확인" }),
+    );
+    expect(await screen.findByText(/제안을 재확인했습니다/)).not.toBeNull();
+    expect(sent).toEqual(identity);
+  });
+
+  it("서버가 제안 재확인을 아직 지원하지 않으면(404) 지원 전임을 알린다", async () => {
+    server.use(
+      http.get("/api/ops/launch-promotion-targets/42", () => HttpResponse.json(proposed)),
+      http.post("/api/ops/launch-promotion-targets/42/reconfirm", () =>
+        HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionTargetsScreen />, ["OPS"]);
+    await user.type(await screen.findByRole("textbox", { name: "제안 번호" }), "42");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    await screen.findByText("독립 승인 대기");
+    await fillIdentity(user);
+    await user.click(screen.getByRole("button", { name: "제안 재확인" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "제안 재확인" }),
+    );
+    expect(await screen.findByText(/서버가 아직 제안 재확인을 지원하지 않습니다/)).not.toBeNull();
+    expect(screen.queryByText(/제안을 재확인했습니다/)).toBeNull();
+  });
+
+  it("제안 조회가 404이면 재확인 지원 전 문구가 아니라 대상을 찾을 수 없다고 알린다", async () => {
+    server.use(
+      http.get("/api/ops/launch-promotion-targets/42", () =>
+        HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionTargetsScreen />, ["OPS"]);
+    await user.type(await screen.findByRole("textbox", { name: "제안 번호" }), "42");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    expect(await screen.findByText(/대상을 찾을 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByText(/재확인을 지원하지 않습니다/)).toBeNull();
+  });
+
+  it("조회하지 않았거나 이미 승인된 제안에는 재확인 버튼이 없고, 서버가 거절하면 사유를 알린다", async () => {
+    server.use(
+      http.get("/api/ops/launch-promotion-targets/42", () => HttpResponse.json(proposed)),
+      http.post("/api/ops/launch-promotion-targets/42/reconfirm", () =>
+        HttpResponse.json({ code: "INVALID_TRANSITION" }, { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionTargetsScreen />, ["OPS"]);
+    await screen.findByRole("textbox", { name: "제안 번호" });
+    expect(screen.queryByRole("button", { name: "제안 재확인" })).toBeNull();
+
+    await user.type(screen.getByRole("textbox", { name: "제안 번호" }), "42");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    await screen.findByText("독립 승인 대기");
+    await fillIdentity(user);
+    await user.click(screen.getByRole("button", { name: "제안 재확인" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "제안 재확인" }),
+    );
+    expect(await screen.findByText(/지금 상태에서는 할 수 없는 처리입니다/)).not.toBeNull();
+    expect(screen.queryByText(/제안을 재확인했습니다/)).toBeNull();
+  });
 });

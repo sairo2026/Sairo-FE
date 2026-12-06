@@ -20,6 +20,7 @@ import {
   targetIdentity,
   type LaunchPromotionTarget,
   type TargetIdentity,
+  type TargetSubmission,
 } from "./launch-promotion-targets-api";
 
 const ROLES = ["OPS", "BILLING"] as const;
@@ -39,12 +40,19 @@ function TargetForm() {
   const [identity, setIdentity] = useState(EMPTY_IDENTITY);
   const [target, setTarget] = useState<LaunchPromotionTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"approve" | "reconfirm" | null>(null);
 
   const lookup = useMutation({ mutationFn: readLaunchPromotionTarget, onSuccess: setTarget });
   const submit = useMutation({
-    mutationFn: ({ body, id }: { body: TargetIdentity; id?: number }) =>
-      submitLaunchPromotionTarget(body, id),
+    mutationFn: ({
+      body,
+      submission,
+      id,
+    }: {
+      body: TargetIdentity;
+      submission: TargetSubmission;
+      id?: number;
+    }) => submitLaunchPromotionTarget(body, submission, id),
     onSuccess: (result) => {
       setIdentity(EMPTY_IDENTITY);
       setNumber(String(result.id));
@@ -55,8 +63,10 @@ function TargetForm() {
   const targetId = Number(number);
   const validId = Number.isSafeInteger(targetId) && targetId > 0;
   const canApproveTarget = canApprove && target?.status === "PROPOSED";
+  // 이전 제안자의 운영담당 역할이 회수된 제안은 다른 운영담당이 같은 내용을 다시 확인해 새 제안자가 된다. 서버가 가능한 경우만 받는다.
+  const canReconfirmTarget = canPropose && target?.status === "PROPOSED" && target.id === targetId;
 
-  function submitIdentity(approve: boolean) {
+  function submitIdentity(submission: TargetSubmission) {
     lookup.reset();
     submit.reset();
     const parsed = targetIdentity.safeParse(identity);
@@ -65,8 +75,17 @@ function TargetForm() {
       return;
     }
     setError(null);
-    if (approve && (!target || target.status !== "PROPOSED" || target.id !== targetId)) return;
-    submit.mutate({ body: parsed.data, id: approve ? target?.id : undefined });
+    if (
+      submission !== "propose" &&
+      (!target || target.status !== "PROPOSED" || target.id !== targetId)
+    ) {
+      return;
+    }
+    submit.mutate({
+      body: parsed.data,
+      submission,
+      id: submission === "propose" ? undefined : target?.id,
+    });
   }
 
   if (availability.isPending) {
@@ -95,9 +114,14 @@ function TargetForm() {
   const failure =
     caught instanceof ApiError && caught.code === "APPROVAL_INVALIDATED"
       ? "입력한 사무소 정보와 근거 코드가 제안 기록과 일치하는지 확인해 주세요."
-      : caught
-        ? describeOpsError(caught)
-        : error;
+      : caught instanceof ApiError &&
+          caught.status === 404 &&
+          submit.error === caught &&
+          submit.variables?.submission === "reconfirm"
+        ? "대상이 없거나 서버가 아직 제안 재확인을 지원하지 않습니다. 서버에 반영된 뒤에 다시 시도해 주세요."
+        : caught
+          ? describeOpsError(caught)
+          : error;
 
   return (
     <>
@@ -128,6 +152,11 @@ function TargetForm() {
         ) : null}
       </Card>
       {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
+      {submit.isSuccess && submit.variables.submission === "reconfirm" ? (
+        <p role="status" className="text-caption text-ink-2">
+          제안을 재확인했습니다. 이제 다른 결제담당자가 별도 승인할 수 있습니다.
+        </p>
+      ) : null}
       <Card title="제안 상태 조회" tone="panel">
         <div className="flex flex-col items-start gap-4">
           <TextField
@@ -240,16 +269,26 @@ function TargetForm() {
             <div className="flex flex-wrap gap-2">
               {canPropose ? (
                 <Button
-                  variant={canApproveTarget ? "outlined" : "submit"}
-                  size={canApproveTarget ? "action" : "form"}
+                  variant={canApproveTarget || canReconfirmTarget ? "outlined" : "submit"}
+                  size={canApproveTarget || canReconfirmTarget ? "action" : "form"}
                   disabled={busy}
-                  onClick={() => submitIdentity(false)}
+                  onClick={() => submitIdentity("propose")}
                 >
                   특별 대상 제안
                 </Button>
               ) : null}
+              {canReconfirmTarget ? (
+                <Button
+                  variant="outlined"
+                  size="action"
+                  disabled={busy}
+                  onClick={() => setConfirming("reconfirm")}
+                >
+                  제안 재확인
+                </Button>
+              ) : null}
               {canApproveTarget ? (
-                <Button size="form" disabled={busy} onClick={() => setConfirming(true)}>
+                <Button size="form" disabled={busy} onClick={() => setConfirming("approve")}>
                   별도 승인
                 </Button>
               ) : null}
@@ -258,20 +297,23 @@ function TargetForm() {
         </Card>
       ) : null}
       <ConfirmDialog
-        isOpen={confirming}
-        title="특별 대상 승인 확인"
+        isOpen={confirming !== null}
+        title={confirming === "reconfirm" ? "제안 재확인" : "특별 대상 승인 확인"}
         message={
           <span className="text-caption">
-            다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다.
+            {confirming === "reconfirm"
+              ? "이전 제안자의 운영담당 역할이 회수되어 승인할 수 없는 제안만 다시 확인할 수 있습니다. 확인한 내용이 제안 기록과 같아야 하고, 재확인한 운영자가 새 제안자가 됩니다. 재확인 기록은 감사 로그에 남습니다."
+              : "다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다."}
           </span>
         }
         buttonSize="form"
-        confirmLabel="특별 대상 승인"
+        confirmLabel={confirming === "reconfirm" ? "제안 재확인" : "특별 대상 승인"}
         onConfirm={() => {
-          setConfirming(false);
-          submitIdentity(true);
+          const mode = confirming;
+          setConfirming(null);
+          if (mode) submitIdentity(mode);
         }}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => setConfirming(null)}
       />
     </>
   );

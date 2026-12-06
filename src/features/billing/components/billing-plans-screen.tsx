@@ -2,16 +2,18 @@
 
 import { SeatPlanPreview, UserSeatCapacity } from "./user-seat-capacity";
 import { CardRegistrationNotice } from "./card-registration-notice";
+import { FlatRateContractCard } from "./flat-rate-contract-card";
 import { FlatRateQuoteCard } from "./flat-rate-quote-card";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { BillingPlanListResponse } from "@/lib/api/contracts/billing.schema";
+import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
 import { MutedNote, StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
-import { useBillingPlans } from "../hooks/billing-queries";
+import { useBillingPlans, useSubscription } from "../hooks/billing-queries";
 import { PLAN_LABEL, isMissing } from "../model/labels";
 import { COPY } from "../model/messages";
 import { estimateMonthly } from "../model/pricing";
@@ -23,6 +25,16 @@ function rangeText(minMembers: number, maxMembers: number | null | undefined) {
 
 function PlansView({ data }: { data: BillingPlanListResponse }) {
   const [input, setInput] = useState(String(data.memberCount));
+  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string | undefined>(() =>
+    typeof window === "undefined" ? undefined : readAcceptedQuoteId(),
+  );
+  const rememberAcceptedQuote = useCallback((quoteId: string) => {
+    writeAcceptedQuoteId(quoteId);
+    setAcceptedQuoteId(quoteId);
+  }, []);
+  // 서버가 이전 구매 동의 경로를 닫았다고 알리면 거절될 동의 링크를 보이지 않는다. 신호가 없으면 기존대로 보인다.
+  const subscription = useSubscription();
+  const legacyClosed = subscription.data?.readiness.legacyPurchaseConsentAvailable === false;
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
@@ -37,7 +49,8 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
       <UserSeatCapacity />
-      <FlatRateQuoteCard />
+      <FlatRateQuoteCard onAccepted={rememberAcceptedQuote} />
+      <FlatRateContractCard quoteId={acceptedQuoteId} />
       <SeatPlanPreview />
       <div className="flex flex-col gap-1">
         <h2 className="text-h3 font-semibold text-ink">기존 계약 요금 기준</h2>
@@ -88,13 +101,18 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
       </Card>
       <Card title="결제 준비">
         <p className="mb-3 text-body text-ink">
-          카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서
-          결제되지 않습니다.
+          {legacyClosed
+            ? "유료 이용 동의가 필요하면 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."
+            : "카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서 결제되지 않습니다."}
         </p>
         <CardRegistrationNotice />
         <div className="flex flex-wrap gap-4">
           <TextLink href="/billing/card">카드 등록하기</TextLink>
-          <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
+          {legacyClosed ? (
+            <TextLink href="/billing">구독 화면에서 확인하기</TextLink>
+          ) : (
+            <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
+          )}
         </div>
       </Card>
     </div>

@@ -64,6 +64,12 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
   },
   { key: "import-support", label: "이전 지원", href: "/ops/import-support", roles: ["MIGRATION"] },
   {
+    key: "launch-promotion-policies",
+    label: "출시 프로모션 정책",
+    href: "/ops/launch-promotion-policies",
+    roles: ["OPS", "BILLING"],
+  },
+  {
     key: "launch-promotion-targets",
     label: "출시 프로모션 특별 대상",
     href: "/ops/launch-promotion-targets",
@@ -127,6 +133,7 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
     roles: ["PRIVACY", "SECURITY_ADMIN"],
   },
   { key: "raw-access", label: "원문 접근", href: "/ops/raw-access", roles: ALL },
+  { key: "security", label: "내 보안", href: "/ops/security", roles: ALL },
   {
     key: "operators",
     label: "운영자·감사",

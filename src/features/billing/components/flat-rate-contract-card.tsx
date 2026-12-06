@@ -1,0 +1,226 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { ApiError } from "@/shared/api/client";
+import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { Button } from "@/shared/components/ui/button";
+import { Card } from "@/shared/components/ui/card";
+import { Checkbox } from "@/shared/components/ui/select-field";
+import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import {
+  confirmFlatRateContract,
+  flatRateContractKey,
+  readFlatRateContract,
+  type FlatRateContract,
+  type FlatRateContractOffer,
+  type FlatRateContractStatus,
+} from "../api/flat-rate-contract.api";
+import { describeBillingError } from "../model/messages";
+import { PLAN_LABEL } from "../model/labels";
+import { quoteTermsPath } from "./flat-rate-quote-card";
+
+const STALE_OFFER_CODES = [
+  "INVALID_REQUEST",
+  "INVALID_TRANSITION",
+  "OFFICE_SEAT_LIMIT_EXCEEDED",
+  "RESOURCE_NOT_FOUND",
+  "FEATURE_NOT_OPEN",
+];
+
+const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
+  LAUNCH_TRIAL_CONTINUATION: "출시 무료 이용 이후 유료 이용",
+  GENERAL_FIRST_PAID: "일반 사무소 첫 유료 이용",
+};
+
+/** 서버가 알려 준 처리 단계만 풀어 쓰고, 모르는 단계는 만들어 내지 않는다. */
+function statusNote(contract: FlatRateContract): string | null {
+  if (contract.status === "AWAITING_CHARGE_APPROVAL") {
+    return "계약 내용 확정을 기록했습니다. 청구서 발행과 결제는 시작되지 않았고, 결제는 별도 승인과 안내 뒤에만 진행됩니다.";
+  }
+  if (contract.status === "AWAITING_PAID_ELIGIBILITY_APPROVAL") {
+    return "첫 유료 이용 후보로 확정을 기록했습니다. 별도 심사 전에는 유료 고객으로 처리되지 않으며 청구와 결제는 시작되지 않았습니다.";
+  }
+  return null;
+}
+
+function terms(
+  value: Pick<
+    FlatRateContractOffer,
+    | "planCode"
+    | "memberLimit"
+    | "occupiedSeats"
+    | "monthlyAmountWon"
+    | "vatAmountWon"
+    | "vatIncluded"
+    | "termsVersion"
+    | "firstChargeEligibleAt"
+  >,
+) {
+  return [
+    { label: "요금제", value: PLAN_LABEL[value.planCode] ?? value.planCode },
+    { label: "전체 사용자", value: `현재 ${value.occupiedSeats}명 · 최대 ${value.memberLimit}명` },
+    {
+      label: "월 이용료",
+      value: `${formatKrw(value.monthlyAmountWon)} (${value.vatIncluded ? "부가세 포함" : "부가세 별도 표시 없음"})`,
+      emphasis: true,
+    },
+    { label: "부가세", value: formatKrw(value.vatAmountWon) },
+    {
+      label: "첫 청구 가능일",
+      value: value.firstChargeEligibleAt
+        ? formatSeoulDateTime(value.firstChargeEligibleAt)
+        : "정해지지 않음",
+    },
+    { label: "약관 버전", value: value.termsVersion },
+  ];
+}
+
+/**
+ * 유료 정액 계약을 대표가 견적 수락과 별도로 다시 확인하는 카드. 서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다.
+ * 확정은 금액·정원·약관·첫 청구 가능일·확정 문구를 기록할 뿐 청구서, 결제, 결제수단 사용을 시작하지 않는다.
+ */
+export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
+  const client = useQueryClient();
+  const queryKey = [...flatRateContractKey, quoteId ?? "none"];
+  const status = useQuery({
+    queryKey,
+    queryFn: () => readFlatRateContract(quoteId),
+    retry: false,
+  });
+  const keys = useIdempotencyKeyHolder();
+  const [agreed, setAgreed] = useState(false);
+  // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
+  const [stale, setStale] = useState(false);
+  const confirm = useMutation({
+    mutationFn: (offer: FlatRateContractOffer) =>
+      confirmFlatRateContract(
+        offer,
+        keys.keyFor({ quoteId: offer.quoteId, hash: offer.statementHash }),
+      ),
+    onSuccess: (contract) => {
+      keys.discard();
+      setStale(false);
+      const next: FlatRateContractStatus = {
+        enabled: status.data?.enabled ?? true,
+        contract,
+        offer: null,
+        chargeEnabled: false,
+      };
+      client.setQueryData(queryKey, next);
+    },
+    onError: (error) => {
+      // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
+      if (error instanceof ApiError && STALE_OFFER_CODES.includes(error.code ?? "")) {
+        setAgreed(false);
+        setStale(true);
+        void client.invalidateQueries({ queryKey: flatRateContractKey });
+      }
+    },
+  });
+
+  const data = status.data;
+  if (!data) return null;
+  const { contract, offer } = data;
+  if (!contract && !(data.enabled && offer)) {
+    if (!stale) return null;
+    return (
+      <Card title="유료 정액 계약 확정" tone="panel">
+        <FormAlert variant="notice">
+          화면에 보인 내용이 최신 내용과 달라 확정하지 못했고, 지금은 확정할 수 있는 내용이
+          없습니다. 견적과 사용자 수, 약관을 확인한 뒤 요금 안내에서 다시 진행해 주세요.
+        </FormAlert>
+      </Card>
+    );
+  }
+
+  if (contract) {
+    const note = statusNote(contract);
+    return (
+      <Card
+        title="유료 정액 계약 확정"
+        description="확정한 내용의 기록입니다. 기록 이후에도 청구서와 결제는 별도 승인 없이 시작되지 않습니다."
+        tone="panel"
+      >
+        <div className="flex flex-col gap-4">
+          <DetailList
+            layout="stacked"
+            items={[
+              { label: "구분", value: KIND_LABEL[contract.kind] },
+              ...terms(contract),
+              { label: "확정 시각", value: formatSeoulDateTime(contract.confirmedAt) },
+            ]}
+          />
+          <section aria-label="확정한 문구" className="flex flex-col gap-1">
+            <p className="text-caption font-semibold text-ink">확정한 문구</p>
+            <p className="whitespace-pre-line text-caption text-ink-2">{contract.statement}</p>
+          </section>
+          {note ? (
+            <p role="status" className="text-caption text-ink-2">
+              {note}
+            </p>
+          ) : null}
+        </div>
+      </Card>
+    );
+  }
+
+  if (!offer) return null;
+  const termsUrl = quoteTermsPath(offer.termsUrl);
+  const failure = confirm.error
+    ? confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
+      ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
+      : describeBillingError(
+          confirm.error,
+          "계약 내용을 확정하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
+        )
+    : null;
+
+  return (
+    <Card
+      title="유료 정액 계약 확정"
+      description="견적 수락과 별도로 아래 내용을 다시 확인합니다. 확정해도 청구서 발행, 결제, 결제수단 사용은 시작되지 않습니다."
+      tone="panel"
+    >
+      <div className="flex flex-col gap-4">
+        <DetailList
+          layout="stacked"
+          items={[
+            { label: "구분", value: KIND_LABEL[offer.kind] },
+            { label: "요금제 이름", value: offer.planName },
+            ...terms(offer),
+          ]}
+        />
+        {termsUrl ? (
+          <TextLink href={termsUrl} className="inline-flex min-h-8 items-center self-start">
+            약관 {offer.termsVersion} 보기
+          </TextLink>
+        ) : null}
+        <section aria-label="확정할 문구" className="flex flex-col gap-1">
+          <p className="text-caption font-semibold text-ink">확정할 문구</p>
+          <p className="whitespace-pre-line text-caption text-ink-2">{offer.statement}</p>
+        </section>
+        {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
+        <Checkbox
+          label="위 금액, 사용자 수, 약관, 첫 청구 가능일과 확정 문구를 확인했고 이 내용으로 확정합니다."
+          markerSize="small"
+          checked={agreed}
+          onCheckedChange={setAgreed}
+        />
+        <div className="flex flex-col items-start gap-2">
+          <Button
+            size="form"
+            disabled={!agreed || confirm.isPending}
+            isLoading={confirm.isPending}
+            onClick={() => confirm.mutate(offer)}
+          >
+            계약 내용 확정 기록
+          </Button>
+          {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
+        </div>
+      </div>
+    </Card>
+  );
+}

@@ -120,6 +120,100 @@ describe("구독 현황", () => {
     expect(screen.getByText(/무료 이용 중에는 카드가 청구되지 않습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제 예정/)).toBeNull();
   });
+  describe("결제수단 안내", () => {
+    // 무료 종료 시각은 실제 현재 시각과 비교하므로 날짜를 고정하지 않는다.
+    const inDays = (days: number) =>
+      new Date(new Date().getTime() + days * 86_400_000).toISOString();
+    const launchWith = (issuedTrial: Record<string, unknown>) =>
+      http.get("/api/subscriptions/launch-promotion", () =>
+        HttpResponse.json({
+          eligibility: null,
+          currentTrialEndsAt: null,
+          application: { enabled: true, canApply: false, issuedTrial },
+        }),
+      );
+    const trial = (status: string, endsAt: string) => ({
+      planCode: "PRO",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      startsAt: "2026-12-14T10:00:00+09:00",
+      endsAt,
+      status,
+    });
+
+    it("발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않고 끝나면 기존 안내로 돌아간다", async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get("/api/subscriptions/launch-promotion", async () => {
+          await gate;
+          return HttpResponse.json({ eligibility: null, currentTrialEndsAt: null });
+        }),
+      );
+      show();
+      expect(
+        (await screen.findAllByText(/무료 이용 여부를 확인하는 중입니다/)).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
+      release();
+      expect(await screen.findByRole("link", { name: "카드 등록" })).not.toBeNull();
+      expect(screen.getByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
+    });
+
+    it("무료 이용 중이고 카드가 없으면 등록을 요구하지 않고 링크도 숨긴다", async () => {
+      server.use(launchWith(trial("ACTIVE", inDays(90))));
+      show();
+      expect(await screen.findByText(/카드를 등록하지 않아도 되고/)).not.toBeNull();
+      // 같은 화면의 다른 곳에서도 카드 등록을 요구하거나 링크로 이끌지 않는다.
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
+      expect(screen.queryByText(/30일 뒤 종료됩니다/)).toBeNull();
+      expect(screen.queryByText(/등록된 카드가 없습니다/)).toBeNull();
+      expect(screen.getByText(/카드 등록이나 구독 구매 동의가 필요하지 않습니다/)).not.toBeNull();
+    });
+
+    it("무료 프로모션 조회가 실패해도 발급된 무료 이용권이 있으면 같은 판정을 따른다", async () => {
+      server.use(
+        launchWith(trial("ACTIVE", inDays(90))),
+        http.get("/api/billing/promotion-periods/current", () => mockErrors.server()),
+      );
+      show();
+      expect(await screen.findByText(/카드를 등록하지 않아도 되고/)).not.toBeNull();
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
+    });
+
+    it.each([
+      ["전환 대기로 끝난 이용권", trial("CONVERSION_PENDING", inDays(90))],
+      ["종료 시각이 지난 이용권", trial("ACTIVE", "2026-12-01T10:00:00+09:00")],
+    ])("%s이면 기존처럼 카드 등록 링크를 보인다", async (_name, ended) => {
+      server.use(launchWith(ended));
+      const { queryClient } = show();
+      // 발급 이용권 응답을 처리한 뒤의 화면을 확인한다. 응답 전에도 같은 문구가 먼저 그려지지는 않는다.
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(await screen.findByText(/등록된 카드가 없습니다/)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "카드 등록" }).getAttribute("href")).toBe(
+        "/billing/card",
+      );
+      expect(screen.getByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
+    });
+
+    it("무료 이용 중이어도 이미 등록된 카드는 관리할 수 있다", async () => {
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        paymentMethod: READY.paymentMethod,
+      });
+      server.use(launchWith(trial("ACTIVE", inDays(90))));
+      const { queryClient } = show();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(await screen.findByRole("link", { name: "카드 관리" })).not.toBeNull();
+      expect(screen.queryByText(/무료 이용 여부를 확인하는 중/)).toBeNull();
+    });
+  });
+
   it("기록 대사가 필요하면 자동 청구를 안내하지 않는다", async () => {
     server.use(
       http.get("/api/subscriptions/current", () =>
@@ -193,7 +287,8 @@ describe("구독 현황", () => {
       screen.getByText(/무료 종료 예정 2027-01-08 23:59 · 무료 기간 중에는 결제되지 않습니다/),
     ).not.toBeNull();
     expect(screen.getByText(/결제 준비와 실제 청구 시작은 다릅니다/)).not.toBeNull();
-    const list = screen.getByRole("list", { name: "결제 준비 상태" });
+    // 발급 이용권 조회가 끝나면 무료 이용권이 없는 일반 체험이므로 준비 목록이 나타난다.
+    const list = await screen.findByRole("list", { name: "결제 준비 상태" });
     expect(within(list).getAllByText("필요")).toHaveLength(2);
     expect(screen.getByText(/30일 뒤 종료됩니다/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "카드 등록" })).not.toBeNull();
@@ -654,5 +749,117 @@ describe("구독 흐름 보완", () => {
     expect((await screen.findByRole("link", { name: "카드 교체" })).getAttribute("href")).toBe(
       "/billing/card",
     );
+  });
+});
+
+describe("유료 이어가기와 구독 화면", () => {
+  const conversion = {
+    enabled: true,
+    state: "READY_FOR_CONSENT",
+    contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
+    planCode: "PRO",
+    planName: "프로",
+    memberLimit: 3,
+    monthlyAmountWon: 59000,
+    vatAmountWon: 5364,
+    vatIncluded: true,
+    termsVersion: "TEST-V1",
+    chargeNotBefore: "2027-03-14T00:00:00+09:00",
+    cardReady: true,
+    statement: "프로 정액 요금제로 유료 이용을 직접 선택해 시작합니다.",
+    statementHash: "c".repeat(64),
+    statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+    consentedAt: null,
+    firstPaymentAvailable: false,
+    firstPaymentRequiresExplicitAction: true,
+  };
+
+  it("이어가기 계약이 있으면 서버가 막는 이전 구매 동의 링크를 숨기고 동의를 이어가기 카드로 모은다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () => HttpResponse.json(conversion)),
+    );
+    show();
+    expect(await screen.findByText("유료로 이어가기")).not.toBeNull();
+    const list = screen.getByRole("list", { name: "결제 준비 상태" });
+    expect(within(list).queryByText(/구독 구매 동의/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+    expect(screen.getByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).not.toBeNull();
+  });
+
+  it("이어가기 계약이 없으면 기존 구매 동의 링크가 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    const { queryClient } = show();
+    // 이어가기 조회가 끝난 뒤에도 링크가 남아 있어야 한다. 조회 전에는 어떤 경우에도 링크가 보이므로 끝나기를 기다린다.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "NOT_AVAILABLE",
+    });
+    expect(screen.getByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+  });
+
+  it("이어가기 계약이 있어도 카드가 숨은 상태(구독 종료)에서는 막힌 구매 동의 경로로 안내하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({ ...conversion, state: "FREE_PERIOD" }),
+      ),
+    );
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "FREE_PERIOD",
+    });
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+    expect(screen.queryByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).toBeNull();
+  });
+
+  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 이어가기 응답이 없어도 막힌 링크를 보이지 않는다(종료된 유료 사무소)", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "NOT_AVAILABLE",
+    });
+    expect(await screen.findByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+  });
+
+  it("서버가 이전 구매 동의 경로를 열어 두었다고 알리면 기존 링크가 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: true,
+      },
+    });
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "구독 구매 동의" })).not.toBeNull();
   });
 });

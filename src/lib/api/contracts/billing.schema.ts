@@ -278,7 +278,12 @@ export const SubscriptionCurrentResponseSchema = z.object({
     })
     .nullable()
     .optional(),
-  readiness: z.object({ hasValidConsent: z.boolean(), hasBillingKey: z.boolean() }),
+  readiness: z.object({
+    hasValidConsent: z.boolean(),
+    hasBillingKey: z.boolean(),
+    // 이전 구매 동의 경로가 열려 있는지 서버가 알려 준다. 값이 없는 이전 서버에서는 열려 있다고 본다.
+    legacyPurchaseConsentAvailable: z.boolean().optional(),
+  }),
   isInReturnPeriod: z.boolean(),
   returnPeriodEndsAt: z.iso.datetime({ offset: true }).nullable().optional(),
 });
@@ -496,6 +501,20 @@ export const PublicLaunchOfferResponseSchema = z.object({
     .nullable(),
 });
 export type PublicLaunchOffer = z.infer<typeof PublicLaunchOfferResponseSchema>;
+
+/** 공개 일반 프로모션 정책 요약이다. 서버가 주지 않은 값은 화면이 만들어 내지 않도록 모두 선택으로 둔다. */
+export const PublicPromotionPolicySchema = z.object({
+  status: z.enum(["ACTIVE", "SCHEDULED", "PAUSED", "ENDED", "NOT_SCHEDULED"]),
+  joinedFrom: z.iso.date().nullish(),
+  joinedThrough: z.iso.date().nullish(),
+  timeZone: z.string().nullish(),
+  freeCalendarMonths: z.number().int().nullish(),
+  effectiveAt: z.string().nullish(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
+  remainingCapacity: z.number().int().nonnegative().nullish(),
+});
+export type PublicPromotionPolicy = z.infer<typeof PublicPromotionPolicySchema>;
 
 export const StartCustomerAgreementResponseSchema = z.object({
   agreementId: z.number(),

@@ -545,6 +545,20 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
+  // 서버 반영 뒤의 기본 응답(예정 없음)이다. 반영 전 404는 각 테스트가 직접 지정한다.
+  http.get("/api/public/launch-promotion-policy", () =>
+    HttpResponse.json({
+      status: "NOT_SCHEDULED",
+      joinedFrom: null,
+      joinedThrough: null,
+      timeZone: "Asia/Seoul",
+      freeCalendarMonths: null,
+      effectiveAt: null,
+      title: null,
+      description: null,
+      remainingCapacity: null,
+    }),
+  ),
   http.get("/api/public/launch-offer", () =>
     HttpResponse.json({
       published: false,
@@ -587,6 +601,33 @@ export const billingHandlers = [
     return HttpResponse.json(billingState.subscription);
   }),
   http.get("/api/billing/promotion-periods/current", () => HttpResponse.json(null)),
+  // 서버 기본값과 같이 유료 정액 계약 확정 기능은 꺼져 있다.
+  http.get("/api/subscriptions/flat-rate-contract", () =>
+    HttpResponse.json({ enabled: false, contract: null, offer: null, chargeEnabled: false }),
+  ),
+  // 서버 기본값과 같이 유료 이어가기 기능은 꺼져 있다.
+  http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+    HttpResponse.json({
+      enabled: false,
+      state: "NOT_AVAILABLE",
+      contractId: null,
+      planCode: null,
+      planName: null,
+      memberLimit: 0,
+      monthlyAmountWon: 0,
+      vatAmountWon: 0,
+      vatIncluded: true,
+      termsVersion: null,
+      chargeNotBefore: null,
+      cardReady: false,
+      statement: null,
+      statementHash: null,
+      statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+      consentedAt: null,
+      firstPaymentAvailable: false,
+      firstPaymentRequiresExplicitAction: true,
+    }),
+  ),
   http.get("/api/subscriptions/launch-promotion", () =>
     HttpResponse.json({ eligibility: null, currentTrialEndsAt: null }),
   ),

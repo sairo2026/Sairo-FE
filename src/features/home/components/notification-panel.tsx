@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { useSubscription } from "@/features/billing/hooks/billing-queries";
+import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/cn";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -41,8 +41,7 @@ export function NotificationPanel({ onClose, onNavigate }: NotificationPanelProp
   const { role, isReadOnly } = useOfficeAccess();
   const isOwner = role === "OWNER";
   const isEmptyOffice = useIsEmptyOffice(isOwner && !isReadOnly);
-  const subscription = useSubscription(isOwner);
-  const needsCard = isOwner && subscription.data?.readiness.hasBillingKey === false;
+  const needsCard = useNeedsCardNotice(isOwner);
   const query = useNotifications({ unreadOnly: false, page: 0, size: 25 });
   const read = useMutation({
     mutationFn: (notificationId: number) => markNotificationRead(notificationId),

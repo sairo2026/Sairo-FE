@@ -23,6 +23,7 @@ import { opsRegistrationHandlers } from "./ops-registrations";
 import { opsOwnerTransferHandlers } from "./ops-owner-transfers";
 import { opsRawAccessHandlers } from "./ops-raw-access";
 import { opsOperatorHandlers } from "./ops-operators";
+import { opsLaunchPolicyHandlers } from "./ops-launch-policies";
 import { opsSupportHandlers } from "./ops-support";
 import { opsBillingHandlers } from "./ops-billing";
 import { opsMigrationHandlers } from "./ops-migration";
@@ -66,6 +67,7 @@ export const handlers = [
   ...opsOwnerTransferHandlers,
   ...opsRawAccessHandlers,
   ...opsOperatorHandlers,
+  ...opsLaunchPolicyHandlers,
   ...opsSupportHandlers,
   ...opsBillingHandlers,
   ...opsMigrationHandlers,
