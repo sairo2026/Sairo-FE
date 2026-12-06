@@ -53,9 +53,8 @@ export function LaunchOfferCatalog({
       {!offer.purchaseEnabled ? (
         <p className="text-caption text-ink-2">신규 요금제 구매를 준비 중입니다.</p>
       ) : null}
-      {offer.plannedGeneralPromotion ? (
-        <LaunchPromotionPreview policy={offer.plannedGeneralPromotion} />
-      ) : null}
+      {/* 서버의 옛 일반 3개월 무료 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 새 프로모션 응답이 정해지면 그 필드로 다시 표시한다. */}
+      <LaunchPromotionPreview />
     </div>
   );
 }

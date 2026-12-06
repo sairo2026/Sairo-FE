@@ -137,7 +137,7 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).not.toMatch(/개월 무료 혜택|정상 요금|실제 적용 여부/);
   });
 
-  it("게시된 정액 요금제에서 정원이 남아 있으면 기간·무료 혜택 문장과 남은 정원을 함께 보여 준다", async () => {
+  it("게시된 정액 요금제에서 정원이 남아 있으면 남은 정원만 보여 주고 옛 3개월 무료 문장은 약속하지 않는다", async () => {
     server.use(
       http.get("/api/public/launch-offer", () =>
         HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true }),
@@ -149,8 +149,7 @@ describe("공개 요금 페이지", () => {
     renderPublic(<PublicPricingScreen />);
     const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
     await within(promotion).findByText("현재 남은 혜택 정원은 12곳입니다.");
-    expect(promotion.textContent).toMatch(/3개월 무료 혜택/);
-    expect(promotion.textContent).toMatch(/실제 적용 여부/);
+    expect(promotion.textContent).not.toMatch(/3개월 무료 혜택|실제 적용 여부/);
   });
 
   it("일시 중지·종료된 정책은 정원과 문구를 보여 주지 않는다", async () => {
