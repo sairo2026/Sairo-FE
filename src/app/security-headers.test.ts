@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import nextConfig from "../../next.config";
 
@@ -54,13 +54,32 @@ describe("보안 응답 헤더 설정", () => {
 });
 
 describe("모의 API 작업자 스크립트 노출", () => {
+  async function rewritesWith(mocking: string) {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_API_MOCKING", mocking);
+    try {
+      const { default: config } = await import("../../next.config");
+      return await config.rewrites?.();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  }
+
   it("일반 빌드에서는 모의 작업자 스크립트를 존재하지 않는 경로로 돌리고 API 프록시는 유지한다", async () => {
-    const rewrites = await nextConfig.rewrites?.();
-    if (Array.isArray(rewrites) || rewrites === undefined)
+    const rewrites = await rewritesWith("disabled");
+    if (Array.isArray(rewrites) || rewrites === undefined) {
       throw new Error("beforeFiles 규칙이 필요합니다.");
+    }
     expect(rewrites.beforeFiles).toEqual([
       { source: "/mockServiceWorker.js", destination: "/__mock-worker-disabled" },
     ]);
     expect(rewrites.afterFiles).toEqual([expect.objectContaining({ source: "/api/:path*" })]);
+  });
+
+  it("모의 API 빌드에서는 작업자 스크립트를 그대로 열고 API 프록시 규칙만 둔다", async () => {
+    const rewrites = await rewritesWith("enabled");
+    expect(Array.isArray(rewrites)).toBe(true);
+    expect(rewrites).toEqual([expect.objectContaining({ source: "/api/:path*" })]);
   });
 });
