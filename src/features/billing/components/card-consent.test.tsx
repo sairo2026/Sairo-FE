@@ -346,6 +346,25 @@ describe("카드 등록 결과", () => {
     expect(router.replace).toHaveBeenCalledWith("/billing/card/result");
   });
 
+  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 동의 버튼 대신 구독 화면 안내를 보여 준다", async () => {
+    billingState.subscription = buildSubscription({
+      readiness: {
+        hasBillingKey: false,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    renderOffice(
+      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+      { role: "OWNER" },
+    );
+    expect(
+      await screen.findByText(/유료 이용 동의가 필요하면 구독 화면에서 안내합니다/),
+    ).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.getByRole("link", { name: "구독 현황으로" })).not.toBeNull();
+  });
+
   it("성공했고 동의도 끝나 있으면 결제 준비 완료를 알린다", async () => {
     billingState.subscription = buildSubscription({
       readiness: { hasBillingKey: false, hasValidConsent: true },

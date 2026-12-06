@@ -619,12 +619,14 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
-  const hasConversionContract =
-    conversion.data?.enabled === true && conversion.data.state !== "NOT_AVAILABLE";
+  // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
+  const legacyClosed =
+    subscription.readiness.legacyPurchaseConsentAvailable === false ||
+    (conversion.data?.enabled === true && conversion.data.state !== "NOT_AVAILABLE");
   const consentPath: "legacy" | "conversion-card" | "none" =
     visiblePaidConversion(conversion.data, subscription) !== null
       ? "conversion-card"
-      : hasConversionContract
+      : legacyClosed
         ? "none"
         : "legacy";
   return (
@@ -688,7 +690,7 @@ function SubscriptionView({
           <li>
             <RowLink href="/billing/plans">요금제 안내와 예상 금액</RowLink>
           </li>
-          {hasConversionContract ? null : (
+          {legacyClosed ? null : (
             <li>
               <RowLink href="/billing/consent">구독 구매 동의</RowLink>
             </li>

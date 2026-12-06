@@ -35,6 +35,15 @@ export function ReadinessNextStep({
       </div>
     );
   }
+  // 서버가 이전 구매 동의 경로를 닫았다고 알리면 거절될 동의 버튼을 주 버튼으로 안내하지 않는다.
+  if (other === "consent" && subscription.readiness.legacyPurchaseConsentAvailable === false) {
+    return (
+      <div className="flex flex-col gap-3">
+        <MutedNote>유료 이용 동의가 필요하면 구독 화면에서 안내합니다.</MutedNote>
+        {back}
+      </div>
+    );
+  }
   const step = STEPS[other];
   return (
     <div className="flex flex-col gap-3">

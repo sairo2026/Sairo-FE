@@ -827,4 +827,39 @@ describe("유료 이어가기와 구독 화면", () => {
     expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
     expect(screen.queryByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).toBeNull();
   });
+
+  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 이어가기 응답이 없어도 막힌 링크를 보이지 않는다(종료된 유료 사무소)", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "NOT_AVAILABLE",
+    });
+    expect(await screen.findByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+  });
+
+  it("서버가 이전 구매 동의 경로를 열어 두었다고 알리면 기존 링크가 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: true,
+      },
+    });
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.getByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "구독 구매 동의" })).not.toBeNull();
+  });
 });

@@ -381,9 +381,24 @@ describe("출시 프로모션 정책 화면", () => {
   it("일시 중지 개정 직후의 재개 제안에는 이전 개정의 기록 수를 누적처럼 보이지 않는다", async () => {
     const paused = { ...approved, id: 4, action: "PAUSE", status: "APPROVED" };
     listWith([paused, approved], paused);
+    server.use(
+      http.get(`${ROOT}/4/issuance`, () =>
+        HttpResponse.json({
+          policyId: 4,
+          capacity: 50,
+          remainingCapacity: 50,
+          recorded: 0,
+          activated: 0,
+          trialsIssued: 0,
+        }),
+      ),
+    );
     const user = userEvent.setup();
     renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
     await loaded();
+    // 발급 현황 응답이 도착한 뒤에 검사해야 숫자 노출 가드가 빠진 회귀를 결정적으로 잡는다.
+    const section = await screen.findByRole("region", { name: "발급 현황" });
+    await within(section).findByText(/새 일반\s*혜택이 기록되지 않습니다/);
     await user.selectOptions(screen.getByRole("combobox", { name: /조치/ }), "RESUME");
     const note = await screen.findByText(/정원은 개정마다 새로 셉니다/);
     expect(note.textContent).toMatch(

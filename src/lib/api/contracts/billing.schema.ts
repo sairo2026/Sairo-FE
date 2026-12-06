@@ -278,7 +278,12 @@ export const SubscriptionCurrentResponseSchema = z.object({
     })
     .nullable()
     .optional(),
-  readiness: z.object({ hasValidConsent: z.boolean(), hasBillingKey: z.boolean() }),
+  readiness: z.object({
+    hasValidConsent: z.boolean(),
+    hasBillingKey: z.boolean(),
+    // 이전 구매 동의 경로가 열려 있는지 서버가 알려 준다. 값이 없는 이전 서버에서는 열려 있다고 본다.
+    legacyPurchaseConsentAvailable: z.boolean().optional(),
+  }),
   isInReturnPeriod: z.boolean(),
   returnPeriodEndsAt: z.iso.datetime({ offset: true }).nullable().optional(),
 });
