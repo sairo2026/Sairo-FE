@@ -317,7 +317,50 @@ export function buildNotice(
   };
 }
 
+/** 시연 빌드에서 보여 주는 새 정액 요금표(개인 1명 39,000원, 프로 3명 59,000원, 비즈니스 5명 79,000원, 부가세 포함). */
+function flatPlans(): BillingPlanListResponse {
+  const tier = (minMembers: number, maxMembers: number, basePrice: number) => ({
+    minMembers,
+    maxMembers,
+    basePrice,
+    includedMembers: maxMembers,
+    perSeatPrice: null,
+  });
+  const memberCount = billingState.subscription.memberCount;
+  const amountFor = (count: number) => (count <= 1 ? 39000 : count <= 3 ? 59000 : 79000);
+  return {
+    priceVersion: "2026-12",
+    priceKind: "STANDARD",
+    vatIncluded: true,
+    memberCount,
+    plans: [
+      {
+        planCode: "PERSONAL",
+        basePrice: 39000,
+        perSeatPrice: null,
+        estimatedAmount: amountFor(memberCount),
+        tiers: [tier(1, 1, 39000)],
+      },
+      {
+        planCode: "PRO",
+        basePrice: 59000,
+        perSeatPrice: null,
+        estimatedAmount: null,
+        tiers: [tier(2, 3, 59000)],
+      },
+      {
+        planCode: "BUSINESS",
+        basePrice: 79000,
+        perSeatPrice: null,
+        estimatedAmount: null,
+        tiers: [tier(4, 5, 79000)],
+      },
+    ],
+  };
+}
+
 function plans(): BillingPlanListResponse {
+  if (launchOfferPublished) return flatPlans();
   return {
     priceVersion: "2026-11",
     priceKind: "STANDARD",

@@ -6,7 +6,6 @@ import type {
 import { getMockMe, setMockMe } from "../handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "../handlers/auth";
 import {
-  MOCK_PUBLIC_PRICING,
   billingState,
   buildInvoiceItem,
   buildSubscription,
@@ -54,12 +53,11 @@ export type DemoSeedOptions = {
   storedRole?: string | null;
 };
 
+/** 새 정액 요금제 기준 월 금액(부가세 포함): 1명 개인, 3명 이하 프로, 5명 이하 비즈니스. */
 function plannedAmount(memberCount: number): number {
-  return (
-    MOCK_PUBLIC_PRICING.examples.find((item) => item.members === memberCount)?.monthlyAmount ??
-    MOCK_PUBLIC_PRICING.plans[0]?.baseAmount ??
-    0
-  );
+  if (memberCount <= 1) return 39000;
+  if (memberCount <= 3) return 59000;
+  return 79000;
 }
 
 function buildMembers(nowMs: number, catalog: DemoCatalog, activity: DemoActivity) {
@@ -312,9 +310,9 @@ export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   billingState.nextInvoiceId = 810;
   billingState.subscription = buildSubscription({
     status: "ACTIVE",
-    plan: "TEAM",
+    plan: memberCount <= 1 ? "PERSONAL" : memberCount <= 3 ? "PRO" : "BUSINESS",
     memberCount,
-    priceVersion: "2026-11",
+    priceVersion: "2026-12",
     trialEndsAt: null,
     currentPeriodEnd: periodEnd,
     nextChargeAt: periodEnd,
