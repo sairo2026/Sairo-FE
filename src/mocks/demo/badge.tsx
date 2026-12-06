@@ -29,7 +29,7 @@ function switchRole(value: string) {
   } catch {
     return;
   }
-  window.location.assign("/home");
+  window.location.assign(new URL("/home", window.location.origin).href);
 }
 
 export function DemoBadge() {
