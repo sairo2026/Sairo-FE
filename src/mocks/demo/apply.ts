@@ -10,6 +10,7 @@ import {
   billingState,
   buildInvoiceItem,
   buildSubscription,
+  setMockLaunchOfferPublished,
 } from "../handlers/billing";
 import { setMockContractState } from "../handlers/contract";
 import { getMockContractExtraState } from "../handlers/contract-extra";
@@ -149,6 +150,7 @@ function buildMembers(nowMs: number, catalog: DemoCatalog, activity: DemoActivit
  */
 export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   const nowMs = options.nowMs ?? Date.now();
+  setMockLaunchOfferPublished(true);
   const stored = options.storedRole === undefined ? readStoredRole() : options.storedRole;
   const persona = personaOf(stored);
   const me = DEMO_STAFF.find((item) => item.role === persona) ?? DEMO_STAFF[0];
