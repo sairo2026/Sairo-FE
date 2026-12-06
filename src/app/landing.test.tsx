@@ -173,7 +173,7 @@ describe("서비스 첫 화면 요금 요약", () => {
     expect(status.textContent).toContain("요금표를 불러오는 중입니다.");
   });
 
-  it("가입 자격 마감과 사무소별 무료 이용 기간을 구분해 안내한다", async () => {
+  it("서버의 옛 일반 3개월 무료 필드는 공개 화면에 약속하지 않는다", async () => {
     server.use(
       http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
       http.get("/api/public/launch-availability", () =>
@@ -186,11 +186,9 @@ describe("서비스 첫 화면 요금 요약", () => {
       ),
     );
     renderLanding();
-    await screen.findByText(/가입일로부터 3개월 무료/);
-    const preview = screen.getByRole("region", { name: "출시 프로모션 안내" });
-    expect(preview.textContent).toContain("2027년 3월 31일까지 가입한 신규 사무소");
-    expect(preview.textContent).toContain("가입일로부터 3개월 무료");
-    expect(preview.textContent).toContain("제공할 예정입니다");
+    const preview = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(preview.textContent).toContain("공개되는 대로 안내합니다");
+    expect(preview.textContent).not.toMatch(/3개월 무료|2027년 3월 31일/);
     expect(screen.queryByText(/추가 1명당|60일 동안 무료/)).toBeNull();
   });
 

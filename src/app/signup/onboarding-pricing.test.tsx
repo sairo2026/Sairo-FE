@@ -64,10 +64,10 @@ it("가입 접수가 닫히면 기존 로그인과 출시 혜택 예정 안내�
   renderWithQuery(<SignupPage />);
 
   expect(
-    await screen.findByText(/가입일로부터 3개월 무료 혜택을 제공할 예정입니다/),
+    await screen.findByText(/출시 혜택의 상세 조건은 공개되는 대로 안내합니다/),
   ).not.toBeNull();
-  expect(screen.getByText("사이로 정식 출시 기념 혜택 예정")).not.toBeNull();
-  expect(screen.getByText(/2026년 12월 7일부터 2027년 3월 31일까지/)).not.toBeNull();
+  expect(screen.queryByText(/3개월 무료/)).toBeNull();
+  expect(screen.queryByText(/2027년 3월 31일/)).toBeNull();
   expect(screen.getByRole("link", { name: "요금 자세히 보기" }).getAttribute("href")).toBe(
     "/pricing",
   );

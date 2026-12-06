@@ -38,9 +38,7 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
                 : "새 월 요금제는 공개되는 대로 요금 안내에서 확인할 수 있습니다."}
           </p>
         ) : null}
-        {!(showPlans && hasPlans && offer.plannedGeneralPromotion) ? (
-          <LaunchPromotionPreview policy={offer?.plannedGeneralPromotion ?? undefined} />
-        ) : null}
+        {!(showPlans && hasPlans) ? <LaunchPromotionPreview /> : null}
         <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
           요금 자세히 보기
         </TextLink>
