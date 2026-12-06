@@ -237,17 +237,13 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
         {draft.capacity.trim() !== "" &&
         (draft.action === "RESUME" || draft.action === "EXTEND") ? (
           <p role="note" className="text-caption text-ink-2">
-            정원은 개정마다 새로 셉니다.
-            {issuance.data
-              ? ` 지금 적용 중인 개정에는 ${issuance.data.recorded}곳이 기록되어 있고${
-                  issuance.data.remainingCapacity === null ||
-                  issuance.data.remainingCapacity === undefined
-                    ? ""
-                    : ` 남은 정원은 ${issuance.data.remainingCapacity}곳입니다`
-                }.`
+            정원은 개정마다 새로 셉니다. 이전 개정에서 이미 받은 사무소는 이 개정의 정원에 포함되지
+            않습니다.
+            {issuance.data && current && current.action !== "PAUSE" && current.action !== "END"
+              ? ` 지금 적용 중인 ${current.id}번 개정(${POLICY_ACTION_NAMES[current.action]})에는 ${issuance.data.recorded}곳이 기록되어 있습니다.`
               : ""}{" "}
-            지금 정원을 그대로 두면 이 개정에서 그만큼 더 받을 수 있게 되니, 필요하면 남은 정원에
-            맞춰 바꿔 주세요.
+            지금 정원을 그대로 두면 이 개정에서 그만큼 더 받을 수 있게 되니, 필요하면 이미 받은
+            사무소 수를 고려해 바꿔 주세요.
           </p>
         ) : null}
         <p className="text-caption text-ink-2">

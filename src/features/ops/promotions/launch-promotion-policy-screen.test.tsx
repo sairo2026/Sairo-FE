@@ -372,8 +372,24 @@ describe("출시 프로모션 정책 화면", () => {
     expect(screen.queryByRole("note")).toBeNull();
     await user.selectOptions(screen.getByRole("combobox", { name: /조치/ }), "EXTEND");
     const note = await screen.findByText(/정원은 개정마다 새로 셉니다/);
-    await waitFor(() => expect(note.textContent).toMatch(/3곳이 기록되어 있고 남은 정원은 47곳/));
+    await waitFor(() =>
+      expect(note.textContent).toMatch(/1번 개정\(시작 예약\)에는 3곳이 기록되어 있습니다/),
+    );
     expect(note.textContent).toMatch(/그대로 두면 이 개정에서 그만큼 더 받을 수 있게/);
+  });
+
+  it("일시 중지 개정 직후의 재개 제안에는 이전 개정의 기록 수를 누적처럼 보이지 않는다", async () => {
+    const paused = { ...approved, id: 4, action: "PAUSE", status: "APPROVED" };
+    listWith([paused, approved], paused);
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    await user.selectOptions(screen.getByRole("combobox", { name: /조치/ }), "RESUME");
+    const note = await screen.findByText(/정원은 개정마다 새로 셉니다/);
+    expect(note.textContent).toMatch(
+      /이전 개정에서 이미 받은 사무소는 이 개정의 정원에 포함되지 않/,
+    );
+    expect(note.textContent).not.toMatch(/곳이 기록되어 있습니다/);
   });
 
   it("적용 중인 개정이 일시 중지 조치면 남은 정원을 보이지 않고 새 혜택이 기록되지 않는다고 알린다", async () => {
