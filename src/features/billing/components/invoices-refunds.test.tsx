@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { billingState, buildInvoiceItem, resetBillingState } from "@/mocks/handlers/billing";
+import {
+  billingState,
+  buildInvoiceItem,
+  buildSubscription,
+  resetBillingState,
+} from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { estimateMonthly } from "../model/pricing";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -386,6 +391,22 @@ describe("요금제 안내", () => {
     expect(screen.getByText("6명: 85,900원 / 월")).not.toBeNull();
     await user.clear(input);
     expect(screen.getByText("1명 이상의 인원을 입력해 주세요.")).not.toBeNull();
+  });
+
+  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 동의 링크 대신 구독 화면 안내를 보여준다", async () => {
+    billingState.subscription = buildSubscription({
+      readiness: {
+        hasBillingKey: false,
+        hasValidConsent: false,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    await screen.findByText("기존 계약 가격");
+    await screen.findByRole("link", { name: "구독 화면에서 확인하기" });
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.getByRole("link", { name: "카드 등록하기" })).not.toBeNull();
+    expect(screen.getByText(/유료 이용 동의는 구독 화면에서 안내합니다/)).not.toBeNull();
   });
 
   it("구독 현황으로 돌아가는 링크와 카드 등록, 동의로 이어지는 링크를 보여준다", async () => {

@@ -13,7 +13,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
-import { useBillingPlans } from "../hooks/billing-queries";
+import { useBillingPlans, useSubscription } from "../hooks/billing-queries";
 import { PLAN_LABEL, isMissing } from "../model/labels";
 import { COPY } from "../model/messages";
 import { estimateMonthly } from "../model/pricing";
@@ -32,6 +32,9 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
     writeAcceptedQuoteId(quoteId);
     setAcceptedQuoteId(quoteId);
   }, []);
+  // 서버가 이전 구매 동의 경로를 닫았다고 알리면 거절될 동의 링크를 보이지 않는다. 신호가 없으면 기존대로 보인다.
+  const subscription = useSubscription();
+  const legacyClosed = subscription.data?.readiness.legacyPurchaseConsentAvailable === false;
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
@@ -98,13 +101,18 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
       </Card>
       <Card title="결제 준비">
         <p className="mb-3 text-body text-ink">
-          카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서
-          결제되지 않습니다.
+          {legacyClosed
+            ? "유료 이용 동의는 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."
+            : "카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서 결제되지 않습니다."}
         </p>
         <CardRegistrationNotice />
         <div className="flex flex-wrap gap-4">
           <TextLink href="/billing/card">카드 등록하기</TextLink>
-          <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
+          {legacyClosed ? (
+            <TextLink href="/billing">구독 화면에서 확인하기</TextLink>
+          ) : (
+            <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
+          )}
         </div>
       </Card>
     </div>
