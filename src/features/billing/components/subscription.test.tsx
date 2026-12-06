@@ -766,7 +766,6 @@ describe("유료 이어가기와 구독 화면", () => {
     termsVersion: "TEST-V1",
     chargeNotBefore: "2027-03-14T00:00:00+09:00",
     cardReady: true,
-    cardEnvironment: "TEST",
     statement: "프로 정액 요금제로 유료 이용을 직접 선택해 시작합니다.",
     statementHash: "c".repeat(64),
     statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",

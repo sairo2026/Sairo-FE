@@ -28,7 +28,6 @@ const ConversionSchema = z.object({
   // 확정 요청에 쓰지 않으므로 문자열 그대로 두고 표시할 때만 해석한다.
   chargeNotBefore: z.string().nullish(),
   cardReady: z.boolean(),
-  cardEnvironment: z.string().nullish(),
   statement: z.string().nullish(),
   statementHash: z.string().nullish(),
   statementVersion: z.string().nullish(),

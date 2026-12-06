@@ -24,7 +24,6 @@ const base = {
   termsVersion: "TEST-V1",
   chargeNotBefore: "2027-03-14T00:00:00+09:00",
   cardReady: true,
-  cardEnvironment: "TEST",
   statement: STATEMENT,
   statementHash: "c".repeat(64),
   statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
@@ -249,6 +248,7 @@ describe("유료로 이어가기 카드", () => {
     );
     expect(await screen.findByText(/대표가 바뀌어 이전 동의가 철회되었습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제는 이어서/)).toBeNull();
+    expect(screen.getByRole("note").textContent).toMatch(/이미 유료로 이용 중인 사무소/);
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
     await waitFor(() => expect(sent).toBe(1));

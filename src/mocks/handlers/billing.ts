@@ -606,7 +606,6 @@ export const billingHandlers = [
       termsVersion: null,
       chargeNotBefore: null,
       cardReady: false,
-      cardEnvironment: null,
       statement: null,
       statementHash: null,
       statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
