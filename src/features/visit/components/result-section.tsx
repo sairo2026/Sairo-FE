@@ -349,8 +349,9 @@ function ConfirmedVisitCard({
           입력 {formatSeoulDateTime(item.resultRecordedAt)} · 정정 {item.correctionCount}회
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* 안내 문구가 길어도 오른쪽 글자 버튼은 같은 줄에 두고(모바일 제외), 문구가 제자리에서 줄바꿈한다. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <Button size="action" variant="neutral" disabled={cancelled} onClick={onRecord}>
             {isScheduled ? "결과 기록" : "결과 정정"}
           </Button>
@@ -365,13 +366,13 @@ function ConfirmedVisitCard({
             </Button>
           ) : null}
           {notStarted ? (
-            <p className="text-caption text-ink-2">
+            <p className="min-w-48 flex-1 text-caption text-ink-2">
               방문 완료·미방문 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도
               기록할 수 있습니다.
             </p>
           ) : null}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-4">
           {!candidate.crossOffice ? (
             <Link
               href={`/properties/${candidate.propertyId}/access-approvals`}
