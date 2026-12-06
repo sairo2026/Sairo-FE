@@ -242,7 +242,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           />
         </div>
       </section>
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[clamp(440px,36%,520px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
         <section
           aria-labelledby="home-tasks"
           className="flex flex-col gap-5 rounded-card border border-line bg-white p-6"

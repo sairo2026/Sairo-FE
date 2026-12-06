@@ -44,7 +44,7 @@ export function CoordinationStatusTiles({
             className={cn(
               "gap-2",
               layout === "dashboard"
-                ? "grid grid-cols-2 @min-[400px]:grid-cols-3 @min-[720px]:grid-cols-5"
+                ? "grid grid-cols-2 @min-[360px]:grid-cols-3 @min-[720px]:grid-cols-5"
                 : "flex flex-wrap items-center",
             )}
           >

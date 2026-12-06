@@ -60,7 +60,9 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
       // 넓은 화면: 왼쪽 오늘 업무, 오른쪽 위 방문 조율 현황과 아래 캘린더.
       expect(layout.tasks.right).toBeLessThanOrEqual(layout.status.left);
       expect(Math.abs(layout.tasks.top - layout.status.top)).toBeLessThanOrEqual(1);
-      expect(layout.tasks.right - layout.tasks.left).toBeGreaterThanOrEqual(439);
+      // 오늘 업무는 기존 같은 폭 분할(1:1)보다 조금 넓다.
+      expect(layout.tasks.right - layout.tasks.left).toBeGreaterThan(statusWidth);
+      expect(layout.tasks.right - layout.tasks.left).toBeLessThanOrEqual(statusWidth * 1.4);
     } else {
       // 좁은 화면: 세로로 쌓이고 방문 조율 현황이 전체 폭 하단 카드로 떨어지지 않는다.
       expect(layout.tasks.bottom).toBeLessThanOrEqual(layout.status.top + 1);
