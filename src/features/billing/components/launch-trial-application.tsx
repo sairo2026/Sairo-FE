@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
+import { flatRateContractKey } from "../api/flat-rate-contract.api";
 import { applyLaunchTrial } from "../api/launch-promotion.api";
 import { billingKeys, useLaunchPromotion } from "../hooks/billing-queries";
 import { describeBillingError } from "../model/messages";
@@ -20,6 +21,7 @@ export function LaunchTrialApplication({ quoteId }: { quoteId: string }) {
     onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: billingKeys.launchPromotion }),
+        client.invalidateQueries({ queryKey: flatRateContractKey }),
         client.invalidateQueries({ queryKey: billingKeys.subscription }),
         client.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
         client.invalidateQueries({ queryKey: authContextQueryKey }),

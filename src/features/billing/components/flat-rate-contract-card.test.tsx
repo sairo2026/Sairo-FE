@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { server, startMockServer } from "@/mocks/server";
+import { renderOffice } from "@/shared/testing/office-render";
+import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-contract.api";
+import { FlatRateContractCard } from "./flat-rate-contract-card";
+
+const PATH = "/api/subscriptions/flat-rate-contract";
+const offer = {
+  kind: "LAUNCH_TRIAL_CONTINUATION",
+  status: "AWAITING_CHARGE_APPROVAL",
+  quoteId: "018d7680-8fa2-7af1-8b91-d96dca04eff1",
+  planCode: "PRO",
+  planName: "프로",
+  priceRevision: 1,
+  memberLimit: 3,
+  occupiedSeats: 2,
+  monthlyAmountWon: 59000,
+  vatAmountWon: 5364,
+  vatIncluded: true,
+  termsVersion: "TEST-V1",
+  termsContentHash: "a".repeat(64),
+  termsUrl: "/legal/subscription-terms",
+  firstChargeEligibleAt: "2027-03-14T00:00:00+09:00",
+  statementVersion: "FLAT_RATE_CONTRACT_V1",
+  statement:
+    "월 59,000원(부가세 포함)으로 이용하는 데 동의합니다.\n결제는 별도 승인 뒤에 시작됩니다.",
+  statementHash: "b".repeat(64),
+};
+const contract = {
+  contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
+  kind: "LAUNCH_TRIAL_CONTINUATION",
+  quoteId: offer.quoteId,
+  planCode: "PRO",
+  priceRevision: 1,
+  memberLimit: 3,
+  occupiedSeats: 2,
+  monthlyAmountWon: 59000,
+  vatAmountWon: 5364,
+  vatIncluded: true,
+  termsVersion: "TEST-V1",
+  termsContentHash: offer.termsContentHash,
+  statementVersion: "FLAT_RATE_CONTRACT_V1",
+  statement: offer.statement,
+  statementHash: offer.statementHash,
+  confirmedAt: "2026-12-20T10:00:00+09:00",
+  firstChargeEligibleAt: offer.firstChargeEligibleAt,
+  status: "AWAITING_CHARGE_APPROVAL",
+  chargeEnabled: false,
+};
+
+let stop: () => void;
+beforeAll(() => {
+  stop = startMockServer();
+});
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+  window.sessionStorage.clear();
+});
+afterAll(() => stop());
+
+function status(body: Record<string, unknown>) {
+  server.use(http.get(PATH, () => HttpResponse.json(body)));
+}
+
+describe("유료 정액 계약 확정 카드", () => {
+  it("서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다", async () => {
+    status({ enabled: false, contract: null, offer: null, chargeEnabled: false });
+    const { container, queryClient } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    // 응답을 받아 처리한 뒤에 비어 있는지 확인한다. 요청이 나가는 순간에는 어떤 경우에도 비어 있다.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-contract", "none"])).toMatchObject({
+      enabled: false,
+    });
+    expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
+    expect(container.querySelector("section, h2")).toBeNull();
+  });
+
+  it("기능이 열려 있어도 확정할 내용이 없으면 보이지 않고 조회 오류도 화면을 막지 않는다", async () => {
+    status({ enabled: true, contract: null, offer: null, chargeEnabled: false });
+    const first = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await waitFor(() => expect(first.queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
+    cleanup();
+
+    server.use(http.get(PATH, () => HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })));
+    const second = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await waitFor(() => expect(second.queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
+  });
+
+  it("동의하기 전에는 확정할 수 없고, 서버가 준 내용을 그대로 되돌려 보내 확정한다", async () => {
+    status({ enabled: true, contract: null, offer, chargeEnabled: false });
+    let sent: unknown = null;
+    server.use(
+      http.post(PATH, async ({ request }) => {
+        expect(request.headers.get("Idempotency-Key")).toBeTruthy();
+        sent = await request.json();
+        return HttpResponse.json(contract);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(await screen.findByText(/월 59,000원\(부가세 포함\)으로 이용/)).not.toBeNull();
+    expect(screen.getByText("현재 2명 · 최대 3명")).not.toBeNull();
+    const button = screen.getByRole("button", { name: "계약 내용 확정 기록" });
+    expect(button).toHaveProperty("disabled", true);
+
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(button);
+
+    expect(await screen.findByText(/계약 내용 확정을 기록했습니다/)).not.toBeNull();
+    expect(screen.getByText(/청구서 발행과 결제는 시작되지 않았고/)).not.toBeNull();
+    expect(sent).toEqual({
+      quoteId: offer.quoteId,
+      termsVersion: "TEST-V1",
+      termsContentHash: offer.termsContentHash,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      memberLimit: 3,
+      firstChargeEligibleAt: "2027-03-14T00:00:00+09:00",
+      statementHash: offer.statementHash,
+      confirmed: true,
+    });
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+  });
+
+  it("이미 확정한 기록은 기능이 꺼져 있어도 읽기 전용으로 보여 주고 청구를 시작했다고 말하지 않는다", async () => {
+    status({ enabled: false, contract, offer: null, chargeEnabled: false });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(await screen.findByText("확정한 문구")).not.toBeNull();
+    expect(screen.getByText(/계약 내용 확정을 기록했습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+    expect(screen.getByText("출시 무료 이용 이후 유료 이용")).not.toBeNull();
+  });
+
+  it("일반 사무소 첫 유료 후보는 별도 심사 전에는 유료 고객이 아니라고 알린다", async () => {
+    status({
+      enabled: true,
+      contract: {
+        ...contract,
+        kind: "GENERAL_FIRST_PAID",
+        status: "AWAITING_PAID_ELIGIBILITY_APPROVAL",
+        firstChargeEligibleAt: null,
+      },
+      offer: null,
+      chargeEnabled: false,
+    });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(
+      await screen.findByText(/별도 심사 전에는 유료 고객으로 처리되지 않으며/),
+    ).not.toBeNull();
+    expect(screen.getByText("정해지지 않음")).not.toBeNull();
+  });
+
+  it("내용이 달라졌다는 서버 거절이면 동의를 풀고 다시 읽어 다시 확인하게 한다", async () => {
+    let reads = 0;
+    server.use(
+      http.get(PATH, () => {
+        reads += 1;
+        return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+      }),
+      http.post(PATH, () => HttpResponse.json({ code: "INVALID_REQUEST" }, { status: 400 })),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    expect(screen.getByRole("button", { name: "계약 내용 확정 기록" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  });
+  it("수락한 견적 번호가 있으면 그 번호로 확정할 내용을 읽는다", async () => {
+    let requested: string | null = null;
+    server.use(
+      http.get(PATH, ({ request }) => {
+        requested = new URL(request.url).searchParams.get("quoteId");
+        return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+      }),
+    );
+    renderOffice(<FlatRateContractCard quoteId={offer.quoteId} />, { role: "OWNER" });
+    expect(await screen.findByText(/월 59,000원\(부가세 포함\)으로 이용/)).not.toBeNull();
+    expect(requested).toBe(offer.quoteId);
+  });
+
+  it.each(["INVALID_TRANSITION", "OFFICE_SEAT_LIMIT_EXCEEDED", "RESOURCE_NOT_FOUND"])(
+    "서버가 %s로 거절해도 동의를 풀고 다시 읽어 다시 확인하게 한다",
+    async (code) => {
+      let reads = 0;
+      server.use(
+        http.get(PATH, () => {
+          reads += 1;
+          return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+        }),
+        http.post(PATH, () => HttpResponse.json({ code }, { status: 409 })),
+      );
+      const user = userEvent.setup();
+      renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+      expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
+      await waitFor(() => expect(reads).toBe(2));
+      expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    },
+  );
+  it("거절 뒤 다시 읽었더니 확정할 내용이 없어져도 카드가 말없이 사라지지 않고 이유를 남긴다", async () => {
+    let posted = false;
+    server.use(
+      http.get(PATH, () =>
+        HttpResponse.json({
+          enabled: true,
+          contract: null,
+          offer: posted ? null : offer,
+          chargeEnabled: false,
+        }),
+      ),
+      http.post(PATH, () => {
+        posted = true;
+        return HttpResponse.json({ code: "OFFICE_SEAT_LIMIT_EXCEEDED" }, { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(await screen.findByText(/지금은 확정할 수 있는 내용이 없습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+  });
+});
+
+describe("수락한 견적 번호 기억", () => {
+  it("형식이 맞는 번호만 기억하고 읽는다", () => {
+    expect(readAcceptedQuoteId()).toBeUndefined();
+    writeAcceptedQuoteId("not-a-uuid");
+    expect(readAcceptedQuoteId()).toBeUndefined();
+    writeAcceptedQuoteId(offer.quoteId);
+    expect(readAcceptedQuoteId()).toBe(offer.quoteId);
+    window.sessionStorage.setItem("sairo:accepted-flat-rate-quote", "<script>");
+    expect(readAcceptedQuoteId()).toBeUndefined();
+  });
+});

@@ -587,6 +587,10 @@ export const billingHandlers = [
     return HttpResponse.json(billingState.subscription);
   }),
   http.get("/api/billing/promotion-periods/current", () => HttpResponse.json(null)),
+  // 서버 기본값과 같이 유료 정액 계약 확정 기능은 꺼져 있다.
+  http.get("/api/subscriptions/flat-rate-contract", () =>
+    HttpResponse.json({ enabled: false, contract: null, offer: null, chargeEnabled: false }),
+  ),
   http.get("/api/subscriptions/launch-promotion", () =>
     HttpResponse.json({ eligibility: null, currentTrialEndsAt: null }),
   ),

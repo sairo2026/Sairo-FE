@@ -7,7 +7,7 @@ const dateTime = z.iso.datetime({ offset: true });
 
 const QuoteSchema = z.object({
   quoteId: z.uuid(),
-  planCode: z.enum(["PERSONAL", "PRO", "BUSINESS"]),
+  planCode: z.enum(["PERSONAL", "PRO", "BUSINESS", "BUSINESS_MAX"]),
   priceRevision: z.number().int().positive(),
   memberLimit: z.number().int().positive(),
   occupiedSeats: z.number().int().nonnegative(),

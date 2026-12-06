@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -19,7 +19,7 @@ import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { LaunchTrialApplication } from "./launch-trial-application";
 
-function quoteTermsPath(url: string): string | null {
+export function quoteTermsPath(url: string): string | null {
   const origin = "https://app.sairo.agency";
   try {
     const value = new URL(url, origin);
@@ -32,7 +32,7 @@ function quoteTermsPath(url: string): string | null {
   return null;
 }
 
-export function FlatRateQuoteCard() {
+export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: string) => void }) {
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -46,6 +46,11 @@ export function FlatRateQuoteCard() {
     },
   });
   const accept = useMutation({ mutationFn: acceptFlatRateQuote, onSuccess: setQuote });
+  // 수락한 견적 번호를 알려 같은 화면의 계약 확정 카드가 그 견적으로 확정할 내용을 읽게 한다.
+  const acceptedQuoteId = quote?.acceptedAt ? quote.quoteId : null;
+  useEffect(() => {
+    if (acceptedQuoteId) onAccepted?.(acceptedQuoteId);
+  }, [acceptedQuoteId, onAccepted]);
   if (!offer.isSuccess || !offer.data?.published) return null;
 
   const busy = create.isPending || accept.isPending;
