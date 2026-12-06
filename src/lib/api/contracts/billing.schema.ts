@@ -476,6 +476,39 @@ export const PublicPricingResponseSchema = z.object({
 });
 export type PublicPricingResponse = z.infer<typeof PublicPricingResponseSchema>;
 
+/**
+ * 출시 유료 프로모션(첫 결제 할인 뒤 무료 개월) 공개 요약이다. 서버가 노출하지 않으면 키 자체가 없다.
+ * 금액·개월·기간은 모두 서버 값이며, 모양이 어긋나면 블록만 버리고 요금 화면은 그대로 보이도록 catch로 감싼다.
+ */
+export const PublicLaunchPaidPromotionSchema = z.object({
+  status: z.enum(["SCHEDULED", "OPEN", "FULL"]),
+  applicationOpen: z.boolean(),
+  applicationEnabled: z.boolean(),
+  programCode: z.string(),
+  applicationStartsAt: z.iso.datetime({ offset: true }),
+  applicationEndsAt: z.iso.datetime({ offset: true }),
+  firstPaymentDeadlineAt: z.iso.datetime({ offset: true }).nullish(),
+  firstPaymentDiscountPercent: z.number().int().nonnegative(),
+  freeMonthsAfterFirstPayment: z.number().int().nonnegative(),
+  remainingCapacity: z.number().int().nonnegative().nullish(),
+  title: z.string().nullish(),
+  description: z.string().nullish(),
+  plans: z.array(
+    z.object({
+      planCode: z.enum(["PERSONAL", "PRO", "BUSINESS"]),
+      displayName: z.string(),
+      monthlyAmountWon: z.number().int().nonnegative(),
+      firstPaymentAmountWon: z.number().int().nonnegative(),
+      discountAmountWon: z.number().int().nonnegative(),
+      freeMonths: z.number().int().nonnegative(),
+      freeBenefitAmountWon: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type PublicLaunchPaidPromotion = z.infer<typeof PublicLaunchPaidPromotionSchema>;
+
+const optionalPaidPromotion = PublicLaunchPaidPromotionSchema.nullish().catch(undefined);
+
 export const PublicLaunchOfferResponseSchema = z.object({
   published: z.boolean(),
   plans: z.array(
@@ -499,6 +532,7 @@ export const PublicLaunchOfferResponseSchema = z.object({
       freeCalendarMonths: z.number().int().positive(),
     })
     .nullable(),
+  launchPaidPromotion: optionalPaidPromotion,
 });
 export type PublicLaunchOffer = z.infer<typeof PublicLaunchOfferResponseSchema>;
 
@@ -513,6 +547,7 @@ export const PublicPromotionPolicySchema = z.object({
   title: z.string().nullish(),
   description: z.string().nullish(),
   remainingCapacity: z.number().int().nonnegative().nullish(),
+  launchPaidPromotion: optionalPaidPromotion,
 });
 export type PublicPromotionPolicy = z.infer<typeof PublicPromotionPolicySchema>;
 

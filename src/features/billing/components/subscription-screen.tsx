@@ -9,6 +9,11 @@ import {
   useFlatRatePaidConversion,
   visiblePaidConversion,
 } from "./flat-rate-paid-conversion-card";
+import {
+  LaunchPaidPromotionCard,
+  activePromotionContract,
+  useLaunchPaidPromotion,
+} from "./launch-paid-promotion-card";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -144,6 +149,7 @@ function StatusBody({
   freeUseActive,
   freeChecking,
   consentPath,
+  promotionFirstPayment = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -151,6 +157,8 @@ function StatusBody({
   freeUseActive: boolean;
   freeChecking: boolean;
   consentPath: "legacy" | "conversion-card" | "none";
+  /** 출시 유료 프로모션 계약이 첫 결제를 기다리면 금액은 할인된 첫 결제액이고 결제 버튼은 프로모션 안내가 맡는다. */
+  promotionFirstPayment?: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -288,7 +296,7 @@ function StatusBody({
         <DetailList
           items={[
             {
-              label: "결제 예정 금액",
+              label: promotionFirstPayment ? "출시 프로모션 첫 결제 금액" : "결제 예정 금액",
               value:
                 chargeAmount === null
                   ? "금액을 불러오지 못했습니다. 구독 구매 동의 화면에서 확인해 주세요."
@@ -302,6 +310,12 @@ function StatusBody({
           ]}
         />
         <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
+        {promotionFirstPayment ? (
+          <MutedNote>
+            첫 결제는 아래 출시 프로모션 안내에서 대표가 직접 승인해야 진행됩니다. 카드 등록이나
+            동의만으로는 결제되지 않습니다.
+          </MutedNote>
+        ) : null}
         {subscription.prePaymentSince ? (
           <p className="text-body text-ink-2">
             결제 전 상태 시작 {formatSeoulDateTime(subscription.prePaymentSince)}
@@ -429,10 +443,12 @@ function SubscriptionActions({
   subscription,
   chargeAmount,
   promotion,
+  promotionFirstPayment = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  promotionFirstPayment?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -512,7 +528,10 @@ function SubscriptionActions({
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
       {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
       <div className="flex flex-wrap gap-3">
-        {status === "PRE_PAYMENT" && promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
+        {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
+        {status === "PRE_PAYMENT" &&
+        !promotionFirstPayment &&
+        promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
           <Button
             isLoading={firstPayment.isPending}
             disabled={!isReady || isPaying || verifying}
@@ -607,7 +626,16 @@ function SubscriptionView({
 }) {
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
-  const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
+  // 출시 유료 프로모션 계약이 첫 결제를 기다리면 서버의 다음 청구액(정상가) 대신 계약의 할인된 첫 결제액을 보인다.
+  const paidPromotion = useLaunchPaidPromotion(null);
+  const promotionContract =
+    subscription.status === "PRE_PAYMENT" ? activePromotionContract(paidPromotion.data) : null;
+  const promotionFirstPayment = promotionContract !== null;
+  const chargeAmount =
+    promotionContract?.firstPaymentAmountWon ??
+    subscription.nextChargeAmount ??
+    preview.data?.totalAmountInclVat ??
+    null;
   // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
   const launch = useLaunchPromotion();
   // 발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않아 안내가 떴다가 사라지지 않게 한다. 조회가 실패하면 기존 안내를 보인다.
@@ -649,15 +677,18 @@ function SubscriptionView({
           promotion={promotion}
           freeUseActive={freeUseActive}
           freeChecking={freeChecking}
+          promotionFirstPayment={promotionFirstPayment}
         />
         <div className="mt-5">
           <SubscriptionActions
             subscription={subscription}
             chargeAmount={chargeAmount}
             promotion={promotion}
+            promotionFirstPayment={promotionFirstPayment}
           />
         </div>
       </Card>
+      <LaunchPaidPromotionCard subscription={subscription} />
       <FlatRatePaidConversionCard subscription={subscription} />
       <LaunchPromotionStatus />
       <UserSeatCapacity />

@@ -1,0 +1,316 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import {
+  billingState,
+  buildSubscription,
+  openMockPaidPromotion,
+  resetBillingState,
+  setMockPaidPromotion,
+} from "@/mocks/handlers/billing";
+import { server, startMockServer } from "@/mocks/server";
+import { renderOffice } from "@/shared/testing/office-render";
+import { PROMOTION_UNAVAILABLE_COPY } from "../model/launch-paid-promotion-copy";
+import { SubscriptionScreen } from "./subscription-screen";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/billing",
+}));
+
+let stopServer: () => void;
+
+beforeAll(() => {
+  stopServer = startMockServer();
+});
+
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+  resetBillingState();
+});
+
+afterAll(() => stopServer());
+
+const DAY_MS = 86_400_000;
+
+function prePayment(card: boolean) {
+  billingState.subscription = buildSubscription({
+    status: "PRE_PAYMENT",
+    plan: "PRO",
+    memberCount: 3,
+    trialEndsAt: null,
+    currentPeriodEnd: new Date(Date.now() + 30 * DAY_MS).toISOString(),
+    firstBillingScheduledAt: null,
+    nextChargeAmount: null,
+    paymentMethod: card
+      ? { cardIssuer: "시험카드", cardLast4: "1234", registeredAt: new Date().toISOString() }
+      : null,
+    readiness: { hasValidConsent: false, hasBillingKey: card },
+  });
+}
+
+function show() {
+  return renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+}
+
+async function promotionCard() {
+  const heading = await screen.findByRole("heading", { name: "출시 프로모션" });
+  return heading.closest("section") as HTMLElement;
+}
+
+async function confirmPlan(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const card = await promotionCard();
+  await user.click(within(card).getByRole("radio", { name: new RegExp(name) }));
+  await within(card).findByText("신청 확정 문구");
+  await user.click(within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }));
+  await user.click(within(card).getByRole("button", { name: "이 요금제로 신청 확정" }));
+}
+
+describe("출시 유료 프로모션 카드", () => {
+  it("서버 기본값(기능 꺼짐)에서는 카드를 보이지 않고 기존 결제 버튼을 그대로 둔다", async () => {
+    prePayment(true);
+    show();
+    expect(await screen.findByRole("button", { name: "지금 결제" })).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+
+  it("이전 서버라 경로가 없으면(404) 카드를 보이지 않는다", async () => {
+    prePayment(true);
+    server.use(http.get("/api/subscriptions/launch-paid-promotion", () => mockErrors.notFound()));
+    show();
+    await screen.findByRole("button", { name: "지금 결제" });
+    expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+
+  it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    const card = await promotionCard();
+    expect(within(card).getByText("신청 가능")).not.toBeNull();
+    expect(within(card).getByText("첫 결제 50% 할인, 이어서 3개월 무료")).not.toBeNull();
+
+    await confirmPlan(user, "프로");
+    // 계약 확정은 결제가 아니다. 카드가 있으므로 동의 단계로 간다.
+    await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ });
+    expect(billingState.invoices.every((item) => item.amount !== 29500)).toBe(true);
+    expect(within(card).getByText(/29,500원 \(부가세/)).not.toBeNull();
+    // 구독 현황은 정상가 대신 계약의 할인된 첫 결제액을 보이고 기존 "지금 결제"는 숨긴다.
+    expect(await screen.findByText("출시 프로모션 첫 결제 금액")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
+    expect(within(card).getByLabelText("일정 미리보기")).not.toBeNull();
+
+    await user.click(
+      within(card).getByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = await within(card).findByRole("button", { name: "첫 결제 29,500원 결제하기" });
+    expect(billingState.paidPromotion.paidAtMs).toBeNull();
+
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+    expect(dialog.textContent).toContain("이어서 3개월은 청구되지 않습니다");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+
+    expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();
+    expect(within(card).getByLabelText("확정 일정")).not.toBeNull();
+    expect(billingState.invoices[0]?.amount).toBe(29500);
+    expect(billingState.subscription.status).toBe("ACTIVE");
+  });
+
+  it("카드가 없으면 신청 확정 뒤 카드 등록으로 안내하고 철회할 수 있다", async () => {
+    const user = userEvent.setup();
+    prePayment(false);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    const link = await within(card).findByRole("link", { name: "카드 등록" });
+    expect(link.getAttribute("href")).toBe("/billing/card");
+    expect(within(card).getByText("카드 등록 필요")).not.toBeNull();
+
+    await user.click(within(card).getByRole("button", { name: "신청 철회" }));
+    const dialog = await screen.findByRole("dialog", { name: "출시 프로모션 신청을 철회할까요?" });
+    await user.click(within(dialog).getByRole("button", { name: "철회하기" }));
+    expect(await within(card).findByText(PROMOTION_UNAVAILABLE_COPY.WITHDRAWN!)).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
+  });
+
+  it("정원을 넘는 요금제는 서버 사유대로 안내하고 신청 버튼을 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    const card = await promotionCard();
+    await user.click(within(card).getByRole("radio", { name: /개인/ }));
+    expect(await within(card).findByText(/정원을 넘습니다/)).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+  });
+
+  it("조건 불일치(CONSENT_TERMS_MISMATCH)면 안내하고 최신 조건을 다시 읽는다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    let reads = 0;
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () => {
+        reads += 1;
+        return undefined;
+      }),
+      http.post("/api/subscriptions/launch-paid-promotion/contract", () =>
+        errorResponse(409, "CONSENT_TERMS_MISMATCH", "조건이 다릅니다."),
+      ),
+    );
+    show();
+    const card = await promotionCard();
+    await user.click(within(card).getByRole("radio", { name: /프로/ }));
+    await within(card).findByText("신청 확정 문구");
+    await user.click(within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }));
+    const before = reads;
+    await user.click(within(card).getByRole("button", { name: "이 요금제로 신청 확정" }));
+    expect(await within(card).findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    expect(
+      (
+        within(card).getByRole("checkbox", {
+          name: /신청 확정 문구를 확인했습니다/,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(false);
+  });
+
+  it("첫 결제가 승인되지 않으면(PAYMENT_FAILED) 결제된 금액이 없다고 안내한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
+    server.use(
+      http.post("/api/subscriptions/first-payment", () =>
+        errorResponse(402, "PAYMENT_FAILED", "승인 거절"),
+      ),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await within(card).findByText(/카드사에서 결제를 승인하지 않았습니다/)).not.toBeNull();
+  });
+
+  it("결제사 확인 중이면 확인 중 안내와 다시 확인 버튼을 보인다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion(Date.now(), { nextPaymentResult: "VERIFYING" });
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
+    const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    expect(await within(card).findByText(/첫 결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(within(card).getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
+  });
+
+  it("무료 기간에는 무료 종료일과 정상 요금 재개 예정일을 확정 일정으로 보인다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    await within(card).findByRole("button", { name: /결제하기$/ });
+    cleanup();
+    // 첫 결제가 40일 전에 승인된 사무소로 바꾼다(할인 1개월이 지나 무료 기간).
+    setMockPaidPromotion({ paidAtMs: Date.now() - 40 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    show();
+    const again = await promotionCard();
+    expect(await within(again).findByText("무료 종료일")).not.toBeNull();
+    expect(within(again).getByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    expect(within(again).getAllByText("무료 기간").length).toBeGreaterThan(0);
+    expect(within(again).getByLabelText("확정 일정")).not.toBeNull();
+    expect(within(again).queryByRole("button", { name: "신청 철회" })).toBeNull();
+  });
+
+  it("다른 혜택 대상 사무소에는 대상이 아니라는 안내만 보이고 진행 중인 프로모션이 없으면 숨긴다", async () => {
+    prePayment(true);
+    openMockPaidPromotion(Date.now(), { ineligibleReason: "SPECIAL_TARGET" });
+    show();
+    const card = await promotionCard();
+    expect(within(card).getByText(PROMOTION_UNAVAILABLE_COPY.SPECIAL_TARGET!)).not.toBeNull();
+    expect(within(card).queryByRole("radiogroup")).toBeNull();
+    cleanup();
+    setMockPaidPromotion({ ineligibleReason: null, policyStatus: "NOT_SCHEDULED" });
+    show();
+    await screen.findByRole("button", { name: "지금 결제" });
+    expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+
+  it("서버가 다른 할인율·무료 개월을 주면 그 값을 그대로 보인다", async () => {
+    prePayment(true);
+    openMockPaidPromotion(Date.now(), { discountPercent: 30, freeMonths: 2 });
+    show();
+    const card = await promotionCard();
+    expect(within(card).getByText("첫 결제 30% 할인, 이어서 2개월 무료")).not.toBeNull();
+  });
+});
+
+describe("이용 불가 이유 안내", () => {
+  it("서버의 14개 이유를 모두 한국어로 안내한다", () => {
+    for (const reason of [
+      "FEATURE_OFF",
+      "NOT_SCHEDULED",
+      "NOT_OPEN_YET",
+      "APPLICATION_CLOSED",
+      "CAPACITY_REACHED",
+      "PAUSED",
+      "ENDED",
+      "REGISTRATION_NOT_VERIFIED",
+      "ALREADY_CLAIMED",
+      "SPECIAL_TARGET",
+      "OTHER_BENEFIT",
+      "SUBSCRIPTION_NOT_ELIGIBLE",
+      "FIRST_PAYMENT_CLOSED",
+      "WITHDRAWN",
+    ]) {
+      expect(PROMOTION_UNAVAILABLE_COPY[reason], reason).toMatch(/[가-힣]/);
+    }
+  });
+});
+
+describe("금액·개월 하드코딩 금지", () => {
+  it("프로모션 화면 코드에는 첫 결제액·정상가·할인율 숫자를 적지 않는다", () => {
+    const files = [
+      "launch-paid-promotion-card.tsx",
+      "paid-promotion-summary.tsx",
+      "launch-promotion-preview.tsx",
+      "launch-offer-catalog.tsx",
+      "../model/launch-paid-promotion-copy.ts",
+      "../api/launch-paid-promotion.api.ts",
+    ];
+    for (const file of files) {
+      const source = readFileSync(path.join(__dirname, file), "utf8");
+      expect(source, file).not.toMatch(/19,?500|29,?500|39,?500|39,?000|59,?000|79,?000|50%|3개월/);
+    }
+  });
+});

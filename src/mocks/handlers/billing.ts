@@ -28,6 +28,13 @@ import {
   listMockNoticesForOffice,
 } from "./ops-billing";
 import { listMockPriceSchedules } from "./ops-content";
+import {
+  createPaidPromotionHandlers,
+  createPaidPromotionMock,
+  openPaidPromotion,
+  publicPaidPromotion,
+} from "./launch-paid-promotion";
+import type { PaidPromotionMock } from "./launch-paid-promotion";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 /** 화면을 쓰는 사무소 번호. 운영 콘솔의 가격 변경 안내와 시작 고객 합의가 이 사무소 화면에 이어진다. */
@@ -240,6 +247,8 @@ export type BillingMockState = {
   /** 승인되지 않는 카드(authKey가 declined-card인 등록)로 결제 중이면 true. */
   cardDeclines: boolean;
   nextInvoiceId: number;
+  /** 출시 유료 프로모션. 기본은 서버 기본값처럼 꺼져 있다. */
+  paidPromotion: PaidPromotionMock;
 };
 
 export function createBillingState(): BillingMockState {
@@ -271,6 +280,7 @@ export function createBillingState(): BillingMockState {
     grant: { signedIn: false, revoked: false, exportPolls: 0 },
     cardDeclines: false,
     nextInvoiceId: 600,
+    paidPromotion: createPaidPromotionMock(),
   };
 }
 
@@ -279,6 +289,66 @@ export const billingState: BillingMockState = createBillingState();
 export function resetBillingState() {
   Object.assign(billingState, createBillingState());
 }
+
+/** 시험·시연에서 출시 유료 프로모션 모의 상태 일부를 바꾼다. */
+export function setMockPaidPromotion(partial: Partial<PaidPromotionMock>) {
+  billingState.paidPromotion = { ...billingState.paidPromotion, ...partial };
+}
+
+/** 신청 기간이 열린 상태로 켠다. 날짜는 nowMs에서 계산한다. */
+export function openMockPaidPromotion(
+  nowMs = Date.now(),
+  partial: Partial<PaidPromotionMock> = {},
+) {
+  setMockPaidPromotion({ ...openPaidPromotion(nowMs), ...partial });
+}
+
+function promotionPlans() {
+  return MOCK_LAUNCH_OFFER.plans.map((plan) => ({
+    planCode: plan.planCode,
+    displayName: plan.displayName,
+    memberLimit: plan.memberLimit,
+    monthlyAmountWon: plan.monthlyAmountWon,
+  }));
+}
+
+const paidPromotionHandlers = createPaidPromotionHandlers({
+  get: () => billingState.paidPromotion,
+  set: (next) => {
+    billingState.paidPromotion = next;
+  },
+  subscription: () => billingState.subscription,
+  setSubscription: (next) => {
+    billingState.subscription = next;
+  },
+  plans: promotionPlans,
+  occupiedSeats: () => billingState.subscription.memberCount,
+  allocateInvoiceId: () => billingState.nextInvoiceId++,
+  recordPaidInvoice: (amount) => {
+    const invoiceId = billingState.nextInvoiceId++;
+    const startMs = Date.now();
+    billingState.invoices = [
+      buildInvoiceItem({
+        invoiceId,
+        periodStart: new Date(startMs).toISOString(),
+        periodEnd: new Date(startMs + 30 * 86_400_000).toISOString(),
+        amount,
+        consentAmountLimit: amount,
+        memberCount: billingState.subscription.memberCount,
+        status: "PAID",
+        refundableAmount: amount,
+      }),
+      ...billingState.invoices,
+    ];
+    return invoiceId;
+  },
+  onActivated: () => {
+    const context = getMockAuthContext();
+    if (context?.accessCondition === "VERIFIED_UNPAID") {
+      setMockAuthContext({ ...context, accessCondition: "ACTIVE" });
+    }
+  },
+});
 
 export function buildAgreement(
   partial: Partial<StartCustomerAgreementResponse> = {},
@@ -619,9 +689,12 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
+  // 출시 유료 프로모션 회원 API와, 프로모션 계약이 있을 때의 첫 결제. 계약이 없으면 아래 기존 첫 결제 응답으로 넘어간다.
+  ...paidPromotionHandlers,
   // 서버 반영 뒤의 기본 응답(예정 없음)이다. 반영 전 404는 각 테스트가 직접 지정한다.
-  http.get("/api/public/launch-promotion-policy", () =>
-    HttpResponse.json({
+  http.get("/api/public/launch-promotion-policy", () => {
+    const paid = publicPaidPromotion(billingState.paidPromotion, promotionPlans());
+    return HttpResponse.json({
       status: "NOT_SCHEDULED",
       joinedFrom: null,
       joinedThrough: null,
@@ -631,12 +704,19 @@ export const billingHandlers = [
       title: null,
       description: null,
       remainingCapacity: null,
-    }),
-  ),
-  http.get("/api/public/launch-offer", () =>
-    HttpResponse.json(
+      // 서버처럼 노출할 때만 키를 싣는다.
+      ...(paid ? { launchPaidPromotion: paid } : {}),
+    });
+  }),
+  http.get("/api/public/launch-offer", () => {
+    const paid = publicPaidPromotion(billingState.paidPromotion, promotionPlans());
+    return HttpResponse.json(
       launchOfferPublished
-        ? MOCK_LAUNCH_OFFER
+        ? {
+            ...MOCK_LAUNCH_OFFER,
+            // 유료 프로모션 정책이 시행되면 서버는 옛 일반 무료 필드를 비워 보낸다.
+            ...(paid ? { plannedGeneralPromotion: null, launchPaidPromotion: paid } : {}),
+          }
         : {
             published: false,
             plans: [],
@@ -645,8 +725,8 @@ export const billingHandlers = [
             purchaseEnabled: false,
             plannedGeneralPromotion: null,
           },
-    ),
-  ),
+    );
+  }),
   http.get("/api/public/pricing", () => {
     // 지금 시행 중인 표준 가격 버전이 없으면 공개 요금표를 보여줄 수 없다.
     const inForce = listMockPriceSchedules().some(
