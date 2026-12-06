@@ -138,7 +138,7 @@ describe("유료 정액 계약 확정 카드", () => {
     expect(screen.getByText("출시 무료 이용 이후 유료 이용")).not.toBeNull();
   });
 
-  it("일반 사무소 첫 유료 후보는 별도 심사 전에는 유료 고객이 아니라고 알린다", async () => {
+  it("일반 사무소 첫 유료 후보는 확정만으로 유료가 시작되지 않는다고 알린다", async () => {
     status({
       enabled: true,
       contract: {
@@ -151,10 +151,51 @@ describe("유료 정액 계약 확정 카드", () => {
       chargeEnabled: false,
     });
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    expect(
-      await screen.findByText(/별도 심사 전에는 유료 고객으로 처리되지 않으며/),
-    ).not.toBeNull();
+    expect(await screen.findByText(/이 확정만으로 유료 이용이 시작되지 않고/)).not.toBeNull();
     expect(screen.getByText("정해지지 않음")).not.toBeNull();
+  });
+
+  it("가격·약관 개정으로 새 견적이 필요하면 카드가 사라지지 않고 새 견적을 안내한다", async () => {
+    status({
+      enabled: true,
+      contract: null,
+      offer: null,
+      chargeEnabled: false,
+      newQuoteRequired: true,
+    });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(
+      await screen.findByText(/가격이나 약관이 바뀌어 이전에 받은 견적으로는 확정할 수 없습니다/),
+    ).not.toBeNull();
+    expect(screen.getByText(/새 견적을 받아도 청구와 결제는 시작되지 않습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+  });
+
+  it("새 견적 신호가 없으면 기존처럼 아무것도 보이지 않는다", async () => {
+    status({ enabled: true, contract: null, offer: null, chargeEnabled: false });
+    const { queryClient } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
+  });
+
+  it("현재 가격표로 다시 낸 견적이면 예전 안내 금액과 함께 새 견적임을 알린다", async () => {
+    status({
+      enabled: true,
+      contract: null,
+      offer: {
+        ...offer,
+        statementVersion: "FLAT_RATE_CONTRACT_V2",
+        currentPriceRequote: true,
+        freePeriodEnded: true,
+        trialQuoteMonthlyAmountWon: 49000,
+      },
+      chargeEnabled: false,
+    });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(await screen.findByText("이전에 안내한 월 이용료")).not.toBeNull();
+    expect(screen.getByText(/현재 가격표로 다시 낸 견적입니다/)).not.toBeNull();
+    expect(screen.getByText(/무료 이용 기간은 이미 끝났습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "계약 내용 확정 기록" })).not.toBeNull();
   });
 
   it("내용이 달라졌다는 서버 거절이면 동의를 풀고 다시 읽어 다시 확인하게 한다", async () => {

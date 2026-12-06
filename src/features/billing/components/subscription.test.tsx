@@ -791,6 +791,25 @@ describe("유료 이어가기와 구독 화면", () => {
     expect(screen.getByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).not.toBeNull();
   });
 
+  it("자격 확인 중이면 확인 중이라고만 알리고 동의를 이어가기 카드에서 기록하라고 안내하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          ...conversion,
+          state: "NOT_AVAILABLE",
+          unavailableReason: "ELIGIBILITY_UNDER_REVIEW",
+        }),
+      ),
+    );
+    show();
+    expect(await screen.findByText(/사무소 자격을 확인하고 있습니다/)).not.toBeNull();
+    expect(screen.queryByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).toBeNull();
+  });
+
   it("이어가기 계약이 없으면 기존 구매 동의 링크가 그대로 보인다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
