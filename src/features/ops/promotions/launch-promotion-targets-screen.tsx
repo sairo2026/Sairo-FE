@@ -118,7 +118,7 @@ function TargetForm() {
           caught.status === 404 &&
           submit.error === caught &&
           submit.variables?.submission === "reconfirm"
-        ? "이 서버에서는 제안 재확인을 아직 지원하지 않습니다. 서버에 반영된 뒤에 다시 시도해 주세요."
+        ? "대상이 없거나 서버가 아직 제안 재확인을 지원하지 않습니다. 서버에 반영된 뒤에 다시 시도해 주세요."
         : caught
           ? describeOpsError(caught)
           : error;

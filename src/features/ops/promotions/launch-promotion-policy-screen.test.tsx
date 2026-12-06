@@ -515,6 +515,13 @@ describe("출시 프로모션 정책 화면", () => {
     expect(screen.queryByText(/정책을 불러오지 못했습니다/)).toBeNull();
   });
 
+  it("정책이 하나도 없어도 조회에 성공하면 운영담당에게 제안 폼을 보여 준다", async () => {
+    server.use(http.get(ROOT, () => HttpResponse.json({ current: null, revisions: [] })));
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    expect(await screen.findByRole("button", { name: "정책 변경 제안" })).not.toBeNull();
+    expect(screen.getByText(/적용 중인 일반 출시 혜택 정책이 없습니다/)).not.toBeNull();
+  });
+
   it("조회가 실패하면 제안 폼도 열지 않는다", async () => {
     server.use(http.get(ROOT, () => HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })));
     renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);

@@ -392,7 +392,7 @@ function PolicyBody() {
         ) : null}
       </Card>
 
-      {canPropose && query.isSuccess ? <PolicyForm current={current} /> : null}
+      {canPropose && data ? <PolicyForm current={current} /> : null}
 
       <DataTable<PolicyView>
         caption="정책 변경 기록"
