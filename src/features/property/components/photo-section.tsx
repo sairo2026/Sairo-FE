@@ -53,13 +53,15 @@ function PhotoPicker({
   const noticeId = useId();
   const disabled = Boolean(isBusy) || count >= PHOTO_MAX_COUNT;
 
+  // 장수는 사진 카드 제목 줄("0 / 20장")에 보이므로 업로드 상자에는 올리는 방법과 형식만 둔다.
+  // 안내는 화면에서는 상자 아래에 보이지만 화면 낭독기가 파일을 고르기 전에 읽도록 문서 순서는 앞에 둔다.
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2">
-      <p id={noticeId} className="text-caption text-ink-2">
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      <p id={noticeId} className="order-last text-caption text-ink-2">
         {PROPERTY_ENTRY_COPY.photoNoticeSummary}
       </p>
       <label
-        className="relative flex min-h-28 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-control border border-dashed border-control bg-surface p-4 text-center font-semibold text-primary hover:bg-primary-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-disabled:cursor-not-allowed has-disabled:text-ink-3"
+        className="relative flex h-40 w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-ink-3 bg-surface p-4 text-center text-caption font-semibold text-primary hover:bg-primary-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary has-disabled:cursor-not-allowed has-disabled:text-ink-3"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           event.preventDefault();
@@ -68,9 +70,7 @@ function PhotoPicker({
         }}
       >
         클릭하거나 끌어다 놓아 올리기
-        <span className="text-caption font-normal text-ink-2">
-          {count} / {PHOTO_MAX_COUNT}장
-        </span>
+        <span className="font-normal text-ink-2">JPG, PNG, WebP · 장당 10MB 이하</span>
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -86,9 +86,6 @@ function PhotoPicker({
           }}
         />
       </label>
-      <p className="text-caption text-ink-2">
-        JPG, PNG, WebP, 한 장당 10MB 이하, 최대 {PHOTO_MAX_COUNT}장까지 올릴 수 있습니다.
-      </p>
     </div>
   );
 }
