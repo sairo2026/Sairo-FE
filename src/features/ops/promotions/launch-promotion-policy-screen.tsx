@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { ApiError } from "@/shared/api/client";
 import { DetailList } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -41,6 +42,26 @@ function terms(view: PolicyView) {
     { label: "내부 근거 코드", value: view.evidenceReference },
   ];
 }
+
+/** 지금 적용 중인 정책이 멈춘 상태인지는 마지막으로 승인된 조치로만 알 수 있어 그 경우만 풀어 쓴다. */
+function currentItems(view: PolicyView) {
+  const state = view.action === "PAUSE" ? "일시 중지 중" : view.action === "END" ? "종료됨" : null;
+  return state ? [{ label: "상태", value: state, emphasis: true }, ...terms(view)] : terms(view);
+}
+
+/** 서버가 조치마다 받아 주는 조건. 어긋나면 서버가 거절하므로 미리 알려 준다. */
+const ACTION_HINT: Record<PolicyAction, string> = {
+  SCHEDULE:
+    "적용 중인 정책이 없거나, 이전 정책이 종료됐거나, 이전 정책의 가입 마감일이 지난 뒤에만 새 정책을 예약할 수 있습니다.",
+  PAUSE: "적용 중인 정책과 같은 가입 기간·무료 개월로만 일시 중지할 수 있습니다.",
+  RESUME: "일시 중지된 정책과 같은 가입 기간·무료 개월로만 재개할 수 있습니다.",
+  END: "적용 중인 정책과 같은 가입 기간·무료 개월로만 종료할 수 있습니다.",
+  EXTEND:
+    "적용 중인 정책에서 가입 대상 마감일만 이전보다 뒤로 미룰 수 있습니다. 시작일과 무료 개월은 그대로 둡니다.",
+};
+
+const APPROVAL_INVALIDATED_COPY =
+  "제안 내용이 바뀌었거나 제안자의 운영담당 역할이 회수되었거나 이미 다른 승인이 처리되어 승인할 수 없습니다. 목록을 새로 확인해 주세요.";
 
 function PolicyForm({ current }: { current: PolicyView | null }) {
   const actions = useLaunchPromotionPolicyActions();
@@ -154,8 +175,7 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
           onValueChange={(value) => change({ evidenceReference: value })}
         />
         <p className="text-caption text-ink-2">
-          날짜와 시각은 서울 시간입니다. 일시 중지·재개·종료·가입 마감 연장은 지금 적용 중인 조건을
-          기준으로만 바꿀 수 있습니다.
+          날짜와 시각은 서울 시간입니다. {ACTION_HINT[draft.action]}
         </p>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
         {done ? (
@@ -188,14 +208,21 @@ function PolicyBody() {
   async function confirmApprove() {
     const target = approving;
     if (!target) return;
+    // 재인증이 필요하면 공통 재인증 대화상자가 열리므로 확인 창은 요청 전에 닫아 두 창이 겹치지 않게 한다.
+    setApproving(null);
     setNotice(null);
     try {
       await actions.approve.mutateAsync({ id: target.id, body: requestFromPolicy(target) });
       setNotice({ tone: "ok", text: `${target.id}번 제안을 승인했습니다.` });
     } catch (error) {
-      setNotice({ tone: "error", text: describeOpsError(error, "승인하지 못했습니다.") });
+      setNotice({
+        tone: "error",
+        text:
+          error instanceof ApiError && error.code === "APPROVAL_INVALIDATED"
+            ? APPROVAL_INVALIDATED_COPY
+            : describeOpsError(error, "승인하지 못했습니다."),
+      });
     }
-    setApproving(null);
   }
 
   return (
@@ -216,13 +243,15 @@ function PolicyBody() {
         description={
           query.isPending
             ? "정책을 불러오는 중입니다."
-            : current
-              ? undefined
-              : "승인되어 적용 중인 일반 출시 혜택 정책이 없습니다."
+            : query.isError
+              ? "정책을 불러오지 못했습니다. 아래 기록에서 다시 시도해 주세요."
+              : current
+                ? undefined
+                : "승인되어 적용 중인 일반 출시 혜택 정책이 없습니다."
         }
         tone="panel"
       >
-        {current ? <DetailList layout="stacked" items={terms(current)} /> : null}
+        {current ? <DetailList layout="stacked" items={currentItems(current)} /> : null}
       </Card>
 
       {canPropose ? <PolicyForm current={current} /> : null}
@@ -283,6 +312,7 @@ function PolicyBody() {
                 <Button
                   variant="cancel"
                   size="action"
+                  disabled={actions.approve.isPending}
                   onClick={() => setApproving(row)}
                   aria-label={`${row.id}번 제안 승인`}
                 >
@@ -309,11 +339,8 @@ function PolicyBody() {
         }
         buttonSize="form"
         confirmLabel="정책 승인"
-        isPending={actions.approve.isPending}
         onConfirm={() => void confirmApprove()}
-        onCancel={() => {
-          if (!actions.approve.isPending) setApproving(null);
-        }}
+        onCancel={() => setApproving(null)}
       />
     </>
   );

@@ -215,7 +215,58 @@ describe("출시 프로모션 정책 화면", () => {
     renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
     await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
-    expect(await screen.findByRole("alert")).not.toBeNull();
+    expect(await screen.findByText(/제안 내용이 바뀌었거나/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "2번 제안 승인" })).not.toBeNull();
+  });
+  it("조회가 실패하면 정책이 없다고 말하지 않고 불러오지 못했다고 알린다", async () => {
+    server.use(
+      http.get(ROOT, () => HttpResponse.json({ code: "INTERNAL_ERROR" }, { status: 500 })),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    expect(await screen.findByText(/정책을 불러오지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/적용 중인 일반 출시 혜택 정책이 없습니다/)).toBeNull();
+  });
+
+  it("적용 중인 정책이 중지나 종료 조치로 끝난 상태면 상태를 풀어 쓴다", async () => {
+    listWith([{ ...approved, id: 5, action: "PAUSE", status: "APPROVED" }, approved], {
+      ...approved,
+      id: 5,
+      action: "PAUSE",
+    });
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await loaded();
+    expect(screen.getByText("일시 중지 중")).not.toBeNull();
+  });
+
+  it("고른 조치에 맞는 조건을 미리 안내한다", async () => {
+    listWith([approved]);
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    expect(screen.getByText(/이전 정책이 종료됐거나/)).not.toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: /조치/ }), "EXTEND");
+    expect(screen.getByText(/가입 대상 마감일만 이전보다 뒤로 미룰 수 있습니다/)).not.toBeNull();
+  });
+
+  it("승인 요청을 보내기 전에 확인 창을 닫아 재인증 창과 겹치지 않는다", async () => {
+    listWith([proposedByOther, approved]);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(`${ROOT}/2/approve`, async () => {
+        await gate;
+        return HttpResponse.json({ ...proposedByOther, status: "APPROVED" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "2번 제안 승인" })).toHaveProperty("disabled", true);
+    release();
+    expect(await screen.findByText("2번 제안을 승인했습니다.")).not.toBeNull();
   });
 });

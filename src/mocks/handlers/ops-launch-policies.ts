@@ -38,10 +38,6 @@ const SEED: MockPolicy = {
 
 let revisions: MockPolicy[] = [SEED];
 
-export function resetMockLaunchPolicies(): void {
-  revisions = [SEED];
-}
-
 type Terms = Pick<
   MockPolicy,
   | "action"
