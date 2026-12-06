@@ -64,13 +64,6 @@ export function consentSummaryLine(input: ConsentSummaryInput): string {
 }
 
 export const PRICING_COPY = {
-  tierGuideTitle: "요금 구간 안내",
-  tierGuide: [
-    "1인 구간: 활성 구성원 1명",
-    "다인 구간: 활성 구성원 2명 이상이며 인원에 따라 단계별로 금액이 더해집니다",
-    "모든 구간의 기능은 같습니다. 구간은 과금 인원만 다릅니다.",
-  ],
-  planTerms: "유료 이용 시 매월 자동결제 · 사무소 1곳 기준",
   preChargeBadge: "결제 준비 중",
   provisional: "현재 실청구 시작 전입니다. 유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다.",
   paymentTitle: "결제 안내",

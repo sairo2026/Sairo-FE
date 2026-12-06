@@ -21,6 +21,15 @@ function stubFetch(handler: (url: string) => Response | Promise<Response>) {
 function backendResponse(url: string): Response {
   if (url.endsWith("/api/public/company-info")) return Response.json(MOCK_COMPANY_INFO);
   if (url.endsWith("/api/public/pricing")) return Response.json(MOCK_PUBLIC_PRICING);
+  if (url.endsWith("/api/public/launch-offer"))
+    return Response.json({
+      published: false,
+      plans: [],
+      businessMaxAvailableForInquiry: false,
+      quoteAcceptanceEnabled: false,
+      purchaseEnabled: false,
+      plannedGeneralPromotion: null,
+    });
   return new Response(null, { status: 404 });
 }
 
@@ -72,7 +81,9 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     expect(summary).not.toContain("39,900원");
     expect(summary).not.toContain("요금표를 불러오는 중입니다");
     expect(screen).not.toContain("요금표를 불러오는 중입니다");
-    expect(screen).toContain("기존 구독 요금 참고");
+    expect(screen).toContain("새 요금제 안내");
+    expect(screen).not.toContain("39,900원");
+    expect(screen).not.toContain("기존 구독 요금 참고");
   });
 
   it("공개 승인된 정액제와 적용 대상은 처음 HTML에도 서버 응답대로 들어 있다", async () => {
