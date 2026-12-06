@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -22,6 +22,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/billing",
 }));
+
+/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  return value;
+}
 
 let stopServer: () => void;
 
@@ -139,7 +145,9 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(card).getByRole("button", { name: "신청 철회" }));
     const dialog = await screen.findByRole("dialog", { name: "출시 프로모션 신청을 철회할까요?" });
     await user.click(within(dialog).getByRole("button", { name: "철회하기" }));
-    expect(await within(card).findByText(PROMOTION_UNAVAILABLE_COPY.WITHDRAWN!)).not.toBeNull();
+    expect(
+      await within(card).findByText(must(PROMOTION_UNAVAILABLE_COPY.WITHDRAWN)),
+    ).not.toBeNull();
     expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
   });
 
@@ -257,7 +265,7 @@ describe("출시 유료 프로모션 카드", () => {
     openMockPaidPromotion(Date.now(), { ineligibleReason: "SPECIAL_TARGET" });
     show();
     const card = await promotionCard();
-    expect(within(card).getByText(PROMOTION_UNAVAILABLE_COPY.SPECIAL_TARGET!)).not.toBeNull();
+    expect(within(card).getByText(must(PROMOTION_UNAVAILABLE_COPY.SPECIAL_TARGET))).not.toBeNull();
     expect(within(card).queryByRole("radiogroup")).toBeNull();
     cleanup();
     setMockPaidPromotion({ ineligibleReason: null, policyStatus: "NOT_SCHEDULED" });

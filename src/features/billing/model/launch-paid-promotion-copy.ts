@@ -28,7 +28,13 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
     "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
 
-export function promotionUnavailableCopy(reason: string | null | undefined): string {
+export function promotionUnavailableCopy(
+  reason: string | null | undefined,
+  hasContract = false,
+): string {
+  if (hasContract && reason === "FEATURE_OFF") {
+    return "출시 프로모션 진행이 잠시 멈췄습니다. 신청 내용은 그대로 남아 있고 결제는 진행되지 않습니다. 다시 열리면 이 화면에서 이어서 진행할 수 있습니다.";
+  }
   return (
     (reason ? PROMOTION_UNAVAILABLE_COPY[reason] : undefined) ??
     "지금은 출시 프로모션을 이용할 수 없습니다."

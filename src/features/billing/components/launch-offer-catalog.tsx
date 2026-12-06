@@ -58,7 +58,7 @@ export function LaunchOfferCatalog({
             : "신규 요금제 구매를 준비 중입니다."}
         </p>
       ) : null}
-      {/* 서버의 옛 일반 3개월 무료 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 출시 유료 프로모션은 응답에 실렸을 때만 보인다. */}
+      {/* 서버의 옛 일반 무료(가입일 기준 개월) 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 출시 유료 프로모션은 응답에 실렸을 때만 보인다. */}
       <LaunchPromotionPreview paidPromotion={offer.launchPaidPromotion ?? null} />
     </div>
   );

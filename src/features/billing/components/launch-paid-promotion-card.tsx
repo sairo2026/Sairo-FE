@@ -723,7 +723,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "NOT_AVAILABLE" ? (
           <div className="flex flex-col gap-3">
             <p role="status" className="text-body text-ink">
-              {promotionUnavailableCopy(data.unavailableReason)}
+              {promotionUnavailableCopy(data.unavailableReason, Boolean(contract))}
             </p>
             {contract ? (
               <DetailList

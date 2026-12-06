@@ -33,6 +33,12 @@ const INSTANTS = ["2026-12-06T16:00:00Z", "2026-12-31T14:59:00Z", "2027-02-28T15
 /** 응답 백여 개를 차례로 읽는 시험은 느린 기기에서 기본 20초를 넘길 수 있다. */
 const CRAWL_TIMEOUT = 120_000;
 
+/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  return value;
+}
+
 let stopServer: () => void;
 
 beforeAll(() => {
@@ -520,11 +526,11 @@ describe("출시 유료 프로모션 시연", () => {
       );
     const eligible = LaunchPaidPromotionSchema.parse(await get(`${path}?planCode=BUSINESS`));
     expect(eligible.state).toBe("ELIGIBLE");
-    const contracted = await post(`${path}/contract`, contractBody(eligible.offer!));
+    const contracted = await post(`${path}/contract`, contractBody(must(eligible.offer)));
     expect(contracted.state).toBe("READY_FOR_CONSENT");
     const consented = await post(
       `${path}/consent`,
-      consentBody(contracted.contract!, contracted.consent!),
+      consentBody(must(contracted.contract), must(contracted.consent)),
     );
     expect(consented.state).toBe("READY_FOR_FIRST_PAYMENT");
     const paid = await fetch("/api/subscriptions/first-payment", { method: "POST" });

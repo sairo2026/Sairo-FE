@@ -21,6 +21,12 @@ import {
   setMockLaunchOfferPublished,
 } from "./billing";
 
+/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  return value;
+}
+
 let stopServer: () => void;
 
 beforeAll(() => {
@@ -97,7 +103,7 @@ describe("출시 유료 프로모션 모의 서버", () => {
     const eligible = await status("PRO");
     expect(eligible.state).toBe("ELIGIBLE");
     expect(eligible.schedule?.confirmed).toBe(false);
-    const offer = eligible.offer!;
+    const offer = must(eligible.offer);
 
     const mismatch = await post(`${path}/contract`, {
       ...contractBody(offer),
@@ -113,7 +119,7 @@ describe("출시 유료 프로모션 모의 서버", () => {
 
     const noCard = await post(
       `${path}/consent`,
-      consentBody(contracted.contract!, contracted.consent!),
+      consentBody(must(contracted.contract), must(contracted.consent)),
     );
     expect(noCard.status).toBe(402);
 
@@ -124,7 +130,10 @@ describe("출시 유료 프로모션 모의 서버", () => {
     expect((await status()).state).toBe("READY_FOR_CONSENT");
     const consented = LaunchPaidPromotionSchema.parse(
       await (
-        await post(`${path}/consent`, consentBody(contracted.contract!, contracted.consent!))
+        await post(
+          `${path}/consent`,
+          consentBody(must(contracted.contract), must(contracted.consent)),
+        )
       ).json(),
     );
     expect(consented.state).toBe("READY_FOR_FIRST_PAYMENT");
@@ -139,7 +148,7 @@ describe("출시 유료 프로모션 모의 서버", () => {
     expect(getMockAuthContext()?.accessCondition).toBe("ACTIVE");
 
     const late = await post(`${path}/withdraw`, {
-      contractId: contracted.contract!.contractId,
+      contractId: must(contracted.contract).contractId,
       confirmed: true,
     });
     expect((await late.json()).code).toBe("INVALID_TRANSITION");
@@ -148,14 +157,14 @@ describe("출시 유료 프로모션 모의 서버", () => {
   it("첫 결제 전에는 철회할 수 있고 철회 뒤에는 WITHDRAWN으로 답한다", async () => {
     prePayment(true);
     openMockPaidPromotion();
-    const offer = (await status("PRO")).offer!;
+    const offer = must((await status("PRO")).offer);
     const contracted = LaunchPaidPromotionSchema.parse(
       await (await post(`${path}/contract`, contractBody(offer))).json(),
     );
     const withdrawn = LaunchPaidPromotionSchema.parse(
       await (
         await post(`${path}/withdraw`, {
-          contractId: contracted.contract!.contractId,
+          contractId: must(contracted.contract).contractId,
           confirmed: true,
         })
       ).json(),
