@@ -76,6 +76,18 @@ export const OPS_MENU: readonly OpsMenuItem[] = [
     roles: ["OPS", "BILLING"],
   },
   {
+    key: "launch-paid-promotion-policies",
+    label: "출시 유료 프로모션 정책",
+    href: "/ops/launch-paid-promotion-policies",
+    roles: ["OPS", "BILLING"],
+  },
+  {
+    key: "special-promotion-issuance",
+    label: "특별 혜택 발급 관리",
+    href: "/ops/special-promotion-issuance",
+    roles: ["OPS", "BILLING"],
+  },
+  {
     key: "privacy-requests",
     label: "개인정보 요청",
     href: "/ops/privacy-requests",

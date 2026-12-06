@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockOperator, requireMockOps } from "./ops-session";
+import { mockDecisionAllowed } from "./ops-representative";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -759,7 +760,7 @@ export const opsPriceScheduleHandlers: RequestHandler[] = [
     if (rejected) return rejected;
     const row = findPrice(params.id);
     if (!row) return mockErrors.notFound();
-    if (row.createdBy === operatorId()) {
+    if (!mockDecisionAllowed(row.createdBy)) {
       return errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "작성자 본인은 승인할 수 없습니다.");
     }
     if (row.status !== "DRAFT" && row.status !== "REVIEW") return invalidTransition();
@@ -1138,7 +1139,7 @@ export const opsContentHandlers: RequestHandler[] = [
     if (rejected) return rejected;
     const row = findTrial(params.id);
     if (!row) return mockErrors.notFound();
-    if (row.createdBy === operatorId()) {
+    if (!mockDecisionAllowed(row.createdBy)) {
       return errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "작성자 본인은 승인할 수 없습니다.");
     }
     if (row.status !== "REVIEW") return invalidTransition();

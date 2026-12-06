@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockOperator, requireMockOps, requireMockStepUp } from "./ops-session";
+import { isMockRepresentative } from "./ops-representative";
 
 const ROOT = "/api/ops/launch-promotion-policies";
 const ACTIONS = ["SCHEDULE", "PAUSE", "RESUME", "END", "EXTEND"];
@@ -206,7 +207,10 @@ export const opsLaunchPolicyHandlers: RequestHandler[] = [
     const draft = revisions.find((row) => row.id === Number(params.id));
     if (!draft) return mockErrors.notFound();
     const actor = getMockOperator();
-    if (draft.proposedByOperatorId === null || draft.proposedByOperatorId === actor?.operatorId) {
+    if (
+      draft.proposedByOperatorId === null ||
+      (draft.proposedByOperatorId === actor?.operatorId && !isMockRepresentative())
+    ) {
       return errorResponse(
         403,
         "SELF_APPROVAL_FORBIDDEN",

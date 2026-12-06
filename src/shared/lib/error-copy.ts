@@ -214,6 +214,10 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "본인확인이 끝나지 않아 승인하거나 제한할 수 없습니다. 본인확인을 완료한 뒤 진행해 주세요.",
   LAST_SECURITY_ADMIN:
     "마지막 활성 보안관리자는 비활성화하거나 역할을 회수할 수 없습니다. 다른 보안관리자를 먼저 지정해 주세요.",
+  LAST_REPRESENTATIVE:
+    "마지막 활성 대표는 회수하거나 비활성화할 수 없습니다. 다른 대표를 먼저 지정해 주세요.",
+  REPRESENTATIVE_ROLE_NOT_ASSIGNABLE:
+    "대표 권한은 역할 지정으로 줄 수 없습니다. 대표 지정 기능을 사용해 주세요.",
   VISIT_REQUEST_DUPLICATE_ACTIVE:
     "같은 후보 매물에 대기 중이거나 선택된 신청이 이미 있습니다. 기존 신청을 확인해 주세요.",
   VISIT_REQUEST_INVALID_STATE:

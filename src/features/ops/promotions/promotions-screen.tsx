@@ -12,6 +12,7 @@ import { BillingNav } from "../billing/billing-nav";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsQueryFailure } from "../components/common/ops-query-failure";
 import { FailureNotice, SuccessNotice } from "../content-common/notice-banner";
+import { REPRESENTATIVE_SOLE_LABEL, useCanRepresentativeDecide } from "../model/representative";
 import { usePromotionActions, usePromotionCampaigns, usePromotionGrants } from "./promotion-api";
 
 function seoulOffset(value: string) {
@@ -22,6 +23,9 @@ export function OpsPromotionsScreen() {
   const campaigns = usePromotionCampaigns();
   const grants = usePromotionGrants();
   const actions = usePromotionActions();
+  // 캠페인 활성화는 작성자와 다른 결제담당이 하지만, 대표(결제담당 포함)는 본인 작성 캠페인도 대표 단독 결정으로 활성화할 수 있다.
+  // 이 목록 응답에는 작성자가 없어 본인 작성 여부는 서버가 판단한다. 서버는 거절 시 409 INVALID_TRANSITION을 준다.
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [starts, setStarts] = useState("");
@@ -101,8 +105,14 @@ export function OpsPromotionsScreen() {
       setCode("");
       setSuccess(
         selfRedeemable
-          ? "직접 적용 초안이 생성되었습니다. 코드는 목록에서 일부만 보입니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다."
-          : "초안이 생성되었습니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다.",
+          ? `직접 적용 초안이 생성되었습니다. 코드는 목록에서 일부만 보입니다. ${
+              canSoleDecide
+                ? "대표는 재인증 뒤 승인·활성화로 바로 대표 단독 확정할 수 있습니다."
+                : "다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다."
+            }`
+          : canSoleDecide
+            ? "초안이 생성되었습니다. 대표는 재인증 뒤 승인·활성화로 바로 대표 단독 확정할 수 있습니다."
+            : "초안이 생성되었습니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다.",
       );
     } catch {
       setFailure("초안을 만들지 못했습니다. 운영자 권한과 입력값을 확인해 주세요.");
@@ -216,7 +226,11 @@ export function OpsPromotionsScreen() {
                     onClick={() => {
                       if (
                         window.confirm(
-                          `작성자가 아닌 다른 결제 담당 운영자로 재인증한 뒤 이 캠페인을 활성화합니까?\n적용 방식: ${campaign.selfRedeemable ? "대표 직접 적용" : "운영자 지급"}\n적용 한도: ${campaign.maxOffices === null ? "없음" : `${campaign.maxOffices}개 사무소`}`,
+                          `${
+                            canSoleDecide
+                              ? `재인증한 뒤 이 캠페인을 활성화합니까? 본인이 작성한 캠페인이면 ${REPRESENTATIVE_SOLE_LABEL}으로 처리되고 감사 이력에 대표 단독 결정으로 남습니다.`
+                              : "작성자가 아닌 다른 결제 담당 운영자로 재인증한 뒤 이 캠페인을 활성화합니까?"
+                          }\n적용 방식: ${campaign.selfRedeemable ? "대표 직접 적용" : "운영자 지급"}\n적용 한도: ${campaign.maxOffices === null ? "없음" : `${campaign.maxOffices}개 사무소`}`,
                         )
                       )
                         void act(

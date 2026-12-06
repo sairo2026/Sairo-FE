@@ -9,6 +9,9 @@ const OPS_MESSAGE_BY_CODE: Record<string, string> = {
     "지금 상태에서는 할 수 없는 처리입니다. 화면을 새로 고쳐 상태를 확인해 주세요.",
   VERSION_CONFLICT: "다른 운영자가 먼저 수정했습니다. 최신 내용을 불러온 뒤 다시 시도해 주세요.",
   LAST_SECURITY_ADMIN: "마지막 활성 보안관리자의 역할은 회수할 수 없습니다.",
+  LAST_REPRESENTATIVE: "마지막 활성 대표는 회수하거나 비활성화할 수 없습니다.",
+  REPRESENTATIVE_ROLE_NOT_ASSIGNABLE:
+    "대표 권한은 역할 지정으로 줄 수 없습니다. 대표 지정 기능을 사용해 주세요.",
   MFA_CODE_INVALID: "확인 코드가 맞지 않습니다.",
   MFA_LOCKED: "확인 코드를 연속으로 틀려 잠겼습니다.",
   VERIFICATION_INCOMPLETE: "저장소별 검증 결과가 모두 입력되어야 완료로 처리할 수 있습니다.",

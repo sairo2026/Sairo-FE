@@ -5,6 +5,7 @@ import { handlers } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
+import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles } from "./handlers/ops-session";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -57,7 +58,10 @@ function applyStoredOpsRoles(): void {
   try {
     const stored = window.localStorage.getItem(OPS_ROLES_STORAGE_KEY);
     if (stored === null) return;
-    setMockOperatorRoles(toOpsRoles(stored.split(",").map((value) => value.trim())));
+    const roles = toOpsRoles(stored.split(",").map((value) => value.trim()));
+    setMockOperatorRoles(roles);
+    // 대표 시나리오(REPRESENTATIVE 포함)를 고르면 운영자 목록의 본인 행에도 대표 권한을 맞춰 둔다.
+    setMockOperatorRepresentative(1, roles.includes("REPRESENTATIVE"));
   } catch {
     return;
   }

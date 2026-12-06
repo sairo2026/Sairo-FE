@@ -14,7 +14,8 @@ import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
 import { useOpsSession } from "../model/ops-session";
-import { OPS_ROLES, OPS_ROLE_LABELS } from "../model/roles";
+import { useIsRepresentative } from "../model/representative";
+import { OPS_ROLES, OPS_ROLE_LABELS, REPRESENTATIVE_ROLE } from "../model/roles";
 import type { OpsRole } from "../model/roles";
 import { useOperatorActions, useOperatorList } from "./operator-api";
 import {
@@ -93,7 +94,8 @@ function DisplayNameDialog({
         className="flex flex-col gap-4"
       >
         <p className="text-caption text-ink-2">
-          표시 이름을 변경하려면 5분 이내 재인증이 필요합니다. 변경 기록은 감사 로그에 남습니다.
+          표시 이름은 재인증 없이 저장되고 변경 기록은 감사 로그에 남습니다. 서버가 본인 확인을
+          요구하면 확인 코드를 먼저 묻습니다.
         </p>
         <TextField
           label="표시 이름"
@@ -140,13 +142,15 @@ function RoleDialog({
   }
 
   async function submit() {
-    if (selected.length === 0) {
+    // 대표 권한은 역할 지정과 따로 유지되므로(서버 규칙) 보내는 목록에서 뺀다.
+    const ordinary = selected.filter((role) => role !== REPRESENTATIVE_ROLE);
+    if (ordinary.length === 0) {
       setError("역할을 하나 이상 선택해 주세요.");
       return;
     }
     setError(null);
     try {
-      await onSubmit(selected);
+      await onSubmit(ordinary);
     } catch (caught) {
       setError(describeOperatorError(caught, "역할을 지정하지 못했습니다."));
     }
@@ -171,7 +175,8 @@ function RoleDialog({
       <div className="flex flex-col gap-3">
         <p className="text-caption text-ink-2">
           역할 지정에는 5분 이내 재인증이 필요하고 변경 기록은 감사 로그에 남습니다. 마지막 활성
-          보안관리자의 역할은 회수할 수 없습니다.
+          보안관리자의 역할은 회수할 수 없습니다. 대표 권한은 역할 지정으로 바뀌지 않고 대표
+          지정·회수로만 바뀝니다.
         </p>
         <fieldset className="min-w-0 flex flex-col gap-2">
           <legend className="sr-only">부여할 역할</legend>
@@ -198,10 +203,16 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
   const paging = useOpsPaging();
   const query = useOperatorList(operatorId, { page: paging.page, size: paging.size });
   const actions = useOperatorActions();
+  // 대표 지정·회수 버튼은 대표에게만 보인다. 실제 허용은 서버가 결정 시점에 다시 확인한다.
+  const representative = useIsRepresentative();
   const [isChangingDisplayName, setIsChangingDisplayName] = useState(false);
   const [roleTarget, setRoleTarget] = useState<OperatorRow | null>(null);
   const [disableTarget, setDisableTarget] = useState<OperatorRow | null>(null);
   const [enableTarget, setEnableTarget] = useState<OperatorRow | null>(null);
+  const [representativeTarget, setRepresentativeTarget] = useState<{
+    row: OperatorRow;
+    mode: "grant" | "revoke";
+  } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   async function enable() {
@@ -286,6 +297,28 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
                   >
                     역할 지정
                   </Button>
+                  {representative && row.roles.includes(REPRESENTATIVE_ROLE) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${row.name} 대표 회수`}
+                      onClick={() => setRepresentativeTarget({ row, mode: "revoke" })}
+                    >
+                      대표 회수
+                    </Button>
+                  ) : null}
+                  {representative &&
+                  !row.roles.includes(REPRESENTATIVE_ROLE) &&
+                  row.status === "ACTIVE" ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${row.name} 대표 지정`}
+                      onClick={() => setRepresentativeTarget({ row, mode: "grant" })}
+                    >
+                      대표 지정
+                    </Button>
+                  ) : null}
                   {row.status === "ACTIVE" ? (
                     <Button
                       size="sm"
@@ -353,6 +386,34 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
         }}
         onClose={() => setDisableTarget(null)}
       />
+      <OpsReasonDialog
+        isOpen={representativeTarget !== null}
+        title={
+          representativeTarget
+            ? `${representativeTarget.row.name} 대표 ${representativeTarget.mode === "grant" ? "지정" : "회수"}`
+            : ""
+        }
+        description={
+          representativeTarget?.mode === "grant"
+            ? "대표는 다른 운영자의 별도 승인 없이 내부 운영 결정(정책·프로모션 확정, 운영자 관리, 결제·환불 등)을 단독으로 확정할 수 있습니다. 원문 열람 승인, 법적 요청 자료 제공, 삭제 검증·보류 승인은 대표도 두 운영자 규칙을 따릅니다. 5분 이내 재인증이 필요하고, 지정하면 대상의 모든 세션과 신뢰 기기가 끝나 다시 로그인해야 합니다. 감사 로그에 남습니다."
+            : "대표 권한을 회수합니다. 마지막 활성 대표는 회수할 수 없습니다. 5분 이내 재인증이 필요하고, 회수하면 대상의 모든 세션과 신뢰 기기가 끝나 다시 로그인해야 합니다. 감사 로그에 남습니다."
+        }
+        reasonLabel={representativeTarget?.mode === "grant" ? "지정 사유" : "회수 사유"}
+        maxLength={1000}
+        confirmLabel={representativeTarget?.mode === "grant" ? "대표 지정" : "대표 회수"}
+        onSubmit={async (reason) => {
+          if (!representativeTarget) return;
+          const { row, mode } = representativeTarget;
+          const mutation =
+            mode === "grant" ? actions.grantRepresentative : actions.revokeRepresentative;
+          const result = await mutation.mutateAsync({ operatorId: row.operatorId, reason });
+          setNotice({
+            tone: "ok",
+            text: `${row.name} 계정을 ${mode === "grant" ? "대표로 지정" : "대표에서 회수"}했습니다. 종료한 세션 ${result.terminatedSessionCount}개, 지금 활성 대표 ${result.activeRepresentativeCount}명입니다.`,
+          });
+        }}
+        onClose={() => setRepresentativeTarget(null)}
+      />
       <ConfirmDialog
         isOpen={enableTarget !== null}
         title="운영자 재활성화"
@@ -371,7 +432,7 @@ export function OperatorListScreen() {
   return (
     <OpsScreen
       title="운영자"
-      description="운영자 계정과 역할을 관리합니다. 표시 이름 변경, 역할 지정, 비활성화, 재활성화는 모두 5분 이내 재인증이 필요하고 감사 로그에 남습니다."
+      description="운영자 계정과 역할을 관리합니다. 역할 지정, 비활성화, 재활성화, 대표 지정·회수는 모두 5분 이내 재인증이 필요하고 감사 로그에 남습니다. 표시 이름 변경은 재인증 없이 저장됩니다."
       roles={["SECURITY_ADMIN"]}
       actions={
         <span className="flex gap-4 text-body font-semibold text-primary">

@@ -5,6 +5,7 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { errorResponse, mockErrors } from "../error-responses";
 import { findMockPriceSchedule, listMockPriceSchedules } from "./ops-content";
 import { getMockOperator, requireMockOps, requireMockStepUp } from "./ops-session";
+import { mockDecisionAllowed } from "./ops-representative";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -1014,7 +1015,7 @@ export const opsBillingHandlers: RequestHandler[] = [
     if (stepUp) return stepUp;
     const row = state.refunds.find((item) => String(item.refundId) === String(params.id));
     if (!row) return mockErrors.notFound();
-    if (row.reasonCode === "POLICY_COMPENSATION" && row.reviewedByOperatorId === me())
+    if (row.reasonCode === "POLICY_COMPENSATION" && !mockDecisionAllowed(row.reviewedByOperatorId))
       return errorResponse(
         403,
         "SELF_APPROVAL_FORBIDDEN",
@@ -1092,7 +1093,7 @@ export const opsBillingHandlers: RequestHandler[] = [
         message: "PG에서 취소된 금액을 확인해야 합니다.",
       });
     if (errors.length > 0) return mockErrors.validation(errors);
-    if (row.reasonCode === "POLICY_COMPENSATION" && row.reviewedByOperatorId === me())
+    if (row.reasonCode === "POLICY_COMPENSATION" && !mockDecisionAllowed(row.reviewedByOperatorId))
       return errorResponse(
         403,
         "SELF_APPROVAL_FORBIDDEN",
@@ -1447,7 +1448,7 @@ export const opsBillingHandlers: RequestHandler[] = [
     if (version === null)
       return mockErrors.validation([{ field: "If-Match", message: "버전이 필요합니다." }]);
     if (Number(version) !== row.version) return mockErrors.versionConflict(row.version);
-    if (row.createdByOperatorId === me())
+    if (!mockDecisionAllowed(row.createdByOperatorId))
       return errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "등록한 운영자는 승인할 수 없습니다.");
     if (row.status !== "REGISTERED") return invalidTransition();
     const event = EVENTS.find((item) => item.trialEventId === row.trialEventId);
