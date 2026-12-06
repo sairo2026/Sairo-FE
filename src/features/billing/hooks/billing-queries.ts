@@ -21,7 +21,11 @@ import {
   listRefundRequests,
 } from "../api/billing.api";
 import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
-import { fetchLaunchPromotion, fetchPublicLaunchOffer } from "../api/launch-promotion.api";
+import {
+  fetchLaunchPromotion,
+  fetchPublicLaunchOffer,
+  fetchPublicPromotionPolicy,
+} from "../api/launch-promotion.api";
 import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
@@ -31,6 +35,7 @@ export const billingKeys = {
   all: ["billing"] as const,
   publicPricing: ["billing", "public-pricing"] as const,
   publicLaunchOffer: ["billing", "public-launch-offer"] as const,
+  publicPromotionPolicy: ["billing", "public-promotion-policy"] as const,
   companyInfo: ["billing", "company-info"] as const,
   plans: ["billing", "plans"] as const,
   seatCapacity: ["billing", "seat-capacity"] as const,
@@ -74,6 +79,16 @@ export function usePublicLaunchOffer(initialData?: PublicLaunchOffer) {
     queryFn: fetchPublicLaunchOffer,
     initialData,
     retry: false,
+  });
+}
+
+/** 안내 문구 보강용이다. 실패해도 요금 화면의 다른 내용은 그대로 보여야 하므로 재시도하지 않는다. */
+export function usePublicPromotionPolicy() {
+  return useQuery({
+    queryKey: billingKeys.publicPromotionPolicy,
+    queryFn: fetchPublicPromotionPolicy,
+    retry: false,
+    staleTime: 60_000,
   });
 }
 

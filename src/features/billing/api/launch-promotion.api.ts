@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { ApiError, apiFetch } from "@/shared/api/client";
-import { PublicLaunchOfferResponseSchema } from "@/lib/api/contracts/billing.schema";
+import {
+  PublicLaunchOfferResponseSchema,
+  PublicPromotionPolicySchema,
+} from "@/lib/api/contracts/billing.schema";
 
 const dateTime = z.iso.datetime({ offset: true }).nullable();
 
@@ -41,6 +44,21 @@ export async function fetchPublicLaunchOffer() {
       schema: PublicLaunchOfferResponseSchema,
       cache: "no-store",
       skipAuthEvents: true,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** 서버가 아직 이 경로를 열지 않았으면(404) 문구와 정원 없이 기존 안내만 보여 준다. */
+export async function fetchPublicPromotionPolicy() {
+  try {
+    return await apiFetch("/api/public/launch-promotion-policy", {
+      schema: PublicPromotionPolicySchema,
+      cache: "no-store",
+      skipAuthEvents: true,
+      retry: false,
     });
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return null;

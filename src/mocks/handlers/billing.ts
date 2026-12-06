@@ -545,6 +545,7 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
+  http.get("/api/public/launch-promotion-policy", () => mockErrors.notFound()),
   http.get("/api/public/launch-offer", () =>
     HttpResponse.json({
       published: false,
