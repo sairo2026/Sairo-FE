@@ -15,6 +15,25 @@
 
 환경변수 `NEXT_PUBLIC_API_MOCKING=enabled`로 개발 서버를 실행하면 브라우저에서 모의 API가 `/api` 호출에 응답한다. 핸들러는 `src/mocks/handlers`에 있고 테스트는 `src/mocks/server.ts`의 `startMockServer`를 쓴다. 오류 응답 형식 도우미는 `src/mocks/error-responses.ts`에 있다.
 
+## 시연 빌드
+
+백엔드 없이 화면을 보여 줄 때 쓰는 별도 빌드다. 모의 API를 켠 빌드에 시연 플래그를 더하면 홈·고객·매물·계약·업무·알림·조율·구성원·구독 화면이 하나의 가상 데이터로 채워지고, 모든 화면 왼쪽 아래에 "시연 데이터" 표시가 붙는다.
+
+| 환경변수                  | 값        | 뜻                                                                       |
+| ------------------------- | --------- | ------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_API_MOCKING` | `enabled` | 브라우저에서 모의 API를 켠다. 시연 빌드에 꼭 필요하다.                   |
+| `NEXT_PUBLIC_DEMO_MODE`   | `enabled` | 시연 데이터와 표시를 켠다. 모의 API가 꺼져 있으면 아무 일도 하지 않는다. |
+
+```shell
+NEXT_PUBLIC_API_MOCKING=enabled NEXT_PUBLIC_DEMO_MODE=enabled npm run build
+npm run start
+```
+
+- 값이 없거나 `enabled`가 아니면 시연 코드는 번들에 들어가지 않는다(`next.config.ts`가 `@/mocks/demo`를 빈 껍데기로 바꾼다). 운영 번들 점검(`npm run check:bundle`)은 시연 표지도 함께 찾는다.
+- 시연 데이터는 `src/mocks/demo`에 있다. 모든 날짜는 접속 시점의 한국 날짜에서 계산하고, 홈의 집계는 목록 데이터에서 센다. 이름과 주소와 전화번호는 모두 가상이다(`시연고객01`, `시연구 가나로 12`, `010-0000-xxxx`, `example.com`).
+- 시작 역할은 대표다. 브라우저 저장소의 `sairo-mock-office-role`을 `AGENT`나 `DEPUTY`로 바꾸고 새로고침하면 해당 역할의 구성원 정보로 열린다.
+- 모의 API 상태는 페이지 메모리에 있으므로 새로고침하면 처음 데이터로 돌아간다.
+
 ## 계약 타입 생성
 
 `src/lib/api/contracts`의 `*.schema.ts`는 API 명세서 markdown의 DTO 필드 표에서 생성한다. 직접 고치지 않는다.

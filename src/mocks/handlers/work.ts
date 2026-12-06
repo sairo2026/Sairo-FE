@@ -39,8 +39,14 @@ export type WorkMockState = {
     timeClosedCount: number;
   };
   calendarDays: HomeSummaryResponse["calendarDays"];
+  /** 시연 데이터 전용. 있으면 달력 날짜별 방문을 오늘 방문 대신 이 목록에서 찾는다. */
+  calendarVisits?: Array<HomeSummaryResponse["todayScheduledVisits"][number] & { status?: string }>;
   officeCreatedYearMonth: string;
   settlement: Partial<MonthlySettlementResponse>;
+  /** 시연 데이터 전용. 있으면 월별 정산 값을 이 함수 결과로 덮어쓴다. */
+  settlementOverride?: (yearMonth: string) => Partial<MonthlySettlementResponse>;
+  /** 시연 데이터 전용. 있으면 정산 지표 상세 행을 이 함수 결과로 대신한다. */
+  detailRowsOverride?: (metric: string, yearMonth: string) => Record<string, unknown>[];
   memos: Record<string, MockMemo>;
   nextId: number;
 };
@@ -272,6 +278,7 @@ function settlementFor(yearMonth: string): MonthlySettlementResponse {
     agreedFeeUndatedCount: 0,
     asOf: NOW,
     ...state.settlement,
+    ...state.settlementOverride?.(yearMonth),
   };
 }
 
@@ -297,7 +304,7 @@ export const workHandlers = [
       return mockErrors.validation([{ field: "date", message: "날짜를 입력해 주세요." }]);
 
     const monthDays = state.calendarDays.filter((day) => day.date.slice(0, 7) === date.slice(0, 7));
-    const visits = state.todayVisits.flatMap((visit) => {
+    const visits = (state.calendarVisits ?? state.todayVisits).flatMap((visit) => {
       const start = Date.parse(visit.scheduledStartAt);
       if (new Date(start + 9 * 3_600_000).toISOString().slice(0, 10) !== date) return [];
       return [
@@ -310,7 +317,7 @@ export const workHandlers = [
             getMockPropertyState().properties.find(
               (property) => property.address === visit.propertyAddress,
             )?.name ?? null,
-          status: "CONFIRMED",
+          status: ("status" in visit && visit.status) || "CONFIRMED",
         },
       ];
     });
@@ -469,7 +476,13 @@ export const workHandlers = [
     let month = state.officeCreatedYearMonth;
     const last = currentMonthKst();
     while (month <= last) {
-      items.push({ yearMonth: month, isFinalized: month < last, contractSignedCount: 2 });
+      items.push({
+        yearMonth: month,
+        isFinalized: month < last,
+        contractSignedCount: state.settlementOverride
+          ? settlementFor(month).contractSignedCount
+          : 2,
+      });
       const [year, mm] = month.split("-").map(Number);
       const index = (year ?? 0) * 12 + (mm ?? 1);
       month = `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
@@ -518,7 +531,8 @@ export const workHandlers = [
         { field: "metric", message: "지표 이름이 올바르지 않습니다." },
       ]);
     }
-    const rows: Record<string, unknown>[] = detailRows(metric);
+    const rows: Record<string, unknown>[] =
+      state.detailRowsOverride?.(metric, String(params.yearMonth)) ?? detailRows(metric);
     return HttpResponse.json({ metric, yearMonth: params.yearMonth, ...paged(rows, url) });
   }),
 

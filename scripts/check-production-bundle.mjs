@@ -3,7 +3,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export const MOCK_MARKERS = ["mock-trace-0001", "sairo-mock-office-role", "[MSW]"];
+export const MOCK_MARKERS = [
+  "mock-trace-0001",
+  "sairo-mock-office-role",
+  "[MSW]",
+  "sairo-demo-seed-marker",
+];
 
 async function collectScripts(dir, found = []) {
   let entries;

@@ -61,4 +61,11 @@ describe("운영 번들의 모의 API 포함 점검", () => {
     expect(judgeBundle(await inspectClientBundle(withMock), true).ok).toBe(true);
     expect(judgeBundle(await inspectClientBundle(withoutMock), true).ok).toBe(false);
   });
+
+  it("운영 빌드에 시연 데이터 표지가 들어 있으면 실패한다", async () => {
+    const dir = await bundleDir({ "chunks/d.js": 'const m="sairo-demo-seed-marker"' });
+    const result = await inspectClientBundle(dir);
+    expect(result.hits[0]?.markers).toEqual(["sairo-demo-seed-marker"]);
+    expect(judgeBundle(result, false).ok).toBe(false);
+  });
 });
