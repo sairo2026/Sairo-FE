@@ -37,7 +37,7 @@ const proposedByOther = {
   freeCalendarMonths: 3,
   evidenceReference: "extend-2027-01",
   publicTitle: "출시 기념 3개월 무료",
-  publicDescription: null,
+  publicDescription: "가입 마감이 연장되었습니다.\n새 마감일까지 신청할 수 있습니다.",
   internalDescription: "연장 근거는 내부 문서 참고",
   capacity: 80,
   proposedAt: "2026-12-20T00:00:00Z",
@@ -285,6 +285,11 @@ describe("출시 프로모션 정책 화면", () => {
     expect(within(dialog).getByText("출시 기념 3개월 무료")).not.toBeNull();
     expect(within(dialog).getByText("연장 근거는 내부 문서 참고")).not.toBeNull();
     expect(within(dialog).getByText("80곳")).not.toBeNull();
+    const description = within(dialog).getByText(/가입 마감이 연장되었습니다/);
+    expect(description.textContent).toBe(
+      "가입 마감이 연장되었습니다.\n새 마감일까지 신청할 수 있습니다.",
+    );
+    expect(description.className).toContain("whitespace-pre-line");
     expect(within(dialog).getByText(/내부 설명 \(고객에게 보이지 않음\)/)).not.toBeNull();
   });
 
@@ -318,6 +323,11 @@ describe("출시 프로모션 정책 화면", () => {
     await loaded();
     const alert = await screen.findByRole("alert");
     expect((alert.textContent ?? "").length).toBeGreaterThan(0);
+    // 이 알림은 발급 현황 조회 실패에서 나온 것이어야 한다. 정책 목록 조회는 성공했으므로 변경 기록 표는 그대로 보인다.
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(
+      screen.queryByText("정책을 불러오지 못했습니다. 아래 기록에서 다시 시도해 주세요."),
+    ).toBeNull();
     expect(screen.getByRole("table", { name: "정책 변경 기록" })).not.toBeNull();
   });
 
@@ -340,6 +350,67 @@ describe("출시 프로모션 정책 화면", () => {
     const section = await screen.findByRole("region", { name: "발급 현황" });
     expect(within(section).getByText("해당 없음")).not.toBeNull();
     expect(within(section).getAllByText("상한 없음").length).toBeGreaterThan(0);
+  });
+
+  it("정원을 채운 재개·연장 제안에는 정원을 새로 센다는 안내와 현재 기록 수를 보여 준다", async () => {
+    listWith([approved]);
+    server.use(
+      http.get(`${ROOT}/1/issuance`, () =>
+        HttpResponse.json({
+          policyId: 1,
+          capacity: 50,
+          remainingCapacity: 47,
+          recorded: 3,
+          activated: 2,
+          trialsIssued: 1,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    expect(screen.queryByRole("note")).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: /조치/ }), "EXTEND");
+    const note = await screen.findByText(/정원은 개정마다 새로 셉니다/);
+    await waitFor(() => expect(note.textContent).toMatch(/3곳이 기록되어 있고 남은 정원은 47곳/));
+    expect(note.textContent).toMatch(/그대로 두면 이 개정에서 그만큼 더 받을 수 있게/);
+  });
+
+  it("적용 중인 개정이 일시 중지 조치면 남은 정원을 보이지 않고 새 혜택이 기록되지 않는다고 알린다", async () => {
+    const paused = { ...approved, id: 4, action: "PAUSE", status: "APPROVED" };
+    listWith([paused, approved], paused);
+    server.use(
+      http.get(`${ROOT}/4/issuance`, () =>
+        HttpResponse.json({
+          policyId: 4,
+          capacity: 50,
+          remainingCapacity: 47,
+          recorded: 3,
+          activated: 2,
+          trialsIssued: 1,
+        }),
+      ),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await loaded();
+    const section = await screen.findByRole("region", { name: "발급 현황" });
+    expect(within(section).getByText(/새 일반\s*혜택이 기록되지 않습니다/)).not.toBeNull();
+    expect(within(section).queryByText("남은 정원")).toBeNull();
+    expect(within(section).getByText("3곳")).not.toBeNull();
+  });
+
+  it("승인이 무효가 되면 제안자의 운영담당 권한이 사라진 경우도 원인으로 알린다", async () => {
+    listWith([proposedByOther, approved]);
+    server.use(
+      http.post(`${ROOT}/2/approve`, () =>
+        HttpResponse.json({ code: "APPROVAL_INVALIDATED" }, { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
+    expect(await screen.findByText(/운영담당 권한이 더 이상 유효하지 않아/)).not.toBeNull();
   });
 
   it("결제담당은 다른 운영자의 제안 내용을 확인하고 같은 내용으로 승인한다", async () => {
@@ -371,7 +442,7 @@ describe("출시 프로모션 정책 화면", () => {
       evidenceReference: "extend-2027-01",
       // 서버는 승인 때 저장된 값과 모든 필드를 그대로 비교하므로 비어 있는 값도 null로 되돌려 보낸다.
       publicTitle: "출시 기념 3개월 무료",
-      publicDescription: null,
+      publicDescription: "가입 마감이 연장되었습니다.\n새 마감일까지 신청할 수 있습니다.",
       internalDescription: "연장 근거는 내부 문서 참고",
       capacity: 80,
     });
@@ -404,7 +475,7 @@ describe("출시 프로모션 정책 화면", () => {
     await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
     expect(
-      await screen.findByText(/저장된 제안과 일치하지 않거나 이미 처리된 제안/),
+      await screen.findByText(/저장된 제안과 일치하지 않거나, 이미 처리된 제안이거나/),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "2번 제안 승인" })).not.toBeNull();
   });
