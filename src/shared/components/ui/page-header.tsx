@@ -8,6 +8,11 @@ export type PageHeaderProps = {
   descriptionSize?: "body" | "caption";
   actions?: ReactNode;
   breadcrumb?: readonly BreadcrumbItem[];
+  /**
+   * 상세 화면 머리말. 설명을 제목 8px 아래 14px로 두고, 높이 40 버튼을 제목 묶음 아래쪽에 맞춰 8px 간격으로 놓는다.
+   * 지정하지 않으면 기존 배치를 그대로 쓴다.
+   */
+  layout?: "default" | "detail";
 };
 
 export function PageHeader({
@@ -16,25 +21,32 @@ export function PageHeader({
   descriptionSize = "body",
   actions,
   breadcrumb,
+  layout = "default",
 }: PageHeaderProps) {
+  const isDetail = layout === "detail";
+  const isCaption = isDetail || descriptionSize === "caption";
   const header = (
-    <header className="flex flex-wrap items-start justify-between gap-4 pb-0">
+    <header
+      className={cn(
+        "flex flex-wrap justify-between gap-4 pb-0",
+        isDetail ? "items-end" : "items-start",
+      )}
+    >
       <div
-        className={cn("flex min-w-0 flex-col", descriptionSize === "caption" ? "gap-1" : "gap-4")}
+        className={cn("flex min-w-0 flex-col", isDetail ? "gap-2" : isCaption ? "gap-1" : "gap-4")}
       >
         <h1 className="text-h1 font-bold text-ink">{title}</h1>
         {description ? (
-          <p
-            className={cn(
-              descriptionSize === "caption" ? "text-caption" : "text-body",
-              "text-ink-2",
-            )}
-          >
+          <p className={cn(isCaption ? "text-caption" : "text-body", "text-ink-2")}>
             {description}
           </p>
         ) : null}
       </div>
-      {actions ? <div className="flex min-h-12 items-center gap-3">{actions}</div> : null}
+      {actions ? (
+        <div className={cn("flex items-center", isDetail ? "flex-wrap gap-2" : "min-h-12 gap-3")}>
+          {actions}
+        </div>
+      ) : null}
     </header>
   );
   if (!breadcrumb || breadcrumb.length === 0) return header;

@@ -25,6 +25,12 @@ type Snapshot = Revision["currentSnapshot"];
 type HistoryItem = ContractStatusHistoryResponse["items"][number];
 
 const PREVIEW_COUNT = 2;
+/**
+ * 계약 상세 '변경 이력' 카드 안에 놓인다. 카드 제목과 상태/버전 전환이 위에 있으므로 구역 제목은 화면에서 숨기고
+ * 보조기기에는 남긴다. 줄 사이 선에서 내용까지 36px(카드 간격 20 + 줄 여백 16)을 둔다.
+ */
+const HISTORY_SECTION_CLASS = "flex flex-col gap-5";
+const HISTORY_ROW_CLASS = "flex flex-col gap-1.5 py-9";
 const HISTORY_PAGE_SIZE = 25;
 
 type HistoryPage<T> = { items: T[]; totalElements: number; size: number };
@@ -78,7 +84,7 @@ function ContractHistoryList<T>({
           {rows.map(renderRow)}
         </List>
         {totalElements > PREVIEW_COUNT ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 pt-4">
             <button
               type="button"
               className="inline-flex min-h-8 items-center text-caption font-semibold text-primary clickable-link"
@@ -182,8 +188,8 @@ export function revisionNumberMap(items: Revision[]): Map<number, number> {
 
 export function RevisionSection({ contractId }: { contractId: number }) {
   return (
-    <section aria-labelledby="revision-title" className="flex flex-col gap-3">
-      <h2 id="revision-title" className="text-h3 font-semibold text-ink">
+    <section aria-labelledby="revision-title" className={HISTORY_SECTION_CLASS}>
+      <h2 id="revision-title" className="sr-only">
         버전 이력
       </h2>
       <ContractHistoryList
@@ -205,17 +211,20 @@ export function RevisionSection({ contractId }: { contractId: number }) {
           />
         }
         renderRow={(revision) => (
-          <li key={revision.revisionId} className="flex flex-col gap-2 py-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-body font-bold text-ink">버전 {revision.revisionNo}</span>
-              <Badge tone={revision.revisionType === "SIGNED" ? "green" : "amber"}>
+          <li key={revision.revisionId} className={HISTORY_ROW_CLASS}>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge
+                tone={revision.revisionType === "SIGNED" ? "green" : "amber"}
+                statusGroup={revision.revisionType === "SIGNED" ? "success" : "warning"}
+              >
                 {labelOf(REVISION_TYPE_LABEL, revision.revisionType)}
               </Badge>
-              <span className="text-caption text-ink-2">
-                효력 {formatSeoulDateTime(revision.effectiveAt)} · 기록{" "}
-                {formatSeoulDateTime(revision.recordedAt)}
-              </span>
+              <span className="text-body font-semibold text-ink">버전 {revision.revisionNo}</span>
             </div>
+            <span className="text-caption text-ink-2">
+              효력 {formatSeoulDateTime(revision.effectiveAt)} · 기록{" "}
+              {formatSeoulDateTime(revision.recordedAt)}
+            </span>
             {revision.reason ? (
               <p className="text-caption text-ink-2">정정 사유: {revision.reason}</p>
             ) : null}
@@ -238,8 +247,8 @@ function historyChange(item: HistoryItem): string {
 
 export function StatusHistorySection({ contractId }: { contractId: number }) {
   return (
-    <section aria-labelledby="history-title" className="flex flex-col gap-3">
-      <h2 id="history-title" className="text-h3 font-semibold text-ink">
+    <section aria-labelledby="history-title" className={HISTORY_SECTION_CLASS}>
+      <h2 id="history-title" className="sr-only">
         상태 변경 이력
       </h2>
       <ContractHistoryList
@@ -250,14 +259,14 @@ export function StatusHistorySection({ contractId }: { contractId: number }) {
         loadingLabel="상태 이력을 불러오는 중입니다."
         empty={<EmptyState title="상태 변경 이력이 없습니다." />}
         renderRow={(item) => (
-          <li key={item.historyId} className="flex flex-col gap-1 py-4">
-            <span className="flex flex-wrap items-center gap-2">
-              <Badge tone="gray" className="h-7 min-w-0 px-3 text-caption">
+          <li key={item.historyId} className={HISTORY_ROW_CLASS}>
+            <span className="flex flex-wrap items-center gap-2.5">
+              <Badge tone="gray" statusGroup="neutral">
                 {labelOf(TRACK_LABEL, item.track)}
               </Badge>
-              <span className="font-semibold text-ink">{historyChange(item)}</span>
+              <span className="text-body font-semibold text-ink">{historyChange(item)}</span>
               {item.supersedesHistoryId ? (
-                <Badge tone="amber" className="h-7 min-w-0 px-3 text-caption">
+                <Badge tone="amber" statusGroup="warning">
                   이전 기록 정정
                 </Badge>
               ) : null}
