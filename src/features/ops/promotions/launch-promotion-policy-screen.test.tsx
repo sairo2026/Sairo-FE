@@ -18,6 +18,10 @@ const approved = {
   joinedThrough: "2027-03-13",
   freeCalendarMonths: 3,
   evidenceReference: "seed-policy-1",
+  publicTitle: "출시 기념 3개월 무료",
+  publicDescription: "가입일부터 3개월 동안 무료로 이용합니다.",
+  internalDescription: null,
+  capacity: 50,
   proposedAt: "2026-12-01T00:00:00Z",
   approvedAt: "2026-12-01T00:00:00Z",
   proposedByOperatorId: null,
@@ -32,6 +36,10 @@ const proposedByOther = {
   joinedThrough: "2027-04-13",
   freeCalendarMonths: 3,
   evidenceReference: "extend-2027-01",
+  publicTitle: "출시 기념 3개월 무료",
+  publicDescription: null,
+  internalDescription: "연장 근거는 내부 문서 참고",
+  capacity: 80,
   proposedAt: "2026-12-20T00:00:00Z",
   approvedAt: null,
   proposedByOperatorId: 7,
@@ -102,6 +110,10 @@ describe("출시 프로모션 정책 화면", () => {
       joinedThrough: "2027-04-13",
       freeCalendarMonths: 3,
       evidenceReference: "extend-2027-01",
+      publicTitle: null,
+      publicDescription: null,
+      internalDescription: null,
+      capacity: null,
     });
     expect(screen.getByRole("textbox", { name: /내부 근거 코드/ })).toHaveProperty("value", "");
   });
@@ -157,6 +169,177 @@ describe("출시 프로모션 정책 화면", () => {
     expect(screen.getByLabelText(/가입 대상 시작일/)).toHaveProperty("value", "2026-12-14");
     expect(screen.getByLabelText(/가입 대상 마감일/)).toHaveProperty("value", "2027-03-13");
     expect(screen.getByRole("textbox", { name: /무료 이용 개월 수/ })).toHaveProperty("value", "3");
+    // 문구와 정원도 함께 채워 중지·연장 개정이 문구를 잃거나 정원 상한을 없애지 않게 한다.
+    expect(screen.getByRole("textbox", { name: /고객 공개 제목/ })).toHaveProperty(
+      "value",
+      "출시 기념 3개월 무료",
+    );
+    expect(screen.getByRole("textbox", { name: /고객 공개 설명/ })).toHaveProperty(
+      "value",
+      "가입일부터 3개월 동안 무료로 이용합니다.",
+    );
+    expect(screen.getByRole("textbox", { name: /일반 혜택 정원/ })).toHaveProperty("value", "50");
+  });
+
+  it("문구와 정원은 앞뒤 공백을 지우고 빈 칸은 비어 있는 값으로 보낸다", async () => {
+    listWith([approved]);
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post(ROOT, async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...proposedByOther, id: 3 }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    fireEvent.change(screen.getByLabelText(/적용 시작 날짜/), { target: { value: "2027-01-01" } });
+    fireEvent.change(screen.getByLabelText(/가입 대상 시작일/), {
+      target: { value: "2026-12-14" },
+    });
+    fireEvent.change(screen.getByLabelText(/가입 대상 마감일/), {
+      target: { value: "2027-04-13" },
+    });
+    await user.type(screen.getByRole("textbox", { name: /무료 이용 개월 수/ }), "3");
+    await user.type(screen.getByRole("textbox", { name: /내부 근거 코드/ }), "copy-2027-01");
+    await user.type(screen.getByRole("textbox", { name: /고객 공개 제목/ }), "  봄맞이 무료  ");
+    await user.type(screen.getByRole("textbox", { name: /고객 공개 설명/ }), "   ");
+    await user.type(screen.getByRole("textbox", { name: /내부 설명/ }), "내부 메모");
+    await user.type(screen.getByRole("textbox", { name: /일반 혜택 정원/ }), "30");
+    await user.click(screen.getByRole("button", { name: "정책 변경 제안" }));
+    expect(await screen.findByText(/3번 제안을 등록했습니다/)).not.toBeNull();
+    expect(sent).toMatchObject({
+      publicTitle: "봄맞이 무료",
+      publicDescription: null,
+      internalDescription: "내부 메모",
+      capacity: 30,
+    });
+  });
+
+  it.each([
+    ["정원이 0이면", "일반 혜택 정원", "0", /정원은 1~100000 사이/],
+    ["정원이 상한을 넘으면", "일반 혜택 정원", "100001", /정원은 1~100000 사이/],
+  ])("%s 요청 없이 알린다", async (_name, label, value, message) => {
+    listWith([approved]);
+    let posted = 0;
+    server.use(
+      http.post(ROOT, () => {
+        posted += 1;
+        return HttpResponse.json({ ...proposedByOther, id: 3 }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    fireEvent.change(screen.getByLabelText(/적용 시작 날짜/), { target: { value: "2027-01-01" } });
+    fireEvent.change(screen.getByLabelText(/가입 대상 시작일/), {
+      target: { value: "2026-12-14" },
+    });
+    fireEvent.change(screen.getByLabelText(/가입 대상 마감일/), {
+      target: { value: "2027-04-13" },
+    });
+    await user.type(screen.getByRole("textbox", { name: /무료 이용 개월 수/ }), "3");
+    await user.type(screen.getByRole("textbox", { name: /내부 근거 코드/ }), "copy-2027-01");
+    await user.type(screen.getByRole("textbox", { name: new RegExp(label) }), value);
+    await user.click(screen.getByRole("button", { name: "정책 변경 제안" }));
+    expect(await screen.findByText(message)).not.toBeNull();
+    expect(posted).toBe(0);
+  });
+
+  it("고객 공개 제목이 80자를 넘으면 요청 없이 알린다", async () => {
+    listWith([approved]);
+    let posted = 0;
+    server.use(
+      http.post(ROOT, () => {
+        posted += 1;
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    await loaded();
+    fireEvent.change(screen.getByLabelText(/적용 시작 날짜/), { target: { value: "2027-01-01" } });
+    fireEvent.change(screen.getByLabelText(/가입 대상 시작일/), {
+      target: { value: "2026-12-14" },
+    });
+    fireEvent.change(screen.getByLabelText(/가입 대상 마감일/), {
+      target: { value: "2027-04-13" },
+    });
+    await user.type(screen.getByRole("textbox", { name: /무료 이용 개월 수/ }), "3");
+    await user.type(screen.getByRole("textbox", { name: /내부 근거 코드/ }), "copy-2027-01");
+    // 입력 칸의 글자 수 제한을 우회한 값(붙여넣기 등)이 와도 요청 전에 막는지 본다.
+    fireEvent.change(screen.getByRole("textbox", { name: /고객 공개 제목/ }), {
+      target: { value: "가".repeat(81) },
+    });
+    await user.click(screen.getByRole("button", { name: "정책 변경 제안" }));
+    expect(await screen.findByText(/고객 공개 제목은 80자 이하/)).not.toBeNull();
+    expect(posted).toBe(0);
+  });
+
+  it("승인 확인 창에서 고객 공개 문구, 내부 설명, 정원을 모두 보여 준다", async () => {
+    listWith([proposedByOther, approved]);
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("출시 기념 3개월 무료")).not.toBeNull();
+    expect(within(dialog).getByText("연장 근거는 내부 문서 참고")).not.toBeNull();
+    expect(within(dialog).getByText("80곳")).not.toBeNull();
+    expect(within(dialog).getByText(/내부 설명 \(고객에게 보이지 않음\)/)).not.toBeNull();
+  });
+
+  it("적용 중인 정책의 발급 현황을 보여 주고 조회가 실패해도 화면을 막지 않는다", async () => {
+    listWith([approved]);
+    server.use(
+      http.get(`${ROOT}/1/issuance`, () =>
+        HttpResponse.json({
+          policyId: 1,
+          capacity: 50,
+          remainingCapacity: 47,
+          recorded: 3,
+          activated: 2,
+          trialsIssued: 1,
+        }),
+      ),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await loaded();
+    const section = await screen.findByRole("region", { name: "발급 현황" });
+    expect(within(section).getByText("47곳")).not.toBeNull();
+    expect(within(section).getByText("3곳")).not.toBeNull();
+    cleanup();
+
+    server.use(
+      http.get(`${ROOT}/1/issuance`, () =>
+        HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+      ),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await loaded();
+    const alert = await screen.findByRole("alert");
+    expect((alert.textContent ?? "").length).toBeGreaterThan(0);
+    expect(screen.getByRole("table", { name: "정책 변경 기록" })).not.toBeNull();
+  });
+
+  it("정원이 없는 정책은 남은 정원을 해당 없음으로 보여 준다", async () => {
+    listWith([{ ...approved, capacity: null }], { ...approved, capacity: null });
+    server.use(
+      http.get(`${ROOT}/1/issuance`, () =>
+        HttpResponse.json({
+          policyId: 1,
+          capacity: null,
+          remainingCapacity: null,
+          recorded: 0,
+          activated: 0,
+          trialsIssued: 0,
+        }),
+      ),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING"]);
+    await loaded();
+    const section = await screen.findByRole("region", { name: "발급 현황" });
+    expect(within(section).getByText("해당 없음")).not.toBeNull();
+    expect(within(section).getAllByText("상한 없음").length).toBeGreaterThan(0);
   });
 
   it("결제담당은 다른 운영자의 제안 내용을 확인하고 같은 내용으로 승인한다", async () => {
@@ -186,6 +369,11 @@ describe("출시 프로모션 정책 화면", () => {
       joinedThrough: "2027-04-13",
       freeCalendarMonths: 3,
       evidenceReference: "extend-2027-01",
+      // 서버는 승인 때 저장된 값과 모든 필드를 그대로 비교하므로 비어 있는 값도 null로 되돌려 보낸다.
+      publicTitle: "출시 기념 3개월 무료",
+      publicDescription: null,
+      internalDescription: "연장 근거는 내부 문서 참고",
+      capacity: 80,
     });
     await waitFor(() => expect(screen.queryByRole("button", { name: "2번 제안 승인" })).toBeNull());
   });
