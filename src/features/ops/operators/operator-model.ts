@@ -235,10 +235,7 @@ const OPERATOR_MESSAGES: Record<string, string> = {
     "같은 이메일로 대기 중인 초대가 이미 있습니다. 기존 초대를 취소하거나 만료된 뒤 다시 초대해 주세요.",
   LAST_SECURITY_ADMIN:
     "마지막 활성 보안관리자의 역할은 회수하거나 비활성화할 수 없습니다. 다른 보안관리자를 먼저 지정해 주세요.",
-  LAST_REPRESENTATIVE:
-    "마지막 활성 대표는 회수하거나 비활성화할 수 없습니다. 다른 운영자를 먼저 대표로 지정해 주세요.",
-  REPRESENTATIVE_ROLE_NOT_ASSIGNABLE:
-    "대표 권한은 역할 지정으로 줄 수 없습니다. 대표만 쓸 수 있는 대표 지정 기능을 사용해 주세요.",
+  // LAST_REPRESENTATIVE·REPRESENTATIVE_ROLE_NOT_ASSIGNABLE은 공통 오류 문구(ERROR_CODE_COPY)를 그대로 쓴다.
 };
 
 export const OPERATOR_SESSION_EXPIRED_MESSAGE =

@@ -15,6 +15,7 @@ import { setStepUpHandler } from "@/shared/api/auth-events";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import { REPRESENTATIVE_REFUSED_COPY } from "../model/representative";
 import type { OpsRole } from "../model/roles";
+import { toIssuanceRequest } from "./special-issuance-api";
 import { SpecialIssuanceScreen } from "./special-issuance-screen";
 
 const ROOT = "/api/ops/special-promotion-issuance";
@@ -123,6 +124,17 @@ describe("특별 혜택 발급 관리 화면", () => {
     await user.click(screen.getByRole("button", { name: "제안 등록" }));
     expect(await screen.findByText(/3번 제안을 등록했습니다/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /승인|대표 단독 확정/ })).toBeNull();
+  });
+
+  it("적용 시작 시각을 서버 응답과 같은 UTC 'Z' 시각으로 보낸다", () => {
+    const result = toIssuanceRequest({
+      action: "RESUME",
+      effectiveDate: "2027-02-01",
+      effectiveTime: "09:00",
+      evidenceReference: "ops-resume-2",
+      internalDescription: "",
+    });
+    expect(result.ok && result.request.effectiveAt).toBe("2027-02-01T00:00:00Z");
   });
 
   it("읽기 역할이 없으면 접근 불가 안내를 보인다", () => {

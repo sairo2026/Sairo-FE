@@ -285,6 +285,16 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
                       표시 이름 변경
                     </Button>
                   ) : null}
+                  {representative && row.roles.includes(REPRESENTATIVE_ROLE) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${row.name} 대표 회수`}
+                      onClick={() => setRepresentativeTarget({ row, mode: "revoke" })}
+                    >
+                      대표 회수
+                    </Button>
+                  ) : null}
                   <span className="text-caption text-ink-2">본인 계정</span>
                 </span>
               ) : (
@@ -396,7 +406,9 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
         description={
           representativeTarget?.mode === "grant"
             ? "대표는 다른 운영자의 별도 승인 없이 내부 운영 결정(정책·프로모션 확정, 운영자 관리, 결제·환불 등)을 단독으로 확정할 수 있습니다. 원문 열람 승인, 법적 요청 자료 제공, 삭제 검증·보류 승인은 대표도 두 운영자 규칙을 따릅니다. 5분 이내 재인증이 필요하고, 지정하면 대상의 모든 세션과 신뢰 기기가 끝나 다시 로그인해야 합니다. 감사 로그에 남습니다."
-            : "대표 권한을 회수합니다. 마지막 활성 대표는 회수할 수 없습니다. 5분 이내 재인증이 필요하고, 회수하면 대상의 모든 세션과 신뢰 기기가 끝나 다시 로그인해야 합니다. 감사 로그에 남습니다."
+            : representativeTarget?.row.operatorId === operatorId
+              ? "본인의 대표 권한을 회수합니다. 회수하면 지금 이 화면을 쓰는 본인 세션을 포함해 모든 세션과 신뢰 기기가 끝나 바로 다시 로그인해야 할 수 있습니다. 마지막 활성 대표는 회수할 수 없습니다. 5분 이내 재인증이 필요하고 감사 로그에 남습니다."
+              : "대표 권한을 회수합니다. 마지막 활성 대표는 회수할 수 없습니다. 5분 이내 재인증이 필요하고, 회수하면 대상의 모든 세션과 신뢰 기기가 끝나 다시 로그인해야 합니다. 감사 로그에 남습니다."
         }
         reasonLabel={representativeTarget?.mode === "grant" ? "지정 사유" : "회수 사유"}
         maxLength={1000}
@@ -409,7 +421,11 @@ function OperatorTable({ operatorId }: { operatorId: number }) {
           const result = await mutation.mutateAsync({ operatorId: row.operatorId, reason });
           setNotice({
             tone: "ok",
-            text: `${row.name} 계정을 ${mode === "grant" ? "대표로 지정" : "대표에서 회수"}했습니다. 종료한 세션 ${result.terminatedSessionCount}개, 지금 활성 대표 ${result.activeRepresentativeCount}명입니다.`,
+            text: `${row.name} 계정을 ${mode === "grant" ? "대표로 지정" : "대표에서 회수"}했습니다. 종료한 세션 ${result.terminatedSessionCount}개, 지금 활성 대표 ${result.activeRepresentativeCount}명입니다.${
+              row.operatorId === operatorId
+                ? " 본인 세션도 끝났을 수 있으니 다음 작업 전에 다시 로그인해 주세요."
+                : ""
+            }`,
           });
         }}
         onClose={() => setRepresentativeTarget(null)}

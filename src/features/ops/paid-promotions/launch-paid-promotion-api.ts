@@ -194,6 +194,17 @@ export type PaidPolicyDraft = {
   publicDescription: string;
   internalDescription: string;
   evidenceReference: string;
+  /**
+   * 적용 중인 개정에서 옮겨 온 시각 원문. 입력 칸은 분 단위라 초·밀리초가 잘리므로, 칸을 고치지 않았으면 원문을 그대로 보낸다.
+   * 중지·재개·종료·연장은 서버가 '조건 동일'을 요구해 1초만 달라도 거절되기 때문이다.
+   */
+  carried?: CarriedInstants;
+};
+
+type CarriedInstants = {
+  applicationStartsAt?: string;
+  applicationEndsAt?: string;
+  firstPaymentDeadlineAt?: string;
 };
 
 export function emptyPaidPolicyDraft(programCode = ""): PaidPolicyDraft {
@@ -225,11 +236,24 @@ const SEOUL_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** 입력한 서울 날짜·시각을 오프셋이 붙은 시각 문자열로 만든다. 서버는 시각(Instant)으로 읽는다. */
+/** 입력한 서울 날짜·시각을 서버 응답과 같은 UTC 'Z' 표기 시각(Instant)으로 만든다. 예: 2027-01-01 00:00 → 2026-12-31T15:00:00Z */
 export function seoulInstant(date: string, time: string): string | null {
   if (!DATE.test(date) || !TIME.test(time)) return null;
-  const value = `${date}T${time}:00+09:00`;
-  return Number.isNaN(Date.parse(value)) ? null : value;
+  const parsed = Date.parse(`${date}T${time}:00+09:00`);
+  if (Number.isNaN(parsed)) return null;
+  const utc = new Date(parsed).toISOString();
+  // 존재하지 않는 날짜(예: 2월 30일)는 다른 날로 넘어가므로 거절한다.
+  if (seoulParts(utc).date !== date) return null;
+  return utc.replace(".000Z", "Z");
+}
+
+/** 입력 칸이 옮겨 온 원문과 같은 분을 가리키면 원문(초·밀리초 포함)을, 고쳤으면 입력값을 시각으로 바꿔 쓴다. */
+function instantFrom(date: string, time: string, carried: string | undefined): string | null {
+  if (carried) {
+    const parts = seoulParts(carried);
+    if (parts.date === date && parts.time === time) return carried;
+  }
+  return seoulInstant(date, time);
 }
 
 /** 서버 시각을 서울 날짜·시각 입력값으로 나눈다. 이어서 제안하는 개정에 적용 중인 값을 옮길 때 쓴다. */
@@ -270,8 +294,16 @@ export function toPaidPolicyRequest(
   }
   const effectiveAt = seoulInstant(draft.effectiveDate, draft.effectiveTime);
   if (effectiveAt === null) return { ok: false, message: "적용 시작 날짜와 시각을 입력해 주세요." };
-  const applicationStartsAt = seoulInstant(draft.startsDate, draft.startsTime);
-  const applicationEndsAt = seoulInstant(draft.endsDate, draft.endsTime);
+  const applicationStartsAt = instantFrom(
+    draft.startsDate,
+    draft.startsTime,
+    draft.carried?.applicationStartsAt,
+  );
+  const applicationEndsAt = instantFrom(
+    draft.endsDate,
+    draft.endsTime,
+    draft.carried?.applicationEndsAt,
+  );
   if (applicationStartsAt === null || applicationEndsAt === null) {
     return { ok: false, message: "신청 시작과 신청 마감 날짜·시각을 입력해 주세요." };
   }
@@ -306,7 +338,11 @@ export function toPaidPolicyRequest(
   }
   let firstPaymentDeadlineAt: string | null = null;
   if (draft.deadlineDate.trim() !== "") {
-    firstPaymentDeadlineAt = seoulInstant(draft.deadlineDate, draft.deadlineTime);
+    firstPaymentDeadlineAt = instantFrom(
+      draft.deadlineDate,
+      draft.deadlineTime,
+      draft.carried?.firstPaymentDeadlineAt,
+    );
     if (firstPaymentDeadlineAt === null) {
       return { ok: false, message: "첫 결제 기한 날짜와 시각을 확인해 주세요." };
     }
@@ -410,6 +446,13 @@ export function draftFromPolicy(view: PaidPolicyView, action: PaidPolicyAction):
     publicDescription: view.publicDescription ?? "",
     internalDescription: view.internalDescription ?? "",
     evidenceReference: "",
+    carried: {
+      applicationStartsAt: view.applicationStartsAt,
+      applicationEndsAt: view.applicationEndsAt,
+      ...(view.firstPaymentDeadlineAt
+        ? { firstPaymentDeadlineAt: view.firstPaymentDeadlineAt }
+        : {}),
+    },
   };
 }
 

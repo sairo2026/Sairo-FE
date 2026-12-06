@@ -16,7 +16,9 @@ import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import { REPRESENTATIVE_REFUSED_COPY } from "../model/representative";
 import type { OpsRole } from "../model/roles";
 import {
+  draftFromPolicy,
   emptyPaidPolicyDraft,
+  seoulInstant,
   seoulParts,
   toPaidPolicyRequest,
   validWithdrawal,
@@ -102,9 +104,9 @@ describe("정책 요청 검증 (서버 PolicyRequest 범위)", () => {
       request: {
         programCode: "LAUNCH_PAID_DEC_2026",
         action: "SCHEDULE",
-        effectiveAt: "2027-01-01T00:00:00+09:00",
-        applicationStartsAt: "2027-01-01T00:00:00+09:00",
-        applicationEndsAt: "2027-02-01T00:00:00+09:00",
+        effectiveAt: "2026-12-31T15:00:00Z",
+        applicationStartsAt: "2026-12-31T15:00:00Z",
+        applicationEndsAt: "2027-01-31T15:00:00Z",
         firstPaymentDiscountPercent: 50,
         freeMonthsAfterFirstPayment: 3,
         eligiblePlanCodes: ["PERSONAL", "BUSINESS"],
@@ -148,11 +150,60 @@ describe("정책 요청 검증 (서버 PolicyRequest 범위)", () => {
       deadlineDate: "2027-02-01",
       deadlineTime: "00:00",
     });
-    expect(result.ok && result.request.firstPaymentDeadlineAt).toBe("2027-02-01T00:00:00+09:00");
+    expect(result.ok && result.request.firstPaymentDeadlineAt).toBe("2027-01-31T15:00:00Z");
   });
 
   it("서버 시각을 서울 날짜·시각으로 나눈다", () => {
     expect(seoulParts("2026-12-31T15:00:00Z")).toEqual({ date: "2027-01-01", time: "00:00" });
+  });
+
+  it("서울 날짜·시각을 서버 응답과 같은 UTC 'Z' 시각으로 바꾸고 없는 날짜는 거절한다", () => {
+    expect(seoulInstant("2027-01-01", "09:30")).toBe("2027-01-01T00:30:00Z");
+    expect(seoulInstant("2027-02-30", "00:00")).toBeNull();
+    expect(seoulInstant("2027-01-01", "24:00")).toBeNull();
+  });
+
+  it("적용 중인 조건을 옮긴 뒤 시각 칸을 그대로 두면 초·밀리초까지 원문 그대로 보낸다", () => {
+    const view = {
+      id: 9,
+      programCode: "LAUNCH_PAID_DEC_2026",
+      action: "SCHEDULE" as const,
+      status: "APPROVED" as const,
+      effectiveAt: "2026-12-06T15:00:00Z",
+      applicationStartsAt: "2026-12-06T15:00:30.123456Z",
+      applicationEndsAt: "2026-12-31T14:59:59.999Z",
+      firstPaymentDiscountPercent: 50,
+      freeMonthsAfterFirstPayment: 3,
+      eligiblePlanCodes: ["PERSONAL", "PRO", "BUSINESS"] as PaidPolicyDraft["plans"],
+      capacity: 500,
+      firstPaymentDeadlineAt: "2027-01-07T14:59:59Z",
+      excludeSpecialTargets: true,
+      publicVisible: true,
+      publicTitle: "출시 기념",
+      publicDescription: null,
+      internalDescription: null,
+      evidenceReference: "seed-1",
+      proposedAt: "2026-12-01T00:00:00Z",
+      approvedAt: "2026-12-01T00:00:00Z",
+      proposedByOperatorId: null,
+      approvedByOperatorId: null,
+    };
+    const draft = {
+      ...draftFromPolicy(view, "PAUSE"),
+      effectiveDate: "2026-12-20",
+      effectiveTime: "00:00",
+      evidenceReference: "ops-pause-1",
+    };
+    const kept = toPaidPolicyRequest(draft);
+    expect(kept.ok && kept.request.applicationStartsAt).toBe("2026-12-06T15:00:30.123456Z");
+    expect(kept.ok && kept.request.applicationEndsAt).toBe("2026-12-31T14:59:59.999Z");
+    expect(kept.ok && kept.request.firstPaymentDeadlineAt).toBe("2027-01-07T14:59:59Z");
+    expect(kept.ok && kept.request.effectiveAt).toBe("2026-12-19T15:00:00Z");
+
+    // 칸을 고치면 고친 값(분 단위)을 보낸다.
+    const edited = toPaidPolicyRequest({ ...draft, endsDate: "2027-01-05", endsTime: "00:00" });
+    expect(edited.ok && edited.request.applicationEndsAt).toBe("2027-01-04T15:00:00Z");
+    expect(edited.ok && edited.request.applicationStartsAt).toBe("2026-12-06T15:00:30.123456Z");
   });
 
   it("계약 철회는 UUID와 500자 이내 사유가 있어야 한다", () => {
@@ -364,9 +415,9 @@ describe("출시 유료 프로모션 정책 화면", () => {
     ).toBeTruthy();
     expect(body).toMatchObject({
       action: "PAUSE",
-      effectiveAt: "2026-12-20T00:00:00+09:00",
-      applicationStartsAt: "2026-12-07T00:00:00+09:00",
-      applicationEndsAt: "2027-01-01T00:00:00+09:00",
+      effectiveAt: "2026-12-19T15:00:00Z",
+      applicationStartsAt: "2026-12-06T15:00:00Z",
+      applicationEndsAt: "2026-12-31T15:00:00Z",
       firstPaymentDiscountPercent: 50,
       freeMonthsAfterFirstPayment: 3,
       eligiblePlanCodes: ["PERSONAL", "PRO", "BUSINESS"],

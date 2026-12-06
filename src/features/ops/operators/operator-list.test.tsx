@@ -614,6 +614,32 @@ describe("대표 지정과 회수", () => {
     expect(screen.queryByText(/대표에서 회수했습니다/)).toBeNull();
   });
 
+  it("대표가 본인 대표 권한을 회수할 때 본인 세션이 끝날 수 있다고 경고하고 다시 로그인을 안내한다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setMockOperatorRepresentative(1, true);
+    setMockOperatorRepresentative(2, true);
+    markMockStepUp();
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(await screen.findByRole("button", { name: "운영 김사이 대표 회수" }));
+    const dialog = screen.getByRole("dialog", { name: "운영 김사이 대표 회수" });
+    expect(dialog.textContent).toContain("본인 세션을 포함해 모든 세션과 신뢰 기기가 끝나");
+    await user.type(within(dialog).getByLabelText("회수 사유"), "대표 교체");
+    await user.click(within(dialog).getByRole("button", { name: "대표 회수" }));
+    expect(await screen.findByText(/본인 세션도 끝났을 수 있으니/)).toBeTruthy();
+  });
+
+  it("다른 운영자 대표를 회수할 때는 본인 세션 경고를 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setMockOperatorRepresentative(2, true);
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(await screen.findByRole("button", { name: "박지원 대표 회수" }));
+    expect(screen.getByRole("dialog").textContent).not.toContain("본인 세션");
+  });
+
   it("재인증을 마치지 못하면 대표로 지정하지 않는다", async () => {
     const user = userEvent.setup();
     setMockOperatorRoles(REP_ROLES);
