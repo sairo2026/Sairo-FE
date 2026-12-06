@@ -59,7 +59,7 @@ export function CoordinationStatusTiles({
               const classes = cn(
                 "flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-control px-3 py-4 text-center font-semibold tracking-[-0.02em] hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:brightness-90 @max-[280px]:px-2",
                 layout === "dashboard"
-                  ? "w-full min-w-0 break-keep"
+                  ? "w-full min-w-0 self-stretch break-keep"
                   : "w-[calc((100cqw_-_8px)_/_2)] max-w-[140px]",
                 COORDINATION_STATUS_COLORS[status],
                 selected === status && "ring-2 ring-inset ring-primary",
