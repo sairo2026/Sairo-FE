@@ -92,7 +92,7 @@ describe("알림 패널", () => {
             startsAt: "2026-12-14T10:00:00+09:00",
             freeEndsAt: inDays(90),
             nextFreeRenewalAt: null,
-            conversionStatus: "NONE",
+            conversionStatus: "CONFIRMATION_REQUIRED",
             potentialPaidAmount: null,
           }),
         ),
@@ -147,34 +147,47 @@ describe("알림 패널", () => {
       expect(await within(panel).findByRole("link", { name: "카드 등록 안내" })).not.toBeNull();
     });
 
-    it("서버 대사를 기다리는 확인 필요 상태는 무료 기간이 계속되므로 카드 등록을 안내하지 않는다", async () => {
-      server.use(
-        http.get("/api/billing/promotion-periods/current", () =>
-          HttpResponse.json({
-            campaignName: "출시 프로모션",
-            campaignCode: "LAUNCH",
-            startsAt: "2026-12-14T10:00:00+09:00",
-            freeEndsAt: inDays(90),
-            nextFreeRenewalAt: null,
-            conversionStatus: "RECONCILIATION_REQUIRED",
-            potentialPaidAmount: null,
-          }),
-        ),
-        http.get("/api/subscriptions/launch-promotion", () =>
-          HttpResponse.json({
-            eligibility: null,
-            currentTrialEndsAt: null,
-            application: {
-              enabled: true,
-              canApply: false,
-              issuedTrial: { ...issuedTrial, status: "RECONCILIATION_REQUIRED" },
-            },
-          }),
-        ),
-      );
-      const panel = await openedPanel();
-      expect(within(panel).queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
-    });
+    // 두 조회가 각각 따로 무료 이용으로 판정되는지 확인하려고 한쪽만 확인 필요 상태로 준다.
+    it.each([
+      ["무료 프로모션 이용권", "grant"],
+      ["발급된 무료 이용권", "issued"],
+    ])(
+      "서버 대사를 기다리는 확인 필요 상태의 %s만 있어도 무료 기간이 계속되므로 카드 등록을 안내하지 않는다",
+      async (_name, only) => {
+        const reconciling = only === "grant" ? "RECONCILIATION_REQUIRED" : "CONFIRMATION_REQUIRED";
+        server.use(
+          http.get("/api/billing/promotion-periods/current", () =>
+            only === "grant"
+              ? HttpResponse.json({
+                  campaignName: "출시 프로모션",
+                  campaignCode: "LAUNCH",
+                  startsAt: "2026-12-14T10:00:00+09:00",
+                  freeEndsAt: inDays(90),
+                  nextFreeRenewalAt: null,
+                  conversionStatus: reconciling,
+                  potentialPaidAmount: null,
+                })
+              : HttpResponse.json(null),
+          ),
+          http.get("/api/subscriptions/launch-promotion", () =>
+            HttpResponse.json({
+              eligibility: null,
+              currentTrialEndsAt: null,
+              application:
+                only === "issued"
+                  ? {
+                      enabled: true,
+                      canApply: false,
+                      issuedTrial: { ...issuedTrial, status: "RECONCILIATION_REQUIRED" },
+                    }
+                  : { enabled: true, canApply: false, issuedTrial: null },
+            }),
+          ),
+        );
+        const panel = await openedPanel();
+        expect(within(panel).queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
+      },
+    );
 
     it("무료 이용 여부를 확인하지 못하면 이전처럼 카드 등록을 안내한다", async () => {
       server.use(http.get("/api/subscriptions/launch-promotion", () => HttpResponse.error()));

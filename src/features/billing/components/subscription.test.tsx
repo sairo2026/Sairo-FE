@@ -120,6 +120,58 @@ describe("구독 현황", () => {
     expect(screen.getByText(/무료 이용 중에는 카드가 청구되지 않습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제 예정/)).toBeNull();
   });
+  describe("결제수단 안내", () => {
+    // 무료 종료 시각은 실제 현재 시각과 비교하므로 날짜를 고정하지 않는다.
+    const inDays = (days: number) =>
+      new Date(new Date().getTime() + days * 86_400_000).toISOString();
+    const launchWith = (issuedTrial: Record<string, unknown>) =>
+      http.get("/api/subscriptions/launch-promotion", () =>
+        HttpResponse.json({
+          eligibility: null,
+          currentTrialEndsAt: null,
+          application: { enabled: true, canApply: false, issuedTrial },
+        }),
+      );
+    const trial = (status: string, endsAt: string) => ({
+      planCode: "PRO",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      startsAt: "2026-12-14T10:00:00+09:00",
+      endsAt,
+      status,
+    });
+
+    it("무료 이용 중이고 카드가 없으면 등록을 요구하지 않고 링크도 숨긴다", async () => {
+      server.use(launchWith(trial("ACTIVE", inDays(90))));
+      show();
+      expect(await screen.findByText(/카드를 등록하지 않아도 되고/)).not.toBeNull();
+      expect(screen.queryByRole("link", { name: "카드 등록" })).toBeNull();
+      expect(screen.queryByText(/등록된 카드가 없습니다/)).toBeNull();
+    });
+
+    it.each([
+      ["전환 대기로 끝난 이용권", trial("CONVERSION_PENDING", inDays(90))],
+      ["종료 시각이 지난 이용권", trial("ACTIVE", "2026-12-01T10:00:00+09:00")],
+    ])("%s이면 기존처럼 카드 등록 링크를 보인다", async (_name, ended) => {
+      server.use(launchWith(ended));
+      show();
+      expect(await screen.findByText(/등록된 카드가 없습니다/)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "카드 등록" }).getAttribute("href")).toBe(
+        "/billing/card",
+      );
+    });
+
+    it("무료 이용 중이어도 이미 등록된 카드는 관리할 수 있다", async () => {
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        paymentMethod: READY.paymentMethod,
+      });
+      server.use(launchWith(trial("ACTIVE", inDays(90))));
+      show();
+      expect(await screen.findByRole("link", { name: "카드 관리" })).not.toBeNull();
+    });
+  });
+
   it("기록 대사가 필요하면 자동 청구를 안내하지 않는다", async () => {
     server.use(
       http.get("/api/subscriptions/current", () =>

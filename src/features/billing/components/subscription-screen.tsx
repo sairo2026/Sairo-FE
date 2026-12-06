@@ -29,9 +29,11 @@ import {
 } from "../api/billing.api";
 import {
   billingKeys,
+  isFreeUseActive,
   isPaymentInFlight,
   useConsentPreview,
   useCurrentPromotion,
+  useLaunchPromotion,
   useSubscription,
 } from "../hooks/billing-queries";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
@@ -553,6 +555,13 @@ function SubscriptionView({
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
+  // 무료 이용 중인 사무소는 카드 없이 이용한다. 서버가 이 기간의 카드 등록을 열지 않으므로 등록 링크를 보이지 않는다.
+  const launch = useLaunchPromotion();
+  const freeUseActive = isFreeUseActive(
+    promotion,
+    launch.data?.application?.issuedTrial,
+    new Date().getTime(),
+  );
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -580,16 +589,22 @@ function SubscriptionView({
           <p className="text-body text-ink">
             {cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)}
           </p>
+        ) : freeUseActive ? (
+          <p className="text-body text-ink-2">
+            무료 이용 중에는 카드를 등록하지 않아도 되고 카드가 청구되지 않습니다.
+          </p>
         ) : (
           <p className="text-body text-ink-2">
             등록된 카드가 없습니다. 카드를 등록해도 지금 결제되지 않습니다.
           </p>
         )}
-        <div className="mt-3">
-          <SecondaryLink href="/billing/card" size="sm">
-            {subscription.paymentMethod ? "카드 관리" : "카드 등록"}
-          </SecondaryLink>
-        </div>
+        {!subscription.paymentMethod && freeUseActive ? null : (
+          <div className="mt-3">
+            <SecondaryLink href="/billing/card" size="sm">
+              {subscription.paymentMethod ? "카드 관리" : "카드 등록"}
+            </SecondaryLink>
+          </div>
+        )}
       </Card>
       <Card title="요금과 내역">
         <ul className="flex flex-col">
