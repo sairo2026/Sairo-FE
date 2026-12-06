@@ -179,6 +179,31 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).not.toMatch(/중지된 혜택|보이면 안 되는 설명|남은 혜택 정원/);
   });
 
+  it("서버가 공개 정책 경로를 아직 열지 않았으면(404) 기존 안내를 그대로 보인다", async () => {
+    server.use(http.get("/api/public/launch-promotion-policy", () => mockErrors.notFound()));
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await waitFor(() =>
+      expect(client.getQueryState(["billing", "public-promotion-policy"])?.status).toBe("success"),
+    );
+    expect(client.getQueryData(["billing", "public-promotion-policy"])).toBeNull();
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("서버가 예정 없음(NOT_SCHEDULED)으로 답해도 기존 안내를 그대로 보인다", async () => {
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await screen.findByText("요금 구간 안내");
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toMatch(/남은 혜택 정원/);
+  });
+
   it("공개 정책 경로가 오류여도 요금표는 그대로 보인다", async () => {
     server.use(http.get("/api/public/launch-promotion-policy", () => mockErrors.server()));
     renderPublic(<PublicPricingScreen />);
