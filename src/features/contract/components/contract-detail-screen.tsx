@@ -56,6 +56,16 @@ function dayDistance(days: number): string {
   return `${days}일 남음`;
 }
 
+/**
+ * 임대 만기일까지의 일수 표시. 만기 여부(상태)는 서버 값을 따르고 일수만 브라우저 시각으로 센다.
+ * 두 시각이 어긋나 상태와 일수가 서로 반대를 말하면(만기 지남인데 아직 남음, 기간 중인데 이미 지남) 일수를 쓰지 않는다.
+ */
+function leaseEndDistanceText(days: number | null, isMatured: boolean): string | null {
+  if (days === null) return null;
+  if (isMatured) return days < 0 ? dayDistance(days) : null;
+  return days < 0 ? null : dayDistance(days);
+}
+
 function PartyCard({
   title,
   parties,
@@ -258,6 +268,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const settlementLabel = labelOf(SETTLEMENT_STATUS_LABEL, detail.settlementStatus);
   const leaseEnd = detail.leaseEndDate ? formatSeoulDate(detail.leaseEndDate) : null;
   const balanceDue = detail.balanceDueDate ? formatSeoulDate(detail.balanceDueDate) : null;
+  const leaseEndDistance = leaseEndDistanceText(leaseDays, maturity);
 
   // 상태 요약 칸 설명: 뜻 대신 날짜와 남은/지난 일수를 숫자로 쓴다.
   let leaseNote: string;
@@ -268,22 +279,23 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
     detail.leaseStartDate &&
     leaseStartDays !== null
   )
-    leaseNote = `${formatSeoulDate(detail.leaseStartDate)} 시작 · ${dayDistance(leaseStartDays)}`;
-  else if (leaseEnd && leaseDays !== null)
-    leaseNote = `${leaseEnd} 종료 · ${dayDistance(leaseDays)}`;
+    leaseNote =
+      leaseStartDays < 0
+        ? `${formatSeoulDate(detail.leaseStartDate)} 시작`
+        : `${formatSeoulDate(detail.leaseStartDate)} 시작 · ${dayDistance(leaseStartDays)}`;
+  else if (leaseEnd)
+    leaseNote = leaseEndDistance ? `${leaseEnd} 종료 · ${leaseEndDistance}` : `${leaseEnd} 종료`;
   else leaseNote = "날짜에 따라 자동으로 계산됩니다.";
   const settlementNote = `예정일 ${balanceDue ?? "미정"}${
     detail.settlementStatus === "UNDECIDED" ? " · 기록 없음" : ""
   }`;
 
-  const maturityText =
-    leaseEnd && leaseDays !== null
-      ? leaseDays < 0
-        ? `${leaseEnd}에 끝났습니다(${-leaseDays}일 지남). `
-        : leaseDays === 0
-          ? `${leaseEnd}에 끝납니다(오늘). `
-          : `${leaseEnd}에 끝납니다(${leaseDays}일 남음). `
-      : "";
+  // 제목·칩("만기 지남")과 같은 근거(leaseEndDistance)에서 설명을 만든다.
+  const maturityText = leaseEnd
+    ? leaseEndDistance
+      ? `${leaseEnd}에 끝났습니다(${leaseEndDistance}). `
+      : `${leaseEnd}에 끝났습니다. `
+    : "";
   const balanceText =
     balanceDays === 0
       ? `잔금 예정일(${balanceDue})이 오늘인데 상태가 아직 "${settlementLabel}"입니다.`
@@ -349,7 +361,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
                 초안 수정
               </ButtonLink>
             ) : null}
-            {canRenew(detail) && intake.allowed ? (
+            {canRenew(detail) && !isReadOnly && intake.allowed ? (
               <ButtonLink href={`${base}/renew`} variant="neutral" size="action">
                 재계약
               </ButtonLink>

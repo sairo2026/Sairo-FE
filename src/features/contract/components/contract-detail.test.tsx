@@ -610,3 +610,125 @@ describe("중복 제외와 접근 제한", () => {
     ).toBe(true);
   });
 });
+
+describe("검토 보완: 읽기 전용·상태 문구 일관성·탭 줄", () => {
+  async function waitIntake() {
+    await waitFor(() =>
+      expect(screen.queryByText("자료 입력 가능 범위를 확인하고 있습니다.")).toBeNull(),
+    );
+  }
+
+  it("읽기 전용이면 머리말과 할 일 카드 어디에도 재계약 링크가 없다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9504,
+          leasePeriodStatus: "MATURITY_CONFIRMATION_NEEDED",
+          leaseStartDate: "2020-01-01",
+          leaseEndDate: "2021-12-31",
+        }),
+      ],
+    });
+    renderOffice(<ContractDetailScreen contractId={9504} />, { role: "OWNER", isReadOnly: true });
+    await screen.findByRole("heading", { name: "지금 할 일 1건" });
+    await waitIntake();
+    expect(screen.getByRole("link", { name: "매물 보기" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "재계약" })).toBeNull();
+  });
+
+  it("읽기 전용이 아니면 같은 계약에서 머리말과 할 일 카드에 재계약이 보인다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9504,
+          leasePeriodStatus: "MATURITY_CONFIRMATION_NEEDED",
+          leaseStartDate: "2020-01-01",
+          leaseEndDate: "2021-12-31",
+        }),
+      ],
+    });
+    renderOffice(<ContractDetailScreen contractId={9504} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getAllByRole("link", { name: "재계약" })).toHaveLength(2));
+  });
+
+  it("서버는 만기 지남인데 브라우저 날짜로는 아직 남았으면 남은 일수를 쓰지 않는다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9505,
+          leasePeriodStatus: "MATURITY_CONFIRMATION_NEEDED",
+          leaseStartDate: "2098-01-01",
+          leaseEndDate: "2099-01-01",
+        }),
+      ],
+    });
+    renderOffice(<ContractDetailScreen contractId={9505} />, { role: "OWNER" });
+    await screen.findByRole("heading", { name: "임대 만기가 지났습니다" });
+    expect(
+      screen.getByText("2099-01-01에 끝났습니다. 재계약할지, 계약을 끝낼지 확인해 주세요."),
+    ).not.toBeNull();
+    const tracks = within(screen.getByRole("list", { name: "계약 세 가지 상태" }));
+    expect(tracks.getByText("2099-01-01 종료")).not.toBeNull();
+    expect(screen.queryByText(/일 남음/)).toBeNull();
+  });
+
+  it("서버는 기간 중인데 브라우저 날짜로는 이미 지났으면 지난 일수를 쓰지 않는다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9506,
+          leasePeriodStatus: "IN_PROGRESS",
+          leaseStartDate: "2020-01-01",
+          leaseEndDate: "2021-12-31",
+        }),
+      ],
+    });
+    renderOffice(<ContractDetailScreen contractId={9506} />, { role: "OWNER" });
+    const tracks = within(await screen.findByRole("list", { name: "계약 세 가지 상태" }));
+    expect(tracks.getByText("기간 중")).not.toBeNull();
+    expect(tracks.getByText("2021-12-31 종료")).not.toBeNull();
+    expect(screen.queryByText(/일 지남/)).toBeNull();
+  });
+
+  it("종료된 계약도 오기록 정정(무효)을 위해 계약 상태 변경을 그대로 열 수 있다(기존 규칙 유지)", async () => {
+    setMockContractState({
+      contracts: [buildMockContract({ contractId: 9507, contractStatus: "ENDED" })],
+    });
+    const user = userEvent.setup();
+    renderOffice(<ContractDetailScreen contractId={9507} />, { role: "OWNER" });
+    const button = await screen.findByRole("button", { name: "계약 상태 변경" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog");
+    const options = Array.from(
+      (within(dialog).getByLabelText(/바꿀 상태/) as HTMLSelectElement).options,
+    ).map((option) => option.text);
+    expect(options).toContain("무효 (오기록 정정)");
+    expect(options).not.toContain("종료");
+  });
+
+  it("탭 줄이 넘치면 오른쪽 끝을 흐리게 해 가로로 밀 수 있음을 알린다", async () => {
+    const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).getAttribute("aria-label") === "계약 하위 메뉴" ? 410 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).getAttribute("aria-label") === "계약 하위 메뉴" ? 350 : 0;
+      },
+    });
+    try {
+      renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
+      await screen.findByRole("navigation", { name: "계약 하위 메뉴" });
+      expect(screen.getByTestId("contract-sub-nav-more")).not.toBeNull();
+    } finally {
+      if (scrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+    }
+  });
+});
