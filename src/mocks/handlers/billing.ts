@@ -35,6 +35,12 @@ function ownOfficeId(): number {
   return getMockAuthContext()?.officeId ?? 12;
 }
 
+let launchOfferPublished = false;
+/** 시연 빌드에서만 새 정액 요금표를 공개 상태로 보여 주기 위한 스위치다. 기본 시험은 미공개 상태를 쓴다. */
+export function setMockLaunchOfferPublished(value: boolean) {
+  launchOfferPublished = value;
+}
+
 export const MOCK_LAUNCH_OFFER: PublicLaunchOffer = {
   published: true,
   plans: [
@@ -560,14 +566,18 @@ export const billingHandlers = [
     }),
   ),
   http.get("/api/public/launch-offer", () =>
-    HttpResponse.json({
-      published: false,
-      plans: [],
-      businessMaxAvailableForInquiry: false,
-      quoteAcceptanceEnabled: false,
-      purchaseEnabled: false,
-      plannedGeneralPromotion: null,
-    }),
+    HttpResponse.json(
+      launchOfferPublished
+        ? MOCK_LAUNCH_OFFER
+        : {
+            published: false,
+            plans: [],
+            businessMaxAvailableForInquiry: false,
+            quoteAcceptanceEnabled: false,
+            purchaseEnabled: false,
+            plannedGeneralPromotion: null,
+          },
+    ),
   ),
   http.get("/api/public/pricing", () => {
     // 지금 시행 중인 표준 가격 버전이 없으면 공개 요금표를 보여줄 수 없다.

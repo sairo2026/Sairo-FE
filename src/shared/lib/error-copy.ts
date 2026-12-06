@@ -41,7 +41,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   UNSUPPORTED_FILE_TYPE:
     "XLS, XLSX, CSV 형식의 파일만 올릴 수 있습니다. 파일 형식을 확인해 주세요.",
   IMPORT_LIMIT_EXCEEDED:
-    "파일의 행 또는 열이 허용 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 나누어 올려 주세요.",
+    "파일의 행·열·시트 수나 내용 크기가 허용 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
   FEE_AMOUNT_MISMATCH: "공급가액과 세액의 합이 합계와 맞지 않습니다. 금액을 다시 확인해 주세요.",
   INCOMPLETE_FOR_ACTIVATION:
     "활성 등록으로 바꾸려면 주소와 담당 공인중개사가 필요합니다. 빠진 항목을 입력해 주세요.",

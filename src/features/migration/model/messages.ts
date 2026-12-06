@@ -81,7 +81,8 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   ENCRYPTED_FILE_REJECTED: "암호가 걸린 파일은 올릴 수 없습니다. 암호를 풀고 다시 올려 주세요.",
   UNSUPPORTED_FILE_TYPE: "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.",
   FILE_TOO_LARGE: "파일 크기는 20MB를 넘을 수 없습니다.",
-  IMPORT_LIMIT_EXCEEDED: "시트당 1만 행, 100열을 넘는 파일은 올릴 수 없습니다. 나누어 올려 주세요.",
+  IMPORT_LIMIT_EXCEEDED:
+    "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
   IMPORT_QUOTA_EXCEEDED:
     "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
   IMPORT_MANAGED_BY_SUPPORT: "유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다.",

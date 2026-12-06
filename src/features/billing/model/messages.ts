@@ -93,7 +93,8 @@ export const ERROR_BY_CODE: Record<string, string> = {
     "지금 결제 시스템을 점검하고 있습니다. 카드 정보는 저장되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
   PAYMENT_FAILED:
     "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인하거나 다른 카드를 등록해 주세요.",
-  PAYMENT_METHOD_REQUIRED: "결제하려면 결제수단 등록과 결제 조건 동의가 먼저 필요합니다.",
+  PAYMENT_METHOD_REQUIRED:
+    "결제하려면 결제수단 등록과 결제 조건 동의가 먼저 필요합니다. 동의를 마쳤는데도 같은 안내가 나오면 카드를 다시 등록해 주세요.",
   INVALID_TRANSITION:
     "현재 구독 상태에서는 이 작업을 진행할 수 없습니다. 구독 현황을 확인해 주세요.",
   PAYMENT_VERIFYING:

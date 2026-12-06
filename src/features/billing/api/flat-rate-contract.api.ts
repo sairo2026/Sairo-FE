@@ -28,6 +28,10 @@ const OfferSchema = z.object({
   statementVersion: z.string(),
   statement: z.string(),
   statementHash: z.string(),
+  // 가격·약관 개정 뒤 현재 가격표로 새로 낸 견적인지, 무료 기간이 이미 끝났는지, 예전에 안내한 월 이용료. 서버가 주지 않으면 보이지 않는다.
+  currentPriceRequote: z.boolean().nullish(),
+  freePeriodEnded: z.boolean().nullish(),
+  trialQuoteMonthlyAmountWon: won.nullish(),
 });
 
 const ContractSchema = z.object({
@@ -57,6 +61,8 @@ const StatusSchema = z.object({
   contract: ContractSchema.nullish(),
   offer: OfferSchema.nullish(),
   chargeEnabled: z.boolean(),
+  // 확정할 내용은 없지만 가격·약관 개정으로 예전 견적이 낡아 새 견적이 필요한 상태.
+  newQuoteRequired: z.boolean().nullish(),
 });
 
 export type FlatRateContractStatus = z.infer<typeof StatusSchema>;

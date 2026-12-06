@@ -623,8 +623,10 @@ function SubscriptionView({
   const legacyClosed =
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (conversion.data?.enabled === true && conversion.data.state !== "NOT_AVAILABLE");
+  // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
+  const visibleConversion = visiblePaidConversion(conversion.data, subscription);
   const consentPath: "legacy" | "conversion-card" | "none" =
-    visiblePaidConversion(conversion.data, subscription) !== null
+    visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
       : legacyClosed
         ? "none"
