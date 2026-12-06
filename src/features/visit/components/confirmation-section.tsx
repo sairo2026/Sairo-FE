@@ -177,12 +177,14 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
             기록 저장
           </Button>
         </div>
-        <Checkbox
-          label="전달했습니다"
-          variant="form"
-          checked={delivered}
-          onCheckedChange={setDelivered}
-        />
+        {IS_DEMO_BUILD ? null : (
+          <Checkbox
+            label="전달했습니다"
+            variant="form"
+            checked={delivered}
+            onCheckedChange={setDelivered}
+          />
+        )}
         {localError ? <FormAlert>{localError}</FormAlert> : null}
         {mutation.isError ? (
           <FormAlert>
@@ -193,6 +195,9 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
     </OfficeFieldScope>
   );
 }
+
+// 시연 빌드는 디자인에 없는 "전달했습니다" 체크를 숨긴다.
+const IS_DEMO_BUILD = process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
 
 /** 확정 안내는 일정이 확정됐거나 확정 직전·방문 종료 상태일 때만 보인다. 재조율 중에는 이전 일정 안내를 보내지 않는다. */
 const CONFIRMATION_STATUSES = new Set<Detail["status"]>([

@@ -357,6 +357,9 @@ function CloneDialog({ detail, onClose }: { detail: Detail; onClose: () => void 
   );
 }
 
+// 시연 빌드는 디자인에 없는 출입승인 철회 접수 링크를 숨긴다.
+const IS_DEMO_BUILD = process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
+
 export function LifecycleSection({ detail }: { detail: Detail }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [dialog, setDialog] = useState<"cancel" | "revoke" | "clone" | null>(null);
@@ -396,13 +399,15 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
         <>
           <hr className="border-line" />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <button
-              type="button"
-              className={`${textButton} text-primary`}
-              onClick={() => setDialog("revoke")}
-            >
-              출입승인 철회 접수
-            </button>
+            {IS_DEMO_BUILD ? null : (
+              <button
+                type="button"
+                className={`${textButton} text-primary`}
+                onClick={() => setDialog("revoke")}
+              >
+                출입승인 철회 접수
+              </button>
+            )}
             <button
               type="button"
               className={`${textButton} text-status-danger-text`}

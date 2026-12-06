@@ -364,9 +364,9 @@ describe.each(INSTANTS)("시연 데이터 (기준 시각 %s)", (instant) => {
       const bodies = await Promise.all(
         paths.map(async (path) => ({ path, text: JSON.stringify(await get(path)) })),
       );
+      // 성북은 디자인 견본(방문 조율 상세 개선안)의 주소 문구라 대표 지시로 허용한다. 견본 밖의 값은 계속 막는다.
       const denied = [
         "정릉",
-        "성북",
         "김수요",
         "박임대",
         "최임차",

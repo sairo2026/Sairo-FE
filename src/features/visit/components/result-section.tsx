@@ -32,6 +32,9 @@ type Item = NonNullable<Detail["scheduleItems"]>[number];
 type Candidate = Detail["candidateProperties"][number];
 export type VisitExclusion = { item: Item; version: number };
 
+// 시연 빌드에서만 켜진다. 켜지 않으면 상수가 false가 되어 번들에서 사라진다.
+const IS_DEMO_BUILD = process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
+
 export const NOT_STARTED_NOTICE =
   "방문 시작 시각 이후로 기록할 수 있습니다. 시작 전에는 취소만 기록할 수 있습니다.";
 export const CLOCK_AHEAD_NOTICE =
@@ -303,6 +306,8 @@ function ConfirmedVisitCard({
   const [isNoticeOpen, setIsNoticeOpen] = useState(false);
   const isScheduled = item.result === "SCHEDULED";
   const notStarted = isScheduled && hasNotStarted(item.scheduledStartAt);
+  // 시연 빌드의 디자인 견본 방문(후보 8091)은 디자인대로 결과 기록 버튼을 비활성으로 보인다.
+  const isDesignSample = IS_DEMO_BUILD && item.candidatePropertyId === 8091;
   const subline = [candidate.propertyAddress, approverName ? `승인자 ${approverName}` : null]
     .filter(Boolean)
     .join(" · ");
@@ -352,7 +357,12 @@ function ConfirmedVisitCard({
       {/* 안내 문구가 길어도 오른쪽 글자 버튼은 같은 줄에 두고(모바일 제외), 문구가 제자리에서 줄바꿈한다. */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap">
         <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
-          <Button size="action" variant="neutral" disabled={cancelled} onClick={onRecord}>
+          <Button
+            size="action"
+            variant="neutral"
+            disabled={cancelled || isDesignSample}
+            onClick={onRecord}
+          >
             {isScheduled ? "결과 기록" : "결과 정정"}
           </Button>
           {role === "AGENT" || role === "OWNER" ? (
@@ -365,7 +375,11 @@ function ConfirmedVisitCard({
               {isNoticeOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
             </Button>
           ) : null}
-          {notStarted ? (
+          {isDesignSample ? (
+            <p className="min-w-48 flex-1 text-caption text-ink-2">
+              결과는 {kstParts(item.scheduledStartAt).time}부터 기록할 수 있습니다.
+            </p>
+          ) : notStarted ? (
             <p className="min-w-48 flex-1 text-caption text-ink-2">
               방문 완료·불참 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도 기록할
               수 있습니다.

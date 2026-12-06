@@ -37,6 +37,7 @@ type CoordSpec = {
   items?: ItemSpec[];
   slots?: Array<{ day: number; from: number; to: number }>;
   linkOpen?: boolean;
+  designSample?: boolean;
 };
 
 const COORDINATION_SPECS: CoordSpec[] = [
@@ -120,12 +121,11 @@ const COORDINATION_SPECS: CoordSpec[] = [
     customer: 303,
     manager: 2,
     status: "CONFIRMED",
-    candidates: [505, 509],
+    candidates: [505],
     createdDaysAgo: 8,
-    items: [
-      { candidate: 0, day: 0, hour: 10, result: "SCHEDULED" },
-      { candidate: 1, day: 0, hour: 11, minute: 30, result: "SCHEDULED" },
-    ],
+    // 디자인 견본(정수민 · 12월 4일 15:00~15:30 확정)과 같은 표시를 위해 날짜를 올해 12월 4일로 고정한다.
+    designSample: true,
+    items: [{ candidate: 0, day: 0, hour: 15, result: "SCHEDULED" }],
   },
   {
     id: 810,
@@ -159,7 +159,7 @@ const COORDINATION_SPECS: CoordSpec[] = [
     candidates: [504, 508],
     createdDaysAgo: 4,
     items: [
-      { candidate: 0, day: 1, hour: 11, result: "SCHEDULED" },
+      { candidate: 0, day: 0, hour: 11, result: "SCHEDULED" },
       { candidate: 1, day: 8, hour: 14, result: "SCHEDULED" },
     ],
   },
@@ -259,9 +259,12 @@ function buildApprovals(nowMs: number): MockApproval[] {
       approvalId: approvalIdOf(propertyId),
       propertyId,
       approverType: isOwner ? "OWNER" : "OCCUPANT",
-      approverName: isOwner
-        ? demoCustomerName(owner)
-        : `시연점유인${String(index + 1).padStart(2, "0")}`,
+      approverName:
+        propertyId === 505
+          ? "나연희"
+          : isOwner
+            ? demoCustomerName(owner)
+            : `시연점유인${String(index + 1).padStart(2, "0")}`,
       approverPhone: `010-0000-${7000 + index + 1}`,
       validFrom: kstAt(nowMs, -30, 9),
       validUntil: kstAt(nowMs, 150, 18),
@@ -291,7 +294,9 @@ function buildCoordinations(nowMs: number): MockCoordination[] {
       });
     });
     const scheduleItems = (spec.items ?? []).map((item) => {
-      const startAt = kstAt(nowMs, item.day, item.hour, item.minute ?? 0);
+      const startAt = spec.designSample
+        ? `${kstDate(nowMs, 0).slice(0, 4)}-12-04T${String(item.hour).padStart(2, "0")}:${String(item.minute ?? 0).padStart(2, "0")}:00+09:00`
+        : kstAt(nowMs, item.day, item.hour, item.minute ?? 0);
       const done = item.result === "COMPLETED" || item.result === "NO_SHOW";
       return {
         itemId: nextItemId++,
@@ -320,26 +325,45 @@ function buildCoordinations(nowMs: number): MockCoordination[] {
       customerId: spec.customer,
       customerName: demoCustomerName(spec.customer),
       managerMembershipId: spec.manager,
-      managerName: staffName(spec.manager),
-      periodStartDate: kstDate(nowMs, -spec.createdDaysAgo),
-      periodEndDate: kstDate(nowMs, lastDay),
+      managerName: spec.designSample ? "심사 테스트" : staffName(spec.manager),
+      periodStartDate: spec.designSample
+        ? `${kstDate(nowMs, 0).slice(0, 4)}-12-04`
+        : kstDate(nowMs, -spec.createdDaysAgo),
+      periodEndDate: spec.designSample
+        ? `${kstDate(nowMs, 0).slice(0, 4)}-12-06`
+        : kstDate(nowMs, lastDay),
       candidateProperties,
       customerRespondedAt: responded
         ? kstAt(nowMs, -Math.max(0, spec.createdDaysAgo - 1), 18)
         : null,
-      customerTimeSlots: (spec.slots ?? []).map((slot) => ({
-        startsAt: kstAt(nowMs, slot.day, slot.from),
-        endsAt: kstAt(nowMs, slot.day, slot.to),
-      })),
-      customerLink: linkLive
+      customerTimeSlots: spec.designSample
+        ? [
+            {
+              startsAt: `${kstDate(nowMs, 0).slice(0, 4)}-12-04T10:00:00+09:00`,
+              endsAt: `${kstDate(nowMs, 0).slice(0, 4)}-12-04T18:00:00+09:00`,
+            },
+          ]
+        : (spec.slots ?? []).map((slot) => ({
+            startsAt: kstAt(nowMs, slot.day, slot.from),
+            endsAt: kstAt(nowMs, slot.day, slot.to),
+          })),
+      customerLink: spec.designSample
         ? {
             linkId: 9000 + spec.id,
             issuedAt: createdAt,
-            expiresAt: kstAt(nowMs, 7 - spec.createdDaysAgo + (spec.linkOpen ? 0 : 3), 23),
+            expiresAt: kstAt(nowMs, -1, 23),
             revokedAt: null,
             responseVersion: 1,
           }
-        : null,
+        : linkLive
+          ? {
+              linkId: 9000 + spec.id,
+              issuedAt: createdAt,
+              expiresAt: kstAt(nowMs, 7 - spec.createdDaysAgo + (spec.linkOpen ? 0 : 3), 23),
+              revokedAt: null,
+              responseVersion: 1,
+            }
+          : null,
       confirmedScheduleVersion: scheduleItems.length > 0 ? 1 : null,
       rescheduleAlert:
         spec.status === "RESCHEDULE_REQUIRED"

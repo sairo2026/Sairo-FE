@@ -648,6 +648,9 @@ function SchedulePanel({
   );
 }
 
+// 시연 빌드는 디자인에 없는 담당자 변경을 숨긴다.
+const IS_DEMO_BUILD = process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
+
 function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: boolean }) {
   const refresh = useRefresh();
   const members = useAssignableMembers();
@@ -1007,7 +1010,7 @@ function DetailBody({ detail }: { detail: Detail }) {
           <aside className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
             {isConfirmedView ? <CoordinationSummaryCard detail={detail} /> : null}
             <LifecycleSection detail={detail} />
-            <ManagerPanel detail={detail} isReadOnly={isReadOnly} />
+            {IS_DEMO_BUILD ? null : <ManagerPanel detail={detail} isReadOnly={isReadOnly} />}
           </aside>
         ) : null}
       </div>
