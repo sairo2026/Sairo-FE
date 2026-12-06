@@ -114,9 +114,14 @@ function TargetForm() {
   const failure =
     caught instanceof ApiError && caught.code === "APPROVAL_INVALIDATED"
       ? "입력한 사무소 정보와 근거 코드가 제안 기록과 일치하는지 확인해 주세요."
-      : caught
-        ? describeOpsError(caught)
-        : error;
+      : caught instanceof ApiError &&
+          caught.status === 404 &&
+          submit.error === caught &&
+          submit.variables?.submission === "reconfirm"
+        ? "대상이 없거나 서버가 아직 제안 재확인을 지원하지 않습니다. 서버에 반영된 뒤에 다시 시도해 주세요."
+        : caught
+          ? describeOpsError(caught)
+          : error;
 
   return (
     <>
