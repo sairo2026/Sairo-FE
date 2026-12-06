@@ -65,8 +65,10 @@ export type FlatRateContract = z.infer<typeof ContractSchema>;
 
 export const flatRateContractKey = ["billing", "flat-rate-contract"] as const;
 
-export function readFlatRateContract() {
-  return apiFetch(path, { schema: StatusSchema, cache: "no-store", retry: false });
+/** 일반 사무소의 첫 유료 후보는 수락한 견적 번호가 있어야 확정할 내용을 돌려주므로, 견적을 수락한 뒤에는 번호를 함께 보낸다. */
+export function readFlatRateContract(quoteId?: string) {
+  const query = quoteId ? `?quoteId=${encodeURIComponent(quoteId)}` : "";
+  return apiFetch(`${path}${query}`, { schema: StatusSchema, cache: "no-store", retry: false });
 }
 
 /** 견적 수락과 별도로, 화면에 보인 금액·정원·약관·첫 청구 가능일·확정 문구를 그대로 다시 확인해 기록한다. 결제는 시작하지 않는다. */

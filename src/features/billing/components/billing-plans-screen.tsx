@@ -24,6 +24,7 @@ function rangeText(minMembers: number, maxMembers: number | null | undefined) {
 
 function PlansView({ data }: { data: BillingPlanListResponse }) {
   const [input, setInput] = useState(String(data.memberCount));
+  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string>();
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
@@ -38,8 +39,8 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
       <UserSeatCapacity />
-      <FlatRateQuoteCard />
-      <FlatRateContractCard />
+      <FlatRateQuoteCard onAccepted={setAcceptedQuoteId} />
+      <FlatRateContractCard quoteId={acceptedQuoteId} />
       <SeatPlanPreview />
       <div className="flex flex-col gap-1">
         <h2 className="text-h3 font-semibold text-ink">기존 계약 요금 기준</h2>

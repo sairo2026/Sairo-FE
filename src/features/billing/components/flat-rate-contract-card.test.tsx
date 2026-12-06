@@ -67,21 +67,15 @@ function status(body: Record<string, unknown>) {
 
 describe("유료 정액 계약 확정 카드", () => {
   it("서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다", async () => {
-    let reads = 0;
-    server.use(
-      http.get(PATH, () => {
-        reads += 1;
-        return HttpResponse.json({
-          enabled: false,
-          contract: null,
-          offer: null,
-          chargeEnabled: false,
-        });
-      }),
-    );
-    const { container } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    await waitFor(() => expect(reads).toBe(1));
-    await waitFor(() => expect(container.querySelector("section, h2")).toBeNull());
+    status({ enabled: false, contract: null, offer: null, chargeEnabled: false });
+    const { container, queryClient } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    // 응답을 받아 처리한 뒤에 비어 있는지 확인한다. 요청이 나가는 순간에는 어떤 경우에도 비어 있다.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-contract", "none"])).toMatchObject({
+      enabled: false,
+    });
+    expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
+    expect(container.querySelector("section, h2")).toBeNull();
   });
 
   it("기능이 열려 있어도 확정할 내용이 없으면 보이지 않고 조회 오류도 화면을 막지 않는다", async () => {
@@ -182,4 +176,37 @@ describe("유료 정액 계약 확정 카드", () => {
       true,
     );
   });
+  it("수락한 견적 번호가 있으면 그 번호로 확정할 내용을 읽는다", async () => {
+    let requested: string | null = null;
+    server.use(
+      http.get(PATH, ({ request }) => {
+        requested = new URL(request.url).searchParams.get("quoteId");
+        return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+      }),
+    );
+    renderOffice(<FlatRateContractCard quoteId={offer.quoteId} />, { role: "OWNER" });
+    expect(await screen.findByText(/월 59,000원\(부가세 포함\)으로 이용/)).not.toBeNull();
+    expect(requested).toBe(offer.quoteId);
+  });
+
+  it.each(["INVALID_TRANSITION", "OFFICE_SEAT_LIMIT_EXCEEDED", "RESOURCE_NOT_FOUND"])(
+    "서버가 %s로 거절해도 동의를 풀고 다시 읽어 다시 확인하게 한다",
+    async (code) => {
+      let reads = 0;
+      server.use(
+        http.get(PATH, () => {
+          reads += 1;
+          return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+        }),
+        http.post(PATH, () => HttpResponse.json({ code }, { status: 409 })),
+      );
+      const user = userEvent.setup();
+      renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox"));
+      await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+      expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
+      await waitFor(() => expect(reads).toBe(2));
+      expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    },
+  );
 });

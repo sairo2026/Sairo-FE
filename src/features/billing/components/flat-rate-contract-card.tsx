@@ -22,6 +22,13 @@ import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 
+const STALE_OFFER_CODES = [
+  "INVALID_REQUEST",
+  "INVALID_TRANSITION",
+  "OFFICE_SEAT_LIMIT_EXCEEDED",
+  "RESOURCE_NOT_FOUND",
+];
+
 const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
   LAUNCH_TRIAL_CONTINUATION: "출시 무료 이용 이후 유료 이용",
   GENERAL_FIRST_PAID: "일반 사무소 첫 유료 이용",
@@ -74,11 +81,12 @@ function terms(
  * 유료 정액 계약을 대표가 견적 수락과 별도로 다시 확인하는 카드. 서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다.
  * 확정은 금액·정원·약관·첫 청구 가능일·확정 문구를 기록할 뿐 청구서, 결제, 결제수단 사용을 시작하지 않는다.
  */
-export function FlatRateContractCard() {
+export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   const client = useQueryClient();
+  const queryKey = [...flatRateContractKey, quoteId ?? "none"];
   const status = useQuery({
-    queryKey: flatRateContractKey,
-    queryFn: readFlatRateContract,
+    queryKey,
+    queryFn: () => readFlatRateContract(quoteId),
     retry: false,
   });
   const keys = useIdempotencyKeyHolder();
@@ -97,11 +105,11 @@ export function FlatRateContractCard() {
         offer: null,
         chargeEnabled: false,
       };
-      client.setQueryData(flatRateContractKey, next);
+      client.setQueryData(queryKey, next);
     },
     onError: (error) => {
-      // 화면에 보인 내용이 서버의 최신 내용과 달라졌을 수 있어 다시 읽고 처음부터 다시 확인하게 한다.
-      if (error instanceof ApiError && error.code === "INVALID_REQUEST") {
+      // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
+      if (error instanceof ApiError && STALE_OFFER_CODES.includes(error.code ?? "")) {
         setAgreed(false);
         void client.invalidateQueries({ queryKey: flatRateContractKey });
       }
@@ -147,7 +155,7 @@ export function FlatRateContractCard() {
   if (!offer) return null;
   const termsUrl = quoteTermsPath(offer.termsUrl);
   const failure = confirm.error
-    ? confirm.error instanceof ApiError && confirm.error.code === "INVALID_REQUEST"
+    ? confirm.error instanceof ApiError && STALE_OFFER_CODES.includes(confirm.error.code ?? "")
       ? "화면에 보인 내용이 최신 내용과 달라 확정하지 못했습니다. 내용을 새로 불러왔으니 다시 확인해 주세요."
       : describeBillingError(
           confirm.error,
