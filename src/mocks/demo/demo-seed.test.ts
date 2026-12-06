@@ -268,6 +268,28 @@ describe.each(INSTANTS)("시연 데이터 (기준 시각 %s)", (instant) => {
       );
     expect(subscription.nextChargeAmount).toBe(tier?.basePrice);
     expect([39000, 59000, 79000]).toContain(subscription.nextChargeAmount);
+    // 구독 구매 동의 화면도 같은 새 요금표·가격 버전·플랜 이름을 쓰고 날짜는 기준 시각 뒤다.
+    const consent = await get<{
+      plan: string;
+      memberCount: number;
+      totalAmountInclVat: number;
+      vatAmount: number;
+      amountLimit: number;
+      priceVersion: string;
+      firstBillingScheduledAt: string;
+    }>("/api/subscriptions/purchase-consent/preview");
+    expect(consent.plan).not.toBe("TEAM");
+    expect(["PERSONAL", "PRO", "BUSINESS"]).toContain(consent.plan);
+    expect(consent.memberCount).toBe(subscription.memberCount);
+    expect(consent.totalAmountInclVat).toBe(subscription.nextChargeAmount);
+    expect(consent.amountLimit).toBe(subscription.nextChargeAmount);
+    expect(consent.vatAmount).toBe(Math.floor((consent.totalAmountInclVat * 10) / 110));
+    expect(consent.priceVersion).toBe("2026-12");
+    expect(Date.parse(consent.firstBillingScheduledAt)).toBeGreaterThan(nowMs);
+    // 구독 현황의 다음 결제일과 같은 날짜이고, 지난 프로모션 이력(옛 금액·고정 날짜)은 비어 있다.
+    const current = await get<{ nextChargeAt: string }>("/api/subscriptions/current");
+    expect(Date.parse(consent.firstBillingScheduledAt)).toBe(Date.parse(current.nextChargeAt));
+    expect(await get<unknown[]>("/api/billing/promotion-periods")).toEqual([]);
     const invoices =
       await get<Page<{ status: string; periodEnd: string }>>("/api/billing/invoices");
     expect(invoices.items.length).toBeGreaterThanOrEqual(3);
