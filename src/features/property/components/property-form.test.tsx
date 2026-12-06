@@ -170,6 +170,38 @@ describe("매물 등록", () => {
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
+  it("필수만 보기에서 접힌 카드 항목에 서버 오류가 오면 전체 항목을 펼친다", async () => {
+    server.use(
+      http.post("/api/properties", () =>
+        mockErrors.validation([
+          { field: "memo", code: "NOT_ALLOWED", message: "서버: 쓸 수 없는 메모입니다." },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await fillBasics(user);
+    await user.click(screen.getByRole("button", { name: "필수만" }));
+    expect(screen.queryByRole("heading", { name: "설명·메모" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByRole("heading", { name: "설명·메모" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "전체 항목" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("필수만 보기에서 접힌 카드에 입력한 값이 있으면 함께 저장된다고 알린다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await user.type(screen.getByLabelText(/사무소 내부 메모/), "열쇠는 관리실");
+    expect(screen.queryByText(/입력된 항목/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "필수만" }));
+    expect(screen.getByText("입력된 항목 1개 숨김 · 함께 저장됩니다")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "전체 항목" }));
+    expect(screen.queryByText(/입력된 항목/)).toBeNull();
+  });
+
   it("카테고리 전용 항목은 단위와 범위를 안내하고 범위를 벗어나면 저장하지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
@@ -262,6 +294,13 @@ describe("매물 수정", () => {
     expect(await screen.findByDisplayValue("국민대 앞 아파트")).not.toBeNull();
     expect(screen.getByDisplayValue("서울특별시 성북구 정릉로 77")).not.toBeNull();
     expect(await screen.findByDisplayValue("12")).not.toBeNull();
+  });
+
+  it("수정 화면은 입력 범위 전환 없이 전체 항목을 보여준다", async () => {
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    expect(await screen.findByDisplayValue("국민대 앞 아파트")).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "입력 범위" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "설명·메모" })).not.toBeNull();
   });
 
   it("없는 매물이면 찾을 수 없음 화면을 보여준다", async () => {
@@ -521,9 +560,7 @@ describe("매물 등록 요청 멱등 키", () => {
       expect((screen.getByRole("button", { name: "전세" }) as HTMLButtonElement).disabled).toBe(
         true,
       );
-      expect((screen.getByLabelText("보증금") as HTMLInputElement).value).toBe(
-        "20000000",
-      );
+      expect((screen.getByLabelText("보증금") as HTMLInputElement).value).toBe("20000000");
       expect(screen.getByText("현재 연결된 고객: 김소유")).not.toBeNull();
     });
 

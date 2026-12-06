@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -526,34 +526,11 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             </Button>
           ) : (
             <>
-              <details className="relative">
-                <summary
-                  aria-label="더보기"
-                  className={`${linkClass} w-10 cursor-pointer list-none justify-center px-0 font-bold [&::-webkit-details-marker]:hidden`}
-                >
-                  ⋯
-                </summary>
-                <div className="absolute left-0 top-full z-10 mt-2 w-[220px] rounded-xl border border-line bg-white p-2 shadow-popup">
-                  <button
-                    type="button"
-                    disabled={isReadOnly}
-                    aria-labelledby="property-archive-menu-title"
-                    aria-describedby="property-archive-menu-description"
-                    onClick={(event) => {
-                      event.currentTarget.closest("details")?.removeAttribute("open");
-                      setIsArchiveOpen(true);
-                    }}
-                    className="flex w-full flex-col gap-0.5 rounded-control px-3 py-2.5 text-left text-caption hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <span id="property-archive-menu-title" className="font-semibold text-ink">
-                      매물 보관
-                    </span>
-                    <span id="property-archive-menu-description" className="text-ink-2">
-                      목록에서 숨기고 기록은 남깁니다.
-                    </span>
-                  </button>
-                </div>
-              </details>
+              <MoreMenu
+                triggerClassName={`${linkClass} w-10 justify-center px-0 font-bold`}
+                isArchiveDisabled={isReadOnly}
+                onArchive={() => setIsArchiveOpen(true)}
+              />
               <Link href={`/properties/${property.propertyId}/edit`} className={linkClass}>
                 수정
               </Link>
@@ -703,6 +680,92 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       </div>
       {isArchiveOpen ? (
         <ArchiveDialog property={property} onClose={() => setIsArchiveOpen(false)} />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 상단 ⋯ 메뉴. 열면 첫 항목으로 포커스를 옮기고, Esc나 바깥 클릭으로 닫는다.
+ * Esc로 닫거나 항목을 고르면 ⋯ 버튼으로 포커스를 돌려준다(보관 확인 창이 닫힐 때도 ⋯로 돌아온다).
+ */
+function MoreMenu({
+  triggerClassName,
+  isArchiveDisabled,
+  onArchive,
+}: {
+  triggerClassName: string;
+  isArchiveDisabled: boolean;
+  onArchive: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const menuId = useId();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const firstItemRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    firstItemRef.current?.focus();
+    function onPointerDown(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="더보기"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? menuId : undefined}
+        onClick={() => setIsOpen((open) => !open)}
+        className={triggerClassName}
+      >
+        ⋯
+      </button>
+      {isOpen ? (
+        <div
+          id={menuId}
+          className="absolute left-0 top-full z-10 mt-2 w-[220px] rounded-xl border border-line bg-white p-2 shadow-popup"
+        >
+          <button
+            ref={firstItemRef}
+            type="button"
+            disabled={isArchiveDisabled}
+            aria-labelledby="property-archive-menu-title"
+            aria-describedby="property-archive-menu-description"
+            onClick={() => {
+              // 확인 창이 닫힐 때 돌아올 자리로 ⋯ 버튼을 먼저 잡아 둔다.
+              triggerRef.current?.focus();
+              setIsOpen(false);
+              onArchive();
+            }}
+            className="flex w-full flex-col gap-0.5 rounded-control px-3 py-2.5 text-left text-caption hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span id="property-archive-menu-title" className="font-semibold text-ink">
+              매물 보관
+            </span>
+            <span id="property-archive-menu-description" className="text-ink-2">
+              목록에서 숨기고 기록은 남깁니다.
+            </span>
+          </button>
+        </div>
       ) : null}
     </div>
   );

@@ -119,6 +119,27 @@ const INPUT_SCOPES: ReadonlyArray<{ key: InputScope; label: string }> = [
   { key: "all", label: "전체 항목" },
 ];
 
+/** 필수만 보기에서도 보이는 기본 정보·거래 조건 카드의 항목. 중복 확인 사유는 별도 확인 창에서 받는다. */
+const REQUIRED_SCOPE_FIELDS: ReadonlySet<string> = new Set<PropertyFormField>([
+  "name",
+  "categoryId",
+  "address",
+  "addressDetail",
+  "managingMembershipId",
+  "dealType",
+  "depositAmount",
+  "monthlyRentAmount",
+  "salePrice",
+  "maintenanceFeeAmount",
+  "maintenanceFeeItems",
+  "duplicateOverrideReason",
+]);
+
+/** 필수만 보기에서 접히는 카드(면적·입주, 설명·메모)의 항목. */
+const OPTIONAL_SCOPE_FIELDS = (Object.keys(EMPTY_PROPERTY_FORM) as PropertyFormField[]).filter(
+  (key) => !REQUIRED_SCOPE_FIELDS.has(key),
+);
+
 function Section({
   title,
   description,
@@ -150,39 +171,54 @@ function Section({
   );
 }
 
-/** 제목 오른쪽의 입력 범위 전환. 필수만을 고르면 선택 입력 카드를 접어 둔다. 입력한 값은 그대로 남는다. */
+/**
+ * 제목 오른쪽의 입력 범위 전환. 필수만을 고르면 선택 입력 카드를 접어 둔다. 입력한 값은 그대로 남아 함께 저장되므로,
+ * 접힌 카드에 값이 있으면 전환 아래에 그 수를 알린다. 안내는 레이아웃을 밀지 않도록 아래 여백 위에 겹쳐 둔다.
+ */
 function InputScopeToggle({
   scope,
   onScopeChange,
+  hiddenFilledCount,
 }: {
   scope: InputScope;
   onScopeChange: (scope: InputScope) => void;
+  hiddenFilledCount: number;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="입력 범위"
-      className="flex items-center gap-1 rounded-control border border-line bg-surface p-1"
-    >
-      {INPUT_SCOPES.map((item) => {
-        const isSelected = scope === item.key;
-        return (
-          <button
-            key={item.key}
-            type="button"
-            aria-pressed={isSelected}
-            onClick={() => onScopeChange(item.key)}
-            className={cn(
-              "rounded-md border px-3.5 py-1.5 text-caption font-semibold transition-colors",
-              isSelected
-                ? "border-line bg-white text-primary"
-                : "border-transparent text-ink-2 hover:text-primary",
-            )}
-          >
-            {item.label}
-          </button>
-        );
-      })}
+    <div className="relative">
+      <div
+        role="group"
+        aria-label="입력 범위"
+        className="flex items-center gap-1 rounded-control border border-line bg-surface p-1"
+      >
+        {INPUT_SCOPES.map((item) => {
+          const isSelected = scope === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onScopeChange(item.key)}
+              className={cn(
+                "rounded-md border px-3.5 py-1.5 text-caption font-semibold transition-colors",
+                isSelected
+                  ? "border-line bg-white text-primary"
+                  : "border-transparent text-ink-2 hover:text-primary",
+              )}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+      <p
+        role="status"
+        className="absolute right-0 top-full mt-1 whitespace-nowrap text-caption text-ink-2"
+      >
+        {scope === "required" && hiddenFilledCount > 0
+          ? `입력된 항목 ${hiddenFilledCount}개 숨김 · 함께 저장됩니다`
+          : ""}
+      </p>
     </div>
   );
 }
@@ -540,6 +576,8 @@ export function PropertyForm(props: FormProps) {
       const mapped = fieldErrorMap(caught);
       if (Object.keys(mapped).length > 0) {
         setErrors((currentErrors) => ({ ...currentErrors, ...mapped }));
+        // 서버가 접어 둔 카드의 항목에 오류를 돌려주면 전체 항목을 펼쳐 오류가 보이게 한다.
+        if (Object.keys(mapped).some((key) => !REQUIRED_SCOPE_FIELDS.has(key))) setScope("all");
       }
       setFormError(
         describePropertyError(caught, "매물을 저장하지 못했습니다. 다시 시도해 주세요."),
@@ -721,7 +759,16 @@ export function PropertyForm(props: FormProps) {
     { label: `거래 유형 · ${DEAL_TYPE_LABEL[values.dealType]}`, complete: true },
   ];
   const photoCount = detail ? (current?.photos.length ?? 0) : queued.length;
-  const isOptionalHidden = scope === "required";
+  // 매물 수정은 저장된 값을 모두 보며 고치도록 입력 범위 전환 없이 전체 항목만 보여 준다.
+  const isOptionalHidden = !isEdit && scope === "required";
+  const hiddenFilledCount = isOptionalHidden
+    ? OPTIONAL_SCOPE_FIELDS.filter((key) => values[key] !== EMPTY_PROPERTY_FORM[key]).length +
+      (owner ? 1 : 0) +
+      (occupant ? 1 : 0) +
+      (definitions.data?.items ?? []).filter(
+        (definition) => definition.active && rawOf(definition) !== "",
+      ).length
+    : 0;
   const neutralLinkClass =
     "inline-flex h-10 items-center justify-center rounded-control border border-line bg-white px-4 text-body font-semibold text-ink clickable-control";
 
@@ -749,7 +796,13 @@ export function PropertyForm(props: FormProps) {
           />
           <header className="flex flex-wrap items-center justify-between gap-4">
             <h1 className="text-h1 font-bold text-ink">{title}</h1>
-            <InputScopeToggle scope={scope} onScopeChange={setScope} />
+            {isEdit ? null : (
+              <InputScopeToggle
+                scope={scope}
+                onScopeChange={setScope}
+                hiddenFilledCount={hiddenFilledCount}
+              />
+            )}
           </header>
         </div>
         <details className="rounded-xl bg-status-progress-bg px-4 py-3 text-caption text-ink">
@@ -991,7 +1044,9 @@ export function PropertyForm(props: FormProps) {
                   <div className="flex items-end">
                     <Checkbox
                       markerSize="small"
-                      label={<span className="text-caption">날짜 대신 &quot;협의&quot;로 표시</span>}
+                      label={
+                        <span className="text-caption">날짜 대신 &quot;협의&quot;로 표시</span>
+                      }
                       checked={values.moveInNegotiable}
                       onCheckedChange={(value) => setField("moveInNegotiable", value)}
                     />

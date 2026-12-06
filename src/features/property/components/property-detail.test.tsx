@@ -200,6 +200,50 @@ describe("매물 진행 중인 방문 조율", () => {
   });
 });
 
+describe("⋯ 메뉴", () => {
+  it("열면 첫 항목으로 포커스가 가고 Esc로 닫으면 ⋯ 버튼으로 돌아온다", async () => {
+    withProperty({ propertyId: 501, name: "메뉴 매물" });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    const trigger = await screen.findByRole("button", { name: "더보기" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await user.click(trigger);
+    const item = await screen.findByRole("button", { name: "매물 보관" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(item);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "매물 보관" })).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("메뉴 바깥을 누르면 닫힌다", async () => {
+    withProperty({ propertyId: 501, name: "메뉴 매물" });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "더보기" }));
+    expect(await screen.findByRole("button", { name: "매물 보관" })).not.toBeNull();
+    await user.click(screen.getByRole("heading", { level: 1, name: "메뉴 매물" }));
+    expect(screen.queryByRole("button", { name: "매물 보관" })).toBeNull();
+  });
+
+  it("키보드로 보관 확인 창을 열었다 닫으면 ⋯ 버튼으로 포커스가 돌아온다", async () => {
+    withProperty({ propertyId: 501, name: "메뉴 매물" });
+    const user = userEvent.setup();
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    const trigger = await screen.findByRole("button", { name: "더보기" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(await screen.findByRole("button", { name: "매물 보관" }));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "매물 보관" })).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
 describe("매물 보관과 복원", () => {
   it("진행 중인 조율과 체결 계약이 있으면 정리할 대상을 보여주고 보관을 막는다", async () => {
     withProperty({
