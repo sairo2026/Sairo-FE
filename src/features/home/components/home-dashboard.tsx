@@ -242,7 +242,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           />
         </div>
       </section>
-      <div className="grid grid-cols-1 gap-6 items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[clamp(440px,36%,520px)_minmax(0,1fr)]">
         <section
           aria-labelledby="home-tasks"
           className="flex flex-col gap-5 rounded-card border border-line bg-white p-6"
@@ -379,34 +379,36 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
             <span aria-hidden="true">›</span>
           </Link>
         </section>
-        <section
-          aria-labelledby="home-calendar"
-          className="min-w-0 rounded-card-flat border border-line bg-white p-3 sm:p-6"
-        >
-          <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
-            캘린더
-          </h2>
-          <MiniCalendar
-            days={summary.calendarDays}
-            visits={summary.todayScheduledVisits}
-            tasks={summary.openTasks}
-            onOpenTask={setOpenTaskId}
-          />
-        </section>
+        <div className="flex min-w-0 flex-col gap-6">
+          <section
+            aria-labelledby="home-status"
+            className="min-w-0 rounded-card-flat border border-line bg-white p-4 sm:p-6"
+          >
+            <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
+              방문 조율 현황
+            </h2>
+            <CoordinationStatusTiles
+              heading="h3"
+              layout="dashboard"
+              countFor={(status) => counts.get(status) ?? 0}
+            />
+          </section>
+          <section
+            aria-labelledby="home-calendar"
+            className="min-w-0 rounded-card-flat border border-line bg-white p-3 sm:p-6"
+          >
+            <h2 id="home-calendar" className="mb-4 text-h3 font-semibold text-ink">
+              캘린더
+            </h2>
+            <MiniCalendar
+              days={summary.calendarDays}
+              visits={summary.todayScheduledVisits}
+              tasks={summary.openTasks}
+              onOpenTask={setOpenTaskId}
+            />
+          </section>
+        </div>
       </div>
-      <section
-        aria-labelledby="home-status"
-        className="rounded-card-flat border border-line bg-white p-4 sm:p-6"
-      >
-        <h2 id="home-status" className="mb-4 text-h3 font-semibold text-ink">
-          방문 조율 현황
-        </h2>
-        <CoordinationStatusTiles
-          heading="h3"
-          layout="dashboard"
-          countFor={(status) => counts.get(status) ?? 0}
-        />
-      </section>
       {isDeputy ? (
         <FormNotice>중개보조원 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
       ) : null}
