@@ -41,6 +41,15 @@ export function setMockLaunchOfferPublished(value: boolean) {
   launchOfferPublished = value;
 }
 
+/** 새 정액 요금표(사무소 전체 인원 기준). 시연 빌드의 구독 금액·동의 미리보기가 같은 값을 쓴다. */
+export function flatMonthlyAmount(memberCount: number): number {
+  return memberCount <= 1 ? 39000 : memberCount <= 3 ? 59000 : 79000;
+}
+
+function flatPlanCode(memberCount: number): "PERSONAL" | "PRO" | "BUSINESS" {
+  return memberCount <= 1 ? "PERSONAL" : memberCount <= 3 ? "PRO" : "BUSINESS";
+}
+
 export const MOCK_LAUNCH_OFFER: PublicLaunchOffer = {
   published: true,
   plans: [
@@ -327,7 +336,7 @@ function flatPlans(): BillingPlanListResponse {
     perSeatPrice: null,
   });
   const memberCount = billingState.subscription.memberCount;
-  const amountFor = (count: number) => (count <= 1 ? 39000 : count <= 3 ? 59000 : 79000);
+  const amountFor = flatMonthlyAmount;
   return {
     priceVersion: "2026-12",
     priceKind: "STANDARD",
@@ -419,8 +428,17 @@ const RETURN_PERIOD_MS = 30 * 86_400_000;
 
 function recordPaidInvoice(): number {
   const invoiceId = billingState.nextInvoiceId++;
+  const paid = launchOfferPublished
+    ? flatMonthlyAmount(billingState.subscription.memberCount)
+    : 59900;
   billingState.invoices = [
-    buildInvoiceItem({ invoiceId, amount: 59900, status: "PAID", refundableAmount: 59900 }),
+    buildInvoiceItem({
+      invoiceId,
+      amount: paid,
+      consentAmountLimit: paid,
+      status: "PAID",
+      refundableAmount: paid,
+    }),
     ...billingState.invoices.filter((item) => item.status !== "FAILED"),
   ];
   return invoiceId;
@@ -493,25 +511,30 @@ function settleTrialEnd(): void {
     trialEndsAt: null,
     currentPeriodEnd: nextCharge,
     nextChargeAt: nextCharge,
-    nextChargeAmount: 59900,
+    nextChargeAmount: launchOfferPublished ? flatMonthlyAmount(subscription.memberCount) : 59900,
   };
 }
 
 function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
-  const amount = noticeId ? 64900 : 59900;
+  const flat = launchOfferPublished;
+  const memberCount = flat ? billingState.subscription.memberCount : 3;
+  const amount = flat ? flatMonthlyAmount(memberCount) : noticeId ? 64900 : 59900;
+  const day = 86_400_000;
+  const startMs = Date.now() + 7 * day;
+  const iso = (offsetDays: number) => new Date(startMs + offsetDays * day).toISOString();
   return {
     termsVersion: "1.0",
-    plan: "TEAM",
-    memberCount: 3,
-    priceVersion: noticeId ? "2027-03" : "2026-11",
+    plan: flat ? flatPlanCode(memberCount) : "TEAM",
+    memberCount,
+    priceVersion: flat ? "2026-12" : noticeId ? "2027-03" : "2026-11",
     priceChangeNoticeId: noticeId,
     totalAmountInclVat: amount,
     vatAmount: Math.floor((amount * 10) / 110),
     amountLimit: amount,
-    periodStart: "2027-01-09T00:00:00+09:00",
-    periodEnd: "2027-02-09T00:00:00+09:00",
-    nextChargeAt: "2027-02-09T00:00:00+09:00",
-    firstBillingScheduledAt: "2027-01-09T00:00:00+09:00",
+    periodStart: flat ? iso(0) : "2027-01-09T00:00:00+09:00",
+    periodEnd: flat ? iso(30) : "2027-02-09T00:00:00+09:00",
+    nextChargeAt: flat ? iso(30) : "2027-02-09T00:00:00+09:00",
+    firstBillingScheduledAt: flat ? iso(0) : "2027-01-09T00:00:00+09:00",
     autoRenewal: true,
     cancellationTerms:
       "해지는 구독 설정에서 언제든 예약할 수 있고 현재 이용 기간이 끝나면 다음 결제가 되지 않습니다.",
