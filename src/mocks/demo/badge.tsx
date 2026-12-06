@@ -95,12 +95,34 @@ export function DemoBadge() {
   return (
     <>
       {isPublicEntryPath(pathname) ? <DemoEntryPanel active={active} /> : null}
-      <DemoBadgePill active={active} />
+      <DemoBadgePill active={active} pathname={pathname} />
     </>
   );
 }
 
-function DemoBadgePill({ active }: { active: string }) {
+/** 구독·결제와 사무소 등록 화면에서 시연 중 결제가 실제로 일어나는 것처럼 보이지 않게 하는 한 줄. */
+function isPaymentPath(pathname: string | null): boolean {
+  if (pathname === null) return false;
+  return pathname.startsWith("/billing") || pathname.startsWith("/office");
+}
+
+function DemoBadgePill({ active, pathname }: { active: string; pathname: string | null }) {
+  return (
+    <>
+      {isPaymentPath(pathname) ? (
+        <p
+          role="status"
+          className="pointer-events-none fixed bottom-14 left-3 z-[45] max-w-[min(22rem,calc(100vw-1.5rem))] rounded-control border border-status-warning-text/40 bg-status-warning-bg px-3 py-1 text-caption font-medium text-status-warning-text shadow-sm"
+        >
+          시연 화면입니다. 실제 결제는 일어나지 않습니다.
+        </p>
+      ) : null}
+      <DemoBadgeBar active={active} />
+    </>
+  );
+}
+
+function DemoBadgeBar({ active }: { active: string }) {
   return (
     <div
       role="note"

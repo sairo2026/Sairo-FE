@@ -251,12 +251,23 @@ describe.each(INSTANTS)("시연 데이터 (기준 시각 %s)", (instant) => {
     }>("/api/subscriptions/current");
     expect(subscription.status).toBe("ACTIVE");
     expect(subscription.memberCount).toBe(members.totalElements);
-    const pricing = await get<{ examples: Array<{ members: number; monthlyAmount: number }> }>(
-      "/api/public/pricing",
-    );
-    expect(subscription.nextChargeAmount).toBe(
-      pricing.examples.find((item) => item.members === subscription.memberCount)?.monthlyAmount,
-    );
+    // 시연 요금은 새 정액 요금표(개인·프로·비즈니스)를 따르고 옛 인원별 가산 금액을 쓰지 않는다.
+    const plans = await get<{
+      plans: Array<{
+        planCode: string;
+        tiers: Array<{ minMembers: number; maxMembers: number | null; basePrice: number }>;
+      }>;
+    }>("/api/billing/plans");
+    expect(plans.plans.map((plan) => plan.planCode)).toEqual(["PERSONAL", "PRO", "BUSINESS"]);
+    const tier = plans.plans
+      .flatMap((plan) => plan.tiers)
+      .find(
+        (item) =>
+          subscription.memberCount >= item.minMembers &&
+          (item.maxMembers === null || subscription.memberCount <= item.maxMembers),
+      );
+    expect(subscription.nextChargeAmount).toBe(tier?.basePrice);
+    expect([39000, 59000, 79000]).toContain(subscription.nextChargeAmount);
     const invoices =
       await get<Page<{ status: string; periodEnd: string }>>("/api/billing/invoices");
     expect(invoices.items.length).toBeGreaterThanOrEqual(3);
