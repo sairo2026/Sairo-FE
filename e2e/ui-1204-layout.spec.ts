@@ -7,6 +7,7 @@ const desktop = [
   { width: 1440, height: 900 },
   { width: 1366, height: 768 },
   { width: 1280, height: 800 },
+  { width: 1200, height: 800 },
   { width: 1024, height: 768 },
 ];
 const narrow = [
@@ -56,7 +57,7 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
     expect(Math.abs(layout.status.left - layout.calendar.left)).toBeLessThanOrEqual(1);
     expect(layout.status.bottom).toBeLessThanOrEqual(layout.calendar.top + 1);
     expect(layout.clipped).toBe(0);
-    if (viewport.width >= 1280) {
+    if (viewport.width >= 1200) {
       // 넓은 화면: 왼쪽 오늘 업무, 오른쪽 위 방문 조율 현황과 아래 캘린더.
       expect(layout.tasks.right).toBeLessThanOrEqual(layout.status.left);
       expect(Math.abs(layout.tasks.top - layout.status.top)).toBeLessThanOrEqual(1);
