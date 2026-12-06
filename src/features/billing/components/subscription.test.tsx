@@ -751,3 +751,80 @@ describe("구독 흐름 보완", () => {
     );
   });
 });
+
+describe("유료 이어가기와 구독 화면", () => {
+  const conversion = {
+    enabled: true,
+    state: "READY_FOR_CONSENT",
+    contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
+    planCode: "PRO",
+    planName: "프로",
+    memberLimit: 3,
+    monthlyAmountWon: 59000,
+    vatAmountWon: 5364,
+    vatIncluded: true,
+    termsVersion: "TEST-V1",
+    chargeNotBefore: "2027-03-14T00:00:00+09:00",
+    cardReady: true,
+    statement: "프로 정액 요금제로 유료 이용을 직접 선택해 시작합니다.",
+    statementHash: "c".repeat(64),
+    statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+    consentedAt: null,
+    firstPaymentAvailable: false,
+    firstPaymentRequiresExplicitAction: true,
+  };
+
+  it("이어가기 계약이 있으면 서버가 막는 이전 구매 동의 링크를 숨기고 동의를 이어가기 카드로 모은다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () => HttpResponse.json(conversion)),
+    );
+    show();
+    expect(await screen.findByText("유료로 이어가기")).not.toBeNull();
+    const list = screen.getByRole("list", { name: "결제 준비 상태" });
+    expect(within(list).queryByText(/구독 구매 동의/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+    expect(screen.getByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).not.toBeNull();
+  });
+
+  it("이어가기 계약이 없으면 기존 구매 동의 링크가 그대로 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    const { queryClient } = show();
+    // 이어가기 조회가 끝난 뒤에도 링크가 남아 있어야 한다. 조회 전에는 어떤 경우에도 링크가 보이므로 끝나기를 기다린다.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "NOT_AVAILABLE",
+    });
+    expect(screen.getByRole("link", { name: "구독 구매 동의하기" })).not.toBeNull();
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+  });
+
+  it("이어가기 계약이 있어도 카드가 숨은 상태(구독 종료)에서는 막힌 구매 동의 경로로 안내하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      readiness: { hasBillingKey: true, hasValidConsent: false },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({ ...conversion, state: "FREE_PERIOD" }),
+      ),
+    );
+    const { queryClient } = show();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+      state: "FREE_PERIOD",
+    });
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
+    expect(screen.queryByText(/구독 구매 동의는 아래 유료로 이어가기에서/)).toBeNull();
+  });
+});
