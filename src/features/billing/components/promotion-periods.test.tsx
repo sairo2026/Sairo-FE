@@ -80,6 +80,38 @@ describe("무료 프로모션 이용내역", () => {
     expect(screen.queryByRole("button", { name: "무료 프로모션 적용하기" })).toBeNull();
   });
 
+  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 유료 전환 링크를 구독 화면으로 보낸다", async () => {
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        HttpResponse.json(
+          buildSubscription({
+            readiness: {
+              hasBillingKey: false,
+              hasValidConsent: false,
+              legacyPurchaseConsentAvailable: false,
+            },
+          }),
+        ),
+      ),
+      http.get("/api/billing/promotion-periods/current", () =>
+        HttpResponse.json({
+          campaignName: "출시 프로모션",
+          campaignCode: "LAUNCH",
+          startsAt: "2027-01-31T14:30:00+09:00",
+          freeEndsAt: "2027-02-28T14:30:00+09:00",
+          nextFreeRenewalAt: null,
+          conversionStatus: "CONVERSION_PENDING",
+          potentialPaidAmount: 49900,
+        }),
+      ),
+      http.get("/api/billing/promotion-periods", () => HttpResponse.json([])),
+    );
+    renderOffice(<PromotionPeriodsScreen />, { role: "OWNER" });
+    const link = await screen.findByRole("link", { name: "구독 화면에서 유료 이용 확인하기" });
+    expect(link.getAttribute("href")).toBe("/billing");
+    expect(screen.queryByRole("link", { name: "유료 구독 조건 확인하기" })).toBeNull();
+  });
+
   it("0원 내부 거래와 유료 전환 확인 대기를 분리해 표시한다", async () => {
     server.use(
       http.get("/api/billing/promotion-periods/current", () =>

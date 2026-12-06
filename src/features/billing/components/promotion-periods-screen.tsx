@@ -135,12 +135,21 @@ export function PromotionPeriodsScreen() {
                   : ` 현재 요금 기준 예상 월 금액은 ${formatKrw(promotion.potentialPaidAmount)}입니다.`}
               </p>
               {promotion.conversionStatus === "CONVERSION_PENDING" ? (
-                <Link
-                  className="mt-4 inline-block text-body font-semibold text-primary hover:underline"
-                  href="/billing/consent"
-                >
-                  유료 구독 조건 확인하기
-                </Link>
+                subscription.data?.readiness.legacyPurchaseConsentAvailable === false ? (
+                  <Link
+                    className="mt-4 inline-block text-body font-semibold text-primary hover:underline"
+                    href="/billing"
+                  >
+                    구독 화면에서 유료 이용 확인하기
+                  </Link>
+                ) : (
+                  <Link
+                    className="mt-4 inline-block text-body font-semibold text-primary hover:underline"
+                    href="/billing/consent"
+                  >
+                    유료 구독 조건 확인하기
+                  </Link>
+                )
               ) : null}
             </Card>
           ) : null
