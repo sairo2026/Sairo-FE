@@ -144,6 +144,27 @@ describe("본인 표시 이름 변경", () => {
     return within(screen.getByRole("dialog", { name: "내 표시 이름 변경" }));
   }
 
+  it("세션이 만료되어 401이 오면 저장되지 않았음을 알리고 다시 로그인하도록 안내한다", async () => {
+    const user = userEvent.setup();
+    server.use(http.post(path, () => mockErrors.unauthenticated()));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <OpsAccessGate>
+          <OperatorListScreen />
+        </OpsAccessGate>
+      </QueryClientProvider>,
+    );
+    const dialog = await openDisplayName(user);
+    fireEvent.change(dialog.getByRole("textbox", { name: "표시 이름" }), {
+      target: { value: "김태환" },
+    });
+    await user.click(dialog.getByRole("textbox", { name: "표시 이름" }));
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText(/운영자 로그인이 만료되었습니다/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "내 표시 이름 변경" })).toBeTruthy();
+  });
+
   it("재인증 후 이름만 전송하고 목록과 현재 운영자 정보를 다시 불러온다", async () => {
     const user = userEvent.setup();
     const requests: unknown[] = [];

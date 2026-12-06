@@ -226,7 +226,12 @@ const OPERATOR_MESSAGES: Record<string, string> = {
     "마지막 활성 보안관리자의 역할은 회수하거나 비활성화할 수 없습니다. 다른 보안관리자를 먼저 지정해 주세요.",
 };
 
+export const OPERATOR_SESSION_EXPIRED_MESSAGE =
+  "운영자 로그인이 만료되었습니다. 운영자 로그인을 다시 한 뒤 이 화면에서 다시 시도해 주세요.";
+
 export function describeOperatorError(error: unknown, fallback = "처리하지 못했습니다."): string {
+  // 30분 비활동이나 8시간 경과로 세션이 끊기면 서버는 401을 준다. 일반 실패 문구로 삼키면 저장된 것으로 오해한다.
+  if (error instanceof ApiError && error.isSessionExpired) return OPERATOR_SESSION_EXPIRED_MESSAGE;
   if (error instanceof ApiError && OPERATOR_MESSAGES[error.code]) {
     return OPERATOR_MESSAGES[error.code] ?? fallback;
   }
