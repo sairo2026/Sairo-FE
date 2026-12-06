@@ -347,6 +347,14 @@ describe("공개 요금 페이지", () => {
     expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
   });
 
+  it("요금 게시 경로가 없는 서버(404)여도 옛 금액 없이 준비 중 안내를 보인다", async () => {
+    server.use(http.get("/api/public/launch-offer", () => mockErrors.notFound()));
+    renderPublic(<PublicPricingScreen />);
+    expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/39,900원|추가 1명당/)).toBeNull();
+  });
+
   it("요청 제한(429)이면 대기 시간을 알린다", async () => {
     server.use(http.get("/api/public/launch-offer", () => mockErrors.rateLimited(90)));
     renderPublic(<PublicPricingScreen />);

@@ -31,7 +31,7 @@ export function PublicPricingScreen({
   if (!offer && launchOffer.isPending) {
     return <PageSkeleton label="요금표를 불러오는 중입니다." />;
   }
-  if (launchOffer.isError) {
+  if (launchOffer.isError && launchOffer.data === undefined) {
     const detail = describeBillingError(launchOffer.error, COPY.pricingLoadError);
     return (
       <section
@@ -57,7 +57,7 @@ export function PublicPricingScreen({
         description={
           offer
             ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
-            : COPY.pricingVatSummary
+            : "사무소 전체 사용자 수를 기준으로 한 월 정액 요금제입니다."
         }
       />
 
