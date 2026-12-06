@@ -14,6 +14,13 @@ const ROLES = [
   { value: "DEPUTY", label: "중개보조원" },
 ] as const;
 
+/** 가입 단계를 처음부터 보여 주는 입장. 저장소 값은 모의 서버의 접근 상태 이름과 같다. */
+const JOURNEYS = [
+  { value: "NEW", label: "신규 가입자 (사무소 등록 전)" },
+  { value: "OWNER_REVIEW", label: "심사 중 대표" },
+  { value: "OWNER_UNPAID", label: "결제 전 대표 (승인 완료)" },
+] as const;
+
 function currentRole(): string {
   try {
     const stored = window.localStorage.getItem(ROLE_STORAGE_KEY);
@@ -61,6 +68,20 @@ function DemoEntryPanel({ active }: { active: string }) {
             className="min-h-11 flex-1 rounded-control bg-primary px-3 text-body font-semibold text-white hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {role.label} 입장
+          </button>
+        ))}
+      </div>
+      <p className="text-caption font-semibold text-ink">가입부터 보여 주기</p>
+      <div role="group" aria-label="시연 가입 단계로 입장" className="flex flex-col gap-2">
+        {JOURNEYS.map((journey) => (
+          <button
+            key={journey.value}
+            type="button"
+            data-demo-entry={journey.value}
+            onClick={() => switchRole(journey.value)}
+            className="min-h-11 rounded-control border border-primary bg-primary-soft px-3 text-left text-body font-semibold text-primary hover:bg-primary-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {journey.label}
           </button>
         ))}
       </div>

@@ -19,6 +19,7 @@ import { MOCK_OFFICE, buildMockMember, setMockOfficeState } from "../handlers/of
 import { setMockPropertyState } from "../handlers/property";
 import { settingsState } from "../handlers/settings";
 import { setMockVisitState } from "../handlers/visit";
+import { getMockVisitFollowState, setMockVisitFollowState } from "../handlers/visit-follow";
 import { setMockVisitRequestState } from "../handlers/visit-request";
 import { setMockWorkState } from "../handlers/work";
 import { buildActivity } from "./activity";
@@ -151,6 +152,15 @@ function buildMembers(nowMs: number, catalog: DemoCatalog, activity: DemoActivit
 export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   const nowMs = options.nowMs ?? Date.now();
   setMockLaunchOfferPublished(true);
+  // 비회원 링크 화면이 지난 날짜로 열리지 않도록 응답 기간을 오늘 기준으로 맞춘다.
+  const follow = getMockVisitFollowState();
+  setMockVisitFollowState({
+    customerLink: {
+      ...follow.customerLink,
+      candidateWindow: { startDate: kstDate(nowMs, 1), endDate: kstDate(nowMs, 7) },
+      linkExpiresAt: kstAt(nowMs, 7, 18),
+    },
+  });
   const stored = options.storedRole === undefined ? readStoredRole() : options.storedRole;
   const persona = personaOf(stored);
   const me = DEMO_STAFF.find((item) => item.role === persona) ?? DEMO_STAFF[0];
