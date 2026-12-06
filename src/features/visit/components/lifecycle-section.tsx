@@ -56,22 +56,21 @@ function RescheduleBlock({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
       {canStart ? (
         <>
           <p className="text-caption text-ink-2">
-            이미 끝난 방문과 영향이 없는 확정 방문은 그대로 고정되고 변경이 필요한 방문만 다시
-            구성합니다. 확정 방문은 자동으로 바뀌거나 취소되지 않습니다.
+            끝난 방문과 영향 없는 확정 방문은 그대로 두고, 바꿔야 하는 방문만 다시 구성합니다.
           </p>
-          <div>
-            <Button
-              size="sm"
-              variant="outlined"
-              disabled={isReadOnly}
-              onClick={() => {
-                mutation.reset();
-                setOpen(true);
-              }}
-            >
-              재조율 필요로 전환
-            </Button>
-          </div>
+          <Button
+            size="action"
+            variant="neutral"
+            fullWidth
+            disabled={isReadOnly}
+            onClick={() => {
+              mutation.reset();
+              setOpen(true);
+            }}
+          >
+            재조율 필요로 전환
+          </Button>
+          <p className="text-caption text-ink-2">누르면 재조율 사유를 입력하는 창이 열립니다.</p>
           <Modal
             isOpen={isOpen}
             title="재조율 필요로 전환"
@@ -367,9 +366,18 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
   const isClosed =
     isCancelled || detail.status === "VISIT_COMPLETED" || detail.status === "VISIT_INCOMPLETE";
   const isPartial = items.some((item) => item.result !== "SCHEDULED");
+  const canReschedule = detail.status === "RESCHEDULE_REQUIRED" || detail.status === "CONFIRMED";
+  // 끝난 조율에서 할 수 있는 일이 없으면 빈 카드를 그리지 않는다.
+  if (isClosed && !canReschedule && !isCancelled) return null;
+  const textButton =
+    "inline-flex h-8 items-center text-caption font-semibold clickable-link disabled:cursor-not-allowed disabled:text-ink-3";
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="lifecycle-title" id="lifecycle">
-      <h2 id="lifecycle-title" className="text-h3 font-semibold text-ink">
+    <section
+      className="flex min-w-0 flex-col gap-3 rounded-card-flat border border-line bg-white p-6"
+      aria-labelledby="lifecycle-title"
+      id="lifecycle"
+    >
+      <h2 id="lifecycle-title" className="text-body font-bold text-ink">
         {detail.status === "CONFIRMED" ? "조율 관리" : "재조율과 취소"}
       </h2>
       {isReadOnly ? (
@@ -378,25 +386,32 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
           출입승인 철회 접수, 방문 결과 기록만 할 수 있습니다.
         </FormNotice>
       ) : null}
-      {detail.status === "RESCHEDULE_REQUIRED" || detail.status === "CONFIRMED" ? (
-        <RescheduleBlock detail={detail} isReadOnly={isReadOnly} />
+      {canReschedule ? <RescheduleBlock detail={detail} isReadOnly={isReadOnly} /> : null}
+      {isCancelled && !isReadOnly ? (
+        <Button size="action" variant="neutral" fullWidth onClick={() => setDialog("clone")}>
+          새 기간으로 복제
+        </Button>
       ) : null}
       {!isClosed ? (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outlined" onClick={() => setDialog("revoke")}>
-            출입승인 철회 접수
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setDialog("cancel")}>
-            {isPartial ? "남은 일정 취소" : "조율 전체 취소"}
-          </Button>
-        </div>
-      ) : null}
-      {isCancelled && !isReadOnly ? (
-        <div>
-          <Button size="sm" variant="outlined" onClick={() => setDialog("clone")}>
-            새 기간으로 복제
-          </Button>
-        </div>
+        <>
+          <hr className="border-line" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              className={`${textButton} text-primary`}
+              onClick={() => setDialog("revoke")}
+            >
+              출입승인 철회 접수
+            </button>
+            <button
+              type="button"
+              className={`${textButton} text-status-danger-text`}
+              onClick={() => setDialog("cancel")}
+            >
+              {isPartial ? "남은 일정 취소" : "조율 전체 취소"}
+            </button>
+          </div>
+        </>
       ) : null}
       {dialog === "revoke" ? (
         <RevocationDialog detail={detail} onClose={() => setDialog(null)} />

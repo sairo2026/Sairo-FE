@@ -72,7 +72,7 @@ export function CoordinationStatusTiles({
                         aria-hidden="true"
                         className="hidden h-22 w-6 items-center justify-center @min-[833px]:flex"
                       >
-                        <span className="h-12 border-l border-line" />
+                        <span className="h-14 border-l border-line" />
                       </span>
                     ) : (
                       <span

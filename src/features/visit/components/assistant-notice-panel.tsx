@@ -205,27 +205,34 @@ function NoticeForm({ itemId, onDone }: { itemId: number; onDone: () => void }) 
   );
 }
 
+/** isOpen을 넘기면 펼침 버튼은 부모가 그리고 이 패널은 기록 내용만 보여 준다. */
 export function AssistantNoticePanel({
   item,
   role,
   isReadOnly,
+  isOpen: controlledOpen,
 }: {
   item: Item;
   role: OfficeRole;
   isReadOnly: boolean;
+  isOpen?: boolean;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [ownOpen, setIsOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = controlledOpen ?? ownOpen;
   const [isAdding, setIsAdding] = useState(false);
   const [additional, setAdditional] = useState<Record<number, AdditionalNotice>>({});
   const notices = useAssistantNotices(item.itemId, isOpen);
   const canConfirm = role === "OWNER" || role === "AGENT";
   return (
-    <div className="flex flex-col gap-2">
-      <div>
-        <Button size="sm" variant="ghost" onClick={() => setIsOpen((current) => !current)}>
-          {isOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
-        </Button>
-      </div>
+    <div className={isControlled && !isOpen ? "hidden" : "flex flex-col gap-2"}>
+      {isControlled ? null : (
+        <div>
+          <Button size="sm" variant="ghost" onClick={() => setIsOpen((current) => !current)}>
+            {isOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
+          </Button>
+        </div>
+      )}
       {isOpen ? (
         notices.isPending ? (
           <p className="text-caption text-ink-2">고지 기록을 불러오는 중입니다.</p>
