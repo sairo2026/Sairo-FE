@@ -112,10 +112,12 @@ function StatusBody({
   subscription,
   chargeAmount,
   promotion,
+  freeUseActive,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  freeUseActive: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -192,12 +194,21 @@ function StatusBody({
             실제 청구 시작은 다릅니다.
           </p>
         ) : null}
-        <ReadinessList subscription={subscription} />
-        {isReady ? null : (
+        {freeUseActive ? (
           <MutedNote>
-            카드 등록과 구독 구매 동의를 마치지 않으면 무료 종료 뒤 구독을 종료하지 않고 결제 전
-            상태로 두며, 30일 뒤 종료됩니다.
+            무료 이용 중에는 카드가 청구되지 않으며 카드 등록이나 구독 구매 동의가 필요하지
+            않습니다.
           </MutedNote>
+        ) : (
+          <>
+            <ReadinessList subscription={subscription} />
+            {isReady ? null : (
+              <MutedNote>
+                카드 등록과 구독 구매 동의를 마치지 않으면 무료 종료 뒤 구독을 종료하지 않고 결제 전
+                상태로 두며, 30일 뒤 종료됩니다.
+              </MutedNote>
+            )}
+          </>
         )}
       </div>
     );
@@ -555,7 +566,7 @@ function SubscriptionView({
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
-  // 무료 이용 중인 사무소는 카드 없이 이용한다. 서버가 이 기간의 카드 등록을 열지 않으므로 등록 링크를 보이지 않는다.
+  // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
   const launch = useLaunchPromotion();
   const freeUseActive = isFreeUseActive(
     promotion,
@@ -573,7 +584,12 @@ function SubscriptionView({
             {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
           </span>
         </div>
-        <StatusBody subscription={subscription} chargeAmount={chargeAmount} promotion={promotion} />
+        <StatusBody
+          subscription={subscription}
+          chargeAmount={chargeAmount}
+          promotion={promotion}
+          freeUseActive={freeUseActive}
+        />
         <div className="mt-5">
           <SubscriptionActions
             subscription={subscription}

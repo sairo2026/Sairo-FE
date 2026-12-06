@@ -145,8 +145,23 @@ describe("구독 현황", () => {
       server.use(launchWith(trial("ACTIVE", inDays(90))));
       show();
       expect(await screen.findByText(/카드를 등록하지 않아도 되고/)).not.toBeNull();
-      expect(screen.queryByRole("link", { name: "카드 등록" })).toBeNull();
+      // 같은 화면의 다른 곳에서도 카드 등록을 요구하거나 링크로 이끌지 않는다.
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
+      expect(screen.queryByText(/30일 뒤 종료됩니다/)).toBeNull();
       expect(screen.queryByText(/등록된 카드가 없습니다/)).toBeNull();
+      expect(screen.getByText(/카드 등록이나 구독 구매 동의가 필요하지 않습니다/)).not.toBeNull();
+    });
+
+    it("무료 프로모션 조회가 실패해도 발급된 무료 이용권이 있으면 같은 판정을 따른다", async () => {
+      server.use(
+        launchWith(trial("ACTIVE", inDays(90))),
+        http.get("/api/billing/promotion-periods/current", () => mockErrors.server()),
+      );
+      show();
+      expect(await screen.findByText(/카드를 등록하지 않아도 되고/)).not.toBeNull();
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
     });
 
     it.each([
@@ -159,6 +174,7 @@ describe("구독 현황", () => {
       expect(screen.getByRole("link", { name: "카드 등록" }).getAttribute("href")).toBe(
         "/billing/card",
       );
+      expect(screen.getByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
     });
 
     it("무료 이용 중이어도 이미 등록된 카드는 관리할 수 있다", async () => {

@@ -154,7 +154,6 @@ describe("알림 패널", () => {
     ])(
       "서버 대사를 기다리는 확인 필요 상태의 %s만 있어도 무료 기간이 계속되므로 카드 등록을 안내하지 않는다",
       async (_name, only) => {
-        const reconciling = only === "grant" ? "RECONCILIATION_REQUIRED" : "CONFIRMATION_REQUIRED";
         server.use(
           http.get("/api/billing/promotion-periods/current", () =>
             only === "grant"
@@ -164,7 +163,7 @@ describe("알림 패널", () => {
                   startsAt: "2026-12-14T10:00:00+09:00",
                   freeEndsAt: inDays(90),
                   nextFreeRenewalAt: null,
-                  conversionStatus: reconciling,
+                  conversionStatus: "RECONCILIATION_REQUIRED",
                   potentialPaidAmount: null,
                 })
               : HttpResponse.json(null),
