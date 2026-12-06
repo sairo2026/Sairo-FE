@@ -520,7 +520,9 @@ function preview(noticeId: number | null): PurchaseConsentPreviewResponse {
   const memberCount = flat ? billingState.subscription.memberCount : 3;
   const amount = flat ? flatMonthlyAmount(memberCount) : noticeId ? 64900 : 59900;
   const day = 86_400_000;
-  const startMs = Date.now() + 7 * day;
+  // 구독 현황의 다음 결제일과 같은 날짜를 쓰고, 없으면 일주일 뒤로 둔다.
+  const nextChargeMs = flat ? Date.parse(billingState.subscription.nextChargeAt ?? "") : NaN;
+  const startMs = Number.isNaN(nextChargeMs) ? Date.now() + 7 * day : nextChargeMs;
   const iso = (offsetDays: number) => new Date(startMs + offsetDays * day).toISOString();
   return {
     termsVersion: "1.0",
@@ -708,6 +710,8 @@ export const billingHandlers = [
     HttpResponse.json({ eligibility: null, currentTrialEndsAt: null }),
   ),
   http.get("/api/billing/promotion-periods", () => {
+    // 시연에는 지난 프로모션 이력이 없다(옛 금액·고정 날짜를 보이지 않는다).
+    if (launchOfferPublished) return HttpResponse.json([]);
     return HttpResponse.json([
       {
         id: 17,
