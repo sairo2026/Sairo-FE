@@ -141,6 +141,28 @@ describe("구독 현황", () => {
       status,
     });
 
+    it("발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않고 끝나면 기존 안내로 돌아간다", async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get("/api/subscriptions/launch-promotion", async () => {
+          await gate;
+          return HttpResponse.json({ eligibility: null, currentTrialEndsAt: null });
+        }),
+      );
+      show();
+      expect(
+        (await screen.findAllByText(/무료 이용 여부를 확인하는 중입니다/)).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("link", { name: /카드 등록/ })).toBeNull();
+      expect(screen.queryByRole("list", { name: "결제 준비 상태" })).toBeNull();
+      release();
+      expect(await screen.findByRole("link", { name: "카드 등록" })).not.toBeNull();
+      expect(screen.getByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
+    });
+
     it("무료 이용 중이고 카드가 없으면 등록을 요구하지 않고 링크도 숨긴다", async () => {
       server.use(launchWith(trial("ACTIVE", inDays(90))));
       show();
@@ -169,7 +191,9 @@ describe("구독 현황", () => {
       ["종료 시각이 지난 이용권", trial("ACTIVE", "2026-12-01T10:00:00+09:00")],
     ])("%s이면 기존처럼 카드 등록 링크를 보인다", async (_name, ended) => {
       server.use(launchWith(ended));
-      show();
+      const { queryClient } = show();
+      // 발급 이용권 응답을 처리한 뒤의 화면을 확인한다. 응답 전에도 같은 문구가 먼저 그려지지는 않는다.
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(await screen.findByText(/등록된 카드가 없습니다/)).not.toBeNull();
       expect(screen.getByRole("link", { name: "카드 등록" }).getAttribute("href")).toBe(
         "/billing/card",
@@ -183,8 +207,10 @@ describe("구독 현황", () => {
         paymentMethod: READY.paymentMethod,
       });
       server.use(launchWith(trial("ACTIVE", inDays(90))));
-      show();
+      const { queryClient } = show();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
       expect(await screen.findByRole("link", { name: "카드 관리" })).not.toBeNull();
+      expect(screen.queryByText(/무료 이용 여부를 확인하는 중/)).toBeNull();
     });
   });
 
@@ -261,7 +287,8 @@ describe("구독 현황", () => {
       screen.getByText(/무료 종료 예정 2027-01-08 23:59 · 무료 기간 중에는 결제되지 않습니다/),
     ).not.toBeNull();
     expect(screen.getByText(/결제 준비와 실제 청구 시작은 다릅니다/)).not.toBeNull();
-    const list = screen.getByRole("list", { name: "결제 준비 상태" });
+    // 발급 이용권 조회가 끝나면 무료 이용권이 없는 일반 체험이므로 준비 목록이 나타난다.
+    const list = await screen.findByRole("list", { name: "결제 준비 상태" });
     expect(within(list).getAllByText("필요")).toHaveLength(2);
     expect(screen.getByText(/30일 뒤 종료됩니다/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "카드 등록" })).not.toBeNull();

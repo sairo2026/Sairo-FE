@@ -113,11 +113,13 @@ function StatusBody({
   chargeAmount,
   promotion,
   freeUseActive,
+  freeChecking,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
   freeUseActive: boolean;
+  freeChecking: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -199,6 +201,10 @@ function StatusBody({
             무료 이용 중에는 카드가 청구되지 않으며 카드 등록이나 구독 구매 동의가 필요하지
             않습니다.
           </MutedNote>
+        ) : freeChecking ? (
+          <p role="status" className="text-caption text-ink-2">
+            무료 이용 여부를 확인하는 중입니다.
+          </p>
         ) : (
           <>
             <ReadinessList subscription={subscription} />
@@ -568,6 +574,8 @@ function SubscriptionView({
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
   // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
   const launch = useLaunchPromotion();
+  // 발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않아 안내가 떴다가 사라지지 않게 한다. 조회가 실패하면 기존 안내를 보인다.
+  const freeChecking = launch.isPending;
   const freeUseActive = isFreeUseActive(
     promotion,
     launch.data?.application?.issuedTrial,
@@ -589,6 +597,7 @@ function SubscriptionView({
           chargeAmount={chargeAmount}
           promotion={promotion}
           freeUseActive={freeUseActive}
+          freeChecking={freeChecking}
         />
         <div className="mt-5">
           <SubscriptionActions
@@ -609,12 +618,16 @@ function SubscriptionView({
           <p className="text-body text-ink-2">
             무료 이용 중에는 카드를 등록하지 않아도 되고 카드가 청구되지 않습니다.
           </p>
+        ) : freeChecking ? (
+          <p role="status" className="text-body text-ink-2">
+            무료 이용 여부를 확인하는 중입니다.
+          </p>
         ) : (
           <p className="text-body text-ink-2">
             등록된 카드가 없습니다. 카드를 등록해도 지금 결제되지 않습니다.
           </p>
         )}
-        {!subscription.paymentMethod && freeUseActive ? null : (
+        {!subscription.paymentMethod && (freeUseActive || freeChecking) ? null : (
           <div className="mt-3">
             <SecondaryLink href="/billing/card" size="sm">
               {subscription.paymentMethod ? "카드 관리" : "카드 등록"}
