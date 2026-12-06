@@ -7,6 +7,7 @@ const desktop = [
   { width: 1440, height: 900 },
   { width: 1366, height: 768 },
   { width: 1280, height: 800 },
+  { width: 1200, height: 800 },
   { width: 1024, height: 768 },
 ];
 const narrow = [
@@ -29,12 +30,44 @@ test("홈은 지원 화면에서 잘림 없이 방문 현황의 실제 9개 필�
   await expect(bottom.getByRole("link")).toHaveCount(4);
   for (const viewport of info.project.use.isMobile ? narrow : desktop) {
     await page.setViewportSize(viewport);
-    const layout = await top.evaluate((list) => ({
-      columns: getComputedStyle(list).gridTemplateColumns.split(" ").length,
-      bodyWidth: document.documentElement.scrollWidth,
-      viewportWidth: document.documentElement.clientWidth,
-    }));
-    expect(layout.columns).toBe(viewport.width >= 1024 ? 5 : 2);
+    const layout = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const rect = document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      };
+      const status = document.querySelector('[aria-labelledby="home-status"]') ?? document.body;
+      const clipped = [...status.querySelectorAll("a")].filter(
+        (link) =>
+          link.scrollWidth > link.clientWidth + 1 ||
+          link.getBoundingClientRect().right > status.getBoundingClientRect().right + 1,
+      ).length;
+      return {
+        tasks: box('[aria-labelledby="home-tasks"]'),
+        status: box('[aria-labelledby="home-status"]'),
+        calendar: box('[aria-labelledby="home-calendar"]'),
+        clipped,
+        bodyWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    const statusWidth = layout.status.right - layout.status.left;
+    const calendarWidth = layout.calendar.right - layout.calendar.left;
+    // 방문 조율 현황과 캘린더는 같은 열에서 실제 가로 폭이 같고, 현황이 캘린더 위에 있다.
+    expect(Math.abs(statusWidth - calendarWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.status.left - layout.calendar.left)).toBeLessThanOrEqual(1);
+    expect(layout.status.bottom).toBeLessThanOrEqual(layout.calendar.top + 1);
+    expect(layout.clipped).toBe(0);
+    if (viewport.width >= 1200) {
+      // 넓은 화면: 왼쪽 오늘 업무, 오른쪽 위 방문 조율 현황과 아래 캘린더.
+      expect(layout.tasks.right).toBeLessThanOrEqual(layout.status.left);
+      expect(Math.abs(layout.tasks.top - layout.status.top)).toBeLessThanOrEqual(1);
+      // 오늘 업무는 기존 같은 폭 분할(1:1)보다 조금 넓다.
+      expect(layout.tasks.right - layout.tasks.left).toBeGreaterThan(statusWidth);
+      expect(layout.tasks.right - layout.tasks.left).toBeLessThanOrEqual(statusWidth * 1.4);
+    } else {
+      // 좁은 화면: 세로로 쌓이고 방문 조율 현황이 전체 폭 하단 카드로 떨어지지 않는다.
+      expect(layout.tasks.bottom).toBeLessThanOrEqual(layout.status.top + 1);
+    }
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
     expect(await taskLink.evaluate((link) => link.getBoundingClientRect().height)).toBe(40);
   }
