@@ -164,7 +164,7 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
       await expect(page.getByText("확정 완료").first()).toBeVisible();
       await expect(page.getByRole("heading", { name: "확정된 방문 2건" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "지금 할 일" })).toBeVisible();
-      const changeButtons = page.getByRole("button", { name: "일정 변경", exact: true });
+      const changeButtons = page.getByRole("button", { name: "변경 신청", exact: true });
       await expect(changeButtons).toHaveCount(2);
       await changeButtons.first().click();
       const selectedChange = page.locator('[id^="change-visit-"]').first();

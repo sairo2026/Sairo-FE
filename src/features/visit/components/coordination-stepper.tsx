@@ -39,29 +39,25 @@ export function CoordinationStepper({ current }: { current: number }) {
         const isDone = index < current;
         return (
           <li key={label} aria-current={isCurrent ? "step" : undefined} className="contents">
-            {index > 0 ? <span aria-hidden className="h-px w-8 bg-line" /> : null}
+            {index > 0 ? <span aria-hidden className="h-px w-6 bg-line" /> : null}
             <span className="flex items-center gap-2">
               <span
                 aria-hidden
                 className={cn(
-                  "flex size-6 items-center justify-center rounded-full border text-[12px] font-semibold",
-                  isCurrent
-                    ? "border-primary bg-primary text-white"
-                    : isDone
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-line bg-surface text-ink-2",
+                  "flex size-5 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold leading-5",
+                  isDone
+                    ? "bg-primary text-white"
+                    : isCurrent
+                      ? "border border-primary bg-primary-soft text-primary"
+                      : "bg-status-neutral-bg text-ink-2",
                 )}
               >
                 {isDone ? "✓" : index + 1}
               </span>
               <span
                 className={cn(
-                  "text-caption",
-                  isCurrent
-                    ? "font-semibold text-primary"
-                    : isDone
-                      ? "font-medium text-ink-2"
-                      : "font-medium text-muted",
+                  "whitespace-nowrap text-caption",
+                  isCurrent ? "font-semibold text-primary" : "text-ink-2",
                 )}
               >
                 {label}

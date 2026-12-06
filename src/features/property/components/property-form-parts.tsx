@@ -5,9 +5,7 @@ import { useState } from "react";
 import { listCustomers } from "@/features/customer/api/customer.api";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/components/ui/button";
-import { Chip } from "@/shared/components/ui/chip";
 import {
-  FieldLabel,
   OFFICE_FIELD_GAP_CLASS,
   OFFICE_FIELD_LABEL_CLASS,
 } from "@/shared/components/ui/field-label";
@@ -38,19 +36,15 @@ type DealFieldsProps = {
 /** 가격 입력. 월세는 보증금과 월세를, 전세와 매매는 하나의 금액을 받는다. */
 export function DealPriceFields({ values, errors, disabled, onChange }: DealFieldsProps) {
   const priceLabel =
-    values.dealType === "SALE"
-      ? "가격 (매매가, 원)"
-      : values.dealType === "JEONSE"
-        ? "가격 (전세 보증금, 원)"
-        : "가격 (보증금, 원)";
+    values.dealType === "SALE" ? "매매가" : values.dealType === "JEONSE" ? "전세 보증금" : "보증금";
   const priceKey = values.dealType === "SALE" ? "salePrice" : "depositAmount";
   return (
-    <div className="grid min-w-0 gap-x-6 gap-y-5 sm:grid-cols-2">
+    <div className="grid min-w-0 gap-x-4 gap-y-5 sm:grid-cols-2">
       <TextField
         label={priceLabel}
         unit="원"
         kind="number"
-        placeholder="매물이 거래되는 가격을 입력해 주세요."
+        placeholder="0"
         disabled={disabled}
         value={values[priceKey]}
         hint={amountHint(values[priceKey])}
@@ -59,10 +53,10 @@ export function DealPriceFields({ values, errors, disabled, onChange }: DealFiel
       />
       {values.dealType === "MONTHLY" ? (
         <TextField
-          label="가격 (월세, 원)"
+          label="월세"
           unit="원"
           kind="number"
-          placeholder="월세 금액을 입력해 주세요."
+          placeholder="0"
           disabled={disabled}
           value={values.monthlyRentAmount}
           hint={amountHint(values.monthlyRentAmount)}
@@ -86,23 +80,33 @@ export function DealTypeChips({
 }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 lg:col-span-2">
-      <FieldLabel as="legend" required>
+      <legend className="mb-2 text-caption font-semibold leading-5 text-ink">
         거래 유형
-      </FieldLabel>
-      <div className="flex flex-wrap gap-4">
-        {DEAL_TYPES.map((dealType) => (
-          <Chip
-            key={dealType}
-            size="lg"
-            emphasis="subtle"
-            className="lg:min-h-10 lg:px-4"
-            isSelected={values.dealType === dealType}
-            disabled={disabled}
-            onClick={() => onChange("dealType", dealType)}
-          >
-            {DEAL_TYPE_LABEL[dealType]}
-          </Chip>
-        ))}
+        <span aria-hidden="true" className="ml-1 text-status-error">
+          *
+        </span>
+      </legend>
+      <div className="flex flex-wrap gap-2">
+        {DEAL_TYPES.map((dealType) => {
+          const isSelected = values.dealType === dealType;
+          return (
+            <button
+              key={dealType}
+              type="button"
+              aria-pressed={isSelected}
+              disabled={disabled}
+              onClick={() => onChange("dealType", dealType)}
+              className={cn(
+                "inline-flex h-10 w-24 items-center justify-center rounded-control border px-4 text-body font-semibold transition-colors disabled:cursor-not-allowed disabled:border-line disabled:bg-surface disabled:text-ink-3",
+                isSelected
+                  ? "border-primary bg-primary-soft text-primary enabled:hover:bg-primary-line"
+                  : "border-line bg-white text-ink enabled:hover:border-primary enabled:hover:bg-primary-soft enabled:hover:text-primary",
+              )}
+            >
+              {DEAL_TYPE_LABEL[dealType]}
+            </button>
+          );
+        })}
       </div>
       {lockedHint ? <p className="text-caption text-ink-2">{lockedHint}</p> : null}
     </fieldset>
@@ -145,6 +149,7 @@ export function CustomerNamePicker({
         maxLength={TEXT_LIMITS.title}
         hint={hint}
         actionLabel={selected ? "변경" : "검색"}
+        actionVariant="secondary"
         isActionDisabled={disabled || (selected === null && text.trim() === "")}
         onValueChange={(value) => {
           setText(value);

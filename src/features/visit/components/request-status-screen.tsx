@@ -7,15 +7,15 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
+import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { Chip } from "@/shared/components/ui/chip";
-import { PageHeader } from "@/shared/components/ui/page-header";
-import { formatSeoulDateTime } from "@/shared/lib/format";
 import { readRequestNotice } from "../api/request.api";
 import { useRequestNotices, useVisitRequests } from "../hooks/request-queries";
 import { useCoordinationDetail, visitKeys } from "../hooks/visit-queries";
 import { describeVisitError } from "../model/messages";
+import { formatVisitRange } from "../model/time";
 import {
   NOTICE_TYPE_DESCRIPTION,
   NOTICE_TYPE_LABEL,
@@ -32,6 +32,8 @@ function NoticePanel({ requestIds }: { requestIds: number[] }) {
   const query = useRequestNotices();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
+  // 날짜 표시의 연도 생략 기준. 화면을 연 시각의 앱 시계로 정한다.
+  const [now] = useState(() => Date.now());
   const mutation = useMutation({
     mutationFn: (noticeId: number) => readRequestNotice(noticeId),
     onSuccess: async () => {
@@ -70,7 +72,7 @@ function NoticePanel({ requestIds }: { requestIds: number[] }) {
                       {NOTICE_TYPE_DESCRIPTION[item.noticeType] ?? ""}
                     </span>
                     <span className="text-caption text-muted">
-                      {formatSeoulDateTime(item.createdAt)}
+                      {formatVisitRange(item.createdAt, null, false, now)}
                     </span>
                   </div>
                   {item.readAt ? null : (
@@ -112,23 +114,35 @@ export function RequestStatusScreen({
   const [filter, setFilter] = useState<string>(
     isRequestStatusFilter(initialStatus) ? initialStatus : "",
   );
+  // 날짜 표시의 연도 생략 기준. 화면을 연 시각의 앱 시계로 정한다.
+  const [now] = useState(() => Date.now());
   const nameOf = (candidateId: number) =>
     detail.data?.candidateProperties.find((item) => item.candidatePropertyId === candidateId)
       ?.propertyName ?? `후보 ${candidateId}`;
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="방문 신청 현황"
-        description="신청 대기와 종결된 신청, 마감과 선택 결과 알림을 확인합니다."
-        actions={
+      {/* 조율 상세 화면과 같은 헤더 규격(경로, 제목 줄 가운데 맞춤 버튼, 설명 14)이다. */}
+      <header className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[
+            { label: "방문 조율", href: "/coordinations" },
+            { label: "조율 상세", href: `/coordinations/${coordinationId}` },
+            { label: "신청 현황" },
+          ]}
+        />
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="min-w-0 text-h1 font-bold text-ink">방문 신청 현황</h1>
           <Link
             href={`/coordinations/${coordinationId}`}
-            className="inline-flex h-12 items-center rounded-control border border-line bg-white px-6 text-body font-medium text-ink-2 clickable-control"
+            className="inline-flex h-10 shrink-0 items-center rounded-control border border-line bg-white px-4 text-body font-semibold text-ink clickable-control"
           >
             조율 상세
           </Link>
-        }
-      />
+        </div>
+        <p className="text-caption text-ink-2">
+          신청 대기와 종결된 신청, 마감과 선택 결과 알림을 확인합니다.
+        </p>
+      </header>
       <QueryGate query={requests} loadingLabel="신청 현황을 불러오는 중입니다.">
         {(data) => {
           const visible = data.items.filter((item) => item.status !== "SELECTED");
@@ -139,7 +153,7 @@ export function RequestStatusScreen({
           const shown = filter ? visible.filter((item) => item.status === filter) : visible;
           return (
             <>
-              <Card>
+              <Card tone="panel">
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-wrap gap-2" role="group" aria-label="신청 상태 필터">
                     <Chip isSelected={filter === ""} onClick={() => setFilter("")}>
@@ -181,9 +195,13 @@ export function RequestStatusScreen({
                               ) : null}
                             </span>
                             <span className="text-caption text-ink-2">
-                              {formatSeoulDateTime(item.requestedStartAt)} ~{" "}
-                              {formatSeoulDateTime(item.requestedEndAt)} · 제출{" "}
-                              {formatSeoulDateTime(item.submittedAt)}
+                              {formatVisitRange(
+                                item.requestedStartAt,
+                                item.requestedEndAt,
+                                false,
+                                now,
+                              )}{" "}
+                              · 제출 {formatVisitRange(item.submittedAt, null, false, now)}
                             </span>
                             {item.status === "REVALIDATION_FAILED" ? (
                               <RevalidationFailureNote
@@ -204,7 +222,7 @@ export function RequestStatusScreen({
                   )}
                 </div>
               </Card>
-              <Card>
+              <Card tone="panel">
                 <NoticePanel requestIds={data.items.map((item) => item.requestId)} />
               </Card>
             </>

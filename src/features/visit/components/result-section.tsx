@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { Badge } from "@/shared/components/ui/badge";
+import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
@@ -15,7 +15,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { recordItemResult } from "../api/follow.api";
-import { useResultHistory } from "../hooks/follow-queries";
+import { useConfirmationMessages, useResultHistory } from "../hooks/follow-queries";
 import { visitKeys } from "../hooks/visit-queries";
 import {
   CANCEL_REASON_CODES,
@@ -24,11 +24,12 @@ import {
   labelOf,
 } from "../model/labels";
 import { describeVisitError, fieldErrorMap } from "../model/messages";
-import { hasNotStarted, kstParts, toKstIso } from "../model/time";
+import { formatVisitRange, hasNotStarted, kstParts, toKstIso } from "../model/time";
 import { AssistantNoticePanel } from "./assistant-notice-panel";
 
 type Detail = VisitCoordinationDetailResponse;
 type Item = NonNullable<Detail["scheduleItems"]>[number];
+type Candidate = Detail["candidateProperties"][number];
 export type VisitExclusion = { item: Item; version: number };
 
 export const NOT_STARTED_NOTICE =
@@ -275,6 +276,140 @@ function ResultDialog({
   );
 }
 
+const RESULT_CHIP_GROUP: Record<Item["result"], SemanticStatus> = {
+  SCHEDULED: "progress",
+  COMPLETED: "success",
+  NO_SHOW: "warning",
+  CANCELLED: "neutral",
+};
+
+/** 확정 화면의 매물 카드. 디자인의 "확정된 방문" 카드(정보 3칸, 왼쪽 버튼, 오른쪽 글자 버튼)를 따른다. */
+function ConfirmedVisitCard({
+  item,
+  candidate,
+  approverName,
+  cancelled,
+  onRecord,
+  onRequestChange,
+}: {
+  item: Item & { scheduledStartAt: string };
+  candidate: Candidate;
+  approverName?: string;
+  cancelled: boolean;
+  onRecord: () => void;
+  onRequestChange?: (itemId: number) => void;
+}) {
+  const { isReadOnly, role } = useOfficeAccess();
+  const [isNoticeOpen, setIsNoticeOpen] = useState(false);
+  const isScheduled = item.result === "SCHEDULED";
+  const notStarted = isScheduled && hasNotStarted(item.scheduledStartAt);
+  const subline = [candidate.propertyAddress, approverName ? `승인자 ${approverName}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  const [topLabel, topGroup]: [string, SemanticStatus] = isScheduled
+    ? item.state === "RESCHEDULE_REQUIRED"
+      ? ["재조율 필요", "warning"]
+      : ["확정", "success"]
+    : [labelOf(ITEM_RESULT_LABEL, item.result), RESULT_CHIP_GROUP[item.result]];
+  return (
+    <li className="flex flex-col gap-4 rounded-xl border border-line p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 className="text-body font-bold text-ink">{candidate.propertyName}</h3>
+          {subline ? <p className="text-caption text-ink-2">{subline}</p> : null}
+        </div>
+        <Badge tone="gray" statusGroup={topGroup}>
+          {topLabel}
+        </Badge>
+      </div>
+      <dl className="grid gap-4 rounded-control bg-surface px-4 py-3 sm:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <dt className="text-caption text-ink-2">방문 시간</dt>
+          <dd className="text-body font-semibold text-ink">
+            {formatVisitRange(item.scheduledStartAt, item.scheduledEndAt)}
+          </dd>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1">
+          <dt className="text-caption text-ink-2">방문·이동</dt>
+          <dd className="text-body font-semibold text-ink">
+            방문 {candidate.visitDurationMinutes}분 · 이동 {candidate.travelDurationMinutes}분
+          </dd>
+        </div>
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <dt className="text-caption text-ink-2">방문 결과</dt>
+          <dd>
+            <Badge tone="gray" statusGroup={RESULT_CHIP_GROUP[item.result]}>
+              {labelOf(ITEM_RESULT_LABEL, item.result)}
+            </Badge>
+          </dd>
+        </div>
+      </dl>
+      {item.resultRecordedAt ? (
+        <p className="text-caption text-ink-2">
+          입력 {formatSeoulDateTime(item.resultRecordedAt)} · 정정 {item.correctionCount}회
+        </p>
+      ) : null}
+      {/* 안내 문구가 길어도 오른쪽 글자 버튼은 같은 줄에 두고(모바일 제외), 문구가 제자리에서 줄바꿈한다. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:flex-nowrap">
+        <div className="flex min-w-0 flex-auto flex-wrap items-center gap-2">
+          <Button size="action" variant="neutral" disabled={cancelled} onClick={onRecord}>
+            {isScheduled ? "결과 기록" : "결과 정정"}
+          </Button>
+          {role === "AGENT" || role === "OWNER" ? (
+            <Button
+              size="action"
+              variant="neutral"
+              aria-expanded={isNoticeOpen}
+              onClick={() => setIsNoticeOpen((current) => !current)}
+            >
+              {isNoticeOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
+            </Button>
+          ) : null}
+          {notStarted ? (
+            <p className="min-w-48 flex-1 text-caption text-ink-2">
+              방문 완료·불참 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도 기록할
+              수 있습니다.
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-4">
+          {!candidate.crossOffice ? (
+            <Link
+              href={`/properties/${candidate.propertyId}/access-approvals`}
+              className="inline-flex h-8 items-center text-caption font-semibold text-primary clickable-link"
+            >
+              승인자 링크
+            </Link>
+          ) : null}
+          {onRequestChange && isScheduled ? (
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={() => onRequestChange(item.itemId)}
+              className="inline-flex h-8 items-center text-caption font-semibold text-primary clickable-link disabled:cursor-not-allowed disabled:text-ink-3"
+            >
+              변경 신청
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {role === "AGENT" || role === "OWNER" ? (
+        <AssistantNoticePanel
+          item={item}
+          role={role}
+          isReadOnly={isReadOnly}
+          isOpen={isNoticeOpen}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+/** 방문 결과 영역을 보일지. 부모가 빈 카드를 만들지 않도록 같은 조건을 쓴다. */
+export function hasResultSection(detail: Detail, exclusion?: VisitExclusion) {
+  return (detail.scheduleItems ?? []).some((item) => item.scheduledStartAt !== null) || !!exclusion;
+}
+
 export function ResultSection({
   detail,
   exclusion,
@@ -288,12 +423,18 @@ export function ResultSection({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
-  const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
-  if (items.length === 0 && !exclusion) return null;
-  const cancelled = detail.status === "CANCELLED";
   const confirmedLayout = detail.status === "CONFIRMED" && role !== "DEPUTY";
+  const messages = useConfirmationMessages(
+    detail.coordinationId,
+    confirmedLayout && detail.confirmedScheduleVersion !== null,
+  );
+  const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
+  if (!hasResultSection(detail, exclusion)) return null;
+  const cancelled = detail.status === "CANCELLED";
   const nameOf = (id: number) =>
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === id);
+  const approverOf = (id: number) =>
+    messages.data?.approverMessages.find((entry) => entry.candidatePropertyId === id)?.approverName;
   const exclusionChanged = exclusion
     ? cancelled ||
       isReadOnly ||
@@ -311,43 +452,61 @@ export function ResultSection({
     setTarget(null);
   }
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="result-title" id="results">
-      <h2 id="result-title" tabIndex={-1} className="text-h3 font-semibold text-ink">
-        {confirmedLayout ? `확정된 방문 ${items.length}건` : "방문 결과 기록"}
-      </h2>
-      <p className="text-caption text-ink-2">
-        방문 완료는 예정 시각이 지나도 자동으로 처리되지 않고 이곳에서 기록해야 합니다. 정정하면
-        이전 결과와 사유가 이력에 남습니다.
-      </p>
+    <section
+      className={cn("flex flex-col", confirmedLayout ? "gap-5" : "gap-3")}
+      aria-labelledby="result-title"
+      id="results"
+    >
+      {confirmedLayout ? (
+        <div className="flex flex-col gap-1">
+          <h2
+            id="result-title"
+            tabIndex={-1}
+            className="flex items-center gap-2 text-h3 font-semibold text-ink"
+          >
+            <span>확정된 방문</span> <span className="text-primary">{items.length}건</span>
+          </h2>
+          <p className="text-caption text-ink-2">
+            매물마다 확정 시간, 변경, 방문 결과를 한곳에서 처리합니다.
+          </p>
+        </div>
+      ) : (
+        <>
+          <h2 id="result-title" tabIndex={-1} className="text-h3 font-semibold text-ink">
+            방문 결과 기록
+          </h2>
+          <p className="text-caption text-ink-2">
+            방문 완료는 예정 시각이 지나도 자동으로 처리되지 않고 이곳에서 기록해야 합니다. 정정하면
+            이전 결과와 사유가 이력에 남습니다.
+          </p>
+        </>
+      )}
       <ul className={cn("flex flex-col", confirmedLayout && "gap-4")}>
         {items.map((item) => {
           const candidate = nameOf(item.candidatePropertyId);
+          if (confirmedLayout && candidate && item.scheduledStartAt) {
+            return (
+              <ConfirmedVisitCard
+                key={item.itemId}
+                item={{ ...item, scheduledStartAt: item.scheduledStartAt }}
+                candidate={candidate}
+                approverName={approverOf(item.candidatePropertyId)}
+                cancelled={cancelled}
+                onRecord={() => setTarget(item)}
+                onRequestChange={onRequestChange}
+              />
+            );
+          }
           return (
-            <li
-              key={item.itemId}
-              className={cn(
-                "flex flex-col gap-2",
-                confirmedLayout
-                  ? "rounded-card-flat border border-line p-5"
-                  : "border-b border-line py-3",
-              )}
-            >
+            <li key={item.itemId} className="flex flex-col gap-2 border-b border-line py-3">
               <span className="flex flex-wrap items-center gap-2 text-body text-ink">
                 <span className="font-semibold">{candidate?.propertyName ?? ""}</span>
-                {confirmedLayout && candidate && item.result === "SCHEDULED" ? (
-                  <Badge tone={item.state === "RESCHEDULE_REQUIRED" ? "amber" : "green"}>
-                    {item.state === "RESCHEDULE_REQUIRED" ? "재조율 필요" : "확정"}
-                  </Badge>
-                ) : (
-                  <>
-                    <span className="text-caption text-ink-2">
-                      {item.scheduledStartAt ? formatSeoulDateTime(item.scheduledStartAt) : ""}
-                    </span>
-                    <Badge tone={item.result === "SCHEDULED" ? "blue" : "gray"}>
-                      {labelOf(ITEM_RESULT_LABEL, item.result)}
-                    </Badge>
-                  </>
-                )}
+                <span className="text-caption text-ink-2">
+                  {item.scheduledStartAt ? formatSeoulDateTime(item.scheduledStartAt) : ""}
+                </span>
+                <Badge tone="gray" statusGroup={RESULT_CHIP_GROUP[item.result]}>
+                  {labelOf(ITEM_RESULT_LABEL, item.result)}
+                </Badge>
                 {item.resultRecordedAt ? (
                   <span className="text-caption text-ink-2">
                     입력 {formatSeoulDateTime(item.resultRecordedAt)} · 정정 {item.correctionCount}
@@ -355,61 +514,10 @@ export function ResultSection({
                   </span>
                 ) : null}
               </span>
-              {confirmedLayout && candidate && item.scheduledStartAt ? (
-                <>
-                  {candidate.propertyAddress ? (
-                    <p className="text-caption text-ink-2">{candidate.propertyAddress}</p>
-                  ) : null}
-                  <dl className="grid gap-3 rounded-control bg-surface p-4 text-caption sm:grid-cols-3">
-                    <div>
-                      <dt className="text-ink-2">방문 시간</dt>
-                      <dd className="font-semibold text-ink">
-                        {formatSeoulDateTime(item.scheduledStartAt)}
-                        {item.scheduledEndAt
-                          ? ` ~ ${
-                              kstParts(item.scheduledStartAt).date ===
-                              kstParts(item.scheduledEndAt).date
-                                ? kstParts(item.scheduledEndAt).time
-                                : formatSeoulDateTime(item.scheduledEndAt)
-                            }`
-                          : ""}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-2">방문·이동</dt>
-                      <dd className="font-semibold text-ink">
-                        방문 {candidate.visitDurationMinutes}분 · 이동{" "}
-                        {candidate.travelDurationMinutes}분
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-2">방문 결과</dt>
-                      <dd className="font-semibold text-ink">
-                        {labelOf(ITEM_RESULT_LABEL, item.result)}
-                      </dd>
-                    </div>
-                  </dl>
-                </>
-              ) : null}
               {item.result === "SCHEDULED" && hasNotStarted(item.scheduledStartAt) ? (
                 <p className="text-caption text-ink-2">{NOT_STARTED_NOTICE}</p>
               ) : null}
               <span className="flex flex-wrap items-center gap-2">
-                {onRequestChange && item.result === "SCHEDULED" ? (
-                  <Button
-                    size="sm"
-                    variant="outlined"
-                    disabled={isReadOnly}
-                    onClick={() => {
-                      onRequestChange(item.itemId);
-                      const row = document.getElementById(`change-visit-${item.itemId}`);
-                      row?.focus({ preventScroll: true });
-                      row?.scrollIntoView({ block: "nearest" });
-                    }}
-                  >
-                    일정 변경
-                  </Button>
-                ) : null}
                 <Button
                   size="sm"
                   variant="outlined"
@@ -421,8 +529,7 @@ export function ResultSection({
                 {role !== "DEPUTY" &&
                 candidate &&
                 !candidate.crossOffice &&
-                (item.result === "COMPLETED" ||
-                  (confirmedLayout && item.result === "SCHEDULED")) ? (
+                item.result === "COMPLETED" ? (
                   <Link
                     href={`/properties/${candidate.propertyId}/access-approvals`}
                     className="text-caption font-semibold text-primary hover:underline"
