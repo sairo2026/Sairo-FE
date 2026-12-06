@@ -67,6 +67,25 @@ describe("유료로 이어가기 카드", () => {
     expect(screen.queryByText("유료로 이어가기")).toBeNull();
   });
 
+  it("일반 사무소가 자격 확인 중이면 확인 중이라고만 알리고 어떤 단추도 보이지 않는다", async () => {
+    status({ state: "NOT_AVAILABLE", unavailableReason: "ELIGIBILITY_UNDER_REVIEW" });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    expect(await screen.findByText(/사무소 자격을 확인하고 있습니다/)).not.toBeNull();
+    expect(screen.getByText(/확인 중에는 청구와 결제가 시작되지 않습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("자격 확인 중 신호가 와도 이미 유료인 사무소에는 보이지 않는다", async () => {
+    status({ state: "NOT_AVAILABLE", unavailableReason: "ELIGIBILITY_UNDER_REVIEW" });
+    const active = buildSubscription({ status: "ACTIVE" });
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={active} />, {
+      role: "OWNER",
+    });
+    await settled(queryClient);
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+  });
+
   it("대표가 아니어서 조회가 거절되어도 화면을 막지 않는다", async () => {
     server.use(http.get(PATH, () => HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })));
     const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {

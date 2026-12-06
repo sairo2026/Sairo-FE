@@ -89,6 +89,15 @@ export function visiblePaidConversion(
   subscription: SubscriptionCurrent,
 ): FlatRatePaidConversion | null {
   if (!conversion?.enabled) return null;
+  if (
+    conversion.state === "NOT_AVAILABLE" &&
+    conversion.unavailableReason === "ELIGIBILITY_UNDER_REVIEW"
+  ) {
+    // 일반 사무소가 자격 확인 중이면 숨기지 않고 확인 중이라고만 알린다. 결제 전 상태에서만 의미가 있다.
+    if (isPaidReconsent(subscription)) return null;
+    if (subscription.status !== "TRIAL" && subscription.status !== "PRE_PAYMENT") return null;
+    return isPaymentInFlight(subscription) ? null : conversion;
+  }
   if (conversion.state === "NOT_AVAILABLE" || conversion.state === "PAID") return null;
   if (isPaidReconsent(subscription)) {
     return conversion.state === "READY_FOR_CONSENT" || conversion.state === "CARD_REQUIRED"
@@ -136,6 +145,17 @@ export function FlatRatePaidConversionCard({
   const data = visiblePaidConversion(query.data, subscription);
   if (!data) return null;
   const reconsent = isPaidReconsent(subscription);
+
+  if (data.state === "NOT_AVAILABLE") {
+    return (
+      <Card title="유료로 이어가기" tone="panel">
+        <p role="status" className="text-caption text-ink-2">
+          사무소 자격을 확인하고 있습니다. 확인이 끝나면 이 화면에서 안내합니다. 확인 중에는 청구와
+          결제가 시작되지 않습니다.
+        </p>
+      </Card>
+    );
+  }
 
   if (data.state === "FREE_PERIOD") {
     return (

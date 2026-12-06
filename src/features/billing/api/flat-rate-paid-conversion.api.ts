@@ -34,6 +34,9 @@ const ConversionSchema = z.object({
   consentedAt: z.string().nullish(),
   firstPaymentAvailable: z.boolean(),
   firstPaymentRequiresExplicitAction: z.boolean(),
+  // 계약 종류와, 지금 이어갈 수 없는 이유. 서버가 주지 않으면 기존처럼 동작한다.
+  contractKind: z.enum(["LAUNCH_TRIAL_CONTINUATION", "GENERAL_FIRST_PAID"]).nullish(),
+  unavailableReason: z.string().nullish(),
 });
 
 export type FlatRatePaidConversion = z.infer<typeof ConversionSchema>;

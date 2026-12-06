@@ -41,7 +41,7 @@ function statusNote(contract: FlatRateContract): string | null {
     return "계약 내용 확정을 기록했습니다. 청구서 발행과 결제는 시작되지 않았고, 결제는 별도 승인과 안내 뒤에만 진행됩니다.";
   }
   if (contract.status === "AWAITING_PAID_ELIGIBILITY_APPROVAL") {
-    return "첫 유료 이용 후보로 확정을 기록했습니다. 별도 심사 전에는 유료 고객으로 처리되지 않으며 청구와 결제는 시작되지 않았습니다.";
+    return "첫 유료 이용 후보로 확정을 기록했습니다. 이 확정만으로 유료 이용이 시작되지 않고, 청구와 결제도 시작되지 않았습니다. 유료 이용은 별도 절차를 마친 뒤에만 시작됩니다.";
   }
   return null;
 }
@@ -125,6 +125,16 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   if (!data) return null;
   const { contract, offer } = data;
   if (!contract && !(data.enabled && offer)) {
+    if (data.enabled && data.newQuoteRequired) {
+      return (
+        <Card title="유료 정액 계약 확정" tone="panel">
+          <FormAlert variant="notice">
+            가격이나 약관이 바뀌어 이전에 받은 견적으로는 확정할 수 없습니다. 요금 안내에서 새
+            견적을 받고 내용을 다시 확인해 주세요. 새 견적을 받아도 청구와 결제는 시작되지 않습니다.
+          </FormAlert>
+        </Card>
+      );
+    }
     if (!stale) return null;
     return (
       <Card title="유료 정액 계약 확정" tone="panel">
@@ -191,8 +201,27 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
             { label: "구분", value: KIND_LABEL[offer.kind] },
             { label: "요금제 이름", value: offer.planName },
             ...terms(offer),
+            ...(typeof offer.trialQuoteMonthlyAmountWon === "number"
+              ? [
+                  {
+                    label: "이전에 안내한 월 이용료",
+                    value: formatKrw(offer.trialQuoteMonthlyAmountWon),
+                  },
+                ]
+              : []),
           ]}
         />
+        {offer.currentPriceRequote ? (
+          <p role="note" className="text-caption text-ink-2">
+            가격이나 약관이 바뀌어 현재 가격표로 다시 낸 견적입니다. 아래 금액과 문구를 새로 확인해
+            주세요.
+          </p>
+        ) : null}
+        {offer.freePeriodEnded ? (
+          <p role="note" className="text-caption text-ink-2">
+            무료 이용 기간은 이미 끝났습니다. 확정해도 청구와 결제는 시작되지 않습니다.
+          </p>
+        ) : null}
         {termsUrl ? (
           <TextLink href={termsUrl} className="inline-flex min-h-8 items-center self-start">
             약관 {offer.termsVersion} 보기
