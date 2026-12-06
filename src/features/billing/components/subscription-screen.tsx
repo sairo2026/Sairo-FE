@@ -29,9 +29,11 @@ import {
 } from "../api/billing.api";
 import {
   billingKeys,
+  isFreeUseActive,
   isPaymentInFlight,
   useConsentPreview,
   useCurrentPromotion,
+  useLaunchPromotion,
   useSubscription,
 } from "../hooks/billing-queries";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
@@ -110,10 +112,14 @@ function StatusBody({
   subscription,
   chargeAmount,
   promotion,
+  freeUseActive,
+  freeChecking,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  freeUseActive: boolean;
+  freeChecking: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -190,12 +196,25 @@ function StatusBody({
             실제 청구 시작은 다릅니다.
           </p>
         ) : null}
-        <ReadinessList subscription={subscription} />
-        {isReady ? null : (
+        {freeUseActive ? (
           <MutedNote>
-            카드 등록과 구독 구매 동의를 마치지 않으면 무료 종료 뒤 구독을 종료하지 않고 결제 전
-            상태로 두며, 30일 뒤 종료됩니다.
+            무료 이용 중에는 카드가 청구되지 않으며 카드 등록이나 구독 구매 동의가 필요하지
+            않습니다.
           </MutedNote>
+        ) : freeChecking ? (
+          <p role="status" className="text-caption text-ink-2">
+            무료 이용 여부를 확인하는 중입니다.
+          </p>
+        ) : (
+          <>
+            <ReadinessList subscription={subscription} />
+            {isReady ? null : (
+              <MutedNote>
+                카드 등록과 구독 구매 동의를 마치지 않으면 무료 종료 뒤 구독을 종료하지 않고 결제 전
+                상태로 두며, 30일 뒤 종료됩니다.
+              </MutedNote>
+            )}
+          </>
         )}
       </div>
     );
@@ -553,6 +572,15 @@ function SubscriptionView({
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
   const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
+  // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
+  const launch = useLaunchPromotion();
+  // 발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않아 안내가 떴다가 사라지지 않게 한다. 조회가 실패하면 기존 안내를 보인다.
+  const freeChecking = launch.isPending;
+  const freeUseActive = isFreeUseActive(
+    promotion,
+    launch.data?.application?.issuedTrial,
+    new Date().getTime(),
+  );
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -564,7 +592,13 @@ function SubscriptionView({
             {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
           </span>
         </div>
-        <StatusBody subscription={subscription} chargeAmount={chargeAmount} promotion={promotion} />
+        <StatusBody
+          subscription={subscription}
+          chargeAmount={chargeAmount}
+          promotion={promotion}
+          freeUseActive={freeUseActive}
+          freeChecking={freeChecking}
+        />
         <div className="mt-5">
           <SubscriptionActions
             subscription={subscription}
@@ -580,16 +614,26 @@ function SubscriptionView({
           <p className="text-body text-ink">
             {cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)}
           </p>
+        ) : freeUseActive ? (
+          <p className="text-body text-ink-2">
+            무료 이용 중에는 카드를 등록하지 않아도 되고 카드가 청구되지 않습니다.
+          </p>
+        ) : freeChecking ? (
+          <p role="status" className="text-body text-ink-2">
+            무료 이용 여부를 확인하는 중입니다.
+          </p>
         ) : (
           <p className="text-body text-ink-2">
             등록된 카드가 없습니다. 카드를 등록해도 지금 결제되지 않습니다.
           </p>
         )}
-        <div className="mt-3">
-          <SecondaryLink href="/billing/card" size="sm">
-            {subscription.paymentMethod ? "카드 관리" : "카드 등록"}
-          </SecondaryLink>
-        </div>
+        {!subscription.paymentMethod && (freeUseActive || freeChecking) ? null : (
+          <div className="mt-3">
+            <SecondaryLink href="/billing/card" size="sm">
+              {subscription.paymentMethod ? "카드 관리" : "카드 등록"}
+            </SecondaryLink>
+          </div>
+        )}
       </Card>
       <Card title="요금과 내역">
         <ul className="flex flex-col">
