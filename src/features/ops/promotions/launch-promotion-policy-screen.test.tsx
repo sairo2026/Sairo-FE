@@ -504,6 +504,24 @@ describe("출시 프로모션 정책 화면", () => {
     expect(screen.queryByText(/적용 중인 일반 출시 혜택 정책이 없습니다/)).toBeNull();
   });
 
+  it("서버가 정책 기능을 아직 열지 않았으면(404) 준비 전임을 알리고 제안 폼을 열지 않는다", async () => {
+    server.use(
+      http.get(ROOT, () => HttpResponse.json({ code: "RESOURCE_NOT_FOUND" }, { status: 404 })),
+    );
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    expect(await screen.findByText(/정책 기능이 아직 열려 있지 않습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "정책 변경 제안" })).toBeNull();
+    expect(screen.queryByText(/적용 중인 일반 출시 혜택 정책이 없습니다/)).toBeNull();
+    expect(screen.queryByText(/정책을 불러오지 못했습니다/)).toBeNull();
+  });
+
+  it("조회가 실패하면 제안 폼도 열지 않는다", async () => {
+    server.use(http.get(ROOT, () => HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })));
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS"]);
+    expect(await screen.findByText(/정책을 불러오지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "정책 변경 제안" })).toBeNull();
+  });
+
   it("적용 중인 정책이 중지나 종료 조치로 끝난 상태면 상태를 풀어 쓴다", async () => {
     listWith([{ ...approved, id: 5, action: "PAUSE", status: "APPROVED" }, approved], {
       ...approved,

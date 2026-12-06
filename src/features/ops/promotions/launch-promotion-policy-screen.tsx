@@ -353,6 +353,9 @@ function PolicyBody() {
     }
   }
 
+  // 서버가 이 기능을 아직 열지 않았으면(404) 오류가 아니라 준비 전임을 알리고 제안 폼도 열지 않는다.
+  const notOpen = query.isError && query.error instanceof ApiError && query.error.status === 404;
+
   return (
     <>
       {notice ? (
@@ -371,11 +374,13 @@ function PolicyBody() {
         description={
           query.isPending
             ? "정책을 불러오는 중입니다."
-            : query.isError
-              ? "정책을 불러오지 못했습니다. 아래 기록에서 다시 시도해 주세요."
-              : current
-                ? undefined
-                : "승인되어 적용 중인 일반 출시 혜택 정책이 없습니다."
+            : notOpen
+              ? "출시 프로모션 정책 기능이 아직 열려 있지 않습니다. 서버에 반영된 뒤에 사용할 수 있습니다."
+              : query.isError
+                ? "정책을 불러오지 못했습니다. 아래 기록에서 다시 시도해 주세요."
+                : current
+                  ? undefined
+                  : "승인되어 적용 중인 일반 출시 혜택 정책이 없습니다."
         }
         tone="panel"
       >
@@ -387,7 +392,7 @@ function PolicyBody() {
         ) : null}
       </Card>
 
-      {canPropose ? <PolicyForm current={current} /> : null}
+      {canPropose && query.isSuccess ? <PolicyForm current={current} /> : null}
 
       <DataTable<PolicyView>
         caption="정책 변경 기록"
@@ -400,9 +405,11 @@ function PolicyBody() {
         getRowId={(row) => String(row.id)}
         isLoading={query.isPending}
         errorMessage={
-          query.isError
-            ? describeOpsError(query.error, "정책 기록을 불러오지 못했습니다.")
-            : undefined
+          notOpen
+            ? "정책 기능이 아직 열려 있지 않아 기록이 없습니다."
+            : query.isError
+              ? describeOpsError(query.error, "정책 기록을 불러오지 못했습니다.")
+              : undefined
         }
         onRetry={() => void query.refetch()}
         emptyMessage="정책 변경 기록이 없습니다."
