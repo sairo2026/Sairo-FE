@@ -100,6 +100,24 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).not.toContain("공개되는 대로 안내합니다");
   });
 
+  it("정원이 모두 찼으면 혜택을 약속하는 설명을 숨기고 정원이 찼다고만 알린다", async () => {
+    server.use(
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "ACTIVE",
+          title: "정식 출시 기념 무료 이용",
+          description: "가입한 사무소에 무료 이용 기간을 드립니다.",
+          remainingCapacity: 0,
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await within(promotion).findByText("혜택 정원이 모두 찼습니다.");
+    expect(promotion.textContent).toContain("정식 출시 기념 무료 이용");
+    expect(promotion.textContent).not.toMatch(/무료 이용 기간을 드립니다|남은 혜택 정원은/);
+  });
+
   it("일시 중지·종료된 정책은 정원과 문구를 보여 주지 않는다", async () => {
     server.use(
       http.get("/api/public/launch-promotion-policy", () =>
@@ -184,7 +202,7 @@ describe("공개 요금 페이지", () => {
     expect(screen.getByRole("link", { name: "가입 안내" }).getAttribute("href")).toBe("/signup");
     expect(
       screen.getByText(
-        "무료로 시작할 때 카드 등록은 필요하지 않습니다. 대표가 유료 이용에 동의하기 전에는 결제되지 않습니다.",
+        "무료로 시작할 때 카드 등록은 필요하지 않습니다. 유료 이용에 동의하기 전에는 결제되지 않으며, 동의한 뒤의 결제 시점은 구독 화면에서 안내합니다.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText(/카드를 등록해도 무료 기간/)).toBeNull();

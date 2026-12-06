@@ -27,6 +27,8 @@ export function LaunchPromotionPreview({
   const title = shown?.title?.trim() || null;
   const description = shown?.description?.trim() || null;
   const remaining = typeof shown?.remainingCapacity === "number" ? shown.remainingCapacity : null;
+  // 정원이 모두 찼으면 서버는 새 가입에 혜택을 주지 않으므로 혜택을 약속하는 문구를 보이지 않는다.
+  const full = remaining === 0;
 
   return (
     <section
@@ -37,15 +39,15 @@ export function LaunchPromotionPreview({
         {title ??
           (policy ? `사이로 정식 출시 기념 혜택${admissionOpen ? "" : " 예정"}` : "출시 혜택 안내")}
       </p>
-      {description ? (
+      {description && !full ? (
         <p className="mt-1 whitespace-pre-line break-keep text-caption text-ink-2">{description}</p>
       ) : null}
       {remaining !== null ? (
         <p className="mt-2 break-keep text-caption font-semibold text-ink">
-          {`현재 남은 혜택 정원은 ${remaining}곳입니다.`}
+          {full ? "혜택 정원이 모두 찼습니다." : `현재 남은 혜택 정원은 ${remaining}곳입니다.`}
         </p>
       ) : null}
-      {policy ? (
+      {policy && !full ? (
         <>
           <p className="mt-1 break-keep text-caption text-ink-2">
             {`${dateFormatter.format(new Date(policy.joinedFrom))}부터 ${dateFormatter.format(new Date(policy.joinedThrough))}까지 가입한 신규 사무소에 가입일로부터 ${policy.freeCalendarMonths}개월 무료 혜택을 ${admissionOpen ? "제공합니다." : "제공할 예정입니다."}`}
