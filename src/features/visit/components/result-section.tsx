@@ -366,7 +366,8 @@ function ConfirmedVisitCard({
           ) : null}
           {notStarted ? (
             <p className="text-caption text-ink-2">
-              결과는 {kstParts(item.scheduledStartAt).time}부터 기록할 수 있습니다.
+              방문 완료·미방문 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도
+              기록할 수 있습니다.
             </p>
           ) : null}
         </div>
@@ -403,6 +404,11 @@ function ConfirmedVisitCard({
   );
 }
 
+/** 방문 결과 영역을 보일지. 부모가 빈 카드를 만들지 않도록 같은 조건을 쓴다. */
+export function hasResultSection(detail: Detail, exclusion?: VisitExclusion) {
+  return (detail.scheduleItems ?? []).some((item) => item.scheduledStartAt !== null) || !!exclusion;
+}
+
 export function ResultSection({
   detail,
   exclusion,
@@ -422,7 +428,7 @@ export function ResultSection({
     confirmedLayout && detail.confirmedScheduleVersion !== null,
   );
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
-  if (items.length === 0 && !exclusion) return null;
+  if (!hasResultSection(detail, exclusion)) return null;
   const cancelled = detail.status === "CANCELLED";
   const nameOf = (id: number) =>
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === id);

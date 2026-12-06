@@ -48,12 +48,12 @@ import { formatVisitRange, minutesBetween } from "../model/time";
 import { CoordinationStatusBadge } from "./coordination-status-badge";
 import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
-import { ConfirmationSection } from "./confirmation-section";
+import { ConfirmationSection, hasConfirmationSection } from "./confirmation-section";
 import { CoordinationNextSteps, CoordinationSummaryCard } from "./confirmed-coordination-overview";
 import { LifecycleSection } from "./lifecycle-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
-import { ResultSection, type VisitExclusion } from "./result-section";
+import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
 import { ChangeSection, RequestsSection } from "./request-section";
 import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
 import type { CandidateChoice } from "./pickers";
@@ -674,40 +674,46 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
     },
   });
 
+  // 디자인의 옆 칸에는 없는 기능이라 기본으로 접어 한 줄만 보인다.
   return (
-    <section
-      className="flex min-w-0 flex-col gap-3 rounded-card-flat border border-line bg-white p-6"
-      aria-labelledby="manager-title"
-    >
-      <h2 id="manager-title" className="text-body font-bold text-ink">
-        담당자 변경
-      </h2>
-      <p className="text-caption text-ink-2">
-        담당 변경은 대표와 소속공인중개사만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면 변경되지
-        않습니다.
-      </p>
-      <SelectField
-        label="담당자"
-        value={selected}
-        options={(members.data ?? []).map((item) => ({
-          value: String(item.membershipId),
-          label: item.displayName,
-        }))}
-        onValueChange={setSelected}
-      />
-      {error ? <FormAlert>{error}</FormAlert> : null}
-      {notice ? <FormNotice>{notice}</FormNotice> : null}
-      <div>
-        <Button
-          size="sm"
-          isLoading={mutation.isPending}
-          disabled={isReadOnly || selected === String(detail.managerMembershipId)}
-          onClick={() => mutation.mutate()}
-        >
+    <details className="group min-w-0 rounded-card-flat border border-line bg-white">
+      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 clickable-link [&::-webkit-details-marker]:hidden">
+        <h2 id="manager-title" className="text-body font-bold text-ink">
           담당자 변경
-        </Button>
-      </div>
-    </section>
+        </h2>
+        <span className="text-caption font-semibold text-primary" aria-hidden="true">
+          <span className="group-open:hidden">펼치기 ▾</span>
+          <span className="hidden group-open:inline">접기 ▴</span>
+        </span>
+      </summary>
+      <section className="flex flex-col gap-3 px-6 pb-6" aria-labelledby="manager-title">
+        <p className="text-caption text-ink-2">
+          담당 변경은 대표와 소속공인중개사만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
+          변경되지 않습니다.
+        </p>
+        <SelectField
+          label="담당자"
+          value={selected}
+          options={(members.data ?? []).map((item) => ({
+            value: String(item.membershipId),
+            label: item.displayName,
+          }))}
+          onValueChange={setSelected}
+        />
+        {error ? <FormAlert>{error}</FormAlert> : null}
+        {notice ? <FormNotice>{notice}</FormNotice> : null}
+        <div>
+          <Button
+            size="sm"
+            isLoading={mutation.isPending}
+            disabled={isReadOnly || selected === String(detail.managerMembershipId)}
+            onClick={() => mutation.mutate()}
+          >
+            담당자 변경
+          </Button>
+        </div>
+      </section>
+    </details>
   );
 }
 
@@ -792,7 +798,7 @@ function summarizeCustomerTimes(detail: Detail, now: number) {
   return `${formatVisitRange(first.startsAt, first.endsAt)}${rest} · ${linkLabel}`;
 }
 
-/** 본문 카드 틀. 디자인 개선안의 카드 규격(테두리, 둥근 16, 안쪽 여백 24)이다. 안의 영역이 비면 숨긴다. */
+/** 본문 카드 틀. 디자인 개선안의 카드 규격(테두리, 둥근 16, 안쪽 여백 24)이다. */
 const SECTION_CARD =
   "flex min-w-0 flex-col gap-5 rounded-card-flat border border-line bg-white p-6";
 
@@ -872,28 +878,34 @@ function DetailBody({ detail }: { detail: Detail }) {
       </PastStage>
     </>
   );
+  // 영역이 그려지지 않을 때 빈 카드가 남지 않도록 카드도 같은 조건으로만 만든다.
   const resultPanels = (
-    <div className={cn(SECTION_CARD, "empty:hidden")}>
-      <ResultSection
-        detail={detail}
-        exclusion={exclusion}
-        onExclusionClose={() => setExclusion(undefined)}
-        onRequestChange={isConfirmedView ? setChangeTarget : undefined}
-      />
+    <>
+      {hasResultSection(detail, exclusion) ? (
+        <div className={SECTION_CARD}>
+          <ResultSection
+            detail={detail}
+            exclusion={exclusion}
+            onExclusionClose={() => setExclusion(undefined)}
+            onRequestChange={isConfirmedView ? setChangeTarget : undefined}
+          />
+        </div>
+      ) : null}
       <ChangeSection
         detail={detail}
         onExcludeVisit={reviewExclusion}
         requestedItemId={changeTarget}
         onCloseRequestedItem={() => setChangeTarget(undefined)}
         compact={isConfirmedView}
+        className={SECTION_CARD}
       />
-    </div>
+    </>
   );
-  const confirmationPanel = (
-    <div className={cn(SECTION_CARD, "empty:hidden")}>
+  const confirmationPanel = hasConfirmationSection(detail) ? (
+    <div className={SECTION_CARD}>
       <ConfirmationSection detail={detail} />
     </div>
-  );
+  ) : null;
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
@@ -985,7 +997,7 @@ function DetailBody({ detail }: { detail: Detail }) {
                   onSuggested={setSuggestedStarts}
                 />
               </div>
-              <div className={cn(SECTION_CARD, "empty:hidden")}>{requestPanel}</div>
+              <div className={SECTION_CARD}>{requestPanel}</div>
               {resultPanels}
               {confirmationPanel}
             </>
@@ -993,7 +1005,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         </div>
         {showAside ? (
           <aside className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
-            <CoordinationSummaryCard detail={detail} />
+            {isConfirmedView ? <CoordinationSummaryCard detail={detail} /> : null}
             <LifecycleSection detail={detail} />
             <ManagerPanel detail={detail} isReadOnly={isReadOnly} />
           </aside>

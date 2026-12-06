@@ -626,6 +626,7 @@ export function ChangeSection({
   requestedItemId,
   onCloseRequestedItem,
   compact = false,
+  className = "flex flex-col gap-3",
 }: {
   detail: Detail;
   onExcludeVisit?: (itemId: number) => void;
@@ -633,6 +634,8 @@ export function ChangeSection({
   onCloseRequestedItem?: () => void;
   /** 확정 화면에서는 변경 신청을 연 방문이나 영향받는 방문만 보인다. 나머지는 매물 카드의 변경 신청으로 연다. */
   compact?: boolean;
+  /** 영역 틀. 상세 화면은 카드 규격을 넘긴다. */
+  className?: string;
 }) {
   const [openItemIds, setOpenItemIds] = useState<ReadonlySet<number>>(() => new Set());
   const [keptItemIds, setKeptItemIds] = useState<ReadonlySet<number>>(() => new Set());
@@ -662,7 +665,8 @@ export function ChangeSection({
     item.state === "RESCHEDULE_REQUIRED" ||
     item.travelFeasibleToNext === false ||
     detail.alternatives.some((entry) => entry.scheduleItemId === item.itemId);
-  const hasVisible = items.some(isVisible);
+  // 보일 방문이 없으면 빈 카드가 남지 않도록 아무것도 그리지 않는다. 열어 둔·고정한 방문 기록은 이 컴포넌트 상태에 남는다.
+  if (!items.some(isVisible)) return null;
 
   function open(itemId: number, focus = false) {
     setOpenItemIds((current) => new Set(current).add(itemId));
@@ -678,11 +682,7 @@ export function ChangeSection({
     });
   }
   return (
-    <section
-      hidden={!hasVisible}
-      className={hasVisible ? "flex flex-col gap-3" : undefined}
-      aria-labelledby="change-title"
-    >
+    <section className={className} aria-labelledby="change-title">
       <h2 id="change-title" className="text-h3 font-semibold text-ink">
         확정 방문 변경과 재승인
       </h2>

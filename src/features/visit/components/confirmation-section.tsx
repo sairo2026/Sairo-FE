@@ -203,10 +203,14 @@ const CONFIRMATION_STATUSES = new Set<Detail["status"]>([
   "VISIT_INCOMPLETE",
 ]);
 
+/** 확정 안내 영역을 보일지. 부모가 빈 카드를 만들지 않도록 같은 조건을 쓴다. */
+export function hasConfirmationSection(detail: Detail) {
+  return detail.confirmedScheduleVersion !== null && CONFIRMATION_STATUSES.has(detail.status);
+}
+
 export function ConfirmationSection({ detail }: { detail: Detail }) {
   const { isReadOnly, role } = useOfficeAccess();
-  const enabled =
-    detail.confirmedScheduleVersion !== null && CONFIRMATION_STATUSES.has(detail.status);
+  const enabled = hasConfirmationSection(detail);
   const messages = useConfirmationMessages(detail.coordinationId, enabled);
   const deliveries = useConfirmationDeliveries(detail.coordinationId, enabled);
   if (!enabled) return null;
