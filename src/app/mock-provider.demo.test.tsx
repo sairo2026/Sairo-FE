@@ -46,7 +46,13 @@ describe("시연 표시와 시연 데이터 적용", () => {
     await renderProvider();
 
     const badge = await screen.findByLabelText(BADGE_LABEL);
-    expect(badge.textContent).toBe("시연 데이터");
+    expect(badge.textContent).toContain("시연 데이터");
+    expect(screen.getByRole("group", { name: "시연 역할 전환" })).not.toBeNull();
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "대표",
+      "공인중개사",
+      "중개보조원",
+    ]);
     expect(badge.getAttribute("data-demo-badge")).toBe("sairo-demo-seed-marker");
     expect(badge.className).toContain("pointer-events-none");
     expect(badge.className).toContain("fixed");
