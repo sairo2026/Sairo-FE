@@ -589,7 +589,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
             : "grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]"
         }
       >
-        <section className="min-w-0 rounded-card-flat border border-line bg-white px-6 pb-6">
+        <section className="min-w-0 rounded-card-flat border border-line bg-white px-4 pb-4 sm:px-6 sm:pb-6">
           <Tabs
             label="매물 상세"
             variant="card"
