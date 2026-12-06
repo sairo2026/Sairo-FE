@@ -1,0 +1,7 @@
+{
+  "build": {
+    "env": {
+      "API_PROXY_TARGET": "https://agreed-stock-announce-sudden.trycloudflare.com"
+    }
+  }
+}
