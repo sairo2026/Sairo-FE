@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { buildSubscription } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { FlatRatePaidConversionCard } from "./flat-rate-paid-conversion-card";
@@ -32,6 +33,8 @@ const base = {
   firstPaymentRequiresExplicitAction: true,
 };
 
+const sub = buildSubscription({ status: "PRE_PAYMENT" });
+
 let stop: () => void;
 beforeAll(() => {
   stop = startMockServer();
@@ -57,7 +60,9 @@ describe("유료로 이어가기 카드", () => {
     ["이미 유료 이용 중일 때", { state: "PAID" }],
   ])("%s 아무것도 보이지 않는다", async (_name, body) => {
     status(body);
-    const { queryClient } = renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {
+      role: "OWNER",
+    });
     await settled(queryClient);
     expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toBeDefined();
     expect(screen.queryByText("유료로 이어가기")).toBeNull();
@@ -65,14 +70,16 @@ describe("유료로 이어가기 카드", () => {
 
   it("대표가 아니어서 조회가 거절되어도 화면을 막지 않는다", async () => {
     server.use(http.get(PATH, () => HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })));
-    const { queryClient } = renderOffice(<FlatRatePaidConversionCard />, { role: "AGENT" });
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {
+      role: "AGENT",
+    });
     await settled(queryClient);
     expect(screen.queryByText("유료로 이어가기")).toBeNull();
   });
 
   it("무료 이용 중에는 선택할 수 없고 자동 결제가 없다는 안내만 보인다", async () => {
     status({ state: "FREE_PERIOD" });
-    renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
     expect(await screen.findByText("유료로 이어가기")).not.toBeNull();
     expect(screen.getByText(/자동으로 결제되지 않습니다/)).not.toBeNull();
     expect(
@@ -83,13 +90,13 @@ describe("유료로 이어가기 카드", () => {
 
   it("선택 가능일을 모르면 날짜를 만들어 내지 않는다", async () => {
     status({ state: "FREE_PERIOD", chargeNotBefore: null });
-    renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
     expect(await screen.findByText(/무료 이용이 끝난 뒤에 선택할 수 있습니다/)).not.toBeNull();
   });
 
   it("카드가 필요하면 카드 등록으로 안내하되 결제되지 않는다고 알린다", async () => {
     status({ state: "CARD_REQUIRED", cardReady: false });
-    renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
     const link = await screen.findByRole("link", { name: "카드 등록" });
     expect(link.getAttribute("href")).toBe("/billing/card");
     expect(screen.getByText(/카드를 등록해도 결제되지/)).not.toBeNull();
@@ -126,7 +133,7 @@ describe("유료로 이어가기 카드", () => {
       }),
     );
     const user = userEvent.setup();
-    renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
     expect(await screen.findByText(STATEMENT)).not.toBeNull();
     const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -143,7 +150,7 @@ describe("유료로 이어가기 카드", () => {
       confirmed: true,
     });
     expect(
-      await screen.findByText(/동의를 기록했습니다\. 결제는 아직 시작되지 않았습니다/),
+      await screen.findByText(/동의를 기록했습니다\. 동의만으로는 결제되지 않습니다/),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "유료 이어가기 동의 기록" })).toBeNull();
     // 결제는 이 카드에서 시작하지 않는다. 첫 결제 요청을 보내는 버튼이 없어야 한다.
@@ -171,7 +178,7 @@ describe("유료로 이어가기 카드", () => {
         http.post(PATH, () => HttpResponse.json({ code }, { status: 409 })),
       );
       const user = userEvent.setup();
-      renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+      renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
       await user.click(await screen.findByRole("checkbox"));
       await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
       await waitFor(() => expect(reads).toBeGreaterThan(1));
@@ -185,9 +192,100 @@ describe("유료로 이어가기 카드", () => {
     },
   );
 
+  it.each([
+    ["이미 유료로 이용 중이면", buildSubscription({ status: "ACTIVE" })],
+    ["구독이 끝났으면", buildSubscription({ status: "ENDED" })],
+    [
+      "결제 결과를 확인하는 중이면",
+      buildSubscription({
+        status: "PRE_PAYMENT",
+        latestInvoice: {
+          invoiceId: 1,
+          status: "VERIFYING",
+          amount: 59000,
+          lastFailureCategory: null,
+        } as never,
+      }),
+    ],
+  ])(
+    "이어가기 조회가 낡았어도 %s 아직 결제되지 않았다는 안내를 보이지 않는다",
+    async (_name, subscription) => {
+      status({ state: "CONSENTED", firstPaymentAvailable: true });
+      const { queryClient } = renderOffice(
+        <FlatRatePaidConversionCard subscription={subscription} />,
+        {
+          role: "OWNER",
+        },
+      );
+      await settled(queryClient);
+      expect(queryClient.getQueryData(["billing", "flat-rate-paid-conversion"])).toMatchObject({
+        state: "CONSENTED",
+      });
+      expect(screen.queryByText("유료로 이어가기")).toBeNull();
+      expect(screen.queryByText(/동의를 기록했습니다/)).toBeNull();
+    },
+  );
+
+  it("동의 완료 카드는 동의만으로는 결제되지 않는다고 알리고 결제 버튼을 두지 않는다", async () => {
+    status({
+      state: "CONSENTED",
+      firstPaymentAvailable: true,
+      consentedAt: "2027-03-15T09:00:00+09:00",
+    });
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    expect(await screen.findByText(/동의만으로는 결제되지 않습니다/)).not.toBeNull();
+    expect(screen.getByText("동의한 문구")).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("유료 이용 중 대표가 바뀌어 동의가 필요하면 다시 동의를 받고 첫 결제 안내는 하지 않는다", async () => {
+    let sent = 0;
+    server.use(
+      http.get(PATH, () => HttpResponse.json(base)),
+      http.post(PATH, () => {
+        sent += 1;
+        return HttpResponse.json({ ...base, state: "PAID" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(
+      <FlatRatePaidConversionCard subscription={buildSubscription({ status: "ACTIVE" })} />,
+      { role: "OWNER" },
+    );
+    expect(await screen.findByText(/대표가 바뀌어 이전 동의가 철회되었습니다/)).not.toBeNull();
+    expect(screen.queryByText(/첫 결제는 이어서/)).toBeNull();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
+    await waitFor(() => expect(sent).toBe(1));
+    // 동의가 유효한 유료 사무소는 PAID이므로 카드가 사라진다.
+    await waitFor(() => expect(screen.queryByText("유료로 이어가기")).toBeNull());
+  });
+
+  it("유료 이용 중이고 동의도 유효하면(PAID) 아무것도 보이지 않는다", async () => {
+    status({ state: "PAID" });
+    const { queryClient } = renderOffice(
+      <FlatRatePaidConversionCard subscription={buildSubscription({ status: "ACTIVE" })} />,
+      { role: "OWNER" },
+    );
+    await settled(queryClient);
+    expect(screen.queryByText("유료로 이어가기")).toBeNull();
+  });
+
+  it("유료 이용 중에는 동의 완료 단계 안내를 보이지 않는다", async () => {
+    status({ state: "CONSENTED", firstPaymentAvailable: true });
+    const { queryClient } = renderOffice(
+      <FlatRatePaidConversionCard subscription={buildSubscription({ status: "PAST_DUE_GRACE" })} />,
+      { role: "OWNER" },
+    );
+    await settled(queryClient);
+    expect(screen.queryByText(/동의를 기록했습니다/)).toBeNull();
+  });
+
   it("알 수 없는 단계가 오면 아무것도 약속하지 않고 보이지 않는다", async () => {
     status({ state: "SOMETHING_NEW" });
-    const { queryClient } = renderOffice(<FlatRatePaidConversionCard />, { role: "OWNER" });
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {
+      role: "OWNER",
+    });
     await settled(queryClient);
     expect(screen.queryByText("유료로 이어가기")).toBeNull();
   });

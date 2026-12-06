@@ -18,7 +18,8 @@ import {
   readFlatRatePaidConversion,
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
-import { billingKeys } from "../hooks/billing-queries";
+import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
+import type { SubscriptionCurrent } from "../api/wire";
 import { PLAN_LABEL } from "../model/labels";
 import { describeBillingError } from "../model/messages";
 
@@ -63,6 +64,42 @@ function terms(value: FlatRatePaidConversion) {
   ];
 }
 
+export function useFlatRatePaidConversion() {
+  return useQuery({
+    queryKey: flatRatePaidConversionKey,
+    queryFn: readFlatRatePaidConversion,
+    retry: false,
+  });
+}
+
+const PAID_STATUSES = ["ACTIVE", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"];
+
+/** 이미 유료인 사무소에서 대표가 바뀌어 이전 동의가 철회된 경우다. 같은 동의 화면을 다시 보이지만 첫 결제 단계는 없다. */
+function isPaidReconsent(subscription: SubscriptionCurrent): boolean {
+  return PAID_STATUSES.includes(subscription.status);
+}
+
+/**
+ * 이어가기 안내가 의미 있는 구독 상태에서만 서버 응답을 돌려준다. 결제 전 상태에서는 결제가 끝났거나 결제 결과를 확인하는 중이거나
+ * 구독이 끝난 뒤에 조회가 낡았더라도 "아직 결제되지 않았다"는 안내가 보이지 않게 구독 상태로 한 번 더 거른다.
+ * 이미 유료인 사무소는 서버가 동의가 필요하다고 알린 경우(대표 변경으로 이전 동의 철회)에만 다시 동의를 받는다.
+ */
+export function visiblePaidConversion(
+  conversion: FlatRatePaidConversion | undefined,
+  subscription: SubscriptionCurrent,
+): FlatRatePaidConversion | null {
+  if (!conversion?.enabled) return null;
+  if (conversion.state === "NOT_AVAILABLE" || conversion.state === "PAID") return null;
+  if (isPaidReconsent(subscription)) {
+    return conversion.state === "READY_FOR_CONSENT" || conversion.state === "CARD_REQUIRED"
+      ? conversion
+      : null;
+  }
+  if (subscription.status !== "TRIAL" && subscription.status !== "PRE_PAYMENT") return null;
+  if (isPaymentInFlight(subscription)) return null;
+  return conversion;
+}
+
 const NO_AUTO_CHARGE =
   "무료 이용이 끝나도 자동으로 결제되지 않습니다. 유료 이용은 대표가 직접 선택해야 시작되고, 무료 종료 뒤 30일 안에 선택하지 않으면 구독이 종료됩니다.";
 
@@ -70,13 +107,13 @@ const NO_AUTO_CHARGE =
  * 무료 이용 이후 유료로 이어가기. 대표만 읽을 수 있고, 서버가 열지 않았거나 해당하지 않으면 아무것도 보이지 않는다.
  * 동의는 청구가 아니다. 첫 결제는 동의한 뒤 구독 현황의 "지금 결제"를 대표가 직접 눌러야 시작되고, 결제가 성공하기 전에는 유료 이용이 열리지 않는다.
  */
-export function FlatRatePaidConversionCard() {
+export function FlatRatePaidConversionCard({
+  subscription,
+}: {
+  subscription: SubscriptionCurrent;
+}) {
   const client = useQueryClient();
-  const query = useQuery({
-    queryKey: flatRatePaidConversionKey,
-    queryFn: readFlatRatePaidConversion,
-    retry: false,
-  });
+  const query = useFlatRatePaidConversion();
   const keys = useIdempotencyKeyHolder();
   const [agreed, setAgreed] = useState(false);
   const consent = useMutation({
@@ -96,8 +133,9 @@ export function FlatRatePaidConversionCard() {
     },
   });
 
-  const data = query.data;
-  if (!data?.enabled || data.state === "NOT_AVAILABLE" || data.state === "PAID") return null;
+  const data = visiblePaidConversion(query.data, subscription);
+  if (!data) return null;
+  const reconsent = isPaidReconsent(subscription);
 
   if (data.state === "FREE_PERIOD") {
     return (
@@ -121,8 +159,9 @@ export function FlatRatePaidConversionCard() {
         <div className="flex flex-col gap-3">
           <DetailList layout="stacked" items={terms(data)} />
           <p role="status" className="text-caption text-ink-2">
-            유료로 이어가려면 사용할 수 있는 결제수단이 필요합니다. 카드를 등록해도 결제되지 않고,
-            아래 단계에서 직접 동의하고 결제를 승인해야 유료 이용이 시작됩니다.
+            {reconsent
+              ? "대표가 바뀌어 이전 동의가 철회되었습니다. 다시 동의하려면 사용할 수 있는 결제수단이 필요합니다. 카드를 등록해도 결제되지 않습니다."
+              : "유료로 이어가려면 사용할 수 있는 결제수단이 필요합니다. 카드를 등록해도 결제되지 않고, 아래 단계에서 직접 동의하고 결제를 승인해야 유료 이용이 시작됩니다."}
           </p>
           <div>
             <SecondaryLink href="/billing/card" size="sm">
@@ -155,8 +194,8 @@ export function FlatRatePaidConversionCard() {
           ) : null}
           <p role="status" className="text-caption text-ink-2">
             {data.firstPaymentAvailable
-              ? "동의를 기록했습니다. 결제는 아직 시작되지 않았습니다. 위 구독 현황의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다."
-              : "동의를 기록했습니다. 결제는 시작되지 않았습니다."}
+              ? "동의를 기록했습니다. 동의만으로는 결제되지 않습니다. 위 구독 현황의 지금 결제를 직접 눌러 승인해야 첫 결제가 진행되며, 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다."
+              : "동의를 기록했습니다. 동의만으로는 결제되지 않습니다."}
           </p>
         </div>
       </Card>
@@ -169,7 +208,11 @@ export function FlatRatePaidConversionCard() {
   return (
     <Card
       title="유료로 이어가기"
-      description="아래 내용을 확인하고 동의를 기록합니다. 동의는 청구가 아니며, 첫 결제는 이어서 직접 승인해야 시작됩니다."
+      description={
+        reconsent
+          ? "대표가 바뀌어 이전 동의가 철회되었습니다. 아래 내용을 확인하고 다시 동의해 주세요. 동의는 청구가 아닙니다."
+          : "아래 내용을 확인하고 동의를 기록합니다. 동의는 청구가 아니며, 첫 결제는 이어서 직접 승인해야 시작됩니다."
+      }
       tone="panel"
     >
       <div className="flex flex-col gap-4">
