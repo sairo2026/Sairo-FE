@@ -47,6 +47,7 @@ describe("시연 표시와 시연 데이터 적용", () => {
 
     const badge = await screen.findByLabelText(BADGE_LABEL);
     expect(badge.textContent).toBe("시연 데이터");
+    expect(badge.getAttribute("data-demo-badge")).toBe("sairo-demo-seed-marker");
     expect(badge.className).toContain("pointer-events-none");
     expect(badge.className).toContain("fixed");
     expect(applyDemoSeed).toHaveBeenCalledTimes(1);

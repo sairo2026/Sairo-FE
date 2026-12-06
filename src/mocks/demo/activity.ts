@@ -540,6 +540,8 @@ function buildTasks(
       assigneeName: staffName(detail.managingMembershipId),
       relatedPropertyId: property.id,
       relatedPropertyName: property.name,
+      createdAt: kstAt(nowMs, -5, 9),
+      updatedAt: kstAt(nowMs, -5, 9),
     };
     if (detail.balanceDueDate && detail.balanceDueDate >= today) {
       tasks.push(

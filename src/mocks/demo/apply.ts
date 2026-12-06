@@ -27,9 +27,6 @@ import type { DemoCatalog, DemoRole } from "./catalog";
 import { kstAt, kstDate, kstMonth, kstStamp } from "./clock";
 import { createDemoSettlement } from "./settlement";
 
-/** 운영 번들에 시연 데이터가 섞였는지 점검 스크립트가 찾는 표지다. 시연 빌드에서만 나타나야 한다. */
-export const DEMO_MARKER = "sairo-demo-seed-marker";
-
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 function readStoredRole(): string | null {

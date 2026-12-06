@@ -2,7 +2,7 @@ import type { MonthlySettlementResponse } from "@/lib/api/contracts/work.schema"
 import type { DemoActivity } from "./activity";
 import { demoPropertySpec } from "./catalog";
 import type { DemoCatalog } from "./catalog";
-import { kstDate, kstMonth } from "./clock";
+import { kstDate, kstMonth, kstStamp } from "./clock";
 
 type Row = Record<string, unknown>;
 
@@ -174,6 +174,7 @@ export function createDemoSettlement(nowMs: number, catalog: DemoCatalog, activi
       propertyCountNewMigrated: 0,
       customerCountNewMigrated: 0,
       agreedFeeUndatedCount: 0,
+      asOf: kstStamp(nowMs),
       ...(yearMonth === current ? derived(yearMonth) : past(yearMonth)),
     };
   }
