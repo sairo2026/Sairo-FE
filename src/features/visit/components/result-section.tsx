@@ -367,8 +367,8 @@ function ConfirmedVisitCard({
           ) : null}
           {notStarted ? (
             <p className="min-w-48 flex-1 text-caption text-ink-2">
-              방문 완료·미방문 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도
-              기록할 수 있습니다.
+              방문 완료·불참 결과는 {kstParts(item.scheduledStartAt).time}부터, 취소는 지금도 기록할
+              수 있습니다.
             </p>
           ) : null}
         </div>

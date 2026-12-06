@@ -32,6 +32,8 @@ function NoticePanel({ requestIds }: { requestIds: number[] }) {
   const query = useRequestNotices();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string>();
+  // 날짜 표시의 연도 생략 기준. 화면을 연 시각의 앱 시계로 정한다.
+  const [now] = useState(() => Date.now());
   const mutation = useMutation({
     mutationFn: (noticeId: number) => readRequestNotice(noticeId),
     onSuccess: async () => {
@@ -70,7 +72,7 @@ function NoticePanel({ requestIds }: { requestIds: number[] }) {
                       {NOTICE_TYPE_DESCRIPTION[item.noticeType] ?? ""}
                     </span>
                     <span className="text-caption text-muted">
-                      {formatVisitRange(item.createdAt, null)}
+                      {formatVisitRange(item.createdAt, null, false, now)}
                     </span>
                   </div>
                   {item.readAt ? null : (
@@ -112,6 +114,8 @@ export function RequestStatusScreen({
   const [filter, setFilter] = useState<string>(
     isRequestStatusFilter(initialStatus) ? initialStatus : "",
   );
+  // 날짜 표시의 연도 생략 기준. 화면을 연 시각의 앱 시계로 정한다.
+  const [now] = useState(() => Date.now());
   const nameOf = (candidateId: number) =>
     detail.data?.candidateProperties.find((item) => item.candidatePropertyId === candidateId)
       ?.propertyName ?? `후보 ${candidateId}`;
@@ -191,8 +195,13 @@ export function RequestStatusScreen({
                               ) : null}
                             </span>
                             <span className="text-caption text-ink-2">
-                              {formatVisitRange(item.requestedStartAt, item.requestedEndAt)} · 제출{" "}
-                              {formatVisitRange(item.submittedAt, null)}
+                              {formatVisitRange(
+                                item.requestedStartAt,
+                                item.requestedEndAt,
+                                false,
+                                now,
+                              )}{" "}
+                              · 제출 {formatVisitRange(item.submittedAt, null, false, now)}
                             </span>
                             {item.status === "REVALIDATION_FAILED" ? (
                               <RevalidationFailureNote

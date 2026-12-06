@@ -67,6 +67,22 @@ describe("방문 조율 상세", () => {
     expect(screen.getByRole("link", { name: "김수요" })).not.toBeNull();
   });
 
+  it("담당자 변경은 기본으로 접혀 있고 누르면 펼쳐진다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const heading = await screen.findByRole("heading", { name: "담당자 변경" });
+    const details = heading.closest("details");
+    if (!details) throw new Error("담당자 변경이 접이식 영역 안에 있어야 합니다.");
+    const select = within(details).getByLabelText("담당자");
+    expect(details.open).toBe(false);
+    expect(details.contains(select)).toBe(true);
+    await user.click(heading);
+    expect(details.open).toBe(true);
+    expect(within(details).getByRole("button", { name: "담당자 변경" })).not.toBeNull();
+    await user.click(heading);
+    expect(details.open).toBe(false);
+  });
+
   it("없는 조율이면 찾을 수 없음 화면을 보여준다", async () => {
     renderOffice(<CoordinationDetailScreen coordinationId={999} />, { role: "OWNER" });
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
@@ -316,7 +332,7 @@ describe("방문 조율 상세", () => {
     const past = within(await screen.findByRole("region", { name: "지난 단계" }));
     const row = past.getByText("1개 · 확정 확인용 매물").closest("summary");
     expect(row?.parentElement?.hasAttribute("open")).toBe(false);
-    expect(past.getByText(/^11월 11일 10:00~11:30 · 링크 /)).not.toBeNull();
+    expect(past.getByText(/^(\d{4}년 )?11월 11일 10:00~11:30 · 링크 /)).not.toBeNull();
     expect(past.getByText("방문 30분 · 이동 15분", { selector: "summary span" })).not.toBeNull();
     expect(await past.findByText("1건 확정 · 신청 현황과 알림")).not.toBeNull();
     if (!row) throw new Error("후보 매물 펼치기 행을 찾을 수 없습니다.");

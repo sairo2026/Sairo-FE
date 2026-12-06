@@ -281,9 +281,7 @@ describe("방문 결과 기록", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     expect(
-      await screen.findByText(
-        "방문 완료·미방문 결과는 10:00부터, 취소는 지금도 기록할 수 있습니다.",
-      ),
+      await screen.findByText("방문 완료·불참 결과는 10:00부터, 취소는 지금도 기록할 수 있습니다."),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "결과 기록" }));
     const dialog = screen.getByRole("dialog");
