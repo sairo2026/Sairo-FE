@@ -545,6 +545,20 @@ function pageOf<T>(items: T[], url: URL) {
 }
 
 export const billingHandlers = [
+  // 서버 반영 뒤의 기본 응답(예정 없음)이다. 반영 전 404는 각 테스트가 직접 지정한다.
+  http.get("/api/public/launch-promotion-policy", () =>
+    HttpResponse.json({
+      status: "NOT_SCHEDULED",
+      joinedFrom: null,
+      joinedThrough: null,
+      timeZone: "Asia/Seoul",
+      freeCalendarMonths: null,
+      effectiveAt: null,
+      title: null,
+      description: null,
+      remainingCapacity: null,
+    }),
+  ),
   http.get("/api/public/launch-offer", () =>
     HttpResponse.json({
       published: false,

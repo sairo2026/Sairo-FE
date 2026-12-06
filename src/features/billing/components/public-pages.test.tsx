@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
@@ -76,6 +76,153 @@ describe("공개 요금 페이지", () => {
     expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
   });
 
+  it("서버가 공개한 정책의 제목·설명·남은 정원을 그대로 보여 주고 공개 예정 문구는 숨긴다", async () => {
+    server.use(
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "ACTIVE",
+          joinedFrom: "2026-12-14",
+          joinedThrough: "2027-03-13",
+          timeZone: "Asia/Seoul",
+          freeCalendarMonths: 3,
+          effectiveAt: "2026-12-01T00:00:00Z",
+          title: "정식 출시 기념 무료 이용",
+          description: "가입한 사무소에 무료 이용 기간을 드립니다.\n카드는 필요하지 않습니다.",
+          remainingCapacity: 37,
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await within(promotion).findByText("정식 출시 기념 무료 이용");
+    expect(promotion.textContent).toContain("가입한 사무소에 무료 이용 기간을 드립니다.");
+    expect(promotion.textContent).toContain("현재 남은 혜택 정원은 37곳입니다.");
+    expect(promotion.textContent).not.toContain("공개되는 대로 안내합니다");
+  });
+
+  it("정원이 모두 찼으면 혜택을 약속하는 설명을 숨기고 정원이 찼다고만 알린다", async () => {
+    server.use(
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "ACTIVE",
+          title: "정식 출시 기념 무료 이용",
+          description: "가입한 사무소에 무료 이용 기간을 드립니다.",
+          remainingCapacity: 0,
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await within(promotion).findByText("혜택 정원이 모두 찼습니다.");
+    expect(promotion.textContent).toContain("정식 출시 기념 무료 이용");
+    expect(promotion.textContent).not.toMatch(/무료 이용 기간을 드립니다|남은 혜택 정원은/);
+  });
+
+  it("게시된 정액 요금제에서도 정원이 모두 찼으면 기간·무료 혜택 약속 문장을 숨긴다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true }),
+      ),
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "ACTIVE",
+          title: "정식 출시 기념 무료 이용",
+          remainingCapacity: 0,
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await within(promotion).findByText("혜택 정원이 모두 찼습니다.");
+    expect(promotion.textContent).not.toMatch(/개월 무료 혜택|정상 요금|실제 적용 여부/);
+  });
+
+  it("게시된 정액 요금제에서 정원이 남아 있으면 기간·무료 혜택 문장과 남은 정원을 함께 보여 준다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true }),
+      ),
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({ status: "ACTIVE", remainingCapacity: 12 }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await within(promotion).findByText("현재 남은 혜택 정원은 12곳입니다.");
+    expect(promotion.textContent).toMatch(/3개월 무료 혜택/);
+    expect(promotion.textContent).toMatch(/실제 적용 여부/);
+  });
+
+  it("일시 중지·종료된 정책은 정원과 문구를 보여 주지 않는다", async () => {
+    server.use(
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "PAUSED",
+          title: "중지된 혜택",
+          description: "보이면 안 되는 설명",
+          remainingCapacity: 5,
+        }),
+      ),
+    );
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    // 정책 응답이 캐시에 들어온 뒤에 검사해야 상태 가드가 빠진 회귀를 확실히 잡는다.
+    await waitFor(() =>
+      expect(client.getQueryData(["billing", "public-promotion-policy"])).toBeDefined(),
+    );
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toMatch(/중지된 혜택|보이면 안 되는 설명|남은 혜택 정원/);
+  });
+
+  it("서버가 공개 정책 경로를 아직 열지 않았으면(404) 기존 안내를 그대로 보인다", async () => {
+    server.use(http.get("/api/public/launch-promotion-policy", () => mockErrors.notFound()));
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    await waitFor(() =>
+      expect(client.getQueryState(["billing", "public-promotion-policy"])?.status).toBe("success"),
+    );
+    expect(client.getQueryData(["billing", "public-promotion-policy"])).toBeNull();
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("서버가 예정 없음(NOT_SCHEDULED)으로 답해도 기존 안내를 그대로 보인다", async () => {
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    // 정책 응답이 캐시에 들어온 뒤에 검사해야 상태 가드가 빠진 회귀를 확실히 잡는다.
+    await waitFor(() =>
+      expect(client.getQueryData(["billing", "public-promotion-policy"])).toMatchObject({
+        status: "NOT_SCHEDULED",
+      }),
+    );
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toMatch(/남은 혜택 정원/);
+  });
+
+  it("공개 정책 경로가 오류여도 요금표는 그대로 보인다", async () => {
+    server.use(http.get("/api/public/launch-promotion-policy", () => mockErrors.server()));
+    renderPublic(<PublicPricingScreen />);
+    expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
+    const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("불러오는 동안 로딩을 보여준다", () => {
     renderPublic(<PublicPricingScreen />);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -123,7 +270,12 @@ describe("공개 요금 페이지", () => {
       "/legal/subscription-terms",
     );
     expect(screen.getByRole("link", { name: "가입 안내" }).getAttribute("href")).toBe("/signup");
-    expect(screen.getByText("카드를 등록해도 무료 기간 중에는 결제되지 않습니다.")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "무료로 시작할 때 카드 등록은 필요하지 않습니다. 유료 이용에 동의하기 전에는 결제되지 않으며, 동의한 뒤의 결제 시점은 구독 화면에서 안내합니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/카드를 등록해도 무료 기간/)).toBeNull();
     expect(screen.getByRole("link", { name: "환불정책" }).getAttribute("href")).toBe(
       "/legal/refund-policy",
     );
