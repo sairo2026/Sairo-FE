@@ -197,9 +197,19 @@ describe("공개 요금 페이지", () => {
   });
 
   it("서버가 예정 없음(NOT_SCHEDULED)으로 답해도 기존 안내를 그대로 보인다", async () => {
-    renderPublic(<PublicPricingScreen />);
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
     const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    await screen.findByText("요금 구간 안내");
+    // 정책 응답이 캐시에 들어온 뒤에 검사해야 상태 가드가 빠진 회귀를 확실히 잡는다.
+    await waitFor(() =>
+      expect(client.getQueryData(["billing", "public-promotion-policy"])).toMatchObject({
+        status: "NOT_SCHEDULED",
+      }),
+    );
     expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
     expect(promotion.textContent).not.toMatch(/남은 혜택 정원/);
   });
