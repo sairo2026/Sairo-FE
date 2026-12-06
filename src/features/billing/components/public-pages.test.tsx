@@ -214,10 +214,10 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).not.toMatch(/남은 혜택 정원/);
   });
 
-  it("공개 정책 경로가 오류여도 요금표는 그대로 보인다", async () => {
+  it("공개 정책 경로가 오류여도 요금 안내는 그대로 보인다", async () => {
     server.use(http.get("/api/public/launch-promotion-policy", () => mockErrors.server()));
     renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
+    expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
     const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
     expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -228,20 +228,15 @@ describe("공개 요금 페이지", () => {
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
 
-  it("확정 구간식과 부가세 포함 표시, 1명부터 10명까지 예시를 보여준다", async () => {
+  it("새 요금표가 공개되기 전에는 옛 구간 금액과 인원별 예시를 보이지 않는다", async () => {
     renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByRole("heading", { name: "사무소 단위 월 구독 요금" })).not.toBeNull();
-    expect(screen.getByText("1인")).not.toBeNull();
-    expect(screen.getByText("2~4인")).not.toBeNull();
-    expect(screen.getByText("5인 이상")).not.toBeNull();
-    expect(screen.queryByText("기업")).toBeNull();
-    expect(screen.queryByText(/별도 견적|도입 문의/)).toBeNull();
-    expect(screen.getByText(/월 39,900원 \(부가세 포함\)/)).not.toBeNull();
-    expect(screen.getByText(/월 39,900원\(1명 포함\), 추가 1명당 10,000원/)).not.toBeNull();
-    expect(screen.getByText(/월 69,900원\(4명 포함\), 추가 1명당 8,000원/)).not.toBeNull();
-    const table = screen.getByRole("table");
-    expect(within(table).getAllByRole("row")).toHaveLength(11);
-    expect(within(table).getByText("117,900원")).not.toBeNull();
+    expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
+    expect(screen.queryByText(/39,900원|69,900원|추가 1명당|10,000원|8,000원/)).toBeNull();
+    expect(screen.queryByText(/1인|2~4인|5인 이상/)).toBeNull();
+    expect(screen.queryByText("인원별 월 금액 예시")).toBeNull();
+    expect(screen.queryByText("기존 구독 요금 참고")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("결제 준비 중")).not.toBeNull();
   });
 
   it("60일 정책을 신규 가입 혜택으로 표시하지 않고 출시 계획을 안내한다", async () => {
@@ -262,8 +257,7 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
     expect(promotion.textContent).not.toMatch(/2027년 3월 31일|3개월 무료/);
     expect(screen.queryByText(/60일 동안 무료/)).toBeNull();
-    expect(screen.getByText("요금 구간 안내")).not.toBeNull();
-    expect(screen.getByText(/모든 구간의 기능은 같습니다/)).not.toBeNull();
+    expect(screen.getByText("새 요금제 안내")).not.toBeNull();
     expect(screen.getByText("청약철회와 환불")).not.toBeNull();
     expect(screen.getByText("신용카드와 체크카드 자동결제만 지원합니다.")).not.toBeNull();
     expect(screen.getByRole("link", { name: "구독·결제 약관" }).getAttribute("href")).toBe(
@@ -324,7 +318,6 @@ describe("공개 요금 페이지", () => {
     expect(promotion.textContent).toContain("상세 조건은 공개되는 대로 안내합니다");
     expect(promotion.textContent).not.toContain("3개월 무료");
     expect(screen.queryByText(/2027-04-01까지 무료/)).toBeNull();
-    expect(screen.queryByText(/현재 실청구 시작 전입니다/)).toBeNull();
   });
 
   it("운영 프로모션 없이도 예정임을 분명히 표시한다", async () => {
@@ -334,7 +327,7 @@ describe("공개 요금 페이지", () => {
       ),
     );
     renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByText("요금 구간 안내")).not.toBeNull();
+    expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
     expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
     expect(screen.queryByText("무료 이용 기간")).toBeNull();
     expect(screen.queryByText(/고객지원으로 문의/)).toBeNull();
@@ -342,7 +335,7 @@ describe("공개 요금 페이지", () => {
   });
 
   it("요금표를 불러오지 못하면 결제가 진행되지 않았다고 알리고 다시 시도할 수 있다", async () => {
-    server.use(http.get("/api/public/pricing", () => mockErrors.server()));
+    server.use(http.get("/api/public/launch-offer", () => mockErrors.server()));
     const user = userEvent.setup();
     renderPublic(<PublicPricingScreen />);
     const alert = await screen.findByRole("alert");
@@ -351,24 +344,11 @@ describe("공개 요금 페이지", () => {
     );
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByText("1인")).not.toBeNull();
-  });
-
-  it("요금표가 게시되지 않았으면 같은 오류 안내를 보여준다", async () => {
-    server.use(
-      http.get("/api/public/pricing", () =>
-        HttpResponse.json(
-          { code: "PRICE_SCHEDULE_NOT_PUBLISHED", message: "없음", traceId: "t" },
-          { status: 404 },
-        ),
-      ),
-    );
-    renderPublic(<PublicPricingScreen />);
-    expect((await screen.findByRole("alert")).textContent).toContain("결제는 진행되지 않았습니다.");
+    expect(await screen.findByText("새 요금제 안내")).not.toBeNull();
   });
 
   it("요청 제한(429)이면 대기 시간을 알린다", async () => {
-    server.use(http.get("/api/public/pricing", () => mockErrors.rateLimited(90)));
+    server.use(http.get("/api/public/launch-offer", () => mockErrors.rateLimited(90)));
     renderPublic(<PublicPricingScreen />);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "1분 30초 뒤에 다시 시도해 주세요.",
@@ -395,22 +375,6 @@ describe("게시된 표준 요금표", () => {
       return 69900 + (members - 4) * 8000;
     });
     expect(MOCK_PUBLIC_PRICING.examples.map((item) => item.monthlyAmount)).toEqual(expected);
-  });
-
-  it("로그인 없이 서버가 게시한 요금표 구간과 금액을 그대로 보여준다", async () => {
-    server.use(
-      http.get("/api/public/pricing", () =>
-        HttpResponse.json({
-          ...MOCK_PUBLIC_PRICING,
-          plans: MOCK_PUBLIC_PRICING.plans.map((plan) =>
-            plan.planCode === "SOLO" ? { ...plan, baseAmount: 41900 } : plan,
-          ),
-        }),
-      ),
-    );
-    renderPublic(<PublicPricingScreen />);
-    expect(await screen.findByText(/월 41,900원 \(부가세 포함\)/)).not.toBeNull();
-    expect(screen.queryByText(/월 39,900원 \(부가세 포함\)/)).toBeNull();
   });
 });
 
