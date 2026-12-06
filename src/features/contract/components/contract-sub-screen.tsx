@@ -30,13 +30,16 @@ export function ContractSubNav({
   active?: SubKey;
   openFollowupTaskCount?: number;
 }) {
+  // 디자인시스템 계약 상세 개선안: 16px 밑줄 탭(위 8 · 아래 12 여백, 탭 사이 24), 후속 업무에는 빨간 숫자 배지.
+  const tabClass =
+    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pt-2 pb-3 text-body font-semibold";
   return (
     <nav aria-label="계약 하위 메뉴" className={TAB_ROW_CLASS}>
       <Link
         href={`/contracts/${contractId}`}
         aria-current={active === undefined ? "page" : undefined}
         className={cn(
-          "inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 pb-2 text-body font-semibold",
+          tabClass,
           active === undefined
             ? "border-primary text-primary"
             : "border-transparent text-ink-2 clickable-link",
@@ -50,7 +53,7 @@ export function ContractSubNav({
           href={`/contracts/${contractId}/${item.key}`}
           aria-current={active === item.key ? "page" : undefined}
           className={cn(
-            "inline-flex min-h-10 shrink-0 items-center whitespace-nowrap border-b-2 pb-2 text-body font-semibold",
+            tabClass,
             active === item.key
               ? "border-primary text-primary"
               : "border-transparent text-ink-2 clickable-link",
@@ -60,7 +63,7 @@ export function ContractSubNav({
           {item.key === "followups" && openFollowupTaskCount > 0 ? (
             <span
               aria-label={`제출하지 않은 후속업무 ${openFollowupTaskCount}건`}
-              className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-status-danger-bg px-1.5 text-caption font-bold text-status-danger-text"
+              className="inline-flex h-5 min-w-5 items-center justify-center rounded-[10px] bg-status-danger-text px-[7px] text-caption font-semibold text-white"
             >
               {openFollowupTaskCount}
             </span>

@@ -39,7 +39,7 @@ afterAll(() => stopServer());
 type User = ReturnType<typeof userEvent.setup>;
 
 async function openStatusDialog(user: User) {
-  await user.click(await screen.findByRole("button", { name: "상태 변경" }));
+  await user.click(await screen.findByRole("button", { name: "계약 상태 변경" }));
   return screen.findByRole("dialog");
 }
 
@@ -60,8 +60,12 @@ describe("계약 상세 세 가지 상태", () => {
     expect(within(tracks).getByText("체결")).not.toBeNull();
     expect(within(tracks).getByText("기간 중")).not.toBeNull();
     expect(within(tracks).getByText("예정")).not.toBeNull();
-    expect(screen.getByText(/자동으로 바뀌지 않고 담당자가 기록한 값만 표시/)).not.toBeNull();
+    expect(
+      screen.getByText("임대기간 상태는 날짜에 따라 자동으로 바뀌고, 계약 상태는 바꾸지 않습니다."),
+    ).not.toBeNull();
     expect(await screen.findByRole("link", { name: "재계약" })).not.toBeNull();
+    // 체결·만기 전 계약에는 지금 할 일 카드가 없다.
+    expect(screen.queryByRole("heading", { name: /지금 할 일/ })).toBeNull();
   });
 
   it("제출하지 않은 후속업무가 있으면 후속업무 메뉴에 건수를 보이고 없으면 숨긴다", async () => {
@@ -112,6 +116,44 @@ describe("계약 상세 세 가지 상태", () => {
     expect(within(tracks).getByText("체결")).not.toBeNull();
   });
 
+  it("만기가 지나고 잔금이 미정이면 지금 할 일 카드에 모아 바로 누를 버튼을 둔다", async () => {
+    setMockContractState({
+      contracts: [
+        buildMockContract({
+          contractId: 9503,
+          leasePeriodStatus: "MATURITY_CONFIRMATION_NEEDED",
+          leaseStartDate: "2020-01-01",
+          leaseEndDate: "2021-12-31",
+          balanceDueDate: "2020-01-01",
+          settlementStatus: "UNDECIDED",
+          openFollowupTaskCount: 1,
+        }),
+      ],
+    });
+    renderOffice(<ContractDetailScreen contractId={9503} />, { role: "OWNER" });
+    const todo = within(
+      (await screen.findByRole("heading", { name: "지금 할 일 3건" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    expect(todo.getByText(/^2021-12-31에 끝났습니다\(\d+일 지남\)\. 재계약할지/)).not.toBeNull();
+    expect(
+      todo.getByText('잔금 예정일(2020-01-01)이 지났는데 상태가 아직 "미정"입니다.'),
+    ).not.toBeNull();
+    // 신규 접수 가능 여부를 읽은 뒤에 재계약 링크가 나타난다.
+    expect(await todo.findByRole("link", { name: "재계약" })).not.toBeNull();
+    expect(todo.getByRole("button", { name: "상태 변경" })).not.toBeNull();
+    expect(todo.getByRole("button", { name: "잔금 상태 기록" })).not.toBeNull();
+    expect(todo.getByRole("link", { name: "후속 업무 보기" })).not.toBeNull();
+    const tracks = within(screen.getByRole("list", { name: "계약 세 가지 상태" }));
+    expect(tracks.getByText(/^2021-12-31 종료 · \d+일 지남$/)).not.toBeNull();
+    expect(tracks.getByText("예정일 2020-01-01 · 기록 없음")).not.toBeNull();
+    // 계약 관리 카드의 관리 버튼은 할 일 카드와 별도로 늘 남는다.
+    const management = within(screen.getByRole("region", { name: "계약 관리" }) as HTMLElement);
+    expect(management.getByRole("button", { name: "계약 상태 변경" })).not.toBeNull();
+    expect(management.getByRole("button", { name: "잔금 상태 기록" })).not.toBeNull();
+  });
+
   it("초안은 상태 변경 버튼과 버전 이력이 없고 초안 수정 링크가 있다", async () => {
     setMockContractState({
       contracts: [
@@ -126,7 +168,7 @@ describe("계약 상세 세 가지 상태", () => {
     });
     renderOffice(<ContractDetailScreen contractId={9502} />, { role: "OWNER" });
     expect(await screen.findByRole("link", { name: "초안 수정" })).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "상태 변경" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 상태 변경" })).toBeNull();
     expect(screen.queryByText("버전 이력")).toBeNull();
     expect(screen.getByText(/초안에는 서류를 올릴 수 없습니다/)).not.toBeNull();
   });
@@ -471,7 +513,7 @@ describe("중복 제외와 접근 제한", () => {
     });
     const user = userEvent.setup();
     renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "중복 제외" }));
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
@@ -489,7 +531,7 @@ describe("중복 제외와 접근 제한", () => {
   it("중복 제외 사유와 대상이 없으면 오류를 보이고 소속공인중개사에게는 버튼이 없다", async () => {
     const user = userEvent.setup();
     const first = renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "중복 제외" }));
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "중복 제외" }));
     expect(await within(dialog).findByText("중복 대상 계약을 선택해 주세요.")).not.toBeNull();
@@ -498,7 +540,7 @@ describe("중복 제외와 접근 제한", () => {
     cleanup();
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "AGENT" });
     await screen.findByRole("button", { name: "핵심정보 정정" });
-    expect(screen.queryByRole("button", { name: "중복 제외" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "중복 계약으로 제외" })).toBeNull();
   });
 
   it("서버가 이미 제외된 계약이라고 하면 안내한다", async () => {
@@ -512,7 +554,7 @@ describe("중복 제외와 접근 제한", () => {
     );
     const user = userEvent.setup();
     renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "중복 제외" }));
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
@@ -563,8 +605,8 @@ describe("중복 제외와 접근 제한", () => {
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER", isReadOnly: true });
     const button = await screen.findByRole("button", { name: "핵심정보 정정" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "상태 변경" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (screen.getByRole("button", { name: "계약 상태 변경" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 });
