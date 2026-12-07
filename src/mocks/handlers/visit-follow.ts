@@ -558,14 +558,25 @@ export const visitFollowHandlers = [
       scheduleVersion: coordination.confirmedScheduleVersion,
       available: true,
       unavailableReason: null,
-      customerMessage: "11월 12일 오전 10시에 국민대 앞 아파트를 방문합니다.",
+      customerMessage:
+        process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+          ? demoCustomerMessage(coordination)
+          : "11월 12일 오전 10시에 국민대 앞 아파트를 방문합니다.",
       approverMessages: coordination.candidateProperties
         .filter((entry) => !entry.crossOffice)
         .map((entry) => ({
           candidatePropertyId: entry.candidatePropertyId,
           approvalId: 7001,
-          approverName: "박소유",
-          message: `${entry.propertyName} 방문 일정을 안내드립니다.`,
+          // 시연 빌드는 후보 매물의 실제 승인자 이름을 안내문에 쓴다.
+          approverName:
+            (process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+              ? getMockVisitState().approvals.find((a) => a.approvalId === entry.approvalId)
+                  ?.approverName
+              : undefined) ?? "박소유",
+          message:
+            process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+              ? demoApproverMessage(coordination, entry)
+              : `${entry.propertyName} 방문 일정을 안내드립니다.`,
         })),
     });
   }),
@@ -823,3 +834,47 @@ export const visitFollowHandlers = [
     return HttpResponse.json(state.customerConfirmed);
   }),
 ];
+
+// 시연 빌드의 확정 안내문: 디자인 견본과 같은 형식으로 실제 일정에서 만든다.
+type DemoCoordination = NonNullable<ReturnType<typeof findCoordination>>;
+
+function demoClock(iso: string): string {
+  const shifted = new Date(Date.parse(iso) + 9 * 60 * 60 * 1000).toISOString();
+  return shifted.slice(11, 16);
+}
+
+function demoMonthDay(iso: string): string {
+  const shifted = new Date(Date.parse(iso) + 9 * 60 * 60 * 1000).toISOString();
+  return `${Number(shifted.slice(5, 7))}월 ${Number(shifted.slice(8, 10))}일`;
+}
+
+function demoRange(startAt: string, endAt: string | null | undefined): string {
+  const end = endAt ? `-${demoClock(endAt)}` : "";
+  return `${demoMonthDay(startAt)} ${demoClock(startAt)}${end}`;
+}
+
+function demoCustomerMessage(coordination: DemoCoordination): string {
+  const lines = (coordination.scheduleItems ?? []).flatMap((item, index) => {
+    const candidate = coordination.candidateProperties.find(
+      (entry) => entry.candidatePropertyId === item.candidatePropertyId,
+    );
+    if (!candidate || !item.scheduledStartAt) return [];
+    return [
+      `${index + 1}. ${demoRange(item.scheduledStartAt, item.scheduledEndAt)} ${candidate.propertyName} (${candidate.propertyAddress})`,
+    ];
+  });
+  return ["방문 일정 안내", ...lines, `담당 ${coordination.managerName}`].join("\n");
+}
+
+function demoApproverMessage(
+  coordination: DemoCoordination,
+  entry: DemoCoordination["candidateProperties"][number],
+): string {
+  const item = (coordination.scheduleItems ?? []).find(
+    (scheduled) => scheduled.candidatePropertyId === entry.candidatePropertyId,
+  );
+  const when = item?.scheduledStartAt
+    ? `: ${demoRange(item.scheduledStartAt, item.scheduledEndAt)}`
+    : "";
+  return `${entry.propertyName} 방문 시각 안내${when}`;
+}
