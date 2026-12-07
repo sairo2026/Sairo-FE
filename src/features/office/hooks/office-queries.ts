@@ -5,6 +5,7 @@ import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import {
   fetchCurrentOffice,
   fetchCurrentTransfer,
+  fetchExpiryNoticePolicy,
   fetchLatestRegistration,
   fetchMembershipDetail,
   fetchMyMembership,
@@ -22,6 +23,7 @@ export const officeKeys = {
   changeRequestsAll: ["office", "change-requests"] as const,
   registration: ["office", "registration"] as const,
   current: ["office", "current"] as const,
+  expiryNoticePolicy: ["office", "expiry-notice-policy"] as const,
   changeRequests: (page: number, size: number) =>
     ["office", "change-requests", page, size] as const,
   myMembership: ["office", "my-membership"] as const,
@@ -41,6 +43,13 @@ export function useLatestRegistration() {
 
 export function useCurrentOffice() {
   return useQuery({ queryKey: officeKeys.current, queryFn: fetchCurrentOffice });
+}
+
+export function useExpiryNoticePolicy() {
+  return useQuery({
+    queryKey: officeKeys.expiryNoticePolicy,
+    queryFn: fetchExpiryNoticePolicy,
+  });
 }
 
 export function useChangeRequests(page: number, size: number) {
