@@ -132,10 +132,11 @@ describe("사용법 화면", () => {
     renderOffice(<HelpScreen />, { role: "OWNER" });
     const maturity = screen.getByRole("region", { name: /임대 만기 확인/ }).textContent ?? "";
     expect(maturity).toContain("90일·30일·7일");
-    expect(maturity).toContain("바꾸는 설정은 없습니다");
+    expect(maturity).toContain("대표는 사무소 관리 화면의 '임대 만기 알림'에서");
+    expect(maturity).not.toContain("바꾸는 설정은 없습니다");
     const settlement = screen.getByRole("region", { name: /월말결산/ }).textContent ?? "";
     expect(settlement).toContain("CSV");
-    expect(settlement).not.toContain("엑셀");
+    expect(settlement).toContain("엑셀 내려받기");
   });
 
   it("대표에게는 열 수 있는 모든 바로 가기가 보인다", () => {
