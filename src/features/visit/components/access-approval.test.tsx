@@ -94,6 +94,31 @@ describe("출입승인 화면", () => {
     expect(screen.getByText(/마지막 접속 없음/)).not.toBeNull();
   });
 
+  it("승인자 연락처가 내려온 출입승인에만 전화 연결을 붙인다", async () => {
+    setMockVisitState({
+      approvals: [
+        buildMockApproval({
+          approvalId: 7001,
+          propertyId: 501,
+          approverName: "박점유",
+          approverPhone: "010-2222-3333",
+        }),
+        buildMockApproval({
+          approvalId: 7002,
+          propertyId: 501,
+          approverName: "번호없음",
+          approverPhone: null,
+        }),
+      ],
+    });
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
+    const call = await screen.findByRole("link", { name: "박점유님께 전화" });
+    expect(call.getAttribute("href")).toBe("tel:01022223333");
+    expect(screen.queryByRole("link", { name: "번호없음님께 전화" })).toBeNull();
+    // 번호 글자는 화면에 새로 늘어놓지 않는다.
+    expect(screen.queryByText(/010-2222-3333/)).toBeNull();
+  });
+
   it("연락처가 없는 출입승인도 링크를 발급할 수 있다", async () => {
     setMockVisitState({
       approvals: [buildMockApproval({ approvalId: 7002, propertyId: 501, approverPhone: null })],

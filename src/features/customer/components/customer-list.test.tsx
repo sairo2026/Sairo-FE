@@ -41,6 +41,63 @@ describe("고객 목록", () => {
     expect(within(corporate).getByText("법인")).not.toBeNull();
   });
 
+  it("연락처가 있는 행에만 전화 연결을 붙인다", async () => {
+    server.use(
+      http.get("/api/customers", () =>
+        HttpResponse.json({
+          items: [
+            {
+              customerId: 401,
+              name: "전화고객",
+              isCorporation: false,
+              phone: "010-9999-0000",
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+            {
+              customerId: 402,
+              name: "번호없는고객",
+              isCorporation: false,
+              phone: null,
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+            {
+              customerId: 403,
+              name: "형식불량고객",
+              isCorporation: false,
+              phone: "미확인",
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+          ],
+          page: 0,
+          size: 25,
+          totalElements: 3,
+        }),
+      ),
+    );
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "전화고객" });
+    const call = screen.getByRole("link", { name: "전화고객님께 전화" });
+    expect(call.getAttribute("href")).toBe("tel:01099990000");
+    expect(screen.getAllByRole("link", { name: /님께 전화/ })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "번호없는고객님께 전화" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "형식불량고객님께 전화" })).toBeNull();
+  });
+
   it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {
     const requests: string[] = [];
     server.use(

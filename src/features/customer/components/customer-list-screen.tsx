@@ -7,6 +7,7 @@ import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -101,7 +102,19 @@ export function CustomerListScreen() {
       ),
     },
     { key: "type", header: "구분", render: (row: Row) => (row.isCorporation ? "법인" : "개인") },
-    { key: "phone", header: "연락처", render: (row: Row) => row.phone ?? "-" },
+    {
+      key: "phone",
+      header: "연락처",
+      render: (row: Row) =>
+        row.phone ? (
+          <span className="flex items-center gap-2 whitespace-nowrap">
+            {row.phone}
+            <CallLink phone={row.phone} name={row.name} />
+          </span>
+        ) : (
+          "-"
+        ),
+    },
     {
       key: "roles",
       header: "역할",

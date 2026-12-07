@@ -10,6 +10,7 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -131,8 +132,11 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
       </span>
     );
   return (
-    <span className="font-semibold text-ink">
-      {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
+    <span className="inline-flex flex-wrap items-center gap-2 font-semibold text-ink">
+      <span>
+        {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
+      </span>
+      <CallLink phone={assistant.data.phone} name={assistant.data.name} />
     </span>
   );
 }
