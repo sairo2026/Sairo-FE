@@ -73,13 +73,19 @@ export function fetchOperatorMe() {
  *   것이 이전 쿠키를 대체하고, 갱신 뒤에는 같은 운영자로 되살아났는지 다시 확인해 다르면 표시를 지운다. 그래서 다른 운영자의
  *   화면에서 갱신하지 않는다는 보호는 복구 쪽의 `표시 === 화면 운영자` 비교가 그대로 맡는다.
  */
-function syncTrustedDeviceHint(me: OperatorMe): OperatorMe {
-  const hint = readTrustedDeviceHint();
-  if (me.trustedDeviceEnabled === true) {
-    if (hint !== me.operatorId) writeTrustedDeviceHint(me.operatorId);
-  } else if (hint === me.operatorId) {
+function reconcileRecoveryHint(operatorId: number, featureOn: boolean): void {
+  const remembered = readTrustedDeviceHint();
+  if (featureOn) {
+    if (remembered !== operatorId) writeTrustedDeviceHint(operatorId);
+  } else if (remembered === operatorId) {
     clearTrustedDeviceHint();
   }
+}
+
+/** 운영자 정보를 읽고, 같은 응답으로 이 브라우저의 복구 표시를 맞춘다. 운영자 정보 객체는 그대로 돌려준다. */
+async function fetchOperatorMeAndReconcile(): Promise<OperatorMe> {
+  const me = await fetchOperatorMe();
+  reconcileRecoveryHint(me.operatorId, me.trustedDeviceEnabled === true);
   return me;
 }
 
@@ -90,11 +96,11 @@ function syncTrustedDeviceHint(me: OperatorMe): OperatorMe {
  */
 export async function fetchOperatorMeRecovering(cachedOperatorId?: number): Promise<OperatorMe> {
   try {
-    return syncTrustedDeviceHint(await fetchOperatorMe());
+    return await fetchOperatorMeAndReconcile();
   } catch (error) {
     if (!(error instanceof ApiError) || !error.isSessionExpired) throw error;
     const expected = cachedOperatorId ?? readTrustedDeviceHint() ?? undefined;
     if (!(await recoverOperatorSession(expected))) throw error;
-    return syncTrustedDeviceHint(await fetchOperatorMe());
+    return fetchOperatorMeAndReconcile();
   }
 }
