@@ -41,7 +41,29 @@ async function freshTotpCode(secret: string): Promise<string> {
 async function enterFreshOperatorCode(scope: Page | Locator, secret: string) {
   const codeInput = scope.getByLabel(/^확인 코드/);
   await codeInput.pressSequentially(await freshTotpCode(secret), { delay: 20 });
-  await expect(codeInput).toHaveValue(/^\d{6}$/);
+  try {
+    await expect(codeInput).toHaveValue(/^\d{6}$/);
+  } catch (error) {
+    // 실패 원인을 CI 요약에서 알 수 있게 입력값은 남기지 않고 길이와 화면 상태만 알린다.
+    const page = codeInput.page();
+    const value = await codeInput.inputValue({ timeout: 2_000 }).catch(() => null);
+    const enabled = await codeInput.isEnabled({ timeout: 2_000 }).catch(() => "읽지 못함");
+    const title = await page
+      .locator("h1")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "읽지 못함");
+    const alert = await page
+      .getByRole("alert")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "없음");
+    const brief = (text: string) => text.replace(/\s+/g, " ").slice(0, 60);
+    throw new Error(
+      `확인 코드 입력 검증 실패: 길이=${value?.length ?? "읽지 못함"} 숫자만=${value === null ? "?" : /^\d*$/.test(value)} 활성=${enabled} 경로=${new URL(page.url()).pathname} 제목=${brief(title)} 알림=${brief(alert)}`,
+      { cause: error },
+    );
+  }
   await codeInput.blur();
 }
 
