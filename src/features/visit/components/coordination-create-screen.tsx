@@ -7,9 +7,10 @@ import { useState } from "react";
 import { useCustomerDetail } from "@/features/customer/hooks/customer-queries";
 import { usePropertyDetail } from "@/features/property/hooks/property-queries";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
+import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
-import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -33,6 +34,14 @@ type Errors = {
   start?: string;
   end?: string;
 };
+
+/** 조율 상세의 카드 규격(둥근 16, 테두리, 안쪽 여백 24, 좁은 화면 16)이다. */
+const CARD_CLASS =
+  "flex min-w-0 flex-col gap-5 rounded-card-flat border border-line bg-white p-4 sm:p-6";
+/** 선택 카드의 제목. 조율 상세의 카드 제목(20, 굵게)과 같고 PC에서도 라벨 규격(14)으로 줄지 않는다. */
+const CARD_TITLE_CLASS = "text-h3! font-semibold!";
+const SIDE_CARD_CLASS =
+  "flex min-w-0 flex-col gap-3 rounded-card-flat border border-line bg-white p-4 sm:p-6";
 
 const ONGOING_STATUSES = [
   "TIME_COLLECTING",
@@ -159,86 +168,144 @@ export function CoordinationCreateScreen({
     customerName: preselectedCustomer?.name,
   });
 
+  const periodReady = start !== "" && end !== "";
+  const checks = [
+    { label: "고객", complete: customer !== null, text: customer ? "선택됨" : "필수" },
+    {
+      label: "후보 매물",
+      complete: candidates.length > 0,
+      text: candidates.length > 0 ? `${candidates.length}개` : "필수",
+    },
+    { label: "방문 가능 기간", complete: periodReady, text: periodReady ? "입력됨" : "필수" },
+  ];
+
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        breadcrumb={[{ label: "방문 조율", href: "/coordinations" }, { label: "조율 생성" }]}
-        title="조율 만들기"
-        description="고객 한 명과 후보 매물을 골라 조율을 시작합니다."
-      />
-      <CoordinationStepper current={0} />
+    <div className="flex min-w-0 flex-col gap-6">
+      {/* 조율 상세 화면과 같은 헤더 규격(경로, 제목 28, 설명 14, 진행 단계)이다. */}
+      <header className="flex flex-col gap-2">
+        <Breadcrumb
+          items={[{ label: "방문 조율", href: "/coordinations" }, { label: "조율 생성" }]}
+        />
+        <h1 className="min-w-0 text-h1 font-bold text-ink">조율 만들기</h1>
+        <p className="text-caption text-ink-2">고객 한 명과 후보 매물을 골라 조율을 시작합니다.</p>
+        <div className="pt-2">
+          <CoordinationStepper current={0} />
+        </div>
+      </header>
       {isReadOnly ? <FormNotice>읽기만 가능한 상태라 조율을 만들 수 없습니다.</FormNotice> : null}
       {prefillNotices.map((message) => (
         <FormNotice key={message}>{message}</FormNotice>
       ))}
-      <div className="flex max-w-[1075px] flex-col gap-8">
-        <CustomerPicker
-          value={customer}
-          onChange={(next) => {
-            setCustomer(next);
-            setErrors((current) => ({ ...current, customer: undefined }));
-          }}
-          error={errors.customer}
-        />
-        {ongoing > 0 ? (
-          <FormNotice>
-            {`이 고객의 진행 중인 조율이 ${ongoing}건 있습니다. 새로 만들기 전에 기존 조율에 후보 매물을 추가할 수 있는지 확인해 주세요.`}{" "}
-            <Link href="/coordinations" className="font-semibold underline underline-offset-2">
-              기존 조율 보기
-            </Link>
-          </FormNotice>
-        ) : null}
-        <CandidatePicker
-          selected={candidates}
-          onToggle={toggle}
-          max={MAX_CANDIDATES}
-          error={errors.candidates}
-        />
-        <div className="grid grid-cols-1 gap-x-[45px] gap-y-5 lg:grid-cols-[repeat(2,minmax(0,510px))]">
-          <DateTimeField
-            label="방문 가능 시작일"
-            kind="date"
-            value={start}
-            min={today}
-            max={maxEnd}
-            onValueChange={setStart}
-            error={errors.start}
-          />
-          <DateTimeField
-            label="방문 가능 종료일"
-            kind="date"
-            value={end}
-            min={start || today}
-            max={maxEnd}
-            onValueChange={setEnd}
-            error={errors.end}
-          />
+      <div className="grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <section className={CARD_CLASS}>
+            <CustomerPicker
+              value={customer}
+              onChange={(next) => {
+                setCustomer(next);
+                setErrors((current) => ({ ...current, customer: undefined }));
+              }}
+              error={errors.customer}
+              titleClassName={CARD_TITLE_CLASS}
+            />
+            {ongoing > 0 ? (
+              <FormNotice>
+                {`이 고객의 진행 중인 조율이 ${ongoing}건 있습니다. 새로 만들기 전에 기존 조율에 후보 매물을 추가할 수 있는지 확인해 주세요.`}{" "}
+                <Link href="/coordinations" className="font-semibold underline underline-offset-2">
+                  기존 조율 보기
+                </Link>
+              </FormNotice>
+            ) : null}
+          </section>
+          <section className={CARD_CLASS}>
+            <CandidatePicker
+              selected={candidates}
+              onToggle={toggle}
+              max={MAX_CANDIDATES}
+              error={errors.candidates}
+              titleClassName={CARD_TITLE_CLASS}
+            />
+          </section>
+          <section aria-labelledby="coordination-period-title" className={CARD_CLASS}>
+            <h2 id="coordination-period-title" className="text-h3 font-semibold text-ink">
+              방문 기간과 담당자
+            </h2>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+              <DateTimeField
+                label="방문 가능 시작일"
+                kind="date"
+                value={start}
+                min={today}
+                max={maxEnd}
+                onValueChange={setStart}
+                error={errors.start}
+              />
+              <DateTimeField
+                label="방문 가능 종료일"
+                kind="date"
+                value={end}
+                min={start || today}
+                max={maxEnd}
+                onValueChange={setEnd}
+                error={errors.end}
+              />
+            </div>
+            <FormNotice>
+              {`방문 가능 기간은 오늘부터 30일 안으로 정해 주세요. 종료일은 ${maxEnd}까지 고를 수 있습니다. ${CUSTOMER_LINK_EXPIRY_RULE}${startsSoon ? ` ${CUSTOMER_LINK_SHORT_EXPIRY_NOTICE}` : ""}`}
+            </FormNotice>
+            {isDeputy ? (
+              <FormNotice>
+                중개보조원은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.
+              </FormNotice>
+            ) : (
+              <SelectField
+                label="담당자"
+                value={manager}
+                options={memberOptions}
+                onValueChange={setManager}
+              />
+            )}
+          </section>
         </div>
-        <FormNotice>
-          {`방문 가능 기간은 오늘부터 30일 안으로 정해 주세요. 종료일은 ${maxEnd}까지 고를 수 있습니다. ${CUSTOMER_LINK_EXPIRY_RULE}${startsSoon ? ` ${CUSTOMER_LINK_SHORT_EXPIRY_NOTICE}` : ""}`}
-        </FormNotice>
-        {isDeputy ? (
-          <FormNotice>중개보조원은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.</FormNotice>
-        ) : (
-          <SelectField
-            label="담당자"
-            value={manager}
-            options={memberOptions}
-            onValueChange={setManager}
-          />
-        )}
-        {formError ? <FormAlert>{formError}</FormAlert> : null}
-        <div className="flex gap-3">
-          <Button isLoading={mutation.isPending} disabled={isReadOnly} onClick={submit}>
-            조율 만들기
-          </Button>
-          <Link
-            href="/coordinations"
-            className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary-soft px-10 text-body font-medium text-ink-2 hover:bg-primary-line"
-          >
-            취소
-          </Link>
-        </div>
+        <aside
+          aria-label="조율 만들기 전 확인"
+          className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24"
+        >
+          <section aria-labelledby="coordination-submit-title" className={SIDE_CARD_CLASS}>
+            <h2 id="coordination-submit-title" className="text-body font-bold text-ink">
+              만들기 전 확인
+            </h2>
+            <dl className="flex flex-col gap-3">
+              {checks.map(({ label, complete, text }) => (
+                <div key={label} className="flex items-center justify-between gap-2">
+                  <dt className="text-caption text-ink">{label}</dt>
+                  <dd>
+                    <Badge
+                      tone={complete ? "green" : "amber"}
+                      statusGroup={complete ? "success" : "warning"}
+                    >
+                      {text}
+                    </Badge>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div aria-hidden="true" className="h-px bg-line" />
+            {formError ? <FormAlert>{formError}</FormAlert> : null}
+            <Button
+              size="form"
+              fullWidth
+              isLoading={mutation.isPending}
+              disabled={isReadOnly}
+              onClick={submit}
+            >
+              조율 만들기
+            </Button>
+            <ButtonLink href="/coordinations" variant="neutral" size="action" className="w-full">
+              취소
+            </ButtonLink>
+          </section>
+        </aside>
       </div>
     </div>
   );
