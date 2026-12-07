@@ -51,6 +51,7 @@ import { CoordinationStatusBadge } from "./coordination-status-badge";
 import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
 import { ConfirmationSection, hasConfirmationSection } from "./confirmation-section";
+import { ContactRecordSection } from "./contact-record-section";
 import {
   CoordinationNextSteps,
   CoordinationStatusTasks,
@@ -990,11 +991,19 @@ function DetailBody({ detail }: { detail: Detail }) {
       />
     </>
   );
-  const confirmationPanel = hasConfirmationSection(detail) ? (
-    <div className={SECTION_CARD}>
-      <ConfirmationSection detail={detail} />
-    </div>
-  ) : null;
+  // 확정 안내(전달 기록)와 방문 연락 기록은 별개다. 연락 기록은 취소된 조율을 포함한 모든 상태와 역할에 보인다.
+  const confirmationPanel = (
+    <>
+      {hasConfirmationSection(detail) ? (
+        <div className={SECTION_CARD}>
+          <ConfirmationSection detail={detail} />
+        </div>
+      ) : null}
+      <div className={SECTION_CARD}>
+        <ContactRecordSection detail={detail} isReadOnly={isReadOnly} />
+      </div>
+    </>
+  );
   const openStages = openDetailStages(detail.status);
   const pastStages = DETAIL_STAGES.filter((key) => !openStages.includes(key));
   return (
