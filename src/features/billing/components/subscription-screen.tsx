@@ -9,6 +9,11 @@ import {
   useFlatRatePaidConversion,
   visiblePaidConversion,
 } from "./flat-rate-paid-conversion-card";
+import {
+  LaunchPaidPromotionCard,
+  activePromotionContract,
+  useLaunchPaidPromotion,
+} from "./launch-paid-promotion-card";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -63,6 +68,9 @@ export function trialReminder(trialEndsAt: string | null | undefined, now = Date
 }
 
 const IMMEDIATE_END_STATUSES = ["PRE_PAYMENT", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"];
+
+/** 결제 전 출시 프로모션 조회 상태. null이면 조회가 끝나 실제 청구액을 알 수 있다. */
+type PromotionCheck = "pending" | "error" | null;
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
 function cardText(subscription: SubscriptionCurrent): string | null {
@@ -144,13 +152,19 @@ function StatusBody({
   freeUseActive,
   freeChecking,
   consentPath,
+  promotionFirstPayment = false,
+  promotionEligible = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  /** 출시 유료 프로모션을 신청할 수 있으면 정상가 결제 전에 프로모션 안내를 먼저 보게 한다. */
+  promotionEligible?: boolean;
   freeUseActive: boolean;
   freeChecking: boolean;
   consentPath: "legacy" | "conversion-card" | "none";
+  /** 출시 유료 프로모션 계약이 첫 결제를 기다리면 금액은 할인된 첫 결제액이고 결제 버튼은 프로모션 안내가 맡는다. */
+  promotionFirstPayment?: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -288,7 +302,7 @@ function StatusBody({
         <DetailList
           items={[
             {
-              label: "결제 예정 금액",
+              label: promotionFirstPayment ? "출시 프로모션 첫 결제 금액" : "결제 예정 금액",
               value:
                 chargeAmount === null
                   ? "금액을 불러오지 못했습니다. 구독 구매 동의 화면에서 확인해 주세요."
@@ -302,6 +316,19 @@ function StatusBody({
           ]}
         />
         <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
+        {promotionEligible ? (
+          <p className="text-body font-semibold text-primary">
+            지금 출시 프로모션을 신청할 수 있습니다. 결제하기 전에 아래 출시 프로모션 안내에서 할인
+            금액과 조건을 확인해 주세요. 정상 요금으로 먼저 결제하면 결제 전 단계가 끝나 출시
+            프로모션을 신청할 수 없습니다.
+          </p>
+        ) : null}
+        {promotionFirstPayment ? (
+          <MutedNote>
+            첫 결제는 아래 출시 프로모션 안내에서 대표가 직접 승인해야 진행됩니다. 카드 등록이나
+            동의만으로는 결제되지 않습니다.
+          </MutedNote>
+        ) : null}
         {subscription.prePaymentSince ? (
           <p className="text-body text-ink-2">
             결제 전 상태 시작 {formatSeoulDateTime(subscription.prePaymentSince)}
@@ -429,10 +456,17 @@ function SubscriptionActions({
   subscription,
   chargeAmount,
   promotion,
+  promotionFirstPayment = false,
+  promotionCheck = null,
+  onRecheckPromotion,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  promotionFirstPayment?: boolean;
+  /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
+  promotionCheck?: PromotionCheck;
+  onRecheckPromotion?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -511,14 +545,33 @@ function SubscriptionActions({
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
       {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
+      {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "pending" ? (
+        <MutedNote>
+          출시 프로모션 적용 여부를 확인하고 있습니다. 확인이 끝나면 결제할 수 있습니다.
+        </MutedNote>
+      ) : null}
+      {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
+        <FormAlert variant="notice">
+          출시 프로모션 적용 여부를 확인하지 못해 실제 결제 금액을 정할 수 없습니다. 다시 확인한 뒤
+          결제해 주세요.
+        </FormAlert>
+      ) : null}
       <div className="flex flex-wrap gap-3">
-        {status === "PRE_PAYMENT" && promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
+        {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
+        {status === "PRE_PAYMENT" &&
+        !promotionFirstPayment &&
+        promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
           <Button
             isLoading={firstPayment.isPending}
-            disabled={!isReady || isPaying || verifying}
+            disabled={!isReady || isPaying || verifying || promotionCheck !== null}
             onClick={() => setDialog("pay")}
           >
             지금 결제
+          </Button>
+        ) : null}
+        {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
+          <Button variant="outlined" onClick={onRecheckPromotion}>
+            프로모션 다시 확인
           </Button>
         ) : null}
         {canRetry ? (
@@ -607,7 +660,26 @@ function SubscriptionView({
 }) {
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
   const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
-  const chargeAmount = subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null;
+  // 출시 유료 프로모션 계약이 첫 결제를 기다리면 서버의 다음 청구액(정상가) 대신 계약의 할인된 첫 결제액을 보인다.
+  const paidPromotion = useLaunchPaidPromotion(null);
+  const promotionContract =
+    subscription.status === "PRE_PAYMENT" ? activePromotionContract(paidPromotion.data) : null;
+  const promotionFirstPayment = promotionContract !== null;
+  // 결제 전에는 프로모션 조회가 끝나야 실제 청구액(정상가인지 할인 첫 결제액인지)을 안다. 조회 중이거나 실패하면 일반 결제를 잠시 막는다.
+  // 404·403은 조회 함수가 '프로모션 없음'(null)으로 바꿔 성공 처리하므로 기존 동작을 그대로 따른다.
+  const promotionCheck: PromotionCheck =
+    subscription.status !== "PRE_PAYMENT"
+      ? null
+      : paidPromotion.isPending
+        ? "pending"
+        : paidPromotion.isError
+          ? "error"
+          : null;
+  const chargeAmount =
+    promotionContract?.firstPaymentAmountWon ??
+    subscription.nextChargeAmount ??
+    preview.data?.totalAmountInclVat ??
+    null;
   // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
   const launch = useLaunchPromotion();
   // 발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않아 안내가 떴다가 사라지지 않게 한다. 조회가 실패하면 기존 안내를 보인다.
@@ -649,15 +721,23 @@ function SubscriptionView({
           promotion={promotion}
           freeUseActive={freeUseActive}
           freeChecking={freeChecking}
+          promotionFirstPayment={promotionFirstPayment}
+          promotionEligible={
+            subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE"
+          }
         />
         <div className="mt-5">
           <SubscriptionActions
             subscription={subscription}
             chargeAmount={chargeAmount}
             promotion={promotion}
+            promotionFirstPayment={promotionFirstPayment}
+            promotionCheck={promotionCheck}
+            onRecheckPromotion={() => void paidPromotion.refetch()}
           />
         </div>
       </Card>
+      <LaunchPaidPromotionCard subscription={subscription} />
       <FlatRatePaidConversionCard subscription={subscription} />
       <LaunchPromotionStatus />
       <UserSeatCapacity />

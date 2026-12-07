@@ -51,10 +51,15 @@ export function LaunchOfferCatalog({
         ) : null}
       </ul>
       {!offer.purchaseEnabled ? (
-        <p className="text-caption text-ink-2">신규 요금제 구매를 준비 중입니다.</p>
+        <p className="text-caption text-ink-2">
+          {/* 정상가 게시와 실제 결제 가능 여부는 다르다. 접수가 열린 프로모션이 있을 때만 그 경로로 시작할 수 있다고 알린다. */}
+          {offer.launchPaidPromotion?.applicationOpen && offer.launchPaidPromotion.status === "OPEN"
+            ? "정상 요금제 단독 구매는 아직 열리지 않았습니다. 지금은 아래 출시 프로모션으로 시작할 수 있습니다."
+            : "신규 요금제 구매를 준비 중입니다."}
+        </p>
       ) : null}
-      {/* 서버의 옛 일반 3개월 무료 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 새 프로모션 응답이 정해지면 그 필드로 다시 표시한다. */}
-      <LaunchPromotionPreview />
+      {/* 서버의 옛 일반 무료(가입일 기준 개월) 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 출시 유료 프로모션은 응답에 실렸을 때만 보인다. */}
+      <LaunchPromotionPreview paidPromotion={offer.launchPaidPromotion ?? null} />
     </div>
   );
 }
