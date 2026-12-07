@@ -1,8 +1,9 @@
 import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
-import { OPS_ROLES } from "@/features/ops/model/roles";
+import { OPS_ROLES, REPRESENTATIVE_ROLE } from "@/features/ops/model/roles";
 import { validateOperatorDisplayName } from "@/features/ops/operators/operator-model";
 import { errorResponse, mockErrors } from "../error-responses";
+import { isMockRepresentative } from "./ops-representative";
 import {
   getMockOperator,
   requireMockOps,
@@ -195,6 +196,14 @@ export function resetMockOperators(): void {
   state.nextInvitationId = 10;
 }
 
+/** 시험·시연에서 운영자 목록의 대표 권한을 켜거나 끈다. 최초 대표 지정은 실제로는 마이그레이터 DB 함수로만 한다. */
+export function setMockOperatorRepresentative(operatorId: number, representative: boolean): void {
+  const row = state.operators.find((item) => item.operatorId === operatorId);
+  if (!row) return;
+  const ordinary = row.roles.filter((role) => role !== REPRESENTATIVE_ROLE);
+  row.roles = representative ? [...ordinary, REPRESENTATIVE_ROLE] : ordinary;
+}
+
 function pageOf<T>(items: T[], url: URL) {
   const page = Number(url.searchParams.get("page") ?? 0);
   const size = Number(url.searchParams.get("size") ?? 25);
@@ -223,6 +232,28 @@ function activeAdmins(excludeId?: number): MockOperatorRow[] {
       row.roles.includes("SECURITY_ADMIN") &&
       row.operatorId !== excludeId,
   );
+}
+
+function activeRepresentatives(excludeId?: number): MockOperatorRow[] {
+  return state.operators.filter(
+    (row) =>
+      row.status === "ACTIVE" &&
+      row.roles.includes(REPRESENTATIVE_ROLE) &&
+      row.operatorId !== excludeId,
+  );
+}
+
+/** 지정·회수 뒤 대상의 세션은 모두 끝난다. 모의 서버는 열려 있던 세션 수를 돌려주고 0으로 만든다. */
+function representativeResult(row: MockOperatorRow) {
+  const terminatedSessionCount = row.sessions;
+  row.sessions = 0;
+  return {
+    operatorId: row.operatorId,
+    representative: row.roles.includes(REPRESENTATIVE_ROLE),
+    roles: row.roles,
+    terminatedSessionCount,
+    activeRepresentativeCount: activeRepresentatives().length,
+  };
 }
 
 function findOperator(id: string): MockOperatorRow | undefined {
@@ -268,8 +299,7 @@ export const opsOperatorHandlers: RequestHandler[] = [
     if (result.name === undefined) {
       return mockErrors.validation([{ field: "name", message: result.error }]);
     }
-    const stepUp = requireMockStepUp();
-    if (stepUp) return stepUp;
+    // 서버(BE #609)는 표시 이름 변경에 재인증을 요구하지 않는다.
     const actor = getMockOperator();
     const row = actor && findOperator(String(actor.operatorId));
     if (!row || row.status !== "ACTIVE") return mockErrors.unauthenticated();
@@ -301,7 +331,17 @@ export const opsOperatorHandlers: RequestHandler[] = [
     const row = findOperator(String(params.id));
     if (!row) return mockErrors.notFound();
     const body = await readBody(request);
-    const roles = Array.isArray(body.roles) ? body.roles.map(String) : [];
+    const sent = Array.isArray(body.roles) ? body.roles.map(String) : [];
+    // 서버와 같이 다시 보낸 대표 권한은 대상이 이미 대표일 때만 무시하고, 이 처리로는 대표 권한을 주거나 회수하지 않는다.
+    const wasRepresentative = row.roles.includes(REPRESENTATIVE_ROLE);
+    if (sent.includes(REPRESENTATIVE_ROLE) && !wasRepresentative) {
+      return errorResponse(
+        409,
+        "REPRESENTATIVE_ROLE_NOT_ASSIGNABLE",
+        "대표 권한은 역할 지정으로 줄 수 없습니다.",
+      );
+    }
+    const roles = sent.filter((role) => role !== REPRESENTATIVE_ROLE);
     if (roles.length === 0 || roles.some((role) => !OPS_ROLES.some((known) => known === role))) {
       return mockErrors.validation([{ field: "roles", message: "역할을 확인해 주세요." }]);
     }
@@ -314,8 +354,50 @@ export const opsOperatorHandlers: RequestHandler[] = [
       return errorResponse(409, "LAST_SECURITY_ADMIN", "마지막 활성 보안관리자입니다.");
     }
     if (row.operatorId === getMockOperator()?.operatorId) return mockErrors.forbidden();
-    row.roles = roles;
+    row.roles = wasRepresentative ? [...roles, REPRESENTATIVE_ROLE] : roles;
     return HttpResponse.json(publicOperator(row));
+  }),
+
+  // 대표 지정·회수: 지금 대표인 운영자만, 5분 이내 재인증 뒤. 보안관리자 역할은 따로 요구하지 않는다.
+  http.post("/api/ops/operators/:id/representative", async ({ params, request }) => {
+    const rejected = requireMockOps();
+    if (rejected) return rejected;
+    const stepUp = requireMockStepUp();
+    if (stepUp) return stepUp;
+    if (!isMockRepresentative()) return mockErrors.forbidden();
+    const body = await readBody(request);
+    if (typeof body.reason !== "string" || body.reason.trim() === "") {
+      return mockErrors.validation([{ field: "reason", message: "사유를 입력해 주세요." }]);
+    }
+    const row = findOperator(String(params.id));
+    if (!row) return mockErrors.notFound();
+    if (row.status !== "ACTIVE" || row.roles.includes(REPRESENTATIVE_ROLE)) {
+      return errorResponse(409, "INVALID_TRANSITION", "대표로 지정할 수 없는 계정입니다.");
+    }
+    row.roles = [...row.roles, REPRESENTATIVE_ROLE];
+    return HttpResponse.json(representativeResult(row));
+  }),
+
+  http.post("/api/ops/operators/:id/representative/revoke", async ({ params, request }) => {
+    const rejected = requireMockOps();
+    if (rejected) return rejected;
+    const stepUp = requireMockStepUp();
+    if (stepUp) return stepUp;
+    if (!isMockRepresentative()) return mockErrors.forbidden();
+    const body = await readBody(request);
+    if (typeof body.reason !== "string" || body.reason.trim() === "") {
+      return mockErrors.validation([{ field: "reason", message: "사유를 입력해 주세요." }]);
+    }
+    const row = findOperator(String(params.id));
+    if (!row) return mockErrors.notFound();
+    if (!row.roles.includes(REPRESENTATIVE_ROLE)) {
+      return errorResponse(409, "INVALID_TRANSITION", "대표가 아닌 계정입니다.");
+    }
+    if (activeRepresentatives(row.operatorId).length === 0) {
+      return errorResponse(409, "LAST_REPRESENTATIVE", "마지막 활성 대표입니다.");
+    }
+    row.roles = row.roles.filter((role) => role !== REPRESENTATIVE_ROLE);
+    return HttpResponse.json(representativeResult(row));
   }),
 
   http.post("/api/ops/operators/:id/disable", async ({ params, request }) => {
@@ -335,6 +417,13 @@ export const opsOperatorHandlers: RequestHandler[] = [
     }
     if (row.roles.includes("SECURITY_ADMIN") && activeAdmins(row.operatorId).length === 0) {
       return errorResponse(409, "LAST_SECURITY_ADMIN", "마지막 활성 보안관리자입니다.");
+    }
+    // 대표 계정은 다른 대표만 비활성화할 수 있고 마지막 활성 대표는 비활성화할 수 없다.
+    if (row.roles.includes(REPRESENTATIVE_ROLE)) {
+      if (!isMockRepresentative()) return mockErrors.forbidden();
+      if (activeRepresentatives(row.operatorId).length === 0) {
+        return errorResponse(409, "LAST_REPRESENTATIVE", "마지막 활성 대표입니다.");
+      }
     }
     row.status = "DISABLED";
     const result = {

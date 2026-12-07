@@ -16,6 +16,12 @@ import { FailureNotice, SuccessNotice } from "../content-common/notice-banner";
 import { SeoulDateTimeInput } from "../content-common/seoul-date-time-input";
 import { useHasOpsRole } from "../model/ops-session";
 import {
+  REPRESENTATIVE_SOLE_NOTICE,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+  useIsRepresentative,
+} from "../model/representative";
+import {
   usePriceScheduleActions,
   usePriceScheduleList,
   usePricingPolicyDocuments,
@@ -55,6 +61,7 @@ function AmountPreview({ form }: { form: PriceForm }) {
 }
 
 function CreateCard() {
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const { create } = usePriceScheduleActions();
   const [form, setForm] = useState<PriceForm>(EMPTY_PRICE_FORM);
   const [errors, setErrors] = useState<PriceErrors>({});
@@ -141,7 +148,9 @@ function CreateCard() {
         </div>
         {result ? (
           <p role="status" className="text-body font-semibold text-ink">
-            {result.version} 버전을 저장했습니다. 작성자와 다른 결제담당의 승인이 필요합니다.
+            {canSoleDecide
+              ? `${result.version} 버전을 저장했습니다. 대표는 목록의 승인 버튼으로 바로 대표 단독 확정할 수 있습니다.`
+              : `${result.version} 버전을 저장했습니다. 작성자와 다른 결제담당의 승인이 필요합니다.`}
           </p>
         ) : null}
       </div>
@@ -154,6 +163,8 @@ export function PriceSchedulesScreen() {
   const query = usePriceScheduleList({ page: paging.page, size: paging.size });
   const actions = usePriceScheduleActions();
   const canSeePolicy = useHasOpsRole(["OPS"]);
+  const representative = useIsRepresentative();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const policies = usePricingPolicyDocuments(canSeePolicy);
   const [target, setTarget] = useState<{ scheduleId: number; version: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -181,6 +192,13 @@ export function PriceSchedulesScreen() {
       roles={["BILLING"]}
     >
       <SuccessNotice message={notice} />
+      {representative ? (
+        <p role="note" className="text-caption text-ink-2">
+          {canSoleDecide
+            ? `대표는 본인이 작성한 요금표도 승인 버튼으로 대표 단독 확정할 수 있습니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+            : "대표 단독 확정에는 결제담당 역할도 함께 필요합니다."}
+        </p>
+      ) : null}
       <p className="text-caption text-ink-2">
         시작 고객 합의는{" "}
         <Link href="/ops/start-customer-agreements" className="underline clickable-link">
@@ -276,6 +294,7 @@ export function PriceSchedulesScreen() {
           title="요금표 승인"
           confirmLabel="승인"
           describeError={(caught) =>
+            representativeRefusal(caught, representative) ??
             describePriceScheduleError(caught, "요금표를 승인하지 못했습니다.")
           }
           onClose={() => setTarget(null)}
@@ -289,8 +308,9 @@ export function PriceSchedulesScreen() {
           }}
         >
           <p>
-            {target.version} 요금표를 승인합니다. 작성자와 다른 결제담당만 승인할 수 있고 승인한
-            버전은 되돌릴 수 없습니다. 처리 기록은 감사 로그에 남습니다.
+            {canSoleDecide
+              ? `${target.version} 요금표를 승인합니다. 본인이 작성한 버전이면 대표 단독 확정으로 처리되고, 승인한 버전은 되돌릴 수 없습니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+              : `${target.version} 요금표를 승인합니다. 작성자와 다른 결제담당만 승인할 수 있고 승인한 버전은 되돌릴 수 없습니다. 처리 기록은 감사 로그에 남습니다.`}
           </p>
         </ActionDialog>
       ) : null}

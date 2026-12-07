@@ -19,6 +19,14 @@ import { OpsScreen } from "../components/common/ops-screen";
 import { describeOpsError } from "../model/ops-errors";
 import { useHasOpsRole, useOpsSession } from "../model/ops-session";
 import {
+  REPRESENTATIVE_SOLE_LABEL,
+  REPRESENTATIVE_SOLE_NOTICE,
+  isRepresentativeSoleApproval,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+  useIsRepresentative,
+} from "../model/representative";
+import {
   CAPACITY_MAX,
   CAPACITY_MIN,
   EMPTY_POLICY_DRAFT,
@@ -91,6 +99,7 @@ const APPROVAL_INVALIDATED_COPY =
 
 function PolicyForm({ current }: { current: PolicyView | null }) {
   const actions = useLaunchPromotionPolicyActions();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const issuance = useLaunchPromotionIssuance(current?.id);
   const [draft, setDraft] = useState<PolicyDraft>(EMPTY_POLICY_DRAFT);
   const [fieldError, setFieldError] = useState<string>();
@@ -127,7 +136,11 @@ function PolicyForm({ current }: { current: PolicyView | null }) {
     try {
       const created = await actions.propose.mutateAsync(parsed.request);
       setDraft(EMPTY_POLICY_DRAFT);
-      setDone(`${created.id}번 제안을 등록했습니다. 다른 담당자의 승인 전에는 적용되지 않습니다.`);
+      setDone(
+        canSoleDecide
+          ? `${created.id}번 제안을 등록했습니다. 아래 기록에서 대표 단독 확정을 누르면 다른 담당자의 승인 없이 확정할 수 있습니다.`
+          : `${created.id}번 제안을 등록했습니다. 다른 담당자의 승인 전에는 적용되지 않습니다.`,
+      );
     } catch {
       // 사유는 아래 알림으로 보인다.
     }
@@ -325,6 +338,8 @@ function PolicyBody() {
   const session = useOpsSession();
   const canPropose = useHasOpsRole(["OPS"]);
   const canApprove = useHasOpsRole(["BILLING"]);
+  const representative = useIsRepresentative();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const query = useLaunchPromotionPolicies();
   const actions = useLaunchPromotionPolicyActions();
   const [approving, setApproving] = useState<PolicyView | null>(null);
@@ -332,6 +347,7 @@ function PolicyBody() {
 
   const data = query.data;
   const current = data?.current ?? null;
+  const approvingOwn = approving !== null && approving.proposedByOperatorId === session.operatorId;
 
   async function confirmApprove() {
     const target = approving;
@@ -340,17 +356,56 @@ function PolicyBody() {
     setApproving(null);
     setNotice(null);
     try {
-      await actions.approve.mutateAsync({ id: target.id, body: requestFromPolicy(target) });
-      setNotice({ tone: "ok", text: `${target.id}번 제안을 승인했습니다.` });
+      const approved = await actions.approve.mutateAsync({
+        id: target.id,
+        body: requestFromPolicy(target),
+      });
+      setNotice({
+        tone: "ok",
+        text: isRepresentativeSoleApproval(approved)
+          ? `${target.id}번 제안을 대표 단독 확정했습니다.`
+          : `${target.id}번 제안을 승인했습니다.`,
+      });
     } catch (error) {
       setNotice({
         tone: "error",
         text:
-          error instanceof ApiError && error.code === "APPROVAL_INVALIDATED"
+          representativeRefusal(error, representative) ??
+          (error instanceof ApiError && error.code === "APPROVAL_INVALIDATED"
             ? APPROVAL_INVALIDATED_COPY
-            : describeOpsError(error, "승인하지 못했습니다."),
+            : describeOpsError(error, "승인하지 못했습니다.")),
       });
     }
+  }
+
+  function rowAction(row: PolicyView) {
+    if (!canApprove || row.status !== "PROPOSED") return null;
+    if (row.proposedByOperatorId !== session.operatorId) {
+      return (
+        <Button
+          variant="cancel"
+          size="action"
+          disabled={actions.approve.isPending}
+          onClick={() => setApproving(row)}
+          aria-label={`${row.id}번 제안 승인`}
+        >
+          승인
+        </Button>
+      );
+    }
+    // 본인 제안: 대표면 대표 단독 확정, 아니면 기존대로 다른 운영자의 승인이 필요하다.
+    return canSoleDecide ? (
+      <Button
+        size="action"
+        disabled={actions.approve.isPending}
+        onClick={() => setApproving(row)}
+        aria-label={`${row.id}번 제안 ${REPRESENTATIVE_SOLE_LABEL}`}
+      >
+        {REPRESENTATIVE_SOLE_LABEL}
+      </Button>
+    ) : (
+      <span className="text-caption text-ink-2">다른 운영자의 승인이 필요합니다.</span>
+    );
   }
 
   // 서버가 이 기능을 아직 열지 않았으면(404) 오류가 아니라 준비 전임을 알리고 제안 폼도 열지 않는다.
@@ -392,6 +447,14 @@ function PolicyBody() {
         ) : null}
       </Card>
 
+      {representative ? (
+        <p role="note" className="text-caption text-ink-2">
+          {canSoleDecide
+            ? REPRESENTATIVE_SOLE_NOTICE
+            : "대표 단독 확정에는 결제담당 역할도 함께 필요합니다. 결제담당 역할이 없으면 다른 결제담당의 승인을 받아야 합니다."}
+        </p>
+      ) : null}
+
       {canPropose && data ? <PolicyForm current={current} /> : null}
 
       <DataTable<PolicyView>
@@ -421,7 +484,13 @@ function PolicyBody() {
             header: "상태",
             render: (row) =>
               row.status === "APPROVED" ? (
-                <Badge tone="teal">승인 완료</Badge>
+                <Badge tone="teal">
+                  {isRepresentativeSoleApproval(row)
+                    ? `승인 완료 · ${REPRESENTATIVE_SOLE_LABEL}`
+                    : "승인 완료"}
+                </Badge>
+              ) : canSoleDecide && row.proposedByOperatorId === session.operatorId ? (
+                <Badge tone="amber">확정 대기</Badge>
               ) : (
                 <Badge tone="gray">독립 승인 대기</Badge>
               ),
@@ -453,40 +522,28 @@ function PolicyBody() {
           {
             key: "actions",
             header: "관리",
-            render: (row) =>
-              canApprove &&
-              row.status === "PROPOSED" &&
-              row.proposedByOperatorId !== session.operatorId ? (
-                <Button
-                  variant="cancel"
-                  size="action"
-                  disabled={actions.approve.isPending}
-                  onClick={() => setApproving(row)}
-                  aria-label={`${row.id}번 제안 승인`}
-                >
-                  승인
-                </Button>
-              ) : null,
+            render: rowAction,
           },
         ]}
       />
 
       <ConfirmDialog
         isOpen={approving !== null}
-        title="정책 변경 승인 확인"
+        title={approvingOwn ? `${REPRESENTATIVE_SOLE_LABEL} 확인` : "정책 변경 승인 확인"}
         message={
           approving ? (
             <div className="flex flex-col gap-3 text-caption">
               <span>
-                아래 내용과 똑같이 승인합니다. 다른 운영자가 제안한 기록만 승인할 수 있고, 승인
-                기록은 감사 로그에 남습니다. 승인에는 5분 이내 재인증이 필요합니다.
+                {approvingOwn
+                  ? `본인이 제안한 내용을 아래와 똑같이 대표 단독으로 확정합니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+                  : "아래 내용과 똑같이 승인합니다. 다른 운영자가 제안한 기록만 승인할 수 있고, 승인 기록은 감사 로그에 남습니다. 승인에는 5분 이내 재인증이 필요합니다."}
               </span>
               <DetailList layout="stacked" items={terms(approving)} />
             </div>
           ) : null
         }
         buttonSize="form"
-        confirmLabel="정책 승인"
+        confirmLabel={approvingOwn ? REPRESENTATIVE_SOLE_LABEL : "정책 승인"}
         onConfirm={() => void confirmApprove()}
         onCancel={() => setApproving(null)}
       />

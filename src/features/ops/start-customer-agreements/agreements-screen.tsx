@@ -21,6 +21,13 @@ import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
 import { useHasOpsRole, useOpsSession } from "../model/ops-session";
+import {
+  REPRESENTATIVE_SOLE_LABEL,
+  REPRESENTATIVE_SOLE_NOTICE,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+  useIsRepresentative,
+} from "../model/representative";
 import { useAgreementActions, useAgreementList } from "./agreement-api";
 import { AGREEMENT_STATUS, EMPTY_FORM, validateAgreementForm } from "./agreement-model";
 import type { AgreementErrors, AgreementForm } from "./agreement-model";
@@ -267,6 +274,10 @@ export function AgreementsScreen() {
   const [revoked, setRevoked] = useState<OpsStartCustomerAgreementRevokeResponse | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const cohorts = query.data?.cohorts ?? [];
+  const representative = useIsRepresentative();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
+  const approvingOwn =
+    approveTarget !== null && approveTarget.createdByOperatorId === session.operatorId;
 
   async function approve(target: Agreement) {
     setFailure(null);
@@ -280,7 +291,10 @@ export function AgreementsScreen() {
         }),
       );
     } catch (error) {
-      setFailure(describeBillingError(error, "합의를 승인하지 못했습니다."));
+      setFailure(
+        representativeRefusal(error, representative) ??
+          describeBillingError(error, "합의를 승인하지 못했습니다."),
+      );
     }
     setApproveTarget(null);
   }
@@ -300,6 +314,13 @@ export function AgreementsScreen() {
           있으며, 필요한 경우 합의를 취소할 수 있습니다.
         </p>
       )}
+      {representative ? (
+        <p role="note" className="text-caption text-ink-2">
+          {canSoleDecide
+            ? `대표는 본인이 등록한 합의도 대표 단독 확정으로 승인할 수 있습니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+            : "대표 단독 확정에는 결제담당 역할도 함께 필요합니다."}
+        </p>
+      ) : null}
       <OpsFilterBar
         label="시작 고객 합의 조회"
         onApply={() => {
@@ -387,6 +408,8 @@ export function AgreementsScreen() {
             render: (row) => {
               if (!canApprove) return "-";
               const isOwn = row.createdByOperatorId === session.operatorId;
+              // 본인 등록 건은 대표(결제담당 포함)만 대표 단독 확정으로 승인할 수 있다. 판단은 서버가 다시 한다.
+              const blocked = isOwn && !canSoleDecide;
               return (
                 <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap gap-2">
@@ -394,11 +417,15 @@ export function AgreementsScreen() {
                       <Button
                         size="sm"
                         variant="outlined"
-                        disabled={isOwn}
-                        aria-label={`합의 ${row.agreementId} 승인`}
+                        disabled={blocked}
+                        aria-label={
+                          isOwn && canSoleDecide
+                            ? `합의 ${row.agreementId} ${REPRESENTATIVE_SOLE_LABEL}`
+                            : `합의 ${row.agreementId} 승인`
+                        }
                         onClick={() => setApproveTarget(row)}
                       >
-                        승인
+                        {isOwn && canSoleDecide ? REPRESENTATIVE_SOLE_LABEL : "승인"}
                       </Button>
                     ) : null}
                     {row.status !== "REVOKED" ? (
@@ -412,7 +439,7 @@ export function AgreementsScreen() {
                       </Button>
                     ) : null}
                   </div>
-                  {row.status === "REGISTERED" && isOwn ? (
+                  {row.status === "REGISTERED" && blocked ? (
                     <span className="text-caption text-ink-2">
                       등록한 운영자는 승인할 수 없습니다.
                     </span>
@@ -425,9 +452,13 @@ export function AgreementsScreen() {
       />
       <ConfirmDialog
         isOpen={approveTarget !== null}
-        title="시작 고객 합의 승인"
-        message="승인하면 같은 이벤트의 승인 상한과 가입 창을 검사한 뒤 구독에 시작 고객 규칙이 적용됩니다. 승인 기록은 감사 로그에 남습니다."
-        confirmLabel="승인"
+        title={approvingOwn ? `시작 고객 합의 ${REPRESENTATIVE_SOLE_LABEL}` : "시작 고객 합의 승인"}
+        message={
+          approvingOwn
+            ? `본인이 등록한 합의를 대표 단독으로 확정합니다. 같은 이벤트의 승인 상한과 가입 창을 검사한 뒤 구독에 시작 고객 규칙이 적용됩니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+            : "승인하면 같은 이벤트의 승인 상한과 가입 창을 검사한 뒤 구독에 시작 고객 규칙이 적용됩니다. 승인 기록은 감사 로그에 남습니다."
+        }
+        confirmLabel={approvingOwn ? REPRESENTATIVE_SOLE_LABEL : "승인"}
         isPending={actions.approve.isPending}
         onConfirm={() => approveTarget && void approve(approveTarget)}
         onCancel={() => setApproveTarget(null)}

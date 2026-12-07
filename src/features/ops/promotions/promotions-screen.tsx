@@ -6,22 +6,52 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { TextField } from "@/shared/components/ui/text-field";
 import { Checkbox } from "@/shared/components/ui/select-field";
+import { ApiError } from "@/shared/api/client";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { fetchOfficeDetail } from "../offices/api/ops-offices-api";
 import { BillingNav } from "../billing/billing-nav";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsQueryFailure } from "../components/common/ops-query-failure";
 import { FailureNotice, SuccessNotice } from "../content-common/notice-banner";
+import { describeOpsError } from "../model/ops-errors";
+import { useOpsSession } from "../model/ops-session";
+import {
+  REPRESENTATIVE_SOLE_LABEL,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+} from "../model/representative";
 import { usePromotionActions, usePromotionCampaigns, usePromotionGrants } from "./promotion-api";
 
 function seoulOffset(value: string) {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? `${value}:00+09:00` : null;
 }
 
+/**
+ * 캠페인 활성화 실패 안내. 서버는 작성자 본인의 활성화를 409 INVALID_TRANSITION으로 거절하고(대표는 예외),
+ * 이미 활성·종료된 캠페인도 같은 코드로 거절한다. 역할 부족(403)과 재인증 필요(401)는 공통 문구를 쓴다.
+ */
+export function describeActivationError(error: unknown, representative: boolean): string {
+  const refused = representativeRefusal(error, representative);
+  if (refused) return refused;
+  if (error instanceof ApiError && error.code === "INVALID_TRANSITION") {
+    return representative
+      ? "서버가 활성화를 받지 않았습니다. 이미 활성화·종료된 캠페인이거나, 본인이 작성한 캠페인인데 대표 권한이 회수되었거나 아직 반영되지 않았을 수 있습니다. 목록을 새로 고친 뒤 다시 로그인해 권한을 확인하거나 다른 결제담당의 활성화를 받아 주세요."
+      : "캠페인을 활성화하지 못했습니다. 작성자 본인은 활성화할 수 없어 다른 결제담당이 활성화해야 합니다. 이미 활성화·종료된 캠페인도 같은 이유로 거절되니 목록을 새로 고쳐 상태를 확인해 주세요.";
+  }
+  if (error instanceof ApiError && error.status === 403) {
+    return "이 캠페인을 활성화할 권한이 없습니다. 결제담당 역할이 있는지 확인해 주세요.";
+  }
+  return describeOpsError(error, "캠페인을 활성화하지 못했습니다.");
+}
+
 export function OpsPromotionsScreen() {
   const campaigns = usePromotionCampaigns();
   const grants = usePromotionGrants();
   const actions = usePromotionActions();
+  // 캠페인 활성화는 작성자와 다른 결제담당이 하지만, 대표(결제담당 포함)는 본인 작성 캠페인도 대표 단독 결정으로 활성화할 수 있다.
+  // 목록 응답의 작성자(creatorId)로 본인 작성 여부를 안내만 하고, 허용 여부는 서버가 정한다. 서버는 거절 시 409 INVALID_TRANSITION을 준다.
+  const session = useOpsSession();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [starts, setStarts] = useState("");
@@ -51,14 +81,21 @@ export function OpsPromotionsScreen() {
     retry: false,
   });
 
-  async function act(work: () => Promise<unknown>, message: string) {
+  async function act(
+    work: () => Promise<unknown>,
+    message: string,
+    describe?: (error: unknown) => string,
+  ) {
     setFailure(null);
     setSuccess(null);
     try {
       await work();
       setSuccess(message);
-    } catch {
-      setFailure("처리하지 못했습니다. 운영자 권한과 재인증 상태를 확인한 뒤 다시 시도해 주세요.");
+    } catch (error) {
+      setFailure(
+        describe?.(error) ??
+          "처리하지 못했습니다. 운영자 권한과 재인증 상태를 확인한 뒤 다시 시도해 주세요.",
+      );
     }
   }
 
@@ -101,8 +138,14 @@ export function OpsPromotionsScreen() {
       setCode("");
       setSuccess(
         selfRedeemable
-          ? "직접 적용 초안이 생성되었습니다. 코드는 목록에서 일부만 보입니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다."
-          : "초안이 생성되었습니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다.",
+          ? `직접 적용 초안이 생성되었습니다. 코드는 목록에서 일부만 보입니다. ${
+              canSoleDecide
+                ? "대표는 재인증 뒤 승인·활성화로 바로 대표 단독 확정할 수 있습니다."
+                : "다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다."
+            }`
+          : canSoleDecide
+            ? "초안이 생성되었습니다. 대표는 재인증 뒤 승인·활성화로 바로 대표 단독 확정할 수 있습니다."
+            : "초안이 생성되었습니다. 다른 결제 담당 운영자의 재인증 승인이 있어야 활성화됩니다.",
       );
     } catch {
       setFailure("초안을 만들지 못했습니다. 운영자 권한과 입력값을 확인해 주세요.");
@@ -216,12 +259,19 @@ export function OpsPromotionsScreen() {
                     onClick={() => {
                       if (
                         window.confirm(
-                          `작성자가 아닌 다른 결제 담당 운영자로 재인증한 뒤 이 캠페인을 활성화합니까?\n적용 방식: ${campaign.selfRedeemable ? "대표 직접 적용" : "운영자 지급"}\n적용 한도: ${campaign.maxOffices === null ? "없음" : `${campaign.maxOffices}개 사무소`}`,
+                          `${
+                            campaign.creatorId === session.operatorId
+                              ? canSoleDecide
+                                ? `본인이 작성한 캠페인입니다. 재인증한 뒤 ${REPRESENTATIVE_SOLE_LABEL}으로 활성화합니까? 감사 이력에 대표 단독 결정으로 남고, 서버가 대표 권한을 다시 확인합니다.`
+                                : "본인이 작성한 캠페인은 서버가 활성화를 거절합니다. 다른 결제 담당 운영자에게 활성화를 요청해 주세요. 그래도 요청을 보냅니까?"
+                              : "작성자가 아닌 다른 결제 담당 운영자로 재인증한 뒤 이 캠페인을 활성화합니까?"
+                          }\n적용 방식: ${campaign.selfRedeemable ? "대표 직접 적용" : "운영자 지급"}\n적용 한도: ${campaign.maxOffices === null ? "없음" : `${campaign.maxOffices}개 사무소`}`,
                         )
                       )
                         void act(
                           () => actions.activate.mutateAsync(campaign.id),
                           "캠페인이 활성화되었습니다.",
+                          (error) => describeActivationError(error, canSoleDecide),
                         );
                     }}
                   >
