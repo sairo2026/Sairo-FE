@@ -203,6 +203,8 @@ export const VisitCoordinationDetailResponseSchema = z.object({
       grantId: z.number().nullable().optional(),
       grantState: z.enum(["ACTIVE", "EXPIRED", "REVOKED"]).nullable().optional(),
       propertyAddressDetail: z.string().nullable().optional(),
+      /** 이 매물에 계약이 체결돼 닫혔는지. 서버가 아직 보내지 않으면 닫히지 않은 것으로 본다. */
+      listingClosed: z.boolean().optional(),
     }),
   ),
   customerRespondedAt: z.iso.datetime({ offset: true }).nullable(),
