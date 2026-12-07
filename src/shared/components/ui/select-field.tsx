@@ -10,7 +10,7 @@ export type SelectOption = { value: string; label: string; isDisabled?: boolean 
 
 export type SelectFieldProps = Omit<
   SelectHTMLAttributes<HTMLSelectElement>,
-  "onChange" | "value"
+  "onChange" | "value" | "size"
 > & {
   label: string;
   value: string;
@@ -21,6 +21,8 @@ export type SelectFieldProps = Omit<
   required?: boolean;
   /** inline은 필터 막대용으로 라벨을 선택 상자 왼쪽에 둔다. block은 입력 칸과 같은 58px 높이로 폭을 가득 채운다. */
   layout?: "stacked" | "inline" | "block";
+  /** compact는 필터 영역의 입력 칸(42px)과 높이·모서리를 맞춘다. 업무 양식 폭에서도 48px로 커지지 않는다. */
+  size?: "default" | "compact";
 };
 
 function SelectChevron() {
@@ -55,6 +57,7 @@ export function SelectField({
   id,
   className,
   layout = "stacked",
+  size = "default",
   ...rest
 }: SelectFieldProps) {
   const fieldGapClass = useFieldGapClass();
@@ -64,6 +67,7 @@ export function SelectField({
   const errorId = `${selectId}-error`;
   const isInline = layout === "inline";
   const isBlock = layout === "block";
+  const isOfficeForm = isOffice && !isInline && size !== "compact";
   return (
     <div
       className={cn(
@@ -101,7 +105,7 @@ export function SelectField({
               ? "h-[58px] rounded-control border bg-white pl-5 pr-12"
               : "h-[42px] rounded-small border bg-white pl-[10px] pr-10",
             error ? "border-danger" : isBlock ? "border-control" : "border-[#9ca3af]",
-            isOffice && !isInline && "lg:h-12 lg:rounded-control lg:pl-4",
+            isOfficeForm && "lg:h-12 lg:rounded-control lg:pl-4",
           )}
         >
           {placeholder ? (
