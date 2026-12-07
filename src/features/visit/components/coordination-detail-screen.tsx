@@ -42,6 +42,7 @@ import {
 } from "../model/labels";
 import { ApiError } from "@/shared/api/client";
 import { CUSTOMER_LINK_EXPIRY_RULE } from "../model/customer-link-rules";
+import { DETAIL_STAGES, type DetailStage, openDetailStages } from "../model/coordination-tasks";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { SCHEDULE_BLOCKED_COPY, blockedCandidateIds } from "../model/schedule-blocked";
 import { formatVisitRange, minutesBetween } from "../model/time";
@@ -49,13 +50,18 @@ import { CoordinationStatusBadge } from "./coordination-status-badge";
 import { IssuedLinkDialog } from "./issued-link-dialog";
 import type { IssuedLink } from "./issued-link-dialog";
 import { ConfirmationSection, hasConfirmationSection } from "./confirmation-section";
-import { CoordinationNextSteps, CoordinationSummaryCard } from "./confirmed-coordination-overview";
+import {
+  CoordinationNextSteps,
+  CoordinationStatusTasks,
+  CoordinationSummaryCard,
+} from "./confirmed-coordination-overview";
 import { LifecycleSection } from "./lifecycle-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
 import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
 import { ChangeSection, RequestsSection } from "./request-section";
 import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
+import { useOpenStageOnHash } from "./stage-anchor";
 import type { CandidateChoice } from "./pickers";
 
 type Detail = VisitCoordinationDetailResponse;
@@ -718,21 +724,20 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
 }
 
 function PastStage({
+  id,
   title,
   summary,
   isComplete,
-  isCollapsed,
   children,
 }: {
+  id: string;
   title: string;
   summary: string;
   isComplete: boolean;
-  isCollapsed: boolean;
   children: ReactNode;
 }) {
-  if (!isCollapsed) return children;
   return (
-    <details className="group border-t border-line">
+    <details id={id} className="group scroll-mt-24 border-t border-line">
       <summary className="grid min-h-8 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-5 clickable-link group-last:pb-3 sm:py-8 sm:group-last:pb-3 sm:grid-cols-[152px_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-3 text-body font-semibold text-ink">
           <span
@@ -764,24 +769,29 @@ function PastStage({
 
 function PastRequestsStage({
   coordinationId,
+  emptyLabel,
   children,
 }: {
   coordinationId: number;
+  /** 확정 전 상태에서 신청이 하나도 없을 때 보이는 요약. 확정 이후에는 쓰지 않는다. */
+  emptyLabel?: string;
   children: ReactNode;
 }) {
   const query = useVisitRequests(coordinationId);
   const confirmed = query.data?.items.filter((item) => item.status === "CONFIRMED").length;
   const summary = query.isSuccess
-    ? `${confirmed ?? 0}건 확정 · 신청 현황과 알림`
+    ? emptyLabel && query.data.items.length === 0
+      ? emptyLabel
+      : `${confirmed ?? 0}건 확정 · 신청 현황과 알림`
     : query.isError
       ? "신청 이력을 확인하지 못했습니다."
       : "신청 이력을 확인하고 있습니다.";
   return (
     <PastStage
+      id="stage-requests"
       title="방문 신청"
       summary={summary}
       isComplete={query.isSuccess && (confirmed ?? 0) > 0}
-      isCollapsed
     >
       {children}
     </PastStage>
@@ -802,10 +812,21 @@ function summarizeCustomerTimes(detail: Detail, now: number) {
 const SECTION_CARD =
   "flex min-w-0 flex-col gap-5 rounded-card-flat border border-line bg-white p-6";
 
+const SCHEDULE_SAVED_STATUSES = [
+  "FINAL_CONFIRMATION_REQUIRED",
+  "APPLYING",
+  "CONFIRMED",
+  "VISIT_COMPLETED",
+  "VISIT_INCOMPLETE",
+];
+
 function DetailBody({ detail }: { detail: Detail }) {
   const { role, isReadOnly } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
   const isConfirmedView = detail.status === "CONFIRMED" && !isDeputy;
+  // 확정 화면의 규칙(헤더, 지금 할 일, 옆 칸, 접힌 지난 단계)을 중개보조원을 뺀 모든 상태에 쓴다.
+  const isDesignView = !isDeputy;
+  useOpenStageOnHash();
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
   const [exclusion, setExclusion] = useState<VisitExclusion>();
@@ -827,62 +848,106 @@ function DetailBody({ detail }: { detail: Detail }) {
         item.scheduledStartAt !== null,
     ),
   );
-  const scheduledVisitMinutes = scheduledCandidates.reduce(
+  // 일정 구성이 저장된 뒤의 상태라면 확정 시각이 아직 없어도 저장된 방문·이동 시간을 요약한다.
+  const isScheduleSaved =
+    scheduledCandidates.length > 0 || SCHEDULE_SAVED_STATUSES.includes(detail.status);
+  const summarizedCandidates =
+    scheduledCandidates.length > 0
+      ? scheduledCandidates
+      : isScheduleSaved
+        ? detail.candidateProperties
+        : [];
+  const scheduledVisitMinutes = summarizedCandidates.reduce(
     (total, candidate) => total + candidate.visitDurationMinutes,
     0,
   );
-  const scheduledTravelMinutes = scheduledCandidates.reduce(
+  const scheduledTravelMinutes = summarizedCandidates.reduce(
     (total, candidate) => total + candidate.travelDurationMinutes,
     0,
   );
   const requestPanel = <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />;
-  const showAside = !isDeputy;
-  const pastStages = (
-    <>
-      <PastStage
-        title="후보 매물"
-        summary={
-          firstCandidate
-            ? `${detail.candidateProperties.length}개 · ${firstCandidate.propertyName}`
-            : "후보 매물 없음"
-        }
-        isComplete={firstCandidate !== undefined}
-        isCollapsed={isConfirmedView}
-      >
-        <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />
-      </PastStage>
-      <PastStage
-        title="고객 가능 시간"
-        summary={summarizeCustomerTimes(detail, now)}
-        isComplete={detail.customerTimeSlots.length > 0}
-        isCollapsed={isConfirmedView}
-      >
-        <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />
-      </PastStage>
-      <PastStage
-        title="일정 구성"
-        summary={
-          scheduledCandidates.length > 0
-            ? `방문 ${scheduledVisitMinutes}분 · 이동 ${scheduledTravelMinutes}분`
-            : "확인할 수 있는 일정 없음"
-        }
-        isComplete={scheduledCandidates.length > 0}
-        isCollapsed={isConfirmedView}
-      >
-        <SchedulePanel
-          key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
-          detail={detail}
-          isReadOnly={isReadOnly}
-          onSuggested={setSuggestedStarts}
-        />
-      </PastStage>
-    </>
-  );
+  const stagePanels: Record<DetailStage, ReactNode> = {
+    candidates: <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />,
+    "customer-time": <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />,
+    schedule: (
+      <SchedulePanel
+        key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
+        detail={detail}
+        isReadOnly={isReadOnly}
+        onSuggested={setSuggestedStarts}
+      />
+    ),
+    requests: requestPanel,
+  };
+  const waitingForTimes = detail.status === "TIME_COLLECTING";
+  /** 접힌 단계 행. 요약과 완료 표시만 보이고 자세한 내용은 펼쳐서 확인한다. */
+  function pastStage(key: DetailStage) {
+    switch (key) {
+      case "candidates":
+        return (
+          <PastStage
+            key={key}
+            id="stage-candidates"
+            title="후보 매물"
+            summary={
+              firstCandidate
+                ? `${detail.candidateProperties.length}개 · ${firstCandidate.propertyName}`
+                : "후보 매물 없음"
+            }
+            isComplete={firstCandidate !== undefined}
+          >
+            {stagePanels.candidates}
+          </PastStage>
+        );
+      case "customer-time":
+        return (
+          <PastStage
+            key={key}
+            id="stage-customer-time"
+            title="고객 가능 시간"
+            summary={summarizeCustomerTimes(detail, now)}
+            isComplete={detail.customerTimeSlots.length > 0}
+          >
+            {stagePanels["customer-time"]}
+          </PastStage>
+        );
+      case "schedule":
+        return (
+          <PastStage
+            key={key}
+            id="stage-schedule"
+            title="일정 구성"
+            summary={
+              isScheduleSaved && summarizedCandidates.length > 0
+                ? `방문 ${scheduledVisitMinutes}분 · 이동 ${scheduledTravelMinutes}분`
+                : waitingForTimes
+                  ? "고객이 가능 시간을 제출한 뒤 구성합니다"
+                  : "확인할 수 있는 일정 없음"
+            }
+            isComplete={isScheduleSaved && summarizedCandidates.length > 0}
+          >
+            {stagePanels.schedule}
+          </PastStage>
+        );
+      case "requests":
+        return (
+          <PastRequestsStage
+            key={key}
+            coordinationId={detail.coordinationId}
+            emptyLabel={isConfirmedView ? undefined : "아직 신청이 없습니다"}
+          >
+            {stagePanels.requests}
+          </PastRequestsStage>
+        );
+    }
+  }
   // 영역이 그려지지 않을 때 빈 카드가 남지 않도록 카드도 같은 조건으로만 만든다.
+  const isEnded = ["CANCELLED", "VISIT_COMPLETED", "VISIT_INCOMPLETE"].includes(detail.status);
+  const showAside = !isDeputy;
   const resultPanels = (
     <>
       {hasResultSection(detail, exclusion) ? (
-        <div className={SECTION_CARD}>
+        <div id="stage-results" className={`${SECTION_CARD} scroll-mt-24`}>
           <ResultSection
             detail={detail}
             exclusion={exclusion}
@@ -896,7 +961,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         onExcludeVisit={reviewExclusion}
         requestedItemId={changeTarget}
         onCloseRequestedItem={() => setChangeTarget(undefined)}
-        compact={isConfirmedView}
+        compact={isConfirmedView || (isDesignView && isEnded)}
         className={SECTION_CARD}
       />
     </>
@@ -906,6 +971,8 @@ function DetailBody({ detail }: { detail: Detail }) {
       <ConfirmationSection detail={detail} />
     </div>
   ) : null;
+  const openStages = openDetailStages(detail.status);
+  const pastStages = DETAIL_STAGES.filter((key) => !openStages.includes(key));
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
@@ -914,7 +981,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         />
         <div className="flex items-center justify-between gap-4">
           <h1 className="min-w-0 text-h1 font-bold text-ink">
-            {isConfirmedView ? `${detail.customerName} 고객 방문 조율` : "방문 조율 상세"}
+            {isDesignView ? `${detail.customerName} 고객 방문 조율` : "방문 조율 상세"}
           </h1>
           <Link
             href="/coordinations"
@@ -926,7 +993,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <CoordinationStatusBadge status={detail.status} label={stage.label} />
           <p className="text-caption text-ink-2">
-            {!isConfirmedView ? (
+            {!isDesignView ? (
               <>
                 고객 <CustomerSummary detail={detail} isDeputy={isDeputy} />
                 {" · "}
@@ -936,7 +1003,7 @@ function DetailBody({ detail }: { detail: Detail }) {
             {formatSeoulDate(detail.periodEndDate)}
           </p>
         </div>
-        {!isConfirmedView && stage.hint ? (
+        {!isDesignView && stage.hint ? (
           <p className="text-caption text-ink-2">{stage.hint}</p>
         ) : null}
         {stepIndex === null ? null : (
@@ -973,30 +1040,41 @@ function DetailBody({ detail }: { detail: Detail }) {
                     확정 후에는 바꿀 수 없어 요약만 보여 줍니다. 자세한 내용은 펼쳐서 확인합니다.
                   </p>
                 </div>
-                <div className="flex flex-col">
-                  {pastStages}
-                  <PastRequestsStage coordinationId={detail.coordinationId}>
-                    {requestPanel}
-                  </PastRequestsStage>
+                <div className="flex flex-col">{DETAIL_STAGES.map(pastStage)}</div>
+              </section>
+            </>
+          ) : isDesignView ? (
+            <>
+              <CoordinationStatusTasks
+                detail={detail}
+                hasResultCard={hasResultSection(detail, exclusion)}
+              />
+              {resultPanels}
+              {openStages.map((key) => (
+                <div key={key} id={`stage-${key}`} className={`${SECTION_CARD} scroll-mt-24`}>
+                  {stagePanels[key]}
                 </div>
+              ))}
+              {confirmationPanel}
+              <section aria-labelledby="past-steps-title" className={SECTION_CARD}>
+                <div className="flex flex-col gap-1 pb-2">
+                  <h2 id="past-steps-title" className="text-h4 font-semibold text-ink">
+                    {isEnded ? "지난 단계" : "다른 단계"}
+                  </h2>
+                  <p className="text-caption text-ink-2">
+                    {isEnded
+                      ? "끝난 조율이라 바꿀 수 없어 요약만 보여 줍니다. 자세한 내용은 펼쳐서 확인합니다."
+                      : "지금 단계는 위에서 바로 처리하고, 나머지는 요약만 보여 줍니다. 자세한 내용은 펼쳐서 확인합니다."}
+                  </p>
+                </div>
+                <div className="flex flex-col">{pastStages.map(pastStage)}</div>
               </section>
             </>
           ) : (
             <>
-              <div className={SECTION_CARD}>
-                <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />
-              </div>
-              <div className={SECTION_CARD}>
-                <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />
-              </div>
-              <div className={SECTION_CARD}>
-                <SchedulePanel
-                  key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
-                  detail={detail}
-                  isReadOnly={isReadOnly}
-                  onSuggested={setSuggestedStarts}
-                />
-              </div>
+              <div className={SECTION_CARD}>{stagePanels.candidates}</div>
+              <div className={SECTION_CARD}>{stagePanels["customer-time"]}</div>
+              <div className={SECTION_CARD}>{stagePanels.schedule}</div>
               <div className={SECTION_CARD}>{requestPanel}</div>
               {resultPanels}
               {confirmationPanel}
@@ -1005,7 +1083,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         </div>
         {showAside ? (
           <aside className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
-            {isConfirmedView ? <CoordinationSummaryCard detail={detail} /> : null}
+            <CoordinationSummaryCard detail={detail} />
             <LifecycleSection detail={detail} />
             <ManagerPanel detail={detail} isReadOnly={isReadOnly} />
           </aside>
