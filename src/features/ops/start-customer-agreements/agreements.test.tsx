@@ -338,6 +338,34 @@ describe("합의 승인", () => {
     expect(isBlocked(screen.getByRole("button", { name: "합의 2 승인" }))).toBe(false);
   });
 
+  it("대표 결제담당은 본인이 등록한 합의를 대표 단독 확정으로 승인한다", async () => {
+    const user = userEvent.setup();
+    renderScreen(["OPS", "BILLING", "REPRESENTATIVE"]);
+    await loaded();
+    expect(screen.queryByText("등록한 운영자는 승인할 수 없습니다.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "합의 3 대표 단독 확정" }));
+    const dialog = screen.getByRole("dialog", { name: "시작 고객 합의 대표 단독 확정" });
+    await user.click(within(dialog).getByRole("button", { name: "대표 단독 확정" }));
+    const result = await screen.findByRole("status", { name: "승인 결과" });
+    expect(within(result).getByText("합의 3를 승인했습니다.")).toBeTruthy();
+  });
+
+  it("대표로 보였지만 서버가 본인 등록 건 승인을 거절하면 대표 권한 확인을 안내한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/ops/start-customer-agreements/3/approve", () =>
+        errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "등록한 운영자는 승인할 수 없습니다."),
+      ),
+    );
+    renderScreen(["OPS", "BILLING", "REPRESENTATIVE"]);
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "합의 3 대표 단독 확정" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "대표 단독 확정" }),
+    );
+    expect(await screen.findByText(/서버가 대표 단독 확정을 받지 않았습니다/)).toBeTruthy();
+  });
+
   it("승인 상한에 도달한 이벤트는 409로 안내한다", async () => {
     const user = userEvent.setup();
     renderScreen();

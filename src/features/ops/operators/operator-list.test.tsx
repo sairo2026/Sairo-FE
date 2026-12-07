@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { OpsAccessGate } from "@/features/auth/components/ops-access-gate";
 import { operatorQueryKey } from "@/features/auth/hooks/use-auth-context";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { resetMockOperators } from "@/mocks/handlers/ops-operators";
+import { resetMockOperators, setMockOperatorRepresentative } from "@/mocks/handlers/ops-operators";
 import {
   markMockStepUp,
   resetMockOpsSession,
@@ -175,6 +175,8 @@ describe("본인 표시 이름 변경", () => {
       return true;
     });
     setStepUpHandler(confirm);
+    // 서버(BE #609)는 표시 이름 변경에 재인증을 요구하지 않지만, 요구하는 응답이 오면 재인증 뒤 한 번 다시 보낸다.
+    let attempts = 0;
     server.use(
       http.get("/api/ops/me", ({ request }) => {
         sequence.push(`현재 운영자 ${request.cache}`);
@@ -182,6 +184,8 @@ describe("본인 표시 이름 변경", () => {
       http.post(path, async ({ request }) => {
         sequence.push("이름 변경");
         requests.push(await request.clone().json());
+        attempts += 1;
+        if (attempts === 1) return mockErrors.stepUpRequired();
       }),
     );
     const client = createQueryClient();
@@ -194,7 +198,7 @@ describe("본인 표시 이름 변경", () => {
     );
     const dialog = await openDisplayName(user);
     sequence.length = 0;
-    expect(dialog.getByText(/5분 이내 재인증/)).toBeTruthy();
+    expect(dialog.getByText(/재인증 없이 저장/)).toBeTruthy();
     const name = `🟣${"가".repeat(49)}`;
     fireEvent.change(dialog.getByRole("textbox", { name: "표시 이름" }), {
       target: { value: `　${name}　` },
@@ -241,9 +245,38 @@ describe("본인 표시 이름 변경", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("재인증 없이 저장되면 확인 코드를 묻지 않고 실제 저장 응답의 이름을 목록에 반영한다", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn(async () => true);
+    setStepUpHandler(confirm);
+    renderList();
+    const dialog = await openDisplayName(user);
+    await user.type(dialog.getByRole("textbox", { name: "표시 이름" }), "김사이 운영");
+    await user.click(dialog.getByRole("button", { name: "저장" }));
+    expect(await screen.findByRole("status")).toHaveProperty(
+      "textContent",
+      "표시 이름을 변경했습니다.",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(within(await waitFor(() => rowOf("김사이 운영"))).getByText("본인 계정")).toBeTruthy();
+  });
+
+  it("서버 오류로 저장되지 않으면 성공으로 표시하지 않는다", async () => {
+    const user = userEvent.setup();
+    server.use(http.post(path, () => mockErrors.server()));
+    renderList();
+    const dialog = await openDisplayName(user);
+    await user.type(dialog.getByRole("textbox", { name: "표시 이름" }), "김사이 운영");
+    await user.click(dialog.getByRole("button", { name: "저장" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect(screen.queryByText("표시 이름을 변경했습니다.")).toBeNull();
+    expect(rowOf("운영 김사이")).toBeTruthy();
+  });
+
   it("재인증을 취소하면 입력을 유지하고 성공을 표시하지 않는다", async () => {
     const user = userEvent.setup();
     setStepUpHandler(async () => false);
+    server.use(http.post(path, () => mockErrors.stepUpRequired()));
     renderList();
     const dialog = await openDisplayName(user);
     const name = dialog.getByRole<HTMLInputElement>("textbox", { name: "표시 이름" });
@@ -521,5 +554,128 @@ describe("비활성화와 재활성화", () => {
     await user.click(screen.getByRole("button", { name: "이퇴사 재활성화" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "재활성화" }));
     expect(await screen.findByText(/지금 상태에서는 할 수 없는 처리/)).toBeTruthy();
+  });
+});
+
+describe("대표 지정과 회수", () => {
+  const REP_ROLES: OpsRole[] = ["SECURITY_ADMIN", "REPRESENTATIVE"];
+
+  it("대표가 아닌 보안관리자에게는 대표 지정·회수 버튼이 없다", async () => {
+    renderList();
+    await loaded();
+    expect(screen.queryByRole("button", { name: /대표 지정|대표 회수/ })).toBeNull();
+  });
+
+  it("대표는 사유와 재인증 뒤 다른 운영자를 대표로 지정하고 실제 응답의 결과를 안내한다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setStepUpHandler(async () => {
+      markMockStepUp();
+      return true;
+    });
+    let sent: unknown = null;
+    server.use(
+      http.post("/api/ops/operators/:id/representative", async ({ request }) => {
+        sent = await request.clone().json();
+        return undefined;
+      }),
+    );
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "박지원 대표 지정" }));
+    const dialog = screen.getByRole("dialog", { name: "박지원 대표 지정" });
+    expect(dialog.textContent).toContain("두 운영자 규칙");
+    const submit = within(dialog).getByRole("button", { name: "대표 지정" });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.type(within(dialog).getByLabelText("지정 사유"), "공동 대표 선임");
+    await user.click(submit);
+    expect(await screen.findByText(/박지원 계정을 대표로 지정했습니다/)).toBeTruthy();
+    expect(screen.getByText(/지금 활성 대표 1명입니다/)).toBeTruthy();
+    expect(sent).toEqual({ reason: "공동 대표 선임" });
+    expect(
+      await within(rowOf("박지원")).findByRole("button", { name: "박지원 대표 회수" }),
+    ).toBeTruthy();
+  });
+
+  it("마지막 활성 대표는 회수하지 못하고 서버 거절 사유를 대화상자에 남긴다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setMockOperatorRepresentative(2, true);
+    markMockStepUp();
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(await screen.findByRole("button", { name: "박지원 대표 회수" }));
+    const dialog = screen.getByRole("dialog", { name: "박지원 대표 회수" });
+    await user.type(within(dialog).getByLabelText("회수 사유"), "퇴임");
+    await user.click(within(dialog).getByRole("button", { name: "대표 회수" }));
+    expect(
+      await within(dialog).findByText(/마지막 활성 대표는 회수하거나 비활성화할 수 없습니다/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/대표에서 회수했습니다/)).toBeNull();
+  });
+
+  it("대표가 본인 대표 권한을 회수할 때 본인 세션이 끝날 수 있다고 경고하고 다시 로그인을 안내한다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setMockOperatorRepresentative(1, true);
+    setMockOperatorRepresentative(2, true);
+    markMockStepUp();
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(await screen.findByRole("button", { name: "운영 김사이 대표 회수" }));
+    const dialog = screen.getByRole("dialog", { name: "운영 김사이 대표 회수" });
+    expect(dialog.textContent).toContain("본인 세션을 포함해 모든 세션과 신뢰 기기가 끝나");
+    await user.type(within(dialog).getByLabelText("회수 사유"), "대표 교체");
+    await user.click(within(dialog).getByRole("button", { name: "대표 회수" }));
+    expect(await screen.findByText(/본인 세션도 끝났을 수 있으니/)).toBeTruthy();
+  });
+
+  it("다른 운영자 대표를 회수할 때는 본인 세션 경고를 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setMockOperatorRepresentative(2, true);
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(await screen.findByRole("button", { name: "박지원 대표 회수" }));
+    expect(screen.getByRole("dialog").textContent).not.toContain("본인 세션");
+  });
+
+  it("재인증을 마치지 못하면 대표로 지정하지 않는다", async () => {
+    const user = userEvent.setup();
+    setMockOperatorRoles(REP_ROLES);
+    setStepUpHandler(async () => false);
+    renderList(REP_ROLES);
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "박지원 대표 지정" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("지정 사유"), "공동 대표 선임");
+    await user.click(within(dialog).getByRole("button", { name: "대표 지정" }));
+    expect(await within(dialog).findByText(/본인 확인이 필요합니다/)).toBeTruthy();
+    expect(screen.queryByText(/대표로 지정했습니다/)).toBeNull();
+  });
+
+  it("역할 지정으로 대표 권한을 보내지 않고 서버가 거절하면 대표 지정 기능을 안내한다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    // 대상이 이미 대표여도 역할 지정 요청에는 대표 권한을 싣지 않는다.
+    setMockOperatorRepresentative(2, true);
+    const sent: string[][] = [];
+    server.use(
+      http.post("/api/ops/operators/2/roles", async ({ request }) => {
+        sent.push(((await request.clone().json()) as { roles: string[] }).roles);
+        return errorResponse(409, "REPRESENTATIVE_ROLE_NOT_ASSIGNABLE", "x");
+      }),
+    );
+    renderList();
+    await loaded();
+    await user.click(screen.getByRole("button", { name: "박지원 역할 지정" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByLabelText("결제담당"));
+    await user.click(within(dialog).getByRole("button", { name: "역할 저장" }));
+    expect(
+      await within(dialog).findByText(/대표 권한은 역할 지정으로 줄 수 없습니다/),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(1);
+    expect([...(sent[0] ?? [])].sort()).toEqual(["BILLING", "PRIVACY"]);
   });
 });

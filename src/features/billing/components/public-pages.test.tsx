@@ -265,7 +265,7 @@ describe("공개 요금 페이지", () => {
     expect(screen.getByRole("link", { name: "가입 안내" }).getAttribute("href")).toBe("/signup");
     expect(
       screen.getByText(
-        "무료로 시작할 때 카드 등록은 필요하지 않습니다. 유료 이용에 동의하기 전에는 결제되지 않으며, 동의한 뒤의 결제 시점은 구독 화면에서 안내합니다.",
+        "가입과 사무소 등록에는 카드가 필요하지 않습니다. 카드 등록이나 동의만으로는 결제되지 않고, 첫 결제는 대표가 구독 화면에서 금액을 확인하고 직접 승인해야 진행됩니다.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText(/카드를 등록해도 무료 기간/)).toBeNull();
@@ -360,6 +360,105 @@ describe("공개 요금 페이지", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "1분 30초 뒤에 다시 시도해 주세요.",
     );
+  });
+});
+
+describe("출시 유료 프로모션 공개 안내", () => {
+  const paid = {
+    status: "OPEN",
+    applicationOpen: true,
+    applicationEnabled: true,
+    programCode: "LAUNCH_PAID_TEST",
+    applicationStartsAt: "2031-03-02T00:00:00+09:00",
+    applicationEndsAt: "2031-04-01T00:00:00+09:00",
+    firstPaymentDeadlineAt: null,
+    firstPaymentDiscountPercent: 40,
+    freeMonthsAfterFirstPayment: 2,
+    remainingCapacity: null,
+    title: null,
+    description: null,
+    plans: [
+      {
+        planCode: "PRO",
+        displayName: "프로",
+        monthlyAmountWon: 61000,
+        firstPaymentAmountWon: 36600,
+        discountAmountWon: 24400,
+        freeMonths: 2,
+        freeBenefitAmountWon: 122000,
+      },
+    ],
+  };
+
+  function serveOffer(launchPaidPromotion: unknown) {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion,
+        }),
+      ),
+    );
+  }
+
+  it("서버가 준 할인율·무료 개월·첫 결제액과 신청 기간(마감 전날까지)을 그대로 보인다", async () => {
+    serveOffer(paid);
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("첫 결제 40% 할인, 이어서 2개월 무료")).not.toBeNull();
+    expect(within(promotion).getByText("신청 가능")).not.toBeNull();
+    const plans = within(promotion).getByRole("list", { name: "출시 프로모션 요금제별 금액" });
+    expect(plans.textContent).toContain("첫 달 36,600원");
+    expect(plans.textContent).toContain("정상 월 61,000원에서 24,400원 할인");
+    expect(plans.textContent).toContain("이후 2개월 0원");
+    expect(promotion.textContent).toContain("2031년 3월 2일부터 2031년 3월 31일까지");
+    expect(promotion.textContent).toContain("별도 가입비는 없습니다");
+    expect(promotion.textContent).toContain("신청이나 동의만으로는 결제되지 않습니다");
+    expect(promotion.textContent).not.toContain("공개되는 대로 안내합니다");
+    expect(screen.getByText(/지금은 아래 출시 프로모션으로 시작할 수 있습니다/)).not.toBeNull();
+    expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
+  });
+
+  it("정책은 진행 중이어도 접수 스위치가 꺼져 있으면 신청할 수 있다고 보이지 않는다", async () => {
+    serveOffer({ ...paid, applicationOpen: false, applicationEnabled: false });
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("접수 준비 중")).not.toBeNull();
+    expect(within(promotion).queryByText("신청 가능")).toBeNull();
+    expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
+  });
+
+  it("정원이 찼으면 금액과 혜택 약속 없이 마감만 알린다", async () => {
+    serveOffer({ ...paid, status: "FULL", applicationOpen: false, remainingCapacity: 0 });
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("출시 프로모션 정원이 모두 찼습니다.")).not.toBeNull();
+    expect(promotion.textContent).not.toMatch(/36,600원|무료 기간에는|할인, 이어서/);
+  });
+
+  it("블록 모양이 어긋나면 블록만 버리고 요금표와 안전한 안내를 그대로 보인다", async () => {
+    serveOffer({ ...paid, status: "SOMETHING_NEW" });
+    renderPublic(<PublicPricingScreen />);
+    expect(await screen.findByRole("list", { name: "정액 요금제" })).not.toBeNull();
+    const promotion = screen.getByRole("region", { name: "출시 프로모션 안내" });
+    expect(promotion.textContent).toContain("공개되는 대로 안내합니다");
+    expect(promotion.textContent).not.toContain("36,600원");
+  });
+
+  it("요금표가 미공개여도 공개 정책 요약에 실린 프로모션은 보인다", async () => {
+    server.use(
+      http.get("/api/public/launch-promotion-policy", () =>
+        HttpResponse.json({
+          status: "NOT_SCHEDULED",
+          launchPaidPromotion: { ...paid, status: "SCHEDULED", applicationOpen: false },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(await within(promotion).findByText("신청 예정")).not.toBeNull();
+    expect(promotion.textContent).toContain("신청 기간이 시작되면");
   });
 });
 

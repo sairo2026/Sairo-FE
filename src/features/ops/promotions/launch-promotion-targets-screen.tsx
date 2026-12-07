@@ -15,6 +15,13 @@ import { OpsScreen } from "../components/common/ops-screen";
 import { describeOpsError } from "../model/ops-errors";
 import { useHasOpsRole } from "../model/ops-session";
 import {
+  REPRESENTATIVE_SOLE_LABEL,
+  REPRESENTATIVE_SOLE_NOTICE,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+  useIsRepresentative,
+} from "../model/representative";
+import {
   readLaunchPromotionTarget,
   submitLaunchPromotionTarget,
   targetIdentity,
@@ -36,6 +43,9 @@ function TargetForm() {
   const availability = usePublicLaunchOffer();
   const canPropose = useHasOpsRole(["OPS"]);
   const canApprove = useHasOpsRole(["BILLING"]);
+  // 이 화면의 응답에는 제안자가 없어 본인 제안인지 알 수 없다. 대표면 승인 버튼에서 대표 단독 확정도 가능하다고 알리고 판단은 서버에 맡긴다.
+  const representative = useIsRepresentative();
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
   const [number, setNumber] = useState("");
   const [identity, setIdentity] = useState(EMPTY_IDENTITY);
   const [target, setTarget] = useState<LaunchPromotionTarget | null>(null);
@@ -112,7 +122,8 @@ function TargetForm() {
   const caught = submit.error ?? lookup.error;
   const generalPromotion = availability.data.plannedGeneralPromotion;
   const failure =
-    caught instanceof ApiError && caught.code === "APPROVAL_INVALIDATED"
+    (submit.error ? representativeRefusal(submit.error, representative) : null) ??
+    (caught instanceof ApiError && caught.code === "APPROVAL_INVALIDATED"
       ? "입력한 사무소 정보와 근거 코드가 제안 기록과 일치하는지 확인해 주세요."
       : caught instanceof ApiError &&
           caught.status === 404 &&
@@ -121,7 +132,7 @@ function TargetForm() {
         ? "대상이 없거나 서버가 아직 제안 재확인을 지원하지 않습니다. 서버에 반영된 뒤에 다시 시도해 주세요."
         : caught
           ? describeOpsError(caught)
-          : error;
+          : error);
 
   return (
     <>
@@ -193,7 +204,12 @@ function TargetForm() {
                 { label: "정책 버전", value: target.policyVersion },
                 {
                   label: "상태",
-                  value: target.status === "APPROVED" ? "승인 완료" : "독립 승인 대기",
+                  value:
+                    target.status === "APPROVED"
+                      ? "승인 완료"
+                      : canSoleDecide
+                        ? "승인 대기 (대표 단독 확정 가능)"
+                        : "독립 승인 대기",
                   emphasis: true,
                 },
                 { label: "제안 시각", value: formatSeoulDateTime(target.proposedAt) },
@@ -289,7 +305,7 @@ function TargetForm() {
               ) : null}
               {canApproveTarget ? (
                 <Button size="form" disabled={busy} onClick={() => setConfirming("approve")}>
-                  별도 승인
+                  {canSoleDecide ? `승인·${REPRESENTATIVE_SOLE_LABEL}` : "별도 승인"}
                 </Button>
               ) : null}
             </div>
@@ -303,7 +319,9 @@ function TargetForm() {
           <span className="text-caption">
             {confirming === "reconfirm"
               ? "이전 제안자의 운영담당 역할이 회수되어 승인할 수 없는 제안만 다시 확인할 수 있습니다. 확인한 내용이 제안 기록과 같아야 하고, 재확인한 운영자가 새 제안자가 됩니다. 재확인 기록은 감사 로그에 남습니다."
-              : "다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다."}
+              : canSoleDecide
+                ? `다른 운영자가 제안한 기록은 일반 승인으로, 본인이 제안한 기록은 대표 단독 확정으로 처리됩니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+                : "다른 운영자가 제안한 기록만 승인할 수 있습니다. 승인 기록은 감사 로그에 남습니다."}
           </span>
         }
         buttonSize="form"

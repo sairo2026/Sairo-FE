@@ -51,6 +51,25 @@ describe("운영 역할과 메뉴", () => {
     expect(toOpsRoles(["REVIEW", "UNKNOWN", "OPS"])).toEqual(["REVIEW", "OPS"]);
   });
 
+  it("대표 역할 코드는 지정 가능한 역할이 아니어도 세션 역할로 남긴다", () => {
+    expect(toOpsRoles(["OPS", "REPRESENTATIVE"])).toEqual(["OPS", "REPRESENTATIVE"]);
+  });
+
+  it("출시 유료 프로모션과 특별 혜택 발급 메뉴는 운영담당과 결제담당에게 보인다", () => {
+    for (const role of ["OPS", "BILLING"] as const) {
+      const keys = visibleMenu([role]).map((item) => item.key);
+      expect(keys).toContain("launch-paid-promotion-policies");
+      expect(keys).toContain("special-promotion-issuance");
+    }
+    const support = visibleMenu(["SUPPORT"]).map((item) => item.key);
+    expect(support).not.toContain("launch-paid-promotion-policies");
+    expect(support).not.toContain("special-promotion-issuance");
+    expect(activeMenuKey("/ops/launch-paid-promotion-policies")).toBe(
+      "launch-paid-promotion-policies",
+    );
+    expect(activeMenuKey("/ops/special-promotion-issuance")).toBe("special-promotion-issuance");
+  });
+
   it("필요한 역할이 비어 있으면 누구나 쓰고 있으면 하나라도 가져야 한다", () => {
     expect(hasAnyRole([], [])).toBe(true);
     expect(hasAnyRole(["OPS"], ["REVIEW"])).toBe(false);

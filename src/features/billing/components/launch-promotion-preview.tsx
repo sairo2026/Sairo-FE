@@ -4,8 +4,12 @@ import {
   isOfficeAdmissionOpen,
   useLaunchAvailability,
 } from "@/shared/components/feedback/launch-availability";
-import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
+import type {
+  PublicLaunchOffer,
+  PublicLaunchPaidPromotion,
+} from "@/lib/api/contracts/billing.schema";
 import { usePublicPromotionPolicy } from "../hooks/billing-queries";
+import { PaidPromotionSummary } from "./paid-promotion-summary";
 
 const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "long",
@@ -14,8 +18,11 @@ const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
 
 export function LaunchPromotionPreview({
   policy,
+  paidPromotion,
 }: {
   policy?: NonNullable<PublicLaunchOffer["plannedGeneralPromotion"]>;
+  /** 공개 요금 응답에 실린 출시 유료 프로모션. 없으면 공개 정책 요약에 실린 값을 쓴다. */
+  paidPromotion?: PublicLaunchPaidPromotion | null;
 }) {
   // The enclosing availability gate owns retries when this notice is mounted in its error state.
   const availability = useLaunchAvailability({ retryOnMount: false });
@@ -29,6 +36,19 @@ export function LaunchPromotionPreview({
   const remaining = typeof shown?.remainingCapacity === "number" ? shown.remainingCapacity : null;
   // 정원이 모두 찼으면 서버는 새 가입에 혜택을 주지 않으므로 혜택을 약속하는 문구를 보이지 않는다.
   const full = remaining === 0;
+  // 출시 유료 프로모션은 서버가 노출할 때(예정·진행·정원 마감)만 키가 온다. 키가 없으면 아래 기존 안내로 돌아간다.
+  const paid = paidPromotion ?? summary?.launchPaidPromotion ?? null;
+
+  if (paid) {
+    return (
+      <section
+        aria-label="출시 프로모션 안내"
+        className="rounded-card-flat bg-status-progress-bg px-5 py-4"
+      >
+        <PaidPromotionSummary promotion={paid} />
+      </section>
+    );
+  }
 
   return (
     <section

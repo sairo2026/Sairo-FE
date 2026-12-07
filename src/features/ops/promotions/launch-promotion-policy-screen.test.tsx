@@ -494,6 +494,78 @@ describe("출시 프로모션 정책 화면", () => {
     expect(screen.getByRole("button", { name: "정책 변경 제안" })).not.toBeNull();
   });
 
+  it("대표는 본인 제안을 대표 단독 확정하고 응답의 제안자·승인자가 같을 때만 단독 확정으로 표시한다", async () => {
+    const own = { ...proposedByOther, proposedByOperatorId: 1 };
+    let revisions: unknown[] = [own, approved];
+    server.use(http.get(ROOT, () => HttpResponse.json({ current: approved, revisions })));
+    server.use(
+      http.post(`${ROOT}/2/approve`, () => {
+        const done = {
+          ...own,
+          status: "APPROVED",
+          approvedAt: "2026-12-21T00:00:00Z",
+          approvedByOperatorId: 1,
+        };
+        revisions = [done, approved];
+        return HttpResponse.json(done);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS", "BILLING", "REPRESENTATIVE"], 1);
+    await loaded();
+    const table = screen.getByRole("table", { name: "정책 변경 기록" });
+    expect(within(table).getByText("확정 대기")).not.toBeNull();
+    expect(within(table).queryByText("다른 운영자의 승인이 필요합니다.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "2번 제안 대표 단독 확정" }));
+    const dialog = screen.getByRole("dialog", { name: "대표 단독 확정 확인" });
+    await user.click(within(dialog).getByRole("button", { name: "대표 단독 확정" }));
+    expect(await screen.findByText("2번 제안을 대표 단독 확정했습니다.")).not.toBeNull();
+    expect(await within(table).findByText("승인 완료 · 대표 단독 확정")).not.toBeNull();
+  });
+
+  it("대표라도 결제담당 역할이 없으면 본인 제안을 확정하지 못하고 필요한 역할을 알린다", async () => {
+    listWith([{ ...proposedByOther, proposedByOperatorId: 1 }, approved]);
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["OPS", "REPRESENTATIVE"], 1);
+    await loaded();
+    expect(screen.queryByRole("button", { name: /대표 단독 확정/ })).toBeNull();
+    expect(screen.getByText(/대표 단독 확정에는 결제담당 역할도 함께 필요합니다/)).not.toBeNull();
+  });
+
+  it("대표로 보였지만 서버가 본인 승인을 거절하면 대표 권한을 다시 확인하라고 알린다", async () => {
+    listWith([{ ...proposedByOther, proposedByOperatorId: 1 }, approved]);
+    server.use(
+      http.post(`${ROOT}/2/approve`, () =>
+        HttpResponse.json({ code: "SELF_APPROVAL_FORBIDDEN", message: "x" }, { status: 403 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING", "REPRESENTATIVE"], 1);
+    await user.click(await screen.findByRole("button", { name: "2번 제안 대표 단독 확정" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "대표 단독 확정" }),
+    );
+    expect(await screen.findByText(/서버가 대표 단독 확정을 받지 않았습니다/)).not.toBeNull();
+  });
+
+  it("대표가 다른 운영자 제안을 승인하면 대표 단독 확정이 아니라 일반 승인으로 표시한다", async () => {
+    listWith([proposedByOther, approved]);
+    server.use(
+      http.post(`${ROOT}/2/approve`, () =>
+        HttpResponse.json({
+          ...proposedByOther,
+          status: "APPROVED",
+          approvedAt: "2026-12-21T00:00:00Z",
+          approvedByOperatorId: 1,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionPolicyScreen />, ["BILLING", "REPRESENTATIVE"], 1);
+    await user.click(await screen.findByRole("button", { name: "2번 제안 승인" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "정책 승인" }));
+    expect(await screen.findByText("2번 제안을 승인했습니다.")).not.toBeNull();
+  });
+
   it("서버가 승인을 거절하면 사유를 알리고 기록은 그대로 둔다", async () => {
     listWith([proposedByOther, approved]);
     server.use(

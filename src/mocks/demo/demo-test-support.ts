@@ -2,6 +2,8 @@ import { vi } from "vitest";
 import type { ZodType } from "zod";
 import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "@/features/home/api/wire";
 import { InvoiceListWireSchema, SubscriptionWireSchema } from "@/features/billing/api/wire";
+import { LaunchPaidPromotionSchema } from "@/features/billing/api/launch-paid-promotion.api";
+import { PublicLaunchOfferResponseSchema } from "@/lib/api/contracts/billing.schema";
 import { CustomerDetailWireSchema } from "@/features/customer/api/wire";
 import {
   MembershipStatusWireSchema,
@@ -130,6 +132,11 @@ export async function crawlTargets(nowMs: number): Promise<CrawlTarget[]> {
     { path: "/api/me", schema: MeResponseSchema },
     { path: "/api/subscriptions/current", schema: SubscriptionWireSchema },
     { path: "/api/billing/invoices", schema: InvoiceListWireSchema },
+    { path: "/api/public/launch-offer", schema: PublicLaunchOfferResponseSchema },
+    {
+      path: "/api/subscriptions/launch-paid-promotion?planCode=BUSINESS",
+      schema: LaunchPaidPromotionSchema,
+    },
     { path: "/api/settlements", schema: MonthlySettlementListResponseSchema },
   ];
   const customers = await get<Page<{ customerId: number }>>("/api/customers?size=100");

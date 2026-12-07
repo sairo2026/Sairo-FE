@@ -16,6 +16,12 @@ import { ActionDialog } from "../content-common/action-dialog";
 import { FailureNotice, SuccessNotice } from "../content-common/notice-banner";
 import { SeoulDateTimeInput } from "../content-common/seoul-date-time-input";
 import { useHasOpsRole } from "../model/ops-session";
+import {
+  REPRESENTATIVE_SOLE_NOTICE,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+  useIsRepresentative,
+} from "../model/representative";
 import { useTrialActions, useTrialList, useTrialPreview } from "./trial-api";
 import {
   AUDIENCE_LABELS,
@@ -33,10 +39,13 @@ import {
 import type { TrialErrors, TrialEventItem, TrialForm } from "./trial-model";
 
 function CreateResult({ result }: { result: OpsTrialEventCreateResponse }) {
+  const canSoleDecide = useCanRepresentativeDecide(["OPS"]);
   return (
     <div role="status" className="flex flex-col gap-3 rounded-card-flat border border-line p-4">
       <p className="text-body font-semibold text-ink">
-        {result.name} 이벤트를 등록했습니다. 작성자와 다른 운영담당의 승인이 필요합니다.
+        {canSoleDecide
+          ? `${result.name} 이벤트를 등록했습니다. 대표는 목록의 승인 버튼으로 바로 대표 단독 확정할 수 있습니다.`
+          : `${result.name} 이벤트를 등록했습니다. 작성자와 다른 운영담당의 승인이 필요합니다.`}
       </p>
       <OpsDetailList
         items={[
@@ -221,6 +230,8 @@ export function TrialEventsScreen() {
   const query = useTrialList({ page: paging.page, size: paging.size });
   const actions = useTrialActions();
   const canSeePrice = useHasOpsRole(["BILLING"]);
+  const representative = useIsRepresentative();
+  const canSoleDecide = useCanRepresentativeDecide(["OPS"]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const close = () => setDialog(null);
@@ -232,6 +243,13 @@ export function TrialEventsScreen() {
       roles={["OPS"]}
     >
       <SuccessNotice message={notice} />
+      {representative ? (
+        <p role="note" className="text-caption text-ink-2">
+          {canSoleDecide
+            ? `대표는 본인이 작성한 이벤트도 승인 버튼으로 대표 단독 확정할 수 있습니다. ${REPRESENTATIVE_SOLE_NOTICE}`
+            : "대표 단독 확정에는 운영담당 역할도 함께 필요합니다."}
+        </p>
+      ) : null}
       {canSeePrice ? (
         <p className="text-caption text-ink-2">
           요금표 설정은{" "}
@@ -343,7 +361,10 @@ export function TrialEventsScreen() {
           isOpen
           title="이벤트 승인"
           confirmLabel="승인"
-          describeError={(caught) => describeTrialError(caught, "이벤트를 승인하지 못했습니다.")}
+          describeError={(caught) =>
+            representativeRefusal(caught, representative) ??
+            describeTrialError(caught, "이벤트를 승인하지 못했습니다.")
+          }
           onClose={close}
           onConfirm={async () => {
             const result = await actions.approve.mutateAsync(dialog.item.eventId);
@@ -355,8 +376,9 @@ export function TrialEventsScreen() {
           }}
         >
           <p>
-            작성자와 다른 운영담당만 승인할 수 있습니다. 승인한 운영자가 승인자로 기록됩니다. 대상
-            미리보기와 중복 수혜 검사를 확인한 뒤 승인해 주세요.
+            {canSoleDecide
+              ? `본인이 작성한 이벤트면 대표 단독 확정으로 처리됩니다. 승인한 운영자가 승인자로 기록됩니다. 대상 미리보기와 중복 수혜 검사를 확인한 뒤 승인해 주세요. ${REPRESENTATIVE_SOLE_NOTICE}`
+              : "작성자와 다른 운영담당만 승인할 수 있습니다. 승인한 운영자가 승인자로 기록됩니다. 대상 미리보기와 중복 수혜 검사를 확인한 뒤 승인해 주세요."}
           </p>
         </ActionDialog>
       ) : null}
