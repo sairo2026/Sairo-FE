@@ -49,6 +49,42 @@ describe("방문 조율 목록", () => {
     expect(within(completed).getAllByRole("button")).toHaveLength(4);
   });
 
+  it("머리말 오른쪽에 만들기와 이동 버튼을 높이 40 규격으로 모으고 상태와 목록을 카드로 감싼다", async () => {
+    renderOffice(<CoordinationListScreen />, { role: "OWNER" });
+    await screen.findByText("김수요");
+    const create = screen.getByRole("link", { name: "조율 만들기" });
+    expect(create.className).toContain("h-10");
+    const header = screen.getByRole("heading", { level: 1, name: "방문 조율" }).closest("header");
+    expect(header).not.toBeNull();
+    for (const name of [
+      "조율 만들기",
+      "허용받은 매물",
+      "받은 평가와 이의 내역",
+      "보조원 고지 감독",
+    ]) {
+      expect(within(header as HTMLElement).getByRole("link", { name })).not.toBeNull();
+    }
+    expect(screen.getByRole("link", { name: "허용받은 매물" }).className).toContain("h-10");
+    const tiles = screen.getByRole("group", { name: "상태별 건수" });
+    expect(tiles.parentElement?.className).toContain("rounded-card-flat");
+    expect(
+      screen.getByRole("table", { name: "방문 조율 목록" }).closest("[class*=rounded-card-flat]"),
+    ).not.toBeNull();
+  });
+
+  it("대표가 아니면 보조원 고지 감독 버튼이 없고 보조원에게는 머리말 버튼이 없다", async () => {
+    renderOffice(<CoordinationListScreen />, { role: "AGENT" });
+    await screen.findByText("김수요");
+    expect(screen.queryByRole("link", { name: "보조원 고지 감독" })).toBeNull();
+    expect(screen.getByRole("link", { name: "받은 평가와 이의 내역" })).not.toBeNull();
+    cleanup();
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [] });
+    renderOffice(<CoordinationListScreen />, { role: "DEPUTY" });
+    await screen.findByText("배정된 조율 건이 없습니다.");
+    expect(screen.queryByRole("link", { name: "조율 만들기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "허용받은 매물" })).toBeNull();
+  });
+
   it("상태 카드를 누르면 해당 상태만 보이고 다시 누르면 해제된다", async () => {
     setMockVisitState({
       coordinations: [
