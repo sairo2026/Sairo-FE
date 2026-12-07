@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
+  billingKeySessionHandler,
   buildSubscription,
   MOCK_PUBLIC_PRICING,
   resetBillingState,
@@ -532,6 +533,114 @@ describe("결제 대행 SDK 래퍼", () => {
         failUrl: "f",
       }),
     ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+  });
+
+  describe("서버가 내려준 공개 키", () => {
+    const SERVER_KEY = "test_ck_serverdummy1234567890";
+    const ENV_KEY = "test_ck_envdummy1234567890";
+    const request = { customerKey: "k", successUrl: "s", failUrl: "f" };
+
+    function stubSdk() {
+      const requestBillingAuth = vi.fn().mockResolvedValue(undefined);
+      const payment = vi.fn().mockReturnValue({ requestBillingAuth });
+      const factory = vi.fn().mockReturnValue({ payment });
+      window.TossPayments = factory;
+      return { factory, payment, requestBillingAuth };
+    }
+
+    afterEach(() => {
+      delete window.TossPayments;
+    });
+
+    it("유효한 서버 키가 있으면 환경변수 키보다 먼저 SDK에 넘긴다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      const sdk = stubSdk();
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: SERVER_KEY });
+      expect(sdk.factory).toHaveBeenCalledWith(SERVER_KEY);
+      expect(sdk.payment).toHaveBeenCalledWith({ customerKey: "k" });
+      expect(sdk.requestBillingAuth).toHaveBeenCalledWith({
+        method: "CARD",
+        successUrl: "s",
+        failUrl: "f",
+      });
+    });
+
+    it("환경변수 키가 없어도 유효한 서버 키만으로 설정된 것으로 본다", async () => {
+      const sdk = stubSdk();
+      expect(tossBillingAuthLauncher.isConfigured()).toBe(false);
+      expect(tossBillingAuthLauncher.isConfigured(SERVER_KEY)).toBe(true);
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: SERVER_KEY });
+      expect(sdk.factory).toHaveBeenCalledWith(SERVER_KEY);
+    });
+
+    it.each([null, undefined, ""])("서버 키가 %j이면 환경변수 키를 쓴다", async (serverKey) => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      const sdk = stubSdk();
+      expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
+      expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
+    });
+
+    it.each([
+      ["위젯용 키", "test_gck_widgetdummy1234567890"],
+      ["비밀 키", "test_sk_secretdummy1234567890"],
+      ["보안 키", "test_gsk_securitydummy1234567890"],
+      ["너무 짧은 키", "test_ck_short"],
+      ["접두어가 다른 키", "dev_ck_serverdummy1234567890"],
+      ["임의 문자열", "아무 문자열"],
+    ])("형식이 맞지 않는 서버 키(%s)는 무시하고 환경변수 키를 쓴다", async (_label, serverKey) => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      const sdk = stubSdk();
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
+      expect(sdk.factory).toHaveBeenCalledTimes(1);
+      expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
+    });
+
+    it("서버 키가 잘못된 형식이고 환경변수 키도 없으면 등록창을 열 수 없다", async () => {
+      const sdk = stubSdk();
+      expect(tossBillingAuthLauncher.isConfigured("test_sk_secretdummy1234567890")).toBe(false);
+      await expect(
+        tossBillingAuthLauncher.requestBillingAuth({
+          ...request,
+          clientKey: "test_sk_secretdummy1234567890",
+        }),
+      ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+      expect(sdk.factory).not.toHaveBeenCalled();
+    });
+
+    it("카드 등록 화면은 세션 응답의 clientKey를 등록창에 전달한다", async () => {
+      server.use(billingKeySessionHandler(SERVER_KEY));
+      const launcher = fakeLauncher();
+      const user = userEvent.setup();
+      renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+        ).toBeNull(),
+      );
+      await user.click(screen.getByRole("button", { name: "카드 등록" }));
+      await waitFor(() => expect(launcher.requestBillingAuth).toHaveBeenCalledTimes(1));
+      const sent = (launcher.requestBillingAuth as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+      expect(sent.clientKey).toBe(SERVER_KEY);
+    });
+
+    it("세션 응답에 clientKey가 null이어도 기존처럼 등록창을 연다", async () => {
+      server.use(billingKeySessionHandler(null));
+      const launcher = fakeLauncher();
+      const user = userEvent.setup();
+      renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+        ).toBeNull(),
+      );
+      await user.click(screen.getByRole("button", { name: "카드 등록" }));
+      await waitFor(() => expect(launcher.requestBillingAuth).toHaveBeenCalledTimes(1));
+      const sent = (launcher.requestBillingAuth as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+      expect(sent.clientKey).toBeNull();
+    });
   });
 });
 
