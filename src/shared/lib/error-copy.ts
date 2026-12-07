@@ -67,6 +67,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "결제가 완료되지 않았습니다. 결제수단 상태를 확인한 뒤 다시 시도하거나 다른 결제수단을 사용해 주세요.",
   BILLING_KEY_ISSUE_FAILED:
     "결제수단을 등록하지 못했습니다. 입력한 정보를 확인한 뒤 다시 시도해 주세요.",
+  CARD_ISSUER_NOT_SUPPORTED: "이 카드사는 아직 사용할 수 없습니다. 다른 카드를 등록해 주세요.",
 
   // 403
   FORBIDDEN: "이 작업을 할 권한이 없습니다. 사무소 대표에게 권한을 문의해 주세요.",

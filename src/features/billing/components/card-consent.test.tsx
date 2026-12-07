@@ -67,6 +67,9 @@ describe("카드 등록 전 안내", () => {
       ).not.toBeNull();
       expect(screen.getByText(/삼성카드는 심사 중입니다/)).not.toBeNull();
       expect(
+        screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
+      ).not.toBeNull();
+      expect(
         screen.getByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
       ).not.toBeNull();
     },
@@ -84,6 +87,9 @@ describe("카드 등록 전 안내", () => {
     await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
     expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
+    expect(
+      screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
+    ).not.toBeNull();
     expect(button).not.toBeNull();
   });
 
