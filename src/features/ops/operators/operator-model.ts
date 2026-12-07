@@ -113,6 +113,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   PROMOTION_CAMPAIGN_ACTIVATED: "프로모션 캠페인 활성화",
   LAUNCH_PROMOTION_TARGET_PROPOSED: "출시 프로모션 특별 대상 제안",
   LAUNCH_PROMOTION_TARGET_APPROVED: "출시 프로모션 특별 대상 승인",
+  LAUNCH_PAID_PROMOTION_POLICY_PROPOSED: "출시 유료 프로모션 정책 제안",
+  LAUNCH_PAID_PROMOTION_POLICY_APPROVED: "출시 유료 프로모션 정책 승인",
+  LAUNCH_PAID_PROMOTION_CONTRACT_WITHDRAWN: "출시 유료 프로모션 계약 철회",
+  SPECIAL_PROMOTION_ISSUANCE_PROPOSED: "특별 무료 혜택 발급 중지·재개 제안",
+  SPECIAL_PROMOTION_ISSUANCE_APPROVED: "특별 무료 혜택 발급 중지·재개 승인",
+  REPRESENTATIVE_DECISION: "대표 단독 결정",
+  OPERATOR_REPRESENTATIVE_GRANTED: "대표 권한 지정",
+  OPERATOR_REPRESENTATIVE_REVOKED: "대표 권한 회수",
+  OPERATOR_REPRESENTATIVE_ASSIGNED_BY_MIGRATOR: "대표 권한 최초 지정(마이그레이터)",
   PROMOTION_CAMPAIGN_CREATED: "프로모션 캠페인 작성",
   PROMOTION_CAMPAIGN_ENDED: "프로모션 캠페인 종료",
   PROMOTION_GRANTED: "프로모션 부여",
@@ -197,6 +206,8 @@ export const AUDIT_TARGET_LABELS: Record<string, string> = {
   PRIVACY_REQUEST: "개인정보 요청",
   PROMOTION_CAMPAIGN: "프로모션 캠페인",
   LAUNCH_PROMOTION_TARGET: "출시 프로모션 특별 대상",
+  LAUNCH_PAID_PROMOTION_POLICY: "출시 유료 프로모션 정책",
+  PROMOTION_ISSUANCE_REVISION: "특별 무료 혜택 발급 개정",
   PROMOTION_GRANT: "프로모션 부여",
   PROMOTION_PERIOD: "프로모션 기간",
   RECONCILIATION_ENTRY: "대사 항목",
@@ -224,6 +235,7 @@ const OPERATOR_MESSAGES: Record<string, string> = {
     "같은 이메일로 대기 중인 초대가 이미 있습니다. 기존 초대를 취소하거나 만료된 뒤 다시 초대해 주세요.",
   LAST_SECURITY_ADMIN:
     "마지막 활성 보안관리자의 역할은 회수하거나 비활성화할 수 없습니다. 다른 보안관리자를 먼저 지정해 주세요.",
+  // LAST_REPRESENTATIVE·REPRESENTATIVE_ROLE_NOT_ASSIGNABLE은 공통 오류 문구(ERROR_CODE_COPY)를 그대로 쓴다.
 };
 
 export const OPERATOR_SESSION_EXPIRED_MESSAGE =

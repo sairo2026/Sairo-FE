@@ -468,6 +468,35 @@ describe("환불 실행", () => {
     expect(screen.getByText(/직접 실행할 수 없습니다/)).toBeTruthy();
   });
 
+  it("대표 결제담당은 본인이 승인한 정책 외 보상도 대표 단독으로 실행한다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    renderDetail(3, ["BILLING", "REPRESENTATIVE"]);
+    await screen.findByText("사건별 환불 권리액");
+    expect(screen.queryByText(/직접 실행할 수 없습니다/)).toBeNull();
+    expect(screen.getAllByText(/대표 단독/).length).toBeGreaterThan(0);
+    const execute = screen.getByRole("button", { name: "환불 실행" });
+    expect(isBlocked(execute)).toBe(false);
+    await user.click(execute);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
+    expect(await screen.findByText("환불을 완료했습니다.")).toBeTruthy();
+  });
+
+  it("대표로 보였지만 서버가 본인 승인 건 실행을 거절하면 대표 권한 확인을 안내한다", async () => {
+    const user = userEvent.setup();
+    markMockStepUp();
+    server.use(
+      http.post("/api/ops/refund-requests/3/execute", () =>
+        errorResponse(403, "SELF_APPROVAL_FORBIDDEN", "본인 승인 건입니다."),
+      ),
+    );
+    renderDetail(3, ["BILLING", "REPRESENTATIVE"]);
+    await screen.findByText("사건별 환불 권리액");
+    await user.click(screen.getByRole("button", { name: "환불 실행" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "환불 실행" }));
+    expect(await screen.findByText(/서버가 대표 단독 확정을 받지 않았습니다/)).toBeTruthy();
+  });
+
   it("내가 승인했어도 정책 외 보상이 아니면 실행할 수 있다", async () => {
     renderDetail(5);
     await screen.findByText("사건별 환불 권리액");

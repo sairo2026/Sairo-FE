@@ -14,6 +14,11 @@ import { OpsReasonDialog } from "../components/common/ops-reason-dialog";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { useOpsSession } from "../model/ops-session";
+import {
+  REPRESENTATIVE_SOLE_NOTICE,
+  representativeRefusal,
+  useCanRepresentativeDecide,
+} from "../model/representative";
 import type { OpsRefundDetailResponse } from "@/lib/api/contracts/ops.schema";
 import { useRefundActions, useRefundDetail } from "./billing-api";
 import { BillingNav } from "./billing-nav";
@@ -214,7 +219,12 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const isPolicy = detail.reasonCode === "POLICY_COMPENSATION";
-  const isSelfExecution = isPolicy && detail.reviewedByOperatorId === session.operatorId;
+  const reviewedBySelf = isPolicy && detail.reviewedByOperatorId === session.operatorId;
+  // 대표(결제담당 포함)는 본인이 검토 승인한 정책 외 보상도 대표 단독 결정으로 처리할 수 있다(서버 RepresentativeAuthority).
+  // 경로별 세부 동작은 서버 응답에 맡기고, 화면은 버튼을 막지 않고 안내만 바꾼다.
+  const canSoleDecide = useCanRepresentativeDecide(["BILLING"]);
+  const soleDecision = reviewedBySelf && canSoleDecide;
+  const isSelfExecution = reviewedBySelf && !canSoleDecide;
   const isReviewable = REFUND_REVIEWABLE.includes(detail.status);
 
   async function execute() {
@@ -229,7 +239,9 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
     } catch (error) {
       setNotice({
         tone: "error",
-        text: describeBillingError(error, "환불을 실행하지 못했습니다."),
+        text:
+          representativeRefusal(error, soleDecision) ??
+          describeBillingError(error, "환불을 실행하지 못했습니다."),
       });
     }
     setDialog(null);
@@ -259,8 +271,9 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
               ) : null}
               {isPolicy ? (
                 <p role="note" className="text-caption text-ink-2">
-                  정책 외 보상은 검토 승인과 실행을 서로 다른 운영자가 맡습니다. 승인한 운영자는 이
-                  건을 실행할 수 없습니다.
+                  {canSoleDecide
+                    ? "정책 외 보상은 검토 승인과 실행을 서로 다른 운영자가 맡지만, 대표는 직접 승인한 건도 대표 단독 결정으로 실행할 수 있습니다. 서버가 처리 시점에 대표 권한과 재인증을 다시 확인합니다."
+                    : "정책 외 보상은 검토 승인과 실행을 서로 다른 운영자가 맡습니다. 승인한 운영자는 이 건을 실행할 수 없습니다."}
                 </p>
               ) : null}
               <div className="flex gap-3">
@@ -270,6 +283,12 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
                 </Button>
               </div>
             </>
+          ) : null}
+          {soleDecision && detail.status !== "COMPLETED" && detail.status !== "REJECTED" ? (
+            <p role="note" className="text-caption text-ink-2">
+              본인이 검토 승인한 정책 외 보상이지만 대표는 실행·결과 확인·수동 완료를 대표 단독
+              결정으로 처리할 수 있습니다. {REPRESENTATIVE_SOLE_NOTICE}
+            </p>
           ) : null}
           {detail.status === "APPROVED" ? (
             <>

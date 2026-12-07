@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 import { operatorQueryKey } from "@/features/auth/hooks/use-auth-context";
 import { OpsMeResponseSchema } from "@/lib/api/contracts/ops-session.schema";
 import {
@@ -17,6 +18,16 @@ import { ifMatch, opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
 
 const SCOPE = "operators";
+
+/** 대표 지정·회수 응답. 대상의 모든 세션과 신뢰 기기는 끝나며, 종료한 세션 수와 남은 활성 대표 수를 준다. */
+const OperatorRepresentativeResponseSchema = z.object({
+  operatorId: z.number(),
+  representative: z.boolean(),
+  roles: z.array(z.string()),
+  terminatedSessionCount: z.number(),
+  activeRepresentativeCount: z.number(),
+});
+export type OperatorRepresentativeResponse = z.infer<typeof OperatorRepresentativeResponseSchema>;
 
 export function useOperatorList(operatorId: number, params: { page: number; size: number }) {
   return useQuery({
@@ -103,6 +114,25 @@ export function useOperatorActions() {
         apiFetch(`${base(operatorId)}/enable`, {
           method: "POST",
           schema: OperatorEnableResponseSchema,
+        }),
+      onSuccess: refresh,
+    }),
+    // 대표 지정·회수는 지금 대표인 운영자만 할 수 있고 5분 이내 재인증이 필요하다. 서버가 결정 시점에 다시 확인한다.
+    grantRepresentative: useMutation({
+      mutationFn: (input: { operatorId: number; reason: string }) =>
+        apiFetch(`${base(input.operatorId)}/representative`, {
+          method: "POST",
+          body: { reason: input.reason },
+          schema: OperatorRepresentativeResponseSchema,
+        }),
+      onSuccess: refresh,
+    }),
+    revokeRepresentative: useMutation({
+      mutationFn: (input: { operatorId: number; reason: string }) =>
+        apiFetch(`${base(input.operatorId)}/representative/revoke`, {
+          method: "POST",
+          body: { reason: input.reason },
+          schema: OperatorRepresentativeResponseSchema,
         }),
       onSuccess: refresh,
     }),
