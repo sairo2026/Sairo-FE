@@ -163,10 +163,10 @@ function LeadDaysEditor({ initial, isPending, serverError, onSave, onCancel }: E
       ) : null}
       {serverError ? <FormAlert>{serverError}</FormAlert> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="form" isLoading={isPending}>
+        <Button type="submit" size="sm" isLoading={isPending}>
           저장
         </Button>
-        <Button variant="cancel" size="form" onClick={onCancel} disabled={isPending}>
+        <Button variant="cancel" size="sm" onClick={onCancel} disabled={isPending}>
           취소
         </Button>
       </div>
@@ -241,13 +241,13 @@ function PolicyBody({ policy }: { policy: ExpiryNoticePolicy }) {
           {serverError ? <FormAlert>{serverError}</FormAlert> : null}
           {canEdit ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outlined" size="form" onClick={startEdit}>
+              <Button variant="outlined" size="sm" onClick={startEdit}>
                 알림 기간 변경
               </Button>
               {policy.custom ? (
                 <Button
                   variant="neutral"
-                  size="form"
+                  size="sm"
                   isLoading={mutation.isPending}
                   onClick={() => {
                     setNotice(undefined);
@@ -289,7 +289,7 @@ export function ExpiryNoticeCard() {
             {describeOfficeError(query.error, "만기 알림 설정을 불러오지 못했습니다.")}
           </FormAlert>
           <div>
-            <Button variant="outlined" size="form" onClick={() => void query.refetch()}>
+            <Button variant="outlined" size="sm" onClick={() => void query.refetch()}>
               다시 시도
             </Button>
           </div>
