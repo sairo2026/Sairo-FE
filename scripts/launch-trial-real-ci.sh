@@ -235,13 +235,22 @@ npx playwright test --config=playwright.real.config.ts e2e-real/launch-trial.spe
 
 # Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
 if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
-  jq -c '{
+  # 실패한 단언의 첫 줄과 대상 요소 한 줄만 낸다. 받은 값(인증 코드 등)이 든 줄은 제외하고 링크·이메일·긴 토큰·긴 숫자는 가린다.
+  jq -c 'def clean: gsub("\u001b\\[[0-9;]*m"; "")
+      | gsub("https?://[^\\s]+"; "[redacted]")
+      | gsub("[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+"; "[redacted]")
+      | gsub("[A-Za-z0-9_-]{24,}"; "[redacted]")
+      | gsub("[0-9]{6,}"; "[redacted]");
+    def brief: (.message // "") | clean | split("\n")
+      | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
+    {
     passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
     failedCases: [
       .. | objects | .specs[]? | select(any(.tests[].results[]; .status == "failed" or .status == "timedOut")) |
-      {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line]}
+      {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line],
+       errors: [.tests[].results[].errors[]? | {at: (((.location.file // "") | split("/") | last) + ":" + ((.location.line // 0) | tostring)), message: brief}]}
     ]
-  }' "$private_dir/playwright.json"
+  }' "$private_dir/playwright.json" || echo 'Unable to summarize the Playwright result.' >&2
 else
   echo 'Chromium did not produce a Playwright result.' >&2
 fi

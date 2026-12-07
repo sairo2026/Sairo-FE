@@ -10,6 +10,7 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -55,6 +56,13 @@ import {
   CoordinationStatusTasks,
   CoordinationSummaryCard,
 } from "./confirmed-coordination-overview";
+import {
+  LISTING_CLOSED_LABEL,
+  LISTING_CLOSED_NOTICE,
+  ListingClosedBadge,
+  ListingClosedNotice,
+  isListingClosed,
+} from "./listing-closed";
 import { LifecycleSection } from "./lifecycle-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
@@ -131,8 +139,11 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
       </span>
     );
   return (
-    <span className="font-semibold text-ink">
-      {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
+    <span className="inline-flex flex-wrap items-center gap-2 font-semibold text-ink">
+      <span>
+        {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
+      </span>
+      <CallLink phone={assistant.data.phone} name={assistant.data.name} />
     </span>
   );
 }
@@ -160,6 +171,7 @@ function CandidateRow({
           {state ? (
             <Badge tone={GRANT_STATE_TONE[state]}>{`허용 ${GRANT_STATE_LABEL[state]}`}</Badge>
           ) : null}
+          {isListingClosed(candidate) ? <ListingClosedBadge /> : null}
         </span>
         <span className="text-caption text-ink-2">
           {candidate.propertyAddress ?? "상세주소는 확정 신청 뒤에 보입니다."}
@@ -170,6 +182,7 @@ function CandidateRow({
           {isConfirmed ? "확정된 방문" : `신청 가능 구간 ${candidate.applicableSlots.length}개`}
           {state && state !== "ACTIVE" ? " · 허용이 끝나 신청할 수 없습니다" : ""}
         </span>
+        <ListingClosedNotice candidate={candidate} />
       </div>
       {candidate.crossOffice ? null : (
         <Link
@@ -467,6 +480,10 @@ function SchedulePanel({
   const canSchedule = SCHEDULABLE.includes(detail.status);
   const nameOf = (id: number) =>
     detail.candidateProperties.find((item) => item.candidatePropertyId === id)?.propertyName ?? "";
+  const closedOf = (id: number) =>
+    detail.candidateProperties.some(
+      (item) => item.candidatePropertyId === id && isListingClosed(item),
+    );
 
   const conflicts = useMutation({
     mutationFn: () => checkScheduleConflicts(detail.coordinationId),
@@ -559,9 +576,13 @@ function SchedulePanel({
                 key={row.candidatePropertyId}
                 className="flex flex-col gap-2 rounded-card-flat border border-line p-3"
               >
-                <span className="text-body font-semibold text-ink">
+                <span className="flex flex-wrap items-center gap-2 text-body font-semibold text-ink">
                   {nameOf(row.candidatePropertyId)}
+                  {closedOf(row.candidatePropertyId) ? <ListingClosedBadge /> : null}
                 </span>
+                {closedOf(row.candidatePropertyId) ? (
+                  <p className="text-caption text-ink-2">{LISTING_CLOSED_NOTICE}</p>
+                ) : null}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <TextField
                     label="방문 순서"
@@ -838,6 +859,9 @@ function DetailBody({ detail }: { detail: Detail }) {
   const stage = statusStage(detail.status, (detail.scheduleItems ?? []).length > 0);
   const stepIndex = coordinationStepIndex(detail.status);
   const firstCandidate = detail.candidateProperties[0];
+  // 접힌 행에서도 계약으로 닫힌 후보가 있다는 것을 놓치지 않도록 요약에 덧붙인다.
+  const closedCount = detail.candidateProperties.filter(isListingClosed).length;
+  const closedSummary = closedCount > 0 ? ` · ${LISTING_CLOSED_LABEL} ${closedCount}개` : "";
   const [now] = useState(() => Date.now());
   const scheduledCandidates = detail.candidateProperties.filter((candidate) =>
     detail.scheduleItems?.some(
@@ -891,7 +915,7 @@ function DetailBody({ detail }: { detail: Detail }) {
             title="후보 매물"
             summary={
               firstCandidate
-                ? `${detail.candidateProperties.length}개 · ${firstCandidate.propertyName}`
+                ? `${detail.candidateProperties.length}개 · ${firstCandidate.propertyName}${closedSummary}`
                 : "후보 매물 없음"
             }
             isComplete={firstCandidate !== undefined}

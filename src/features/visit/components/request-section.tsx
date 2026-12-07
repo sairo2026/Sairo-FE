@@ -25,6 +25,12 @@ import {
 } from "../model/request-labels";
 import type { RequestBody } from "../model/request-form";
 import { hasNotStarted, kstParts, minutesBetween } from "../model/time";
+import {
+  LISTING_CLOSED_NOTICE,
+  ListingClosedBadge,
+  ListingClosedNotice,
+  isListingClosed,
+} from "./listing-closed";
 import { RequestForm } from "./request-form";
 
 type Detail = VisitCoordinationDetailResponse;
@@ -169,7 +175,9 @@ function CandidateRequests({
     (item) =>
       item.candidatePropertyId === candidate.candidatePropertyId && item.result === "SCHEDULED",
   );
-  if (hasScheduledItem) {
+  if (isListingClosed(candidate)) {
+    blocked = LISTING_CLOSED_NOTICE;
+  } else if (hasScheduledItem) {
     blocked =
       "이미 확정된 방문입니다. 시각을 바꾸려면 아래 확정 방문 변경과 재승인에서 변경 신청을 내 주세요.";
   } else if (role === "DEPUTY") blocked = "중개보조원은 방문 신청을 낼 수 없습니다.";
@@ -192,6 +200,7 @@ function CandidateRequests({
             허용한 사무소 {candidate.ownerOfficeName}
           </span>
         ) : null}
+        {isListingClosed(candidate) ? <ListingClosedBadge /> : null}
       </span>
       {hasScheduledItem ? (
         <span className="text-caption text-ink-2">확정된 방문</span>
@@ -402,10 +411,12 @@ function ChangeItem({
         <Badge tone={isAffected ? "red" : "green"} statusGroup={isAffected ? "warning" : "success"}>
           {isAffected ? "변경 필요" : "영향 없이 고정"}
         </Badge>
+        {candidate && isListingClosed(candidate) ? <ListingClosedBadge /> : null}
         {item.travelFeasibleToNext === false ? (
           <span className="text-caption text-danger">다음 방문까지 이동이 어렵습니다.</span>
         ) : null}
       </span>
+      {candidate ? <ListingClosedNotice candidate={candidate} /> : null}
       {isAffected && alternatives.length === 0 ? (
         <p className="text-caption text-ink-2">
           대안이 없어 변경이 필요하다는 알림을 보냈습니다. 이 매물을 이번 조율에서 제외하려면 방문

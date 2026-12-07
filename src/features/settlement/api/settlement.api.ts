@@ -66,3 +66,12 @@ export async function fetchSettlementCsv(yearMonth: string): Promise<Blob> {
   if (!response.ok) throw await toApiError(response);
   return response.blob();
 }
+
+/** 엑셀 본문도 JSON이 아니므로 CSV와 같은 방식으로 blob을 그대로 받는다. */
+export async function fetchSettlementXlsx(yearMonth: string): Promise<Blob> {
+  const response = await fetch(`/api/settlements/${yearMonth}/export.xlsx`, {
+    credentials: "include",
+  });
+  if (!response.ok) throw await toApiError(response);
+  return response.blob();
+}

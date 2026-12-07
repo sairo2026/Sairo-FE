@@ -5,6 +5,7 @@ import { mockErrors } from "@/mocks/error-responses";
 import { resetMockOpsSession } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
 import {
+  clearTrustedDeviceHint,
   readTrustedDeviceHint,
   writeTrustedDeviceHint,
 } from "@/features/ops/trusted-device/trusted-device-api";
@@ -171,5 +172,111 @@ describe("신뢰 기기 기능 표시", () => {
     );
     await fetchOperatorMeRecovering();
     expect(readTrustedDeviceHint()).toBe(1);
+  });
+});
+
+/** 로그인한 채로 시작해 expire()로 세션을 만료시킬 수 있는 서버 흉내. 갱신은 설정에 따라 성공하거나 거절한다. */
+function serverWithSession(options: {
+  trustedDeviceEnabled?: boolean;
+  refresh?: "ok" | "rejected";
+}) {
+  const calls = { refresh: 0, me: 0 };
+  let signedIn = true;
+  server.use(
+    http.get("/api/ops/me", () => {
+      calls.me += 1;
+      if (!signedIn) return mockErrors.unauthenticated();
+      return HttpResponse.json(
+        options.trustedDeviceEnabled === undefined
+          ? OPERATOR
+          : { ...OPERATOR, trustedDeviceEnabled: options.trustedDeviceEnabled },
+      );
+    }),
+    http.post("/api/ops/auth/refresh", () => {
+      calls.refresh += 1;
+      if (options.refresh === "rejected") return mockErrors.unauthenticated();
+      signedIn = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return {
+    calls,
+    expire: () => {
+      signedIn = false;
+    },
+  };
+}
+
+describe("서버가 기기를 자동 등록하는 경우의 표시", () => {
+  it("기능이 켜져 있고 표시가 없으면 현재 운영자로 표시를 남기고, 이후 만료되면 갱신을 한 번 시도해 되살린다", async () => {
+    const { calls, expire } = serverWithSession({ trustedDeviceEnabled: true });
+    expect(readTrustedDeviceHint()).toBeNull();
+    await expect(fetchOperatorMeRecovering()).resolves.toMatchObject({ operatorId: 1 });
+    expect(readTrustedDeviceHint()).toBe(1);
+    expect(calls.refresh).toBe(0);
+
+    expire();
+    await expect(fetchOperatorMeRecovering(1)).resolves.toMatchObject({ operatorId: 1 });
+    expect(calls.refresh).toBe(1);
+    expect(readTrustedDeviceHint()).toBe(1);
+  });
+
+  it("갱신이 거절되면 원래 401을 돌려주고 표시를 지워 다시 시도하지 않는다", async () => {
+    const { calls, expire } = serverWithSession({
+      trustedDeviceEnabled: true,
+      refresh: "rejected",
+    });
+    await fetchOperatorMeRecovering();
+    expect(readTrustedDeviceHint()).toBe(1);
+
+    expire();
+    await expect(fetchOperatorMeRecovering(1)).rejects.toMatchObject({ status: 401 });
+    expect(calls.refresh).toBe(1);
+    expect(readTrustedDeviceHint()).toBeNull();
+
+    // 로그인 화면이 다시 확인해도 표시가 없어 갱신을 되풀이하지 않는다.
+    await expect(fetchOperatorMeRecovering()).rejects.toMatchObject({ status: 401 });
+    await expect(fetchOperatorMeRecovering(1)).rejects.toMatchObject({ status: 401 });
+    expect(calls.refresh).toBe(1);
+  });
+
+  it("다른 운영자의 표시가 남아 있어도 현재 로그인한 운영자로 바꾼다", async () => {
+    writeTrustedDeviceHint(2);
+    serverWithSession({ trustedDeviceEnabled: true });
+    await fetchOperatorMeRecovering();
+    expect(readTrustedDeviceHint()).toBe(1);
+  });
+
+  it.each([
+    ["꺼짐", false],
+    ["필드 없음", undefined],
+  ])("기능이 %s이면 표시를 남기지 않고 지우며 갱신을 시도하지 않는다", async (_label, enabled) => {
+    writeTrustedDeviceHint(1);
+    const { calls, expire } = serverWithSession({ trustedDeviceEnabled: enabled });
+    await fetchOperatorMeRecovering();
+    expect(readTrustedDeviceHint()).toBeNull();
+
+    expire();
+    await expect(fetchOperatorMeRecovering(1)).rejects.toMatchObject({ status: 401 });
+    expect(calls.refresh).toBe(0);
+    expect(readTrustedDeviceHint()).toBeNull();
+  });
+
+  it("표시가 없고 기능이 꺼져 있으면 표시를 새로 만들지 않는다", async () => {
+    serverWithSession({ trustedDeviceEnabled: false });
+    await fetchOperatorMeRecovering();
+    expect(readTrustedDeviceHint()).toBeNull();
+  });
+
+  it("로그아웃으로 표시가 지워지면 이후 만료에서 갱신하지 않고 401만 돌려준다", async () => {
+    const { calls, expire } = serverWithSession({ trustedDeviceEnabled: true });
+    await fetchOperatorMeRecovering();
+    expect(readTrustedDeviceHint()).toBe(1);
+
+    // 운영 콘솔의 로그아웃은 서버 응답과 무관하게 표시를 지운다(ops-console-shell).
+    clearTrustedDeviceHint();
+    expire();
+    await expect(fetchOperatorMeRecovering(1)).rejects.toMatchObject({ status: 401 });
+    expect(calls.refresh).toBe(0);
   });
 });
