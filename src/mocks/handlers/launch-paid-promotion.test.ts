@@ -21,9 +21,9 @@ import {
   setMockLaunchOfferPublished,
 } from "./billing";
 
-/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+/** 시험에서 값이 있어야 하는 자리를 확인하고 꺼낸다. */
 function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  if (value === null || value === undefined) throw new Error("값이 필요하다");
   return value;
 }
 

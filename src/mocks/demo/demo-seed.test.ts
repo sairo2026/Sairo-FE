@@ -33,9 +33,9 @@ const INSTANTS = ["2026-12-06T16:00:00Z", "2026-12-31T14:59:00Z", "2027-02-28T15
 /** 응답 백여 개를 차례로 읽는 시험은 느린 기기에서 기본 20초를 넘길 수 있다. */
 const CRAWL_TIMEOUT = 120_000;
 
-/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+/** 시험에서 값이 있어야 하는 자리를 확인하고 꺼낸다. */
 function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  if (value === null || value === undefined) throw new Error("값이 필요하다");
   return value;
 }
 

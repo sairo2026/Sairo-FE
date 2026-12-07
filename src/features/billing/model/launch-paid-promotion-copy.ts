@@ -70,12 +70,22 @@ export function isStalePromotionError(error: unknown): boolean {
 
 type PromotionAction = "contract" | "consent" | "withdraw" | "payment";
 
-const ACTION_FAILED: Record<PromotionAction, string> = {
+const ACTION_FAILED: Record<Exclude<PromotionAction, "payment">, string> = {
   contract: "신청을 확정하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
   consent: "동의를 기록하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
   withdraw: "신청을 철회하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.",
-  payment: "첫 결제를 진행하지 못했습니다. 결제된 금액은 없습니다. 잠시 뒤에 다시 시도해 주세요.",
 };
+
+/** 결제 여부를 알 수 없을 때(연결 끊김·시간 초과·서버 오류·모르는 응답) 쓰는 첫 결제 안내. '결제된 금액은 없습니다'라고 말하지 않는다. */
+export const PAYMENT_RESULT_UNKNOWN_COPY =
+  "결제 결과를 확인하고 있습니다. 잠시 뒤 상태를 다시 확인해 주세요.";
+
+/** 서버가 요청을 거절했다고 확정한 응답인지. 408(시간 초과)은 결제 여부를 알 수 없으므로 제외한다. */
+function isConfirmedRejection(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408
+  );
+}
 
 /** 서버 오류코드별 안내. 모르는 코드는 기존 결제 오류 문구 규칙을 따른다. */
 export function promotionErrorCopy(error: unknown, action: PromotionAction): string {
@@ -106,6 +116,12 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
     case "FORBIDDEN":
       return "출시 프로모션 신청과 결제는 사무소 대표만 할 수 있습니다.";
     default:
+      if (action === "payment") {
+        // 거절이 확정된 응답만 기존 오류 문구를 쓰고, 나머지는 결제 여부를 단정하지 않는다.
+        return isConfirmedRejection(error)
+          ? describeBillingError(error, PAYMENT_RESULT_UNKNOWN_COPY)
+          : PAYMENT_RESULT_UNKNOWN_COPY;
+      }
       return describeBillingError(error, ACTION_FAILED[action]);
   }
 }

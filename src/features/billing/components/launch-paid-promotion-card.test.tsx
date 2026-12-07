@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -14,8 +14,13 @@ import {
   setMockPaidPromotion,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
+import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
-import { PROMOTION_UNAVAILABLE_COPY } from "../model/launch-paid-promotion-copy";
+import {
+  PAYMENT_RESULT_UNKNOWN_COPY,
+  PROMOTION_UNAVAILABLE_COPY,
+  promotionErrorCopy,
+} from "../model/launch-paid-promotion-copy";
 import { SubscriptionScreen } from "./subscription-screen";
 
 vi.mock("next/navigation", () => ({
@@ -23,9 +28,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/billing",
 }));
 
-/** ?쒗뿕?먯꽌 媛믪씠 ?덉뼱???섎뒗 ?먮━瑜??뺤씤?섍퀬 爰쇰궦?? */
+/** 시험에서 값이 있어야 하는 자리를 확인하고 꺼낸다. */
 function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("媛믪씠 ?꾩슂?섎떎");
+  if (value === null || value === undefined) throw new Error("값이 필요하다");
   return value;
 }
 
@@ -280,6 +285,150 @@ describe("출시 유료 프로모션 카드", () => {
     show();
     const card = await promotionCard();
     expect(within(card).getByText("첫 결제 30% 할인, 이어서 2개월 무료")).not.toBeNull();
+  });
+});
+
+/** 이전 구매 동의와 카드가 있어 일반 결제를 누를 수 있는 결제 전 구독. */
+function readyPrePayment() {
+  prePayment(true);
+  billingState.subscription = {
+    ...billingState.subscription,
+    readiness: { hasValidConsent: true, hasBillingKey: true },
+  };
+}
+
+function payButton() {
+  return screen.getByRole("button", { name: "지금 결제" }) as HTMLButtonElement;
+}
+
+describe("결제 전 일반 결제와 프로모션 조회", () => {
+  it("프로모션 조회가 끝나기 전에는 일반 결제를 막고 끝나면 연다", async () => {
+    readyPrePayment();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // 조회를 붙잡아 두었다가 풀면 기본 모의 응답(기능 꺼짐)으로 넘어간다.
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    show();
+    await screen.findByRole("button", { name: "지금 결제" });
+    expect(payButton().disabled).toBe(true);
+    expect(screen.getByText(/출시 프로모션 적용 여부를 확인하고 있습니다/)).not.toBeNull();
+    release();
+    await waitFor(() => expect(payButton().disabled).toBe(false));
+    expect(screen.queryByText(/출시 프로모션 적용 여부를 확인하고 있습니다/)).toBeNull();
+  });
+
+  it("프로모션 조회가 실패하면 일반 결제를 막고 다시 확인해 성공하면 연다", async () => {
+    const user = userEvent.setup();
+    readyPrePayment();
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", () =>
+        errorResponse(500, "INTERNAL_ERROR", "오류"),
+      ),
+    );
+    show();
+    expect(
+      await screen.findByText(/출시 프로모션 적용 여부를 확인하지 못해 실제 결제 금액을/),
+    ).not.toBeNull();
+    expect(payButton().disabled).toBe(true);
+    server.resetHandlers();
+    await user.click(screen.getByRole("button", { name: "프로모션 다시 확인" }));
+    await waitFor(() => expect(payButton().disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "프로모션 다시 확인" })).toBeNull();
+  });
+
+  it.each([
+    ["404", () => mockErrors.notFound()],
+    ["403", () => errorResponse(403, "FORBIDDEN", "권한 없음")],
+  ])(
+    "프로모션 경로가 %s이면 '프로모션 없음'으로 보고 기존처럼 결제할 수 있다",
+    async (_, reply) => {
+      readyPrePayment();
+      server.use(http.get("/api/subscriptions/launch-paid-promotion", reply));
+      show();
+      await waitFor(() => expect(payButton().disabled).toBe(false));
+      expect(screen.queryByText(/출시 프로모션 적용 여부를 확인/)).toBeNull();
+      expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+    },
+  );
+
+  it("신청 가능 단계에서는 일반 결제를 그대로 두고 정상 요금 결제 시 신청할 수 없다고 먼저 알린다", async () => {
+    readyPrePayment();
+    openMockPaidPromotion();
+    show();
+    await promotionCard();
+    await waitFor(() => expect(payButton().disabled).toBe(false));
+    expect(screen.getByText(/정상 요금으로 먼저 결제하면 결제 전 단계가 끝나/)).not.toBeNull();
+  });
+});
+
+describe("첫 결제 실패 안내", () => {
+  async function failFirstPayment(reply: Parameters<typeof http.post>[1]) {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
+    server.use(http.post("/api/subscriptions/first-payment", reply));
+    const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    return card;
+  }
+
+  it("연결이 끊기면 결제 여부를 단정하지 않고 상태를 다시 확인하라고 안내한다", async () => {
+    const card = await failFirstPayment(() => HttpResponse.error());
+    expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
+    expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+  });
+
+  it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {
+    const card = await failFirstPayment(() => errorResponse(500, "INTERNAL_ERROR", "오류"));
+    expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
+    expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+  });
+
+  it("거절이 확정된 코드에만 '결제된 금액은 없습니다'를 쓴다", () => {
+    const fail = (status: number, code: string) => new ApiError(status, { code, message: "m" });
+    for (const [status, code] of [
+      [402, "PAYMENT_FAILED"],
+      [403, "FEATURE_NOT_OPEN"],
+      [409, "INVALID_TRANSITION"],
+      [402, "PAYMENT_METHOD_REQUIRED"],
+      [409, "BILLING_AMOUNT_UNSUPPORTED"],
+    ] as const) {
+      expect(promotionErrorCopy(fail(status, code), "payment"), code).toContain(
+        "결제된 금액은 없습니다",
+      );
+    }
+    for (const error of [
+      new TypeError("Failed to fetch"),
+      new DOMException("timeout", "TimeoutError"),
+      fail(408, "REQUEST_TIMEOUT"),
+      fail(500, "INTERNAL_ERROR"),
+      fail(503, "SERVICE_UNAVAILABLE"),
+      fail(400, "SOMETHING_NEW"),
+    ]) {
+      const copy = promotionErrorCopy(error, "payment");
+      expect(copy, String(error)).not.toContain("결제된 금액은 없습니다");
+    }
+    expect(promotionErrorCopy(new TypeError("Failed to fetch"), "payment")).toBe(
+      PAYMENT_RESULT_UNKNOWN_COPY,
+    );
+    expect(promotionErrorCopy(fail(408, "REQUEST_TIMEOUT"), "payment")).toBe(
+      PAYMENT_RESULT_UNKNOWN_COPY,
+    );
   });
 });
 
