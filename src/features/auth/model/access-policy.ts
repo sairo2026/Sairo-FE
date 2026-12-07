@@ -12,6 +12,8 @@ const ROUTE_AREA_PREFIXES: ReadonlyArray<readonly [string, RouteArea]> = [
   [AUTH_ROUTES.account, "account"],
   [AUTH_ROUTES.settings, "account"],
   [AUTH_ROUTES.support, "account"],
+  // 사용법 안내는 사무소 인증 전이나 심사 중인 로그인 사용자도 처음 시작하는 방법을 볼 수 있어야 한다.
+  [AUTH_ROUTES.help, "account"],
   [AUTH_ROUTES.privacyRequests, "account"],
   [AUTH_ROUTES.officeVerification, "verification"],
   ["/office/start", "verification"],

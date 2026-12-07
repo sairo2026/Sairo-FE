@@ -287,6 +287,7 @@ describe("OfficeAccessShell", () => {
       "계약 관리",
       "데이터 관리",
       "사무소 관리",
+      "사용법",
     ]);
   });
 
@@ -352,7 +353,7 @@ describe("OfficeAccessShell", () => {
       within(menu)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리"]);
+    ).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리", "사용법"]);
     expect(within(menu).getByRole("link", { name: "사무소 관리" }).getAttribute("href")).toBe(
       "/members",
     );

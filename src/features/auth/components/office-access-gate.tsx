@@ -77,6 +77,34 @@ export function OfficeAccessShell({
   );
 }
 
+/**
+ * 접근 상태와 관계없이 열리는 안내 화면용 틀이다.
+ * 사무소 업무 화면을 열 수 있는 사용자는 역할별 메뉴가 있는 틀을, 인증 전·심사 중처럼 열 수 없는 사용자는
+ * 갈 수 없는 메뉴를 보여 주지 않도록 메뉴 없는 단순 본문 틀을 본다.
+ */
+export function OfficeAccessOptionalShell({
+  children,
+  activeKey,
+}: {
+  children: ReactNode;
+  activeKey?: string;
+}) {
+  return (
+    <OfficeAccessGate>
+      <OptionalShellFrame activeKey={activeKey}>{children}</OptionalShellFrame>
+    </OfficeAccessGate>
+  );
+}
+
+function OptionalShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
+  const { context, role } = useOfficeAccess();
+  const hasWorkspace = role !== null && decideAccess(context, "/home").kind === "allow";
+  if (hasWorkspace) return <OfficeShellFrame activeKey={activeKey}>{children}</OfficeShellFrame>;
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10">{children}</main>
+  );
+}
+
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
   const { context, role, isReadOnly } = useOfficeAccess();
   const pathname = usePathname();

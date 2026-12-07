@@ -36,7 +36,7 @@ function summary(role: OfficeRole, condition?: AccessCondition) {
 }
 
 describe("활성 상태의 역할별 메뉴와 탭", () => {
-  it("대표는 일곱 개 메뉴를 보고 데이터 관리는 이전부터, 사무소 관리는 월말결산부터 연다", () => {
+  it("대표는 여덟 개 메뉴를 보고 데이터 관리는 이전부터, 사무소 관리는 월말결산부터 연다", () => {
     expect(summary("OWNER")).toEqual([
       { key: "home", href: "/home", tabs: undefined },
       { key: "properties", href: "/properties", tabs: undefined },
@@ -49,6 +49,7 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
         href: "/settlements",
         tabs: ["settlements", "members", "office-info", "verification", "billing"],
       },
+      { key: "help", href: "/help", tabs: undefined },
     ]);
   });
 
@@ -61,6 +62,7 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
       { key: "contracts", href: "/contracts", tabs: undefined },
       { key: "data", href: "/exports", tabs: ["exports"] },
       { key: "office", href: "/settlements", tabs: ["settlements", "members"] },
+      { key: "help", href: "/help", tabs: undefined },
     ]);
   });
 
@@ -69,6 +71,7 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
       { key: "home", href: "/home", tabs: undefined },
       { key: "coordinations", href: "/coordinations", tabs: undefined },
       { key: "office", href: "/members", tabs: ["members"] },
+      { key: "help", href: "/help", tabs: undefined },
     ]);
   });
 });
@@ -175,6 +178,7 @@ describe("선택된 메뉴 판정", () => {
     ["/billing/invoices/3", "office", "billing"],
     ["/billing/refunds/2", "office", "billing"],
     ["/billing/tax-recipient", "office", "billing"],
+    ["/help", "help", null],
   ];
   it.each(cases)("%s 은 %s 메뉴의 %s 탭이다", (path, sectionKey, tabKey) => {
     expect(resolveActiveMenu(path)).toEqual({ sectionKey, tabKey });

@@ -151,6 +151,13 @@ function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: bo
           </li>
         ))}
       </ul>
+      <Link
+        href="/help"
+        className="inline-flex min-h-11 w-fit items-center gap-1 rounded-control px-1 text-body font-semibold text-primary clickable-link"
+      >
+        사용법 보기
+        <span aria-hidden="true">›</span>
+      </Link>
     </section>
   );
 }
