@@ -211,6 +211,8 @@ export type RadioGroupProps = {
   /** segmented는 선택지를 58px 높이의 칸 버튼으로 보여 준다. 선택된 칸은 브랜드 테두리와 글자색을 쓴다. */
   variant?: "default" | "segmented";
   required?: boolean;
+  /** 사무소 업무 폼의 PC 작은 제목 크기를 화면 제목 규격으로 키워야 할 때 쓴다. */
+  legendClassName?: string;
 };
 
 export function RadioGroup({
@@ -222,11 +224,12 @@ export function RadioGroup({
   error,
   variant = "default",
   required,
+  legendClassName,
 }: RadioGroupProps) {
   const isSegmented = variant === "segmented";
   return (
     <fieldset className="flex min-w-0 flex-col gap-2" aria-invalid={error ? true : undefined}>
-      <FieldLabel as="legend" required={required}>
+      <FieldLabel as="legend" required={required} className={legendClassName}>
         {legend}
       </FieldLabel>
       <div className={cn("flex flex-wrap", isSegmented ? "gap-4" : "gap-x-6 gap-y-1")}>

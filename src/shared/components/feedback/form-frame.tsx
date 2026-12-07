@@ -18,10 +18,13 @@ export function AuthFrame({
   variant = "default",
   contentGap = "default",
   tagline,
+  descriptionSize = "body",
   as: Root = "main",
 }: {
   title: string;
   description?: string;
+  /** caption은 가입 단계 안내처럼 제목보다 한 단계 작게 두는 설명(모바일 12, PC 14)이다. */
+  descriptionSize?: "body" | "caption";
   children: ReactNode;
   width?: "sm" | "md";
   /** form은 로고 없이 제목만 둔 가입·비밀번호 카드, login은 로고와 제목·소개를 둔 이메일 로그인 카드다. */
@@ -38,7 +41,7 @@ export function AuthFrame({
           <div className="flex flex-col items-center gap-4 text-center">
             <BrandLogo className="w-[220px]" />
             <h1 className="pt-2 text-h1 font-bold text-ink">{title}</h1>
-            {tagline ? <p className="text-body text-ink-2">{tagline}</p> : null}
+            {tagline ? <p className="text-xs text-ink-2 sm:text-caption">{tagline}</p> : null}
           </div>
           <div className="mt-8 sm:mt-12">{children}</div>
         </Card>
@@ -55,7 +58,16 @@ export function AuthFrame({
       >
         {isForm ? null : <BrandLogo className="mb-6 w-28" />}
         <h1 className="whitespace-pre-line text-h1 font-bold text-ink">{title}</h1>
-        {description ? <p className="mt-4 text-body text-ink-2">{description}</p> : null}
+        {description ? (
+          <p
+            className={cn(
+              "mt-4 text-ink-2",
+              descriptionSize === "caption" ? "text-xs sm:text-caption" : "text-body",
+            )}
+          >
+            {description}
+          </p>
+        ) : null}
         <div
           className={
             contentGap === "default"

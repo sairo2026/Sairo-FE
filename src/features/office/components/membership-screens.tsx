@@ -665,7 +665,7 @@ export function MembershipStatusScreen() {
               </h2>
               <Link
                 href="/office/start"
-                className="inline-flex h-12 min-w-[120px] items-center justify-center rounded-control bg-primary px-10 text-body font-bold text-white transition-colors hover:bg-primary-hover active:bg-primary-pressed"
+                className="inline-flex h-12 w-[230px] max-w-full items-center justify-center rounded-control bg-primary px-10 text-body font-bold text-white transition-colors hover:bg-primary-hover active:bg-primary-pressed"
               >
                 사무소 생성·참여
               </Link>

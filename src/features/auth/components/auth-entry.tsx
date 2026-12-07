@@ -37,17 +37,22 @@ export function AuthEntry({
   return (
     <main className="flex flex-1 items-center justify-center bg-surface px-4 py-16">
       <Card tone="elevated" className="min-h-[451px] w-full max-w-[460px]">
-        <div className="flex flex-col items-center gap-8">
-          <BrandLogo variant="vertical" className="w-48" />
-          <div className="text-center">
-            <h1 className="text-h1 font-bold text-ink">{isLogin ? "로그인" : "회원가입"}</h1>
-            <p className="mt-4 text-body text-ink-2">
-              {isLogin
-                ? "사이로 계정으로 로그인해 업무를 이어갈 수 있습니다."
-                : "계정을 만들고 부동산 업무 관리를 시작할 수 있습니다."}
-            </p>
+        <div className="flex flex-col items-center gap-9">
+          <div className="flex flex-col items-center gap-3.5">
+            <BrandLogo variant="vertical" className="w-48" />
+            {/* 진입 화면은 로고 아래 제목·소개를 작게 둔다(PC 24/14, 모바일 22/13). */}
+            <div className="text-center">
+              <h1 className="text-[22px] leading-9 font-bold text-ink md:text-h2">
+                {isLogin ? "로그인" : "회원가입"}
+              </h1>
+              <p className="mt-1.5 text-[13px] text-ink-2 md:text-caption">
+                {isLogin
+                  ? "사이로 계정으로 로그인해 업무를 이어가세요."
+                  : "계정을 만들고 부동산 업무 관리를 시작하세요."}
+              </p>
+            </div>
           </div>
-          <div className="mx-auto flex w-full max-w-[360px] flex-col gap-3">
+          <div className="mx-auto flex w-full max-w-[360px] flex-col gap-2">
             {errorMessage ? <FormAlert>{errorMessage}</FormAlert> : null}
             {noticeMessage && !errorMessage ? <FormNotice>{noticeMessage}</FormNotice> : null}
             <a
@@ -56,10 +61,19 @@ export function AuthEntry({
             >
               카카오로 시작하기
             </a>
-            <p className="text-center text-caption text-ink-2">
-              {isLogin
-                ? "처음 이용하는 카카오 계정은 회원가입으로 안내합니다."
-                : "이미 가입한 카카오 계정은 로그인됩니다."}
+            <p className="text-center text-xs leading-6 text-ink-2">
+              {isLogin ? (
+                <>
+                  <span className="max-md:hidden">
+                    처음 이용하는 카카오 계정은 회원가입으로 안내합니다.
+                  </span>
+                  <span className="md:hidden">
+                    처음 이용한다면 카카오 인증 후 가입 단계로 안내합니다.
+                  </span>
+                </>
+              ) : (
+                "이미 가입한 카카오 계정은 로그인됩니다."
+              )}
             </p>
             <Link
               href={emailHref}
