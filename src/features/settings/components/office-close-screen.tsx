@@ -113,6 +113,7 @@ export function OfficeCloseScreen() {
         <div className="flex flex-col gap-5">
           <RadioGroup
             legend={COPY.closeArchiveLegend}
+            legendClassName="lg:text-h3"
             name="archive-choice"
             value={archiveChoice}
             options={[
