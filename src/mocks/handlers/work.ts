@@ -536,6 +536,21 @@ export const workHandlers = [
     return HttpResponse.json({ metric, yearMonth: params.yearMonth, ...paged(rows, url) });
   }),
 
+  http.get("/api/settlements/:yearMonth/export.xlsx", ({ params }) => {
+    if (state.callerRole === "DEPUTY") return mockErrors.forbidden();
+    const problem = monthProblem(params.yearMonth);
+    if (problem) return problem;
+    // 내용 없는 zip(끝 디렉터리 22바이트)만 돌려주는 최소 응답이다.
+    const emptyZip = new Uint8Array(22);
+    emptyZip.set([0x50, 0x4b, 0x05, 0x06]);
+    return new HttpResponse(emptyZip, {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="settlement-${String(params.yearMonth)}.xlsx"`,
+      },
+    });
+  }),
+
   http.get("/api/settlements/:yearMonth/memo", ({ params }) => {
     if (state.callerRole === "DEPUTY") return mockErrors.forbidden();
     const problem = monthProblem(params.yearMonth);

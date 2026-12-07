@@ -122,6 +122,79 @@ describe("월말결산 대시보드", () => {
     click.mockRestore();
   });
 
+  it("CSV 옆에 엑셀 내려받기 버튼을 함께 보여준다", async () => {
+    renderOffice(<SettlementScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("button", { name: "CSV 내려받기" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "엑셀 내려받기" })).not.toBeNull();
+  });
+
+  it("엑셀 내려받기는 export.xlsx를 호출해 .xlsx 파일로 저장한다", async () => {
+    const createObjectURL = vi.fn(() => "blob:settlement-xlsx");
+    const revokeObjectURL = vi.fn();
+    const downloads: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    const requested: string[] = [];
+    server.use(
+      http.get(`/api/settlements/${THIS_MONTH}/export.xlsx`, ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return new Response(new Uint8Array([0x50, 0x4b, 0x05, 0x06]), {
+          headers: {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          },
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<SettlementScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "엑셀 내려받기" }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(requested).toEqual([`/api/settlements/${THIS_MONTH}/export.xlsx`]);
+    expect(downloads).toEqual([`settlement-${THIS_MONTH}.xlsx`]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    vi.unstubAllGlobals();
+    click.mockRestore();
+  });
+
+  it("엑셀 내려받기가 실패하면 안내를 보여주고 다시 시도할 수 있다", async () => {
+    const createObjectURL = vi.fn(() => "blob:settlement-xlsx");
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    server.use(
+      http.get(
+        `/api/settlements/${THIS_MONTH}/export.xlsx`,
+        () => new Response("Not Found", { status: 404 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<SettlementScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "엑셀 내려받기" }));
+    expect(await screen.findByRole("alert")).not.toBeNull();
+    expect(createObjectURL).not.toHaveBeenCalled();
+    server.resetHandlers();
+    await user.click(screen.getByRole("button", { name: "엑셀 내려받기" }));
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+    vi.unstubAllGlobals();
+    click.mockRestore();
+  });
+
+  it("엑셀 내려받기도 중개보조원 권한 오류를 안내로 보여준다", async () => {
+    server.use(
+      http.get(`/api/settlements/${THIS_MONTH}/export.xlsx`, () => mockErrors.forbidden()),
+    );
+    const user = userEvent.setup();
+    renderOffice(<SettlementScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "엑셀 내려받기" }));
+    expect(await screen.findByRole("alert")).not.toBeNull();
+  });
+
   it("실적이 모두 0인 달은 빈 달 안내를 보여준다", async () => {
     const zeros = Object.fromEntries(
       METRIC_GROUPS.flatMap((group) => group.metrics.map((def) => [def.key, 0])),
