@@ -150,10 +150,13 @@ function StatusBody({
   freeChecking,
   consentPath,
   promotionFirstPayment = false,
+  promotionEligible = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  /** 출시 유료 프로모션을 신청할 수 있으면 정상가 결제 전에 프로모션 안내를 먼저 보게 한다. */
+  promotionEligible?: boolean;
   freeUseActive: boolean;
   freeChecking: boolean;
   consentPath: "legacy" | "conversion-card" | "none";
@@ -310,6 +313,12 @@ function StatusBody({
           ]}
         />
         <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
+        {promotionEligible ? (
+          <p className="text-body font-semibold text-primary">
+            지금 출시 프로모션을 신청할 수 있습니다. 결제하기 전에 아래 출시 프로모션 안내에서 할인
+            금액과 조건을 확인해 주세요.
+          </p>
+        ) : null}
         {promotionFirstPayment ? (
           <MutedNote>
             첫 결제는 아래 출시 프로모션 안내에서 대표가 직접 승인해야 진행됩니다. 카드 등록이나
@@ -678,6 +687,9 @@ function SubscriptionView({
           freeUseActive={freeUseActive}
           freeChecking={freeChecking}
           promotionFirstPayment={promotionFirstPayment}
+          promotionEligible={
+            subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE"
+          }
         />
         <div className="mt-5">
           <SubscriptionActions
