@@ -9,6 +9,7 @@ import {
   billingState,
   buildInvoiceItem,
   buildSubscription,
+  openMockPaidPromotion,
   setMockLaunchOfferPublished,
 } from "../handlers/billing";
 import { setMockContractState } from "../handlers/contract";
@@ -325,5 +326,35 @@ export function applyDemoSeed(options: DemoSeedOptions = {}): void {
       registeredAt: kstAt(nowMs, -72, 9),
     },
     readiness: { hasValidConsent: true, hasBillingKey: true },
+  });
+  // 출시 유료 프로모션은 시연에서만 신청 기간이 열린 상태로 보인다. 기간은 오늘 기준 상대 날짜다.
+  openMockPaidPromotion(nowMs);
+  if (stored === "OWNER_UNPAID") seedUnpaidOwnerBilling(nowMs, memberCount);
+}
+
+/**
+ * "결제 전 대표" 입장. 사무소 인증이 끝났고 아직 결제 전이라 출시 프로모션 신청부터 첫 결제까지 이어서 볼 수 있다.
+ * 시연에서는 카드 등록창이 열리지 않으므로 시연 카드가 등록된 상태로 시작한다. 결제는 모두 가짜다.
+ */
+function seedUnpaidOwnerBilling(nowMs: number, memberCount: number) {
+  billingState.invoices = [];
+  billingState.subscription = buildSubscription({
+    status: "PRE_PAYMENT",
+    plan: memberCount <= 1 ? "PERSONAL" : memberCount <= 3 ? "PRO" : "BUSINESS",
+    memberCount,
+    priceVersion: "2026-12",
+    trialEndsAt: null,
+    currentPeriodEnd: kstAt(nowMs, 30, 0),
+    nextChargeAt: null,
+    nextChargeAmount: null,
+    firstBillingScheduledAt: null,
+    prePaymentSince: kstAt(nowMs, -1, 10),
+    latestInvoice: null,
+    paymentMethod: {
+      cardIssuer: "시연카드",
+      cardLast4: "0000",
+      registeredAt: kstAt(nowMs, -1, 10),
+    },
+    readiness: { hasValidConsent: false, hasBillingKey: true },
   });
 }

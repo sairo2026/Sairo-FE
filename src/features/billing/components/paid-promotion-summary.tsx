@@ -1,0 +1,150 @@
+import type { PublicLaunchPaidPromotion } from "@/lib/api/contracts/billing.schema";
+import { Badge } from "@/shared/components/ui/badge";
+import type { BadgeTone } from "@/shared/components/ui/badge";
+import { formatKrw } from "@/shared/lib/format";
+
+const longDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
+
+/** 서버 시각을 서울 날짜로 보인다. 읽을 수 없는 값은 빈 문자열로 둔다. */
+export function promotionDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? longDate.format(new Date(ms)) : "";
+}
+
+/** 신청 마감은 "미만" 시각이라 마지막으로 신청할 수 있는 날은 그 직전 날짜다. */
+export function promotionLastDay(exclusiveEnd: string | null | undefined): string {
+  if (!exclusiveEnd) return "";
+  const ms = Date.parse(exclusiveEnd);
+  return Number.isFinite(ms) ? longDate.format(new Date(ms - 1)) : "";
+}
+
+function statusBadge(promotion: PublicLaunchPaidPromotion): { tone: BadgeTone; label: string } {
+  if (promotion.status === "FULL") return { tone: "gray", label: "정원 마감" };
+  if (promotion.status === "SCHEDULED") return { tone: "amber", label: "신청 예정" };
+  // 정책은 진행 중이어도 서버가 접수를 열지 않았으면 신청할 수 있는 것처럼 보이지 않는다.
+  return promotion.applicationOpen
+    ? { tone: "blue", label: "신청 가능" }
+    : { tone: "amber", label: "접수 준비 중" };
+}
+
+function headline(promotion: PublicLaunchPaidPromotion): string {
+  const discount = `첫 결제 ${promotion.firstPaymentDiscountPercent}% 할인`;
+  return promotion.freeMonthsAfterFirstPayment > 0
+    ? `${discount}, 이어서 ${promotion.freeMonthsAfterFirstPayment}개월 무료`
+    : discount;
+}
+
+function nextStep(promotion: PublicLaunchPaidPromotion): string {
+  if (promotion.status === "SCHEDULED") {
+    return "신청 기간이 시작되면 사무소 인증을 마친 대표가 구독·결제 화면에서 신청할 수 있습니다.";
+  }
+  if (!promotion.applicationOpen) {
+    return "신청 접수를 준비하고 있습니다. 접수가 열리면 구독·결제 화면에서 신청할 수 있습니다.";
+  }
+  return "사무소 인증을 마친 대표가 구독·결제 화면에서 요금제를 고르고 신청합니다.";
+}
+
+/**
+ * 공개 화면의 출시 유료 프로모션 요약. 금액·할인율·개월·기간은 모두 서버 응답에서 꺼내 보이고 화면이 숫자를 만들지 않는다.
+ * 정원이 찼으면 혜택을 약속하는 금액과 문장을 숨긴다.
+ */
+export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPaidPromotion }) {
+  const badge = statusBadge(promotion);
+  const title = promotion.title?.trim() || "사이로 출시 프로모션";
+  const description = promotion.description?.trim() || null;
+  const full = promotion.status === "FULL" || promotion.remainingCapacity === 0;
+  const lastDay = promotionLastDay(promotion.applicationEndsAt);
+  const startDay = promotionDate(promotion.applicationStartsAt);
+  const deadline = promotionDate(promotion.firstPaymentDeadlineAt);
+
+  return (
+    <div className="flex flex-col gap-3 break-keep">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-body font-bold text-ink">{title}</p>
+        <Badge tone={badge.tone}>{badge.label}</Badge>
+      </div>
+      {full ? (
+        <p className="text-caption font-semibold text-ink">출시 프로모션 정원이 모두 찼습니다.</p>
+      ) : (
+        <>
+          <p className="text-body font-semibold text-primary">{headline(promotion)}</p>
+          {description ? (
+            <p className="whitespace-pre-line text-caption text-ink-2">{description}</p>
+          ) : null}
+          {promotion.plans.length > 0 ? (
+            <ul aria-label="출시 프로모션 요금제별 금액" className="grid gap-2 sm:grid-cols-3">
+              {promotion.plans.map((plan) => (
+                <li key={plan.planCode} className="rounded-xl bg-white px-4 py-3">
+                  <p className="text-caption font-semibold text-ink">{plan.displayName}</p>
+                  <p className="mt-1 text-body font-bold text-ink">
+                    첫 달 {formatKrw(plan.firstPaymentAmountWon)}
+                  </p>
+                  <p className="text-caption text-ink-2">
+                    정상 월 {formatKrw(plan.monthlyAmountWon)}에서{" "}
+                    {formatKrw(plan.discountAmountWon)} 할인
+                  </p>
+                  {plan.freeMonths > 0 ? (
+                    <p className="text-caption text-ink-2">
+                      이후 {plan.freeMonths}개월 {formatKrw(0)}
+                    </p>
+                  ) : null}
+                  <p className="text-caption text-ink-2">
+                    그다음 달부터 월 {formatKrw(plan.monthlyAmountWon)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="text-caption text-ink-2">
+            금액은 부가세 포함입니다. 별도 가입비는 없습니다.
+          </p>
+        </>
+      )}
+      <dl className="grid gap-1 text-caption text-ink-2 sm:grid-cols-[auto_1fr] sm:gap-x-3">
+        {startDay && lastDay ? (
+          <>
+            <dt className="font-semibold text-ink">신청 기간</dt>
+            <dd>
+              {startDay}부터 {lastDay}까지
+            </dd>
+          </>
+        ) : null}
+        {deadline && !full ? (
+          <>
+            <dt className="font-semibold text-ink">첫 결제 기한</dt>
+            <dd>{deadline}</dd>
+          </>
+        ) : null}
+        {typeof promotion.remainingCapacity === "number" && !full ? (
+          <>
+            <dt className="font-semibold text-ink">남은 정원</dt>
+            <dd>{promotion.remainingCapacity}곳</dd>
+          </>
+        ) : null}
+      </dl>
+      {full ? null : (
+        <>
+          <p className="text-caption text-ink-2">{nextStep(promotion)}</p>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
+            <li>
+              첫 결제는 대표가 구독 화면에서 금액을 확인하고 직접 승인해야 진행됩니다. 신청이나
+              동의만으로는 결제되지 않습니다.
+            </li>
+            <li>
+              무료 기간에는 청구되지 않고, 무료 기간이 끝나면 정상 요금이 매월 자동결제됩니다.
+            </li>
+            <li>첫 결제 전에는 신청을 철회할 수 있고, 해지와 환불은 환불정책을 따릅니다.</li>
+            <li>
+              소속 공인중개사와 중개보조원은 대표의 초대로 함께 이용하며 결제는 대표가 합니다.
+            </li>
+            <li>
+              다른 혜택을 이용 중인 사무소는 대상이 아닐 수 있고, 이용 중인 혜택이 자동으로 유료로
+              바뀌지 않습니다.
+            </li>
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

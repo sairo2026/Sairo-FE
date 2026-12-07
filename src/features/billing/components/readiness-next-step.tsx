@@ -39,7 +39,10 @@ export function ReadinessNextStep({
   if (other === "consent" && subscription.readiness.legacyPurchaseConsentAvailable === false) {
     return (
       <div className="flex flex-col gap-3">
-        <MutedNote>유료 이용 동의가 필요하면 구독 화면에서 안내합니다.</MutedNote>
+        <MutedNote>
+          유료 이용 동의가 필요하면 구독 화면에서 안내합니다. 출시 프로모션을 신청했다면 구독
+          화면에서 동의와 첫 결제를 이어서 진행해 주세요. 카드 등록만으로는 결제되지 않습니다.
+        </MutedNote>
         {back}
       </div>
     );

@@ -1,5 +1,14 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  LaunchPaidPromotionSchema,
+  consentBody,
+  contractBody,
+} from "@/features/billing/api/launch-paid-promotion.api";
+import {
+  PublicLaunchOfferResponseSchema,
+  PublicLaunchPaidPromotionSchema,
+} from "@/lib/api/contracts/billing.schema";
 import { startMockServer } from "../server";
 import { kstDate, kstMonth } from "./clock";
 import { applyDemoSeed } from "./apply";
@@ -23,6 +32,12 @@ const INSTANTS = ["2026-12-06T16:00:00Z", "2026-12-31T14:59:00Z", "2027-02-28T15
 
 /** 응답 백여 개를 차례로 읽는 시험은 느린 기기에서 기본 20초를 넘길 수 있다. */
 const CRAWL_TIMEOUT = 120_000;
+
+/** 시험에서 값이 있어야 하는 자리를 확인하고 꺼낸다. */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("값이 필요하다");
+  return value;
+}
 
 let stopServer: () => void;
 
@@ -471,4 +486,57 @@ describe("기준 시각이 핸들러 상수보다 한참 뒤일 때", () => {
     },
     CRAWL_TIMEOUT,
   );
+});
+
+describe("출시 유료 프로모션 시연", () => {
+  it("공개 요금에 오늘 기준으로 열린 프로모션을 싣고 옛 일반 무료 필드는 비운다", async () => {
+    const nowMs = seedAt(INSTANTS[1]);
+    const offer = PublicLaunchOfferResponseSchema.parse(await get("/api/public/launch-offer"));
+    expect(offer.plannedGeneralPromotion).toBeNull();
+    const paid = PublicLaunchPaidPromotionSchema.parse(offer.launchPaidPromotion);
+    expect(paid.status).toBe("OPEN");
+    expect(Date.parse(paid.applicationStartsAt)).toBeLessThanOrEqual(nowMs);
+    expect(Date.parse(paid.applicationEndsAt)).toBeGreaterThan(nowMs);
+  });
+
+  it("이미 유료인 대표에게는 신청 대상이 아니라고 답한다", async () => {
+    seedAt(INSTANTS[0]);
+    const status = LaunchPaidPromotionSchema.parse(
+      await get("/api/subscriptions/launch-paid-promotion"),
+    );
+    expect(status).toMatchObject({
+      state: "NOT_AVAILABLE",
+      unavailableReason: "SUBSCRIPTION_NOT_ELIGIBLE",
+      contract: null,
+    });
+  });
+
+  it("결제 전 대표 입장에서는 신청 확정→동의→가짜 첫 결제까지 이어서 볼 수 있다", async () => {
+    seedAt(INSTANTS[2], "OWNER_UNPAID");
+    const path = "/api/subscriptions/launch-paid-promotion";
+    const post = async (url: string, body: unknown) =>
+      LaunchPaidPromotionSchema.parse(
+        await (
+          await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          })
+        ).json(),
+      );
+    const eligible = LaunchPaidPromotionSchema.parse(await get(`${path}?planCode=BUSINESS`));
+    expect(eligible.state).toBe("ELIGIBLE");
+    const contracted = await post(`${path}/contract`, contractBody(must(eligible.offer)));
+    expect(contracted.state).toBe("READY_FOR_CONSENT");
+    const consented = await post(
+      `${path}/consent`,
+      consentBody(must(contracted.contract), must(contracted.consent)),
+    );
+    expect(consented.state).toBe("READY_FOR_FIRST_PAYMENT");
+    const paid = await fetch("/api/subscriptions/first-payment", { method: "POST" });
+    expect(paid.status).toBe(200);
+    const after = LaunchPaidPromotionSchema.parse(await get(path));
+    expect(after.state).toBe("PAID_PERIOD");
+    expect(after.contract?.statement).toContain("시연 데이터");
+  });
 });
