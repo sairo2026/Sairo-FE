@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
@@ -301,6 +301,7 @@ function ConfirmedVisitCard({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [isNoticeOpen, setIsNoticeOpen] = useState(false);
+  const noticePanelId = useId();
   const isScheduled = item.result === "SCHEDULED";
   const notStarted = isScheduled && hasNotStarted(item.scheduledStartAt);
   const subline = [candidate.propertyAddress, approverName ? `승인자 ${approverName}` : null]
@@ -360,6 +361,7 @@ function ConfirmedVisitCard({
               size="action"
               variant="neutral"
               aria-expanded={isNoticeOpen}
+              aria-controls={noticePanelId}
               onClick={() => setIsNoticeOpen((current) => !current)}
             >
               {isNoticeOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
@@ -399,6 +401,7 @@ function ConfirmedVisitCard({
           role={role}
           isReadOnly={isReadOnly}
           isOpen={isNoticeOpen}
+          panelId={noticePanelId}
         />
       ) : null}
     </li>

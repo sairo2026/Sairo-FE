@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, delay } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { mockErrors } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
 import {
@@ -9,7 +11,7 @@ import {
   resetMockVisitState,
   setMockVisitState,
 } from "@/mocks/handlers/visit";
-import { startMockServer } from "@/mocks/server";
+import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { CoordinationDetailScreen } from "./coordination-detail-screen";
 
@@ -26,6 +28,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
+  window.location.hash = "";
   resetMockVisitState();
   resetMockCustomerState();
   resetMockPropertyState();
@@ -226,6 +230,18 @@ describe("확정 외 상태의 방문 조율 상세", () => {
         expect(link.getAttribute("href")).toBe("/customers/301");
       });
 
+      it("지금 할 일 행의 #앵커는 모두 화면에 있는 구역을 가리킨다", async () => {
+        await renderCase(testCase);
+        const card = screen.getByRole("heading", { name: "지금 할 일" }).closest("section");
+        const anchors = within(card as HTMLElement)
+          .queryAllByRole("link")
+          .map((link) => link.getAttribute("href") ?? "");
+        for (const href of anchors) {
+          expect(href.startsWith("#"), href).toBe(true);
+          expect(document.getElementById(href.slice(1)), `${href} 대상`).not.toBeNull();
+        }
+      });
+
       it("펼친 단계는 카드로, 나머지 단계는 접힌 행으로 요약만 보인다", async () => {
         await renderCase(testCase);
         for (const title of testCase.collapsed) {
@@ -243,6 +259,139 @@ describe("확정 외 상태의 방문 조율 상세", () => {
       });
     });
   }
+});
+
+function taskCard() {
+  return screen.getByRole("heading", { name: "지금 할 일" }).closest("section") as HTMLElement;
+}
+
+describe("지금 할 일 행 이동", () => {
+  it("접힌 단계로 가는 행을 누르면 그 행이 펼쳐진다", async () => {
+    await renderCase(CASES[0] as StatusCase);
+    const row = stageRow("일정 구성");
+    expect(row?.open).toBe(false);
+    fireEvent.click(within(taskCard()).getByRole("link", { name: /일정 구성/ }));
+    expect(stageRow("일정 구성")?.open).toBe(true);
+    expect(stageRow("후보 매물")?.open).toBe(false);
+  });
+
+  it("같은 행을 직접 닫은 뒤 다시 눌러도 해시가 그대로여도 다시 펼친다", async () => {
+    await renderCase(CASES[0] as StatusCase);
+    const link = within(taskCard()).getByRole("link", { name: /일정 구성/ });
+    expect(link.getAttribute("href")).toBe("#stage-schedule");
+    fireEvent.click(link);
+    const row = stageRow("일정 구성") as HTMLDetailsElement;
+    expect(row.open).toBe(true);
+    row.open = false;
+    fireEvent.click(link);
+    expect(row.open).toBe(true);
+  });
+
+  it("주소의 #stage-* 해시가 바뀌면 접힌 행을 펼친다", async () => {
+    await renderCase(CASES[1] as StatusCase);
+    expect(stageRow("후보 매물")?.open).toBe(false);
+    window.location.hash = "#stage-candidates";
+    await waitFor(() => expect(stageRow("후보 매물")?.open).toBe(true));
+  });
+
+  it("처음부터 해시가 붙어 있으면 그 접힌 행을 펼친 채로 보인다", async () => {
+    window.location.hash = "#stage-customer-time";
+    await renderCase(CASES[1] as StatusCase);
+    await waitFor(() => expect(stageRow("고객 가능 시간")?.open).toBe(true));
+  });
+
+  it("행 링크는 키보드로도 닿는 일반 링크이고 요약은 그대로 열고 닫는다", async () => {
+    await renderCase(CASES[0] as StatusCase);
+    const link = within(taskCard()).getByRole("link", { name: /일정 구성/ });
+    expect(link.tabIndex).toBeGreaterThanOrEqual(0);
+    const summary = stageRow("후보 매물")?.querySelector("summary") as HTMLElement;
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary);
+    expect(stageRow("후보 매물")?.open).toBe(true);
+  });
+
+  it("방문 결과 카드가 없으면 결과 행은 링크가 아니고, 있으면 그 카드로 이어진다", async () => {
+    const noCard = {
+      ...(CASES[4] as StatusCase),
+      extra: {
+        customerTimeSlots: [SLOT],
+        scheduleItems: [
+          {
+            ...scheduleItem("SCHEDULED", "RESCHEDULE_REQUIRED"),
+            scheduledStartAt: null,
+            scheduledEndAt: null,
+          },
+        ],
+      },
+    };
+    await renderCase(noCard);
+    expect(within(taskCard()).queryByRole("link", { name: /영향받은 방문 확인/ })).toBeNull();
+    expect(within(taskCard()).getByText("영향받은 방문 확인")).not.toBeNull();
+    cleanup();
+    await renderCase(CASES[4] as StatusCase);
+    const link = within(taskCard()).getByRole("link", { name: /영향받은 방문 확인/ });
+    expect(link.getAttribute("href")).toBe("#stage-results");
+    expect(document.getElementById("stage-results")).not.toBeNull();
+  });
+});
+
+describe("신청 목록을 읽는 동안의 지금 할 일 칩", () => {
+  it("불러오는 중에는 확인 중으로 보이고 대기 없음·선택 대기를 사실처럼 보이지 않는다", async () => {
+    server.use(http.get("/api/visit-coordinations/:id/visit-requests", () => delay("infinite")));
+    await renderCase(CASES[3] as StatusCase);
+    const card = taskCard();
+    expect(within(card).getAllByText("확인 중")).toHaveLength(2);
+    expect(within(card).queryByText("대기 없음")).toBeNull();
+    expect(within(card).queryByText("선택 대기")).toBeNull();
+  });
+
+  it("신청 준비에서도 불러오는 중에는 신청 전·신청 뒤 칩을 쓰지 않는다", async () => {
+    server.use(http.get("/api/visit-coordinations/:id/visit-requests", () => delay("infinite")));
+    await renderCase(CASES[2] as StatusCase);
+    const card = taskCard();
+    expect(within(card).getAllByText("확인 중")).toHaveLength(2);
+    expect(within(card).queryByText("신청 전")).toBeNull();
+    expect(within(card).queryByText("신청 뒤")).toBeNull();
+  });
+
+  it("불러오지 못하면 확인 필요로 보이고 건수 칩을 만들지 않는다", async () => {
+    server.use(http.get("/api/visit-coordinations/:id/visit-requests", () => mockErrors.server()));
+    await renderCase(CASES[3] as StatusCase);
+    await waitFor(() => expect(within(taskCard()).getAllByText("확인 필요")).toHaveLength(2));
+    expect(within(taskCard()).queryByText("대기 없음")).toBeNull();
+    expect(within(taskCard()).queryByText("선택 대기")).toBeNull();
+  });
+
+  it("불러온 뒤에는 건수로 정한 칩을 보인다", async () => {
+    await renderCase(CASES[3] as StatusCase);
+    await waitFor(() => expect(within(taskCard()).getByText("대기 없음")).not.toBeNull());
+    expect(within(taskCard()).getByText("선택 대기")).not.toBeNull();
+    expect(within(taskCard()).queryByText("확인 중")).toBeNull();
+  });
+});
+
+describe("조율 요약과 보조원 고지 기록 접근성", () => {
+  it("조율 요약의 고객 이름은 링크 색으로 보인다", async () => {
+    await renderCase(CASES[1] as StatusCase);
+    const link = screen.getByRole("link", { name: "김수요" });
+    expect(link.className).toContain("text-primary");
+  });
+
+  it("보조원 고지 기록 버튼은 aria-controls로 기록 패널을 가리킨다", async () => {
+    await renderCase(CASES[5] as StatusCase);
+    const toggle = screen.getByRole("button", { name: "보조원 고지 기록" });
+    const panelId = toggle.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId as string)).not.toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole("button", { name: "보조원 고지 기록 닫기" }).getAttribute("aria-controls"),
+    ).toBe(panelId);
+    expect(
+      screen.getByRole("button", { name: "보조원 고지 기록 닫기" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
 });
 
 describe("확정 외 상태에서도 기존 기능이 남아 있다", () => {

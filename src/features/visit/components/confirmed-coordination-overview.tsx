@@ -5,7 +5,8 @@ import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { useConfirmationDeliveries, useConfirmationMessages } from "../hooks/follow-queries";
 import { useVisitRequests } from "../hooks/request-queries";
-import { coordinationTasks } from "../model/coordination-tasks";
+import { coordinationTasks, taskTargetId, type RequestSnapshot } from "../model/coordination-tasks";
+import { openStageDetails } from "./stage-anchor";
 import { LINK_VALIDITY_LABEL, type LinkValidity, linkValidity } from "../model/labels";
 import { formatMonthDay, formatVisitRange } from "../model/time";
 
@@ -72,12 +73,15 @@ export function TaskCard({
 
 export function TodoRow({
   href,
+  onNavigate,
   index,
   label,
   sub,
   chip,
 }: {
   href?: string;
+  /** 링크를 누르면 이동 직전에 불린다. 접힌 행을 먼저 펼칠 때 쓴다. */
+  onNavigate?: () => void;
   index: number;
   label: string;
   sub?: string;
@@ -105,7 +109,7 @@ export function TodoRow({
   return (
     <li>
       {href ? (
-        <a href={href} className={`${rowClass} clickable-link`}>
+        <a href={href} onClick={onNavigate} className={`${rowClass} clickable-link`}>
           {content}
         </a>
       ) : (
@@ -232,39 +236,50 @@ export function CoordinationNextSteps({
 }
 
 /** 확정 외 상태의 지금 할 일 카드. 내용은 상태별 순수 함수가 정한다. */
-export function CoordinationStatusTasks({ detail }: { detail: Detail }) {
+export function CoordinationStatusTasks({
+  detail,
+  hasResultCard,
+}: {
+  detail: Detail;
+  /** 방문 결과 카드가 그려질 때만 결과 행이 그 카드로 이어진다. */
+  hasResultCard: boolean;
+}) {
   const requests = useVisitRequests(detail.coordinationId);
   const [now] = useState(() => Date.now());
-  const counts = requests.data
+  // 불러오는 중이거나 실패했을 때 0건으로 단정하지 않도록 상태를 그대로 넘긴다.
+  const snapshot: RequestSnapshot = requests.data
     ? {
         pending: requests.data.items.filter((item) => item.status === "PENDING").length,
         confirmed: requests.data.items.filter((item) => item.status === "CONFIRMED").length,
       }
-    : undefined;
-  const tasks = coordinationTasks(detail, counts, now);
+    : requests.isError
+      ? "error"
+      : "loading";
+  const tasks = coordinationTasks(detail, snapshot, now);
   if (!tasks) return null;
   return (
     <TaskCard title={tasks.title} description={tasks.description}>
       <ol className="flex flex-col gap-4">
-        {tasks.rows.map((row, index) => (
-          <TodoRow
-            key={row.key}
-            href={
-              row.target === "lifecycle"
-                ? "#lifecycle"
-                : row.target
-                  ? `#stage-${row.target}`
-                  : undefined
-            }
-            index={index + 1}
-            label={row.label}
-            chip={
-              <Badge tone="gray" statusGroup={row.chip.group}>
-                {row.chip.label}
-              </Badge>
-            }
-          />
-        ))}
+        {tasks.rows.map((row, index) => {
+          const targetId =
+            row.target && (row.target !== "results" || hasResultCard)
+              ? taskTargetId(row.target)
+              : undefined;
+          return (
+            <TodoRow
+              key={row.key}
+              href={targetId ? `#${targetId}` : undefined}
+              onNavigate={targetId ? () => openStageDetails(targetId) : undefined}
+              index={index + 1}
+              label={row.label}
+              chip={
+                <Badge tone="gray" statusGroup={row.chip.group}>
+                  {row.chip.label}
+                </Badge>
+              }
+            />
+          );
+        })}
       </ol>
     </TaskCard>
   );
@@ -294,7 +309,7 @@ export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
     <SideCard title="조율 요약" titleId="coordination-summary-title">
       <dl className="flex flex-col gap-4">
         <SummaryRow label="고객">
-          <Link href={`/customers/${detail.customerId}`} className="hover:underline">
+          <Link href={`/customers/${detail.customerId}`} className="text-primary clickable-link">
             {detail.customerName}
           </Link>
         </SummaryRow>

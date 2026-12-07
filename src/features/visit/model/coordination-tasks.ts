@@ -46,8 +46,31 @@ export function openDetailStages(status: string): DetailStage[] {
   }
 }
 
-/** 신청 목록에서 센 값. 아직 불러오지 못했으면 undefined이다. */
+/** 신청 목록에서 센 값. */
 export type RequestCounts = { pending: number; confirmed: number };
+
+/** 신청 목록의 읽기 상태. 불러오는 중이거나 실패했을 때는 건수를 0건으로 단정하지 않는다. */
+export type RequestSnapshot = RequestCounts | "loading" | "error";
+
+/** 행이 가리키는 구역의 id. 화면이 같은 id의 구역을 그린다. */
+export function taskTargetId(target: TaskTarget) {
+  return target === "lifecycle" ? "lifecycle" : `stage-${target}`;
+}
+
+/** 건수에 따라 달라지는 칩이 사실처럼 보이지 않도록 읽는 중·실패 때는 중립 표시를 쓴다. */
+function pendingChip(requests: RequestSnapshot, empty: TaskRow["chip"]): TaskRow["chip"] {
+  if (requests === "loading") return { label: "확인 중", group: "neutral" };
+  if (requests === "error") return { label: "확인 필요", group: "warning" };
+  return requests.pending > 0 ? { label: `대기 ${requests.pending}건`, group: "progress" } : empty;
+}
+
+function confirmedChip(requests: RequestSnapshot, empty: TaskRow["chip"]): TaskRow["chip"] {
+  if (requests === "loading") return { label: "확인 중", group: "neutral" };
+  if (requests === "error") return { label: "확인 필요", group: "warning" };
+  return requests.confirmed > 0
+    ? { label: `${requests.confirmed}건 확정`, group: "success" }
+    : empty;
+}
 
 function count(
   detail: Detail,
@@ -72,13 +95,11 @@ function linkChip(detail: Detail, now: number): TaskRow["chip"] {
  */
 export function coordinationTasks(
   detail: Detail,
-  requests: RequestCounts | undefined,
+  requests: RequestSnapshot,
   now: number,
 ): CoordinationTasks | null {
   const hasConfirmedVisit = (detail.scheduleItems ?? []).length > 0;
   const hint = statusStage(detail.status, hasConfirmedVisit).hint;
-  const pending = requests?.pending ?? 0;
-  const confirmed = requests?.confirmed ?? 0;
   switch (detail.status) {
     case "TIME_COLLECTING":
       return {
@@ -144,19 +165,13 @@ export function coordinationTasks(
           {
             key: "requests",
             label: "방문 신청 제출",
-            chip:
-              pending > 0
-                ? { label: `대기 ${pending}건`, group: "progress" }
-                : { label: "신청 전", group: "warning" },
+            chip: pendingChip(requests, { label: "신청 전", group: "warning" }),
             target: "requests",
           },
           {
             key: "confirmed",
             label: "승인자 선택",
-            chip:
-              confirmed > 0
-                ? { label: `${confirmed}건 확정`, group: "success" }
-                : { label: "신청 뒤", group: "neutral" },
+            chip: confirmedChip(requests, { label: "신청 뒤", group: "neutral" }),
             target: "requests",
           },
         ],
@@ -169,19 +184,13 @@ export function coordinationTasks(
           {
             key: "requests",
             label: "방문 신청 현황 확인",
-            chip:
-              pending > 0
-                ? { label: `대기 ${pending}건`, group: "progress" }
-                : { label: "대기 없음", group: "neutral" },
+            chip: pendingChip(requests, { label: "대기 없음", group: "neutral" }),
             target: "requests",
           },
           {
             key: "confirmed",
             label: "승인자 선택",
-            chip:
-              confirmed > 0
-                ? { label: `${confirmed}건 확정`, group: "success" }
-                : { label: "선택 대기", group: "neutral" },
+            chip: confirmedChip(requests, { label: "선택 대기", group: "neutral" }),
             target: "requests",
           },
         ],

@@ -61,6 +61,7 @@ import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepp
 import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
 import { ChangeSection, RequestsSection } from "./request-section";
 import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
+import { useOpenStageOnHash } from "./stage-anchor";
 import type { CandidateChoice } from "./pickers";
 
 type Detail = VisitCoordinationDetailResponse;
@@ -825,6 +826,7 @@ function DetailBody({ detail }: { detail: Detail }) {
   const isConfirmedView = detail.status === "CONFIRMED" && !isDeputy;
   // 확정 화면의 규칙(헤더, 지금 할 일, 옆 칸, 접힌 지난 단계)을 중개보조원을 뺀 모든 상태에 쓴다.
   const isDesignView = !isDeputy;
+  useOpenStageOnHash();
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
   const [exclusion, setExclusion] = useState<VisitExclusion>();
@@ -1043,7 +1045,10 @@ function DetailBody({ detail }: { detail: Detail }) {
             </>
           ) : isDesignView ? (
             <>
-              <CoordinationStatusTasks detail={detail} />
+              <CoordinationStatusTasks
+                detail={detail}
+                hasResultCard={hasResultSection(detail, exclusion)}
+              />
               {resultPanels}
               {openStages.map((key) => (
                 <div key={key} id={`stage-${key}`} className={`${SECTION_CARD} scroll-mt-24`}>

@@ -4,6 +4,7 @@ import {
   DETAIL_STAGES,
   coordinationTasks,
   openDetailStages,
+  taskTargetId,
   type RequestCounts,
 } from "./coordination-tasks";
 
@@ -46,12 +47,12 @@ function item(result: "SCHEDULED" | "COMPLETED" | "NO_SHOW" | "CANCELLED", state
 
 describe("상태별 지금 할 일", () => {
   it("확정 상태는 전달 기록에 따라 따로 그리므로 만들지 않는다", () => {
-    expect(coordinationTasks(coordination("CONFIRMED"), undefined, NOW)).toBeNull();
-    expect(coordinationTasks(coordination("UNKNOWN"), undefined, NOW)).toBeNull();
+    expect(coordinationTasks(coordination("CONFIRMED"), "loading", NOW)).toBeNull();
+    expect(coordinationTasks(coordination("UNKNOWN"), "loading", NOW)).toBeNull();
   });
 
   it("시간 수집 중에는 고객 링크 상태를 칩으로 보인다", () => {
-    const none = coordinationTasks(coordination("TIME_COLLECTING"), undefined, NOW);
+    const none = coordinationTasks(coordination("TIME_COLLECTING"), "loading", NOW);
     expect(none?.title).toBe("고객 링크를 발급해 전달해 주세요");
     expect(none?.description).toContain("고객 링크를 발급해");
     expect(none?.rows.map((row) => row.chip.label)).toEqual([
@@ -61,7 +62,7 @@ describe("상태별 지금 할 일", () => {
     ]);
     const live = coordinationTasks(
       coordination("TIME_COLLECTING", { customerLink: LINK }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(live?.rows[0]?.chip).toEqual({ label: "사용 가능", group: "success" });
@@ -69,7 +70,7 @@ describe("상태별 지금 할 일", () => {
       coordination("TIME_COLLECTING", {
         customerLink: { ...LINK, expiresAt: "2026-11-09T09:00:00+09:00" },
       }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(expired?.rows[0]?.chip).toEqual({ label: "만료됨", group: "warning" });
@@ -83,7 +84,7 @@ describe("상태별 지금 할 일", () => {
           { startsAt: "2026-11-13T10:00:00+09:00", endsAt: "2026-11-13T14:00:00+09:00" },
         ],
       }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(tasks?.title).toBe("일정 구성을 저장해 주세요");
@@ -97,7 +98,11 @@ describe("상태별 지금 할 일", () => {
 
   it("신청·확정 대기는 신청 건수와 확정 건수를 칩으로 보이고 일부 확정이면 남은 매물 문구를 쓴다", () => {
     const counts: RequestCounts = { pending: 2, confirmed: 1 };
-    const fresh = coordinationTasks(coordination("FINAL_CONFIRMATION_REQUIRED"), undefined, NOW);
+    const fresh = coordinationTasks(
+      coordination("FINAL_CONFIRMATION_REQUIRED"),
+      { pending: 0, confirmed: 0 },
+      NOW,
+    );
     expect(fresh?.title).toBe("방문 신청을 내 주세요");
     expect(fresh?.rows[1]?.chip).toEqual({ label: "신청 전", group: "warning" });
     const partial = coordinationTasks(
@@ -117,6 +122,38 @@ describe("상태별 지금 할 일", () => {
     expect(none?.rows.map((row) => row.chip.label)).toEqual(["대기 없음", "1건 확정"]);
   });
 
+  it("신청 목록을 읽는 중이거나 실패하면 건수에 따른 칩 대신 중립 표시를 쓴다", () => {
+    for (const status of ["FINAL_CONFIRMATION_REQUIRED", "APPLYING"]) {
+      const loading = coordinationTasks(coordination(status), "loading", NOW);
+      const failed = coordinationTasks(coordination(status), "error", NOW);
+      const countRows = (loading?.rows ?? []).filter((row) => row.key !== "schedule");
+      expect(countRows).toHaveLength(2);
+      for (const row of countRows) expect(row.chip).toEqual({ label: "확인 중", group: "neutral" });
+      for (const row of (failed?.rows ?? []).filter((entry) => entry.key !== "schedule"))
+        expect(row.chip).toEqual({ label: "확인 필요", group: "warning" });
+      const labels = [...(loading?.rows ?? []), ...(failed?.rows ?? [])].map(
+        (row) => row.chip.label,
+      );
+      for (const fact of ["대기 없음", "선택 대기", "신청 전", "신청 뒤"])
+        expect(labels).not.toContain(fact);
+    }
+  });
+
+  it("신청 건수와 상관없는 상태의 칩은 읽는 중에도 그대로다", () => {
+    const loading = coordinationTasks(coordination("COORDINATABLE"), "loading", NOW);
+    expect(loading?.rows.map((row) => row.chip.label)).toEqual([
+      "0구간 제출됨",
+      "저장 전",
+      "저장 뒤 가능",
+    ]);
+  });
+
+  it("행이 가리키는 구역 id를 정한다", () => {
+    expect(taskTargetId("requests")).toBe("stage-requests");
+    expect(taskTargetId("results")).toBe("stage-results");
+    expect(taskTargetId("lifecycle")).toBe("lifecycle");
+  });
+
   it("재조율 필요에는 영향받은 방문 수를 센다", () => {
     const tasks = coordinationTasks(
       coordination("RESCHEDULE_REQUIRED", {
@@ -126,7 +163,7 @@ describe("상태별 지금 할 일", () => {
           item("COMPLETED", "RESCHEDULE_REQUIRED"),
         ],
       }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(tasks?.title).toBe("바뀐 방문을 다시 구성해 주세요");
@@ -137,17 +174,17 @@ describe("상태별 지금 할 일", () => {
   it("끝난 조율은 결과 건수 또는 복제 안내만 보인다", () => {
     const completed = coordinationTasks(
       coordination("VISIT_COMPLETED", { scheduleItems: [item("COMPLETED"), item("COMPLETED")] }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(completed?.rows[0]?.chip).toEqual({ label: "방문 완료 2건", group: "success" });
     const incomplete = coordinationTasks(
       coordination("VISIT_INCOMPLETE", { scheduleItems: [item("NO_SHOW"), item("CANCELLED")] }),
-      undefined,
+      "loading",
       NOW,
     );
     expect(incomplete?.rows[0]?.chip).toEqual({ label: "불참 1건 · 취소 1건", group: "neutral" });
-    const cancelled = coordinationTasks(coordination("CANCELLED"), undefined, NOW);
+    const cancelled = coordinationTasks(coordination("CANCELLED"), "loading", NOW);
     expect(cancelled?.title).toBe("취소된 조율입니다");
     expect(cancelled?.rows[0]).toMatchObject({ label: "새 기간으로 복제", target: "lifecycle" });
   });
