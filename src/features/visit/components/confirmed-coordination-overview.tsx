@@ -1,8 +1,11 @@
+import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { useConfirmationDeliveries, useConfirmationMessages } from "../hooks/follow-queries";
+import { useVisitRequests } from "../hooks/request-queries";
+import { coordinationTasks } from "../model/coordination-tasks";
 import { LINK_VALIDITY_LABEL, type LinkValidity, linkValidity } from "../model/labels";
 import { formatMonthDay, formatVisitRange } from "../model/time";
 
@@ -40,39 +43,74 @@ function scheduledVisits(detail: Detail) {
     .sort((left, right) => Date.parse(left.scheduledStartAt) - Date.parse(right.scheduledStartAt));
 }
 
-function TodoRow({
+/** 지금 할 일 카드 틀. 디자인의 강조 카드(브랜드 테두리, 라벨 14, 제목 20)이다. */
+export function TaskCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="flex flex-col gap-4 rounded-card-flat border border-primary bg-white p-6"
+      aria-labelledby="next-visit-tasks"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="next-visit-tasks" className="text-caption font-semibold text-primary">
+          지금 할 일
+        </h2>
+        <p className="text-h4 font-semibold text-ink">{title}</p>
+        {description ? <p className="text-caption text-ink-2">{description}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function TodoRow({
   href,
   index,
   label,
   sub,
   chip,
 }: {
-  href: string;
+  href?: string;
   index: number;
   label: string;
   sub?: string;
   chip: ReactNode;
 }) {
+  const rowClass =
+    "flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-4 py-3";
+  const content = (
+    <>
+      <span className="flex min-w-0 items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-soft text-caption font-semibold text-primary"
+        >
+          {index}
+        </span>
+        <span className="min-w-0 text-body font-medium text-ink">
+          {label}
+          {sub ? <span className="ml-2 text-caption font-normal text-ink-2">{sub}</span> : null}
+        </span>
+      </span>
+      {chip}
+    </>
+  );
   return (
     <li>
-      <a
-        href={href}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface px-4 py-3 clickable-link"
-      >
-        <span className="flex min-w-0 items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-soft text-caption font-semibold text-primary"
-          >
-            {index}
-          </span>
-          <span className="min-w-0 text-body font-medium text-ink">
-            {label}
-            {sub ? <span className="ml-2 text-caption font-normal text-ink-2">{sub}</span> : null}
-          </span>
-        </span>
-        {chip}
-      </a>
+      {href ? (
+        <a href={href} className={`${rowClass} clickable-link`}>
+          {content}
+        </a>
+      ) : (
+        <div className={rowClass}>{content}</div>
+      )}
     </li>
   );
 }
@@ -148,25 +186,18 @@ export function CoordinationNextSteps({
     );
   }
   return (
-    <section
-      className="flex flex-col gap-4 rounded-card-flat border border-primary bg-white p-6"
-      aria-labelledby="next-visit-tasks"
+    <TaskCard
+      title={
+        entries.length > 0
+          ? "확정 안내를 고객과 승인자에게 전달해 주세요"
+          : "확정된 방문의 다음 작업을 확인해 주세요"
+      }
+      description={
+        entries.length > 0
+          ? "안내문을 복사해 보낸 뒤 전달 기록을 남기면 이 단계가 끝납니다."
+          : undefined
+      }
     >
-      <div className="flex flex-col gap-1">
-        <h2 id="next-visit-tasks" className="text-caption font-semibold text-primary">
-          지금 할 일
-        </h2>
-        <p className="text-h4 font-semibold text-ink">
-          {entries.length > 0
-            ? "확정 안내를 고객과 승인자에게 전달해 주세요"
-            : "확정된 방문의 다음 작업을 확인해 주세요"}
-        </p>
-        {entries.length > 0 ? (
-          <p className="text-caption text-ink-2">
-            안내문을 복사해 보낸 뒤 전달 기록을 남기면 이 단계가 끝납니다.
-          </p>
-        ) : null}
-      </div>
       {canLoadDelivery && messages.isError ? (
         <a href="#confirmation" className="text-caption font-semibold text-primary clickable-link">
           확정 안내를 불러오지 못했습니다. 확정 안내에서 상태를 확인해 주세요.
@@ -196,7 +227,46 @@ export function CoordinationNextSteps({
           />
         ) : null}
       </ol>
-    </section>
+    </TaskCard>
+  );
+}
+
+/** 확정 외 상태의 지금 할 일 카드. 내용은 상태별 순수 함수가 정한다. */
+export function CoordinationStatusTasks({ detail }: { detail: Detail }) {
+  const requests = useVisitRequests(detail.coordinationId);
+  const [now] = useState(() => Date.now());
+  const counts = requests.data
+    ? {
+        pending: requests.data.items.filter((item) => item.status === "PENDING").length,
+        confirmed: requests.data.items.filter((item) => item.status === "CONFIRMED").length,
+      }
+    : undefined;
+  const tasks = coordinationTasks(detail, counts, now);
+  if (!tasks) return null;
+  return (
+    <TaskCard title={tasks.title} description={tasks.description}>
+      <ol className="flex flex-col gap-4">
+        {tasks.rows.map((row, index) => (
+          <TodoRow
+            key={row.key}
+            href={
+              row.target === "lifecycle"
+                ? "#lifecycle"
+                : row.target
+                  ? `#stage-${row.target}`
+                  : undefined
+            }
+            index={index + 1}
+            label={row.label}
+            chip={
+              <Badge tone="gray" statusGroup={row.chip.group}>
+                {row.chip.label}
+              </Badge>
+            }
+          />
+        ))}
+      </ol>
+    </TaskCard>
   );
 }
 
@@ -223,7 +293,11 @@ export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
   return (
     <SideCard title="조율 요약" titleId="coordination-summary-title">
       <dl className="flex flex-col gap-4">
-        <SummaryRow label="고객">{detail.customerName}</SummaryRow>
+        <SummaryRow label="고객">
+          <Link href={`/customers/${detail.customerId}`} className="hover:underline">
+            {detail.customerName}
+          </Link>
+        </SummaryRow>
         <SummaryRow label="담당">{detail.managerName}</SummaryRow>
         <SummaryRow label="방문 가능">
           {formatMonthDay(detail.periodStartDate)} ~ {formatMonthDay(detail.periodEndDate)}

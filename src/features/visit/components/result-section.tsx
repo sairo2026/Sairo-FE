@@ -423,10 +423,11 @@ export function ResultSection({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
-  const confirmedLayout = detail.status === "CONFIRMED" && role !== "DEPUTY";
+  // 디자인의 "확정된 방문" 카드는 중개보조원을 뺀 모든 상태에서 같은 규격을 쓴다.
+  const confirmedLayout = role !== "DEPUTY";
   const messages = useConfirmationMessages(
     detail.coordinationId,
-    confirmedLayout && detail.confirmedScheduleVersion !== null,
+    detail.status === "CONFIRMED" && confirmedLayout && detail.confirmedScheduleVersion !== null,
   );
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
   if (!hasResultSection(detail, exclusion)) return null;

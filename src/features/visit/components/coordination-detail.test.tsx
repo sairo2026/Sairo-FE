@@ -61,7 +61,9 @@ describe("방문 조율 상세", () => {
   it("불러오는 동안 로딩을 보여주고 후보 매물과 상태를 표시한다", async () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     expect(screen.getByText("조율 정보를 불러오는 중입니다.")).not.toBeNull();
-    expect(await screen.findByText("방문 조율 상세")).not.toBeNull();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "김수요 고객 방문 조율" }),
+    ).not.toBeNull();
     expect(screen.getAllByText("국민대 앞 아파트").length).toBeGreaterThan(0);
     expect(screen.getAllByText("조율 가능").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "김수요" })).not.toBeNull();
@@ -126,7 +128,7 @@ describe("방문 조율 상세", () => {
 
   it("조율 가능 상태에서는 후보를 제거할 수 없다", async () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-    await screen.findByText("방문 조율 상세");
+    await screen.findByRole("heading", { level: 1, name: "김수요 고객 방문 조율" });
     expect(
       screen.getByRole("button", { name: "국민대 앞 아파트 제거" }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -366,7 +368,9 @@ describe("방문 조율 상세", () => {
         ],
       });
       renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-      const section = (await screen.findByText("고객 가능 시간")).closest("section");
+      const section = (await screen.findByRole("heading", { name: "고객 가능 시간" })).closest(
+        "section",
+      );
       if (!section) throw new Error("고객 가능 시간 영역이 없다");
       expect(within(section).getByText(item.text)).not.toBeNull();
       expect(within(section).queryByText(/고객이 열 수 없습니다/) === null).toBe(

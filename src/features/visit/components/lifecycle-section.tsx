@@ -378,7 +378,7 @@ export function LifecycleSection({ detail }: { detail: Detail }) {
       id="lifecycle"
     >
       <h2 id="lifecycle-title" className="text-body font-bold text-ink">
-        {detail.status === "CONFIRMED" ? "조율 관리" : "재조율과 취소"}
+        조율 관리
       </h2>
       {isReadOnly ? (
         <FormNotice>
