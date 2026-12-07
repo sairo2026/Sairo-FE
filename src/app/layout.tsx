@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { TextSizeBoot } from "@/shared/components/text-size-boot";
 import { CSP_NONCE_HEADER } from "@/shared/lib/csp";
 import { CspNonceProvider } from "@/shared/lib/csp-nonce";
 import { preload } from "react-dom";
@@ -108,6 +109,7 @@ export default async function RootLayout({ children }: RootLayoutProps) {
     <html lang="ko" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full flex flex-col">
         <CspNonceProvider nonce={nonce}>
+          <TextSizeBoot />
           <Providers>{children}</Providers>
         </CspNonceProvider>
       </body>

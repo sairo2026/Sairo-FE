@@ -125,6 +125,14 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
       },
     ],
   },
+  // 기존 메뉴 순서를 바꾸지 않도록 맨 끝에 둔다. 모든 역할이 볼 수 있다.
+  {
+    key: "help",
+    label: "사용법",
+    href: "/help",
+    roles: ALL_ROLES,
+    matchPrefixes: ["/help"],
+  },
 ];
 
 export type MenuTab = { key: string; label: string; href: string };

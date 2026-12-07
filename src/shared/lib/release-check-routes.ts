@@ -106,6 +106,7 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/notifications",
       "/import",
       "/exports",
+      "/help",
       "/privacy-requests",
     ],
   },

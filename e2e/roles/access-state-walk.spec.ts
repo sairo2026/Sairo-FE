@@ -40,6 +40,7 @@ type NoticeState = {
 const ACCOUNT_OPEN = [
   ["/account", "/account"],
   ["/settings", "/account"],
+  ["/help", "/help"],
 ] as const;
 
 const NOTICE_STATES: readonly NoticeState[] = [
