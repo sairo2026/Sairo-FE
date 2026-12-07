@@ -5,11 +5,20 @@ import { usePublicPricing } from "../hooks/billing-queries";
 import { billingWidgetMode } from "../lib/payment-widget";
 import { PRICING_COPY } from "../model/legal-copy";
 
+/** 삼성카드 심사가 끝날 때까지 등록·결제에 쓸 수 없다는 안내. 카드 번호로 판정하지 않고 모든 카드 등록 화면에 같은 문구를 보여 준다. */
+const SAMSUNG_CARD_UNAVAILABLE = "삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요.";
+
 export function CardRegistrationNotice() {
   const pricing = usePublicPricing();
   const mode = billingWidgetMode();
 
-  if (pricing.data?.provisionalPrice === false && mode !== "test") return null;
+  if (pricing.data?.provisionalPrice === false && mode !== "test") {
+    return (
+      <div className="mb-4 space-y-2">
+        <MutedNote>{SAMSUNG_CARD_UNAVAILABLE}</MutedNote>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-4 space-y-2">
@@ -26,6 +35,7 @@ export function CardRegistrationNotice() {
             삼성카드는 심사 중입니다. 카드 등록과 결제 가능 여부는 결제창과 결과에서 확인할 수
             있습니다.
           </MutedNote>
+          <MutedNote>{SAMSUNG_CARD_UNAVAILABLE}</MutedNote>
         </>
       )}
       {pricing.data?.provisionalPrice === undefined && (
