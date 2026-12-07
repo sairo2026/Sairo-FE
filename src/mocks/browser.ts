@@ -6,10 +6,11 @@ import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
-import { setMockOperatorRoles } from "./handlers/ops-session";
+import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
+const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -67,6 +68,17 @@ function applyStoredOpsRoles(): void {
   }
 }
 
+/** 운영 콘솔의 신뢰 기기 화면 점검용. 값이 `enabled`이면 서버가 기능을 켠 것처럼 응답한다. 기본은 꺼짐이다. */
+function applyStoredTrustedDevice(): void {
+  try {
+    if (window.localStorage.getItem(TRUSTED_DEVICE_STORAGE_KEY) === "enabled") {
+      setMockTrustedDevices({ enabled: true });
+    }
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -80,6 +92,7 @@ function applyStoredPhoneVerification(): void {
 
 applyStoredRole();
 applyStoredOpsRoles();
+applyStoredTrustedDevice();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);

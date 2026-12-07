@@ -51,7 +51,10 @@ export function OpsConsoleShell({ children }: { children: ReactNode }) {
 
   return (
     <OpsLayout
-      navItems={visibleMenu(session.roles)}
+      // 내 보안은 신뢰 기기 관리만 담고 있어 기능이 꺼져 있으면 메뉴에서도 숨긴다.
+      navItems={visibleMenu(session.roles).filter(
+        (item) => item.key !== "security" || session.trustedDeviceEnabled === true,
+      )}
       activeKey={activeMenuKey(pathname)}
       headerRight={
         <>

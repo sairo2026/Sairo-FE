@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { operatorQueryKey } from "@/features/auth/hooks/use-auth-context";
-import { OpsMeResponseSchema } from "@/lib/api/contracts/ops-session.schema";
 import {
   OperatorDisableResponseSchema,
   OperatorEnableResponseSchema,
@@ -16,6 +15,7 @@ import { getStepUpHandler } from "@/shared/api/auth-events";
 import { ApiError, apiFetch } from "@/shared/api/client";
 import { ifMatch, opsKeys, opsPath } from "../api/ops-api";
 import type { OpsListParams } from "../api/ops-api";
+import { OperatorMeSchema } from "../model/operator-me";
 
 const SCOPE = "operators";
 
@@ -44,7 +44,7 @@ export function useOperatorActions() {
 
   async function verifyOperator(expectedOperatorId: number) {
     const current = await apiFetch("/api/ops/me", {
-      schema: OpsMeResponseSchema,
+      schema: OperatorMeSchema,
       cache: "no-store",
       skipStepUp: true,
     });

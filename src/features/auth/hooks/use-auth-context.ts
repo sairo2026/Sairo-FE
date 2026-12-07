@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { isTransientGatewayError } from "@/shared/api/error-kind";
 import { TRANSIENT_RETRY_OPTIONS } from "@/shared/api/query-client";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
-import { fetchAuthContext, fetchOperatorMe } from "../api/auth-context.api";
+import type { OperatorMe } from "@/features/ops/model/operator-me";
+import { fetchAuthContext, fetchOperatorMeRecovering } from "../api/auth-context.api";
 
 export { authContextQueryKey };
 export const operatorQueryKey = ["ops", "me"] as const;
@@ -21,7 +22,9 @@ export function useAuthContext() {
 export function useOperatorMe() {
   return useQuery({
     queryKey: operatorQueryKey,
-    queryFn: fetchOperatorMe,
+    // 만료된 세션은 신뢰 기기로 등록된 같은 운영자일 때만 한 번 되살린다. 이 조회가 운영 콘솔 진입과 로그인 화면의 기준이다.
+    queryFn: ({ client }) =>
+      fetchOperatorMeRecovering(client.getQueryData<OperatorMe>(operatorQueryKey)?.operatorId),
     ...TRANSIENT_RETRY_OPTIONS,
   });
 }
