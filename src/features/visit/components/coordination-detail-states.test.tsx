@@ -282,6 +282,14 @@ describe("확정 외 상태에서도 기존 기능이 남아 있다", () => {
     expect(screen.getByRole("button", { name: "조율 전체 취소" })).not.toBeNull();
   });
 
+  it("변경과 재승인 카드는 재조율 필요에는 있고 끝난 조율에는 없다", async () => {
+    await renderCase(CASES[4] as StatusCase);
+    expect(screen.getByRole("heading", { name: "확정 방문 변경과 재승인" })).not.toBeNull();
+    cleanup();
+    await renderCase(CASES[5] as StatusCase);
+    expect(screen.queryByRole("heading", { name: "확정 방문 변경과 재승인" })).toBeNull();
+  });
+
   it("취소된 조율에는 새 기간으로 복제 버튼이 있고 취소·철회 접수는 없다", async () => {
     await renderCase(CASES[7] as StatusCase);
     expect(screen.getByRole("button", { name: "새 기간으로 복제" })).not.toBeNull();
