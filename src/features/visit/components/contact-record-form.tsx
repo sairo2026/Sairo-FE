@@ -1,0 +1,342 @@
+"use client";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
+import {
+  CONTACT_MEMO_MAX_LENGTH,
+  CONTACT_METHODS,
+  CONTACT_PARTIES,
+  CONTACT_RECORD_KINDS,
+} from "@/lib/api/contracts/visit-contact.schema";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { Button } from "@/shared/components/ui/button";
+import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { FieldLabel } from "@/shared/components/ui/field-label";
+import { Modal } from "@/shared/components/ui/modal";
+import { Checkbox, RadioGroup, SelectField } from "@/shared/components/ui/select-field";
+import { TextAreaField } from "@/shared/components/ui/textarea-field";
+import { createContactRecord } from "../api/contact-record.api";
+import { contactRecordKeys } from "../hooks/contact-record-queries";
+import { visitKeys } from "../hooks/visit-queries";
+import {
+  CONTACT_CONSENT_NOTICE,
+  CONTACT_KIND_LABEL,
+  CONTACT_MEMO_NOTICE,
+  CONTACT_METHOD_LABEL,
+  CONTACT_PARTY_LABEL,
+  CONTACT_RECORD_NOTICE,
+  CONTACT_VISIT_RANGE_NOTICE,
+  EMPTY_CONTACT_FORM,
+  buildContactRequest,
+  contactFieldErrors,
+  contactVisitDateRange,
+  describeContactSaveError,
+  validateContactForm,
+} from "../model/contact-record";
+import type {
+  ContactFieldKey,
+  ContactFormErrors,
+  ContactFormValues,
+} from "../model/contact-record";
+import { isApiCode } from "../model/messages";
+import { todayKst } from "../model/time";
+import { LISTING_CLOSED_LABEL, isListingClosed } from "./listing-closed";
+
+type Detail = VisitCoordinationDetailResponse;
+
+const KIND_OPTIONS = CONTACT_RECORD_KINDS.map((value) => ({
+  value,
+  label: CONTACT_KIND_LABEL[value],
+}));
+const PARTY_OPTIONS = CONTACT_PARTIES.map((value) => ({
+  value,
+  label: CONTACT_PARTY_LABEL[value],
+}));
+const METHOD_OPTIONS = CONTACT_METHODS.map((value) => ({
+  value,
+  label: CONTACT_METHOD_LABEL[value],
+}));
+
+/** 날짜와 시각 입력 두 칸을 한 묶음으로 읽히게 하고 오류는 묶음 아래 한 곳에 보인다. */
+function DateTimeGroup({
+  legend,
+  hint,
+  error,
+  children,
+}: {
+  legend: string;
+  hint?: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" aria-invalid={error ? true : undefined}>
+      <FieldLabel as="legend" required>
+        {legend}
+      </FieldLabel>
+      {hint ? <p className="-mt-1 text-caption text-ink-2">{hint}</p> : null}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
+      {error ? (
+        <p role="alert" className="text-caption text-danger">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
+/** 방문 연락 기록을 남기는 대화상자. 열릴 때마다 새 입력으로 시작하도록 부모가 열린 동안에만 그린다. */
+export function ContactRecordFormModal({
+  detail,
+  onClose,
+  onSaved,
+}: {
+  detail: Detail;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [values, setValues] = useState<ContactFormValues>(EMPTY_CONTACT_FORM);
+  const [errors, setErrors] = useState<ContactFormErrors>({});
+  const [saveError, setSaveError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [openedAt] = useState(() => Date.now());
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const range = contactVisitDateRange(openedAt);
+
+  const mutation = useMutation({
+    mutationFn: () => createContactRecord(detail.coordinationId, buildContactRequest(values)),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: contactRecordKeys.list(detail.coordinationId),
+      });
+      onSaved();
+    },
+    onError: async (caught) => {
+      setErrors(contactFieldErrors(caught));
+      setSaveError(describeContactSaveError(caught));
+      // 이미 취소된 조율이면 상세를 새로 불러와 추가 버튼이 사라지게 한다.
+      if (isApiCode(caught, "INVALID_TRANSITION")) {
+        await queryClient.invalidateQueries({ queryKey: visitKeys.all });
+      }
+    },
+  });
+
+  // 검증이나 저장에 실패하면 가장 먼저 틀린 칸으로 시선을 옮긴다. 모바일에서는 대화상자 본문이 길어 오류가 화면 밖에 있을 수 있다.
+  useEffect(() => {
+    if (attempt === 0) return;
+    const target = bodyRef.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"], [role="alert"]',
+    );
+    if (!target) return;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
+      target instanceof HTMLTextAreaElement
+    ) {
+      target.focus();
+    } else {
+      target.scrollIntoView?.({ block: "center" });
+    }
+  }, [attempt]);
+
+  function update<K extends keyof ContactFormValues>(
+    key: K,
+    value: ContactFormValues[K],
+    clears: ContactFieldKey,
+  ) {
+    setValues((current) => ({ ...current, [key]: value }));
+    setErrors((current) => {
+      if (!(clears in current)) return current;
+      const next = { ...current };
+      delete next[clears];
+      return next;
+    });
+  }
+
+  function toggleOutside(checked: boolean) {
+    // 체크를 풀면 동의 입력을 비워 두어 이전에 적은 값이 본문에 섞이지 않게 한다.
+    setValues((current) => ({
+      ...current,
+      outsideApprovedTime: checked,
+      ...(checked ? {} : { consentMethod: "", consentDate: "", consentTime: "" }),
+    }));
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.outsideApprovedTime;
+      if (!checked) {
+        delete next.approverConsentMethod;
+        delete next.approverConsentedAt;
+      }
+      return next;
+    });
+  }
+
+  function submit() {
+    const found = validateContactForm(values, Date.now());
+    setErrors(found);
+    setSaveError(undefined);
+    if (Object.keys(found).length > 0) {
+      setAttempt((current) => current + 1);
+      return;
+    }
+    mutation.mutate(undefined, { onError: () => setAttempt((current) => current + 1) });
+  }
+
+  const propertyOptions = [
+    { value: "", label: "선택 안 함" },
+    ...detail.candidateProperties.map((candidate) => ({
+      value: String(candidate.propertyId),
+      label: isListingClosed(candidate)
+        ? `${candidate.propertyName} · ${LISTING_CLOSED_LABEL}`
+        : candidate.propertyName,
+    })),
+  ];
+  const today = todayKst(new Date(openedAt));
+
+  return (
+    <Modal
+      isOpen
+      size="form"
+      title="방문 연락 기록 남기기"
+      compactTitleGap
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="cancel" onClick={onClose}>
+            취소
+          </Button>
+          <Button guardDoubleClick isLoading={mutation.isPending} onClick={submit}>
+            연락 기록 저장
+          </Button>
+        </>
+      }
+    >
+      <div ref={bodyRef} className="flex flex-col gap-6 pb-2">
+        <p className="rounded-control bg-primary-soft px-4 py-3 text-caption text-ink-2">
+          {CONTACT_RECORD_NOTICE}
+        </p>
+        <RadioGroup
+          legend="방문 종류"
+          name="contact-record-kind"
+          required
+          value={values.recordKind}
+          options={KIND_OPTIONS}
+          error={errors.recordKind}
+          onValueChange={(value) => update("recordKind", value, "recordKind")}
+        />
+        <RadioGroup
+          legend="연락한 상대"
+          name="contact-record-party"
+          required
+          value={values.contactParty}
+          options={PARTY_OPTIONS}
+          error={errors.contactParty}
+          onValueChange={(value) => update("contactParty", value, "contactParty")}
+        />
+        <RadioGroup
+          legend="연락 방법"
+          name="contact-record-method"
+          required
+          value={values.contactMethod}
+          options={METHOD_OPTIONS}
+          error={errors.contactMethod}
+          onValueChange={(value) => update("contactMethod", value, "contactMethod")}
+        />
+        <DateTimeGroup
+          legend="방문 예정 일시"
+          hint={CONTACT_VISIT_RANGE_NOTICE}
+          error={errors.visitStartsAt}
+        >
+          <DateTimeField
+            label="방문 예정 날짜"
+            kind="date"
+            min={range.min}
+            max={range.max}
+            value={values.visitDate}
+            onValueChange={(value) => update("visitDate", value, "visitStartsAt")}
+          />
+          <DateTimeField
+            label="방문 예정 시각"
+            kind="time"
+            value={values.visitTime}
+            onValueChange={(value) => update("visitTime", value, "visitStartsAt")}
+          />
+        </DateTimeGroup>
+        <SelectField
+          label="방문할 매물 (선택)"
+          value={values.propertyId}
+          options={propertyOptions}
+          error={errors.propertyId}
+          onValueChange={(value) => update("propertyId", value, "propertyId")}
+        />
+        <div className="flex flex-col gap-2">
+          <Checkbox
+            label="승인자가 가능하다고 한 시간 밖입니다"
+            checked={values.outsideApprovedTime}
+            isInvalid={Boolean(errors.outsideApprovedTime)}
+            aria-describedby="contact-record-consent-notice"
+            onCheckedChange={toggleOutside}
+          />
+          <p id="contact-record-consent-notice" className="text-caption text-ink-2">
+            {CONTACT_CONSENT_NOTICE}
+          </p>
+          {errors.outsideApprovedTime ? (
+            <p role="alert" className="text-caption text-danger">
+              {errors.outsideApprovedTime}
+            </p>
+          ) : null}
+        </div>
+        {values.outsideApprovedTime ? (
+          <div className="flex flex-col gap-6 rounded-card-flat border border-line p-4">
+            <RadioGroup
+              legend="승인자 동의 방법"
+              name="contact-record-consent-method"
+              required
+              value={values.consentMethod}
+              options={METHOD_OPTIONS}
+              error={errors.approverConsentMethod}
+              onValueChange={(value) => update("consentMethod", value, "approverConsentMethod")}
+            />
+            <DateTimeGroup
+              legend="동의 받은 일시"
+              hint="지금보다 뒤의 일시는 입력할 수 없습니다."
+              error={errors.approverConsentedAt}
+            >
+              <DateTimeField
+                label="동의 받은 날짜"
+                kind="date"
+                max={today}
+                value={values.consentDate}
+                onValueChange={(value) => update("consentDate", value, "approverConsentedAt")}
+              />
+              <DateTimeField
+                label="동의 받은 시각"
+                kind="time"
+                value={values.consentTime}
+                onValueChange={(value) => update("consentTime", value, "approverConsentedAt")}
+              />
+            </DateTimeGroup>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-1">
+          <TextAreaField
+            label="메모 (선택)"
+            rows={3}
+            maxLength={CONTACT_MEMO_MAX_LENGTH}
+            value={values.memo}
+            hint={CONTACT_MEMO_NOTICE}
+            error={errors.memo}
+            onValueChange={(value) => update("memo", value, "memo")}
+          />
+          <p className="text-right text-caption text-ink-2" aria-live="polite">
+            {values.memo.length}/{CONTACT_MEMO_MAX_LENGTH}자
+          </p>
+        </div>
+        {saveError ? <FormAlert>{saveError}</FormAlert> : null}
+      </div>
+    </Modal>
+  );
+}
