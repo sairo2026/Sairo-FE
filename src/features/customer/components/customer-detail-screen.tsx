@@ -13,6 +13,7 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Card } from "@/shared/components/ui/card";
 import { Modal } from "@/shared/components/ui/modal";
 import { Tabs } from "@/shared/components/ui/tabs";
@@ -67,6 +68,15 @@ function ContractList({ title, items }: { title: string; items: Contract[] }) {
   );
 }
 
+function PhoneValue({ phone, name, via }: { phone: string; name: string; via?: string }) {
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {phone}
+      <CallLink phone={phone} name={name} via={via} />
+    </span>
+  );
+}
+
 function BasicInfo({ customer }: { customer: CustomerDetail }) {
   const members = useAssignableMembers();
   const managerName =
@@ -77,8 +87,22 @@ function BasicInfo({ customer }: { customer: CustomerDetail }) {
       <DetailList
         items={[
           { label: "구분", value: customer.isCorporation ? "법인" : "개인" },
-          { label: "연락처", value: customer.phone ?? "-" },
-          { label: "보조 연락처", value: customer.secondaryPhone ?? "-" },
+          {
+            label: "연락처",
+            value: customer.phone ? (
+              <PhoneValue phone={customer.phone} name={customer.name} />
+            ) : (
+              "-"
+            ),
+          },
+          {
+            label: "보조 연락처",
+            value: customer.secondaryPhone ? (
+              <PhoneValue phone={customer.secondaryPhone} name={customer.name} via="보조 연락처" />
+            ) : (
+              "-"
+            ),
+          },
           { label: "이메일", value: customer.email ?? "-" },
           { label: "담당 공인중개사", value: managerName },
           { label: "업무 메모", value: customer.memo ?? "-" },
