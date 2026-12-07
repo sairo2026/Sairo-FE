@@ -363,7 +363,9 @@ export const RetryPaymentResponseSchema = z.object({
 });
 export type RetryPaymentResponse = z.infer<typeof RetryPaymentResponseSchema>;
 
+// clientKey: 서버 결제 라우팅이 정한 환경의 공개 키. 없거나 null이면 환경변수 키를 쓴다.
 export const BillingKeySessionResponseSchema = z.object({
+  clientKey: z.string().nullish(),
   customerKey: z.string(),
   expiresAt: z.iso.datetime({ offset: true }),
 });
