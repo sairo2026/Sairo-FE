@@ -32,6 +32,7 @@ npm run start
 - 값이 없거나 `enabled`가 아니면 시연 코드는 번들에 들어가지 않는다(`next.config.ts`가 `@/mocks/demo`를 빈 껍데기로 바꾼다). 운영 번들 점검(`npm run check:bundle`)은 시연 표지도 함께 찾는다.
 - 시연 데이터는 `src/mocks/demo`에 있다. 모든 날짜는 접속 시점의 한국 날짜에서 계산하고, 홈의 집계는 목록 데이터에서 센다. 이름과 주소와 전화번호는 모두 가상이다(`시연고객01`, `시연구 가나로 12`, `010-0000-xxxx`, `example.com`).
 - 시작 역할은 대표다. 브라우저 저장소의 `sairo-mock-office-role`을 `AGENT`나 `DEPUTY`로 바꾸고 새로고침하면 해당 역할의 구성원 정보로 열린다.
+- 운영 콘솔의 신뢰 기기 기능은 서버 기본값처럼 꺼진 채로 열린다(모의 `GET /api/ops/me`의 `trustedDeviceEnabled`가 `false`). 켠 모습을 보려면 브라우저 저장소의 `sairo-mock-trusted-device`를 `enabled`로 두고 새로고침한다. 켜면 2차 인증 직후 "이 기기를 신뢰할까요?" 선택과 `내 보안` 메뉴가 나타난다.
 - 모의 API 상태는 페이지 메모리에 있으므로 새로고침하면 처음 데이터로 돌아간다.
 
 ## 계약 타입 생성

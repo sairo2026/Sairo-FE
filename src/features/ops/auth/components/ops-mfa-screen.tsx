@@ -3,14 +3,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { fetchOperatorMe } from "@/features/auth/api/auth-context.api";
 import { operatorQueryKey } from "@/features/auth/hooks/use-auth-context";
 import { AUTH_ROUTES } from "@/features/auth/model/routes";
 import { ApiError } from "@/shared/api/client";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { fieldErrorMap, formatWait } from "@/shared/lib/api-messages";
+import { isTrustedDeviceEnabled } from "../../model/operator-me";
+import {
+  listTrustedDevices,
+  writeTrustedDeviceHint,
+} from "../../trusted-device/trusted-device-api";
 import { verifyOperatorMfa } from "../api/ops-auth-api";
 import { useNow } from "../model/use-now";
+import { OpsTrustedDeviceOffer } from "./ops-trusted-device-offer";
 import { OpsNotice, OpsPublicFrame, primaryLinkClass } from "./ops-public-frame";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
@@ -55,11 +62,40 @@ export function OpsMfaScreen() {
   const [failures, setFailures] = useState(0);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [isPending, setIsPending] = useState(false);
+  const [offerOperatorId, setOfferOperatorId] = useState<number | null>(null);
   const now = useNow();
 
   const lockedUntil = problem?.kind === "locked" ? problem.until : 0;
   const isLocked = lockedUntil > now;
   const lockSeconds = Math.ceil((lockedUntil - now) / 1000);
+
+  function enterConsole() {
+    router.replace(AUTH_ROUTES.opsHome);
+  }
+
+  /**
+   * 로그인 응답에는 신뢰 기기 기능의 켜짐 여부가 없어 운영자 정보를 다시 읽는다. 켜져 있고 이 기기가 아직 신뢰 기기가 아니면
+   * 등록 여부만 묻는다. 확인하지 못하거나 꺼져 있으면 묻지 않고 바로 운영 홈으로 들어가 로그인을 막지 않는다.
+   */
+  async function continueAfterVerify() {
+    try {
+      const me = await fetchOperatorMe();
+      queryClient.setQueryData(operatorQueryKey, me);
+      if (isTrustedDeviceEnabled(me)) {
+        const devices = await listTrustedDevices();
+        if (devices.some((device) => device.current)) {
+          writeTrustedDeviceHint(me.operatorId);
+        } else {
+          setOfferOperatorId(me.operatorId);
+          return;
+        }
+      }
+    } catch {
+      // 기능 여부를 알 수 없으면 홈 화면이 운영자 정보를 새로 읽어 판단하게 한다.
+      void queryClient.invalidateQueries({ queryKey: operatorQueryKey, refetchType: "none" });
+    }
+    enterConsole();
+  }
 
   async function submit() {
     if (!OTP_PATTERN.test(code)) {
@@ -76,7 +112,7 @@ export function OpsMfaScreen() {
         name: operator.name,
         roles: operator.roles,
       });
-      router.replace(AUTH_ROUTES.opsHome);
+      await continueAfterVerify();
     } catch (caught) {
       setCode("");
       const isWrongCode = caught instanceof ApiError && caught.code === "MFA_CODE_INVALID";
@@ -86,6 +122,10 @@ export function OpsMfaScreen() {
     } finally {
       setIsPending(false);
     }
+  }
+
+  if (offerOperatorId !== null) {
+    return <OpsTrustedDeviceOffer operatorId={offerOperatorId} onFinished={enterConsole} />;
   }
 
   if (problem?.kind === "no-session") {
