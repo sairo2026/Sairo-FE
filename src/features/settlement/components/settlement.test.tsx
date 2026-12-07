@@ -175,7 +175,9 @@ describe("월말결산 대시보드", () => {
     const user = userEvent.setup();
     renderOffice(<SettlementScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "엑셀 내려받기" }));
-    expect(await screen.findByRole("alert")).not.toBeNull();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("준비하고 있습니다");
+    expect(alert.textContent).toContain("CSV");
     expect(createObjectURL).not.toHaveBeenCalled();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "엑셀 내려받기" }));

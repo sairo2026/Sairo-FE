@@ -26,6 +26,9 @@ const SAVED_NOTICE = "방문 연락 기록을 남겼습니다. 일정은 바뀌�
 const FORBIDDEN_NOTICE =
   "이 조율은 담당 범위 밖이라 방문 연락 기록을 볼 수 없고 남길 수도 없습니다. 담당자에게 문의해 주세요.";
 
+const NOT_READY_NOTICE =
+  "방문 연락 기록 기능을 준비하고 있습니다. 잠시 뒤 다시 열어 주세요. 그동안 방문 일정은 평소처럼 이용할 수 있습니다.";
+
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
     <div className="contents">
@@ -102,7 +105,9 @@ export function ContactRecordSection({
   const [notice, setNotice] = useState<string>();
   const isCancelled = detail.status === "CANCELLED";
   const isForbidden = query.isError && isApiStatus(query.error, 403);
-  const canAdd = !isCancelled && !isForbidden;
+  // 조율 상세는 열렸는데 연락 기록 목록만 404이면 서버가 아직 이 기능을 켜지 않은 것이다.
+  const isNotReady = query.isError && isApiStatus(query.error, 404);
+  const canAdd = !isCancelled && !isForbidden && !isNotReady;
 
   return (
     <section
@@ -145,6 +150,8 @@ export function ContactRecordSection({
         </p>
       ) : isForbidden ? (
         <FormAlert>{FORBIDDEN_NOTICE}</FormAlert>
+      ) : isNotReady ? (
+        <p className="rounded-xl bg-surface p-4 text-caption text-ink-2">{NOT_READY_NOTICE}</p>
       ) : query.isError ? (
         <div className="flex flex-col items-start gap-2">
           <FormAlert>
