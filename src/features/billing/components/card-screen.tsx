@@ -69,12 +69,14 @@ function CardView({
 
   const open = useMutation({
     mutationFn: async () => {
-      if (!launcher.isConfigured()) throw new PaymentWidgetUnavailableError();
       const session = await openBillingKeySession();
+      // 서버 공개 키 또는 환경변수 키가 없으면 등록창을 열지 않는다(키는 세션 응답으로 오므로 세션 뒤에 확인).
+      if (!launcher.isConfigured(session.clientKey)) throw new PaymentWidgetUnavailableError();
       const origin = window.location.origin;
       const version = encodeURIComponent(noticeItem?.version ?? "");
       await launcher.requestBillingAuth({
         customerKey: session.customerKey,
+        clientKey: session.clientKey,
         successUrl: `${origin}${CARD_RESULT_PATH}?v=${version}`,
         failUrl: `${origin}${CARD_RESULT_PATH}`,
       });

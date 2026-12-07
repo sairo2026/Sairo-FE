@@ -127,6 +127,8 @@ export function InvitationEnrollScreen() {
         name: operator.name,
         roles: operator.roles,
       });
+      // 이 응답에는 신뢰 기기 기능의 켜짐 여부가 없다. 운영 홈이 열릴 때 운영자 정보를 새로 읽어 알게 한다.
+      void queryClient.invalidateQueries({ queryKey: operatorQueryKey, refetchType: "none" });
       router.replace(AUTH_ROUTES.opsHome);
     } catch (caught) {
       const next = toRestart(caught);

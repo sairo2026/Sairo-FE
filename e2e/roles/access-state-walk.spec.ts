@@ -3,6 +3,7 @@ import {
   settle,
   useMockOfficeRole as setMockRole,
   useMockOpsRoles,
+  useMockTrustedDeviceEnabled,
   type MockOfficeRole,
 } from "../support/app";
 import { OFFICE_ROUTES } from "../support/office-routes";
@@ -258,20 +259,26 @@ const OPS_WALK: ReadonlyArray<{ href: string; roles: readonly OpsRole[] }> = [
 const WALKED_OPS_ROLES: readonly OpsRole[] = ["BILLING", "PRIVACY", "OPS", "EXEC_VIEW"];
 for (const role of WALKED_OPS_ROLES) {
   test.describe(`운영 역할 ${role} 화면 순회`, () => {
-    test("메뉴는 보유 역할에 맞는 항목만 나온다", async ({ page }) => {
-      await useMockOpsRoles(page, [role]);
-      await page.goto("/ops");
-      await settle(page);
-      const labels = await page
-        .getByRole("navigation")
-        .first()
-        .getByRole("link")
-        .evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()));
-      const expected = OPS_MENU.filter((item) => hasAnyRole([role], item.roles)).map(
-        (item) => item.label,
-      );
-      expect.soft(labels, "운영 메뉴").toEqual(expected);
-    });
+    // 신뢰 기기 기능은 모의 서버 기본값이 꺼짐이라 내 보안 메뉴는 꺼짐일 때 없고 켜짐일 때만 있다.
+    for (const trustedDeviceOn of [false, true]) {
+      test(`메뉴는 보유 역할에 맞는 항목만 나온다 (신뢰 기기 ${trustedDeviceOn ? "켜짐" : "꺼짐"})`, async ({
+        page,
+      }) => {
+        await useMockOpsRoles(page, [role]);
+        if (trustedDeviceOn) await useMockTrustedDeviceEnabled(page);
+        await page.goto("/ops");
+        await settle(page);
+        const labels = await page
+          .getByRole("navigation")
+          .first()
+          .getByRole("link")
+          .evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()));
+        const expected = OPS_MENU.filter(
+          (item) => hasAnyRole([role], item.roles) && (trustedDeviceOn || item.key !== "security"),
+        ).map((item) => item.label);
+        expect.soft(labels, "운영 메뉴").toEqual(expected);
+      });
+    }
 
     for (const target of OPS_WALK) {
       test(`${target.href}`, async ({ page }) => {

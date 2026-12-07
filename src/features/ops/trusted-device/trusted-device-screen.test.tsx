@@ -29,6 +29,8 @@ beforeAll(() => {
 beforeEach(() => {
   window.localStorage.clear();
   replace.mockClear();
+  // 모의 서버의 기능 기본값은 꺼짐이다. 이 파일의 시험은 켠 상태에서 시작한다.
+  setMockTrustedDevices({ enabled: true });
 });
 afterEach(() => {
   cleanup();
@@ -45,10 +47,17 @@ const device = (id: string, label: string) => ({
   expiresAt: "2027-03-01T09:00:00+09:00",
 });
 
-function renderScreen() {
+function renderScreen(flag: boolean | "missing" = true) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <OpsSessionProvider value={{ operatorId: 1, name: "운영 김사이", roles: [] }}>
+      <OpsSessionProvider
+        value={{
+          operatorId: 1,
+          name: "운영 김사이",
+          roles: [],
+          trustedDeviceEnabled: flag === "missing" ? undefined : flag,
+        }}
+      >
         <TrustedDeviceScreen />
       </OpsSessionProvider>
     </QueryClientProvider>,
@@ -56,12 +65,51 @@ function renderScreen() {
 }
 
 describe("신뢰 기기 화면", () => {
-  it("기능이 꺼져 있으면 오류 없이 안내만 보이고 등록 양식은 없다", async () => {
+  it("운영자 정보의 기능 표시가 꺼짐이면 요청 없이 안내만 보이고 등록 양식은 없다", async () => {
+    let requests = 0;
+    server.use(
+      http.all("/api/ops/auth/trusted-devices", () => {
+        requests += 1;
+        return HttpResponse.json([]);
+      }),
+    );
+    renderScreen(false);
+    expect(await screen.findByText(/아직 열려 있지 않습니다/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toBe(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "이 기기 신뢰하기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "모든 기기 신뢰 해제" })).toBeNull();
+  });
+
+  it("기능 표시가 없는 서버(필드 없음)도 꺼짐으로 보고 요청하지 않는다", async () => {
+    let requests = 0;
+    server.use(
+      http.all("/api/ops/auth/trusted-devices", () => {
+        requests += 1;
+        return HttpResponse.json([]);
+      }),
+    );
+    renderScreen("missing");
+    expect(await screen.findByText(/아직 열려 있지 않습니다/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toBe(0);
+  });
+
+  it("켜짐 표시인데 서버가 404를 돌려주면 오류 없이 같은 안내만 보인다", async () => {
     setMockTrustedDevices({ enabled: false });
     renderScreen();
     expect(await screen.findByText(/아직 열려 있지 않습니다/)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "이 기기 신뢰하기" })).toBeNull();
+  });
+
+  it("설명의 기간은 한곳의 정책 값에서 가져온다", async () => {
+    renderScreen();
+    await screen.findByText("등록된 신뢰 기기가 없습니다.");
+    expect(
+      screen.getByText(/30일 동안 사용하지 않거나 등록 후 90일이 지나면 다시 로그인해야 합니다/),
+    ).toBeTruthy();
   });
 
   it("기기 이름을 비우면 요청 없이 안내하고, 이름을 쓰면 등록한 뒤 이 기기로 표시한다", async () => {

@@ -8,6 +8,7 @@ import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
+import { isTrustedDeviceEnabled } from "@/features/ops/model/operator-me";
 import { OpsSessionProvider } from "@/features/ops/model/ops-session";
 import { toOpsRoles } from "@/features/ops/model/roles";
 import { opsKeys } from "@/features/ops/api/ops-api";
@@ -64,6 +65,7 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
         operatorId: query.data.operatorId,
         name: query.data.name,
         roles: toOpsRoles(query.data.roles),
+        trustedDeviceEnabled: isTrustedDeviceEnabled(query.data),
       }}
     >
       {children}

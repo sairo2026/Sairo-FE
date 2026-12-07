@@ -199,8 +199,12 @@ for (const scenario of scenarios) {
             expect.arrayContaining([expect.objectContaining({ planCode: "PRO", memberLimit: 3 })]),
           );
           await page.goto("/pricing");
-          await expect(page.getByText(/59,000/).first()).toBeVisible();
-          await expect(page.getByText(/가입일.*3개월/).first()).toBeVisible();
+          const plans = page.getByRole("list", { name: "정액 요금제" });
+          await expect(plans).toContainText("전체 사용자 3명까지");
+          await expect(plans).toContainText(/월 59,000원/);
+          // 서버가 옛 가입일 기준 3개월 무료를 아직 내려 줘도 공개 화면은 그 약속을 하지 않고 출시 혜택 안내만 보인다.
+          await expect(page.getByRole("region", { name: "출시 프로모션 안내" })).toBeVisible();
+          await expect(page.getByText(/가입일.*3개월/)).toHaveCount(0);
         });
 
       const office =

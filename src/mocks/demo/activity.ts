@@ -37,6 +37,8 @@ type CoordSpec = {
   items?: ItemSpec[];
   slots?: Array<{ day: number; from: number; to: number }>;
   linkOpen?: boolean;
+  /** 확정 뒤 계약이 체결돼 닫힌 후보의 순번(candidates 기준). */
+  closed?: number[];
 };
 
 const COORDINATION_SPECS: CoordSpec[] = [
@@ -158,6 +160,7 @@ const COORDINATION_SPECS: CoordSpec[] = [
     status: "CONFIRMED",
     candidates: [504, 508],
     createdDaysAgo: 4,
+    closed: [1],
     items: [
       { candidate: 0, day: 1, hour: 11, result: "SCHEDULED" },
       { candidate: 1, day: 8, hour: 14, result: "SCHEDULED" },
@@ -288,6 +291,7 @@ function buildCoordinations(nowMs: number): MockCoordination[] {
         propertyAddressDetail: property.detail,
         ownerOfficeName: DEMO_OFFICE_NAME,
         approvalId: approvalIdOf(propertyId),
+        ...(spec.closed?.includes(index) ? { listingClosed: true } : {}),
       });
     });
     const scheduleItems = (spec.items ?? []).map((item) => {

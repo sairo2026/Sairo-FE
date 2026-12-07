@@ -688,6 +688,18 @@ function pageOf<T>(items: T[], url: URL) {
   };
 }
 
+/** 카드 등록 세션 목. 기본 응답은 clientKey가 없다. 서버 키가 있는/null인 변형은 테스트에서 server.use로 덮어쓴다. */
+export function billingKeySessionHandler(clientKey?: string | null) {
+  return http.post("/api/subscriptions/billing-key/session", () => {
+    billingState.sessionIssued = true;
+    return HttpResponse.json({
+      customerKey: "customer-key-0001",
+      expiresAt: "2026-11-10T09:30:00+09:00",
+      ...(clientKey === undefined ? {} : { clientKey }),
+    });
+  });
+}
+
 export const billingHandlers = [
   // 출시 유료 프로모션 회원 API와, 프로모션 계약이 있을 때의 첫 결제. 계약이 없으면 아래 기존 첫 결제 응답으로 넘어간다.
   ...paidPromotionHandlers,
@@ -828,13 +840,7 @@ export const billingHandlers = [
       ],
     });
   }),
-  http.post("/api/subscriptions/billing-key/session", () => {
-    billingState.sessionIssued = true;
-    return HttpResponse.json({
-      customerKey: "customer-key-0001",
-      expiresAt: "2026-11-10T09:30:00+09:00",
-    });
-  }),
+  billingKeySessionHandler(),
   http.post("/api/subscriptions/billing-key", async ({ request }) => {
     const body = (await request.json()) as { authKey?: string; customerKey?: string };
     if (body.authKey === "bad-auth") {

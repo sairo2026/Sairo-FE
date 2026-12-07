@@ -58,10 +58,13 @@ export function CustomerPicker({
   value,
   onChange,
   error,
+  titleClassName,
 }: {
   value: { customerId: number; name: string } | null;
   onChange: (customer: { customerId: number; name: string }) => void;
   error?: string;
+  /** 카드 제목처럼 보이게 할 때 제목 글자 규격을 덧입힌다. 지정하지 않으면 기존 라벨 규격이다. */
+  titleClassName?: string;
 }) {
   const [draft, setDraft] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -73,7 +76,9 @@ export function CustomerPicker({
   const items = query.data?.items ?? [];
   return (
     <fieldset className="min-w-0 flex flex-col gap-3">
-      <FieldLabel as="legend">고객 선택</FieldLabel>
+      <FieldLabel as="legend" className={titleClassName}>
+        고객 선택
+      </FieldLabel>
       <SearchField
         label="고객 검색"
         placeholder="이름이나 연락처를 입력해 주세요."
@@ -131,12 +136,15 @@ export function CandidatePicker({
   max,
   excludedIds = [],
   error,
+  titleClassName,
 }: {
   selected: CandidateChoice[];
   onToggle: (choice: CandidateChoice) => void;
   max: number;
   excludedIds?: number[];
   error?: string;
+  /** 카드 제목처럼 보이게 할 때 제목 글자 규격을 덧입힌다. 지정하지 않으면 기존 라벨 규격이다. */
+  titleClassName?: string;
 }) {
   const [draft, setDraft] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -177,7 +185,7 @@ export function CandidatePicker({
   const grantItems = grants.data?.items ?? [];
   return (
     <fieldset className="min-w-0 flex flex-col gap-3">
-      <FieldLabel as="legend">
+      <FieldLabel as="legend" className={titleClassName}>
         후보 매물 선택 ({selected.length}/{max})
       </FieldLabel>
       <p className="text-caption text-ink-2">

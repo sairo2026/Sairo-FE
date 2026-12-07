@@ -127,12 +127,10 @@ type MockTrustedDeviceState = {
   refresh: "ok" | "rejected";
 };
 
-const trusted: MockTrustedDeviceState = {
-  enabled: true,
-  devices: [],
-  currentId: null,
-  refresh: "ok",
-};
+/** 서버 기본값과 같이 꺼짐으로 시작한다. 시연 화면은 브라우저 저장소 `sairo-mock-trusted-device`로 켠다. */
+const TRUSTED_DEFAULTS = { enabled: false, devices: [], currentId: null, refresh: "ok" } as const;
+
+const trusted: MockTrustedDeviceState = { ...TRUSTED_DEFAULTS, devices: [] };
 const MOCK_TRUSTED_DEVICE_MAX = 10;
 
 /** 신뢰 기기 기능의 켜짐 여부와 등록된 기기, 갱신 결과를 시험용으로 정한다. */
@@ -143,7 +141,7 @@ export function setMockTrustedDevices(
 }
 
 export function resetMockTrustedDevices(): void {
-  Object.assign(trusted, { enabled: true, devices: [], currentId: null, refresh: "ok" });
+  Object.assign(trusted, TRUSTED_DEFAULTS, { devices: [] });
 }
 
 function trustedList() {
@@ -214,6 +212,8 @@ const trustedDeviceHandlers: RequestHandler[] = [
   http.post("/api/ops/auth/refresh", () => {
     if (!trusted.enabled || trusted.refresh === "rejected") return mockErrors.unauthenticated();
     state.operator = state.operator ?? MOCK_OPERATOR;
+    // 신뢰 기기로 되살린 세션에는 단계 인증을 주지 않는다. 고위험 처리는 확인 코드를 다시 요구한다.
+    state.stepUpUntil = null;
     return new HttpResponse(null, { status: 204 });
   }),
 ];
@@ -222,13 +222,15 @@ export const opsSessionHandlers: RequestHandler[] = [
   http.get("/api/ops/me", () => {
     const rejected = requireMockOps();
     if (rejected) return rejected;
-    return HttpResponse.json(state.operator);
+    return HttpResponse.json({ ...state.operator, trustedDeviceEnabled: trusted.enabled });
   }),
 
   http.post("/api/ops/auth/mfa/verify", async ({ request }) => {
     const rejected = checkOtp(await readOtp(request));
     if (rejected) return rejected;
     state.operator = state.operator ?? MOCK_OPERATOR;
+    // 서버는 2차 인증 직후 같은 세션에 5분 동안 단계 인증을 인정한다.
+    markMockStepUp();
     return HttpResponse.json({
       ...state.operator,
       idleExpiresAt: "2026-11-10T09:30:00+09:00",

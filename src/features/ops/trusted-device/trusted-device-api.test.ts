@@ -43,6 +43,7 @@ function expiredServer(options: { refresh?: "ok" | "rejected" | "network"; opera
         operatorId: options.operatorId ?? 1,
         name: "운영 김사이",
         roles: [],
+        trustedDeviceEnabled: true,
       });
     }),
     http.post("/api/ops/auth/refresh", () => {
@@ -141,11 +142,38 @@ describe("운영자 세션 복구", () => {
     expect(calls.refresh).toBe(1);
   });
 
-  it("네트워크 오류면 실패로 알리되 표시는 남긴다", async () => {
+  it("응답이 유실됐을 수 있는 네트워크 오류면 같은 토큰을 다시 보내지 않도록 표시를 지운다", async () => {
     writeTrustedDeviceHint(1);
-    expiredServer({ refresh: "network" });
+    const { calls } = expiredServer({ refresh: "network" });
+    await expect(recoverOperatorSession(1)).resolves.toBe(false);
+    expect(readTrustedDeviceHint()).toBeNull();
+    await expect(recoverOperatorSession(1)).resolves.toBe(false);
+    expect(calls.refresh).toBe(1);
+  });
+
+  it("요청이 나가지 못한 오프라인이면 표시를 남긴다", async () => {
+    writeTrustedDeviceHint(1);
+    const { calls } = expiredServer({ refresh: "network" });
+    vi.stubGlobal("navigator", { ...navigator, onLine: false, locks: { request: locksRequest } });
     await expect(recoverOperatorSession(1)).resolves.toBe(false);
     expect(readTrustedDeviceHint()).toBe(1);
+    expect(calls.refresh).toBe(1);
+  });
+
+  it("갱신이 성공했는데 세션이 확인되지 않으면 되풀이하지 않도록 표시를 지운다", async () => {
+    writeTrustedDeviceHint(1);
+    const calls = { refresh: 0 };
+    server.use(
+      http.get("/api/ops/me", () => mockErrors.unauthenticated()),
+      http.post("/api/ops/auth/refresh", () => {
+        calls.refresh += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await expect(recoverOperatorSession(1)).resolves.toBe(false);
+    expect(readTrustedDeviceHint()).toBeNull();
+    await expect(recoverOperatorSession(1)).resolves.toBe(false);
+    expect(calls.refresh).toBe(1);
   });
 
   it("되살아난 운영자가 다르면 성공으로 보지 않는다", async () => {

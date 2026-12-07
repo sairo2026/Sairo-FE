@@ -87,6 +87,7 @@ export function describePaymentResult(
 }
 
 export const ERROR_BY_CODE: Record<string, string> = {
+  CARD_ISSUER_NOT_SUPPORTED: "이 카드사는 아직 사용할 수 없습니다. 다른 카드를 등록해 주세요.",
   BILLING_KEY_ISSUE_FAILED:
     "카드사에서 결제수단 등록을 승인하지 않았습니다. 결제된 금액은 없습니다. 다른 카드로 다시 시도하거나 카드사에 문의해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:

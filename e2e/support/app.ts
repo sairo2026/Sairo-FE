@@ -28,6 +28,16 @@ export async function useMockOpsRoles(page: Page, roles: readonly string[]): Pro
   ] as const);
 }
 
+export const MOCK_TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
+
+/** 모의 서버가 신뢰 기기 기능을 켠 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockTrustedDeviceEnabled(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_TRUSTED_DEVICE_STORAGE_KEY,
+  );
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */

@@ -6,6 +6,7 @@ import type {
   PublicVisitLinkResponse,
   VisitScheduleItemResultHistoryResponse,
 } from "@/lib/api/contracts/visit.schema";
+import type { VisitContactRecord } from "@/lib/api/contracts/visit-contact.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockVisitState, setMockVisitState } from "./visit";
 import type { MockCoordination } from "./visit";
@@ -37,6 +38,10 @@ export type VisitFollowMockState = {
   customerSubmitted: Array<{ startsAt: string; endsAt: string }>;
   customerConfirmed: PublicConfirmedVisitResponse | "NONE";
   noAlternativeItemIds: number[];
+  /** 조율별 방문 연락 기록. 추가만 되고 수정·삭제는 없다. */
+  contactRecords: Record<number, VisitContactRecord[]>;
+  /** 담당 범위 밖이라 방문 연락 기록을 보거나 남길 수 없는 조율. */
+  contactForbiddenIds: number[];
   nextId: number;
 };
 
@@ -75,6 +80,8 @@ function initialState(): VisitFollowMockState {
     customerSubmitted: [],
     customerConfirmed: "NONE",
     noAlternativeItemIds: [],
+    contactRecords: {},
+    contactForbiddenIds: [],
     nextId: 9000,
   };
 }

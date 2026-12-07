@@ -124,9 +124,7 @@ describe("방문 결과 기록", () => {
     expect(screen.queryByText(/승인자 평가 입력 기한은/)).toBeNull();
     expect(getMockVisitState().coordinations[0]?.scheduleItems?.[0]?.result).toBe("COMPLETED");
     expect(getMockVisitState().coordinations[0]?.status).toBe("VISIT_COMPLETED");
-    expect(
-      await screen.findByRole("link", { name: "승인자 링크 발급 화면으로 이동" }),
-    ).not.toBeNull();
+    expect(await screen.findByRole("link", { name: "승인자 링크" })).not.toBeNull();
   });
 
   it("허용받은 사무소 매물의 완료 방문은 다른 사무소의 승인자 링크를 제공하지 않는다", async () => {
@@ -147,7 +145,7 @@ describe("방문 결과 기록", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await screen.findByRole("button", { name: "결과 정정" });
     expect(screen.queryByText(/평가 링크는 매물을 가진/)).toBeNull();
-    expect(screen.queryByRole("link", { name: "승인자 링크 발급 화면으로 이동" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "승인자 링크" })).toBeNull();
   });
 
   it("실제 방문 시각 없이 저장하면 입력 오류를 보여주고 요청하지 않는다", async () => {
@@ -490,7 +488,7 @@ describe("재조율과 취소", () => {
     setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     await screen.findByText("방문 조율 상세");
-    expect(screen.queryByText("재조율과 취소")).toBeNull();
+    expect(screen.queryByText("조율 관리")).toBeNull();
   });
 });
 

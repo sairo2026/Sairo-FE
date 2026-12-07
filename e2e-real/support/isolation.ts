@@ -1,7 +1,12 @@
 import type { BrowserContext } from "@playwright/test";
-import { API_ORIGIN, FRONT_ORIGIN } from "./env";
+import { API_ORIGIN, clockOffsetMs, FRONT_ORIGIN } from "./env";
 
 export async function protectLocalContext(context: BrowserContext) {
+  // BE가 고정한 사업 시각으로 도는 시험에서는 화면의 남은 시간·만료 판단이 BE 시각을 따르도록 브라우저 시각도 맞춘다.
+  // 실제 시각이 고정 시각을 지나면 서버가 준 만료 시각이 브라우저에는 이미 지난 때로 보여 등록 화면이 막힌다.
+  // 시각은 설치한 뒤에도 실제 속도로 흐른다. 오프셋이 없으면 아무것도 바꾸지 않는다.
+  const offset = clockOffsetMs();
+  if (offset !== 0) await context.clock.install({ time: Date.now() + offset });
   const allowed = new Set([API_ORIGIN, FRONT_ORIGIN]);
   // Register before the Kakao stub, so its explicitly mocked requests take precedence.
   await context.route("**/*", async (route) => {

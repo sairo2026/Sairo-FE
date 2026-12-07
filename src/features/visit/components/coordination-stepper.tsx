@@ -9,7 +9,8 @@ export const COORDINATION_STEPS = [
 ] as const;
 
 /**
- * 조율 상태를 5단계 진행 위치(0부터)로 바꾼다. 끝난 조율은 5(모두 완료), 보여줄 단계가 없는 상태는 null이다.
+ * 조율 상태를 5단계 진행 위치(0부터)로 바꾼다. 확정까지 마친 조율(확정, 방문 완료, 미방문 종료)은 5(모두 완료)이다.
+ * 취소는 어느 단계에서 끝났는지 알 수 없어 null(단계 표시 없음)이다.
  * 출입 승인은 조율을 만든 뒤 시간 수집 전에 마치므로 시간 수집 중부터 완료로 본다.
  */
 export function coordinationStepIndex(status: string): number | null {
@@ -24,6 +25,7 @@ export function coordinationStepIndex(status: string): number | null {
       return 4;
     case "CONFIRMED":
     case "VISIT_COMPLETED":
+    case "VISIT_INCOMPLETE":
       return COORDINATION_STEPS.length;
     default:
       return null;

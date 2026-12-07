@@ -14,7 +14,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatCount, formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { saveBlob } from "@/shared/lib/save-blob";
-import { fetchSettlementCsv } from "../api/settlement.api";
+import { fetchSettlementCsv, fetchSettlementXlsx } from "../api/settlement.api";
 import { useSettlement, useSettlementList } from "../hooks/settlement-queries";
 import { describeSettlementError, isOutOfRangeMonth } from "../model/errors";
 import {
@@ -66,27 +66,48 @@ function MonthNav({ yearMonth, earliest }: { yearMonth: string; earliest: string
   );
 }
 
-function CsvDownload({ yearMonth }: { yearMonth: string }) {
-  const [isPending, setIsPending] = useState(false);
+type ExportFormat = "csv" | "xlsx";
+
+const EXPORT_FORMATS: Record<
+  ExportFormat,
+  { label: string; failure: string; fetch: (yearMonth: string) => Promise<Blob> }
+> = {
+  csv: { label: "CSV", failure: "CSV를 내려받지 못했습니다.", fetch: fetchSettlementCsv },
+  xlsx: { label: "엑셀", failure: "엑셀 파일을 내려받지 못했습니다.", fetch: fetchSettlementXlsx },
+};
+
+function SettlementDownloads({ yearMonth }: { yearMonth: string }) {
+  const [pendingFormat, setPendingFormat] = useState<ExportFormat>();
   const [error, setError] = useState<string>();
 
-  async function download() {
-    setIsPending(true);
+  async function download(format: ExportFormat) {
+    const target = EXPORT_FORMATS[format];
+    setPendingFormat(format);
     setError(undefined);
     try {
-      saveBlob(await fetchSettlementCsv(yearMonth), `settlement-${yearMonth}.csv`);
+      saveBlob(await target.fetch(yearMonth), `settlement-${yearMonth}.${format}`);
     } catch (caught) {
-      setError(describeSettlementError(caught, "CSV를 내려받지 못했습니다."));
+      setError(describeSettlementError(caught, target.failure));
     } finally {
-      setIsPending(false);
+      setPendingFormat(undefined);
     }
   }
 
   return (
     <div className="ml-auto flex flex-col items-end gap-1">
-      <Button variant="ghost" isLoading={isPending} onClick={() => void download()}>
-        CSV 내려받기
-      </Button>
+      <div className="flex items-center gap-2">
+        {(Object.keys(EXPORT_FORMATS) as ExportFormat[]).map((format) => (
+          <Button
+            key={format}
+            variant="ghost"
+            isLoading={pendingFormat === format}
+            disabled={pendingFormat !== undefined && pendingFormat !== format}
+            onClick={() => void download(format)}
+          >
+            {EXPORT_FORMATS[format].label} 내려받기
+          </Button>
+        ))}
+      </div>
       {error ? <FormAlert>{error}</FormAlert> : null}
     </div>
   );
@@ -122,7 +143,7 @@ function SettlementBody({ yearMonth }: { yearMonth: string }) {
             <span className="text-caption text-ink-2">
               집계 기준 시각 {formatSeoulDateTime(data.asOf)}
             </span>
-            <CsvDownload yearMonth={yearMonth} />
+            <SettlementDownloads yearMonth={yearMonth} />
           </div>
           {isEmptySettlement(data) ? (
             <FormNotice>
