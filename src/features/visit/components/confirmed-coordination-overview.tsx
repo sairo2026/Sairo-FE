@@ -6,6 +6,7 @@ import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { useConfirmationDeliveries, useConfirmationMessages } from "../hooks/follow-queries";
 import { useVisitRequests } from "../hooks/request-queries";
 import { coordinationTasks, taskTargetId, type RequestSnapshot } from "../model/coordination-tasks";
+import { ListingClosedBadge, ListingClosedNotice, isListingClosed } from "./listing-closed";
 import { openStageDetails } from "./stage-anchor";
 import { LINK_VALIDITY_LABEL, type LinkValidity, linkValidity } from "../model/labels";
 import { formatMonthDay, formatVisitRange } from "../model/time";
@@ -342,20 +343,26 @@ export function CoordinationSummaryCard({ detail }: { detail: Detail }) {
           <hr className="border-line" />
           <h3 className="text-caption font-semibold text-ink-2">확정 일정 {visits.length}건</h3>
           <ul className="flex flex-col gap-2">
-            {visits.map((item) => (
-              <li key={item.itemId} className="flex flex-col gap-1 rounded-xl bg-surface px-4 py-3">
-                <p className="text-body font-semibold text-ink">
-                  {formatVisitRange(item.scheduledStartAt, item.scheduledEndAt, true)}
-                </p>
-                <p className="text-caption text-ink-2">
-                  {
-                    detail.candidateProperties.find(
-                      (candidate) => candidate.candidatePropertyId === item.candidatePropertyId,
-                    )?.propertyName
-                  }
-                </p>
-              </li>
-            ))}
+            {visits.map((item) => {
+              const candidate = detail.candidateProperties.find(
+                (entry) => entry.candidatePropertyId === item.candidatePropertyId,
+              );
+              return (
+                <li
+                  key={item.itemId}
+                  className="flex flex-col gap-1 rounded-xl bg-surface px-4 py-3"
+                >
+                  <p className="text-body font-semibold text-ink">
+                    {formatVisitRange(item.scheduledStartAt, item.scheduledEndAt, true)}
+                  </p>
+                  <p className="flex flex-wrap items-center gap-2 text-caption text-ink-2">
+                    {candidate?.propertyName}
+                    {candidate && isListingClosed(candidate) ? <ListingClosedBadge /> : null}
+                  </p>
+                  {candidate ? <ListingClosedNotice candidate={candidate} /> : null}
+                </li>
+              );
+            })}
           </ul>
         </>
       ) : null}
