@@ -11,6 +11,7 @@ import {
   clearTrustedDeviceHint,
   readTrustedDeviceHint,
   recoverOperatorSession,
+  writeTrustedDeviceHint,
 } from "@/features/ops/trusted-device/trusted-device-api";
 import { ApiError, apiFetch } from "@/shared/api/client";
 
@@ -62,11 +63,29 @@ export function fetchOperatorMe() {
   });
 }
 
-/** 서버가 신뢰 기기 기능을 끈 상태이면 이 브라우저에 남은 신뢰 기기 표시를 지워 불필요한 갱신 요청을 막는다. */
-function dropHintWhenFeatureOff(me: OperatorMe): OperatorMe {
-  if (me.trustedDeviceEnabled !== true && readTrustedDeviceHint() === me.operatorId) {
+/**
+ * 정상 응답에 담긴 신뢰 기기 기능 여부로 이 브라우저의 신뢰 기기 표시를 맞춘다.
+ * - 꺼져 있으면 같은 운영자의 남은 표시를 지워 불필요한 갱신 요청을 막는다.
+ * - 켜져 있으면 표시를 현재 운영자로 남긴다. 서버가 확인 코드 직후 기기를 자동 등록하면 화면의 등록 절차를 거치지 않아
+ *   표시가 없으므로, 이 표시가 있어야 세션이 만료됐을 때 갱신을 한 번 시도할 수 있다. 표시는 비밀값이 아니고 서버 판단을
+ *   대신하지도 않는다. 쿠키가 없거나 거절되면 갱신이 4xx로 끝나 기존 로직이 표시를 지우고 로그인으로 보내므로 되풀이되지 않는다.
+ * - 표시가 다른 운영자의 것이어도 현재 로그인한 운영자로 바꾼다. 갱신 쿠키는 브라우저당 하나라 가장 최근에 로그인한 운영자의
+ *   것이 이전 쿠키를 대체하고, 갱신 뒤에는 같은 운영자로 되살아났는지 다시 확인해 다르면 표시를 지운다. 그래서 다른 운영자의
+ *   화면에서 갱신하지 않는다는 보호는 복구 쪽의 `표시 === 화면 운영자` 비교가 그대로 맡는다.
+ */
+function reconcileRecoveryHint(operatorId: number, featureOn: boolean): void {
+  const remembered = readTrustedDeviceHint();
+  if (featureOn) {
+    if (remembered !== operatorId) writeTrustedDeviceHint(operatorId);
+  } else if (remembered === operatorId) {
     clearTrustedDeviceHint();
   }
+}
+
+/** 운영자 정보를 읽고, 같은 응답으로 이 브라우저의 복구 표시를 맞춘다. 운영자 정보 객체는 그대로 돌려준다. */
+async function fetchOperatorMeAndReconcile(): Promise<OperatorMe> {
+  const me = await fetchOperatorMe();
+  reconcileRecoveryHint(me.operatorId, me.trustedDeviceEnabled === true);
   return me;
 }
 
@@ -77,11 +96,11 @@ function dropHintWhenFeatureOff(me: OperatorMe): OperatorMe {
  */
 export async function fetchOperatorMeRecovering(cachedOperatorId?: number): Promise<OperatorMe> {
   try {
-    return dropHintWhenFeatureOff(await fetchOperatorMe());
+    return await fetchOperatorMeAndReconcile();
   } catch (error) {
     if (!(error instanceof ApiError) || !error.isSessionExpired) throw error;
     const expected = cachedOperatorId ?? readTrustedDeviceHint() ?? undefined;
     if (!(await recoverOperatorSession(expected))) throw error;
-    return dropHintWhenFeatureOff(await fetchOperatorMe());
+    return fetchOperatorMeAndReconcile();
   }
 }
