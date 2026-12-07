@@ -198,6 +198,45 @@ export function applyDemoSeed(options: DemoSeedOptions = {}): void {
     coordinations: activity.coordinations,
     approvals: activity.approvals,
   });
+  // 시연용 방문 연락 기록. 날짜는 지금 기준 상대값이고 메모에는 전화번호를 넣지 않는다.
+  setMockVisitFollowState({
+    contactRecords: {
+      805: [
+        {
+          id: 9801,
+          coordinationId: 805,
+          propertyId: 504,
+          recordKind: "WALK_IN",
+          contactParty: "CUSTOMER",
+          contactMethod: "IN_PERSON",
+          visitStartsAt: kstAt(nowMs, -1, 15),
+          outsideApprovedTime: false,
+          approverConsentMethod: null,
+          approverConsentedAt: null,
+          memo: "예약 없이 사무소를 찾아온 고객과 바로 방문했습니다.",
+          recordedByMembershipId: personaId,
+          recordedByName: me?.name ?? null,
+          recordedAt: kstAt(nowMs, -1, 16),
+        },
+        {
+          id: 9802,
+          coordinationId: 805,
+          propertyId: 509,
+          recordKind: "PHONE_AGREED",
+          contactParty: "BOTH",
+          contactMethod: "PHONE",
+          visitStartsAt: kstAt(nowMs, 1, 19),
+          outsideApprovedTime: true,
+          approverConsentMethod: "PHONE",
+          approverConsentedAt: kstAt(nowMs, -1, 11),
+          memo: "퇴근 뒤 시간대라 승인자에게 먼저 동의를 받았습니다.",
+          recordedByMembershipId: personaId,
+          recordedByName: me?.name ?? null,
+          recordedAt: kstAt(nowMs, -1, 11, 30),
+        },
+      ],
+    },
+  });
   setMockVisitRequestState({
     requests: activity.requests,
     notices: activity.notices,
