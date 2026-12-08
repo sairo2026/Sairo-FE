@@ -949,7 +949,7 @@ export const billingHandlers = [
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
-    const effectiveAt = billingState.subscription.currentPeriodEnd;
+    const effectiveAt = billingState.subscription.currentPeriodEnd ?? NOW;
     billingState.subscription = {
       ...billingState.subscription,
       cancellationEffectiveAt: effectiveAt,
