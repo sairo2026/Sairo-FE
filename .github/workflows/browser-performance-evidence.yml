@@ -34,6 +34,7 @@ jobs:
           suite="$GITHUB_WORKSPACE/.github"
           output="$RUNNER_TEMP/perf-evidence"
           mkdir -p "$output"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           { uname -a; nproc; head -1 /proc/meminfo; node -v; } > "$output/environment.txt"
           node "$suite/browser-perf-api.cjs" &
           fixture_pid=$!
