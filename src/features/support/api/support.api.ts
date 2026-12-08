@@ -80,6 +80,7 @@ export function createEnterpriseLead(request: EnterpriseLeadCreateRequest) {
   return apiFetch("/api/enterprise-leads", {
     method: "POST",
     body: request,
+    retry: false,
     schema: EnterpriseLeadCreateResponseSchema,
     ...PUBLIC_REQUEST,
   });
