@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { TextLink } from "@/shared/components/feedback/page-parts";
@@ -45,7 +45,14 @@ function isConfirmedRejection(error: unknown) {
   return error instanceof ApiError && [400, 422, 429].includes(error.status);
 }
 
+const subscribeNothing = () => () => {};
+
 export function EnterpriseInquiryForm() {
+  const isHydrated = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
   const [values, setValues] = useState({
     companyName: "",
     contactName: "",
@@ -76,7 +83,7 @@ export function EnterpriseInquiryForm() {
   const uncertain =
     send.isError &&
     (unconfirmedKey === send.variables?.key.id || !isConfirmedRejection(send.error));
-  const locked = send.isPending || uncertain;
+  const locked = !isHydrated || send.isPending || uncertain;
 
   function update(name: keyof typeof values, value: string) {
     setValues((current) => ({ ...current, [name]: value }));
