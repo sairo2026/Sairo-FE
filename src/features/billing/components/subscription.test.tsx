@@ -7,6 +7,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { subscriptionRefetchInterval } from "../hooks/billing-queries";
 import { SubscriptionScreen, trialReminder } from "./subscription-screen";
 
@@ -319,7 +320,9 @@ describe("구독 현황", () => {
     show();
     expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
     expect(screen.getByText(/결제 전 상태 시작 2027-01-09 00:00/)).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: "지금 결제" }));
+    const pay = screen.getByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+    await user.click(pay);
     expect(billingState.subscription.status).toBe("PRE_PAYMENT");
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
@@ -773,6 +776,30 @@ describe("유료 이어가기와 구독 화면", () => {
     firstPaymentAvailable: false,
     firstPaymentRequiresExplicitAction: true,
   };
+
+  it("정액 계약 조회가 실패하면 본문 없는 결제를 막고 조회 성공 후 기존 계약 경로를 복구한다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: 59000,
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    let allowRead = false;
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        allowRead ? undefined : errorResponse(503, "SERVICE_UNAVAILABLE", "응답 실패"),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    const button = await screen.findByRole("button", { name: "지금 결제" });
+    expect(button).toHaveProperty("disabled", true);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(flatRatePaidConversionKey)?.status).toBe("error"),
+    );
+    allowRead = true;
+    await user.click(screen.getByRole("button", { name: "결제 조건 다시 확인" }));
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  });
 
   it("일반 정액 첫 결제에 동의한 계약 번호와 가격 리비전, 화면의 금액을 보낸다", async () => {
     billingState.subscription = buildSubscription({
