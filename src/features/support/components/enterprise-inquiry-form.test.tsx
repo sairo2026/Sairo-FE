@@ -70,12 +70,21 @@ it("개인정보 고지를 확인한 뒤 서버에 접수하고 응답의 접수
   });
 });
 
-it("응답이 유실된 문의를 자동 전송하거나 같은 화면에서 중복 접수하지 않는다", async () => {
+it("응답이 유실되면 자동 재전송하지 않고 확인 버튼에서 기존 키를 다시 쓴다", async () => {
   const requested = vi.fn();
   server.use(
-    http.post("/api/enterprise-leads", () => {
-      requested();
-      return HttpResponse.error();
+    http.post("/api/enterprise-leads", ({ request }) => {
+      requested(request.headers.get("Idempotency-Key"));
+      if (requested.mock.calls.length === 1) return HttpResponse.error();
+      if (requested.mock.calls.length === 2) return HttpResponse.json({}, { status: 429 });
+      return HttpResponse.json({
+        leadId: 21,
+        trackingKey: "fixture",
+        status: "RECEIVED",
+        createdAt: "test",
+        updatedAt: "test",
+        version: 1,
+      });
     }),
   );
   const user = userEvent.setup();
@@ -85,8 +94,17 @@ it("응답이 유실된 문의를 자동 전송하거나 같은 화면에서 중
   const submit = screen.getByRole("button", { name: "도입 문의 접수" });
   await user.click(submit);
   expect(await screen.findByText(/이미 접수됐을 수 있으니/)).not.toBeNull();
-  await waitFor(() => expect(submit).toHaveProperty("disabled", true));
+  expect(screen.queryByRole("button", { name: "도입 문의 접수" })).toBeNull();
   expect(requested).toHaveBeenCalledOnce();
+  const retry = await screen.findByRole("button", { name: "접수 결과 다시 확인" });
+  await user.click(retry);
+  await waitFor(() => expect(requested).toHaveBeenCalledTimes(2));
+  await user.click(await screen.findByRole("button", { name: "접수 결과 다시 확인" }));
+  expect(await screen.findByText(/접수 번호는 21입니다/)).not.toBeNull();
+  expect(requested).toHaveBeenCalledTimes(3);
+  const keys = requested.mock.calls.map(([key]) => key);
+  expect(keys[0]).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+  expect(new Set(keys).size).toBe(1);
   expect(screen.getByRole("link", { name: "이메일로 문의하기" }).getAttribute("href")).toBe(
     "mailto:sairowork26@gmail.com",
   );

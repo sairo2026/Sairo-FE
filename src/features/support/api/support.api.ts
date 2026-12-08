@@ -76,10 +76,14 @@ export function fetchPolicyDocuments() {
   });
 }
 
-export function createEnterpriseLead(request: EnterpriseLeadCreateRequest) {
+export function createEnterpriseLead(
+  request: EnterpriseLeadCreateRequest,
+  idempotencyKey?: string,
+) {
   return apiFetch("/api/enterprise-leads", {
     method: "POST",
     body: request,
+    idempotencyKey,
     retry: false,
     schema: EnterpriseLeadCreateResponseSchema,
     ...PUBLIC_REQUEST,

@@ -10,8 +10,14 @@ import { Card } from "@/shared/components/ui/card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
+import type { EnterpriseLeadCreateRequest } from "@/lib/api/contracts/support.schema";
 import { describeSupportError } from "../model/messages";
 import { createEnterpriseLead } from "../api/support.api";
+import {
+  acquireEnterpriseInquiryKey,
+  completeEnterpriseInquiryKey,
+  type EnterpriseInquiryKey,
+} from "../model/enterprise-inquiry-key";
 
 const CONTACT_FIELDS = [
   {
@@ -35,6 +41,10 @@ const COUNT_FIELDS = [
   { name: "expectedSeats", label: "예상 사용자 수" },
 ] as const;
 
+function isConfirmedRejection(error: unknown) {
+  return error instanceof ApiError && [400, 422, 429].includes(error.status);
+}
+
 export function EnterpriseInquiryForm() {
   const [values, setValues] = useState({
     companyName: "",
@@ -48,24 +58,31 @@ export function EnterpriseInquiryForm() {
   const [migrationNeeded, setMigrationNeeded] = useState(false);
   const [privacyNoticeAcknowledged, setPrivacyNoticeAcknowledged] = useState(false);
   const [validation, setValidation] = useState("");
+  const [unconfirmedKey, setUnconfirmedKey] = useState<string>();
   const sending = useRef(false);
   const send = useMutation({
-    mutationFn: createEnterpriseLead,
+    mutationFn: ({ body, key }: { body: EnterpriseLeadCreateRequest; key: EnterpriseInquiryKey }) =>
+      createEnterpriseLead(body, key.id),
+    onSuccess: (_, { key }) => completeEnterpriseInquiryKey(key),
+    onError: (error, { key }) => {
+      if (!isConfirmedRejection(error)) setUnconfirmedKey(key.id);
+    },
     onSettled: () => {
       sending.current = false;
     },
   });
 
   // 연결 유실이나 5xx일 때는 DB에 이미 저장됐을 수 있다.
-  const canCorrect = send.error instanceof ApiError && [400, 422, 429].includes(send.error.status);
-  const uncertain = send.isError && !canCorrect;
+  const uncertain =
+    send.isError &&
+    (unconfirmedKey === send.variables?.key.id || !isConfirmedRejection(send.error));
   const locked = send.isPending || uncertain;
 
   function update(name: keyof typeof values, value: string) {
     setValues((current) => ({ ...current, [name]: value }));
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current || locked || send.isSuccess) return;
     const branchCount = Number(values.branchCount);
@@ -88,7 +105,7 @@ export function EnterpriseInquiryForm() {
     }
     setValidation("");
     sending.current = true;
-    send.mutate({
+    const body = {
       companyName: values.companyName.trim(),
       contactName: values.contactName.trim(),
       contactEmail: values.contactEmail.trim(),
@@ -98,7 +115,30 @@ export function EnterpriseInquiryForm() {
       migrationNeeded,
       content: values.content.trim(),
       privacyNoticeAcknowledged,
-    });
+    };
+    try {
+      const previous = send.variables;
+      const key =
+        previous &&
+        previous.key.expiresAt > Date.now() &&
+        JSON.stringify(previous.body) === JSON.stringify(body)
+          ? previous.key
+          : await acquireEnterpriseInquiryKey(body);
+      send.mutate({ body, key });
+    } catch {
+      sending.current = false;
+      setValidation("문의 접수를 준비하지 못했습니다. 이메일로 문의해 주세요.");
+    }
+  }
+
+  function retry() {
+    if (sending.current || !uncertain || !send.variables) return;
+    if (send.variables.key.expiresAt <= Date.now()) {
+      setValidation("다시 확인할 수 있는 시간이 지났습니다. 이메일로 접수 여부를 확인해 주세요.");
+      return;
+    }
+    sending.current = true;
+    send.mutate(send.variables);
   }
 
   return (
@@ -106,7 +146,7 @@ export function EnterpriseInquiryForm() {
       {send.isSuccess ? (
         <FormNotice>도입 문의를 접수했습니다. 접수 번호는 {send.data.leadId}입니다.</FormNotice>
       ) : (
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
             {CONTACT_FIELDS.map(({ name, label, maxLength, autoComplete, ...input }) => (
               <TextField
@@ -160,7 +200,7 @@ export function EnterpriseInquiryForm() {
           {send.error ? (
             <FormAlert>
               {uncertain
-                ? "접수 결과를 확인하지 못했습니다. 이미 접수됐을 수 있으니 같은 내용을 다시 제출하기 전에 이메일로 확인해 주세요."
+                ? "이미 접수됐을 수 있으니 같은 문의의 접수 결과를 다시 확인해 주세요."
                 : describeSupportError(
                     send.error,
                     "도입 문의를 접수하지 못했습니다. 입력한 내용을 확인해 주세요.",
@@ -168,9 +208,15 @@ export function EnterpriseInquiryForm() {
             </FormAlert>
           ) : null}
           <div>
-            <Button type="submit" disabled={locked} guardDoubleClick isLoading={send.isPending}>
-              도입 문의 접수
-            </Button>
+            {uncertain ? (
+              <Button type="button" onClick={retry}>
+                접수 결과 다시 확인
+              </Button>
+            ) : (
+              <Button type="submit" disabled={locked} guardDoubleClick isLoading={send.isPending}>
+                도입 문의 접수
+              </Button>
+            )}
           </div>
         </form>
       )}
