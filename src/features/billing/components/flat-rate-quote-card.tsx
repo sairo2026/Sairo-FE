@@ -35,6 +35,7 @@ export function quoteTermsPath(url: string): string | null {
 export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: string) => void }) {
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
+  const [requestedPlan, setRequestedPlan] = useState<FlatRateQuote["planCode"] | null>(null);
   const [agreed, setAgreed] = useState(false);
   const keys = useIdempotencyKeyHolder();
   const create = useMutation({
@@ -55,13 +56,29 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
 
   const busy = create.isPending || accept.isPending;
   const termsUrl = quote ? quoteTermsPath(quote.termsUrl) : null;
+  const currentPlan = offer.data.plans.find((plan) => plan.planCode === requestedPlan);
+  const quoteMismatch =
+    quote !== null &&
+    !quote.acceptedAt &&
+    (!currentPlan ||
+      quote.planCode !== requestedPlan ||
+      quote.priceRevision !== currentPlan.priceRevision ||
+      quote.displayedMonthlyAmountWon !== currentPlan.monthlyAmountWon ||
+      quote.totalAmountWon !== currentPlan.monthlyAmountWon ||
+      !quote.vatIncluded ||
+      !currentPlan.vatIncluded);
   const canAccept = Boolean(
-    offer.data.quoteAcceptanceEnabled && quote?.acceptanceEnabled && !quote.acceptedAt && termsUrl,
+    !quoteMismatch &&
+    offer.data.quoteAcceptanceEnabled &&
+    quote?.acceptanceEnabled &&
+    !quote.acceptedAt &&
+    termsUrl,
   );
   const failure = create.error ?? accept.error;
 
   function openQuote(planCode: FlatRateQuote["planCode"]) {
     setQuote(null);
+    setRequestedPlan(planCode);
     setAgreed(false);
     accept.reset();
     create.mutate(planCode);
@@ -92,7 +109,11 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
             {describeBillingError(failure, "견적을 처리하지 못했습니다.")}
           </FormAlert>
         ) : null}
-        {quote ? (
+        {quoteMismatch ? (
+          <FormAlert variant="notice">
+            견적의 요금제 또는 금액이 현재 요금표와 다릅니다. 잠시 뒤에 견적을 다시 받아 주세요.
+          </FormAlert>
+        ) : quote ? (
           <>
             <DetailList
               layout="stacked"

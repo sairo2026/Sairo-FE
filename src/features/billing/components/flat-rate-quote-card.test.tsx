@@ -95,4 +95,27 @@ describe("대표 정액제 견적", () => {
     expect(screen.queryByRole("link", { name: /견적 약관/ })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
+
+  it.each([
+    { displayedMonthlyAmountWon: 39900 },
+    { totalAmountWon: 39900 },
+    { priceRevision: 2 },
+    { planCode: "PERSONAL" },
+    { vatIncluded: false },
+  ])("공개 요금표와 다른 신규 견적은 숨기고 수락을 막는다 (%j)", async (difference) => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, quoteAcceptanceEnabled: true }),
+      ),
+      http.post("/api/subscriptions/flat-rate-quotes", () =>
+        HttpResponse.json({ ...quote, ...difference }, { status: 201 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateQuoteCard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
+    expect((await screen.findByText(/현재 요금표와 다릅니다/)).textContent).toBeTruthy();
+    expect(screen.queryByText(/39,900원/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "견적 수락 기록" })).toBeNull();
+  });
 });
