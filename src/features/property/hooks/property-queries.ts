@@ -22,7 +22,7 @@ export const propertyKeys = {
 export function usePropertyList(params: PropertyListParams) {
   return useQuery({
     queryKey: propertyKeys.list(params),
-    queryFn: () => listProperties(params),
+    queryFn: ({ signal }) => listProperties(params, signal),
   });
 }
 

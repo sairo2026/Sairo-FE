@@ -24,7 +24,10 @@ export const customerKeys = {
 };
 
 export function useCustomerList(params: CustomerListParams) {
-  return useQuery({ queryKey: customerKeys.list(params), queryFn: () => listCustomers(params) });
+  return useQuery({
+    queryKey: customerKeys.list(params),
+    queryFn: ({ signal }) => listCustomers(params, signal),
+  });
 }
 
 export function useCustomerDetail(customerId: number) {
@@ -60,7 +63,7 @@ export function useCandidateProperties(conditionId: number, enabled: boolean) {
 export function usePropertySearch(keyword: string) {
   return useQuery({
     queryKey: customerKeys.propertySearch(keyword),
-    queryFn: () => searchPropertiesByKeyword(keyword),
+    queryFn: ({ signal }) => searchPropertiesByKeyword(keyword, signal),
     enabled: keyword.trim() !== "",
   });
 }
