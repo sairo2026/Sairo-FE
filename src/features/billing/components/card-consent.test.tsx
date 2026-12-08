@@ -58,25 +58,20 @@ function fakeLauncher(overrides: Partial<BillingAuthLauncher> = {}): BillingAuth
 
 describe("카드 등록 전 안내", () => {
   it.each([CardGuideScreen, BillingPlansScreen, CardScreen])(
-    "각 진입점에서 테스트 설정과 날짜가 있는 심사 범위를 보여준다",
+    "각 진입점에서 테스트 설정과 청구 시작 전 안내를 보여주고 삼성카드 제한은 안내하지 않는다",
     async (Screen) => {
       vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_example");
       renderOffice(<Screen />, { role: "OWNER" });
       expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
       expect(
-        await screen.findByText(/2026년 12월 5일 기준 국민·하나·BC·신한·현대·롯데·농협·우리카드/),
+        await screen.findByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
       ).not.toBeNull();
-      expect(screen.getByText(/삼성카드는 심사 중입니다/)).not.toBeNull();
-      expect(
-        screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
-      ).not.toBeNull();
-      expect(
-        screen.getByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
-      ).not.toBeNull();
+      expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
+      expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     },
   );
 
-  it("청구 시작 후에는 이전 카드사 목록을 표시하지 않고 카드 등록을 계속 제공한다", async () => {
+  it("청구 시작 후에는 이전 카드사 목록과 삼성카드 제한 안내를 표시하지 않고 카드 등록을 계속 제공한다", async () => {
     vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_example");
     server.use(
       http.get("/api/public/pricing", () =>
@@ -88,9 +83,7 @@ describe("카드 등록 전 안내", () => {
     await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
     expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
-    expect(
-      screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
-    ).not.toBeNull();
+    expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
   });
 
