@@ -14,7 +14,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
-import { requestFirstPayment } from "../api/billing.api";
+import { listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
@@ -40,6 +40,7 @@ import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/b
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
+  isPaymentResultUnknown,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -497,6 +498,10 @@ function FirstPaymentStep({
       sending.current = false;
     },
   });
+  const paymentUncertain = pay.isError && isPaymentResultUnknown(pay.error);
+  const check = useMutation({
+    mutationFn: () => Promise.all([refresh(), listInvoices({ page: 0, size: 10 })]),
+  });
   const contract = data.contract;
   if (!contract) return null;
   const priceRevision = contract.priceRevision;
@@ -510,7 +515,14 @@ function FirstPaymentStep({
     ? cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)
     : null;
   const submit = () => {
-    if (sending.current || !paymentCurrent || !payment || isPaymentInFlight(subscription)) return;
+    if (
+      sending.current ||
+      !paymentCurrent ||
+      !payment ||
+      paymentUncertain ||
+      isPaymentInFlight(subscription)
+    )
+      return;
     sending.current = true;
     pay.mutate(payment);
   };
@@ -527,7 +539,9 @@ function FirstPaymentStep({
       <div className="flex flex-col items-start gap-2">
         <Button
           size="form"
-          disabled={pay.isPending || !canReview || isPaymentInFlight(subscription)}
+          disabled={
+            pay.isPending || paymentUncertain || !canReview || isPaymentInFlight(subscription)
+          }
           isLoading={pay.isPending}
           onClick={() => {
             if (!canReview) return;
@@ -540,6 +554,16 @@ function FirstPaymentStep({
         >
           첫 결제 {formatKrw(contract.firstPaymentAmountWon)} 결제하기
         </Button>
+        {paymentUncertain ? (
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={check.isPending}
+            onClick={() => check.mutate()}
+          >
+            결제 결과 다시 확인
+          </Button>
+        ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
         {!canReview ? (
           <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
