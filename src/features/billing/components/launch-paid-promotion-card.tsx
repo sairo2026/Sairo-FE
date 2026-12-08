@@ -15,6 +15,7 @@ import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { requestFirstPayment } from "../api/billing.api";
+import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
   PROMOTION_PLAN_CODES,
@@ -476,19 +477,19 @@ function FirstPaymentStep({
 }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
-  const [open, setOpen] = useState(false);
+  const [payment, setPayment] = useState<FirstPaymentRequest | null>(null);
   const [notice, setNotice] = useState<string>();
   const sending = useRef(false);
   const pay = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: async (result: PaymentAttempt) => {
-      setOpen(false);
+      setPayment(null);
       await refresh();
       const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
       setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
     },
     onError: async () => {
-      setOpen(false);
+      setPayment(null);
       setNotice(undefined);
       await refresh();
     },
@@ -498,13 +499,20 @@ function FirstPaymentStep({
   });
   const contract = data.contract;
   if (!contract) return null;
+  const priceRevision = contract.priceRevision;
+  const canReview = typeof priceRevision === "number" && contract.firstPaymentAmountWon > 0;
+  const paymentCurrent =
+    payment !== null &&
+    payment.contractId === contract.contractId &&
+    payment.expectedPriceRevision === priceRevision &&
+    payment.expectedAmountWon === contract.firstPaymentAmountWon;
   const card = subscription.paymentMethod
     ? cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)
     : null;
   const submit = () => {
-    if (sending.current) return;
+    if (sending.current || !paymentCurrent || !payment || isPaymentInFlight(subscription)) return;
     sending.current = true;
-    pay.mutate();
+    pay.mutate(payment);
   };
   return (
     <div className="flex flex-col gap-4">
@@ -519,21 +527,31 @@ function FirstPaymentStep({
       <div className="flex flex-col items-start gap-2">
         <Button
           size="form"
-          disabled={pay.isPending}
+          disabled={pay.isPending || !canReview || isPaymentInFlight(subscription)}
           isLoading={pay.isPending}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (!canReview) return;
+            setPayment({
+              contractId: contract.contractId,
+              expectedPriceRevision: priceRevision,
+              expectedAmountWon: contract.firstPaymentAmountWon,
+            });
+          }}
         >
           첫 결제 {formatKrw(contract.firstPaymentAmountWon)} 결제하기
         </Button>
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
+        {!canReview ? (
+          <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
+        ) : null}
       </div>
       <Modal
-        isOpen={open}
+        isOpen={paymentCurrent}
         title="첫 결제를 진행할까요?"
-        onClose={() => (pay.isPending ? undefined : setOpen(false))}
+        onClose={() => (pay.isPending ? undefined : setPayment(null))}
         footer={
           <>
-            <Button variant="cancel" disabled={pay.isPending} onClick={() => setOpen(false)}>
+            <Button variant="cancel" disabled={pay.isPending} onClick={() => setPayment(null)}>
               취소
             </Button>
             <Button variant="submit" guardDoubleClick isLoading={pay.isPending} onClick={submit}>

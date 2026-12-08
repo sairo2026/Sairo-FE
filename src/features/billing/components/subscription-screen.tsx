@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
+import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import {
   DetailList,
@@ -318,9 +319,8 @@ function StatusBody({
         <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
         {promotionEligible ? (
           <p className="text-body font-semibold text-primary">
-            지금 출시 프로모션을 신청할 수 있습니다. 결제하기 전에 아래 출시 프로모션 안내에서 할인
-            금액과 조건을 확인해 주세요. 정상 요금으로 먼저 결제하면 결제 전 단계가 끝나 출시
-            프로모션을 신청할 수 없습니다.
+            지금 출시 프로모션을 신청할 수 있습니다. 아래 출시 프로모션에서 할인 금액과 조건을
+            확인해 주세요. 정상 요금으로 이용하려면 현재 요금제와 계약을 먼저 확인해 주세요.
           </p>
         ) : null}
         {promotionFirstPayment ? (
@@ -456,6 +456,7 @@ function SubscriptionActions({
   subscription,
   chargeAmount,
   promotion,
+  flatRatePayment,
   promotionFirstPayment = false,
   promotionCheck = null,
   onRecheckPromotion,
@@ -463,6 +464,8 @@ function SubscriptionActions({
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  /** 정액 계약의 조건을 확인하지 못하면 null이다. undefined는 기존 계약이다. */
+  flatRatePayment?: FirstPaymentRequest | null;
   promotionFirstPayment?: boolean;
   /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
   promotionCheck?: PromotionCheck;
@@ -470,6 +473,7 @@ function SubscriptionActions({
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
+  const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
@@ -533,6 +537,21 @@ function SubscriptionActions({
   const isReady = subscription.readiness.hasBillingKey && subscription.readiness.hasValidConsent;
   const isPaying = firstPayment.isPending || retry.isPending;
   const verifying = isPaymentInFlight(subscription);
+  const canStartPayment =
+    status === "PRE_PAYMENT" &&
+    isReady &&
+    !isPaying &&
+    !verifying &&
+    !promotionFirstPayment &&
+    promotionCheck === null &&
+    promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" &&
+    chargeAmount !== null &&
+    flatRatePayment !== null;
+  const paymentReviewKey = JSON.stringify([
+    chargeAmount,
+    flatRatePayment,
+    subscription.paymentMethod?.registeredAt,
+  ]);
   const canRetry =
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
@@ -556,6 +575,11 @@ function SubscriptionActions({
           결제해 주세요.
         </FormAlert>
       ) : null}
+      {status === "PRE_PAYMENT" && !promotionFirstPayment && flatRatePayment === null ? (
+        <MutedNote>
+          정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
+        </MutedNote>
+      ) : null}
       <div className="flex flex-wrap gap-3">
         {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
         {status === "PRE_PAYMENT" &&
@@ -563,8 +587,11 @@ function SubscriptionActions({
         promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" ? (
           <Button
             isLoading={firstPayment.isPending}
-            disabled={!isReady || isPaying || verifying || promotionCheck !== null}
-            onClick={() => setDialog("pay")}
+            disabled={!canStartPayment}
+            onClick={() => {
+              setPaymentReview(paymentReviewKey);
+              setDialog("pay");
+            }}
           >
             지금 결제
           </Button>
@@ -603,7 +630,14 @@ function SubscriptionActions({
         )}
         confirmLabel="결제하기"
         isPending={firstPayment.isPending}
-        onConfirm={() => firstPayment.mutate()}
+        onConfirm={() => {
+          if (!canStartPayment || paymentReview !== paymentReviewKey) {
+            setDialog(null);
+            setError("결제 조건이 바뀌었습니다. 최신 금액과 조건을 확인해 주세요.");
+            return;
+          }
+          firstPayment.mutate(flatRatePayment ?? undefined);
+        }}
         onCancel={() => setDialog(null)}
       />
       <Modal
@@ -675,11 +709,6 @@ function SubscriptionView({
         : paidPromotion.isError
           ? "error"
           : null;
-  const chargeAmount =
-    promotionContract?.firstPaymentAmountWon ??
-    subscription.nextChargeAmount ??
-    preview.data?.totalAmountInclVat ??
-    null;
   // 무료 이용 중인 사무소는 카드 없이 이용하므로 등록을 권하지 않는다. 안내와 결제 준비 목록, 결제수단 카드가 같은 판정을 따르고, 이미 등록한 카드는 계속 관리할 수 있다.
   const launch = useLaunchPromotion();
   // 발급 이용권 조회가 끝나기 전에는 카드 안내를 정하지 않아 안내가 떴다가 사라지지 않게 한다. 조회가 실패하면 기존 안내를 보인다.
@@ -691,10 +720,40 @@ function SubscriptionView({
   );
   // 유료 이어가기 계약이 있는 사무소는 이전 구매 동의 경로를 서버가 막는다. 안내와 링크를 이어가기 카드 하나로 모은다.
   const conversion = useFlatRatePaidConversion();
+  const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const legacyClosed =
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
-    (conversion.data?.enabled === true && conversion.data.state !== "NOT_AVAILABLE");
+    (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
+  const amountMatchesContract =
+    rate &&
+    (typeof subscription.nextChargeAmount !== "number" ||
+      subscription.nextChargeAmount === rate.monthlyAmountWon);
+  const promotionEligible =
+    subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE";
+  const flatRatePayment: FirstPaymentRequest | null | undefined =
+    legacyClosed || rate?.contractId || promotionEligible
+      ? rate?.state === "CONSENTED" &&
+        !conversion.isError &&
+        rate.firstPaymentAvailable &&
+        rate.contractId &&
+        typeof rate.priceRevision === "number" &&
+        rate.monthlyAmountWon > 0 &&
+        amountMatchesContract
+        ? {
+            contractId: rate.contractId,
+            expectedPriceRevision: rate.priceRevision,
+            expectedAmountWon: rate.monthlyAmountWon,
+          }
+        : null
+      : undefined;
+  const chargeAmount =
+    promotionContract?.firstPaymentAmountWon ??
+    (promotionCheck !== null
+      ? null
+      : subscription.status === "PRE_PAYMENT" && flatRatePayment !== undefined
+        ? (rate?.monthlyAmountWon ?? null)
+        : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
   const consentPath: "legacy" | "conversion-card" | "none" =
@@ -722,15 +781,14 @@ function SubscriptionView({
           freeUseActive={freeUseActive}
           freeChecking={freeChecking}
           promotionFirstPayment={promotionFirstPayment}
-          promotionEligible={
-            subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE"
-          }
+          promotionEligible={promotionEligible}
         />
         <div className="mt-5">
           <SubscriptionActions
             subscription={subscription}
             chargeAmount={chargeAmount}
             promotion={promotion}
+            flatRatePayment={flatRatePayment}
             promotionFirstPayment={promotionFirstPayment}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}

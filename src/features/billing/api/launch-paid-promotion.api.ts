@@ -69,6 +69,7 @@ export type PromotionOffer = z.infer<typeof OfferSchema>;
 const ContractSchema = z.object({
   contractId: z.uuid(),
   policyRevisionId: z.number().int(),
+  priceRevision: z.number().int().positive().nullish(),
   planCode,
   planName: z.string(),
   memberLimit: count,

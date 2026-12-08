@@ -289,7 +289,11 @@ export const SubscriptionCurrentResponseSchema = z.object({
 });
 export type SubscriptionCurrentResponse = z.infer<typeof SubscriptionCurrentResponseSchema>;
 
-export const FirstPaymentRequestSchema = z.object({});
+export const FirstPaymentRequestSchema = z.object({
+  contractId: z.uuid(),
+  expectedPriceRevision: z.number().int().positive(),
+  expectedAmountWon: z.number().int().positive(),
+});
 export type FirstPaymentRequest = z.infer<typeof FirstPaymentRequestSchema>;
 
 export const FirstPaymentResponseSchema = z.object({
