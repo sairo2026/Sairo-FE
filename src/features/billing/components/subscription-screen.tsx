@@ -34,6 +34,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import {
   cancelSubscription,
+  listInvoices,
   requestFirstPayment,
   requestRetryPayment,
   withdrawCancellation,
@@ -51,6 +52,10 @@ import {
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { COPY, describeBillingError, describePaymentResult } from "../model/messages";
+import {
+  isPaymentResultUnknown,
+  PAYMENT_RESULT_UNKNOWN_COPY,
+} from "../model/launch-paid-promotion-copy";
 
 const DAY_MS = 86_400_000;
 const REMINDER_DAYS = [30, 14, 7, 1];
@@ -500,7 +505,17 @@ function SubscriptionActions({
   const firstPayment = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: onPaid,
-    onError,
+    onError: async (caught) => {
+      if (!isPaymentResultUnknown(caught)) return onError(caught);
+      setDialog(null);
+      setError(undefined);
+      setNotice(PAYMENT_RESULT_UNKNOWN_COPY);
+      await refresh();
+    },
+  });
+  const firstPaymentUncertain = firstPayment.isError && isPaymentResultUnknown(firstPayment.error);
+  const checkFirstPayment = useMutation({
+    mutationFn: () => Promise.all([refresh(), listInvoices({ page: 0, size: 10 })]),
   });
   const retry = useMutation({
     mutationFn: requestRetryPayment,
@@ -542,6 +557,7 @@ function SubscriptionActions({
     isReady &&
     !isPaying &&
     !verifying &&
+    !firstPaymentUncertain &&
     !promotionFirstPayment &&
     promotionCheck === null &&
     promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" &&
@@ -599,6 +615,15 @@ function SubscriptionActions({
         {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
           <Button variant="outlined" onClick={onRecheckPromotion}>
             프로모션 다시 확인
+          </Button>
+        ) : null}
+        {status === "PRE_PAYMENT" && firstPaymentUncertain && !verifying ? (
+          <Button
+            variant="outlined"
+            isLoading={checkFirstPayment.isPending}
+            onClick={() => checkFirstPayment.mutate()}
+          >
+            결제 결과 다시 확인
           </Button>
         ) : null}
         {canRetry ? (

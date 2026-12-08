@@ -395,9 +395,28 @@ describe("첫 결제 실패 안내", () => {
   }
 
   it("연결이 끊기면 결제 여부를 단정하지 않고 상태를 다시 확인하라고 안내한다", async () => {
-    const card = await failFirstPayment(() => HttpResponse.error());
+    const posted = vi.fn();
+    const card = await failFirstPayment(() => {
+      posted();
+      return HttpResponse.error();
+    });
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
     expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+    const invoices = vi.fn();
+    server.use(
+      http.get("/api/billing/invoices", () => {
+        invoices();
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    expect(within(card).getByRole("button", { name: /첫 결제.*결제하기/ })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 결과 다시 확인" }));
+    await waitFor(() => expect(invoices).toHaveBeenCalledOnce());
+    expect(posted).toHaveBeenCalledOnce();
   });
 
   it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {
