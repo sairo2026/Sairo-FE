@@ -115,6 +115,40 @@ describe("고객 목록", () => {
     );
   });
 
+  it("정렬을 다시 선택하면 응답을 기다리던 목록 요청을 취소한다", async () => {
+    const emptyPage = { items: [], page: 0, size: 25, totalElements: 0 };
+    const canceled = vi.fn();
+    const requested = vi.fn();
+    server.use(
+      http.get("/api/customers", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("sort") === "name,asc") {
+          requested();
+          await new Promise<void>((resolve) =>
+            request.signal.addEventListener(
+              "abort",
+              () => {
+                canceled();
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+        }
+        return HttpResponse.json(emptyPage);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await screen.findByText(/등록된 고객이 없습니다/);
+    const sort = screen.getByLabelText("정렬") as HTMLSelectElement;
+    const initialValue = sort.value;
+    await user.selectOptions(sort, "name,asc");
+    await waitFor(() => expect(requested).toHaveBeenCalledOnce());
+    await user.selectOptions(sort, initialValue);
+    await waitFor(() => expect(canceled).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/등록된 고객이 없습니다/)).not.toBeNull();
+  });
+
   it("고객이 없으면 빈 목록 안내를 보여준다", async () => {
     setMockCustomerState({ customers: [] });
     renderOffice(<CustomerListScreen />, { role: "AGENT" });

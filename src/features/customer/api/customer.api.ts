@@ -49,9 +49,10 @@ function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listCustomers(params: CustomerListParams) {
+export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/customers", { ...params }), {
     schema: CustomerListResponseSchema,
+    signal,
   });
 }
 
@@ -209,9 +210,10 @@ export function fetchCandidateProperties(conditionId: number) {
   });
 }
 
-export function searchPropertiesByKeyword(keyword: string) {
+export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/properties", { keyword, page: 0, size: 25 }), {
     schema: PropertyListResponseSchema,
+    signal,
   });
 }
 
