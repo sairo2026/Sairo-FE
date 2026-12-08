@@ -52,7 +52,7 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
   useEffect(() => {
     if (acceptedQuoteId) onAccepted?.(acceptedQuoteId);
   }, [acceptedQuoteId, onAccepted]);
-  if (!offer.isSuccess || !offer.data?.published) return null;
+  if (!offer.data?.published) return null;
 
   const busy = create.isPending || accept.isPending;
   const termsUrl = quote ? quoteTermsPath(quote.termsUrl) : null;
@@ -63,24 +63,29 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
     (!currentPlan ||
       quote.planCode !== requestedPlan ||
       quote.priceRevision !== currentPlan.priceRevision ||
+      quote.memberLimit !== currentPlan.memberLimit ||
       quote.displayedMonthlyAmountWon !== currentPlan.monthlyAmountWon ||
       quote.totalAmountWon !== currentPlan.monthlyAmountWon ||
+      quote.vatAmountWon > quote.totalAmountWon ||
       !quote.vatIncluded ||
       !currentPlan.vatIncluded);
   const canAccept = Boolean(
     !quoteMismatch &&
+    offer.isSuccess &&
+    !offer.isFetching &&
     offer.data.quoteAcceptanceEnabled &&
     quote?.acceptanceEnabled &&
     !quote.acceptedAt &&
     termsUrl,
   );
-  const failure = create.error ?? accept.error;
+  const failure = create.error ?? accept.error ?? offer.error;
 
   function openQuote(planCode: FlatRateQuote["planCode"]) {
     setQuote(null);
     setRequestedPlan(planCode);
     setAgreed(false);
     accept.reset();
+    void offer.refetch();
     create.mutate(planCode);
   }
 
