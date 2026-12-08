@@ -500,7 +500,15 @@ function FirstPaymentStep({
   });
   const paymentUncertain = pay.isError && isPaymentResultUnknown(pay.error);
   const check = useMutation({
-    mutationFn: () => Promise.all([refresh(), listInvoices({ page: 0, size: 10 })]),
+    mutationFn: () =>
+      Promise.all([
+        refresh(),
+        client.fetchQuery({
+          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+          queryFn: () => listInvoices({ page: 0, size: 25 }),
+          staleTime: 0,
+        }),
+      ]),
   });
   const contract = data.contract;
   if (!contract) return null;
@@ -563,6 +571,14 @@ function FirstPaymentStep({
           >
             결제 결과 다시 확인
           </Button>
+        ) : null}
+        {paymentUncertain ? (
+          <Link
+            href="/billing/invoices"
+            className="text-caption font-semibold text-primary underline"
+          >
+            결제 내역 보기
+          </Link>
         ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
         {!canReview ? (

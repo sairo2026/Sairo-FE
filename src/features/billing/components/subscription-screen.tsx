@@ -515,7 +515,15 @@ function SubscriptionActions({
   });
   const firstPaymentUncertain = firstPayment.isError && isPaymentResultUnknown(firstPayment.error);
   const checkFirstPayment = useMutation({
-    mutationFn: () => Promise.all([refresh(), listInvoices({ page: 0, size: 10 })]),
+    mutationFn: () =>
+      Promise.all([
+        refresh(),
+        queryClient.fetchQuery({
+          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+          queryFn: () => listInvoices({ page: 0, size: 25 }),
+          staleTime: 0,
+        }),
+      ]),
   });
   const retry = useMutation({
     mutationFn: requestRetryPayment,
@@ -596,6 +604,12 @@ function SubscriptionActions({
           정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
         </MutedNote>
       ) : null}
+      {status === "PRE_PAYMENT" && firstPaymentUncertain ? (
+        <MutedNote>
+          같은 결제를 다시 요청하기 전에 <TextLink href="/billing/invoices">결제 내역</TextLink>을
+          확인해 주세요.
+        </MutedNote>
+      ) : null}
       <div className="flex flex-wrap gap-3">
         {/* 출시 프로모션 계약이 첫 결제를 기다리면 할인 금액을 안내하는 프로모션 카드의 버튼 하나로만 결제한다. */}
         {status === "PRE_PAYMENT" &&
@@ -615,6 +629,11 @@ function SubscriptionActions({
         {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "error" ? (
           <Button variant="outlined" onClick={onRecheckPromotion}>
             프로모션 다시 확인
+          </Button>
+        ) : null}
+        {status === "PRE_PAYMENT" && !promotionFirstPayment && flatRatePayment === null ? (
+          <Button variant="outlined" onClick={() => void refresh()}>
+            결제 조건 다시 확인
           </Button>
         ) : null}
         {status === "PRE_PAYMENT" && firstPaymentUncertain && !verifying ? (
@@ -756,22 +775,24 @@ function SubscriptionView({
       subscription.nextChargeAmount === rate.monthlyAmountWon);
   const promotionEligible =
     subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE";
-  const flatRatePayment: FirstPaymentRequest | null | undefined =
-    legacyClosed || rate?.contractId || promotionEligible
-      ? rate?.state === "CONSENTED" &&
-        !conversion.isError &&
-        rate.firstPaymentAvailable &&
-        rate.contractId &&
-        typeof rate.priceRevision === "number" &&
-        rate.monthlyAmountWon > 0 &&
-        amountMatchesContract
+  let flatRatePayment: FirstPaymentRequest | null | undefined;
+  if (conversion.isPending || conversion.isError) {
+    flatRatePayment = null;
+  } else if (legacyClosed || rate?.contractId || promotionEligible) {
+    flatRatePayment =
+      rate?.state === "CONSENTED" &&
+      rate.firstPaymentAvailable &&
+      rate.contractId &&
+      typeof rate.priceRevision === "number" &&
+      rate.monthlyAmountWon > 0 &&
+      amountMatchesContract
         ? {
             contractId: rate.contractId,
             expectedPriceRevision: rate.priceRevision,
             expectedAmountWon: rate.monthlyAmountWon,
           }
-        : null
-      : undefined;
+        : null;
+  }
   const chargeAmount =
     promotionContract?.firstPaymentAmountWon ??
     (promotionCheck !== null
