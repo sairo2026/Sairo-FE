@@ -541,8 +541,7 @@ function FirstPaymentStep({
         <FormAlert variant="notice">{promotionErrorCopy(pay.error, "payment")}</FormAlert>
       ) : null}
       <p className="text-caption text-ink-2">
-        결제 조건 동의가 기록됐습니다. 아직 결제되지 않았습니다. 아래 버튼을 직접 눌러 승인해야 첫
-        결제가 진행되며, 결제가 승인되기 전에는 이용이 시작되지 않습니다.
+        결제 조건 동의가 기록됐습니다. 첫 결제가 승인되기 전에는 이용이 시작되지 않습니다.
       </p>
       <div className="flex flex-col items-start gap-2">
         <Button

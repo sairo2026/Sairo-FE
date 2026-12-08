@@ -402,6 +402,7 @@ describe("첫 결제 실패 안내", () => {
     });
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
     expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+    expect(within(card).queryByText(/아직 결제되지 않았습니다/)).toBeNull();
     const invoices = vi.fn();
     server.use(
       http.get("/api/billing/invoices", () => {
