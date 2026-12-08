@@ -311,17 +311,23 @@ function StatusBody({
               label: promotionFirstPayment ? "출시 프로모션 첫 결제 금액" : "결제 예정 금액",
               value:
                 chargeAmount === null
-                  ? "금액을 불러오지 못했습니다. 구독 구매 동의 화면에서 확인해 주세요."
+                  ? "요금제와 결제 조건을 확인하면 금액이 표시됩니다."
                   : `${formatKrw(chargeAmount)} (부가세 포함)`,
             },
             { label: "결제 카드", value: cardText(subscription) ?? "등록 전" },
-            {
-              label: "결제 기한",
-              value: formatSeoulDateTime(subscription.currentPeriodEnd),
-            },
+            ...(subscription.currentPeriodEnd
+              ? [
+                  {
+                    label: "결제 기한",
+                    value: formatSeoulDateTime(subscription.currentPeriodEnd),
+                  },
+                ]
+              : []),
           ]}
         />
-        <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
+        {subscription.currentPeriodEnd ? (
+          <MutedNote>기한까지 결제하지 않으면 구독이 종료됩니다.</MutedNote>
+        ) : null}
         {promotionEligible ? (
           <p className="text-body font-semibold text-primary">
             지금 출시 프로모션을 신청할 수 있습니다. 아래 출시 프로모션에서 할인 금액과 조건을
@@ -703,7 +709,9 @@ function SubscriptionActions({
           <p>
             {endsImmediately
               ? COPY.cancelImmediateConfirm
-              : COPY.cancelConfirm(formatSeoulDateTime(endDate))}
+              : COPY.cancelConfirm(
+                  endDate ? formatSeoulDateTime(endDate) : "현재 이용 기간이 끝나는 시점",
+                )}
           </p>
           {endsImmediately ? null : (
             <p className="text-caption text-ink-2">

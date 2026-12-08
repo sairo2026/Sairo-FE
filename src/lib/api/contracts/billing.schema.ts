@@ -250,7 +250,7 @@ export const SubscriptionCurrentResponseSchema = z.object({
   startCustomer: z.record(z.string(), z.unknown()).nullable(),
   pendingPriceChangeNoticeCount: z.number(),
   trialEndsAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  currentPeriodEnd: z.iso.datetime({ offset: true }),
+  currentPeriodEnd: z.iso.datetime({ offset: true }).nullable(),
   nextChargeAt: z.iso.datetime({ offset: true }).nullable().optional(),
   nextChargeAmount: z.number().nullable().optional(),
   firstBillingScheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),

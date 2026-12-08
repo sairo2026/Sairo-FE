@@ -314,12 +314,14 @@ describe("구독 현황", () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       prePaymentSince: "2027-01-09T00:00:00+09:00",
+      currentPeriodEnd: null,
       readiness: { hasBillingKey: true, hasValidConsent: true },
     });
     const user = userEvent.setup();
     show();
     expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
     expect(screen.getByText(/결제 전 상태 시작 2027-01-09 00:00/)).not.toBeNull();
+    expect(screen.queryByText("결제 기한")).toBeNull();
     const pay = screen.getByRole("button", { name: "지금 결제" });
     await waitFor(() => expect(pay).toHaveProperty("disabled", false));
     await user.click(pay);
