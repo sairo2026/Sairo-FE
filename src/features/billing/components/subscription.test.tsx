@@ -774,6 +774,77 @@ describe("유료 이어가기와 구독 화면", () => {
     firstPaymentRequiresExplicitAction: true,
   };
 
+  it("일반 정액 첫 결제에 동의한 계약 번호와 가격 리비전, 화면의 금액을 보낸다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: 59000,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    const posted = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          ...conversion,
+          state: "CONSENTED",
+          priceRevision: 7,
+          firstPaymentAvailable: true,
+        }),
+      ),
+      http.post("/api/subscriptions/first-payment", async ({ request }) => {
+        posted(await request.json());
+        return errorResponse(409, "QUOTE_SUPERSEDED", "견적 변경");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("59,000원");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenCalledExactlyOnceWith({
+        contractId: conversion.contractId,
+        expectedPriceRevision: 7,
+        expectedAmountWon: 59000,
+      }),
+    );
+  });
+
+  it.each([
+    { nextChargeAmount: 39900, priceRevision: 1 },
+    { nextChargeAmount: 59000, priceRevision: null },
+  ])("금액 또는 리비전을 확인하지 못한 정액 계약의 결제를 막는다 (%j)", async (value) => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: value.nextChargeAmount,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          ...conversion,
+          state: "CONSENTED",
+          priceRevision: value.priceRevision,
+          firstPaymentAvailable: true,
+        }),
+      ),
+    );
+    show();
+    await screen.findByText(/정액제 계약과 결제 금액을 확인할 수 없어/);
+    expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText(/39,900원/)).toBeNull();
+  });
+
   it("이어가기 계약이 있으면 서버가 막는 이전 구매 동의 링크를 숨기고 동의를 이어가기 카드로 모은다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
