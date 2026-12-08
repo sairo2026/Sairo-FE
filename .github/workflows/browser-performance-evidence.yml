@@ -1,0 +1,70 @@
+name: 공개 화면 성능 비교 증거
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/browser-performance-evidence.yml
+      - .github/browser-perf-*
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event.pull_request.head.ref == 'test/browser-perf-evidence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+    env:
+      API_PROXY_TARGET: http://127.0.0.1:3210
+      NEXT_PUBLIC_API_MOCKING: disabled
+      NEXT_PUBLIC_DEMO_MODE: disabled
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: 동일 러너에서 기준본과 개선본 비교
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite="$GITHUB_WORKSPACE/.github"
+          output="$RUNNER_TEMP/perf-evidence"
+          mkdir -p "$output"
+          { uname -a; nproc; head -1 /proc/meminfo; node -v; } > "$output/environment.txt"
+          node "$suite/browser-perf-api.cjs" &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 6 --retry-connrefused http://127.0.0.1:3210/api/public/launch-offer > /dev/null
+
+          for sample in baseline candidate; do
+            if [[ "$sample" == baseline ]]; then
+              ref=53192e933e99d55d6a630936bc7314a8871183dd
+            else
+              ref=740748f30d469ed177a725b0a3b9772ed224318d
+            fi
+            git fetch --no-tags origin "$ref"
+            checkout="$RUNNER_TEMP/perf-$sample"
+            git worktree add --detach "$checkout" "$ref"
+            (
+              cd "$checkout"
+              test "$(git rev-parse HEAD)" = "$ref"
+              npm ci
+              npm run build
+              node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3211 > "$output/$sample.log" 2>&1 &
+              server_pid=$!
+              trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+              curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:3211/pricing > /dev/null
+              curl --fail --silent --show-error http://127.0.0.1:3211/login > /dev/null
+              node "$suite/browser-perf-measure.cjs" "$output/$sample.json" "$ref"
+            )
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: public-browser-performance
+          path: ${{ runner.temp }}/perf-evidence
+          retention-days: 7

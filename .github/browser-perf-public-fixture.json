@@ -1,0 +1,84 @@
+{
+  "launchOffer": {
+    "published": true,
+    "plans": [
+      {
+        "planCode": "PERSONAL",
+        "displayName": "개인",
+        "priceRevision": 1,
+        "memberLimit": 1,
+        "monthlyAmountWon": 39000,
+        "vatIncluded": true
+      },
+      {
+        "planCode": "PRO",
+        "displayName": "프로",
+        "priceRevision": 1,
+        "memberLimit": 3,
+        "monthlyAmountWon": 59000,
+        "vatIncluded": true
+      },
+      {
+        "planCode": "BUSINESS",
+        "displayName": "비즈니스",
+        "priceRevision": 1,
+        "memberLimit": 5,
+        "monthlyAmountWon": 79000,
+        "vatIncluded": true
+      }
+    ],
+    "businessMaxAvailableForInquiry": true,
+    "quoteAcceptanceEnabled": false,
+    "purchaseEnabled": false,
+    "plannedGeneralPromotion": null,
+    "launchPaidPromotion": {
+      "status": "OPEN",
+      "applicationOpen": false,
+      "applicationEnabled": false,
+      "programCode": "LAUNCH_PAID_DEC_2026",
+      "applicationStartsAt": "2026-12-07T00:00:00+09:00",
+      "applicationEndsAt": "2027-01-01T00:00:00+09:00",
+      "firstPaymentDeadlineAt": null,
+      "firstPaymentDiscountPercent": 50,
+      "freeMonthsAfterFirstPayment": 3,
+      "remainingCapacity": null,
+      "title": null,
+      "description": null,
+      "plans": [
+        {
+          "planCode": "PERSONAL",
+          "displayName": "개인",
+          "monthlyAmountWon": 39000,
+          "firstPaymentAmountWon": 19500,
+          "discountAmountWon": 19500,
+          "freeMonths": 3,
+          "freeBenefitAmountWon": 117000
+        },
+        {
+          "planCode": "PRO",
+          "displayName": "프로",
+          "monthlyAmountWon": 59000,
+          "firstPaymentAmountWon": 29500,
+          "discountAmountWon": 29500,
+          "freeMonths": 3,
+          "freeBenefitAmountWon": 177000
+        },
+        {
+          "planCode": "BUSINESS",
+          "displayName": "비즈니스",
+          "monthlyAmountWon": 79000,
+          "firstPaymentAmountWon": 39500,
+          "discountAmountWon": 39500,
+          "freeMonths": 3,
+          "freeBenefitAmountWon": 237000
+        }
+      ]
+    }
+  },
+  "launchAvailability": {
+    "memberSignup": true,
+    "officeAdmission": true,
+    "customerIntake": false,
+    "customerEmailVerification": false
+  }
+}
