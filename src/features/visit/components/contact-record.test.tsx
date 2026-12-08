@@ -220,6 +220,16 @@ describe("방문 연락 기록 목록", () => {
     expect(screen.queryByRole("button", { name: "다시 불러오기" })).toBeNull();
   });
 
+  it("서버가 아직 연락 기록 기능을 열지 않아 404이면 준비 안내만 보이고 추가 버튼은 없다", async () => {
+    prepare();
+    server.use(http.get(CONTACT_PATH, () => new Response("Not Found", { status: 404 })));
+    show();
+    expect(await screen.findByText(/방문 연락 기록 기능을 준비하고 있습니다/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "방문 연락 기록 추가" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 불러오기" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("취소된 조율에서는 기록을 추가할 수 없고 남긴 기록은 볼 수 있다", async () => {
     prepare("CANCELLED");
     seed([record({ id: 5, memo: "취소 전에 남긴 기록" })]);

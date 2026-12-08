@@ -87,7 +87,12 @@ function SettlementDownloads({ yearMonth }: { yearMonth: string }) {
     try {
       saveBlob(await target.fetch(yearMonth), `settlement-${yearMonth}.${format}`);
     } catch (caught) {
-      setError(describeSettlementError(caught, target.failure));
+      // 엑셀 내려받기는 서버가 아직 준비하지 않았을 수 있다. 그때는 CSV로 안내한다.
+      setError(
+        format === "xlsx" && caught instanceof ApiError && caught.status === 404
+          ? "엑셀 내려받기는 준비하고 있습니다. 지금은 CSV로 내려받아 주세요."
+          : describeSettlementError(caught, target.failure),
+      );
     } finally {
       setPendingFormat(undefined);
     }
