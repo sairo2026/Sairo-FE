@@ -56,7 +56,7 @@ function prePayment(card: boolean) {
     plan: "PRO",
     memberCount: 3,
     trialEndsAt: null,
-    currentPeriodEnd: new Date(Date.now() + 30 * DAY_MS).toISOString(),
+    currentPeriodEnd: null,
     firstBillingScheduledAt: null,
     nextChargeAmount: null,
     paymentMethod: card
