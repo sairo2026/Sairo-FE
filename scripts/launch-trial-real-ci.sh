@@ -56,10 +56,15 @@ for attempt in {1..30}; do
   sleep 2
 done
 
-# Keep real elapsed time for OTPs and quote expiry while exercising the launch-date business rules.
-fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+# The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
+# special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
+wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 export E2E_CLOCK_OFFSET_MS
-E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+E2E_CLOCK_OFFSET_MS=0
+if [[ "$wall_clock_fixture" != 1 ]]; then
+  fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+  E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+fi
 cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchTrialBrowserClock.java" <<'JAVA'
 package com.sairo.be.e2e;
 
@@ -172,7 +177,7 @@ sql() {
 
 # Seed only the approved test catalog and campaigns. The browser exercises the real API
 # to create users, offices, quotes, and entitlements against this migrated database.
-if ! sql >"$private_dir/seed.log" 2>&1 <<'SQL'; then
+if ! sql -v wall_clock_fixture="$wall_clock_fixture" >"$private_dir/seed.log" 2>&1 <<'SQL'; then
 BEGIN;
 INSERT INTO billing_flat_rate_price_version (
   plan_code, revision, member_limit, displayed_monthly_amount_won, vat_included,
@@ -197,7 +202,10 @@ INSERT INTO promotion_campaign (
   created_by_operator_id, activated_by_operator_id, self_redeemable
 )
 SELECT 'Synthetic launch ' || fixture.offer, 'LAUNCH_DEC_2026_' || fixture.offer,
-       TIMESTAMPTZ '2026-12-07 00:00:00+09', TIMESTAMPTZ '2027-04-01 00:00:00+09',
+       CASE WHEN :'wall_clock_fixture' = '1' THEN transaction_timestamp() - INTERVAL '1 day'
+            ELSE TIMESTAMPTZ '2026-12-07 00:00:00+09' END,
+       CASE WHEN :'wall_clock_fixture' = '1' THEN transaction_timestamp() + INTERVAL '1 day'
+            ELSE TIMESTAMPTZ '2027-04-01 00:00:00+09' END,
        fixture.months, 'ACTIVE', maker.id, checker.id, false
 FROM (VALUES ('GENERAL', 3), ('OUTREACH', 3), ('INTERVIEW', 6)) AS fixture(offer, months)
 CROSS JOIN operator_account maker

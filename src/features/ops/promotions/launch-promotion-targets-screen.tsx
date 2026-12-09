@@ -46,7 +46,8 @@ function TargetForm() {
   const isOperations = useHasOpsRole(["OPS"]);
   const issuancePaused = issuance.data?.paused === true;
   const legacyIssuance = issuance.error instanceof ApiError && issuance.error.status === 404;
-  const canPropose = isOperations && (issuance.data?.paused === false || legacyIssuance);
+  const canPropose =
+    isOperations && ((issuance.isSuccess && !issuance.data.paused) || legacyIssuance);
   const canApprove = useHasOpsRole(["BILLING"]);
   // 이 화면의 응답에는 제안자가 없어 본인 제안인지 알 수 없다. 대표면 승인 버튼에서 대표 단독 확정도 가능하다고 알리고 판단은 서버에 맡긴다.
   const representative = useIsRepresentative();

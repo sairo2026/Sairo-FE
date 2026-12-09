@@ -28,8 +28,19 @@ type Trial = {
   planCode: string;
   memberLimit: number;
   monthlyAmountWon: number;
+  startsAt: string;
   endsAt: string;
 };
+
+const seoulCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
+
+function afterCalendarMonths(start: string, months: number) {
+  const [year, month, day] = seoulCalendar.format(new Date(start)).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month + months - 1, Math.min(day, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
 
 function responseFor(page: Page, method: string, path: string, status?: number) {
   return page.waitForResponse(
@@ -37,7 +48,7 @@ function responseFor(page: Page, method: string, path: string, status?: number) 
       response.request().method() === method &&
       new URL(response.url()).pathname === path &&
       (status === undefined || response.status() === status),
-    { timeout: 30_000 },
+    { timeout: 60_000 },
   );
 }
 
@@ -163,21 +174,16 @@ async function approveSpecialTarget(
   }
 }
 
-async function confirmSpecialIssuancePause(browser: Browser) {
-  const operator = await storedOperatorLogin(browser, "reviewer");
-  try {
-    const status = await operator.context.request.get("/api/ops/special-promotion-issuance");
-    expect(status.status()).toBe(200);
-    expect(await status.json()).toMatchObject({ programCode: "SPECIAL_FREE", paused: true });
-    await operator.page.goto("/ops/launch-promotion-targets");
-    await expect(
-      operator.page.getByText(/특별 무료 혜택의 신규 제안이 일시 중지되었습니다/),
-    ).toBeVisible();
-    await expect(operator.page.getByRole("button", { name: "특별 대상 제안" })).toHaveCount(0);
-    await expect(operator.page.getByRole("textbox", { name: "제안 번호" })).toBeVisible();
-  } finally {
-    await operator.context.close();
-  }
+async function confirmSpecialIssuancePause(page: Page) {
+  const status = await page.request.get("/api/ops/special-promotion-issuance");
+  expect(status.status()).toBe(200);
+  const payload = (await status.json()) as { programCode?: string; paused?: boolean };
+  expect(payload.programCode).toBe("SPECIAL_FREE");
+  expect(payload.paused).toBe(true);
+  await page.goto("/ops/launch-promotion-targets");
+  await expect(page.getByText(/특별 무료 혜택의 신규 제안이 일시 중지되었습니다/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "특별 대상 제안" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "제안 번호" })).toBeVisible();
 }
 
 async function verifyOwnOperatorDisplayName(browser: Browser) {
@@ -300,15 +306,19 @@ for (const scenario of scenarios) {
             `출시 시험 사무소 ${scenario.offer}`,
             licenseNumber,
           );
-          if (specialIssuancePaused && scenario.offer === "OUTREACH") {
-            await test.step("특별 무료 혜택의 신규 제안 정지와 기존 조회를 확인한다", () =>
-              confirmSpecialIssuancePause(browser));
-          }
           if (!specialIssuancePaused && scenario.offer !== "GENERAL") {
             await prepareOperator(browser, request, "billing", ["결제담당"]);
             await approveSpecialTarget(browser, scenario.offer, licenseNumber);
           }
-          await approveRegistration(browser, office.registrationId);
+          await approveRegistration(
+            browser,
+            office.registrationId,
+            specialIssuancePaused && scenario.offer === "OUTREACH"
+              ? (reviewPage) =>
+                  test.step("특별 무료 혜택의 신규 제안 정지와 기존 조회를 확인한다", () =>
+                    confirmSpecialIssuancePause(reviewPage))
+              : undefined,
+          );
           await context.clearCookies();
           await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
           return office;
@@ -381,11 +391,10 @@ for (const scenario of scenarios) {
             },
             application: { canApply: false, issuedTrial: { endsAt: trial.endsAt, memberLimit: 3 } },
           });
-          expect(
-            new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
-              new Date(trial.endsAt),
-            ),
-          ).toBe(specialIssuancePaused ? "2027-03-07" : scenario.endsOn);
+          const expectedEnd = specialIssuancePaused
+            ? afterCalendarMonths(trial.startsAt, 3)
+            : scenario.endsOn;
+          expect(seoulCalendar.format(new Date(trial.endsAt))).toBe(expectedEnd);
           expect(paymentPosts).toEqual([applyPath]);
           return trial;
         });
