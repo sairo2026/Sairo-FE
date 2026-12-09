@@ -28,7 +28,7 @@ on:
         default: false
         type: boolean
       verify_scan_import_batch:
-        description: "격리 사무소에서 검수 형식 합성 매물 100행을 저장하고 다시 조회한다."
+        description: "격리 사무소에서 검수 형식 합성 매물 1, 100, 10000행을 저장하고 다시 조회한다."
         required: false
         default: false
         type: boolean
