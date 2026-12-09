@@ -29,6 +29,7 @@ jobs:
         env:
           NEXT_PUBLIC_API_MOCKING: enabled
           NEXT_PUBLIC_SAIRO_DIAG_MOCK: enabled
+          NEXT_PUBLIC_SAIRO_DIAG_COLD_ROUTE: enabled
           SAIRO_LOCAL_MAP_PROFILE: enabled
 
       - name: Profile first property navigation in isolated Chrome

@@ -120,7 +120,13 @@ export function OfficeLayout({
                 href={item.href}
                 label={item.label}
                 isActive={activeKey === item.key}
-                prefetch={item.href === "/properties" ? activeKey !== item.key : undefined}
+                prefetch={
+                  item.href === "/properties"
+                    ? process.env.NEXT_PUBLIC_SAIRO_DIAG_COLD_ROUTE === "enabled"
+                      ? false
+                      : activeKey !== item.key
+                    : undefined
+                }
                 onNavigate={
                   item.href === "/properties" && activeKey !== item.key
                     ? onPropertiesNavigate
