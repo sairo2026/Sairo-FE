@@ -26,7 +26,9 @@ export function MockProvider({ children }: { children: ReactNode }) {
       if (loadDemo !== null) (await loadDemo()).applyDemoSeed();
       return worker.start({
         onUnhandledRequest(request, print) {
-          if (new URL(request.url).pathname.startsWith("/api/")) print.warning();
+          if (!new URL(request.url).pathname.startsWith("/api/")) return;
+          if (loadDemo !== null) print.error();
+          else print.warning();
         },
       });
     });

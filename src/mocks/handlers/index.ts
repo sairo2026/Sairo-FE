@@ -10,6 +10,7 @@ import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
+import { visitContactHandlers } from "./visit-contact";
 import { visitFollowHandlers } from "./visit-follow";
 import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
@@ -58,6 +59,7 @@ export const handlers = [
   ...visitApproverHandlers,
   ...visitRequestHandlers,
   ...visitFollowHandlers,
+  ...visitContactHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
   ...contractHandlers,

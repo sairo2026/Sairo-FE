@@ -43,6 +43,12 @@ function readSdk(): TossFactory | undefined {
 }
 
 function readClientKey(): string {
+  if (
+    process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
+    process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+  ) {
+    return "";
+  }
   return (process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? "").trim();
 }
 

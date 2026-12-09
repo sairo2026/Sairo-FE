@@ -180,6 +180,9 @@ describe("홈 대시보드", () => {
       (await within(guide).findByRole("link", { name: "카드 등록 안내" })).getAttribute("href"),
     ).toBe("/billing/card-guide");
     expect(screen.getAllByRole("link", { name: "카드 등록 안내" })).toHaveLength(1);
+    expect(within(guide).getByRole("link", { name: "사용법 보기" }).getAttribute("href")).toBe(
+      "/help",
+    );
   });
 
   it("직원에게는 첫 사용 안내 카드에 데이터 이전과 카드 안내가 없다", async () => {
@@ -189,6 +192,7 @@ describe("홈 대시보드", () => {
     const guide = await screen.findByRole("region", { name: "첫 사용 안내" });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(within(guide).getByRole("link", { name: "매물 등록" })).not.toBeNull();
+    expect(within(guide).getByRole("link", { name: "사용법 보기" })).not.toBeNull();
     expect(within(guide).queryByRole("link", { name: "데이터 이전" })).toBeNull();
     expect(screen.queryByRole("link", { name: "카드 등록 안내" })).toBeNull();
   });

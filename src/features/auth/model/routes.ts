@@ -7,6 +7,7 @@ export const AUTH_ROUTES = {
   withdrawal: "/account/withdrawal",
   settings: "/settings",
   support: "/support",
+  help: "/help",
   privacyRequests: "/privacy-requests",
   officeVerification: "/office/verification",
   billing: "/billing",

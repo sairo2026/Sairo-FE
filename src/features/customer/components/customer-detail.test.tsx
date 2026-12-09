@@ -60,6 +60,45 @@ describe("고객 상세", () => {
     expect(screen.getByText(/소유 · 국민대 앞 아파트/)).not.toBeNull();
   });
 
+  it("연락처와 보조 연락처에 전화 연결을 붙이고 번호는 새로 늘어놓지 않는다", async () => {
+    setMockCustomerState({
+      customers: [
+        buildMockCustomer({
+          customerId: 301,
+          name: "김수요",
+          phone: "010-1234-5678",
+          secondaryPhone: "+82 2-123-4567",
+        }),
+      ],
+    });
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await screen.findByRole("heading", { name: "김수요" });
+    const main = screen.getByRole("link", { name: "김수요님께 전화" });
+    expect(main.getAttribute("href")).toBe("tel:01012345678");
+    expect(main.textContent).toBe("전화");
+    const secondary = screen.getByRole("link", { name: "김수요님께 보조 연락처로 전화" });
+    expect(secondary.getAttribute("href")).toBe("tel:021234567");
+    // 번호 글자는 연락처 칸에 이미 있던 것만 보인다.
+    expect(screen.getByText("010-1234-5678")).not.toBeNull();
+  });
+
+  it("연락처가 없거나 전화번호 형식이 아니면 전화 연결을 그리지 않는다", async () => {
+    setMockCustomerState({
+      customers: [
+        buildMockCustomer({
+          customerId: 301,
+          name: "김수요",
+          phone: "연락처 확인 중",
+          secondaryPhone: null,
+        }),
+      ],
+    });
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await screen.findByRole("heading", { name: "김수요" });
+    expect(screen.getByText("연락처 확인 중")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: /전화/ })).toBeNull();
+  });
+
   it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
     server.use(
       http.get("/api/public/launch-availability", () =>

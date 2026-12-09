@@ -69,6 +69,7 @@ export type PromotionOffer = z.infer<typeof OfferSchema>;
 const ContractSchema = z.object({
   contractId: z.uuid(),
   policyRevisionId: z.number().int(),
+  priceRevision: z.number().int().positive().nullish(),
   planCode,
   planName: z.string(),
   memberLimit: count,
@@ -107,6 +108,9 @@ const ScheduleSchema = z.object({
   paidPeriodEndsAt: at,
   freePeriodEndsAt: at,
   normalBillingStartsAt: at,
+  renewalConsentOpensAt: at.nullish(),
+  renewalConsentExpiresAt: at.nullish(),
+  renewalConsentRecorded: z.boolean().nullish(),
 });
 export type PromotionSchedule = z.infer<typeof ScheduleSchema>;
 

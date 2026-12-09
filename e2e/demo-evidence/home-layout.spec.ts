@@ -16,6 +16,46 @@ const VIEWPORTS = [
   { width: 320, height: 720 },
 ];
 
+test("시연은 모의 카드만 등록하고 서버로 API 요청을 전달하지 않는다", async ({ page, request }) => {
+  const pgRequests: string[] = [];
+  page.on("request", (entry) => {
+    const url = new URL(entry.url());
+    if (url.hostname.endsWith(".tosspayments.com")) pgRequests.push(url.origin);
+  });
+  const unhandled = await request.get("/api/demo-private-network-check");
+  expect(unhandled.status()).toBe(404);
+  await page.goto("/billing/card");
+  await expect(page.locator("[data-demo-badge]")).toBeVisible();
+  await expect(page.getByText(/시연용 카드가 등록됩니다/)).toBeVisible();
+  await page.getByRole("checkbox", { name: "위 안내를 확인했습니다." }).press("Space");
+  await page.getByRole("button", { name: "카드 등록", exact: true }).click();
+  await expect(page.getByText(/결제수단이 등록됐습니다/)).toBeVisible();
+  expect(pgRequests).toEqual([]);
+});
+
+test("시연 요금과 도입 문의는 모의 데이터로 끝까지 동작한다", async ({ page }) => {
+  await page.goto("/pricing");
+  const pricing = page.getByRole("list", { name: "정액 요금제" });
+  for (const amount of ["39,000원", "59,000원", "79,000원"]) {
+    await expect(pricing).toContainText(amount);
+  }
+  const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
+  await expect(promotion).toContainText("19,500원");
+  await expect(promotion).toContainText("3개월");
+  await page.getByLabel(/회사 또는 사무소 이름/).fill("시연 사무소");
+  await page.getByLabel(/담당자 이름/).fill("시연 담당자");
+  await page.getByLabel(/담당자 이메일/).fill("demo-inquiry@example.invalid");
+  await page.getByLabel(/연락처/).fill("01012345678");
+  await page.getByLabel(/사무소 또는 지점 수/).fill("2");
+  await page.getByLabel(/예상 사용자 수/).fill("15");
+  await page
+    .getByLabel("문의 내용", { exact: true })
+    .fill("시연에서 도입으로 이어지는지 확인합니다.");
+  await page.getByRole("checkbox", { name: /개인정보 처리 안내를 확인했습니다/ }).press("Space");
+  await page.getByRole("button", { name: "도입 문의 접수" }).click();
+  await expect(page.getByText(/도입 문의를 접수했습니다. 접수 번호는/)).toBeVisible();
+});
+
 test("시연 데이터 홈: 뷰포트별 배치 측정과 캡처", async ({ page }) => {
   test.setTimeout(240_000);
   await mkdir(OUT, { recursive: true });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ApiError } from "@/shared/api/client";
+import { EnterpriseInquiryForm } from "@/features/support/components/enterprise-inquiry-form";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { Badge } from "@/shared/components/ui/badge";
@@ -102,7 +103,8 @@ export function PublicPricingScreen({
         </p>
       </Card>
 
-      <div id="pricing-contact" className="scroll-mt-4">
+      <div id="pricing-contact" className="flex scroll-mt-4 flex-col gap-4">
+        {offer?.businessMaxAvailableForInquiry ? <EnterpriseInquiryForm /> : null}
         <CommerceNotice initialData={initialCompanyInfo} />
       </div>
 

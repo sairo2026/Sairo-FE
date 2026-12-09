@@ -9,6 +9,7 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
+import { CallLink } from "@/shared/components/ui/call-link";
 import { Card } from "@/shared/components/ui/card";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
@@ -310,6 +311,9 @@ function ApprovalRow({
           {labelOf(APPROVAL_ROLE_LABEL, approval.approvalRole)}
         </Badge>
         {isRevoked ? <Badge tone="red">철회됨</Badge> : null}
+        {isRevoked ? null : (
+          <CallLink phone={approval.approverPhone} name={approval.approverName ?? "승인자"} />
+        )}
       </div>
       <p className="text-caption text-ink-2">
         {formatSeoulDateTime(approval.validFrom)} ~ {formatSeoulDateTime(approval.validUntil)} ·{" "}

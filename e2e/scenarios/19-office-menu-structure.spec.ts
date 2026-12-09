@@ -16,13 +16,13 @@ async function tabLabels(page: Page, name: string): Promise<(string | null)[]> {
   return tabs.getByRole("link").evaluateAll((links) => links.map((link) => link.textContent));
 }
 
-test.describe("사무소 왼쪽 메뉴 7개 구조", () => {
-  test("대표는 메뉴 7개와 사무소 관리·데이터 관리 탭을 보고 기존 주소에서도 부모 메뉴가 선택된다", async ({
+test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
+  test("대표는 메뉴 8개와 사무소 관리·데이터 관리 탭을 보고 기존 주소에서도 부모 메뉴가 선택된다", async ({
     page,
   }) => {
     await useMockOfficeRole(page, "OWNER");
 
-    await test.step("왼쪽 메뉴는 일곱 개다", async () => {
+    await test.step("왼쪽 메뉴는 여덟 개다", async () => {
       await page.goto("/home");
       await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
       expect(await menuLabels(page)).toEqual([
@@ -33,6 +33,7 @@ test.describe("사무소 왼쪽 메뉴 7개 구조", () => {
         "계약 관리",
         "데이터 관리",
         "사무소 관리",
+        "사용법",
       ]);
     });
 
@@ -95,11 +96,16 @@ test.describe("사무소 왼쪽 메뉴 7개 구조", () => {
     });
   });
 
-  test("중개보조원은 메뉴 3개를 보고 사무소 관리에서 구성원 탭만 본다", async ({ page }) => {
+  test("중개보조원은 메뉴 4개를 보고 사무소 관리에서 구성원 탭만 본다", async ({ page }) => {
     await useMockOfficeRole(page, "DEPUTY");
     await page.goto("/home");
     await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
-    expect(await menuLabels(page)).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리"]);
+    expect(await menuLabels(page)).toEqual([
+      "홈 (오늘 할 일)",
+      "방문 조율",
+      "사무소 관리",
+      "사용법",
+    ]);
 
     await page.goto("/members");
     const tabs = page.getByRole("navigation", { name: "사무소 관리 탭" }).getByRole("link");

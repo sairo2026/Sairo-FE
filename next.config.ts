@@ -53,6 +53,7 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
+    if (IS_DEMO_MODE) return [];
     const api = { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` };
     // 모의 API 작업자 스크립트는 모의 빌드에서만 쓴다. 운영에서는 public 파일이 그대로 열리지 않게 먼저 존재하지 않는 경로로 돌린다.
     if (IS_API_MOCKING) return [api];

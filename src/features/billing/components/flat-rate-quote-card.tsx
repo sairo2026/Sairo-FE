@@ -35,6 +35,7 @@ export function quoteTermsPath(url: string): string | null {
 export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: string) => void }) {
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
+  const [requestedPlan, setRequestedPlan] = useState<FlatRateQuote["planCode"] | null>(null);
   const [agreed, setAgreed] = useState(false);
   const keys = useIdempotencyKeyHolder();
   const create = useMutation({
@@ -51,19 +52,40 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
   useEffect(() => {
     if (acceptedQuoteId) onAccepted?.(acceptedQuoteId);
   }, [acceptedQuoteId, onAccepted]);
-  if (!offer.isSuccess || !offer.data?.published) return null;
+  if (!offer.data?.published) return null;
 
   const busy = create.isPending || accept.isPending;
   const termsUrl = quote ? quoteTermsPath(quote.termsUrl) : null;
+  const currentPlan = offer.data.plans.find((plan) => plan.planCode === requestedPlan);
+  const quoteMismatch =
+    quote !== null &&
+    !quote.acceptedAt &&
+    (!currentPlan ||
+      quote.planCode !== requestedPlan ||
+      quote.priceRevision !== currentPlan.priceRevision ||
+      quote.memberLimit !== currentPlan.memberLimit ||
+      quote.displayedMonthlyAmountWon !== currentPlan.monthlyAmountWon ||
+      quote.totalAmountWon !== currentPlan.monthlyAmountWon ||
+      quote.vatAmountWon > quote.totalAmountWon ||
+      !quote.vatIncluded ||
+      !currentPlan.vatIncluded);
   const canAccept = Boolean(
-    offer.data.quoteAcceptanceEnabled && quote?.acceptanceEnabled && !quote.acceptedAt && termsUrl,
+    !quoteMismatch &&
+    offer.isSuccess &&
+    !offer.isFetching &&
+    offer.data.quoteAcceptanceEnabled &&
+    quote?.acceptanceEnabled &&
+    !quote.acceptedAt &&
+    termsUrl,
   );
-  const failure = create.error ?? accept.error;
+  const failure = create.error ?? accept.error ?? offer.error;
 
   function openQuote(planCode: FlatRateQuote["planCode"]) {
     setQuote(null);
+    setRequestedPlan(planCode);
     setAgreed(false);
     accept.reset();
+    void offer.refetch();
     create.mutate(planCode);
   }
 
@@ -92,7 +114,11 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
             {describeBillingError(failure, "견적을 처리하지 못했습니다.")}
           </FormAlert>
         ) : null}
-        {quote ? (
+        {quoteMismatch ? (
+          <FormAlert variant="notice">
+            견적의 요금제 또는 금액이 현재 요금표와 다릅니다. 잠시 뒤에 견적을 다시 받아 주세요.
+          </FormAlert>
+        ) : quote ? (
           <>
             <DetailList
               layout="stacked"

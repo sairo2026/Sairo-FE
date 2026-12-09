@@ -14,7 +14,8 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
-import { requestFirstPayment } from "../api/billing.api";
+import { listInvoices, requestFirstPayment } from "../api/billing.api";
+import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
   PROMOTION_PLAN_CODES,
@@ -39,6 +40,7 @@ import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/b
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
+  isPaymentResultUnknown,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -46,6 +48,7 @@ import {
 } from "../model/launch-paid-promotion-copy";
 import { describePaymentResult } from "../model/messages";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
+import { PurchasePolicyLinks } from "./purchase-policy-links";
 
 const VERIFYING_POLL_MS = 10_000;
 
@@ -214,7 +217,7 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
     },
     {
       label: "무료 기간 뒤 정상 요금",
-      value: `월 ${formatKrw(terms.monthlyAmountWon)} (부가세 ${formatKrw(terms.vatAmountWon)} 포함) 매월 자동결제`,
+      value: `월 ${formatKrw(terms.monthlyAmountWon)} (부가세 ${formatKrw(terms.vatAmountWon)} 포함)`,
     },
   ];
 }
@@ -402,7 +405,13 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
 }
 
 /** 계약한 결제 조건에 동의를 기록한다. 동의는 결제가 아니다. 재동의도 같은 요청을 쓴다. */
-function ConsentStep({ data, reconsent }: { data: LaunchPaidPromotion; reconsent: boolean }) {
+function ConsentStep({
+  data,
+  kind,
+}: {
+  data: LaunchPaidPromotion;
+  kind: "first-payment" | "renewal" | "reconsent";
+}) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
@@ -436,16 +445,23 @@ function ConsentStep({ data, reconsent }: { data: LaunchPaidPromotion; reconsent
   return (
     <div className="flex flex-col gap-4">
       <p className="text-caption text-ink-2">
-        {reconsent
-          ? "이전 결제 동의가 철회되어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
-          : "아래 결제 조건에 동의를 기록합니다. 동의만으로는 결제되지 않고, 다음 단계에서 첫 결제를 직접 승인해야 결제됩니다."}
+        {kind === "renewal"
+          ? "아래 결제일, 전환 전후 금액, 등록된 결제수단과 해지 조건을 확인해 주세요. 동의는 정상 요금 전환에 적용되며 이 화면에서 즉시 청구되지 않습니다."
+          : kind === "reconsent"
+            ? "이전 결제 동의가 철회되어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
+            : "아래 결제 조건에 동의를 기록합니다. 동의만으로는 결제되지 않고, 다음 단계에서 첫 결제를 직접 승인해야 결제됩니다."}
       </p>
       <Statement label="동의할 문구" text={terms.statement} />
+      {kind === "renewal" ? <PurchasePolicyLinks termsVersion={terms.termsVersion} /> : null}
       {consent.error ? (
         <FormAlert variant="notice">{promotionErrorCopy(consent.error, "consent")}</FormAlert>
       ) : null}
       <Checkbox
-        label="위 첫 결제 금액, 무료 기간 뒤 정상 요금 자동결제, 해지·환불 기준과 동의 문구를 확인했고 동의합니다."
+        label={
+          kind === "renewal"
+            ? "위 정상 요금 전환일, 전환 전후 금액, 결제수단과 해지·환불 기준을 확인했고 동의합니다."
+            : "위 결제 금액, 무료 기간과 이후 정상 요금, 해지·환불 기준과 동의 문구를 확인했고 동의합니다."
+        }
         markerSize="small"
         checked={agreed}
         onCheckedChange={setAgreed}
@@ -458,7 +474,7 @@ function ConsentStep({ data, reconsent }: { data: LaunchPaidPromotion; reconsent
           isLoading={consent.isPending}
           onClick={() => consent.mutate(consentBody(contract, terms))}
         >
-          결제 조건 동의 기록
+          {kind === "renewal" ? "정상 요금 전환 동의 기록" : "결제 조건 동의 기록"}
         </Button>
         {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
       </div>
@@ -476,19 +492,19 @@ function FirstPaymentStep({
 }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
-  const [open, setOpen] = useState(false);
+  const [payment, setPayment] = useState<FirstPaymentRequest | null>(null);
   const [notice, setNotice] = useState<string>();
   const sending = useRef(false);
   const pay = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: async (result: PaymentAttempt) => {
-      setOpen(false);
+      setPayment(null);
       await refresh();
       const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
       setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
     },
     onError: async () => {
-      setOpen(false);
+      setPayment(null);
       setNotice(undefined);
       await refresh();
     },
@@ -496,15 +512,41 @@ function FirstPaymentStep({
       sending.current = false;
     },
   });
+  const paymentUncertain = pay.isError && isPaymentResultUnknown(pay.error);
+  const check = useMutation({
+    mutationFn: () =>
+      Promise.all([
+        refresh(),
+        client.fetchQuery({
+          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+          queryFn: () => listInvoices({ page: 0, size: 25 }),
+          staleTime: 0,
+        }),
+      ]),
+  });
   const contract = data.contract;
   if (!contract) return null;
+  const priceRevision = contract.priceRevision;
+  const canReview = typeof priceRevision === "number" && contract.firstPaymentAmountWon > 0;
+  const paymentCurrent =
+    payment !== null &&
+    payment.contractId === contract.contractId &&
+    payment.expectedPriceRevision === priceRevision &&
+    payment.expectedAmountWon === contract.firstPaymentAmountWon;
   const card = subscription.paymentMethod
     ? cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)
     : null;
   const submit = () => {
-    if (sending.current) return;
+    if (
+      sending.current ||
+      !paymentCurrent ||
+      !payment ||
+      paymentUncertain ||
+      isPaymentInFlight(subscription)
+    )
+      return;
     sending.current = true;
-    pay.mutate();
+    pay.mutate(payment);
   };
   return (
     <div className="flex flex-col gap-4">
@@ -513,27 +555,59 @@ function FirstPaymentStep({
         <FormAlert variant="notice">{promotionErrorCopy(pay.error, "payment")}</FormAlert>
       ) : null}
       <p className="text-caption text-ink-2">
-        결제 조건 동의가 기록됐습니다. 아직 결제되지 않았습니다. 아래 버튼을 직접 눌러 승인해야 첫
-        결제가 진행되며, 결제가 승인되기 전에는 이용이 시작되지 않습니다.
+        결제 조건 동의가 기록됐습니다. 첫 결제가 승인되기 전에는 이용이 시작되지 않습니다.
       </p>
       <div className="flex flex-col items-start gap-2">
         <Button
           size="form"
-          disabled={pay.isPending}
+          disabled={
+            pay.isPending || paymentUncertain || !canReview || isPaymentInFlight(subscription)
+          }
           isLoading={pay.isPending}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (!canReview) return;
+            setPayment({
+              contractId: contract.contractId,
+              expectedPriceRevision: priceRevision,
+              expectedAmountWon: contract.firstPaymentAmountWon,
+            });
+          }}
         >
           첫 결제 {formatKrw(contract.firstPaymentAmountWon)} 결제하기
         </Button>
+        {paymentUncertain ? (
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={check.isPending}
+            onClick={() => check.mutate()}
+          >
+            결제 결과 다시 확인
+          </Button>
+        ) : null}
+        {paymentUncertain ? (
+          <Link
+            href="/billing/invoices"
+            className="text-caption font-semibold text-primary underline"
+          >
+            결제 내역 보기
+          </Link>
+        ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
+        {!canReview ? (
+          <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
+        ) : null}
       </div>
       <Modal
-        isOpen={open}
+        isOpen={paymentCurrent}
         title="첫 결제를 진행할까요?"
-        onClose={() => (pay.isPending ? undefined : setOpen(false))}
+        size="form"
+        compactTitleGap
+        compactFooter
+        onClose={() => (pay.isPending ? undefined : setPayment(null))}
         footer={
           <>
-            <Button variant="cancel" disabled={pay.isPending} onClick={() => setOpen(false)}>
+            <Button variant="cancel" disabled={pay.isPending} onClick={() => setPayment(null)}>
               취소
             </Button>
             <Button variant="submit" guardDoubleClick isLoading={pay.isPending} onClick={submit}>
@@ -543,17 +617,27 @@ function FirstPaymentStep({
         }
       >
         <div className="flex flex-col gap-2">
+          <p className="text-caption text-ink-2">
+            {contract.planName} · 전체 사용자 최대 {contract.memberLimit}명
+          </p>
           <p>
             {card ? `${card}로 ` : ""}
-            {formatKrw(contract.firstPaymentAmountWon)}(부가세 포함)을 지금 결제합니다.
+            {formatKrw(contract.firstPaymentAmountWon)}(부가세{" "}
+            {formatKrw(contract.firstPaymentVatAmountWon)} 포함)을 지금 결제합니다.
           </p>
           <p className="text-caption text-ink-2">
             {contract.freeMonths > 0
-              ? `결제가 승인되면 할인 결제 기간이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. `
-              : "결제가 승인되면 할인 결제 기간이 시작됩니다. "}
-            그 뒤에는 월 {formatKrw(contract.monthlyAmountWon)}(부가세 포함)이 매월 자동결제됩니다.
-            해지와 환불은 환불정책을 따릅니다.
+              ? `결제가 승인되면 할인 결제 1개월이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. 혜택 기간은 총 ${1 + contract.freeMonths}개월입니다. `
+              : "결제가 승인되면 할인 결제 1개월이 시작됩니다. "}
+            무료 기간 뒤 정상 요금은 월 {formatKrw(contract.monthlyAmountWon)}(부가세 포함)입니다.
+            정상 요금 자동결제 전 별도 전환 동의가 필요합니다.
           </p>
+          <p className="text-caption text-ink-2">
+            {data.schedule
+              ? `첫 정상 요금 결제 예정일은 ${promotionDate(data.schedule.normalBillingStartsAt)}입니다. 실제 승인 시각을 기준으로 확정됩니다.`
+              : "첫 정상 요금 결제일은 실제 승인 시각을 기준으로 확정됩니다."}
+          </p>
+          <PurchasePolicyLinks termsVersion={contract.termsVersion} />
         </div>
       </Modal>
     </div>
@@ -646,7 +730,9 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
       ? `첫 할인 결제가 완료됐습니다. 할인 결제 기간이 끝나면 ${contract.freeMonths}개월 무료 기간이 이어지고 이 기간에는 청구되지 않습니다.`
       : data.state === "FREE_PERIOD"
         ? "출시 프로모션 무료 기간입니다. 무료 기간에는 청구되지 않습니다."
-        : "출시 프로모션 기간이 끝나 정상 요금으로 매월 결제됩니다.";
+        : schedule?.renewalConsentRecorded === false
+          ? "출시 프로모션 무료 기간이 끝났습니다."
+          : "출시 프로모션 기간이 끝나 정상 요금으로 매월 결제됩니다.";
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body text-ink">{lead}</p>
@@ -685,6 +771,57 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
   );
 }
 
+function RenewalConsentNotice({
+  data,
+  schedule,
+}: {
+  data: LaunchPaidPromotion;
+  schedule: PromotionSchedule;
+}) {
+  if (
+    !schedule.confirmed ||
+    !schedule.renewalConsentOpensAt ||
+    !schedule.renewalConsentExpiresAt ||
+    typeof schedule.renewalConsentRecorded !== "boolean"
+  ) {
+    return null;
+  }
+  if (schedule.renewalConsentRecorded) {
+    return (
+      <p role="status" className="text-caption text-ink-2">
+        정상 요금 전환 동의가 기록되었습니다.
+      </p>
+    );
+  }
+  if (data.state === "NORMAL_BILLING") {
+    return (
+      <FormNotice>
+        정상 요금 전환 동의가 기한 내에 기록되지 않았습니다. 예정된 자동결제는 진행되지 않습니다.
+      </FormNotice>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <FormNotice>
+        정상 요금 자동결제를 시작하려면 {formatSeoulDateTime(schedule.renewalConsentOpensAt)}부터{" "}
+        {formatSeoulDateTime(schedule.renewalConsentExpiresAt)} 전까지 전환 동의를 기록해 주세요.
+        동의가 없으면 예정된 자동결제는 진행되지 않습니다.
+      </FormNotice>
+      {data.reconsentRequired ? (
+        data.cardReady ? (
+          <ConsentStep key={data.consent?.statementHash} data={data} kind="renewal" />
+        ) : (
+          <div>
+            <SecondaryLink href="/billing/card" size="sm">
+              결제 카드 등록
+            </SecondaryLink>
+          </div>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 출시 유료 프로모션(첫 결제 할인 뒤 무료 개월). 대표만 읽을 수 있고, 서버가 기능을 열지 않았으면 아무것도 보이지 않는다.
  * 신청 확정과 결제 조건 동의는 결제가 아니며, 첫 결제는 대표가 이 카드의 결제 버튼을 직접 눌러야 시작된다.
@@ -694,9 +831,14 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
   if (!data) return null;
-  const { state, contract } = data;
+  const { state, contract, schedule } = data;
   const withdrawn = Boolean(contract?.withdrawnAt);
-  const badgeLabel = withdrawn ? "신청 철회" : STATE_LABEL[state];
+  const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
+  const badgeLabel = withdrawn
+    ? "신청 철회"
+    : state === "NORMAL_BILLING" && renewalPending
+      ? "정상 요금 전환 동의 미완료"
+      : STATE_LABEL[state];
   const canWithdraw =
     contract !== null &&
     contract !== undefined &&
@@ -706,6 +848,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       state === "READY_FOR_FIRST_PAYMENT");
   const reconsent =
     data.reconsentRequired &&
+    !renewalPending &&
     (state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING");
 
   return (
@@ -758,7 +901,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             </div>
           </div>
         ) : null}
-        {state === "READY_FOR_CONSENT" ? <ConsentStep data={data} reconsent={false} /> : null}
+        {state === "READY_FOR_CONSENT" ? (
+          <ConsentStep key={data.consent?.statementHash} data={data} kind="first-payment" />
+        ) : null}
         {state === "READY_FOR_FIRST_PAYMENT" ? (
           <FirstPaymentStep data={data} subscription={subscription} />
         ) : null}
@@ -776,7 +921,10 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} />
         ) : null}
-        {reconsent ? <ConsentStep data={data} reconsent /> : null}
+        {schedule ? <RenewalConsentNotice data={data} schedule={schedule} /> : null}
+        {reconsent ? (
+          <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
+        ) : null}
         {data.schedule && PRE_PAYMENT_STATES.includes(state) && contract ? (
           <ScheduleView schedule={data.schedule} monthly={contract.monthlyAmountWon} />
         ) : null}

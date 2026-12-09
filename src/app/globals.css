@@ -101,22 +101,34 @@
 
 /* 글자 규격: 크기 / 줄 높이. inline이 아니어야 업무 화면이 아래 변수를 덮어쓸 수 있다. */
 @theme {
-  --text-display: 40px;
-  --text-display--line-height: 52px;
-  --text-h1: 28px;
-  --text-h1--line-height: 36px;
-  --text-h2: 24px;
-  --text-h2--line-height: 36px;
-  --text-h3: 20px;
-  --text-h3--line-height: 28px;
-  --text-h4: 20px;
-  --text-h4--line-height: 28px;
-  --text-body: 16px;
-  --text-body--line-height: 24px;
-  --text-caption: 14px;
-  --text-caption--line-height: 20px;
+  --text-display: 2.5rem;
+  --text-display--line-height: 3.25rem;
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 2.25rem;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 2.25rem;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.75rem;
+  --text-h4: 1.25rem;
+  --text-h4--line-height: 1.75rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-caption: 0.875rem;
+  --text-caption--line-height: 1.25rem;
 }
 
+/*
+ * 글자 크기 설정(설정 > 글자 크기). 글자 규격이 rem이라 루트 글자 크기를 키우면 글자와 rem 기반 여백·높이가 함께 커진다.
+ * 기본(보통)은 속성이 없는 16px이며, px로 고정한 일부 요소(예: 220px 메뉴 열, 58px 입력 높이)는 커지지 않는다.
+ * 미디어 쿼리의 기준 폭은 브라우저 기본 글자 크기로 계산되므로 이 설정으로 화면 분기점이 움직이지 않는다.
+ */
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
+html[data-text-size="xlarge"] {
+  font-size: 125%;
+}
 body {
   background: var(--background);
   color: var(--foreground);

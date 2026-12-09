@@ -5,7 +5,13 @@ import type { ReactNode } from "react";
 import { hasAnyRole } from "./roles";
 import type { OpsRole } from "./roles";
 
-export type OpsSession = { operatorId: number; name: string; roles: OpsRole[] };
+export type OpsSession = {
+  operatorId: number;
+  name: string;
+  roles: OpsRole[];
+  /** 서버가 신뢰 기기 기능을 켰는지. 없거나 false이면 관련 화면과 요청을 모두 만들지 않는다. */
+  trustedDeviceEnabled?: boolean;
+};
 
 const OpsSessionContext = createContext<OpsSession | null>(null);
 

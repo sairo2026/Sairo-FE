@@ -211,11 +211,14 @@ export function AssistantNoticePanel({
   role,
   isReadOnly,
   isOpen: controlledOpen,
+  panelId,
 }: {
   item: Item;
   role: OfficeRole;
   isReadOnly: boolean;
   isOpen?: boolean;
+  /** 부모의 펼침 버튼이 aria-controls로 가리키는 이 패널의 id. */
+  panelId?: string;
 }) {
   const [ownOpen, setIsOpen] = useState(false);
   const isControlled = controlledOpen !== undefined;
@@ -225,7 +228,7 @@ export function AssistantNoticePanel({
   const notices = useAssistantNotices(item.itemId, isOpen);
   const canConfirm = role === "OWNER" || role === "AGENT";
   return (
-    <div className={isControlled && !isOpen ? "hidden" : "flex flex-col gap-2"}>
+    <div id={panelId} className={isControlled && !isOpen ? "hidden" : "flex flex-col gap-2"}>
       {isControlled ? null : (
         <div>
           <Button size="sm" variant="ghost" onClick={() => setIsOpen((current) => !current)}>

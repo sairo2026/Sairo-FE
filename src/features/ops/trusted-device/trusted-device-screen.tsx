@@ -17,14 +17,15 @@ import { describeOpsError } from "../model/ops-errors";
 import { useOpsSession } from "../model/ops-session";
 import {
   TRUSTED_DEVICE_LABEL_MAX,
+  TRUSTED_DEVICE_POLICY,
   clearTrustedDeviceHint,
+  trustedDeviceDurationCopy,
   useTrustedDeviceActions,
   useTrustedDevices,
 } from "./trusted-device-api";
 import type { TrustedDevice } from "./trusted-device-api";
 
-const ENROLL_ERROR_COPY =
-  "신뢰 기기를 등록하지 못했습니다. 이미 이 기기가 등록되어 있거나 등록 가능한 기기 10대를 모두 사용 중일 수 있습니다.";
+const ENROLL_ERROR_COPY = `신뢰 기기를 등록하지 못했습니다. 이미 이 기기가 등록되어 있거나 등록 가능한 기기 ${TRUSTED_DEVICE_POLICY.maxDevices}대를 모두 사용 중일 수 있습니다.`;
 
 type Pending = { kind: "one"; device: TrustedDevice } | { kind: "all" } | null;
 
@@ -35,7 +36,9 @@ export function TrustedDeviceScreen() {
   const queryClient = useQueryClient();
   // 서버가 세션을 끝낸 뒤에는 목록을 다시 읽지 않는다. 비운 조회가 다시 요청되면 만료로 보여 로그인 화면이 가려진다.
   const [isEnding, setIsEnding] = useState(false);
-  const query = useTrustedDevices(session.operatorId, !isEnding);
+  // 서버가 기능을 켜지 않았으면(me의 trustedDeviceEnabled가 없거나 false) 어떤 요청도 보내지 않는다.
+  const isFeatureOn = session.trustedDeviceEnabled === true;
+  const query = useTrustedDevices(session.operatorId, isFeatureOn && !isEnding);
   const actions = useTrustedDeviceActions(session.operatorId);
   const [label, setLabel] = useState("");
   const [fieldError, setFieldError] = useState<string>();
@@ -106,7 +109,7 @@ export function TrustedDeviceScreen() {
   return (
     <OpsScreen
       title="내 보안"
-      description="신뢰 기기로 등록한 브라우저는 30일 동안 사용하지 않거나 등록 후 90일이 지나면 다시 로그인해야 합니다."
+      description={`신뢰 기기로 등록한 브라우저는 ${trustedDeviceDurationCopy()}`}
       roles={[]}
     >
       {notice ? (
@@ -120,7 +123,7 @@ export function TrustedDeviceScreen() {
         </p>
       ) : null}
 
-      {state && !state.available ? (
+      {!isFeatureOn || (state && !state.available) ? (
         <p role="status" className="text-caption text-ink-2">
           신뢰 기기 기능은 아직 열려 있지 않습니다. 열리면 이 화면에서 등록할 수 있습니다.
         </p>

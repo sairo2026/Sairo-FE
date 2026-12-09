@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "./button";
 import { DateTimeField } from "./date-time-field";
 import { Chip, TimeSlotChip } from "./chip";
+import { OfficeFieldScope } from "./field-label";
 import { Checkbox, RadioGroup, SelectField, TermsItem, Toggle } from "./select-field";
 import { SearchField } from "./search-field";
 import { TextField } from "./text-field";
@@ -137,6 +138,18 @@ describe("TextField", () => {
     expect(compact.className).toContain("border-control");
     expect(select.className).toContain("h-[42px]");
     expect(screen.getByLabelText("기본").parentElement?.className).toContain("h-[58px]");
+  });
+
+  it("업무 양식 안에서도 compact 선택 상자는 48px로 커지지 않고 기본은 48px을 유지한다", () => {
+    render(
+      <OfficeFieldScope>
+        <SelectField label="기본" value="" options={[]} onValueChange={() => {}} />
+        <SelectField label="작게" size="compact" value="" options={[]} onValueChange={() => {}} />
+      </OfficeFieldScope>,
+    );
+    expect(screen.getByLabelText("기본").className).toContain("lg:h-12");
+    expect(screen.getByLabelText("작게").className).toContain("h-[42px]");
+    expect(screen.getByLabelText("작게").className).not.toContain("lg:h-12");
   });
 
   it("labelSize caption은 라벨을 14/20으로 낮추고 기본 라벨은 16을 유지한다", () => {

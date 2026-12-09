@@ -87,6 +87,7 @@ export function describePaymentResult(
 }
 
 export const ERROR_BY_CODE: Record<string, string> = {
+  CARD_ISSUER_NOT_SUPPORTED: "이 카드사는 아직 사용할 수 없습니다. 다른 카드를 등록해 주세요.",
   BILLING_KEY_ISSUE_FAILED:
     "카드사에서 결제수단 등록을 승인하지 않았습니다. 결제된 금액은 없습니다. 다른 카드로 다시 시도하거나 카드사에 문의해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:
@@ -99,6 +100,8 @@ export const ERROR_BY_CODE: Record<string, string> = {
     "현재 구독 상태에서는 이 작업을 진행할 수 없습니다. 구독 현황을 확인해 주세요.",
   PAYMENT_VERIFYING:
     "직전 결제 결과를 확인하고 있습니다. 중복 결제를 막기 위해 지금은 다시 결제할 수 없습니다. 확인이 끝나면 알려드립니다.",
+  QUOTE_SUPERSEDED:
+    "결제 조건이 바뀌어 결제가 진행되지 않았습니다. 최신 금액과 조건을 확인해 주세요.",
   CANCELLATION_ALREADY_EFFECTIVE:
     "구독이 이미 종료돼 해지 예약을 취소할 수 없습니다. 다시 이용하시려면 새로 구독해 주세요.",
   CONSENT_TERMS_MISMATCH:

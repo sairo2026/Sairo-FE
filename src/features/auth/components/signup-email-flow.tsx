@@ -327,6 +327,12 @@ export function SignupEmailFlow({
       <AuthFrame
         variant="form"
         title={step === "info" ? "기본 가입 정보 입력" : "비밀번호 설정"}
+        description={
+          step === "info"
+            ? "계정을 만들고 부동산 업무 관리를 시작하세요. 먼저 가입 정보를 입력해 주세요."
+            : "로그인할 비밀번호를 설정하면 가입이 완료됩니다."
+        }
+        descriptionSize="caption"
         contentGap={tokenState === "failed" ? "compact" : undefined}
       >
         {tokenState === "failed" ? (
