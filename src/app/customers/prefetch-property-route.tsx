@@ -12,7 +12,9 @@ export function PrefetchPropertyRoute() {
 
   useEffect(() => {
     if (decideAccess(context, "/properties").kind !== "allow") return;
-    router.prefetch("/properties");
+    router.prefetch("/properties", {
+      kind: "full" as NonNullable<Parameters<typeof router.prefetch>[1]>["kind"],
+    });
   }, [context, router]);
 
   return null;
