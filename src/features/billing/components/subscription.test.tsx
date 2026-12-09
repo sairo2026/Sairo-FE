@@ -7,6 +7,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { subscriptionRefetchInterval } from "../hooks/billing-queries";
 import { SubscriptionScreen, trialReminder } from "./subscription-screen";
 
@@ -313,13 +314,17 @@ describe("구독 현황", () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
       prePaymentSince: "2027-01-09T00:00:00+09:00",
+      currentPeriodEnd: null,
       readiness: { hasBillingKey: true, hasValidConsent: true },
     });
     const user = userEvent.setup();
     show();
     expect(await screen.findByText(/실제 청구가 시작된 것이 아닙니다/)).not.toBeNull();
     expect(screen.getByText(/결제 전 상태 시작 2027-01-09 00:00/)).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: "지금 결제" }));
+    expect(screen.queryByText("결제 기한")).toBeNull();
+    const pay = screen.getByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+    await user.click(pay);
     expect(billingState.subscription.status).toBe("PRE_PAYMENT");
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
@@ -773,6 +778,132 @@ describe("유료 이어가기와 구독 화면", () => {
     firstPaymentAvailable: false,
     firstPaymentRequiresExplicitAction: true,
   };
+
+  it.each([null, undefined])(
+    "정액 계약이 없고 예정 청구액이 %s이면 0원 또는 과거 요금을 표시하지 않고 결제를 막는다",
+    async (nextChargeAmount) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        nextChargeAmount,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          legacyPurchaseConsentAvailable: false,
+        },
+      });
+      const { queryClient } = show();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.getByText("요금제와 결제 조건을 확인하면 금액이 표시됩니다.")).not.toBeNull();
+      expect(screen.getByText("결제 예정 금액").nextElementSibling?.textContent).toBe(
+        "요금제와 결제 조건을 확인하면 금액이 표시됩니다.",
+      );
+      expect(screen.queryByText(/39,900원/)).toBeNull();
+      expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+      expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    },
+  );
+
+  it("정액 계약 조회가 실패하면 본문 없는 결제를 막고 조회 성공 후 기존 계약 경로를 복구한다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: 59000,
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    let allowRead = false;
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        allowRead ? undefined : errorResponse(503, "SERVICE_UNAVAILABLE", "응답 실패"),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    const button = await screen.findByRole("button", { name: "지금 결제" });
+    expect(button).toHaveProperty("disabled", true);
+    await waitFor(() =>
+      expect(queryClient.getQueryState(flatRatePaidConversionKey)?.status).toBe("error"),
+    );
+    allowRead = true;
+    await user.click(screen.getByRole("button", { name: "결제 조건 다시 확인" }));
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  });
+
+  it("일반 정액 첫 결제에 동의한 계약 번호와 가격 리비전, 화면의 금액을 보낸다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: 59000,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    const posted = vi.fn();
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          ...conversion,
+          state: "CONSENTED",
+          priceRevision: 7,
+          termsVersion: "1.1",
+          firstPaymentAvailable: true,
+        }),
+      ),
+      http.post("/api/subscriptions/first-payment", async ({ request }) => {
+        posted(await request.json());
+        return errorResponse(409, "QUOTE_SUPERSEDED", "견적 변경");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const pay = await screen.findByRole("button", { name: "지금 결제" });
+    await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+    await user.click(pay);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("59,000원");
+    expect(dialog.textContent).toContain("5,364원");
+    expect(dialog.textContent).toContain("사용자 최대 3명");
+    expect(dialog.textContent).toContain("자동결제");
+    expect(
+      within(dialog).getByRole("link", { name: "구독·결제 약관 1.1" }).getAttribute("href"),
+    ).toBe("/legal/subscription-terms?version=1.1");
+    await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+    await waitFor(() =>
+      expect(posted).toHaveBeenCalledExactlyOnceWith({
+        contractId: conversion.contractId,
+        expectedPriceRevision: 7,
+        expectedAmountWon: 59000,
+      }),
+    );
+  });
+
+  it.each([
+    { nextChargeAmount: 39900, priceRevision: 1 },
+    { nextChargeAmount: 59000, priceRevision: null },
+  ])("금액 또는 리비전을 확인하지 못한 정액 계약의 결제를 막는다 (%j)", async (value) => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      nextChargeAmount: value.nextChargeAmount,
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        legacyPurchaseConsentAvailable: false,
+      },
+    });
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          ...conversion,
+          state: "CONSENTED",
+          priceRevision: value.priceRevision,
+          firstPaymentAvailable: true,
+        }),
+      ),
+    );
+    show();
+    await screen.findByText(/정액제 계약과 결제 금액을 확인할 수 없어/);
+    expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText(/39,900원/)).toBeNull();
+  });
 
   it("이어가기 계약이 있으면 서버가 막는 이전 구매 동의 링크를 숨기고 동의를 이어가기 카드로 모은다", async () => {
     billingState.subscription = buildSubscription({

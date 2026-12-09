@@ -1,5 +1,7 @@
 "use client";
 
+import { PurchasePolicyLinks } from "./purchase-policy-links";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -14,7 +16,8 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
-import { requestFirstPayment } from "../api/billing.api";
+import { listInvoices, requestFirstPayment } from "../api/billing.api";
+import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
   PROMOTION_PLAN_CODES,
@@ -39,6 +42,7 @@ import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/b
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
+  isPaymentResultUnknown,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
@@ -476,19 +480,19 @@ function FirstPaymentStep({
 }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
-  const [open, setOpen] = useState(false);
+  const [payment, setPayment] = useState<FirstPaymentRequest | null>(null);
   const [notice, setNotice] = useState<string>();
   const sending = useRef(false);
   const pay = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: async (result: PaymentAttempt) => {
-      setOpen(false);
+      setPayment(null);
       await refresh();
       const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
       setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
     },
     onError: async () => {
-      setOpen(false);
+      setPayment(null);
       setNotice(undefined);
       await refresh();
     },
@@ -496,15 +500,41 @@ function FirstPaymentStep({
       sending.current = false;
     },
   });
+  const paymentUncertain = pay.isError && isPaymentResultUnknown(pay.error);
+  const check = useMutation({
+    mutationFn: () =>
+      Promise.all([
+        refresh(),
+        client.fetchQuery({
+          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+          queryFn: () => listInvoices({ page: 0, size: 25 }),
+          staleTime: 0,
+        }),
+      ]),
+  });
   const contract = data.contract;
   if (!contract) return null;
+  const priceRevision = contract.priceRevision;
+  const canReview = typeof priceRevision === "number" && contract.firstPaymentAmountWon > 0;
+  const paymentCurrent =
+    payment !== null &&
+    payment.contractId === contract.contractId &&
+    payment.expectedPriceRevision === priceRevision &&
+    payment.expectedAmountWon === contract.firstPaymentAmountWon;
   const card = subscription.paymentMethod
     ? cardLabel(subscription.paymentMethod.cardIssuer, subscription.paymentMethod.cardLast4)
     : null;
   const submit = () => {
-    if (sending.current) return;
+    if (
+      sending.current ||
+      !paymentCurrent ||
+      !payment ||
+      paymentUncertain ||
+      isPaymentInFlight(subscription)
+    )
+      return;
     sending.current = true;
-    pay.mutate();
+    pay.mutate(payment);
   };
   return (
     <div className="flex flex-col gap-4">
@@ -513,27 +543,59 @@ function FirstPaymentStep({
         <FormAlert variant="notice">{promotionErrorCopy(pay.error, "payment")}</FormAlert>
       ) : null}
       <p className="text-caption text-ink-2">
-        결제 조건 동의가 기록됐습니다. 아직 결제되지 않았습니다. 아래 버튼을 직접 눌러 승인해야 첫
-        결제가 진행되며, 결제가 승인되기 전에는 이용이 시작되지 않습니다.
+        결제 조건 동의가 기록됐습니다. 첫 결제가 승인되기 전에는 이용이 시작되지 않습니다.
       </p>
       <div className="flex flex-col items-start gap-2">
         <Button
           size="form"
-          disabled={pay.isPending}
+          disabled={
+            pay.isPending || paymentUncertain || !canReview || isPaymentInFlight(subscription)
+          }
           isLoading={pay.isPending}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (!canReview) return;
+            setPayment({
+              contractId: contract.contractId,
+              expectedPriceRevision: priceRevision,
+              expectedAmountWon: contract.firstPaymentAmountWon,
+            });
+          }}
         >
           첫 결제 {formatKrw(contract.firstPaymentAmountWon)} 결제하기
         </Button>
+        {paymentUncertain ? (
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={check.isPending}
+            onClick={() => check.mutate()}
+          >
+            결제 결과 다시 확인
+          </Button>
+        ) : null}
+        {paymentUncertain ? (
+          <Link
+            href="/billing/invoices"
+            className="text-caption font-semibold text-primary underline"
+          >
+            결제 내역 보기
+          </Link>
+        ) : null}
         {card ? <MutedNote>결제 카드 {card}</MutedNote> : null}
+        {!canReview ? (
+          <MutedNote>결제 조건을 확인할 수 없어 첫 결제를 진행할 수 없습니다.</MutedNote>
+        ) : null}
       </div>
       <Modal
-        isOpen={open}
+        isOpen={paymentCurrent}
         title="첫 결제를 진행할까요?"
-        onClose={() => (pay.isPending ? undefined : setOpen(false))}
+        size="form"
+        compactTitleGap
+        compactFooter
+        onClose={() => (pay.isPending ? undefined : setPayment(null))}
         footer={
           <>
-            <Button variant="cancel" disabled={pay.isPending} onClick={() => setOpen(false)}>
+            <Button variant="cancel" disabled={pay.isPending} onClick={() => setPayment(null)}>
               취소
             </Button>
             <Button variant="submit" guardDoubleClick isLoading={pay.isPending} onClick={submit}>
@@ -543,17 +605,26 @@ function FirstPaymentStep({
         }
       >
         <div className="flex flex-col gap-2">
+          <p className="text-caption text-ink-2">
+            {contract.planName} · 전체 사용자 최대 {contract.memberLimit}명
+          </p>
           <p>
             {card ? `${card}로 ` : ""}
-            {formatKrw(contract.firstPaymentAmountWon)}(부가세 포함)을 지금 결제합니다.
+            {formatKrw(contract.firstPaymentAmountWon)}(부가세{" "}
+            {formatKrw(contract.firstPaymentVatAmountWon)} 포함)을 지금 결제합니다.
           </p>
           <p className="text-caption text-ink-2">
             {contract.freeMonths > 0
-              ? `결제가 승인되면 할인 결제 기간이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. `
-              : "결제가 승인되면 할인 결제 기간이 시작됩니다. "}
+              ? `결제가 승인되면 할인 결제 1개월이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. 혜택 기간은 총 ${1 + contract.freeMonths}개월입니다. `
+              : "결제가 승인되면 할인 결제 1개월이 시작됩니다. "}
             그 뒤에는 월 {formatKrw(contract.monthlyAmountWon)}(부가세 포함)이 매월 자동결제됩니다.
-            해지와 환불은 환불정책을 따릅니다.
           </p>
+          <p className="text-caption text-ink-2">
+            {data.schedule
+              ? `첫 정상 요금 결제 예정일은 ${promotionDate(data.schedule.normalBillingStartsAt)}입니다. 실제 승인 시각을 기준으로 확정됩니다.`
+              : "첫 정상 요금 결제일은 실제 승인 시각을 기준으로 확정됩니다."}
+          </p>
+          <PurchasePolicyLinks termsVersion={contract.termsVersion} />
         </div>
       </Modal>
     </div>

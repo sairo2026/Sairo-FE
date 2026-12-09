@@ -56,7 +56,7 @@ function prePayment(card: boolean) {
     plan: "PRO",
     memberCount: 3,
     trialEndsAt: null,
-    currentPeriodEnd: new Date(Date.now() + 30 * DAY_MS).toISOString(),
+    currentPeriodEnd: null,
     firstBillingScheduledAt: null,
     nextChargeAmount: null,
     paymentMethod: card
@@ -128,6 +128,17 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(pay);
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     expect(dialog.textContent).toContain("이어서 3개월은 청구되지 않습니다");
+    expect(dialog.textContent).toContain("총 4개월");
+    expect(dialog.textContent).toContain("전체 사용자 최대 3명");
+    expect(dialog.textContent).toContain("첫 정상 요금 결제 예정일");
+    expect(
+      within(dialog)
+        .getByRole("link", { name: /구독·결제 약관/ })
+        .getAttribute("href"),
+    ).toBe("/legal/subscription-terms?version=1.1");
+    expect(
+      within(dialog).getByRole("link", { name: "청약철회·해지·환불 기준" }).getAttribute("href"),
+    ).toBe("/legal/refund-policy");
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
 
     expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();
@@ -212,9 +223,14 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
     await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
     server.use(
-      http.post("/api/subscriptions/first-payment", () =>
-        errorResponse(402, "PAYMENT_FAILED", "승인 거절"),
-      ),
+      http.post("/api/subscriptions/first-payment", async ({ request }) => {
+        expect(await request.json()).toEqual({
+          contractId: must(billingState.paidPromotion.contract).contractId,
+          expectedPriceRevision: 1,
+          expectedAmountWon: 29500,
+        });
+        return errorResponse(402, "PAYMENT_FAILED", "승인 거절");
+      }),
     );
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
@@ -358,13 +374,15 @@ describe("결제 전 일반 결제와 프로모션 조회", () => {
     },
   );
 
-  it("신청 가능 단계에서는 일반 결제를 그대로 두고 정상 요금 결제 시 신청할 수 없다고 먼저 알린다", async () => {
+  it("프로모션 신청이 가능하면 현재 정액 계약 없이 종전 금액으로 결제할 수 없다", async () => {
     readyPrePayment();
+    billingState.subscription.nextChargeAmount = 39900;
     openMockPaidPromotion();
     show();
     await promotionCard();
-    await waitFor(() => expect(payButton().disabled).toBe(false));
-    expect(screen.getByText(/정상 요금으로 먼저 결제하면 결제 전 단계가 끝나/)).not.toBeNull();
+    expect(payButton().disabled).toBe(true);
+    expect(screen.queryByText(/39,900원/)).toBeNull();
+    expect(screen.getByText(/현재 요금제와 계약을 먼저 확인/)).not.toBeNull();
   });
 });
 
@@ -388,9 +406,29 @@ describe("첫 결제 실패 안내", () => {
   }
 
   it("연결이 끊기면 결제 여부를 단정하지 않고 상태를 다시 확인하라고 안내한다", async () => {
-    const card = await failFirstPayment(() => HttpResponse.error());
+    const posted = vi.fn();
+    const card = await failFirstPayment(() => {
+      posted();
+      return HttpResponse.error();
+    });
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
     expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+    expect(within(card).queryByText(/아직 결제되지 않았습니다/)).toBeNull();
+    const invoices = vi.fn();
+    server.use(
+      http.get("/api/billing/invoices", () => {
+        invoices();
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    expect(within(card).getByRole("button", { name: /첫 결제.*결제하기/ })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 결과 다시 확인" }));
+    await waitFor(() => expect(invoices).toHaveBeenCalledOnce());
+    expect(posted).toHaveBeenCalledOnce();
   });
 
   it("서버 오류(500)도 결제 여부를 단정하지 않는다", async () => {

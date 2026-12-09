@@ -200,7 +200,7 @@ function offerFor(mock: PaidPromotionMock, plan: Plan, occupiedSeats: number): P
     discountAmountWon: plan.monthlyAmountWon - first,
     freeMonths: mock.freeMonths,
     freeBenefitAmountWon: plan.monthlyAmountWon * mock.freeMonths,
-    termsVersion: "subscription-terms-mock-1",
+    termsVersion: "1.1",
     termsContentHash: hashOf("terms"),
     termsUrl: "/legal/subscription-terms",
     statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V1",
@@ -405,6 +405,7 @@ export function createPaidPromotionHandlers(store: PaidPromotionStore) {
       const contract: PromotionContract = {
         contractId: crypto.randomUUID(),
         policyRevisionId: offer.policyRevisionId,
+        priceRevision: offer.priceRevision,
         planCode: offer.planCode,
         planName: offer.planName,
         memberLimit: offer.memberLimit,
