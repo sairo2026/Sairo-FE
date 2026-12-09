@@ -220,6 +220,7 @@ export function PropertyListScreen() {
       render: (row: Row) => (
         <Link
           href={`/properties/${row.propertyId}`}
+          prefetch={false}
           title={row.name}
           className="block max-w-[16rem] truncate font-bold text-ink hover:text-primary hover:underline"
         >
@@ -256,19 +257,16 @@ export function PropertyListScreen() {
         if (offers.length === 0) return <span className="text-muted">제안 없음</span>;
         return (
           <ul className="flex flex-col gap-1">
-            {offers.map((offer) => (
-              <li
-                key={`${offer.dealType}-${formatOfferPrice(offer)}`}
-                className="flex items-center gap-2"
-              >
-                {TRADE_TYPE_BY_DEAL[offer.dealType] ? (
-                  <TradeTypeTag type={TRADE_TYPE_BY_DEAL[offer.dealType] as TradeType} />
-                ) : (
-                  <span>{offer.dealType}</span>
-                )}
-                <span className="whitespace-nowrap">{formatOfferPrice(offer)}</span>
-              </li>
-            ))}
+            {offers.map((offer) => {
+              const price = formatOfferPrice(offer);
+              const tradeType = TRADE_TYPE_BY_DEAL[offer.dealType];
+              return (
+                <li key={`${offer.dealType}-${price}`} className="flex items-center gap-2">
+                  {tradeType ? <TradeTypeTag type={tradeType} /> : <span>{offer.dealType}</span>}
+                  <span className="whitespace-nowrap">{price}</span>
+                </li>
+              );
+            })}
           </ul>
         );
       },
@@ -497,6 +495,7 @@ export function PropertyListScreen() {
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
+        rowPrefetch={false}
         totalCount={query.data?.totalElements ?? 0}
         page={page}
         pageSize={size}
