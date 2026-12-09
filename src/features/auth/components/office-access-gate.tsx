@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -18,14 +18,36 @@ import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
 
 /** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
-export function OfficeAccessGate({ children }: { children: ReactNode }) {
+export function OfficeAccessGate({
+  children,
+  revalidateOnNavigate = false,
+}: {
+  children: ReactNode;
+  revalidateOnNavigate?: boolean;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const query = useAuthContext();
+  const { refetch } = query;
+  const [routeAccess, setRouteAccess] = useState({ pathname, staleDataUpdatedAt: 0 });
+
+  // 공유 셸에서는 이동해도 권한 쿼리가 다시 마운트되지 않는다.
+  if (revalidateOnNavigate && pathname !== routeAccess.pathname) {
+    setRouteAccess({ pathname, staleDataUpdatedAt: query.isStale ? query.dataUpdatedAt : 0 });
+  }
+  const checkingRouteAccess =
+    revalidateOnNavigate &&
+    routeAccess.staleDataUpdatedAt > 0 &&
+    query.dataUpdatedAt <= routeAccess.staleDataUpdatedAt &&
+    !query.isError;
+
+  useEffect(() => {
+    if (checkingRouteAccess) void refetch({ cancelRefetch: false });
+  }, [checkingRouteAccess, pathname, refetch]);
 
   const isUnauthenticated = query.error instanceof ApiError && query.error.status === 401;
   const decision =
-    query.isPending || (query.isError && !isUnauthenticated)
+    checkingRouteAccess || query.isPending || (query.isError && !isUnauthenticated)
       ? null
       : decideAccess(isUnauthenticated ? null : (query.data ?? null), pathname);
   const redirectTarget = decision?.kind === "redirect" ? decision.to : null;
@@ -35,7 +57,9 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   }, [redirectTarget, router]);
 
   if (isReconnecting(query)) return <ReconnectingScreen onRetry={() => void query.refetch()} />;
-  if (query.isPending) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
+  if (checkingRouteAccess || query.isPending) {
+    return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
+  }
   if (query.isError && !isUnauthenticated) {
     return (
       <ErrorScreen
@@ -66,12 +90,14 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
 export function OfficeAccessShell({
   children,
   activeKey,
+  revalidateOnNavigate,
 }: {
   children: ReactNode;
   activeKey?: string;
+  revalidateOnNavigate?: boolean;
 }) {
   return (
-    <OfficeAccessGate>
+    <OfficeAccessGate revalidateOnNavigate={revalidateOnNavigate}>
       <OfficeShellFrame activeKey={activeKey}>{children}</OfficeShellFrame>
     </OfficeAccessGate>
   );
