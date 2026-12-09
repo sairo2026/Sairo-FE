@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const ids = "363,364,365,366,367,368,381,385,386,387,388,389,390,391,392,494,496,510,511,512,539,589,590,591,592,593,598,847,957,958";
+const replayIds = process.env.REPLAY_IDS ?? ids;
 const dataPath = ".replay-harness/screens.json";
 const data = JSON.parse(readFileSync(dataPath, "utf8"));
 const selected = new Set(ids.split(","));
@@ -29,6 +30,15 @@ for (const state of data.screens) {
     const insertAt = state.steps.findIndex((step) => step.select);
     steps = state.steps.toSpliced(insertAt, 0, { click: "담당자 변경", exact: true });
     reason = "담당자 입력 필드를 사용하기 전에 접힌 패널을 펼친다.";
+  } else if (["494", "512"].includes(state.id)) {
+    const insertAt = state.steps.findIndex((step) => step.click === "후보 추가");
+    steps = state.steps.toSpliced(insertAt, 0, { expandStage: "stage-candidates" });
+    steps.push({ expectText: "후보 매물 추가" });
+    reason = "현재 조율 단계에 따라 접힌 후보 매물 영역을 펼친 다음 추가 창을 확인한다.";
+  } else if (["510", "511"].includes(state.id)) {
+    steps = [{ expandStage: "stage-customer-time" }, ...state.steps];
+    steps.push({ expectText: state.id === "510" ? "고객 링크를 재발급하시겠습니까" : "이 링크는 지금만 볼 수 있습니다" });
+    reason = "고객 가능 시간의 접힌 단계를 펼쳐 확인창과 새 링크 표시를 확인한다.";
   } else if (state.id === "539") {
     steps = [
       { expectText: "받은 평가와 이의 내역" },
@@ -65,7 +75,13 @@ let harness = readFileSync(file, "utf8");
 const insertStep = "async function runStep(page, st) {\n  if (st.goto) {";
 assert.equal(harness.split(insertStep).length, 2);
 harness = harness.replace(insertStep, `async function runStep(page, st) {
-  if (st.absentTab) {
+  if (st.expandStage) {
+    const summary = page.locator("details#" + st.expandStage + ":not([open]) > summary");
+    if (await summary.count()) {
+      await summary.click();
+      page.__clickKinds = [...(page.__clickKinds ?? []), "summary"];
+    }
+  } else if (st.absentTab) {
     if (await page.getByRole("tab", { name: st.absentTab, exact: true }).count()) {
       throw new Error("정책에 따라 노출하면 안 되는 탭: " + st.absentTab);
     }
@@ -92,5 +108,6 @@ harness = harness.replace(afterFailure, `      const active = browser.contexts()
 
 writeFileSync(file, harness);
 writeFileSync(dataPath, JSON.stringify(data));
-writeFileSync(".replay-harness/selected.txt", ids);
+assert.ok(replayIds.split(",").every((id) => selected.has(id)));
+writeFileSync(".replay-harness/selected.txt", replayIds);
 writeFileSync(".replay-harness/results/state-changes.json", JSON.stringify(Object.fromEntries(reportedChanges), null, 2));
