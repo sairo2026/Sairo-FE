@@ -17,6 +17,26 @@ async function tabLabels(page: Page, name: string): Promise<(string | null)[]> {
 }
 
 test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
+  test("고객 목록에서 매물 목록으로 이동해도 사무소 화면 틀을 유지한다", async ({ page }) => {
+    await useMockOfficeRole(page, "OWNER");
+    await page.goto("/customers");
+    const menu = page.getByRole("navigation", { name: "주요 메뉴" });
+    await expect(menu).toBeVisible();
+    await menu.evaluate((node) => node.setAttribute("data-shell-identity", "before-navigation"));
+
+    await menu.getByRole("link", { name: "매물 관리" }).click();
+    await expect(page).toHaveURL(/\/properties$/);
+    await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveAttribute(
+      "data-shell-identity",
+      "before-navigation",
+    );
+    await expect(
+      page.getByRole("navigation", { name: "주요 메뉴" }).getByRole("link", {
+        name: "매물 관리",
+      }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
   test("대표는 메뉴 8개와 사무소 관리·데이터 관리 탭을 보고 기존 주소에서도 부모 메뉴가 선택된다", async ({
     page,
   }) => {
