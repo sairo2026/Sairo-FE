@@ -495,11 +495,11 @@ for (const scenario of specialIssuancePaused ? [] : scenarios) {
         expect(row).toMatchObject({ member_limit: 3, zero_periods: 1, invoices: 0, attempts: 0 });
         expect(Date.parse(String(row?.ends_at))).toBe(Date.parse(receipt.endsAt));
       });
-      if (journeyWorldPath && scenario.offer !== "INTERVIEW") {
+      if (journeyWorldPath) {
         const response = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
         expect(response.status).toBe(200);
         expect(response.body.officeId).toBeGreaterThan(0);
-        const key = scenario.offer === "GENERAL" ? "a" : "b";
+        const key = scenario.offer === "GENERAL" ? "a" : scenario.offer === "OUTREACH" ? "b" : "c";
         journeyWorld[key] = {
           owner: office.owner,
           officeName: office.officeName,

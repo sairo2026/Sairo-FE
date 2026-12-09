@@ -3,8 +3,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
-import { openPublicPage, pageApi } from "./support/flows";
-import { readyOffice } from "./support/office-setup";
+import { pageApi } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
@@ -363,7 +362,6 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
 
 test("여정 33 별도 사무소 B·C의 대표가 A의 상세나 목록·검색 결과를 볼 수 없다", async ({
   browser,
-  request,
 }) => {
   test.setTimeout(420_000);
   const owner = await loginAs(browser, world.a.owner.email);
@@ -395,13 +393,15 @@ test("여정 33 별도 사무소 B·C의 대표가 A의 상세나 목록·검색
     await owner.context.close();
   }
 
+  const thirdOffice = world.c;
+  if (!thirdOffice) throw new Error("세 번째 무료 이용 시험 사무소가 준비되지 않았습니다.");
   const second = await loginAs(browser, world.b.owner.email);
-  const third = await openPublicPage(browser);
+  const third = await loginAs(browser, thirdOffice.owner.email);
   try {
-    await readyOffice(third.page, browser, request, "여정C대표", `여정C공인중개사${RUN}`);
     const current = await pageApi<{ officeId: number }>(third.page, "GET", "/api/offices/current");
     expect(current.status).toBe(200);
-    expect(new Set([world.a.officeId, world.b.officeId, current.body.officeId]).size).toBe(3);
+    expect(current.body.officeId).toBe(thirdOffice.officeId);
+    expect(new Set([world.a.officeId, world.b.officeId, thirdOffice.officeId]).size).toBe(3);
 
     const targets: [string, string][] = [
       [`/properties/${ids.property}`, `/api/properties/${ids.property}`],
