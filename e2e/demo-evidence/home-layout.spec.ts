@@ -54,6 +54,10 @@ test("시연 요금과 도입 문의는 모의 데이터로 끝까지 동작한�
   await page.getByRole("checkbox", { name: /개인정보 처리 안내를 확인했습니다/ }).press("Space");
   await page.getByRole("button", { name: "도입 문의 접수" }).click();
   await expect(page.getByText(/도입 문의를 접수했습니다. 접수 번호는/)).toBeVisible();
+  await page.goto("/billing/plans");
+  await page.getByRole("button", { name: "개인 견적 보기" }).click();
+  await expect(page.getByText("39,000원 (부가세 포함)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "견적 수락 기록" })).toHaveCount(0);
 });
 
 test("시연 데이터 홈: 뷰포트별 배치 측정과 캡처", async ({ page }) => {
