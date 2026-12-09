@@ -10,7 +10,6 @@ import {
   PropertyFieldDefinitionResponseSchema,
   PropertyFieldDefinitionUpdateResponseSchema,
   PropertyFieldValueResponseSchema,
-  PropertyListResponseSchema,
   PropertyOfferListResponseSchema,
   PropertyOfferResponseSchema,
   PropertyOfferUpdateResponseSchema,
@@ -31,33 +30,11 @@ import type {
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
-
-export type PropertyListParams = {
-  keyword?: string;
-  categoryId?: number;
-  dealType?: string;
-  priceMin?: number;
-  priceMax?: number;
-  areaType?: string;
-  areaMin?: number;
-  areaMax?: number;
-  managingMembershipId?: number;
-  registrationStage?: string;
-  archived?: boolean;
-  sort?: string;
-  page: number;
-  size: number;
-};
+export { listProperties } from "@/shared/api/property-list";
+export type { PropertyListParams } from "@/shared/api/property-list";
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
-}
-
-export function listProperties(params: PropertyListParams, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { ...params }), {
-    schema: PropertyListResponseSchema,
-    signal,
-  });
 }
 
 export function checkDuplicateProperty(address: string, addressDetail: string) {

@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
 import { emitApiAuthEvent } from "@/shared/api/auth-events";
 import { createQueryClient } from "@/shared/api/query-client";
+import { FIRST_PROPERTY_PAGE, officePropertyListOptions } from "@/shared/api/property-list";
 import { SESSION_CHANNEL_NAME, announceSessionChange } from "@/shared/session/session-broadcast";
+import { accessContext } from "@/shared/testing/office-render";
 import {
   SESSION_PRINCIPAL_STORAGE_PREFIX,
   consumeSessionChangeAnnounced,
@@ -178,6 +180,42 @@ describe("다른 탭의 로그인·로그아웃 반영", () => {
 });
 
 describe("로그인한 화면에 도착했을 때 주체 변화 알림", () => {
+  it("같은 사무소·역할의 다른 계정으로 전환해도 매물 캐시와 진행 중인 조회를 지운다", async () => {
+    const context = accessContext({ accessCondition: "ACTIVE", officeId: 10, role: "AGENT" });
+    const listKey = officePropertyListOptions(FIRST_PROPERTY_PAGE, context).queryKey;
+    const tabA = renderTab((client) => {
+      client.setQueryData(authContextQueryKey, context);
+      client.setQueryData(listKey, { items: [{ propertyId: 7, name: "A 전용 매물" }] });
+    });
+    await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
+
+    let requestSignal: AbortSignal | undefined;
+    const pending = tabA.queryClient.prefetchQuery({
+      queryKey: [...listKey, "pending"],
+      queryFn: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          requestSignal = signal;
+          signal.addEventListener("abort", () => reject(new DOMException("취소됨", "AbortError")));
+        }),
+    });
+    await vi.waitFor(() => expect(requestSignal).toBeDefined());
+
+    const received = listenBroadcasts();
+    account.userId = 2;
+    const landing = renderTab((client) => client.setQueryData(authContextQueryKey, context));
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    landing.unmount();
+
+    const relay = new BroadcastChannel(SESSION_CHANNEL_NAME);
+    channels.push(relay);
+    relay.postMessage({ ...received[0], source: "other-tab" });
+    await vi.waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+    await pending;
+    expect(requestSignal?.aborted).toBe(true);
+    expect(tabA.queryClient.getQueryData(listKey)).toBeUndefined();
+    expect(tabA.queryClient.getQueryData(authContextQueryKey)).toBeUndefined();
+  });
+
   it("세션이 만료된 뒤 다른 계정으로 카카오 로그인해 도착하면 다른 탭이 이전 계정의 조회 결과를 지운다", async () => {
     // A 계정 고객 목록을 띄운 탭. 이 탭이 열릴 때 이 브라우저가 A 계정을 기억한다.
     const tabA = renderTab((client) => {

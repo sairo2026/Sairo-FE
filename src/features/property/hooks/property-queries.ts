@@ -1,19 +1,20 @@
 "use client";
 
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import { useQuery } from "@tanstack/react-query";
+import { propertyListQueryKey } from "@/shared/api/property-list";
+export { FIRST_PROPERTY_PAGE, officePropertyListOptions } from "@/shared/api/property-list";
 import {
   fetchProperty,
   listCategories,
   listFieldDefinitions,
   listOffers,
-  listProperties,
 } from "../api/property.api";
 import type { PropertyListParams } from "../api/property.api";
+import { listProperties } from "@/shared/api/property-list";
 
 export const propertyKeys = {
   all: ["property"] as const,
-  list: (params: PropertyListParams) => ["property", "list", params] as const,
+  list: propertyListQueryKey,
   detail: (propertyId: number) => ["property", "detail", propertyId] as const,
   offers: (propertyId: number) => ["property", "offers", propertyId] as const,
   categories: ["property", "categories"] as const,
@@ -23,18 +24,6 @@ export const propertyKeys = {
 export function usePropertyList(params: PropertyListParams) {
   return useQuery({
     queryKey: propertyKeys.list(params),
-    queryFn: ({ signal }) => listProperties(params, signal),
-  });
-}
-
-export const FIRST_PROPERTY_PAGE = { page: 0, size: 25 } as const;
-
-export function officePropertyListOptions(
-  params: PropertyListParams,
-  context: AuthContextResponse,
-) {
-  return queryOptions({
-    queryKey: [...propertyKeys.list(params), context.officeId ?? null, context.role ?? null],
     queryFn: ({ signal }) => listProperties(params, signal),
   });
 }

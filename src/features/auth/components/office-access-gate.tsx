@@ -4,10 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  FIRST_PROPERTY_PAGE,
-  officePropertyListOptions,
-} from "@/features/property/hooks/property-queries";
+import { FIRST_PROPERTY_PAGE, officePropertyListOptions } from "@/shared/api/property-list";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -136,7 +133,11 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
       headerActions={<OfficeHeaderActions />}
       navItems={menu}
       onPropertiesNavigate={(event) => {
-        if (context.officeId == null || queryClient.getQueryData(authContextQueryKey) !== context) {
+        if (
+          context.officeId === null ||
+          context.officeId === undefined ||
+          queryClient.getQueryData(authContextQueryKey) !== context
+        ) {
           return;
         }
         void queryClient.prefetchQuery(officePropertyListOptions(FIRST_PROPERTY_PAGE, context));
