@@ -177,7 +177,7 @@ sql() {
 
 # Seed only the approved test catalog and campaigns. The browser exercises the real API
 # to create users, offices, quotes, and entitlements against this migrated database.
-if ! sql -v wall_clock_fixture="$wall_clock_fixture" >"$private_dir/seed.log" 2>&1 <<'SQL'; then
+if ! sql >"$private_dir/seed.log" 2>&1 <<'SQL'; then
 BEGIN;
 INSERT INTO billing_flat_rate_price_version (
   plan_code, revision, member_limit, displayed_monthly_amount_won, vat_included,
@@ -202,10 +202,7 @@ INSERT INTO promotion_campaign (
   created_by_operator_id, activated_by_operator_id, self_redeemable
 )
 SELECT 'Synthetic launch ' || fixture.offer, 'LAUNCH_DEC_2026_' || fixture.offer,
-       CASE WHEN :'wall_clock_fixture' = '1' THEN transaction_timestamp() - INTERVAL '1 day'
-            ELSE TIMESTAMPTZ '2026-12-07 00:00:00+09' END,
-       CASE WHEN :'wall_clock_fixture' = '1' THEN transaction_timestamp() + INTERVAL '1 day'
-            ELSE TIMESTAMPTZ '2027-04-01 00:00:00+09' END,
+       TIMESTAMPTZ '2026-12-07 00:00:00+09', TIMESTAMPTZ '2027-04-01 00:00:00+09',
        fixture.months, 'ACTIVE', maker.id, checker.id, false
 FROM (VALUES ('GENERAL', 3), ('OUTREACH', 3), ('INTERVIEW', 6)) AS fixture(offer, months)
 CROSS JOIN operator_account maker
@@ -290,7 +287,12 @@ sql -c "
   );
 "
 if ((status != 0)); then exit "$status"; fi
-[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
+if [[ "$wall_clock_fixture" == 1 ]]; then
+  expected_entitlements='= 0'
+else
+  expected_entitlements='> 0'
+fi
+[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
   NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND

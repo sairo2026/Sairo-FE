@@ -28,21 +28,8 @@ type Trial = {
   planCode: string;
   memberLimit: number;
   monthlyAmountWon: number;
-  startsAt: string;
   endsAt: string;
 };
-
-const seoulCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
-
-function afterCalendarMonths(start: string, months: number) {
-  const startDay = new Date(`${seoulCalendar.format(new Date(start))}T00:00:00Z`);
-  const year = startDay.getUTCFullYear();
-  const month = startDay.getUTCMonth() + months;
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month, Math.min(startDay.getUTCDate(), lastDay)))
-    .toISOString()
-    .slice(0, 10);
-}
 
 function responseFor(page: Page, method: string, path: string, status?: number) {
   return page.waitForResponse(
@@ -251,7 +238,63 @@ const scenarios = [
   { offer: "INTERVIEW", freeMonths: 6, endsOn: "2027-06-07" },
 ] as const;
 
-for (const scenario of scenarios) {
+async function acceptProQuote(page: Page) {
+  await page.goto("/billing/plans");
+  const [response] = await Promise.all([
+    responseFor(page, "POST", quotePath),
+    page.getByRole("button", { name: "프로 견적 보기", exact: true }).click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  const quote = (await response.json()) as { quoteId: string };
+  expect(quote).toMatchObject({ acceptanceEnabled: true, chargeEnabled: false });
+  const accept = page.getByRole("button", { name: "견적 수락 기록" });
+  await expect(accept).toBeDisabled();
+  const terms = page.getByRole("checkbox", { name: /견적 금액과 약관을 확인했고/ });
+  await terms.press("Space");
+  await expect(terms).toBeChecked();
+  const [accepted] = await Promise.all([
+    responseFor(page, "POST", `${quotePath}/${quote.quoteId}/accept`),
+    accept.click(),
+  ]);
+  expect(accepted.ok()).toBe(true);
+  return quote.quoteId;
+}
+
+if (specialIssuancePaused) {
+  test("신규 무료 혜택이 중지되면 사무소 승인과 견적 수락 후에도 신청이 열리지 않는다", async ({
+    browser,
+    request,
+  }) => {
+    test.setTimeout(360_000);
+    const { context, page } = await openPublicPage(browser);
+    try {
+      await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
+      const office = await registerOffice(
+        page,
+        request,
+        "출시 시험 대표",
+        "출시 시험 사무소 신규 혜택 중지",
+        `11110-2026-${String(Date.now()).slice(-5)}`,
+      );
+      await approveRegistration(browser, office.registrationId, confirmSpecialIssuancePause);
+      await context.clearCookies();
+      await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
+      await verifyOwnOperatorDisplayName(browser);
+      const quoteId = await acceptProQuote(page);
+
+      const promotion = await pageApi(page, "GET", `${promotionPath}?quoteId=${quoteId}`);
+      expect(promotion.status).toBe(200);
+      expect(promotion.body).toMatchObject({
+        application: { canApply: false, issuedTrial: null },
+      });
+      await expect(page.getByRole("button", { name: "0원 무료 이용 신청" })).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const scenario of specialIssuancePaused ? [] : scenarios) {
   test(`${scenario.offer}: 승인된 사무소에서 0원 이용권을 신청하고 실제 원장과 정원을 확인한다`, async ({
     browser,
     request,
@@ -308,19 +351,11 @@ for (const scenario of scenarios) {
             `출시 시험 사무소 ${scenario.offer}`,
             licenseNumber,
           );
-          if (!specialIssuancePaused && scenario.offer !== "GENERAL") {
+          if (scenario.offer !== "GENERAL") {
             await prepareOperator(browser, request, "billing", ["결제담당"]);
             await approveSpecialTarget(browser, scenario.offer, licenseNumber);
           }
-          await approveRegistration(
-            browser,
-            office.registrationId,
-            specialIssuancePaused && scenario.offer === "OUTREACH"
-              ? (reviewPage) =>
-                  test.step("특별 무료 혜택의 신규 제안 정지와 기존 조회를 확인한다", () =>
-                    confirmSpecialIssuancePause(reviewPage))
-              : undefined,
-          );
+          await approveRegistration(browser, office.registrationId);
           await context.clearCookies();
           await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
           return office;
@@ -332,26 +367,10 @@ for (const scenario of scenarios) {
 
       const quoteId =
         await test.step("서버 견적과 실제 문서 확인 후 0원 신청 자격을 조회한다", async () => {
-          await page.goto("/billing/plans");
-          const quoteResponse = responseFor(page, "POST", quotePath);
-          await page.getByRole("button", { name: "프로 견적 보기", exact: true }).click();
-          const quoted = await quoteResponse;
-          expect(quoted.ok()).toBe(true);
-          const quote: { quoteId: string; acceptanceEnabled: boolean; chargeEnabled: boolean } =
-            await quoted.json();
-          expect(quote).toMatchObject({ acceptanceEnabled: true, chargeEnabled: false });
-
-          const accept = page.getByRole("button", { name: "견적 수락 기록" });
-          await expect(accept).toBeDisabled();
-          const terms = page.getByRole("checkbox", { name: /견적 금액과 약관을 확인했고/ });
-          await terms.press("Space");
-          await expect(terms).toBeChecked();
-          const accepted = responseFor(page, "POST", `${quotePath}/${quote.quoteId}/accept`);
-          await accept.click();
-          expect((await accepted).ok()).toBe(true);
+          const quoteId = await acceptProQuote(page);
           await expect(page.getByRole("button", { name: "0원 무료 이용 신청" })).toBeVisible();
           expect(paymentPosts).toEqual([]);
-          return quote.quoteId;
+          return quoteId;
         });
 
       const receipt =
@@ -387,16 +406,14 @@ for (const scenario of scenarios) {
           }>(page, "GET", promotionPath);
           expect(persisted.status).toBe(200);
           expect(persisted.body).toMatchObject({
-            eligibility: {
-              offer: specialIssuancePaused ? "GENERAL" : scenario.offer,
-              freeMonths: specialIssuancePaused ? 3 : scenario.freeMonths,
-            },
+            eligibility: { offer: scenario.offer, freeMonths: scenario.freeMonths },
             application: { canApply: false, issuedTrial: { endsAt: trial.endsAt, memberLimit: 3 } },
           });
-          const expectedEnd = specialIssuancePaused
-            ? afterCalendarMonths(trial.startsAt, 3)
-            : scenario.endsOn;
-          expect(seoulCalendar.format(new Date(trial.endsAt))).toBe(expectedEnd);
+          expect(
+            new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+              new Date(trial.endsAt),
+            ),
+          ).toBe(scenario.endsOn);
           expect(paymentPosts).toEqual([applyPath]);
           return trial;
         });
