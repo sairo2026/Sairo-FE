@@ -26,6 +26,8 @@ const slotFormatter = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+const countFormatter = new Intl.NumberFormat("ko-KR");
+
 function toDate(value: string | Date): Date | null {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -79,7 +81,7 @@ export function formatDDay(daysLeft: number): string {
 }
 
 export function formatCount(value: number): string {
-  return value.toLocaleString("ko-KR");
+  return countFormatter.format(value);
 }
 
 /** 금액은 원 단위 정수에 천 단위 쉼표를 붙인다. 미확인(null)은 "미확인"으로 표시한다. */

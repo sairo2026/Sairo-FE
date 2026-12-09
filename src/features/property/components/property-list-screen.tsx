@@ -266,19 +266,19 @@ export function PropertyListScreen() {
         if (offers.length === 0) return <span className="text-muted">제안 없음</span>;
         return (
           <ul className="flex flex-col gap-1">
-            {offers.map((offer) => (
-              <li
-                key={`${offer.dealType}-${formatOfferPrice(offer)}`}
-                className="flex items-center gap-2"
-              >
-                {TRADE_TYPE_BY_DEAL[offer.dealType] ? (
-                  <TradeTypeTag type={TRADE_TYPE_BY_DEAL[offer.dealType] as TradeType} />
-                ) : (
-                  <span>{offer.dealType}</span>
-                )}
-                <span className="whitespace-nowrap">{formatOfferPrice(offer)}</span>
-              </li>
-            ))}
+            {offers.map((offer) => {
+              const price = formatOfferPrice(offer);
+              return (
+                <li key={`${offer.dealType}-${price}`} className="flex items-center gap-2">
+                  {TRADE_TYPE_BY_DEAL[offer.dealType] ? (
+                    <TradeTypeTag type={TRADE_TYPE_BY_DEAL[offer.dealType] as TradeType} />
+                  ) : (
+                    <span>{offer.dealType}</span>
+                  )}
+                  <span className="whitespace-nowrap">{price}</span>
+                </li>
+              );
+            })}
           </ul>
         );
       },

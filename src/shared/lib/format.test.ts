@@ -42,6 +42,13 @@ describe("format", () => {
     expect(formatKrw(null)).toBe("미확인");
   });
 
+  it.each([0, -0, 1.25, -1500, 100_000_000, Number.MAX_SAFE_INTEGER, NaN, Infinity])(
+    "공용 수량 형식은 ko-KR 기본 출력과 일치한다 (%s)",
+    (value) => {
+      expect(formatCount(value)).toBe(value.toLocaleString("ko-KR"));
+    },
+  );
+
   it("면적은 소수 둘째 자리까지 표시한다", () => {
     expect(formatArea(84.9)).toBe("84.90㎡");
     expect(formatArea(undefined)).toBe("미확인");
