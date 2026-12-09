@@ -212,6 +212,12 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   await page.getByRole("checkbox", { name: /원본과 입력값을 직접 대조했습니다/ }).check();
   await page.getByRole("button", { name: "확인한 행 추가" }).click();
   await expect(page.getByText("확인한 매물 2행")).toBeVisible();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("확인한 매물 행이 없어집니다");
+    await dialog.dismiss();
+  });
+  await page.getByTestId("scan-files").setInputFiles(join(root, "source", "001.png"));
+  await expect(page.getByText("확인한 매물 2행")).toBeVisible();
   await expect(upload).toBeDisabled();
   expect(posts).toHaveLength(0);
   await page.getByRole("checkbox", { name: /확인한 매물만 한 CSV/ }).check();

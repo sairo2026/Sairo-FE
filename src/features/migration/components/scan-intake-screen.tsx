@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { ApiError } from "@/shared/api/client";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
@@ -64,7 +65,7 @@ export function ScanIntakeScreen() {
   const ocrLoadRef = useRef(0);
   const cursorRef = useRef(0);
   const entriesRef = useRef<ScanItem[]>([]);
-  const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded">("idle");
+  const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded" | "uncertain">("idle");
   const [items, setItems] = useState<ScanItem[]>([]);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +81,7 @@ export function ScanIntakeScreen() {
   const [reviewOffset, setReviewOffset] = useState(0);
   const [confirmedOffset, setConfirmedOffset] = useState(0);
   const [batchChecked, setBatchChecked] = useState(false);
+  const [uploadUncertain, setUploadUncertain] = useState(false);
 
   const upload = useMutation({
     mutationFn: uploadImportFile,
@@ -90,6 +92,15 @@ export function ScanIntakeScreen() {
       router.push(`/import/${batch.batchId}`);
     },
     onError: (caught) => {
+      if (!(caught instanceof ApiError) || caught.status >= 500) {
+        uploadPhaseRef.current = "uncertain";
+        setUploadUncertain(true);
+        setUploadError(
+          "업로드 결과를 확인하지 못했습니다. 같은 파일을 보내기 전에 가져오기 이력을 확인해 주세요.",
+        );
+        void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+        return;
+      }
       uploadPhaseRef.current = "idle";
       setUploadError(describeMigrationError(caught, "검수한 정형 결과를 올리지 못했습니다."));
     },
@@ -181,13 +192,22 @@ export function ScanIntakeScreen() {
   }
 
   function selectFiles(fileList: FileList | null, source: "files" | "folder") {
-    if (uploadPhaseRef.current === "pending" || upload.isPending) return;
+    if (uploadPhaseRef.current !== "idle" || upload.isPending) return;
     const selected = Array.from(fileList ?? []);
+    if (isReadOnly || !selected.length) return;
     const files = source === "folder" ? selected.filter(isSupportedScanFile) : selected;
-    setExcludedCount(source === "folder" ? selected.length - files.length : 0);
     const validation = validateScanFiles(files);
-    setError(validation);
-    if (validation || isReadOnly) return;
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    if (
+      confirmedRows.length &&
+      !window.confirm("원본을 바꾸면 확인한 매물 행이 없어집니다. 계속할까요?")
+    )
+      return;
+    setError(null);
+    setExcludedCount(source === "folder" ? selected.length - files.length : 0);
     uploadPhaseRef.current = "idle";
     batchRef.current += 1;
     ocrLoadRef.current += 1;
@@ -243,24 +263,18 @@ export function ScanIntakeScreen() {
   }
 
   async function selectOcrResult(file: File | undefined) {
-    if (!file || uploadPhaseRef.current === "pending" || upload.isPending) return;
-    uploadPhaseRef.current = "idle";
+    if (!file || isReadOnly || uploadPhaseRef.current !== "idle" || upload.isPending) return;
+    if (
+      confirmedRows.length &&
+      !window.confirm("인식 결과를 바꾸면 확인한 매물 행이 없어집니다. 계속할까요?")
+    )
+      return;
     const request = ++ocrLoadRef.current;
-    upload.reset();
-    setPages([]);
-    setReviewOffset(0);
-    setConfirmedRows([]);
-    setConfirmedOffset(0);
-    setBatchChecked(false);
-    setActivePage(null);
-    setReviewedProperty(EMPTY_PROPERTY);
-    setSourceConfirmed(false);
-    setUploadError(null);
     try {
       if (file.size > 10 * 1024 * 1024)
         throw new Error("검수 결과는 10MiB 이하로 나누어 선택해 주세요.");
       const content = await file.text();
-      if (request !== ocrLoadRef.current) return;
+      if (request !== ocrLoadRef.current || uploadPhaseRef.current !== "idle") return;
       const parsed = parseOcrJsonl(content);
       const matched = parsed.filter((page) =>
         entriesRef.current.some(
@@ -275,7 +289,12 @@ export function ScanIntakeScreen() {
           a.number - b.number,
       );
       setPages(matched);
+      setReviewOffset(0);
+      setConfirmedRows([]);
+      setConfirmedOffset(0);
+      setBatchChecked(false);
       setActivePage(matched[0] ?? null);
+      setReviewNotes({});
       setReviewedProperty(EMPTY_PROPERTY);
       setSourceConfirmed(false);
       setUploadError(null);
@@ -307,11 +326,13 @@ export function ScanIntakeScreen() {
         return;
       }
       const sourceLabel = `${activePage.name} · ${activePage.number}쪽`;
+      ocrLoadRef.current += 1;
       setConfirmedRows((rows) =>
         rows.some((item) => item.key === key)
           ? rows
           : [...rows, { row: reviewedProperty, key, sourceLabel }],
       );
+      setConfirmedOffset(REVIEW_PAGE_SIZE * Math.floor(confirmedRows.length / REVIEW_PAGE_SIZE));
       setReviewedProperty(EMPTY_PROPERTY);
       setSourceConfirmed(false);
       setBatchChecked(false);
@@ -403,8 +424,8 @@ export function ScanIntakeScreen() {
         </h2>
         <p className="mt-2 text-body text-ink-2">
           자동급지·북스캐너·거치 촬영 결과의 PDF 또는 이미지를 여러 개 선택할 수 있습니다. 폴더는
-          누른 뒤 직접 선택할 때만 읽습니다. 파일을 이 영역에 놓거나 휴대폰에서 촬영할 수 있습니다.
-          원본이나 인식 결과를 다시 선택하면 이 탭의 확인 목록을 초기화합니다.
+          누른 뒤 직접 선택할 때만 읽습니다. 파일을 이 영역에 놓을 수도 있습니다. 촬영 입력은 카메라
+          선택을 제공하는 휴대폰 브라우저에서 사용할 수 있습니다.
         </p>
         <div className="mt-4 flex flex-wrap gap-4">
           <label className="flex flex-col gap-1 text-caption font-semibold text-ink">
@@ -414,7 +435,7 @@ export function ScanIntakeScreen() {
               type="file"
               multiple
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              disabled={isReadOnly || upload.isPending}
+              disabled={isReadOnly || upload.isPending || uploadUncertain}
               onChange={(event) => {
                 selectFiles(event.target.files, "files");
                 event.currentTarget.value = "";
@@ -426,8 +447,9 @@ export function ScanIntakeScreen() {
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              multiple
               capture="environment"
-              disabled={isReadOnly || upload.isPending}
+              disabled={isReadOnly || upload.isPending || uploadUncertain}
               onChange={(event) => {
                 selectFiles(event.target.files, "files");
                 event.currentTarget.value = "";
@@ -441,7 +463,7 @@ export function ScanIntakeScreen() {
               ref={folderInput}
               type="file"
               multiple
-              disabled={isReadOnly || upload.isPending}
+              disabled={isReadOnly || upload.isPending || uploadUncertain}
               onChange={(event) => {
                 selectFiles(event.target.files, "folder");
                 event.currentTarget.value = "";
@@ -540,7 +562,7 @@ export function ScanIntakeScreen() {
             data-testid="ocr-result"
             type="file"
             accept=".jsonl"
-            disabled={isReadOnly || upload.isPending || checked !== items.length}
+            disabled={isReadOnly || upload.isPending || uploadUncertain || checked !== items.length}
             onChange={(event) => {
               void selectOcrResult(event.target.files?.[0]);
               event.currentTarget.value = "";
@@ -561,7 +583,7 @@ export function ScanIntakeScreen() {
                     type="button"
                     disabled={upload.isPending}
                     onClick={() => {
-                      if (uploadPhaseRef.current === "pending" || upload.isPending) return;
+                      if (uploadPhaseRef.current !== "idle" || upload.isPending) return;
                       if (pageKey === key) return;
                       uploadPhaseRef.current = "idle";
                       setActivePage(page);
@@ -716,7 +738,7 @@ export function ScanIntakeScreen() {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               variant="outlined"
-              disabled={isReadOnly || !sourceConfirmed || upload.isPending}
+              disabled={isReadOnly || !sourceConfirmed || upload.isPending || uploadUncertain}
               onClick={addReviewedProperty}
             >
               확인한 행 추가
@@ -745,7 +767,7 @@ export function ScanIntakeScreen() {
                       <Button
                         variant="outlined"
                         size="sm"
-                        aria-label={`${row.name} 행 제거`}
+                        aria-label={`${row.name}, ${row.address} ${row.addressDetail} 행 제거`}
                         disabled={isReadOnly || upload.isPending}
                         onClick={() => {
                           setConfirmedRows((rows) => rows.filter((item) => item.key !== key));
@@ -811,7 +833,8 @@ export function ScanIntakeScreen() {
                 !batches.data ||
                 batches.data.remainingThisMonth <= 0 ||
                 !batchChecked ||
-                upload.isSuccess
+                upload.isSuccess ||
+                uploadUncertain
               }
               onClick={uploadReviewedBatch}
             >
