@@ -11,6 +11,8 @@ export function CardRegistrationNotice() {
   const pricing = usePublicPricing();
   const mode = billingWidgetMode();
 
+  if (pricing.data?.provisionalPrice === false && mode !== "test") return null;
+
   return (
     <div className="mb-4 space-y-2">
       {mode === "test" && (
