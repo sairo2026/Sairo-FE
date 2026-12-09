@@ -205,7 +205,14 @@ export function EnterpriseInquiryForm() {
             onCheckedChange={setMigrationNeeded}
             disabled={locked}
           />
-          <TextLink href="/legal/privacy">개인정보 처리방침 보기</TextLink>
+          <a
+            href="/legal/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-caption font-semibold text-primary hover:underline"
+          >
+            개인정보 처리방침 보기 (새 탭)
+          </a>
           <Checkbox
             label="문의 접수에 필요한 개인정보 처리 안내를 확인했습니다."
             checked={privacyNoticeAcknowledged}

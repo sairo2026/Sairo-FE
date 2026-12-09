@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
@@ -50,7 +50,9 @@ describe("공개 요금 페이지", () => {
     await user.type(company, "시험 사무소");
 
     server.use(http.get("/api/public/launch-offer", () => mockErrors.server()));
-    await queryClient.invalidateQueries({ queryKey: billingKeys.publicLaunchOffer });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: billingKeys.publicLaunchOffer });
+    });
     await waitFor(() =>
       expect(queryClient.getQueryState(billingKeys.publicLaunchOffer)?.status).toBe("error"),
     );
