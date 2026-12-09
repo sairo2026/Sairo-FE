@@ -2,7 +2,7 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import { LaunchPromotionTargetsScreen } from "./launch-promotion-targets-screen";
@@ -26,6 +26,13 @@ let stop: () => void;
 beforeAll(() => {
   stop = startMockServer();
 });
+beforeEach(() => {
+  server.use(
+    http.get("/api/ops/special-promotion-issuance", () =>
+      HttpResponse.json({ programCode: "SPECIAL_FREE", paused: false, revisions: [] }),
+    ),
+  );
+});
 afterEach(() => {
   cleanup();
   server.resetHandlers();
@@ -48,6 +55,25 @@ async function fillIdentity(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("운영자 특별 프로모션 대상", () => {
+  it("서버가 신규 발급을 중지하면 신규 제안만 막고 기존 제안 조회와 재확인은 유지한다", async () => {
+    server.use(
+      http.get("/api/ops/special-promotion-issuance", () =>
+        HttpResponse.json({ programCode: "SPECIAL_FREE", paused: true, revisions: [] }),
+      ),
+      http.get("/api/ops/launch-promotion-targets/42", () => HttpResponse.json(proposed)),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<LaunchPromotionTargetsScreen />, ["OPS"]);
+    expect(
+      await screen.findByText(/특별 무료 혜택의 신규 제안이 일시 중지되었습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "특별 대상 제안" })).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "제안 번호" }), "42");
+    await user.click(screen.getByRole("button", { name: "조회" }));
+    expect(await screen.findByRole("button", { name: "제안 재확인" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "특별 대상 제안" })).toBeNull();
+  });
+
   it("운영담당은 신원 근거를 제안하고 독립 승인 전에는 지급으로 표시하지 않는다", async () => {
     server.use(
       http.post("/api/ops/launch-promotion-targets", async ({ request }) => {

@@ -20,6 +20,7 @@ const quotePath = "/api/subscriptions/flat-rate-quotes";
 const promotionPath = "/api/subscriptions/launch-promotion";
 const applyPath = `${promotionPath}/apply`;
 const routineOpsWithoutStepUp = process.env.E2E_ROUTINE_OPS_WITHOUT_STEP_UP === "1";
+const specialIssuancePaused = process.env.E2E_SPECIAL_ISSUANCE_PAUSED === "1";
 const journeyWorldPath = process.env.E2E_JOURNEY_WORLD;
 const journeyWorld: Partial<JourneyWorld> = {};
 
@@ -162,6 +163,23 @@ async function approveSpecialTarget(
   }
 }
 
+async function confirmSpecialIssuancePause(browser: Browser) {
+  const operator = await storedOperatorLogin(browser, "reviewer");
+  try {
+    const status = await operator.context.request.get("/api/ops/special-promotion-issuance");
+    expect(status.status()).toBe(200);
+    expect(await status.json()).toMatchObject({ programCode: "SPECIAL_FREE", paused: true });
+    await operator.page.goto("/ops/launch-promotion-targets");
+    await expect(
+      operator.page.getByText(/특별 무료 혜택의 신규 제안이 일시 중지되었습니다/),
+    ).toBeVisible();
+    await expect(operator.page.getByRole("button", { name: "특별 대상 제안" })).toHaveCount(0);
+    await expect(operator.page.getByRole("textbox", { name: "제안 번호" })).toBeVisible();
+  } finally {
+    await operator.context.close();
+  }
+}
+
 async function verifyOwnOperatorDisplayName(browser: Browser) {
   const path = "/api/ops/operators/me/display-name";
   const admin = await storedOperatorLogin(browser, "admin");
@@ -282,7 +300,11 @@ for (const scenario of scenarios) {
             `출시 시험 사무소 ${scenario.offer}`,
             licenseNumber,
           );
-          if (scenario.offer !== "GENERAL") {
+          if (specialIssuancePaused && scenario.offer === "OUTREACH") {
+            await test.step("특별 무료 혜택의 신규 제안 정지와 기존 조회를 확인한다", () =>
+              confirmSpecialIssuancePause(browser));
+          }
+          if (!specialIssuancePaused && scenario.offer !== "GENERAL") {
             await prepareOperator(browser, request, "billing", ["결제담당"]);
             await approveSpecialTarget(browser, scenario.offer, licenseNumber);
           }
@@ -353,14 +375,17 @@ for (const scenario of scenarios) {
           }>(page, "GET", promotionPath);
           expect(persisted.status).toBe(200);
           expect(persisted.body).toMatchObject({
-            eligibility: { offer: scenario.offer, freeMonths: scenario.freeMonths },
+            eligibility: {
+              offer: specialIssuancePaused ? "GENERAL" : scenario.offer,
+              freeMonths: specialIssuancePaused ? 3 : scenario.freeMonths,
+            },
             application: { canApply: false, issuedTrial: { endsAt: trial.endsAt, memberLimit: 3 } },
           });
           expect(
             new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
               new Date(trial.endsAt),
             ),
-          ).toBe(scenario.endsOn);
+          ).toBe(specialIssuancePaused ? "2027-03-07" : scenario.endsOn);
           expect(paymentPosts).toEqual([applyPath]);
           return trial;
         });
