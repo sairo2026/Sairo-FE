@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { LinkProps } from "next/link";
 import { useEffect, useRef } from "react";
 import { cn } from "@/shared/lib/cn";
 
@@ -9,7 +10,7 @@ export type SideNavItemProps = {
   label: string;
   isActive?: boolean;
   prefetch?: boolean;
-  onNavigate?: () => void;
+  onNavigate?: LinkProps["onNavigate"];
   /** 사무소 메뉴는 H3(20px), 운영 콘솔처럼 좁은 메뉴는 본문(16px)을 쓴다. */
   size?: "lg" | "md";
 };
