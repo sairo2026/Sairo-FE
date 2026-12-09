@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { LinkProps } from "next/link";
 import type { ReactNode } from "react";
 import { OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
@@ -81,7 +82,7 @@ export type OfficeLayoutProps = LayoutProps & {
   headerActions?: ReactNode;
   /** 역할별 메뉴. 생략하면 기본 6개 메뉴를 보여준다. */
   navItems?: readonly OfficeNavItem[];
-  onPropertiesNavigate?: () => void;
+  onPropertiesNavigate?: LinkProps["onNavigate"];
   /** board는 홈처럼 흰 바탕에 요약 카드를 배치하는 화면의 여백과 메뉴 색을 쓴다. */
   tone?: "white" | "board";
 };

@@ -113,6 +113,7 @@ function OptionalShellFrame({ children, activeKey }: { children: ReactNode; acti
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
   const { context, role, isReadOnly } = useOfficeAccess();
   const pathname = usePathname();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const menu = role
     ? getOfficeMenu(role, (href) => decideAccess(context, href).kind === "allow")
@@ -134,11 +135,16 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
       officeName={officeName}
       headerActions={<OfficeHeaderActions />}
       navItems={menu}
-      onPropertiesNavigate={() => {
+      onPropertiesNavigate={(event) => {
         if (context.officeId == null || queryClient.getQueryData(authContextQueryKey) !== context) {
           return;
         }
         void queryClient.prefetchQuery(officePropertyListOptions(FIRST_PROPERTY_PAGE, context));
+        // 충분히 높은 화면의 맨 위에서는 현재 위치를 유지하며 경로 변경 시 레이아웃 재탐색을 피한다.
+        if (window.scrollY === 0 && window.innerHeight >= 480) {
+          event.preventDefault();
+          router.push("/properties", { scroll: false });
+        }
       }}
       tone={activeKey === "home" ? "board" : "white"}
     >
