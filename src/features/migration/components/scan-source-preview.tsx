@@ -48,7 +48,11 @@ export function ScanSourcePreview({
 
   return (
     <>
-      <div className="mt-2 flex flex-wrap items-center gap-2" aria-label="원본 확대 조절">
+      <div
+        className="mt-2 flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="원본 확대 조절"
+      >
         <Button
           variant="outlined"
           size="sm"

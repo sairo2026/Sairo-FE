@@ -111,19 +111,33 @@ test("같은 파일명은 SHA로 구별하고 다쪽 PDF 원본을 내려받는�
   await expect(page.getByText("2/2개 파일 확인 완료")).toBeVisible();
   await expect(page.getByText(/같은 파일명이 여러 개입니다/)).toHaveCount(2);
   const review = Buffer.from(
-    JSON.stringify({
-      name: "same.pdf",
-      document_digest: digest,
-      number: 2,
-      state: "REVIEW_REQUIRED",
-      flags: [],
-      content: { engine: "pdf-text", text: "두 번째 장부 쪽" },
-    }),
+    [1, 2]
+      .map((number) =>
+        JSON.stringify({
+          name: "same.pdf",
+          document_digest: digest,
+          number,
+          state: "REVIEW_REQUIRED",
+          flags: [],
+          content: { engine: "pdf-text", text: `장부 ${number}쪽의 인식 결과` },
+        }),
+      )
+      .join("\n"),
     "utf8",
   );
   await page
     .getByTestId("ocr-result")
     .setInputFiles({ name: "review.jsonl", mimeType: "application/x-ndjson", buffer: review });
+  await expect(page.getByRole("link", { name: "원본 PDF 1쪽 열기" })).toBeVisible();
+  const navigation = page.getByRole("group", { name: "원본 페이지 이동" });
+  const nextPage = navigation.getByRole("button", { name: "다음 원본 페이지" });
+  await nextPage.focus();
+  await nextPage.press("Enter");
+  await expect(page.getByText("장부 2쪽의 인식 결과")).toBeVisible();
+  await expect(page.getByRole("link", { name: "원본 PDF 2쪽 열기" })).toHaveAttribute(
+    "href",
+    /^blob:.*#page=2$/,
+  );
   const link = page.getByRole("link", { name: "원본 PDF 내려받기" });
   const href = await link.getAttribute("href");
   if (!href) throw new Error("PDF 원본 링크가 없습니다.");
@@ -138,7 +152,7 @@ test("같은 파일명은 SHA로 구별하고 다쪽 PDF 원본을 내려받는�
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
   }, href);
   expect(createHash("sha256").update(Buffer.from(original)).digest("hex")).toBe(digest);
-  await expect(page.getByText(/PDF 뷰어에서 2쪽을 직접 확인/)).toBeVisible();
+  await expect(page.getByText(/PDF 뷰어에서 2쪽을 선택해 주세요/)).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   expect(download.suggestedFilename()).toBe("same.pdf");
   const downloadedPath = await download.path();
