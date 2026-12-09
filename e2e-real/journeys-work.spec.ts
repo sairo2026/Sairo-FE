@@ -3,7 +3,8 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
-import { pageApi } from "./support/flows";
+import { openPublicPage, pageApi } from "./support/flows";
+import { readyOffice } from "./support/office-setup";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
@@ -360,10 +361,11 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
   }
 });
 
-test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 찾을 수 없고 목록·검색에도 없다", async ({
+test("여정 33 별도 사무소 B·C의 대표가 A의 상세나 목록·검색 결과를 볼 수 없다", async ({
   browser,
+  request,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
@@ -393,57 +395,71 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await owner.context.close();
   }
 
-  const { context, page } = await loginAs(browser, world.b.owner.email);
+  const second = await loginAs(browser, world.b.owner.email);
+  const third = await openPublicPage(browser);
   try {
+    await readyOffice(third.page, browser, request, "여정C대표", `여정C공인중개사${RUN}`);
+    const current = await pageApi<{ officeId: number }>(third.page, "GET", "/api/offices/current");
+    expect(current.status).toBe(200);
+    expect(new Set([world.a.officeId, world.b.officeId, current.body.officeId]).size).toBe(3);
+
     const targets: [string, string][] = [
       [`/properties/${ids.property}`, `/api/properties/${ids.property}`],
       [`/customers/${ids.customer}`, `/api/customers/${ids.customer}`],
       [`/contracts/${ids.contract}`, `/api/contracts/${ids.contract}`],
       [`/coordinations/${ids.coordination}`, `/api/visit-coordinations/${ids.coordination}`],
     ];
-    for (const [screen, api] of targets) {
-      const apiResponse = page.waitForResponse(
-        (r) => new URL(r.url()).pathname === api && r.request().method() === "GET",
-      );
-      await page.goto(screen);
-      const status = (await apiResponse).status();
-      console.log(`J33 ${api} -> ${status}`);
-      expect([403, 404], `${api} ${status}`).toContain(status);
-      await expect(
-        page.getByRole("heading", { name: /찾을 수 없습니다|접근 권한이 없습니다/ }).first(),
-      ).toBeVisible();
-      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, "여정매도인", "여정매수인"]) {
-        await expect(page.getByText(secret)).toHaveCount(0);
-      }
-      const name = screen.split("/")[1];
-      await captureEvidence(page, `j33-b-opens-a-${name}.png`);
-    }
-    for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
-      await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, ...IMPORT_NAMES]) {
-        await expect(page.getByText(secret)).toHaveCount(0);
-      }
-    }
-    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME, IMPORT_NAMES[0]]) {
-      for (const list of ["/api/properties", "/api/customers"]) {
-        const found = await pageApi<{ items: unknown[]; totalElements: number }>(
-          page,
-          "GET",
-          `${list}?keyword=${encodeURIComponent(keyword)}`,
+    const outsiders = [
+      { tenant: "B", page: second.page },
+      { tenant: "C", page: third.page },
+    ];
+    for (const { tenant, page } of outsiders) {
+      for (const [screen, api] of targets) {
+        const apiResponse = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === api && r.request().method() === "GET",
         );
-        expect(found.status).toBe(200);
-        expect(found.body.items, `${list} ${keyword}`).toHaveLength(0);
+        await page.goto(screen);
+        const status = (await apiResponse).status();
+        console.log(`J33 ${tenant} ${api} -> ${status}`);
+        expect([403, 404], `${api} ${status}`).toContain(status);
+        await expect(
+          page.getByRole("heading", { name: /찾을 수 없습니다|접근 권한이 없습니다/ }).first(),
+        ).toBeVisible();
+        for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, "여정매도인", "여정매수인"]) {
+          await expect(page.getByText(secret)).toHaveCount(0);
+        }
+        const name = screen.split("/")[1];
+        await captureEvidence(page, `j33-${tenant.toLowerCase()}-opens-a-${name}.png`);
       }
+      for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+        for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, ...IMPORT_NAMES]) {
+          await expect(page.getByText(secret)).toHaveCount(0);
+        }
+      }
+      for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME, IMPORT_NAMES[0]]) {
+        for (const list of ["/api/properties", "/api/customers"]) {
+          const found = await pageApi<{ items: unknown[]; totalElements: number }>(
+            page,
+            "GET",
+            `${list}?keyword=${encodeURIComponent(keyword)}`,
+          );
+          expect(found.status).toBe(200);
+          expect(found.body.items, `${list} ${keyword}`).toHaveLength(0);
+        }
+      }
+      const contracts = await pageApi<{ items: { contractId: number }[] }>(
+        page,
+        "GET",
+        "/api/contracts",
+      );
+      expect(contracts.body.items.some((c) => c.contractId === ids.contract)).toBe(false);
+      console.log(`SAIRO-EVIDENCE 테넌트 ${tenant}의 A 상세 4개 권한 차단 및 목록·검색 비노출`);
     }
-    const contracts = await pageApi<{ items: { contractId: number }[] }>(
-      page,
-      "GET",
-      "/api/contracts",
-    );
-    expect(contracts.body.items.some((c) => c.contractId === ids.contract)).toBe(false);
     console.log(`J33 ids=${JSON.stringify(ids)}`);
   } finally {
-    await context.close();
+    await second.context.close();
+    await third.context.close();
   }
 });
