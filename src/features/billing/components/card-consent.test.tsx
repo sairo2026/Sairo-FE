@@ -640,6 +640,21 @@ describe("결제 대행 SDK 래퍼", () => {
       expect(sdk.factory).toHaveBeenCalledWith(clientKey);
     });
 
+    it.each([undefined, null, "", "live_ck_short", SERVER_KEY, "live_sk_secretdummy1234567890"])(
+      "Production 세션 공개 키가 없거나 부적합할 때 배포 키로 등록창을 열지 않는다 (%s)",
+      async (clientKey) => {
+        vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
+        vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", "live_ck_builddummy1234567890");
+        const sdk = stubSdk();
+
+        expect(tossBillingAuthLauncher.isConfigured(clientKey)).toBe(false);
+        await expect(
+          tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey }),
+        ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+        expect(sdk.factory).not.toHaveBeenCalled();
+      },
+    );
+
     it("모의 빌드에서는 서버 TEST 키도 실제 SDK로 전달하지 않는다", async () => {
       vi.stubEnv("NEXT_PUBLIC_API_MOCKING", "enabled");
       const sdk = stubSdk();
