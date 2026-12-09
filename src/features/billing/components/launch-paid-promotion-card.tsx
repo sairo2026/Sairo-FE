@@ -782,7 +782,7 @@ function RenewalConsentNotice({
     !schedule.confirmed ||
     !schedule.renewalConsentOpensAt ||
     !schedule.renewalConsentExpiresAt ||
-    schedule.renewalConsentRecorded == null
+    typeof schedule.renewalConsentRecorded !== "boolean"
   ) {
     return null;
   }
