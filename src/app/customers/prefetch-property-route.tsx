@@ -21,7 +21,7 @@ export function PrefetchPropertyRoute() {
     const preload = () => {
       void import("@/features/property/components/property-list-screen").catch(() => undefined);
     };
-    if ("requestIdleCallback" in window) {
+    if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(preload, { timeout: 1_000 });
       return () => window.cancelIdleCallback(id);
     }
