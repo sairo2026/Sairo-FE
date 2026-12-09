@@ -21,6 +21,6 @@ async function fetchAssignableMembers(): Promise<AssignableMember[]> {
 }
 
 /** 담당 공인중개사로 지정할 수 있는 승인된 대표와 소속공인중개사. */
-export function useAssignableMembers() {
-  return useQuery({ queryKey: assignableMembersKey, queryFn: fetchAssignableMembers });
+export function useAssignableMembers(enabled = true) {
+  return useQuery({ queryKey: assignableMembersKey, queryFn: fetchAssignableMembers, enabled });
 }
