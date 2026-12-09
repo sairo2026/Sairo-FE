@@ -117,6 +117,7 @@ export function OfficeLayout({
                 href={item.href}
                 label={item.label}
                 isActive={activeKey === item.key}
+                prefetch={item.href === "/properties" ? activeKey !== item.key : undefined}
               />
             ))}
           </nav>

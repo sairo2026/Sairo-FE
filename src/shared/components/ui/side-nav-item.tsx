@@ -8,12 +8,19 @@ export type SideNavItemProps = {
   href: string;
   label: string;
   isActive?: boolean;
+  prefetch?: boolean;
   /** 사무소 메뉴는 H3(20px), 운영 콘솔처럼 좁은 메뉴는 본문(16px)을 쓴다. */
   size?: "lg" | "md";
 };
 
 /** 좌측 메뉴 항목. 현재 위치는 색·밑줄과 aria-current로 함께 알린다. */
-export function SideNavItem({ href, label, isActive = false, size = "lg" }: SideNavItemProps) {
+export function SideNavItem({
+  href,
+  label,
+  isActive = false,
+  prefetch,
+  size = "lg",
+}: SideNavItemProps) {
   const ref = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     // 좁은 화면에서는 메뉴가 가로로 스크롤되므로 현재 메뉴가 화면 밖에 있지 않게 맞춘다.
@@ -23,6 +30,7 @@ export function SideNavItem({ href, label, isActive = false, size = "lg" }: Side
     <Link
       ref={ref}
       href={href}
+      prefetch={prefetch}
       aria-current={isActive ? "page" : undefined}
       className={cn(
         "inline-block w-fit shrink-0 whitespace-nowrap lg:shrink lg:whitespace-normal border-b-2 py-2 font-semibold transition-colors active:text-primary-pressed",
