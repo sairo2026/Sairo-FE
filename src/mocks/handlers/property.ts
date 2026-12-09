@@ -325,11 +325,13 @@ export const propertyHandlers = [
     }
     const diagnosticProperties =
       process.env.NEXT_PUBLIC_SAIRO_DIAG_MOCK === "enabled"
-        ? Array.from({ length: 20 }, (_, index) => ({
-            ...state.properties[index % state.properties.length],
-            propertyId: 1000 + index,
-            name: `격리 매물 ${index + 1}`,
-          }))
+        ? Array.from({ length: 20 }, (_, index) =>
+            buildMockProperty({
+              ...state.properties[index % state.properties.length],
+              propertyId: 1000 + index,
+              name: `격리 매물 ${index + 1}`,
+            }),
+          )
         : state.properties;
     const filtered = diagnosticProperties.filter((item) => {
       if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
