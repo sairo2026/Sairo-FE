@@ -11,7 +11,7 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { FileField } from "@/shared/components/ui/file-field";
@@ -187,6 +187,18 @@ export function ImportUploadScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader title={IMPORT_COPY.uploadTitle} description={IMPORT_COPY.uploadDescription} />
       <DataMigrationUploadNotice />
+      {process.env.NEXT_PUBLIC_API_MOCKING === "enabled" ||
+      process.env.NODE_ENV === "development" ? (
+        <section className="rounded-control border border-line bg-primary-soft p-4">
+          <p className="mb-3 text-body text-ink">
+            종이 장부 스캔 원본의 로컬 준비·검수 화면은 격리 시험 중입니다. 확인한 정형 CSV만 기존
+            가져오기 단계에 올릴 수 있으며 원본 업로드와 DB 저장은 이 화면에서 하지 않습니다.
+          </p>
+          <ButtonLink href="/import/scan" variant="outlined" size="action">
+            스캔 자료 로컬 준비
+          </ButtonLink>
+        </section>
+      ) : null}
       <QueryGate query={query} loadingLabel="이전 이력을 불러오는 중입니다.">
         {(data) => (
           <>
