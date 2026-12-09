@@ -36,7 +36,26 @@ function responseFor(page: Page, method: string, path: string, status?: number) 
       response.request().method() === method &&
       new URL(response.url()).pathname === path &&
       (status === undefined || response.status() === status),
+    { timeout: 30_000 },
   );
+}
+
+function watchOperatorAction(page: Page, action: string, method: string, endpoint: RegExp) {
+  const started = Date.now();
+  console.log(`SAIRO-EVIDENCE ${action} 시작`);
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname;
+    if (
+      path !== "/api/ops/me" &&
+      !(response.request().method() === method && endpoint.test(path))
+    ) {
+      return;
+    }
+    const phase = path === "/api/ops/me" ? "운영자 확인" : "업무 요청";
+    console.log(
+      `SAIRO-EVIDENCE ${action} ${phase} HTTP ${response.status()} ${Date.now() - started}ms`,
+    );
+  });
 }
 
 async function prepareOperator(
@@ -82,16 +101,33 @@ async function approveSpecialTarget(
   };
 
   const proposer = await storedOperatorLogin(browser, "reviewer");
+  watchOperatorAction(
+    proposer.page,
+    "특별 대상 제안",
+    "POST",
+    /^\/api\/ops\/launch-promotion-targets$/,
+  );
   let targetId: number;
   try {
     await proposer.page.goto("/ops/launch-promotion-targets");
     await fillIdentity(proposer.page);
-    const proposed = responseFor(proposer.page, "POST", path, 201);
+    const proposed = responseFor(
+      proposer.page,
+      "POST",
+      path,
+      routineOpsWithoutStepUp ? undefined : 201,
+    );
     await proposer.page.getByRole("button", { name: "특별 대상 제안" }).click();
     if (!routineOpsWithoutStepUp) {
       await operatorStepUpViaDialog(proposer, "출시 시험 심사담당 운영담당");
     }
     const result = await proposed;
+    if (!result.ok()) {
+      const body = await result.json().catch(() => ({}));
+      const code =
+        typeof body.code === "string" && /^[A-Z_]{3,50}$/.test(body.code) ? body.code : "UNKNOWN";
+      throw new Error(`특별 대상 제안 응답 HTTP ${result.status()} ${code}`);
+    }
     expect(result.status()).toBe(201);
     await expect(proposer.page.getByRole("dialog", { name: "운영자 재인증" })).toHaveCount(0);
     const target: { id: number; status: string } = await result.json();
@@ -103,6 +139,12 @@ async function approveSpecialTarget(
   }
 
   const approver = await storedOperatorLogin(browser, "billing");
+  watchOperatorAction(
+    approver.page,
+    "특별 대상 승인",
+    "POST",
+    /^\/api\/ops\/launch-promotion-targets\/\d+\/approve$/,
+  );
   try {
     await approver.page.goto("/ops/launch-promotion-targets");
     await approver.page.getByLabel("제안 번호").fill(String(targetId));
@@ -123,6 +165,12 @@ async function approveSpecialTarget(
 async function verifyOwnOperatorDisplayName(browser: Browser) {
   const path = "/api/ops/operators/me/display-name";
   const admin = await storedOperatorLogin(browser, "admin");
+  watchOperatorAction(
+    admin.page,
+    "내 표시 이름 변경",
+    "POST",
+    /^\/api\/ops\/operators\/me\/display-name$/,
+  );
   try {
     const initial = await admin.context.request.get("/api/ops/me");
     expect(initial.status()).toBe(200);
@@ -137,10 +185,17 @@ async function verifyOwnOperatorDisplayName(browser: Browser) {
     await expect(edit.getByLabel("표시 이름")).toHaveValue("");
     const name = "출시 검증 운영자";
     await edit.getByLabel("표시 이름").fill(name);
-    const updated = responseFor(admin.page, "POST", path, 200);
+    const updated = responseFor(
+      admin.page,
+      "POST",
+      path,
+      routineOpsWithoutStepUp ? undefined : 200,
+    );
     await edit.getByRole("button", { name: "저장", exact: true }).click();
     if (!routineOpsWithoutStepUp) await operatorStepUpViaDialog(admin, before.name);
-    expect(await (await updated).json()).toMatchObject({ operatorId: before.operatorId, name });
+    const response = await updated;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ operatorId: before.operatorId, name });
     await expect(admin.page.getByRole("dialog", { name: "운영자 재인증" })).toHaveCount(0);
     await expect(admin.page.getByText("표시 이름을 변경했습니다.")).toBeVisible();
     const repeated = await admin.context.request.post(path, {
