@@ -50,6 +50,8 @@ const TOKEN_LINK_PATHS = [
 ];
 
 const nextConfig: NextConfig = {
+  // 격리 Actions 실행에서만 로컬 Chrome 프로파일을 해석한다. 배포 빌드에는 소스맵을 만들지 않는다.
+  productionBrowserSourceMaps: process.env.SAIRO_LOCAL_MAP_PROFILE === "enabled",
   // 기존 Vercel 설정을 읽고 배포 환경과 형식을 확인한 공개 키만 클라이언트 빌드에 넣는다.
   env: {
     NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY: TOSS_CLIENT_KEY,
