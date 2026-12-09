@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
 import { pageApi } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
@@ -41,7 +42,7 @@ function seoulParts(offsetMs = 0): { date: string; time: string } {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(new Date(Date.now() + offsetMs));
+  }).formatToParts(new Date(Date.now() + clockOffsetMs() + offsetMs));
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return {
     date: `${get("year")}-${get("month")}-${get("day")}`,

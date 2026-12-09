@@ -23,18 +23,8 @@ function rangeText(minMembers: number, maxMembers: number | null | undefined) {
   return minMembers === maxMembers ? `${minMembers}인` : `${minMembers}~${maxMembers}인`;
 }
 
-function PlansView({ data }: { data: BillingPlanListResponse }) {
+function LegacyPlansView({ data }: { data: BillingPlanListResponse }) {
   const [input, setInput] = useState(String(data.memberCount));
-  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string | undefined>(() =>
-    typeof window === "undefined" ? undefined : readAcceptedQuoteId(),
-  );
-  const rememberAcceptedQuote = useCallback((quoteId: string) => {
-    writeAcceptedQuoteId(quoteId);
-    setAcceptedQuoteId(quoteId);
-  }, []);
-  // 서버가 이전 구매 동의 경로를 닫았다고 알리면 거절될 동의 링크를 보이지 않는다. 신호가 없으면 기존대로 보인다.
-  const subscription = useSubscription();
-  const legacyClosed = subscription.data?.readiness.legacyPurchaseConsentAvailable === false;
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
@@ -48,10 +38,6 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         />
         <span className="text-caption text-ink-2">적용 가격 버전 {data.priceVersion}</span>
       </div>
-      <UserSeatCapacity />
-      <FlatRateQuoteCard onAccepted={rememberAcceptedQuote} />
-      <FlatRateContractCard quoteId={acceptedQuoteId} />
-      <SeatPlanPreview />
       <div className="flex flex-col gap-1">
         <h2 className="text-h3 font-semibold text-ink">기존 계약 요금 기준</h2>
         <p className="text-caption text-ink-2">{COPY.pricingVatNotice}</p>
@@ -99,28 +85,31 @@ function PlansView({ data }: { data: BillingPlanListResponse }) {
         </p>
         <MutedNote>요금제는 연 결제 없이 월 선불 자동결제입니다.</MutedNote>
       </Card>
-      <Card title="결제 준비">
-        <p className="mb-3 text-body text-ink">
-          {legacyClosed
-            ? "유료 이용 동의가 필요하면 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."
-            : "카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서 결제되지 않습니다."}
-        </p>
-        <CardRegistrationNotice />
-        <div className="flex flex-wrap gap-4">
-          <TextLink href="/billing/card">카드 등록하기</TextLink>
-          {legacyClosed ? (
-            <TextLink href="/billing">구독 화면에서 확인하기</TextLink>
-          ) : (
-            <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
-          )}
-        </div>
-      </Card>
     </div>
   );
 }
 
-export function BillingPlansScreen() {
+function LegacyPlans() {
   const query = useBillingPlans();
+  return (
+    <QueryGate query={query} loadingLabel="기존 계약 요금표를 불러오는 중입니다.">
+      {(data) => (data.legacyPurchaseAvailable === false ? null : <LegacyPlansView data={data} />)}
+    </QueryGate>
+  );
+}
+
+export function BillingPlansScreen() {
+  const subscription = useSubscription();
+  const legacyOpen =
+    subscription.isSuccess && subscription.data.readiness.legacyPurchaseConsentAvailable === true;
+  const [acceptedQuoteId, setAcceptedQuoteId] = useState<string | undefined>(() =>
+    typeof window === "undefined" ? undefined : readAcceptedQuoteId(),
+  );
+  const rememberAcceptedQuote = useCallback((quoteId: string) => {
+    writeAcceptedQuoteId(quoteId);
+    setAcceptedQuoteId(quoteId);
+  }, []);
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -128,9 +117,27 @@ export function BillingPlansScreen() {
         description="사무소 단위 월 구독 요금과 현재 인원 기준 예상 금액입니다."
         actions={<TextLink href="/billing">구독 현황으로</TextLink>}
       />
-      <QueryGate query={query} loadingLabel="요금제를 불러오는 중입니다.">
-        {(data) => <PlansView data={data} />}
-      </QueryGate>
+      <UserSeatCapacity />
+      <FlatRateQuoteCard onAccepted={rememberAcceptedQuote} />
+      <FlatRateContractCard quoteId={acceptedQuoteId} />
+      <SeatPlanPreview />
+      {legacyOpen ? <LegacyPlans /> : null}
+      <Card title="결제 준비">
+        <p className="mb-3 text-body text-ink">
+          {legacyOpen
+            ? "카드 등록과 구독 구매 동의를 마치면 결제 준비가 끝납니다. 두 단계 모두 그 자리에서 결제되지 않습니다."
+            : "유료 이용 동의가 필요하면 구독 화면에서 안내합니다. 카드 등록이나 동의만으로 그 자리에서 결제되지 않습니다."}
+        </p>
+        <CardRegistrationNotice />
+        <div className="flex flex-wrap gap-4">
+          <TextLink href="/billing/card">카드 등록하기</TextLink>
+          {legacyOpen ? (
+            <TextLink href="/billing/consent">구독 구매 동의하기</TextLink>
+          ) : (
+            <TextLink href="/billing">구독 화면에서 확인하기</TextLink>
+          )}
+        </div>
+      </Card>
     </div>
   );
 }

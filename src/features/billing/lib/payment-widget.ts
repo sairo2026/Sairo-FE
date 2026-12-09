@@ -1,3 +1,10 @@
+import {
+  allowedTossClientKey,
+  isLiveTossAllowed,
+  parseTossClientKey,
+  readConfiguredTossClientKey,
+} from "@/shared/lib/toss-client-key";
+
 export type BillingAuthRequest = {
   customerKey: string;
   successUrl: string;
@@ -39,32 +46,16 @@ declare global {
   }
 }
 
-function readClientKey(): string {
-  if (
-    process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
-    process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
-  ) {
-    return "";
-  }
-  return (process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? "").trim();
-}
-
-/** 서버가 준 키는 카드 등록용 공개 키(test_ck_·live_ck_)만 받는다. 위젯용·비밀 키나 임의 문자열은 버린다. */
-const SERVER_CLIENT_KEY_PATTERN = /^(test|live)_ck_[A-Za-z0-9_-]{10,}$/;
-
-function pickServerClientKey(serverKey: string | null | undefined): string {
-  const key = (serverKey ?? "").trim();
-  return SERVER_CLIENT_KEY_PATTERN.test(key) ? key : "";
-}
-
-/** 서버 공개 키가 유효하면 그것을, 아니면 환경변수 키를 쓴다. 둘 다 없으면 빈 문자열. */
+/** 서버에 공개 키가 있으면 우선한다. 유효한 LIVE 키가 Preview에 오면 다른 키로 같은 세션을 열지 않는다. */
 function resolveClientKey(serverKey: string | null | undefined): string {
-  return pickServerClientKey(serverKey) || readClientKey();
+  if (process.env.NEXT_PUBLIC_API_MOCKING === "enabled") return "";
+  const key = parseTossClientKey(serverKey) || readConfiguredTossClientKey();
+  return allowedTossClientKey(key, isLiveTossAllowed());
 }
 
 // 안내 문구의 시험/실제 판정은 세션 이전에 그려지므로 환경변수 키 기준을 유지한다(세션 직후 곧바로 등록창으로 넘어간다).
 export function billingWidgetMode(): "test" | "live" | "unknown" {
-  const key = readClientKey();
+  const key = resolveClientKey(null);
   if (key.startsWith("test_")) return "test";
   if (key.startsWith("live_")) return "live";
   return "unknown";

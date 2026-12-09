@@ -22,6 +22,16 @@ on:
         required: false
         default: false
         type: boolean
+      verify_work_journeys:
+        description: "격리 0원 시험 사무소로 계약·파일·자료 이전·역할 업무까지 검증한다."
+        required: false
+        default: false
+        type: boolean
+      special_issuance_paused:
+        description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -37,6 +47,8 @@ jobs:
     env:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
+      E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 

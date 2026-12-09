@@ -64,10 +64,15 @@ export async function registerOffice(
 }
 
 /** The stored reviewer operator approves the registration through the ops console. */
-export async function approveRegistration(browser: Browser, registrationId: string) {
+export async function approveRegistration(
+  browser: Browser,
+  registrationId: string,
+  beforeReview?: (page: Page) => Promise<void>,
+) {
   const session = await storedOperatorLogin(browser, "reviewer");
   try {
     const page = session.page;
+    await beforeReview?.(page);
     await page.goto(`/ops/registrations/${registrationId}`);
     for (const item of [
       "제출 버전 확인",
