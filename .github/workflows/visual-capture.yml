@@ -28,6 +28,7 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_API_MOCKING: enabled
+          NEXT_PUBLIC_SAIRO_DIAG_MOCK: enabled
           SAIRO_LOCAL_MAP_PROFILE: enabled
 
       - name: Profile first property navigation in isolated Chrome

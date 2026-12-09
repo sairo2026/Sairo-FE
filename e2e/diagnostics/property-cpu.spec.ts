@@ -47,6 +47,21 @@ test("격리 Pixel 첫 매물 클릭의 스크립트·DOM·청크 비용을 함�
   page,
 }) => {
   await useMockOfficeRole(page, "OWNER");
+  const propertyResponses: Array<{ bytes: number; rows: number; total: number }> = [];
+  page.on("response", async (response) => {
+    if (new URL(response.url()).pathname !== "/api/properties" || response.status() !== 200) return;
+    try {
+      const body = await response.body();
+      const data = JSON.parse(body.toString()) as { items: unknown[]; totalElements: number };
+      propertyResponses.push({
+        bytes: body.byteLength,
+        rows: data.items.length,
+        total: data.totalElements,
+      });
+    } catch {
+      // 네트워크 수치는 진단 보조값이다.
+    }
+  });
   await page.addInitScript(() => {
     const win = window as DiagWindow;
     win.__sairoDiag = { clickAt: 0, longTasks: [] };
@@ -56,11 +71,11 @@ test("격리 Pixel 첫 매물 클릭의 스크립트·DOM·청크 비용을 함�
       }
     }).observe({ type: "longtask", buffered: true });
   });
-  await page.goto("/home");
+  await page.goto("/home", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
 
   const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: 2000 });
   await cdp.send("Profiler.start");
@@ -114,6 +129,7 @@ test("격리 Pixel 첫 매물 클릭의 스크립트·DOM·청크 비용을 함�
     samples: profile.samples?.length ?? 0,
     mapsRead,
     selfMs,
+    propertyResponses,
     ...timing,
   };
   console.log(`FE_CPU_DIAG ${JSON.stringify(summary)}`);

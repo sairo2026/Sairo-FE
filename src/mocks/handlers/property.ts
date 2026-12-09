@@ -323,7 +323,15 @@ export const propertyHandlers = [
     if ((url.searchParams.get("priceMin") || url.searchParams.get("priceMax")) && !dealType) {
       return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
     }
-    const filtered = state.properties.filter((item) => {
+    const diagnosticProperties =
+      process.env.NEXT_PUBLIC_SAIRO_DIAG_MOCK === "enabled"
+        ? Array.from({ length: 20 }, (_, index) => ({
+            ...state.properties[index % state.properties.length],
+            propertyId: 1000 + index,
+            name: `격리 매물 ${index + 1}`,
+          }))
+        : state.properties;
+    const filtered = diagnosticProperties.filter((item) => {
       if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
       if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
       if (categoryId && String(item.categoryId) !== categoryId) return false;
@@ -332,7 +340,12 @@ export const propertyHandlers = [
       if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
       return true;
     });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
+    const result = paged(filtered.map(toListItem), url);
+    return HttpResponse.json({
+      ...result,
+      totalElements:
+        process.env.NEXT_PUBLIC_SAIRO_DIAG_MOCK === "enabled" ? 200000 : result.totalElements,
+    });
   }),
 
   http.get("/api/properties/duplicate-check", ({ request }) => {
