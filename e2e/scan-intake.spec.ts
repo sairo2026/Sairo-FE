@@ -47,6 +47,10 @@ test("합성 스캔 원본 확인부터 SHA 일치 OCR 대조까지 서버 저�
     .getByTestId("ocr-result")
     .setInputFiles({ name: "review.jsonl", mimeType: "application/x-ndjson", buffer: review });
   await expect(page.getByText("합성 매물 주소")).toBeVisible();
+  await expect(page.getByRole("link", { name: "원본 PDF 1쪽 열기" })).toHaveAttribute(
+    "href",
+    /^blob:.*#page=1$/,
+  );
   await expect(page.getByRole("link", { name: "원본 PDF 내려받기" })).toBeVisible();
   await page.getByRole("textbox", { name: /검수 메모/ }).fill("원본 대조 필요");
   await expect(page.getByRole("textbox", { name: /검수 메모/ })).toHaveValue("원본 대조 필요");
@@ -67,6 +71,14 @@ test("BE 로컬 OCR 합성 JSONL을 같은 원본 SHA로 대조한다", async ({
     .setInputFiles(join(root, "review-v2", "synthetic-review.jsonl"));
   await expect(page.getByText("windows-ko")).toBeVisible();
   await expect(page.getByAltText("001.png 원본")).toBeVisible();
+  const source = page.getByRole("region", { name: "원본 이미지 이동" });
+  await page.getByRole("button", { name: "원본 확대" }).click();
+  await expect(page.getByText("150%", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => source.evaluate((element) => element.scrollWidth > element.clientWidth))
+    .toBe(true);
+  await source.focus();
+  await expect(source).toBeFocused();
   await expect(page.getByText(/원본 이름·SHA-256이 달라 제외/)).toBeVisible();
 });
 
