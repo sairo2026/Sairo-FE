@@ -35,9 +35,11 @@ type Trial = {
 const seoulCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
 
 function afterCalendarMonths(start: string, months: number) {
-  const [year, month, day] = seoulCalendar.format(new Date(start)).split("-").map(Number);
-  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
-  return new Date(Date.UTC(year, month + months - 1, Math.min(day, lastDay)))
+  const startDay = new Date(`${seoulCalendar.format(new Date(start))}T00:00:00Z`);
+  const year = startDay.getUTCFullYear();
+  const month = startDay.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(startDay.getUTCDate(), lastDay)))
     .toISOString()
     .slice(0, 10);
 }
