@@ -77,7 +77,7 @@ function toRouteCase(file: string, load: PageLoader): RouteCase | null {
       })
       .map((segment) => `/${segment}`)
       .join("") || "/";
-  const isOpsConsole = route.startsWith("/ops/(console)/");
+  const isOpsConsole = route.includes("/ops/(console)");
   const layout = isOpsConsole
     ? OpsConsoleLayout
     : route.startsWith("/(office-lists)/")
