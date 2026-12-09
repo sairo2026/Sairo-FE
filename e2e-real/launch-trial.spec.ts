@@ -1,6 +1,8 @@
+import { writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { forceCheck, loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import { capturedMessage } from "./support/messages";
+import type { JourneyWorld } from "./support/journey-world";
 import { addMember, approveRegistration, registerOffice } from "./support/office-setup";
 import {
   adminSession,
@@ -18,6 +20,8 @@ const quotePath = "/api/subscriptions/flat-rate-quotes";
 const promotionPath = "/api/subscriptions/launch-promotion";
 const applyPath = `${promotionPath}/apply`;
 const routineOpsWithoutStepUp = process.env.E2E_ROUTINE_OPS_WITHOUT_STEP_UP === "1";
+const journeyWorldPath = process.env.E2E_JOURNEY_WORLD;
+const journeyWorld: Partial<JourneyWorld> = {};
 
 type Trial = {
   planCode: string;
@@ -234,7 +238,7 @@ for (const scenario of scenarios) {
         });
 
       if (scenario.offer === "GENERAL")
-        await test.step("운영자 본인 이름 변경을 재인증하고 서버에서 재조회한다", () =>
+        await test.step("운영자 본인 이름 변경 후 서버에서 재조회한다", () =>
           verifyOwnOperatorDisplayName(browser));
 
       const quoteId =
@@ -331,10 +335,12 @@ for (const scenario of scenarios) {
             await staff.page.goto("/home");
             await expect(staff.page).toHaveURL(/\/home$/);
             await expect(staff.page.locator("main")).toBeVisible();
+            journeyWorld.deputy = staff.member;
           } finally {
             await staff.close();
           }
           const agent = await addMember(page, browser, request, "AGENT", "출시 시험 공인중개사");
+          journeyWorld.agent = agent.member;
           await agent.close();
           await page.goto("/members/requests");
           const capacity = await pageApi(page, "GET", "/api/subscriptions/seat-capacity");
@@ -367,6 +373,20 @@ for (const scenario of scenarios) {
         expect(row).toMatchObject({ member_limit: 3, zero_periods: 1, invoices: 0, attempts: 0 });
         expect(Date.parse(String(row?.ends_at))).toBe(Date.parse(receipt.endsAt));
       });
+      if (journeyWorldPath && scenario.offer !== "INTERVIEW") {
+        const response = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
+        expect(response.status).toBe(200);
+        expect(response.body.officeId).toBeGreaterThan(0);
+        const key = scenario.offer === "GENERAL" ? "a" : "b";
+        journeyWorld[key] = {
+          owner: office.owner,
+          officeName: office.officeName,
+          officeId: response.body.officeId,
+        };
+        if (journeyWorld.a && journeyWorld.b && journeyWorld.deputy && journeyWorld.agent) {
+          writeFileSync(journeyWorldPath, JSON.stringify(journeyWorld), { mode: 0o600 });
+        }
+      }
     } finally {
       await context.close();
     }

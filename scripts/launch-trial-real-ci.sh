@@ -18,6 +18,10 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
+  export E2E_EVIDENCE_DIR="$private_dir/evidence"
+fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
@@ -228,13 +232,14 @@ curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$E2E_PORT/api/p
   | jq -e '.published == true and .purchaseEnabled == false and (.plans | length == 3)' >/dev/null
 echo 'FE proxy serves the pinned BE launch offer. Live purchase is disabled.'
 
-status=0
-npx playwright test --config=playwright.real.config.ts e2e-real/launch-trial.spec.ts \
-  --project=desktop --workers=1 --reporter=json --trace off \
-  >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
+run_browser_specs() {
+  local status=0
+  npx playwright test --config=playwright.real.config.ts "$@" \
+    --project=desktop --workers=1 --reporter=json --trace off \
+    >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
 
-# Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
-if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
+  # Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
+  if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
   # 실패한 단언의 첫 줄과 대상 요소 한 줄만 낸다. 받은 값(인증 코드 등)이 든 줄은 제외하고 링크·이메일·긴 토큰·긴 숫자는 가린다.
   jq -c 'def clean: gsub("\u001b\\[[0-9;]*m"; "")
       | gsub("https?://[^\\s]+"; "[redacted]")
@@ -251,8 +256,18 @@ if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
        errors: [.tests[].results[].errors[]? | {at: (((.location.file // "") | split("/") | last) + ":" + ((.location.line // 0) | tostring)), message: brief}]}
     ]
   }' "$private_dir/playwright.json" || echo 'Unable to summarize the Playwright result.' >&2
-else
-  echo 'Chromium did not produce a Playwright result.' >&2
+  else
+    echo 'Chromium did not produce a Playwright result.' >&2
+    return 1
+  fi
+  return "$status"
+}
+
+status=0
+run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
 fi
 
 sql -c "
