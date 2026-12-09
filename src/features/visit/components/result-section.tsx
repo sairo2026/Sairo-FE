@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
@@ -304,6 +304,7 @@ function ConfirmedVisitCard({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [isNoticeOpen, setIsNoticeOpen] = useState(false);
+  const noticePanelId = useId();
   const isScheduled = item.result === "SCHEDULED";
   const notStarted = isScheduled && hasNotStarted(item.scheduledStartAt);
   // 시연 빌드의 디자인 견본 방문(후보 8091)은 디자인대로 결과 기록 버튼을 비활성으로 보인다.
@@ -370,6 +371,7 @@ function ConfirmedVisitCard({
               size="action"
               variant="neutral"
               aria-expanded={isNoticeOpen}
+              aria-controls={noticePanelId}
               onClick={() => setIsNoticeOpen((current) => !current)}
             >
               {isNoticeOpen ? "보조원 고지 기록 닫기" : "보조원 고지 기록"}
@@ -413,6 +415,7 @@ function ConfirmedVisitCard({
           role={role}
           isReadOnly={isReadOnly}
           isOpen={isNoticeOpen}
+          panelId={noticePanelId}
         />
       ) : null}
     </li>
@@ -437,10 +440,11 @@ export function ResultSection({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
-  const confirmedLayout = detail.status === "CONFIRMED" && role !== "DEPUTY";
+  // 디자인의 "확정된 방문" 카드는 중개보조원을 뺀 모든 상태에서 같은 규격을 쓴다.
+  const confirmedLayout = role !== "DEPUTY";
   const messages = useConfirmationMessages(
     detail.coordinationId,
-    confirmedLayout && detail.confirmedScheduleVersion !== null,
+    detail.status === "CONFIRMED" && confirmedLayout && detail.confirmedScheduleVersion !== null,
   );
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
   if (!hasResultSection(detail, exclusion)) return null;

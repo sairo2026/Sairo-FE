@@ -29,6 +29,9 @@ import { ReadinessNextStep } from "./readiness-next-step";
 import { breakSentences } from "@/shared/lib/sentences";
 
 export const CARD_RESULT_PATH = "/billing/card/result";
+const IS_MOCK_DEMO =
+  process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
+  process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
 
 const CARD_REMOVE_WARNING_STATUSES = [
   "ACTIVE",
@@ -54,6 +57,7 @@ function CardView({
   subscription: SubscriptionCurrent;
   launcher: BillingAuthLauncher;
 }) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const notice = useCardNotice();
   const [confirmed, setConfirmed] = useState(false);
@@ -69,13 +73,24 @@ function CardView({
 
   const open = useMutation({
     mutationFn: async () => {
-      if (!launcher.isConfigured()) throw new PaymentWidgetUnavailableError();
       const session = await openBillingKeySession();
+      const version = noticeItem?.version ?? "";
+      if (IS_MOCK_DEMO) {
+        const result = new URLSearchParams({
+          authKey: "demo-mock-card",
+          customerKey: session.customerKey,
+          v: version,
+        });
+        router.push(`${CARD_RESULT_PATH}?${result}`);
+        return;
+      }
+      // 서버 공개 키 또는 환경변수 키가 없으면 등록창을 열지 않는다(키는 세션 응답으로 오므로 세션 뒤에 확인).
+      if (!launcher.isConfigured(session.clientKey)) throw new PaymentWidgetUnavailableError();
       const origin = window.location.origin;
-      const version = encodeURIComponent(noticeItem?.version ?? "");
       await launcher.requestBillingAuth({
         customerKey: session.customerKey,
-        successUrl: `${origin}${CARD_RESULT_PATH}?v=${version}`,
+        clientKey: session.clientKey,
+        successUrl: `${origin}${CARD_RESULT_PATH}?v=${encodeURIComponent(version)}`,
         failUrl: `${origin}${CARD_RESULT_PATH}`,
       });
     },

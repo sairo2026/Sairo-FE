@@ -42,6 +42,15 @@ describe("콘텐츠 보안 정책", () => {
     expect(buildContentSecurityPolicy("abc", true)).toContain("'unsafe-eval'");
   });
 
+  it("운영의 스타일 태그는 nonce를 요구하고 요소 스타일 속성만 인라인을 허용한다", () => {
+    const policy = buildContentSecurityPolicy("abc", false);
+    expect(directive(policy, "style-src")).toBe("style-src 'self' 'nonce-abc'");
+    expect(directive(policy, "style-src-attr")).toBe("style-src-attr 'unsafe-inline'");
+    expect(directive(buildContentSecurityPolicy("abc", true), "style-src")).toBe(
+      "style-src 'self' 'unsafe-inline'",
+    );
+  });
+
   it("루프백 HTTP의 프로덕션 빌드는 요청 업그레이드 없이 nonce 정책을 유지한다", () => {
     const policy = buildContentSecurityPolicy("abc", false, true);
     expect(policy).not.toContain("upgrade-insecure-requests");

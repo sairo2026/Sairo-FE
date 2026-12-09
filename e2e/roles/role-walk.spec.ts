@@ -19,6 +19,7 @@ const EXPECTED_MENU: Record<Role, string[]> = {
     "계약 관리",
     "데이터 관리",
     "사무소 관리",
+    "사용법",
   ],
   AGENT: [
     "홈 (오늘 할 일)",
@@ -28,8 +29,9 @@ const EXPECTED_MENU: Record<Role, string[]> = {
     "계약 관리",
     "데이터 관리",
     "사무소 관리",
+    "사용법",
   ],
-  DEPUTY: ["홈 (오늘 할 일)", "방문 조율", "사무소 관리"],
+  DEPUTY: ["홈 (오늘 할 일)", "방문 조율", "사무소 관리", "사용법"],
 };
 
 const matrix: Record<string, unknown> = {};

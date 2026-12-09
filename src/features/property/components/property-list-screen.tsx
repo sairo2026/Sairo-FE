@@ -429,6 +429,7 @@ export function PropertyListScreen() {
         <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
           <SelectField
             label="면적 종류"
+            size="compact"
             value={draft.areaType}
             options={[
               { value: "", label: "선택 안 함" },

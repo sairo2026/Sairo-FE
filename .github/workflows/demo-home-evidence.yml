@@ -1,6 +1,8 @@
 name: Demo home evidence
 
 on:
+  pull_request:
+    branches: [demo]
   push:
     branches:
       - demo
@@ -38,6 +40,7 @@ jobs:
         env:
           NEXT_PUBLIC_API_MOCKING: enabled
           NEXT_PUBLIC_DEMO_MODE: enabled
+          API_PROXY_TARGET: http://127.0.0.1:3210
 
       - name: Measure and capture home
         run: npx playwright test e2e/demo-evidence/home-layout.spec.ts --project=desktop --retries=0

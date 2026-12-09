@@ -5,11 +5,21 @@ import { usePublicPricing } from "../hooks/billing-queries";
 import { billingWidgetMode } from "../lib/payment-widget";
 import { PRICING_COPY } from "../model/legal-copy";
 
+/**
+ * 카드 등록 화면 상단 안내. 삼성카드 사용 불가 안내는 서버(BE)의 차단 카드사 목록이 비워져 제거했다.
+ * 카드사 차단이 다시 생기면 서버 설정과 같은 릴리스에서 안내를 되살린다.
+ */
 export function CardRegistrationNotice() {
   const pricing = usePublicPricing();
   const mode = billingWidgetMode();
-
-  if (pricing.data?.provisionalPrice === false && mode !== "test") return null;
+  if (
+    process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
+    process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+  ) {
+    return (
+      <MutedNote>시연용 카드가 등록됩니다. 카드 정보를 입력하거나 결제하지 않습니다.</MutedNote>
+    );
+  }
 
   return (
     <div className="mb-4 space-y-2">
@@ -18,16 +28,7 @@ export function CardRegistrationNotice() {
           현재 카드 등록창은 테스트용입니다. 테스트로 등록한 카드는 실결제에 사용할 수 없습니다.
         </MutedNote>
       )}
-      {pricing.data?.provisionalPrice === true && (
-        <>
-          <MutedNote>{PRICING_COPY.provisional}</MutedNote>
-          <MutedNote>
-            2026년 12월 5일 기준 국민·하나·BC·신한·현대·롯데·농협·우리카드는 심사를 마쳤고,
-            삼성카드는 심사 중입니다. 카드 등록과 결제 가능 여부는 결제창과 결과에서 확인할 수
-            있습니다.
-          </MutedNote>
-        </>
-      )}
+      {pricing.data?.provisionalPrice === true && <MutedNote>{PRICING_COPY.provisional}</MutedNote>}
       {pricing.data?.provisionalPrice === undefined && (
         <MutedNote>
           {pricing.isError

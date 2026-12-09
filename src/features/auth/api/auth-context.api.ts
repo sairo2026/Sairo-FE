@@ -5,8 +5,15 @@ import {
   TermsReconsentResponseSchema,
 } from "@/lib/api/contracts/auth.schema";
 import type { StepUpPasswordRequest, TermsAgreementRequest } from "@/lib/api/contracts/auth.schema";
-import { OpsMeResponseSchema } from "@/lib/api/contracts/ops-session.schema";
-import { apiFetch } from "@/shared/api/client";
+import { OperatorMeSchema } from "@/features/ops/model/operator-me";
+import type { OperatorMe } from "@/features/ops/model/operator-me";
+import {
+  clearTrustedDeviceHint,
+  readTrustedDeviceHint,
+  recoverOperatorSession,
+  writeTrustedDeviceHint,
+} from "@/features/ops/trusted-device/trusted-device-api";
+import { ApiError, apiFetch } from "@/shared/api/client";
 
 /** 접근 상태를 직접 판정하는 요청이라 만료 전역 처리 없이 호출자가 401을 해석한다. */
 export function fetchAuthContext() {
@@ -50,8 +57,50 @@ export const KAKAO_STEP_UP_START_PATH = "/api/auth/step-up/kakao/start";
 
 export function fetchOperatorMe() {
   return apiFetch("/api/ops/me", {
-    schema: OpsMeResponseSchema,
+    schema: OperatorMeSchema,
     skipAuthEvents: true,
     cache: "no-store",
   });
+}
+
+/**
+ * 정상 응답에 담긴 신뢰 기기 기능 여부로 이 브라우저의 신뢰 기기 표시를 맞춘다.
+ * - 꺼져 있으면 같은 운영자의 남은 표시를 지워 불필요한 갱신 요청을 막는다.
+ * - 켜져 있으면 표시를 현재 운영자로 남긴다. 서버가 확인 코드 직후 기기를 자동 등록하면 화면의 등록 절차를 거치지 않아
+ *   표시가 없으므로, 이 표시가 있어야 세션이 만료됐을 때 갱신을 한 번 시도할 수 있다. 표시는 비밀값이 아니고 서버 판단을
+ *   대신하지도 않는다. 쿠키가 없거나 거절되면 갱신이 4xx로 끝나 기존 로직이 표시를 지우고 로그인으로 보내므로 되풀이되지 않는다.
+ * - 표시가 다른 운영자의 것이어도 현재 로그인한 운영자로 바꾼다. 갱신 쿠키는 브라우저당 하나라 가장 최근에 로그인한 운영자의
+ *   것이 이전 쿠키를 대체하고, 갱신 뒤에는 같은 운영자로 되살아났는지 다시 확인해 다르면 표시를 지운다. 그래서 다른 운영자의
+ *   화면에서 갱신하지 않는다는 보호는 복구 쪽의 `표시 === 화면 운영자` 비교가 그대로 맡는다.
+ */
+function reconcileRecoveryHint(operatorId: number, featureOn: boolean): void {
+  const remembered = readTrustedDeviceHint();
+  if (featureOn) {
+    if (remembered !== operatorId) writeTrustedDeviceHint(operatorId);
+  } else if (remembered === operatorId) {
+    clearTrustedDeviceHint();
+  }
+}
+
+/** 운영자 정보를 읽고, 같은 응답으로 이 브라우저의 복구 표시를 맞춘다. 운영자 정보 객체는 그대로 돌려준다. */
+async function fetchOperatorMeAndReconcile(): Promise<OperatorMe> {
+  const me = await fetchOperatorMe();
+  reconcileRecoveryHint(me.operatorId, me.trustedDeviceEnabled === true);
+  return me;
+}
+
+/**
+ * 운영자 확인. 세션이 없거나 만료(401)이고 이 브라우저가 같은 운영자의 신뢰 기기로 등록돼 있으면
+ * 신뢰 기기 갱신을 한 번만 시도하고 운영자를 다시 확인한다. 갱신이 실패하면 원래 401을 그대로 돌려줘
+ * 호출한 화면이 기존대로 로그인으로 보내게 한다. 단계 인증은 갱신으로 얻지 않는다.
+ */
+export async function fetchOperatorMeRecovering(cachedOperatorId?: number): Promise<OperatorMe> {
+  try {
+    return await fetchOperatorMeAndReconcile();
+  } catch (error) {
+    if (!(error instanceof ApiError) || !error.isSessionExpired) throw error;
+    const expected = cachedOperatorId ?? readTrustedDeviceHint() ?? undefined;
+    if (!(await recoverOperatorSession(expected))) throw error;
+    return fetchOperatorMeAndReconcile();
+  }
 }

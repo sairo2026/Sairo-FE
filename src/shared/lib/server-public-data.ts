@@ -17,6 +17,12 @@ async function loadPublicJson<T>(
   schema: ZodType<T>,
   noStore = false,
 ): Promise<T | undefined> {
+  if (
+    process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
+    process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+  ) {
+    return undefined;
+  }
   try {
     const response = await fetch(`${API_TARGET}${path}`, {
       headers: { Accept: "application/json" },

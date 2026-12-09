@@ -17,6 +17,7 @@ const offerPath = "/api/public/launch-offer";
 const quotePath = "/api/subscriptions/flat-rate-quotes";
 const promotionPath = "/api/subscriptions/launch-promotion";
 const applyPath = `${promotionPath}/apply`;
+const routineOpsWithoutStepUp = process.env.E2E_ROUTINE_OPS_WITHOUT_STEP_UP === "1";
 
 type Trial = {
   planCode: string;
@@ -83,9 +84,12 @@ async function approveSpecialTarget(
     await fillIdentity(proposer.page);
     const proposed = responseFor(proposer.page, "POST", path, 201);
     await proposer.page.getByRole("button", { name: "특별 대상 제안" }).click();
-    await operatorStepUpViaDialog(proposer, "출시 시험 심사담당 운영담당");
+    if (!routineOpsWithoutStepUp) {
+      await operatorStepUpViaDialog(proposer, "출시 시험 심사담당 운영담당");
+    }
     const result = await proposed;
     expect(result.status()).toBe(201);
+    await expect(proposer.page.getByRole("dialog", { name: "운영자 재인증" })).toHaveCount(0);
     const target: { id: number; status: string } = await result.json();
     expect(target.status).toBe("PROPOSED");
     targetId = target.id;
@@ -131,8 +135,9 @@ async function verifyOwnOperatorDisplayName(browser: Browser) {
     await edit.getByLabel("표시 이름").fill(name);
     const updated = responseFor(admin.page, "POST", path, 200);
     await edit.getByRole("button", { name: "저장", exact: true }).click();
-    await operatorStepUpViaDialog(admin, before.name);
+    if (!routineOpsWithoutStepUp) await operatorStepUpViaDialog(admin, before.name);
     expect(await (await updated).json()).toMatchObject({ operatorId: before.operatorId, name });
+    await expect(admin.page.getByRole("dialog", { name: "운영자 재인증" })).toHaveCount(0);
     await expect(admin.page.getByText("표시 이름을 변경했습니다.")).toBeVisible();
     const repeated = await admin.context.request.post(path, {
       data: { name },
@@ -199,8 +204,12 @@ for (const scenario of scenarios) {
             expect.arrayContaining([expect.objectContaining({ planCode: "PRO", memberLimit: 3 })]),
           );
           await page.goto("/pricing");
-          await expect(page.getByText(/59,000/).first()).toBeVisible();
-          await expect(page.getByText(/가입일.*3개월/).first()).toBeVisible();
+          const plans = page.getByRole("list", { name: "정액 요금제" });
+          await expect(plans).toContainText("전체 사용자 3명까지");
+          await expect(plans).toContainText(/월 59,000원/);
+          // 서버가 옛 가입일 기준 3개월 무료를 아직 내려 줘도 공개 화면은 그 약속을 하지 않고 출시 혜택 안내만 보인다.
+          await expect(page.getByRole("region", { name: "출시 프로모션 안내" })).toBeVisible();
+          await expect(page.getByText(/가입일.*3개월/)).toHaveCount(0);
         });
 
       const office =

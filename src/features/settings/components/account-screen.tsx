@@ -30,6 +30,7 @@ import {
 import { useCurrentOffice, useLoginHistory } from "../hooks/settings-queries";
 import { SETTINGS_COPY as COPY, describeSettingsError } from "../model/copy";
 import { MarketingConsent } from "./marketing-consent";
+import { TextSizeCard } from "./text-size-card";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const NAME_MAX = 50;
@@ -388,6 +389,7 @@ export function AccountScreen() {
         description={COPY.description}
         actions={<TextLink href={WORK_HOME_PATH}>{COPY.backHome}</TextLink>}
       />
+      <TextSizeCard />
       <QueryGate query={query} loadingLabel="내 계정 정보를 불러오는 중입니다.">
         {(me) => (
           <>

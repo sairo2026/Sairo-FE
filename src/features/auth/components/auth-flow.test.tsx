@@ -19,6 +19,11 @@ import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
 import { OfficeAccessGate, OfficeAccessShell } from "./office-access-gate";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useOpsSession } from "@/features/ops/model/ops-session";
+import {
+  readTrustedDeviceHint,
+  writeTrustedDeviceHint,
+} from "@/features/ops/trusted-device/trusted-device-api";
 import { OpsAccessGate } from "./ops-access-gate";
 import { ReconsentNotice } from "./reconsent-notice";
 
@@ -282,6 +287,7 @@ describe("OfficeAccessShell", () => {
       "계약 관리",
       "데이터 관리",
       "사무소 관리",
+      "사용법",
     ]);
   });
 
@@ -347,7 +353,7 @@ describe("OfficeAccessShell", () => {
       within(menu)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리"]);
+    ).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리", "사용법"]);
     expect(within(menu).getByRole("link", { name: "사무소 관리" }).getAttribute("href")).toBe(
       "/members",
     );
@@ -501,6 +507,113 @@ describe("OpsAccessGate", () => {
     expect(screen.getByRole("textbox", { name: "처리 사유" })).toBe(reason);
     expect(reason.value).toBe("작성 중");
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  describe("신뢰 기기", () => {
+    const locksRequest = vi.fn((_name: string, callback: () => Promise<boolean>) => callback());
+
+    function SessionProbe() {
+      const session = useOpsSession();
+      return <p>신뢰 기기 {session.trustedDeviceEnabled === true ? "켜짐" : "꺼짐"}</p>;
+    }
+
+    /** 세션이 없는 채로 시작하고 갱신에 성공하면 같은 운영자의 세션이 생기는 서버 흉내. */
+    function expiredOperatorServer(refresh: "ok" | "rejected") {
+      const calls = { refresh: 0 };
+      let signedIn = false;
+      server.use(
+        http.get("/api/ops/me", () =>
+          signedIn
+            ? Response.json({
+                operatorId: 1,
+                name: "운영",
+                roles: ["OPS"],
+                trustedDeviceEnabled: true,
+              })
+            : mockErrors.unauthenticated(),
+        ),
+        http.post("/api/ops/auth/refresh", () => {
+          calls.refresh += 1;
+          if (refresh === "rejected") return mockErrors.unauthenticated();
+          signedIn = true;
+          return new Response(null, { status: 204 });
+        }),
+      );
+      return calls;
+    }
+
+    beforeEach(() => {
+      window.localStorage.clear();
+      locksRequest.mockClear();
+      vi.stubGlobal("navigator", { ...navigator, locks: { request: locksRequest } });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("서버가 켠 기능은 세션에 전달하고 필드가 없으면 꺼짐으로 둔다", async () => {
+      server.use(
+        http.get("/api/ops/me", () =>
+          Response.json({ operatorId: 1, name: "운영", roles: [], trustedDeviceEnabled: true }),
+        ),
+      );
+      const { unmount } = renderWithQuery(
+        <OpsAccessGate>
+          <SessionProbe />
+        </OpsAccessGate>,
+      );
+      expect(await screen.findByText("신뢰 기기 켜짐")).not.toBeNull();
+      unmount();
+
+      server.use(
+        http.get("/api/ops/me", () => Response.json({ operatorId: 1, name: "운영", roles: [] })),
+      );
+      renderWithQuery(
+        <OpsAccessGate>
+          <SessionProbe />
+        </OpsAccessGate>,
+      );
+      expect(await screen.findByText("신뢰 기기 꺼짐")).not.toBeNull();
+    });
+
+    it("새로 열었을 때 세션이 없어도 신뢰 기기로 등록된 같은 운영자면 로그인 화면 없이 콘솔을 연다", async () => {
+      writeTrustedDeviceHint(1);
+      const calls = expiredOperatorServer("ok");
+      renderWithQuery(
+        <OpsAccessGate>
+          <p>운영 콘솔</p>
+        </OpsAccessGate>,
+      );
+      expect(await screen.findByText("운영 콘솔")).not.toBeNull();
+      expect(calls.refresh).toBe(1);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("갱신이 거절되면 로그인 화면으로 보내고 같은 시도를 되풀이하지 않는다", async () => {
+      writeTrustedDeviceHint(1);
+      const calls = expiredOperatorServer("rejected");
+      const { queryClient } = renderWithQuery(
+        <OpsAccessGate>
+          <p>운영 콘솔</p>
+        </OpsAccessGate>,
+      );
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+      expect(screen.queryByText("운영 콘솔")).toBeNull();
+      expect(calls.refresh).toBe(1);
+      expect(readTrustedDeviceHint()).toBeNull();
+
+      await queryClient.refetchQueries({ queryKey: ["ops", "me"] });
+      expect(calls.refresh).toBe(1);
+    });
+
+    it("신뢰 기기 표시가 없으면 갱신하지 않고 곧바로 로그인 화면으로 보낸다", async () => {
+      const calls = expiredOperatorServer("ok");
+      renderWithQuery(
+        <OpsAccessGate>
+          <p>운영 콘솔</p>
+        </OpsAccessGate>,
+      );
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/ops/login"));
+      expect(calls.refresh).toBe(0);
+    });
   });
 });
 

@@ -41,4 +41,24 @@ describe("등록 링크", () => {
     expect(disabled).toBe(active);
     expect(disabled).toContain("aria-disabled:bg-ink-3");
   });
+
+  it("머리말 규격은 높이 40이고 비활성도 같은 모양 클래스에 이동 주소만 없다", () => {
+    const { rerender } = render(
+      <CreateLink href="/coordinations/new" size="header">
+        조율 만들기
+      </CreateLink>,
+    );
+    const active = screen.getByRole("link", { name: "조율 만들기" });
+    expect(active.className).toContain("h-10");
+    expect(active.className).not.toContain("h-14");
+    rerender(
+      <CreateLink href="/coordinations/new" size="header" isDisabled>
+        조율 만들기
+      </CreateLink>,
+    );
+    const disabled = screen.getByRole("link", { name: "조율 만들기" });
+    expect(disabled.className).toBe(active.className);
+    expect(disabled.getAttribute("href")).toBeNull();
+    expect(disabled.getAttribute("aria-disabled")).toBe("true");
+  });
 });

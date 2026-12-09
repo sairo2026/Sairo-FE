@@ -17,6 +17,11 @@ on:
         required: false
         default: ""
         type: string
+      routine_ops_without_step_up:
+        description: "BE 후보에서 특별 혜택 제안과 내 표시 이름 수정의 즉시 처리를 예상한다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
         working-directory: frontend
     env:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
+      E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 

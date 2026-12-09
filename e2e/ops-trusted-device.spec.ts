@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { useMockTrustedDeviceEnabled } from "./support/app";
 
 async function passStepUp(page: Page) {
   const dialog = page.getByRole("dialog", { name: "운영자 재인증" });
@@ -29,6 +30,8 @@ for (const width of [320, 390, 768, 1280]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 850 });
+    // 모의 서버의 신뢰 기기 기능은 기본이 꺼짐이라 켠 상태로 연다.
+    await useMockTrustedDeviceEnabled(page);
     await page.goto("/ops/security");
 
     await expect(page.getByRole("heading", { name: "내 보안" })).toBeVisible();

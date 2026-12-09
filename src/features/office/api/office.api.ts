@@ -70,6 +70,14 @@ export const OfficeMembershipListWireSchema = OfficeMembershipListResponseSchema
 });
 export type OfficeMembershipListWire = z.infer<typeof OfficeMembershipListWireSchema>;
 
+/** 사무소별 임대 만기 알림 시점. leadDays는 내림차순이고 custom이 false면 기본값(defaultLeadDays)을 쓰는 중이다. */
+export const ExpiryNoticePolicySchema = z.object({
+  leadDays: z.array(z.number().int()),
+  defaultLeadDays: z.array(z.number().int()),
+  custom: z.boolean(),
+});
+export type ExpiryNoticePolicy = z.infer<typeof ExpiryNoticePolicySchema>;
+
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
@@ -137,6 +145,21 @@ export function updateOfficePhone(representativePhone: string, version: number) 
     body: { representativePhone },
     headers: ifMatch(version),
     schema: OfficeUpdateResponseSchema,
+  });
+}
+
+export function fetchExpiryNoticePolicy() {
+  return apiFetch("/api/offices/current/expiry-notice-policy", {
+    schema: ExpiryNoticePolicySchema,
+  });
+}
+
+/** 대표만 바꿀 수 있다. leadDays가 null이면 기본값으로 되돌린다. 응답 본문에 기대지 않고 호출한 쪽이 다시 조회한다. */
+export function updateExpiryNoticePolicy(leadDays: number[] | null) {
+  return apiFetch("/api/offices/current/expiry-notice-policy", {
+    method: "PUT",
+    body: { leadDays },
+    schema: z.unknown(),
   });
 }
 

@@ -41,6 +41,63 @@ describe("고객 목록", () => {
     expect(within(corporate).getByText("법인")).not.toBeNull();
   });
 
+  it("연락처가 있는 행에만 전화 연결을 붙인다", async () => {
+    server.use(
+      http.get("/api/customers", () =>
+        HttpResponse.json({
+          items: [
+            {
+              customerId: 401,
+              name: "전화고객",
+              isCorporation: false,
+              phone: "010-9999-0000",
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+            {
+              customerId: 402,
+              name: "번호없는고객",
+              isCorporation: false,
+              phone: null,
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+            {
+              customerId: 403,
+              name: "형식불량고객",
+              isCorporation: false,
+              phone: "미확인",
+              roles: ["DEMAND"],
+              deletedAt: null,
+              updatedAt: "2026-11-01T09:00:00+09:00",
+              officeId: 12,
+              createdAt: "2026-10-01T09:00:00+09:00",
+              version: 1,
+            },
+          ],
+          page: 0,
+          size: 25,
+          totalElements: 3,
+        }),
+      ),
+    );
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await screen.findByRole("link", { name: "전화고객" });
+    const call = screen.getByRole("link", { name: "전화고객님께 전화" });
+    expect(call.getAttribute("href")).toBe("tel:01099990000");
+    expect(screen.getAllByRole("link", { name: /님께 전화/ })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: "번호없는고객님께 전화" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "형식불량고객님께 전화" })).toBeNull();
+  });
+
   it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {
     const requests: string[] = [];
     server.use(
@@ -56,6 +113,40 @@ describe("고객 목록", () => {
     await waitFor(() =>
       expect(requests.some((item) => item.includes("sort=name%2Casc"))).toBe(true),
     );
+  });
+
+  it("정렬을 다시 선택하면 응답을 기다리던 목록 요청을 취소한다", async () => {
+    const emptyPage = { items: [], page: 0, size: 25, totalElements: 0 };
+    const canceled = vi.fn();
+    const requested = vi.fn();
+    server.use(
+      http.get("/api/customers", async ({ request }) => {
+        if (new URL(request.url).searchParams.get("sort") === "name,asc") {
+          requested();
+          await new Promise<void>((resolve) =>
+            request.signal.addEventListener(
+              "abort",
+              () => {
+                canceled();
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+        }
+        return HttpResponse.json(emptyPage);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await screen.findByText(/등록된 고객이 없습니다/);
+    const sort = screen.getByLabelText("정렬") as HTMLSelectElement;
+    const initialValue = sort.value;
+    await user.selectOptions(sort, "name,asc");
+    await waitFor(() => expect(requested).toHaveBeenCalledOnce());
+    await user.selectOptions(sort, initialValue);
+    await waitFor(() => expect(canceled).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/등록된 고객이 없습니다/)).not.toBeNull();
   });
 
   it("고객이 없으면 빈 목록 안내를 보여준다", async () => {

@@ -41,6 +41,8 @@ type OfficeMockState = {
   transfer: OwnerTransferCurrentResponse | null;
   changeRequests: ChangeItem[];
   detail: MembershipDetailResponse;
+  /** 임대 만기 알림 시점. null이면 기본값(90·30·7일 전)을 쓴다. */
+  expiryNoticeLeadDays: number[] | null;
   /** 시연 데이터 전용. 있으면 구성원마다 자기 상세를 돌려준다. */
   detailFor?: (membershipId: number) => MembershipDetailResponse | null;
 };
@@ -122,6 +124,7 @@ function initialState(): OfficeMockState {
     quota: { qualifiedCount: 2, deputyCount: 1, deputyLimit: 10, exceeded: false },
     transfer: null,
     changeRequests: [],
+    expiryNoticeLeadDays: null,
     detail: {
       membershipId: 2,
       officeId: 12,
@@ -185,6 +188,26 @@ function bumpOfficeVersion(): number {
 
 function invalid(field: string, code: string, message: string) {
   return mockErrors.validation([{ field, code, message }]);
+}
+
+const DEFAULT_EXPIRY_NOTICE_LEAD_DAYS = [90, 30, 7];
+
+function expiryNoticePolicyBody() {
+  const custom = state.expiryNoticeLeadDays !== null;
+  return {
+    leadDays: state.expiryNoticeLeadDays ?? DEFAULT_EXPIRY_NOTICE_LEAD_DAYS,
+    defaultLeadDays: DEFAULT_EXPIRY_NOTICE_LEAD_DAYS,
+    custom,
+  };
+}
+
+function isValidLeadDays(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= 6 &&
+    value.every((day) => Number.isInteger(day) && day >= 1 && day <= 365)
+  );
 }
 
 export const officeHandlers = [
@@ -346,6 +369,27 @@ export const officeHandlers = [
       version: state.office.version + 1,
     };
     return HttpResponse.json(state.office);
+  }),
+
+  http.get("/api/offices/current/expiry-notice-policy", () =>
+    HttpResponse.json(expiryNoticePolicyBody()),
+  ),
+
+  // 변경은 대표만 할 수 있다. leadDays가 null이면 기본값으로 되돌린다.
+  http.put("/api/offices/current/expiry-notice-policy", async ({ request }) => {
+    if (getMockAuthContext()?.role !== "OWNER") return mockErrors.forbidden();
+    const body = (await request.json().catch(() => null)) as { leadDays?: unknown } | null;
+    if (!body || !("leadDays" in body)) {
+      return invalid("leadDays", "REQUIRED", "leadDays가 필요합니다.");
+    }
+    if (body.leadDays === null) {
+      state.expiryNoticeLeadDays = null;
+    } else if (isValidLeadDays(body.leadDays)) {
+      state.expiryNoticeLeadDays = [...new Set(body.leadDays)].sort((a, b) => b - a);
+    } else {
+      return invalid("leadDays", "INVALID_VALUE", "알림 시점은 1~6개, 각 1~365일이어야 합니다.");
+    }
+    return HttpResponse.json(expiryNoticePolicyBody());
   }),
 
   http.post("/api/office-change-requests", async ({ request }) => {

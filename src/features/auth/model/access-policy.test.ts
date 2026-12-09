@@ -31,6 +31,7 @@ describe("화면 영역 분류", () => {
     expect(routeAreaOf("/account")).toBe("account");
     expect(routeAreaOf("/account/withdrawal")).toBe("account");
     expect(routeAreaOf("/support")).toBe("account");
+    expect(routeAreaOf("/help")).toBe("account");
     expect(routeAreaOf("/privacy-requests")).toBe("account");
     expect(routeAreaOf("/settings/login-methods")).toBe("account");
     expect(routeAreaOf("/settings/contact/verify-email")).toBe("account");
@@ -152,6 +153,7 @@ describe("접근 상태별 허용 범위", () => {
         isReadOnly: false,
       });
       expect(decideAccess(context(condition), "/support").kind).toBe("allow");
+      expect(decideAccess(context(condition), "/help").kind).toBe("allow");
     }
   });
 });

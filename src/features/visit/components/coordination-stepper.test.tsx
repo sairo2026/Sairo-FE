@@ -13,8 +13,17 @@ describe("조율 진행 단계", () => {
     expect(coordinationStepIndex("FINAL_CONFIRMATION_REQUIRED")).toBe(4);
     expect(coordinationStepIndex("APPLYING")).toBe(4);
     expect(coordinationStepIndex("CONFIRMED")).toBe(5);
+    expect(coordinationStepIndex("VISIT_COMPLETED")).toBe(5);
+    expect(coordinationStepIndex("VISIT_INCOMPLETE")).toBe(5);
     expect(coordinationStepIndex("CANCELLED")).toBeNull();
-    expect(coordinationStepIndex("VISIT_INCOMPLETE")).toBeNull();
+    expect(coordinationStepIndex("UNKNOWN")).toBeNull();
+  });
+
+  it("끝난 조율은 모든 단계를 완료로 읽히고 현재 단계가 없다", () => {
+    render(<CoordinationStepper current={5} />);
+    const items = screen.getAllByRole("listitem");
+    expect(items.every((item) => item.getAttribute("aria-current") === null)).toBe(true);
+    expect(items.every((item) => item.textContent?.includes("완료"))).toBe(true);
   });
 
   it("현재 단계만 aria-current로 알리고 지난 단계는 완료로 읽힌다", () => {

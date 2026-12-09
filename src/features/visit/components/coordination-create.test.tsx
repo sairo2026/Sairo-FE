@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -150,6 +150,26 @@ describe("방문 조율 생성", () => {
     expect(await screen.findByText("고객을 선택해 주세요.")).not.toBeNull();
     expect(screen.getByText("후보 매물을 1개 이상 선택해 주세요.")).not.toBeNull();
     expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("머리말에 경로·제목·설명·진행 단계를 두고 만들기 전 확인 칩이 선택에 따라 바뀐다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    expect(screen.getByRole("link", { name: "방문 조율" }).getAttribute("href")).toBe(
+      "/coordinations",
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "조율 만들기" })).not.toBeNull();
+    expect(screen.getByRole("list", { name: "조율 진행 단계" })).not.toBeNull();
+    const check = screen.getByRole("complementary", { name: "조율 만들기 전 확인" });
+    expect(within(check).getAllByText("필수")).toHaveLength(2);
+    expect(within(check).getByText("입력됨")).not.toBeNull();
+    await pickBasics(user);
+    expect(within(check).queryByText("필수")).toBeNull();
+    expect(within(check).getByText("선택됨")).not.toBeNull();
+    expect(within(check).getByText("1개")).not.toBeNull();
+    expect(within(check).getByRole("link", { name: "취소" }).getAttribute("href")).toBe(
+      "/coordinations",
+    );
   });
 
   it("종료일 입력에 오늘 + 30일 상한과 안내 문구가 있다", () => {
