@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_account_switch:
+        description: "일회용 사무소의 Chrome 계정 전환과 캐시 격리를 검증한다."
+        required: false
+        default: false
+        type: boolean
       special_issuance_paused:
         description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
         required: false
@@ -48,6 +53,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_VERIFY_ACCOUNT_SWITCH: ${{ inputs.verify_account_switch && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
@@ -91,6 +97,9 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+          if [[ "${E2E_VERIFY_ACCOUNT_SWITCH}" == 1 ]] && ! command -v google-chrome >/dev/null; then
+            npx playwright install chrome
+          fi
 
       - name: Build FE without a mock API
         run: |

@@ -18,7 +18,7 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
-if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_VERIFY_ACCOUNT_SWITCH:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
 fi
@@ -277,6 +277,10 @@ run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
+fi
+if ((status == 0)) && [[ "${E2E_VERIFY_ACCOUNT_SWITCH:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/followup-account-switch.spec.ts || status=$?
 fi
 
 sql -c "
