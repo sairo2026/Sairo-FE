@@ -14,6 +14,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import * as AuthContextApi from "../api/auth-context.api";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
@@ -96,6 +97,68 @@ describe("OfficeAccessGate", () => {
     );
     await waitFor(() => expect(screen.getByText("업무 화면 AGENT 쓰기가능")).not.toBeNull());
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("목록을 이동할 때 지난 권한으로 그리지 않고 서버의 변경된 역할을 적용한다", async () => {
+    navigation.pathname = "/customers";
+    const previousContext = contextOf({ role: "OWNER" });
+    setMockAuthContext(previousContext);
+    const view = () => (
+      <OfficeAccessGate revalidateOnNavigate>
+        <AccessProbe />
+      </OfficeAccessGate>
+    );
+    const { queryClient, rerender } = renderWithQuery(view());
+    await screen.findByText("업무 화면 OWNER 쓰기가능");
+
+    let sendUpdatedRole: () => void = () => {};
+    const respond = new Promise<void>((resolve) => {
+      sendUpdatedRole = resolve;
+    });
+    server.use(
+      http.get("/api/auth/context", async () => {
+        await respond;
+        return Response.json(contextOf({ role: "DEPUTY" }));
+      }),
+    );
+    act(() => {
+      queryClient.setQueryData(authContextQueryKey, previousContext, {
+        updatedAt: Date.now() - 31_000,
+      });
+    });
+    navigation.pathname = "/properties";
+    rerender(<QueryClientProvider client={queryClient}>{view()}</QueryClientProvider>);
+
+    try {
+      expect(screen.getByText("접근 상태를 확인하는 중입니다.")).not.toBeNull();
+      expect(screen.queryByText(/업무 화면/)).toBeNull();
+      expect(queryClient.isFetching({ queryKey: authContextQueryKey })).toBe(1);
+    } finally {
+      sendUpdatedRole();
+    }
+
+    await screen.findByRole("heading", { name: "접근 권한이 없습니다" });
+    expect(screen.queryByText(/업무 화면/)).toBeNull();
+  });
+
+  it("목록을 이동할 때 유효한 권한 응답을 다시 사용한다", async () => {
+    navigation.pathname = "/customers";
+    const fetchContext = vi.spyOn(AuthContextApi, "fetchAuthContext");
+    const view = () => (
+      <OfficeAccessGate revalidateOnNavigate>
+        <AccessProbe />
+      </OfficeAccessGate>
+    );
+    try {
+      const { queryClient, rerender } = renderWithQuery(view());
+      await screen.findByText("업무 화면 AGENT 쓰기가능");
+      navigation.pathname = "/properties";
+      rerender(<QueryClientProvider client={queryClient}>{view()}</QueryClientProvider>);
+      expect(screen.getByText("업무 화면 AGENT 쓰기가능")).not.toBeNull();
+      expect(fetchContext).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchContext.mockRestore();
+    }
   });
 
   it("미납이 길어진 상태는 읽기 전용으로 알린다", async () => {

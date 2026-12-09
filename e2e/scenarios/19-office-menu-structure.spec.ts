@@ -22,10 +22,12 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
     await page.goto("/customers");
     const menu = page.getByRole("navigation", { name: "주요 메뉴" });
     await expect(menu).toBeVisible();
+    await expect(page.getByRole("table", { name: "고객 목록" })).toBeVisible();
     await menu.evaluate((node) => node.setAttribute("data-shell-identity", "before-navigation"));
 
     await menu.getByRole("link", { name: "매물 관리" }).click();
     await expect(page).toHaveURL(/\/properties$/);
+    await expect(page.getByRole("table", { name: "매물 목록" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toHaveAttribute(
       "data-shell-identity",
       "before-navigation",
