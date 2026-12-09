@@ -280,7 +280,13 @@ if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
 fi
 if ((status == 0)) && [[ "${E2E_VERIFY_ACCOUNT_SWITCH:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  export REAL_FOLLOWUP_OUT="$private_dir/account-switch"
+  mkdir -p "$REAL_FOLLOWUP_OUT"
   run_browser_specs e2e-real/followup-account-switch.spec.ts || status=$?
+  if [[ -s "$REAL_FOLLOWUP_OUT/item2-account-switch-checks.json" ]]; then
+    jq -c '{checks: length, failures: (to_entries | map(select(.value | length > 0)) | length)}' \
+      "$REAL_FOLLOWUP_OUT/item2-account-switch-checks.json"
+  fi
 fi
 
 sql -c "
