@@ -280,7 +280,20 @@ if (specialIssuancePaused) {
       await context.clearCookies();
       await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
       await verifyOwnOperatorDisplayName(browser);
+      const subscription = await pageApi(page, "GET", "/api/subscriptions/current");
+      expect(subscription.status).toBe(200);
+      expect(subscription.body).toMatchObject({
+        readiness: { legacyPurchaseConsentAvailable: false },
+      });
+      const legacyRequests: string[] = [];
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/billing/plans") {
+          legacyRequests.push(request.method());
+        }
+      });
       const quoteId = await acceptProQuote(page);
+      expect(legacyRequests).toEqual([]);
+      await expect(page.getByText(/39,900원|기존 계약 예상 금액/)).toHaveCount(0);
 
       const promotion = await pageApi(page, "GET", `${promotionPath}?quoteId=${quoteId}`);
       expect(promotion.status).toBe(200);

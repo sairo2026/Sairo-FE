@@ -39,7 +39,7 @@ export function UserSeatCapacity() {
       <Card title="서비스 이용 인원" tone="flat">
         <p className="text-body">현재 이용 중인 사용자 {data.occupiedSeats}명</p>
         <p className="mt-2 text-caption text-ink-2">
-          기존 계약이 적용 중입니다. 신규 사용자 정원 계약은 아직 적용되지 않았습니다.
+          정액제 사용자 정원 계약은 아직 적용되지 않았습니다.
         </p>
       </Card>
     );

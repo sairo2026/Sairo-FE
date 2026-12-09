@@ -137,6 +137,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "$wall_clock_fixture" == 1 ]]; then
+    export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
+  fi
   export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true

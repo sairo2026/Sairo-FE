@@ -204,7 +204,11 @@ export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): S
     canRetryPayment: false,
     latestInvoice: null,
     paymentMethod: null,
-    readiness: { hasValidConsent: false, hasBillingKey: false },
+    readiness: {
+      hasValidConsent: false,
+      hasBillingKey: false,
+      legacyPurchaseConsentAvailable: true,
+    },
     isInReturnPeriod: false,
     returnPeriodEndsAt: null,
     ...partial,

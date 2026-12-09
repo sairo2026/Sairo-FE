@@ -97,6 +97,7 @@ export const BillingInvoiceDetailResponseSchema = z.object({
 export type BillingInvoiceDetailResponse = z.infer<typeof BillingInvoiceDetailResponseSchema>;
 
 export const BillingPlanListResponseSchema = z.object({
+  legacyPurchaseAvailable: z.boolean().optional(),
   priceVersion: z.string(),
   priceKind: z.enum(["STANDARD", "START_CUSTOMER"]),
   vatIncluded: z.boolean(),

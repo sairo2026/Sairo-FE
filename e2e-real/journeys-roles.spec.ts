@@ -445,9 +445,7 @@ test("여정 36 내보내진 구성원이 회원 탈퇴하면 로그인할 수 �
     const response = await withdrawn;
     expect(response.status()).toBeLessThan(300);
     await expect(page).toHaveURL(/\/login\?notice=withdrawn/);
-    await expect(
-      page.getByText("회원 탈퇴가 완료되었습니다. 그동안 사이로를 이용해 주셔서 감사합니다."),
-    ).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("회원 탈퇴가 완료되었습니다.");
     await captureEvidence(page, "j36-withdrawn.png");
     expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
 
@@ -460,7 +458,7 @@ test("여정 36 내보내진 구성원이 회원 탈퇴하면 로그인할 수 �
     expect(failed.status()).toBe(401);
     expect(await failed.json()).toMatchObject({ code: "INVALID_CREDENTIALS" });
     await expect(page.getByText(/이메일 또는 비밀번호가 맞지 않습니다/)).toBeVisible();
-    console.log(`J36 withdrawn userId=${me.body.userId} email=${agent.email}`);
+    console.log(`J36 withdrawn userId=${me.body.userId}`);
   } finally {
     await context.close();
   }
