@@ -66,7 +66,9 @@ describe("카드 등록 전 안내", () => {
       expect(
         await screen.findByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
       ).not.toBeNull();
-      expect(screen.queryByText(/삼성카드는 심사 중|삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
+      expect(
+        screen.queryByText(/삼성카드는 심사 중|삼성카드는 현재 사용할 수 없습니다/),
+      ).toBeNull();
     },
   );
 
@@ -565,13 +567,16 @@ describe("결제 대행 SDK 래퍼", () => {
       expect(sdk.factory).toHaveBeenCalledWith(SERVER_KEY);
     });
 
-    it.each([null, undefined, ""])("격리 테스트에서 서버 키가 %j이면 테스트 키를 쓴다", async (serverKey) => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
-      const sdk = stubSdk();
-      expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
-      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
-      expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
-    });
+    it.each([null, undefined, ""])(
+      "격리 테스트에서 서버 키가 %j이면 테스트 키를 쓴다",
+      async (serverKey) => {
+        vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+        const sdk = stubSdk();
+        expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
+        await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
+        expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
+      },
+    );
 
     it.each([
       ["위젯용 키", "test_gck_widgetdummy1234567890"],
