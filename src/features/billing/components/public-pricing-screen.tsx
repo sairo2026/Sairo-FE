@@ -27,7 +27,7 @@ export function PublicPricingScreen({
   initialOffer?: PublicLaunchOffer;
 }) {
   const launchOffer = usePublicLaunchOffer(initialOffer);
-  const offer = launchOffer.isSuccess && launchOffer.data?.published ? launchOffer.data : null;
+  const offer = launchOffer.data?.published ? launchOffer.data : null;
 
   if (!offer && launchOffer.isPending) {
     return <PageSkeleton label="요금표를 불러오는 중입니다." />;

@@ -14,6 +14,7 @@ import {
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { billingKeys } from "../hooks/billing-queries";
 import { LegalDocumentScreen } from "./legal-document-screen";
 import { PublicBusinessFooter } from "./public-business-footer";
 import { PublicPricingScreen } from "./public-pricing-screen";
@@ -36,6 +37,26 @@ function renderPublic(ui: ReactNode) {
 }
 
 describe("공개 요금 페이지", () => {
+  it("요금 재조회가 실패해도 작성 중인 도입 문의를 유지한다", async () => {
+    server.use(http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)));
+    const queryClient = createQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PublicPricingScreen />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    const company = await screen.findByLabelText(/회사 또는 사무소 이름/);
+    await user.type(company, "시험 사무소");
+
+    server.use(http.get("/api/public/launch-offer", () => mockErrors.server()));
+    await queryClient.invalidateQueries({ queryKey: billingKeys.publicLaunchOffer });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(billingKeys.publicLaunchOffer)?.status).toBe("error"),
+    );
+    expect(screen.getByLabelText(/회사 또는 사무소 이름/)).toHaveProperty("value", "시험 사무소");
+  });
+
   it("공개 승인된 서버 정액과 정원을 그대로 표시하고 기존 추가 인원 요금을 숨긴다", async () => {
     server.use(
       http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
