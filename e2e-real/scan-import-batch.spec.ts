@@ -20,9 +20,7 @@ for (const rowCount of [1, 100, 10_000]) {
       address: `서울특별시 종로구 시험로 ${index + 1}`,
       addressDetail: `${index + 101}호`,
     }));
-    const successCount = page.getByText(
-      `전체 ${rowCount}건 중 성공 ${rowCount}건, 실패 0건, 제외 0건입니다.`,
-    );
+    const successText = `전체 ${rowCount}건 중 성공 ${rowCount}건, 실패 0건, 제외 0건입니다.`;
     const waitForApi = (method: string, path: string) =>
       page.waitForResponse(
         (response) =>
@@ -104,9 +102,9 @@ for (const rowCount of [1, 100, 10_000]) {
         );
         await page.goto(detailUrl);
       }
-      await expect(successCount).toBeVisible({ timeout: 180_000 });
+      await expect(page.getByText(successText)).toBeVisible({ timeout: 180_000 });
       await page.reload();
-      await expect(successCount).toBeVisible();
+      await expect(page.getByText(successText)).toBeVisible();
       const stored = await pageApi<{ totalElements: number }>(
         page,
         "GET",
