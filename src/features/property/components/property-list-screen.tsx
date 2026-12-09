@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -42,7 +42,11 @@ import {
 } from "../model/labels";
 import { LIST_SORT_OPTIONS } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
-import { BulkArchiveDialog } from "./archive-notices";
+
+// 보관 동작을 열기 전에는 보관 처리 코드와 모달을 내려받지 않는다.
+const BulkArchiveDialog = lazy(() =>
+  import("./archive-notices").then(({ BulkArchiveDialog }) => ({ default: BulkArchiveDialog })),
+);
 
 const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   MONTHLY: "monthly",
@@ -540,23 +544,25 @@ export function PropertyListScreen() {
         }
       />
       {isArchiveOpen ? (
-        <BulkArchiveDialog
-          targets={selectedRows.map((row) => ({
-            propertyId: row.propertyId,
-            name: row.name,
-            registrationStage: row.registrationStage,
-            version: row.version,
-          }))}
-          onClose={() => setIsArchiveOpen(false)}
-          onFinished={(archivedIds) => {
-            setIsArchiveOpen(false);
-            setSelectedIds((current) => {
-              const next = new Set(current);
-              for (const id of archivedIds) next.delete(String(id));
-              return next;
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <BulkArchiveDialog
+            targets={selectedRows.map((row) => ({
+              propertyId: row.propertyId,
+              name: row.name,
+              registrationStage: row.registrationStage,
+              version: row.version,
+            }))}
+            onClose={() => setIsArchiveOpen(false)}
+            onFinished={(archivedIds) => {
+              setIsArchiveOpen(false);
+              setSelectedIds((current) => {
+                const next = new Set(current);
+                for (const id of archivedIds) next.delete(String(id));
+                return next;
+              });
+            }}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
