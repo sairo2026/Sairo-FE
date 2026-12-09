@@ -1,0 +1,101 @@
+import { randomUUID } from "node:crypto";
+import { reviewedPropertyBatchCsv } from "../src/features/migration/model/scan-intake";
+import { expect, test } from "./support/test";
+import { pageApi } from "./support/flows";
+import { ensureWorld, loginAs } from "./support/journey-world";
+
+test("검수 형식 합성 매물 100행을 격리 서버에서 매핑·재입장·저장한다", async ({
+  browser,
+  request,
+}) => {
+  test.setTimeout(300_000);
+  const world = await ensureWorld(browser, request);
+  const { page, context } = await loginAs(browser, world.a.owner.email);
+  const prefix = `합성검수-${randomUUID().slice(0, 8)}`;
+  const rows = Array.from({ length: 100 }, (_, index) => ({
+    name: `${prefix}-${String(index + 1).padStart(3, "0")}`,
+    address: `서울특별시 종로구 시험로 ${index + 1}`,
+    addressDetail: `${index + 101}호`,
+  }));
+  const waitForApi = (method: string, path: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === method && new URL(response.url()).pathname === path,
+    );
+  try {
+    await page.goto("/import");
+    await page.getByLabel("이전할 자료").selectOption("PROPERTY");
+    await page.locator("#import-file").setInputFiles({
+      name: `${prefix}.csv`,
+      mimeType: "text/csv",
+      buffer: Buffer.from(reviewedPropertyBatchCsv(rows), "utf8"),
+    });
+
+    const upload = waitForApi("POST", "/api/import-batches");
+    const uploadStart = performance.now();
+    await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+    const uploaded = await upload;
+    expect(uploaded.ok()).toBe(true);
+    const { batchId } = (await uploaded.json()) as { batchId: number };
+    const path = `/api/import-batches/${batchId}`;
+    await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
+    console.log(
+      `SAIRO-EVIDENCE 합성 100행 정형 업로드·화면 진입 ${Math.round(performance.now() - uploadStart)}ms`,
+    );
+
+    await page.getByLabel("원본 시스템 이름").fill(prefix);
+    const mapping = waitForApi("PUT", path + "/mapping");
+    const mappingStart = performance.now();
+    await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+    expect((await mapping).status()).toBe(200);
+    await expect(page.getByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.")).toBeVisible();
+    expect(
+      (
+        await pageApi<{ totalElements: number }>(
+          page,
+          "GET",
+          `/api/properties?keyword=${encodeURIComponent(prefix)}`,
+        )
+      ).body.totalElements,
+    ).toBe(0);
+    console.log(
+      `SAIRO-EVIDENCE 합성 100행 매핑·미리보기·저장 전 검증 ${Math.round(performance.now() - mappingStart)}ms`,
+    );
+
+    await page.goto("/import");
+    await page.locator(`a[href="/import/${batchId}"]`).first().click();
+    await expect(page.getByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.")).toBeVisible();
+    await page.getByRole("button", { name: "이전 실행" }).click();
+    const executed = waitForApi("POST", path + "/execute");
+    const executeStart = performance.now();
+    await page
+      .getByRole("dialog", { name: "이전을 실행하시겠습니까?" })
+      .getByRole("button", { name: "실행", exact: true })
+      .click();
+    expect((await executed).ok()).toBe(true);
+    await expect(page.getByText(/전체 100건 중 성공 100건, 실패 0건/)).toBeVisible({
+      timeout: 45_000,
+    });
+    await page.reload();
+    await expect(page.getByText(/전체 100건 중 성공 100건, 실패 0건/)).toBeVisible();
+    const stored = await pageApi<{ totalElements: number }>(
+      page,
+      "GET",
+      `/api/properties?keyword=${encodeURIComponent(prefix)}`,
+    );
+    expect(stored.status).toBe(200);
+    expect(stored.body.totalElements).toBe(100);
+    console.log(
+      `SAIRO-EVIDENCE 합성 100행 실행·새로고침·저장 재조회 ${Math.round(performance.now() - executeStart)}ms`,
+    );
+
+    const other = await loginAs(browser, world.b.owner.email);
+    try {
+      expect((await pageApi(other.page, "GET", path)).status).toBe(404);
+    } finally {
+      await other.context.close();
+    }
+  } finally {
+    await context.close();
+  }
+});
