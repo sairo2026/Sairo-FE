@@ -3,7 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { ApiError } from "@/shared/api/client";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -25,6 +24,7 @@ import {
 import type { OcrPage, ReviewedProperty, ScanItem } from "../model/scan-intake";
 import { describeMigrationError } from "../model/messages";
 import { IMPORT_MAX_FILE_BYTES } from "../model/labels";
+import { ScanSourcePreview } from "./scan-source-preview";
 
 const EMPTY_PROPERTY: ReviewedProperty = { name: "", address: "", addressDetail: "" };
 const REVIEW_PAGE_SIZE = 25;
@@ -71,7 +71,7 @@ export function ScanIntakeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [pages, setPages] = useState<OcrPage[]>([]);
   const [activePage, setActivePage] = useState<OcrPage | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ page: OcrPage; url: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [excludedCount, setExcludedCount] = useState(0);
   const [reviewedProperty, setReviewedProperty] = useState<ReviewedProperty>(EMPTY_PROPERTY);
@@ -92,7 +92,7 @@ export function ScanIntakeScreen() {
       router.push(`/import/${batch.batchId}`);
     },
     onError: (caught) => {
-      if (!(caught instanceof ApiError) || caught.status >= 500) {
+      if (!(caught instanceof ApiError) || caught.status === 408 || caught.status >= 500) {
         uploadPhaseRef.current = "uncertain";
         setUploadUncertain(true);
         setUploadError(
@@ -118,11 +118,8 @@ export function ScanIntakeScreen() {
     )?.file;
     if (!file) return;
     const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => {
-      URL.revokeObjectURL(url);
-      setPreviewUrl(null);
-    };
+    setPreview({ page: activePage, url });
+    return () => URL.revokeObjectURL(url);
   }, [activePage]);
 
   function updateItem(id: string, change: Partial<ScanItem>) {
@@ -372,6 +369,21 @@ export function ScanIntakeScreen() {
     }
   }
 
+  function goToReviewPage(index: number) {
+    const page = pages[index];
+    if (!page || page === activePage || uploadPhaseRef.current !== "idle") return;
+    if (
+      Object.values(reviewedProperty).some((value) => value !== "") &&
+      !window.confirm("작성 중인 값을 목록에 추가하지 않고 다른 원본으로 이동할까요?")
+    )
+      return;
+    setActivePage(page);
+    setReviewOffset(REVIEW_PAGE_SIZE * Math.floor(index / REVIEW_PAGE_SIZE));
+    setReviewedProperty(EMPTY_PROPERTY);
+    setSourceConfirmed(false);
+    setUploadError(null);
+  }
+
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
   const checked = items.filter(
     (item) => item.state !== "QUEUED" && item.state !== "CHECKING",
@@ -379,6 +391,7 @@ export function ScanIntakeScreen() {
   const pageKey = activePage
     ? `${activePage.document_digest}:${activePage.number}:${activePage.name}`
     : "";
+  const activeIndex = activePage ? pages.indexOf(activePage) : -1;
   const confirmedStart = Math.min(
     confirmedOffset,
     REVIEW_PAGE_SIZE * Math.floor(Math.max(0, confirmedRows.length - 1) / REVIEW_PAGE_SIZE),
@@ -575,23 +588,15 @@ export function ScanIntakeScreen() {
               className="max-h-[540px] overflow-y-auto rounded-control border border-line"
               aria-label="검수 페이지"
             >
-              {pages.slice(reviewOffset, reviewOffset + REVIEW_PAGE_SIZE).map((page) => {
+              {pages.slice(reviewOffset, reviewOffset + REVIEW_PAGE_SIZE).map((page, index) => {
                 const key = `${page.document_digest}:${page.number}:${page.name}`;
                 return (
                   <button
                     key={key}
                     type="button"
-                    disabled={upload.isPending}
-                    onClick={() => {
-                      if (uploadPhaseRef.current !== "idle" || upload.isPending) return;
-                      if (pageKey === key) return;
-                      uploadPhaseRef.current = "idle";
-                      setActivePage(page);
-                      setReviewedProperty(EMPTY_PROPERTY);
-                      setSourceConfirmed(false);
-                      setUploadError(null);
-                      upload.reset();
-                    }}
+                    disabled={upload.isPending || uploadUncertain}
+                    aria-current={pageKey === key ? "step" : undefined}
+                    onClick={() => goToReviewPage(reviewOffset + index)}
                     className={`block w-full border-b border-line px-3 py-3 text-left text-caption ${pageKey === key ? "bg-primary-soft text-primary" : "text-ink hover:bg-board"}`}
                   >
                     <strong className="block break-all">
@@ -630,37 +635,44 @@ export function ScanIntakeScreen() {
               ) : null}
             </div>
             {activePage ? (
-              <div className="grid gap-4 xl:grid-cols-2">
-                <div>
-                  <h3 className="font-semibold text-ink">원본</h3>
-                  {previewUrl && /\.(png|jpe?g|webp)$/i.test(activePage.name) ? (
-                    <Image
-                      src={previewUrl}
-                      alt={`${activePage.name} 원본`}
-                      width={1200}
-                      height={800}
-                      unoptimized
-                      className="mt-2 max-h-[480px] w-full rounded-control border border-line object-contain"
-                    />
-                  ) : previewUrl ? (
-                    <>
-                      <a
-                        href={previewUrl}
-                        download={activePage.name}
-                        className="mt-2 inline-block text-primary underline"
-                      >
-                        원본 PDF 내려받기
-                      </a>
-                      <p className="mt-2 text-caption text-ink-2">
-                        PDF 뷰어에서 {activePage.number}쪽을 직접 확인해 주세요. 뷰어에 따라 쪽
-                        이동이 자동 적용되지 않을 수 있습니다.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="mt-2 text-caption text-ink-2">일치하는 원본이 없습니다.</p>
-                  )}
+              <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div
+                  className="flex flex-wrap items-center gap-2 xl:col-span-2"
+                  role="group"
+                  aria-label="원본 페이지 이동"
+                >
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={activeIndex <= 0 || upload.isPending || uploadUncertain}
+                    onClick={() => goToReviewPage(activeIndex - 1)}
+                  >
+                    이전 원본 페이지
+                  </Button>
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={
+                      activeIndex + 1 >= pages.length || upload.isPending || uploadUncertain
+                    }
+                    onClick={() => goToReviewPage(activeIndex + 1)}
+                  >
+                    다음 원본 페이지
+                  </Button>
+                  <span role="status" className="text-caption text-ink-2">
+                    {activeIndex + 1} / {pages.length}
+                  </span>
                 </div>
-                <div>
+                <div className="min-w-0">
+                  <h3 className="font-semibold text-ink">원본</h3>
+                  <ScanSourcePreview
+                    key={pageKey}
+                    url={preview?.page === activePage ? preview.url : null}
+                    name={activePage.name}
+                    page={activePage.number}
+                  />
+                </div>
+                <div className="min-w-0">
                   <h3 className="font-semibold text-ink">
                     인식 결과 · {activePage.engine ?? "엔진 정보 없음"}
                   </h3>
