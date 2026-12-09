@@ -15,6 +15,18 @@ export function PrefetchPropertyRoute() {
     router.prefetch("/properties", {
       kind: "full" as NonNullable<Parameters<typeof router.prefetch>[1]>["kind"],
     });
+
+    // The route payload can be ready while its client module is still fetched on the first tap.
+    // Warm the module only after access is known and the current screen has an idle slot.
+    const preload = () => {
+      void import("@/features/property/components/property-list-screen").catch(() => undefined);
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(preload, { timeout: 1_000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(preload, 300);
+    return () => window.clearTimeout(id);
   }, [context, router]);
 
   return null;
