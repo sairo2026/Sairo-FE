@@ -779,6 +779,30 @@ describe("유료 이어가기와 구독 화면", () => {
     firstPaymentRequiresExplicitAction: true,
   };
 
+  it.each([null, undefined])(
+    "정액 계약이 없고 예정 청구액이 %s이면 0원 또는 과거 요금을 표시하지 않고 결제를 막는다",
+    async (nextChargeAmount) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        nextChargeAmount,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          legacyPurchaseConsentAvailable: false,
+        },
+      });
+      const { queryClient } = show();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.getByText("요금제와 결제 조건을 확인하면 금액이 표시됩니다.")).not.toBeNull();
+      expect(screen.getByText("결제 예정 금액").nextElementSibling?.textContent).toBe(
+        "요금제와 결제 조건을 확인하면 금액이 표시됩니다.",
+      );
+      expect(screen.queryByText(/39,900원/)).toBeNull();
+      expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+      expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    },
+  );
+
   it("정액 계약 조회가 실패하면 본문 없는 결제를 막고 조회 성공 후 기존 계약 경로를 복구한다", async () => {
     billingState.subscription = buildSubscription({
       status: "PRE_PAYMENT",
