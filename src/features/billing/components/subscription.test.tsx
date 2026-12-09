@@ -491,7 +491,7 @@ describe("구독 현황", () => {
     const user = userEvent.setup();
     show();
     await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
-    const refetch = await screen.findByRole("button", { name: "다시 시도", exact: true });
+    const refetch = await screen.findByRole("button", { name: /^다시 시도$/ });
     subscriptionReadFailed = false;
     await user.click(refetch);
     const retry = await screen.findByRole("button", { name: "지금 재결제" });

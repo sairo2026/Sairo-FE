@@ -547,8 +547,8 @@ function SubscriptionActions({
     onSuccess: onPaid,
     onError: (caught) => onPaymentError(caught, null),
   });
-  const retry = useMutation({
-    mutationFn: (_invoiceId: number | null) => requestRetryPayment(),
+  const retry = useMutation<PaymentAttempt, unknown, number | null>({
+    mutationFn: requestRetryPayment,
     onSuccess: onPaid,
     onError: onPaymentError,
   });
