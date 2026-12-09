@@ -81,6 +81,7 @@ export type OfficeLayoutProps = LayoutProps & {
   headerActions?: ReactNode;
   /** 역할별 메뉴. 생략하면 기본 6개 메뉴를 보여준다. */
   navItems?: readonly OfficeNavItem[];
+  onPropertiesNavigate?: () => void;
   /** board는 홈처럼 흰 바탕에 요약 카드를 배치하는 화면의 여백과 메뉴 색을 쓴다. */
   tone?: "white" | "board";
 };
@@ -92,6 +93,7 @@ export function OfficeLayout({
   officeName,
   headerActions,
   navItems,
+  onPropertiesNavigate,
   tone = "white",
 }: OfficeLayoutProps) {
   const items = navItems ?? OFFICE_NAV_ITEMS;
@@ -118,6 +120,11 @@ export function OfficeLayout({
                 label={item.label}
                 isActive={activeKey === item.key}
                 prefetch={item.href === "/properties" ? activeKey !== item.key : undefined}
+                onNavigate={
+                  item.href === "/properties" && activeKey !== item.key
+                    ? onPropertiesNavigate
+                    : undefined
+                }
               />
             ))}
           </nav>

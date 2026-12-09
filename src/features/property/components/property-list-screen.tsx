@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -22,7 +23,11 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import type { PropertyListParams } from "../api/property.api";
-import { usePropertyCategories, usePropertyList } from "../hooks/property-queries";
+import {
+  FIRST_PROPERTY_PAGE,
+  officePropertyListOptions,
+  usePropertyCategories,
+} from "../hooks/property-queries";
 import { daysUntil, formatOfferPrice, joinNames } from "../model/format";
 import {
   AREA_TYPES,
@@ -143,14 +148,14 @@ export function PropertyListScreen() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(25);
+  const [size, setSize] = useState<PageSize>(FIRST_PROPERTY_PAGE.size);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
-  const { isReadOnly } = useOfficeAccess();
+  const { context, isReadOnly } = useOfficeAccess();
+  const query = useQuery(officePropertyListOptions(toParams(applied, page, size), context));
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  const query = usePropertyList(toParams(applied, page, size));
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
