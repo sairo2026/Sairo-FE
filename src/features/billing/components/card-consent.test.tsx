@@ -477,20 +477,49 @@ describe("카드 등록 결과", () => {
     );
   });
 
-  it("결제 시스템 점검 중이면 카드 정보가 저장되지 않았다고 안내하고 다시 시도할 수 있다", async () => {
-    server.use(
-      http.post("/api/subscriptions/billing-key", () =>
-        errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "점검"),
-      ),
-    );
-    renderOffice(
-      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
-      { role: "OWNER" },
-    );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "결제 시스템을 점검하고 있습니다",
-    );
-    expect(screen.getByRole("link", { name: "카드 등록으로 돌아가기" })).not.toBeNull();
+  it.each([408, 503])(
+    "카드 등록 응답이 %d면 등록을 재요청하지 않고 현재 상태를 조회한다",
+    async (status) => {
+      let registrations = 0;
+      server.use(
+        http.post("/api/subscriptions/billing-key", () => {
+          registrations += 1;
+          return errorResponse(status, "TEMPORARY_ERROR", "응답 중단");
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(
+        <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+        { role: "OWNER" },
+      );
+      expect(await screen.findByText(/카드 등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+      expect(router.replace).toHaveBeenCalledWith("/billing/card/result?status=checking");
+      expect(screen.queryByRole("link", { name: "카드 등록으로 돌아가기" })).toBeNull();
+      expect(registrations).toBe(1);
+
+      billingState.subscription = buildSubscription({
+        paymentMethod: {
+          cardIssuer: "신한카드",
+          cardLast4: "1234",
+          registeredAt: "2026-11-10T09:00:00+09:00",
+        },
+        readiness: { hasBillingKey: true, hasValidConsent: false },
+      });
+      await user.click(await screen.findByRole("button", { name: "카드 상태 다시 확인" }));
+      expect(await screen.findByText(/현재 등록된 카드 신한카드 끝자리 1234/)).not.toBeNull();
+      expect(screen.queryByText(/이번 등록으로 결제된 금액은 없습니다/)).toBeNull();
+      expect(registrations).toBe(1);
+    },
+  );
+
+  it("등록 결과 확인 주소로 재접속해도 카드 인증 요청을 만들지 않는다", async () => {
+    const register = vi.fn(() => mockErrors.server());
+    server.use(http.post("/api/subscriptions/billing-key", register));
+    renderOffice(<CardResultScreen checkingRegistration />, { role: "OWNER" });
+
+    expect(await screen.findByText("현재 등록된 카드가 조회되지 않습니다.")).not.toBeNull();
+    expect(screen.queryByText(/카드 등록이 완료되지 않았습니다/)).toBeNull();
+    expect(register).not.toHaveBeenCalled();
   });
 
   it("고객 키가 맞지 않으면 처음부터 다시 시도하라고 안내한다", async () => {

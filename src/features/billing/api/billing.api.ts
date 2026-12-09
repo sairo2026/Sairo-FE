@@ -141,6 +141,7 @@ export function requestFirstPayment(confirmation?: FirstPaymentRequest) {
 export function requestRetryPayment() {
   return apiFetch("/api/subscriptions/retry-payment", {
     method: "POST",
+    retry: false,
     schema: PaymentAttemptWireSchema,
   });
 }
