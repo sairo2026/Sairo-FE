@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 
 test("특별 프로모션 양식은 PC와 모바일에서 1204 카드와 입력 규격을 유지한다", async ({ page }) => {
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname === "/api/ops/special-promotion-issuance") {
+        return Promise.resolve(
+          Response.json({ programCode: "SPECIAL_FREE", paused: false, revisions: [] }),
+        );
+      }
+      return realFetch(input, options);
+    };
+  });
   await page.goto("/ops/launch-promotion-targets");
   const lookup = page.getByRole("heading", { name: "제안 상태 조회" }).locator("..");
   const identity = page.getByRole("heading", { name: "정식 식별 정보 확인" }).locator("..");

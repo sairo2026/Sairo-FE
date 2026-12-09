@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   expect,
@@ -116,7 +117,16 @@ export async function loginOperator(
   await page.getByRole("link", { name: "카카오로 시작" }).click();
   await expect(page).toHaveURL(/\/ops\/mfa/);
   await enterFreshOperatorCode(page, secret);
-  await page.getByRole("button", { name: "확인", exact: true }).click();
+  const [verification] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/ops/auth/mfa/verify",
+      { timeout: 15_000 },
+    ),
+    page.getByRole("button", { name: "확인", exact: true }).click(),
+  ]);
+  expect(verification.status(), "격리 운영자 MFA 검증 HTTP 상태").toBeLessThan(300);
   await expect(page).toHaveURL(/\/ops$/, { timeout: 15_000 });
   return { context, page, kakaoUserId, secret };
 }
@@ -147,7 +157,7 @@ export async function storedOperatorLogin(browser: Browser, name: string) {
 }
 
 export async function enrollOperator(browser: Browser, name: string, invitationPath: string) {
-  const kakaoUserId = 710_000_000 + Math.floor(Math.random() * 1_000_000);
+  const kakaoUserId = randomInt(710_000_000, 711_000_000);
   const session = await acceptInvitation(browser, invitationPath, kakaoUserId);
   writeStored(name, { kakaoUserId, secret: session.secret });
   return session;

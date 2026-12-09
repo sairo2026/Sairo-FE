@@ -204,7 +204,11 @@ export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): S
     canRetryPayment: false,
     latestInvoice: null,
     paymentMethod: null,
-    readiness: { hasValidConsent: false, hasBillingKey: false },
+    readiness: {
+      hasValidConsent: false,
+      hasBillingKey: false,
+      legacyPurchaseConsentAvailable: true,
+    },
     isInReturnPeriod: false,
     returnPeriodEndsAt: null,
     ...partial,
@@ -949,7 +953,7 @@ export const billingHandlers = [
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
-    const effectiveAt = billingState.subscription.currentPeriodEnd;
+    const effectiveAt = billingState.subscription.currentPeriodEnd ?? NOW;
     billingState.subscription = {
       ...billingState.subscription,
       cancellationEffectiveAt: effectiveAt,
