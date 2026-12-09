@@ -154,8 +154,9 @@ export function PropertyListScreen() {
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const { context, isReadOnly } = useOfficeAccess();
   const query = useQuery(officePropertyListOptions(toParams(applied, page, size), context));
-  const categories = usePropertyCategories();
-  const members = useAssignableMembers();
+  // The filter options are not needed to display the first property list.
+  const categories = usePropertyCategories(query.isFetched);
+  const members = useAssignableMembers(query.isFetched);
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));

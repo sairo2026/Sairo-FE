@@ -54,8 +54,8 @@ export function usePropertyOffers(propertyId: number) {
   });
 }
 
-export function usePropertyCategories() {
-  return useQuery({ queryKey: propertyKeys.categories, queryFn: listCategories });
+export function usePropertyCategories(enabled = true) {
+  return useQuery({ queryKey: propertyKeys.categories, queryFn: listCategories, enabled });
 }
 
 export function useFieldDefinitions(categoryId: number | null) {
