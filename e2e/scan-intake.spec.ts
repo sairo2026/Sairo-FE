@@ -198,7 +198,7 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   await page.getByRole("textbox", { name: "기본주소 *" }).fill("가람로 123");
   await page.getByRole("textbox", { name: "상세주소" }).fill("101동 202호");
   await page.getByRole("textbox", { name: /검수 메모/ }).fill("전송하면 안 되는 메모");
-  const upload = page.getByRole("button", { name: "확인한 1행 업로드·매핑으로 이동" });
+  const upload = page.getByRole("button", { name: "확인한 묶음 업로드·매핑으로 이동" });
   const posts: string[] = [];
   page.on("request", (item) => {
     if (item.method() === "POST" && new URL(item.url()).pathname === "/api/import-batches")
@@ -206,6 +206,21 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   });
   await expect(upload).toBeDisabled();
   await page.getByRole("checkbox", { name: /원본과 입력값을 직접 대조했습니다/ }).check();
+  await page.getByRole("button", { name: "확인한 행 추가" }).click();
+  await page.getByRole("textbox", { name: "매물명 *" }).fill("합성 두 번째 매물");
+  await page.getByRole("textbox", { name: "기본주소 *" }).fill("가람로 456");
+  await page.getByRole("checkbox", { name: /원본과 입력값을 직접 대조했습니다/ }).check();
+  await page.getByRole("button", { name: "확인한 행 추가" }).click();
+  await expect(page.getByText("확인한 매물 2행")).toBeVisible();
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("확인한 매물 행이 없어집니다");
+    await dialog.dismiss();
+  });
+  await page.getByTestId("scan-files").setInputFiles(join(root, "source", "001.png"));
+  await expect(page.getByText("확인한 매물 2행")).toBeVisible();
+  await expect(upload).toBeDisabled();
+  expect(posts).toHaveLength(0);
+  await page.getByRole("checkbox", { name: /확인한 매물만 한 CSV/ }).check();
   const request = page.waitForRequest(
     (item) => item.method() === "POST" && new URL(item.url()).pathname === "/api/import-batches",
   );
@@ -230,6 +245,8 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   expect(sent?.csv).toContain("합성 매물 장부");
   expect(sent?.csv).toContain("가람로 123");
   expect(sent?.csv).toContain("101동 202호");
+  expect(sent?.csv).toContain('"합성 두 번째 매물","가람로 456",""');
+  expect(sent?.csv.trim().split(/\r?\n/)).toHaveLength(3);
   expect(sent?.csv).not.toContain(ocrMarker);
   expect(sent?.csv).not.toContain("전송하면 안 되는 메모");
   expect(sent?.csv).not.toContain("PNG");
