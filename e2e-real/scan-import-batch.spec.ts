@@ -11,7 +11,9 @@ for (const rowCount of [1, 100, 10_000]) {
   }) => {
     test.setTimeout(300_000);
     const world = await ensureWorld(browser, request);
-    const { page, context } = await loginAs(browser, world.a.owner.email);
+    const session = await loginAs(browser, world.a.owner.email);
+    const { context } = session;
+    let page = session.page;
     const prefix = `합성검수-${randomUUID().slice(0, 8)}`;
     const rows = Array.from({ length: rowCount }, (_, index) => ({
       name: `${prefix}-${String(index + 1).padStart(3, "0")}`,
@@ -80,7 +82,28 @@ for (const rowCount of [1, 100, 10_000]) {
         .getByRole("dialog", { name: "이전을 실행하시겠습니까?" })
         .getByRole("button", { name: "실행", exact: true })
         .click();
-      expect((await executed).ok()).toBe(true);
+      const execution = await executed;
+      expect(execution.ok()).toBe(true);
+      if (rowCount === 10_000) {
+        expect((await execution.json()) as { status: string }).toMatchObject({
+          status: "EXECUTING",
+        });
+        const detailUrl = page.url();
+        await page.close();
+        page = await context.newPage();
+        const workStart = performance.now();
+        const customers = waitForApi("GET", "/api/customers");
+        await page.goto("/customers");
+        expect((await customers).status()).toBe(200);
+        await expect(page.getByRole("heading", { name: "고객 관리", exact: true })).toBeVisible();
+        const duringImport = await pageApi<{ status: string }>(page, "GET", path);
+        expect(duringImport.status).toBe(200);
+        expect(duringImport.body.status).toBe("EXECUTING");
+        console.log(
+          `SAIRO-EVIDENCE 합성 10000행 이전 중 원래 탭 종료 및 고객 목록 응답 ${Math.round(performance.now() - workStart)}ms`,
+        );
+        await page.goto(detailUrl);
+      }
       await expect(successCount).toBeVisible({ timeout: 180_000 });
       await page.reload();
       await expect(successCount).toBeVisible();
