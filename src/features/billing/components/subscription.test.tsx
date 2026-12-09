@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
+import {
+  billingState,
+  buildInvoiceItem,
+  buildSubscription,
+  resetBillingState,
+} from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
@@ -377,6 +382,67 @@ describe("구독 현황", () => {
     show();
     await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
     expect((await screen.findByRole("alert")).textContent).toContain("중복 결제를 막기 위해");
+  });
+
+  it("재결제 응답이 유실되면 청구서를 조회하고 재결제를 다시 요청하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+    });
+    let attempts = 0;
+    let invoiceLookups = 0;
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        attempts += 1;
+        return HttpResponse.error();
+      }),
+      http.get("/api/billing/invoices", () => {
+        invoiceLookups += 1;
+        return HttpResponse.json({
+          items: [],
+          page: 0,
+          size: 25,
+          totalElements: 0,
+          totalPages: 0,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    await user.click(retry);
+
+    expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "결제 결과 다시 확인" }));
+    await waitFor(() => expect(invoiceLookups).toBe(1));
+    await user.click(retry);
+    expect(attempts).toBe(1);
+  });
+
+  it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {
+    const invoiceId = 47;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId, status: "FAILED" },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        billingState.subscription = buildSubscription({
+          status: "ACTIVE",
+          latestInvoice: { invoiceId, status: "PAID" },
+        });
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
+    );
+
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {

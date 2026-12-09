@@ -11,6 +11,7 @@ export function CardResultRoute() {
       customerKey={params.get("customerKey")}
       version={params.get("v")}
       failCode={params.get("code")}
+      checkingRegistration={params.get("status") === "checking"}
     />
   );
 }

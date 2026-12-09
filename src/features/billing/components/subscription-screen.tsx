@@ -15,7 +15,7 @@ import {
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -35,6 +35,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import {
   cancelSubscription,
+  fetchInvoice,
   listInvoices,
   requestFirstPayment,
   requestRetryPayment,
@@ -388,7 +389,7 @@ function StatusBody({
         />
         <p className="text-body text-ink">
           {status === "PAST_DUE_GRACE"
-            ? "이용료 결제에 실패했습니다. 유예 기간에는 지금처럼 이용하실 수 있습니다. 결제수단을 확인하거나 지금 다시 결제해 주세요."
+            ? "이용료가 미납 상태입니다. 유예 기간에는 지금처럼 이용하실 수 있습니다. 결제수단과 최근 결제 내역을 확인해 주세요."
             : "이용료가 납부되지 않아 새 업무 입력이 제한됐습니다. 자료 조회와 내보내기, 결제, 해지는 계속 가능합니다."}
         </p>
         {unusableCard ? (
@@ -523,33 +524,61 @@ function SubscriptionActions({
     setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
   };
 
+  const onPaymentError = async (caught: unknown) => {
+    if (!isPaymentResultUnknown(caught)) return onError(caught);
+    setDialog(null);
+    setError(undefined);
+    setNotice(PAYMENT_RESULT_UNKNOWN_COPY);
+    await refresh();
+  };
+
   const firstPayment = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: onPaid,
-    onError: async (caught) => {
-      if (!isPaymentResultUnknown(caught)) return onError(caught);
-      setDialog(null);
-      setError(undefined);
-      setNotice(PAYMENT_RESULT_UNKNOWN_COPY);
-      await refresh();
-    },
-  });
-  const firstPaymentUncertain = firstPayment.isError && isPaymentResultUnknown(firstPayment.error);
-  const checkFirstPayment = useMutation({
-    mutationFn: () =>
-      Promise.all([
-        refresh(),
-        queryClient.fetchQuery({
-          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
-          queryFn: () => listInvoices({ page: 0, size: 25 }),
-          staleTime: 0,
-        }),
-      ]),
+    onError: onPaymentError,
   });
   const retry = useMutation({
     mutationFn: requestRetryPayment,
     onSuccess: onPaid,
-    onError,
+    onError: onPaymentError,
+  });
+  const retryOutcomeUncertain = retry.isError && isPaymentResultUnknown(retry.error);
+  const paymentOutcomeUncertain =
+    (firstPayment.isError && isPaymentResultUnknown(firstPayment.error)) || retryOutcomeUncertain;
+  const retryInvoiceId = useRef<number | null>(null);
+  const checkPayment = useMutation({
+    mutationFn: async () => {
+      const invoiceId = retryOutcomeUncertain ? retryInvoiceId.current : null;
+      if (invoiceId === null) {
+        await Promise.all([
+          refresh(),
+          queryClient.fetchQuery({
+            queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+            queryFn: () => listInvoices({ page: 0, size: 25 }),
+            staleTime: 0,
+          }),
+        ]);
+        return;
+      }
+
+      const [, invoice] = await Promise.all([
+        refresh(),
+        queryClient.fetchQuery({
+          queryKey: billingKeys.invoice(invoiceId),
+          queryFn: () => fetchInvoice(invoiceId),
+          staleTime: 0,
+        }),
+      ]);
+      const current = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+      if (
+        current?.status === "success" &&
+        current.data?.latestInvoice?.invoiceId === invoiceId &&
+        invoice.invoiceId === invoiceId &&
+        invoice.status === "PAID"
+      ) {
+        setNotice("청구서에서 결제 완료를 확인했습니다.");
+      }
+    },
   });
   const { status } = subscription;
   const endsImmediately = IMMEDIATE_END_STATUSES.includes(status);
@@ -586,7 +615,7 @@ function SubscriptionActions({
     isReady &&
     !isPaying &&
     !verifying &&
-    !firstPaymentUncertain &&
+    !paymentOutcomeUncertain &&
     !promotionFirstPayment &&
     promotionCheck === null &&
     promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" &&
@@ -630,7 +659,7 @@ function SubscriptionActions({
           정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
         </MutedNote>
       ) : null}
-      {status === "PRE_PAYMENT" && firstPaymentUncertain ? (
+      {paymentOutcomeUncertain ? (
         <MutedNote>
           같은 결제를 다시 요청하기 전에 <TextLink href="/billing/invoices">결제 내역</TextLink>을
           확인해 주세요.
@@ -662,11 +691,11 @@ function SubscriptionActions({
             결제 조건 다시 확인
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" && firstPaymentUncertain && !verifying ? (
+        {paymentOutcomeUncertain && !verifying ? (
           <Button
             variant="outlined"
-            isLoading={checkFirstPayment.isPending}
-            onClick={() => checkFirstPayment.mutate()}
+            isLoading={checkPayment.isPending}
+            onClick={() => checkPayment.mutate()}
           >
             결제 결과 다시 확인
           </Button>
@@ -674,8 +703,15 @@ function SubscriptionActions({
         {canRetry ? (
           <Button
             isLoading={retry.isPending}
-            disabled={!subscription.canRetryPayment || isPaying || verifying}
-            onClick={() => retry.mutate()}
+            disabled={
+              !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
+            }
+            onClick={() => {
+              const invoice = subscription.latestInvoice;
+              retryInvoiceId.current =
+                invoice && invoice.status !== "PAID" ? invoice.invoiceId : null;
+              retry.mutate();
+            }}
           >
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>

@@ -22,6 +22,7 @@ import { billingKeys, useCardNotice, useSubscription } from "../hooks/billing-qu
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { cardLabel } from "../model/card-issuer";
+import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
@@ -232,9 +233,16 @@ export type CardResultParams = {
   customerKey?: string | null;
   version?: string | null;
   failCode?: string | null;
+  checkingRegistration?: boolean;
 };
 
-export function CardResultScreen({ authKey, customerKey, version, failCode }: CardResultParams) {
+export function CardResultScreen({
+  authKey,
+  customerKey,
+  version,
+  failCode,
+  checkingRegistration,
+}: CardResultParams) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const started = useRef(false);
@@ -248,6 +256,11 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
       router.replace(CARD_RESULT_PATH);
+    },
+    onError: (error) => {
+      if (!isPaymentResultUnknown(error)) return;
+      router.replace(`${CARD_RESULT_PATH}?status=checking`);
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
     },
   });
   const hasParams = Boolean(authKey && customerKey) && !failCode;
@@ -273,6 +286,36 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
           {CARD_NOTICE_COPY.done(card?.cardIssuer ?? null, card?.cardLast4 ?? null, date)}
         </FormNotice>
         <ReadinessNextStep subscription={subscription.data} completed="card" />
+      </Result>
+    );
+  }
+  if (
+    (register.isError && isPaymentResultUnknown(register.error)) ||
+    (checkingRegistration && !hasCallbackParams && !failCode)
+  ) {
+    return (
+      <Result title="카드 등록 결과">
+        <FormNotice>
+          카드 등록 결과를 아직 확인하지 못했습니다. 등록 요청을 보내기 전에 현재 결제수단을 확인해
+          주세요.
+        </FormNotice>
+        {subscription.isSuccess && !subscription.isFetching ? (
+          <FormNotice>
+            {card
+              ? `현재 등록된 카드 ${cardLabel(card.cardIssuer, card.cardLast4)}.`
+              : "현재 등록된 카드가 조회되지 않습니다."}
+          </FormNotice>
+        ) : null}
+        <div>
+          <Button
+            variant="outlined"
+            isLoading={subscription.isFetching}
+            onClick={() => void subscription.refetch()}
+          >
+            카드 상태 다시 확인
+          </Button>
+        </div>
+        <TextLink href="/billing">구독 현황으로</TextLink>
       </Result>
     );
   }
