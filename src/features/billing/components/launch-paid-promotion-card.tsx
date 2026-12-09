@@ -1,5 +1,7 @@
 "use client";
 
+import { PurchasePolicyLinks } from "./purchase-policy-links";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -587,6 +589,9 @@ function FirstPaymentStep({
       <Modal
         isOpen={paymentCurrent}
         title="첫 결제를 진행할까요?"
+        size="form"
+        compactTitleGap
+        compactFooter
         onClose={() => (pay.isPending ? undefined : setPayment(null))}
         footer={
           <>
@@ -600,17 +605,26 @@ function FirstPaymentStep({
         }
       >
         <div className="flex flex-col gap-2">
+          <p className="text-caption text-ink-2">
+            {contract.planName} · 전체 사용자 최대 {contract.memberLimit}명
+          </p>
           <p>
             {card ? `${card}로 ` : ""}
-            {formatKrw(contract.firstPaymentAmountWon)}(부가세 포함)을 지금 결제합니다.
+            {formatKrw(contract.firstPaymentAmountWon)}(부가세{" "}
+            {formatKrw(contract.firstPaymentVatAmountWon)} 포함)을 지금 결제합니다.
           </p>
           <p className="text-caption text-ink-2">
             {contract.freeMonths > 0
-              ? `결제가 승인되면 할인 결제 기간이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. `
-              : "결제가 승인되면 할인 결제 기간이 시작됩니다. "}
+              ? `결제가 승인되면 할인 결제 1개월이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. 혜택 기간은 총 ${1 + contract.freeMonths}개월입니다. `
+              : "결제가 승인되면 할인 결제 1개월이 시작됩니다. "}
             그 뒤에는 월 {formatKrw(contract.monthlyAmountWon)}(부가세 포함)이 매월 자동결제됩니다.
-            해지와 환불은 환불정책을 따릅니다.
           </p>
+          <p className="text-caption text-ink-2">
+            {data.schedule
+              ? `첫 정상 요금 결제 예정일은 ${promotionDate(data.schedule.normalBillingStartsAt)}입니다. 실제 승인 시각을 기준으로 확정됩니다.`
+              : "첫 정상 요금 결제일은 실제 승인 시각을 기준으로 확정됩니다."}
+          </p>
+          <PurchasePolicyLinks termsVersion={contract.termsVersion} />
         </div>
       </Modal>
     </div>

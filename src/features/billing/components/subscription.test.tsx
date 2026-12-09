@@ -820,6 +820,7 @@ describe("유료 이어가기와 구독 화면", () => {
           ...conversion,
           state: "CONSENTED",
           priceRevision: 7,
+          termsVersion: "1.1",
           firstPaymentAvailable: true,
         }),
       ),
@@ -835,6 +836,12 @@ describe("유료 이어가기와 구독 화면", () => {
     await user.click(pay);
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("59,000원");
+    expect(dialog.textContent).toContain("5,364원");
+    expect(dialog.textContent).toContain("사용자 최대 3명");
+    expect(dialog.textContent).toContain("자동결제");
+    expect(
+      within(dialog).getByRole("link", { name: "구독·결제 약관 1.1" }).getAttribute("href"),
+    ).toBe("/legal/subscription-terms?version=1.1");
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
     await waitFor(() =>
       expect(posted).toHaveBeenCalledExactlyOnceWith({

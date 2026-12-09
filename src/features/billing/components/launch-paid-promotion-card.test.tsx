@@ -128,6 +128,17 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(pay);
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     expect(dialog.textContent).toContain("이어서 3개월은 청구되지 않습니다");
+    expect(dialog.textContent).toContain("총 4개월");
+    expect(dialog.textContent).toContain("전체 사용자 최대 3명");
+    expect(dialog.textContent).toContain("첫 정상 요금 결제 예정일");
+    expect(
+      within(dialog)
+        .getByRole("link", { name: /구독·결제 약관/ })
+        .getAttribute("href"),
+    ).toBe("/legal/subscription-terms?version=1.1");
+    expect(
+      within(dialog).getByRole("link", { name: "청약철회·해지·환불 기준" }).getAttribute("href"),
+    ).toBe("/legal/refund-policy");
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
 
     expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();

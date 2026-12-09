@@ -14,6 +14,7 @@ import {
   activePromotionContract,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
+import { PurchasePolicyLinks } from "./purchase-policy-links";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
@@ -39,7 +40,10 @@ import {
   requestRetryPayment,
   withdrawCancellation,
 } from "../api/billing.api";
-import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
+import {
+  flatRatePaidConversionKey,
+  type FlatRatePaidConversion,
+} from "../api/flat-rate-paid-conversion.api";
 import {
   billingKeys,
   isFreeUseActive,
@@ -468,6 +472,7 @@ function SubscriptionActions({
   chargeAmount,
   promotion,
   flatRatePayment,
+  flatRate,
   promotionFirstPayment = false,
   promotionCheck = null,
   onRecheckPromotion,
@@ -477,6 +482,7 @@ function SubscriptionActions({
   promotion: CurrentPromotion;
   /** 정액 계약의 조건을 확인하지 못하면 null이다. undefined는 기존 계약이다. */
   flatRatePayment?: FirstPaymentRequest | null;
+  flatRate?: FlatRatePaidConversion;
   promotionFirstPayment?: boolean;
   /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
   promotionCheck?: PromotionCheck;
@@ -580,6 +586,10 @@ function SubscriptionActions({
   const paymentReviewKey = JSON.stringify([
     chargeAmount,
     flatRatePayment,
+    flatRate?.memberLimit,
+    flatRate?.vatAmountWon,
+    flatRate?.vatIncluded,
+    flatRate?.termsVersion,
     subscription.paymentMethod?.registeredAt,
   ]);
   const canRetry =
@@ -674,10 +684,33 @@ function SubscriptionActions({
       <ConfirmDialog
         isOpen={dialog === "pay"}
         title="지금 결제"
-        message={COPY.payConfirm(
-          chargeAmount === null ? null : formatKrw(chargeAmount),
-          cardText(subscription),
-        )}
+        buttonSize={flatRate ? "form" : undefined}
+        message={
+          flatRate ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-caption text-ink-2">
+                {flatRate.planName ?? PLAN_LABEL[subscription.plan] ?? subscription.plan} · 전체
+                사용자 최대 {flatRate.memberLimit}명
+              </p>
+              <p>
+                {cardText(subscription) ? `${cardText(subscription)}로 ` : ""}
+                {formatKrw(flatRate.monthlyAmountWon)}
+                {flatRate.vatIncluded ? `(부가세 ${formatKrw(flatRate.vatAmountWon)} 포함)` : ""}을
+                지금 결제합니다.
+              </p>
+              <p className="text-caption text-ink-2">
+                결제가 승인되면 유료 이용이 시작되고 이후 매월 같은 금액이 자동결제됩니다. 다음
+                결제일은 첫 결제 승인 후 구독 현황에서 확인할 수 있습니다.
+              </p>
+              <PurchasePolicyLinks termsVersion={flatRate.termsVersion} />
+            </div>
+          ) : (
+            COPY.payConfirm(
+              chargeAmount === null ? null : formatKrw(chargeAmount),
+              cardText(subscription),
+            )
+          )
+        }
         confirmLabel="결제하기"
         isPending={firstPayment.isPending}
         onConfirm={() => {
@@ -843,6 +876,7 @@ function SubscriptionView({
             chargeAmount={chargeAmount}
             promotion={promotion}
             flatRatePayment={flatRatePayment}
+            flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
