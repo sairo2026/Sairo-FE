@@ -27,7 +27,7 @@ test("시연은 모의 카드만 등록하고 서버로 API 요청을 전달하�
   await page.goto("/billing/card");
   await expect(page.locator("[data-demo-badge]")).toBeVisible();
   await expect(page.getByText(/시연용 카드가 등록됩니다/)).toBeVisible();
-  await page.getByRole("checkbox", { name: /카드 등록 안내/ }).press("Space");
+  await page.getByRole("checkbox", { name: "위 안내를 확인했습니다." }).press("Space");
   await page.getByRole("button", { name: "카드 등록", exact: true }).click();
   await expect(page.getByText(/결제수단이 등록됐습니다/)).toBeVisible();
   expect(pgRequests).toEqual([]);
