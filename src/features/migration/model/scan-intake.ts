@@ -35,7 +35,7 @@ export type ReviewedProperty = {
 };
 
 /** 검수자가 확정한 세 필드만 기존 표 가져오기 계약으로 보낸다. 원본과 OCR 본문은 포함하지 않는다. */
-export function reviewedPropertyCsv(input: ReviewedProperty): string {
+export function reviewedPropertyRow(input: ReviewedProperty): string {
   const name = input.name.trim();
   const address = input.address.trim();
   const addressDetail = input.addressDetail.trim();
@@ -48,7 +48,16 @@ export function reviewedPropertyCsv(input: ReviewedProperty): string {
     throw new Error("제어 문자 또는 수식으로 해석될 수 있는 첫 글자는 사용할 수 없습니다.");
   }
   const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
-  return `\uFEFF매물명,주소,상세주소\r\n${values.map(cell).join(",")}\r\n`;
+  return values.map(cell).join(",");
+}
+
+export function reviewedPropertyBatchCsv(rows: readonly ReviewedProperty[]): string {
+  if (!rows.length) throw new Error("검수를 마친 매물을 추가해 주세요.");
+  const records = rows.map(reviewedPropertyRow);
+  if (new Set(records).size !== records.length) {
+    throw new Error("이 묶음에 매물명과 주소가 같은 행이 있습니다. 한 행만 남겨 주세요.");
+  }
+  return `\uFEFF매물명,주소,상세주소\r\n${records.join("\r\n")}\r\n`;
 }
 
 const SCAN_EXTENSIONS = /\.(pdf|png|jpe?g|webp)$/i;

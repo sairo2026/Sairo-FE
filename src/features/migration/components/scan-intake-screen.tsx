@@ -17,13 +17,18 @@ import {
   inspectScanFile,
   isSupportedScanFile,
   parseOcrJsonl,
-  reviewedPropertyCsv,
+  reviewedPropertyBatchCsv,
+  reviewedPropertyRow,
   validateScanFiles,
 } from "../model/scan-intake";
 import type { OcrPage, ReviewedProperty, ScanItem } from "../model/scan-intake";
 import { describeMigrationError } from "../model/messages";
+import { IMPORT_MAX_FILE_BYTES } from "../model/labels";
 
 const EMPTY_PROPERTY: ReviewedProperty = { name: "", address: "", addressDetail: "" };
+const REVIEW_PAGE_SIZE = 25;
+
+type ConfirmedRow = { row: ReviewedProperty; key: string; sourceLabel: string };
 
 function stateLabel(state: ScanItem["state"]): string {
   switch (state) {
@@ -56,6 +61,7 @@ export function ScanIntakeScreen() {
   const pauseRef = useRef(false);
   const runningBatchRef = useRef<number | null>(null);
   const batchRef = useRef(0);
+  const ocrLoadRef = useRef(0);
   const cursorRef = useRef(0);
   const entriesRef = useRef<ScanItem[]>([]);
   const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded">("idle");
@@ -70,6 +76,10 @@ export function ScanIntakeScreen() {
   const [reviewedProperty, setReviewedProperty] = useState<ReviewedProperty>(EMPTY_PROPERTY);
   const [sourceConfirmed, setSourceConfirmed] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [confirmedRows, setConfirmedRows] = useState<ConfirmedRow[]>([]);
+  const [reviewOffset, setReviewOffset] = useState(0);
+  const [confirmedOffset, setConfirmedOffset] = useState(0);
+  const [batchChecked, setBatchChecked] = useState(false);
 
   const upload = useMutation({
     mutationFn: uploadImportFile,
@@ -180,10 +190,15 @@ export function ScanIntakeScreen() {
     if (validation || isReadOnly) return;
     uploadPhaseRef.current = "idle";
     batchRef.current += 1;
+    ocrLoadRef.current += 1;
     pauseRef.current = false;
     setPaused(false);
     cursorRef.current = 0;
     setPages([]);
+    setReviewOffset(0);
+    setConfirmedRows([]);
+    setConfirmedOffset(0);
+    setBatchChecked(false);
     setActivePage(null);
     setReviewNotes({});
     upload.reset();
@@ -230,8 +245,13 @@ export function ScanIntakeScreen() {
   async function selectOcrResult(file: File | undefined) {
     if (!file || uploadPhaseRef.current === "pending" || upload.isPending) return;
     uploadPhaseRef.current = "idle";
+    const request = ++ocrLoadRef.current;
     upload.reset();
     setPages([]);
+    setReviewOffset(0);
+    setConfirmedRows([]);
+    setConfirmedOffset(0);
+    setBatchChecked(false);
     setActivePage(null);
     setReviewedProperty(EMPTY_PROPERTY);
     setSourceConfirmed(false);
@@ -239,7 +259,9 @@ export function ScanIntakeScreen() {
     try {
       if (file.size > 10 * 1024 * 1024)
         throw new Error("검수 결과는 10MiB 이하로 나누어 선택해 주세요.");
-      const parsed = parseOcrJsonl(await file.text());
+      const content = await file.text();
+      if (request !== ocrLoadRef.current) return;
+      const parsed = parseOcrJsonl(content);
       const matched = parsed.filter((page) =>
         entriesRef.current.some(
           (item) => item.name === page.name && item.digest === page.document_digest,
@@ -263,26 +285,14 @@ export function ScanIntakeScreen() {
           : `${parsed.length - matched.length}개 페이지는 원본 이름·SHA-256이 달라 제외했습니다.`,
       );
     } catch {
+      if (request !== ocrLoadRef.current) return;
       setError("검수 결과를 열 수 없습니다. JSONL 형식과 페이지 정보를 확인해 주세요.");
     }
   }
 
-  function submitReviewedProperty() {
+  function addReviewedProperty() {
     setUploadError(null);
-    if (
-      !activePage ||
-      !sourceConfirmed ||
-      isReadOnly ||
-      !intake.allowed ||
-      upload.isPending ||
-      upload.isSuccess ||
-      uploadPhaseRef.current !== "idle"
-    )
-      return;
-    if (!batches.data || batches.data.remainingThisMonth <= 0) {
-      setUploadError("이번 달 가져오기 가능 횟수가 없습니다. 기존 이력을 확인해 주세요.");
-      return;
-    }
+    if (!activePage || !sourceConfirmed || isReadOnly || uploadPhaseRef.current !== "idle") return;
     const source = entriesRef.current.find(
       (item) => item.name === activePage.name && item.digest === activePage.document_digest,
     );
@@ -291,10 +301,49 @@ export function ScanIntakeScreen() {
       return;
     }
     try {
-      const csv = reviewedPropertyCsv(reviewedProperty);
-      const file = new File([csv], "scanned-property-reviewed.csv", {
-        type: "text/csv;charset=utf-8",
-      });
+      const key = reviewedPropertyRow(reviewedProperty);
+      if (confirmedRows.some((item) => item.key === key)) {
+        setUploadError("이미 확인한 매물명과 주소가 같습니다. 기존 행을 확인해 주세요.");
+        return;
+      }
+      const sourceLabel = `${activePage.name} · ${activePage.number}쪽`;
+      setConfirmedRows((rows) =>
+        rows.some((item) => item.key === key)
+          ? rows
+          : [...rows, { row: reviewedProperty, key, sourceLabel }],
+      );
+      setReviewedProperty(EMPTY_PROPERTY);
+      setSourceConfirmed(false);
+      setBatchChecked(false);
+    } catch {
+      setUploadError("매물명·주소의 필수값, 길이, 제어 문자와 수식 시작 글자를 확인해 주세요.");
+    }
+  }
+
+  function uploadReviewedBatch() {
+    if (
+      !batchChecked ||
+      !confirmedRows.length ||
+      isReadOnly ||
+      !intake.allowed ||
+      !batches.data ||
+      batches.data.remainingThisMonth <= 0 ||
+      uploadPhaseRef.current !== "idle"
+    )
+      return;
+    setUploadError(null);
+    try {
+      const file = new File(
+        [reviewedPropertyBatchCsv(confirmedRows.map(({ row }) => row))],
+        "scanned-property-reviewed.csv",
+        {
+          type: "text/csv;charset=utf-8",
+        },
+      );
+      if (file.size > IMPORT_MAX_FILE_BYTES) {
+        setUploadError("정형 가져오기 파일의 20MB 한도를 넘었습니다. 묶음을 나누어 올려 주세요.");
+        return;
+      }
       uploadPhaseRef.current = "pending";
       upload.mutate({ file, targetType: "PROPERTY" });
     } catch {
@@ -309,6 +358,10 @@ export function ScanIntakeScreen() {
   const pageKey = activePage
     ? `${activePage.document_digest}:${activePage.number}:${activePage.name}`
     : "";
+  const confirmedStart = Math.min(
+    confirmedOffset,
+    REVIEW_PAGE_SIZE * Math.floor(Math.max(0, confirmedRows.length - 1) / REVIEW_PAGE_SIZE),
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -336,13 +389,22 @@ export function ScanIntakeScreen() {
       <section
         aria-labelledby="scan-select-title"
         className="rounded-control border border-line bg-white p-5"
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          selectFiles(event.dataTransfer.files, "files");
+        }}
       >
         <h2 id="scan-select-title" className="text-h3 font-semibold text-ink">
           스캔 결과 선택
         </h2>
         <p className="mt-2 text-body text-ink-2">
           자동급지·북스캐너·거치 촬영 결과의 PDF 또는 이미지를 여러 개 선택할 수 있습니다. 폴더는
-          누른 뒤 직접 선택할 때만 읽습니다.
+          누른 뒤 직접 선택할 때만 읽습니다. 파일을 이 영역에 놓거나 휴대폰에서 촬영할 수 있습니다.
+          원본이나 인식 결과를 다시 선택하면 이 탭의 확인 목록을 초기화합니다.
         </p>
         <div className="mt-4 flex flex-wrap gap-4">
           <label className="flex flex-col gap-1 text-caption font-semibold text-ink">
@@ -352,6 +414,19 @@ export function ScanIntakeScreen() {
               type="file"
               multiple
               accept=".pdf,.png,.jpg,.jpeg,.webp"
+              disabled={isReadOnly || upload.isPending}
+              onChange={(event) => {
+                selectFiles(event.target.files, "files");
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-caption font-semibold text-ink">
+            장부 사진 촬영 또는 이미지 선택
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
               disabled={isReadOnly || upload.isPending}
               onChange={(event) => {
                 selectFiles(event.target.files, "files");
@@ -478,7 +553,7 @@ export function ScanIntakeScreen() {
               className="max-h-[540px] overflow-y-auto rounded-control border border-line"
               aria-label="검수 페이지"
             >
-              {pages.map((page) => {
+              {pages.slice(reviewOffset, reviewOffset + REVIEW_PAGE_SIZE).map((page) => {
                 const key = `${page.document_digest}:${page.number}:${page.name}`;
                 return (
                   <button
@@ -507,6 +582,30 @@ export function ScanIntakeScreen() {
                   </button>
                 );
               })}
+              {pages.length > REVIEW_PAGE_SIZE ? (
+                <div className="flex flex-wrap items-center gap-2 p-3 text-caption">
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={reviewOffset === 0}
+                    onClick={() => setReviewOffset((offset) => offset - REVIEW_PAGE_SIZE)}
+                  >
+                    이전 검수 목록
+                  </Button>
+                  <span>
+                    {reviewOffset + 1}–{Math.min(reviewOffset + REVIEW_PAGE_SIZE, pages.length)} /{" "}
+                    {pages.length}
+                  </span>
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={reviewOffset + REVIEW_PAGE_SIZE >= pages.length}
+                    onClick={() => setReviewOffset((offset) => offset + REVIEW_PAGE_SIZE)}
+                  >
+                    다음 검수 목록
+                  </Button>
+                </div>
+              ) : null}
             </div>
             {activePage ? (
               <div className="grid gap-4 xl:grid-cols-2">
@@ -573,7 +672,7 @@ export function ScanIntakeScreen() {
           className="rounded-control border border-line bg-white p-5"
         >
           <h2 id="scan-structured-title" className="text-h3 font-semibold text-ink">
-            확인한 매물 1행을 기존 가져오기로 연결
+            매물 행 확인 및 일괄 가져오기
           </h2>
           <p className="mt-2 text-body text-ink-2">
             {activePage.name} · {activePage.number}쪽의 원본을 직접 보고 입력해 주세요. OCR 글자는
@@ -612,9 +711,88 @@ export function ScanIntakeScreen() {
               disabled={isReadOnly || upload.isPending}
               onChange={(event) => setSourceConfirmed(event.target.checked)}
             />
-            원본과 입력값을 직접 대조했습니다. 원본·OCR 본문·메모를 보내지 않고 위 세 필드만 정형
-            CSV로 올립니다.
+            원본과 입력값을 직접 대조했습니다.
           </label>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              variant="outlined"
+              disabled={isReadOnly || !sourceConfirmed || upload.isPending}
+              onClick={addReviewedProperty}
+            >
+              확인한 행 추가
+            </Button>
+            <p role="status" className="text-caption text-ink-2">
+              확인한 매물 {confirmedRows.length}행
+            </p>
+          </div>
+          {confirmedRows.length ? (
+            <div className="mt-4 rounded-control border border-line p-3">
+              <ul aria-label="확인한 매물" className="divide-y divide-line">
+                {confirmedRows
+                  .slice(confirmedStart, confirmedStart + REVIEW_PAGE_SIZE)
+                  .map(({ row, key, sourceLabel }) => (
+                    <li
+                      key={key}
+                      className="flex flex-wrap items-start justify-between gap-2 py-2 text-caption"
+                    >
+                      <div className="min-w-0 break-words">
+                        <strong>{row.name}</strong>
+                        <p>
+                          {row.address} {row.addressDetail}
+                        </p>
+                        <p className="text-ink-2">{sourceLabel}</p>
+                      </div>
+                      <Button
+                        variant="outlined"
+                        size="sm"
+                        aria-label={`${row.name} 행 제거`}
+                        disabled={isReadOnly || upload.isPending}
+                        onClick={() => {
+                          setConfirmedRows((rows) => rows.filter((item) => item.key !== key));
+                          setBatchChecked(false);
+                        }}
+                      >
+                        제거
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+              {confirmedRows.length > REVIEW_PAGE_SIZE ? (
+                <div className="flex flex-wrap items-center gap-2 py-2 text-caption">
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={confirmedStart === 0}
+                    onClick={() => setConfirmedOffset(confirmedStart - REVIEW_PAGE_SIZE)}
+                  >
+                    이전 확인 행
+                  </Button>
+                  <span>
+                    {confirmedStart + 1}–
+                    {Math.min(confirmedStart + REVIEW_PAGE_SIZE, confirmedRows.length)} /{" "}
+                    {confirmedRows.length}
+                  </span>
+                  <Button
+                    variant="outlined"
+                    size="sm"
+                    disabled={confirmedStart + REVIEW_PAGE_SIZE >= confirmedRows.length}
+                    onClick={() => setConfirmedOffset(confirmedStart + REVIEW_PAGE_SIZE)}
+                  >
+                    다음 확인 행
+                  </Button>
+                </div>
+              ) : null}
+              <label className="mt-2 flex items-start gap-2 text-caption text-ink">
+                <input
+                  type="checkbox"
+                  checked={batchChecked}
+                  disabled={isReadOnly || upload.isPending}
+                  onChange={(event) => setBatchChecked(event.target.checked)}
+                />
+                확인한 매물만 한 CSV로 보내는 데 동의합니다. 원본·OCR 본문·메모는 포함하지 않습니다.
+              </label>
+            </div>
+          ) : null}
           {intake.notice ? <p className="mt-3 text-caption text-ink-2">{intake.notice}</p> : null}
           {batches.data && batches.data.remainingThisMonth <= 0 ? (
             <p className="mt-3 text-caption text-ink-2">이번 달 가져오기 가능 횟수가 없습니다.</p>
@@ -632,12 +810,12 @@ export function ScanIntakeScreen() {
                 !intake.allowed ||
                 !batches.data ||
                 batches.data.remainingThisMonth <= 0 ||
-                !sourceConfirmed ||
+                !batchChecked ||
                 upload.isSuccess
               }
-              onClick={submitReviewedProperty}
+              onClick={uploadReviewedBatch}
             >
-              확인한 1행 업로드·매핑으로 이동
+              확인한 묶음 업로드·매핑으로 이동
             </Button>
           </div>
           <p className="mt-3 text-caption text-ink-2">

@@ -3,7 +3,8 @@ import {
   findMissingPageNumbers,
   isSupportedScanFile,
   parseOcrJsonl,
-  reviewedPropertyCsv,
+  reviewedPropertyBatchCsv,
+  reviewedPropertyRow,
   validateScanFiles,
 } from "./scan-intake";
 
@@ -49,26 +50,32 @@ describe("종이 장부 로컬 준비", () => {
   });
 
   it("사람이 확정한 필드만 CSV로 직렬화하고 수식 시작값을 거절한다", () => {
-    const csv = reviewedPropertyCsv({
+    const row = {
       name: '합성 "매물"',
       address: "서울시 가상구 1",
       addressDetail: "101호",
-    });
-    expect(csv).toBe('\uFEFF매물명,주소,상세주소\r\n"합성 ""매물""","서울시 가상구 1","101호"\r\n');
+    };
+    const csv = reviewedPropertyBatchCsv([row, { ...row, addressDetail: "102호" }]);
+    expect(csv).toBe(
+      '\uFEFF매물명,주소,상세주소\r\n"합성 ""매물""","서울시 가상구 1","101호"\r\n"합성 ""매물""","서울시 가상구 1","102호"\r\n',
+    );
     expect(csv).not.toContain("OCR 원문");
-    expect(() => reviewedPropertyCsv({ name: "=1+1", address: "서울", addressDetail: "" })).toThrow(
+    expect(() => reviewedPropertyBatchCsv([row, { ...row, addressDetail: " 101호 " }])).toThrow(
+      /한 행/,
+    );
+    expect(() => reviewedPropertyRow({ name: "=1+1", address: "서울", addressDetail: "" })).toThrow(
       /수식/,
     );
     for (const unsafe of ["+1", "-1", "@sum", "값\t둘", "값\n다음 줄"]) {
       expect(() =>
-        reviewedPropertyCsv({ name: "매물", address: "서울", addressDetail: unsafe }),
+        reviewedPropertyRow({ name: "매물", address: "서울", addressDetail: unsafe }),
       ).toThrow(/수식/);
     }
-    expect(() => reviewedPropertyCsv({ name: " ", address: "서울", addressDetail: "" })).toThrow(
+    expect(() => reviewedPropertyRow({ name: " ", address: "서울", addressDetail: "" })).toThrow(
       /매물명/,
     );
     expect(() =>
-      reviewedPropertyCsv({ name: "가".repeat(101), address: "서울", addressDetail: "" }),
+      reviewedPropertyRow({ name: "가".repeat(101), address: "서울", addressDetail: "" }),
     ).toThrow(/100자/);
   });
 });
