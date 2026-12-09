@@ -17,13 +17,12 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble
     env:
-      CANDIDATE_SHA: 6a671c1bbf77c3eca3c72cc0b3e21b4eb68d7267
+      CANDIDATE_SHA: 1673dab743ea9f8eb0c991b402899d4041a6448c
       MATRIX_SHA: c0e67a39e52c276a19256da77e840ac38a458792
       NEXT_PUBLIC_API_MOCKING: enabled
       NEXT_PUBLIC_DEMO_MODE: disabled
       API_PROXY_TARGET: http://127.0.0.1:9
       NEXT_TELEMETRY_DISABLED: 1
-      REPLAY_IDS: 494,510,511,512
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: sairo-screen-matrix-visit
+          name: sairo-screen-matrix-1673
           path: |
             candidate/.replay-harness/results/server.log
             candidate/.replay-harness/results/report-0.json
