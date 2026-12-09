@@ -3,13 +3,18 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  FIRST_PROPERTY_PAGE,
+  officePropertyListOptions,
+} from "@/features/property/hooks/property-queries";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { OfficeLayout } from "@/shared/layouts/layouts";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
-import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
+import { authContextQueryKey, isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace } from "../model/access-notice";
 import { decideAccess, isOfficeRole } from "../model/access-policy";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
@@ -108,6 +113,7 @@ function OptionalShellFrame({ children, activeKey }: { children: ReactNode; acti
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
   const { context, role, isReadOnly } = useOfficeAccess();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const menu = role
     ? getOfficeMenu(role, (href) => decideAccess(context, href).kind === "allow")
     : undefined;
@@ -128,6 +134,12 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
       officeName={officeName}
       headerActions={<OfficeHeaderActions />}
       navItems={menu}
+      onPropertiesNavigate={() => {
+        if (context.officeId == null || queryClient.getQueryData(authContextQueryKey) !== context) {
+          return;
+        }
+        void queryClient.prefetchQuery(officePropertyListOptions(FIRST_PROPERTY_PAGE, context));
+      }}
       tone={activeKey === "home" ? "board" : "white"}
     >
       {banner ? (
