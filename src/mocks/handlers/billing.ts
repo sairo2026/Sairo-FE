@@ -9,6 +9,7 @@ import type {
 } from "@/lib/api/contracts/billing.schema";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import { CONSENT_COPY } from "@/features/billing/model/legal-copy";
+import type { FlatRateQuote } from "@/features/billing/api/flat-rate-quote.api";
 import { formatKrw } from "@/shared/lib/format";
 import type {
   InvoiceDetail,
@@ -742,6 +743,35 @@ export const billingHandlers = [
             plannedGeneralPromotion: null,
           },
     );
+  }),
+  http.post("/api/subscriptions/flat-rate-quotes", async ({ request }) => {
+    if (!launchOfferPublished) return mockErrors.notFound();
+    if (getMockAuthContext()?.role !== "OWNER") {
+      return errorResponse(403, "FORBIDDEN", "사무소 대표만 견적을 확인할 수 있습니다.");
+    }
+    const { planCode } = (await request.json()) as { planCode?: string };
+    const plan = MOCK_LAUNCH_OFFER.plans.find((item) => item.planCode === planCode);
+    if (!plan) return mockErrors.notFound();
+    const quote: FlatRateQuote = {
+      quoteId: crypto.randomUUID(),
+      planCode: plan.planCode,
+      priceRevision: plan.priceRevision,
+      memberLimit: plan.memberLimit,
+      occupiedSeats: getMockOfficeState().members.filter((member) => member.status === "APPROVED")
+        .length,
+      displayedMonthlyAmountWon: plan.monthlyAmountWon,
+      vatIncluded: plan.vatIncluded,
+      totalAmountWon: plan.monthlyAmountWon,
+      vatAmountWon: Math.round(plan.monthlyAmountWon / 11),
+      termsVersion: "시연용",
+      termsContentHash: "demo-preview",
+      termsUrl: "/legal/subscription-terms",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      acceptedAt: null,
+      acceptanceEnabled: false,
+      chargeEnabled: false,
+    };
+    return HttpResponse.json(quote, { status: 201 });
   }),
   http.get("/api/public/pricing", () => {
     // 지금 시행 중인 표준 가격 버전이 없으면 공개 요금표를 보여줄 수 없다.
