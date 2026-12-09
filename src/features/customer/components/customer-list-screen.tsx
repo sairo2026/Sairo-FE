@@ -88,6 +88,7 @@ export function CustomerListScreen() {
         <span className="flex flex-wrap items-center gap-2">
           <Link
             href={`/customers/${row.customerId}`}
+            prefetch={false}
             title={row.name}
             className="block max-w-[16rem] truncate font-bold text-ink hover:text-primary hover:underline"
           >
@@ -229,6 +230,7 @@ export function CustomerListScreen() {
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
+        prefetchRowLinks={false}
         totalCount={query.data?.totalElements ?? 0}
         page={page}
         pageSize={size}
