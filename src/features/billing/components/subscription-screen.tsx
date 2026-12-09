@@ -839,7 +839,9 @@ function SubscriptionView({
     (promotionCheck !== null
       ? null
       : subscription.status === "PRE_PAYMENT" && flatRatePayment !== undefined
-        ? (rate?.monthlyAmountWon ?? null)
+        ? rate?.contractId && rate.monthlyAmountWon > 0
+          ? rate.monthlyAmountWon
+          : null
         : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
