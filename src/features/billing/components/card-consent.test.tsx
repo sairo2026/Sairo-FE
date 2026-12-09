@@ -8,6 +8,7 @@ import {
   billingState,
   billingKeySessionHandler,
   buildSubscription,
+  MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
   resetBillingState,
 } from "@/mocks/handlers/billing";
@@ -64,34 +65,51 @@ describe("카드 등록 전 안내", () => {
       renderOffice(<Screen />, { role: "OWNER" });
       expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
       expect(
-        await screen.findByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
+        await screen.findByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/),
       ).not.toBeNull();
       expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
       expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     },
   );
 
-  it("청구 시작 후에는 이전 카드사 목록과 삼성카드 제한 안내를 표시하지 않고 카드 등록을 계속 제공한다", async () => {
-    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", "live_ck_example1234567890");
-    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
+  it("가격이 확정돼도 일반 구매가 닫혀 있으면 안내를 유지한다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
         HttpResponse.json({ ...MOCK_PUBLIC_PRICING, provisionalPrice: false }),
       ),
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+    );
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    expect(await screen.findByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/)).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+  });
+
+  it("일반 구매를 열면 카드 등록을 계속 제공한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", "live_ck_example1234567890");
+    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, purchaseEnabled: true }),
+      ),
     );
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     const button = await screen.findByRole("button", { name: "카드 등록" });
-    await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+    );
+    expect(screen.queryByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/)).toBeNull();
     expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
     expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
   });
 
-  it("가격 상태 조회에 실패해도 과거 심사 결과로 결제 가능 여부를 단정하지 않는다", async () => {
-    server.use(http.get("/api/public/pricing", () => HttpResponse.json({}, { status: 503 })));
+  it("구매 개방 조회에 실패하면 확인 실패를 표시한다", async () => {
+    server.use(http.get("/api/public/launch-offer", () => HttpResponse.json({}, { status: 503 })));
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-    expect(await screen.findByText(/실청구 시작 여부를 불러오지 못했습니다/)).not.toBeNull();
+    expect(
+      await screen.findByText(/일반 신규 구매 가능 여부를 불러오지 못했습니다/),
+    ).not.toBeNull();
     expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
   });
 });

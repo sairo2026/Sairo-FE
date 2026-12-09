@@ -294,6 +294,7 @@ if (specialIssuancePaused) {
       const quoteId = await acceptProQuote(page);
       expect(legacyRequests).toEqual([]);
       await expect(page.getByText(/39,900원|기존 계약 예상 금액/)).toHaveCount(0);
+      await expect(page.getByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/)).toBeVisible();
 
       const promotion = await pageApi(page, "GET", `${promotionPath}?quoteId=${quoteId}`);
       expect(promotion.status).toBe(200);
