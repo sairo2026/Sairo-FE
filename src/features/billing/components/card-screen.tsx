@@ -70,7 +70,7 @@ function CardView({
   const open = useMutation({
     mutationFn: async () => {
       const session = await openBillingKeySession();
-      // 서버 공개 키 또는 환경변수 키가 없으면 등록창을 열지 않는다(키는 세션 응답으로 오므로 세션 뒤에 확인).
+      // 키는 세션 뒤에 확인한다. live 환경에서 서버 공개 키가 없으면 준비 중 안내로 돌아간다.
       if (!launcher.isConfigured(session.clientKey)) throw new PaymentWidgetUnavailableError();
       const origin = window.location.origin;
       const version = encodeURIComponent(noticeItem?.version ?? "");

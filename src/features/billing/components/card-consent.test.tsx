@@ -58,21 +58,17 @@ function fakeLauncher(overrides: Partial<BillingAuthLauncher> = {}): BillingAuth
 
 describe("카드 등록 전 안내", () => {
   it.each([CardGuideScreen, BillingPlansScreen, CardScreen])(
-    "각 진입점에서 테스트 설정과 날짜가 있는 심사 범위를 보여준다",
+    "각 진입점에서 테스트 설정과 실청구 전 안내를 보여준다",
     async (Screen) => {
       vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_example");
       renderOffice(<Screen />, { role: "OWNER" });
       expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
       expect(
-        await screen.findByText(/2026년 12월 5일 기준 국민·하나·BC·신한·현대·롯데·농협·우리카드/),
-      ).not.toBeNull();
-      expect(screen.getByText(/삼성카드는 심사 중입니다/)).not.toBeNull();
-      expect(
-        screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
+        await screen.findByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
       ).not.toBeNull();
       expect(
-        screen.getByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
-      ).not.toBeNull();
+        screen.queryByText(/삼성카드는 심사 중|삼성카드는 현재 사용할 수 없습니다/),
+      ).toBeNull();
     },
   );
 
@@ -88,9 +84,7 @@ describe("카드 등록 전 안내", () => {
     await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
     expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
-    expect(
-      screen.getByText(/삼성카드는 현재 사용할 수 없습니다. 다른 카드를 등록해 주세요/),
-    ).not.toBeNull();
+    expect(screen.queryByText(/삼성카드는 심사 중|삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
   });
 
@@ -573,13 +567,16 @@ describe("결제 대행 SDK 래퍼", () => {
       expect(sdk.factory).toHaveBeenCalledWith(SERVER_KEY);
     });
 
-    it.each([null, undefined, ""])("서버 키가 %j이면 환경변수 키를 쓴다", async (serverKey) => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
-      const sdk = stubSdk();
-      expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
-      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
-      expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
-    });
+    it.each([null, undefined, ""])(
+      "격리 테스트에서 서버 키가 %j이면 테스트 키를 쓴다",
+      async (serverKey) => {
+        vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+        const sdk = stubSdk();
+        expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
+        await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
+        expect(sdk.factory).toHaveBeenCalledWith(ENV_KEY);
+      },
+    );
 
     it.each([
       ["위젯용 키", "test_gck_widgetdummy1234567890"],
@@ -605,6 +602,58 @@ describe("결제 대행 SDK 래퍼", () => {
           clientKey: "test_sk_secretdummy1234567890",
         }),
       ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+      expect(sdk.factory).not.toHaveBeenCalled();
+    });
+
+    it("live 빌드에서는 서버의 올바른 live 키만 SDK에 넘긴다", async () => {
+      const buildKey = "live_ck_builddummy1234567890";
+      const serverKey = "live_ck_serverdummy1234567890";
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", buildKey);
+      const sdk = stubSdk();
+      expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
+      expect(sdk.factory).toHaveBeenCalledExactlyOnceWith(serverKey);
+    });
+
+    it.each([null, undefined, "", "live_ck_short", SERVER_KEY, "live_sk_secretdummy1234567890"])(
+      "live 빌드에서 서버 키 %j는 빌드 키로 대체하지 않고 차단한다",
+      async (serverKey) => {
+        vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_ck_builddummy1234567890");
+        const sdk = stubSdk();
+        expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(false);
+        await expect(
+          tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey }),
+        ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+        expect(sdk.factory).not.toHaveBeenCalled();
+      },
+    );
+
+    it("격리 테스트 빌드에서는 서버 live 키를 사용하지 않는다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      const sdk = stubSdk();
+      await tossBillingAuthLauncher.requestBillingAuth({
+        ...request,
+        clientKey: "live_ck_serverdummy1234567890",
+      });
+      expect(sdk.factory).toHaveBeenCalledExactlyOnceWith(ENV_KEY);
+    });
+
+    it("live 세션 키가 없으면 카드 화면은 기존 준비 중 안내를 보여준다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_ck_builddummy1234567890");
+      server.use(billingKeySessionHandler(null));
+      const sdk = stubSdk();
+      const user = userEvent.setup();
+      renderOffice(<CardScreen />, { role: "OWNER" });
+      await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+        ).toBeNull(),
+      );
+      await user.click(screen.getByRole("button", { name: "카드 등록" }));
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "카드 등록 기능을 준비하고 있습니다",
+      );
       expect(sdk.factory).not.toHaveBeenCalled();
     });
 
