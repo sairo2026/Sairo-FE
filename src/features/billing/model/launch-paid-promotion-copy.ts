@@ -81,9 +81,12 @@ export const PAYMENT_RESULT_UNKNOWN_COPY =
   "결제 결과를 확인하고 있습니다. 잠시 뒤 상태를 다시 확인해 주세요.";
 
 /** 서버가 요청을 거절했다고 확정한 응답인지. 408(시간 초과)은 결제 여부를 알 수 없으므로 제외한다. */
-function isConfirmedRejection(error: unknown): boolean {
-  return (
-    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408
+export function isPaymentResultUnknown(error: unknown): boolean {
+  return !(
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408
   );
 }
 
@@ -118,9 +121,9 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
     default:
       if (action === "payment") {
         // 거절이 확정된 응답만 기존 오류 문구를 쓰고, 나머지는 결제 여부를 단정하지 않는다.
-        return isConfirmedRejection(error)
-          ? describeBillingError(error, PAYMENT_RESULT_UNKNOWN_COPY)
-          : PAYMENT_RESULT_UNKNOWN_COPY;
+        return isPaymentResultUnknown(error)
+          ? PAYMENT_RESULT_UNKNOWN_COPY
+          : describeBillingError(error, PAYMENT_RESULT_UNKNOWN_COPY);
       }
       return describeBillingError(error, ACTION_FAILED[action]);
   }

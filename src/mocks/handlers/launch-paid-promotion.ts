@@ -405,6 +405,7 @@ export function createPaidPromotionHandlers(store: PaidPromotionStore) {
       const contract: PromotionContract = {
         contractId: crypto.randomUUID(),
         policyRevisionId: offer.policyRevisionId,
+        priceRevision: offer.priceRevision,
         planCode: offer.planCode,
         planName: offer.planName,
         memberLimit: offer.memberLimit,

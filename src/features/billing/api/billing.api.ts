@@ -16,6 +16,7 @@ import {
 } from "@/lib/api/contracts/billing.schema";
 import type {
   BillingKeyRegisterRequest,
+  FirstPaymentRequest,
   GrantAuthRequest,
   RefundRequestCreateRequest,
   SubscriptionPurchaseConsentRequest,
@@ -128,9 +129,11 @@ export function submitPurchaseConsent(
   });
 }
 
-export function requestFirstPayment() {
+export function requestFirstPayment(confirmation?: FirstPaymentRequest) {
   return apiFetch("/api/subscriptions/first-payment", {
     method: "POST",
+    body: confirmation,
+    retry: false,
     schema: PaymentAttemptWireSchema,
   });
 }
