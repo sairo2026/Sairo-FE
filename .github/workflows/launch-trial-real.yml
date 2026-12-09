@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_scan_import_split:
+        description: "같은 격리 사무소의 복수 정형 이전 묶음을 실제 브라우저에서 저장하고 재조회한다."
+        required: false
+        default: false
+        type: boolean
       special_issuance_paused:
         description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
         required: false
@@ -54,6 +59,7 @@ jobs:
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_VERIFY_SCAN_IMPORT_BATCH: ${{ inputs.verify_scan_import_batch && '1' || '0' }}
+      E2E_VERIFY_SCAN_IMPORT_SPLIT: ${{ inputs.verify_scan_import_split && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
