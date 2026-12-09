@@ -338,6 +338,12 @@ describe("출시 유료 프로모션 카드", () => {
     expect(within(card).getByText(/예정된 자동결제는 진행되지 않습니다/)).not.toBeNull();
     expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    expect(screen.queryByText(/다시 구독하려면 아래 준비를/)).toBeNull();
+    expect(screen.getByRole("link", { name: "자료 내보내기 안내 보기" })).not.toBeNull();
+    expect(screen.getByRole("link", { name: "다시 이용하는 방법 문의하기" })).toHaveProperty(
+      "href",
+      expect.stringContaining("/support"),
+    );
   });
 
   it("다른 혜택 대상 사무소에는 대상이 아니라는 안내만 보이고 진행 중인 프로모션이 없으면 숨긴다", async () => {

@@ -164,6 +164,7 @@ function StatusBody({
   consentPath,
   promotionFirstPayment = false,
   promotionEligible = false,
+  renewalConsentMissed = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -175,6 +176,7 @@ function StatusBody({
   consentPath: "legacy" | "conversion-card" | "none";
   /** 출시 유료 프로모션 계약이 첫 결제를 기다리면 금액은 할인된 첫 결제액이고 결제 버튼은 프로모션 안내가 맡는다. */
   promotionFirstPayment?: boolean;
+  renewalConsentMissed?: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -425,8 +427,12 @@ function StatusBody({
           </p>
         ) : null}
         {subscription.isInReturnPeriod ? (
+          <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
+        ) : null}
+        {renewalConsentMissed ? (
+          <TextLink href="/support">다시 이용하는 방법 문의하기</TextLink>
+        ) : subscription.isInReturnPeriod ? (
           <>
-            <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
             <MutedNote>다시 구독하려면 아래 준비를 마친 뒤 결제해 주세요.</MutedNote>
             <ReadinessList subscription={subscription} consentPath={consentPath} />
           </>
@@ -434,6 +440,7 @@ function StatusBody({
       </div>
     );
   }
+  if (renewalConsentMissed) return null;
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -879,6 +886,7 @@ function SubscriptionView({
           freeChecking={freeChecking}
           promotionFirstPayment={promotionFirstPayment}
           promotionEligible={promotionEligible}
+          renewalConsentMissed={renewalConsentMissed}
         />
         <div className="mt-5">
           <SubscriptionActions
