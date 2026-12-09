@@ -147,6 +147,12 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   );
   await page.addInitScript(() => {
     const originalFetch = window.fetch.bind(window);
+    let releaseUpload: (() => void) | undefined;
+    const uploadGate = new Promise<void>((resolve) => {
+      releaseUpload = resolve;
+    });
+    (window as Window & { releaseReviewedUpload?: () => void }).releaseReviewedUpload = () =>
+      releaseUpload?.();
     window.fetch = (input, init) => {
       const path = new URL(
         typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
@@ -163,15 +169,16 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
           void file.text().then((csv) =>
             (
               window as Window & {
-                captureReviewedCsv: (value: {
+                captureReviewedCsv?: (value: {
                   targetType: string;
                   name: string;
                   csv: string;
                 }) => void;
               }
-            ).captureReviewedCsv({ targetType, name: file.name, csv }),
+            ).captureReviewedCsv?.({ targetType, name: file.name, csv }),
           );
         }
+        return uploadGate.then(() => originalFetch(input, init));
       }
       return originalFetch(input, init);
     };
@@ -192,15 +199,30 @@ test("확정한 정형 매물 1행만 기존 가져오기에 올리고 별도 �
   await page.getByRole("textbox", { name: "상세주소" }).fill("101동 202호");
   await page.getByRole("textbox", { name: /검수 메모/ }).fill("전송하면 안 되는 메모");
   const upload = page.getByRole("button", { name: "확인한 1행 업로드·매핑으로 이동" });
+  const posts: string[] = [];
+  page.on("request", (item) => {
+    if (item.method() === "POST" && new URL(item.url()).pathname === "/api/import-batches")
+      posts.push(item.url());
+  });
   await expect(upload).toBeDisabled();
   await page.getByRole("checkbox", { name: /원본과 입력값을 직접 대조했습니다/ }).check();
-  await Promise.all([
-    page.waitForRequest(
-      (item) => item.method() === "POST" && new URL(item.url()).pathname === "/api/import-batches",
-    ),
-    upload.click(),
-  ]);
+  const request = page.waitForRequest(
+    (item) => item.method() === "POST" && new URL(item.url()).pathname === "/api/import-batches",
+  );
+  await upload.click();
+  await expect(upload).toBeDisabled();
+  await expect(page.getByTestId("scan-files")).toBeDisabled();
+  await expect(page.getByTestId("ocr-result")).toBeDisabled();
+  await expect(page.locator('[aria-label="검수 페이지"] button').first()).toBeDisabled();
+  await page.evaluate(() => {
+    const release = (window as Window & { releaseReviewedUpload?: () => void })
+      .releaseReviewedUpload;
+    if (!release) throw new Error("검수 업로드 대기 게이트가 없습니다.");
+    release();
+  });
+  await request;
   await expect.poll(() => captured.length).toBe(1);
+  expect(posts).toHaveLength(1);
   const sent = captured[0];
   expect(sent?.targetType).toBe("PROPERTY");
   expect(sent?.name).toBe("scanned-property-reviewed.csv");

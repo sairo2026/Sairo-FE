@@ -58,6 +58,7 @@ export function ScanIntakeScreen() {
   const batchRef = useRef(0);
   const cursorRef = useRef(0);
   const entriesRef = useRef<ScanItem[]>([]);
+  const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded">("idle");
   const [items, setItems] = useState<ScanItem[]>([]);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,12 +74,15 @@ export function ScanIntakeScreen() {
   const upload = useMutation({
     mutationFn: uploadImportFile,
     onSuccess: async (batch) => {
+      uploadPhaseRef.current = "succeeded";
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       router.push(`/import/${batch.batchId}`);
     },
-    onError: (caught) =>
-      setUploadError(describeMigrationError(caught, "검수한 정형 결과를 올리지 못했습니다.")),
+    onError: (caught) => {
+      uploadPhaseRef.current = "idle";
+      setUploadError(describeMigrationError(caught, "검수한 정형 결과를 올리지 못했습니다."));
+    },
   });
 
   useEffect(() => {
@@ -168,12 +172,14 @@ export function ScanIntakeScreen() {
   }
 
   function selectFiles(fileList: FileList | null, source: "files" | "folder") {
+    if (uploadPhaseRef.current === "pending" || upload.isPending) return;
     const selected = Array.from(fileList ?? []);
     const files = source === "folder" ? selected.filter(isSupportedScanFile) : selected;
     setExcludedCount(source === "folder" ? selected.length - files.length : 0);
     const validation = validateScanFiles(files);
     setError(validation);
     if (validation || isReadOnly) return;
+    uploadPhaseRef.current = "idle";
     batchRef.current += 1;
     pauseRef.current = false;
     setPaused(false);
@@ -223,7 +229,8 @@ export function ScanIntakeScreen() {
   }
 
   async function selectOcrResult(file: File | undefined) {
-    if (!file) return;
+    if (!file || uploadPhaseRef.current === "pending" || upload.isPending) return;
+    uploadPhaseRef.current = "idle";
     upload.reset();
     setPages([]);
     setActivePage(null);
@@ -269,7 +276,8 @@ export function ScanIntakeScreen() {
       isReadOnly ||
       !intake.allowed ||
       upload.isPending ||
-      upload.isSuccess
+      upload.isSuccess ||
+      uploadPhaseRef.current !== "idle"
     )
       return;
     if (!batches.data || batches.data.remainingThisMonth <= 0) {
@@ -288,6 +296,7 @@ export function ScanIntakeScreen() {
       const file = new File([csv], "scanned-property-reviewed.csv", {
         type: "text/csv;charset=utf-8",
       });
+      uploadPhaseRef.current = "pending";
       upload.mutate({ file, targetType: "PROPERTY" });
     } catch (caught) {
       setUploadError(caught instanceof Error ? caught.message : "정형 결과를 확인해 주세요.");
@@ -344,7 +353,7 @@ export function ScanIntakeScreen() {
               type="file"
               multiple
               accept=".pdf,.png,.jpg,.jpeg,.webp"
-              disabled={isReadOnly}
+              disabled={isReadOnly || upload.isPending}
               onChange={(event) => {
                 selectFiles(event.target.files, "files");
                 event.currentTarget.value = "";
@@ -358,7 +367,7 @@ export function ScanIntakeScreen() {
               ref={folderInput}
               type="file"
               multiple
-              disabled={isReadOnly}
+              disabled={isReadOnly || upload.isPending}
               onChange={(event) => {
                 selectFiles(event.target.files, "folder");
                 event.currentTarget.value = "";
@@ -457,7 +466,7 @@ export function ScanIntakeScreen() {
             data-testid="ocr-result"
             type="file"
             accept=".jsonl"
-            disabled={isReadOnly || checked !== items.length}
+            disabled={isReadOnly || upload.isPending || checked !== items.length}
             onChange={(event) => {
               void selectOcrResult(event.target.files?.[0]);
               event.currentTarget.value = "";
@@ -476,7 +485,11 @@ export function ScanIntakeScreen() {
                   <button
                     key={key}
                     type="button"
+                    disabled={upload.isPending}
                     onClick={() => {
+                      if (uploadPhaseRef.current === "pending" || upload.isPending) return;
+                      if (pageKey === key) return;
+                      uploadPhaseRef.current = "idle";
                       setActivePage(page);
                       setReviewedProperty(EMPTY_PROPERTY);
                       setSourceConfirmed(false);
