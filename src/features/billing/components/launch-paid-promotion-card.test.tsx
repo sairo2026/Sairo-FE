@@ -279,6 +279,65 @@ describe("출시 유료 프로모션 카드", () => {
     expect(within(again).getAllByText("무료 기간").length).toBeGreaterThan(0);
     expect(within(again).getByLabelText("확정 일정")).not.toBeNull();
     expect(within(again).queryByRole("button", { name: "신청 철회" })).toBeNull();
+    expect(
+      within(again).getByText(/동의가 없으면 예정된 자동결제는 진행되지 않습니다/),
+    ).not.toBeNull();
+    expect(within(again).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+  });
+
+  it("정상가 전환 30일 안에 서버 문구를 보여 주고 동의만 기록한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 100 * DAY_MS });
+    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    const charge = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/first-payment", () => {
+        charge();
+        return mockErrors.server();
+      }),
+    );
+    show();
+    const card = await promotionCard();
+    const notice = within(card).getByRole("region", { name: "동의할 문구" });
+    expect(notice.textContent).toContain("59,000원");
+    expect(notice.textContent).toContain("등록한 카드");
+    expect(notice.textContent).toContain("해지를 예약");
+    const submit = within(card).getByRole("button", { name: "정상 요금 전환 동의 기록" });
+    expect(submit).toHaveProperty("disabled", true);
+    await user.click(within(card).getByRole("checkbox", { name: /정상 요금 전환일/ }));
+    await user.click(submit);
+    expect(await within(card).findByText("정상 요금 전환 동의가 기록되었습니다.")).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(charge).not.toHaveBeenCalled();
+  });
+
+  it("미동의로 전환 기한을 넘기면 청구 없음과 일반 재결제 차단을 표시한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    await confirmPlan(user, "프로");
+    await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
+    cleanup();
+    setMockPaidPromotion({ paidAtMs: Date.now() - 130 * DAY_MS });
+    billingState.subscription = {
+      ...billingState.subscription,
+      status: "ENDED",
+      isInReturnPeriod: true,
+      nextChargeAt: null,
+    };
+    show();
+    const card = await promotionCard();
+    expect(within(card).getByText("정상 요금 전환 동의 미완료")).not.toBeNull();
+    expect(within(card).getByText(/예정된 자동결제는 진행되지 않습니다/)).not.toBeNull();
+    expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
   });
 
   it("다른 혜택 대상 사무소에는 대상이 아니라는 안내만 보이고 진행 중인 프로모션이 없으면 숨긴다", async () => {
