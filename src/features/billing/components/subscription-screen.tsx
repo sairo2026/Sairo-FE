@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
 import { LaunchPromotionStatus } from "./launch-promotion-status";
@@ -15,7 +15,7 @@ import {
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -33,6 +33,7 @@ import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   cancelSubscription,
   fetchInvoice,
@@ -503,6 +504,14 @@ function SubscriptionActions({
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const { context } = useOfficeAccess();
+  const pendingPaymentKey = billingKeys.pendingPaymentCheck(context.officeId);
+  // 조회 실패로 화면이 교체돼도 같은 사무소의 결제 확인 상태를 탭 메모리에 유지한다.
+  const { data: pendingPayment } = useQuery<{ invoiceId: number | null } | null>({
+    queryKey: pendingPaymentKey,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
 
   const refresh = () =>
     Promise.all([
@@ -524,31 +533,29 @@ function SubscriptionActions({
     setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
   };
 
-  const onPaymentError = async (caught: unknown) => {
+  const onPaymentError = async (caught: unknown, invoiceId: number | null) => {
     if (!isPaymentResultUnknown(caught)) return onError(caught);
     setDialog(null);
     setError(undefined);
-    setNotice(PAYMENT_RESULT_UNKNOWN_COPY);
+    setNotice(undefined);
+    queryClient.setQueryData(pendingPaymentKey, { invoiceId });
     await refresh();
   };
 
   const firstPayment = useMutation({
     mutationFn: requestFirstPayment,
     onSuccess: onPaid,
-    onError: onPaymentError,
+    onError: (caught) => onPaymentError(caught, null),
   });
   const retry = useMutation({
-    mutationFn: requestRetryPayment,
+    mutationFn: (_invoiceId: number | null) => requestRetryPayment(),
     onSuccess: onPaid,
     onError: onPaymentError,
   });
-  const retryOutcomeUncertain = retry.isError && isPaymentResultUnknown(retry.error);
-  const paymentOutcomeUncertain =
-    (firstPayment.isError && isPaymentResultUnknown(firstPayment.error)) || retryOutcomeUncertain;
-  const retryInvoiceId = useRef<number | null>(null);
+  const paymentOutcomeUncertain = Boolean(pendingPayment);
   const checkPayment = useMutation({
     mutationFn: async () => {
-      const invoiceId = retryOutcomeUncertain ? retryInvoiceId.current : null;
+      const invoiceId = pendingPayment?.invoiceId ?? null;
       if (invoiceId === null) {
         await Promise.all([
           refresh(),
@@ -573,10 +580,12 @@ function SubscriptionActions({
       if (
         current?.status === "success" &&
         current.data?.latestInvoice?.invoiceId === invoiceId &&
+        current.data.latestInvoice.status === "PAID" &&
         invoice.invoiceId === invoiceId &&
         invoice.status === "PAID"
       ) {
         setNotice("청구서에서 결제 완료를 확인했습니다.");
+        queryClient.setQueryData(pendingPaymentKey, null);
       }
     },
   });
@@ -640,6 +649,10 @@ function SubscriptionActions({
   return (
     <div className="flex flex-col gap-3">
       {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {paymentOutcomeUncertain ? <FormNotice>{PAYMENT_RESULT_UNKNOWN_COPY}</FormNotice> : null}
+      {checkPayment.isError ? (
+        <FormAlert>청구서 상태를 불러오지 못했습니다. 잠시 뒤에 다시 확인해 주세요.</FormAlert>
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
       {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
@@ -708,9 +721,7 @@ function SubscriptionActions({
             }
             onClick={() => {
               const invoice = subscription.latestInvoice;
-              retryInvoiceId.current =
-                invoice && invoice.status !== "PAID" ? invoice.invoiceId : null;
-              retry.mutate();
+              retry.mutate(invoice && invoice.status !== "PAID" ? invoice.invoiceId : null);
             }}
           >
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}

@@ -41,6 +41,8 @@ export const billingKeys = {
   seatCapacity: ["billing", "seat-capacity"] as const,
   seatPlanPreview: ["billing", "seat-plan-preview"] as const,
   subscription: ["billing", "subscription"] as const,
+  pendingPaymentCheck: (officeId?: number | null) =>
+    ["billing", "pending-payment-check", officeId ?? null] as const,
   promotionPeriods: ["billing", "promotion-periods"] as const,
   currentPromotion: ["billing", "current-promotion"] as const,
   launchPromotion: ["billing", "launch-promotion"] as const,

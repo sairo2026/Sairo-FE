@@ -445,6 +445,63 @@ describe("구독 현황", () => {
     expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
   });
 
+  it("청구서 상세만 결제 완료이고 현재 청구 상태가 미납이면 완료를 표시하지 않는다", async () => {
+    const invoiceId = 47;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId, status: "FAILED" },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () =>
+        errorResponse(408, "TEMPORARY_ERROR", "응답 중단"),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    await user.click(retry);
+    const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+    await user.click(check);
+    await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("결제 응답 유실 뒤 구독 조회가 실패했다 복구돼도 재결제를 잠근다", async () => {
+    let subscriptionReadFailed = false;
+    let attempts = 0;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        subscriptionReadFailed ? mockErrors.server() : HttpResponse.json(billingState.subscription),
+      ),
+      http.post("/api/subscriptions/retry-payment", () => {
+        attempts += 1;
+        subscriptionReadFailed = true;
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    const refetch = await screen.findByRole("button", { name: "다시 시도", exact: true });
+    subscriptionReadFailed = false;
+    await user.click(refetch);
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+
+    await user.click(retry);
+    expect(attempts).toBe(1);
+  });
+
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
