@@ -185,7 +185,7 @@ describe("로그인한 화면에 도착했을 때 주체 변화 알림", () => {
     const listKey = officePropertyListOptions(FIRST_PROPERTY_PAGE, context).queryKey;
     const tabA = renderTab((client) => {
       client.setQueryData(authContextQueryKey, context);
-      client.setQueryData(listKey, { items: [{ propertyId: 7, name: "A 전용 매물" }] });
+      client.setQueryData(listKey, { items: [], page: 0, size: 25, totalElements: 0 });
     });
     await vi.waitFor(() => expect(storedPrincipal("member")).toEqual({ userId: 1, officeId: 10 }));
 
