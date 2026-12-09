@@ -8,6 +8,7 @@ import {
   billingState,
   billingKeySessionHandler,
   buildSubscription,
+  MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
   resetBillingState,
 } from "@/mocks/handlers/billing";
@@ -60,37 +61,55 @@ describe("카드 등록 전 안내", () => {
   it.each([CardGuideScreen, BillingPlansScreen, CardScreen])(
     "각 진입점에서 테스트 설정과 청구 시작 전 안내를 보여주고 삼성카드 제한은 안내하지 않는다",
     async (Screen) => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "test_example");
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", "test_ck_example1234567890");
       renderOffice(<Screen />, { role: "OWNER" });
       expect(await screen.findByText(/현재 카드 등록창은 테스트용입니다/)).not.toBeNull();
       expect(
-        await screen.findByText(/유료 결제 개시가 확정되면 사이로에서 별도로 안내합니다/),
+        await screen.findByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/),
       ).not.toBeNull();
       expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
       expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     },
   );
 
-  it("청구 시작 후에는 이전 카드사 목록과 삼성카드 제한 안내를 표시하지 않고 카드 등록을 계속 제공한다", async () => {
-    vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", "live_example");
+  it("가격이 확정돼도 일반 구매가 닫혀 있으면 안내를 유지한다", async () => {
     server.use(
       http.get("/api/public/pricing", () =>
         HttpResponse.json({ ...MOCK_PUBLIC_PRICING, provisionalPrice: false }),
       ),
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+    );
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    expect(await screen.findByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/)).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+  });
+
+  it("일반 구매를 열면 카드 등록을 계속 제공한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", "live_ck_example1234567890");
+    vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, purchaseEnabled: true }),
+      ),
     );
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
     const button = await screen.findByRole("button", { name: "카드 등록" });
-    await waitFor(() => expect(screen.queryByText(/실청구 시작 여부를 확인하는 중/)).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+    );
+    expect(screen.queryByText(/일반 신규 유료 구매는 아직 열리지 않았습니다/)).toBeNull();
     expect(screen.queryByText(/2026년 12월 5일 기준/)).toBeNull();
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
     expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
   });
 
-  it("가격 상태 조회에 실패해도 과거 심사 결과로 결제 가능 여부를 단정하지 않는다", async () => {
-    server.use(http.get("/api/public/pricing", () => HttpResponse.json({}, { status: 503 })));
+  it("구매 개방 조회에 실패하면 확인 실패를 표시한다", async () => {
+    server.use(http.get("/api/public/launch-offer", () => HttpResponse.json({}, { status: 503 })));
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-    expect(await screen.findByText(/실청구 시작 여부를 불러오지 못했습니다/)).not.toBeNull();
+    expect(
+      await screen.findByText(/일반 신규 구매 가능 여부를 불러오지 못했습니다/),
+    ).not.toBeNull();
     expect(screen.queryByText(/삼성카드는 심사 중입니다/)).toBeNull();
   });
 });
@@ -546,7 +565,7 @@ describe("결제 대행 SDK 래퍼", () => {
     });
 
     it("유효한 서버 키가 있으면 환경변수 키보다 먼저 SDK에 넘긴다", async () => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", ENV_KEY);
       const sdk = stubSdk();
       await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: SERVER_KEY });
       expect(sdk.factory).toHaveBeenCalledWith(SERVER_KEY);
@@ -567,7 +586,7 @@ describe("결제 대행 SDK 래퍼", () => {
     });
 
     it.each([null, undefined, ""])("서버 키가 %j이면 환경변수 키를 쓴다", async (serverKey) => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", ENV_KEY);
       const sdk = stubSdk();
       expect(tossBillingAuthLauncher.isConfigured(serverKey)).toBe(true);
       await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
@@ -582,7 +601,7 @@ describe("결제 대행 SDK 래퍼", () => {
       ["접두어가 다른 키", "dev_ck_serverdummy1234567890"],
       ["임의 문자열", "아무 문자열"],
     ])("형식이 맞지 않는 서버 키(%s)는 무시하고 환경변수 키를 쓴다", async (_label, serverKey) => {
-      vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", ENV_KEY);
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", ENV_KEY);
       const sdk = stubSdk();
       await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: serverKey });
       expect(sdk.factory).toHaveBeenCalledTimes(1);
@@ -597,6 +616,35 @@ describe("결제 대행 SDK 래퍼", () => {
           ...request,
           clientKey: "test_sk_secretdummy1234567890",
         }),
+      ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+      expect(sdk.factory).not.toHaveBeenCalled();
+    });
+
+    it("Preview의 서버 LIVE 세션을 TEST 공개 키로 열지 않는다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY", ENV_KEY);
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "disabled");
+      const sdk = stubSdk();
+      const clientKey = "live_ck_serverdummy1234567890";
+      expect(tossBillingAuthLauncher.isConfigured(clientKey)).toBe(false);
+      await expect(
+        tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey }),
+      ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
+      expect(sdk.factory).not.toHaveBeenCalled();
+    });
+
+    it("Production의 카드 세션은 승인된 LIVE 공개 키를 SDK에 전달한다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
+      const sdk = stubSdk();
+      const clientKey = "live_ck_serverdummy1234567890";
+      await tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey });
+      expect(sdk.factory).toHaveBeenCalledWith(clientKey);
+    });
+
+    it("모의 빌드에서는 서버 TEST 키도 실제 SDK로 전달하지 않는다", async () => {
+      vi.stubEnv("NEXT_PUBLIC_API_MOCKING", "enabled");
+      const sdk = stubSdk();
+      await expect(
+        tossBillingAuthLauncher.requestBillingAuth({ ...request, clientKey: SERVER_KEY }),
       ).rejects.toBeInstanceOf(PaymentWidgetUnavailableError);
       expect(sdk.factory).not.toHaveBeenCalled();
     });

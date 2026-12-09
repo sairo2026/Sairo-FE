@@ -1,11 +1,21 @@
 import type { NextConfig } from "next";
 import { BASELINE_CONTENT_SECURITY_POLICY } from "./src/shared/lib/csp";
+import { allowedTossClientKey, parseTossClientKey } from "./src/shared/lib/toss-client-key";
 
 const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8080";
 
 const IS_API_MOCKING = process.env.NEXT_PUBLIC_API_MOCKING === "enabled";
 // 시연 데이터는 모의 API와 함께 켠 시연 빌드에서만 번들에 넣는다.
 const IS_DEMO_MODE = IS_API_MOCKING && process.env.NEXT_PUBLIC_DEMO_MODE === "enabled";
+const IS_TOSS_LIVE_ALLOWED =
+  !IS_API_MOCKING &&
+  (process.env.VERCEL_ENV ?? process.env.NEXT_PUBLIC_VERCEL_ENV) === "production";
+const TOSS_CLIENT_KEY = IS_API_MOCKING
+  ? ""
+  : allowedTossClientKey(
+      parseTossClientKey(process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY),
+      IS_TOSS_LIVE_ALLOWED,
+    );
 
 const PERMISSIONS_POLICY = [
   "camera=()",
@@ -40,6 +50,11 @@ const TOKEN_LINK_PATHS = [
 ];
 
 const nextConfig: NextConfig = {
+  // 기존 Vercel 설정을 읽고 배포 환경과 형식을 확인한 공개 키만 클라이언트 빌드에 넣는다.
+  env: {
+    NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY: TOSS_CLIENT_KEY,
+    NEXT_PUBLIC_SAIRO_TOSS_LIVE: IS_TOSS_LIVE_ALLOWED ? "enabled" : "disabled",
+  },
   // 응답에 프레임워크 이름을 드러내지 않는다.
   poweredByHeader: false,
   turbopack: {

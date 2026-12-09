@@ -18,6 +18,10 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
+  export E2E_EVIDENCE_DIR="$private_dir/evidence"
+fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
@@ -52,10 +56,15 @@ for attempt in {1..30}; do
   sleep 2
 done
 
-# Keep real elapsed time for OTPs and quote expiry while exercising the launch-date business rules.
-fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+# The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
+# special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
+wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 export E2E_CLOCK_OFFSET_MS
-E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+E2E_CLOCK_OFFSET_MS=0
+if [[ "$wall_clock_fixture" != 1 ]]; then
+  fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+  E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+fi
 cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchTrialBrowserClock.java" <<'JAVA'
 package com.sairo.be.e2e;
 
@@ -128,6 +137,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "$wall_clock_fixture" == 1 ]]; then
+    export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
+  fi
   export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
@@ -228,13 +240,14 @@ curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$E2E_PORT/api/p
   | jq -e '.published == true and .purchaseEnabled == false and (.plans | length == 3)' >/dev/null
 echo 'FE proxy serves the pinned BE launch offer. Live purchase is disabled.'
 
-status=0
-npx playwright test --config=playwright.real.config.ts e2e-real/launch-trial.spec.ts \
-  --project=desktop --workers=1 --reporter=json --trace off \
-  >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
+run_browser_specs() {
+  local status=0
+  npx playwright test --config=playwright.real.config.ts "$@" \
+    --project=desktop --workers=1 --reporter=json --trace off \
+    >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
 
-# Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
-if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
+  # Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
+  if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
   # 실패한 단언의 첫 줄과 대상 요소 한 줄만 낸다. 받은 값(인증 코드 등)이 든 줄은 제외하고 링크·이메일·긴 토큰·긴 숫자는 가린다.
   jq -c 'def clean: gsub("\u001b\\[[0-9;]*m"; "")
       | gsub("https?://[^\\s]+"; "[redacted]")
@@ -245,14 +258,25 @@ if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
       | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
     {
     passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
+    stages: [.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE ")) | clean],
     failedCases: [
       .. | objects | .specs[]? | select(any(.tests[].results[]; .status == "failed" or .status == "timedOut")) |
       {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line],
        errors: [.tests[].results[].errors[]? | {at: (((.location.file // "") | split("/") | last) + ":" + ((.location.line // 0) | tostring)), message: brief}]}
     ]
   }' "$private_dir/playwright.json" || echo 'Unable to summarize the Playwright result.' >&2
-else
-  echo 'Chromium did not produce a Playwright result.' >&2
+  else
+    echo 'Chromium did not produce a Playwright result.' >&2
+    return 1
+  fi
+  return "$status"
+}
+
+status=0
+run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
 fi
 
 sql -c "
@@ -266,7 +290,12 @@ sql -c "
   );
 "
 if ((status != 0)); then exit "$status"; fi
-[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
+if [[ "$wall_clock_fixture" == 1 ]]; then
+  expected_entitlements='= 0'
+else
+  expected_entitlements='> 0'
+fi
+[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
   NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
