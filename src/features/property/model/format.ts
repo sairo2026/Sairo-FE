@@ -46,14 +46,15 @@ export function summarizeOffers(item: ListItem): string[] {
   );
 }
 
+const seoulDayFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 export function seoulToday(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-  return parts;
+  return seoulDayFormatter.format(now);
 }
 
 /** 서울 기준 오늘부터 만기일까지 남은 일수. 날짜가 없거나 잘못되면 null이다. */

@@ -61,6 +61,8 @@ export type DataTableProps<Row> = {
   emptyMessage?: string;
   /** 주면 행 전체가 그 주소로 들어가는 눌림 영역이 되고 호버 배경과 오른쪽 화살표가 붙는다. */
   getRowHref?: (row: Row) => string | undefined;
+  /** 행의 상세 링크를 화면에 보일 때 자동으로 가져올지 지정한다. */
+  rowPrefetch?: boolean;
   /** 주면 맨 앞에 행 선택 체크박스 열이 붙는다. */
   selection?: DataTableSelection<Row>;
 };
@@ -97,6 +99,7 @@ export function DataTable<Row>({
   errorAction,
   emptyMessage = "표시할 내용이 없습니다.",
   getRowHref,
+  rowPrefetch,
   selection,
 }: DataTableProps<Row>) {
   const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -219,6 +222,7 @@ export function DataTable<Row>({
                               {href && columnIndex === 0 ? (
                                 <Link
                                   href={href}
+                                  prefetch={rowPrefetch}
                                   aria-hidden="true"
                                   tabIndex={-1}
                                   className="absolute inset-0 z-0"
