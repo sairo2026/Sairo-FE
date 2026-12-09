@@ -272,19 +272,18 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     await tab2.bringToFront();
     await tab2.waitForTimeout(1500);
     const tab2AfterFocus = found(await tab2.locator("body").innerText());
-    await tab2
-      .getByRole("link", { name: "매물" })
-      .first()
-      .click()
-      .catch(() => undefined);
+    const propertyLink = tab2.getByRole("link", { name: "매물" }).first();
+    if (await propertyLink.isVisible()) {
+      await propertyLink.click({ timeout: 5_000 });
+    }
     await tab2.waitForTimeout(3000);
+    const sessionDialog = tab2.getByRole("dialog");
     const tab2AfterNav = {
       url: new URL(tab2.url()).pathname,
       markers: found(await tab2.locator("body").innerText()),
-      dialog: await tab2
-        .getByRole("dialog")
-        .innerText()
-        .catch(() => ""),
+      dialog: (await sessionDialog.isVisible())
+        ? await sessionDialog.innerText({ timeout: 5_000 })
+        : "",
     };
     await shot(tab2, "item2-02-tab2-after-nav.png", false);
     result.twoTabs = {
