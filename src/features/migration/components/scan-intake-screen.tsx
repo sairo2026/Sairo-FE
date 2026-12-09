@@ -122,15 +122,14 @@ export function ScanIntakeScreen() {
         let result: Awaited<ReturnType<typeof inspectScanFile>>;
         try {
           result = await inspectScanFile(item.file);
-        } catch (caught) {
+        } catch {
           if (batchRef.current === batch) {
             updateItem(item.id, {
               state: "UNREADABLE",
               issues: [
                 ...item.issues,
-                caught instanceof Error &&
-                caught.message.startsWith("SHA-256 계산을 지원하지 않는 환경")
-                  ? caught.message
+                typeof crypto === "undefined" || !crypto.subtle
+                  ? "SHA-256 계산을 지원하지 않는 환경입니다. HTTPS 또는 localhost에서 열어 주세요."
                   : "파일을 읽지 못했습니다. 다시 선택해 주세요.",
               ],
             });
@@ -263,8 +262,8 @@ export function ScanIntakeScreen() {
           ? null
           : `${parsed.length - matched.length}개 페이지는 원본 이름·SHA-256이 달라 제외했습니다.`,
       );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "검수 결과를 열 수 없습니다.");
+    } catch {
+      setError("검수 결과를 열 수 없습니다. JSONL 형식과 페이지 정보를 확인해 주세요.");
     }
   }
 
@@ -298,8 +297,8 @@ export function ScanIntakeScreen() {
       });
       uploadPhaseRef.current = "pending";
       upload.mutate({ file, targetType: "PROPERTY" });
-    } catch (caught) {
-      setUploadError(caught instanceof Error ? caught.message : "정형 결과를 확인해 주세요.");
+    } catch {
+      setUploadError("매물명·주소의 필수값, 길이, 제어 문자와 수식 시작 글자를 확인해 주세요.");
     }
   }
 
