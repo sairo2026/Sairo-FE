@@ -793,9 +793,7 @@ describe("유료 이어가기와 구독 화면", () => {
       });
       const { queryClient } = show();
       await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      expect(
-        screen.getByText("요금제와 결제 조건을 확인하면 금액이 표시됩니다."),
-      ).not.toBeNull();
+      expect(screen.getByText("요금제와 결제 조건을 확인하면 금액이 표시됩니다.")).not.toBeNull();
       expect(screen.getByText("결제 예정 금액").nextElementSibling?.textContent).toBe(
         "요금제와 결제 조건을 확인하면 금액이 표시됩니다.",
       );
