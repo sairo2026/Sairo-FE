@@ -474,6 +474,7 @@ function SubscriptionActions({
   flatRatePayment,
   flatRate,
   promotionFirstPayment = false,
+  renewalConsentMissed = false,
   promotionCheck = null,
   onRecheckPromotion,
 }: {
@@ -484,6 +485,7 @@ function SubscriptionActions({
   flatRatePayment?: FirstPaymentRequest | null;
   flatRate?: FlatRatePaidConversion;
   promotionFirstPayment?: boolean;
+  renewalConsentMissed?: boolean;
   /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
   promotionCheck?: PromotionCheck;
   onRecheckPromotion?: () => void;
@@ -593,6 +595,7 @@ function SubscriptionActions({
     subscription.paymentMethod?.registeredAt,
   ]);
   const canRetry =
+    !renewalConsentMissed &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
   const canCancel = CANCELLABLE_STATUSES.includes(status) && !subscription.cancellationEffectiveAt;
@@ -684,6 +687,7 @@ function SubscriptionActions({
       <ConfirmDialog
         isOpen={dialog === "pay"}
         title="지금 결제"
+        size={flatRate ? "form" : undefined}
         buttonSize={flatRate ? "form" : undefined}
         message={
           flatRate ? (
@@ -816,6 +820,10 @@ function SubscriptionView({
       subscription.nextChargeAmount === rate.monthlyAmountWon);
   const promotionEligible =
     subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE";
+  const renewalConsentMissed =
+    paidPromotion.data?.state === "NORMAL_BILLING" &&
+    paidPromotion.data.schedule?.confirmed === true &&
+    paidPromotion.data.schedule.renewalConsentRecorded === false;
   let flatRatePayment: FirstPaymentRequest | null | undefined;
   if (conversion.isPending || conversion.isError) {
     flatRatePayment = null;
@@ -880,6 +888,7 @@ function SubscriptionView({
             flatRatePayment={flatRatePayment}
             flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
+            renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
           />

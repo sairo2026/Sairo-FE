@@ -132,7 +132,8 @@ export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPai
               동의만으로는 결제되지 않습니다.
             </li>
             <li>
-              무료 기간에는 청구되지 않고, 무료 기간이 끝나면 정상 요금이 매월 자동결제됩니다.
+              무료 기간에는 청구되지 않습니다. 무료 기간 뒤 정상 요금 자동결제가 시작되기 전에 별도
+              전환 동의가 필요합니다.
             </li>
             <li>첫 결제 전에는 신청을 철회할 수 있고, 해지와 환불은 환불정책을 따릅니다.</li>
             <li>
