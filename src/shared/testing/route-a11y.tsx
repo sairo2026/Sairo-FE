@@ -3,6 +3,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import type { ReactElement, ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import OfficeListsLayout from "@/app/(office-lists)/layout";
 import { AuthEventsProvider } from "@/features/auth/components/auth-events-provider";
 import OpsConsoleLayout from "@/app/ops/(console)/layout";
 import { createQueryClient } from "@/shared/api/query-client";
@@ -56,6 +57,7 @@ export type RouteCase = {
   params: Record<string, string>;
   load: PageLoader;
   isOpsConsole: boolean;
+  layout?: typeof OpsConsoleLayout;
 };
 
 function toRouteCase(file: string, load: PageLoader): RouteCase | null {
@@ -75,7 +77,13 @@ function toRouteCase(file: string, load: PageLoader): RouteCase | null {
       })
       .map((segment) => `/${segment}`)
       .join("") || "/";
-  return { path, params, load, isOpsConsole: route.includes("/ops/(console)") };
+  const isOpsConsole = route.startsWith("/ops/(console)/");
+  const layout = isOpsConsole
+    ? OpsConsoleLayout
+    : route.startsWith("/(office-lists)/")
+      ? OfficeListsLayout
+      : undefined;
+  return { path, params, load, isOpsConsole, layout };
 }
 
 export const routeCases: RouteCase[] = Object.entries(pageModules)
@@ -169,7 +177,8 @@ export async function renderRoute(route: RouteCase): Promise<HTMLElement | null>
     if (error instanceof RouteInterrupt) return null;
     throw error;
   }
-  const tree = route.isOpsConsole ? <OpsConsoleLayout>{element}</OpsConsoleLayout> : element;
+  const Layout = route.layout;
+  const tree = Layout ? <Layout>{element}</Layout> : element;
   const view = render(<Providers>{tree}</Providers>);
   await settle(view.container);
   return view.container;
