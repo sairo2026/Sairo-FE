@@ -294,8 +294,7 @@ export function CardResultScreen({
     register.isError &&
     (register.error instanceof ApiNetworkError ||
       (register.error instanceof ApiError &&
-        (register.error.status === 408 ||
-          (register.error.status >= 500 && register.error.code !== "PAYMENT_SYSTEM_UNAVAILABLE"))));
+        (register.error.status === 408 || register.error.status >= 500)));
   useEffect(() => {
     if (unknownResult) void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
   }, [unknownResult, queryClient]);

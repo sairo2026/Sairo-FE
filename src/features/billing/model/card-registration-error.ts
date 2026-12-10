@@ -35,6 +35,10 @@ export function isCardRegistrationCanceled(code: unknown) {
   return code === "USER_CANCEL" || code === "PAY_PROCESS_CANCELED";
 }
 
+export function allowedTossRegistrationCode(code: unknown): string | undefined {
+  return typeof code === "string" && messages.has(code) ? code : undefined;
+}
+
 export function tossRegistrationError(code: unknown) {
   if (isCardRegistrationCanceled(code)) return COPY.regCanceled;
   const message = typeof code === "string" ? messages.get(code) : undefined;
