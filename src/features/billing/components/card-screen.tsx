@@ -280,12 +280,12 @@ export function CardResultScreen({
   const card = subscription.data?.paymentMethod;
 
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || !(hasParams || failCode || failedCallback || hasCallbackParams)) return;
+    started.current = true;
     if (hasParams) {
-      started.current = true;
       window.history.replaceState(null, "", CARD_RESULT_PATH + "?status=checking");
       register.mutate();
-    } else if (failCode || failedCallback || hasCallbackParams) {
+    } else {
       window.history.replaceState(null, "", CARD_RESULT_PATH);
     }
   }, [hasParams, failCode, failedCallback, hasCallbackParams, register]);
