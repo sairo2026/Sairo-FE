@@ -5,6 +5,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { ApiNetworkError } from "@/shared/api/api-error";
+import {
+  isCardRegistrationCanceled,
+  tossRegistrationError,
+} from "../model/card-registration-error";
 import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
@@ -67,6 +72,7 @@ function CardView({
     subscription.latestInvoice?.status === "PROCESSING" ||
     subscription.latestInvoice?.status === "VERIFYING";
 
+  const opening = useRef(false);
   const open = useMutation({
     mutationFn: async () => {
       const session = await openBillingKeySession();
@@ -83,13 +89,23 @@ function CardView({
     },
     onError: (caught) => {
       setInfo(undefined);
-      if (isUserCancel(caught)) {
+      const code =
+        typeof caught === "object" && caught !== null && "code" in caught ? caught.code : undefined;
+      if (isCardRegistrationCanceled(code)) {
         setError(undefined);
         setInfo(COPY.regCanceled);
         return;
       }
       if (caught instanceof PaymentWidgetUnavailableError) {
-        setError(COPY.regPreparing);
+        setError(
+          caught.reason === "sdk"
+            ? "토스 카드 등록창을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. 계속되면 사이로 고객지원에 문의해 주세요."
+            : COPY.regPreparing,
+        );
+        return;
+      }
+      if (!(caught instanceof ApiError) && !(caught instanceof ApiNetworkError)) {
+        setError(tossRegistrationError(code));
         return;
       }
       setError(
@@ -98,6 +114,9 @@ function CardView({
           "카드 등록 준비 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요. 결제된 금액은 없습니다.",
         ),
       );
+    },
+    onSettled: () => {
+      opening.current = false;
     },
   });
 
@@ -173,6 +192,8 @@ function CardView({
                 return;
               }
               setError(undefined);
+              if (opening.current) return;
+              opening.current = true;
               open.mutate();
             }}
           >
@@ -200,14 +221,6 @@ function CardView({
   );
 }
 
-const TOSS_CANCEL_CODES = ["USER_CANCEL", "PAY_PROCESS_CANCELED"];
-
-/** 결제대행사 SDK는 사용자가 등록창을 닫거나 취소하면 오류 객체로 거절한다. 장애가 아니라 사용자의 선택이다. */
-function isUserCancel(caught: unknown): boolean {
-  if (typeof caught !== "object" || caught === null || !("code" in caught)) return false;
-  return TOSS_CANCEL_CODES.includes(String(caught.code));
-}
-
 export function CardScreen({
   launcher = tossBillingAuthLauncher,
 }: {
@@ -232,9 +245,18 @@ export type CardResultParams = {
   customerKey?: string | null;
   version?: string | null;
   failCode?: string | null;
+  checkingRegistration?: boolean;
+  failedCallback?: boolean;
 };
 
-export function CardResultScreen({ authKey, customerKey, version, failCode }: CardResultParams) {
+export function CardResultScreen({
+  authKey,
+  customerKey,
+  version,
+  failCode,
+  checkingRegistration,
+  failedCallback,
+}: CardResultParams) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const started = useRef(false);
@@ -245,12 +267,12 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
         customerKey: customerKey ?? "",
         cardNoticeVersion: version ?? "",
       }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
-      router.replace(CARD_RESULT_PATH);
+      if (result.registered) router.replace(CARD_RESULT_PATH);
     },
   });
-  const hasParams = Boolean(authKey && customerKey) && !failCode;
+  const hasParams = Boolean(authKey && customerKey && version) && !failCode && !failedCallback;
   const hasCallbackParams = [authKey, customerKey, version].some(
     (value) => typeof value === "string",
   );
@@ -258,12 +280,26 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
   const card = subscription.data?.paymentMethod;
 
   useEffect(() => {
-    if (!hasParams || started.current) return;
-    started.current = true;
-    register.mutate();
-  }, [hasParams, register]);
+    if (started.current) return;
+    if (hasParams) {
+      started.current = true;
+      window.history.replaceState(null, "", CARD_RESULT_PATH + "?status=checking");
+      register.mutate();
+    } else if (failCode || failedCallback || hasCallbackParams) {
+      window.history.replaceState(null, "", CARD_RESULT_PATH);
+    }
+  }, [hasParams, failCode, failedCallback, hasCallbackParams, register]);
 
-  if (register.isSuccess) {
+  const unknownResult =
+    register.isError &&
+    (register.error instanceof ApiNetworkError ||
+      (register.error instanceof ApiError &&
+        (register.error.status === 408 || register.error.status >= 500)));
+  useEffect(() => {
+    if (unknownResult) void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+  }, [unknownResult, queryClient]);
+
+  if (register.isSuccess && register.data.registered) {
     const date = register.data.firstBillingScheduledAt
       ? formatSeoulDate(register.data.firstBillingScheduledAt)
       : null;
@@ -276,8 +312,34 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
       </Result>
     );
   }
+  if (
+    unknownResult ||
+    (register.isSuccess && !register.data.registered) ||
+    (checkingRegistration && !hasCallbackParams && !failedCallback && !failCode)
+  ) {
+    return (
+      <Result title="카드 등록 결과">
+        <FormNotice>
+          카드 등록 결과를 아직 확인하지 못했습니다. 현재 카드 상태를 먼저 확인해 주세요.
+        </FormNotice>
+        {subscription.isSuccess && !subscription.isFetching ? (
+          <FormNotice>
+            {card
+              ? `현재 등록된 카드 ${cardLabel(card.cardIssuer, card.cardLast4)}.`
+              : "현재 등록된 카드가 조회되지 않습니다."}
+          </FormNotice>
+        ) : null}
+        <div>
+          <Button isLoading={subscription.isFetching} onClick={() => void subscription.refetch()}>
+            카드 상태 다시 확인
+          </Button>
+        </div>
+        <TextLink href="/billing">구독 현황으로</TextLink>
+      </Result>
+    );
+  }
   if (!hasParams) {
-    const isCleanResultUrl = !failCode && !hasCallbackParams;
+    const isCleanResultUrl = !failCode && !failedCallback && !hasCallbackParams;
     if (isCleanResultUrl && subscription.isPending) {
       return <PageSkeleton label="결제수단을 불러오는 중입니다." />;
     }
@@ -316,9 +378,11 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
     return (
       <Result title="카드 등록 결과">
         <FormAlert>
-          {isCleanResultUrl || TOSS_CANCEL_CODES.includes(failCode ?? "")
+          {isCleanResultUrl
             ? COPY.regCanceled
-            : "카드를 등록하지 못했습니다. 카드 정보를 확인하거나 다른 카드로 다시 시도해 주세요. 결제된 금액은 없습니다."}
+            : failCode || failedCallback
+              ? tossRegistrationError(failCode)
+              : "카드 인증 결과에 필요한 정보가 누락되었습니다. 카드 등록 화면에서 처음부터 다시 진행해 주세요."}
         </FormAlert>
         <TextLink href="/billing/card">카드 등록으로 돌아가기</TextLink>
       </Result>
@@ -333,10 +397,12 @@ export function CardResultScreen({ authKey, customerKey, version, failCode }: Ca
         ? CARD_NOTICE_COPY.changedError
         : code === "INVALID_REQUEST"
           ? "결제수단 등록 정보가 확인되지 않아 등록을 중단했습니다. 결제된 금액은 없습니다. 처음부터 다시 시도해 주세요."
-          : describeBillingError(
-              register.error,
-              "카드를 등록하지 못했습니다. 카드 정보를 확인하거나 다른 카드로 다시 시도해 주세요. 결제된 금액은 없습니다.",
-            );
+          : code === "BILLING_KEY_ISSUE_FAILED"
+            ? "토스 인증 뒤 카드 등록 정보를 발급하지 못했습니다. 사이로 고객지원에 문의해 주세요. 결제된 금액은 없습니다."
+            : describeBillingError(
+                register.error,
+                "인증 뒤 사이로에서 카드 등록을 완료하지 못했습니다. 사이로 고객지원에 문의해 주세요. 결제된 금액은 없습니다.",
+              );
     return (
       <Result title="카드 등록 결과">
         <FormAlert>{text}</FormAlert>

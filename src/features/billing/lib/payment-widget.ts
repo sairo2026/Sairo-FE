@@ -14,7 +14,7 @@ export type BillingAuthLauncher = {
 };
 
 export class PaymentWidgetUnavailableError extends Error {
-  constructor() {
+  constructor(readonly reason: "configuration" | "sdk" = "configuration") {
     super("카드 등록창을 열 수 없습니다.");
     this.name = "PaymentWidgetUnavailableError";
   }
@@ -74,7 +74,8 @@ export function billingWidgetMode(): "test" | "live" | "unknown" {
 }
 
 function loadSdk(): Promise<TossFactory> {
-  if (typeof window === "undefined") return Promise.reject(new PaymentWidgetUnavailableError());
+  if (typeof window === "undefined")
+    return Promise.reject(new PaymentWidgetUnavailableError("sdk"));
   if (window.TossPayments) return Promise.resolve(window.TossPayments);
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
@@ -83,8 +84,11 @@ function loadSdk(): Promise<TossFactory> {
     script.onload = () =>
       window.TossPayments
         ? resolve(window.TossPayments)
-        : reject(new PaymentWidgetUnavailableError());
-    script.onerror = () => reject(new PaymentWidgetUnavailableError());
+        : reject(new PaymentWidgetUnavailableError("sdk"));
+    script.onerror = () => {
+      script.remove();
+      reject(new PaymentWidgetUnavailableError("sdk"));
+    };
     document.head.appendChild(script);
   });
 }

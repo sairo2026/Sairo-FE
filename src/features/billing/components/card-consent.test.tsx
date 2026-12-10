@@ -179,7 +179,7 @@ describe("카드 등록", () => {
     },
   );
 
-  it("등록창이 사용자 취소가 아닌 오류로 거절되면 기존처럼 문제 안내를 보여준다", async () => {
+  it("SDK에서 카드 번호 오류가 발생하면 입력 정보를 확인하도록 안내한다", async () => {
     const launcher = fakeLauncher({
       requestBillingAuth: vi.fn().mockRejectedValue({ code: "INVALID_CARD_NUMBER" }),
     });
@@ -193,7 +193,7 @@ describe("카드 등록", () => {
     );
     await user.click(screen.getByRole("button", { name: "카드 등록" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "카드 등록 준비 중 문제가 생겼습니다",
+      "토스 카드 등록창에서 입력한 카드 정보를 확인해 주세요",
     );
   });
 
@@ -455,11 +455,11 @@ describe("카드 등록 결과", () => {
       { role: "OWNER" },
     );
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "카드사에서 결제수단 등록을 승인하지 않았습니다",
+      "토스 인증 뒤 카드 등록 정보를 발급하지 못했습니다",
     );
   });
 
-  it("결제 시스템 점검 중이면 카드 정보가 저장되지 않았다고 안내하고 다시 시도할 수 있다", async () => {
+  it("등록 API가 결제 시스템 오류를 반환하면 저장 여부를 단정하지 않고 현재 상태를 조회한다", async () => {
     server.use(
       http.post("/api/subscriptions/billing-key", () =>
         errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "점검"),
@@ -469,10 +469,9 @@ describe("카드 등록 결과", () => {
       <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
       { role: "OWNER" },
     );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "결제 시스템을 점검하고 있습니다",
-    );
-    expect(screen.getByRole("link", { name: "카드 등록으로 돌아가기" })).not.toBeNull();
+    expect(await screen.findByText(/등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "카드 상태 다시 확인" })).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "카드 등록으로 돌아가기" })).toBeNull();
   });
 
   it("고객 키가 맞지 않으면 처음부터 다시 시도하라고 안내한다", async () => {
@@ -505,6 +504,38 @@ describe("카드 등록 결과", () => {
   it("등록 실패로 돌아오면 결제된 금액이 없다고 안내한다", () => {
     renderOffice(<CardResultScreen failCode="INVALID_CARD" />, { role: "OWNER" });
     expect(screen.getByRole("alert").textContent).toContain("결제된 금액은 없습니다");
+  });
+
+  it.each([
+    ["UNAUTHORIZED_KEY", "연결 설정을 확인해야 합니다"],
+    ["NOT_FOUND_TERMINAL_ID", "계약 또는 상점 설정"],
+    ["NOT_SUPPORTED_CARD_TYPE", "이 카드 유형은 자동결제에 등록할 수 없습니다"],
+    ["REJECT_CARD_COMPANY", "카드사에 문의해 주세요"],
+    ["INVALID_CARD_IDENTITY", "카드 명의자 정보를 확인해 주세요"],
+    ["외부에서 보낸 민감한 문자열", "사이로 고객지원에 문의해 주세요"],
+  ])("토스 인증 실패 코드를 안전한 안내로 변환한다 (%s)", (failCode, expected) => {
+    renderOffice(<CardResultScreen failCode={failCode} />, { role: "OWNER" });
+    expect(screen.getByRole("alert").textContent).toContain(expected);
+    expect(screen.getByRole("alert").textContent).not.toContain("외부에서 보낸 민감한 문자열");
+  });
+
+  it("등록 응답이 유실되면 인증 파라미터를 제거하고 등록을 반복하지 않는다", async () => {
+    let requests = 0;
+    server.use(
+      http.post("/api/subscriptions/billing-key", () => {
+        requests += 1;
+        return errorResponse(504, "INTERNAL", "외부 오류 본문");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(
+      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+      { role: "OWNER" },
+    );
+    expect(await screen.findByText(/등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+    expect(window.location.search).toBe("?status=checking");
+    await user.click(await screen.findByRole("button", { name: "카드 상태 다시 확인" }));
+    expect(requests).toBe(1);
   });
 
   it("요청 제한(429)이면 대기 시간을 안내한다", async () => {
