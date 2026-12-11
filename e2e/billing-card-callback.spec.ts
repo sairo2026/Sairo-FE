@@ -18,5 +18,6 @@ test("토스 등록창을 취소하면 등록 없이 카드 화면으로 돌아�
   await page.goto("/billing/card/result?code=PAY_PROCESS_CANCELED");
   await expect(page.getByText(/카드 등록이 완료되지 않았습니다/)).toBeVisible();
   await page.getByRole("link", { name: "카드 등록으로 돌아가기" }).click();
+  await expect(page).toHaveURL(/\/billing\/card$/);
   await expect(page.getByText("등록된 카드가 없습니다.")).toBeVisible();
 });

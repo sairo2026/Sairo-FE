@@ -54,3 +54,65 @@ test("버전별 공개 약관 주소는 요청한 버전의 본문을 보여준�
   await page.goto("/legal/policies/TERMS/1.1");
   await expect(page.getByText(/시행 버전 1.1은 2026년 12월 1일부터 시행합니다/)).toBeVisible();
 });
+
+test("높이가 작은 화면에서도 일반 정액 결제 직전 고지를 읽고 취소할 수 있다", async ({ page }) => {
+  await useMockOfficeRole(page, "OWNER");
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.addInitScript(() => {
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const response = await fetchOriginal(input, init);
+      if (!response.ok) return response;
+      if (url.pathname === "/api/subscriptions/current") {
+        const data = await response.json();
+        return Response.json({
+          ...data,
+          status: "PRE_PAYMENT",
+          currentPeriodEnd: null,
+          nextChargeAmount: 59000,
+          readiness: {
+            ...data.readiness,
+            hasBillingKey: true,
+            hasValidConsent: true,
+            legacyPurchaseConsentAvailable: false,
+          },
+        });
+      }
+      if (url.pathname === "/api/subscriptions/flat-rate-paid-conversion") {
+        return Response.json({
+          ...(await response.json()),
+          enabled: true,
+          state: "CONSENTED",
+          contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
+          planCode: "PRO",
+          planName: "프로",
+          priceRevision: 7,
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          vatAmountWon: 5364,
+          vatIncluded: true,
+          termsVersion: "1.1",
+          cardReady: true,
+          firstPaymentAvailable: true,
+          firstPaymentRequiresExplicitAction: true,
+        });
+      }
+      return response;
+    };
+  });
+  await page.goto("/billing");
+  const open = page.getByRole("button", { name: "지금 결제", exact: true });
+  await expect(open).toBeEnabled();
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "지금 결제" });
+  const confirm = dialog.getByRole("button", { name: "결제하기", exact: true });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toContainText("59,000원");
+  await dialog.getByRole("link", { name: "구독·결제 약관 1.1" }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole("link", { name: "구독·결제 약관 1.1" })).toBeInViewport();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+});

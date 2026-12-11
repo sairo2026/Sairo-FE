@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   expect,
@@ -147,7 +148,7 @@ export async function storedOperatorLogin(browser: Browser, name: string) {
 }
 
 export async function enrollOperator(browser: Browser, name: string, invitationPath: string) {
-  const kakaoUserId = 710_000_000 + Math.floor(Math.random() * 1_000_000);
+  const kakaoUserId = randomInt(710_000_000, 711_000_000);
   const session = await acceptInvitation(browser, invitationPath, kakaoUserId);
   writeStored(name, { kakaoUserId, secret: session.secret });
   return session;
