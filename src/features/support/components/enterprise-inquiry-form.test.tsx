@@ -24,7 +24,7 @@ async function fillInquiry(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/연락처/), "01012345678");
   await user.type(screen.getByLabelText(/사무소 또는 지점 수/), "2");
   await user.type(screen.getByLabelText(/예상 사용자 수/), "15");
-  await user.type(screen.getByLabelText("문의 내용"), "도입과 자료 이전을 문의합니다.");
+  await user.type(screen.getByLabelText(/문의 내용/), "도입과 자료 이전을 문의합니다.");
   await user.click(screen.getByRole("checkbox", { name: /자료 이전이 필요/ }));
 }
 
