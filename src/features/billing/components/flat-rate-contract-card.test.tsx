@@ -263,28 +263,23 @@ describe("유료 정액 계약 확정 카드", () => {
     "OFFICE_SEAT_LIMIT_EXCEEDED",
     "RESOURCE_NOT_FOUND",
     "CONSENT_TERMS_MISMATCH",
-  ])(
-    "서버가 %s로 거절해도 동의를 풀고 다시 읽어 다시 확인하게 한다",
-    async (code) => {
-      let reads = 0;
-      server.use(
-        http.get(PATH, () => {
-          reads += 1;
-          return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
-        }),
-        http.post(PATH, () => HttpResponse.json({ code }, { status: 409 })),
-      );
-      const user = userEvent.setup();
-      renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-      await checkBoth(user);
-      await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
-      expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
-      await waitFor(() => expect(reads).toBe(2));
-      screen
-        .getAllByRole("checkbox")
-        .forEach((box) => expect(box).toHaveProperty("checked", false));
-    },
-  );
+  ])("서버가 %s로 거절해도 동의를 풀고 다시 읽어 다시 확인하게 한다", async (code) => {
+    let reads = 0;
+    server.use(
+      http.get(PATH, () => {
+        reads += 1;
+        return HttpResponse.json({ enabled: true, contract: null, offer, chargeEnabled: false });
+      }),
+      http.post(PATH, () => HttpResponse.json({ code }, { status: 409 })),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    await checkBoth(user);
+    await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
+    expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
+    await waitFor(() => expect(reads).toBe(2));
+    screen.getAllByRole("checkbox").forEach((box) => expect(box).toHaveProperty("checked", false));
+  });
   it("거절 뒤 다시 읽었더니 확정할 내용이 없어져도 카드가 말없이 사라지지 않고 이유를 남긴다", async () => {
     let posted = false;
     server.use(
