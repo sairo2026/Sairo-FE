@@ -77,7 +77,7 @@ async function promotionCard() {
 
 async function confirmPlan(user: ReturnType<typeof userEvent.setup>, name: string) {
   const card = await promotionCard();
-  await user.click(within(card).getByRole("radio", { name: new RegExp(name) }));
+  await user.click(within(card).getByRole("radio", { name: (label) => label.startsWith(name) }));
   await within(card).findByText("신청 확정 문구");
   await user.click(within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }));
   await user.click(within(card).getByRole("button", { name: "이 요금제로 신청 확정" }));

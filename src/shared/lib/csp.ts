@@ -58,8 +58,10 @@ export function buildContentSecurityPolicy(
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${TOSS_SCRIPT_SOURCES.join(" ")}${
       isDev ? " 'unsafe-eval'" : ""
     }`,
-    // React가 style 속성을 쓰므로 스타일은 인라인을 허용한다. 스크립트 실행에는 영향이 없다.
-    "style-src 'self' 'unsafe-inline'",
+    // 개발 서버의 스타일 갱신은 nonce 없는 태그를 쓴다. 운영은 동일 출처 CSS와 nonce가 있는 스타일 태그만 허용한다.
+    isDev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
+    // 표 가상화와 시각화가 런타임에 계산하는 CSS는 요소의 style 속성으로만 적용한다.
+    ...(isDev ? [] : ["style-src-attr 'unsafe-inline'"]),
     `img-src 'self' blob: data: ${mediaSources.join(" ")}`,
     "font-src 'self'",
     `connect-src 'self' ${TOSS_CONNECT_SOURCES.join(" ")}`,

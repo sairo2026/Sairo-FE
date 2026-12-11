@@ -53,9 +53,10 @@ function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listProperties(params: PropertyListParams) {
+export function listProperties(params: PropertyListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/properties", { ...params }), {
     schema: PropertyListResponseSchema,
+    signal,
   });
 }
 
