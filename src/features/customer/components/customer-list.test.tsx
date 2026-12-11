@@ -29,6 +29,29 @@ afterEach(() => {
 afterAll(() => stopServer());
 
 describe("고객 목록", () => {
+  it("고객 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
+    server.use(
+      http.get("/api/customers", () =>
+        HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 }),
+      ),
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: true,
+          officeAdmission: true,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect(
+      await screen.findByText(
+        "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/고객 등록 버튼으로 첫 고객을 등록해 주세요/)).toBeNull();
+  });
+
   it("불러오는 동안 로딩을 보여주고 고객 행과 역할 배지를 표시한다", async () => {
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
