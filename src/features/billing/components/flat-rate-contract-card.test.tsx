@@ -67,6 +67,10 @@ function status(body: Record<string, unknown>) {
   server.use(http.get(PATH, () => HttpResponse.json(body)));
 }
 
+async function checkBoth(user: ReturnType<typeof userEvent.setup>) {
+  for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
+}
+
 describe("유료 정액 계약 확정 카드", () => {
   it("서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다", async () => {
     status({ enabled: false, contract: null, offer: null, chargeEnabled: false });
@@ -93,6 +97,27 @@ describe("유료 정액 계약 확정 카드", () => {
     expect(screen.queryByText("유료 정액 계약 확정")).toBeNull();
   });
 
+  it("체크가 둘로 나뉘어 하나만 선택해서는 확정할 수 없다", async () => {
+    status({ enabled: true, contract: null, offer, chargeEnabled: false });
+    const user = userEvent.setup();
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다.",
+      }),
+    ).toHaveProperty("checked", false);
+    const button = screen.getByRole("button", { name: "계약 내용 확정 기록" });
+    await user.click(boxes[0] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+    await user.click(boxes[0] as HTMLElement);
+    await user.click(boxes[1] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+    await user.click(boxes[0] as HTMLElement);
+    expect(button).toHaveProperty("disabled", false);
+  });
+
   it("동의하기 전에는 확정할 수 없고, 서버가 준 내용을 그대로 되돌려 보내 확정한다", async () => {
     status({ enabled: true, contract: null, offer, chargeEnabled: false });
     let sent: unknown = null;
@@ -110,7 +135,7 @@ describe("유료 정액 계약 확정 카드", () => {
     const button = screen.getByRole("button", { name: "계약 내용 확정 기록" });
     expect(button).toHaveProperty("disabled", true);
 
-    await user.click(screen.getByRole("checkbox"));
+    await checkBoth(user);
     await user.click(button);
 
     expect(await screen.findByText(/계약 내용 확정을 기록했습니다/)).not.toBeNull();
@@ -209,11 +234,11 @@ describe("유료 정액 계약 확정 카드", () => {
     );
     const user = userEvent.setup();
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    await user.click(await screen.findByRole("checkbox"));
+    await checkBoth(user);
     await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
     expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
     await waitFor(() => expect(reads).toBe(2));
-    expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+    screen.getAllByRole("checkbox").forEach((box) => expect(box).toHaveProperty("checked", false));
     expect(screen.getByRole("button", { name: "계약 내용 확정 기록" })).toHaveProperty(
       "disabled",
       true,
@@ -245,11 +270,13 @@ describe("유료 정액 계약 확정 카드", () => {
       );
       const user = userEvent.setup();
       renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-      await user.click(await screen.findByRole("checkbox"));
+      await checkBoth(user);
       await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
       expect(await screen.findByText(/최신 내용과 달라 확정하지 못했습니다/)).not.toBeNull();
       await waitFor(() => expect(reads).toBe(2));
-      expect(screen.getByRole("checkbox")).toHaveProperty("checked", false);
+      screen
+        .getAllByRole("checkbox")
+        .forEach((box) => expect(box).toHaveProperty("checked", false));
     },
   );
   it("거절 뒤 다시 읽었더니 확정할 내용이 없어져도 카드가 말없이 사라지지 않고 이유를 남긴다", async () => {
@@ -270,7 +297,7 @@ describe("유료 정액 계약 확정 카드", () => {
     );
     const user = userEvent.setup();
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    await user.click(await screen.findByRole("checkbox"));
+    await checkBoth(user);
     await user.click(screen.getByRole("button", { name: "계약 내용 확정 기록" }));
     expect(await screen.findByText(/지금은 확정할 수 있는 내용이 없습니다/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();

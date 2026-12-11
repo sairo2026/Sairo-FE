@@ -92,6 +92,8 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
   });
   const keys = useIdempotencyKeyHolder();
   const [agreed, setAgreed] = useState(false);
+  const [refundChecked, setRefundChecked] = useState(false);
+  const allChecked = agreed && refundChecked;
   // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
   const [stale, setStale] = useState(false);
   const confirm = useMutation({
@@ -115,6 +117,7 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
       // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
       if (error instanceof ApiError && STALE_OFFER_CODES.includes(error.code ?? "")) {
         setAgreed(false);
+        setRefundChecked(false);
         setStale(true);
         void client.invalidateQueries({ queryKey: flatRateContractKey });
       }
@@ -239,16 +242,22 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
           checked={agreed}
           onCheckedChange={setAgreed}
         />
+        <Checkbox
+          label="해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다."
+          markerSize="small"
+          checked={refundChecked}
+          onCheckedChange={setRefundChecked}
+        />
         <div className="flex flex-col items-start gap-2">
           <Button
             size="form"
-            disabled={!agreed || confirm.isPending}
+            disabled={!allChecked || confirm.isPending}
             isLoading={confirm.isPending}
             onClick={() => confirm.mutate(offer)}
           >
             계약 내용 확정 기록
           </Button>
-          {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
+          {!allChecked ? <MutedNote>두 항목을 모두 확인한 뒤 동의해 주세요.</MutedNote> : null}
         </div>
       </div>
     </Card>

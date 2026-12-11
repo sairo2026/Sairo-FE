@@ -52,6 +52,10 @@ async function settled(queryClient: { isFetching: () => number }) {
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
 
+async function checkBoth(user: ReturnType<typeof userEvent.setup>) {
+  for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
+}
+
 describe("유료로 이어가기 카드", () => {
   it.each([
     ["기능이 꺼져 있을 때", { enabled: false, state: "NOT_AVAILABLE" }],
@@ -122,6 +126,26 @@ describe("유료로 이어가기 카드", () => {
     expect(screen.queryByRole("button", { name: /동의/ })).toBeNull();
   });
 
+  it("체크가 둘로 나뉘어 하나만 선택해서는 동의를 기록할 수 없다", async () => {
+    status({});
+    const user = userEvent.setup();
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다.",
+      }),
+    ).toHaveProperty("checked", false);
+    const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
+    await user.click(boxes[1] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+    await user.click(boxes[0] as HTMLElement);
+    expect(button).toHaveProperty("disabled", false);
+    await user.click(boxes[1] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+  });
+
   it("동의하기 전에는 기록할 수 없고, 서버가 준 값을 그대로 되돌려 보내 동의를 기록한다", async () => {
     let calls = 0;
     status({});
@@ -156,7 +180,7 @@ describe("유료로 이어가기 카드", () => {
     expect(await screen.findByText(STATEMENT)).not.toBeNull();
     const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    await user.click(screen.getByRole("checkbox"));
+    await checkBoth(user);
     await user.click(button);
     await waitFor(() => expect(sent).not.toBeNull());
     expect(sent).toEqual({
@@ -198,7 +222,7 @@ describe("유료로 이어가기 카드", () => {
       );
       const user = userEvent.setup();
       renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
-      await user.click(await screen.findByRole("checkbox"));
+      await checkBoth(user);
       await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
       await waitFor(() => expect(reads).toBeGreaterThan(1));
       if (code === "PAYMENT_METHOD_REQUIRED") {
@@ -206,7 +230,9 @@ describe("유료로 이어가기 카드", () => {
         expect(await screen.findByRole("link", { name: "카드 등록" })).not.toBeNull();
       } else {
         expect(await screen.findByText(message)).not.toBeNull();
-        expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+        screen
+          .getAllByRole("checkbox")
+          .forEach((box) => expect((box as HTMLInputElement).checked).toBe(false));
       }
     },
   );
@@ -269,7 +295,7 @@ describe("유료로 이어가기 카드", () => {
     expect(await screen.findByText(/대표가 바뀌어 이전 동의가 철회되었습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제는 이어서/)).toBeNull();
     expect(screen.getByRole("note").textContent).toMatch(/이미 유료로 이용 중인 사무소/);
-    await user.click(screen.getByRole("checkbox"));
+    await checkBoth(user);
     await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
     await waitFor(() => expect(sent).toBe(1));
     // 동의가 유효한 유료 사무소는 PAID이므로 카드가 사라진다.

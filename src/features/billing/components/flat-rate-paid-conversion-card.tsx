@@ -125,6 +125,8 @@ export function FlatRatePaidConversionCard({
   const query = useFlatRatePaidConversion();
   const keys = useIdempotencyKeyHolder();
   const [agreed, setAgreed] = useState(false);
+  const [refundChecked, setRefundChecked] = useState(false);
+  const allChecked = agreed && refundChecked;
   const consent = useMutation({
     mutationFn: (value: Parameters<typeof consentFlatRatePaidConversion>[0]) =>
       consentFlatRatePaidConversion(value, keys.keyFor({ hash: value.statementHash })),
@@ -137,6 +139,7 @@ export function FlatRatePaidConversionCard({
     onError: (error) => {
       if (error instanceof ApiError && STALE_CODES.includes(error.code ?? "")) {
         setAgreed(false);
+        setRefundChecked(false);
         void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
       }
     },
@@ -254,16 +257,22 @@ export function FlatRatePaidConversionCard({
           checked={agreed}
           onCheckedChange={setAgreed}
         />
+        <Checkbox
+          label="해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다."
+          markerSize="small"
+          checked={refundChecked}
+          onCheckedChange={setRefundChecked}
+        />
         <div className="flex flex-col items-start gap-2">
           <Button
             size="form"
-            disabled={!agreed || consent.isPending}
+            disabled={!allChecked || consent.isPending}
             isLoading={consent.isPending}
             onClick={() => consent.mutate(data)}
           >
             유료 이어가기 동의 기록
           </Button>
-          {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
+          {!allChecked ? <MutedNote>두 항목을 모두 확인한 뒤 동의해 주세요.</MutedNote> : null}
         </div>
       </div>
     </Card>
