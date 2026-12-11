@@ -35,9 +35,14 @@ export function approverNoticeLines(context: LinkNoticeContext): string[] {
       : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`,
     `관리 주체: ${managedBy(context)}`,
     "입력하지 않으면 방문 조율에 참여할 수 없습니다.",
+    APPROVER_CONSENT_SEPARATION_NOTICE,
     ...inquiry(context),
   ];
 }
+
+/** 방문 승인·거절과 개인정보 안내 확인은 서로 다른 일이라는 점을 승인자에게 밝힌다. */
+export const APPROVER_CONSENT_SEPARATION_NOTICE =
+  "방문을 승인하거나 거절하는 일은 개인정보 처리에 대한 동의와 별개입니다. 이 안내를 확인하셨다고 방문을 승인한 것으로 처리하지 않습니다.";
 
 export function approverPreRegisteredNotice(context: LinkNoticeContext): string {
   const days = context.retentionDays === null ? "정해진 기간" : `${context.retentionDays}일`;
