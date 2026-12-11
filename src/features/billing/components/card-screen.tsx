@@ -27,6 +27,7 @@ import { billingKeys, useCardNotice, useSubscription } from "../hooks/billing-qu
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { cardLabel } from "../model/card-issuer";
+import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
 import { COPY, describeBillingError } from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
@@ -271,6 +272,11 @@ export function CardResultScreen({
       await queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
       if (result.registered) router.replace(CARD_RESULT_PATH);
     },
+    onError: (error) => {
+      if (!isPaymentResultUnknown(error)) return;
+      router.replace(`${CARD_RESULT_PATH}?status=checking`);
+      void queryClient.invalidateQueries({ queryKey: billingKeys.subscription });
+    },
   });
   const hasParams = Boolean(authKey && customerKey && version) && !failCode && !failedCallback;
   const hasCallbackParams = [authKey, customerKey, version].some(
@@ -314,6 +320,7 @@ export function CardResultScreen({
   }
   if (
     unknownResult ||
+    (register.isError && isPaymentResultUnknown(register.error)) ||
     (register.isSuccess && !register.data.registered) ||
     (checkingRegistration && !hasCallbackParams && !failedCallback && !failCode)
   ) {
@@ -330,7 +337,11 @@ export function CardResultScreen({
           </FormNotice>
         ) : null}
         <div>
-          <Button isLoading={subscription.isFetching} onClick={() => void subscription.refetch()}>
+          <Button
+            variant="outlined"
+            isLoading={subscription.isFetching}
+            onClick={() => void subscription.refetch()}
+          >
             카드 상태 다시 확인
           </Button>
         </div>
