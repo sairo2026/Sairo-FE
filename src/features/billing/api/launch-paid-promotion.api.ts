@@ -108,6 +108,9 @@ const ScheduleSchema = z.object({
   paidPeriodEndsAt: at,
   freePeriodEndsAt: at,
   normalBillingStartsAt: at,
+  renewalConsentOpensAt: at.nullish(),
+  renewalConsentExpiresAt: at.nullish(),
+  renewalConsentRecorded: z.boolean().nullish(),
 });
 export type PromotionSchedule = z.infer<typeof ScheduleSchema>;
 

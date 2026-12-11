@@ -37,6 +37,7 @@ export type PaidPromotionMock = {
   /** 첫 결제 결과를 시험에서 정할 때 쓴다. */
   nextPaymentResult: "PAID" | "VERIFYING";
   reconsentRequired: boolean;
+  renewalConsentedAt: string | null;
 };
 
 export function createPaidPromotionMock(): PaidPromotionMock {
@@ -57,6 +58,7 @@ export function createPaidPromotionMock(): PaidPromotionMock {
     verifying: false,
     nextPaymentResult: "PAID",
     reconsentRequired: false,
+    renewalConsentedAt: null,
   };
 }
 
@@ -170,7 +172,7 @@ function statement(plan: Plan, mock: PaidPromotionMock): string {
   return [
     `[시연 데이터] 출시 프로모션 ${plan.displayName} 요금제(전체 사용자 최대 ${plan.memberLimit}명)로 신청합니다.`,
     `첫 결제 금액은 ${formatKrw(first)}(정상 월 ${formatKrw(plan.monthlyAmountWon)}에서 ${mock.discountPercent}% 할인, 부가세 포함)입니다.`,
-    `첫 결제 뒤 ${mock.freeMonths}개월은 청구되지 않고, 그 뒤에는 월 ${formatKrw(plan.monthlyAmountWon)}이 매월 자동결제됩니다.`,
+    `첫 결제 뒤 ${mock.freeMonths}개월은 청구되지 않습니다. 이후 정상 요금은 월 ${formatKrw(plan.monthlyAmountWon)}이며 자동결제 전 별도 전환 동의가 필요합니다.`,
     "신청 확정만으로는 결제되지 않으며 첫 결제는 대표가 직접 승인해야 진행됩니다.",
   ].join("\n");
 }
@@ -213,7 +215,7 @@ function consentStatement(contract: PromotionContract): string {
   return [
     `[시연 데이터] ${contract.planName} 요금제 출시 프로모션 결제 조건에 동의합니다.`,
     `첫 결제 ${formatKrw(contract.firstPaymentAmountWon)}은 대표가 결제 버튼을 직접 눌러 승인할 때만 결제됩니다.`,
-    `무료 ${contract.freeMonths}개월이 끝나면 월 ${formatKrw(contract.monthlyAmountWon)}(부가세 포함)이 매월 자동결제되며 해지·환불은 환불정책을 따릅니다.`,
+    `무료 ${contract.freeMonths}개월 후 정상 요금은 월 ${formatKrw(contract.monthlyAmountWon)}(부가세 포함)입니다. 자동결제 전 별도 전환 동의가 필요하며 해지·환불은 환불정책을 따릅니다.`,
   ].join("\n");
 }
 
@@ -288,6 +290,15 @@ export function paidPromotionStatus(
     };
     if (mock.paidAtMs !== null) {
       const confirmed = schedule(mock.paidAtMs, contract.freeMonths, true);
+      const renewalAt = Date.parse(confirmed.normalBillingStartsAt);
+      const opensAt = renewalAt - 30 * DAY_MS;
+      const renewalPending = mock.renewalConsentedAt === null;
+      const renewalConsentOpen = renewalPending && nowMs >= opensAt && nowMs < renewalAt;
+      const renewalStatement = [
+        `[시연 데이터] 정상 요금 전환 예정 시각은 ${confirmed.normalBillingStartsAt}입니다.`,
+        `무료 이용료 0원에서 월 ${formatKrw(contract.monthlyAmountWon)}(부가세 포함)으로 바뀝니다.`,
+        "등록한 카드로 결제됩니다. 전환 전 구독 화면에서 해지를 예약하면 예정 결제를 막을 수 있습니다. 환불은 환불 기준을 따릅니다.",
+      ].join("\n");
       const state =
         nowMs < Date.parse(confirmed.paidPeriodEndsAt)
           ? "PAID_PERIOD"
@@ -298,9 +309,25 @@ export function paidPromotionStatus(
         ...base,
         enabled: mock.enabled,
         state,
-        consent: mock.reconsentRequired ? { ...consent, consented: false } : consent,
-        schedule: confirmed,
-        reconsentRequired: mock.reconsentRequired,
+        consent: renewalConsentOpen
+          ? {
+              ...consent,
+              statementVersion: "LAUNCH_PAID_PROMOTION_RENEWAL_CONSENT_V1",
+              statement: renewalStatement,
+              statementHash: hashOf(renewalStatement),
+              consented: false,
+              consentedAt: null,
+            }
+          : mock.reconsentRequired
+            ? { ...consent, consented: false }
+            : consent,
+        schedule: {
+          ...confirmed,
+          renewalConsentOpensAt: kst(opensAt),
+          renewalConsentExpiresAt: confirmed.normalBillingStartsAt,
+          renewalConsentRecorded: !renewalPending,
+        },
+        reconsentRequired: renewalConsentOpen || (!renewalPending && mock.reconsentRequired),
       };
     }
     const preview = schedule(nowMs, contract.freeMonths, false);
@@ -456,6 +483,10 @@ export function createPaidPromotionHandlers(store: PaidPromotionStore) {
       if (!store.subscription().readiness.hasBillingKey) {
         return errorResponse(402, "PAYMENT_METHOD_REQUIRED", "결제수단이 필요합니다.");
       }
+      const renewal = current.schedule?.renewalConsentRecorded === false;
+      if (renewal && !current.reconsentRequired) {
+        return errorResponse(409, "INVALID_TRANSITION", "전환 동의 기간을 확인해 주세요.");
+      }
       if (
         body.statementHash !== current.consent?.statementHash ||
         body.monthlyAmountWon !== contract.monthlyAmountWon ||
@@ -466,7 +497,13 @@ export function createPaidPromotionHandlers(store: PaidPromotionStore) {
       if (body.termsVersion !== current.consent?.termsVersion) {
         return errorResponse(409, "INVALID_TRANSITION", "약관 버전이 바뀌었습니다.");
       }
-      store.set({ ...mock, consentedAt: kst(Date.now()), reconsentRequired: false });
+      const recorded = kst(Date.now());
+      store.set({
+        ...mock,
+        consentedAt: renewal ? mock.consentedAt : recorded,
+        renewalConsentedAt: renewal ? recorded : mock.renewalConsentedAt,
+        reconsentRequired: false,
+      });
       const subscription = store.subscription();
       store.setSubscription({
         ...subscription,

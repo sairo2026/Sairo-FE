@@ -164,6 +164,7 @@ function StatusBody({
   consentPath,
   promotionFirstPayment = false,
   promotionEligible = false,
+  renewalConsentMissed = false,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -175,6 +176,7 @@ function StatusBody({
   consentPath: "legacy" | "conversion-card" | "none";
   /** 출시 유료 프로모션 계약이 첫 결제를 기다리면 금액은 할인된 첫 결제액이고 결제 버튼은 프로모션 안내가 맡는다. */
   promotionFirstPayment?: boolean;
+  renewalConsentMissed?: boolean;
 }) {
   const { status } = subscription;
   const [now, setNow] = useState(() => Date.now());
@@ -425,8 +427,12 @@ function StatusBody({
           </p>
         ) : null}
         {subscription.isInReturnPeriod ? (
+          <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
+        ) : null}
+        {renewalConsentMissed ? (
+          <TextLink href="/support">다시 이용하는 방법 문의하기</TextLink>
+        ) : subscription.isInReturnPeriod ? (
           <>
-            <TextLink href="/billing/return-guide">자료 내보내기 안내 보기</TextLink>
             <MutedNote>다시 구독하려면 아래 준비를 마친 뒤 결제해 주세요.</MutedNote>
             <ReadinessList subscription={subscription} consentPath={consentPath} />
           </>
@@ -434,6 +440,7 @@ function StatusBody({
       </div>
     );
   }
+  if (renewalConsentMissed) return null;
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -474,6 +481,7 @@ function SubscriptionActions({
   flatRatePayment,
   flatRate,
   promotionFirstPayment = false,
+  renewalConsentMissed = false,
   promotionCheck = null,
   onRecheckPromotion,
 }: {
@@ -484,6 +492,7 @@ function SubscriptionActions({
   flatRatePayment?: FirstPaymentRequest | null;
   flatRate?: FlatRatePaidConversion;
   promotionFirstPayment?: boolean;
+  renewalConsentMissed?: boolean;
   /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
   promotionCheck?: PromotionCheck;
   onRecheckPromotion?: () => void;
@@ -593,6 +602,7 @@ function SubscriptionActions({
     subscription.paymentMethod?.registeredAt,
   ]);
   const canRetry =
+    !renewalConsentMissed &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
   const canCancel = CANCELLABLE_STATUSES.includes(status) && !subscription.cancellationEffectiveAt;
@@ -684,6 +694,7 @@ function SubscriptionActions({
       <ConfirmDialog
         isOpen={dialog === "pay"}
         title="지금 결제"
+        size={flatRate ? "form" : undefined}
         buttonSize={flatRate ? "form" : undefined}
         message={
           flatRate ? (
@@ -816,6 +827,10 @@ function SubscriptionView({
       subscription.nextChargeAmount === rate.monthlyAmountWon);
   const promotionEligible =
     subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE";
+  const renewalConsentMissed =
+    paidPromotion.data?.state === "NORMAL_BILLING" &&
+    paidPromotion.data.schedule?.confirmed === true &&
+    paidPromotion.data.schedule.renewalConsentRecorded === false;
   let flatRatePayment: FirstPaymentRequest | null | undefined;
   if (conversion.isPending || conversion.isError) {
     flatRatePayment = null;
@@ -871,6 +886,7 @@ function SubscriptionView({
           freeChecking={freeChecking}
           promotionFirstPayment={promotionFirstPayment}
           promotionEligible={promotionEligible}
+          renewalConsentMissed={renewalConsentMissed}
         />
         <div className="mt-5">
           <SubscriptionActions
@@ -880,6 +896,7 @@ function SubscriptionView({
             flatRatePayment={flatRatePayment}
             flatRate={flatRatePayment ? rate : undefined}
             promotionFirstPayment={promotionFirstPayment}
+            renewalConsentMissed={renewalConsentMissed}
             promotionCheck={promotionCheck}
             onRecheckPromotion={() => void paidPromotion.refetch()}
           />
