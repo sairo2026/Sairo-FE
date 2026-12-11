@@ -65,6 +65,7 @@ import {
   isListingClosed,
 } from "./listing-closed";
 import { LifecycleSection } from "./lifecycle-section";
+import { LinkDeliverySection } from "./link-delivery-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
 import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
@@ -1062,6 +1063,7 @@ function DetailBody({ detail }: { detail: Detail }) {
           {isConfirmedView ? (
             <>
               <CoordinationNextSteps detail={detail} canRecordDelivery={!isReadOnly} />
+              <LinkDeliverySection detail={detail} isReadOnly={isReadOnly} />
               {resultPanels}
               {confirmationPanel}
               <section aria-labelledby="past-steps-title" className={SECTION_CARD}>
@@ -1082,6 +1084,7 @@ function DetailBody({ detail }: { detail: Detail }) {
                 detail={detail}
                 hasResultCard={hasResultSection(detail, exclusion)}
               />
+              <LinkDeliverySection detail={detail} isReadOnly={isReadOnly} />
               {resultPanels}
               {openStages.map((key) => (
                 <div key={key} id={`stage-${key}`} className={`${SECTION_CARD} scroll-mt-24`}>
