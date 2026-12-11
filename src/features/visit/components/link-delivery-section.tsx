@@ -51,10 +51,13 @@ function ApproverLinkRow({
   propertyId,
   approval,
   isReadOnly,
+  canRegisterNew,
 }: {
   propertyId: number;
   approval: Approval;
   isReadOnly: boolean;
+  /** 사용할 수 있는 다른 승인자가 있을 때만 이 행에서 새 출입승인 등록으로 안내한다. 없으면 위쪽 지정 안내가 대신한다. */
+  canRegisterNew: boolean;
 }) {
   const queryClient = useQueryClient();
   const status = useApproverLinkStatus(propertyId, approval.approvalId, true);
@@ -113,13 +116,18 @@ function ApproverLinkRow({
       {isApprovalExpired ? (
         <div className="flex flex-col gap-2">
           <p className="text-caption text-ink-2">
-            승인 기간이 끝나 링크를 만들 수 없습니다. 출입승인을 새로 등록해 주세요.
+            승인 기간이 끝나 이 화면에서는 링크를 만들 수 없습니다. 출입승인을 새로 등록해 주세요.
           </p>
-          <div>
-            <Link href={`/properties/${propertyId}/access-approvals`} className={ACTION_LINK_CLASS}>
-              출입승인 새로 등록하러 가기
-            </Link>
-          </div>
+          {canRegisterNew ? (
+            <div>
+              <Link
+                href={`/properties/${propertyId}/access-approvals`}
+                className={ACTION_LINK_CLASS}
+              >
+                출입승인 새로 등록하러 가기
+              </Link>
+            </div>
+          ) : null}
         </div>
       ) : status.isError ? (
         <p role="alert" className="text-caption text-danger">
@@ -222,6 +230,7 @@ function CandidateApprovers({
                   propertyId={candidate.propertyId}
                   approval={approval}
                   isReadOnly={isReadOnly}
+                  canRegisterNew={usableCount > 0}
                 />
               ))}
             </ul>

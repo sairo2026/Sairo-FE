@@ -2,7 +2,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
@@ -28,7 +28,14 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
+// 목 승인의 종료 시각이 고정 날짜라 시계를 고정해 두어야 시험이 날짜에 따라 달라지지 않는다. 타이머는 건드리지 않는다.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-10T09:00:00+09:00"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   server.resetHandlers();
   resetMockVisitState();
@@ -137,7 +144,7 @@ describe("방문 조율 링크 전달 안내", () => {
     const first = await screen.findByRole("dialog", { name: "승인자 링크 · 박점유" });
     await user.click(within(first).getByRole("button", { name: "닫기" }));
     // 같은 버튼의 더블 클릭 방지 시간이 지난 뒤 다시 누른다.
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    vi.setSystemTime(Date.now() + 400);
 
     await user.click(
       await within(delivery).findByRole("button", { name: "박점유 승인자 링크 재발급" }),
@@ -255,11 +262,15 @@ describe("방문 조율 링크 전달 안내", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     const delivery = await findDelivery();
     expect(await within(delivery).findByText("기간 만료")).not.toBeNull();
-    expect(within(delivery).getByText(/승인 기간이 끝나 링크를 만들 수 없습니다/)).not.toBeNull();
-    expect(within(delivery).queryByRole("button", { name: /박점유/ })).toBeNull();
     expect(
-      within(delivery).getByRole("link", { name: "출입승인 새로 등록하러 가기" }),
+      within(delivery).getByText(/승인 기간이 끝나 이 화면에서는 링크를 만들 수 없습니다/),
     ).not.toBeNull();
+    expect(within(delivery).queryByRole("button", { name: /박점유/ })).toBeNull();
+    // 같은 화면으로 가는 버튼이 겹치지 않도록 지정 안내 버튼만 두 매물에 하나씩 보인다.
+    expect(within(delivery).getAllByRole("link", { name: "승인자 지정하러 가기" })).toHaveLength(2);
+    expect(
+      within(delivery).queryByRole("link", { name: "출입승인 새로 등록하러 가기" }),
+    ).toBeNull();
     // 두 매물 모두 사용할 수 있는 승인자가 없다.
     expect(within(delivery).getAllByText(/지정된 승인자가 없습니다/)).toHaveLength(2);
   });
@@ -324,7 +335,7 @@ describe("방문 조율 링크 전달 안내", () => {
     const first = await screen.findByRole("dialog", { name: "승인자 링크 · 박점유" });
     const firstUrl = (within(first).getByLabelText("발급된 링크") as HTMLInputElement).value;
     await user.click(within(first).getByRole("button", { name: "닫기" }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    vi.setSystemTime(Date.now() + 400);
 
     await user.click(
       await within(delivery).findByRole("button", { name: "박점유 승인자 링크 재발급" }),
@@ -337,5 +348,29 @@ describe("방문 조율 링크 전달 안내", () => {
     const secondUrl = (within(second).getByLabelText("발급된 링크") as HTMLInputElement).value;
     expect(secondUrl).toContain("/approver/");
     expect(secondUrl).not.toBe(firstUrl);
+  });
+
+  it("사용할 수 있는 승인자와 기간이 끝난 승인자가 함께 있으면 끝난 쪽에만 새로 등록 안내를 붙인다", async () => {
+    setMockVisitState({
+      approvals: [
+        buildMockApproval({ approvalId: 7001, propertyId: 501, approverName: "박점유" }),
+        buildMockApproval({
+          approvalId: 7002,
+          propertyId: 501,
+          approverName: "최이전",
+          validFrom: "2020-01-01T09:00:00+09:00",
+          validUntil: "2020-02-01T09:00:00+09:00",
+        }),
+      ],
+    });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const delivery = await findDelivery();
+    expect(
+      await within(delivery).findByRole("button", { name: "박점유 승인자 링크 발급" }),
+    ).not.toBeNull();
+    expect(within(delivery).queryByRole("button", { name: /최이전/ })).toBeNull();
+    expect(
+      within(delivery).getByRole("link", { name: "출입승인 새로 등록하러 가기" }),
+    ).not.toBeNull();
   });
 });
