@@ -1,7 +1,5 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   expect,
   type Browser,
@@ -23,17 +21,28 @@ export type OperatorSession = {
   secret: string;
 };
 
-// 서버는 같은 30초 코드를 두 번 받지 않는다. 시험이 실패하면 작업 프로세스가 새로 뜨므로 마지막 사용 단계를 파일에도 남긴다.
-const TOTP_STEP_FILE = join(tmpdir(), "sairo-launch-trial-totp-steps.json");
+// 서버는 같은 30초 코드를 두 번 받지 않는다. 시험이 실패하면 작업 프로세스가 새로 뜨므로 마지막 사용 단계를
+// 운영자 상태 파일 옆의 비공개 위치에 남긴다. 비밀값 자체는 쓰지 않고 해시만 키로 쓴다.
+const TOTP_STEP_FILE = process.env.E2E_OPERATOR_STATE
+  ? `${process.env.E2E_OPERATOR_STATE}.totp-steps`
+  : null;
 const lastTotpStep = new Map<string, number>(
-  existsSync(TOTP_STEP_FILE)
+  TOTP_STEP_FILE && existsSync(TOTP_STEP_FILE)
     ? Object.entries(JSON.parse(readFileSync(TOTP_STEP_FILE, "utf8")) as Record<string, number>)
     : [],
 );
 
+function totpStepKey(secret: string): string {
+  return createHash("sha256").update(secret).digest("hex");
+}
+
 function rememberTotpStep(secret: string, step: number) {
-  lastTotpStep.set(secret, step);
-  writeFileSync(TOTP_STEP_FILE, JSON.stringify(Object.fromEntries(lastTotpStep)));
+  lastTotpStep.set(totpStepKey(secret), step);
+  if (TOTP_STEP_FILE) {
+    writeFileSync(TOTP_STEP_FILE, JSON.stringify(Object.fromEntries(lastTotpStep)), {
+      mode: 0o600,
+    });
+  }
 }
 
 async function freshTotpCode(secret: string): Promise<string> {
@@ -42,7 +51,7 @@ async function freshTotpCode(secret: string): Promise<string> {
     const now = Date.now() + offsetMs;
     const step = Math.floor(now / 30_000);
     const remainingMs = 30_000 - (now % 30_000);
-    if (remainingMs >= 10_000 && lastTotpStep.get(secret) !== step) {
+    if (remainingMs >= 10_000 && lastTotpStep.get(totpStepKey(secret)) !== step) {
       rememberTotpStep(secret, step);
       return totpCode(secret, 0, now);
     }
