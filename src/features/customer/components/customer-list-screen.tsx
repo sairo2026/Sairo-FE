@@ -15,6 +15,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-field";
 import { formatSeoulDate } from "@/shared/lib/format";
+import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useCustomerList } from "../hooks/customer-queries";
 import {
@@ -32,6 +33,8 @@ const MAX_MERGE_SELECTION = 2;
 
 export function CustomerListScreen() {
   const { role, isReadOnly } = useOfficeAccess();
+  const availability = useLaunchAvailability({ retryOnMount: false });
+  const intakeClosed = availability.data?.customerIntake === false;
   const isOwner = role === "OWNER";
   const [draftKeyword, setDraftKeyword] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -249,7 +252,9 @@ export function CustomerListScreen() {
             ? "보관된 고객이 없습니다."
             : keyword.trim() !== "" || roleFilter !== ""
               ? "조건에 맞는 고객이 없습니다. 검색어나 조건을 바꿔 주세요."
-              : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
+              : intakeClosed
+                ? "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
+                : "등록된 고객이 없습니다. 고객 등록 버튼으로 첫 고객을 등록해 주세요."
         }
       />
     </div>
