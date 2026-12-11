@@ -30,7 +30,7 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
+      LAUNCH_BE_REF: ${{ inputs.be_ref || 'c2ac222087d96cafe42eb5bce74a5265684aad46' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 

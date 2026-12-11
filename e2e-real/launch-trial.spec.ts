@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { forceCheck, loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import { capturedMessage } from "./support/messages";
@@ -63,12 +64,72 @@ async function prepareOperator(
   }
 }
 
+const issuancePath = "/api/ops/special-promotion-issuance";
+
+/**
+ * 운영은 대표 지시로 특별 무료 혜택의 신규 대상 제안을 일시 중지해 두었고 DB 시드가 같은 상태로 시작한다.
+ * 이 시험은 격리 DB라서 심사담당이 재개를 제안하고 결제담당이 독립 승인한 뒤에만 특별 대상 제안을 시험한다.
+ * 이미 재개된 DB에서는 아무것도 하지 않는다.
+ */
+async function resumeSpecialIssuance(browser: Browser) {
+  const reviewer = await storedOperatorLogin(browser, "reviewer");
+  let revisionId: number;
+  const body = {
+    action: "RESUME",
+    // 승인 시각은 고정 시계로 기록돼 DB 시각의 시드 중지보다 앞서 보일 수 있다. 효력 시각을 실제 지금으로 맞춰 재개가 가장 나중이 되게 한다.
+    effectiveAt: new Date(Date.now() - 5_000).toISOString(),
+    evidenceReference: "SYNTHETIC-LAUNCH-RESUME",
+    internalDescription: "격리 시험 DB에서 특별 대상 제안을 시험하기 위한 재개",
+  };
+  try {
+    const state = await reviewer.context.request.get(issuancePath);
+    // 발급 중지 기능이 없는 옛 BE에서는 재개할 것이 없다.
+    if (state.status() === 404) return;
+    expect(state.status()).toBe(200);
+    // 고정 시계에서는 paused 값이 실제 DB 판정과 다르다. 마지막 개정이 중지일 때만 재개한다.
+    const { revisions } = (await state.json()) as { revisions: { id: number; action: string }[] };
+    const newest = revisions.reduce<{ id: number; action: string } | undefined>(
+      (a, b) => (a === undefined || b.id > a.id ? b : a),
+      undefined,
+    );
+    if (newest?.action !== "PAUSE") return;
+    const proposed = await reviewer.context.request.post(issuancePath, {
+      data: body,
+      headers: await xsrfHeaders(reviewer.context),
+      maxRedirects: 0,
+    });
+    expect(proposed.status(), await proposed.text()).toBe(201);
+    revisionId = ((await proposed.json()) as { id: number }).id;
+  } finally {
+    await reviewer.context.close();
+  }
+  const approver = await storedOperatorLogin(browser, "billing");
+  try {
+    await operatorStepUp(approver);
+    const approved = await approver.context.request.post(`${issuancePath}/${revisionId}/approve`, {
+      data: body,
+      headers: await xsrfHeaders(approver.context),
+      maxRedirects: 0,
+    });
+    expect(approved.status(), await approved.text()).toBe(200);
+    const after = await approver.context.request.get(issuancePath);
+    const { revisions: latest } = (await after.json()) as {
+      revisions: { id: number; action: string }[];
+    };
+    const newestAfter = latest.reduce((a, b) => (b.id > a.id ? b : a));
+    expect(newestAfter.action).toBe("RESUME");
+  } finally {
+    await approver.context.close();
+  }
+}
+
 async function approveSpecialTarget(
   browser: Browser,
   offer: "OUTREACH" | "INTERVIEW",
   licenseNumber: string,
 ) {
   const path = "/api/ops/launch-promotion-targets";
+  await resumeSpecialIssuance(browser);
   const fillIdentity = async (page: Page) => {
     await page.getByLabel("등록 관청").fill("서울특별시 종로구");
     await page.getByLabel("개설등록번호").fill(licenseNumber);
@@ -81,11 +142,15 @@ async function approveSpecialTarget(
   try {
     await proposer.page.goto("/ops/launch-promotion-targets");
     await fillIdentity(proposer.page);
-    const proposed = responseFor(proposer.page, "POST", path, 201);
+    const proposed = responseFor(proposer.page, "POST", path);
     await proposer.page.getByRole("button", { name: "특별 대상 제안" }).click();
     await operatorStepUpViaDialog(proposer, "출시 시험 심사담당 운영담당");
     const result = await proposed;
-    expect(result.status()).toBe(201);
+    if (result.status() !== 201) {
+      throw new Error(
+        `특별 대상 제안이 ${result.status()}로 거절됐습니다: ${(await result.text()).slice(0, 300)}`,
+      );
+    }
     const target: { id: number; status: string } = await result.json();
     expect(target.status).toBe("PROPOSED");
     targetId = target.id;
@@ -210,7 +275,7 @@ for (const scenario of scenarios) {
       const office =
         await test.step("이메일·휴대폰 인증, 사무소 접수와 별도 심사담당 승인", async () => {
           await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
-          const licenseNumber = `11110-2026-${String(Date.now()).slice(-5)}`;
+          const licenseNumber = `11110-2026-${randomInt(10_000, 100_000)}`;
           const office = await registerOffice(
             page,
             request,

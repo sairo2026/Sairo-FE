@@ -1,5 +1,7 @@
 import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   expect,
   type Browser,
@@ -21,7 +23,18 @@ export type OperatorSession = {
   secret: string;
 };
 
-const lastTotpStep = new Map<string, number>();
+// 서버는 같은 30초 코드를 두 번 받지 않는다. 시험이 실패하면 작업 프로세스가 새로 뜨므로 마지막 사용 단계를 파일에도 남긴다.
+const TOTP_STEP_FILE = join(tmpdir(), "sairo-launch-trial-totp-steps.json");
+const lastTotpStep = new Map<string, number>(
+  existsSync(TOTP_STEP_FILE)
+    ? Object.entries(JSON.parse(readFileSync(TOTP_STEP_FILE, "utf8")) as Record<string, number>)
+    : [],
+);
+
+function rememberTotpStep(secret: string, step: number) {
+  lastTotpStep.set(secret, step);
+  writeFileSync(TOTP_STEP_FILE, JSON.stringify(Object.fromEntries(lastTotpStep)));
+}
 
 async function freshTotpCode(secret: string): Promise<string> {
   const offsetMs = clockOffsetMs();
@@ -30,7 +43,7 @@ async function freshTotpCode(secret: string): Promise<string> {
     const step = Math.floor(now / 30_000);
     const remainingMs = 30_000 - (now % 30_000);
     if (remainingMs >= 10_000 && lastTotpStep.get(secret) !== step) {
-      lastTotpStep.set(secret, step);
+      rememberTotpStep(secret, step);
       return totpCode(secret, 0, now);
     }
     await new Promise((resolve) => setTimeout(resolve, remainingMs + 1_000));
@@ -174,11 +187,22 @@ export async function operatorStepUp(session: OperatorSession) {
   expect(response.status()).toBeLessThan(300);
 }
 
+/**
+ * 서버는 방금 2차 인증으로 로그인한 운영자의 민감 작업을 5분 동안 재인증 없이 받아 준다.
+ * 그래서 재인증 창은 그 시간이 지났을 때만 뜬다. 창이 뜨면 안내와 확인을 끝까지 검증하고,
+ * 뜨지 않으면 호출한 쪽이 이어서 작업 응답의 성공을 확인한다.
+ */
 export async function operatorStepUpViaDialog(session: OperatorSession, expectedName: string) {
   const dialog = session.page.getByRole("dialog", { name: "운영자 재인증" });
+  const shown = await dialog
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) return false;
   await expect(dialog.getByText(expectedName, { exact: true })).toBeVisible();
   await expect(dialog.getByText(/재인증은 5분 동안 유효/)).toBeVisible();
   await enterFreshOperatorCode(dialog, session.secret);
   await dialog.getByRole("button", { name: "확인", exact: true }).click();
   await expect(dialog).toBeHidden();
+  return true;
 }
