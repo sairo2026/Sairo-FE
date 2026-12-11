@@ -191,6 +191,7 @@ describe("유료로 이어가기 카드", () => {
       memberLimit: 3,
       statementHash: "c".repeat(64),
       confirmed: true,
+      refundTermsAcknowledged: true,
     });
     expect(
       await screen.findByText(/동의를 기록했습니다\. 동의만으로는 결제되지 않습니다/),

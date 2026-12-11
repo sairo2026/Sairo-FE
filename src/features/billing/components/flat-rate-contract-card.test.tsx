@@ -150,6 +150,7 @@ describe("유료 정액 계약 확정 카드", () => {
       firstChargeEligibleAt: "2027-03-14T00:00:00+09:00",
       statementHash: offer.statementHash,
       confirmed: true,
+      refundTermsAcknowledged: true,
     });
     expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
   });

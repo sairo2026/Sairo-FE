@@ -116,6 +116,8 @@ export function confirmFlatRateContract(offer: FlatRateContractOffer, idempotenc
       firstChargeEligibleAt: offer.firstChargeEligibleAt ?? null,
       statementHash: offer.statementHash,
       confirmed: true,
+      // 화면의 두 번째 체크(해지·환불 조건 확인)를 직접 선택한 뒤에만 이 요청을 보낸다.
+      refundTermsAcknowledged: true,
     },
     schema: ContractSchema,
   });
