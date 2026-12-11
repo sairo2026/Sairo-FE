@@ -258,7 +258,12 @@ describe("유료 정액 계약 확정 카드", () => {
     expect(requested).toBe(offer.quoteId);
   });
 
-  it.each(["INVALID_TRANSITION", "OFFICE_SEAT_LIMIT_EXCEEDED", "RESOURCE_NOT_FOUND"])(
+  it.each([
+    "INVALID_TRANSITION",
+    "OFFICE_SEAT_LIMIT_EXCEEDED",
+    "RESOURCE_NOT_FOUND",
+    "CONSENT_TERMS_MISMATCH",
+  ])(
     "서버가 %s로 거절해도 동의를 풀고 다시 읽어 다시 확인하게 한다",
     async (code) => {
       let reads = 0;

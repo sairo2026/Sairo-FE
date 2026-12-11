@@ -28,6 +28,7 @@ const STALE_OFFER_CODES = [
   "OFFICE_SEAT_LIMIT_EXCEEDED",
   "RESOURCE_NOT_FOUND",
   "FEATURE_NOT_OPEN",
+  "CONSENT_TERMS_MISMATCH",
 ];
 
 const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
