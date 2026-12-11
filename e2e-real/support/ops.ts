@@ -1,4 +1,4 @@
-import { createHash, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   expect,
@@ -33,7 +33,8 @@ const lastTotpStep = new Map<string, number>(
 );
 
 function totpStepKey(secret: string): string {
-  return createHash("sha256").update(secret).digest("hex");
+  // 비밀값을 파일에 쓰지 않도록 기준 시각 0의 코드를 구분 값으로 쓴다.
+  return totpCode(secret, 0, 0);
 }
 
 function rememberTotpStep(secret: string, step: number) {
