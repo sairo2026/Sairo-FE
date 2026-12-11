@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   AccessApprovalHistoryResponse,
   VisitCoordinationDetailResponse,
@@ -45,7 +45,7 @@ const CUSTOMER_LINK_ISSUABLE = [
 export const CUSTOMER_TIME_ANCHOR = "stage-customer-time";
 
 const ACTION_LINK_CLASS =
-  "inline-flex h-10 shrink-0 items-center rounded-control border border-line bg-white px-4 text-caption font-semibold text-ink clickable-control";
+  "inline-flex min-h-10 shrink-0 items-center rounded-control border border-line bg-white px-4 py-2 text-caption font-semibold text-ink clickable-control";
 
 function ApproverLinkRow({
   propertyId,
@@ -62,10 +62,26 @@ function ApproverLinkRow({
   const [isConfirmingReissue, setIsConfirmingReissue] = useState(false);
   const [error, setError] = useState<string>();
   const name = approval.approverName ?? "이름 없음";
+  const [now] = useState(() => new Date().getTime());
+  // 출입승인 기간이 끝나면 서버가 링크 발급을 거절하므로 발급 버튼 대신 새로 등록하라고 안내한다.
+  const isApprovalExpired = Date.parse(approval.validUntil) <= now;
   const hasLink = status.data?.hasActiveLink === true;
+  const linkExpiresAt = status.data?.expiresAt;
+  const isLinkExpired =
+    hasLink && typeof linkExpiresAt === "string" && Date.parse(linkExpiresAt) <= now;
+  // 확인 창의 버튼은 같은 순간의 두 번째 클릭을 거를 수 없어 진행 중 여부를 따로 기억한다.
+  const inFlight = useRef(false);
+  function requestIssue() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    issue.mutate();
+  }
 
   const issue = useMutation({
     mutationFn: () => issueApproverLink(propertyId, approval.approvalId),
+    onSettled: () => {
+      inFlight.current = false;
+    },
     onSuccess: async (result) => {
       setError(undefined);
       setIsConfirmingReissue(false);
@@ -88,8 +104,24 @@ function ApproverLinkRow({
         <Badge tone={approval.approvalRole === "PRIMARY" ? "green" : "gray"}>
           {labelOf(APPROVAL_ROLE_LABEL, approval.approvalRole)}
         </Badge>
+        {isApprovalExpired ? <Badge tone="red">기간 만료</Badge> : null}
       </div>
-      {status.isError ? (
+      <p className="text-caption text-ink-2">
+        승인 기간 {formatSeoulDateTime(approval.validFrom)} ~{" "}
+        {formatSeoulDateTime(approval.validUntil)}
+      </p>
+      {isApprovalExpired ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-caption text-ink-2">
+            승인 기간이 끝나 링크를 만들 수 없습니다. 출입승인을 새로 등록해 주세요.
+          </p>
+          <div>
+            <Link href={`/properties/${propertyId}/access-approvals`} className={ACTION_LINK_CLASS}>
+              출입승인 새로 등록하러 가기
+            </Link>
+          </div>
+        </div>
+      ) : status.isError ? (
         <p role="alert" className="text-caption text-danger">
           링크 상태를 불러오지 못했습니다.
         </p>
@@ -97,7 +129,7 @@ function ApproverLinkRow({
         <p className="text-caption text-ink-2">링크 상태를 불러오는 중입니다.</p>
       ) : hasLink ? (
         <p className="text-caption text-ink-2">
-          활성 링크 · 만료{" "}
+          {isLinkExpired ? "만료된 링크" : "활성 링크"} · 만료{" "}
           {status.data.expiresAt ? formatSeoulDateTime(status.data.expiresAt) : "-"} · 마지막 접속{" "}
           {status.data.lastAccessedAt ? formatSeoulDateTime(status.data.lastAccessedAt) : "없음"}
         </p>
@@ -108,19 +140,21 @@ function ApproverLinkRow({
         <p className="text-caption text-ink-2">공동 승인자 링크는 읽기 전용입니다.</p>
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
-      <div>
-        <Button
-          size="sm"
-          variant="outlined"
-          guardDoubleClick
-          isLoading={issue.isPending}
-          disabled={isReadOnly || status.isPending}
-          aria-label={`${name} ${hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}`}
-          onClick={() => (hasLink ? setIsConfirmingReissue(true) : issue.mutate())}
-        >
-          {hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}
-        </Button>
-      </div>
+      {isApprovalExpired ? null : (
+        <div>
+          <Button
+            size="sm"
+            variant="outlined"
+            guardDoubleClick
+            isLoading={issue.isPending}
+            disabled={isReadOnly || status.isPending || status.isError}
+            aria-label={`${name} ${hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}`}
+            onClick={() => (hasLink ? setIsConfirmingReissue(true) : requestIssue())}
+          >
+            {hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}
+          </Button>
+        </div>
+      )}
       <IssuedLinkDialog
         title={`승인자 링크 · ${name}`}
         link={issued}
@@ -134,7 +168,7 @@ function ApproverLinkRow({
         message="재발급하면 이전에 전달한 승인자 링크는 즉시 사용할 수 없게 됩니다. 새 링크를 승인자에게 다시 전달해 주세요."
         confirmLabel="재발급"
         isPending={issue.isPending}
-        onConfirm={() => issue.mutate()}
+        onConfirm={requestIssue}
         onCancel={() => setIsConfirmingReissue(false)}
       />
     </li>
@@ -149,7 +183,10 @@ function CandidateApprovers({
   isReadOnly: boolean;
 }) {
   const approvals = useAccessApprovals(candidate.propertyId);
+  const [now] = useState(() => new Date().getTime());
+  // 철회된 승인은 목록에서 뺀다. 기간이 끝난 승인은 보여 주되 지정된 승인자로는 세지 않는다.
   const active = (approvals.data?.items ?? []).filter((item) => item.revokedAt === null);
+  const usableCount = active.filter((item) => Date.parse(item.validUntil) > now).length;
   return (
     <li className="flex flex-col gap-3 rounded-control border border-line p-4">
       <span className="text-body font-semibold text-ink">{candidate.propertyName}</span>
@@ -159,32 +196,37 @@ function CandidateApprovers({
         </p>
       ) : approvals.isPending ? (
         <p className="text-caption text-ink-2">승인자를 불러오는 중입니다.</p>
-      ) : active.length === 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-caption text-ink-2">
-            이 매물에는 지정된 승인자가 없습니다. 승인자를 먼저 지정해야 승인자 링크를 만들 수
-            있습니다.
-          </p>
-          <div>
-            <Link
-              href={`/properties/${candidate.propertyId}/access-approvals`}
-              className={ACTION_LINK_CLASS}
-            >
-              승인자 지정하러 가기
-            </Link>
-          </div>
-        </div>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {active.map((approval) => (
-            <ApproverLinkRow
-              key={approval.approvalId}
-              propertyId={candidate.propertyId}
-              approval={approval}
-              isReadOnly={isReadOnly}
-            />
-          ))}
-        </ul>
+        <>
+          {usableCount === 0 ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-caption text-ink-2">
+                이 매물에는 지정된 승인자가 없습니다. 승인자를 먼저 지정해야 승인자 링크를 만들 수
+                있습니다.
+              </p>
+              <div>
+                <Link
+                  href={`/properties/${candidate.propertyId}/access-approvals`}
+                  className={ACTION_LINK_CLASS}
+                >
+                  승인자 지정하러 가기
+                </Link>
+              </div>
+            </div>
+          ) : null}
+          {active.length > 0 ? (
+            <ul className="flex flex-col gap-3">
+              {active.map((approval) => (
+                <ApproverLinkRow
+                  key={approval.approvalId}
+                  propertyId={candidate.propertyId}
+                  approval={approval}
+                  isReadOnly={isReadOnly}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </>
       )}
     </li>
   );
@@ -237,6 +279,9 @@ function CustomerBlock({ detail }: { detail: Detail }) {
   const link = detail.customerLink;
   const validity = link ? linkValidity(link, now) : null;
   const canIssue = CUSTOMER_LINK_ISSUABLE.includes(detail.status);
+  // 확정된 방문은 살아 있는 고객 링크가 있으면 재발급할 수 없다. 고객 가능 시간 단계의 규칙과 같다.
+  const hasLiveLink = link !== null && !link.revokedAt && Date.parse(link.expiresAt) > now;
+  const holdsLiveLink = detail.status === "CONFIRMED" && hasLiveLink;
   return (
     <section
       aria-labelledby="link-delivery-customer"
@@ -264,7 +309,12 @@ function CustomerBlock({ detail }: { detail: Detail }) {
           <span className="text-caption text-ink-2">아직 고객 링크를 발급하지 않았습니다.</span>
         )}
       </div>
-      {canIssue ? (
+      {holdsLiveLink ? (
+        <p className="text-caption text-ink-2">
+          방문이 확정되어 지금 쓸 수 있는 고객 링크가 있습니다. 새 링크는 이 링크가 만료되거나
+          폐기된 뒤에 발급할 수 있습니다.
+        </p>
+      ) : canIssue ? (
         <div className="flex flex-col gap-2">
           <p className="text-caption text-ink-2">
             고객 링크는 ‘고객 가능 시간’ 단계에서 발급하고 복사합니다.

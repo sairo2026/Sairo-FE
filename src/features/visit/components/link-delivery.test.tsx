@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { errorResponse } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
 import {
@@ -237,5 +239,103 @@ describe("방문 조율 링크 전달 안내", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     await screen.findByRole("heading", { level: 1, name: "방문 조율 상세" });
     expect(screen.queryByRole("heading", { name: "링크 전달" })).toBeNull();
+  });
+
+  it("승인 기간이 끝난 승인자는 지정된 승인자로 세지 않고 발급 버튼 대신 새로 등록하라고 안내한다", async () => {
+    setMockVisitState({
+      approvals: [
+        buildMockApproval({
+          approvalId: 7001,
+          propertyId: 501,
+          validFrom: "2020-01-01T09:00:00+09:00",
+          validUntil: "2020-02-01T09:00:00+09:00",
+        }),
+      ],
+    });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const delivery = await findDelivery();
+    expect(await within(delivery).findByText("기간 만료")).not.toBeNull();
+    expect(within(delivery).getByText(/승인 기간이 끝나 링크를 만들 수 없습니다/)).not.toBeNull();
+    expect(within(delivery).queryByRole("button", { name: /박점유/ })).toBeNull();
+    expect(
+      within(delivery).getByRole("link", { name: "출입승인 새로 등록하러 가기" }),
+    ).not.toBeNull();
+    // 두 매물 모두 사용할 수 있는 승인자가 없다.
+    expect(within(delivery).getAllByText(/지정된 승인자가 없습니다/)).toHaveLength(2);
+  });
+
+  it("링크 상태를 불러오지 못하면 이미 전달한 링크를 모르고 바꾸지 않도록 발급을 막는다", async () => {
+    server.use(
+      http.get(
+        "/api/properties/:propertyId/access-approvals/:approvalId/approver-property-link",
+        () => errorResponse(500, "INTERNAL_ERROR", "서버 오류"),
+      ),
+    );
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const delivery = await findDelivery();
+    expect(await within(delivery).findByText("링크 상태를 불러오지 못했습니다.")).not.toBeNull();
+    const button = within(delivery).getByRole("button", { name: "박점유 승인자 링크 발급" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("읽기 전용 사무소에서는 승인자 링크 발급 버튼이 막힌다", async () => {
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "OWNER",
+      isReadOnly: true,
+    });
+    const delivery = await findDelivery();
+    const button = await within(delivery).findByRole("button", {
+      name: "박점유 승인자 링크 발급",
+    });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("방문이 확정되어 살아 있는 고객 링크가 있으면 발급하러 가라고 하지 않고 이유를 알려준다", async () => {
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "CONFIRMED",
+          candidateProperties: [buildMockCandidate({ candidatePropertyId: 8011, propertyId: 501 })],
+          customerLink: {
+            linkId: 9001,
+            issuedAt: "2026-11-10T09:00:00+09:00",
+            expiresAt: "2099-01-01T00:00:00+09:00",
+            revokedAt: null,
+            responseVersion: 1,
+          },
+        }),
+      ],
+    });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const delivery = await findDelivery();
+    const customer = within(delivery).getByRole("region", { name: "고객에게 보내기" });
+    expect(within(customer).getByText(/지금 쓸 수 있는 고객 링크가 있습니다/)).not.toBeNull();
+    expect(within(customer).queryByRole("link", { name: "고객 링크 발급하러 가기" })).toBeNull();
+  });
+
+  it("승인자 링크를 재발급하면 이전과 다른 새 승인자 링크가 나온다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const delivery = await findDelivery();
+    await user.click(
+      await within(delivery).findByRole("button", { name: "박점유 승인자 링크 발급" }),
+    );
+    const first = await screen.findByRole("dialog", { name: "승인자 링크 · 박점유" });
+    const firstUrl = (within(first).getByLabelText("발급된 링크") as HTMLInputElement).value;
+    await user.click(within(first).getByRole("button", { name: "닫기" }));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    await user.click(
+      await within(delivery).findByRole("button", { name: "박점유 승인자 링크 재발급" }),
+    );
+    const confirm = await screen.findByRole("dialog", {
+      name: "승인자 링크를 재발급하시겠습니까?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "재발급" }));
+    const second = await screen.findByRole("dialog", { name: "승인자 링크 · 박점유" });
+    const secondUrl = (within(second).getByLabelText("발급된 링크") as HTMLInputElement).value;
+    expect(secondUrl).toContain("/approver/");
+    expect(secondUrl).not.toBe(firstUrl);
   });
 });
