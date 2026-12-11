@@ -45,7 +45,7 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: ${{ inputs.be_ref || '647e62a4898c5b2d8cbe3b0979158ee88541f713' }}
+      LAUNCH_BE_REF: ${{ inputs.be_ref || 'c2ac222087d96cafe42eb5bce74a5265684aad46' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}

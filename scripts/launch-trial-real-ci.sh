@@ -279,6 +279,10 @@ if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
 fi
 
+# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다(서버가 남기는 reason= 뒤 문장, 개인정보 없음).
+grep -Eo 'reason=[^]]{1,200}' "$private_dir/backend.log" | sort | uniq -c | head -n 8 \
+  | sed -E 's/[A-Za-z0-9_-]{24,}/[redacted]/g' || true
+
 sql -c "
   SELECT json_build_object(
     'entitlements', (SELECT count(*) FROM billing_launch_trial_entitlement),
