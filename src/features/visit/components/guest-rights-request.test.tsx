@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { renderWithQuery } from "@/features/auth/components/test-utils";
 import { errorResponse } from "@/mocks/error-responses";
@@ -60,6 +60,29 @@ describe("연락처 형식 검사", () => {
 });
 
 describe("내 정보 요청하기", () => {
+  it("서버가 발급한 확인 코드 사용 기한을 접수 결과에 표시한다", async () => {
+    server.use(
+      http.post("/api/public/privacy-intakes", () =>
+        HttpResponse.json(
+          {
+            receivedAt: "2026-12-12T09:00:00+09:00",
+            resultDueAt: "2026-12-22T09:00:00+09:00",
+            contactChannel: "EMAIL",
+            maskedContact: "t***@example.com",
+            receiptCode: "SYNTHETIC-CODE",
+            receiptExpiresAt: "2027-01-11T09:00:00+09:00",
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByRole("textbox", { name: /이메일/ }), "test@example.com");
+    await user.click(within(dialog).getByRole("button", { name: "요청 접수" }));
+    expect(await within(dialog).findByText("확인 코드 사용 기한 2027-01-11 09:00")).not.toBeNull();
+  });
+
   it("링크 하단 안내에서 대화상자를 열고 입력 안내와 사무소 연락처를 보여준다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<LinkCommonNotices audience="customer" rightsTarget={CUSTOMER} {...CONTEXT} />);

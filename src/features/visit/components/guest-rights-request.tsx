@@ -196,6 +196,11 @@ function RequestForm({
           )}
         </FormNotice>
         {receiptCode ? <ReceiptCode code={receiptCode} /> : null}
+        {receiptCode && done.receiptExpiresAt ? (
+          <p className="text-caption text-ink-2">
+            확인 코드 사용 기한 {formatSeoulDateTime(done.receiptExpiresAt)}
+          </p>
+        ) : null}
         <p className="text-caption text-ink-2">
           결과는 {done.maskedContact}({done.contactChannel === "EMAIL" ? "이메일" : "전화번호"})로
           알려 드립니다.
