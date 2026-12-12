@@ -15,7 +15,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByLabel(/^이름/).fill("김중개");
       await page.getByLabel(/^이메일 인증/).fill("new@example.com");
       await page.getByRole("button", { name: "인증 링크 받기" }).click();
-      await expect(page.getByText(/인증 링크를 보냈습니다/)).toBeVisible();
+      await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
     });
 
     await test.step("메일의 인증 링크로 돌아오면 이메일 인증이 완료된다", async () => {

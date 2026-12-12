@@ -114,13 +114,15 @@ describe("이메일 가입 기본 정보", () => {
     expect(await screen.findByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
   });
 
-  it("인증 링크를 보내면 재발송 대기와 30분 1회 안내를 보여준다", async () => {
+  it("인증 링크 요청을 접수하면 메일함 확인과 재발송 대기를 안내한다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "new@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText(/인증 링크를 보냈습니다.*60초 뒤 재발송/)).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다.*60초 뒤 재발송/)).not.toBeNull();
+    expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
+    expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "재발송" }).hasAttribute("disabled")).toBe(true);
   });
@@ -131,7 +133,7 @@ describe("이메일 가입 기본 정보", () => {
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "  new@example.com  ");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText(/인증 링크를 보냈습니다/)).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다/)).not.toBeNull();
     expect(screen.queryByText("이메일 주소를 올바르게 입력해 주세요.")).toBeNull();
   });
 
@@ -154,15 +156,18 @@ describe("이메일 가입 기본 정보", () => {
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText(/인증 링크를 보냈습니다/)).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다/)).not.toBeNull();
     expect(screen.queryByText(/이미 가입된/)).toBeNull();
     expect(screen.queryByRole("link", { name: "비밀번호 찾기" })).toBeNull();
   });
 
-  it("구형 서버의 발송 거절에도 주소 인증 전에는 등록 여부를 보여주지 않는다", async () => {
+  it.each([
+    [409, "EMAIL_ALREADY_REGISTERED"],
+    [503, "EMAIL_DELIVERY_UNAVAILABLE"],
+  ])("구형 서버의 %s %s 사유가 있어도 같은 요청 안내를 보여준다", async (status, code) => {
     server.use(
       http.post("/api/auth/signup/email/verification", () =>
-        errorResponse(409, "EMAIL_ALREADY_REGISTERED", "이미 가입된 이메일입니다."),
+        errorResponse(status, code, "내부 발송 사유"),
       ),
     );
     const user = userEvent.setup();
@@ -171,9 +176,40 @@ describe("이메일 가입 기본 정보", () => {
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
     expect(
-      await screen.findByText("인증 링크를 보내지 못했습니다. 다시 시도해 주세요."),
+      await screen.findByText("인증 링크를 요청하지 못했습니다. 다시 시도해 주세요."),
     ).toBeTruthy();
-    expect(screen.queryByText(/이미 가입된/)).toBeNull();
+    expect(screen.queryByText(/내부 발송 사유/)).toBeNull();
+  });
+
+  it("응답이 늦어도 이전 이메일의 접수 상태와 대기 시간을 새 이메일에 적용하지 않는다", async () => {
+    let respond: (value: Response) => void = () => {};
+    const response = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
+    const requested = vi.fn();
+    server.use(
+      http.post("/api/auth/signup/email/verification", async () => {
+        requested();
+        return response;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow />);
+    await screen.findByText("기본 가입 정보 입력");
+    const email = screen.getByLabelText(/^이메일 인증/);
+    await user.type(email, "before@example.com");
+    await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
+    await waitFor(() => expect(requested).toHaveBeenCalledOnce());
+    await user.clear(email);
+    await user.type(email, "after@example.com");
+    respond(Response.json({ accepted: true, resendAfterSeconds: 60 }, { status: 202 }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "인증 링크 받기" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(screen.queryByText(/인증 링크 요청을 접수했습니다/)).toBeNull();
   });
 
   it("주소 인증 뒤 기존 계정의 복구 수단을 POST 본문으로 확인한다", async () => {
