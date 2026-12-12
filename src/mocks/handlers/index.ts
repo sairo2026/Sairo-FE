@@ -12,6 +12,7 @@ import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
 import { visitContactHandlers } from "./visit-contact";
 import { visitFollowHandlers } from "./visit-follow";
+import { visitGuestConsentHandlers } from "./visit-guest-consent";
 import { visitRequestHandlers } from "./visit-request";
 import { visitApproverHandlers } from "./visit-approver";
 import { visitReviewHandlers } from "./visit-review";
@@ -59,6 +60,7 @@ export const handlers = [
   ...visitApproverHandlers,
   ...visitRequestHandlers,
   ...visitFollowHandlers,
+  ...visitGuestConsentHandlers,
   ...visitContactHandlers,
   ...visitReviewHandlers,
   ...workHandlers,
