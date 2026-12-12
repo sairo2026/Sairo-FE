@@ -23,15 +23,32 @@ export const SERVER_ALLOWED_TASK_CODES: readonly string[] = [
 
 /**
  * 제한 중에도 쓸 수 있는 업무의 표시 규칙. 서비스 안내(문서 17)의 항목 중 서버가 실제로 허용하는 코드만 담는다.
- * 서버에 링크 연장(LINK_EXTEND) 코드가 없으므로 "연장"은 표시하지 않고, 안내 항목에 없는 코드(RETURN, CONSENT_SCREEN)는 표시하지 않는다.
+ * 링크 연장은 서버가 응답에서 LINK_EXTEND를 명시할 때만 안내한다.
  */
-const TASK_GROUPS: readonly { label: string; codes: readonly string[] }[] = [
+const TASK_GROUPS: readonly {
+  label: string;
+  codes: readonly string[];
+  parts?: readonly string[];
+  prefix?: string;
+}[] = [
   { label: "조회", codes: ["VIEW"] },
   { label: "자료 내보내기", codes: ["EXPORT"] },
-  { label: "권리 요청·정정·삭제", codes: ["PRIVACY_REQUEST", "CORRECTION", "DELETION"] },
-  { label: "링크 폐기·재발급", codes: ["LINK_REVOKE", "LINK_REISSUE"] },
+  { label: "자료 반환", codes: ["RETURN"] },
+  {
+    label: "권리 요청·정정·삭제",
+    codes: ["PRIVACY_REQUEST", "CORRECTION", "DELETION"],
+    parts: ["권리 요청", "정정", "삭제"],
+  },
+  {
+    label: "링크 폐기·재발급",
+    codes: ["LINK_REVOKE", "LINK_REISSUE"],
+    parts: ["폐기", "재발급"],
+    prefix: "링크 ",
+  },
+  { label: "링크 연장", codes: ["LINK_EXTEND"] },
   { label: "방문 취소", codes: ["VISIT_CANCEL"] },
   { label: "동의 철회", codes: ["CONSENT_WITHDRAWAL"] },
+  { label: "재위탁 동의 화면", codes: ["CONSENT_SCREEN"] },
   { label: "구독·결제·해지", codes: ["SUBSCRIPTION_BILLING"] },
   { label: "지원 문의", codes: ["SUPPORT_INQUIRY"] },
   { label: "기존 링크로 받은 고객·승인자 응답", codes: ["EXISTING_LINK_RESPONSE"] },
@@ -39,22 +56,22 @@ const TASK_GROUPS: readonly { label: string; codes: readonly string[] }[] = [
 
 function labelsOf(codes: readonly string[]): readonly string[] {
   const known = new Set(codes);
-  return TASK_GROUPS.filter((group) => group.codes.some((code) => known.has(code))).map(
-    (group) => group.label,
-  );
+  return TASK_GROUPS.flatMap(({ label, codes, parts, prefix = "" }) => {
+    if (!codes.some((code) => known.has(code))) return [];
+    if (!parts) return [label];
+    return [prefix + parts.filter((_, index) => known.has(codes[index])).join("·")];
+  });
 }
 
 /** 서버가 허용 업무 코드를 내려 주지 않는 화면(동의 상태 조회)에서 쓰는 기본 목록. 서버 코드 전체를 바꾼 결과다. */
 export const DEFAULT_ALLOWED_TASKS: readonly string[] = labelsOf(SERVER_ALLOWED_TASK_CODES);
 
 /**
- * 서버가 준 허용 업무 코드를 표시 문구로 바꾼다. 코드가 없거나 하나도 알아볼 수 없으면 기본 목록을 쓴다.
+ * 서버가 허용 업무 목록을 생략했을 때만 기본 목록을 쓴다.
  * 알 수 없는 코드는 새 업무가 추가된 것일 수 있어 조용히 건너뛴다.
  */
 export function allowedTaskLabels(codes?: readonly string[] | null): readonly string[] {
-  if (!codes || codes.length === 0) return DEFAULT_ALLOWED_TASKS;
-  const labels = labelsOf(codes);
-  return labels.length > 0 ? labels : DEFAULT_ALLOWED_TASKS;
+  return codes ? labelsOf(codes) : DEFAULT_ALLOWED_TASKS;
 }
 
 /** 서버가 지금 새 개인정보 저장 제한 중이라고 알려 준 경우에만 true다. 그 밖의 값으로 짐작하지 않는다. */
