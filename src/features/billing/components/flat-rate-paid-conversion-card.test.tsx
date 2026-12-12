@@ -33,6 +33,7 @@ const base = {
   termsContentHash: "a".repeat(64),
   chargeNotBefore: "2027-03-14T00:00:00+09:00",
   cardReady: true,
+  cardRegisteredAt: "2027-03-15T08:42:05.123456+09:00",
   statement: STATEMENT,
   statementHash: "c".repeat(64),
   statementVersion: "FLAT_RATE_PAID_CONVERSION_V2",
@@ -198,6 +199,7 @@ describe("유료로 이어가기 카드", () => {
       contractId: base.contractId,
       termsVersion: "TEST-V1",
       termsContentHash: base.termsContentHash,
+      expectedCardRegisteredAt: base.cardRegisteredAt,
       monthlyAmountWon: 59000,
       vatAmountWon: 5364,
       memberLimit: 3,
@@ -211,6 +213,41 @@ describe("유료로 이어가기 카드", () => {
     expect(screen.queryByRole("button", { name: "유료 이어가기 동의 기록" })).toBeNull();
     // 결제는 이 카드에서 시작하지 않는다. 첫 결제 요청을 보내는 버튼이 없어야 한다.
     expect(screen.queryByRole("button", { name: /결제/ })).toBeNull();
+  });
+
+  it("일반 정액제의 카드 등록 시각이 없으면 동의를 막고 최신 결제수단을 다시 조회한다", async () => {
+    let reads = 0;
+    server.use(
+      http.get(PATH, () => {
+        reads += 1;
+        return HttpResponse.json(reads === 1 ? { ...base, cardRegisteredAt: null } : base);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    const retry = await screen.findByRole("button", { name: "결제수단 다시 확인" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(retry);
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    boxes.forEach((box) => expect(box).toHaveProperty("checked", false));
+  });
+
+  it("카드 등록 시각만 바뀌면 이전에 선택한 두 체크를 모두 초기화한다", async () => {
+    status({});
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {
+      role: "OWNER",
+    });
+    await checkBoth(user);
+    const label = "유료 이어가기 동의 기록";
+    expect(screen.getByRole("button", { name: label })).toHaveProperty("disabled", false);
+    status({ cardRegisteredAt: "2027-03-15T08:43:05.123456+09:00" });
+    await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-paid-conversion"] });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: label })).toHaveProperty("disabled", true),
+    );
+    screen.getAllByRole("checkbox").forEach((box) => expect(box).toHaveProperty("checked", false));
   });
 
   it.each([

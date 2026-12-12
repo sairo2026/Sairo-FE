@@ -6,6 +6,7 @@ import { ApiError } from "@/shared/api/client";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { DetailList } from "@/shared/components/feedback/page-parts";
+import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
@@ -14,6 +15,7 @@ import {
   flatRatePaidConversionKey,
   isConsentable,
   readFlatRatePaidConversion,
+  requiresGeneralV2Evidence,
   type ConsentableConversion,
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
@@ -141,6 +143,7 @@ export function FlatRatePaidConversionCard({
           contractId: conversion.contractId,
           hash: conversion.statementHash,
           termsContentHash: conversion.termsContentHash,
+          cardRegisteredAt: conversion.cardRegisteredAt,
           acknowledgement,
         }),
       ),
@@ -241,10 +244,10 @@ export function FlatRatePaidConversionCard({
 
   // READY_FOR_CONSENT
   if (!isConsentable(data)) return null;
-  const requiresCheckItems =
-    data.contractKind === "GENERAL_FIRST_PAID" && data.statementVersion?.endsWith("_V2") === true;
+  const requiresCheckItems = requiresGeneralV2Evidence(data);
   const missingTermsHash =
     (requiresCheckItems || Boolean(data.checkItems?.length)) && !data.termsContentHash;
+  const missingCardVersion = requiresCheckItems && !data.cardRegisteredAt;
   const failure = consent.error ? failureCopy(consent.error) : null;
   return (
     <Card
@@ -269,7 +272,19 @@ export function FlatRatePaidConversionCard({
           <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
         </section>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
-        {missingTermsHash ? (
+        {missingCardVersion ? (
+          <FormAlert variant="notice">
+            최신 결제수단을 확인한 뒤 다시 동의해 주세요.
+            <Button
+              size="sm"
+              variant="outlined"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              결제수단 다시 확인
+            </Button>
+          </FormAlert>
+        ) : missingTermsHash ? (
           <FormAlert variant="notice">최신 약관 정보를 불러온 뒤 다시 시도해 주세요.</FormAlert>
         ) : (
           <FlatRateConsentChecks
