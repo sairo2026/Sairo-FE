@@ -143,7 +143,7 @@ function InternalTestOfficesPanel() {
           <form ref={form} className="flex max-w-xl flex-col gap-4" onSubmit={prepare}>
             <TextField
               label="사무소 ID"
-              kind="number"
+              inputMode="numeric"
               value={officeId}
               onValueChange={setOfficeId}
               error={errors.officeId}

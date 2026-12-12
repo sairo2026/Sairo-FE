@@ -49,6 +49,26 @@ it("결제 역할이 없으면 분류 목록을 요청하지 않는다", () => {
   expect(get).not.toHaveBeenCalled();
 });
 
+it("숫자와 함께 입력한 기호를 지우지 않고 유효하지 않은 사무소 ID로 안내한다", async () => {
+  const post = vi.fn(() => HttpResponse.json(office));
+  server.use(
+    http.get(path, () => HttpResponse.json([])),
+    http.post(`${path}/42/classify`, post),
+  );
+  renderOpsScreen(<InternalTestOfficesScreen />, ["BILLING"]);
+
+  const user = userEvent.setup();
+  await screen.findByText("내부 시험으로 분류된 사무소가 없습니다.");
+  const field = screen.getByLabelText("사무소 ID");
+  await user.type(field, "-42");
+  await user.type(screen.getByLabelText("분류 사유"), office.reason);
+  await user.click(screen.getByRole("button", { name: "분류 검토" }));
+  expect(field).toHaveProperty("value", "-42");
+  expect(await screen.findByText("유효한 사무소 ID를 입력해 주세요.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "분류 확정" })).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("확인 뒤 서버 재인증을 거쳐 사유만 전송하고 분류 목록을 갱신한다", async () => {
   const requests: unknown[] = [];
   let authorized = false;

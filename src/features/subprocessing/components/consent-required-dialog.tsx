@@ -22,6 +22,7 @@ export function ConsentRequiredDialog({
   onClose: () => void;
 }) {
   const pathname = usePathname();
+  const tasks = isOwner ? allowedTaskLabels(allowedTasks) : [];
   const [openedAt] = useState(pathname);
   useEffect(() => {
     if (pathname !== openedAt) onClose();
@@ -48,12 +49,16 @@ export function ConsentRequiredDialog({
       {isOwner ? (
         <div className="flex flex-col gap-3 text-caption text-ink-2">
           <p className="text-body text-ink">{COPY.requiredDialogBody}</p>
-          <p>{ALLOWED_TASKS_TITLE}</p>
-          <ul className="flex list-disc flex-col gap-0.5 pl-5">
-            {allowedTaskLabels(allowedTasks).map((task) => (
-              <li key={task}>{task}</li>
-            ))}
-          </ul>
+          {tasks.length > 0 ? (
+            <>
+              <p>{ALLOWED_TASKS_TITLE}</p>
+              <ul className="flex list-disc flex-col gap-0.5 pl-5">
+                {tasks.map((task) => (
+                  <li key={task}>{task}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </div>
       ) : (
         <p className="text-body font-semibold text-ink">{COPY.ownerOnly}</p>
