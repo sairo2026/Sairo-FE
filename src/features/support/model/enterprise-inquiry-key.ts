@@ -1,4 +1,4 @@
-import type { EnterpriseLeadCreateRequest } from "@/lib/api/contracts/support.schema";
+import type { EnterpriseLeadNoticeRequest } from "../api/support.api";
 
 const STORAGE_KEY = "sairo-enterprise-inquiry-keys";
 // 서버가 같은 키의 접수 결과를 보존하는 기간과 맞춘다.
@@ -20,7 +20,7 @@ function loadKeys(): SharedKeys {
 
 /** 문의 원문은 저장하지 않고, 같은 브라우저의 탭들이 진행 중인 요청 키만 공유한다. */
 export async function acquireEnterpriseInquiryKey(
-  body: EnterpriseLeadCreateRequest,
+  body: EnterpriseLeadNoticeRequest,
 ): Promise<EnterpriseInquiryKey> {
   if (!navigator.locks || !crypto.subtle) return makeKey();
   try {
