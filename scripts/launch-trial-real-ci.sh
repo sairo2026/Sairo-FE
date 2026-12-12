@@ -24,7 +24,8 @@ export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
-if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_VERIFY_PWA_OFFLINE:-0}" == 1 \
+  || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
