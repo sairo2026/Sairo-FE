@@ -181,7 +181,8 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_EFFECTIVE_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=RESTRICT_NEW_CUSTOMER_DATA_WRITES
   fi
-  exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
+  exec setsid java -Dsairo.privacy.guest-followup.enabled=true \
+    -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
     org.springframework.boot.loader.launch.PropertiesLauncher
 ) >"$private_dir/backend.log" 2>&1 &
 backend_pid=$!

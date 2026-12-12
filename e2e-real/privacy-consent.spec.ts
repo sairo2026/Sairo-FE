@@ -6,6 +6,7 @@ import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world
 import { capturedMessage } from "./support/messages";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { sqlExec } from "./support/tenancy-db";
+import { recordIsolatedRequesterNotice } from "./support/requester-notice";
 
 // 개인정보 동의 플래그를 켠 격리 BE(E2E_PRIVACY_CONSENT=1)에서만 도는 시험이다.
 // 사무소 재위탁 동의(/privacy/subprocessing)와 비회원 고객 선택 동의·내 정보 요청하기를 실제 브라우저로 확인한다.
@@ -618,6 +619,20 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await expect(dialog.getByText("접수됨", { exact: true })).toBeVisible();
     await expect(dialog.getByText("본인 확인 전", { exact: true })).toBeVisible();
     await expect(dialog.getByText("본인 확인 전에는 열람·삭제를 처리하지 않습니다.")).toBeVisible();
+    const syntheticReceipt = await dialog
+      .getByLabel("접수 확인 코드", { exact: true })
+      .inputValue();
+    await recordIsolatedRequesterNotice(browser, request, world.a.officeId, syntheticReceipt);
+    await clickAndExpect(
+      page,
+      () => dialog.getByRole("button", { name: "상태 확인" }).click(),
+      "POST",
+      "/api/public/privacy-intakes/status",
+      "비회원 후속 안내 공개 상태",
+      200,
+    );
+    await expect(dialog.getByText(/처리 기한이 도래했습니다/)).toBeVisible();
+    await expect(dialog.getByText("합성 시험 범위")).toHaveCount(0);
     // 모르는 코드는 찾을 수 없다고 안내한다.
     await dialog.getByLabel("접수 확인 코드", { exact: true }).fill("x".repeat(22));
     await clickAndExpect(
