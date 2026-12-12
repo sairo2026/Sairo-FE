@@ -69,6 +69,12 @@ it("확인 뒤 서버 재인증을 거쳐 사유만 전송하고 분류 목록�
   renderOpsScreen(<InternalTestOfficesScreen />, ["BILLING"]);
 
   const user = await enterClassification();
+  expect(document.activeElement?.textContent).toContain("사무소 ID 42에 내부 시험 분류를 적용");
+  await user.keyboard("{Tab}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "취소" }));
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "분류 검토" }));
+  await user.keyboard("{Enter}");
   expect(requests).toEqual([]);
   await user.click(screen.getByRole("button", { name: "분류 확정" }));
 

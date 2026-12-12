@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
@@ -19,6 +19,9 @@ function InternalTestOfficesPanel() {
   const list = useInternalTestOffices();
   const classify = useClassifyInternalTestOffice();
   const submitting = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const confirmationNotice = useRef<HTMLParagraphElement>(null);
+  const confirmationWasOpen = useRef(false);
   const [officeId, setOfficeId] = useState("");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<{ officeId?: string; reason?: string }>({});
@@ -26,6 +29,15 @@ function InternalTestOfficesPanel() {
   const [failed, setFailed] = useState("");
   const [savedOfficeId, setSavedOfficeId] = useState<number | null>(null);
   const [unconfirmedOfficeIds, setUnconfirmedOfficeIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    if (confirmation) {
+      confirmationNotice.current?.focus();
+    } else if (confirmationWasOpen.current) {
+      form.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+    }
+    confirmationWasOpen.current = confirmation !== null;
+  }, [confirmation]);
 
   function prepare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -128,7 +140,7 @@ function InternalTestOfficesPanel() {
           title="내부 시험으로 분류"
           description="분류된 사무소는 자동 과금·안내 발송과 실운영 지표 집계에서 제외됩니다. 사전에 승인된 내부 시험 사무소를 지정해 주세요."
         >
-          <form className="flex max-w-xl flex-col gap-4" onSubmit={prepare}>
+          <form ref={form} className="flex max-w-xl flex-col gap-4" onSubmit={prepare}>
             <TextField
               label="사무소 ID"
               kind="number"
@@ -149,9 +161,9 @@ function InternalTestOfficesPanel() {
             />
             {confirmation ? (
               <div className="flex flex-col items-start gap-3">
-                <p role="status" className="text-body text-ink">
+                <p ref={confirmationNotice} tabIndex={-1} className="text-body text-ink">
                   사무소 ID {confirmation.officeId}에 내부 시험 분류를 적용합니다. 최근 5분 이내
-                  재인증이 필요합니다.
+                  재인증이 필요합니다. 분류 이력은 감사 기록에 남습니다.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
