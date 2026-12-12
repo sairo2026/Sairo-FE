@@ -11,7 +11,7 @@ import {
   setMockTermsVersion,
 } from "@/mocks/handlers/account";
 import { resetMockAuthState } from "@/mocks/handlers/auth";
-import { mockErrors } from "@/mocks/error-responses";
+import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
@@ -148,32 +148,62 @@ describe("이메일 가입 기본 정보", () => {
     ).not.toBeNull();
   });
 
-  it("이미 가입한 이메일이면 로그인과 비밀번호 찾기로 안내한다", async () => {
+  it("인증 전에는 등록된 이메일에도 같은 인증 링크 완료 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText("이미 가입된 이메일입니다.")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "이메일로 로그인" })).not.toBeNull();
-    expect(screen.getByRole("link", { name: "비밀번호 찾기" })).not.toBeNull();
+    expect(await screen.findByText(/인증 링크를 보냈습니다/)).not.toBeNull();
+    expect(screen.queryByText(/이미 가입된/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "비밀번호 찾기" })).toBeNull();
   });
 
-  it("이미 가입한 이메일의 복구 링크는 오류 문구와 같은 줄 오른쪽에 두고 좁은 폭에서만 줄바꿈한다", async () => {
+  it("구형 서버의 발송 거절에도 주소 인증 전에는 등록 여부를 보여주지 않는다", async () => {
+    server.use(
+      http.post("/api/auth/signup/email/verification", () =>
+        errorResponse(409, "EMAIL_ALREADY_REGISTERED", "이미 가입된 이메일입니다."),
+      ),
+    );
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    const message = await screen.findByText("이미 가입된 이메일입니다.");
-    const row = message.parentElement as HTMLElement;
-    const links = screen.getByRole("link", { name: "이메일로 로그인" })
-      .parentElement as HTMLElement;
-    expect(links.parentElement).toBe(row);
-    expect(row.className).toContain("flex-wrap");
-    expect(row.className).toContain("justify-between");
-    expect(row.className).toContain("gap-x-4");
-    expect(links.className).toContain("whitespace-nowrap");
+    expect(
+      await screen.findByText("인증 링크를 보내지 못했습니다. 다시 시도해 주세요."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이미 가입된/)).toBeNull();
+  });
+
+  it("주소 인증 뒤 기존 계정의 복구 수단을 POST 본문으로 확인한다", async () => {
+    const check = vi.fn();
+    server.use(
+      http.post("/api/auth/signup/email/verify", () =>
+        Response.json({ verifiedEmailTicket: "existing-email-proof", existingAccountFound: true }),
+      ),
+      http.post("/api/auth/recovery-options", async ({ request }) => {
+        check(new URL(request.url).search, await request.json());
+        return Response.json({
+          existingAccountFound: true,
+          availableLoginMethods: ["EMAIL"],
+          passwordResetAvailable: true,
+        });
+      }),
+    );
+    window.history.replaceState(null, "", `/signup/verify-email?token=${VALID_TOKEN}`);
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+
+    expect(await screen.findByText("이미 가입된 계정이 있습니다.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "이메일로 로그인" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "비밀번호 찾기" })).toBeTruthy();
+    expect(window.location.search).toBe("");
+    expect(check).toHaveBeenCalledExactlyOnceWith("", {
+      verifiedEmailTicket: "existing-email-proof",
+    });
+    await user.click(screen.getByRole("button", { name: "가입 화면으로 돌아가기" }));
+    expect(await screen.findByRole("button", { name: "인증 링크 받기" })).toBeTruthy();
   });
 
   it("링크 발송이 너무 잦으면 기다릴 시간을 알려준다", async () => {
@@ -523,7 +553,7 @@ describe("이메일 가입 완료", () => {
   });
 
   it("기존 계정 조회가 실패하면 오류 화면을 보여준다", async () => {
-    server.use(http.get("/api/auth/recovery-options", () => mockErrors.server()));
+    server.use(http.post("/api/auth/recovery-options", () => mockErrors.server()));
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");

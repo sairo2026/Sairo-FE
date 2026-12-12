@@ -175,10 +175,12 @@ function OfficeCard() {
 
   const leave = useMutation({
     mutationFn: leaveCurrentOffice,
-    onSuccess: async () => {
+    onSuccess: () => {
       setIsLeaving(false);
-      await queryClient.invalidateQueries();
-      router.replace("/home");
+      queryClient.clear();
+      // 서버가 갱신한 회원 세션으로 다른 탭도 현재 권한을 다시 읽는다.
+      announceSessionChange({ type: "signed-in", scope: "member" });
+      router.replace("/office/start");
     },
     onError: (caught) => {
       setIsLeaving(false);

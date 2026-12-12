@@ -110,8 +110,8 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     });
   }, [finishStepUp, queryClient, router, updateSessionExpiry]);
 
-  // 같은 브라우저의 다른 탭에서 로그아웃하거나 다른 계정으로 로그인하면 이 탭에 남은 이전 계정의 조회 결과를 지우고
-  // 로그아웃이면 로그인 화면으로, 로그인이면 업무 첫 화면으로 보낸다. 회원 화면과 운영 콘솔은 세션이 따로라 각자의 알림만 따른다.
+  // 같은 브라우저의 다른 탭에서 로그인·로그아웃하거나 소속이 바뀌면 이전 조회 결과를 지운다.
+  // 로그아웃 시 로그인 화면으로 보내고, 나머지는 첫 화면에서 현재 서버 권한을 다시 확인한다.
   useEffect(() => {
     return subscribeSessionChanges((change) => {
       const isOps = isOpsPath(pathnameRef.current);
@@ -132,6 +132,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       }
       finishStepUp(stepUpRequestRef.current, false);
       setHasStepUpNotice(false);
+      setConsentRequired(null);
       queryClient.clear();
       router.replace(destination);
     });

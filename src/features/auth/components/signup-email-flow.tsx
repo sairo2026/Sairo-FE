@@ -104,7 +104,6 @@ export function SignupEmailFlow({
   const [tokenMessage, setTokenMessage] = useState<string>();
   const [emailLinkSent, setEmailLinkSent] = useState(false);
   const [emailError, setEmailError] = useState<string>();
-  const [isEmailRegistered, setIsEmailRegistered] = useState(false);
   const [nameError, setNameError] = useState<string>();
   const [termsError, setTermsError] = useState<string>();
   const [passwordError, setPasswordError] = useState<string>();
@@ -123,10 +122,14 @@ export function SignupEmailFlow({
     window.history.replaceState(null, "", "/signup/verify-email");
     verifySignupEmail(token)
       .then((result) => {
+        if (verifiedToken.current !== token) return;
         setEmailTicket(result.verifiedEmailTicket);
+        setConflictCode(result.existingAccountFound ? "EMAIL_ALREADY_REGISTERED" : null);
+        if (result.existingAccountFound) clearSignupDraft();
         setTokenState("none");
       })
       .catch((error: unknown) => {
+        if (verifiedToken.current !== token) return;
         setTokenState("failed");
         setTokenMessage(
           describeAuthError(
@@ -141,21 +144,23 @@ export function SignupEmailFlow({
     if (name || email || phone) saveSignupDraft({ name, email, phone });
   }, [name, email, phone]);
 
-  const conflictTicket =
-    conflictCode === "EMAIL_ALREADY_REGISTERED"
-      ? { verifiedEmailTicket: emailTicket ?? undefined }
-      : conflictCode === "PHONE_ALREADY_REGISTERED"
-        ? { verifiedPhoneTicket: phoneTicket ?? undefined }
-        : null;
-  if (
-    conflictTicket !== null &&
-    (conflictTicket.verifiedEmailTicket || conflictTicket.verifiedPhoneTicket)
-  ) {
+  const emailConflict = conflictCode === "EMAIL_ALREADY_REGISTERED" ? emailTicket : null;
+  const phoneConflict = conflictCode === "PHONE_ALREADY_REGISTERED" ? phoneTicket : null;
+  const proof = emailConflict
+    ? { verifiedEmailTicket: emailConflict }
+    : phoneConflict
+      ? { verifiedPhoneTicket: phoneConflict }
+      : null;
+  if (proof) {
     return (
       <ExistingAccountNotice
-        {...conflictTicket}
+        proof={proof}
         onBack={() => {
           setConflictCode(null);
+          if (emailConflict) setEmailTicket(null);
+          if (phoneConflict) setPhoneTicket(null);
+          setPassword("");
+          setConfirm("");
           setStep("info");
         }}
       />
@@ -196,7 +201,6 @@ export function SignupEmailFlow({
     }
     setIsBusy(true);
     setEmailError(undefined);
-    setIsEmailRegistered(false);
     try {
       const result = await sendSignupEmailVerification(email.trim());
       setEmailLinkSent(true);
@@ -205,8 +209,12 @@ export function SignupEmailFlow({
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
       }
-      setIsEmailRegistered(error instanceof ApiError && error.code === "EMAIL_ALREADY_REGISTERED");
-      setEmailError(describeAuthError(error, "인증 링크를 보내지 못했습니다. 다시 시도해 주세요."));
+      const fallback = "인증 링크를 보내지 못했습니다. 다시 시도해 주세요.";
+      setEmailError(
+        error instanceof ApiError && error.code === "EMAIL_ALREADY_REGISTERED"
+          ? fallback
+          : describeAuthError(error, fallback),
+      );
     } finally {
       setIsBusy(false);
     }
@@ -368,7 +376,6 @@ export function SignupEmailFlow({
                 onValueChange={(next) => {
                   setEmail(next);
                   setEmailError(undefined);
-                  setIsEmailRegistered(false);
                   if (emailTicket) setEmailTicket(null);
                   setEmailLinkSent(false);
                 }}
@@ -384,24 +391,6 @@ export function SignupEmailFlow({
                     : undefined
                 }
                 error={emailError}
-                errorAction={
-                  isEmailRegistered ? (
-                    <span className="flex flex-wrap items-center gap-4 whitespace-nowrap">
-                      <Link
-                        href="/login/email"
-                        className="font-semibold text-primary hover:underline"
-                      >
-                        이메일로 로그인
-                      </Link>
-                      <Link
-                        href="/password/forgot"
-                        className="font-semibold text-primary hover:underline"
-                      >
-                        비밀번호 찾기
-                      </Link>
-                    </span>
-                  ) : undefined
-                }
                 statusText={
                   emailTicket
                     ? "인증이 완료되었습니다."
