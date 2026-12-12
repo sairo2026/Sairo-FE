@@ -53,7 +53,7 @@ test("V2 서버가 준 두 항목을 각각 확인해 청구 없이 신청과 �
   test.setTimeout(240_000);
   const { context, page } = await openPublicPage(browser);
   try {
-    await prepareOperator(browser, request, "reviewer", ["????", "????"]);
+    await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
     const office = await registerOffice(page, request, "V2검증대표", "격리V2동의공인중개사");
     await approveRegistration(browser, office.registrationId);
     await context.clearCookies();
