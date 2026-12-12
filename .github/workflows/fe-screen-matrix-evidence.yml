@@ -21,7 +21,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble
     env:
-      CANDIDATE_SHA: efbfa724eda774e326eb2a75a3e9cff109e8058c
+      CANDIDATE_SHA: dd4f3a97c393a34426e51c9e92947dda67466562
       MATRIX_SHA: c0e67a39e52c276a19256da77e840ac38a458792
       NEXT_PUBLIC_API_MOCKING: enabled
       NEXT_PUBLIC_DEMO_MODE: disabled
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: sairo-screen-matrix-efbf-${{ matrix.shard }}
+          name: sairo-screen-matrix-dd4f-${{ matrix.shard }}
           path: |
             candidate/.replay-harness/results/server.log
             candidate/.replay-harness/results/report-${{ matrix.shard }}.json
