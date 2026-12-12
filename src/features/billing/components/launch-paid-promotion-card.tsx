@@ -887,7 +887,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
   if (!data) return null;
-  const { state, contract, schedule } = data;
+  const { contract, schedule } = data;
+  const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
   const badgeLabel = withdrawn

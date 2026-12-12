@@ -110,6 +110,10 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
       return "현재 사무소 이용 인원이 선택한 요금제의 정원을 넘어 처리하지 못했습니다. 인원을 정리하거나 다른 요금제를 골라 주세요.";
     case "PAYMENT_METHOD_REQUIRED":
       return "사용할 수 있는 카드가 확인되지 않았습니다. 결제된 금액은 없습니다. 카드를 등록하거나 교체한 뒤 다시 진행해 주세요.";
+    case "EMAIL_DELIVERY_UNAVAILABLE":
+      return action === "payment"
+        ? "결제 안내 이메일을 보내지 못했습니다. 결제 상태를 먼저 확인해 주세요."
+        : "지금은 안내 이메일을 보낼 수 없습니다. 잠시 뒤 다시 확인해 주세요.";
     case "PAYMENT_FAILED":
       return "카드사에서 결제를 승인하지 않았습니다. 결제된 금액은 없습니다. 카드 한도·유효기간을 확인한 뒤 다시 시도하거나 다른 카드로 교체해 주세요.";
     case "PAYMENT_VERIFYING":

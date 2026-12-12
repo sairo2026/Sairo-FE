@@ -16,6 +16,7 @@ import {
 import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
+import { LaunchPaidPromotionSchema } from "../api/launch-paid-promotion.api";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
@@ -106,6 +107,7 @@ describe("출시 유료 프로모션 카드", () => {
     const endpoint = "/api/subscriptions/launch-paid-promotion";
     const contractPost = vi.fn();
     const consentPost = vi.fn();
+    let missingRefundCheck = true;
     const amount = {
       priceRevision: 1,
       policyRevisionId: 7,
@@ -150,6 +152,14 @@ describe("출시 유료 프로모션 카드", () => {
       reconsentRequired: false,
       firstPaymentRequiresExplicitAction: true,
     };
+    expect(
+      LaunchPaidPromotionSchema.safeParse({
+        ...ready,
+        state: "CARD_REQUIRED",
+        cardReady: false,
+        consent: { ...ready.consent, statement: null, statementHash: null },
+      }).success,
+    ).toBe(true);
     server.use(
       http.get(endpoint, ({ request }) => {
         if (contractPost.mock.calls.length > 0) return HttpResponse.json(ready);
@@ -163,7 +173,9 @@ describe("출시 유료 프로모션 카드", () => {
             ...amount,
             occupiedSeats: 3,
             termsContentHash: "terms-hash",
-            checkItems: checks("서버 신청 조건 확인"),
+            checkItems: missingRefundCheck
+              ? [{ code: "CHECK_FIRST_PAYMENT_V2", text: "서버 신청 조건 확인" }]
+              : checks("서버 신청 조건 확인"),
           },
         });
       }),
@@ -176,6 +188,14 @@ describe("출시 유료 프로모션 카드", () => {
         return errorResponse(409, "CONSENT_TERMS_MISMATCH", "내용 변경");
       }),
     );
+    show();
+    const incomplete = within(await promotionCard());
+    await user.click(incomplete.getByRole("radio", { name: /프로/ }));
+    expect(await incomplete.findByText(/동의 항목을 확인할 수 없습니다/)).not.toBeNull();
+    expect(incomplete.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+    expect(contractPost).not.toHaveBeenCalled();
+    cleanup();
+    missingRefundCheck = false;
     show();
     const card = within(await promotionCard());
     await user.click(card.getByRole("radio", { name: /프로/ }));
