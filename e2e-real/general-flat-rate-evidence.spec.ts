@@ -16,9 +16,10 @@ type Consent = {
 
 async function submitDisplayedChecks(page: Page, path: string, consent: Consent, label: string) {
   expect(consent.checkItems).toHaveLength(2);
-  const [first, second] = consent.checkItems.map(({ text }) =>
-    page.getByRole("checkbox", { name: text, exact: true }),
-  );
+  const [firstItem, secondItem] = consent.checkItems;
+  if (!firstItem || !secondItem) throw new Error("Two server check items required");
+  const first = page.getByRole("checkbox", { name: firstItem.text, exact: true });
+  const second = page.getByRole("checkbox", { name: secondItem.text, exact: true });
   await expect(first).not.toBeChecked();
   await expect(second).not.toBeChecked();
   await first.check();
