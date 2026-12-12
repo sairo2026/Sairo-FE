@@ -181,7 +181,8 @@ test("격리 운영자가 재위탁 동의 기준 문서(처리위탁 안내·�
       });
       evidence(`${document.label} 문서 등록`, created.status());
       expect(created.status()).toBe(201);
-      const id = ((await created.json()) as { id: number }).id;
+      const id = ((await created.json()) as { documentId: number }).documentId;
+      expect(id).toBeGreaterThan(0);
       const reviewed = await operator.context.request.post(
         `/api/ops/policy-documents/${id}/submit-review`,
         { headers: await xsrfHeaders(operator.context), maxRedirects: 0 },
