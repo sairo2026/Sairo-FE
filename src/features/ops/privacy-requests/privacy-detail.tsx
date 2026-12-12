@@ -22,6 +22,7 @@ import {
   DUE_STATE_HELP,
   EVENT_TYPE_LABELS,
   EVIDENCE_MAX_LENGTH,
+  FOLLOWUP_LABELS,
   IDENTITY_STATUS,
   NOTE_MAX_LENGTH,
   NEEDS_EVIDENCE,
@@ -266,6 +267,25 @@ function PrivacyBody({ detail }: { detail: PrivacyDetail }) {
           접근 승인을 요청해 주세요.
         </p>
       </Card>
+      {detail.dueFollowups?.length ? (
+        <Card title="기한이 도래한 후속 업무">
+          <ul className="flex flex-col gap-3">
+            {detail.dueFollowups.map(({ action, dueAt }) => (
+              <li
+                key={`${action}-${dueAt}`}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+              >
+                <span className="font-semibold text-ink">
+                  {FOLLOWUP_LABELS[action] ?? "후속 처리 확인"}
+                </span>
+                <time dateTime={dueAt} className="text-caption text-ink-2">
+                  기한 {formatSeoulDateTime(dueAt)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <Card title="처리 이력">
         {detail.events.length === 0 ? (
           <p className="text-body text-ink-2">처리 이력이 없습니다.</p>
