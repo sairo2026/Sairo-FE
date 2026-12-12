@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ import { GrantsScreen } from "./grants-screen";
 import { PrivacyDetailScreen } from "./privacy-detail";
 import { grantStatus, unavailableReason, validateProcess, validateTransfer } from "./privacy-model";
 import { PrivacyQueueScreen } from "./privacy-queue";
+import { RequesterNotices } from "./requester-notices";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -56,6 +57,75 @@ function actionNames(): string[] {
     .getAllByRole("option")
     .map((option) => option.textContent ?? "");
 }
+
+describe("비회원 권리 요청 후속 안내 기록", () => {
+  const path = "/api/ops/privacy-requests/501/requester-notices";
+  const scheduled = {
+    action: "LATE_REQUESTER",
+    scheduledAt: "2020-01-01T00:00:00Z",
+    channel: null,
+    notifiedAt: null,
+    recordedAt: null,
+  };
+
+  it("이미 완료한 안내의 채널과 한국 시각을 명시한 뒤 서버에 기록한다", async () => {
+    let sent: unknown;
+    const recorded = {
+      ...scheduled,
+      channel: "EMAIL",
+      notifiedAt: "2020-01-01T01:23:45Z",
+      recordedAt: "2020-01-01T01:24:00Z",
+    };
+    server.use(
+      http.get(path, () => HttpResponse.json([sent ? recorded : scheduled])),
+      http.post(`${path}/LATE_REQUESTER`, async ({ request }) => {
+        expect(sent).toBeUndefined();
+        sent = await request.json();
+        return HttpResponse.json(recorded);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
+    await user.click(await screen.findByRole("button", { name: "처리 지연 안내 기록" }));
+    const dialog = within(screen.getByRole("dialog", { name: "처리 지연 안내 기록" }));
+    await user.selectOptions(dialog.getByLabelText("실제 안내 방법"), "EMAIL");
+    fireEvent.change(dialog.getByLabelText("실제 안내 시각 (한국시간)"), {
+      target: { value: "2020-01-01T10:23:45" },
+    });
+    const save = dialog.getByRole("button", { name: "안내 이력 저장" });
+    expect(save).toHaveProperty("disabled", true);
+    expect(sent).toBeUndefined();
+    await user.click(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
+    await user.click(save);
+    expect(await screen.findByText("안내 기록 완료")).toBeTruthy();
+    expect(sent).toEqual({
+      channel: "EMAIL",
+      notifiedAt: "2020-01-01T01:23:45.000Z",
+      verifiedChannel: true,
+    });
+    expect(screen.queryByRole("button", { name: "처리 지연 안내 기록" })).toBeNull();
+  });
+
+  it("권한이 없는 상태에서도 서버가 제공한 이력만 표시하고 저장 버튼을 숨긴다", async () => {
+    server.use(http.get(path, () => HttpResponse.json([scheduled])));
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord={false} />, ["PRIVACY"]);
+    expect(await screen.findByText("안내 기록 대기")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "처리 지연 안내 기록" })).toBeNull();
+  });
+
+  it("구형 서버에 경로가 없으면 기존 권리 요청 화면에 후속 안내 제어를 추가하지 않는다", async () => {
+    const seen = vi.fn();
+    server.use(
+      http.get(path, () => {
+        seen();
+        return HttpResponse.json({}, { status: 404 });
+      }),
+    );
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
+    await waitFor(() => expect(seen).toHaveBeenCalledOnce());
+    expect(screen.queryByText("요청자 후속 안내")).toBeNull();
+  });
+});
 
 describe("개인정보 요청 큐", () => {
   it("서버가 준 후속 업무의 건수와 각 기한을 표시한다", async () => {
