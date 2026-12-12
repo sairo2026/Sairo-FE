@@ -1,14 +1,15 @@
 import { writeFileSync } from "node:fs";
 import { randomInt } from "node:crypto";
-import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { forceCheck, loginViaUi, openPublicPage, pageApi } from "./support/flows";
-import { capturedMessage } from "./support/messages";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { loginViaUi, openPublicPage, pageApi } from "./support/flows";
 import type { JourneyWorld } from "./support/journey-world";
-import { addMember, approveRegistration, registerOffice } from "./support/office-setup";
 import {
-  adminSession,
-  enrollOperator,
-  hasStoredOperator,
+  addMember,
+  approveRegistration,
+  prepareOperator,
+  registerOffice,
+} from "./support/office-setup";
+import {
   operatorStepUp,
   operatorStepUpViaDialog,
   storedOperatorLogin,
@@ -58,35 +59,6 @@ function watchOperatorAction(page: Page, action: string, method: string, endpoin
       `SAIRO-EVIDENCE ${action} ${phase} HTTP ${response.status()} ${Date.now() - started}ms`,
     );
   });
-}
-
-async function prepareOperator(
-  browser: Browser,
-  request: APIRequestContext,
-  name: string,
-  roles: string[],
-) {
-  if (hasStoredOperator(name)) return;
-  const recipient = `launch-${name}@example.com`;
-  const admin = await adminSession(browser);
-  try {
-    await operatorStepUp(admin);
-    await admin.page.goto("/ops/operators/invitations");
-    await admin.page.getByLabel("이름", { exact: true }).fill(`출시 시험 ${roles.join(" ")}`);
-    await admin.page.getByLabel("이메일", { exact: true }).fill(recipient);
-    for (const role of roles) await forceCheck(admin.page.getByLabel(role, { exact: true }));
-    await admin.page.getByRole("button", { name: "초대 보내기" }).click();
-    const mail = await capturedMessage(request, "mail", recipient, {
-      match: /ops\/invitations\/accept\?token=/,
-    });
-    const link = mail.body.match(/https?:\/\/\S+\/ops\/invitations\/accept\?token=\S+/)?.[0];
-    if (!link) throw new Error("Operator invitation is missing from the local mail capture");
-    const invitation = new URL(link);
-    const operator = await enrollOperator(browser, name, invitation.pathname + invitation.search);
-    await operator.context.close();
-  } finally {
-    await admin.context.close();
-  }
 }
 
 const issuancePath = "/api/ops/special-promotion-issuance";

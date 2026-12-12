@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { loginViaUi, openPublicPage, pageApi, PASSWORD } from "./support/flows";
-import { approveRegistration, registerOffice } from "./support/office-setup";
+import { approveRegistration, prepareOperator, registerOffice } from "./support/office-setup";
 
 const promotion = "/api/subscriptions/launch-paid-promotion";
 type Statement = {
@@ -53,6 +53,7 @@ test("V2 서버가 준 두 항목을 각각 확인해 청구 없이 신청과 �
   test.setTimeout(240_000);
   const { context, page } = await openPublicPage(browser);
   try {
+    await prepareOperator(browser, request, "reviewer", ["????", "????"]);
     const office = await registerOffice(page, request, "V2검증대표", "격리V2동의공인중개사");
     await approveRegistration(browser, office.registrationId);
     await context.clearCookies();
