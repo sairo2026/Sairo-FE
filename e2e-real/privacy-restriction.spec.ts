@@ -1,7 +1,7 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, phoneOf } from "./support/followup";
-import { forceCheck, pageApi } from "./support/flows";
+import { forceCheck, openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { sqlExec } from "./support/tenancy-db";
@@ -29,10 +29,12 @@ const OWNER_ONLY = "대표가 동의해야 합니다";
 const DEFAULT_ALLOWED = [
   "조회",
   "자료 내보내기",
+  "자료 반환",
   "권리 요청·정정·삭제",
   "링크 폐기·재발급",
   "방문 취소",
   "동의 철회",
+  "재위탁 동의 화면",
   "구독·결제·해지",
   "지원 문의",
   "기존 링크로 받은 고객·승인자 응답",
@@ -98,17 +100,21 @@ async function readStatus(page: Page, step: string) {
   return status.body;
 }
 
-async function recordRequired(page: Page, step: string) {
-  const status = await readStatus(page, "재위탁 상태 조회(동의 기록 준비)");
+function requiredConsentBody(status: OfficeConsent) {
   if (!status.current) throw new Error("재위탁 동의 기준 문서가 게시되지 않았습니다");
-  const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
+  return {
     noticeVersion: status.current.noticeVersion,
     providerListVersion: status.current.providerListVersion,
     copyVersion: status.copy.version,
     purposeCodes: status.purposes
       .filter((p) => p.requirement === "REQUIRED")
       .map((p) => p.purposeCode),
-  });
+  };
+}
+
+async function recordRequired(page: Page, step: string) {
+  const status = await readStatus(page, "재위탁 상태 조회(동의 기록 준비)");
+  const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, requiredConsentBody(status));
   evidence(step, recorded.status);
   expect(recorded.status).toBe(200);
 }
@@ -283,6 +289,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
 
     // 동의 화면: 같은 안내와 이행 기간 종료일, 동의 버튼.
     await page.goto("/privacy/subprocessing");
+    await readStatus(page, "재위탁 동의 화면 조회(제한 중 허용)");
     await expect(page.getByText(HEADLINE)).toBeVisible();
     await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
     await expect(page.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`)).toBeVisible();
@@ -318,7 +325,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     expect(customerBody.restrictedKind).toBe("CUSTOMER_DATA_SAVE");
     expect(customerBody.consentPath).toBeTruthy();
     expect(customerBody.allowedTasks).toEqual(
-      expect.arrayContaining(["VIEW", "EXPORT", "CONSENT_WITHDRAWAL"]),
+      expect.arrayContaining(["VIEW", "EXPORT", "RETURN", "CONSENT_WITHDRAWAL", "CONSENT_SCREEN"]),
     );
     const customerDialog = await expectConsentRequiredDialog(page);
     // 서버가 허용 업무 코드를 주므로 안내 창은 그 코드의 한국어 표시를 쓴다.
@@ -369,6 +376,18 @@ test("제한 중: 대표가 아닌 직원은 '대표가 동의해야 합니다'�
     await expectOnlyOwnerOnly(page);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toHaveCount(0);
+
+    const record = await pageApi<ConsentRequiredBody>(
+      page,
+      "POST",
+      OFFICE_CONSENT_PATH,
+      requiredConsentBody(status),
+    );
+    evidence("재위탁 동의 기록(제한 중 직원 거절)", record.status);
+    expect(record).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+    const events = await pageApi<ConsentRequiredBody>(page, "GET", `${OFFICE_CONSENT_PATH}/events`);
+    evidence("재위탁 동의 이력(제한 중 직원 거절)", events.status);
+    expect(events).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
 
     // 직원은 고객 등록 화면에 들어갈 수 없어 화면 대신 요청으로 확인한다. 새 방문 조율은 직원도 거절된다.
     const blocked = await pageApi<ConsentRequiredBody>(
@@ -472,5 +491,61 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
     expect((await readStatus(page, "재위탁 상태 조회(재동의 뒤)")).restricted).toBe(false);
   } finally {
     await owner.context.close();
+  }
+});
+
+test("제한 중 종료된 격리 사무소는 반환 권한 재인증 뒤 자료 내보내기를 요청할 수 있다", async ({
+  browser,
+}) => {
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    const withdrawn = await pageApi(owner.page, "POST", `${OFFICE_CONSENT_PATH}/withdrawals`, {
+      purposeCodes: ["SERVICE_INFRA"],
+    });
+    expect(withdrawn.status).toBe(200);
+    expect((await readStatus(owner.page, "반환 사무소 재위탁 제한 상태")).restricted).toBe(true);
+  } finally {
+    await owner.context.close();
+  }
+
+  // 다른 시험이 끝난 뒤 이 격리 사무소에만 정상 종료와 반환 권한을 준비한다.
+  const grantId = Number(
+    sqlExec(
+      `WITH ended AS (
+        UPDATE subscription SET status = 'ENDED', ended_at = now()
+        WHERE office_id = ${world.a.officeId}
+        RETURNING office_id, ended_at
+      ), granted AS (
+        INSERT INTO return_grant (office_id, granted_to_user_id, granted_at, expires_at)
+        SELECT e.office_id, m.user_id, e.ended_at, e.ended_at + interval '30 days'
+        FROM ended e JOIN office_membership m ON m.office_id = e.office_id
+        WHERE m.role = 'OWNER' AND m.status = 'APPROVED'
+        RETURNING id
+      ) SELECT id FROM granted`,
+    ),
+  );
+  expect(Number.isSafeInteger(grantId) && grantId > 0).toBe(true);
+
+  const guest = await openPublicPage(browser);
+  try {
+    const page = guest.page;
+    await page.goto(`/grant?type=return&grantId=${grantId}`);
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    const auth = waitForPost(page, /^\/api\/grant-auth\/return$/);
+    await page.getByRole("button", { name: "이메일 비밀번호로 확인" }).click();
+    const authStatus = (await auth).status();
+    evidence("자료 반환 재인증", authStatus);
+    expect(authStatus).toBe(200);
+    await expect(page).toHaveURL(/\/return$/);
+    const status = await pageApi(page, "GET", "/api/return-grants/current");
+    evidence("반환 권한 조회(제한 사무소)", status.status);
+    expect(status.status).toBe(200);
+    const exportRequest = waitForPost(page, /^\/api\/return-grants\/\d+\/export$/);
+    await page.getByRole("button", { name: "자료 내보내기" }).click();
+    const exportStatus = (await exportRequest).status();
+    evidence("자료 반환 내보내기 접수(제한 사무소)", exportStatus);
+    expect(exportStatus).toBe(200);
+  } finally {
+    await guest.context.close();
   }
 });

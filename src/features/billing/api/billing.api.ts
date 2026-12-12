@@ -265,9 +265,11 @@ export function createReturnExport(grantId: number) {
   });
 }
 
-export function fetchReturnExport(grantId: number, exportId: number) {
+export function fetchReturnExport(grantId: number, exportId: number, signal?: AbortSignal) {
   return apiFetch(`/api/return-grants/${grantId}/exports/${exportId}`, {
     schema: ExportWireSchema,
+    cache: "no-store",
+    signal,
     ...GRANT_REQUEST,
   });
 }
@@ -280,9 +282,11 @@ export function createArchiveExport(grantId: number) {
   });
 }
 
-export function fetchArchiveExport(grantId: number, exportId: number) {
+export function fetchArchiveExport(grantId: number, exportId: number, signal?: AbortSignal) {
   return apiFetch(`/api/archive-grants/${grantId}/documents/exports/${exportId}`, {
     schema: ExportWireSchema,
+    cache: "no-store",
+    signal,
     ...GRANT_REQUEST,
   });
 }
