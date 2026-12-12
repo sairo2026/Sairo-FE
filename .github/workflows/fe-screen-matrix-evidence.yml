@@ -1,0 +1,80 @@
+name: 출시 후보 화면 상태 재실행
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/fe-screen-matrix-evidence.yml
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    if: github.event.pull_request.head.ref == 'test/fe-screen-matrix-evidence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+    env:
+      CANDIDATE_SHA: dd4f3a97c393a34426e51c9e92947dda67466562
+      MATRIX_SHA: c0e67a39e52c276a19256da77e840ac38a458792
+      NEXT_PUBLIC_API_MOCKING: enabled
+      NEXT_PUBLIC_DEMO_MODE: disabled
+      API_PROXY_TARGET: http://127.0.0.1:9
+      NEXT_TELEMETRY_DISABLED: 1
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.MATRIX_SHA }}
+          path: historical-matrix
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: replay-tools
+          sparse-checkout: .github/evidence
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: 기존 화면 목록을 동결된 후보에서 재실행
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/candidate"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE/historical-matrix"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git -C ../historical-matrix rev-parse HEAD)" = "$MATRIX_SHA"
+          npm ci
+          npm run build
+          mkdir -p .replay-harness/results
+          cp ../historical-matrix/e2e/visual/parity/run.mjs ../historical-matrix/e2e/visual/parity/screens.json .replay-harness/
+          node ../replay-tools/.github/evidence/replay-current-states.mjs
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3100 > .replay-harness/results/server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 8 --retry-connrefused http://127.0.0.1:3100/coming-soon > /dev/null
+          node .replay-harness/run.mjs --shard "$SHARD" --of 8 --out .replay-harness/results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sairo-screen-matrix-dd4f-${{ matrix.shard }}
+          path: |
+            candidate/.replay-harness/results/server.log
+            candidate/.replay-harness/results/report-${{ matrix.shard }}.json
+            candidate/.replay-harness/results/state-changes.json
+            candidate/.replay-harness/results/error-*.png
+          include-hidden-files: true
+          retention-days: 7
