@@ -526,11 +526,14 @@ describe("출시 유료 프로모션 시연", () => {
       );
     const eligible = LaunchPaidPromotionSchema.parse(await get(`${path}?planCode=BUSINESS`));
     expect(eligible.state).toBe("ELIGIBLE");
-    const contracted = await post(`${path}/contract`, contractBody(must(eligible.offer)));
+    const contracted = await post(
+      `${path}/contract`,
+      contractBody(must(eligible.offer), { confirmed: true }),
+    );
     expect(contracted.state).toBe("READY_FOR_CONSENT");
     const consented = await post(
       `${path}/consent`,
-      consentBody(must(contracted.contract), must(contracted.consent)),
+      consentBody(must(contracted.contract), must(contracted.consent), { confirmed: true }),
     );
     expect(consented.state).toBe("READY_FOR_FIRST_PAYMENT");
     const paid = await fetch("/api/subscriptions/first-payment", { method: "POST" });

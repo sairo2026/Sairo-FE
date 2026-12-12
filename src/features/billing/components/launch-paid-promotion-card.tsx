@@ -29,6 +29,8 @@ import {
 } from "../api/launch-paid-promotion.api";
 import type {
   LaunchPaidPromotion,
+  PromotionAcknowledgements,
+  PromotionCheckItem,
   PromotionContract,
   PromotionOffer,
   PromotionPlanCode,
@@ -244,6 +246,75 @@ function useRefreshPromotion() {
 }
 
 /** 요금제를 고르고 서버가 정한 계약 문구를 확인한 뒤 신청을 확정한다. 확정은 결제가 아니다. */
+const REFUND_CHECK = "CHECK_REFUND_TERMS_V2";
+const FIRST_PAYMENT_CHECK = "CHECK_FIRST_PAYMENT_V2";
+const CONVERSION_CHECK = "CHECK_CONVERSION_V2";
+
+function PromotionChecks({
+  checkItems,
+  statementVersion,
+  primaryCode,
+  legacyLabel,
+  submitLabel,
+  pending,
+  onSubmit,
+}: {
+  checkItems?: PromotionCheckItem[];
+  statementVersion: string;
+  primaryCode: string;
+  legacyLabel: string;
+  submitLabel: string;
+  pending: boolean;
+  onSubmit: (acknowledgements: PromotionAcknowledgements) => void;
+}) {
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  if (
+    (checkItems || statementVersion.endsWith("_V2")) &&
+    (checkItems?.length !== 2 ||
+      !checkItems.some((item) => item.code === primaryCode) ||
+      !checkItems.some((item) => item.code === REFUND_CHECK))
+  ) {
+    return (
+      <FormAlert variant="notice">
+        동의 항목을 확인할 수 없습니다. 화면을 새로 고쳐 주세요.
+      </FormAlert>
+    );
+  }
+  const items = checkItems ?? [{ code: primaryCode, text: legacyLabel }];
+  const confirmed = checked[primaryCode] === true;
+  const refundTermsAcknowledged = checkItems ? checked[REFUND_CHECK] === true : undefined;
+  const ready = confirmed && refundTermsAcknowledged !== false;
+  return (
+    <>
+      {items.map((item) => (
+        <Checkbox
+          key={item.code}
+          label={item.text}
+          markerSize="small"
+          checked={checked[item.code] === true}
+          disabled={pending}
+          onCheckedChange={(value) =>
+            setChecked((previous) => ({ ...previous, [item.code]: value }))
+          }
+        />
+      ))}
+      <Button
+        size="form"
+        className="self-start"
+        guardDoubleClick
+        disabled={!ready || pending}
+        isLoading={pending}
+        onClick={() => {
+          if (ready && !pending) onSubmit({ confirmed, refundTermsAcknowledged });
+        }}
+      >
+        {submitLabel}
+      </Button>
+      {!ready ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
+    </>
+  );
+}
+
 function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
@@ -251,16 +322,14 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
   const publicOffer = usePublicLaunchOffer();
   const publicPlans = publicOffer.data?.launchPaidPromotion?.plans ?? [];
   const [plan, setPlan] = useState<PromotionPlanCode | null>(null);
-  const [agreed, setAgreed] = useState(false);
+  const [checkRevision, setCheckRevision] = useState(0);
   const selected = useLaunchPaidPromotion(plan, plan !== null);
   const eligible = (data.policy?.eligiblePlanCodes ?? []).filter(
     (code): code is PromotionPlanCode => (PROMOTION_PLAN_CODES as readonly string[]).includes(code),
   );
   const confirm = useMutation({
-    mutationFn: (offer: PromotionOffer) => {
-      const body = contractBody(offer);
-      return confirmLaunchPaidPromotionContract(body, keys.keyFor(body));
-    },
+    mutationFn: (body: ReturnType<typeof contractBody>) =>
+      confirmLaunchPaidPromotionContract(body, keys.keyFor(body)),
     onSuccess: async (next) => {
       keys.discard();
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
@@ -268,7 +337,7 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
     },
     onError: async (error) => {
       if (isStalePromotionError(error)) {
-        setAgreed(false);
+        setCheckRevision((value) => value + 1);
         await refresh();
       }
     },
@@ -318,7 +387,7 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
               isSelected={plan === code}
               onClick={() => {
                 setPlan(code);
-                setAgreed(false);
+                setCheckRevision((value) => value + 1);
                 confirm.reset();
               }}
               className="flex min-h-20 flex-col items-start gap-1 rounded-control border px-4 py-3 text-left"
@@ -378,26 +447,19 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
           {confirm.error ? (
             <FormAlert variant="notice">{promotionErrorCopy(confirm.error, "contract")}</FormAlert>
           ) : null}
-          <Checkbox
-            label="위 요금제, 첫 결제 금액, 무료 기간과 이후 정상 요금, 신청 확정 문구를 확인했습니다."
-            markerSize="small"
-            checked={agreed}
-            onCheckedChange={setAgreed}
+          <PromotionChecks
+            key={JSON.stringify([offer, preview, checkRevision])}
+            checkItems={offer.checkItems}
+            statementVersion={offer.statementVersion}
+            primaryCode={FIRST_PAYMENT_CHECK}
+            legacyLabel="위 요금제, 첫 결제 금액, 무료 기간과 이후 정상 요금, 신청 확정 문구를 확인했습니다."
+            submitLabel="이 요금제로 신청 확정"
+            pending={confirm.isPending}
+            onSubmit={(acknowledgements) => confirm.mutate(contractBody(offer, acknowledgements))}
           />
-          <div className="flex flex-col items-start gap-2">
-            <Button
-              size="form"
-              guardDoubleClick
-              disabled={!agreed || confirm.isPending}
-              isLoading={confirm.isPending}
-              onClick={() => confirm.mutate(offer)}
-            >
-              이 요금제로 신청 확정
-            </Button>
-            <MutedNote>
-              신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
-            </MutedNote>
-          </div>
+          <MutedNote>
+            신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
+          </MutedNote>
         </div>
       ) : null}
     </div>
@@ -415,27 +477,27 @@ function ConsentStep({
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
-  const [agreed, setAgreed] = useState(false);
+  const [checkRevision, setCheckRevision] = useState(0);
   const consent = useMutation({
     mutationFn: (body: ReturnType<typeof consentBody>) =>
       consentLaunchPaidPromotion(body, keys.keyFor(body)),
     onSuccess: async (next) => {
       keys.discard();
-      setAgreed(false);
+      setCheckRevision((value) => value + 1);
       client.setQueryData(launchPaidPromotionKeys.status(null), next);
       await refresh();
     },
     onError: async (error) => {
       // 조건이 바뀌었으면(CONSENT_TERMS_MISMATCH 등) 최신 동의 문구를 다시 읽어 처음부터 확인하게 한다.
       if (isStalePromotionError(error)) {
-        setAgreed(false);
+        setCheckRevision((value) => value + 1);
         await refresh();
       }
     },
   });
   const contract = data.contract;
   const terms = data.consent;
-  if (!contract || !terms) {
+  if (!contract || !terms?.statement || !terms.statementHash) {
     return (
       <p role="status" className="text-caption text-ink-2">
         동의 문구를 불러오지 못했습니다. 잠시 뒤 다시 확인해 주세요.
@@ -456,28 +518,22 @@ function ConsentStep({
       {consent.error ? (
         <FormAlert variant="notice">{promotionErrorCopy(consent.error, "consent")}</FormAlert>
       ) : null}
-      <Checkbox
-        label={
+      <PromotionChecks
+        key={JSON.stringify([contract, terms, data.schedule, kind, checkRevision])}
+        checkItems={terms.checkItems}
+        statementVersion={terms.statementVersion}
+        primaryCode={kind === "renewal" ? CONVERSION_CHECK : FIRST_PAYMENT_CHECK}
+        legacyLabel={
           kind === "renewal"
             ? "위 정상 요금 전환일, 전환 전후 금액, 결제수단과 해지·환불 기준을 확인했고 동의합니다."
             : "위 결제 금액, 무료 기간과 이후 정상 요금, 해지·환불 기준과 동의 문구를 확인했고 동의합니다."
         }
-        markerSize="small"
-        checked={agreed}
-        onCheckedChange={setAgreed}
+        submitLabel={kind === "renewal" ? "정상 요금 전환 동의 기록" : "결제 조건 동의 기록"}
+        pending={consent.isPending}
+        onSubmit={(acknowledgements) =>
+          consent.mutate(consentBody(contract, terms, acknowledgements))
+        }
       />
-      <div className="flex flex-col items-start gap-2">
-        <Button
-          size="form"
-          guardDoubleClick
-          disabled={!agreed || consent.isPending}
-          isLoading={consent.isPending}
-          onClick={() => consent.mutate(consentBody(contract, terms))}
-        >
-          {kind === "renewal" ? "정상 요금 전환 동의 기록" : "결제 조건 동의 기록"}
-        </Button>
-        {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
-      </div>
     </div>
   );
 }
@@ -831,7 +887,8 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
   const refresh = useRefreshPromotion();
   const data = visibleLaunchPaidPromotion(query.data);
   if (!data) return null;
-  const { state, contract, schedule } = data;
+  const { contract, schedule } = data;
+  const state = data.unavailableReason === "CLOSED_BY_REFUND" ? "NOT_AVAILABLE" : data.state;
   const withdrawn = Boolean(contract?.withdrawnAt);
   const renewalPending = Boolean(schedule?.confirmed && schedule.renewalConsentRecorded === false);
   const badgeLabel = withdrawn
