@@ -109,6 +109,44 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     }>(page, "GET", `/api/contracts/${ids.contract}`);
     expect(asSigned.body).toMatchObject({ contractStatus: "SIGNED", signedDate: yesterday });
 
+    await page.goto(`/contracts/${ids.contract}/fees`);
+    await page.getByRole("button", { name: "법정 상한 확인", exact: true }).click();
+    const cap = page.getByRole("dialog", { name: "중개보수 법정 상한" });
+    const preview = responseFor(page, "GET", `/api/contracts/${ids.contract}/fees/preview`);
+    await cap.getByLabel("중개대상물 유형").selectOption("HOUSING");
+    const fee = await preview;
+    expect(fee.status()).toBe(200);
+    expect(await fee.json()).toMatchObject({
+      assetKind: "HOUSING",
+      dealType: "SALE",
+      jurisdiction: "SEOUL",
+      calculationDate: yesterday,
+      transactionValueWon: 450_000_000,
+      maximumRatePermille: 4,
+      fixedCapWon: null,
+      statutoryCapExcludingVatWon: 1_800_000,
+    });
+    await expect(cap.getByText("1,800,000원", { exact: true })).toBeVisible();
+    await expect(cap.getByText("한쪽의 법정 상한(부가세 제외)")).toBeVisible();
+    await expect(cap.getByRole("link", { name: "적용 근거 보기" })).toHaveAttribute(
+      "href",
+      "https://land.seoul.go.kr/land/broker/brokerageCommission.do",
+    );
+    console.log("SAIRO-EVIDENCE brokerage fee applies the isolated BE contract amount");
+
+    const secondOffice = await loginAs(browser, world.b.owner.email);
+    try {
+      const rejected = await pageApi(
+        secondOffice.page,
+        "GET",
+        `/api/contracts/${ids.contract}/fees/preview?assetKind=HOUSING`,
+      );
+      expect(rejected.status).toBe(404);
+      console.log("SAIRO-EVIDENCE brokerage fee other office HTTP 404");
+    } finally {
+      await secondOffice.context.close();
+    }
+
     await page.goto("/contracts");
     const row = page
       .getByRole("table", { name: "계약 목록" })
