@@ -1,0 +1,803 @@
+import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { clockOffsetMs } from "./support/env";
+import { createCustomer, createProperty, phoneOf } from "./support/followup";
+import { forceCheck, openPublicPage, pageApi } from "./support/flows";
+import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+import { capturedMessage } from "./support/messages";
+import {
+  adminSession,
+  enrollOperator,
+  hasStoredOperator,
+  operatorStepUp,
+  storedOperatorLogin,
+  xsrfHeaders,
+} from "./support/ops";
+import { sqlExec } from "./support/tenancy-db";
+
+// 개인정보 동의 플래그를 켠 격리 BE(E2E_PRIVACY_CONSENT=1)에서만 도는 시험이다.
+// 사무소 재위탁 동의(/privacy/subprocessing)와 비회원 고객 선택 동의·내 정보 요청하기를 실제 브라우저로 확인한다.
+// 확인 코드·인증번호·링크 토큰은 어디에도 출력하지 않는다. 증거 줄에는 단계 이름과 HTTP 상태만 남긴다.
+test.skip(
+  process.env.E2E_PRIVACY_CONSENT !== "1",
+  "E2E_PRIVACY_CONSENT=1 인 격리 BE에서만 실행한다",
+);
+test.describe.configure({ mode: "serial", timeout: 300_000 });
+test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
+
+const RUN = Date.now().toString(36).slice(-5);
+const DOC_VERSION = `E${RUN}`;
+const NOTICE_FIRST_LINE = `재위탁 시험용 처리위탁 안내 ${RUN}`;
+const PROVIDER_FIRST_LINE = `재위탁 시험용 수탁사 목록 ${RUN}`;
+const OFFICE_CONSENT_PATH = "/api/offices/current/subprocessing-consent";
+
+// 서버가 정한 고정 안내. 화면이 바꾸지 않고 그대로 보여 주는지 확인한다.
+const REQUIRED_WITHDRAWAL_NOTICE =
+  "필수 재위탁은 서비스 제공에 필요하므로 철회하면 새 고객 정보를 처리할 수 없습니다. 자료 내보내기와 해지를 진행할 수 있습니다.";
+
+type OfficePurpose = {
+  purposeCode: string;
+  requirement: string;
+  label: string;
+  state: string;
+  effective: boolean;
+};
+type OfficeConsent = {
+  enabled: boolean;
+  open: boolean;
+  customerEmailGateEnforced: boolean;
+  graceEndsOn: string | null;
+  graceActive: boolean;
+  postGracePolicy: string | null;
+  canManage: boolean;
+  current: {
+    noticeVersion: string;
+    noticeBody: string;
+    providerListVersion: string;
+    providerListBody: string;
+  } | null;
+  copy: { version: string; status: string };
+  purposes: OfficePurpose[];
+};
+type GuestStatus = {
+  enabled: boolean;
+  customerEmailGateEnforced: boolean;
+  noticeVersion: string;
+  purposes: {
+    purposeCode: string;
+    state: string;
+    effective: boolean;
+    copy: { version: string; status: string; text: string };
+  }[];
+};
+
+let world: JourneyWorld;
+
+function evidence(step: string, status: number | string) {
+  console.log(`SAIRO-EVIDENCE 동의 ${step} HTTP ${status}`);
+}
+
+function responseFor(page: Page, method: string, path: string | RegExp) {
+  return page.waitForResponse((r: Response) => {
+    const pathname = new URL(r.url()).pathname;
+    return (
+      r.request().method() === method &&
+      (typeof path === "string" ? pathname === path : path.test(pathname))
+    );
+  });
+}
+
+/** 클릭과 그 요청의 응답을 함께 기다리고, 상태를 증거 줄로 남긴다. */
+async function clickAndExpect(
+  page: Page,
+  click: () => Promise<unknown>,
+  method: string,
+  path: string | RegExp,
+  step: string,
+  expectedStatus: number,
+) {
+  const pending = responseFor(page, method, path);
+  pending.catch(() => undefined);
+  // 클릭 자체가 실패하면 그 오류(대상 요소와 대기 사유)가 그대로 드러나게 먼저 기다린다.
+  await click();
+  let response: Response;
+  try {
+    response = await pending;
+  } catch (error) {
+    const brief = (text: string) => text.replace(/\s+/g, " ").slice(0, 80);
+    const alert = await page
+      .getByRole("alert")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "없음");
+    const dialog = await page
+      .getByRole("dialog")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "없음");
+    console.log(
+      `SAIRO-EVIDENCE 동의 ${step} 응답 없음 알림=${brief(alert)} 대화상자=${brief(dialog)}`,
+    );
+    throw error;
+  }
+  evidence(step, response.status());
+  expect(response.status(), step).toBe(expectedStatus);
+  return response;
+}
+
+async function prepareOperator(
+  browser: Browser,
+  request: APIRequestContext,
+  name: string,
+  roles: string[],
+) {
+  if (hasStoredOperator(name)) return;
+  const recipient = `privacy-${name}@example.com`;
+  const admin = await adminSession(browser);
+  try {
+    await operatorStepUp(admin);
+    await admin.page.goto("/ops/operators/invitations");
+    await admin.page.getByLabel("이름", { exact: true }).fill(`동의 시험 ${roles.join(" ")}`);
+    await admin.page.getByLabel("이메일", { exact: true }).fill(recipient);
+    for (const role of roles) await forceCheck(admin.page.getByLabel(role, { exact: true }));
+    await admin.page.getByRole("button", { name: "초대 보내기" }).click();
+    const mail = await capturedMessage(request, "mail", recipient, {
+      match: /ops\/invitations\/accept\?token=/,
+    });
+    const link = mail.body.match(/https?:\/\/\S+\/ops\/invitations\/accept\?token=\S+/)?.[0];
+    if (!link) throw new Error("Operator invitation is missing from the local mail capture");
+    const invitation = new URL(link);
+    const operator = await enrollOperator(browser, name, invitation.pathname + invitation.search);
+    await operator.context.close();
+  } finally {
+    await admin.context.close();
+  }
+}
+
+async function recordOfficeConsent(page: Page, step: string, purposeCodes: string[]) {
+  const status = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+  expect(status.status).toBe(200);
+  const current = status.body.current;
+  if (!current) throw new Error("재위탁 동의 기준 문서가 게시되지 않았습니다");
+  const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
+    noticeVersion: current.noticeVersion,
+    providerListVersion: current.providerListVersion,
+    copyVersion: status.body.copy.version,
+    purposeCodes,
+  });
+  evidence(step, recorded.status);
+  expect(recorded.status).toBe(200);
+}
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  world = await ensureWorld(browser, request);
+});
+
+test("격리 운영자가 재위탁 동의 기준 문서(처리위탁 안내·수탁사 목록)를 게시한다", async ({
+  browser,
+  request,
+}) => {
+  await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
+  const operator = await storedOperatorLogin(browser, "reviewer");
+  try {
+    await operatorStepUp(operator);
+    // BE 사업 시각은 고정 시계라 실제 시각이 아니라 BE 기준으로 이미 시행된 문서여야 동의를 받을 수 있다.
+    const effectiveAt = new Date(Date.now() + clockOffsetMs() - 120_000).toISOString();
+    const documents = [
+      { docType: "PROCESSING_OUTSOURCING", firstLine: NOTICE_FIRST_LINE, label: "처리위탁 안내" },
+      { docType: "SUBPROCESSORS", firstLine: PROVIDER_FIRST_LINE, label: "수탁사 목록" },
+    ];
+    for (const document of documents) {
+      const created = await operator.context.request.post("/api/ops/policy-documents", {
+        data: {
+          docType: document.docType,
+          version: DOC_VERSION,
+          body: `${document.firstLine}\n합성 시험 본문입니다. 실제 계약 내용이 아닙니다.`,
+          changeSummary: "격리 시험용 동의 기준 문서",
+          noticeAt: effectiveAt,
+          requiresConsent: true,
+          effectiveAt,
+        },
+        headers: await xsrfHeaders(operator.context),
+        maxRedirects: 0,
+      });
+      evidence(`${document.label} 문서 등록`, created.status());
+      expect(created.status()).toBe(201);
+      const id = ((await created.json()) as { documentId: number }).documentId;
+      expect(id).toBeGreaterThan(0);
+      const reviewed = await operator.context.request.post(
+        `/api/ops/policy-documents/${id}/submit-review`,
+        { headers: await xsrfHeaders(operator.context), maxRedirects: 0 },
+      );
+      evidence(`${document.label} 검토 단계 전환`, reviewed.status());
+      expect(reviewed.status()).toBeLessThan(300);
+      const published = await operator.context.request.post(
+        `/api/ops/policy-documents/${id}/publish`,
+        { headers: await xsrfHeaders(operator.context), maxRedirects: 0 },
+      );
+      evidence(`${document.label} 문서 게시`, published.status());
+      expect(published.status()).toBeLessThan(300);
+    }
+  } finally {
+    await operator.context.close();
+  }
+});
+
+test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이력 확인, 선택 철회, 필수 철회까지 한다", async ({
+  browser,
+}) => {
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    const page = owner.page;
+
+    const before = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+    evidence("재위탁 상태 조회(동의 전)", before.status);
+    expect(before.status).toBe(200);
+    expect(before.body).toMatchObject({
+      enabled: true,
+      open: true,
+      customerEmailGateEnforced: true,
+      graceEndsOn: "2099-12-31",
+      graceActive: true,
+      postGracePolicy: "UNDECIDED",
+      canManage: true,
+    });
+    expect(before.body.current?.noticeVersion).toBe(DOC_VERSION);
+    expect(before.body.current?.providerListVersion).toBe(DOC_VERSION);
+    expect(before.body.copy.status).toBe("INTERNAL_CONFIRMED");
+    const required = before.body.purposes.find((p) => p.requirement === "REQUIRED");
+    const optional = before.body.purposes.find((p) => p.requirement === "OPTIONAL");
+    if (!required || !optional) throw new Error("필수·선택 동의 항목이 내려오지 않았습니다");
+    expect(required.state).toBe("NOT_CONSENTED");
+    expect(optional.state).toBe("NOT_CONSENTED");
+
+    // 홈 배너에서 동의 화면으로 들어간다.
+    await page.goto("/home");
+    await expect(page.getByRole("heading", { name: "재위탁 동의가 필요합니다" })).toBeVisible();
+    await page.getByRole("link", { name: "동의 화면으로" }).click();
+    await expect(page).toHaveURL(/\/privacy\/subprocessing$/);
+
+    await expect(page.getByRole("heading", { name: "재위탁 동의", exact: true })).toBeVisible();
+    // 서버가 준 문서 본문과 체크 문구를 그대로 보여 준다.
+    await expect(page.getByRole("region", { name: "처리위탁 안내 본문" })).toContainText(
+      NOTICE_FIRST_LINE,
+    );
+    await expect(page.getByRole("region", { name: "수탁사 목록 본문" })).toContainText(
+      PROVIDER_FIRST_LINE,
+    );
+    await expect(page.getByText("내부 확정", { exact: true })).toBeVisible();
+    await expect(page.getByText(`문구 버전 ${before.body.copy.version}`)).toBeVisible();
+    await expect(page.getByText("이행 기간은 2099-12-31까지입니다.")).toBeVisible();
+    await expect(
+      page.getByText("이행 기간이 끝난 뒤의 방침은 아직 정해지지 않았습니다."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "고객 이메일 인증번호 발송은 필수·선택 동의가 모두 효력이 있어야 사용할 수 있습니다.",
+      ),
+    ).toBeVisible();
+
+    const requiredBox = page.getByRole("checkbox", { name: required.label });
+    const optionalBox = page.getByRole("checkbox", { name: optional.label });
+    await expect(requiredBox).not.toBeChecked();
+    await expect(optionalBox).not.toBeChecked();
+    // 선택 항목은 필수 항목을 고르기 전에는 고를 수 없다.
+    await expect(optionalBox).toBeDisabled();
+    await expect(
+      page.getByText("선택 항목은 필수 항목에 동의한 뒤에 선택할 수 있습니다."),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "선택한 항목에 동의" }).click();
+    await expect(page.getByText("동의할 항목을 선택해 주세요.")).toBeVisible();
+    // 같은 버튼의 연속 클릭은 300ms 동안 무시된다(이중 전송 방지). 다음 클릭은 그 뒤에 한다.
+    await page.waitForTimeout(500);
+
+    // 필수 동의.
+    await forceCheck(requiredBox);
+    await clickAndExpect(
+      page,
+      () => page.getByRole("button", { name: "선택한 항목에 동의" }).click(),
+      "POST",
+      OFFICE_CONSENT_PATH,
+      "재위탁 필수 동의 기록",
+      200,
+    );
+    await expect(page.getByText("동의를 기록했습니다.")).toBeVisible();
+    await expect(page.getByText("동의함", { exact: true })).toHaveCount(1);
+    const afterRequired = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+    expect(afterRequired.body.purposes.find((p) => p.requirement === "REQUIRED")).toMatchObject({
+      state: "CONSENTED",
+      effective: true,
+    });
+    expect(afterRequired.body.purposes.find((p) => p.requirement === "OPTIONAL")).toMatchObject({
+      state: "NOT_CONSENTED",
+      effective: false,
+    });
+
+    // 선택 동의.
+    await page.waitForTimeout(500);
+    await forceCheck(optionalBox);
+    await clickAndExpect(
+      page,
+      () => page.getByRole("button", { name: "선택한 항목에 동의" }).click(),
+      "POST",
+      OFFICE_CONSENT_PATH,
+      "재위탁 선택 동의 기록",
+      200,
+    );
+    await expect(page.getByText("동의함", { exact: true })).toHaveCount(2);
+
+    // 새로 고쳐도 서버 상태가 이어지고 이력에 동의 두 건이 있다.
+    await page.reload();
+    await expect(page.getByText("동의함", { exact: true })).toHaveCount(2);
+    const history = page.getByRole("table", { name: "동의·철회 이력" });
+    await expect(history.getByRole("row")).toHaveCount(3);
+    await expect(history.getByRole("cell", { name: "동의", exact: true })).toHaveCount(2);
+    await expect(history.getByRole("cell", { name: "필수", exact: true })).toHaveCount(1);
+    await expect(history.getByRole("cell", { name: "선택", exact: true })).toHaveCount(1);
+    const events = await pageApi<{ items: { eventType: string }[] }>(
+      page,
+      "GET",
+      `${OFFICE_CONSENT_PATH}/events`,
+    );
+    evidence("재위탁 이력 조회", events.status);
+    expect(events.status).toBe(200);
+    expect(events.body.items.map((item) => item.eventType)).toEqual(["CONSENT", "CONSENT"]);
+
+    // 선택 철회: 필수 동의는 그대로 효력이 있다.
+    await page.getByRole("button", { name: "선택 재위탁 동의 철회" }).click();
+    const optionalDialog = page.getByRole("dialog", {
+      name: "선택 재위탁 동의를 철회하시겠습니까?",
+    });
+    await expect(optionalDialog).toBeVisible();
+    await clickAndExpect(
+      page,
+      () => optionalDialog.getByRole("button", { name: "선택 동의 철회" }).click(),
+      "POST",
+      `${OFFICE_CONSENT_PATH}/withdrawals`,
+      "재위탁 선택 철회",
+      200,
+    );
+    await expect(page.getByText("철회를 기록했습니다.")).toBeVisible();
+    await expect(page.getByText("철회함", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("동의함", { exact: true })).toHaveCount(1);
+    const afterOptional = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+    expect(afterOptional.body.purposes.find((p) => p.requirement === "REQUIRED")?.effective).toBe(
+      true,
+    );
+    expect(afterOptional.body.purposes.find((p) => p.requirement === "OPTIONAL")?.state).toBe(
+      "WITHDRAWN",
+    );
+
+    // 필수 철회: 고정 문구와 자료 내보내기·해지 링크를 확인한다.
+    await page.getByRole("button", { name: "필수 재위탁 동의 철회" }).click();
+    const requiredDialog = page.getByRole("dialog", {
+      name: "필수 재위탁 동의를 철회하시겠습니까?",
+    });
+    await expect(requiredDialog).toBeVisible();
+    await expect(requiredDialog.getByText(REQUIRED_WITHDRAWAL_NOTICE)).toBeVisible();
+    await expect(requiredDialog.getByRole("link", { name: "자료 내보내기" })).toHaveAttribute(
+      "href",
+      "/exports",
+    );
+    await expect(requiredDialog.getByRole("link", { name: "구독 해지" })).toHaveAttribute(
+      "href",
+      "/billing",
+    );
+    await expect(
+      requiredDialog.getByText("선택 항목은 필수 동의가 있어야 쓸 수 있으므로 함께 철회됩니다."),
+    ).toBeVisible();
+    await clickAndExpect(
+      page,
+      () => requiredDialog.getByRole("button", { name: "필수 동의 철회" }).click(),
+      "POST",
+      `${OFFICE_CONSENT_PATH}/withdrawals`,
+      "재위탁 필수 철회",
+      200,
+    );
+    await expect(requiredDialog).toBeHidden();
+    await expect(page.getByText("철회함", { exact: true })).toHaveCount(2);
+    await expect(page.getByText(REQUIRED_WITHDRAWAL_NOTICE)).toBeVisible();
+    const main = page.locator("main");
+    await expect(main.getByRole("link", { name: "자료 내보내기" })).toHaveAttribute(
+      "href",
+      "/exports",
+    );
+    await expect(main.getByRole("link", { name: "구독 해지" })).toHaveAttribute("href", "/billing");
+    await expect(
+      page.getByText("필수 재위탁 동의가 없으면 새 고객 정보 처리가 제한될 수 있습니다."),
+    ).toBeVisible();
+    const afterRequiredWithdrawal = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+    expect(afterRequiredWithdrawal.body.purposes.map((p) => p.state)).toEqual([
+      "WITHDRAWN",
+      "WITHDRAWN",
+    ]);
+    expect(afterRequiredWithdrawal.body.purposes.some((p) => p.effective)).toBe(false);
+
+    // 이력은 철회까지 네 건이 최근 순으로 쌓인다.
+    await page.reload();
+    await expect(page.getByRole("table", { name: "동의·철회 이력" }).getByRole("row")).toHaveCount(
+      5,
+    );
+    await expect(
+      page
+        .getByRole("table", { name: "동의·철회 이력" })
+        .getByRole("cell", { name: "철회", exact: true }),
+    ).toHaveCount(2);
+  } finally {
+    await owner.context.close();
+  }
+});
+
+test("재위탁 동의: 대표가 아닌 직원은 '대표가 동의해야 합니다'만 보고 동의·이력 API는 거절된다", async ({
+  browser,
+}) => {
+  const staff = await loginAs(browser, world.deputy.email);
+  try {
+    const page = staff.page;
+    await page.goto("/privacy/subprocessing");
+    await expect(page.getByRole("heading", { name: "재위탁 동의", exact: true })).toBeVisible();
+    await expect(page.getByText("대표가 동의해야 합니다", { exact: true })).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toHaveCount(0);
+    await expect(page.getByRole("table", { name: "동의·철회 이력" })).toHaveCount(0);
+
+    const status = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+    evidence("재위탁 상태 조회(직원)", status.status);
+    expect(status.status).toBe(200);
+    expect(status.body.canManage).toBe(false);
+    const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
+      noticeVersion: status.body.current?.noticeVersion ?? "",
+      providerListVersion: status.body.current?.providerListVersion ?? "",
+      copyVersion: status.body.copy.version,
+      purposeCodes: [status.body.purposes[0]?.purposeCode ?? ""],
+    });
+    evidence("재위탁 동의 기록(직원)", recorded.status);
+    expect(recorded.status).toBe(403);
+    const events = await pageApi(page, "GET", `${OFFICE_CONSENT_PATH}/events`);
+    evidence("재위탁 이력 조회(직원)", events.status);
+    expect(events.status).toBe(403);
+  } finally {
+    await staff.context.close();
+  }
+});
+
+test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철회, 내 정보 요청하기와 접수 상태 조회", async ({
+  browser,
+  request,
+}) => {
+  const customerName = `동의시험고객${RUN}`;
+  const propertyName = `동의시험매물${RUN}`;
+  const customerEmail = `e2e-guest-${RUN}@example.com`;
+  const manager = world.a.owner.name;
+
+  // 1) 대표가 격리 사무소에 고객·매물·방문 조율을 만들고 고객 링크를 발급한다(합성 데이터).
+  let coordinationPath = "";
+  let linkPath = "";
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    const page = owner.page;
+    await createProperty(page, propertyName, manager);
+    await createCustomer(page, customerName, customerEmail, manager, phoneOf(RUN));
+    await page.goto("/coordinations/new");
+    await page
+      .getByRole("radio", { name: new RegExp(customerName) })
+      .first()
+      .check({ force: true });
+    await page.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+    await page.getByRole("button", { name: "조율 만들기" }).click();
+    await expect(page).toHaveURL(/\/coordinations\/\d+$/);
+    coordinationPath = new URL(page.url()).pathname;
+    await page.getByRole("button", { name: "고객 링크 발급" }).click();
+    linkPath = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname;
+  } finally {
+    await owner.context.close();
+  }
+  const coordinationId = Number(coordinationPath.split("/").at(-1));
+  const tokenOf = (path: string) => path.split("/").at(-1) ?? "";
+  const consentsPath = (path: string) =>
+    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/consents`;
+  const portalPath = (path: string) =>
+    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/portal`;
+
+  const { context, page } = await openPublicPage(browser);
+  try {
+    // 2) 사무소의 재위탁 동의가 없으면(앞 시험에서 모두 철회됨) 서버가 인증번호 발송을 거절한다.
+    await page.goto(linkPath);
+    await expect(page.getByRole("heading", { name: "선택 동의", exact: true })).toBeVisible();
+    const status = await pageApi<GuestStatus>(page, "GET", consentsPath(linkPath));
+    evidence("비회원 동의 상태 조회", status.status);
+    expect(status.status).toBe(200);
+    expect(status.body.enabled).toBe(true);
+    expect(status.body.customerEmailGateEnforced).toBe(true);
+    const emailPurpose = status.body.purposes.find(
+      (p) => p.purposeCode === "CUSTOMER_EMAIL_VERIFICATION",
+    );
+    if (!emailPurpose) throw new Error("이메일 인증 선택 동의 항목이 내려오지 않았습니다");
+    expect(emailPurpose).toMatchObject({ state: "NOT_CONSENTED", effective: false });
+    expect(emailPurpose.copy.status).toBe("INTERNAL_CONFIRMED");
+
+    const noOfficeConsent = await pageApi<{ code: string }>(
+      page,
+      "POST",
+      `${portalPath(linkPath)}/otp`,
+      {},
+    );
+    evidence("사무소 재위탁 동의 없음 인증번호 요청", noOfficeConsent.status);
+    expect(noOfficeConsent.status).toBe(403);
+    expect(noOfficeConsent.body.code).toBe("FEATURE_NOT_OPEN");
+
+    // 3) 대표가 사무소 필수·선택 동의를 다시 기록한다. 그래도 고객 동의가 없으면 서버가 거절한다.
+    const ownerAgain = await loginAs(browser, world.a.owner.email);
+    try {
+      const statusAgain = await pageApi<OfficeConsent>(ownerAgain.page, "GET", OFFICE_CONSENT_PATH);
+      const codes = statusAgain.body.purposes.map((p) => p.purposeCode);
+      // 필수와 선택을 함께 보내면 서버가 필수를 먼저 기록한다.
+      await recordOfficeConsent(ownerAgain.page, "재위탁 필수·선택 재동의 기록", codes);
+    } finally {
+      await ownerAgain.context.close();
+    }
+    const noGuestConsent = await pageApi<{ code: string }>(
+      page,
+      "POST",
+      `${portalPath(linkPath)}/otp`,
+      {},
+    );
+    evidence("고객 선택 동의 없음 인증번호 요청", noGuestConsent.status);
+    expect(noGuestConsent.status).toBe(403);
+    expect(noGuestConsent.body.code).toBe("GUEST_CONSENT_REQUIRED");
+
+    // 4) 화면: 동의 전에는 인증번호 받기가 막히고, 이메일 인증 없이 계속할 수 있다.
+    await page.reload();
+    const agree = page.getByRole("button", { name: "동의 저장" });
+    const sendCode = page.getByRole("button", { name: "인증번호 받기", exact: true });
+    await expect(page.getByText(emailPurpose.copy.text)).toBeVisible();
+    await expect(page.getByText("동의하지 않음")).toBeVisible();
+    await expect(agree).toBeDisabled();
+    await expect(sendCode).toBeDisabled();
+    await expect(
+      page.getByText(
+        "이메일 인증을 사용하려면 선택 동의 항목에서 이메일 인증에 동의해야 합니다. 동의하지 않아도 방문 가능 시간은 제출할 수 있습니다.",
+      ),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "이메일 인증 없이 계속하기" }).click();
+    await expect(page.getByText(/이메일 인증 없이 계속합니다\./)).toBeVisible();
+
+    // 5) 동의 저장 후 인증번호 요청이 열리고 가짜 수신함의 인증번호로 인증한다(실제 발송 없음).
+    await forceCheck(page.getByRole("checkbox", { name: emailPurpose.copy.text }));
+    await expect(agree).toBeEnabled();
+    await clickAndExpect(
+      page,
+      () => agree.click(),
+      "POST",
+      consentsPath(linkPath),
+      "비회원 이메일 인증 동의 기록",
+      200,
+    );
+    await expect(page.getByText("동의함", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "동의 철회", exact: true })).toBeVisible();
+    await expect(sendCode).toBeEnabled();
+    await clickAndExpect(
+      page,
+      () => sendCode.click(),
+      "POST",
+      `${portalPath(linkPath)}/otp`,
+      "비회원 인증번호 요청(동의 후)",
+      200,
+    );
+    const mail = await capturedMessage(request, "mail", customerEmail, { match: /\d{6}/ });
+    const code =
+      mail.body.match(/인증번호\s*(\d{6})/)?.[1] ??
+      mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
+    if (!code) throw new Error("가짜 수신함에서 인증번호를 찾지 못했습니다");
+    await page.getByLabel("인증번호", { exact: true }).fill(code);
+    await clickAndExpect(
+      page,
+      () => page.getByRole("button", { name: "내 방문 요청 확인하기" }).click(),
+      "POST",
+      `${portalPath(linkPath)}/verify`,
+      "비회원 인증번호 확인",
+      200,
+    );
+    await expect(page.getByRole("link", { name: "내 방문 요청 모아보기" })).toBeVisible();
+
+    // 6) 철회하면 인증 세션과 요청 화면이 사라지고 서버가 다시 인증번호 요청을 거절한다.
+    await clickAndExpect(
+      page,
+      () => page.getByRole("button", { name: "동의 철회", exact: true }).click(),
+      "POST",
+      `${consentsPath(linkPath)}/withdrawals`,
+      "비회원 이메일 인증 동의 철회",
+      200,
+    );
+    await expect(page.getByText(/이메일 인증 동의를 철회했습니다\./)).toBeVisible();
+    await expect(page.getByRole("link", { name: "내 방문 요청 모아보기" })).toHaveCount(0);
+    await expect(page.getByText("철회함")).toBeVisible();
+    await expect(sendCode).toBeDisabled();
+    const afterWithdrawal = await pageApi<{ code: string }>(
+      page,
+      "POST",
+      `${portalPath(linkPath)}/otp`,
+      {},
+    );
+    evidence("비회원 철회 뒤 인증번호 요청", afterWithdrawal.status);
+    expect(afterWithdrawal.status).toBe(403);
+    expect(afterWithdrawal.body.code).toBe("GUEST_CONSENT_REQUIRED");
+    // 이미 철회한 상태에서 다시 철회하면 새 기록 없이 같은 상태다.
+    const again = await pageApi<{ changed: boolean }>(
+      page,
+      "POST",
+      `${consentsPath(linkPath)}/withdrawals`,
+      { purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"] },
+    );
+    evidence("비회원 이중 철회", again.status);
+    expect(again.status).toBe(200);
+    expect(again.body.changed).toBe(false);
+
+    // 7) 재동의하면 다시 요청할 수 있는 상태가 된다(발송 간격 제한 때문에 두 번째 발송은 하지 않는다).
+    await forceCheck(page.getByRole("checkbox", { name: emailPurpose.copy.text }));
+    await clickAndExpect(
+      page,
+      () => agree.click(),
+      "POST",
+      consentsPath(linkPath),
+      "비회원 이메일 인증 재동의 기록",
+      200,
+    );
+    await expect(sendCode).toBeEnabled();
+
+    // 8) 내 정보 요청하기: 동의 철회 요청을 접수하고 확인 코드로 처리 상태를 조회한다.
+    await page.getByRole("button", { name: "내 정보 요청하기" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "내 정보 요청하기" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("radio", { name: "동의 철회" }).check({ force: true });
+    await dialog.getByRole("textbox", { name: /^이메일/ }).fill(customerEmail);
+    await clickAndExpect(
+      page,
+      () => dialog.getByRole("button", { name: "요청 접수" }).click(),
+      "POST",
+      "/api/public/privacy-intakes",
+      "동의 철회 요청 접수",
+      201,
+    );
+    // 확인 코드는 형식만 확인하고 값은 출력하지 않는다.
+    const receipt = dialog.getByLabel("접수 확인 코드", { exact: true });
+    await expect(receipt).toBeVisible();
+    await expect(receipt).toHaveValue(/^[A-Za-z0-9_-]{16,}$/);
+    await expect(dialog.getByText(/이 코드는 지금 이 화면에서만 보여 드립니다\./)).toBeVisible();
+    await dialog.getByRole("button", { name: "이 코드로 처리 상태 확인" }).click();
+    await expect(dialog.getByRole("heading", { name: "접수 처리 상태 확인" })).toBeVisible();
+    await clickAndExpect(
+      page,
+      () => dialog.getByRole("button", { name: "상태 확인" }).click(),
+      "POST",
+      "/api/public/privacy-intakes/status",
+      "접수 처리 상태 조회",
+      200,
+    );
+    await expect(dialog.getByText("동의 철회", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("접수됨", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("본인 확인 전", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("본인 확인 전에는 열람·삭제를 처리하지 않습니다.")).toBeVisible();
+    // 모르는 코드는 찾을 수 없다고 안내한다.
+    await dialog.getByLabel("접수 확인 코드", { exact: true }).fill("x".repeat(22));
+    await clickAndExpect(
+      page,
+      () => dialog.getByRole("button", { name: "상태 확인" }).click(),
+      "POST",
+      "/api/public/privacy-intakes/status",
+      "접수 처리 상태 조회(모르는 코드)",
+      404,
+    );
+    await expect(dialog.getByText("일치하는 접수를 찾을 수 없습니다.")).toBeVisible();
+    await dialog.getByRole("button", { name: "돌아가기" }).click();
+    await dialog.getByRole("button", { name: "닫기", exact: true }).first().click();
+    await expect(dialog).toBeHidden();
+
+    // 9) 링크를 재발급하면 이전 링크는 폐기된다. 폐기 링크는 안내만 보이고 동의 상태 조회는 404다.
+    const staff = await loginAs(browser, world.a.owner.email);
+    let reissuedPath = "";
+    try {
+      await staff.page.goto(coordinationPath);
+      await staff.page.getByRole("button", { name: "링크 재발급" }).click();
+      await staff.page.getByRole("button", { name: "재발급", exact: true }).click();
+      reissuedPath = new URL(await staff.page.getByLabel("발급된 링크").inputValue()).pathname;
+    } finally {
+      await staff.context.close();
+    }
+    expect(tokenOf(reissuedPath)).not.toBe(tokenOf(linkPath));
+    const revoked = await openPublicPage(browser);
+    try {
+      await revoked.page.goto(linkPath);
+      await expect(
+        revoked.page.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+      ).toBeVisible();
+      const revokedStatus = await pageApi(revoked.page, "GET", consentsPath(linkPath));
+      evidence("폐기 링크 동의 상태 조회", revokedStatus.status);
+      expect(revokedStatus.status).toBe(404);
+      // 관찰 기록: 서버는 폐기 링크의 권리 요청도 받지만 화면이 접수 경로를 여는지 확인한다.
+      const rightsOffered = await revoked.page
+        .getByRole("button", { name: "내 정보 요청하기" })
+        .count();
+      console.log(`SAIRO-EVIDENCE 동의 폐기 링크 화면 내 정보 요청하기 표시 ${rightsOffered}건`);
+      const noticeVersion = (
+        await pageApi<GuestStatus>(revoked.page, "GET", consentsPath(reissuedPath))
+      ).body.noticeVersion;
+      const revokedIntake = await pageApi<{ receiptCode?: string }>(
+        revoked.page,
+        "POST",
+        "/api/public/privacy-intakes",
+        {
+          linkKind: "CUSTOMER",
+          token: tokenOf(linkPath),
+          requestType: "CONSENT_WITHDRAWAL",
+          requesterRole: "SELF",
+          contactChannel: "EMAIL",
+          contact: customerEmail,
+          requestNote: null,
+          acknowledgedNoticeVersion: noticeVersion,
+        },
+      );
+      evidence("폐기 링크 동의 철회 요청 접수(BE 직접 호출)", revokedIntake.status);
+      expect(revokedIntake.status).toBe(201);
+      expect(typeof revokedIntake.body.receiptCode).toBe("string");
+    } finally {
+      await revoked.context.close();
+    }
+
+    // 10) 만료된 링크: 격리 DB에서 현재 링크의 만료 시각만 과거로 바꾼다.
+    sqlExec(
+      `UPDATE visit_customer_link SET expires_at = TIMESTAMPTZ '2020-01-01 00:00:00+00' WHERE coordination_id = ${coordinationId} AND revoked_at IS NULL`,
+    );
+    const expired = await openPublicPage(browser);
+    try {
+      await expired.page.goto(reissuedPath);
+      await expect(
+        expired.page.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+      ).toBeVisible();
+      await expect(
+        expired.page.getByText("선택 동의 철회도 아래 내 정보 요청하기에서 접수할 수 있습니다."),
+      ).toBeVisible();
+      const expiredStatus = await pageApi<GuestStatus>(
+        expired.page,
+        "GET",
+        consentsPath(reissuedPath),
+      );
+      evidence("만료 링크 동의 상태 조회", expiredStatus.status);
+      expect(expiredStatus.status).toBe(200);
+      const expiredRecord = await pageApi<{ code: string }>(
+        expired.page,
+        "POST",
+        consentsPath(reissuedPath),
+        {
+          noticeVersion: expiredStatus.body.noticeVersion,
+          copyVersion: emailPurpose.copy.version,
+          purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"],
+        },
+      );
+      evidence("만료 링크 동의 기록 시도", expiredRecord.status);
+      expect(expiredRecord.status).toBe(404);
+      expect(expiredRecord.body.code).toBe("PUBLIC_LINK_EXPIRED");
+
+      await expired.page.getByRole("button", { name: "내 정보 요청하기" }).click();
+      const expiredDialog = expired.page.getByRole("dialog", { name: "내 정보 요청하기" });
+      await expiredDialog.getByRole("radio", { name: "동의 철회" }).check({ force: true });
+      await expiredDialog.getByRole("textbox", { name: /^이메일/ }).fill(customerEmail);
+      await clickAndExpect(
+        expired.page,
+        () => expiredDialog.getByRole("button", { name: "요청 접수" }).click(),
+        "POST",
+        "/api/public/privacy-intakes",
+        "만료 링크 동의 철회 요청 접수",
+        201,
+      );
+      await expect(expiredDialog.getByLabel("접수 확인 코드", { exact: true })).toHaveValue(
+        /^[A-Za-z0-9_-]{16,}$/,
+      );
+    } finally {
+      await expired.context.close();
+    }
+  } finally {
+    await context.close();
+  }
+});
