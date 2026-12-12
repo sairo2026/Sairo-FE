@@ -178,5 +178,8 @@ describe("약관 문서 목록", () => {
     expect(within(outsourcing).getAllByRole("row")).toHaveLength(6);
     expect(within(outsourcing).getByText(/Plus Five Five, Inc\./)).toBeTruthy();
     expect(within(outsourcing).queryByText(/문자 발송 업체/)).toBeNull();
+    // BE가 값을 내려주지 않으면 값이 비어 있는 "이메일 발송 업체" 행은 숨겨 Resend 행과 함께 보이지 않는다.
+    expect(within(outsourcing).queryByText(/^이메일 발송 업체/)).toBeNull();
+    expect(within(outsourcing).queryByText(/\{이메일 발송/)).toBeNull();
   });
 });
