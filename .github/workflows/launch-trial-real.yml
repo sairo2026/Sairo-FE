@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_internal_test_office:
+        description: "격리 BE의 합성 사무소에서 운영 결제 역할 및 내부 시험 분류 확인을 검증한다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,6 +66,7 @@ jobs:
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
+      E2E_VERIFY_INTERNAL_TEST_OFFICE: ${{ inputs.verify_internal_test_office && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
