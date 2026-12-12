@@ -14,7 +14,7 @@ const checkItems = [
   { code: "FLAT_CONTRACT_REFUND_ACK_V2", text: "서버 해지·환불 조건 확인", sha256: "2".repeat(64) },
 ];
 const offer = {
-  kind: "LAUNCH_TRIAL_CONTINUATION",
+  kind: "GENERAL_FIRST_PAID",
   status: "AWAITING_CHARGE_APPROVAL",
   quoteId: "018d7680-8fa2-7af1-8b91-d96dca04eff1",
   planCode: "PRO",
@@ -37,7 +37,7 @@ const offer = {
 };
 const contract = {
   contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
-  kind: "LAUNCH_TRIAL_CONTINUATION",
+  kind: offer.kind,
   quoteId: offer.quoteId,
   planCode: "PRO",
   priceRevision: 1,
@@ -77,16 +77,24 @@ async function checkBoth(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("유료 정액 계약 확정 카드", () => {
-  it("구버전 출시 무료 이용 계속 계약은 기존 확인 한 항목을 유지한다", async () => {
-    status({
-      enabled: true,
-      contract: null,
-      offer: { ...offer, statementVersion: "FLAT_RATE_CONTRACT_V1", checkItems: null },
-      chargeEnabled: false,
-    });
-    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
-    expect(await screen.findAllByRole("checkbox")).toHaveLength(1);
-  });
+  it.each(["FLAT_RATE_CONTRACT_V1", "FLAT_RATE_CONTRACT_V2"])(
+    "출시 무료 이용 계속 계약 %s는 서버 체크 목록 없이 기존 확인 한 항목을 유지한다",
+    async (statementVersion) => {
+      status({
+        enabled: true,
+        contract: null,
+        offer: {
+          ...offer,
+          kind: "LAUNCH_TRIAL_CONTINUATION",
+          statementVersion,
+          checkItems: undefined,
+        },
+        chargeEnabled: false,
+      });
+      renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+      expect(await screen.findAllByRole("checkbox")).toHaveLength(1);
+    },
+  );
 
   it("V2에 필수 확인 항목이 없으면 구버전 확인으로 진행하지 않는다", async () => {
     status({
@@ -185,7 +193,12 @@ describe("유료 정액 계약 확정 카드", () => {
   });
 
   it("이미 확정한 기록은 기능이 꺼져 있어도 읽기 전용으로 보여 주고 청구를 시작했다고 말하지 않는다", async () => {
-    status({ enabled: false, contract, offer: null, chargeEnabled: false });
+    status({
+      enabled: false,
+      contract: { ...contract, kind: "LAUNCH_TRIAL_CONTINUATION" },
+      offer: null,
+      chargeEnabled: false,
+    });
     renderOffice(<FlatRateContractCard />, { role: "OWNER" });
     expect(await screen.findByText("확정한 문구")).not.toBeNull();
     expect(screen.getByText(/계약 내용 확정을 기록했습니다/)).not.toBeNull();
@@ -239,7 +252,9 @@ describe("유료 정액 계약 확정 카드", () => {
       contract: null,
       offer: {
         ...offer,
+        kind: "LAUNCH_TRIAL_CONTINUATION",
         statementVersion: "FLAT_RATE_CONTRACT_V2",
+        checkItems: undefined,
         currentPriceRequote: true,
         freePeriodEnded: true,
         trialQuoteMonthlyAmountWon: 49000,

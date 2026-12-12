@@ -11,6 +11,7 @@ interface Props {
   checkItems: FlatRateCheckItem[] | null | undefined;
   statementVersion: string | null | undefined;
   statementHash: string;
+  requiresCheckItems: boolean;
   legacyLabel: string;
   submitLabel: string;
   pending: boolean;
@@ -19,9 +20,10 @@ interface Props {
 }
 
 export function FlatRateConsentChecks({
-  checkItems,
+  checkItems: serverItems,
   statementVersion,
   statementHash,
+  requiresCheckItems,
   legacyLabel,
   submitLabel,
   pending,
@@ -30,9 +32,9 @@ export function FlatRateConsentChecks({
 }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [legacyConfirmed, setLegacyConfirmed] = useState(false);
-  const requiresItems = Boolean(checkItems) || statementVersion?.endsWith("_V2") === true;
+  const checkItems = serverItems?.length ? serverItems : undefined;
   if (
-    requiresItems &&
+    (requiresCheckItems || Boolean(checkItems)) &&
     (checkItems?.length !== 2 || new Set(checkItems.map(({ code }) => code)).size !== 2)
   ) {
     return <FormAlert variant="notice">확인 항목 전체를 불러온 뒤 다시 시도해 주세요.</FormAlert>;
