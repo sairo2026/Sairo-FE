@@ -134,18 +134,22 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     for (const item of conversion.body.checkItems) {
       await page.getByRole("checkbox", { name: item.text, exact: true }).check();
     }
+    const replacementStepUp = await pageApi(page, "POST", "/api/auth/step-up/password", {
+      password: PASSWORD,
+    });
+    expect(replacementStepUp.status).toBeLessThan(300);
     const replacementSession = await pageApi<{ customerKey: string }>(
       page,
       "POST",
       "/api/subscriptions/billing-key/session",
     );
-    expect(replacementSession.status).toBeLessThan(300);
+    expect(replacementSession.status, "Replacement card session status").toBeLessThan(300);
     const replacementCard = await pageApi(page, "POST", "/api/subscriptions/billing-key", {
       authKey: "local-e2e-replacement",
       customerKey: replacementSession.body.customerKey,
       cardNoticeVersion: version,
     });
-    expect(replacementCard.status).toBeLessThan(300);
+    expect(replacementCard.status, "Replacement card result status").toBeLessThan(300);
     const staleAttempt = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
