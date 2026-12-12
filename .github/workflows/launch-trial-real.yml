@@ -118,7 +118,7 @@ jobs:
       - name: Install dependencies and Chromium
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium chrome
 
       - name: Build FE without a mock API
         run: |
