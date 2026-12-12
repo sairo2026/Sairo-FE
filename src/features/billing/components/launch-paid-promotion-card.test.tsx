@@ -658,6 +658,14 @@ describe("첫 결제 실패 안내", () => {
     expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
   });
 
+  it("인증된 이메일이 필요한 경우 발송 장애와 구분해 이메일 확인을 안내한다", () => {
+    const missing = new ApiError(403, { code: "VERIFIED_EMAIL_REQUIRED", message: "x" });
+    const unavailable = new ApiError(503, { code: "EMAIL_DELIVERY_UNAVAILABLE", message: "x" });
+    expect(promotionErrorCopy(missing, "consent")).toContain("설정에서 이메일을 인증");
+    expect(promotionErrorCopy(unavailable, "consent")).toContain("안내 이메일을 보낼 수 없습니다");
+    expect(promotionErrorCopy(missing, "payment")).not.toContain("결제된 금액은 없습니다");
+  });
+
   it("거절이 확정된 코드에만 '결제된 금액은 없습니다'를 쓴다", () => {
     const fail = (status: number, code: string) => new ApiError(status, { code, message: "m" });
     for (const [status, code] of [
