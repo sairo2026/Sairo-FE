@@ -22,8 +22,8 @@ const BASE = {
 describe("제한 중에도 쓸 수 있는 업무", () => {
   it("서버 코드가 없으면 기본 안내를 쓴다", () => {
     expect(allowedTaskLabels(undefined)).toBe(DEFAULT_ALLOWED_TASKS);
-    expect(allowedTaskLabels([])).toBe(DEFAULT_ALLOWED_TASKS);
-    expect(allowedTaskLabels(["UNKNOWN"])).toBe(DEFAULT_ALLOWED_TASKS);
+    expect(allowedTaskLabels([])).toEqual([]);
+    expect(allowedTaskLabels(["UNKNOWN"])).toEqual([]);
   });
 
   it("서버 코드는 같은 업무끼리 묶어 한국어로 바꾸고 모르는 코드는 건너뛴다", () => {
@@ -38,6 +38,10 @@ describe("제한 중에도 쓸 수 있는 업무", () => {
         "NEW_THING",
       ]),
     ).toEqual(["조회", "권리 요청·정정·삭제", "링크 폐기·재발급"]);
+    expect(allowedTaskLabels(["PRIVACY_REQUEST", "DELETION", "LINK_REISSUE"])).toEqual([
+      "권리 요청·삭제",
+      "링크 재발급",
+    ]);
   });
 
   it("서버 허용 코드 전체를 바꾼 결과가 곧 기본 표시 목록이고 서버가 허용하지 않는 연장은 없다", () => {
@@ -45,10 +49,12 @@ describe("제한 중에도 쓸 수 있는 업무", () => {
     expect(DEFAULT_ALLOWED_TASKS).toEqual([
       "조회",
       "자료 내보내기",
+      "자료 반환",
       "권리 요청·정정·삭제",
       "링크 폐기·재발급",
       "방문 취소",
       "동의 철회",
+      "재위탁 동의 화면",
       "구독·결제·해지",
       "지원 문의",
       "기존 링크로 받은 고객·승인자 응답",
@@ -56,11 +62,9 @@ describe("제한 중에도 쓸 수 있는 업무", () => {
     expect(DEFAULT_ALLOWED_TASKS.join(" ")).not.toContain("연장");
   });
 
-  it("서버 코드 14개는 모두 표시 규칙이 있거나 안내 항목에 없어 일부러 숨기는 코드다", () => {
-    const hidden = SERVER_ALLOWED_TASK_CODES.filter(
-      (code) => allowedTaskLabels([code]) === DEFAULT_ALLOWED_TASKS,
-    );
-    expect(hidden).toEqual(["RETURN", "CONSENT_SCREEN"]);
+  it("모든 서버 기본 코드를 표시하며 현재 계약에 없는 링크 연장 코드는 건너뛴다", () => {
+    for (const code of SERVER_ALLOWED_TASK_CODES) expect(allowedTaskLabels([code])).toHaveLength(1);
+    expect(allowedTaskLabels(["LINK_EXTEND"])).toEqual([]);
   });
 });
 
