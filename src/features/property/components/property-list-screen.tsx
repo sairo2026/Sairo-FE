@@ -182,9 +182,9 @@ export function PropertyListScreen() {
     value: Filters[K],
     extra: Partial<Filters> = {},
   ) {
-    const next = { ...draft, ...extra, [key]: value };
-    setDraft(next);
-    applyNow(next);
+    const change = { ...extra, [key]: value };
+    setDraft((current) => ({ ...current, ...change }));
+    applyNow({ ...applied, ...change });
   }
 
   function reset() {
@@ -393,7 +393,7 @@ export function PropertyListScreen() {
             ...DEAL_TYPES.map((value) => ({ value, label: DEAL_TYPE_LABEL[value] })),
           ]}
           onValueChange={(value) =>
-            changeImmediate("dealType", value, value === "" ? { priceMin: "", priceMax: "" } : {})
+            changeImmediate("dealType", value, { priceMin: "", priceMax: "" })
           }
         />
         <SelectField

@@ -136,6 +136,22 @@ describe("접근 상태별 허용 범위", () => {
     expect(decideAccess(context("REMOVED"), "/billing")).toEqual(NOTICE);
   });
 
+  it("자진 종료 계정에는 새 참여 경로만 열고 이전 업무는 막는다", () => {
+    const resigned = context("REMOVED", { officeId: null, role: null, removalReason: "RESIGNED" });
+    for (const path of ["/office/start", "/office/join", "/office/join/5", "/office/membership"]) {
+      expect(decideAccess(resigned, path).kind).toBe("allow");
+      expect(decideAccess({ ...resigned, removalReason: "REMOVED" }, path)).toEqual(NOTICE);
+      expect(decideAccess({ ...resigned, removalReason: "SUSPENDED" }, path)).toEqual(NOTICE);
+    }
+    for (const path of ["/office/register", "/office/verification", "/properties", "/billing"]) {
+      expect(decideAccess(resigned, path)).toEqual(NOTICE);
+    }
+    expect(describeAccess(resigned)?.actions).toContainEqual({
+      label: "다른 사무소에 참여하기",
+      href: "/office/join",
+    });
+  });
+
   it("계정·지원·개인정보 화면은 어떤 접근 상태에서도 열린다", () => {
     const conditions: AccessCondition[] = [
       "PRE_VERIFICATION",

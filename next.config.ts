@@ -93,6 +93,13 @@ const nextConfig: NextConfig = {
         source,
         headers: [{ key: "Content-Security-Policy", value: BASELINE_CONTENT_SECURITY_POLICY }],
       })),
+      {
+        source: "/sairo-pwa.js",
+        headers: [
+          { key: "Cache-Control", value: "no-store" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; connect-src 'self'" },
+        ],
+      },
       ...SENSITIVE_LINK_PATHS.map((source) => ({ source, headers: noReferrerHeaders })),
     ];
   },
