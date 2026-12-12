@@ -68,6 +68,7 @@ async function invitationPost<T>(
     response = await fetch(path, {
       method: "POST",
       credentials: "include",
+      cache: "no-store",
       signal,
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
