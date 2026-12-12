@@ -36,7 +36,11 @@ const BASE_SECURITY_HEADERS = [
 
 const STATIC_PATHS = ["/_next/static/:path*", "/brand/:path*", "/email/:path*"];
 
-const TOKEN_LINK_PATHS = [
+const SENSITIVE_LINK_PATHS = [
+  "/visit-responses/:path*",
+  "/approver/:path*",
+  "/visit/portal/:path*",
+  "/privacy-requests/:path*",
   "/billing/card/result",
   "/ops/invitations/accept",
   "/signup/verify-email",
@@ -89,8 +93,7 @@ const nextConfig: NextConfig = {
         source,
         headers: [{ key: "Content-Security-Policy", value: BASELINE_CONTENT_SECURITY_POLICY }],
       })),
-      { source: "/visit-responses/:path*", headers: noReferrerHeaders },
-      ...TOKEN_LINK_PATHS.map((source) => ({ source, headers: noReferrerHeaders })),
+      ...SENSITIVE_LINK_PATHS.map((source) => ({ source, headers: noReferrerHeaders })),
     ];
   },
 };
