@@ -42,6 +42,10 @@ export const REFUND_REASONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "SERVICE_FAILURE", label: "서비스 장애" },
   { value: "LATE_APPROVAL", label: "승인 지연" },
   { value: "POLICY_COMPENSATION", label: "정책 보상" },
+  { value: "WITHDRAWAL_REQUEST", label: "이용 취소·청약철회 요청" },
+  { value: "LEGAL_WITHDRAWAL", label: "법령에 따른 청약철회·환불" },
+  { value: "FIRST_PAYMENT_FULL_REFUND", label: "첫 결제 전액 환불" },
+  { value: "OTHER", label: "기타" },
 ];
 
 /** 사용자가 환불을 신청할 때 고를 수 있는 사유. 나머지 사유는 시스템이 정한다. */
