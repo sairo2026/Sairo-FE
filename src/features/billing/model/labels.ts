@@ -26,10 +26,10 @@ export const INVOICE_STATUS: Record<string, Labeled> = {
 export const REFUND_STATUS: Record<string, Labeled> = {
   RECEIVED: { label: "접수", tone: "blue" },
   REVIEWING: { label: "검토 중", tone: "blue" },
-  PROCESSING: { label: "환불 처리 중", tone: "blue" },
-  APPROVED: { label: "승인", tone: "teal" },
+  PROCESSING: { label: "카드 취소 요청 중", tone: "blue" },
+  APPROVED: { label: "검토 승인(카드 취소 전)", tone: "teal" },
   REJECTED: { label: "거절", tone: "red" },
-  VERIFYING: { label: "확인 중", tone: "amber" },
+  VERIFYING: { label: "카드 취소 결과 확인 중", tone: "amber" },
   COMPLETED: { label: "환불 완료", tone: "green" },
   FAILED: { label: "환불 실패", tone: "red" },
 };
@@ -42,6 +42,10 @@ export const REFUND_REASONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "SERVICE_FAILURE", label: "서비스 장애" },
   { value: "LATE_APPROVAL", label: "승인 지연" },
   { value: "POLICY_COMPENSATION", label: "정책 보상" },
+  { value: "WITHDRAWAL_REQUEST", label: "이용 취소·청약철회 요청" },
+  { value: "LEGAL_WITHDRAWAL", label: "법령에 따른 청약철회·환불" },
+  { value: "FIRST_PAYMENT_FULL_REFUND", label: "첫 결제 전액 환불" },
+  { value: "OTHER", label: "기타" },
 ];
 
 /** 사용자가 환불을 신청할 때 고를 수 있는 사유. 나머지 사유는 시스템이 정한다. */

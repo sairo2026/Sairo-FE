@@ -126,6 +126,14 @@ function StatusNote({ refund }: { refund: RefundStatus }) {
         {COPY.refundCompleted}
       </p>
     );
+  if (refund.status === "APPROVED" || refund.status === "PROCESSING") {
+    return (
+      <MutedNote>
+        검토가 끝나 승인되었고, 결제하신 카드의 취소를 진행합니다. 카드 취소가 확정되면 환불 완료로
+        바뀌며 카드사 반영에는 영업일 기준 며칠이 더 걸릴 수 있습니다.
+      </MutedNote>
+    );
+  }
   return <MutedNote>접수일로부터 3영업일 안에 검토 결과를 알려 드립니다.</MutedNote>;
 }
 

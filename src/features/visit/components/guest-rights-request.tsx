@@ -15,19 +15,24 @@ import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { countCodePoints } from "@/shared/lib/format";
 import { submitGuestPrivacyIntake } from "../api/guest-privacy.api";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
+import { useGuestConsentStatus } from "../hooks/guest-consent-queries";
 import {
+  CONSENT_WITHDRAWAL_UNAVAILABLE,
+  GUEST_RECEIPT_COPY as RECEIPT_COPY,
   GUEST_RIGHTS_REQUEST_COPY as COPY,
   LINK_COMMON_COPY,
   linkRightsFooter,
 } from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
+import { GuestIntakeStatusLookup } from "./guest-intake-status";
 
-const REQUEST_TYPES = [
+const BASE_REQUEST_TYPES = [
   { value: "ACCESS", label: "열람" },
   { value: "CORRECTION", label: "정정" },
   { value: "DELETION", label: "삭제" },
   { value: "SUSPENSION", label: "처리정지" },
 ];
+const CONSENT_WITHDRAWAL_TYPE = { value: "CONSENT_WITHDRAWAL", label: "동의 철회" };
 const ROLES = [
   { value: "SELF", label: "본인" },
   { value: "AGENT", label: "대리인" },
@@ -64,16 +69,63 @@ export function isContactValid(channel: string, contact: string): boolean {
   return /^[\d\-\s+]+$/.test(value) && digits.length >= 9 && digits.length <= 11;
 }
 
+/** 접수 직후 한 번만 보여 주는 확인 코드. 저장소·주소·로그에 남기지 않고 이 화면의 메모리에만 있다. */
+function ReceiptCode({ code }: { code: string }) {
+  const [copyState, setCopyState] = useState<"idle" | "done" | "failed">("idle");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyState("done");
+    } catch {
+      setCopyState("failed");
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-control border border-line bg-surface px-4 py-3">
+      <label htmlFor="guest-receipt-code" className="text-caption font-semibold text-ink">
+        {RECEIPT_COPY.codeLabel}
+      </label>
+      <input
+        id="guest-receipt-code"
+        readOnly
+        value={code}
+        autoComplete="off"
+        spellCheck={false}
+        onFocus={(event) => event.currentTarget.select()}
+        className="w-full rounded-control border border-line bg-white px-3.5 py-3 font-mono text-body text-ink"
+      />
+      <p className="text-caption text-ink-2">{RECEIPT_COPY.codeNotice}</p>
+      <div className="flex items-center gap-3">
+        <Button size="sm" variant="outlined" onClick={() => void copy()}>
+          {RECEIPT_COPY.copy}
+        </Button>
+        <span role="status" className="text-caption text-ink-2">
+          {copyState === "done"
+            ? RECEIPT_COPY.copied
+            : copyState === "failed"
+              ? RECEIPT_COPY.copyFailed
+              : ""}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function RequestForm({
   target,
   context,
+  isWithdrawalOpen,
   onClose,
 }: {
   target: GuestRightsTarget;
   context: LinkNoticeContext;
+  /** 서버가 선택 동의 기능을 켠 경우에만 동의 철회 요청 종류를 고를 수 있다. */
+  isWithdrawalOpen: boolean;
   onClose: () => void;
 }) {
   const [requestType, setRequestType] = useState("ACCESS");
+  const [isWithdrawalClosed, setIsWithdrawalClosed] = useState(false);
+  const [view, setView] = useState<"form" | "lookup">("form");
   const [role, setRole] = useState("SELF");
   const [channel, setChannel] = useState("EMAIL");
   const [contact, setContact] = useState("");
@@ -84,9 +136,27 @@ function RequestForm({
 
   const mutation = useMutation({
     mutationFn: submitGuestPrivacyIntake,
+    // 응답의 확인 코드를 쿼리 캐시에 남기지 않는다. 이 화면의 상태에만 둔다.
+    gcTime: 0,
     onSuccess: (result) => setDone(result),
-    onError: (caught) => setError(describeError(caught)),
+    onError: (caught) => {
+      if (
+        requestType === "CONSENT_WITHDRAWAL" &&
+        caught instanceof ApiError &&
+        caught.code === "FEATURE_NOT_OPEN"
+      ) {
+        setIsWithdrawalClosed(true);
+        setRequestType("ACCESS");
+        setError(CONSENT_WITHDRAWAL_UNAVAILABLE);
+        return;
+      }
+      setError(describeError(caught));
+    },
   });
+  const requestTypes =
+    isWithdrawalOpen && !isWithdrawalClosed
+      ? [...BASE_REQUEST_TYPES, CONSENT_WITHDRAWAL_TYPE]
+      : BASE_REQUEST_TYPES;
 
   function submit() {
     const next: Record<string, string> = {};
@@ -109,17 +179,33 @@ function RequestForm({
     });
   }
 
+  if (view === "lookup") {
+    return (
+      <GuestIntakeStatusLookup initialCode={done?.receiptCode} onBack={() => setView("form")} />
+    );
+  }
+
   if (done) {
+    const receiptCode = done.receiptCode;
     return (
       <div className="flex flex-col gap-4">
         <FormNotice>
-          {COPY.received(formatSeoulDateTime(done.receivedAt), formatSeoulDate(done.resultDueAt))}
+          {(receiptCode ? COPY.receivedWithCode : COPY.received)(
+            formatSeoulDateTime(done.receivedAt),
+            formatSeoulDate(done.resultDueAt),
+          )}
         </FormNotice>
+        {receiptCode ? <ReceiptCode code={receiptCode} /> : null}
         <p className="text-caption text-ink-2">
           결과는 {done.maskedContact}({done.contactChannel === "EMAIL" ? "이메일" : "전화번호"})로
           알려 드립니다.
         </p>
-        <div>
+        <div className="flex gap-3">
+          {receiptCode ? (
+            <Button variant="outlined" onClick={() => setView("lookup")}>
+              {RECEIPT_COPY.checkStatus}
+            </Button>
+          ) : null}
           <Button onClick={onClose}>닫기</Button>
         </div>
       </div>
@@ -133,7 +219,7 @@ function RequestForm({
         legend="요청 종류"
         name="guest-request-type"
         value={requestType}
-        options={REQUEST_TYPES}
+        options={requestTypes}
         onValueChange={setRequestType}
       />
       <RadioGroup
@@ -179,10 +265,15 @@ function RequestForm({
       <p className="text-caption text-ink-2">{COPY.inputGuide}</p>
       <p className="text-caption text-ink-2">{linkRightsFooter(context)}</p>
       {error ? <FormAlert>{error}</FormAlert> : null}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <Button isLoading={mutation.isPending} onClick={submit}>
           요청 접수
         </Button>
+        {isWithdrawalOpen ? (
+          <Button variant="outlined" onClick={() => setView("lookup")}>
+            {RECEIPT_COPY.lookupOpen}
+          </Button>
+        ) : null}
         <Button variant="cancel" onClick={onClose}>
           닫기
         </Button>
@@ -199,6 +290,9 @@ export function GuestRightsRequestButton({
   context: LinkNoticeContext;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  // 선택 동의 기능이 켜졌는지는 고객 링크에서만 알 수 있다. 모르면 동의 철회 선택지와 상태 조회를 숨긴다.
+  const consent = useGuestConsentStatus(target.kind === "CUSTOMER" ? target.token : null);
+  const isWithdrawalOpen = consent.data?.enabled === true;
   return (
     <>
       <button
@@ -210,7 +304,12 @@ export function GuestRightsRequestButton({
       </button>
       <Modal isOpen={isOpen} title={COPY.title} size="wide" onClose={() => setIsOpen(false)}>
         {isOpen ? (
-          <RequestForm target={target} context={context} onClose={() => setIsOpen(false)} />
+          <RequestForm
+            target={target}
+            context={context}
+            isWithdrawalOpen={isWithdrawalOpen}
+            onClose={() => setIsOpen(false)}
+          />
         ) : null}
       </Modal>
     </>

@@ -19,6 +19,7 @@ test("공개 화면에는 nonce 기반 CSP가 강제되고 위반 없이 화면�
   const scriptDirective = policy.split("; ").find((d) => d.startsWith("script-src")) ?? "";
   expect(scriptDirective).not.toContain("'unsafe-inline'");
   expect(scriptDirective).not.toContain("'unsafe-eval'");
+  expect(policy).toMatch(/style-src 'self' 'nonce-[^']+'; style-src-attr 'unsafe-inline'/);
   expect(policy).toContain("object-src 'none'");
   expect(policy).toContain("frame-ancestors 'none'");
   expect(headers["content-security-policy-report-only"]).toBeUndefined();
@@ -35,7 +36,17 @@ test("공개 화면에는 nonce 기반 CSP가 강제되고 위반 없이 화면�
   expect(violations).toEqual([]);
 });
 
-for (const path of ["/billing/card/result", "/ops/invitations/accept"]) {
+for (const path of [
+  "/billing/card/result",
+  "/ops/invitations/accept",
+  "/visit-responses/header-test",
+  "/approver/header-test",
+  "/approver/account/login",
+  "/visit/portal",
+  "/visit/portal/1/confirmed",
+  "/privacy-requests",
+  "/privacy-requests/1",
+]) {
   test(`${path}의 응답은 방문 주소를 전달하거나 저장하지 않도록 요청한다`, async ({ request }) => {
     const response = await request.get(path);
     expect(response.ok()).toBe(true);

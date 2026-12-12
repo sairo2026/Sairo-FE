@@ -8,6 +8,7 @@ import {
   billingState,
   buildInvoiceItem,
   buildSubscription,
+  MOCK_LAUNCH_OFFER,
   resetBillingState,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
@@ -265,7 +266,29 @@ describe("청구서 상세와 환불 신청", () => {
     expect(sent).toEqual({ invoiceId: 501, reasonCode: "DUPLICATE_CHARGE" });
   });
 
-  it("환불 신청에서는 중복 청구와 잘못된 청구 두 가지 사유만 고를 수 있다", async () => {
+  it("환불 신청 사유는 서버가 내려 준 목록을 그대로 보여준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "환불 신청" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(3));
+    const options = within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      "선택해 주세요",
+      "이용 취소·청약철회 요청",
+      "법령에 따른 청약철회·환불",
+      "첫 결제 전액 환불",
+      "중복 청구",
+      "잘못된 청구",
+      "서비스 장애",
+      "기타",
+    ]);
+  });
+
+  it("사유 목록을 받지 못하면 중복 청구와 잘못된 청구만 고를 수 있다", async () => {
+    server.use(http.get("/api/refund-request-reasons", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
@@ -393,17 +416,28 @@ describe("요금제 안내", () => {
     expect(screen.getByText("1명 이상의 인원을 입력해 주세요.")).not.toBeNull();
   });
 
-  it("서버가 이전 구매 동의 경로를 닫았다고 알리면 동의 링크 대신 구독 화면 안내를 보여준다", async () => {
+  it("신규 정액제 사무소에 과거 요금표를 요청하거나 표시하지 않는다", async () => {
     billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
       readiness: {
         hasBillingKey: false,
         hasValidConsent: false,
         legacyPurchaseConsentAvailable: false,
       },
     });
+    const legacyPlans = vi.fn();
+    server.use(
+      http.get("/api/public/launch-offer", () => HttpResponse.json(MOCK_LAUNCH_OFFER)),
+      http.get("/api/billing/plans", () => {
+        legacyPlans();
+        return errorResponse(403, "FEATURE_NOT_OPEN", "기존 계약 요금표는 이용할 수 없습니다.");
+      }),
+    );
     renderOffice(<BillingPlansScreen />, { role: "OWNER" });
-    await screen.findByText("기존 계약 가격");
+    await screen.findByRole("button", { name: "프로 견적 보기" });
     await screen.findByRole("link", { name: "구독 화면에서 확인하기" });
+    expect(legacyPlans).not.toHaveBeenCalled();
+    expect(screen.queryByText(/39,900원|기존 계약 가격|기존 계약 예상 금액/)).toBeNull();
     expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
     expect(screen.getByRole("link", { name: "카드 등록하기" })).not.toBeNull();
     expect(screen.getByText(/유료 이용 동의가 필요하면 구독 화면에서 안내합니다/)).not.toBeNull();

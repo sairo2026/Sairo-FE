@@ -97,6 +97,7 @@ export const BillingInvoiceDetailResponseSchema = z.object({
 export type BillingInvoiceDetailResponse = z.infer<typeof BillingInvoiceDetailResponseSchema>;
 
 export const BillingPlanListResponseSchema = z.object({
+  legacyPurchaseAvailable: z.boolean().optional(),
   priceVersion: z.string(),
   priceKind: z.enum(["STANDARD", "START_CUSTOMER"]),
   vatIncluded: z.boolean(),
@@ -250,7 +251,7 @@ export const SubscriptionCurrentResponseSchema = z.object({
   startCustomer: z.record(z.string(), z.unknown()).nullable(),
   pendingPriceChangeNoticeCount: z.number(),
   trialEndsAt: z.iso.datetime({ offset: true }).nullable().optional(),
-  currentPeriodEnd: z.iso.datetime({ offset: true }),
+  currentPeriodEnd: z.iso.datetime({ offset: true }).nullable(),
   nextChargeAt: z.iso.datetime({ offset: true }).nullable().optional(),
   nextChargeAmount: z.number().nullable().optional(),
   firstBillingScheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
@@ -289,7 +290,11 @@ export const SubscriptionCurrentResponseSchema = z.object({
 });
 export type SubscriptionCurrentResponse = z.infer<typeof SubscriptionCurrentResponseSchema>;
 
-export const FirstPaymentRequestSchema = z.object({});
+export const FirstPaymentRequestSchema = z.object({
+  contractId: z.uuid(),
+  expectedPriceRevision: z.number().int().positive(),
+  expectedAmountWon: z.number().int().positive(),
+});
 export type FirstPaymentRequest = z.infer<typeof FirstPaymentRequestSchema>;
 
 export const FirstPaymentResponseSchema = z.object({
@@ -363,7 +368,7 @@ export const RetryPaymentResponseSchema = z.object({
 });
 export type RetryPaymentResponse = z.infer<typeof RetryPaymentResponseSchema>;
 
-// clientKey: 서버 결제 라우팅이 정한 환경의 공개 키. 없거나 null이면 환경변수 키를 쓴다.
+// clientKey: 서버 결제 라우팅이 정한 환경의 공개 키. live 카드 등록에는 유효한 세션 키가 필요하다.
 export const BillingKeySessionResponseSchema = z.object({
   clientKey: z.string().nullish(),
   customerKey: z.string(),

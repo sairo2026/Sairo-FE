@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { usePublicLaunchOffer } from "@/features/billing/hooks/billing-queries";
 import { ApiError } from "@/shared/api/client";
-import { DetailList } from "@/shared/components/feedback/page-parts";
+import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -14,6 +14,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsScreen } from "../components/common/ops-screen";
 import { describeOpsError } from "../model/ops-errors";
 import { useHasOpsRole } from "../model/ops-session";
+import { useSpecialIssuance } from "../paid-promotions/special-issuance-api";
 import {
   REPRESENTATIVE_SOLE_LABEL,
   REPRESENTATIVE_SOLE_NOTICE,
@@ -41,7 +42,12 @@ const EMPTY_IDENTITY: TargetIdentity = {
 
 function TargetForm() {
   const availability = usePublicLaunchOffer();
-  const canPropose = useHasOpsRole(["OPS"]);
+  const issuance = useSpecialIssuance();
+  const isOperations = useHasOpsRole(["OPS"]);
+  const issuancePaused = issuance.data?.paused === true;
+  const legacyIssuance = issuance.error instanceof ApiError && issuance.error.status === 404;
+  const canPropose =
+    isOperations && ((issuance.isSuccess && !issuance.data.paused) || legacyIssuance);
   const canApprove = useHasOpsRole(["BILLING"]);
   // 이 화면의 응답에는 제안자가 없어 본인 제안인지 알 수 없다. 대표면 승인 버튼에서 대표 단독 확정도 가능하다고 알리고 판단은 서버에 맡긴다.
   const representative = useIsRepresentative();
@@ -74,9 +80,11 @@ function TargetForm() {
   const validId = Number.isSafeInteger(targetId) && targetId > 0;
   const canApproveTarget = canApprove && target?.status === "PROPOSED";
   // 이전 제안자의 운영담당 역할이 회수된 제안은 다른 운영담당이 같은 내용을 다시 확인해 새 제안자가 된다. 서버가 가능한 경우만 받는다.
-  const canReconfirmTarget = canPropose && target?.status === "PROPOSED" && target.id === targetId;
+  const canReconfirmTarget =
+    isOperations && target?.status === "PROPOSED" && target.id === targetId;
 
   function submitIdentity(submission: TargetSubmission) {
+    if (submission === "propose" && !canPropose) return;
     lookup.reset();
     submit.reset();
     const parsed = targetIdentity.safeParse(identity);
@@ -162,6 +170,23 @@ function TargetForm() {
           />
         ) : null}
       </Card>
+      {issuancePaused ? (
+        <FormAlert variant="notice">
+          특별 무료 혜택의 신규 제안이 일시 중지되었습니다. 기존 제안의 조회와 처리는 계속할 수
+          있습니다. <TextLink href="/ops/special-promotion-issuance">발급 상태 확인</TextLink>
+        </FormAlert>
+      ) : issuance.isError && !legacyIssuance && isOperations ? (
+        <FormAlert variant="notice">
+          신규 제안 가능 여부를 확인하지 못했습니다.{" "}
+          <button
+            className="font-semibold underline"
+            type="button"
+            onClick={() => void issuance.refetch()}
+          >
+            발급 상태 다시 확인
+          </button>
+        </FormAlert>
+      ) : null}
       {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
       {submit.isSuccess && submit.variables.submission === "reconfirm" ? (
         <p role="status" className="text-caption text-ink-2">
@@ -222,7 +247,7 @@ function TargetForm() {
           ) : null}
         </div>
       </Card>
-      {canPropose || canApproveTarget ? (
+      {canPropose || canApproveTarget || canReconfirmTarget ? (
         <Card
           title="정식 식별 정보 확인"
           description="확인한 사무소 정보와 내부 근거 코드를 입력합니다."

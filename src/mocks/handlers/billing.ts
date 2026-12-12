@@ -204,7 +204,11 @@ export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): S
     canRetryPayment: false,
     latestInvoice: null,
     paymentMethod: null,
-    readiness: { hasValidConsent: false, hasBillingKey: false },
+    readiness: {
+      hasValidConsent: false,
+      hasBillingKey: false,
+      legacyPurchaseConsentAvailable: true,
+    },
     isInReturnPeriod: false,
     returnPeriodEndsAt: null,
     ...partial,
@@ -949,7 +953,7 @@ export const billingHandlers = [
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
   http.post("/api/subscriptions/cancel", () => {
-    const effectiveAt = billingState.subscription.currentPeriodEnd;
+    const effectiveAt = billingState.subscription.currentPeriodEnd ?? NOW;
     billingState.subscription = {
       ...billingState.subscription,
       cancellationEffectiveAt: effectiveAt,
@@ -967,6 +971,19 @@ export const billingHandlers = [
     const detail = invoiceDetail(Number(params.invoiceId));
     return detail ? HttpResponse.json(detail) : mockErrors.notFound();
   }),
+  http.get("/api/refund-request-reasons", () =>
+    HttpResponse.json({
+      reasons: [
+        { code: "WITHDRAWAL_REQUEST", label: "이용 취소·청약철회 요청" },
+        { code: "LEGAL_WITHDRAWAL", label: "법령에 따른 청약철회·환불" },
+        { code: "FIRST_PAYMENT_FULL_REFUND", label: "첫 결제 전액 환불" },
+        { code: "DUPLICATE_CHARGE", label: "중복 청구" },
+        { code: "INCORRECT_CHARGE", label: "잘못된 청구" },
+        { code: "SERVICE_FAILURE", label: "서비스 장애" },
+        { code: "OTHER", label: "기타" },
+      ],
+    }),
+  ),
   http.post("/api/refund-requests", async ({ request }) => {
     const body = (await request.json()) as { invoiceId: number; reasonCode: string };
     const invoice = billingState.invoices.find((item) => item.invoiceId === body.invoiceId);

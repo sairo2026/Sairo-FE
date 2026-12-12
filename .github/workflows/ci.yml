@@ -101,6 +101,7 @@ jobs:
       - name: Run Firefox and WebKit smoke tests
         run: >-
           npx playwright test e2e/report-only-csp.spec.ts e2e/ops-refund-reprocess.spec.ts
+          e2e/billing-card-callback.spec.ts
           --project=firefox-smoke --project=webkit-smoke --project=mobile-webkit-smoke
         env:
           HOME: /root

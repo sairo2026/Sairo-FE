@@ -18,6 +18,7 @@ const ConversionSchema = z.object({
   enabled: z.boolean(),
   state: StateSchema,
   contractId: z.uuid().nullish(),
+  priceRevision: z.number().int().positive().nullish(),
   planCode: z.enum(["PERSONAL", "PRO", "BUSINESS", "BUSINESS_MAX"]).nullish(),
   planName: z.string().nullish(),
   memberLimit: z.number().int().nonnegative(),

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { allowedTossRegistrationCode } from "@/features/billing/model/card-registration-error";
 import { UNKNOWN_LEGAL_VERSION_PATH, legalVersionGate } from "@/shared/legal/version-gate";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import {
@@ -105,6 +106,21 @@ export function proxy(request: NextRequest) {
   headers.set(CSP_NONCE_HEADER, nonce);
   headers.set("Content-Security-Policy", policy);
   const response = route(request, headers);
+  if (request.nextUrl.pathname === "/billing/card/result") {
+    response.headers.set("Cache-Control", "no-store");
+    const params = request.nextUrl.searchParams;
+    if (
+      process.env.VERCEL_ENV === "production" &&
+      request.method === "GET" &&
+      request.cookies.has(MEMBER_SESSION_COOKIE) &&
+      params.has("code")
+    ) {
+      console.info(
+        "billing_card_auth_callback_failure",
+        allowedTossRegistrationCode(params.get("code")) ?? "UNCLASSIFIED",
+      );
+    }
+  }
   const mode = resolveCspMode(process.env);
   // 응답마다 정책 헤더가 한 번씩만 나가도록 next.config가 아니라 여기서 모두 붙인다.
   response.headers.set(

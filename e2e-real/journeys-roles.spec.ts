@@ -242,7 +242,10 @@ test("여정 31 서버에서 세션을 끝내면 다음 요청이 401이고 로�
     const me = await pageApi<{ userId: number }>(page, "GET", "/api/me");
     expect(me.status).toBe(200);
     await page.goto("/home");
-    await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
+    const coordination = page
+      .getByRole("navigation", { name: "주요 메뉴" })
+      .getByRole("link", { name: "방문 조율" });
+    await expect(coordination).toBeVisible();
     const removed = expireMemberSessions(me.body.userId);
     expect(removed.length).toBeGreaterThan(0);
     console.log(`J31 userId=${me.body.userId} removedSessions=${removed.length}`);
@@ -251,17 +254,15 @@ test("여정 31 서버에서 세션을 끝내면 다음 요청이 401이고 로�
     expect(direct.status).toBe(401);
     expect(direct.body.code).toBe("UNAUTHENTICATED");
 
-    await page
-      .getByRole("navigation", { name: "주요 메뉴" })
-      .getByRole("link", { name: "방문 조율" })
-      .click();
     const expired = page.getByRole("dialog", { name: "로그인 시간이 끝났습니다" });
-    // The FE either shows the expiry dialog (cached context) or its access gate redirects to /login.
-    await expect
-      .poll(async () => (await expired.isVisible()) || /\/login/.test(page.url()), {
-        timeout: 15_000,
-      })
-      .toBe(true);
+    const expirationShown = async () => (await expired.isVisible()) || /\/login/.test(page.url());
+    // Session revalidation can remove the old menu before the next action takes place.
+    if (!(await expirationShown())) {
+      await coordination.click({ timeout: 3_000 }).catch(async (error: unknown) => {
+        if (!(await expirationShown())) throw error;
+      });
+    }
+    await expect.poll(expirationShown, { timeout: 15_000 }).toBe(true);
     await captureEvidence(page, "j31-session-expired.png");
     if (await expired.isVisible()) {
       console.log("J31 expiry dialog shown");
@@ -444,9 +445,7 @@ test("여정 36 내보내진 구성원이 회원 탈퇴하면 로그인할 수 �
     const response = await withdrawn;
     expect(response.status()).toBeLessThan(300);
     await expect(page).toHaveURL(/\/login\?notice=withdrawn/);
-    await expect(
-      page.getByText("회원 탈퇴가 완료되었습니다. 그동안 사이로를 이용해 주셔서 감사합니다."),
-    ).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("회원 탈퇴가 완료되었습니다.");
     await captureEvidence(page, "j36-withdrawn.png");
     expect((await pageApi(page, "GET", "/api/auth/context")).status).toBe(401);
 
@@ -459,7 +458,7 @@ test("여정 36 내보내진 구성원이 회원 탈퇴하면 로그인할 수 �
     expect(failed.status()).toBe(401);
     expect(await failed.json()).toMatchObject({ code: "INVALID_CREDENTIALS" });
     await expect(page.getByText(/이메일 또는 비밀번호가 맞지 않습니다/)).toBeVisible();
-    console.log(`J36 withdrawn userId=${me.body.userId} email=${agent.email}`);
+    console.log(`J36 withdrawn userId=${me.body.userId}`);
   } finally {
     await context.close();
   }

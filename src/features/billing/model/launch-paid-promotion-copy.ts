@@ -24,6 +24,8 @@ export const PROMOTION_UNAVAILABLE_COPY: Record<string, string> = {
     "현재 구독 상태에서는 출시 프로모션을 신청하거나 이어갈 수 없습니다. 이용 중인 구독은 그대로 유지됩니다.",
   FIRST_PAYMENT_CLOSED:
     "첫 결제 기한이 지나 출시 프로모션으로 시작할 수 없습니다. 이용을 시작하려면 구독 현황의 안내를 따라 주세요.",
+  CLOSED_BY_REFUND:
+    "첫 결제 금액을 전액 환불해 출시 프로모션 구독이 종료되었습니다. 정상 요금은 청구되지 않습니다. 자료는 반환 기간 안에 내려받을 수 있습니다.",
   WITHDRAWN:
     "출시 프로모션 신청을 철회했습니다. 결제된 금액은 없으며, 같은 사무소는 이 프로모션을 다시 신청할 수 없습니다.",
 };
@@ -81,9 +83,12 @@ export const PAYMENT_RESULT_UNKNOWN_COPY =
   "결제 결과를 확인하고 있습니다. 잠시 뒤 상태를 다시 확인해 주세요.";
 
 /** 서버가 요청을 거절했다고 확정한 응답인지. 408(시간 초과)은 결제 여부를 알 수 없으므로 제외한다. */
-function isConfirmedRejection(error: unknown): boolean {
-  return (
-    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408
+export function isPaymentResultUnknown(error: unknown): boolean {
+  return !(
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408
   );
 }
 
@@ -118,9 +123,9 @@ export function promotionErrorCopy(error: unknown, action: PromotionAction): str
     default:
       if (action === "payment") {
         // 거절이 확정된 응답만 기존 오류 문구를 쓰고, 나머지는 결제 여부를 단정하지 않는다.
-        return isConfirmedRejection(error)
-          ? describeBillingError(error, PAYMENT_RESULT_UNKNOWN_COPY)
-          : PAYMENT_RESULT_UNKNOWN_COPY;
+        return isPaymentResultUnknown(error)
+          ? PAYMENT_RESULT_UNKNOWN_COPY
+          : describeBillingError(error, PAYMENT_RESULT_UNKNOWN_COPY);
       }
       return describeBillingError(error, ACTION_FAILED[action]);
   }

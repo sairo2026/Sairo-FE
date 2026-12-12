@@ -14,16 +14,33 @@ printf 'FE commit: %s\nFE tree: %s\nBE commit: %s\nBE tree: %s\n' \
 
 private_dir=$(mktemp -d "$RUNNER_TEMP/sairo-launch.XXXXXXXX")
 export E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
+# 동의 제한 정책 시험은 동의 시험과 같은 BE에서 함께 돌리지 않는다. 동의 시험이 필수 동의를 철회한 사무소로 고객을 만들기 때문이다.
+if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 && "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  echo 'privacy_consent_flags and privacy_restriction_policy must not run together.' >&2
+  exit 1
+fi
 export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
+# 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
+  export E2E_EVIDENCE_DIR="$private_dir/evidence"
+fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
 export POSTGRES_PASSWORD POSTGRES_USER=sairo_local POSTGRES_DB="$E2E_DB_NAME"
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
 printf '::add-mask::%s\n' "$E2E_FIXTURE_TOKEN" "$POSTGRES_PASSWORD"
+# 비회원 동의 기록의 정보주체 식별 키. 이 일회용 BE 프로세스에서만 쓰고 어디에도 남기지 않는다.
+guest_consent_subject_key=
+if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
+  guest_consent_subject_key=$(openssl rand -hex 32)
+  printf '::add-mask::%s\n' "$guest_consent_subject_key"
+fi
 
 cleanup() {
   if [[ -n "${frontend_pid:-}" ]]; then kill -- "-$frontend_pid" 2>/dev/null || true; fi
@@ -52,10 +69,15 @@ for attempt in {1..30}; do
   sleep 2
 done
 
-# Keep real elapsed time for OTPs and quote expiry while exercising the launch-date business rules.
-fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+# The legacy launch scenario exercises the original calendar date. Newer migrations stamp the
+# special-issuance pause with PostgreSQL time, so use that same clock for the paused scenario.
+wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 export E2E_CLOCK_OFFSET_MS
-E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+E2E_CLOCK_OFFSET_MS=0
+if [[ "$wall_clock_fixture" != 1 ]]; then
+  fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+  E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
+fi
 cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchTrialBrowserClock.java" <<'JAVA'
 package com.sairo.be.e2e;
 
@@ -111,6 +133,9 @@ report_backend_start_failure() {
 if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
   report_backend_start_failure
+  # 빌드 단계 실패는 컴파일·의존성 문제라 비밀값이 없다. 원인 파악을 위해 끝부분만 낸다.
+  echo 'Gradle build output (tail):' >&2
+  tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
 fi
 mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
@@ -128,10 +153,31 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "$wall_clock_fixture" == 1 ]]; then
+    export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
+  fi
   export SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED=true SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=true
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
+  if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
+    # 이 일회용 CI BE에만 적용한다. 이행 기간은 먼 날짜, 종료 후 방침은 미정으로 두어 다른 시험의 업무를 막지 않는다.
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_CUSTOMER_EMAIL_GATE=true
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=UNDECIDED
+    export SAIRO_PRIVACY_GUEST_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_GUEST_CONSENT_CUSTOMER_EMAIL_GATE=true
+    export SAIRO_PRIVACY_GUEST_CONSENT_SUBJECT_HMAC_SECRET="$guest_consent_subject_key"
+  fi
+  if [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+    # 이 일회용 CI BE에만 적용한다. 제한 정책을 켜되 이행 기간 종료일과 신규 승인 시행일은 먼 날짜로 두어
+    # 다른 시험이 만드는 사무소는 막지 않는다. 시험이 격리 사무소 하나의 승인일·필수 동의 철회로만 제한을 만든다.
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_EFFECTIVE_ON=2099-12-31
+    export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=RESTRICT_NEW_CUSTOMER_DATA_WRITES
+  fi
   exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
     org.springframework.boot.loader.launch.PropertiesLauncher
 ) >"$private_dir/backend.log" 2>&1 &
@@ -228,13 +274,14 @@ curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$E2E_PORT/api/p
   | jq -e '.published == true and .purchaseEnabled == false and (.plans | length == 3)' >/dev/null
 echo 'FE proxy serves the pinned BE launch offer. Live purchase is disabled.'
 
-status=0
-npx playwright test --config=playwright.real.config.ts e2e-real/launch-trial.spec.ts \
-  --project=desktop --workers=1 --reporter=json --trace off \
-  >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
+run_browser_specs() {
+  local status=0
+  npx playwright test --config=playwright.real.config.ts "$@" \
+    --project=desktop --workers=1 --reporter=json --trace off \
+    >"$private_dir/playwright.json" 2>"$private_dir/playwright.stderr" || status=$?
 
-# Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
-if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
+  # Never publish raw logs or Playwright attachments containing synthetic verification links or OTPs.
+  if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
   # 실패한 단언의 첫 줄과 대상 요소 한 줄만 낸다. 받은 값(인증 코드 등)이 든 줄은 제외하고 링크·이메일·긴 토큰·긴 숫자는 가린다.
   jq -c 'def clean: gsub("\u001b\\[[0-9;]*m"; "")
       | gsub("https?://[^\\s]+"; "[redacted]")
@@ -245,15 +292,40 @@ if jq -e '.stats' "$private_dir/playwright.json" >/dev/null 2>&1; then
       | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
     {
     passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
+    stages: [.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE ")) | clean],
     failedCases: [
       .. | objects | .specs[]? | select(any(.tests[].results[]; .status == "failed" or .status == "timedOut")) |
       {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line],
        errors: [.tests[].results[].errors[]? | {at: (((.location.file // "") | split("/") | last) + ":" + ((.location.line // 0) | tostring)), message: brief}]}
     ]
   }' "$private_dir/playwright.json" || echo 'Unable to summarize the Playwright result.' >&2
-else
-  echo 'Chromium did not produce a Playwright result.' >&2
+  else
+    echo 'Chromium did not produce a Playwright result.' >&2
+    return 1
+  fi
+  return "$status"
+}
+
+status=0
+run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
 fi
+# 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
+if ((status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/privacy-consent.spec.ts || status=$?
+fi
+# 제한 정책 시험도 격리 사무소만 제한 상태로 만들므로 맨 마지막에 돌린다.
+if ((status == 0)) && [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/privacy-restriction.spec.ts || status=$?
+fi
+
+# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다(서버가 남기는 reason= 뒤 문장, 개인정보 없음).
+grep -Eo 'reason=[^]]{1,200}' "$private_dir/backend.log" | sort | uniq -c | head -n 8 \
+  | sed -E 's/[A-Za-z0-9_-]{24,}/[redacted]/g' || true
 
 sql -c "
   SELECT json_build_object(
@@ -266,7 +338,12 @@ sql -c "
   );
 "
 if ((status != 0)); then exit "$status"; fi
-[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) > 0 AND
+if [[ "$wall_clock_fixture" == 1 ]]; then
+  expected_entitlements='= 0'
+else
+  expected_entitlements='> 0'
+fi
+[[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
   NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND

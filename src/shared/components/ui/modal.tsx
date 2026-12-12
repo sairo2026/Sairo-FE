@@ -121,6 +121,7 @@ export type ConfirmDialogProps = {
   isOpen: boolean;
   title: string;
   message: ReactNode;
+  size?: ModalProps["size"];
   buttonSize?: ButtonProps["size"];
   confirmLabel?: string;
   cancelLabel?: string;
@@ -133,6 +134,7 @@ export function ConfirmDialog({
   isOpen,
   title,
   message,
+  size,
   buttonSize,
   confirmLabel = "확인",
   cancelLabel = "취소",
@@ -144,6 +146,7 @@ export function ConfirmDialog({
     <Modal
       isOpen={isOpen}
       title={title}
+      size={size}
       onClose={onCancel}
       compactTitleGap={buttonSize === "form"}
       compactFooter={buttonSize === "form"}

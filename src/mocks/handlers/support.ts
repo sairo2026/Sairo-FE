@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api/contracts/support.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { addMockPrivacyRequest, getMockOpsPrivacy } from "./ops-privacy";
+import { getMockGuestConsent, issueMockReceiptCode } from "./visit-guest-consent";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -457,6 +458,9 @@ type GuestIntakeBody = {
 
 function guestIntakeResponse(body: GuestIntakeBody, isLinkMissing: boolean) {
   if (isLinkMissing) return errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "링크 없음");
+  if (body.requestType === "CONSENT_WITHDRAWAL" && !getMockGuestConsent().enabled) {
+    return errorResponse(403, "FEATURE_NOT_OPEN", "현재 이용할 수 없는 기능입니다.");
+  }
   if (body.acknowledgedNoticeVersion !== supportInquiryState.guestNoticeVersion) {
     return errorResponse(409, "NOTICE_VERSION_CHANGED", "안내 버전 변경");
   }
@@ -474,12 +478,14 @@ function guestIntakeResponse(body: GuestIntakeBody, isLinkMissing: boolean) {
     return errorResponse(429, "RATE_LIMITED", "요청 제한", {}, { "Retry-After": "60" });
   }
   supportInquiryState.guestIntakeCount += 1;
+  const receiptCode = issueMockReceiptCode(body.requestType);
   return HttpResponse.json(
     {
       receivedAt: NOW,
       resultDueAt: "2026-11-20T09:00:00+09:00",
       contactChannel: body.contactChannel,
       maskedContact: body.contactChannel === "EMAIL" ? "re***@example.com" : "010-****-5678",
+      ...(receiptCode ? { receiptCode } : {}),
     },
     { status: 201 },
   );
