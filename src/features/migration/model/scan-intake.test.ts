@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findMissingPageNumbers,
   isSupportedScanFile,
+  matchOcrPages,
   parseOcrJsonl,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
@@ -47,6 +48,36 @@ describe("종이 장부 로컬 준비", () => {
     expect(
       validateScanFiles(Array.from({ length: 101 }, (_, i) => new File(["x"], `${i}.png`))),
     ).toMatch(/100개/);
+  });
+
+  it("다른 원본, 읽을 수 없는 원본, 범위를 벗어난 쪽, 중복 쪽의 결과를 검수 목록에서 제외한다", () => {
+    const page = {
+      name: "ledger.pdf",
+      document_digest: "a".repeat(64),
+      number: 1,
+      state: "REVIEW_REQUIRED",
+      flags: [],
+      text: "시험 결과",
+      engine: null,
+    };
+    const second = { ...page, number: 2, text: "확인할 2쪽" };
+    const sources = [
+      { name: page.name, digest: page.document_digest, pages: 2 },
+      { name: "unreadable.pdf", digest: page.document_digest, pages: null },
+    ];
+    expect(
+      matchOcrPages(
+        [
+          page,
+          second,
+          { ...page, number: 3 },
+          { ...page, text: "충돌하는 1쪽" },
+          { ...page, name: "unreadable.pdf" },
+          { ...page, document_digest: "b".repeat(64) },
+        ],
+        sources,
+      ),
+    ).toEqual([second]);
   });
 
   it("사람이 확정한 필드만 CSV로 직렬화하고 수식 시작값을 거절한다", () => {

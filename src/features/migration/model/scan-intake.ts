@@ -141,6 +141,24 @@ export function parseOcrJsonl(text: string): OcrPage[] {
   });
 }
 
+export function matchOcrPages(
+  pages: readonly OcrPage[],
+  sources: readonly Pick<ScanItem, "name" | "digest" | "pages">[],
+): OcrPage[] {
+  const pageCounts = new Map(
+    sources.map(({ name, digest, pages }) => [JSON.stringify([name, digest]), pages] as const),
+  );
+  const matched = new Map<string, OcrPage | null>();
+  for (const page of pages) {
+    const source = JSON.stringify([page.name, page.document_digest]);
+    const count = pageCounts.get(source);
+    if (!count || page.number < 1 || page.number > count) continue;
+    const key = JSON.stringify([source, page.number]);
+    matched.set(key, matched.has(key) ? null : page);
+  }
+  return Array.from(matched.values()).filter((page): page is OcrPage => page !== null);
+}
+
 export async function inspectScanFile(
   file: File,
 ): Promise<Pick<ScanItem, "pages" | "digest" | "issues" | "width" | "height">> {

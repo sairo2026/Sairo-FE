@@ -16,6 +16,7 @@ import {
   findMissingPageNumbers,
   inspectScanFile,
   isSupportedScanFile,
+  matchOcrPages,
   parseOcrJsonl,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
@@ -273,12 +274,13 @@ export function ScanIntakeScreen() {
       const content = await file.text();
       if (request !== ocrLoadRef.current || uploadPhaseRef.current !== "idle") return;
       const parsed = parseOcrJsonl(content);
-      const matched = parsed.filter((page) =>
-        entriesRef.current.some(
-          (item) => item.name === page.name && item.digest === page.document_digest,
-        ),
-      );
-      if (!matched.length) throw new Error("선택한 원본과 SHA-256이 일치하는 OCR 결과가 없습니다.");
+      const matched = matchOcrPages(parsed, entriesRef.current);
+      if (!matched.length) {
+        setError(
+          "원본과 대조할 수 있는 페이지가 없습니다. 파일, 쪽 번호, 중복 여부를 확인해 주세요.",
+        );
+        return;
+      }
       matched.sort(
         (a, b) =>
           reviewPriority(a) - reviewPriority(b) ||
@@ -298,7 +300,7 @@ export function ScanIntakeScreen() {
       setError(
         parsed.length === matched.length
           ? null
-          : `${parsed.length - matched.length}개 페이지는 원본 이름·SHA-256이 달라 제외했습니다.`,
+          : `${parsed.length - matched.length}개 결과를 제외했습니다. 원본 정보와 쪽 번호가 일치하는지, 같은 페이지의 결과가 중복됐는지 확인해 주세요.`,
       );
     } catch {
       if (request !== ocrLoadRef.current) return;
