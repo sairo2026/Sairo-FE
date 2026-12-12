@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { ensureWorld } from "./support/journey-world";
@@ -36,9 +37,20 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
     await expect(scanFiles).toBeAttached({ timeout: 60_000 });
     await scanFiles.setInputFiles(join(root, "source", "001.png"));
     await expect(page.getByText("1/1개 파일 확인 완료")).toBeVisible();
-    await page
-      .getByTestId("ocr-result")
-      .setInputFiles(join(root, "review-v2", "synthetic-review.jsonl"));
+    const fixture = join(root, "review-v2", "synthetic-review.jsonl");
+    const validLine = (await readFile(fixture, "utf8")).split("\n")[0];
+    if (!validLine) throw new Error("Missing synthetic first OCR page");
+    const beyondSource = JSON.stringify({ ...JSON.parse(validLine), number: 4 });
+    const ocr = page.getByTestId("ocr-result");
+    await ocr.setInputFiles({
+      name: "inconsistent-synthetic.jsonl",
+      mimeType: "application/x-ndjson",
+      buffer: Buffer.from([validLine, validLine, beyondSource].join("\n")),
+    });
+    await expect(page.getByText(/원본과 대조할 수 있는 페이지가 없습니다/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "확인한 행 추가" })).toHaveCount(0);
+    expect(uploads).toBe(0);
+    await ocr.setInputFiles(fixture);
     await expect(page.getByText(/보증금 1200만원/)).toBeVisible();
     const upload = page.getByRole("button", { name: "확인한 묶음 업로드·매핑으로 이동" });
     for (const [index, detail] of ["101동 201호", "102동 202호"].entries()) {
