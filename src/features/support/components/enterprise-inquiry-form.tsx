@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -10,9 +10,12 @@ import { Card } from "@/shared/components/ui/card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
-import type { EnterpriseLeadCreateRequest } from "@/lib/api/contracts/support.schema";
 import { describeSupportError } from "../model/messages";
-import { createEnterpriseLead } from "../api/support.api";
+import {
+  createEnterpriseLead,
+  fetchEnterpriseLeadNotice,
+  type EnterpriseLeadNoticeRequest,
+} from "../api/support.api";
 import {
   acquireEnterpriseInquiryKey,
   completeEnterpriseInquiryKey,
@@ -42,7 +45,17 @@ const COUNT_FIELDS = [
 ] as const;
 
 function isConfirmedRejection(error: unknown) {
-  return error instanceof ApiError && [400, 422, 429].includes(error.status);
+  return (
+    error instanceof ApiError &&
+    ([400, 422, 429].includes(error.status) ||
+      ["NOTICE_VERSION_CHANGED", "FEATURE_NOT_OPEN"].includes(error.code))
+  );
+}
+
+function requiresNoticeRefresh(error: unknown) {
+  return (
+    error instanceof ApiError && ["NOTICE_VERSION_CHANGED", "FEATURE_NOT_OPEN"].includes(error.code)
+  );
 }
 
 const subscribeNothing = () => () => {};
@@ -63,15 +76,33 @@ export function EnterpriseInquiryForm() {
     content: "",
   });
   const [migrationNeeded, setMigrationNeeded] = useState(false);
-  const [privacyNoticeAcknowledged, setPrivacyNoticeAcknowledged] = useState(false);
+  const [acknowledgedNotice, setAcknowledgedNotice] = useState<string>();
   const [validation, setValidation] = useState("");
   const [unconfirmedKey, setUnconfirmedKey] = useState<string>();
   const sending = useRef(false);
+  const notice = useQuery({
+    queryKey: ["enterprise-lead-notice"],
+    queryFn: ({ signal }) => fetchEnterpriseLeadNotice(signal),
+    retry: false,
+  });
+  const currentNotice = notice.data;
+  const noticeIdentity = currentNotice && `${currentNotice.version}:${currentNotice.sha256}`;
+  const noticeAcknowledged = noticeIdentity !== undefined && noticeIdentity === acknowledgedNotice;
+  const intakeOpen = !notice.isError && currentNotice?.intakeOpen === true;
   const send = useMutation({
-    mutationFn: ({ body, key }: { body: EnterpriseLeadCreateRequest; key: EnterpriseInquiryKey }) =>
+    mutationFn: ({ body, key }: { body: EnterpriseLeadNoticeRequest; key: EnterpriseInquiryKey }) =>
       createEnterpriseLead(body, key.id),
     onSuccess: (_, { key }) => completeEnterpriseInquiryKey(key),
     onError: (error, { key }) => {
+      if (requiresNoticeRefresh(error) && unconfirmedKey !== key.id) {
+        setAcknowledgedNotice(undefined);
+        setValidation(
+          error instanceof ApiError && error.code === "NOTICE_VERSION_CHANGED"
+            ? "개인정보 처리 안내가 바뀌었습니다. 최신 안내를 읽고 다시 확인해 주세요."
+            : "현재 온라인 문의를 접수하지 않습니다.",
+        );
+        return notice.refetch();
+      }
       if (!isConfirmedRejection(error)) setUnconfirmedKey(key.id);
     },
     onSettled: () => {
@@ -83,6 +114,9 @@ export function EnterpriseInquiryForm() {
   const uncertain =
     send.isError &&
     (unconfirmedKey === send.variables?.key.id || !isConfirmedRejection(send.error));
+  const uncertainNoticeChanged = uncertain && requiresNoticeRefresh(send.error);
+  const uncertainRateLimited =
+    uncertain && send.error instanceof ApiError && send.error.isRateLimited;
   const locked = !isHydrated || send.isPending || uncertain;
 
   function update(name: keyof typeof values, value: string) {
@@ -91,7 +125,7 @@ export function EnterpriseInquiryForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current || locked || send.isSuccess) return;
+    if (sending.current || locked || send.isSuccess || !intakeOpen || notice.isFetching) return;
     const branchCount = Number(values.branchCount);
     const expectedSeats = Number(values.expectedSeats);
     if (Object.values(values).some((value) => !value.trim())) {
@@ -106,7 +140,7 @@ export function EnterpriseInquiryForm() {
       setValidation("지점 수와 사용자 수는 1에서 100,000 사이의 정수로 입력해 주세요.");
       return;
     }
-    if (!privacyNoticeAcknowledged) {
+    if (!currentNotice || !noticeAcknowledged) {
       setValidation("문의에 필요한 개인정보 처리 안내를 확인해 주세요.");
       return;
     }
@@ -121,7 +155,8 @@ export function EnterpriseInquiryForm() {
       expectedSeats,
       migrationNeeded,
       content: values.content.trim(),
-      privacyNoticeAcknowledged,
+      acknowledgedNoticeVersion: currentNotice.version,
+      acknowledgedNoticeHash: currentNotice.sha256,
     };
     try {
       const previous = send.variables;
@@ -151,14 +186,29 @@ export function EnterpriseInquiryForm() {
   return (
     <Card title="도입 문의" tone="panel">
       {send.isSuccess ? (
-        <FormNotice>도입 문의를 접수했습니다. 접수 번호는 {send.data.leadId}입니다.</FormNotice>
+        <div className="flex flex-col gap-2">
+          <FormNotice>도입 문의를 접수했습니다. 접수 번호는 {send.data.leadId}입니다.</FormNotice>
+          <p>
+            접수 확인 코드 <code className="break-all">{send.data.trackingKey}</code>
+          </p>
+          <p className="text-caption text-ink-2">접수 확인 코드는 본인만 보관해 주세요.</p>
+        </div>
       ) : (
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+          {notice.isPending ? (
+            <FormNotice>개인정보 처리 안내를 불러오는 중입니다.</FormNotice>
+          ) : null}
+          {notice.isError ? <FormAlert>개인정보 처리 안내를 불러오지 못했습니다.</FormAlert> : null}
+          {currentNotice && !currentNotice.intakeOpen && !notice.isError ? (
+            <FormNotice>현재 온라인 문의를 접수하지 않습니다.</FormNotice>
+          ) : null}
+          {currentNotice && !notice.isError ? (
+            <div className="flex flex-col gap-2 text-caption text-ink-2">
+              <p className="font-semibold">개인정보 처리 안내 · 버전 {currentNotice.version}</p>
+              <p className="whitespace-pre-wrap">{currentNotice.text}</p>
+            </div>
+          ) : null}
           <div className="flex flex-col gap-2 text-caption text-ink-2">
-            <p>
-              도입 상담, 견적 안내와 계약 진행을 위해 회사 또는 사무소 이름, 담당자 이름, 이메일,
-              연락처, 지점 수, 예상 사용자 수, 문의 내용과 자료 이전 필요 여부를 받습니다.
-            </p>
             <p>필수 항목을 입력하지 않으면 문의를 접수할 수 없습니다.</p>
             <p>문의 내용에 주민등록번호, 전체 계좌번호나 카드번호를 적지 마세요.</p>
           </div>
@@ -173,7 +223,7 @@ export function EnterpriseInquiryForm() {
                 maxLength={maxLength}
                 size="form"
                 required
-                disabled={locked}
+                disabled={locked || !intakeOpen}
                 {...input}
               />
             ))}
@@ -187,7 +237,7 @@ export function EnterpriseInquiryForm() {
                 size="form"
                 maxLength={6}
                 required
-                disabled={locked}
+                disabled={locked || !intakeOpen}
               />
             ))}
           </div>
@@ -197,13 +247,13 @@ export function EnterpriseInquiryForm() {
             onValueChange={(value) => update("content", value)}
             maxLength={10000}
             required
-            disabled={locked}
+            disabled={locked || !intakeOpen}
           />
           <Checkbox
             label="기존 자료 이전이 필요합니다."
             checked={migrationNeeded}
             onCheckedChange={setMigrationNeeded}
-            disabled={locked}
+            disabled={locked || !intakeOpen}
           />
           <a
             href="/legal/privacy"
@@ -215,15 +265,21 @@ export function EnterpriseInquiryForm() {
           </a>
           <Checkbox
             label="문의 접수에 필요한 개인정보 처리 안내를 확인했습니다."
-            checked={privacyNoticeAcknowledged}
-            onCheckedChange={setPrivacyNoticeAcknowledged}
-            disabled={locked}
+            checked={noticeAcknowledged}
+            onCheckedChange={(checked) =>
+              setAcknowledgedNotice(checked ? noticeIdentity : undefined)
+            }
+            disabled={locked || !intakeOpen || notice.isFetching}
           />
           {validation ? <FormAlert>{validation}</FormAlert> : null}
-          {send.error ? (
+          {send.error && (uncertain || !requiresNoticeRefresh(send.error)) ? (
             <FormAlert>
               {uncertain
-                ? "이미 접수됐을 수 있으니 같은 문의의 접수 결과를 다시 확인해 주세요."
+                ? uncertainNoticeChanged
+                  ? "이전 문의가 이미 접수됐을 수 있습니다. 온라인에서 결과를 확인할 수 없으니 이메일로 접수 여부를 확인해 주세요."
+                  : uncertainRateLimited
+                    ? "접수 결과 확인 요청이 너무 많습니다. 잠시 후 같은 문의의 접수 결과를 다시 확인해 주세요."
+                    : "이미 접수됐을 수 있으니 같은 문의의 접수 결과를 다시 확인해 주세요."
                 : describeSupportError(
                     send.error,
                     "도입 문의를 접수하지 못했습니다. 입력한 내용을 확인해 주세요.",
@@ -235,8 +291,21 @@ export function EnterpriseInquiryForm() {
               <Button type="button" onClick={retry}>
                 접수 결과 다시 확인
               </Button>
+            ) : notice.isError ? (
+              <Button
+                type="button"
+                onClick={() => void notice.refetch()}
+                isLoading={notice.isFetching}
+              >
+                개인정보 처리 안내 다시 불러오기
+              </Button>
             ) : (
-              <Button type="submit" disabled={locked} guardDoubleClick isLoading={send.isPending}>
+              <Button
+                type="submit"
+                disabled={locked || !intakeOpen || notice.isFetching}
+                guardDoubleClick
+                isLoading={send.isPending}
+              >
                 도입 문의 접수
               </Button>
             )}

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   EnterpriseLeadCreateResponseSchema,
   EnterpriseLeadStatusResponseSchema,
@@ -21,6 +22,33 @@ import type {
 import { apiFetch, withQuery } from "@/shared/api/client";
 
 const PUBLIC_REQUEST = { skipAuthEvents: true, skipStepUp: true } as const;
+
+const EnterpriseLeadNoticeSchema = z.object({
+  noticeKey: z.literal("ENTERPRISE_LEAD_NOTICE"),
+  version: z.string().min(1),
+  status: z.string(),
+  text: z.string().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  intakeOpen: z.boolean(),
+});
+
+// BE #693 replaces the acknowledgement field in the published legacy request schema.
+export type EnterpriseLeadNoticeRequest = Omit<
+  EnterpriseLeadCreateRequest,
+  "privacyNoticeAcknowledged"
+> & {
+  acknowledgedNoticeVersion: string;
+  acknowledgedNoticeHash: string;
+};
+
+export function fetchEnterpriseLeadNotice(signal?: AbortSignal) {
+  return apiFetch("/api/enterprise-leads/notice", {
+    schema: EnterpriseLeadNoticeSchema,
+    signal,
+    cache: "no-store",
+    ...PUBLIC_REQUEST,
+  });
+}
 
 export function listMyInquiries(params: { page: number; size: number }) {
   return apiFetch(withQuery("/api/support-inquiries/me", params), {
@@ -77,7 +105,7 @@ export function fetchPolicyDocuments() {
 }
 
 export function createEnterpriseLead(
-  request: EnterpriseLeadCreateRequest,
+  request: EnterpriseLeadNoticeRequest,
   idempotencyKey?: string,
 ) {
   return apiFetch("/api/enterprise-leads", {
