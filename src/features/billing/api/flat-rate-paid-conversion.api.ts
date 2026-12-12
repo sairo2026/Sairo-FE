@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFetch } from "@/shared/api/client";
+import { FlatRateCheckItemsSchema, type FlatRateAcknowledgement } from "./flat-rate-check-items";
 
 const path = "/api/subscriptions/flat-rate-paid-conversion";
 const won = z.number().int().nonnegative();
@@ -32,6 +33,7 @@ const ConversionSchema = z.object({
   statement: z.string().nullish(),
   statementHash: z.string().nullish(),
   statementVersion: z.string().nullish(),
+  checkItems: FlatRateCheckItemsSchema,
   consentedAt: z.string().nullish(),
   firstPaymentAvailable: z.boolean(),
   firstPaymentRequiresExplicitAction: z.boolean(),
@@ -71,6 +73,7 @@ export function isConsentable(value: FlatRatePaidConversion): value is Consentab
 
 export function consentFlatRatePaidConversion(
   conversion: ConsentableConversion,
+  acknowledgement: FlatRateAcknowledgement,
   idempotencyKey: string,
 ) {
   return apiFetch(path, {
@@ -83,9 +86,7 @@ export function consentFlatRatePaidConversion(
       vatAmountWon: conversion.vatAmountWon,
       memberLimit: conversion.memberLimit,
       statementHash: conversion.statementHash,
-      confirmed: true,
-      // 화면의 두 번째 체크(해지·환불 조건 확인)를 직접 선택한 뒤에만 이 요청을 보낸다.
-      refundTermsAcknowledged: true,
+      ...acknowledgement,
     },
     schema: ConversionSchema,
   });

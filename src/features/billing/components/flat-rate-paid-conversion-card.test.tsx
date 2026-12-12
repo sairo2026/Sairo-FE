@@ -11,6 +11,14 @@ import { FlatRatePaidConversionCard } from "./flat-rate-paid-conversion-card";
 const PATH = "/api/subscriptions/flat-rate-paid-conversion";
 const STATEMENT =
   "프로 정액 요금제(업무 이용 정원 3명)로 유료 이용을 직접 선택해 시작합니다. 첫 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다.";
+const checkItems = [
+  { code: "FLAT_CONVERSION_RECURRING_V2", text: "서버 정기결제 조건 확인", sha256: "1".repeat(64) },
+  {
+    code: "FLAT_CONVERSION_REFUND_ACK_V2",
+    text: "서버 해지·환불 조건 확인",
+    sha256: "2".repeat(64),
+  },
+];
 const base = {
   enabled: true,
   state: "READY_FOR_CONSENT",
@@ -26,7 +34,8 @@ const base = {
   cardReady: true,
   statement: STATEMENT,
   statementHash: "c".repeat(64),
-  statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+  statementVersion: "FLAT_RATE_PAID_CONVERSION_V2",
+  checkItems,
   consentedAt: null,
   firstPaymentAvailable: false,
   firstPaymentRequiresExplicitAction: true,
@@ -134,7 +143,7 @@ describe("유료로 이어가기 카드", () => {
     expect(boxes).toHaveLength(2);
     expect(
       screen.getByRole("checkbox", {
-        name: "해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다.",
+        name: "서버 해지·환불 조건 확인",
       }),
     ).toHaveProperty("checked", false);
     const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
@@ -191,7 +200,7 @@ describe("유료로 이어가기 카드", () => {
       memberLimit: 3,
       statementHash: "c".repeat(64),
       confirmed: true,
-      refundTermsAcknowledged: true,
+      acknowledgedCheckItems: checkItems.map(({ code, sha256 }) => ({ code, sha256 })),
     });
     expect(
       await screen.findByText(/동의를 기록했습니다\. 동의만으로는 결제되지 않습니다/),

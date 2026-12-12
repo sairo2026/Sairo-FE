@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFetch } from "@/shared/api/client";
+import { FlatRateCheckItemsSchema, type FlatRateAcknowledgement } from "./flat-rate-check-items";
 
 const path = "/api/subscriptions/flat-rate-contract";
 const kind = z.enum(["LAUNCH_TRIAL_CONTINUATION", "GENERAL_FIRST_PAID"]);
@@ -28,6 +29,7 @@ const OfferSchema = z.object({
   statementVersion: z.string(),
   statement: z.string(),
   statementHash: z.string(),
+  checkItems: FlatRateCheckItemsSchema,
   // 가격·약관 개정 뒤 현재 가격표로 새로 낸 견적인지, 무료 기간이 이미 끝났는지, 예전에 안내한 월 이용료. 서버가 주지 않으면 보이지 않는다.
   currentPriceRequote: z.boolean().nullish(),
   freePeriodEnded: z.boolean().nullish(),
@@ -102,7 +104,11 @@ export function readFlatRateContract(quoteId?: string) {
 }
 
 /** 견적 수락과 별도로, 화면에 보인 금액·정원·약관·첫 청구 가능일·확정 문구를 그대로 다시 확인해 기록한다. 결제는 시작하지 않는다. */
-export function confirmFlatRateContract(offer: FlatRateContractOffer, idempotencyKey: string) {
+export function confirmFlatRateContract(
+  offer: FlatRateContractOffer,
+  acknowledgement: FlatRateAcknowledgement,
+  idempotencyKey: string,
+) {
   return apiFetch(path, {
     method: "POST",
     idempotencyKey,
@@ -115,9 +121,7 @@ export function confirmFlatRateContract(offer: FlatRateContractOffer, idempotenc
       memberLimit: offer.memberLimit,
       firstChargeEligibleAt: offer.firstChargeEligibleAt ?? null,
       statementHash: offer.statementHash,
-      confirmed: true,
-      // 화면의 두 번째 체크(해지·환불 조건 확인)를 직접 선택한 뒤에만 이 요청을 보낸다.
-      refundTermsAcknowledged: true,
+      ...acknowledgement,
     },
     schema: ContractSchema,
   });

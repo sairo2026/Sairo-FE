@@ -9,6 +9,10 @@ import { readAcceptedQuoteId, writeAcceptedQuoteId } from "../api/flat-rate-cont
 import { FlatRateContractCard } from "./flat-rate-contract-card";
 
 const PATH = "/api/subscriptions/flat-rate-contract";
+const checkItems = [
+  { code: "FLAT_CONTRACT_CONFIRM_V2", text: "서버 계약 조건 확인", sha256: "1".repeat(64) },
+  { code: "FLAT_CONTRACT_REFUND_ACK_V2", text: "서버 해지·환불 조건 확인", sha256: "2".repeat(64) },
+];
 const offer = {
   kind: "LAUNCH_TRIAL_CONTINUATION",
   status: "AWAITING_CHARGE_APPROVAL",
@@ -25,10 +29,11 @@ const offer = {
   termsContentHash: "a".repeat(64),
   termsUrl: "/legal/subscription-terms",
   firstChargeEligibleAt: "2027-03-14T00:00:00+09:00",
-  statementVersion: "FLAT_RATE_CONTRACT_V1",
+  statementVersion: "FLAT_RATE_CONTRACT_V2",
   statement:
     "월 59,000원(부가세 포함)으로 이용하는 데 동의합니다.\n결제는 별도 승인 뒤에 시작됩니다.",
   statementHash: "b".repeat(64),
+  checkItems,
 };
 const contract = {
   contractId: "018d7680-8fa2-7af1-8b91-d96dca04ef02",
@@ -43,7 +48,7 @@ const contract = {
   vatIncluded: true,
   termsVersion: "TEST-V1",
   termsContentHash: offer.termsContentHash,
-  statementVersion: "FLAT_RATE_CONTRACT_V1",
+  statementVersion: offer.statementVersion,
   statement: offer.statement,
   statementHash: offer.statementHash,
   confirmedAt: "2026-12-20T10:00:00+09:00",
@@ -72,6 +77,30 @@ async function checkBoth(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("유료 정액 계약 확정 카드", () => {
+  it("구버전 출시 무료 이용 계속 계약은 기존 확인 한 항목을 유지한다", async () => {
+    status({
+      enabled: true,
+      contract: null,
+      offer: { ...offer, statementVersion: "FLAT_RATE_CONTRACT_V1", checkItems: null },
+      chargeEnabled: false,
+    });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(await screen.findAllByRole("checkbox")).toHaveLength(1);
+  });
+
+  it("V2에 필수 확인 항목이 없으면 구버전 확인으로 진행하지 않는다", async () => {
+    status({
+      enabled: true,
+      contract: null,
+      offer: { ...offer, checkItems: [] },
+      chargeEnabled: false,
+    });
+    renderOffice(<FlatRateContractCard />, { role: "OWNER" });
+    expect(await screen.findByText(/확인 항목 전체를 불러온 뒤/)).not.toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
+  });
+
   it("서버가 기능을 열지 않았고 확정 기록도 없으면 아무것도 보이지 않는다", async () => {
     status({ enabled: false, contract: null, offer: null, chargeEnabled: false });
     const { container, queryClient } = renderOffice(<FlatRateContractCard />, { role: "OWNER" });
@@ -105,7 +134,7 @@ describe("유료 정액 계약 확정 카드", () => {
     expect(boxes).toHaveLength(2);
     expect(
       screen.getByRole("checkbox", {
-        name: "해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다.",
+        name: "서버 해지·환불 조건 확인",
       }),
     ).toHaveProperty("checked", false);
     const button = screen.getByRole("button", { name: "계약 내용 확정 기록" });
@@ -150,7 +179,7 @@ describe("유료 정액 계약 확정 카드", () => {
       firstChargeEligibleAt: "2027-03-14T00:00:00+09:00",
       statementHash: offer.statementHash,
       confirmed: true,
-      refundTermsAcknowledged: true,
+      acknowledgedCheckItems: checkItems.map(({ code, sha256 }) => ({ code, sha256 })),
     });
     expect(screen.queryByRole("button", { name: "계약 내용 확정 기록" })).toBeNull();
   });

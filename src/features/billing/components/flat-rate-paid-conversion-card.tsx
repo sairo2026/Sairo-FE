@@ -5,10 +5,8 @@ import { useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
-import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
-import { Button } from "@/shared/components/ui/button";
+import { DetailList } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
-import { Checkbox } from "@/shared/components/ui/select-field";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import {
@@ -16,12 +14,15 @@ import {
   flatRatePaidConversionKey,
   isConsentable,
   readFlatRatePaidConversion,
+  type ConsentableConversion,
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
 import type { SubscriptionCurrent } from "../api/wire";
 import { PLAN_LABEL } from "../model/labels";
 import { describeBillingError } from "../model/messages";
+import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
+import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
 
 /** 서버가 보여 준 내용이 최신과 달라졌을 수 있는 거절이다. 다시 읽고 처음부터 다시 확인하게 한다. */
 const STALE_CODES = [
@@ -124,12 +125,20 @@ export function FlatRatePaidConversionCard({
   const client = useQueryClient();
   const query = useFlatRatePaidConversion();
   const keys = useIdempotencyKeyHolder();
-  const [agreed, setAgreed] = useState(false);
-  const [refundChecked, setRefundChecked] = useState(false);
-  const allChecked = agreed && refundChecked;
+  const [confirmationAttempt, setConfirmationAttempt] = useState(0);
   const consent = useMutation({
-    mutationFn: (value: Parameters<typeof consentFlatRatePaidConversion>[0]) =>
-      consentFlatRatePaidConversion(value, keys.keyFor({ hash: value.statementHash })),
+    mutationFn: ({
+      conversion,
+      acknowledgement,
+    }: {
+      conversion: ConsentableConversion;
+      acknowledgement: FlatRateAcknowledgement;
+    }) =>
+      consentFlatRatePaidConversion(
+        conversion,
+        acknowledgement,
+        keys.keyFor({ hash: conversion.statementHash, acknowledgement }),
+      ),
     onSuccess: async (next) => {
       keys.discard();
       client.setQueryData(flatRatePaidConversionKey, next);
@@ -138,8 +147,8 @@ export function FlatRatePaidConversionCard({
     },
     onError: (error) => {
       if (error instanceof ApiError && STALE_CODES.includes(error.code ?? "")) {
-        setAgreed(false);
-        setRefundChecked(false);
+        keys.discard();
+        setConfirmationAttempt((attempt) => attempt + 1);
         void client.invalidateQueries({ queryKey: flatRatePaidConversionKey });
       }
     },
@@ -251,29 +260,17 @@ export function FlatRatePaidConversionCard({
           <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
         </section>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
-        <Checkbox
-          label="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
-          markerSize="small"
-          checked={agreed}
-          onCheckedChange={setAgreed}
+        <FlatRateConsentChecks
+          key={JSON.stringify([data, confirmationAttempt])}
+          checkItems={data.checkItems}
+          statementVersion={data.statementVersion}
+          statementHash={data.statementHash}
+          legacyLabel="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
+          submitLabel="유료 이어가기 동의 기록"
+          pending={consent.isPending}
+          refreshing={query.isFetching}
+          onConfirm={(acknowledgement) => consent.mutate({ conversion: data, acknowledgement })}
         />
-        <Checkbox
-          label="해지와 환불 조건(실제 결제한 금액 기준)을 확인했습니다."
-          markerSize="small"
-          checked={refundChecked}
-          onCheckedChange={setRefundChecked}
-        />
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            size="form"
-            disabled={!allChecked || consent.isPending}
-            isLoading={consent.isPending}
-            onClick={() => consent.mutate(data)}
-          >
-            유료 이어가기 동의 기록
-          </Button>
-          {!allChecked ? <MutedNote>두 항목을 모두 확인한 뒤 동의해 주세요.</MutedNote> : null}
-        </div>
       </div>
     </Card>
   );
