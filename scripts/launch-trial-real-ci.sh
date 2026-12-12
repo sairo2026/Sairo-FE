@@ -312,7 +312,7 @@ if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   export REAL_FOLLOWUP_OUT="$private_dir/followup"
   mkdir -p "$REAL_FOLLOWUP_OUT"
-  run_browser_specs e2e-real/followup-account-switch.spec.ts || status=$?
+  run_browser_specs e2e-real/followup-account-switch.spec.ts e2e-real/office-transfer.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
