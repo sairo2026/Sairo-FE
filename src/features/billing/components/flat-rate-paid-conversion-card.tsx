@@ -241,9 +241,10 @@ export function FlatRatePaidConversionCard({
 
   // READY_FOR_CONSENT
   if (!isConsentable(data)) return null;
+  const requiresCheckItems =
+    data.contractKind === "GENERAL_FIRST_PAID" && data.statementVersion?.endsWith("_V2") === true;
   const missingTermsHash =
-    (data.statementVersion?.endsWith("_V2") === true || Boolean(data.checkItems)) &&
-    !data.termsContentHash;
+    (requiresCheckItems || Boolean(data.checkItems?.length)) && !data.termsContentHash;
   const failure = consent.error ? failureCopy(consent.error) : null;
   return (
     <Card
@@ -276,6 +277,7 @@ export function FlatRatePaidConversionCard({
             checkItems={data.checkItems}
             statementVersion={data.statementVersion}
             statementHash={data.statementHash}
+            requiresCheckItems={requiresCheckItems}
             legacyLabel="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
             submitLabel="유료 이어가기 동의 기록"
             pending={consent.isPending}

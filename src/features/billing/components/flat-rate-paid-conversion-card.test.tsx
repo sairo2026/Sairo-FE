@@ -36,6 +36,7 @@ const base = {
   statement: STATEMENT,
   statementHash: "c".repeat(64),
   statementVersion: "FLAT_RATE_PAID_CONVERSION_V2",
+  contractKind: "GENERAL_FIRST_PAID",
   checkItems,
   consentedAt: null,
   firstPaymentAvailable: false,

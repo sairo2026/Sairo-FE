@@ -252,6 +252,9 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
           checkItems={offer.checkItems}
           statementVersion={offer.statementVersion}
           statementHash={offer.statementHash}
+          requiresCheckItems={
+            offer.kind === "GENERAL_FIRST_PAID" && offer.statementVersion.endsWith("_V2")
+          }
           legacyLabel="위 금액, 사용자 수, 약관, 첫 청구 가능일과 확정 문구를 확인했고 이 내용으로 확정합니다."
           submitLabel="계약 내용 확정 기록"
           pending={confirm.isPending}
