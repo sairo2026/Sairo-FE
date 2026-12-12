@@ -921,7 +921,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "PAID_PERIOD" || state === "FREE_PERIOD" || state === "NORMAL_BILLING" ? (
           <BenefitPeriod data={data} />
         ) : null}
-        {schedule ? <RenewalConsentNotice data={data} schedule={schedule} /> : null}
+        {schedule && state !== "NOT_AVAILABLE" ? (
+          <RenewalConsentNotice data={data} schedule={schedule} />
+        ) : null}
         {reconsent ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="reconsent" />
         ) : null}

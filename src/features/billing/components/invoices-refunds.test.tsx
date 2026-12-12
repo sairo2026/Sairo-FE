@@ -266,7 +266,29 @@ describe("청구서 상세와 환불 신청", () => {
     expect(sent).toEqual({ invoiceId: 501, reasonCode: "DUPLICATE_CHARGE" });
   });
 
-  it("환불 신청에서는 중복 청구와 잘못된 청구 두 가지 사유만 고를 수 있다", async () => {
+  it("환불 신청 사유는 서버가 내려 준 목록을 그대로 보여준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "환불 신청" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getAllByRole("option").length).toBeGreaterThan(3));
+    const options = within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual([
+      "선택해 주세요",
+      "이용 취소·청약철회 요청",
+      "법령에 따른 청약철회·환불",
+      "첫 결제 전액 환불",
+      "중복 청구",
+      "잘못된 청구",
+      "서비스 장애",
+      "기타",
+    ]);
+  });
+
+  it("사유 목록을 받지 못하면 중복 청구와 잘못된 청구만 고를 수 있다", async () => {
+    server.use(http.get("/api/refund-request-reasons", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
