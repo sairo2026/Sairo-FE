@@ -96,7 +96,30 @@ async function clickAndExpect(
   step: string,
   expectedStatus: number,
 ) {
-  const [response] = await Promise.all([responseFor(page, method, path), click()]);
+  const pending = responseFor(page, method, path);
+  pending.catch(() => undefined);
+  // 클릭 자체가 실패하면 그 오류(대상 요소와 대기 사유)가 그대로 드러나게 먼저 기다린다.
+  await click();
+  let response: Response;
+  try {
+    response = await pending;
+  } catch (error) {
+    const brief = (text: string) => text.replace(/\s+/g, " ").slice(0, 80);
+    const alert = await page
+      .getByRole("alert")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "없음");
+    const dialog = await page
+      .getByRole("dialog")
+      .first()
+      .innerText({ timeout: 2_000 })
+      .catch(() => "없음");
+    console.log(
+      `SAIRO-EVIDENCE 동의 ${step} 응답 없음 알림=${brief(alert)} 대화상자=${brief(dialog)}`,
+    );
+    throw error;
+  }
   evidence(step, response.status());
   expect(response.status(), step).toBe(expectedStatus);
   return response;
