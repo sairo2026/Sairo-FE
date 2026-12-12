@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { loginViaUi, openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { approveRegistration, registerOffice } from "./support/office-setup";
-import { DB_CONTAINER, DB_NAME, sqlExec, sqlRows } from "./support/tenancy-db";
+import { prepareOperator } from "./support/operator-setup";
+import { DB_CONTAINER, DB_NAME, sqlRows } from "./support/tenancy-db";
 import { expect, test } from "./support/test";
 
 const contractPath = "/api/subscriptions/flat-rate-contract";
@@ -50,6 +51,7 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
   expect(DB_NAME).toBe("sairo_launch_e2e");
   const { context, page } = await openPublicPage(browser);
   try {
+    await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
     const office = await registerOffice(
       page,
       request,
@@ -63,14 +65,11 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     expect(current.status).toBe(200);
     const { officeId } = current.body;
     expect(Number.isSafeInteger(officeId) && officeId > 0).toBe(true);
-    // Set the synthetic office's business eligibility outside the launch promotion only.
-    sqlExec(`
-      UPDATE billing_launch_promotion_enrollment e
-      SET status = 'INELIGIBLE', offer = 'NONE', initial_offer = 'NONE',
-          reason = 'OUTSIDE_GENERAL_WINDOW', free_months = 0
-      FROM office o
-      WHERE o.id = e.office_id AND o.id = ${officeId} AND o.name LIKE '합성 일반 정액제 %'
+    const enrollment = sqlRows<{ status: string; offer: string }>(`
+      SELECT status, offer
+      FROM billing_launch_promotion_enrollment WHERE office_id = ${officeId}
     `);
+    expect(enrollment).toEqual([{ status: "INELIGIBLE", offer: "NONE" }]);
     await page.goto("/billing/plans");
     await page.getByRole("button", { name: /퍼스널 견적 보기|Personal 견적 보기/ }).click();
     await page.getByRole("checkbox", { name: /견적 금액과 약관을 확인/ }).check();

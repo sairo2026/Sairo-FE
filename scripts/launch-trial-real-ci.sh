@@ -75,7 +75,11 @@ wall_clock_fixture=${E2E_SPECIAL_ISSUANCE_PAUSED:-0}
 export E2E_CLOCK_OFFSET_MS
 E2E_CLOCK_OFFSET_MS=0
 if [[ "$wall_clock_fixture" != 1 ]]; then
-  fixture_start_ms=$(date -u --date='2026-12-07T02:00:00Z' +%s%3N)
+  fixture_time='2026-12-07T02:00:00Z'
+  if [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
+    fixture_time='2027-02-01T02:00:00Z'
+  fi
+  fixture_start_ms=$(date -u --date="$fixture_time" +%s%3N)
   E2E_CLOCK_OFFSET_MS=$((fixture_start_ms - $(date -u +%s%3N)))
 fi
 cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchTrialBrowserClock.java" <<'JAVA'
@@ -316,9 +320,10 @@ run_browser_specs() {
 }
 
 status=0
-run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
-if ((status == 0)) && [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
+if [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
   run_browser_specs e2e-real/general-flat-rate-evidence.spec.ts || status=$?
+else
+  run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
@@ -353,7 +358,11 @@ sql -c "
   );
 "
 if ((status != 0)); then exit "$status"; fi
-if [[ "$wall_clock_fixture" == 1 ]]; then
+expected_operator_profile_updates=1
+if [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
+  expected_entitlements='= 0'
+  expected_operator_profile_updates=0
+elif [[ "$wall_clock_fixture" == 1 ]]; then
   expected_entitlements='= 0'
 else
   expected_entitlements='> 0'
@@ -362,4 +371,4 @@ fi
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
   NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
-  (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
+  (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = $expected_operator_profile_updates;")" == t ]]
