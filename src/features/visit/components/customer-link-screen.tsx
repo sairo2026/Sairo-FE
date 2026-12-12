@@ -49,12 +49,17 @@ import {
 import {
   GUEST_EMAIL_GATE_COPY,
   LINK_COMMON_COPY,
+  EXPIRED_LINK_WITHDRAWAL_GUIDE,
   expiredLinkPrivacyGuide,
   linkExpiredNotice,
 } from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
-import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
+import {
+  GUEST_CONSENT_QUERY_KEY,
+  isEmailConsentBlocking,
+  useGuestConsentStatus,
+} from "../hooks/guest-consent-queries";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
 import { GuestRightsRequestButton } from "./guest-rights-request";
@@ -110,7 +115,12 @@ function LinkProblem({ token, isExpired = false }: { token?: string; isExpired?:
         <div className="flex w-full flex-col items-center gap-3">
           <PublicPrivacyContactLink />
           {guide ? <p className="text-caption text-ink-2">{guide}</p> : null}
-          {target ? <GuestRightsRequestButton target={target} context={context} /> : null}
+          {target ? (
+            <>
+              <p className="text-caption text-ink-2">{EXPIRED_LINK_WITHDRAWAL_GUIDE}</p>
+              <GuestRightsRequestButton target={target} context={context} />
+            </>
+          ) : null}
         </div>
       }
     />
@@ -217,7 +227,7 @@ function CustomerPortalPanel({
           caught.code,
         )
       ) {
-        void queryClient.invalidateQueries({ queryKey: ["visit", "guest-consent", token] });
+        void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
       }
     },
   });

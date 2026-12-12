@@ -16,7 +16,7 @@ import { recordGuestConsent, withdrawGuestConsents } from "../api/guest-privacy.
 import { logoutCustomerPortal } from "../api/follow.api";
 import {
   findPurpose,
-  guestConsentKeys,
+  GUEST_CONSENT_QUERY_KEY,
   resetPreferenceCaches,
   resetVerifiedSessionCaches,
   setGuestConsentStatus,
@@ -86,29 +86,36 @@ export function GuestConsentSection({ token }: { token: string }) {
 
   const record = useMutation({
     mutationFn: recordGuestConsent,
-    onSuccess: (change) => {
-      setGuestConsentStatus(queryClient, token, change.status);
+    onSuccess: async (change) => {
+      setGuestConsentStatus(queryClient, change.status);
       setCheckedFor(null);
       setError(undefined);
       setNotice(undefined);
+      // 서버가 동의 이벤트로 이전 인증 세션을 무효화하므로 인증된 화면 데이터를 비우고 다시 받는다.
+      await resetVerifiedSessionCaches(queryClient);
     },
     onError: (caught) => {
       setCheckedFor(null);
       setNotice(undefined);
       setError(describeConsentError(caught));
       // 안내·문구 버전이 바뀌었거나 기능이 닫혔을 수 있으므로 서버 상태를 다시 받는다.
-      void queryClient.invalidateQueries({ queryKey: guestConsentKeys.status(token) });
+      void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
     },
   });
 
   const withdraw = useMutation({
     mutationFn: withdrawGuestConsents,
     onSuccess: async (change, variables) => {
-      setGuestConsentStatus(queryClient, token, change.status);
+      setGuestConsentStatus(queryClient, change.status);
       setError(undefined);
+      let loggedOut = false;
       if (variables.purposeCodes.includes(EMAIL)) {
-        // 이미 받은 인증 세션은 서버가 끊지 않으므로 이 기기의 인증 상태도 해제한다.
-        await logoutCustomerPortal(token).catch(() => undefined);
+        // 서버는 철회 때 대기 중인 인증번호를 폐기하고 인증 세션을 무효화한다. 이 기기에서도 인증 해제를
+        // 요청하고(실패해도 진행) 인증된 화면 데이터를 비워 서버에서 다시 받는다.
+        loggedOut = await logoutCustomerPortal(token).then(
+          () => true,
+          () => false,
+        );
         await resetVerifiedSessionCaches(queryClient);
       }
       if (variables.purposeCodes.includes(PREFERENCE)) {
@@ -116,7 +123,11 @@ export function GuestConsentSection({ token }: { token: string }) {
       }
       setNotice(
         variables.purposeCodes.includes(EMAIL)
-          ? COPY.emailWithdrawn
+          ? change.changed
+            ? loggedOut
+              ? COPY.emailWithdrawn
+              : COPY.emailWithdrawnOnly
+            : COPY.alreadyWithdrawn
           : change.changed
             ? COPY.preferenceWithdrawn
             : COPY.alreadyWithdrawn,
@@ -125,7 +136,7 @@ export function GuestConsentSection({ token }: { token: string }) {
     onError: (caught) => {
       setNotice(undefined);
       setError(describeConsentError(caught));
-      void queryClient.invalidateQueries({ queryKey: guestConsentKeys.status(token) });
+      void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
     },
   });
 

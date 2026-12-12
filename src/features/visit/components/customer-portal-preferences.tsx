@@ -14,6 +14,7 @@ import {
 } from "../api/follow.api";
 import type { CustomerPreference, CustomerPreferenceInput } from "../api/follow.api";
 import { getRememberedPreferenceCopy } from "../model/guest-consent-memory";
+import { PREFERENCE_REOPEN_FROM_LINK_GUIDE } from "../model/legal-copy";
 import { isApiCode } from "../model/messages";
 
 export const CUSTOMER_PREFERENCE_QUERY_KEY = ["customer-visit-preference"] as const;
@@ -158,12 +159,18 @@ function PreferenceForm({
       {error ? <FormAlert>{error}</FormAlert> : null}
       {save.isError ? (
         <FormAlert>
-          {isApiCode(save.error, "NOTICE_VERSION_CHANGED")
-            ? "저장 안내가 바뀌었습니다. 안내를 다시 확인해 주세요."
-            : "선호를 저장하지 못했습니다. 다른 기기에서 변경했다면 새로고침 후 다시 확인해 주세요."}
-          <Button variant="ghost" size="sm" onClick={onReload}>
-            안내 다시 불러오기
-          </Button>
+          {isApiCode(save.error, "NOTICE_VERSION_CHANGED") && !consentCopy
+            ? // 이 화면만 직접 연 경우(새로고침·즐겨찾기·새 탭) 동의 문구 버전을 몰라 서버가 거절할 수 있다.
+              // 선호만 다시 불러와서는 풀리지 않으므로 링크 화면에서 다시 들어오라고 안내한다.
+              PREFERENCE_REOPEN_FROM_LINK_GUIDE
+            : isApiCode(save.error, "NOTICE_VERSION_CHANGED")
+              ? "저장 안내가 바뀌었습니다. 안내를 다시 확인해 주세요."
+              : "선호를 저장하지 못했습니다. 다른 기기에서 변경했다면 새로고침 후 다시 확인해 주세요."}
+          {isApiCode(save.error, "NOTICE_VERSION_CHANGED") && !consentCopy ? null : (
+            <Button variant="ghost" size="sm" onClick={onReload}>
+              안내 다시 불러오기
+            </Button>
+          )}
         </FormAlert>
       ) : null}
       {remove.isError ? (

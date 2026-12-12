@@ -139,6 +139,43 @@ describe("선택 동의 화면", () => {
     expect(within(section).getByText(/동의함/)).not.toBeNull();
   });
 
+  it("동의 상태 쿼리 키에는 링크 토큰이 들어가지 않는다", async () => {
+    enableConsent();
+    const client = renderLink();
+    await screen.findByRole("region", { name: "선택 동의" });
+    const keys = client
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.queryKey)
+      .filter((key) => key[0] === "visit" && key[1] === "guest-consent");
+    expect(keys).toHaveLength(1);
+    expect(JSON.stringify(keys)).not.toContain(MOCK_CUSTOMER_TOKEN);
+  });
+
+  it("동의를 기록하면 이전 인증 세션의 화면 데이터를 비우고 서버에서 다시 받는다", async () => {
+    enableConsent();
+    let portalReads = 0;
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token/portal", () => {
+        portalReads += 1;
+        return HttpResponse.json({ available: true, verified: false, items: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    const client = renderLink();
+    const section = await screen.findByRole("region", { name: "선택 동의" });
+    client.setQueryData(["customer-visit-portal", MOCK_CUSTOMER_TOKEN, "stale"], { stale: true });
+    await waitFor(() => expect(portalReads).toBeGreaterThan(0));
+    const before = portalReads;
+    await user.click(within(section).getByRole("checkbox"));
+    await user.click(within(section).getByRole("button", { name: "동의 저장" }));
+    expect(await within(section).findByRole("button", { name: "동의 철회" })).not.toBeNull();
+    await waitFor(() => expect(portalReads).toBeGreaterThan(before));
+    expect(
+      client.getQueryData(["customer-visit-portal", MOCK_CUSTOMER_TOKEN, "stale"]),
+    ).toBeUndefined();
+  });
+
   it("안내 버전이 바뀌면 최신 상태를 다시 받고 체크를 비운다", async () => {
     enableConsent();
     server.use(
@@ -253,7 +290,13 @@ describe("이메일 인증번호 요청", () => {
   it("동의가 유효하면 철회하는 즉시 인증번호 요청이 다시 막힌다", async () => {
     enableConsent();
     setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });
-    server.use(portalAvailable());
+    server.use(
+      portalAvailable(),
+      http.post(
+        "*/api/public/customer-visit-links/:token/portal/logout",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
     const user = userEvent.setup();
     renderLink();
     const send = (await screen.findByRole("button", {
@@ -267,7 +310,7 @@ describe("이메일 인증번호 요청", () => {
       ).toBe(true),
     );
     expect(
-      screen.getByText(
+      await screen.findByText(
         "이메일 인증 동의를 철회했습니다. 이 기기에서 방문 요청 보기도 종료했습니다.",
       ),
     ).not.toBeNull();
@@ -365,6 +408,38 @@ describe("동의 철회와 캐시 정리", () => {
     expect(loggedOut).toBe(true);
     expect(screen.queryByRole("link", { name: "내 방문 요청 모아보기" })).toBeNull();
     expect(client.getQueryData(["customer-visit-preference", MOCK_CUSTOMER_TOKEN])).toBeUndefined();
+  });
+
+  it("이메일 인증 해제 요청이 실패하면 방문 요청 보기를 종료했다고 말하지 않는다", async () => {
+    enableConsent();
+    setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });
+    server.use(
+      http.post("*/api/public/customer-visit-links/:token/portal/logout", () =>
+        errorResponse(500, "INTERNAL_ERROR", "x"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderLink();
+    await user.click(await screen.findByRole("button", { name: "동의 철회" }));
+    expect(await screen.findByText("이메일 인증 동의를 철회했습니다.")).not.toBeNull();
+    expect(screen.queryByText(/방문 요청 보기도 종료/)).toBeNull();
+  });
+
+  it("이미 철회된 상태(changed=false)였다면 철회했다거나 인증 보기를 종료했다고 말하지 않는다", async () => {
+    enableConsent();
+    setMockGuestPurpose(EMAIL, { state: "CONSENTED", recordedAt: RECORDED });
+    server.use(
+      http.post("*/api/public/customer-visit-links/:token/consents/withdrawals", () => {
+        // 다른 탭에서 먼저 철회한 상황
+        setMockGuestPurpose(EMAIL, { state: "WITHDRAWN", recordedAt: RECORDED });
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderLink();
+    await user.click(await screen.findByRole("button", { name: "동의 철회" }));
+    expect(await screen.findByText("이미 철회된 상태입니다.")).not.toBeNull();
+    expect(screen.queryByText(/방문 요청 보기도 종료/)).toBeNull();
   });
 
   it("기본 방문 선호 동의는 철회만 할 수 있고 저장한 선호 캐시를 비운다", async () => {
@@ -535,9 +610,11 @@ describe("만료·폐기된 링크", () => {
     renderLink(MOCK_CUSTOMER_EXPIRED_TOKEN);
     expect(
       await screen.findByText(
-        /privacy@example.com 주소로 보내 주세요. 사무소 이름과 방문 조율을 한 날짜를 알려 주세요/,
+        /개인정보 요청은 개인정보 담당 연락처\(privacy@example.com\)로 문의해 주세요. 사무소 이름과 방문 조율을 한 날짜를 알려 주세요/,
       ),
     ).not.toBeNull();
+    // 기능이 꺼져 있으면 동의 철회 접수를 안내하지 않는다.
+    expect(screen.queryByText(/동의 철회/)).toBeNull();
     expect(screen.queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
@@ -555,6 +632,10 @@ describe("만료·폐기된 링크", () => {
     const user = userEvent.setup();
     renderLink(MOCK_CUSTOMER_EXPIRED_TOKEN);
     await user.click(await screen.findByRole("button", { name: "내 정보 요청하기" }));
+    // 접수가 열린 만료 링크에서만 동의 철회 접수를 안내한다.
+    expect(
+      screen.getByText(/선택 동의 철회도 아래 내 정보 요청하기에서 접수할 수 있습니다/),
+    ).not.toBeNull();
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: /이메일/ }), "me@example.com");
     await user.click(within(dialog).getByRole("button", { name: "요청 접수" }));
@@ -567,7 +648,10 @@ describe("만료·폐기된 링크", () => {
     enableConsent();
     server.use(privacyInfo);
     renderLink(MOCK_GUEST_CONSENT_MISSING_TOKEN);
-    expect(await screen.findByText(/privacy@example.com 주소로 보내 주세요/)).not.toBeNull();
+    expect(
+      await screen.findByText(/개인정보 담당 연락처\(privacy@example.com\)로 문의/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/동의 철회/)).toBeNull();
     expect(screen.queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();
   });
 });
@@ -679,5 +763,28 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     await user.click(screen.getByRole("button", { name: "선호 저장" }));
     expect(await screen.findByText(/저장 안내가 바뀌었습니다/)).not.toBeNull();
     await waitFor(() => expect((consent as HTMLInputElement).checked).toBe(false));
+  });
+
+  it("링크 화면을 거치지 않고 이 화면만 직접 열어 409를 받으면 링크 화면에서 다시 열어 저장하라고 안내한다", async () => {
+    // 동의 문구 버전을 모르는 상태(북마크·새로고침·새 탭)에서 서버가 기능 켜짐으로 거절하는 경우
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/preferences", () =>
+        HttpResponse.json(preference),
+      ),
+      http.put("*/api/public/customer-visit-links/portal/preferences", async ({ request }) => {
+        bodies.push(await request.json());
+        return errorResponse(409, "NOTICE_VERSION_CHANGED", "x");
+      }),
+    );
+    const user = userEvent.setup();
+    renderPreferences();
+    await fillPreference(user);
+    expect(screen.queryByRole("checkbox", { name: /자주 쓰는 방문 시간과 조건을/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText(/사무소에서 받은 방문 요청 링크를 다시 열고/)).not.toBeNull();
+    expect(bodies[0]).not.toHaveProperty("acknowledgedConsentCopyVersion");
+    // 선호만 다시 불러와도 풀리지 않으므로 같은 실패를 되풀이하게 하는 단추는 두지 않는다.
+    expect(screen.queryByRole("button", { name: "안내 다시 불러오기" })).toBeNull();
   });
 });

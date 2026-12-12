@@ -159,6 +159,7 @@ export const GUEST_CONSENT_COPY = {
   agree: "동의 저장",
   withdraw: "동의 철회",
   emailWithdrawn: "이메일 인증 동의를 철회했습니다. 이 기기에서 방문 요청 보기도 종료했습니다.",
+  emailWithdrawnOnly: "이메일 인증 동의를 철회했습니다.",
   preferenceWithdrawn: "기본 방문 선호 동의를 철회했습니다. 저장해 둔 기본 선호는 삭제되었습니다.",
   alreadyWithdrawn: "이미 철회된 상태입니다.",
   preferenceOnlyNotice:
@@ -237,8 +238,16 @@ export const GUEST_RECEIPT_COPY = {
 /** 링크가 만료·폐기됐을 때 별도 폼 없이 안내하는 개인정보 문의 방법. */
 export function expiredLinkPrivacyGuide(privacyContact: string | null): string | null {
   if (!privacyContact) return null;
-  return `개인정보 요청이나 동의 철회는 ${privacyContact} 주소로 보내 주세요. 사무소 이름과 방문 조율을 한 날짜를 알려 주세요.`;
+  return `개인정보 요청은 개인정보 담당 연락처(${privacyContact})로 문의해 주세요. 사무소 이름과 방문 조율을 한 날짜를 알려 주세요.`;
 }
+
+/** 서버가 만료 링크 접수를 허용(동의 철회 접수가 열림)할 때만 덧붙이는 안내. */
+export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
+  "선택 동의 철회도 아래 내 정보 요청하기에서 접수할 수 있습니다.";
+
+/** 선호 저장 화면을 링크 화면을 거치지 않고 열어 동의 문구 버전을 모를 때 서버가 저장을 거절한 경우의 안내. */
+export const PREFERENCE_REOPEN_FROM_LINK_GUIDE =
+  "동의 문구가 확인되지 않아 저장하지 못했습니다. 사무소에서 받은 방문 요청 링크를 다시 열고, 그 화면의 내 방문 요청 모아보기에서 들어와 저장해 주세요.";
 
 export const CONSENT_WITHDRAWAL_UNAVAILABLE =
   "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";
