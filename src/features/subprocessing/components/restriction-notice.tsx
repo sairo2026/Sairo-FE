@@ -37,12 +37,16 @@ export function RestrictionNotice({
       {describeRestrictionDates(status).map((line) => (
         <p key={line}>{line}</p>
       ))}
-      <p className="font-semibold">{ALLOWED_TASKS_TITLE}</p>
-      <ul className="flex list-disc flex-col gap-0.5 pl-5">
-        {labels.map((task) => (
-          <li key={task}>{task}</li>
-        ))}
-      </ul>
+      {labels.length > 0 ? (
+        <>
+          <p className="font-semibold">{ALLOWED_TASKS_TITLE}</p>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5">
+            {labels.map((task) => (
+              <li key={task}>{task}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
 }
