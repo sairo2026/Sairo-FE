@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { listCustomers } from "@/features/customer/api/customer.api";
 import { Button } from "@/shared/components/ui/button";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
@@ -27,6 +27,7 @@ export type FieldsProps = {
 };
 
 type CustomerOption = { value: string; label: string; phone: string };
+const CUSTOMER_SEARCH_DELAY_MS = 250;
 
 /** 고객이 많아도 이름이나 연락처로 찾아 연결할 수 있게 검색어로 서버 조회를 덧붙인다. */
 function CustomerLinkSelect({
@@ -41,14 +42,24 @@ function CustomerLinkSelect({
   onChange: (customerId: string, found: CustomerOption | undefined) => void;
 }) {
   const [keyword, setKeyword] = useState("");
+  const [settledTerm, setSettledTerm] = useState("");
   const term = keyword.trim();
+  useEffect(() => {
+    if (!term) return;
+    const timer = window.setTimeout(() => setSettledTerm(term), CUSTOMER_SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [term]);
+  // 검색어가 바뀌면 이전 쿼리 관찰을 먼저 끝내고, 새 입력이 멈출 때까지 요청하지 않는다.
+  const requestTerm = term === settledTerm ? term : "";
   const found = useQuery({
-    queryKey: [...contractKeys.customerOptions, "search", term],
-    queryFn: () => listCustomers({ keyword: term, page: 0, size: 25 }),
-    enabled: term !== "",
+    queryKey: [...contractKeys.customerOptions, "search", requestTerm],
+    queryFn: ({ signal }) => listCustomers({ keyword: requestTerm, page: 0, size: 25 }, signal),
+    enabled: requestTerm !== "",
   });
+  const searching = term !== "" && (requestTerm === "" || found.isFetching);
+  const searchFailed = requestTerm !== "" && found.isError && !searching;
   const merged = new Map<string, CustomerOption>();
-  const searched = (found.data?.items ?? []).map((item) => ({
+  const searched = (searchFailed ? [] : (found.data?.items ?? [])).map((item) => ({
     value: String(item.customerId),
     label: item.name,
     phone: item.phone ?? "",
@@ -66,6 +77,10 @@ function CustomerLinkSelect({
     );
   }
   const options = [...merged.values()];
+  let placeholder = "연결 안 함";
+  if (searching) placeholder = "고객 검색 중";
+  else if (searchFailed) placeholder = "고객 검색 실패";
+  else if (requestTerm && searched.length === 0) placeholder = "검색 결과 없음";
   return (
     <div className="flex flex-col gap-2">
       <TextField
@@ -79,9 +94,7 @@ function CustomerLinkSelect({
         label={label}
         value={party.customerId}
         options={options}
-        placeholder={
-          term !== "" && !found.isPending && searched.length === 0 ? "검색 결과 없음" : "연결 안 함"
-        }
+        placeholder={placeholder}
         onValueChange={(customerId) =>
           onChange(
             customerId,
@@ -89,6 +102,16 @@ function CustomerLinkSelect({
           )
         }
       />
+      {searchFailed ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-caption text-danger">
+            고객을 찾는 중 문제가 발생했습니다.
+          </p>
+          <Button type="button" variant="outlined" size="sm" onClick={() => void found.refetch()}>
+            {label} 다시 검색
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
