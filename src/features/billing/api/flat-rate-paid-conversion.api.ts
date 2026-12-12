@@ -27,6 +27,7 @@ const ConversionSchema = z.object({
   vatAmountWon: won,
   vatIncluded: z.boolean(),
   termsVersion: z.string().nullish(),
+  termsContentHash: z.string().nullish(),
   // 확정 요청에 쓰지 않으므로 문자열 그대로 두고 표시할 때만 해석한다.
   chargeNotBefore: z.string().nullish(),
   cardReady: z.boolean(),
@@ -82,6 +83,9 @@ export function consentFlatRatePaidConversion(
     body: {
       contractId: conversion.contractId,
       termsVersion: conversion.termsVersion,
+      ...(acknowledgement.acknowledgedCheckItems
+        ? { termsContentHash: conversion.termsContentHash }
+        : {}),
       monthlyAmountWon: conversion.monthlyAmountWon,
       vatAmountWon: conversion.vatAmountWon,
       memberLimit: conversion.memberLimit,

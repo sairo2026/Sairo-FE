@@ -30,6 +30,7 @@ const base = {
   vatAmountWon: 5364,
   vatIncluded: true,
   termsVersion: "TEST-V1",
+  termsContentHash: "a".repeat(64),
   chargeNotBefore: "2027-03-14T00:00:00+09:00",
   cardReady: true,
   statement: STATEMENT,
@@ -195,6 +196,7 @@ describe("유료로 이어가기 카드", () => {
     expect(sent).toEqual({
       contractId: base.contractId,
       termsVersion: "TEST-V1",
+      termsContentHash: base.termsContentHash,
       monthlyAmountWon: 59000,
       vatAmountWon: 5364,
       memberLimit: 3,

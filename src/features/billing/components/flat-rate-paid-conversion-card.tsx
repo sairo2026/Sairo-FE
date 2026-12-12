@@ -137,7 +137,12 @@ export function FlatRatePaidConversionCard({
       consentFlatRatePaidConversion(
         conversion,
         acknowledgement,
-        keys.keyFor({ hash: conversion.statementHash, acknowledgement }),
+        keys.keyFor({
+          contractId: conversion.contractId,
+          hash: conversion.statementHash,
+          termsContentHash: conversion.termsContentHash,
+          acknowledgement,
+        }),
       ),
     onSuccess: async (next) => {
       keys.discard();
@@ -236,6 +241,9 @@ export function FlatRatePaidConversionCard({
 
   // READY_FOR_CONSENT
   if (!isConsentable(data)) return null;
+  const missingTermsHash =
+    (data.statementVersion?.endsWith("_V2") === true || Boolean(data.checkItems)) &&
+    !data.termsContentHash;
   const failure = consent.error ? failureCopy(consent.error) : null;
   return (
     <Card
@@ -260,17 +268,21 @@ export function FlatRatePaidConversionCard({
           <p className="whitespace-pre-line text-caption text-ink-2">{data.statement}</p>
         </section>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
-        <FlatRateConsentChecks
-          key={JSON.stringify([data, confirmationAttempt])}
-          checkItems={data.checkItems}
-          statementVersion={data.statementVersion}
-          statementHash={data.statementHash}
-          legacyLabel="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
-          submitLabel="유료 이어가기 동의 기록"
-          pending={consent.isPending}
-          refreshing={query.isFetching}
-          onConfirm={(acknowledgement) => consent.mutate({ conversion: data, acknowledgement })}
-        />
+        {missingTermsHash ? (
+          <FormAlert variant="notice">최신 약관 정보를 불러온 뒤 다시 시도해 주세요.</FormAlert>
+        ) : (
+          <FlatRateConsentChecks
+            key={JSON.stringify([data, confirmationAttempt])}
+            checkItems={data.checkItems}
+            statementVersion={data.statementVersion}
+            statementHash={data.statementHash}
+            legacyLabel="위 요금, 정원, 약관과 동의 문구를 확인했고 유료로 이어가는 데 동의합니다."
+            submitLabel="유료 이어가기 동의 기록"
+            pending={consent.isPending}
+            refreshing={query.isFetching}
+            onConfirm={(acknowledgement) => consent.mutate({ conversion: data, acknowledgement })}
+          />
+        )}
       </div>
     </Card>
   );

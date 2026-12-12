@@ -106,7 +106,12 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
       confirmFlatRateContract(
         offer,
         acknowledgement,
-        keys.keyFor({ quoteId: offer.quoteId, hash: offer.statementHash, acknowledgement }),
+        keys.keyFor({
+          quoteId: offer.quoteId,
+          hash: offer.statementHash,
+          termsContentHash: offer.termsContentHash,
+          acknowledgement,
+        }),
       ),
     onSuccess: (contract) => {
       keys.discard();
