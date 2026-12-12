@@ -26,10 +26,10 @@ export const INVOICE_STATUS: Record<string, Labeled> = {
 export const REFUND_STATUS: Record<string, Labeled> = {
   RECEIVED: { label: "접수", tone: "blue" },
   REVIEWING: { label: "검토 중", tone: "blue" },
-  PROCESSING: { label: "환불 처리 중", tone: "blue" },
-  APPROVED: { label: "승인", tone: "teal" },
+  PROCESSING: { label: "카드 취소 요청 중", tone: "blue" },
+  APPROVED: { label: "검토 승인(카드 취소 전)", tone: "teal" },
   REJECTED: { label: "거절", tone: "red" },
-  VERIFYING: { label: "확인 중", tone: "amber" },
+  VERIFYING: { label: "카드 취소 결과 확인 중", tone: "amber" },
   COMPLETED: { label: "환불 완료", tone: "green" },
   FAILED: { label: "환불 실패", tone: "red" },
 };
