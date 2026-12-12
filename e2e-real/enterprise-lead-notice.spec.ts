@@ -51,11 +51,13 @@ test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 �
   const retry = page.getByRole("button", { name: "접수 결과 다시 확인" });
   await expect(retry).toBeVisible();
   expect(sent).toHaveLength(1);
-  expect(sent[0].body).toMatchObject({
+  const firstRequest = sent[0];
+  if (!firstRequest) throw new Error("격리 문의 요청을 관측하지 못했습니다.");
+  expect(firstRequest.body).toMatchObject({
     acknowledgedNoticeVersion: version,
     acknowledgedNoticeHash: sha256,
   });
-  expect(sent[0].key).toBeTruthy();
+  expect(firstRequest.key).toBeTruthy();
 
   const retried = page.waitForResponse(
     (response) => isIntake(new URL(response.url())) && response.request().method() === "POST",
@@ -64,7 +66,7 @@ test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 �
   const retryResponse = await retried;
   expect(retryResponse.status()).toBe(201);
   const result = await retryResponse.json();
-  expect(sent).toEqual([sent[0], sent[0]]);
+  expect(sent).toEqual([firstRequest, firstRequest]);
   expect(observed.firstResult?.leadId).toBe(result.leadId);
   expect(observed.firstResult?.trackingKey === result.trackingKey).toBe(true);
   await expect(
