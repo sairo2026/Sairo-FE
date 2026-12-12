@@ -25,14 +25,15 @@ const FAR_DATE = "2099-12-31";
 const HEADLINE = "새 개인정보 저장과 새 방문 링크 발송이 제한 중입니다.";
 const ALLOWED_TITLE = "제한 중에도 쓸 수 있는 업무";
 const OWNER_ONLY = "대표가 동의해야 합니다";
+// 서버가 허용하는 업무 코드를 서비스 안내 항목으로 바꾼 표시 목록. 서버에 링크 연장 코드가 없어 "연장"은 없다.
 const DEFAULT_ALLOWED = [
   "조회",
   "자료 내보내기",
   "권리 요청·정정·삭제",
-  "링크 폐기·재발급·연장",
+  "링크 폐기·재발급",
   "방문 취소",
   "동의 철회",
-  "구독 결제 해지",
+  "구독·결제·해지",
   "지원 문의",
   "기존 링크로 받은 고객·승인자 응답",
 ];
@@ -66,29 +67,39 @@ function evidence(step: string, status: number | string) {
   console.log(`SAIRO-EVIDENCE 제한 ${step} HTTP ${status}`);
 }
 
-function sqlOffice(officeId: number, assignment: string) {
-  const changed = sqlExec(`UPDATE office SET ${assignment} WHERE id = ${officeId} RETURNING id`);
-  expect(changed).toContain(String(officeId));
+/**
+ * 서버는 사무소 승인일을 office_registration.reviewed_at(status APPROVED·REVOKED)으로 판정한다.
+ * 이 사무소의 승인 기록 한 건의 심사 시각만 옮기고, 정확히 한 건이 바뀌었는지 확인한다.
+ */
+function setOfficeApprovedAt(officeId: number, reviewedAtSql: string) {
+  const changed = sqlExec(
+    `WITH moved AS (UPDATE office_registration SET reviewed_at = ${reviewedAtSql}` +
+      ` WHERE resulting_office_id = ${officeId} AND status IN ('APPROVED','REVOKED')` +
+      ` AND reviewed_at IS NOT NULL RETURNING id) SELECT count(*) FROM moved`,
+  );
+  expect(changed).toBe("1");
 }
 
 /** 승인일을 시행일(2099-12-31) 뒤로 옮겨 서버가 이 사무소를 신규 승인 사무소로 보게 한다. */
 function markOfficeNew(officeId: number) {
-  sqlOffice(officeId, "created_at = TIMESTAMPTZ '2100-01-05 09:00:00+09'");
+  setOfficeApprovedAt(officeId, "TIMESTAMPTZ '2100-01-05 09:00:00+09'");
 }
 
 /** 승인일을 시행일 앞으로 돌려 기존 사무소로 만든다. 이행 기간은 끝나지 않았으므로 철회가 없으면 제한이 없다. */
 function markOfficeExisting(officeId: number) {
-  sqlOffice(officeId, "created_at = now() - interval '30 days'");
+  setOfficeApprovedAt(officeId, "now() - interval '30 days'");
 }
 
-async function readStatus(page: Page) {
+/** 동의 상태를 읽고 실제 응답 상태를 증거 줄로 남긴다. */
+async function readStatus(page: Page, step: string) {
   const status = await pageApi<OfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+  evidence(step, status.status);
   expect(status.status).toBe(200);
   return status.body;
 }
 
 async function recordRequired(page: Page, step: string) {
-  const status = await readStatus(page);
+  const status = await readStatus(page, "재위탁 상태 조회(동의 기록 준비)");
   if (!status.current) throw new Error("재위탁 동의 기준 문서가 게시되지 않았습니다");
   const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
     noticeVersion: status.current.noticeVersion,
@@ -127,20 +138,33 @@ async function fillCustomerForm(page: Page, name: string, manager: string, phone
   await page.getByLabel(/^보유 기한/).fill("2029-11-10");
 }
 
-async function expectConsentRequiredDialog(page: Page, isOwner: boolean) {
+/** 대표가 새 저장을 막혔을 때 뜨는 안내 창: 허용 업무와 동의 화면 링크가 있다. */
+async function expectConsentRequiredDialog(page: Page) {
   const dialog = page.getByRole("dialog", { name: "재위탁 동의가 필요합니다" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText(ALLOWED_TITLE)).toBeVisible();
-  if (isOwner) {
-    await expect(dialog.getByRole("link", { name: "동의 화면으로" })).toHaveAttribute(
-      "href",
-      "/privacy/subprocessing",
-    );
-  } else {
-    await expect(dialog.getByText(OWNER_ONLY)).toBeVisible();
-    await expect(dialog.getByRole("link", { name: "동의 화면으로" })).toHaveCount(0);
-  }
+  await expect(dialog.getByRole("link", { name: "동의 화면으로" })).toHaveAttribute(
+    "href",
+    "/privacy/subprocessing",
+  );
   return dialog;
+}
+
+/** 요청을 보내기 전에 걸어 두고 나중에 실제 응답 상태를 받는다. */
+function observe(page: Page, method: string, path: RegExp) {
+  const pending = page.waitForResponse(
+    (r: Response) => r.request().method() === method && path.test(new URL(r.url()).pathname),
+  );
+  pending.catch(() => undefined);
+  return pending;
+}
+
+/** 대표가 아닌 구성원에게는 제한 사유·날짜·허용 업무가 보이지 않는지 확인한다. */
+async function expectOnlyOwnerOnly(page: Page) {
+  await expect(page.locator("[data-restricted='true']")).toHaveCount(0);
+  await expect(page.getByText(HEADLINE)).toHaveCount(0);
+  await expect(page.getByText(ALLOWED_TITLE)).toHaveCount(0);
+  await expect(page.getByText(/시행일|제한되었습니다/)).toHaveCount(0);
 }
 
 /** 동의 화면과 홈 재위탁 배너에 제한이라는 말이 없는지 확인한다(다른 업무 안내의 문구는 보지 않는다). */
@@ -179,8 +203,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     const page = owner.page;
-    const status = await readStatus(page);
-    evidence("재위탁 상태 조회(제한 전)", 200);
+    const status = await readStatus(page, "재위탁 상태 조회(제한 전)");
     expect(status).toMatchObject({
       enabled: true,
       open: true,
@@ -203,7 +226,10 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
 
     // 제한 전에 만든 고객·매물·방문 조율·고객 링크는 제한 중 허용 업무(링크 재발급 등)를 확인하는 데 쓴다.
     const manager = world.a.owner.name;
+    const propertySaved = observe(page, "POST", /^\/api\/properties$/);
     await createProperty(page, propertyName, manager);
+    evidence("제한 전 매물 저장", (await propertySaved).status());
+    const customerSaved = observe(page, "POST", /^\/api\/customers$/);
     await createCustomer(
       page,
       customerName,
@@ -211,18 +237,22 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
       manager,
       phoneOf(RUN),
     );
+    evidence("제한 전 고객 저장", (await customerSaved).status());
     await page.goto("/coordinations/new");
     await page
       .getByRole("radio", { name: new RegExp(customerName) })
       .first()
       .check({ force: true });
     await page.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+    const coordinationSaved = observe(page, "POST", /^\/api\/visit-coordinations$/);
     await page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);
+    evidence("제한 전 방문 조율 저장", (await coordinationSaved).status());
     coordinationPath = new URL(page.url()).pathname;
+    const linkIssued = observe(page, "POST", /^\/api\/visit-coordinations\/\d+\/customer-link$/);
     await page.getByRole("button", { name: "고객 링크 발급" }).click();
     await expect(page.getByLabel("발급된 링크")).toBeVisible();
-    evidence("제한 전 고객·매물·방문 조율·고객 링크 생성", 200);
+    evidence("제한 전 고객 링크 발급", (await linkIssued).status());
   } finally {
     await owner.context.close();
   }
@@ -235,8 +265,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     const page = owner.page;
-    const status = await readStatus(page);
-    evidence("재위탁 상태 조회(제한 중)", 200);
+    const status = await readStatus(page, "재위탁 상태 조회(제한 중)");
     expect(status).toMatchObject({ restricted: true, effectiveOn: FAR_DATE, enabled: true });
 
     // 홈 배너: 제한 사실, 시행일, 허용 업무, 동의 화면 링크.
@@ -244,7 +273,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const banner = page.getByRole("region", { name: "재위탁 동의가 필요합니다" });
     await expect(banner.getByText(HEADLINE)).toBeVisible();
     await expect(
-      banner.getByText(`${FAR_DATE} 이후 승인된 사무소는 필수 동의 전까지 제한됩니다.`),
+      banner.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`),
     ).toBeVisible();
     await expectAllowedList(page);
     await expect(banner.getByRole("link", { name: "동의 화면으로" })).toHaveAttribute(
@@ -256,9 +285,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     await page.goto("/privacy/subprocessing");
     await expect(page.getByText(HEADLINE)).toBeVisible();
     await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
-    await expect(
-      page.getByText(`${FAR_DATE} 이후 승인된 사무소는 필수 동의 전까지 제한됩니다.`),
-    ).toBeVisible();
+    await expect(page.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`)).toBeVisible();
     await expectAllowedList(page);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toBeVisible();
 
@@ -293,7 +320,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     expect(customerBody.allowedTasks).toEqual(
       expect.arrayContaining(["VIEW", "EXPORT", "CONSENT_WITHDRAWAL"]),
     );
-    const customerDialog = await expectConsentRequiredDialog(page, true);
+    const customerDialog = await expectConsentRequiredDialog(page);
     // 서버가 허용 업무 코드를 주므로 안내 창은 그 코드의 한국어 표시를 쓴다.
     await expect(customerDialog.getByText("자료 내보내기", { exact: true })).toBeVisible();
     await expect(page).not.toHaveURL(/\/customers\/\d+$/);
@@ -315,34 +342,47 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const coordinationBody = (await coordinationResponse.json()) as ConsentRequiredBody;
     expect(coordinationBody.code).toBe("SUBPROCESSING_CONSENT_REQUIRED");
     expect(coordinationBody.restrictedKind).toBe("NEW_VISIT_LINK");
-    await expectConsentRequiredDialog(page, true);
+    await expectConsentRequiredDialog(page);
   } finally {
     await owner.context.close();
   }
 });
 
-test("제한 중: 대표가 아닌 직원은 제한 안내와 '대표가 동의해야 합니다'만 보고 동의 수단은 보지 못한다", async ({
+test("제한 중: 대표가 아닌 직원은 '대표가 동의해야 합니다'만 보고 제한 사유·날짜·허용 업무와 동의 수단은 보지 못한다", async ({
   browser,
 }) => {
   const staff = await loginAs(browser, world.deputy.email);
   try {
     const page = staff.page;
-    const status = await readStatus(page);
-    evidence("재위탁 상태 조회(직원, 제한 중)", 200);
+    const status = await readStatus(page, "재위탁 상태 조회(직원, 제한 중)");
     expect(status).toMatchObject({ restricted: true, canManage: false, effectiveOn: FAR_DATE });
 
+    // 서버가 제한 중이라고 해도 대표가 아니면 안내 한 줄만 보인다.
     await page.goto("/home");
-    const banner = page.getByRole("region", { name: "재위탁 동의가 필요합니다" });
-    await expect(banner.getByText(HEADLINE)).toBeVisible();
-    await expect(banner.getByText(OWNER_ONLY, { exact: true })).toBeVisible();
+    const banner = page.getByRole("region", { name: "재위탁 동의 안내" });
+    await expect(banner).toHaveText(OWNER_ONLY);
     await expect(banner.getByRole("link")).toHaveCount(0);
+    await expectOnlyOwnerOnly(page);
 
     await page.goto("/privacy/subprocessing");
-    await expect(page.getByText(HEADLINE)).toBeVisible();
     await expect(page.getByText(OWNER_ONLY, { exact: true })).toBeVisible();
-    await expectAllowedList(page);
+    await expectOnlyOwnerOnly(page);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toHaveCount(0);
+
+    // 직원은 고객 등록 화면에 들어갈 수 없어 화면 대신 요청으로 확인한다. 새 방문 조율은 직원도 거절된다.
+    const blocked = await pageApi<ConsentRequiredBody>(
+      page,
+      "POST",
+      "/api/visit-coordinations",
+      {},
+    );
+    evidence("새 방문 조율 저장(직원, 제한 중 거절)", blocked.status);
+    expect(blocked.status).toBe(403);
+    if (blocked.body.code === "SUBPROCESSING_CONSENT_REQUIRED") {
+      expect(blocked.body.restrictedKind).toBe("NEW_VISIT_LINK");
+    }
+    console.log(`SAIRO-EVIDENCE 제한 직원 새 방문 조율 거절 코드 ${blocked.body.code}`);
   } finally {
     await staff.context.close();
   }
@@ -354,7 +394,7 @@ test("대표가 필수 동의를 기록하면 제한이 풀리고 새 저장이 
     const page = owner.page;
     await page.goto("/privacy/subprocessing");
     await expect(page.getByText(HEADLINE)).toBeVisible();
-    const status = await readStatus(page);
+    const status = await readStatus(page, "재위탁 상태 조회(동의 전)");
     const required = status.purposes.find((p) => p.requirement === "REQUIRED");
     if (!required) throw new Error("필수 동의 항목이 내려오지 않았습니다");
     await forceCheck(page.getByRole("checkbox", { name: required.label }));
@@ -368,10 +408,11 @@ test("대표가 필수 동의를 기록하면 제한이 풀리고 새 저장이 
     expect(response.status()).toBe(200);
     await expect(page.getByText("동의를 기록했습니다.")).toBeVisible();
     await expect(page.getByText(HEADLINE)).toHaveCount(0);
-    expect((await readStatus(page)).restricted).toBe(false);
+    expect((await readStatus(page, "재위탁 상태 조회(동의 뒤)")).restricted).toBe(false);
     await page.goto("/home");
     await expect(page.getByText(HEADLINE)).toHaveCount(0);
 
+    const customerSaved = observe(page, "POST", /^\/api\/customers$/);
     const created = await createCustomer(
       page,
       `제한해제고객${RUN}`,
@@ -379,7 +420,9 @@ test("대표가 필수 동의를 기록하면 제한이 풀리고 새 저장이 
       world.a.owner.name,
       phoneOf(`${RUN}7`),
     );
-    evidence("동의 뒤 새 고객 저장", 201);
+    const savedStatus = (await customerSaved).status();
+    evidence("동의 뒤 새 고객 저장", savedStatus);
+    expect(savedStatus).toBe(201);
     expect(created).toMatch(/^\/customers\/\d+$/);
   } finally {
     await owner.context.close();
@@ -394,9 +437,9 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
   try {
     const page = owner.page;
     // 기존 사무소이고 필수 동의가 효력 있으니 제한이 아니다.
-    expect((await readStatus(page)).restricted).toBe(false);
+    expect((await readStatus(page, "재위탁 상태 조회(기존 사무소)")).restricted).toBe(false);
 
-    const status = await readStatus(page);
+    const status = await readStatus(page, "재위탁 상태 조회(철회 전)");
     const required = status.purposes
       .filter((p) => p.requirement === "REQUIRED")
       .map((p) => p.purposeCode);
@@ -405,7 +448,7 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
     });
     evidence("재위탁 필수 철회", withdrawn.status);
     expect(withdrawn.status).toBe(200);
-    const afterWithdrawal = await readStatus(page);
+    const afterWithdrawal = await readStatus(page, "재위탁 상태 조회(철회 뒤)");
     expect(afterWithdrawal).toMatchObject({ restricted: true, graceActive: true });
 
     await page.goto("/privacy/subprocessing");
@@ -419,14 +462,14 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
     const response = await saved;
     evidence("새 고객 저장(철회 뒤 거절)", response.status());
     expect(response.status()).toBe(403);
-    await expectConsentRequiredDialog(page, true);
+    await expectConsentRequiredDialog(page);
     const dialog = page.getByRole("dialog", { name: "재위탁 동의가 필요합니다" });
     await dialog.getByRole("button", { name: "닫기" }).click();
 
     await recordRequired(page, "재위탁 필수 재동의 기록");
     await page.goto("/privacy/subprocessing");
     await expect(page.getByText(HEADLINE)).toHaveCount(0);
-    expect((await readStatus(page)).restricted).toBe(false);
+    expect((await readStatus(page, "재위탁 상태 조회(재동의 뒤)")).restricted).toBe(false);
   } finally {
     await owner.context.close();
   }

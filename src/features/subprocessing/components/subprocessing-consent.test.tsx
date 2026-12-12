@@ -12,6 +12,9 @@ import {
 } from "@/mocks/handlers/subprocessing-consent";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import type { QueryClient } from "@tanstack/react-query";
+import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
+import { subprocessingKeys } from "../hooks/subprocessing-queries";
 import { REQUIRED_WITHDRAWAL_NOTICE } from "../model/copy";
 import {
   ALLOWED_TASKS_TITLE,
@@ -46,6 +49,15 @@ function actAs(role: "OWNER" | "AGENT" | "DEPUTY") {
   setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role });
   setMockSubprocessing({ enabled: true });
   return role;
+}
+
+function isStatusSettled(client: QueryClient) {
+  const state = client.getQueryState(subprocessingKeys.status);
+  return state !== undefined && state.status !== "pending" && state.fetchStatus === "idle";
+}
+
+function getQueryData(client: QueryClient) {
+  return client.getQueryData<SubprocessingStatus>(subprocessingKeys.status);
 }
 
 function renderScreen(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
@@ -273,9 +285,7 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
     });
     renderScreen();
     expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
-    expect(
-      screen.getByText(/2026-12-10 이후 승인된 사무소는 필수 동의 전까지 제한됩니다/),
-    ).not.toBeNull();
+    expect(screen.getByText("신규 승인 사무소 제한 시행일은 2026-12-10입니다.")).not.toBeNull();
     expect(screen.getByText("이행 기간은 2027-03-31까지입니다.")).not.toBeNull();
     expect(screen.getByText(ALLOWED_TASKS_TITLE)).not.toBeNull();
     for (const task of DEFAULT_ALLOWED_TASKS) expect(screen.getByText(task)).not.toBeNull();
@@ -295,7 +305,7 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
     expect(await screen.findByText("동의 상태")).not.toBeNull();
     expect(screen.queryByText(RESTRICTION_HEADLINE)).toBeNull();
     expect(screen.queryByText(ALLOWED_TASKS_TITLE)).toBeNull();
-    expect(screen.queryByText(/시행일|이후 승인된 사무소/)).toBeNull();
+    expect(screen.queryByText(/시행일/)).toBeNull();
     expect(document.body.textContent).not.toMatch(/제한(됩니다|될 수|중)/);
   });
 
@@ -329,12 +339,15 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
   });
 
   it.each(["AGENT", "DEPUTY"] as const)(
-    "%s는 제한 안내와 대표가 동의해야 합니다만 보고 동의 수단은 보지 못한다",
+    "restricted=true여도 %s는 대표가 동의해야 합니다만 보고 제한 사유·날짜·허용 업무와 동의 수단은 보지 못한다",
     async (role) => {
-      setMockSubprocessing({ restrictionActive: true });
+      setMockSubprocessing({ restrictionActive: true, effectiveOn: "2026-12-10" });
       renderScreen(role);
-      expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
+      expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
       expect(screen.getAllByText("대표가 동의해야 합니다")).toHaveLength(1);
+      expect(screen.queryByText(RESTRICTION_HEADLINE)).toBeNull();
+      expect(screen.queryByText(ALLOWED_TASKS_TITLE)).toBeNull();
+      expect(screen.queryByText(/시행일|제한되었습니다/)).toBeNull();
       expect(screen.queryByRole("button")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
       expect(screen.queryByRole("link")).toBeNull();
@@ -452,18 +465,20 @@ describe("대표 홈 배너", () => {
     expect(missing.container.textContent).toBe("");
   });
 
-  it("대표가 아니고 서버가 제한 중이라고 하지 않으면 배너가 없다", async () => {
+  it("대표가 아니고 서버가 제한 중이라고 하지 않으면 조회가 끝난 뒤에도 배너가 없다", async () => {
     actAs("AGENT");
     const view = renderOffice(<SubprocessingBanner />, { role: "AGENT" });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitFor(() => expect(isStatusSettled(view.queryClient)).toBe(true));
+    expect(getQueryData(view.queryClient)?.restricted).toBe(false);
     expect(view.container.textContent).toBe("");
   });
 
-  it("대표가 아니고 서버가 조회를 거절하면 아무것도 그리지 않는다", async () => {
+  it("대표가 아니고 서버가 조회를 거절하면 조회가 끝난 뒤에도 아무것도 그리지 않는다", async () => {
     actAs("AGENT");
     server.use(http.get(STATUS_URL, () => errorResponse(403, "FORBIDDEN", "권한 없음")));
     const view = renderOffice(<SubprocessingBanner />, { role: "AGENT" });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitFor(() => expect(isStatusSettled(view.queryClient)).toBe(true));
+    expect(getQueryData(view.queryClient)).toBeUndefined();
     expect(view.container.textContent).toBe("");
   });
 
@@ -472,7 +487,7 @@ describe("대표 홈 배너", () => {
     actAs("OWNER");
     renderOffice(<SubprocessingBanner />, { role: "OWNER" });
     expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
-    expect(screen.getByText(/2026-12-10 이후 승인된 사무소는/)).not.toBeNull();
+    expect(screen.getByText("신규 승인 사무소 제한 시행일은 2026-12-10입니다.")).not.toBeNull();
     expect(screen.getByText("자료 내보내기")).not.toBeNull();
     expect(screen.getByRole("link", { name: "동의 화면으로" }).getAttribute("href")).toBe(
       "/privacy/subprocessing",
@@ -493,13 +508,13 @@ describe("대표 홈 배너", () => {
   });
 
   it.each(["AGENT", "DEPUTY"] as const)(
-    "restricted=true면 %s 배너는 제한 안내와 대표가 동의해야 합니다만 보이고 링크는 없다",
+    "restricted=true여도 %s 배너는 대표가 동의해야 합니다만 보이고 링크는 없다",
     async (role) => {
-      setMockSubprocessing({ restrictionActive: true });
+      setMockSubprocessing({ restrictionActive: true, effectiveOn: "2026-12-10" });
       actAs(role);
-      renderOffice(<SubprocessingBanner />, { role });
-      expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
-      expect(screen.getByText("대표가 동의해야 합니다")).not.toBeNull();
+      const view = renderOffice(<SubprocessingBanner />, { role });
+      expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
+      expect(view.container.textContent).toBe("대표가 동의해야 합니다");
       expect(screen.queryByRole("link")).toBeNull();
       expect(screen.queryByRole("button")).toBeNull();
     },
