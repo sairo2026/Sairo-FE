@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      privacy_consent_flags:
+        description: "격리 BE에서만 개인정보 동의 플래그를 켜고 사무소 재위탁 동의와 비회원 선택 동의 화면을 검증한다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -49,6 +54,7 @@ jobs:
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
+      E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -62,7 +68,14 @@ jobs:
       - name: Validate BE ref
         run: |
           [[ "$LAUNCH_BE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "BE ref must be a full 40-character commit SHA." >&2; exit 1; }
+          # 운영 고정 기본 BE에는 동의 기능이 없으므로 동의 플래그 시험은 후보 BE를 직접 지정해야 한다.
+          if [[ "$E2E_PRIVACY_CONSENT" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "privacy_consent_flags requires an explicit be_ref." >&2
+            exit 1
+          fi
         working-directory: .
+        env:
+          INPUT_BE_REF: ${{ inputs.be_ref }}
 
       - name: Check out pinned BE
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
