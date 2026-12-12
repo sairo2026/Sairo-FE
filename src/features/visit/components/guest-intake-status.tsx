@@ -44,7 +44,7 @@ function StatusResult({ result }: { result: GuestPrivacyIntakeStatus }) {
           </div>
         ))}
       </dl>
-      {result.verificationStatus === "PENDING" ? (
+      {result.verificationStatus === "PENDING" && result.status !== "CLOSED" ? (
         <p className="text-caption text-ink-2">{COPY.verificationPendingNote}</p>
       ) : null}
     </div>

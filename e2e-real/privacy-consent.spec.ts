@@ -586,7 +586,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await expect(dialog).toBeVisible();
     await dialog.getByRole("radio", { name: "동의 철회" }).check({ force: true });
     await dialog.getByRole("textbox", { name: /^이메일/ }).fill(customerEmail);
-    await clickAndExpect(
+    const intakeResponse = await clickAndExpect(
       page,
       () => dialog.getByRole("button", { name: "요청 접수" }).click(),
       "POST",
@@ -598,6 +598,11 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const receipt = dialog.getByLabel("접수 확인 코드", { exact: true });
     await expect(receipt).toBeVisible();
     await expect(receipt).toHaveValue(/^[A-Za-z0-9_-]{16,}$/);
+    const { receiptExpiresAt } = (await intakeResponse.json()) as { receiptExpiresAt?: string };
+    if (receiptExpiresAt) {
+      await expect(dialog.getByText(/확인 코드 사용 기한/)).toBeVisible();
+      evidence("권리 요청 확인 코드 사용 기한 표시", "PASS");
+    }
     await expect(dialog.getByText(/이 코드는 지금 이 화면에서만 보여 드립니다\./)).toBeVisible();
     await dialog.getByRole("button", { name: "이 코드로 처리 상태 확인" }).click();
     await expect(dialog.getByRole("heading", { name: "접수 처리 상태 확인" })).toBeVisible();
@@ -623,7 +628,9 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       "접수 처리 상태 조회(모르는 코드)",
       404,
     );
-    await expect(dialog.getByText("일치하는 접수를 찾을 수 없습니다.")).toBeVisible();
+    await expect(
+      dialog.getByText(/확인 코드가 올바르지 않거나 사용 기한이 지났습니다/),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: "돌아가기" }).click();
     await dialog.getByRole("button", { name: "닫기", exact: true }).first().click();
     await expect(dialog).toBeHidden();

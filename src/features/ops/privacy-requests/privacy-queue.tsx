@@ -113,12 +113,20 @@ function PrivacyTable() {
           {
             key: "dueState",
             header: "기한 상태",
-            render: (row) =>
-              row.dueState === null ? (
-                "-"
-              ) : (
-                <OpsStatusBadge status={row.dueState} map={DUE_STATE} />
-              ),
+            render: (row) => (
+              <div className="flex flex-col items-start gap-1">
+                {row.dueState === null ? (
+                  "-"
+                ) : (
+                  <OpsStatusBadge status={row.dueState} map={DUE_STATE} />
+                )}
+                {row.dueFollowups?.length ? (
+                  <span className="font-semibold text-ink">
+                    후속 업무 {row.dueFollowups.length}건
+                  </span>
+                ) : null}
+              </div>
+            ),
           },
           { key: "assignee", header: "담당", render: (row) => row.assignedOperatorName ?? "-" },
         ]}
