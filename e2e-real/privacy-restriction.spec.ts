@@ -494,7 +494,7 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
   }
 });
 
-test("제한 중 종료된 격리 사무소는 반환 권한 재인증 뒤 자료 내보내기를 요청할 수 있다", async ({
+test("제한 중 종료된 격리 사무소는 자료를 생성하고 같은 작업의 다운로드 주소를 다시 받을 수 있다", async ({
   browser,
 }) => {
   const owner = await loginAs(browser, world.a.owner.email);
@@ -529,6 +529,20 @@ test("제한 중 종료된 격리 사무소는 반환 권한 재인증 뒤 자�
   const guest = await openPublicPage(browser);
   try {
     const page = guest.page;
+    let createCount = 0;
+    const exportPath = `/api/return-grants/${grantId}/export`;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === exportPath) {
+        createCount += 1;
+      }
+    });
+    const statusUrl = `**/api/return-grants/${grantId}/exports/*`;
+    await page.route(statusUrl, (route) =>
+      route.fulfill({
+        status: 503,
+        json: { code: "SERVICE_UNAVAILABLE", message: "격리 상태 조회 중단" },
+      }),
+    );
     await page.goto(`/grant?type=return&grantId=${grantId}`);
     await page.getByLabel("비밀번호").fill(PASSWORD);
     const auth = waitForPost(page, /^\/api\/grant-auth\/return$/);
@@ -545,6 +559,28 @@ test("제한 중 종료된 격리 사무소는 반환 권한 재인증 뒤 자�
     const exportStatus = (await exportRequest).status();
     evidence("자료 반환 내보내기 접수(제한 사무소)", exportStatus);
     expect(exportStatus).toBe(200);
+    const retry = page.getByRole("button", { name: "상태 다시 확인" });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    await page.unroute(statusUrl);
+    await retry.click();
+    const download = page.getByRole("link", { name: "내려받기" });
+    await expect(download).toHaveAttribute("href", /^https:\/\/storage\.stub\.invalid\/exports\//, {
+      timeout: 45_000,
+    });
+    await expect(download).toHaveAttribute("rel", "noreferrer");
+    const signed = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname.startsWith(`/api/return-grants/${grantId}/exports/`),
+    );
+    await page.getByRole("button", { name: "다운로드 주소 다시 받기" }).click();
+    const refreshed = await signed;
+    evidence("자료 반환 완료 주소 재발급(격리 저장소)", refreshed.status());
+    expect(refreshed.status()).toBe(200);
+    const completed = (await refreshed.json()) as { status: string; expiresAt: string };
+    expect(completed.status).toBe("COMPLETED");
+    expect(Number.isFinite(Date.parse(completed.expiresAt))).toBe(true);
+    expect(createCount).toBe(1);
   } finally {
     await guest.context.close();
   }

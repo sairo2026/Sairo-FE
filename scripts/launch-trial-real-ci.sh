@@ -30,6 +30,9 @@ if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
 fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
+if [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  export SAIRO_BATCH_ENABLED=true
+fi
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
 export POSTGRES_PASSWORD POSTGRES_USER=sairo_local POSTGRES_DB="$E2E_DB_NAME"
