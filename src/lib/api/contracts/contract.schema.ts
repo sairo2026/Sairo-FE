@@ -736,6 +736,22 @@ export type ContractDuplicateExclusionResponse = z.infer<
   typeof ContractDuplicateExclusionResponseSchema
 >;
 
+export const ContractFeeAssetKindSchema = z.enum(["HOUSING", "QUALIFIED_OFFICETEL", "OTHER"]);
+export type ContractFeeAssetKind = z.infer<typeof ContractFeeAssetKindSchema>;
+
+export const ContractFeeCapPreviewResponseSchema = z.object({
+  assetKind: ContractFeeAssetKindSchema,
+  dealType: z.enum(["SALE", "JEONSE", "MONTHLY"]),
+  calculationDate: z.iso.date(),
+  jurisdiction: z.enum(["SEOUL", "GYEONGGI", "NATIONAL"]),
+  effectiveSince: z.iso.date(),
+  sourceUrl: z.url({ protocol: /^https$/ }),
+  transactionValueWon: z.int().nonnegative(),
+  maximumRatePermille: z.int().nonnegative(),
+  fixedCapWon: z.int().nonnegative().nullable(),
+  statutoryCapExcludingVatWon: z.int().nonnegative(),
+});
+
 export const ContractFeeListResponseSchema = z.object({
   items: z.array(
     z.object({
