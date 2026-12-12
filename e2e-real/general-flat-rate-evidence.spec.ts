@@ -131,7 +131,36 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     expect(conversion.status).toBe(200);
     expect(conversion.body.statementVersion).toBe("FLAT_RATE_PAID_CONVERSION_V2");
     expect(conversion.body.cardRegisteredAt).toEqual(expect.any(String));
-    await submitDisplayedChecks(page, conversionPath, conversion.body, "유료 이어가기 동의 기록");
+    for (const item of conversion.body.checkItems) {
+      await page.getByRole("checkbox", { name: item.text, exact: true }).check();
+    }
+    const replacementSession = await pageApi<{ customerKey: string }>(
+      page,
+      "POST",
+      "/api/subscriptions/billing-key/session",
+    );
+    expect(replacementSession.status).toBeLessThan(300);
+    const replacementCard = await pageApi(page, "POST", "/api/subscriptions/billing-key", {
+      authKey: "local-e2e-replacement",
+      customerKey: replacementSession.body.customerKey,
+      cardNoticeVersion: version,
+    });
+    expect(replacementCard.status).toBeLessThan(300);
+    const staleAttempt = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === conversionPath,
+    );
+    await page.getByRole("button", { name: "유료 이어가기 동의 기록" }).click();
+    const rejected = await staleAttempt;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.json()).toMatchObject({ code: "CONSENT_TERMS_MISMATCH" });
+    await expect(page.getByText(/최신 내용과 달라/)).toBeVisible();
+    const refreshed = await pageApi<Consent>(page, "GET", conversionPath);
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.cardRegisteredAt).toEqual(expect.any(String));
+    expect(refreshed.body.cardRegisteredAt).not.toBe(conversion.body.cardRegisteredAt);
+    await submitDisplayedChecks(page, conversionPath, refreshed.body, "유료 이어가기 동의 기록");
     await expect(page.getByText(/동의만으로는 결제되지 않습니다/)).toBeVisible();
 
     const proof = sqlRows<{ version: string; size: number }>(`
