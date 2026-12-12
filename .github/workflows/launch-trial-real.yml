@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      enterprise_lead_notice:
+        description: "격리 BE에서 합성 도입 문의의 고지 확인과 동일 접수 결과 재확인을 검증한다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,6 +66,7 @@ jobs:
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
+      E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -81,6 +87,10 @@ jobs:
           fi
           if [[ "$E2E_PRIVACY_RESTRICTION" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "privacy_restriction_policy requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_ENTERPRISE_LEAD_NOTICE" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "enterprise_lead_notice requires an explicit be_ref." >&2
             exit 1
           fi
           # 동의 시험은 필수 동의를 철회한 사무소로 고객을 만들므로 제한 정책과 같은 BE에서 돌릴 수 없다.

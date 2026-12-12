@@ -155,6 +155,7 @@ it("응답이 유실되면 자동 재전송하지 않고 확인 버튼에서 기
   expect(screen.queryByRole("button", { name: "도입 문의 접수" })).toBeNull();
   await user.click(await screen.findByRole("button", { name: "접수 결과 다시 확인" }));
   await waitFor(() => expect(requested).toHaveBeenCalledTimes(3));
+  expect(await screen.findByText(/접수 결과 확인 요청이 너무 많습니다/)).not.toBeNull();
   await user.click(await screen.findByRole("button", { name: "접수 결과 다시 확인" }));
   expect(await screen.findByText(/접수 번호는 21입니다/)).not.toBeNull();
   expect(requested).toHaveBeenCalledTimes(4);
