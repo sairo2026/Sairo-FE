@@ -45,12 +45,10 @@ function p95(measurements: number[]): number {
 }
 
 async function measureList(page: Page, route: "/properties" | "/customers", fixtureLabel: string) {
-  await page.evaluate(
-    ({ route, fixtureLabel }) => {
-      const target = [...document.querySelectorAll(`nav a[href="${route}"]`)].find(
-        (link) => link.getClientRects().length > 0,
-      );
-      if (!target) throw new Error("The office route link is unavailable");
+  const navigation = page.locator(`nav a[href="${route}"]:visible`).first();
+  await navigation.waitFor({ state: "visible" });
+  await navigation.evaluate(
+    (target, { route, fixtureLabel }) => {
       target.addEventListener(
         "click",
         () => {
@@ -84,7 +82,7 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
     return candidate.request().method() === "GET" && url.pathname === `/api${route}`;
   });
   const start = performance.now();
-  await page.locator(`nav a[href="${route}"]:visible`).first().click();
+  await navigation.click();
   await expect(visible).toBeVisible({ timeout: 20_000 });
   const assertionMs = performance.now() - start;
   await page.waitForFunction(() => performance.getEntriesByName("sairo-list-visible").length === 1);
