@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { APIRequestContext, Browser } from "@playwright/test";
+import { clockOffsetMs } from "./env";
 import { forceCheck } from "./flows";
 import { operatorStepUpViaDialog, storedOperatorLogin } from "./ops";
 import { prepareOperator } from "./operator-setup";
@@ -16,6 +17,8 @@ export async function recordIsolatedRequesterNotice(
   expect(DB_NAME).toBe("sairo_launch_e2e");
   expect(Number.isSafeInteger(officeId) && officeId > 0).toBe(true);
   const hash = createHash("sha256").update(receipt).digest("hex");
+  const businessNow = Date.now() + clockOffsetMs();
+  const clock = `'${new Date(businessNow).toISOString()}'::timestamptz`;
   // The browser already created the synthetic receipt. Seed only the elapsed-time
   // history, so the browser can test actual recording without waiting for ten days.
   const seeded = sqlExec(`
@@ -28,15 +31,15 @@ export async function recordIsolatedRequesterNotice(
            internal_due_at, request_scope, status, handler_type)
       SELECT office_id,
              CASE WHEN request_type = 'CONSENT_WITHDRAWAL' THEN 'WITHDRAWAL' ELSE request_type END,
-             'VERIFIED', now() - interval '11 days',
-             '합성 시험 근거', now() - interval '1 day', now() - interval '1 day',
+             'VERIFIED', ${clock} - interval '11 days',
+             '합성 시험 근거', ${clock} - interval '1 day', ${clock} - interval '1 day',
              '합성 시험 범위', 'FORWARDED', 'OFFICE'
         FROM target
       RETURNING id, office_id
     ), linked AS (
       UPDATE legal_guest_privacy_intake i
          SET status = 'CONVERTED', verification_status = 'VERIFIED', privacy_request_id = c.id,
-             received_at = now() - interval '11 days'
+             received_at = ${clock} - interval '11 days'
         FROM target t, created c WHERE i.id = t.id
       RETURNING i.id, i.office_id, i.privacy_request_id
     ), scheduled AS (
@@ -44,7 +47,7 @@ export async function recordIsolatedRequesterNotice(
           (intake_id, privacy_request_id, office_id, action, scheduled_at, recorded_at,
            notified_owner_count)
       SELECT id, privacy_request_id, office_id, 'DUE_REQUESTER',
-             now() - interval '1 day', now(), 0
+             ${clock} - interval '1 day', ${clock}, 0
         FROM linked
       RETURNING privacy_request_id
     )
@@ -61,11 +64,20 @@ export async function recordIsolatedRequesterNotice(
     await page.getByRole("button", { name: "처리 기한 안내 기록" }).click();
     const dialog = page.getByRole("dialog", { name: "처리 기한 안내 기록" });
     await dialog.getByLabel("실제 안내 방법").selectOption("EMAIL");
-    const seoul = new Date(Date.now() + (9 * 60 - 10) * 60_000).toISOString().slice(0, 19);
+    const seoul = new Date(businessNow + (9 * 60 - 10) * 60_000).toISOString().slice(0, 19);
     await dialog.getByLabel("실제 안내 시각 (한국시간)").fill(seoul);
     const save = dialog.getByRole("button", { name: "안내 이력 저장" });
     await expect(save).toBeDisabled();
     await forceCheck(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
+    await expect(save).toBeEnabled();
+    page.on("response", (response) => {
+      if (
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/requester-notices/DUE_REQUESTER")
+      ) {
+        console.log(`SAIRO-EVIDENCE guest requester notice POST status=${response.status()}`);
+      }
+    });
     const accepted = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
