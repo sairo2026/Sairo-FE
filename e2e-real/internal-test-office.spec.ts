@@ -11,9 +11,9 @@ test("격리 환경에서 결제담당만 내부 시험 사무소를 분류할 �
   const billing = await storedOperatorLogin(browser, "billing");
   try {
     await reviewer.page.goto(pagePath);
-    await expect(reviewer.page.getByRole("alert")).toContainText(
-      "이 화면을 볼 수 있는 운영 역할이 아닙니다",
-    );
+    await expect(
+      reviewer.page.getByRole("heading", { name: "이 화면을 볼 수 있는 운영 역할이 아닙니다" }),
+    ).toBeVisible();
     expect((await reviewer.context.request.get(apiPath)).status()).toBe(403);
 
     const operator = await billing.context.request.get("/api/ops/me");
