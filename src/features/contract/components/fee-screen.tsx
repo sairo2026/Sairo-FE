@@ -28,6 +28,7 @@ import {
 import { describeContractError } from "../model/messages";
 import { parseAmount, toSeoulDateTime, validateReason } from "../model/form";
 import { ContractSubScreen } from "./contract-sub-screen";
+import { FeeCapDialog } from "./fee-cap-dialog";
 
 type Fee = ContractFeeListResponse["items"][number];
 
@@ -486,7 +487,7 @@ function TransactionDialog({
   );
 }
 
-type FeeDialog = { kind: "revision" | "transaction"; fee: Fee } | { kind: "create" } | null;
+type FeeDialog = { kind: "revision" | "transaction"; fee: Fee } | { kind: "create" | "cap" } | null;
 
 function FeeBody({ detail }: { detail: ContractDetailResponse }) {
   const { isReadOnly } = useOfficeAccess();
@@ -504,9 +505,12 @@ function FeeBody({ detail }: { detail: ContractDetailResponse }) {
       {isDraft ? (
         <FormNotice>초안 계약에는 청구를 등록할 수 없습니다. 체결 뒤 등록해 주세요.</FormNotice>
       ) : null}
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button disabled={isDraft || isReadOnly} onClick={() => setDialog({ kind: "create" })}>
           청구 등록
+        </Button>
+        <Button variant="outlined" onClick={() => setDialog({ kind: "cap" })}>
+          법정 상한 확인
         </Button>
       </div>
       <QueryGate query={query} loadingLabel="중개보수 내역을 불러오는 중입니다.">
@@ -630,6 +634,9 @@ function FeeBody({ detail }: { detail: ContractDetailResponse }) {
         )}
       </QueryGate>
       {dialog?.kind === "create" ? <FeeCreateDialog detail={detail} onClose={close} /> : null}
+      {dialog?.kind === "cap" ? (
+        <FeeCapDialog contractId={detail.contractId} onClose={close} />
+      ) : null}
       {dialog?.kind === "revision" ? (
         <RevisionDialog contractId={detail.contractId} fee={dialog.fee} onClose={close} />
       ) : null}
