@@ -12,6 +12,7 @@ type Consent = {
   statementVersion: string;
   statementHash: string;
   termsContentHash: string;
+  cardRegisteredAt?: string;
   checkItems: { code: string; text: string; sha256: string }[];
 };
 
@@ -39,6 +40,7 @@ async function submitDisplayedChecks(page: Page, path: string, consent: Consent,
     statementHash: consent.statementHash,
     termsContentHash: consent.termsContentHash,
     acknowledgedCheckItems: consent.checkItems.map(({ code, sha256 }) => ({ code, sha256 })),
+    ...(consent.cardRegisteredAt ? { expectedCardRegisteredAt: consent.cardRegisteredAt } : {}),
   });
 }
 
@@ -55,8 +57,7 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
   try {
     console.log("SAIRO-EVIDENCE general staging operator invitation");
     await test.step("Prepare the isolated approval operator", () =>
-      prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]),
-    );
+      prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]));
     console.log("SAIRO-EVIDENCE general staging office registration");
     const office = await registerOffice(
       page,
@@ -79,7 +80,10 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     expect(enrollment).toEqual([{ status: "INELIGIBLE", offer: "NONE" }]);
     console.log("SAIRO-EVIDENCE general staging non-promotion office authorized");
     await page.goto("/billing/plans");
-    await page.getByRole("button", { name: /견적 보기$/ }).first().click();
+    await page
+      .getByRole("button", { name: /견적 보기$/ })
+      .first()
+      .click();
     await page.getByRole("checkbox", { name: /견적 금액과 약관을 확인/ }).check();
     const afterAcceptance = page.waitForResponse(
       (response) =>
@@ -126,6 +130,7 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     const conversion = await pageApi<Consent>(page, "GET", conversionPath);
     expect(conversion.status).toBe(200);
     expect(conversion.body.statementVersion).toBe("FLAT_RATE_PAID_CONVERSION_V2");
+    expect(conversion.body.cardRegisteredAt).toEqual(expect.any(String));
     await submitDisplayedChecks(page, conversionPath, conversion.body, "유료 이어가기 동의 기록");
     await expect(page.getByText(/동의만으로는 결제되지 않습니다/)).toBeVisible();
 
