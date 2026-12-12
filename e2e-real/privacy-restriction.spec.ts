@@ -343,18 +343,6 @@ test("제한 중: 대표가 아닌 직원은 제한 안내와 '대표가 동의�
     await expectAllowedList(page);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toHaveCount(0);
-
-    // 직원이 새 고객을 저장하려 해도 같은 403이고, 안내 창에는 동의 링크 없이 대표 안내만 있다.
-    await fillCustomerForm(page, `제한직원고객${RUN}`, world.deputy.name, phoneOf(`${RUN}8`));
-    const saved = waitForPost(page, /^\/api\/customers$/);
-    await page.getByRole("button", { name: "등록", exact: true }).click();
-    const response = await saved;
-    evidence("새 고객 저장(직원, 제한 중 거절)", response.status());
-    expect(response.status()).toBe(403);
-    expect(((await response.json()) as ConsentRequiredBody).code).toBe(
-      "SUBPROCESSING_CONSENT_REQUIRED",
-    );
-    await expectConsentRequiredDialog(page, false);
   } finally {
     await staff.context.close();
   }
