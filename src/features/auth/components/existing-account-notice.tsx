@@ -2,27 +2,28 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useId } from "react";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { Button } from "@/shared/components/ui/button";
 import { fetchRecoveryOptions } from "../api/account.api";
+import type { RecoveryProof } from "../api/account.api";
 import { AuthFrame, FormNotice } from "@/shared/components/feedback/form-frame";
 
 const METHOD_LABEL: Record<string, string> = { EMAIL: "이메일", KAKAO: "카카오" };
 
 export function ExistingAccountNotice({
-  verifiedEmailTicket,
-  verifiedPhoneTicket,
+  proof,
   onBack,
 }: {
-  verifiedEmailTicket?: string;
-  verifiedPhoneTicket?: string;
+  proof: RecoveryProof;
   onBack: () => void;
 }) {
+  const attempt = useId();
   const query = useQuery({
-    queryKey: ["auth", "recovery", Boolean(verifiedEmailTicket), Boolean(verifiedPhoneTicket)],
-    queryFn: () => fetchRecoveryOptions({ verifiedEmailTicket, verifiedPhoneTicket }),
+    queryKey: ["auth", "recovery", attempt],
+    queryFn: ({ signal }) => fetchRecoveryOptions(proof, signal),
     gcTime: 0,
     retry: false,
   });
