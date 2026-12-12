@@ -535,6 +535,51 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     );
     await expect(page.getByRole("link", { name: "내 방문 요청 모아보기" })).toBeVisible();
 
+    const preferenceTab = await context.newPage();
+    try {
+      const preferencesPath = "/api/public/customer-visit-links/portal/preferences";
+      const read = responseFor(preferenceTab, "GET", preferencesPath);
+      await preferenceTab.goto("/visit/portal");
+      const preferenceResponse = await read;
+      evidence("새 탭 선호 세션 문구 조회", preferenceResponse.status());
+      expect(preferenceResponse.status()).toBe(200);
+      const preference = (await preferenceResponse.json()) as {
+        consentCopy: { version: string; text: string; status: string; sha256: string } | null;
+      };
+      if (!preference.consentCopy) throw new Error("격리 서버의 세션 선호 동의 문구가 없습니다");
+      expect(preference.consentCopy.sha256).toMatch(/^[a-f0-9]{64}$/);
+      await forceCheck(preferenceTab.getByRole("checkbox", { name: "월요일", exact: true }));
+      await forceCheck(
+        preferenceTab.getByRole("checkbox", {
+          name: "기본 방문 선호 저장 안내를 확인했습니다. (필수)",
+          exact: true,
+        }),
+      );
+      const check = preferenceTab.getByRole("checkbox", {
+        name: preference.consentCopy.text,
+        exact: true,
+      });
+      await expect(check).not.toBeChecked();
+      const save = preferenceTab.getByRole("button", { name: "선호 저장", exact: true });
+      await save.click();
+      await expect(preferenceTab.getByRole("alert")).toContainText(
+        "저장 동의(선택)를 확인해 주세요",
+      );
+      await forceCheck(check);
+      const saved = responseFor(preferenceTab, "PUT", preferencesPath);
+      await save.click();
+      const accepted = await saved;
+      evidence("새 탭 선호 동의와 서버 문구 버전 저장", accepted.status());
+      expect(accepted.status()).toBe(200);
+      expect(accepted.request().postDataJSON()).toMatchObject({
+        acknowledgedConsentCopyVersion: preference.consentCopy.version,
+        preferredWeekdays: ["MONDAY"],
+      });
+      await expect(preferenceTab.getByText("기본 선호를 저장했습니다.")).toBeVisible();
+    } finally {
+      await preferenceTab.close();
+    }
+
     // 6) 철회하면 인증 세션과 요청 화면이 사라지고 서버가 다시 인증번호 요청을 거절한다.
     await clickAndExpect(
       page,
