@@ -163,6 +163,12 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
     export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
   fi
+  if [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
+    export SAIRO_BILLING_FLAT_RATE_CONTRACT_CONFIRMATION_ENABLED=true
+    export SAIRO_BILLING_FLAT_RATE_PAID_CONVERSION_ENABLED=true
+    export SAIRO_BILLING_FLAT_RATE_GENERAL_FIRST_PAID_ENABLED=true
+    export SAIRO_BILLING_PUBLIC_LIVE_BILLING_ENABLED=false SAIRO_BILLING_LIVE_BILLING_TEST_OFFICE_IDS=''
+  fi
   if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
     # 이 일회용 CI BE에만 적용한다. 이행 기간은 먼 날짜, 종료 후 방침은 미정으로 두어 다른 시험의 업무를 막지 않는다.
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_ENABLED=true
@@ -311,6 +317,9 @@ run_browser_specs() {
 
 status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_GENERAL_FLAT_RATE:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/general-flat-rate-evidence.spec.ts || status=$?
+fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
