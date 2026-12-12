@@ -326,10 +326,10 @@ if ((status == 0)) && [[ "${E2E_VERIFY_SCAN_UI_BATCH:-0}" == 1 ]]; then
   fi
   kill -- "-$frontend_pid"
   wait "$frontend_pid" || true
-  setsid npm run dev -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend-dev.log" 2>&1 &
+  SAIRO_ISOLATED_SCAN_E2E=1 setsid npm run start -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend-scan.log" 2>&1 &
   frontend_pid=$!
   if ! wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 60; then
-    echo 'The isolated development FE did not start on loopback.' >&2
+    echo 'The isolated scan FE did not start on loopback.' >&2
     exit 1
   fi
   run_browser_specs e2e-real/scan-ui-batch.spec.ts || status=$?
