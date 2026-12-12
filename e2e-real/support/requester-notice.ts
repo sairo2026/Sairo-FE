@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { APIRequestContext, Browser } from "@playwright/test";
+import { forceCheck } from "./flows";
 import { operatorStepUpViaDialog, storedOperatorLogin } from "./ops";
 import { prepareOperator } from "./operator-setup";
 import { DB_CONTAINER, DB_NAME, sqlExec, sqlRows } from "./tenancy-db";
@@ -25,7 +26,9 @@ export async function recordIsolatedRequesterNotice(
       INSERT INTO privacy_request
           (office_id, request_type, identity_status, received_at, legal_basis, legal_due_at,
            internal_due_at, request_scope, status, handler_type)
-      SELECT office_id, request_type, 'VERIFIED', now() - interval '11 days',
+      SELECT office_id,
+             CASE WHEN request_type = 'CONSENT_WITHDRAWAL' THEN 'WITHDRAWAL' ELSE request_type END,
+             'VERIFIED', now() - interval '11 days',
              '합성 시험 근거', now() - interval '1 day', now() - interval '1 day',
              '합성 시험 범위', 'FORWARDED', 'OFFICE'
         FROM target
@@ -62,7 +65,7 @@ export async function recordIsolatedRequesterNotice(
     await dialog.getByLabel("실제 안내 시각 (한국시간)").fill(seoul);
     const save = dialog.getByRole("button", { name: "안내 이력 저장" });
     await expect(save).toBeDisabled();
-    await dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }).check();
+    await forceCheck(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
     const accepted = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
