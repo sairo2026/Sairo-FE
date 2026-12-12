@@ -45,16 +45,55 @@ function p95(measurements: number[]): number {
 }
 
 async function measureList(page: Page, route: "/properties" | "/customers", fixtureLabel: string) {
+  await page.evaluate(
+    ({ route, fixtureLabel }) => {
+      const target = [...document.querySelectorAll(`nav a[href="${route}"]`)].find(
+        (link) => link.getClientRects().length > 0,
+      );
+      if (!target) throw new Error("The office route link is unavailable");
+      target.addEventListener(
+        "click",
+        () => {
+          performance.mark("sairo-list-click");
+          let found = false;
+          const record = () => {
+            if (found) return;
+            const rows = document.querySelectorAll<HTMLAnchorElement>(`main a[href^="${route}/"]`);
+            const visible = [...rows].some(
+              (row) => row.textContent?.includes(fixtureLabel) && row.getClientRects().length > 0,
+            );
+            if (!visible) return;
+            found = true;
+            observer.disconnect();
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => performance.mark("sairo-list-visible"));
+            });
+          };
+          const observer = new MutationObserver(record);
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+          record();
+        },
+        { once: true },
+      );
+    },
+    { route, fixtureLabel },
+  );
   const visible = page.getByRole("link", { name: new RegExp(fixtureLabel) }).first();
   const response = page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
     return candidate.request().method() === "GET" && url.pathname === `/api${route}`;
   });
   const start = performance.now();
-  const clickedAt = Date.now();
   await page.locator(`nav a[href="${route}"]:visible`).first().click();
   await expect(visible).toBeVisible({ timeout: 20_000 });
-  const renderMs = performance.now() - start;
+  const assertionMs = performance.now() - start;
+  await page.waitForFunction(() => performance.getEntriesByName("sairo-list-visible").length === 1);
+  const browserTiming = await page.evaluate(() => {
+    const start = performance.getEntriesByName("sairo-list-click")[0]?.startTime;
+    const end = performance.getEntriesByName("sairo-list-visible")[0]?.startTime;
+    if (start === undefined || end === undefined) throw new Error("Missing browser list timings");
+    return { renderMs: end - start, clickedAt: performance.timeOrigin + start };
+  });
   const result = await response;
   expect(result.status()).toBe(200);
   const body = (await result.json()) as { items: unknown[]; totalElements: number };
@@ -63,10 +102,14 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   expect(body.items.length).toBeLessThanOrEqual(100);
   const phases = result.request().timing();
   return {
-    renderMs,
+    renderMs: browserTiming.renderMs,
+    assertionMs,
     responseMs: phases.responseEnd - phases.requestStart,
-    beforeRequestMs: phases.startTime + phases.requestStart - clickedAt,
-    afterResponseMs: Math.max(0, renderMs - (phases.startTime + phases.responseEnd - clickedAt)),
+    beforeRequestMs: phases.startTime + phases.requestStart - browserTiming.clickedAt,
+    afterResponseMs: Math.max(
+      0,
+      browserTiming.renderMs - (phases.startTime + phases.responseEnd - browserTiming.clickedAt),
+    ),
     returned: body.items.length,
   };
 }
@@ -95,7 +138,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
         .filter((value) => value >= 0);
       expect(responseTimes).toHaveLength(samples);
       console.log(
-        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} beforeRequestP95ms=${p95(phases.map(({ beforeRequestMs }) => beforeRequestMs))} responseP95ms=${p95(responseTimes)} afterResponseP95ms=${p95(phases.map(({ afterResponseMs }) => afterResponseMs))} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
+        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} beforeRequestP95ms=${p95(phases.map(({ beforeRequestMs }) => beforeRequestMs))} responseP95ms=${p95(responseTimes)} afterResponseP95ms=${p95(phases.map(({ afterResponseMs }) => afterResponseMs))} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
       );
     }
   } finally {
