@@ -32,6 +32,14 @@ export function InvoiceListScreen() {
       title="결제·환불·대사"
       description="전체 청구서의 결제 상태를 확인하고 환불과 대사로 이동합니다."
       roles={["BILLING"]}
+      actions={
+        <Link
+          href="/ops/billing/internal-test-offices"
+          className="clickable-link text-body font-semibold text-primary underline"
+        >
+          내부 시험 사무소
+        </Link>
+      }
     >
       <BillingNav current="invoices" />
       <p className="text-caption text-ink-2">{BILLING_PRIVACY_NOTICE}</p>

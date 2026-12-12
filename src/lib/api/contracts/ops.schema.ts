@@ -181,6 +181,15 @@ export const OpsBillingInvoiceListResponseSchema = z.object({
 });
 export type OpsBillingInvoiceListResponse = z.infer<typeof OpsBillingInvoiceListResponseSchema>;
 
+export const OpsInternalTestOfficeSchema = z.object({
+  officeId: z.number().int().positive(),
+  internalTest: z.boolean(),
+  recordedAt: z.iso.datetime({ offset: true }),
+  reason: z.string(),
+});
+
+export const OpsInternalTestOfficeListSchema = z.array(OpsInternalTestOfficeSchema);
+
 export const OpsBillingReconciliationListResponseSchema = z.object({
   items: z.array(
     z.object({
