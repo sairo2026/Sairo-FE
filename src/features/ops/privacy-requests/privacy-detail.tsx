@@ -34,6 +34,7 @@ import {
   validateProcess,
 } from "./privacy-model";
 import type { PrivacyDetail, ProcessAction } from "./privacy-model";
+import { RequesterNotices } from "./requester-notices";
 
 type Notice = { tone: "ok" | "error"; text: string };
 
@@ -285,6 +286,12 @@ function PrivacyBody({ detail }: { detail: PrivacyDetail }) {
             ))}
           </ul>
         </Card>
+      ) : null}
+      {detail.handlerType === "OFFICE" && detail.identityStatus === "VERIFIED" ? (
+        <RequesterNotices
+          requestId={detail.requestId}
+          canRecord={detail.status !== "COMPLETED" && detail.status !== "REJECTED"}
+        />
       ) : null}
       <Card title="처리 이력">
         {detail.events.length === 0 ? (
