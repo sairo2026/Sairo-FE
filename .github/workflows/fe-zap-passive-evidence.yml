@@ -20,7 +20,7 @@ jobs:
       NEXT_PUBLIC_API_MOCKING: disabled
       NEXT_PUBLIC_DEMO_MODE: disabled
       NEXT_TELEMETRY_DISABLED: 1
-      CANDIDATE_SHA: c662968340628da79fcd99baac0aea148925788e
+      CANDIDATE_SHA: 96e8884182a152c618f9787595586d923f48ca9d
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

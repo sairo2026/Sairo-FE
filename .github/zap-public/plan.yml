@@ -34,6 +34,12 @@ jobs:
       - url: http://127.0.0.1:3212/legal/subscription-terms
         method: GET
         responseCode: 200
+      - url: http://127.0.0.1:3212/privacy-requests
+        method: GET
+        responseCode: 200
+      - url: http://127.0.0.1:3212/visit/portal
+        method: GET
+        responseCode: 200
   - type: passiveScan-wait
     parameters:
       maxDuration: 2
