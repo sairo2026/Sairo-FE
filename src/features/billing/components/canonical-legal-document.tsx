@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import {
   effectiveLegalVersion,
   findLegalDocument,
+  isPublishedLegalVersion,
   legalRequestTime,
   type LegalDocumentSlug,
 } from "@/shared/legal/registry";
@@ -23,7 +24,7 @@ export async function CanonicalLegalDocument({
   if (!document) notFound();
   const effectiveVersion = effectiveLegalVersion(document, legalRequestTime());
   const selected = version ?? effectiveVersion;
-  if (selected !== document.version && selected !== document.previous?.version) notFound();
+  if (typeof selected !== "string" || !isPublishedLegalVersion(document, selected)) notFound();
   return (
     <LegalDocumentScreen
       slug={slug}

@@ -6,7 +6,6 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   it("FE 1.1 원문 해시는 BE V32 카탈로그 해시와 일치한다", () => {
     const expected = {
       terms: "2a9fae7a75eef01efdce8b33cc7a195fa74c92bc762c683472152ff480c5ef94",
-      privacy: "371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4",
       "subscription-terms": "011d39a2d4c8a1cf4ca253d0299a0a07ca00f9e72d8820404f3baedd118b7d86",
     } as const;
     for (const [slug, hash] of Object.entries(expected)) {
@@ -18,9 +17,45 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
       ).toBe(hash);
     }
   });
+  it("이전 판 처리방침 1.1은 BE 카탈로그 해시와 같은 원문을 한 글자도 고치지 않고 열람하게 둔다", () => {
+    const previous = findPreviousLegalDocument("privacy", "1.1");
+    if (!previous) throw new Error("처리방침 1.1이 없습니다");
+    expect(previous.effectiveDate).toBe("2026년 12월 1일");
+    expect(
+      createHash("sha256").update(previous.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
+    ).toBe("371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4");
+  });
   it("두 문서는 새 시행 버전을 쓴다", () => {
     expect(findLegalDocument("terms")?.version).toBe("1.1");
-    expect(findLegalDocument("privacy")?.version).toBe("1.1");
+    expect(findLegalDocument("privacy")?.version).toBe("1.1.1");
+  });
+  it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
+    const current = findLegalDocument("privacy");
+    if (!current) throw new Error("처리방침이 없습니다");
+    expect(
+      createHash("sha256").update(current.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
+    ).toBe("3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162");
+  });
+  it("정정본 1.1.1은 1.1에서 제7조 행, 제8조 제1항과 제3항, 개정 이력만 바꾼다", () => {
+    const current = findLegalDocument("privacy");
+    const previous = findPreviousLegalDocument("privacy", "1.1");
+    if (!current || !previous) throw new Error("처리방침이 없습니다");
+    expect(current.effectiveDate).toBe("2026년 12월 12일");
+    expect(current.body).toContain("Plus Five Five, Inc.(서비스명 Resend, 하위 수탁자 포함)");
+    expect(current.body).toContain("발송 뒤 최대 30일(공급자 안내에 따름)");
+    expect(current.body).not.toContain("확인 중");
+    expect(current.body).toContain(
+      "이 방침에 적힌 경우를 제외하고 이용자의 개인정보를 별도로 국외 서버에 저장하지 않습니다.",
+    );
+    expect(current.body).toContain("개인정보 보호법 제28조의8");
+    expect(current.body).toContain(
+      "정정본 1.1.1: 이메일 발송 업체와 국외 이전 기재가 실제 처리와 맞지 않아 바로잡았습니다.",
+    );
+    expect(previous.body).not.toContain("Plus Five Five");
+    // 제7조의 다른 행(AWS 등)은 1.1과 같다.
+    const rows = (body: string) =>
+      body.split("\n").filter((line) => line.startsWith("| Amazon Web Services"));
+    expect(rows(current.body)).toEqual(rows(previous.body));
   });
 
   it("이용약관은 문자 인증을 가입 조건으로 단정하지 않는다", () => {
