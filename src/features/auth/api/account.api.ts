@@ -111,11 +111,16 @@ export function signupWithKakao(request: SignupKakaoRequest) {
   });
 }
 
-export function fetchRecoveryOptions(tickets: {
-  verifiedEmailTicket?: string;
-  verifiedPhoneTicket?: string;
-}) {
-  return apiFetch(withQuery("/api/auth/recovery-options", tickets), {
+export type RecoveryProof =
+  | { verifiedEmailTicket: string; verifiedPhoneTicket?: never }
+  | { verifiedPhoneTicket: string; verifiedEmailTicket?: never };
+
+export function fetchRecoveryOptions(proof: RecoveryProof, signal?: AbortSignal) {
+  return apiFetch("/api/auth/recovery-options", {
+    method: "POST",
+    body: proof,
+    cache: "no-store",
+    signal,
     schema: RecoveryOptionsResponseSchema,
     ...PUBLIC_FLOW,
   });

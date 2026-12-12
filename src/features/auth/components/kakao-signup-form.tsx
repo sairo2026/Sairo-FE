@@ -78,7 +78,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
   if (isConflict && phoneTicket) {
     return (
       <ExistingAccountNotice
-        verifiedPhoneTicket={phoneTicket}
+        proof={{ verifiedPhoneTicket: phoneTicket }}
         onBack={() => {
           setIsConflict(false);
           setPhoneTicket(null);
