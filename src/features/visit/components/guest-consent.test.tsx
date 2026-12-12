@@ -23,7 +23,6 @@ import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { CustomerLinkScreen } from "./customer-link-screen";
 import { CustomerPortalPreferences } from "./customer-portal-preferences";
-import { resetRememberedPreferenceCopy } from "../model/guest-consent-memory";
 
 let stopServer: () => void;
 
@@ -45,7 +44,6 @@ afterEach(() => {
   server.resetHandlers();
   resetMockVisitFollowState();
   resetMockGuestConsent();
-  resetRememberedPreferenceCopy();
   resetSupportInquiryState();
 });
 
@@ -670,15 +668,24 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     preferenceDisclosureText: "수집 항목: 선호 요일과 선호 시간대.",
     sessionBinding: "test-session-binding",
   };
+  const sessionConsent = {
+    version: "GUEST-PREF-COPY-C1",
+    status: "INTERNAL_CONFIRMED",
+    text: "자주 쓰는 방문 시간과 조건을 저장해 다음 방문 조율에 불러오는 데 동의합니다.",
+    sha256: "c".repeat(64),
+  };
 
-  function serveSavedPreference(bodies: unknown[]) {
+  function serveSavedPreference(
+    bodies: unknown[],
+    consentCopy: typeof sessionConsent | null = null,
+  ) {
     server.use(
       http.get("*/api/public/customer-visit-links/portal/preferences", () =>
-        HttpResponse.json(preference),
+        HttpResponse.json({ ...preference, consentCopy }),
       ),
       http.put("*/api/public/customer-visit-links/portal/preferences", async ({ request }) => {
         bodies.push(await request.json());
-        return HttpResponse.json({ ...preference, exists: true, version: 1 });
+        return HttpResponse.json({ ...preference, consentCopy, exists: true, version: 1 });
       }),
     );
   }
@@ -719,14 +726,10 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     expect(bodies[0]).not.toHaveProperty("acknowledgedConsentCopyVersion");
   });
 
-  it("링크 화면에서 본 선호 동의 문구를 별도 동의 항목으로 보여 주고 문구 버전을 함께 보낸다", async () => {
-    enableConsent();
+  it("직접 연 선호 화면에서 인증 세션의 동의 문구를 보여 주고 문구 버전을 보낸다", async () => {
     const bodies: unknown[] = [];
-    serveSavedPreference(bodies);
+    serveSavedPreference(bodies, sessionConsent);
     const user = userEvent.setup();
-    renderLink();
-    await screen.findByRole("region", { name: "선택 동의" });
-    cleanup();
     renderPreferences();
     await fillPreference(user);
     const consent = screen.getByRole("checkbox", {
@@ -742,35 +745,50 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     expect(bodies[0]).toMatchObject({ acknowledgedConsentCopyVersion: "GUEST-PREF-COPY-C1" });
   });
 
-  it("문구 버전이 맞지 않아 409를 받으면 안내하고 동의 확인을 다시 받는다", async () => {
-    enableConsent();
+  it("문구 버전이 바뀌면 최신 세션 문구를 읽고 이전 확인을 지우면서 입력을 보존한다", async () => {
+    let versionChanged = false;
+    const newerConsent = {
+      ...sessionConsent,
+      version: "GUEST-PREF-COPY-C2",
+      text: "새로 게시된 선호 저장 동의 문구입니다.",
+      sha256: "d".repeat(64),
+    };
     server.use(
       http.get("*/api/public/customer-visit-links/portal/preferences", () =>
-        HttpResponse.json(preference),
+        HttpResponse.json({
+          ...preference,
+          consentCopy: versionChanged ? newerConsent : sessionConsent,
+        }),
       ),
-      http.put("*/api/public/customer-visit-links/portal/preferences", () =>
-        errorResponse(409, "NOTICE_VERSION_CHANGED", "x"),
-      ),
+      http.put("*/api/public/customer-visit-links/portal/preferences", () => {
+        versionChanged = true;
+        return errorResponse(409, "NOTICE_VERSION_CHANGED", "x");
+      }),
     );
     const user = userEvent.setup();
-    renderLink();
-    await screen.findByRole("region", { name: "선택 동의" });
-    cleanup();
     renderPreferences();
     await fillPreference(user);
     const consent = screen.getByRole("checkbox", { name: /자주 쓰는 방문 시간과 조건을/ });
     await user.click(consent);
     await user.click(screen.getByRole("button", { name: "선호 저장" }));
     expect(await screen.findByText(/저장 안내가 바뀌었습니다/)).not.toBeNull();
-    await waitFor(() => expect((consent as HTMLInputElement).checked).toBe(false));
+    const newConsent = (await screen.findByRole("checkbox", {
+      name: newerConsent.text,
+    })) as HTMLInputElement;
+    expect(newConsent.checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: "월요일" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((screen.getByLabelText("선호 시작 시간") as HTMLInputElement).value).toBe("10:00");
   });
 
-  it("링크 화면을 거치지 않고 이 화면만 직접 열어 409를 받으면 링크 화면에서 다시 열어 저장하라고 안내한다", async () => {
-    // 동의 문구 버전을 모르는 상태(북마크·새로고침·새 탭)에서 서버가 기능 켜짐으로 거절하는 경우
+  it("오래된 서버 응답에 문구가 없더라도 409 뒤 현재 세션에서 새 문구를 받는다", async () => {
     const bodies: unknown[] = [];
     server.use(
       http.get("*/api/public/customer-visit-links/portal/preferences", () =>
-        HttpResponse.json(preference),
+        HttpResponse.json(
+          bodies.length ? { ...preference, consentCopy: sessionConsent } : preference,
+        ),
       ),
       http.put("*/api/public/customer-visit-links/portal/preferences", async ({ request }) => {
         bodies.push(await request.json());
@@ -782,9 +800,7 @@ describe("방문 선호 저장 동의 문구 버전", () => {
     await fillPreference(user);
     expect(screen.queryByRole("checkbox", { name: /자주 쓰는 방문 시간과 조건을/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "선호 저장" }));
-    expect(await screen.findByText(/사무소에서 받은 방문 요청 링크를 다시 열고/)).not.toBeNull();
+    expect(await screen.findByRole("checkbox", { name: sessionConsent.text })).not.toBeNull();
     expect(bodies[0]).not.toHaveProperty("acknowledgedConsentCopyVersion");
-    // 선호만 다시 불러와도 풀리지 않으므로 같은 실패를 되풀이하게 하는 단추는 두지 않는다.
-    expect(screen.queryByRole("button", { name: "안내 다시 불러오기" })).toBeNull();
   });
 });

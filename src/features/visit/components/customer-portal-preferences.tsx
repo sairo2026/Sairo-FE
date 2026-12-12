@@ -13,12 +13,9 @@ import {
   saveCustomerPreference,
 } from "../api/follow.api";
 import type { CustomerPreference, CustomerPreferenceInput } from "../api/follow.api";
-import { getRememberedPreferenceCopy } from "../model/guest-consent-memory";
-import { PREFERENCE_REOPEN_FROM_LINK_GUIDE } from "../model/legal-copy";
 import { isApiCode } from "../model/messages";
 
 export const CUSTOMER_PREFERENCE_QUERY_KEY = ["customer-visit-preference"] as const;
-const PREFERENCE_DISCLOSURE_VERSION = "1.0";
 
 const WEEKDAYS = [
   ["MONDAY", "월"],
@@ -35,11 +32,13 @@ function PreferenceForm({
   onSaved,
   onDeleted,
   onReload,
+  checkingNotice,
 }: {
   preference: CustomerPreference;
   onSaved: (value: CustomerPreference) => void;
   onDeleted: (value: CustomerPreference) => void;
   onReload: () => void;
+  checkingNotice: boolean;
 }) {
   const [days, setDays] = useState<CustomerPreference["preferredWeekdays"]>(
     preference.preferredWeekdays,
@@ -47,16 +46,27 @@ function PreferenceForm({
   const [start, setStart] = useState(preference.preferredStartTime?.slice(0, 5) ?? "");
   const [end, setEnd] = useState(preference.preferredEndTime?.slice(0, 5) ?? "");
   const [error, setError] = useState("");
-  const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
+  const [checkedNotice, setCheckedNotice] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [consentChecked, setConsentChecked] = useState(false);
-  // 서버가 내려 준 선호 동의 문구가 있을 때만 별도 동의 항목을 두고 문구 버전을 함께 보낸다.
-  const consentCopy = getRememberedPreferenceCopy();
+  const [checkedConsent, setCheckedConsent] = useState<string>();
+  const consentCopy = preference.consentCopy;
+  const noticeKey = JSON.stringify([
+    preference.noticeVersion,
+    preference.preferenceDisclosureVersion,
+    preference.preferenceDisclosureText,
+  ]);
+  const consentKey = consentCopy
+    ? JSON.stringify([consentCopy.version, consentCopy.sha256])
+    : undefined;
   const save = useMutation({
     mutationFn: saveCustomerPreference,
     onSuccess: onSaved,
-    // 동의 문구가 바뀌었을 수 있으니 확인을 다시 받는다.
-    onError: () => setConsentChecked(false),
+    onError: (caught) => {
+      if (!isApiCode(caught, "NOTICE_VERSION_CHANGED")) return;
+      setCheckedNotice(undefined);
+      setCheckedConsent(undefined);
+      onReload();
+    },
   });
   const remove = useMutation({
     mutationFn: () => deleteCustomerPreference(preference.version, preference.sessionBinding),
@@ -65,6 +75,7 @@ function PreferenceForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (save.isPending || checkingNotice) return;
     setError("");
     if (Boolean(start) !== Boolean(end) || (start && end && start >= end)) {
       setError("시작과 종료 시간을 함께 입력하고, 종료 시간을 더 늦게 설정해 주세요.");
@@ -74,22 +85,18 @@ function PreferenceForm({
       setError("기본 선호 요일이나 시간을 선택해 주세요.");
       return;
     }
-    if (!noticeAcknowledged) {
+    if (checkedNotice !== noticeKey) {
       setError("기본 방문 선호 저장 안내를 확인해 주세요.");
       return;
     }
-    if (consentCopy && !consentChecked) {
+    if (consentCopy && checkedConsent !== consentKey) {
       setError("기본 방문 선호 저장 동의(선택)를 확인해 주세요.");
-      return;
-    }
-    if (preference.preferenceDisclosureVersion !== PREFERENCE_DISCLOSURE_VERSION) {
-      setError("저장 안내가 바뀌었습니다. 화면을 다시 열어 확인해 주세요.");
       return;
     }
     const input: CustomerPreferenceInput = {
       expectedVersion: preference.version,
       acknowledgedNoticeVersion: preference.noticeVersion,
-      acknowledgedPreferenceDisclosureVersion: PREFERENCE_DISCLOSURE_VERSION,
+      acknowledgedPreferenceDisclosureVersion: preference.preferenceDisclosureVersion,
       sessionBinding: preference.sessionBinding,
       preferredWeekdays: days,
       preferredStartTime: start ? `${start}:00` : null,
@@ -143,41 +150,40 @@ function PreferenceForm({
       </div>
       <Checkbox
         label="기본 방문 선호 저장 안내를 확인했습니다. (필수)"
-        checked={noticeAcknowledged}
-        onCheckedChange={setNoticeAcknowledged}
-        disabled={save.isPending || remove.isPending}
+        checked={checkedNotice === noticeKey}
+        onCheckedChange={(checked) => setCheckedNotice(checked ? noticeKey : undefined)}
+        disabled={save.isPending || remove.isPending || checkingNotice}
       />
       {consentCopy ? (
         <Checkbox
           label={consentCopy.text}
-          checked={consentChecked}
-          onCheckedChange={setConsentChecked}
-          disabled={save.isPending || remove.isPending}
+          checked={checkedConsent === consentKey}
+          onCheckedChange={(checked) => setCheckedConsent(checked ? consentKey : undefined)}
+          disabled={save.isPending || remove.isPending || checkingNotice}
           className="items-start"
         />
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {save.isError ? (
         <FormAlert>
-          {isApiCode(save.error, "NOTICE_VERSION_CHANGED") && !consentCopy
-            ? // 이 화면만 직접 연 경우(새로고침·즐겨찾기·새 탭) 동의 문구 버전을 몰라 서버가 거절할 수 있다.
-              // 선호만 다시 불러와서는 풀리지 않으므로 링크 화면에서 다시 들어오라고 안내한다.
-              PREFERENCE_REOPEN_FROM_LINK_GUIDE
-            : isApiCode(save.error, "NOTICE_VERSION_CHANGED")
-              ? "저장 안내가 바뀌었습니다. 안내를 다시 확인해 주세요."
-              : "선호를 저장하지 못했습니다. 다른 기기에서 변경했다면 새로고침 후 다시 확인해 주세요."}
-          {isApiCode(save.error, "NOTICE_VERSION_CHANGED") && !consentCopy ? null : (
-            <Button variant="ghost" size="sm" onClick={onReload}>
-              안내 다시 불러오기
-            </Button>
-          )}
+          {isApiCode(save.error, "NOTICE_VERSION_CHANGED")
+            ? "저장 안내가 바뀌었습니다. 최신 안내를 다시 확인해 주세요."
+            : "선호를 저장하지 못했습니다. 다른 기기에서 변경했다면 새로고침 후 다시 확인해 주세요."}
+          <Button variant="ghost" size="sm" onClick={onReload} disabled={checkingNotice}>
+            안내 다시 불러오기
+          </Button>
         </FormAlert>
       ) : null}
       {remove.isError ? (
         <FormAlert>선호를 삭제하지 못했습니다. 다시 시도해 주세요.</FormAlert>
       ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" size="sm" isLoading={save.isPending} disabled={remove.isPending}>
+        <Button
+          type="submit"
+          size="sm"
+          isLoading={save.isPending}
+          disabled={remove.isPending || checkingNotice}
+        >
           선호 저장
         </Button>
         {preference.exists && !confirmDelete ? (
@@ -218,7 +224,7 @@ export function CustomerPortalPreferences() {
   const statusRef = useRef<HTMLParagraphElement>(null);
   const preference = useQuery({
     queryKey: CUSTOMER_PREFERENCE_QUERY_KEY,
-    queryFn: fetchCustomerPreference,
+    queryFn: ({ signal }) => fetchCustomerPreference(signal),
     retry: false,
   });
 
@@ -275,6 +281,7 @@ export function CustomerPortalPreferences() {
             preference.data.confirmedAt,
           ])}
           preference={preference.data}
+          checkingNotice={preference.isFetching}
           onSaved={(value) => {
             queryClient.setQueriesData({ queryKey: CUSTOMER_PREFERENCE_QUERY_KEY }, value);
             setMessage("기본 선호를 저장했습니다.");
