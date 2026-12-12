@@ -15,6 +15,7 @@ import {
 } from "@/shared/legal/documents/notices";
 import { PRIVACY_BODY_1_0 } from "@/shared/legal/documents/previous/privacy-1-0";
 import { PRIVACY_BODY_1_1 } from "@/shared/legal/documents/previous/privacy-1-1";
+import { PRIVACY_BODY_1_1_1 } from "@/shared/legal/documents/previous/privacy-1-1-1";
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/terms-1-0";
 import { PRIVACY_BODY } from "@/shared/legal/documents/privacy";
@@ -28,6 +29,8 @@ const CATALOG = [
   ["TOS", "1.1", "2a9fae7a75eef01efdce8b33cc7a195fa74c92bc762c683472152ff480c5ef94"],
   ["PRIVACY", "1.0", "790dadc73d1e0b46fc4ceaa2b2d5c6d2e7ec5c4d4f920b270ddb0dcca35ecc77"],
   ["PRIVACY", "1.1", "371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4"],
+  ["PRIVACY", "1.1.1", "3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162"],
+  ["PRIVACY", "1.1.2", "82cd25daa6d9cd244fde7205b8a4d3d21178ff61186f7e921a23a011b4998336"],
   ["MARKETING", "1.0", "d0822e7880f278f5cf0b65f0f0ea63cd4530390c93813deedf780fa49d315dff"],
   ["CARD_REGISTRATION", "1.0", "f97894164c79aeb5ddb398f57096a7ddc5bd214e9194e4999dadf4e53d105540"],
   [
@@ -84,7 +87,8 @@ describe("약관 원문 해시 점검용 원문", () => {
     ["TOS", "1.1", TERMS_BODY],
     ["TOS", "1.0", TERMS_BODY_1_0],
     ["PRIVACY", "1.1", PRIVACY_BODY_1_1],
-    ["PRIVACY", "1.1.1", PRIVACY_BODY],
+    ["PRIVACY", "1.1.1", PRIVACY_BODY_1_1_1],
+    ["PRIVACY", "1.1.2", PRIVACY_BODY],
     ["PRIVACY", "1.0", PRIVACY_BODY_1_0],
     ["SUBSCRIPTION_PURCHASE", "1.1", SUBSCRIPTION_TERMS_BODY],
     ["SUBSCRIPTION_PURCHASE", "1.0", SUBSCRIPTION_TERMS_BODY_1_0],
