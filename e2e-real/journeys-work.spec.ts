@@ -5,6 +5,7 @@ import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
 import { pageApi } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
 // 자료 이전·내보내기, 다른 사무소 자료의 화면 단위 격리.
@@ -57,6 +58,12 @@ test.beforeAll(async ({ browser, request }) => {
 
 test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태를 바꾼다", async ({ browser }) => {
   test.setTimeout(300_000);
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  expect(Number.isSafeInteger(world.a.officeId) && world.a.officeId > 0).toBe(true);
+  sqlExec(`
+    UPDATE office SET address = '부산광역시 중구 합성길 1' WHERE id = ${world.a.officeId}
+  `);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
     await page.goto("/properties/new");
@@ -119,7 +126,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     expect(await fee.json()).toMatchObject({
       assetKind: "HOUSING",
       dealType: "SALE",
-      jurisdiction: "SEOUL",
+      jurisdiction: "BUSAN",
       calculationDate: yesterday,
       transactionValueWon: 450_000_000,
       maximumRatePermille: 4,
@@ -127,12 +134,13 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
       statutoryCapExcludingVatWon: 1_800_000,
     });
     await expect(cap.getByText("1,800,000원", { exact: true })).toBeVisible();
+    await expect(cap.getByText("부산광역시", { exact: true })).toBeVisible();
     await expect(cap.getByText("한쪽의 법정 상한(부가세 제외)")).toBeVisible();
     await expect(cap.getByRole("link", { name: "적용 근거 보기" })).toHaveAttribute(
       "href",
-      "https://land.seoul.go.kr/land/broker/brokerageCommission.do",
+      "https://www.busan.go.kr/depart/ahestateprice",
     );
-    console.log("SAIRO-EVIDENCE brokerage fee applies the isolated BE contract amount");
+    console.log("SAIRO-EVIDENCE brokerage fee displays BUSAN from the current BE contract");
 
     const secondOffice = await loginAs(browser, world.b.owner.email);
     try {
