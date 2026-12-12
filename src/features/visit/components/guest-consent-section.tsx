@@ -19,6 +19,7 @@ import {
   guestConsentKeys,
   resetPreferenceCaches,
   resetVerifiedSessionCaches,
+  setGuestConsentStatus,
   useGuestConsentStatus,
 } from "../hooks/guest-consent-queries";
 import { GUEST_CONSENT_COPY as COPY } from "../model/legal-copy";
@@ -86,7 +87,7 @@ export function GuestConsentSection({ token }: { token: string }) {
   const record = useMutation({
     mutationFn: recordGuestConsent,
     onSuccess: (change) => {
-      queryClient.setQueryData(guestConsentKeys.status(token), change.status);
+      setGuestConsentStatus(queryClient, token, change.status);
       setCheckedFor(null);
       setError(undefined);
       setNotice(undefined);
@@ -103,7 +104,7 @@ export function GuestConsentSection({ token }: { token: string }) {
   const withdraw = useMutation({
     mutationFn: withdrawGuestConsents,
     onSuccess: async (change, variables) => {
-      queryClient.setQueryData(guestConsentKeys.status(token), change.status);
+      setGuestConsentStatus(queryClient, token, change.status);
       setError(undefined);
       if (variables.purposeCodes.includes(EMAIL)) {
         // 이미 받은 인증 세션은 서버가 끊지 않으므로 이 기기의 인증 상태도 해제한다.

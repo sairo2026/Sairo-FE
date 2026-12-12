@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { GuestConsentPurposeCode, GuestConsentStatus } from "@/lib/api/contracts/visit.schema";
 import { fetchGuestConsents } from "../api/guest-privacy.api";
+import { rememberGuestConsentStatus } from "../model/guest-consent-memory";
 
 export const guestConsentKeys = {
   status: (token: string) => ["visit", "guest-consent", token] as const,
@@ -16,7 +17,11 @@ export const guestConsentKeys = {
 export function useGuestConsentStatus(token: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: guestConsentKeys.status(token ?? ""),
-    queryFn: ({ signal }) => fetchGuestConsents(token ?? "", signal),
+    queryFn: async ({ signal }) => {
+      const status = await fetchGuestConsents(token ?? "", signal);
+      rememberGuestConsentStatus(status);
+      return status;
+    },
     enabled: enabled && Boolean(token),
     retry: false,
     staleTime: 0,
@@ -33,6 +38,16 @@ export function findPurpose(status: GuestConsentStatus | undefined, code: GuestC
 export function isEmailConsentBlocking(status: GuestConsentStatus | undefined): boolean {
   if (!status?.enabled) return false;
   return findPurpose(status, "CUSTOMER_EMAIL_VERIFICATION")?.effective !== true;
+}
+
+/** 동의·철회 응답의 최신 상태를 캐시에 넣고 선호 동의 문구 기억도 맞춘다. */
+export function setGuestConsentStatus(
+  queryClient: QueryClient,
+  token: string,
+  status: GuestConsentStatus,
+): void {
+  rememberGuestConsentStatus(status);
+  queryClient.setQueryData(guestConsentKeys.status(token), status);
 }
 
 const SESSION_KEYS = [

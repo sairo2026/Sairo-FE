@@ -13,6 +13,7 @@ import {
   saveCustomerPreference,
 } from "../api/follow.api";
 import type { CustomerPreference, CustomerPreferenceInput } from "../api/follow.api";
+import { getRememberedPreferenceCopy } from "../model/guest-consent-memory";
 import { isApiCode } from "../model/messages";
 
 export const CUSTOMER_PREFERENCE_QUERY_KEY = ["customer-visit-preference"] as const;
@@ -47,9 +48,14 @@ function PreferenceForm({
   const [error, setError] = useState("");
   const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
+  // 서버가 내려 준 선호 동의 문구가 있을 때만 별도 동의 항목을 두고 문구 버전을 함께 보낸다.
+  const consentCopy = getRememberedPreferenceCopy();
   const save = useMutation({
     mutationFn: saveCustomerPreference,
     onSuccess: onSaved,
+    // 동의 문구가 바뀌었을 수 있으니 확인을 다시 받는다.
+    onError: () => setConsentChecked(false),
   });
   const remove = useMutation({
     mutationFn: () => deleteCustomerPreference(preference.version, preference.sessionBinding),
@@ -71,6 +77,10 @@ function PreferenceForm({
       setError("기본 방문 선호 저장 안내를 확인해 주세요.");
       return;
     }
+    if (consentCopy && !consentChecked) {
+      setError("기본 방문 선호 저장 동의(선택)를 확인해 주세요.");
+      return;
+    }
     if (preference.preferenceDisclosureVersion !== PREFERENCE_DISCLOSURE_VERSION) {
       setError("저장 안내가 바뀌었습니다. 화면을 다시 열어 확인해 주세요.");
       return;
@@ -83,6 +93,7 @@ function PreferenceForm({
       preferredWeekdays: days,
       preferredStartTime: start ? `${start}:00` : null,
       preferredEndTime: end ? `${end}:00` : null,
+      ...(consentCopy ? { acknowledgedConsentCopyVersion: consentCopy.version } : {}),
     };
     save.mutate(input);
   }
@@ -135,6 +146,15 @@ function PreferenceForm({
         onCheckedChange={setNoticeAcknowledged}
         disabled={save.isPending || remove.isPending}
       />
+      {consentCopy ? (
+        <Checkbox
+          label={consentCopy.text}
+          checked={consentChecked}
+          onCheckedChange={setConsentChecked}
+          disabled={save.isPending || remove.isPending}
+          className="items-start"
+        />
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {save.isError ? (
         <FormAlert>

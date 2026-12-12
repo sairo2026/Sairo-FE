@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -22,6 +22,8 @@ import {
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { CustomerLinkScreen } from "./customer-link-screen";
+import { CustomerPortalPreferences } from "./customer-portal-preferences";
+import { resetRememberedPreferenceCopy } from "../model/guest-consent-memory";
 
 let stopServer: () => void;
 
@@ -43,6 +45,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockVisitFollowState();
   resetMockGuestConsent();
+  resetRememberedPreferenceCopy();
   resetSupportInquiryState();
 });
 
@@ -566,5 +569,115 @@ describe("만료·폐기된 링크", () => {
     renderLink(MOCK_GUEST_CONSENT_MISSING_TOKEN);
     expect(await screen.findByText(/privacy@example.com 주소로 보내 주세요/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();
+  });
+});
+
+describe("방문 선호 저장 동의 문구 버전", () => {
+  const preference = {
+    exists: false,
+    version: 0,
+    preferredWeekdays: [],
+    preferredStartTime: null,
+    preferredEndTime: null,
+    confirmedAt: null,
+    retentionUntil: "2026-12-31",
+    noticeVersion: "1.0",
+    preferenceDisclosureVersion: "1.0",
+    preferenceDisclosureText: "수집 항목: 선호 요일과 선호 시간대.",
+    sessionBinding: "test-session-binding",
+  };
+
+  function serveSavedPreference(bodies: unknown[]) {
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/preferences", () =>
+        HttpResponse.json(preference),
+      ),
+      http.put("*/api/public/customer-visit-links/portal/preferences", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...preference, exists: true, version: 1 });
+      }),
+    );
+  }
+
+  async function fillPreference(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("checkbox", { name: "월요일" }));
+    fireEvent.change(screen.getByLabelText("선호 시작 시간"), { target: { value: "10:00" } });
+    fireEvent.change(screen.getByLabelText("선호 종료 시간"), { target: { value: "18:00" } });
+    await user.click(
+      screen.getByRole("checkbox", { name: "기본 방문 선호 저장 안내를 확인했습니다. (필수)" }),
+    );
+  }
+
+  function renderPreferences() {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <CustomerPortalPreferences />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("서버가 동의 문구를 내려 주지 않는 상태(플래그 꺼짐)에서는 기존 요청 본문을 그대로 보낸다", async () => {
+    const bodies: unknown[] = [];
+    serveSavedPreference(bodies);
+    const user = userEvent.setup();
+    // 링크 화면이 꺼짐 상태를 본 뒤에도 동의 항목은 나타나지 않는다.
+    renderLink();
+    await screen.findByRole("group", { name: "날짜 선택" });
+    cleanup();
+    renderPreferences();
+    await fillPreference(user);
+    expect(
+      screen.queryByRole("checkbox", { name: /자주 쓰는 방문 시간과 조건을 저장/ }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText("기본 선호를 저장했습니다.")).not.toBeNull();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("acknowledgedConsentCopyVersion");
+  });
+
+  it("링크 화면에서 본 선호 동의 문구를 별도 동의 항목으로 보여 주고 문구 버전을 함께 보낸다", async () => {
+    enableConsent();
+    const bodies: unknown[] = [];
+    serveSavedPreference(bodies);
+    const user = userEvent.setup();
+    renderLink();
+    await screen.findByRole("region", { name: "선택 동의" });
+    cleanup();
+    renderPreferences();
+    await fillPreference(user);
+    const consent = screen.getByRole("checkbox", {
+      name: /자주 쓰는 방문 시간과 조건을 저장해 다음 방문 조율에 불러오는 데 동의합니다/,
+    }) as HTMLInputElement;
+    expect(consent.checked).toBe(false);
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText(/저장 동의\(선택\)를 확인해 주세요/)).not.toBeNull();
+    expect(bodies).toHaveLength(0);
+    await user.click(consent);
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText("기본 선호를 저장했습니다.")).not.toBeNull();
+    expect(bodies[0]).toMatchObject({ acknowledgedConsentCopyVersion: "GUEST-PREF-COPY-C1" });
+  });
+
+  it("문구 버전이 맞지 않아 409를 받으면 안내하고 동의 확인을 다시 받는다", async () => {
+    enableConsent();
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/preferences", () =>
+        HttpResponse.json(preference),
+      ),
+      http.put("*/api/public/customer-visit-links/portal/preferences", () =>
+        errorResponse(409, "NOTICE_VERSION_CHANGED", "x"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderLink();
+    await screen.findByRole("region", { name: "선택 동의" });
+    cleanup();
+    renderPreferences();
+    await fillPreference(user);
+    const consent = screen.getByRole("checkbox", { name: /자주 쓰는 방문 시간과 조건을/ });
+    await user.click(consent);
+    await user.click(screen.getByRole("button", { name: "선호 저장" }));
+    expect(await screen.findByText(/저장 안내가 바뀌었습니다/)).not.toBeNull();
+    await waitFor(() => expect((consent as HTMLInputElement).checked).toBe(false));
   });
 });
