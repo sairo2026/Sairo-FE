@@ -7,7 +7,12 @@ import { Card } from "@/shared/components/ui/card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { useRecordConsent, useRefreshSubprocessingStatus } from "../hooks/subprocessing-queries";
-import { REQUIREMENT, canSelectOptional, purposeCodesToSend } from "../model/consent-model";
+import {
+  REQUIREMENT,
+  applySelection,
+  canSelectOptional,
+  purposeCodesToSend,
+} from "../model/consent-model";
 import type { ConsentSelection } from "../model/consent-model";
 import { SUBPROCESSING_COPY as COPY, describeConsentError } from "../model/copy";
 
@@ -88,7 +93,9 @@ export function SubprocessingConsentForm({ status }: { status: SubprocessingStat
                   disabled={isBlocked || record.isPending || (isOptional && !optionalReady)}
                   onCheckedChange={(checked) => {
                     setError(undefined);
-                    setSelection((previous) => ({ ...previous, [purpose.purposeCode]: checked }));
+                    setSelection((previous) =>
+                      applySelection(status, previous, purpose.purposeCode, checked),
+                    );
                   }}
                 />
                 {isOptional && !optionalReady ? (

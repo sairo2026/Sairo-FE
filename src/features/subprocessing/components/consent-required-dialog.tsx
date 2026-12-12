@@ -1,0 +1,57 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
+import { Modal } from "@/shared/components/ui/modal";
+import { SUBPROCESSING_COPY as COPY, SUBPROCESSING_PATH } from "../model/copy";
+import { ALLOWED_TASKS } from "../model/grace";
+
+/**
+ * 서버가 403 SUBPROCESSING_CONSENT_REQUIRED로 요청을 막았을 때 일반 권한 오류 대신 띄우는 안내.
+ * 대표에게는 동의 화면 링크를, 그 밖의 구성원에게는 대표가 동의해야 한다는 안내만 보인다.
+ */
+export function ConsentRequiredDialog({
+  isOwner,
+  onClose,
+}: {
+  isOwner: boolean;
+  onClose: () => void;
+}) {
+  const pathname = usePathname();
+  const [openedAt] = useState(pathname);
+  useEffect(() => {
+    if (pathname !== openedAt) onClose();
+  }, [pathname, openedAt, onClose]);
+
+  return (
+    <Modal
+      isOpen
+      title={COPY.requiredDialogTitle}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="cancel" onClick={onClose}>
+            닫기
+          </Button>
+          {isOwner ? (
+            <ButtonLink href={SUBPROCESSING_PATH} variant="submit">
+              {COPY.bannerAction}
+            </ButtonLink>
+          ) : null}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-caption text-ink-2">
+        <p className="text-body text-ink">{COPY.requiredDialogBody}</p>
+        {isOwner ? null : <p className="font-semibold text-ink">{COPY.ownerOnly}</p>}
+        <p>제한 상태에서도 쓸 수 있는 업무</p>
+        <ul className="flex list-disc flex-col gap-0.5 pl-5">
+          {ALLOWED_TASKS.map((task) => (
+            <li key={task}>{task}</li>
+          ))}
+        </ul>
+      </div>
+    </Modal>
+  );
+}

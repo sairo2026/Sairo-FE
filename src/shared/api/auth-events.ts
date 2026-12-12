@@ -3,7 +3,8 @@ import type { ApiError } from "./api-error";
 export type ApiAuthEvent =
   | { type: "session-expired"; error: ApiError }
   | { type: "reconsent-required"; error: ApiError }
-  | { type: "office-restricted"; error: ApiError };
+  | { type: "office-restricted"; error: ApiError }
+  | { type: "consent-required"; error: ApiError };
 
 type Listener = (event: ApiAuthEvent) => void;
 

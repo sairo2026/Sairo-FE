@@ -31,13 +31,13 @@ function stateTone(purpose: SubprocessingPurpose) {
 }
 
 /** 필수 철회가 서비스 이용에 주는 영향 안내와, 자료 내보내기·해지로 가는 링크. */
-export function RequiredWithdrawalGuide({ canManage }: { canManage: boolean }) {
+export function RequiredWithdrawalGuide() {
   return (
     <div className="flex flex-col gap-2 rounded-control bg-primary-soft px-4 py-3">
       <p className="text-caption text-ink">{REQUIRED_WITHDRAWAL_NOTICE}</p>
       <div className="flex flex-wrap gap-4">
         <TextLink href="/exports">{COPY.exportLink}</TextLink>
-        {canManage ? <TextLink href="/billing">{COPY.cancelLink}</TextLink> : null}
+        <TextLink href="/billing">{COPY.cancelLink}</TextLink>
       </div>
     </div>
   );
@@ -120,7 +120,7 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
   const isRequiredTarget = target?.requirement === REQUIREMENT.required;
 
   function confirmWithdraw() {
-    if (target === null) return;
+    if (target === null || withdraw.isPending) return;
     setError(undefined);
     setMessage(undefined);
     withdraw.mutate([target.purposeCode], {
@@ -160,9 +160,7 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
             />
           ))}
         </ul>
-        {isRequiredWithdrawn(status) ? (
-          <RequiredWithdrawalGuide canManage={status.canManage} />
-        ) : null}
+        {isRequiredWithdrawn(status) ? <RequiredWithdrawalGuide /> : null}
         {status.open && !isRequiredEffective(status) ? <RestrictionGuide status={status} /> : null}
         {status.customerEmailGateEnforced ? (
           <p className="text-caption text-ink-2">{COPY.emailGateNote}</p>
@@ -186,7 +184,7 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
         message={
           isRequiredTarget ? (
             <div className="flex flex-col gap-3">
-              <RequiredWithdrawalGuide canManage={status.canManage} />
+              <RequiredWithdrawalGuide />
               <p className="text-caption text-ink-2">{COPY.withdrawRequiredCascade}</p>
             </div>
           ) : (

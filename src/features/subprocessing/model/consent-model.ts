@@ -34,6 +34,23 @@ export function canSelectOptional(status: SubprocessingStatus, selection: Consen
 }
 
 /**
+ * 체크 한 항목을 바꾼다. 필수 체크를 풀어 선택 항목을 고를 수 없게 되면 선택 체크도 함께 지워
+ * 필수를 다시 체크했을 때 이전 선택이 되살아나지 않게 한다.
+ */
+export function applySelection(
+  status: SubprocessingStatus,
+  previous: ConsentSelection,
+  code: string,
+  checked: boolean,
+): ConsentSelection {
+  const next: Record<string, boolean> = { ...previous, [code]: checked };
+  if (!canSelectOptional(status, next)) {
+    for (const purpose of optionalPurposes(status)) delete next[purpose.purposeCode];
+  }
+  return next;
+}
+
+/**
  * 체크한 항목 가운데 보낼 수 있는 것만 고른다.
  * 효력 있는 항목은 다시 보내지 않고, 선택 항목은 필수가 효력 있거나 같은 요청에 필수가 있을 때만 보낸다.
  */

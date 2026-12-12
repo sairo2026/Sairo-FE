@@ -10,9 +10,6 @@ export const SUBPROCESSING_COPY = {
   title: "재위탁 동의",
   description:
     "사무소 대표가 처리위탁 안내와 수탁사 목록을 확인하고 재위탁에 동의하거나 철회하는 화면입니다.",
-  unavailableTitle: "지금은 동의를 받지 않습니다",
-  unavailableBody: "재위탁 동의를 받게 되면 이 화면에서 안내해 드립니다.",
-  backHome: "홈으로",
   statusCard: "동의 상태",
   documentsCard: "처리위탁 안내와 수탁사 목록",
   noticeDocument: "처리위탁 안내",
@@ -54,6 +51,9 @@ export const SUBPROCESSING_COPY = {
   bannerWithdrawnBody: "필수 재위탁 동의를 철회한 상태입니다. 동의 상태를 확인해 주세요.",
   bannerOptionalTitle: "선택 재위탁 동의가 없습니다",
   bannerOptionalBody: "선택 동의가 없으면 고객 이메일 인증번호를 보낼 수 없습니다.",
+  requiredDialogTitle: "재위탁 동의가 필요합니다",
+  requiredDialogBody:
+    "필수 재위탁 동의가 없어 새 고객 정보를 저장하거나 수정하는 작업이 제한되었습니다.",
   bannerAction: "동의 화면으로",
   linkCardTitle: "재위탁 동의",
   linkCardDescription: "동의 상태를 확인하고 동의하거나 철회합니다.",

@@ -1,5 +1,4 @@
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
-import { isRequiredWithdrawn } from "../model/consent-model";
 import { describeGraceLevel, describePostGracePolicy } from "../model/grace";
 import type { GraceLevel } from "../model/grace";
 
@@ -24,10 +23,6 @@ export function describeGraceLines(
     lines.push(`이행 기간이 ${notice.daysLeft}일 뒤(${notice.endsOn}) 끝납니다.`);
   } else {
     lines.push(`이행 기간은 ${notice.endsOn}까지입니다.`);
-  }
-  // 필수 동의를 철회한 사무소는 이행 기간에도 새 고객 정보 처리가 제한되므로 업무를 막지 않는다는 문장을 쓰지 않는다.
-  if (status.graceActive && !isRequiredWithdrawn(status)) {
-    lines.push("이행 기간에는 필수 동의가 없어도 일반 업무를 막지 않습니다.");
   }
   const policy = describePostGracePolicy(status.postGracePolicy);
   if (policy !== null) lines.push(policy);

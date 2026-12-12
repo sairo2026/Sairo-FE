@@ -49,19 +49,28 @@ function renderScreen(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
 }
 
 describe("재위탁 동의 화면: 서버가 닫아 둔 경우", () => {
-  it("enabled=false면 동의 항목과 버튼 없이 안내만 보인다", async () => {
+  it("enabled=false면 제목·설명·동의 안내 없이 없는 화면과 같은 안내만 보인다", async () => {
     setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
     renderOffice(<SubprocessingConsentScreen />, { role: "OWNER" });
-    expect(await screen.findByText("지금은 동의를 받지 않습니다")).not.toBeNull();
+    expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+    expect(screen.queryByText("재위탁 동의")).toBeNull();
+    expect(screen.queryByText(/지금은 동의를 받지 않습니다/)).toBeNull();
     expect(screen.queryByRole("button", { name: "선택한 항목에 동의" })).toBeNull();
     expect(screen.queryByText(REQUIRED_LABEL)).toBeNull();
   });
 
-  it.each([404, 403])("서버가 %s를 돌려주면 오류 화면 없이 조용히 안내한다", async (status) => {
+  it.each([404, 403])("서버가 %s를 돌려주면 같은 안내만 보인다", async (status) => {
     server.use(http.get(STATUS_URL, () => errorResponse(status, "RESOURCE_NOT_FOUND", "없음")));
     renderOffice(<SubprocessingConsentScreen />, { role: "OWNER" });
-    expect(await screen.findByText("지금은 동의를 받지 않습니다")).not.toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+    expect(screen.queryByText("재위탁 동의")).toBeNull();
+  });
+
+  it("확인이 끝나기 전에는 제목을 그리지 않는다", async () => {
+    actAs("OWNER");
+    renderOffice(<SubprocessingConsentScreen />, { role: "OWNER" });
+    expect(screen.queryByText("재위탁 동의")).toBeNull();
+    expect(await screen.findByText("재위탁 동의")).not.toBeNull();
   });
 });
 
@@ -140,6 +149,24 @@ describe("재위탁 동의 화면: 대표", () => {
     ).toBe(false);
     await user.click(screen.getByRole("button", { name: "선택한 항목에 동의" }));
     expect(await screen.findByText("동의할 항목을 선택해 주세요.")).not.toBeNull();
+  });
+
+  it("필수를 풀면 선택 체크도 지워져 필수를 다시 체크해도 되살아나지 않는다", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("checkbox", { name: REQUIRED_LABEL });
+    await user.click(screen.getByRole("checkbox", { name: REQUIRED_LABEL }));
+    await user.click(screen.getByRole("checkbox", { name: OPTIONAL_LABEL }));
+    await user.click(screen.getByRole("checkbox", { name: REQUIRED_LABEL }));
+    await user.click(screen.getByRole("checkbox", { name: REQUIRED_LABEL }));
+    expect(
+      (screen.getByRole("checkbox", { name: OPTIONAL_LABEL }) as HTMLInputElement).checked,
+    ).toBe(false);
+    await user.click(screen.getByRole("button", { name: "선택한 항목에 동의" }));
+    expect(await screen.findByText("동의를 기록했습니다.")).not.toBeNull();
+    expect(getMockSubprocessing().events.map((event) => event.purposeCode)).toEqual([
+      "SERVICE_INFRA",
+    ]);
   });
 
   it("open=false면 동의 버튼을 쓸 수 없다", async () => {
@@ -266,18 +293,42 @@ describe("재위탁 동의 화면: 이행 기간", () => {
 });
 
 describe("재위탁 동의 화면: 대표가 아닌 구성원", () => {
-  it.each(["AGENT", "DEPUTY"] as const)(
-    "%s는 본문을 보고 대표가 동의해야 한다는 안내만 본다",
-    async (role) => {
-      renderScreen(role);
-      expect(await screen.findByText(/시험용 처리위탁 안내 본문/)).not.toBeNull();
-      expect(screen.getByText("대표가 동의해야 합니다")).not.toBeNull();
-      expect(screen.queryByRole("button", { name: "선택한 항목에 동의" })).toBeNull();
-      expect(screen.queryByRole("checkbox")).toBeNull();
-      expect(screen.queryByRole("table", { name: "동의·철회 이력" })).toBeNull();
-      expect(screen.queryByRole("link", { name: "구독 해지" })).toBeNull();
-    },
-  );
+  it.each(["AGENT", "DEPUTY"] as const)("%s는 대표가 동의해야 한다는 안내만 본다", async (role) => {
+    renderScreen(role);
+    expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
+    expect(screen.queryByText(/시험용 처리위탁 안내 본문/)).toBeNull();
+    expect(screen.queryByText("동의 상태")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("제한 상태에서도 쓸 수 있는 업무")).toBeNull();
+    expect(screen.queryByRole("table", { name: "동의·철회 이력" })).toBeNull();
+  });
+});
+
+describe("철회 확인 연타", () => {
+  it("처리 중에는 확인을 여러 번 눌러도 철회 요청을 한 번만 보낸다", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("checkbox", { name: REQUIRED_LABEL }));
+    await user.click(screen.getByRole("button", { name: "선택한 항목에 동의" }));
+    await screen.findByText("동의를 기록했습니다.");
+    let calls = 0;
+    server.use(
+      http.post(`${STATUS_URL}/withdrawals`, async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return errorResponse(409, "VERSION_CONFLICT", "충돌");
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "필수 재위탁 동의 철회" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "필수 동의 철회" });
+    await user.dblClick(confirm);
+    await user.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls).toBe(1);
+  });
 });
 
 describe("대표 홈 배너", () => {
