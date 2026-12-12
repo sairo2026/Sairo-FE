@@ -29,6 +29,13 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     expect(findLegalDocument("terms")?.version).toBe("1.1");
     expect(findLegalDocument("privacy")?.version).toBe("1.1.1");
   });
+  it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
+    const current = findLegalDocument("privacy");
+    if (!current) throw new Error("처리방침이 없습니다");
+    expect(
+      createHash("sha256").update(current.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
+    ).toBe("3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162");
+  });
   it("정정본 1.1.1은 1.1에서 제7조 행, 제8조 제1항과 제3항, 개정 이력만 바꾼다", () => {
     const current = findLegalDocument("privacy");
     const previous = findPreviousLegalDocument("privacy", "1.1");
