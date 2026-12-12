@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { Button } from "@/shared/components/ui/button";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { ButtonRow, FlowFrame, TextLink } from "@/shared/components/feedback/page-parts";
@@ -30,9 +31,12 @@ export function OfficeStartScreen({ pricingDetails }: { pricingDetails?: ReactNo
   const router = useRouter();
   const { context } = useOfficeAccess();
   const [choice, setChoice] = useState<Choice | null>(null);
+  const isRejoining = canJoinAfterResigning(context);
+  const availableChoices = isRejoining ? CHOICES.filter((item) => item.key === "join") : CHOICES;
+  const selectedChoice = isRejoining ? "join" : choice;
 
   return (
-    <FlowFrame title="사무소 생성/참여 선택">
+    <FlowFrame title={isRejoining ? "다른 사무소에 참여하기" : "사무소 생성/참여 선택"}>
       {(() => {
         const hasRegistration =
           context.pendingRegistrationId !== null && context.pendingRegistrationId !== undefined;
@@ -79,8 +83,8 @@ export function OfficeStartScreen({ pricingDetails }: { pricingDetails?: ReactNo
               aria-label="사무소 시작 방법"
               className="flex flex-wrap justify-center gap-4 md:gap-12"
             >
-              {CHOICES.map((item) => {
-                const selected = choice === item.key;
+              {availableChoices.map((item) => {
+                const selected = selectedChoice === item.key;
                 return (
                   <SelectableCard
                     key={item.key}
@@ -111,8 +115,10 @@ export function OfficeStartScreen({ pricingDetails }: { pricingDetails?: ReactNo
                 취소
               </Button>
               <Button
-                disabled={isBlocked || choice === null}
-                onClick={() => router.push(choice === "join" ? "/office/join" : "/office/register")}
+                disabled={isBlocked || selectedChoice === null}
+                onClick={() =>
+                  router.push(selectedChoice === "join" ? "/office/join" : "/office/register")
+                }
               >
                 다음
               </Button>

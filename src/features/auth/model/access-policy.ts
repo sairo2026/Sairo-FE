@@ -1,5 +1,6 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OfficeRole } from "@/shared/session/office-access-context";
+import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { AUTH_ROUTES } from "./routes";
 
 export type AccessCondition = AuthContextResponse["accessCondition"];
@@ -89,6 +90,14 @@ export function decideAccess(
   switch (area) {
     case "verification":
       if (accessCondition === "PRE_VERIFICATION" || accessCondition === "OFFICE_UNDER_REVIEW") {
+        return { kind: "allow", isReadOnly: false };
+      }
+      if (
+        canJoinAfterResigning(context) &&
+        (pathname === "/office/start" ||
+          matchesPrefix(pathname, "/office/join") ||
+          pathname === "/office/membership")
+      ) {
         return { kind: "allow", isReadOnly: false };
       }
       if (accessCondition === "AUTH_REVOKED" && role === "OWNER") {

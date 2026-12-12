@@ -1,5 +1,6 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { isOfficeRole } from "./access-policy";
 import { AUTH_ROUTES } from "./routes";
 
@@ -93,12 +94,16 @@ function describeRemoved(context: AuthContextResponse): AccessNotice {
     SUSPENDED: "사무소 접근이 정지되었습니다",
   } as const;
   const reason = context.removalReason ?? "REMOVED";
+  const canJoin = canJoinAfterResigning(context);
   return {
     title: titles[reason],
-    description:
-      "사무소 데이터는 더 이상 볼 수 없습니다. 본인 계정 관리와 소속 해제, 지원 문의는 계속 사용할 수 있습니다.",
+    description: canJoin
+      ? "이전 사무소 자료에 대한 접근이 종료됐습니다. 다른 사무소에 참여를 신청할 수 있습니다."
+      : "사무소 데이터는 더 이상 볼 수 없습니다. 본인 계정 관리와 소속 해제, 지원 문의는 계속 사용할 수 있습니다.",
     details: [],
-    actions: ACCOUNT_ACTIONS,
+    actions: canJoin
+      ? [{ label: "다른 사무소에 참여하기", href: "/office/join" }, ...ACCOUNT_ACTIONS]
+      : ACCOUNT_ACTIONS,
   };
 }
 

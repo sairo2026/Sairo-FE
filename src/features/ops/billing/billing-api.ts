@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   OpsBillingReconciliationListResponseSchema,
   OpsBillingReconciliationResolveResponseSchema,
+  OpsInternalTestOfficeListSchema,
+  OpsInternalTestOfficeSchema,
   OpsRefundDetailResponseSchema,
   OpsRefundExecuteResponseSchema,
   OpsRefundReprocessResponseSchema,
@@ -20,6 +22,35 @@ import type { OpsListParams } from "../api/ops-api";
 import { OpsInvoiceDetailWireSchema, OpsInvoiceListWireSchema } from "./invoice-wire";
 
 const SCOPE = "billing";
+const INTERNAL_TEST_OFFICES_PATH = "/api/ops/billing/internal-test-offices";
+const internalTestOfficesKey = opsKeys.scope(SCOPE, "internal-test-offices");
+
+export function useInternalTestOffices() {
+  return useQuery({
+    queryKey: internalTestOfficesKey,
+    queryFn: ({ signal }) =>
+      apiFetch(INTERNAL_TEST_OFFICES_PATH, { schema: OpsInternalTestOfficeListSchema, signal }),
+  });
+}
+
+export function useClassifyInternalTestOffice() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ officeId, reason }: { officeId: number; reason: string }) =>
+      apiFetch(`${INTERNAL_TEST_OFFICES_PATH}/${officeId}/classify`, {
+        method: "POST",
+        body: { reason },
+        retry: false,
+        schema: OpsInternalTestOfficeSchema.refine(
+          (office) => office.officeId === officeId && office.internalTest,
+        ),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: internalTestOfficesKey });
+    },
+  });
+}
 
 export function useInvoiceList(params: OpsListParams) {
   return useQuery({

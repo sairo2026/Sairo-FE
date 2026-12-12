@@ -64,6 +64,21 @@ describe("사무소 생성/참여 선택", () => {
     expect(navigation.push).toHaveBeenCalledWith("/office/join");
   });
 
+  it("자진 종료 뒤에는 기존 사무소 참여를 이어갈 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeStartScreen />, {
+      context: {
+        accessCondition: "REMOVED",
+        removalReason: "RESIGNED",
+        officeId: null,
+        role: null,
+      },
+    });
+    expect(screen.queryByRole("radio", { name: /새 사무소 생성/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(navigation.push).toHaveBeenCalledWith("/office/join");
+  });
+
   it("취소하면 접근 안내로 돌아간다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeStartScreen />);

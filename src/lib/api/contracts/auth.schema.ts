@@ -107,7 +107,10 @@ export type EmailVerificationSendResponse = z.infer<typeof EmailVerificationSend
 export const EmailVerifyRequestSchema = z.object({ token: z.string() });
 export type EmailVerifyRequest = z.infer<typeof EmailVerifyRequestSchema>;
 
-export const EmailVerifyResponseSchema = z.object({ verifiedEmailTicket: z.string() });
+export const EmailVerifyResponseSchema = z.object({
+  verifiedEmailTicket: z.string(),
+  existingAccountFound: z.boolean().optional(),
+});
 export type EmailVerifyResponse = z.infer<typeof EmailVerifyResponseSchema>;
 
 export const SignupKakaoRequestSchema = z.object({
