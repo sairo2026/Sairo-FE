@@ -99,6 +99,121 @@ describe("출시 유료 프로모션 카드", () => {
     expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
   });
 
+  it("V2는 서버가 보낸 확인 문구를 각각 선택해야 신청과 결제 동의를 기록한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const endpoint = "/api/subscriptions/launch-paid-promotion";
+    const contractPost = vi.fn();
+    const consentPost = vi.fn();
+    const amount = {
+      priceRevision: 1,
+      policyRevisionId: 7,
+      planCode: "PRO",
+      planName: "프로",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      discountPercent: 50,
+      firstPaymentAmountWon: 29500,
+      firstPaymentVatAmountWon: 2682,
+      discountAmountWon: 29500,
+      freeMonths: 3,
+      freeBenefitAmountWon: 177000,
+      termsVersion: "1.1",
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      statement: "서버 신청 확정 문구",
+      statementHash: "contract-hash",
+    };
+    const checks = (label: string) => [
+      { code: "CHECK_REFUND_TERMS_V2", text: "서버 해지·환불 확인" },
+      { code: "CHECK_FIRST_PAYMENT_V2", text: label },
+    ];
+    const ready = {
+      enabled: true,
+      state: "READY_FOR_CONSENT",
+      contract: {
+        ...amount,
+        contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+        confirmedAt: "2026-12-12T12:00:00+09:00",
+      },
+      consent: {
+        termsVersion: "1.1",
+        statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V2",
+        statement: "서버 결제 동의 문구",
+        statementHash: "consent-hash",
+        consented: false,
+        checkItems: checks("서버 결제 조건 확인"),
+      },
+      cardReady: true,
+      reconsentRequired: false,
+      firstPaymentRequiresExplicitAction: true,
+    };
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        if (contractPost.mock.calls.length > 0) return HttpResponse.json(ready);
+        if (!new URL(request.url).searchParams.has("planCode")) return undefined;
+        return HttpResponse.json({
+          ...ready,
+          state: "ELIGIBLE",
+          contract: null,
+          consent: null,
+          offer: {
+            ...amount,
+            occupiedSeats: 3,
+            termsContentHash: "terms-hash",
+            checkItems: checks("서버 신청 조건 확인"),
+          },
+        });
+      }),
+      http.post(`${endpoint}/contract`, async ({ request }) => {
+        contractPost(await request.json());
+        return HttpResponse.json(ready);
+      }),
+      http.post(`${endpoint}/consent`, async ({ request }) => {
+        consentPost(await request.json());
+        return errorResponse(409, "CONSENT_TERMS_MISMATCH", "내용 변경");
+      }),
+    );
+    show();
+    const card = within(await promotionCard());
+    await user.click(card.getByRole("radio", { name: /프로/ }));
+    const contractCheck = await card.findByRole("checkbox", { name: "서버 신청 조건 확인" });
+    const confirm = card.getByRole("button", { name: "이 요금제로 신청 확정" });
+    expect(contractCheck).toHaveProperty("checked", false);
+    await user.click(contractCheck);
+    expect(confirm).toHaveProperty("disabled", true);
+    expect(contractPost).not.toHaveBeenCalled();
+    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+    await user.click(confirm);
+    const purchaseCheck = await card.findByRole("checkbox", { name: "서버 결제 조건 확인" });
+    expect(contractPost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        confirmed: true,
+        refundTermsAcknowledged: true,
+        statementHash: "contract-hash",
+      }),
+    );
+    const consent = card.getByRole("button", { name: "결제 조건 동의 기록" });
+    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+    expect(consent).toHaveProperty("disabled", true);
+    await user.click(purchaseCheck);
+    await user.click(consent);
+    expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+    expect(consentPost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        confirmed: true,
+        refundTermsAcknowledged: true,
+        statementHash: "consent-hash",
+      }),
+    );
+    expect(card.getByRole("checkbox", { name: "서버 해지·환불 확인" })).toHaveProperty(
+      "checked",
+      false,
+    );
+  });
+
   it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
     const user = userEvent.setup();
     prePayment(true);
