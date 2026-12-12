@@ -351,6 +351,22 @@ sql -c "
   );
 "
 if ((status != 0)); then exit "$status"; fi
+if [[ "${E2E_VERIFY_PROMOTION_V2:-0}" == 1 ]]; then
+  [[ "$(sql -c "SELECT
+    NOT EXISTS (SELECT FROM billing_launch_trial_entitlement)
+    AND NOT EXISTS (SELECT FROM billing_invoice)
+    AND NOT EXISTS (SELECT FROM billing_charge_attempt)
+    AND (SELECT count(*) FROM billing_flat_rate_contract
+         WHERE statement_version = 'LAUNCH_PAID_PROMOTION_CONTRACT_V2'
+           AND primary_ack_code = 'CHECK_FIRST_PAYMENT_V2'
+           AND refund_terms_ack_code = 'CHECK_REFUND_TERMS_V2') = 1
+    AND (SELECT count(*) FROM billing_flat_rate_paid_consent
+         WHERE statement_version = 'LAUNCH_PAID_PROMOTION_CONSENT_V2'
+           AND primary_ack_code = 'CHECK_FIRST_PAYMENT_V2'
+           AND refund_terms_ack_code = 'CHECK_REFUND_TERMS_V2') = 1;")" == t ]]
+  echo 'Isolated V2 contract and consent each recorded both confirmations. Invoices and charges remain at zero.'
+  exit 0
+fi
 if [[ "$wall_clock_fixture" == 1 ]]; then
   expected_entitlements='= 0'
 else
