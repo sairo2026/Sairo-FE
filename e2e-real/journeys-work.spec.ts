@@ -77,7 +77,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
       buyerName,
       `buyer-${RUN}@example.com`,
       world.a.owner.name,
-      phoneOf(301),
+      phoneOf("contract-picker-" + RUN),
     );
     const buyerId = Number(buyerPath.split("/").at(-1));
 
