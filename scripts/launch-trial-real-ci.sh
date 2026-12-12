@@ -160,6 +160,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
+  if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
+    export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
+  fi
   if [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
     # 이 일회용 CI BE에만 적용한다. 이행 기간은 먼 날짜, 종료 후 방침은 미정으로 두어 다른 시험의 업무를 막지 않는다.
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_ENABLED=true
@@ -321,6 +324,9 @@ fi
 if ((status == 0)) && [[ "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/privacy-restriction.spec.ts || status=$?
+fi
+if ((status == 0)) && [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/enterprise-lead-notice.spec.ts || status=$?
 fi
 
 # DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다(서버가 남기는 reason= 뒤 문장, 개인정보 없음).

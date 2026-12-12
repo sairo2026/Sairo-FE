@@ -42,6 +42,11 @@ on:
         required: false
         default: false
         type: boolean
+      enterprise_lead_notice:
+        description: "격리 BE에서 합성 도입 문의의 고지 확인과 동일 접수 결과 재확인을 검증한다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -55,12 +60,13 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: ${{ inputs.be_ref || 'c2ac222087d96cafe42eb5bce74a5265684aad46' }}
+      LAUNCH_BE_REF: ${{ inputs.be_ref || '582e2a2557435ad163e987133a7f96acc47ec12e' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
+      E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -74,13 +80,17 @@ jobs:
       - name: Validate BE ref
         run: |
           [[ "$LAUNCH_BE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "BE ref must be a full 40-character commit SHA." >&2; exit 1; }
-          # 운영 고정 기본 BE에는 동의 기능이 없으므로 동의 플래그 시험은 후보 BE를 직접 지정해야 한다.
+          # 선택 플래그 시험 기록에는 검증한 BE 후보 SHA를 명시한다.
           if [[ "$E2E_PRIVACY_CONSENT" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "privacy_consent_flags requires an explicit be_ref." >&2
             exit 1
           fi
           if [[ "$E2E_PRIVACY_RESTRICTION" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "privacy_restriction_policy requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_ENTERPRISE_LEAD_NOTICE" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "enterprise_lead_notice requires an explicit be_ref." >&2
             exit 1
           fi
           # 동의 시험은 필수 동의를 철회한 사무소로 고객을 만들므로 제한 정책과 같은 BE에서 돌릴 수 없다.

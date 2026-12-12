@@ -106,20 +106,20 @@ describe("출시 유료 프로모션 모의 서버", () => {
     const offer = must(eligible.offer);
 
     const mismatch = await post(`${path}/contract`, {
-      ...contractBody(offer),
+      ...contractBody(offer, { confirmed: true }),
       firstPaymentAmountWon: 1,
     });
     expect((await mismatch.json()).code).toBe("CONSENT_TERMS_MISMATCH");
 
     const contracted = LaunchPaidPromotionSchema.parse(
-      await (await post(`${path}/contract`, contractBody(offer))).json(),
+      await (await post(`${path}/contract`, contractBody(offer, { confirmed: true }))).json(),
     );
     expect(contracted.state).toBe("CARD_REQUIRED");
     expect(billingState.subscription.readiness.legacyPurchaseConsentAvailable).toBe(false);
 
     const noCard = await post(
       `${path}/consent`,
-      consentBody(must(contracted.contract), must(contracted.consent)),
+      consentBody(must(contracted.contract), must(contracted.consent), { confirmed: true }),
     );
     expect(noCard.status).toBe(402);
 
@@ -132,7 +132,7 @@ describe("출시 유료 프로모션 모의 서버", () => {
       await (
         await post(
           `${path}/consent`,
-          consentBody(must(contracted.contract), must(contracted.consent)),
+          consentBody(must(contracted.contract), must(contracted.consent), { confirmed: true }),
         )
       ).json(),
     );
@@ -159,7 +159,7 @@ describe("출시 유료 프로모션 모의 서버", () => {
     openMockPaidPromotion();
     const offer = must((await status("PRO")).offer);
     const contracted = LaunchPaidPromotionSchema.parse(
-      await (await post(`${path}/contract`, contractBody(offer))).json(),
+      await (await post(`${path}/contract`, contractBody(offer, { confirmed: true }))).json(),
     );
     const withdrawn = LaunchPaidPromotionSchema.parse(
       await (
