@@ -3,12 +3,13 @@ import { ensureWorld, loginAs } from "./support/journey-world";
 import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 import { expect, test } from "./support/test";
 
-const rowsPerEntity = 200_000;
+const rowsPerEntity = Number(process.env.E2E_FE_VOLUME_ROWS ?? 200_000);
 const samples = 20;
 
 function seedOffice(officeId: number) {
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
   expect(DB_NAME).toBe("sairo_launch_e2e");
+  expect([200_000, 500_000, 1_000_000]).toContain(rowsPerEntity);
   expect(Number.isSafeInteger(officeId) && officeId > 0).toBe(true);
   sqlExec(`
     WITH owner AS (
@@ -50,6 +51,7 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
     return candidate.request().method() === "GET" && url.pathname === `/api${route}`;
   });
   const start = performance.now();
+  const clickedAt = Date.now();
   await page.locator(`nav a[href="${route}"]:visible`).first().click();
   await expect(visible).toBeVisible({ timeout: 20_000 });
   const renderMs = performance.now() - start;
@@ -63,11 +65,13 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   return {
     renderMs,
     responseMs: phases.responseEnd - phases.requestStart,
+    beforeRequestMs: phases.startTime + phases.requestStart - clickedAt,
+    afterResponseMs: Math.max(0, renderMs - (phases.startTime + phases.responseEnd - clickedAt)),
     returned: body.items.length,
   };
 }
 
-test("격리 20만 매물·20만 고객에서 첫 목록 표시와 API 응답을 분리해 측정한다", async ({
+test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해 측정한다", async ({
   browser,
   request,
 }) => {
@@ -91,7 +95,7 @@ test("격리 20만 매물·20만 고객에서 첫 목록 표시와 API 응답을
         .filter((value) => value >= 0);
       expect(responseTimes).toHaveLength(samples);
       console.log(
-        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=200k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} responseP95ms=${p95(responseTimes)} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
+        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} beforeRequestP95ms=${p95(phases.map(({ beforeRequestMs }) => beforeRequestMs))} responseP95ms=${p95(responseTimes)} afterResponseP95ms=${p95(phases.map(({ afterResponseMs }) => afterResponseMs))} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
       );
     }
   } finally {
