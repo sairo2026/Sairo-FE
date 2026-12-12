@@ -134,8 +134,22 @@ report_backend_start_failure() {
     | sort -u | head -n 8 >&2 || true
 }
 
-if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
-  bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+build_backend() (
+  cd "$backend_path"
+  ./gradlew -I "$private_dir/fixtures.init.gradle" \
+    bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2
+)
+
+build_status=0
+build_backend >"$private_dir/backend.log" 2>&1 || build_status=$?
+if ((build_status != 0)) &&
+  grep -Eq 'https://repo\.maven\.apache\.org/.*Received status code 429' "$private_dir/backend.log"; then
+  echo 'Maven Central returned HTTP 429. Retrying the same pinned build once in 30 seconds.'
+  sleep 30
+  build_status=0
+  build_backend >"$private_dir/backend.log" 2>&1 || build_status=$?
+fi
+if ((build_status != 0)); then
   report_backend_start_failure
   # 빌드 단계 실패는 컴파일·의존성 문제라 비밀값이 없다. 원인 파악을 위해 끝부분만 낸다.
   echo 'Gradle build output (tail):' >&2
