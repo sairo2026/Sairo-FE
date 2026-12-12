@@ -1,0 +1,75 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/shared/api/client";
+import {
+  fetchSubprocessingEvents,
+  fetchSubprocessingStatus,
+  recordSubprocessingConsent,
+  withdrawSubprocessingConsent,
+} from "../api/subprocessing-consent.api";
+import type { ConsentRequest, SubprocessingChange } from "../api/subprocessing-consent.api";
+
+export const subprocessingKeys = {
+  status: ["subprocessing-consent", "status"] as const,
+  events: ["subprocessing-consent", "events"] as const,
+};
+
+/** 서버에 기능이 없거나(404) 이 계정에 열려 있지 않으면(403) 화면을 조용히 숨긴다. */
+export function isUnavailableError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 403);
+}
+
+/**
+ * 재위탁 동의 상태. 진입 배너와 링크는 조회가 실패해도 오류를 보이지 않고 숨기므로 다시 시도하지 않는다.
+ * isEnabled가 false면 요청 자체를 보내지 않는다(비대표 등).
+ */
+export function useSubprocessingStatus(isEnabled = true, { isFresh = false } = {}) {
+  return useQuery({
+    queryKey: subprocessingKeys.status,
+    queryFn: fetchSubprocessingStatus,
+    enabled: isEnabled,
+    retry: false,
+    // 동의 화면은 열 때마다 서버의 현재 문서 버전을 다시 받아 버전 충돌을 줄인다.
+    refetchOnMount: isFresh ? "always" : true,
+  });
+}
+
+export function useSubprocessingEvents(isEnabled: boolean) {
+  return useQuery({
+    queryKey: subprocessingKeys.events,
+    queryFn: fetchSubprocessingEvents,
+    enabled: isEnabled,
+    retry: false,
+  });
+}
+
+function useApplyChange() {
+  const queryClient = useQueryClient();
+  return async (change: SubprocessingChange) => {
+    queryClient.setQueryData(subprocessingKeys.status, change.status);
+    await queryClient.invalidateQueries({ queryKey: subprocessingKeys.events });
+  };
+}
+
+export function useRecordConsent() {
+  const apply = useApplyChange();
+  return useMutation({
+    mutationFn: (request: ConsentRequest) => recordSubprocessingConsent(request),
+    onSuccess: apply,
+  });
+}
+
+export function useWithdrawConsent() {
+  const apply = useApplyChange();
+  return useMutation({
+    mutationFn: (purposeCodes: string[]) => withdrawSubprocessingConsent(purposeCodes),
+    onSuccess: apply,
+  });
+}
+
+/** 상태를 다시 받는다. 버전 충돌이나 기능 닫힘 뒤에 화면을 서버 값에 맞춘다. */
+export function useRefreshSubprocessingStatus() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: subprocessingKeys.status });
+}

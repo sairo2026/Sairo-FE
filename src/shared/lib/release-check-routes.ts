@@ -108,6 +108,7 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/exports",
       "/help",
       "/privacy-requests",
+      "/privacy/subprocessing",
     ],
   },
   {
