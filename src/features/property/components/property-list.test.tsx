@@ -132,6 +132,27 @@ describe("매물 목록", () => {
     ).not.toBeNull();
   });
 
+  it("즉시 반영 조건은 적용 전 검색어나 면적 범위를 전송하지 않는다", async () => {
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/properties", ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await screen.findByText(/등록된 매물이 없습니다/);
+    await user.type(screen.getByRole("searchbox"), "아직 적용하지 않은 검색");
+    await user.type(screen.getByLabelText("면적 하한(㎡)"), "50");
+    await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
+    await waitFor(() => expect(requests.at(-1)?.get("dealType")).toBe("SALE"));
+    expect(requests.at(-1)?.has("keyword")).toBe(false);
+    expect(requests.at(-1)?.has("areaMin")).toBe(false);
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "아직 적용하지 않은 검색");
+    expect(screen.getByLabelText("면적 하한(㎡)")).toHaveProperty("value", "50");
+  });
+
   it("거래유형을 고르기 전에는 가격 입력이 막히고 안내가 보인다", async () => {
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "국민대 앞 아파트" });
