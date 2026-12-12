@@ -576,7 +576,7 @@ describe("내 정보 요청하기", () => {
 
   it.each([
     [403, "FEATURE_NOT_OPEN", /지금은 접수 처리 상태를 조회할 수 없습니다/],
-    [404, "RESOURCE_NOT_FOUND", /일치하는 접수를 찾을 수 없습니다/],
+    [404, "RESOURCE_NOT_FOUND", /확인 코드가 올바르지 않거나 사용 기한이 지났습니다/],
     [429, "RATE_LIMITED", /30초 뒤에 다시 시도해 주세요/],
   ])("상태 조회가 %s %s이면 안내한다", async (status, code, message) => {
     enableConsent();
