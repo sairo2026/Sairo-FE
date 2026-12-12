@@ -6,6 +6,9 @@ const won = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 /** 회원 API의 시각은 +09:00 오프셋 문자열이다. 표시할 때만 서울 날짜로 바꾼다. */
 const at = z.string();
+const CheckItemSchema = z.object({ code: z.string().min(1), text: z.string().min(1) });
+export type PromotionCheckItem = z.infer<typeof CheckItemSchema>;
+export type PromotionAcknowledgements = { confirmed: boolean; refundTermsAcknowledged?: boolean };
 
 export const PROMOTION_PLAN_CODES = ["PERSONAL", "PRO", "BUSINESS"] as const;
 export type PromotionPlanCode = (typeof PROMOTION_PLAN_CODES)[number];
@@ -63,6 +66,7 @@ const OfferSchema = z.object({
   statementVersion: z.string(),
   statement: z.string(),
   statementHash: z.string(),
+  checkItems: z.array(CheckItemSchema).optional(),
 });
 export type PromotionOffer = z.infer<typeof OfferSchema>;
 
@@ -95,10 +99,11 @@ export type PromotionContract = z.infer<typeof ContractSchema>;
 const ConsentSchema = z.object({
   termsVersion: z.string(),
   statementVersion: z.string(),
-  statement: z.string(),
-  statementHash: z.string(),
+  statement: z.string().nullable(),
+  statementHash: z.string().nullable(),
   consented: z.boolean(),
   consentedAt: at.nullish(),
+  checkItems: z.array(CheckItemSchema).optional(),
 });
 export type PromotionConsent = z.infer<typeof ConsentSchema>;
 
@@ -155,7 +160,7 @@ export async function readLaunchPaidPromotion(plan: PromotionPlanCode | null) {
 }
 
 /** 계약 확정 요청 본문. GET ?planCode=의 offer 값을 그대로 되돌려 보낸다. 결제는 일어나지 않는다. */
-export function contractBody(offer: PromotionOffer) {
+export function contractBody(offer: PromotionOffer, acknowledgements: PromotionAcknowledgements) {
   return {
     planCode: offer.planCode,
     policyRevisionId: offer.policyRevisionId,
@@ -167,7 +172,7 @@ export function contractBody(offer: PromotionOffer) {
     termsVersion: offer.termsVersion,
     termsContentHash: offer.termsContentHash,
     statementHash: offer.statementHash,
-    confirmed: true as const,
+    ...acknowledgements,
   };
 }
 
@@ -184,14 +189,18 @@ export function confirmLaunchPaidPromotionContract(
 }
 
 /** 동의 요청 본문. 계약과 동의 문구의 값을 그대로 복사한다. 동의는 결제가 아니다. */
-export function consentBody(contract: PromotionContract, consent: PromotionConsent) {
+export function consentBody(
+  contract: PromotionContract,
+  consent: PromotionConsent,
+  acknowledgements: PromotionAcknowledgements,
+) {
   return {
     contractId: contract.contractId,
     termsVersion: consent.termsVersion,
     monthlyAmountWon: contract.monthlyAmountWon,
     firstPaymentAmountWon: contract.firstPaymentAmountWon,
     statementHash: consent.statementHash,
-    confirmed: true as const,
+    ...acknowledgements,
   };
 }
 

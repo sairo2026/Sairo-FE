@@ -7,6 +7,7 @@ import {
   ConfirmationDeliveryResponseSchema,
   ConfirmationMessagesResponseSchema,
   CustomerAvailableTimesResponseSchema,
+  GuestConsentPurposeStateSchema,
   PublicConfirmedVisitResponseSchema,
   PublicVisitLinkResponseSchema,
   VisitAccessRevocationResponseSchema,
@@ -71,6 +72,7 @@ const CustomerPreferenceSchema = z.object({
   preferenceDisclosureVersion: z.string(),
   preferenceDisclosureText: z.string(),
   sessionBinding: z.string(),
+  consentCopy: GuestConsentPurposeStateSchema.shape.copy.nullish(),
 });
 
 export type CustomerPreference = z.infer<typeof CustomerPreferenceSchema>;
@@ -82,7 +84,7 @@ export type CustomerPreferenceInput = Pick<
   acknowledgedNoticeVersion: string;
   acknowledgedPreferenceDisclosureVersion: string;
   sessionBinding: string;
-  /** 서버가 선택 동의 기능을 켠 경우에만 보낸다. 링크 화면에서 본 선호 동의 문구 버전이다. */
+  /** 인증 세션에서 서버가 내려 준 선택 동의 문구를 확인한 경우에만 보낸다. */
   acknowledgedConsentCopyVersion?: string;
 };
 
@@ -253,8 +255,10 @@ export function verifyCustomerPortalCode(token: string, code: string) {
   });
 }
 
-export function fetchCustomerPortalRequests(token: string) {
+export function fetchCustomerPortalRequests(token: string, signal?: AbortSignal) {
   return apiFetch(`${customerBase(token)}/portal`, {
+    signal,
+    cache: "no-store",
     retry: false,
     schema: CustomerPortalRequestsSchema,
   });
@@ -267,17 +271,21 @@ export function fetchCustomerPortalIndex() {
   });
 }
 
-export function fetchCustomerPreference() {
+export function fetchCustomerPreference(signal?: AbortSignal) {
   return apiFetch("/api/public/customer-visit-links/portal/preferences", {
     retry: false,
+    cache: "no-store",
+    signal,
     schema: CustomerPreferenceSchema,
   });
 }
 
-export function fetchCustomerLinkPreference(token: string) {
+export function fetchCustomerLinkPreference(token: string, signal?: AbortSignal) {
   return apiFetch(
     `/api/public/customer-visit-links/${encodeURIComponent(token)}/portal/preferences`,
     {
+      signal,
+      cache: "no-store",
       retry: false,
       schema: CustomerPreferenceSchema,
     },

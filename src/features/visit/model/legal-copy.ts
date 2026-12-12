@@ -245,9 +245,5 @@ export function expiredLinkPrivacyGuide(privacyContact: string | null): string |
 export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
   "선택 동의 철회도 아래 내 정보 요청하기에서 접수할 수 있습니다.";
 
-/** 선호 저장 화면을 링크 화면을 거치지 않고 열어 동의 문구 버전을 모를 때 서버가 저장을 거절한 경우의 안내. */
-export const PREFERENCE_REOPEN_FROM_LINK_GUIDE =
-  "동의 문구가 확인되지 않아 저장하지 못했습니다. 사무소에서 받은 방문 요청 링크를 다시 열고, 그 화면의 내 방문 요청 모아보기에서 들어와 저장해 주세요.";
-
 export const CONSENT_WITHDRAWAL_UNAVAILABLE =
   "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";

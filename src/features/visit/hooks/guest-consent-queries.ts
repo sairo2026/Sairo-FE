@@ -1,38 +1,22 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { GuestConsentPurposeCode, GuestConsentStatus } from "@/lib/api/contracts/visit.schema";
 import { fetchGuestConsents } from "../api/guest-privacy.api";
-import { rememberGuestConsentStatus } from "../model/guest-consent-memory";
+import { useGuestLinkScope } from "./guest-link-scope";
 
-/**
- * 링크 토큰은 쿼리 키에 넣지 않고 queryFn 클로저로만 쓴다. 키가 하나라서 다른 링크의 상태가 남지 않도록
- * 화면을 떠나면(관찰자가 없어지면) 바로 캐시에서 지운다.
- */
-export const GUEST_CONSENT_QUERY_KEY = ["visit", "guest-consent"] as const;
+const guestConsentKey = (scope: string) => ["visit", "guest-consent", scope] as const;
 
 /**
  * 동의 상태는 서버가 진실이다. 다른 탭에서 바꿨거나 새로 고친 뒤에도 같도록 마운트와 창 복귀 때마다 다시 조회한다.
  * 링크 토큰은 경로에만 쓰고 쿼리 키 밖의 어디에도 남기지 않는다.
  */
 export function useGuestConsentStatus(token: string | null | undefined, enabled = true) {
-  const queryClient = useQueryClient();
-  const lastToken = useRef(token);
-  useEffect(() => {
-    // 같은 화면이 다른 링크로 바뀌면 이전 링크의 상태가 남지 않게 비우고 다시 받는다.
-    if (lastToken.current === token) return;
-    lastToken.current = token;
-    void queryClient.resetQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
-  }, [queryClient, token]);
-  return useQuery({
-    queryKey: GUEST_CONSENT_QUERY_KEY,
-    queryFn: async ({ signal }) => {
-      const status = await fetchGuestConsents(token ?? "", signal);
-      rememberGuestConsentStatus(status);
-      return status;
-    },
+  const queryKey = guestConsentKey(useGuestLinkScope());
+  const query = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => fetchGuestConsents(token ?? "", signal),
     enabled: enabled && Boolean(token),
     retry: false,
     staleTime: 0,
@@ -40,6 +24,7 @@ export function useGuestConsentStatus(token: string | null | undefined, enabled 
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });
+  return { data: query.data, isError: query.isError, refetch: query.refetch, queryKey };
 }
 
 export function findPurpose(status: GuestConsentStatus | undefined, code: GuestConsentPurposeCode) {
@@ -56,10 +41,13 @@ export function isEmailConsentBlocking(status: GuestConsentStatus | undefined): 
   return findPurpose(status, "CUSTOMER_EMAIL_VERIFICATION")?.effective !== true;
 }
 
-/** 동의·철회 응답의 최신 상태를 캐시에 넣고 선호 동의 문구 기억도 맞춘다. */
-export function setGuestConsentStatus(queryClient: QueryClient, status: GuestConsentStatus): void {
-  rememberGuestConsentStatus(status);
-  queryClient.setQueryData(GUEST_CONSENT_QUERY_KEY, status);
+/** 동의·철회 응답의 최신 상태를 현재 링크의 캐시에 넣는다. */
+export function setGuestConsentStatus(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof guestConsentKey>,
+  status: GuestConsentStatus,
+): void {
+  queryClient.setQueriesData({ queryKey, exact: true }, status);
 }
 
 const SESSION_KEYS = [
