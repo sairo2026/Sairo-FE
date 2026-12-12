@@ -50,8 +50,14 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
   expect(DB_NAME).toBe("sairo_launch_e2e");
   const { context, page } = await openPublicPage(browser);
+  page.setDefaultTimeout(30_000);
+  page.setDefaultNavigationTimeout(45_000);
   try {
-    await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
+    console.log("SAIRO-EVIDENCE general staging operator invitation");
+    await test.step("Prepare the isolated approval operator", () =>
+      prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]),
+    );
+    console.log("SAIRO-EVIDENCE general staging office registration");
     const office = await registerOffice(
       page,
       request,
@@ -59,6 +65,7 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
       `합성 일반 정액제 ${Date.now().toString(36)}`,
     );
     await approveRegistration(browser, office.registrationId);
+    console.log("SAIRO-EVIDENCE general staging operator approval completed");
     await context.clearCookies();
     await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
     const current = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
@@ -70,8 +77,9 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
       FROM billing_launch_promotion_enrollment WHERE office_id = ${officeId}
     `);
     expect(enrollment).toEqual([{ status: "INELIGIBLE", offer: "NONE" }]);
+    console.log("SAIRO-EVIDENCE general staging non-promotion office authorized");
     await page.goto("/billing/plans");
-    await page.getByRole("button", { name: /퍼스널 견적 보기|Personal 견적 보기/ }).click();
+    await page.getByRole("button", { name: /견적 보기$/ }).first().click();
     await page.getByRole("checkbox", { name: /견적 금액과 약관을 확인/ }).check();
     const afterAcceptance = page.waitForResponse(
       (response) =>
@@ -80,10 +88,12 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
         new URL(response.url()).searchParams.has("quoteId"),
     );
     await page.getByRole("button", { name: "견적 수락 기록" }).click();
+    console.log("SAIRO-EVIDENCE general staging quote accepted");
     const offer = (await (await afterAcceptance).json()) as { offer: Consent | null };
     expect(offer.offer?.statementVersion).toBe("FLAT_RATE_CONTRACT_V2");
     if (!offer.offer) throw new Error("General contract offer missing");
     await submitDisplayedChecks(page, contractPath, offer.offer, "계약 내용 확정 기록");
+    console.log("SAIRO-EVIDENCE general staging contract evidence saved");
 
     await page.goto("/billing");
     await expect(page.getByText(/유료로 이어가려면 사용할 수 있는 결제수단이 필요/)).toBeVisible();
@@ -111,6 +121,7 @@ test("일반 정액제는 서버 문구 두 개를 계약과 전환에 각각 �
     });
     await page.goto(`/billing/card/result?${callback}`);
     await expect(page.getByText(/결제수단이 등록됐습니다/).first()).toBeVisible();
+    console.log("SAIRO-EVIDENCE general staging synthetic card registered");
     await page.goto("/billing");
     const conversion = await pageApi<Consent>(page, "GET", conversionPath);
     expect(conversion.status).toBe(200);
