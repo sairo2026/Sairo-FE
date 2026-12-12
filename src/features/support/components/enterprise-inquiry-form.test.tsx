@@ -126,7 +126,10 @@ it("응답이 유실되면 자동 재전송하지 않고 확인 버튼에서 기
     http.post("/api/enterprise-leads", ({ request }) => {
       requested(request.headers.get("Idempotency-Key"));
       if (requested.mock.calls.length === 1) return HttpResponse.error();
-      if (requested.mock.calls.length === 2) return HttpResponse.json({}, { status: 429 });
+      if (requested.mock.calls.length === 2) {
+        return errorResponse(409, "NOTICE_VERSION_CHANGED", "안내 변경");
+      }
+      if (requested.mock.calls.length === 3) return HttpResponse.json({}, { status: 429 });
       return HttpResponse.json({
         leadId: 21,
         trackingKey: "fixture",
@@ -148,10 +151,13 @@ it("응답이 유실되면 자동 재전송하지 않고 확인 버튼에서 기
   expect(requested).toHaveBeenCalledOnce();
   const retry = await screen.findByRole("button", { name: "접수 결과 다시 확인" });
   await user.click(retry);
-  await waitFor(() => expect(requested).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText(/이메일로 접수 여부를 확인해 주세요/)).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "도입 문의 접수" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "접수 결과 다시 확인" }));
+  await waitFor(() => expect(requested).toHaveBeenCalledTimes(3));
   await user.click(await screen.findByRole("button", { name: "접수 결과 다시 확인" }));
   expect(await screen.findByText(/접수 번호는 21입니다/)).not.toBeNull();
-  expect(requested).toHaveBeenCalledTimes(3);
+  expect(requested).toHaveBeenCalledTimes(4);
   const keys = requested.mock.calls.map(([key]) => key);
   expect(keys[0]).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
   expect(new Set(keys).size).toBe(1);

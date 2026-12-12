@@ -114,6 +114,7 @@ export function EnterpriseInquiryForm() {
   const uncertain =
     send.isError &&
     (unconfirmedKey === send.variables?.key.id || !isConfirmedRejection(send.error));
+  const uncertainNoticeChanged = uncertain && requiresNoticeRefresh(send.error);
   const locked = !isHydrated || send.isPending || uncertain;
 
   function update(name: keyof typeof values, value: string) {
@@ -272,7 +273,9 @@ export function EnterpriseInquiryForm() {
           {send.error && (uncertain || !requiresNoticeRefresh(send.error)) ? (
             <FormAlert>
               {uncertain
-                ? "이미 접수됐을 수 있으니 같은 문의의 접수 결과를 다시 확인해 주세요."
+                ? uncertainNoticeChanged
+                  ? "이전 문의가 이미 접수됐을 수 있습니다. 온라인에서 결과를 확인할 수 없으니 이메일로 접수 여부를 확인해 주세요."
+                  : "이미 접수됐을 수 있으니 같은 문의의 접수 결과를 다시 확인해 주세요."
                 : describeSupportError(
                     send.error,
                     "도입 문의를 접수하지 못했습니다. 입력한 내용을 확인해 주세요.",
