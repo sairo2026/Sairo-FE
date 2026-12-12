@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
+import { mockEnterpriseLeadNotice } from "@/mocks/handlers/support";
+import { errorResponse } from "@/mocks/error-responses";
 import { renderOffice } from "@/shared/testing/office-render";
 import { EnterpriseInquiryForm } from "./enterprise-inquiry-form";
 
@@ -18,6 +20,9 @@ afterEach(() => {
 afterAll(() => stop());
 
 async function fillInquiry(user: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>(/회사 또는 사무소 이름/).disabled).toBe(false),
+  );
   await user.type(screen.getByLabelText(/회사 또는 사무소 이름/), "시험 사무소");
   await user.type(screen.getByLabelText(/담당자 이름/), "시험 담당자");
   await user.type(screen.getByLabelText(/담당자 이메일/), "sales@example.test");
@@ -28,7 +33,7 @@ async function fillInquiry(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("checkbox", { name: /자료 이전이 필요/ }));
 }
 
-it("개인정보 고지를 확인한 뒤 서버에 접수하고 응답의 접수 번호만 표시한다", async () => {
+it("개인정보 고지를 확인한 뒤 버전·해시를 보내고 서버가 발급한 접수 번호와 코드를 표시한다", async () => {
   const received = vi.fn();
   server.use(
     http.post("/api/enterprise-leads", async ({ request }) => {
@@ -57,6 +62,7 @@ it("개인정보 고지를 확인한 뒤 서버에 접수하고 응답의 접수
   await user.click(screen.getByRole("checkbox", { name: /개인정보 처리 안내를 확인했습니다/ }));
   await user.dblClick(submit);
   expect(await screen.findByText(/접수 번호는 21입니다/)).not.toBeNull();
+  expect(screen.getByText("fixture")).not.toBeNull();
   expect(received).toHaveBeenCalledExactlyOnceWith({
     companyName: "시험 사무소",
     contactName: "시험 담당자",
@@ -66,8 +72,52 @@ it("개인정보 고지를 확인한 뒤 서버에 접수하고 응답의 접수
     expectedSeats: 15,
     migrationNeeded: true,
     content: "도입과 자료 이전을 문의합니다.",
-    privacyNoticeAcknowledged: true,
+    acknowledgedNoticeVersion: mockEnterpriseLeadNotice.version,
+    acknowledgedNoticeHash: mockEnterpriseLeadNotice.sha256,
   });
+});
+
+it("서버가 새 고지를 요구하면 기존 입력을 유지하고 확인을 해제한다", async () => {
+  let current = mockEnterpriseLeadNotice;
+  const requested = vi.fn();
+  server.use(
+    http.get("/api/enterprise-leads/notice", () => HttpResponse.json(current)),
+    http.post("/api/enterprise-leads", async ({ request }) => {
+      requested(await request.json());
+      current = { ...current, version: "2", sha256: "b".repeat(64), text: "새 고지 본문" };
+      return errorResponse(409, "NOTICE_VERSION_CHANGED", "안내 변경");
+    }),
+  );
+  const user = userEvent.setup();
+  renderOffice(<EnterpriseInquiryForm />);
+  await fillInquiry(user);
+  const checkbox = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: /개인정보 처리 안내를 확인했습니다/,
+  });
+  await user.click(checkbox);
+  await user.click(screen.getByRole("button", { name: "도입 문의 접수" }));
+  expect(await screen.findByText("새 고지 본문")).not.toBeNull();
+  expect(checkbox.checked).toBe(false);
+  expect(screen.getByLabelText<HTMLInputElement>(/회사 또는 사무소 이름/).value).toBe(
+    "시험 사무소",
+  );
+  await user.click(screen.getByRole("button", { name: "도입 문의 접수" }));
+  expect(requested).toHaveBeenCalledOnce();
+});
+
+it("서버에서 접수를 닫아 두면 고지는 표시하고 입력과 접수를 막는다", async () => {
+  server.use(
+    http.get("/api/enterprise-leads/notice", () =>
+      HttpResponse.json({ ...mockEnterpriseLeadNotice, intakeOpen: false }),
+    ),
+  );
+  renderOffice(<EnterpriseInquiryForm />);
+  expect(await screen.findByText("현재 온라인 문의를 접수하지 않습니다.")).not.toBeNull();
+  expect(screen.getByText(mockEnterpriseLeadNotice.text)).not.toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "도입 문의 접수" }).disabled).toBe(
+    true,
+  );
+  expect(screen.getByLabelText<HTMLInputElement>(/회사 또는 사무소 이름/).disabled).toBe(true);
 });
 
 it("응답이 유실되면 자동 재전송하지 않고 확인 버튼에서 기존 키를 다시 쓴다", async () => {
