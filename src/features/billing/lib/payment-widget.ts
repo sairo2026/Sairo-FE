@@ -9,19 +9,19 @@ export type BillingAuthRequest = {
   customerKey: string;
   successUrl: string;
   failUrl: string;
-  /** 서버가 세션과 함께 내려 준 공개 키. 없거나 형식이 맞지 않으면 환경변수 키를 쓴다. */
+  /** 서버가 카드 등록 세션과 함께 내려 준 공개 키. LIVE에서는 필수다. */
   clientKey?: string | null;
 };
 
 /** 카드 등록창을 여는 포트. 실제 결제대행사 SDK와 테스트용 대역이 같은 형태를 따른다. */
 export type BillingAuthLauncher = {
-  /** 세션 응답의 공개 키를 알면 함께 넘긴다. 서버 키 또는 환경변수 키 중 하나라도 쓸 수 있으면 true. */
+  /** 등록 세션 공개 키가 실행 환경에서 사용 가능하면 true. */
   isConfigured: (serverClientKey?: string | null) => boolean;
   requestBillingAuth: (request: BillingAuthRequest) => Promise<void>;
 };
 
 export class PaymentWidgetUnavailableError extends Error {
-  constructor() {
+  constructor(readonly reason: "configuration" | "sdk" = "configuration") {
     super("카드 등록창을 열 수 없습니다.");
     this.name = "PaymentWidgetUnavailableError";
   }
@@ -46,23 +46,24 @@ declare global {
   }
 }
 
-/** 서버에 공개 키가 있으면 우선한다. 유효한 LIVE 키가 Preview에 오면 다른 키로 같은 세션을 열지 않는다. */
 function resolveClientKey(serverKey: string | null | undefined): string {
   if (process.env.NEXT_PUBLIC_API_MOCKING === "enabled") return "";
-  const key = parseTossClientKey(serverKey) || readConfiguredTossClientKey();
-  return allowedTossClientKey(key, isLiveTossAllowed());
+  const sessionKey = parseTossClientKey(serverKey);
+  if (isLiveTossAllowed()) return sessionKey.startsWith("live_ck_") ? sessionKey : "";
+  return allowedTossClientKey(sessionKey || readConfiguredTossClientKey(), false);
 }
 
-// 안내 문구의 시험/실제 판정은 세션 이전에 그려지므로 환경변수 키 기준을 유지한다(세션 직후 곧바로 등록창으로 넘어간다).
+// 세션 전 표시하는 운영·시험 안내는 배포 환경을 기준으로 한다.
 export function billingWidgetMode(): "test" | "live" | "unknown" {
-  const key = resolveClientKey(null);
-  if (key.startsWith("test_")) return "test";
-  if (key.startsWith("live_")) return "live";
+  if (process.env.NEXT_PUBLIC_API_MOCKING === "enabled") return "unknown";
+  if (isLiveTossAllowed()) return "live";
+  if (readConfiguredTossClientKey().startsWith("test_ck_")) return "test";
   return "unknown";
 }
 
 function loadSdk(): Promise<TossFactory> {
-  if (typeof window === "undefined") return Promise.reject(new PaymentWidgetUnavailableError());
+  if (typeof window === "undefined")
+    return Promise.reject(new PaymentWidgetUnavailableError("sdk"));
   if (window.TossPayments) return Promise.resolve(window.TossPayments);
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
@@ -71,8 +72,11 @@ function loadSdk(): Promise<TossFactory> {
     script.onload = () =>
       window.TossPayments
         ? resolve(window.TossPayments)
-        : reject(new PaymentWidgetUnavailableError());
-    script.onerror = () => reject(new PaymentWidgetUnavailableError());
+        : reject(new PaymentWidgetUnavailableError("sdk"));
+    script.onerror = () => {
+      script.remove();
+      reject(new PaymentWidgetUnavailableError("sdk"));
+    };
     document.head.appendChild(script);
   });
 }

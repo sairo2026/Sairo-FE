@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
+import {
+  billingState,
+  buildInvoiceItem,
+  buildSubscription,
+  resetBillingState,
+} from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
@@ -377,6 +382,124 @@ describe("구독 현황", () => {
     show();
     await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
     expect((await screen.findByRole("alert")).textContent).toContain("중복 결제를 막기 위해");
+  });
+
+  it("재결제 응답이 유실되면 청구서를 조회하고 재결제를 다시 요청하지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+    });
+    let attempts = 0;
+    let invoiceLookups = 0;
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        attempts += 1;
+        return HttpResponse.error();
+      }),
+      http.get("/api/billing/invoices", () => {
+        invoiceLookups += 1;
+        return HttpResponse.json({
+          items: [],
+          page: 0,
+          size: 25,
+          totalElements: 0,
+          totalPages: 0,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    await user.click(retry);
+
+    expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "결제 결과 다시 확인" }));
+    await waitFor(() => expect(invoiceLookups).toBe(1));
+    await user.click(retry);
+    expect(attempts).toBe(1);
+  });
+
+  it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {
+    const invoiceId = 47;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId, status: "FAILED" },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        billingState.subscription = buildSubscription({
+          status: "ACTIVE",
+          latestInvoice: { invoiceId, status: "PAID" },
+        });
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
+    );
+
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+  });
+
+  it("청구서 상세만 결제 완료이고 현재 청구 상태가 미납이면 완료를 표시하지 않는다", async () => {
+    const invoiceId = 47;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId, status: "FAILED" },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () =>
+        errorResponse(408, "TEMPORARY_ERROR", "응답 중단"),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    await user.click(retry);
+    const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+    await user.click(check);
+    await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("결제 응답 유실 뒤 구독 조회가 실패했다 복구돼도 재결제를 잠근다", async () => {
+    let subscriptionReadFailed = false;
+    let attempts = 0;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+    });
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        subscriptionReadFailed ? mockErrors.server() : HttpResponse.json(billingState.subscription),
+      ),
+      http.post("/api/subscriptions/retry-payment", () => {
+        attempts += 1;
+        subscriptionReadFailed = true;
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    const refetch = await screen.findByRole("button", { name: /^다시 시도$/ });
+    subscriptionReadFailed = false;
+    await user.click(refetch);
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+
+    await user.click(retry);
+    expect(attempts).toBe(1);
   });
 
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {
@@ -778,6 +901,30 @@ describe("유료 이어가기와 구독 화면", () => {
     firstPaymentAvailable: false,
     firstPaymentRequiresExplicitAction: true,
   };
+
+  it.each([null, undefined])(
+    "정액 계약이 없고 예정 청구액이 %s이면 0원 또는 과거 요금을 표시하지 않고 결제를 막는다",
+    async (nextChargeAmount) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        nextChargeAmount,
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          legacyPurchaseConsentAvailable: false,
+        },
+      });
+      const { queryClient } = show();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.getByText("요금제와 결제 조건을 확인하면 금액이 표시됩니다.")).not.toBeNull();
+      expect(screen.getByText("결제 예정 금액").nextElementSibling?.textContent).toBe(
+        "요금제와 결제 조건을 확인하면 금액이 표시됩니다.",
+      );
+      expect(screen.queryByText(/39,900원/)).toBeNull();
+      expect(screen.getByRole("button", { name: "지금 결제" })).toHaveProperty("disabled", true);
+      expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    },
+  );
 
   it("정액 계약 조회가 실패하면 본문 없는 결제를 막고 조회 성공 후 기존 계약 경로를 복구한다", async () => {
     billingState.subscription = buildSubscription({

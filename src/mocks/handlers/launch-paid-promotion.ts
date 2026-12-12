@@ -38,6 +38,8 @@ export type PaidPromotionMock = {
   nextPaymentResult: "PAID" | "VERIFYING";
   reconsentRequired: boolean;
   renewalConsentedAt: string | null;
+  /** 첫 결제 전액 환불로 서버가 프로모션 구독을 종료한 상태(CLOSED_BY_REFUND)를 시험에서 줄 때 쓴다. */
+  closedByRefund: boolean;
 };
 
 export function createPaidPromotionMock(): PaidPromotionMock {
@@ -59,6 +61,7 @@ export function createPaidPromotionMock(): PaidPromotionMock {
     nextPaymentResult: "PAID",
     reconsentRequired: false,
     renewalConsentedAt: null,
+    closedByRefund: false,
   };
 }
 
@@ -292,6 +295,22 @@ export function paidPromotionStatus(
       const confirmed = schedule(mock.paidAtMs, contract.freeMonths, true);
       const renewalAt = Date.parse(confirmed.normalBillingStartsAt);
       const opensAt = renewalAt - 30 * DAY_MS;
+      if (mock.closedByRefund) {
+        return {
+          ...base,
+          enabled: mock.enabled,
+          state: "NOT_AVAILABLE",
+          unavailableReason: "CLOSED_BY_REFUND",
+          consent: null,
+          schedule: {
+            ...confirmed,
+            renewalConsentOpensAt: kst(renewalAt - 30 * DAY_MS),
+            renewalConsentExpiresAt: confirmed.normalBillingStartsAt,
+            renewalConsentRecorded: false,
+          },
+          reconsentRequired: false,
+        };
+      }
       const renewalPending = mock.renewalConsentedAt === null;
       const renewalConsentOpen = renewalPending && nowMs >= opensAt && nowMs < renewalAt;
       const renewalStatement = [

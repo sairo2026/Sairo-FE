@@ -82,6 +82,8 @@ export type CustomerPreferenceInput = Pick<
   acknowledgedNoticeVersion: string;
   acknowledgedPreferenceDisclosureVersion: string;
   sessionBinding: string;
+  /** 서버가 선택 동의 기능을 켠 경우에만 보낸다. 링크 화면에서 본 선호 동의 문구 버전이다. */
+  acknowledgedConsentCopyVersion?: string;
 };
 
 /** 결과 기록·재조율·철회 접수·취소는 조율 건 version을 If-Match로 보낸다. */

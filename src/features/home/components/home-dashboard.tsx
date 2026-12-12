@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
+import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
 import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
@@ -186,6 +187,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           }
         />
       </div>
+      <SubprocessingBanner />
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           href="/coordinations"

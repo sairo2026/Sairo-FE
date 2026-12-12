@@ -1269,8 +1269,59 @@ export const GuestPrivacyIntakeResponseSchema = z.object({
   resultDueAt: z.iso.datetime({ offset: true }),
   contactChannel: z.string(),
   maskedContact: z.string(),
+  /** 서버 기능이 켜져 있을 때만 오며 응답에 한 번만 나온다. 저장하거나 기록하지 않는다. */
+  receiptCode: z.string().min(1).optional(),
 });
 export type GuestPrivacyIntakeResponse = z.infer<typeof GuestPrivacyIntakeResponseSchema>;
+
+/** 비회원 고객 선택 동의 목적. 둘 다 선택 동의다. */
+export const GUEST_CONSENT_PURPOSES = [
+  "CUSTOMER_EMAIL_VERIFICATION",
+  "CUSTOMER_DEFAULT_VISIT_PREFERENCE",
+] as const;
+export type GuestConsentPurposeCode = (typeof GUEST_CONSENT_PURPOSES)[number];
+
+export const GuestConsentPurposeStateSchema = z.object({
+  purposeCode: z.string(),
+  requirement: z.string(),
+  state: z.enum(["NOT_CONSENTED", "CONSENTED", "WITHDRAWN", "RECONSENT_REQUIRED"]),
+  effective: z.boolean(),
+  copy: z.object({
+    version: z.string(),
+    status: z.string(),
+    text: z.string(),
+    sha256: z.string(),
+  }),
+  providerListVersion: z.string().nullable().optional(),
+  providerScope: z.string().optional(),
+  recordedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+export type GuestConsentPurposeState = z.infer<typeof GuestConsentPurposeStateSchema>;
+
+export const GuestConsentStatusSchema = z.object({
+  enabled: z.boolean(),
+  customerEmailGateEnforced: z.boolean(),
+  noticeVersion: z.string(),
+  purposes: z.array(GuestConsentPurposeStateSchema),
+});
+export type GuestConsentStatus = z.infer<typeof GuestConsentStatusSchema>;
+
+export const GuestConsentChangeSchema = z.object({
+  changed: z.boolean(),
+  status: GuestConsentStatusSchema,
+});
+export type GuestConsentChange = z.infer<typeof GuestConsentChangeSchema>;
+
+export const GuestPrivacyIntakeStatusSchema = z.object({
+  requestType: z.string(),
+  status: z.enum(["RECEIVED", "CONVERTED", "CLOSED"]),
+  verificationStatus: z.enum(["PENDING", "VERIFIED", "FAILED"]),
+  officeName: z.string(),
+  receivedAt: z.iso.datetime({ offset: true }),
+  resultDueAt: z.iso.datetime({ offset: true }),
+  closedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+});
+export type GuestPrivacyIntakeStatus = z.infer<typeof GuestPrivacyIntakeStatusSchema>;
 
 export const ApproverConditionUpsertRequestSchema = z.object({
   appliesFrom: z.iso.datetime({ offset: true }),

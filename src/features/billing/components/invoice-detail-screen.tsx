@@ -19,7 +19,7 @@ import {
 } from "@/shared/lib/format";
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
-import { billingKeys, useInvoice } from "../hooks/billing-queries";
+import { billingKeys, useInvoice, useRefundRequestReasons } from "../hooks/billing-queries";
 import {
   ATTEMPT_RESULT,
   FAILURE_CATEGORY,
@@ -60,6 +60,11 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
+  const reasons = useRefundRequestReasons();
+  const reasonOptions =
+    reasons.data && reasons.data.reasons.length > 0
+      ? reasons.data.reasons.map((item) => ({ value: item.code, label: item.label }))
+      : REFUND_REQUEST_REASONS.map((item) => ({ value: item.value, label: item.label }));
 
   const mutation = useMutation({
     mutationFn: () => createRefundRequest({ invoiceId: invoice.invoiceId, reasonCode: reason }),
@@ -117,7 +122,7 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
           label="환불 사유"
           value={reason}
           placeholder="선택해 주세요"
-          options={REFUND_REQUEST_REASONS.map((item) => ({ value: item.value, label: item.label }))}
+          options={reasonOptions}
           onValueChange={(next) => {
             setReason(next);
             setFieldError(undefined);

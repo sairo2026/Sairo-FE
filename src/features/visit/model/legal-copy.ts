@@ -35,9 +35,14 @@ export function approverNoticeLines(context: LinkNoticeContext): string[] {
       : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`,
     `관리 주체: ${managedBy(context)}`,
     "입력하지 않으면 방문 조율에 참여할 수 없습니다.",
+    APPROVER_CONSENT_SEPARATION_NOTICE,
     ...inquiry(context),
   ];
 }
+
+/** 방문 승인·거절과 개인정보 안내 확인은 서로 다른 일이라는 점을 승인자에게 밝힌다. */
+export const APPROVER_CONSENT_SEPARATION_NOTICE =
+  "방문을 승인하거나 거절하는 일은 개인정보 처리에 대한 동의와 별개입니다. 이 안내를 확인하셨다고 방문을 승인한 것으로 처리하지 않습니다.";
 
 export function approverPreRegisteredNotice(context: LinkNoticeContext): string {
   const days = context.retentionDays === null ? "정해진 기간" : `${context.retentionDays}일`;
@@ -122,6 +127,8 @@ export const GUEST_RIGHTS_REQUEST_COPY = {
   agentGuide: "대리인이 요청하시면 위임을 확인할 수 있는 서류를 따로 요청드립니다.",
   received: (receivedAt: string, targetDate: string) =>
     `요청을 접수했습니다. ${receivedAt}에 접수되었고 ${targetDate}까지 결과를 알려 드립니다. 접수 번호는 따로 드리지 않습니다.`,
+  receivedWithCode: (receivedAt: string, targetDate: string) =>
+    `요청을 접수했습니다. ${receivedAt}에 접수되었고 ${targetDate}까지 결과를 알려 드립니다.`,
   errors: {
     contact: "연락처 형식이 올바르지 않습니다. 다시 확인해 주세요.",
     rateLimited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
@@ -136,3 +143,111 @@ export const LINK_ISSUE_COPY = [
   "승인자가 여러 매물을 관리하면 선택적 계정으로 한 화면에서 관리할 수 있다고 안내해 주세요.",
   "사무소는 승인자와 고객에게 이 링크로 받는 정보의 목적과 보관 기간을 알릴 책임이 있으며 링크 화면의 안내가 이를 돕습니다.",
 ] as const;
+
+/** 비회원 고객 선택 동의 화면의 안내. 동의 문구 자체는 서버가 준 문구만 쓰고 여기에 쓰지 않는다. */
+export const GUEST_CONSENT_COPY = {
+  title: "선택 동의",
+  optionalNotice:
+    "아래 항목은 선택입니다. 동의하지 않아도 방문 가능 시간을 제출하는 등 방문 일정 응답을 할 수 있습니다.",
+  stateLabel: {
+    NOT_CONSENTED: "동의하지 않음",
+    CONSENTED: "동의함",
+    WITHDRAWN: "철회함",
+    RECONSENT_REQUIRED: "안내가 바뀌어 다시 동의가 필요합니다",
+  },
+  recordedAt: (at: string) => `마지막 기록 ${at}`,
+  agree: "동의 저장",
+  withdraw: "동의 철회",
+  emailWithdrawn: "이메일 인증 동의를 철회했습니다. 이 기기에서 방문 요청 보기도 종료했습니다.",
+  emailWithdrawnOnly: "이메일 인증 동의를 철회했습니다.",
+  preferenceWithdrawn: "기본 방문 선호 동의를 철회했습니다. 저장해 둔 기본 선호는 삭제되었습니다.",
+  alreadyWithdrawn: "이미 철회된 상태입니다.",
+  preferenceOnlyNotice:
+    "동의는 이메일 인증 뒤 기본 방문 선호를 저장할 때 기록되고, 철회는 여기서 할 수 있습니다.",
+  errors: {
+    noticeChanged:
+      "안내가 바뀌어 최신 내용을 다시 불러왔습니다. 내용을 확인한 뒤 다시 동의해 주세요.",
+    notOpen: "지금은 선택 동의를 받지 않습니다.",
+    linkUnusable:
+      "링크가 만료되었거나 사용할 수 없어 동의를 기록하지 못했습니다. 사무소에 문의해 주세요.",
+    rateLimited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    generic: "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  },
+} as const;
+
+/** 이메일 인증번호를 받으려면 선택 동의가 필요할 때의 안내. */
+export const GUEST_EMAIL_GATE_COPY = {
+  needConsent:
+    "이메일 인증을 사용하려면 선택 동의 항목에서 이메일 인증에 동의해야 합니다. 동의하지 않아도 방문 가능 시간은 제출할 수 있습니다.",
+  goToConsent: "선택 동의 항목으로 이동",
+  continueWithout: "이메일 인증 없이 계속하기",
+  continued: (phone: string | null) =>
+    phone
+      ? `이메일 인증 없이 계속합니다. 방문 가능 시간은 이 화면에서 그대로 제출할 수 있고, 이전 방문 요청 확인은 사무소(${phone})에 직접 문의해 주세요.`
+      : "이메일 인증 없이 계속합니다. 방문 가능 시간은 이 화면에서 그대로 제출할 수 있고, 이전 방문 요청 확인은 사무소에 직접 문의해 주세요.",
+  consentRequiredError:
+    "이메일 인증에 대한 선택 동의가 확인되지 않았습니다. 동의 상태를 다시 불러왔으니 확인해 주세요.",
+  noticeChangedError:
+    "개인정보 안내가 바뀌어 동의 상태를 다시 불러왔습니다. 내용을 확인한 뒤 다시 동의해 주세요.",
+  deliveryUnavailable: "이메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+} as const;
+
+/** 접수 확인 코드와 처리 상태 조회 화면의 안내. */
+export const GUEST_RECEIPT_COPY = {
+  codeLabel: "접수 확인 코드",
+  codeNotice:
+    "이 코드는 지금 이 화면에서만 보여 드립니다. 닫으면 다시 볼 수 없으니 복사해 두세요. 코드를 아는 사람은 처리 상태를 볼 수 있으니 다른 사람에게 보여 주지 말아 주세요.",
+  copy: "코드 복사",
+  copied: "복사했습니다.",
+  copyFailed: "복사하지 못했습니다. 코드를 직접 선택해 복사해 주세요.",
+  checkStatus: "이 코드로 처리 상태 확인",
+  lookupTitle: "접수 처리 상태 확인",
+  lookupGuide: "접수할 때 받은 확인 코드를 입력하면 처리 상태를 볼 수 있습니다.",
+  lookupLabel: "접수 확인 코드",
+  lookupSubmit: "상태 확인",
+  lookupOpen: "접수 처리 상태 확인",
+  lookupBack: "돌아가기",
+  errors: {
+    empty: "접수 확인 코드를 입력해 주세요.",
+    notOpen:
+      "지금은 접수 처리 상태를 조회할 수 없습니다. 사무소나 개인정보 문의처에 문의해 주세요.",
+    notFound: "일치하는 접수를 찾을 수 없습니다. 코드를 다시 확인해 주세요.",
+    rateLimited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    generic: "처리 상태를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  },
+  requestTypeLabel: {
+    ACCESS: "열람",
+    CORRECTION: "정정",
+    DELETION: "삭제",
+    SUSPENSION: "처리정지",
+    CONSENT_WITHDRAWAL: "동의 철회",
+  } as Record<string, string>,
+  statusLabel: {
+    RECEIVED: "접수됨",
+    CONVERTED: "처리 중",
+    CLOSED: "종결",
+  },
+  verificationLabel: {
+    PENDING: "본인 확인 전",
+    VERIFIED: "본인 확인 완료",
+    FAILED: "본인 확인 실패",
+  },
+  verificationPendingNote: "본인 확인 전에는 열람·삭제를 처리하지 않습니다.",
+} as const;
+
+/** 링크가 만료·폐기됐을 때 별도 폼 없이 안내하는 개인정보 문의 방법. */
+export function expiredLinkPrivacyGuide(privacyContact: string | null): string | null {
+  if (!privacyContact) return null;
+  return `개인정보 요청은 개인정보 담당 연락처(${privacyContact})로 문의해 주세요. 사무소 이름과 방문 조율을 한 날짜를 알려 주세요.`;
+}
+
+/** 서버가 만료 링크 접수를 허용(동의 철회 접수가 열림)할 때만 덧붙이는 안내. */
+export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
+  "선택 동의 철회도 아래 내 정보 요청하기에서 접수할 수 있습니다.";
+
+/** 선호 저장 화면을 링크 화면을 거치지 않고 열어 동의 문구 버전을 모를 때 서버가 저장을 거절한 경우의 안내. */
+export const PREFERENCE_REOPEN_FROM_LINK_GUIDE =
+  "동의 문구가 확인되지 않아 저장하지 못했습니다. 사무소에서 받은 방문 요청 링크를 다시 열고, 그 화면의 내 방문 요청 모아보기에서 들어와 저장해 주세요.";
+
+export const CONSENT_WITHDRAWAL_UNAVAILABLE =
+  "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";

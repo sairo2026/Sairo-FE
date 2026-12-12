@@ -46,13 +46,28 @@ import {
   PUBLIC_VISIT_STATE_TONE,
   statusLabel,
 } from "../model/labels";
-import { LINK_COMMON_COPY, linkExpiredNotice } from "../model/legal-copy";
+import {
+  GUEST_EMAIL_GATE_COPY,
+  LINK_COMMON_COPY,
+  EXPIRED_LINK_WITHDRAWAL_GUIDE,
+  expiredLinkPrivacyGuide,
+  linkExpiredNotice,
+} from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
+import {
+  GUEST_CONSENT_QUERY_KEY,
+  isEmailConsentBlocking,
+  useGuestConsentStatus,
+} from "../hooks/guest-consent-queries";
+import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
+import type { GuestRightsTarget } from "../api/guest-privacy.api";
+import { GuestRightsRequestButton } from "./guest-rights-request";
 import {
   CustomerLinkPrivacyNotice,
   LinkCommonNotices,
   PublicPrivacyContactLink,
+  useLinkNoticeContext,
 } from "./link-legal-notices";
 import { kstParts, todayKst } from "../model/time";
 import {
@@ -79,13 +94,35 @@ const EMPTY_NOTICE_CONTEXT: LinkNoticeContext = {
   retentionDays: null,
 };
 
-function LinkProblem() {
+/**
+ * 열 수 없는 링크 안내. 별도 접수 폼 없이 개인정보 문의처와 알려 줄 내용을 보여 준다.
+ * 만료된 링크이고 서버가 만료 링크 접수를 허용(선택 동의 기능이 켜짐)하면 내 정보 요청하기도 연다.
+ */
+function LinkProblem({ token, isExpired = false }: { token?: string; isExpired?: boolean }) {
+  const context = useLinkNoticeContext({});
+  const consent = useGuestConsentStatus(token, isExpired);
+  const guide = expiredLinkPrivacyGuide(context.privacyContact);
+  const target: GuestRightsTarget | null =
+    token && consent.data?.enabled
+      ? { kind: "CUSTOMER", token, noticeVersion: consent.data.noticeVersion }
+      : null;
   return (
     <ErrorScreen
       kind="not-found"
       title="링크를 열 수 없습니다"
       description={`${linkExpiredNotice(EMPTY_NOTICE_CONTEXT)} 입력하신 내용은 정해진 보관 기간이 지나면 삭제됩니다.`}
-      actions={<PublicPrivacyContactLink />}
+      actions={
+        <div className="flex w-full flex-col items-center gap-3">
+          <PublicPrivacyContactLink />
+          {guide ? <p className="text-caption text-ink-2">{guide}</p> : null}
+          {target ? (
+            <>
+              <p className="text-caption text-ink-2">{EXPIRED_LINK_WITHDRAWAL_GUIDE}</p>
+              <GuestRightsRequestButton target={target} context={context} />
+            </>
+          ) : null}
+        </div>
+      }
     />
   );
 }
@@ -137,17 +174,35 @@ const PREFERENCE_WEEKDAYS: Record<string, { index: number; label: string }> = {
   SATURDAY: { index: 6, label: "토" },
 };
 
+function describeSendError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "FEATURE_NOT_OPEN") return LAUNCH_NOTICE.customerEmailVerification;
+    if (error.code === "GUEST_CONSENT_REQUIRED") return GUEST_EMAIL_GATE_COPY.consentRequiredError;
+    if (error.code === "NOTICE_VERSION_CHANGED") return GUEST_EMAIL_GATE_COPY.noticeChangedError;
+    if (error.code === "EMAIL_DELIVERY_UNAVAILABLE") {
+      return GUEST_EMAIL_GATE_COPY.deliveryUnavailable;
+    }
+  }
+  return "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.";
+}
+
 function CustomerPortalPanel({
   token,
+  contact,
   onReuse,
   onApplyPreference,
 }: {
   token: string;
+  /** 사무소 연락처. 이메일 인증 없이 계속할 때 직접 문의할 곳으로 안내한다. */
+  contact?: string | null;
   onReuse?: (slots: ReusableSlot[]) => void;
   onApplyPreference?: (preference: CustomerPreference) => void;
 }) {
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
+  const [continuedWithout, setContinuedWithout] = useState(false);
+  const consent = useGuestConsentStatus(token);
+  const consentBlocking = isEmailConsentBlocking(consent.data);
   const existing = useQuery({
     queryKey: ["customer-visit-portal", token],
     queryFn: () => fetchCustomerPortalRequests(token),
@@ -162,7 +217,20 @@ function CustomerPortalPanel({
   const availability = useLaunchAvailability();
   const emailAllowed =
     availability.data?.customerEmailVerification === true && !availability.isError;
-  const send = useMutation({ mutationFn: () => sendCustomerPortalCode(token) });
+  const send = useMutation({
+    mutationFn: () => sendCustomerPortalCode(token),
+    onError: (caught) => {
+      // 동의가 없거나 안내·기능 상태가 바뀐 경우 서버가 진실이므로 동의 상태를 다시 조회한다.
+      if (
+        caught instanceof ApiError &&
+        ["GUEST_CONSENT_REQUIRED", "FEATURE_NOT_OPEN", "NOTICE_VERSION_CHANGED"].includes(
+          caught.code,
+        )
+      ) {
+        void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
+      }
+    },
+  });
   const loadTimes = useMutation({
     mutationFn: () => previewCustomerPortalTimes(token),
     onSuccess: (result) => onReuse?.(result.timeSlots),
@@ -197,7 +265,8 @@ function CustomerPortalPanel({
       setCode("");
     },
   });
-  const items = existing.data?.verified ? existing.data.items : undefined;
+  // 동의 기능이 켜져 있는데 이메일 인증 동의가 유효하지 않으면 인증된 상태 화면도 보이지 않는다.
+  const items = existing.data?.verified && !consentBlocking ? existing.data.items : undefined;
   if (!existing.data?.available) return null;
   return (
     <div className="rounded-control border border-line bg-surface px-3.5 py-3">
@@ -276,6 +345,26 @@ function CustomerPortalPanel({
             이 기기에서 방문 요청 보기 종료
           </Button>
         </div>
+      ) : emailAllowed && consentBlocking ? (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          <p className="text-caption text-ink-2">{GUEST_EMAIL_GATE_COPY.needConsent}</p>
+          <Button size="sm" variant="outlined" disabled aria-disabled="true">
+            인증번호 받기
+          </Button>
+          <a
+            href={`#${GUEST_CONSENT_SECTION_ID}`}
+            className="text-caption font-semibold text-primary underline clickable-link"
+          >
+            {GUEST_EMAIL_GATE_COPY.goToConsent}
+          </a>
+          <Button size="sm" variant="ghost" onClick={() => setContinuedWithout(true)}>
+            {GUEST_EMAIL_GATE_COPY.continueWithout}
+          </Button>
+          {continuedWithout ? (
+            <FormNotice>{GUEST_EMAIL_GATE_COPY.continued(contact ?? null)}</FormNotice>
+          ) : null}
+          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
+        </div>
       ) : emailAllowed ? (
         <div className="mt-3 flex flex-col gap-2">
           <Button
@@ -312,13 +401,7 @@ function CustomerPortalPanel({
               </Button>
             </>
           ) : null}
-          {send.isError ? (
-            <FormAlert>
-              {send.error instanceof ApiError && send.error.code === "FEATURE_NOT_OPEN"
-                ? LAUNCH_NOTICE.customerEmailVerification
-                : "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요."}
-            </FormAlert>
-          ) : null}
+          {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
           {verify.isError ? (
             <FormAlert>인증번호를 확인하지 못했습니다. 번호와 유효시간을 확인해 주세요.</FormAlert>
           ) : null}
@@ -641,6 +724,7 @@ export function TimeForm({
       {!isClosed && isResubmit && token ? (
         <CustomerPortalPanel
           token={token}
+          contact={link.officeContactPhone}
           onReuse={reuseVerifiedTimes}
           onApplyPreference={applyPreference}
         />
@@ -655,6 +739,7 @@ export function TimeForm({
           </h2>
           <CustomerPortalPanel
             token={token}
+            contact={link.officeContactPhone}
             onReuse={reuseVerifiedTimes}
             onApplyPreference={applyPreference}
           />
@@ -950,7 +1035,9 @@ export function CustomerLinkScreen({ token }: { token: string | undefined }) {
   if (query.isPending) return <PageSkeleton />;
   if (query.isError) {
     const error = query.error;
-    if (isApiCode(error, "PUBLIC_LINK_EXPIRED")) return <LinkProblem />;
+    if (isApiCode(error, "PUBLIC_LINK_EXPIRED")) {
+      return <LinkProblem token={normalized} isExpired />;
+    }
     if (error instanceof ApiError && error.status === 404) return <LinkProblem />;
     return (
       <ErrorScreen
@@ -1053,7 +1140,10 @@ export function CustomerLinkScreen({ token }: { token: string | undefined }) {
           },
         ]}
       />
-      {isConfirmed || isArranging ? <CustomerPortalPanel token={normalized} /> : null}
+      {isConfirmed || isArranging ? (
+        <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
+      ) : null}
+      <GuestConsentSection token={normalized} />
       <LinkCommonNotices
         audience="customer"
         rightsTarget={{

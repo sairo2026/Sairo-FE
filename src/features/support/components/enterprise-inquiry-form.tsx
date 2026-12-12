@@ -154,6 +154,14 @@ export function EnterpriseInquiryForm() {
         <FormNotice>도입 문의를 접수했습니다. 접수 번호는 {send.data.leadId}입니다.</FormNotice>
       ) : (
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 text-caption text-ink-2">
+            <p>
+              도입 상담, 견적 안내와 계약 진행을 위해 회사 또는 사무소 이름, 담당자 이름, 이메일,
+              연락처, 지점 수, 예상 사용자 수, 문의 내용과 자료 이전 필요 여부를 받습니다.
+            </p>
+            <p>필수 항목을 입력하지 않으면 문의를 접수할 수 없습니다.</p>
+            <p>문의 내용에 주민등록번호, 전체 계좌번호나 카드번호를 적지 마세요.</p>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {CONTACT_FIELDS.map(({ name, label, maxLength, autoComplete, ...input }) => (
               <TextField
@@ -188,6 +196,7 @@ export function EnterpriseInquiryForm() {
             value={values.content}
             onValueChange={(value) => update("content", value)}
             maxLength={10000}
+            required
             disabled={locked}
           />
           <Checkbox
@@ -196,7 +205,14 @@ export function EnterpriseInquiryForm() {
             onCheckedChange={setMigrationNeeded}
             disabled={locked}
           />
-          <TextLink href="/legal/privacy">개인정보 처리방침 보기</TextLink>
+          <a
+            href="/legal/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-caption font-semibold text-primary hover:underline"
+          >
+            개인정보 처리방침 보기 (새 탭)
+          </a>
           <Checkbox
             label="문의 접수에 필요한 개인정보 처리 안내를 확인했습니다."
             checked={privacyNoticeAcknowledged}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
@@ -147,6 +147,27 @@ describe("계약 목록", () => {
       expect(screen.getAllByRole("link", { name: /서울특별시/ })).toHaveLength(1),
     );
     expect(screen.getByRole("link", { name: "서울특별시 종로구 1" })).not.toBeNull();
+  });
+
+  it("계약 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
+    setMockContractState({ contracts: [] });
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: true,
+          officeAdmission: true,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    renderOffice(<ContractListScreen />, { role: "OWNER" });
+    expect(
+      await screen.findByText(
+        "표시할 계약이 없습니다. 지금은 계약 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/계약 등록 버튼으로 첫 계약을 등록해 주세요/)).toBeNull();
   });
 
   it("계약이 없으면 빈 안내를 보여준다", async () => {

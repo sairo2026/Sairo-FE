@@ -12,9 +12,64 @@ import {
   legalDocumentPath,
   previousLegalDocumentPath,
   effectiveLegalVersion,
+  legalVersionPeriods,
   publishedLegalVersionPath,
 } from "@/shared/legal/registry";
 import type { LegalDocumentSlug } from "@/shared/legal/registry";
+
+function LegalVersionHistory({
+  slug,
+  shownVersion,
+}: {
+  slug: LegalDocumentSlug;
+  shownVersion: string;
+}) {
+  const current = findLegalDocument(slug);
+  const periods = current ? legalVersionPeriods(current) : [];
+  if (!current || periods.length < 2) return null;
+  return (
+    <section
+      aria-label={`${current.title} 시행 버전과 적용 기간`}
+      className="mb-4 rounded-card-flat border border-line bg-white px-6 py-4"
+    >
+      <p className="mb-2 text-body font-semibold text-ink">시행 버전과 적용 기간</p>
+      <ul className="flex flex-col gap-1 text-body text-ink-2">
+        {periods.map((item) => (
+          <li key={item.version}>
+            {item.version === shownVersion ? (
+              <span className="font-semibold text-ink">
+                버전 {item.version} · {item.period}
+                {item.isCurrent ? " · 현재 시행 중" : ""} · 지금 보는 문서
+              </span>
+            ) : (
+              <>
+                <Link
+                  href={
+                    item.isCurrent
+                      ? publishedLegalVersionPath(slug, item.version)
+                      : previousLegalDocumentPath(slug, item.version)
+                  }
+                  className="text-primary underline"
+                >
+                  버전 {item.version}
+                </Link>{" "}
+                · {item.period}
+                {item.isCurrent ? " · 현재 시행 중" : ""}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {slug === "privacy" ? (
+        <p className="mt-2 text-body">
+          <Link href="/legal/notices/privacy-correction" className="text-primary underline">
+            처리방침 정정 안내(변경 전후 비교) 보기
+          </Link>
+        </p>
+      ) : null}
+    </section>
+  );
+}
 
 export function LegalDocumentScreen({
   slug,
@@ -66,6 +121,7 @@ export function LegalDocumentScreen({
             </Link>
           </p>
         ) : null}
+        <LegalVersionHistory slug={slug} shownVersion={document.version} />
         {slug === "marketing" ? (
           <p className="mb-4 text-body text-ink-2">
             이메일 수신 설정은{" "}

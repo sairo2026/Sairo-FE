@@ -11,6 +11,7 @@ import {
   fetchPublicCompanyInfo,
   fetchPublicPricing,
   fetchRefundRequest,
+  fetchRefundRequestReasons,
   fetchStartCustomerAgreement,
   fetchSubscription,
   fetchPromotionPeriods,
@@ -41,6 +42,8 @@ export const billingKeys = {
   seatCapacity: ["billing", "seat-capacity"] as const,
   seatPlanPreview: ["billing", "seat-plan-preview"] as const,
   subscription: ["billing", "subscription"] as const,
+  pendingPaymentCheck: (officeId?: number | null) =>
+    ["billing", "pending-payment-check", officeId ?? null] as const,
   promotionPeriods: ["billing", "promotion-periods"] as const,
   currentPromotion: ["billing", "current-promotion"] as const,
   launchPromotion: ["billing", "launch-promotion"] as const,
@@ -51,6 +54,7 @@ export const billingKeys = {
   invoice: (invoiceId: number) => ["billing", "invoice", invoiceId] as const,
   refunds: (params: object) => ["billing", "refunds", params] as const,
   refund: (refundId: number) => ["billing", "refund", refundId] as const,
+  refundReasons: ["billing", "refund-reasons"] as const,
   agreement: ["billing", "agreement"] as const,
   notices: (params: PageParams) => ["billing", "notices", params] as const,
   taxRecipient: ["billing", "tax-recipient"] as const,
@@ -236,6 +240,16 @@ export function useRefunds(params: PageParams & { invoiceId?: number }) {
   return useQuery({
     queryKey: billingKeys.refunds(params),
     queryFn: () => listRefundRequests(params),
+  });
+}
+
+/** 서버가 허용한 환불 신청 사유다. 목록을 받지 못하면 화면이 기본 사유(중복·잘못된 청구)로 대신한다. */
+export function useRefundRequestReasons() {
+  return useQuery({
+    queryKey: billingKeys.refundReasons,
+    queryFn: fetchRefundRequestReasons,
+    retry: false,
+    staleTime: 5 * 60_000,
   });
 }
 

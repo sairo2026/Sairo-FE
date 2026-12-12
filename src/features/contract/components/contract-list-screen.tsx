@@ -14,6 +14,7 @@ import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useContractList } from "../hooks/contract-queries";
 import {
@@ -37,6 +38,8 @@ const TABS = [
 
 function ContractTable({ tab }: { tab: string }) {
   const { isReadOnly } = useOfficeAccess();
+  const availability = useLaunchAvailability({ retryOnMount: false });
+  const intakeClosed = availability.data?.customerIntake === false;
   const [partyName, setPartyName] = useState("");
   const [propertyAddress, setPropertyAddress] = useState("");
   const [applied, setApplied] = useState({ partyName: "", propertyAddress: "" });
@@ -155,7 +158,9 @@ function ContractTable({ tab }: { tab: string }) {
               ? "임대 만기가 90일 안에 오는 계약이 없습니다."
               : tab === "draft"
                 ? "작성 중인 초안 계약이 없습니다."
-                : "표시할 계약이 없습니다. 계약 등록 버튼으로 첫 계약을 등록해 주세요."
+                : intakeClosed
+                  ? "표시할 계약이 없습니다. 지금은 계약 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다."
+                  : "표시할 계약이 없습니다. 계약 등록 버튼으로 첫 계약을 등록해 주세요."
         }
         columns={[
           {
