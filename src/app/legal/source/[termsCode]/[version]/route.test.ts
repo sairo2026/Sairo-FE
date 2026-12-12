@@ -14,6 +14,7 @@ import {
   GUEST_LINK_NOTICE_CUSTOMER_1_0,
 } from "@/shared/legal/documents/notices";
 import { PRIVACY_BODY_1_0 } from "@/shared/legal/documents/previous/privacy-1-0";
+import { PRIVACY_BODY_1_1 } from "@/shared/legal/documents/previous/privacy-1-1";
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/terms-1-0";
 import { PRIVACY_BODY } from "@/shared/legal/documents/privacy";
@@ -82,7 +83,8 @@ describe("약관 원문 해시 점검용 원문", () => {
   it.each([
     ["TOS", "1.1", TERMS_BODY],
     ["TOS", "1.0", TERMS_BODY_1_0],
-    ["PRIVACY", "1.1", PRIVACY_BODY],
+    ["PRIVACY", "1.1", PRIVACY_BODY_1_1],
+    ["PRIVACY", "1.1.1", PRIVACY_BODY],
     ["PRIVACY", "1.0", PRIVACY_BODY_1_0],
     ["SUBSCRIPTION_PURCHASE", "1.1", SUBSCRIPTION_TERMS_BODY],
     ["SUBSCRIPTION_PURCHASE", "1.0", SUBSCRIPTION_TERMS_BODY_1_0],

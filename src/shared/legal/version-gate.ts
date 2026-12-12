@@ -2,6 +2,7 @@ import {
   findLegalDocument,
   findLegalDocumentByPolicyKind,
   findPreviousLegalDocument,
+  isPublishedLegalVersion,
 } from "./registry";
 import type { LegalDocument } from "./registry";
 
@@ -11,7 +12,7 @@ export type LegalVersionGate = "pass" | "not-found" | "to-legal-index";
 export const UNKNOWN_LEGAL_VERSION_PATH = "/legal/unknown-version";
 
 function isPublishedVersion(document: LegalDocument, version: string): boolean {
-  return version === document.version || version === document.previous?.version;
+  return isPublishedLegalVersion(document, version);
 }
 
 function decodeSegment(segment: string): string | null {

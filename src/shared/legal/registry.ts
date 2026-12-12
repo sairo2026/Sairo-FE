@@ -4,6 +4,7 @@ import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing"
 import { REFUND_BODY } from "./documents/refund";
 import { SUBSCRIPTION_TERMS_BODY } from "./documents/subscription-terms";
 import { PRIVACY_BODY_1_0 } from "./documents/previous/privacy-1-0";
+import { PRIVACY_BODY_1_1 } from "./documents/previous/privacy-1-1";
 import { REFUND_BODY_1_0 } from "./documents/previous/refund-1-0";
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "./documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "./documents/previous/terms-1-0";
@@ -17,6 +18,8 @@ export type LegalDocumentSlug =
   | "processing-outsourcing"
   | "marketing";
 
+export type LegalVersionRecord = { version: string; body: string; effectiveDate: string };
+
 export type LegalDocument = {
   slug: LegalDocumentSlug;
   title: string;
@@ -26,7 +29,9 @@ export type LegalDocument = {
   /** 화면에 표시하는 시행일이다. 서버 약관 카탈로그의 효력 시각과 같은 날짜를 적는다. */
   effectiveDate?: string;
   /** 직전 시행 버전의 본문과 시행일이다. 시행 버전이 바뀐 문서만 가진다. */
-  previous?: { version: string; body: string; effectiveDate: string };
+  previous?: LegalVersionRecord;
+  /** previous보다 앞선 시행 버전이다. 이전 판은 고치지 않고 그대로 열람할 수 있게 둔다. */
+  olderVersions?: readonly LegalVersionRecord[];
   termsCode?: string;
   policyKind?: string;
 };
@@ -49,10 +54,11 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "privacy",
     title: "개인정보처리방침",
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
-    version: "1.1",
+    version: "1.1.1",
     body: PRIVACY_BODY,
-    effectiveDate: "2026년 12월 1일",
-    previous: { version: "1.0", body: PRIVACY_BODY_1_0, effectiveDate: "2026년 11월 10일" },
+    effectiveDate: "2026년 12월 12일",
+    previous: { version: "1.1", body: PRIVACY_BODY_1_1, effectiveDate: "2026년 12월 1일" },
+    olderVersions: [{ version: "1.0", body: PRIVACY_BODY_1_0, effectiveDate: "2026년 11월 10일" }],
     termsCode: "PRIVACY",
     policyKind: "PRIVACY",
   },
@@ -159,13 +165,69 @@ export function findPreviousLegalDocument(
   version: string,
 ): LegalDocument | undefined {
   const current = findLegalDocument(slug);
-  if (!current?.previous || current.previous.version !== version) return undefined;
+  const record = current && legalPreviousVersions(current).find((item) => item.version === version);
+  if (!current || !record) return undefined;
   return {
     ...current,
     title: `${current.title} (시행 버전 ${version})`,
-    version: current.previous.version,
-    body: current.previous.body,
-    effectiveDate: current.previous.effectiveDate,
+    version: record.version,
+    body: record.body,
+    effectiveDate: record.effectiveDate,
     previous: undefined,
+    olderVersions: undefined,
   };
+}
+
+/** 현재 판보다 앞선 시행 버전을 최신 순으로 돌려준다. */
+export function legalPreviousVersions(document: LegalDocument): readonly LegalVersionRecord[] {
+  return [...(document.previous ? [document.previous] : []), ...(document.olderVersions ?? [])];
+}
+
+/** 게시된 버전(현재 판과 이전 판)인지 확인한다. */
+export function isPublishedLegalVersion(document: LegalDocument, version: string): boolean {
+  return (
+    version === document.version ||
+    legalPreviousVersions(document).some((item) => item.version === version)
+  );
+}
+
+export type LegalVersionPeriod = {
+  version: string;
+  effectiveDate: string;
+  /** 적용 기간을 문장으로 적은 값이다. 현재 판은 시행일부터 계속 적용한다. */
+  period: string;
+  isCurrent: boolean;
+};
+
+const KOREAN_DATE = /^(\d{4})년 (\d{1,2})월 (\d{1,2})일$/;
+
+function parseKoreanDate(value: string): number {
+  const match = KOREAN_DATE.exec(value);
+  if (!match) throw new Error("지원하지 않는 약관 시행일 형식입니다.");
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function dayBefore(value: string): string {
+  const date = new Date(parseKoreanDate(value) - 24 * 60 * 60 * 1000);
+  return `${date.getUTCFullYear()}년 ${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일`;
+}
+
+/** 판별 시행일과 적용 기간이다. 이전 판은 다음 판 시행일의 전날까지 적용한 것으로 적는다. */
+export function legalVersionPeriods(document: LegalDocument): readonly LegalVersionPeriod[] {
+  if (!document.effectiveDate) return [];
+  const chain = [
+    { version: document.version, effectiveDate: document.effectiveDate },
+    ...legalPreviousVersions(document),
+  ];
+  return chain.map((item, index) => {
+    const next = chain[index - 1];
+    return {
+      version: item.version,
+      effectiveDate: item.effectiveDate,
+      period: next
+        ? `${item.effectiveDate}부터 ${dayBefore(next.effectiveDate)}까지`
+        : `${item.effectiveDate}부터`,
+      isCurrent: index === 0,
+    };
+  });
 }
