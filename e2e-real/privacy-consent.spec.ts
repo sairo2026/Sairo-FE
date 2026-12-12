@@ -289,6 +289,8 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
     ).toBeVisible();
     await page.getByRole("button", { name: "선택한 항목에 동의" }).click();
     await expect(page.getByText("동의할 항목을 선택해 주세요.")).toBeVisible();
+    // 같은 버튼의 연속 클릭은 300ms 동안 무시된다(이중 전송 방지). 다음 클릭은 그 뒤에 한다.
+    await page.waitForTimeout(500);
 
     // 필수 동의.
     await forceCheck(requiredBox);
@@ -313,6 +315,7 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
     });
 
     // 선택 동의.
+    await page.waitForTimeout(500);
     await forceCheck(optionalBox);
     await clickAndExpect(
       page,
