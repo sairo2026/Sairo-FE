@@ -41,7 +41,7 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     if (!current) throw new Error("처리방침이 없습니다");
     expect(
       createHash("sha256").update(current.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
-    ).toBe("82cd25daa6d9cd244fde7205b8a4d3d21178ff61186f7e921a23a011b4998336");
+    ).toBe("d487034ab5325a256672c7f1f54c47eae20c3b59f47f904e25d1940bc283535b");
   });
   it("정정본 1.1.1은 1.1에서 제7조 행, 제8조 제1항과 제3항, 개정 이력만 바꾼다", () => {
     const current = findPreviousLegalDocument("privacy", "1.1.1");
@@ -66,21 +66,31 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     expect(rows(current.body)).toEqual(rows(previous.body));
   });
 
-  it("정정본 1.1.2는 1.1.1에서 제7조 Resend 행과 제8조 제3항만 바꾼다", () => {
+  it("정정본 1.1.2는 1.1.1에서 제7조 AWS·Resend 행, 제8조 제3항, 개정 이력만 바꾼다", () => {
     const current = findLegalDocument("privacy");
     const previous = findPreviousLegalDocument("privacy", "1.1.1");
     if (!current || !previous) throw new Error("처리방침이 없습니다");
     const before = previous.body.replaceAll("\r\n", "\n").split("\n");
     const after = current.body.replaceAll("\r\n", "\n").split("\n");
-    expect(after.length).toBe(before.length);
-    const changed = after.filter((line, index) => line !== before[index]);
-    expect(changed).toHaveLength(2);
-    expect(changed[0]).toContain(
+    const beforeSet = new Set(before);
+    const afterSet = new Set(after);
+    // 빈 줄은 양쪽에 있으므로 새로 생기거나 사라진 줄만 비교한다.
+    const added = after.filter((line) => !beforeSet.has(line));
+    const removed = before.filter((line) => !afterSet.has(line));
+    expect(added).toHaveLength(4);
+    expect(removed).toHaveLength(3);
+    expect(added.join("\n")).toContain(
+      "| Amazon Web Services | 서버, 데이터베이스, 파일 저장, 모니터링, 이메일 발송(Amazon SES 포함) |",
+    );
+    expect(added.join("\n")).toContain(
       "2026년 12월 12일 오후 3시 13분(한국 시간) 이전에 보낸 이메일의 발송 기록 보관",
     );
-    expect(changed[1]).toContain("Amazon Web Services Korea LLC의 Amazon SES");
-    expect(changed[1]).toContain(
+    expect(added.join("\n")).toContain("Amazon Web Services Korea LLC의 Amazon SES");
+    expect(added.join("\n")).toContain(
       "이 업체에 남은 기록이 삭제된 것을 확인한 뒤 이 항을 삭제하는 개정을 하겠습니다.",
+    );
+    expect(added.join("\n")).toContain(
+      "{시행일} 정정본 1.1.2: 이메일 발송 업체를 서울 리전의 서비스로 바꾼 사실에 맞춰 바로잡았습니다.",
     );
     expect(current.body).not.toContain("전환하는 중");
     expect(current.body).not.toMatch(/법률 검토 완료|국외 이전 없음|완전 국내 처리/);
