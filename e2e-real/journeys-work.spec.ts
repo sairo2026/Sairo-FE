@@ -3,6 +3,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
+import { createCustomer, phoneOf } from "./support/followup";
 import { pageApi } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
@@ -70,6 +71,16 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
     ids.property = Number(new URL(page.url()).pathname.split("/").at(-1));
 
+    const buyerName = `계약 연결 고객 ${RUN}`;
+    const buyerPath = await createCustomer(
+      page,
+      buyerName,
+      `buyer-${RUN}@example.com`,
+      world.a.owner.name,
+      phoneOf(301),
+    );
+    const buyerId = Number(buyerPath.split("/").at(-1));
+
     await page.goto(`/contracts/new?propertyId=${ids.property}`);
     await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
     await page.getByLabel(/거래 유형/).selectOption("SALE");
@@ -94,7 +105,14 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     const yesterday = seoulParts(-86_400_000).date;
     await page.getByLabel("체결일", { exact: true }).fill(yesterday);
     await page.getByLabel("매도·임대인 1 이름").fill("여정매도인");
-    await page.getByLabel("매수·임차인 1 이름").fill("여정매수인");
+    const buyerResults = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/customers" && url.searchParams.get("keyword") === buyerName;
+    });
+    await page.getByLabel("매수·임차인 1 고객 연결 검색", { exact: true }).fill(buyerName);
+    expect((await buyerResults).status()).toBe(200);
+    await page.getByLabel("매수·임차인 1 고객 연결", { exact: true }).selectOption(String(buyerId));
+    await expect(page.getByLabel("매수·임차인 1 이름")).toHaveValue(buyerName);
     await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
     await page.getByLabel("잔금 예정일", { exact: true }).fill(seoulParts(30 * 86_400_000).date);
     const signed = responseFor(page, "POST", `/api/contracts/${ids.contract}/sign`);
@@ -106,8 +124,13 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
       contractStatus: string;
       salePrice: number;
       signedDate: string;
+      buyerTenantParties: { customerId: number }[];
     }>(page, "GET", `/api/contracts/${ids.contract}`);
     expect(asSigned.body).toMatchObject({ contractStatus: "SIGNED", signedDate: yesterday });
+    expect(asSigned.body.buyerTenantParties).toEqual(
+      expect.arrayContaining([expect.objectContaining({ customerId: buyerId })]),
+    );
+    console.log("SAIRO-EVIDENCE search and reuse a real customer in the signed contract");
 
     await page.goto("/contracts");
     const row = page
