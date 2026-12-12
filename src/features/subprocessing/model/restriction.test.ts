@@ -62,9 +62,9 @@ describe("제한 중에도 쓸 수 있는 업무", () => {
     expect(DEFAULT_ALLOWED_TASKS.join(" ")).not.toContain("연장");
   });
 
-  it("모든 서버 기본 코드를 표시하며 연장은 명시적으로 허용된 경우에만 표시한다", () => {
+  it("모든 서버 기본 코드를 표시하며 현재 계약에 없는 링크 연장 코드는 건너뛴다", () => {
     for (const code of SERVER_ALLOWED_TASK_CODES) expect(allowedTaskLabels([code])).toHaveLength(1);
-    expect(allowedTaskLabels(["LINK_EXTEND"])).toEqual(["링크 연장"]);
+    expect(allowedTaskLabels(["LINK_EXTEND"])).toEqual([]);
   });
 });
 

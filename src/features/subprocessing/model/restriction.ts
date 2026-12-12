@@ -23,7 +23,7 @@ export const SERVER_ALLOWED_TASK_CODES: readonly string[] = [
 
 /**
  * 제한 중에도 쓸 수 있는 업무의 표시 규칙. 서비스 안내(문서 17)의 항목 중 서버가 실제로 허용하는 코드만 담는다.
- * 링크 연장은 서버가 응답에서 LINK_EXTEND를 명시할 때만 안내한다.
+ * 링크 연장은 현재 서버 허용 업무 계약에 포함되지 않는다.
  */
 const TASK_GROUPS: readonly {
   prefix?: string;
@@ -46,7 +46,6 @@ const TASK_GROUPS: readonly {
       ["LINK_REISSUE", "재발급"],
     ],
   },
-  { items: [["LINK_EXTEND", "링크 연장"]] },
   { items: [["VISIT_CANCEL", "방문 취소"]] },
   { items: [["CONSENT_WITHDRAWAL", "동의 철회"]] },
   { items: [["CONSENT_SCREEN", "재위탁 동의 화면"]] },

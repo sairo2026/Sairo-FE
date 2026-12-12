@@ -1,7 +1,7 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, phoneOf } from "./support/followup";
-import { forceCheck, pageApi } from "./support/flows";
+import { forceCheck, openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { sqlExec } from "./support/tenancy-db";
@@ -491,5 +491,61 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
     expect((await readStatus(page, "재위탁 상태 조회(재동의 뒤)")).restricted).toBe(false);
   } finally {
     await owner.context.close();
+  }
+});
+
+test("제한 중 종료된 격리 사무소는 반환 권한 재인증 뒤 자료 내보내기를 요청할 수 있다", async ({
+  browser,
+}) => {
+  const owner = await loginAs(browser, world.a.owner.email);
+  try {
+    const withdrawn = await pageApi(owner.page, "POST", `${OFFICE_CONSENT_PATH}/withdrawals`, {
+      purposeCodes: ["SERVICE_INFRA"],
+    });
+    expect(withdrawn.status).toBe(200);
+    expect((await readStatus(owner.page, "반환 사무소 재위탁 제한 상태")).restricted).toBe(true);
+  } finally {
+    await owner.context.close();
+  }
+
+  // 다른 시험이 끝난 뒤 이 격리 사무소에만 정상 종료와 반환 권한을 준비한다.
+  const grantId = Number(
+    sqlExec(
+      `WITH ended AS (
+        UPDATE subscription SET status = 'ENDED', ended_at = now()
+        WHERE office_id = ${world.a.officeId}
+        RETURNING office_id, ended_at
+      ), granted AS (
+        INSERT INTO return_grant (office_id, granted_to_user_id, granted_at, expires_at)
+        SELECT e.office_id, m.user_id, e.ended_at, e.ended_at + interval '30 days'
+        FROM ended e JOIN office_membership m ON m.office_id = e.office_id
+        WHERE m.role = 'OWNER' AND m.status = 'APPROVED'
+        RETURNING id
+      ) SELECT id FROM granted`,
+    ),
+  );
+  expect(Number.isSafeInteger(grantId) && grantId > 0).toBe(true);
+
+  const guest = await openPublicPage(browser);
+  try {
+    const page = guest.page;
+    await page.goto(`/grant?type=return&grantId=${grantId}`);
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    const auth = waitForPost(page, /^\/api\/grant-auth\/return$/);
+    await page.getByRole("button", { name: "이메일 비밀번호로 확인" }).click();
+    const authStatus = (await auth).status();
+    evidence("자료 반환 재인증", authStatus);
+    expect(authStatus).toBe(200);
+    await expect(page).toHaveURL(/\/return$/);
+    const status = await pageApi(page, "GET", "/api/return-grants/current");
+    evidence("반환 권한 조회(제한 사무소)", status.status);
+    expect(status.status).toBe(200);
+    const exportRequest = waitForPost(page, /^\/api\/return-grants\/\d+\/export$/);
+    await page.getByRole("button", { name: "자료 내보내기" }).click();
+    const exportStatus = (await exportRequest).status();
+    evidence("자료 반환 내보내기 접수(제한 사무소)", exportStatus);
+    expect(exportStatus).toBe(200);
+  } finally {
+    await guest.context.close();
   }
 });
