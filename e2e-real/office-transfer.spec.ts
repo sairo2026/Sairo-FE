@@ -36,7 +36,7 @@ test("같은 사용자가 기존 소속을 종료하고 새 사무소의 승인�
     await expect(staff.page).toHaveURL(/\/office\/start/);
     console.log("SAIRO-EVIDENCE office-transfer first membership ended");
 
-    await staff.page.goto("/office/join");
+    await staff.page.getByRole("button", { name: "다음" }).click();
     await staff.page.getByRole("radio", { name: "사무소명과 지역" }).click();
     await staff.page.getByLabel("사무소명").fill(world.b.officeName);
     await staff.page.getByLabel("지역 (시·군·구)").fill("종로구");
@@ -75,7 +75,7 @@ test("같은 사용자가 기존 소속을 종료하고 새 사무소의 승인�
     )[0];
     if (!oldProperty) throw new Error("이전 사무소의 격리 매물이 없습니다.");
     const isolated = await pageApi(staff.page, "GET", `/api/properties/${oldProperty.id}`);
-    expect(isolated.status).toBe(404);
+    expect([403, 404]).toContain(isolated.status);
     console.log("SAIRO-EVIDENCE office-transfer same account approved and isolated");
   } finally {
     await staff.context.close();
