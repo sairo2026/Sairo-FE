@@ -11,6 +11,14 @@ import { FlatRatePaidConversionCard } from "./flat-rate-paid-conversion-card";
 const PATH = "/api/subscriptions/flat-rate-paid-conversion";
 const STATEMENT =
   "프로 정액 요금제(업무 이용 정원 3명)로 유료 이용을 직접 선택해 시작합니다. 첫 결제가 성공하기 전에는 유료 이용이 시작되지 않습니다.";
+const checkItems = [
+  { code: "FLAT_CONVERSION_RECURRING_V2", text: "서버 정기결제 조건 확인", sha256: "1".repeat(64) },
+  {
+    code: "FLAT_CONVERSION_REFUND_ACK_V2",
+    text: "서버 해지·환불 조건 확인",
+    sha256: "2".repeat(64),
+  },
+];
 const base = {
   enabled: true,
   state: "READY_FOR_CONSENT",
@@ -22,11 +30,15 @@ const base = {
   vatAmountWon: 5364,
   vatIncluded: true,
   termsVersion: "TEST-V1",
+  termsContentHash: "a".repeat(64),
   chargeNotBefore: "2027-03-14T00:00:00+09:00",
   cardReady: true,
+  cardRegisteredAt: "2027-03-15T08:42:05.123456+09:00",
   statement: STATEMENT,
   statementHash: "c".repeat(64),
-  statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+  statementVersion: "FLAT_RATE_PAID_CONVERSION_V2",
+  contractKind: "GENERAL_FIRST_PAID",
+  checkItems,
   consentedAt: null,
   firstPaymentAvailable: false,
   firstPaymentRequiresExplicitAction: true,
@@ -50,6 +62,10 @@ function status(body: Record<string, unknown>) {
 
 async function settled(queryClient: { isFetching: () => number }) {
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+}
+
+async function checkBoth(user: ReturnType<typeof userEvent.setup>) {
+  for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
 }
 
 describe("유료로 이어가기 카드", () => {
@@ -122,6 +138,26 @@ describe("유료로 이어가기 카드", () => {
     expect(screen.queryByRole("button", { name: /동의/ })).toBeNull();
   });
 
+  it("체크가 둘로 나뉘어 하나만 선택해서는 동의를 기록할 수 없다", async () => {
+    status({});
+    const user = userEvent.setup();
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "서버 해지·환불 조건 확인",
+      }),
+    ).toHaveProperty("checked", false);
+    const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
+    await user.click(boxes[1] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+    await user.click(boxes[0] as HTMLElement);
+    expect(button).toHaveProperty("disabled", false);
+    await user.click(boxes[1] as HTMLElement);
+    expect(button).toHaveProperty("disabled", true);
+  });
+
   it("동의하기 전에는 기록할 수 없고, 서버가 준 값을 그대로 되돌려 보내 동의를 기록한다", async () => {
     let calls = 0;
     status({});
@@ -156,17 +192,20 @@ describe("유료로 이어가기 카드", () => {
     expect(await screen.findByText(STATEMENT)).not.toBeNull();
     const button = screen.getByRole("button", { name: "유료 이어가기 동의 기록" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    await user.click(screen.getByRole("checkbox"));
+    await checkBoth(user);
     await user.click(button);
     await waitFor(() => expect(sent).not.toBeNull());
     expect(sent).toEqual({
       contractId: base.contractId,
       termsVersion: "TEST-V1",
+      termsContentHash: base.termsContentHash,
+      expectedCardRegisteredAt: base.cardRegisteredAt,
       monthlyAmountWon: 59000,
       vatAmountWon: 5364,
       memberLimit: 3,
       statementHash: "c".repeat(64),
       confirmed: true,
+      acknowledgedCheckItems: checkItems.map(({ code, sha256 }) => ({ code, sha256 })),
     });
     expect(
       await screen.findByText(/동의를 기록했습니다\. 동의만으로는 결제되지 않습니다/),
@@ -174,6 +213,41 @@ describe("유료로 이어가기 카드", () => {
     expect(screen.queryByRole("button", { name: "유료 이어가기 동의 기록" })).toBeNull();
     // 결제는 이 카드에서 시작하지 않는다. 첫 결제 요청을 보내는 버튼이 없어야 한다.
     expect(screen.queryByRole("button", { name: /결제/ })).toBeNull();
+  });
+
+  it("일반 정액제의 카드 등록 시각이 없으면 동의를 막고 최신 결제수단을 다시 조회한다", async () => {
+    let reads = 0;
+    server.use(
+      http.get(PATH, () => {
+        reads += 1;
+        return HttpResponse.json(reads === 1 ? { ...base, cardRegisteredAt: null } : base);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
+    const retry = await screen.findByRole("button", { name: "결제수단 다시 확인" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    await user.click(retry);
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    boxes.forEach((box) => expect(box).toHaveProperty("checked", false));
+  });
+
+  it("카드 등록 시각만 바뀌면 이전에 선택한 두 체크를 모두 초기화한다", async () => {
+    status({});
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<FlatRatePaidConversionCard subscription={sub} />, {
+      role: "OWNER",
+    });
+    await checkBoth(user);
+    const label = "유료 이어가기 동의 기록";
+    expect(screen.getByRole("button", { name: label })).toHaveProperty("disabled", false);
+    status({ cardRegisteredAt: "2027-03-15T08:43:05.123456+09:00" });
+    await queryClient.invalidateQueries({ queryKey: ["billing", "flat-rate-paid-conversion"] });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: label })).toHaveProperty("disabled", true),
+    );
+    screen.getAllByRole("checkbox").forEach((box) => expect(box).toHaveProperty("checked", false));
   });
 
   it.each([
@@ -198,7 +272,7 @@ describe("유료로 이어가기 카드", () => {
       );
       const user = userEvent.setup();
       renderOffice(<FlatRatePaidConversionCard subscription={sub} />, { role: "OWNER" });
-      await user.click(await screen.findByRole("checkbox"));
+      await checkBoth(user);
       await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
       await waitFor(() => expect(reads).toBeGreaterThan(1));
       if (code === "PAYMENT_METHOD_REQUIRED") {
@@ -206,7 +280,9 @@ describe("유료로 이어가기 카드", () => {
         expect(await screen.findByRole("link", { name: "카드 등록" })).not.toBeNull();
       } else {
         expect(await screen.findByText(message)).not.toBeNull();
-        expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+        screen
+          .getAllByRole("checkbox")
+          .forEach((box) => expect((box as HTMLInputElement).checked).toBe(false));
       }
     },
   );
@@ -269,7 +345,7 @@ describe("유료로 이어가기 카드", () => {
     expect(await screen.findByText(/대표가 바뀌어 이전 동의가 철회되었습니다/)).not.toBeNull();
     expect(screen.queryByText(/첫 결제는 이어서/)).toBeNull();
     expect(screen.getByRole("note").textContent).toMatch(/이미 유료로 이용 중인 사무소/);
-    await user.click(screen.getByRole("checkbox"));
+    await checkBoth(user);
     await user.click(screen.getByRole("button", { name: "유료 이어가기 동의 기록" }));
     await waitFor(() => expect(sent).toBe(1));
     // 동의가 유효한 유료 사무소는 PAID이므로 카드가 사라진다.
