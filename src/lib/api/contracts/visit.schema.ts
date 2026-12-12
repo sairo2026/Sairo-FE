@@ -1271,6 +1271,7 @@ export const GuestPrivacyIntakeResponseSchema = z.object({
   maskedContact: z.string(),
   /** 서버 기능이 켜져 있을 때만 오며 응답에 한 번만 나온다. 저장하거나 기록하지 않는다. */
   receiptCode: z.string().min(1).optional(),
+  receiptExpiresAt: z.iso.datetime({ offset: true }).nullish(),
 });
 export type GuestPrivacyIntakeResponse = z.infer<typeof GuestPrivacyIntakeResponseSchema>;
 
