@@ -58,12 +58,28 @@ test("V2 서버가 준 두 항목을 각각 확인해 청구 없이 신청과 �
     await context.clearCookies();
     await loginViaUi(page, office.owner.email, /\/(home|billing)$/);
     await page.goto("/billing");
+    const current = await pageApi<{ state: string; unavailableReason: string | null }>(
+      page,
+      "GET",
+      promotion,
+    );
+    expect(current.status).toBe(200);
+    const state = current.body.state;
+    const reason = current.body.unavailableReason;
+    console.log(
+      `SAIRO-EVIDENCE promotion-v2 initial ${/^[A-Z_]+$/.test(state) ? state : "UNKNOWN"} ${reason && /^[A-Z_]+$/.test(reason) ? reason : "NO_REASON"}`,
+    );
+    expect(current.body).toMatchObject({ state: "ELIGIBLE", unavailableReason: null });
 
+    const personal = page
+      .getByRole("radiogroup", { name: "출시 프로모션 요금제" })
+      .getByRole("radio", { name: /개인|personal|퍼스널/i });
+    await expect(personal).toBeVisible();
     const offerRead = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === promotion && url.searchParams.get("planCode") === "PERSONAL";
     });
-    await page.getByRole("radio", { name: /personal|퍼스널/i }).click();
+    await personal.click();
     const offerResponse = await offerRead;
     expect(offerResponse.status()).toBe(200);
     const { offer } = await offerResponse.json();
