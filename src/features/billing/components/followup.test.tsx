@@ -535,7 +535,8 @@ describe("반환권한 화면", () => {
     expect(await screen.findByText(/내보내기를 (준비|만들)고 있습니다/)).not.toBeNull();
     const link = await screen.findByRole("link", { name: "내려받기" }, { timeout: 8000 });
     expect(link.getAttribute("href")).toBe("https://files.example.com/export-77.zip");
-    expect(screen.getByText(/다운로드 주소는 10분 동안 유효합니다/)).not.toBeNull();
+    expect(link.getAttribute("rel")).toBe("noreferrer");
+    expect(screen.getByText(/다운로드 주소 만료 시각은 2026-11-10 09:10/)).not.toBeNull();
   }, 20000);
 
   it("회수된 권한은 안내하고 내보내기 만료와 실패를 알린다", async () => {
@@ -562,9 +563,25 @@ describe("반환권한 화면", () => {
 
   it("내보내기 파일이 만료되면 다시 요청하라고 안내한다", async () => {
     billingState.grant.signedIn = true;
+    let created = 0;
     server.use(
+      http.post("/api/return-grants/12/export", () => {
+        created += 1;
+        return HttpResponse.json({
+          exportId: 76 + created,
+          status: "PENDING",
+          fileExpiresAt: "2027-12-31T00:00:00+09:00",
+        });
+      }),
       http.get("/api/return-grants/12/exports/77", () =>
         errorResponse(410, "EXPORT_EXPIRED", "만료"),
+      ),
+      http.get("/api/return-grants/12/exports/78", () =>
+        HttpResponse.json({
+          exportId: 78,
+          status: "PENDING",
+          fileExpiresAt: "2027-12-31T00:00:00+09:00",
+        }),
       ),
     );
     const user = userEvent.setup();
@@ -573,6 +590,50 @@ describe("반환권한 화면", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "내보내기 파일이 만료됐습니다",
     );
+    const recreate = screen.getByRole("button", { name: "자료 내보내기" });
+    expect(recreate.hasAttribute("disabled")).toBe(false);
+    await user.click(recreate);
+    await waitFor(() => expect(created).toBe(2));
+  });
+
+  it("상태 조회와 주소 갱신은 같은 작업에서 복구하며 내보내기를 중복 생성하지 않는다", async () => {
+    billingState.grant.signedIn = true;
+    let created = 0;
+    let available = false;
+    let urlRevision = 0;
+    server.use(
+      http.post("/api/return-grants/12/export", () => {
+        created += 1;
+        return HttpResponse.json({ exportId: 77, status: "PENDING", fileExpiresAt: null });
+      }),
+      http.get("/api/return-grants/12/exports/77", () =>
+        available
+          ? HttpResponse.json({
+              exportId: 77,
+              status: "COMPLETED",
+              downloadUrl: `https://files.example.com/export-77-${++urlRevision}.zip`,
+              expiresAt: "2027-12-01T12:00:00+09:00",
+              fileExpiresAt: "2027-12-31T00:00:00+09:00",
+            })
+          : errorResponse(503, "SERVICE_UNAVAILABLE", "상태 조회 불가"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ReturnGrantScreen />);
+    await user.click(await screen.findByRole("button", { name: "자료 내보내기" }));
+    const retry = await screen.findByRole("button", { name: "상태 다시 확인" });
+    available = true;
+    await user.click(retry);
+    expect((await screen.findByRole("link", { name: "내려받기" })).getAttribute("href")).toBe(
+      "https://files.example.com/export-77-1.zip",
+    );
+    await user.click(screen.getByRole("button", { name: "다운로드 주소 다시 받기" }));
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "내려받기" }).getAttribute("href")).toBe(
+        "https://files.example.com/export-77-2.zip",
+      );
+    });
+    expect(created).toBe(1);
   });
 
   it("내보내기가 실패하면 다시 요청할 수 있다", async () => {

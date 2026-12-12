@@ -799,6 +799,19 @@ describe("로그인 직후 카드 등록 안내", () => {
 });
 
 describe("구독 구매 동의", () => {
+  it("구매 동의가 닫혀 있으면(403) 권한 오류 대신 다음 단계를 안내한다", async () => {
+    server.use(
+      http.get("/api/subscriptions/purchase-consent/preview", () => mockErrors.forbidden()),
+    );
+    renderOffice(<ConsentScreen />, { role: "OWNER" });
+    expect(
+      await screen.findByRole("heading", { name: "지금은 구매 동의를 진행할 수 없습니다" }),
+    ).not.toBeNull();
+    const link = screen.getByRole("link", { name: "구독 현황 보기" });
+    expect(link.getAttribute("href")).toBe("/billing");
+    expect(screen.queryByRole("heading", { name: /권한/ })).toBeNull();
+  });
+
   it("서버가 제시한 결제와 해지·환불 조건을 체크 항목에 그대로 표시한다", async () => {
     renderOffice(<ConsentScreen />, { role: "OWNER" });
     expect(

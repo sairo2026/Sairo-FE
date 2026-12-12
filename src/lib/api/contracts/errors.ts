@@ -8,6 +8,7 @@ export const API_ERROR_CODES = {
   forbidden: "FORBIDDEN",
   reconsentRequired: "RECONSENT_REQUIRED",
   officeWriteRestricted: "OFFICE_WRITE_RESTRICTED",
+  subprocessingConsentRequired: "SUBPROCESSING_CONSENT_REQUIRED",
   resourceNotFound: "RESOURCE_NOT_FOUND",
   versionConflict: "VERSION_CONFLICT",
   termsVersionChanged: "TERMS_VERSION_CHANGED",
@@ -47,5 +48,8 @@ export const ApiErrorBodySchema = z.object({
   candidatePropertyIds: z.array(z.number()).optional(),
   affectedItems: z.array(z.record(z.string(), z.unknown())).optional(),
   missingItems: z.array(z.string()).optional(),
+  /** 403 SUBPROCESSING_CONSENT_REQUIRED에서만: 막힌 업무 종류(CUSTOMER_DATA_SAVE, NEW_VISIT_LINK)와 제한 중에도 쓸 수 있는 업무 코드. */
+  restrictedKind: z.string().optional(),
+  allowedTasks: z.array(z.string()).optional(),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;

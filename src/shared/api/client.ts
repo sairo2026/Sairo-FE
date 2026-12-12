@@ -233,6 +233,8 @@ async function sendOnce<T>(
       else if (error.isReconsentRequired) emitApiAuthEvent({ type: "reconsent-required", error });
       else if (error.isOfficeWriteRestricted)
         emitApiAuthEvent({ type: "office-restricted", error });
+      else if (error.isSubprocessingConsentRequired)
+        emitApiAuthEvent({ type: "consent-required", error });
     }
     throw error;
   }

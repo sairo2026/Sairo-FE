@@ -249,6 +249,7 @@ function ConsentForm({
 export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: string }) {
   const query = useConsentPreview(plan, noticeId);
   const [stale, setStale] = useState<string>();
+  const forbidden = query.isError && query.error instanceof ApiError && query.error.status === 403;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -256,24 +257,36 @@ export function ConsentScreen({ noticeId, plan }: { noticeId?: number; plan?: st
         description="결제 전에 금액과 기간, 자동갱신, 해지·환불 조건을 확인합니다."
       />
       {stale ? <FormAlert>{stale}</FormAlert> : null}
-      <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
-        {(preview) => (
-          <ConsentForm
-            key={JSON.stringify([
-              consentRequest(preview),
-              preview.checkItems,
-              preview.cancellationTerms,
-              preview.refundTerms,
-            ])}
-            preview={preview}
-            onRecorded={() => setStale(undefined)}
-            onStale={(message) => {
-              setStale(message);
-              void query.refetch();
-            }}
-          />
-        )}
-      </QueryGate>
+      {forbidden ? (
+        <Card title="지금은 구매 동의를 진행할 수 없습니다">
+          <p className="text-body text-ink">
+            이미 구독 중이거나 결제 준비가 끝나지 않았거나 이 작업을 할 수 있는 권한이 없는 경우에
+            이 화면이 닫혀 있습니다. 구독 현황에서 현재 상태와 다음 단계를 확인해 주세요.
+          </p>
+          <div className="mt-4">
+            <TextLink href="/billing">구독 현황 보기</TextLink>
+          </div>
+        </Card>
+      ) : (
+        <QueryGate query={query} loadingLabel="구독 조건을 불러오는 중입니다.">
+          {(preview) => (
+            <ConsentForm
+              key={JSON.stringify([
+                consentRequest(preview),
+                preview.checkItems,
+                preview.cancellationTerms,
+                preview.refundTerms,
+              ])}
+              preview={preview}
+              onRecorded={() => setStale(undefined)}
+              onStale={(message) => {
+                setStale(message);
+                void query.refetch();
+              }}
+            />
+          )}
+        </QueryGate>
+      )}
     </div>
   );
 }

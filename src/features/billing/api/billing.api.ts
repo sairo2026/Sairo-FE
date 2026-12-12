@@ -180,6 +180,15 @@ export function createRefundRequest(request: RefundRequestCreateRequest) {
   });
 }
 
+const RefundRequestReasonsResponseSchema = z.object({
+  reasons: z.array(z.object({ code: z.string().min(1), label: z.string().min(1) })),
+});
+
+/** 대표가 환불을 신청할 때 고를 수 있는 사유 목록이다. 서버가 주는 코드와 이름만 쓴다. */
+export function fetchRefundRequestReasons() {
+  return apiFetch("/api/refund-request-reasons", { schema: RefundRequestReasonsResponseSchema });
+}
+
 export function listRefundRequests(params: PageParams & { invoiceId?: number; status?: string }) {
   return apiFetch(withQuery("/api/refund-requests", { ...params }), {
     schema: RefundRequestListResponseSchema,
@@ -256,9 +265,11 @@ export function createReturnExport(grantId: number) {
   });
 }
 
-export function fetchReturnExport(grantId: number, exportId: number) {
+export function fetchReturnExport(grantId: number, exportId: number, signal?: AbortSignal) {
   return apiFetch(`/api/return-grants/${grantId}/exports/${exportId}`, {
     schema: ExportWireSchema,
+    cache: "no-store",
+    signal,
     ...GRANT_REQUEST,
   });
 }
@@ -271,9 +282,11 @@ export function createArchiveExport(grantId: number) {
   });
 }
 
-export function fetchArchiveExport(grantId: number, exportId: number) {
+export function fetchArchiveExport(grantId: number, exportId: number, signal?: AbortSignal) {
   return apiFetch(`/api/archive-grants/${grantId}/documents/exports/${exportId}`, {
     schema: ExportWireSchema,
+    cache: "no-store",
+    signal,
     ...GRANT_REQUEST,
   });
 }

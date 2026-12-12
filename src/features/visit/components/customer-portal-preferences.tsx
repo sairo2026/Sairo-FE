@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,6 @@ import type { CustomerPreference, CustomerPreferenceInput } from "../api/follow.
 import { isApiCode } from "../model/messages";
 
 export const CUSTOMER_PREFERENCE_QUERY_KEY = ["customer-visit-preference"] as const;
-const PREFERENCE_DISCLOSURE_VERSION = "1.0";
 
 const WEEKDAYS = [
   ["MONDAY", "월"],
@@ -33,11 +32,13 @@ function PreferenceForm({
   onSaved,
   onDeleted,
   onReload,
+  checkingNotice,
 }: {
   preference: CustomerPreference;
   onSaved: (value: CustomerPreference) => void;
   onDeleted: (value: CustomerPreference) => void;
   onReload: () => void;
+  checkingNotice: boolean;
 }) {
   const [days, setDays] = useState<CustomerPreference["preferredWeekdays"]>(
     preference.preferredWeekdays,
@@ -45,11 +46,27 @@ function PreferenceForm({
   const [start, setStart] = useState(preference.preferredStartTime?.slice(0, 5) ?? "");
   const [end, setEnd] = useState(preference.preferredEndTime?.slice(0, 5) ?? "");
   const [error, setError] = useState("");
-  const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
+  const [checkedNotice, setCheckedNotice] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [checkedConsent, setCheckedConsent] = useState<string>();
+  const consentCopy = preference.consentCopy;
+  const noticeKey = JSON.stringify([
+    preference.noticeVersion,
+    preference.preferenceDisclosureVersion,
+    preference.preferenceDisclosureText,
+  ]);
+  const consentKey = consentCopy
+    ? JSON.stringify([consentCopy.version, consentCopy.sha256])
+    : undefined;
   const save = useMutation({
     mutationFn: saveCustomerPreference,
     onSuccess: onSaved,
+    onError: (caught) => {
+      if (!isApiCode(caught, "NOTICE_VERSION_CHANGED")) return;
+      setCheckedNotice(undefined);
+      setCheckedConsent(undefined);
+      onReload();
+    },
   });
   const remove = useMutation({
     mutationFn: () => deleteCustomerPreference(preference.version, preference.sessionBinding),
@@ -58,6 +75,7 @@ function PreferenceForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (save.isPending || checkingNotice) return;
     setError("");
     if (Boolean(start) !== Boolean(end) || (start && end && start >= end)) {
       setError("시작과 종료 시간을 함께 입력하고, 종료 시간을 더 늦게 설정해 주세요.");
@@ -67,22 +85,23 @@ function PreferenceForm({
       setError("기본 선호 요일이나 시간을 선택해 주세요.");
       return;
     }
-    if (!noticeAcknowledged) {
+    if (checkedNotice !== noticeKey) {
       setError("기본 방문 선호 저장 안내를 확인해 주세요.");
       return;
     }
-    if (preference.preferenceDisclosureVersion !== PREFERENCE_DISCLOSURE_VERSION) {
-      setError("저장 안내가 바뀌었습니다. 화면을 다시 열어 확인해 주세요.");
+    if (consentCopy && checkedConsent !== consentKey) {
+      setError("기본 방문 선호 저장 동의(선택)를 확인해 주세요.");
       return;
     }
     const input: CustomerPreferenceInput = {
       expectedVersion: preference.version,
       acknowledgedNoticeVersion: preference.noticeVersion,
-      acknowledgedPreferenceDisclosureVersion: PREFERENCE_DISCLOSURE_VERSION,
+      acknowledgedPreferenceDisclosureVersion: preference.preferenceDisclosureVersion,
       sessionBinding: preference.sessionBinding,
       preferredWeekdays: days,
       preferredStartTime: start ? `${start}:00` : null,
       preferredEndTime: end ? `${end}:00` : null,
+      ...(consentCopy ? { acknowledgedConsentCopyVersion: consentCopy.version } : {}),
     };
     save.mutate(input);
   }
@@ -131,17 +150,26 @@ function PreferenceForm({
       </div>
       <Checkbox
         label="기본 방문 선호 저장 안내를 확인했습니다. (필수)"
-        checked={noticeAcknowledged}
-        onCheckedChange={setNoticeAcknowledged}
-        disabled={save.isPending || remove.isPending}
+        checked={checkedNotice === noticeKey}
+        onCheckedChange={(checked) => setCheckedNotice(checked ? noticeKey : undefined)}
+        disabled={save.isPending || remove.isPending || checkingNotice}
       />
+      {consentCopy ? (
+        <Checkbox
+          label={consentCopy.text}
+          checked={checkedConsent === consentKey}
+          onCheckedChange={(checked) => setCheckedConsent(checked ? consentKey : undefined)}
+          disabled={save.isPending || remove.isPending || checkingNotice}
+          className="items-start"
+        />
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {save.isError ? (
         <FormAlert>
           {isApiCode(save.error, "NOTICE_VERSION_CHANGED")
-            ? "저장 안내가 바뀌었습니다. 안내를 다시 확인해 주세요."
+            ? "저장 안내가 바뀌었습니다. 최신 안내를 다시 확인해 주세요."
             : "선호를 저장하지 못했습니다. 다른 기기에서 변경했다면 새로고침 후 다시 확인해 주세요."}
-          <Button variant="ghost" size="sm" onClick={onReload}>
+          <Button variant="ghost" size="sm" onClick={onReload} disabled={checkingNotice}>
             안내 다시 불러오기
           </Button>
         </FormAlert>
@@ -150,7 +178,12 @@ function PreferenceForm({
         <FormAlert>선호를 삭제하지 못했습니다. 다시 시도해 주세요.</FormAlert>
       ) : null}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" size="sm" isLoading={save.isPending} disabled={remove.isPending}>
+        <Button
+          type="submit"
+          size="sm"
+          isLoading={save.isPending}
+          disabled={remove.isPending || checkingNotice}
+        >
           선호 저장
         </Button>
         {preference.exists && !confirmDelete ? (
@@ -187,13 +220,29 @@ function PreferenceForm({
 
 export function CustomerPortalPreferences() {
   const queryClient = useQueryClient();
+  const scope = useId();
   const [message, setMessage] = useState("");
   const statusRef = useRef<HTMLParagraphElement>(null);
   const preference = useQuery({
-    queryKey: CUSTOMER_PREFERENCE_QUERY_KEY,
-    queryFn: fetchCustomerPreference,
+    queryKey: [...CUSTOMER_PREFERENCE_QUERY_KEY, scope],
+    queryFn: ({ signal }) => fetchCustomerPreference(signal),
     retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: "always",
   });
+  const current = preference.isError ? undefined : preference.data;
+
+  function updatePreference(value: CustomerPreference) {
+    queryClient.setQueriesData<CustomerPreference>(
+      {
+        queryKey: CUSTOMER_PREFERENCE_QUERY_KEY,
+        predicate: (query) =>
+          queryClient.getQueryData<CustomerPreference>(query.queryKey)?.sessionBinding ===
+          value.sessionBinding,
+      },
+      value,
+    );
+  }
 
   return (
     <section
@@ -208,12 +257,12 @@ export function CustomerPortalPreferences() {
           선호 요일·시간을 같은 사무소의 다음 방문 요청에 참고하도록 저장합니다. 날짜별 가능 시간은
           요청마다 확인합니다.
         </p>
-        {preference.data?.retentionUntil ? (
-          <p className="text-caption text-ink-2">보관 기한: {preference.data.retentionUntil}</p>
+        {current?.retentionUntil ? (
+          <p className="text-caption text-ink-2">보관 기한: {current.retentionUntil}</p>
         ) : null}
       </div>
       <p className="text-caption text-ink-2">
-        {preference.data?.preferenceDisclosureText.split("\n").map((line) => (
+        {current?.preferenceDisclosureText.split("\n").map((line) => (
           <span key={line} className="block">
             {line}
           </span>
@@ -248,13 +297,14 @@ export function CustomerPortalPreferences() {
             preference.data.confirmedAt,
           ])}
           preference={preference.data}
+          checkingNotice={preference.isFetching}
           onSaved={(value) => {
-            queryClient.setQueriesData({ queryKey: CUSTOMER_PREFERENCE_QUERY_KEY }, value);
+            updatePreference(value);
             setMessage("기본 선호를 저장했습니다.");
             statusRef.current?.focus();
           }}
           onDeleted={(value) => {
-            queryClient.setQueriesData({ queryKey: CUSTOMER_PREFERENCE_QUERY_KEY }, value);
+            updatePreference(value);
             setMessage("기본 선호를 삭제했습니다.");
             statusRef.current?.focus();
           }}

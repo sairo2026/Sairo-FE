@@ -40,6 +40,10 @@ export const REFUND_REASON_LABELS: Record<string, string> = {
   SERVICE_FAILURE: "서비스 장애",
   LATE_APPROVAL: "승인 지연",
   POLICY_COMPENSATION: "정책 외 보상",
+  WITHDRAWAL_REQUEST: "이용 취소·청약철회 요청",
+  LEGAL_WITHDRAWAL: "법령에 따른 청약철회·환불",
+  FIRST_PAYMENT_FULL_REFUND: "첫 결제 전액 환불",
+  OTHER: "기타",
 };
 
 /** 환불 신청이 걸린 사건의 종류. BE RefundEventType과 값이 같다. */

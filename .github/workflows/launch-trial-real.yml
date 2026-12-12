@@ -32,6 +32,16 @@ on:
         required: false
         default: false
         type: boolean
+      privacy_consent_flags:
+        description: "격리 BE에서만 개인정보 동의 플래그를 켜고 사무소 재위탁 동의와 비회원 선택 동의 화면을 검증한다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
+      privacy_restriction_policy:
+        description: "격리 BE에서만 재위탁 동의 제한 정책(RESTRICT_NEW_CUSTOMER_DATA_WRITES)을 켜고, 서버가 알려 주는 제한 안내와 허용·차단 업무를 격리 사무소로 검증한다. be_ref 지정이 필요하고 privacy_consent_flags와 함께 쓸 수 없다."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -49,6 +59,8 @@ jobs:
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
+      E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
+      E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -62,7 +74,23 @@ jobs:
       - name: Validate BE ref
         run: |
           [[ "$LAUNCH_BE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "BE ref must be a full 40-character commit SHA." >&2; exit 1; }
+          # 운영 고정 기본 BE에는 동의 기능이 없으므로 동의 플래그 시험은 후보 BE를 직접 지정해야 한다.
+          if [[ "$E2E_PRIVACY_CONSENT" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "privacy_consent_flags requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_PRIVACY_RESTRICTION" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "privacy_restriction_policy requires an explicit be_ref." >&2
+            exit 1
+          fi
+          # 동의 시험은 필수 동의를 철회한 사무소로 고객을 만들므로 제한 정책과 같은 BE에서 돌릴 수 없다.
+          if [[ "$E2E_PRIVACY_CONSENT" == 1 && "$E2E_PRIVACY_RESTRICTION" == 1 ]]; then
+            echo "privacy_consent_flags and privacy_restriction_policy cannot run together." >&2
+            exit 1
+          fi
         working-directory: .
+        env:
+          INPUT_BE_REF: ${{ inputs.be_ref }}
 
       - name: Check out pinned BE
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
