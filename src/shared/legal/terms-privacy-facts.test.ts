@@ -27,21 +27,29 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   });
   it("두 문서는 새 시행 버전을 쓴다", () => {
     expect(findLegalDocument("terms")?.version).toBe("1.1");
-    expect(findLegalDocument("privacy")?.version).toBe("1.1.1");
+    expect(findLegalDocument("privacy")?.version).toBe("1.1.2");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
+    const previous = findPreviousLegalDocument("privacy", "1.1.1");
+    if (!previous) throw new Error("처리방침 1.1.1이 없습니다");
+    expect(
+      createHash("sha256").update(previous.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
+    ).toBe("3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162");
+  });
+  it("정정본 1.1.2 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
     const current = findLegalDocument("privacy");
     if (!current) throw new Error("처리방침이 없습니다");
     expect(
       createHash("sha256").update(current.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
-    ).toBe("3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162");
+    ).toBe("d487034ab5325a256672c7f1f54c47eae20c3b59f47f904e25d1940bc283535b");
   });
   it("정정본 1.1.1은 1.1에서 제7조 행, 제8조 제1항과 제3항, 개정 이력만 바꾼다", () => {
-    const current = findLegalDocument("privacy");
+    const current = findPreviousLegalDocument("privacy", "1.1.1");
     const previous = findPreviousLegalDocument("privacy", "1.1");
     if (!current || !previous) throw new Error("처리방침이 없습니다");
     expect(current.effectiveDate).toBe("2026년 12월 12일");
     expect(current.body).toContain("Plus Five Five, Inc.(서비스명 Resend, 하위 수탁자 포함)");
+    expect(current.body).toContain("서울 리전의 서비스로 전환하는 중이며");
     expect(current.body).toContain("발송 뒤 최대 30일(공급자 안내에 따름)");
     expect(current.body).not.toContain("확인 중");
     expect(current.body).toContain(
@@ -56,6 +64,36 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     const rows = (body: string) =>
       body.split("\n").filter((line) => line.startsWith("| Amazon Web Services"));
     expect(rows(current.body)).toEqual(rows(previous.body));
+  });
+
+  it("정정본 1.1.2는 1.1.1에서 제7조 AWS·Resend 행, 제8조 제3항, 개정 이력만 바꾼다", () => {
+    const current = findLegalDocument("privacy");
+    const previous = findPreviousLegalDocument("privacy", "1.1.1");
+    if (!current || !previous) throw new Error("처리방침이 없습니다");
+    const before = previous.body.replaceAll("\r\n", "\n").split("\n");
+    const after = current.body.replaceAll("\r\n", "\n").split("\n");
+    const beforeSet = new Set(before);
+    const afterSet = new Set(after);
+    // 빈 줄은 양쪽에 있으므로 새로 생기거나 사라진 줄만 비교한다.
+    const added = after.filter((line) => !beforeSet.has(line));
+    const removed = before.filter((line) => !afterSet.has(line));
+    expect(added).toHaveLength(4);
+    expect(removed).toHaveLength(3);
+    expect(added.join("\n")).toContain(
+      "| Amazon Web Services | 서버, 데이터베이스, 파일 저장, 모니터링, 이메일 발송(Amazon SES 포함) |",
+    );
+    expect(added.join("\n")).toContain(
+      "2026년 12월 12일 오후 3시 13분(한국 시간) 이전에 보낸 이메일의 발송 기록 보관",
+    );
+    expect(added.join("\n")).toContain("Amazon Web Services Korea LLC의 Amazon SES");
+    expect(added.join("\n")).toContain(
+      "이 업체에 남은 기록이 삭제된 것을 확인한 뒤 이 항을 삭제하는 개정을 하겠습니다.",
+    );
+    expect(added.join("\n")).toContain(
+      "{시행일} 정정본 1.1.2: 이메일 발송 업체를 서울 리전의 서비스로 바꾼 사실에 맞춰 바로잡았습니다.",
+    );
+    expect(current.body).not.toContain("전환하는 중");
+    expect(current.body).not.toMatch(/법률 검토 완료|국외 이전 없음|완전 국내 처리/);
   });
 
   it("이용약관은 문자 인증을 가입 조건으로 단정하지 않는다", () => {

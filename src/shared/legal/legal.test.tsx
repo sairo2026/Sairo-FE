@@ -174,7 +174,7 @@ describe("약관 문서 목록", () => {
       .getAllByRole("table")
       .find((table) => within(table).queryByText("Amazon Web Services"));
     if (!outsourcing) throw new Error("수탁사 표가 없습니다");
-    // 정정본 1.1.1은 이메일 발송 업체 Resend 행을 고정 값으로 싣는다. 값이 없는 문자 발송 행은 게시하지 않는다.
+    // 정정본 1.1.1과 1.1.2는 이메일 발송 업체 Resend 행을 고정 값으로 싣는다. 값이 없는 문자 발송 행은 게시하지 않는다.
     expect(within(outsourcing).getAllByRole("row")).toHaveLength(6);
     expect(within(outsourcing).getByText(/Plus Five Five, Inc\./)).toBeTruthy();
     expect(within(outsourcing).queryByText(/문자 발송 업체/)).toBeNull();
