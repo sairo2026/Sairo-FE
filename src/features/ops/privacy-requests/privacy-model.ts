@@ -49,6 +49,13 @@ export const DUE_STATE: OpsStatusMap = {
 export const DUE_STATE_HELP =
   "기한 임박은 내부 목표 기한이 지나고 법정 기한 전인 상태이고, 법정 기한 초과는 법정 기한이 지난 상태입니다. 보완 대기로 기한이 정지되지 않습니다.";
 
+export const FOLLOWUP_LABELS: Record<string, string> = {
+  OFFICE_FORWARD: "책임 사무소에 요청 전달",
+  REQUESTER_DELAY_NOTICE_AND_OFFICE_REMINDER: "요청자에게 지연 안내 및 사무소에 처리 요청",
+  OFFICE_FINAL_REMINDER: "책임 사무소에 마지막 처리 요청",
+  REQUESTER_DEADLINE_NOTICE: "요청자에게 처리 기한 안내",
+};
+
 export const REQUEST_TYPE_OPTIONS = [
   { value: "", label: "전체" },
   ...Object.entries(REQUEST_TYPE_LABELS).map(([value, label]) => ({ value, label })),

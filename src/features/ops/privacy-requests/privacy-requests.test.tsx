@@ -58,6 +58,53 @@ function actionNames(): string[] {
 }
 
 describe("개인정보 요청 큐", () => {
+  it("서버가 준 후속 업무의 건수와 각 기한을 표시한다", async () => {
+    const detail = {
+      requestId: 501,
+      officeId: 41,
+      requestType: "ACCESS",
+      identityStatus: "VERIFIED",
+      status: "FORWARDED",
+      receivedAt: "2026-12-01T09:00:00+09:00",
+      legalBasis: "열람 요청",
+      requestScope: "검증 요청 범위",
+      legalDueAt: "2026-12-11T09:00:00+09:00",
+      internalDueAt: "2026-12-08T09:00:00+09:00",
+      dueState: "OVERDUE",
+      decisionReason: null,
+      completionEvidence: null,
+      assignedOperatorId: null,
+      assignedOperatorName: null,
+      completedAt: null,
+      events: [],
+      version: 2,
+      handlerType: "OFFICE",
+      dueFollowups: [
+        {
+          action: "REQUESTER_DELAY_NOTICE_AND_OFFICE_REMINDER",
+          dueAt: "2026-12-09T09:15:00+09:00",
+        },
+        { action: "REQUESTER_DEADLINE_NOTICE", dueAt: "2026-12-11T09:00:00+09:00" },
+      ],
+    };
+    server.use(
+      http.get("/api/ops/privacy-requests", () =>
+        HttpResponse.json({ items: [detail], page: 0, size: 25, totalElements: 1 }),
+      ),
+      http.get("/api/ops/privacy-requests/501", () => HttpResponse.json(detail)),
+    );
+    renderQueue();
+    expect(await screen.findByText("후속 업무 2건")).not.toBeNull();
+    cleanup();
+    await openDetail(501);
+    expect(await screen.findByText("기한이 도래한 후속 업무")).not.toBeNull();
+    expect(screen.getByText("요청자에게 지연 안내 및 사무소에 처리 요청")).not.toBeNull();
+    expect(screen.getByText("기한 2026-12-09 09:15").getAttribute("datetime")).toBe(
+      detail.dueFollowups[0]?.dueAt,
+    );
+    expect(screen.getByText("요청자에게 처리 기한 안내")).not.toBeNull();
+  });
+
   it("로딩 뒤 요청 목록을 보인다", async () => {
     renderQueue();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();

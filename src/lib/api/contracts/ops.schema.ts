@@ -1270,6 +1270,11 @@ export type OpsPrivacyIncidentCreateResponse = z.infer<
   typeof OpsPrivacyIncidentCreateResponseSchema
 >;
 
+const OpsPrivacyFollowupSchema = z.object({
+  action: z.string(),
+  dueAt: z.iso.datetime({ offset: true }),
+});
+
 export const OpsPrivacyRequestListResponseSchema = z.object({
   items: z.array(
     z.object({
@@ -1305,6 +1310,7 @@ export const OpsPrivacyRequestListResponseSchema = z.object({
       assignedOperatorId: z.number().nullable(),
       assignedOperatorName: z.string().nullable(),
       completedAt: z.string().nullable(),
+      dueFollowups: z.array(OpsPrivacyFollowupSchema).optional(),
     }),
   ),
   page: z.number(),
@@ -2527,6 +2533,7 @@ export const OpsPrivacyRequestDetailResponseSchema = z.object({
   ),
   version: z.number(),
   handlerType: z.enum(["SAIRO", "OFFICE"]),
+  dueFollowups: z.array(OpsPrivacyFollowupSchema).optional(),
 });
 export type OpsPrivacyRequestDetailResponse = z.infer<typeof OpsPrivacyRequestDetailResponseSchema>;
 
