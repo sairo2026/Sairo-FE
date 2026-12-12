@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { pageApi } from "./support/flows";
-import { ensureWorld, loginAs } from "./support/journey-world";
+import { openPublicPage, pageApi, PASSWORD } from "./support/flows";
+import { ensureWorld } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
 test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저장한다", async ({
@@ -10,7 +10,7 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
 }) => {
   test.setTimeout(300_000);
   const world = await ensureWorld(browser, request);
-  const { context, page } = await loginAs(browser, world.a.owner.email);
+  const { context, page } = await openPublicPage(browser);
   const prefix = `합성장부-${randomUUID().slice(0, 8)}`;
   const root = join(process.cwd(), "e2e", "fixtures", "scan");
   const importPath = "/api/import-batches";
@@ -19,8 +19,22 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
     if (request.method() === "POST" && new URL(request.url()).pathname === importPath) uploads++;
   });
   try {
+    // The production-build journey already covers the login UI. Establish the
+    // same server session here before compiling the development-only scan UI.
+    await page.goto("/coming-soon");
+    expect((await pageApi(page, "GET", "/api/terms?context=SIGNUP")).status).toBe(200);
+    const login = await pageApi(page, "POST", "/api/auth/login", {
+      email: world.a.owner.email,
+      password: PASSWORD,
+    });
+    expect(login.status).toBe(200);
+    const office = await pageApi<{ officeId: number }>(page, "GET", "/api/offices/current");
+    expect(office.status).toBe(200);
+    expect(office.body.officeId).toBe(world.a.officeId);
     await page.goto("/import/scan");
-    await page.getByTestId("scan-files").setInputFiles(join(root, "source", "001.png"));
+    const scanFiles = page.getByTestId("scan-files");
+    await expect(scanFiles).toBeAttached({ timeout: 60_000 });
+    await scanFiles.setInputFiles(join(root, "source", "001.png"));
     await expect(page.getByText("1/1개 파일 확인 완료")).toBeVisible();
     await page
       .getByTestId("ocr-result")
