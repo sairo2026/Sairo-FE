@@ -24,7 +24,8 @@ export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
-if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_VERIFY_SCAN_UI_BATCH:-0}" == 1 \
+  || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
@@ -308,6 +309,21 @@ run_browser_specs() {
 
 status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_SCAN_UI_BATCH:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  [[ "$(curl --silent --show-error --max-time 12 --output /dev/null --write-out '%{http_code}' \
+    "http://127.0.0.1:$E2E_PORT/import/scan")" == 404 ]]
+  echo 'SAIRO-EVIDENCE production build gates the local scan route'
+  kill -- "-$frontend_pid"
+  wait "$frontend_pid" || true
+  setsid npm run dev -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend-dev.log" 2>&1 &
+  frontend_pid=$!
+  if ! wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 60; then
+    echo 'The isolated development FE did not start on loopback.' >&2
+    exit 1
+  fi
+  run_browser_specs e2e-real/scan-ui-batch.spec.ts || status=$?
+fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?

@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_scan_ui_batch:
+        description: "격리 서버와 개발 전용 장부 검수 화면으로 정형 업로드를 검증한다."
+        required: false
+        default: false
+        type: boolean
       special_issuance_paused:
         description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
         required: false
@@ -58,6 +63,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || 'c2ac222087d96cafe42eb5bce74a5265684aad46' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_VERIFY_SCAN_UI_BATCH: ${{ inputs.verify_scan_ui_batch && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
@@ -74,6 +80,10 @@ jobs:
       - name: Validate BE ref
         run: |
           [[ "$LAUNCH_BE_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "BE ref must be a full 40-character commit SHA." >&2; exit 1; }
+          if [[ "$E2E_VERIFY_SCAN_UI_BATCH" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "verify_scan_ui_batch requires an explicit be_ref." >&2
+            exit 1
+          fi
           # 운영 고정 기본 BE에는 동의 기능이 없으므로 동의 플래그 시험은 후보 BE를 직접 지정해야 한다.
           if [[ "$E2E_PRIVACY_CONSENT" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "privacy_consent_flags requires an explicit be_ref." >&2
