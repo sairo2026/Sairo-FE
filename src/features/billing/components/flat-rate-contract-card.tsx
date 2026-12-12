@@ -4,11 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { ApiError } from "@/shared/api/client";
-import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
+import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
-import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import {
   confirmFlatRateContract,
@@ -21,6 +19,8 @@ import {
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { quoteTermsPath } from "./flat-rate-quote-card";
+import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
+import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
 
 const STALE_OFFER_CODES = [
   "INVALID_REQUEST",
@@ -28,6 +28,7 @@ const STALE_OFFER_CODES = [
   "OFFICE_SEAT_LIMIT_EXCEEDED",
   "RESOURCE_NOT_FOUND",
   "FEATURE_NOT_OPEN",
+  "CONSENT_TERMS_MISMATCH",
 ];
 
 const KIND_LABEL: Record<FlatRateContract["kind"], string> = {
@@ -91,14 +92,26 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
     retry: false,
   });
   const keys = useIdempotencyKeyHolder();
-  const [agreed, setAgreed] = useState(false);
+  const [confirmationAttempt, setConfirmationAttempt] = useState(0);
   // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
   const [stale, setStale] = useState(false);
   const confirm = useMutation({
-    mutationFn: (offer: FlatRateContractOffer) =>
+    mutationFn: ({
+      offer,
+      acknowledgement,
+    }: {
+      offer: FlatRateContractOffer;
+      acknowledgement: FlatRateAcknowledgement;
+    }) =>
       confirmFlatRateContract(
         offer,
-        keys.keyFor({ quoteId: offer.quoteId, hash: offer.statementHash }),
+        acknowledgement,
+        keys.keyFor({
+          quoteId: offer.quoteId,
+          hash: offer.statementHash,
+          termsContentHash: offer.termsContentHash,
+          acknowledgement,
+        }),
       ),
     onSuccess: (contract) => {
       keys.discard();
@@ -114,7 +127,8 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
     onError: (error) => {
       // 견적 만료, 약관·요금표 변경, 정원 초과처럼 보인 내용이 최신과 달라졌을 수 있는 거절이면 다시 읽고 처음부터 다시 확인하게 한다.
       if (error instanceof ApiError && STALE_OFFER_CODES.includes(error.code ?? "")) {
-        setAgreed(false);
+        keys.discard();
+        setConfirmationAttempt((attempt) => attempt + 1);
         setStale(true);
         void client.invalidateQueries({ queryKey: flatRateContractKey });
       }
@@ -233,23 +247,17 @@ export function FlatRateContractCard({ quoteId }: { quoteId?: string }) {
           <p className="whitespace-pre-line text-caption text-ink-2">{offer.statement}</p>
         </section>
         {failure ? <FormAlert variant="notice">{failure}</FormAlert> : null}
-        <Checkbox
-          label="위 금액, 사용자 수, 약관, 첫 청구 가능일과 확정 문구를 확인했고 이 내용으로 확정합니다."
-          markerSize="small"
-          checked={agreed}
-          onCheckedChange={setAgreed}
+        <FlatRateConsentChecks
+          key={JSON.stringify([offer, confirmationAttempt])}
+          checkItems={offer.checkItems}
+          statementVersion={offer.statementVersion}
+          statementHash={offer.statementHash}
+          legacyLabel="위 금액, 사용자 수, 약관, 첫 청구 가능일과 확정 문구를 확인했고 이 내용으로 확정합니다."
+          submitLabel="계약 내용 확정 기록"
+          pending={confirm.isPending}
+          refreshing={status.isFetching}
+          onConfirm={(acknowledgement) => confirm.mutate({ offer, acknowledgement })}
         />
-        <div className="flex flex-col items-start gap-2">
-          <Button
-            size="form"
-            disabled={!agreed || confirm.isPending}
-            isLoading={confirm.isPending}
-            onClick={() => confirm.mutate(offer)}
-          >
-            계약 내용 확정 기록
-          </Button>
-          {!agreed ? <MutedNote>내용을 확인한 뒤 동의해 주세요.</MutedNote> : null}
-        </div>
       </div>
     </Card>
   );
