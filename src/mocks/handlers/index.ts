@@ -8,6 +8,7 @@ import { migrationSupportHandlers } from "./migration-support";
 import { officeHandlers } from "./office";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
+import { subprocessingConsentHandlers } from "./subprocessing-consent";
 import { supportHandlers } from "./support";
 import { visitHandlers } from "./visit";
 import { visitContactHandlers } from "./visit-contact";
@@ -50,6 +51,7 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
   ...supportHandlers,

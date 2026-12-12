@@ -8,6 +8,7 @@ export const API_ERROR_CODES = {
   forbidden: "FORBIDDEN",
   reconsentRequired: "RECONSENT_REQUIRED",
   officeWriteRestricted: "OFFICE_WRITE_RESTRICTED",
+  subprocessingConsentRequired: "SUBPROCESSING_CONSENT_REQUIRED",
   resourceNotFound: "RESOURCE_NOT_FOUND",
   versionConflict: "VERSION_CONFLICT",
   termsVersionChanged: "TERMS_VERSION_CHANGED",

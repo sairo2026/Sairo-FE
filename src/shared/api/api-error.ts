@@ -57,6 +57,11 @@ export class ApiError extends Error {
     return this.status === 403 && this.code === API_ERROR_CODES.officeWriteRestricted;
   }
 
+  /** 재위탁 필수 동의가 없어 고객 정보 신규 저장·수정이 제한된 오류. */
+  get isSubprocessingConsentRequired(): boolean {
+    return this.status === 403 && this.code === API_ERROR_CODES.subprocessingConsentRequired;
+  }
+
   get isReconsentRequired(): boolean {
     return this.status === 403 && this.code === API_ERROR_CODES.reconsentRequired;
   }

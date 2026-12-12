@@ -1,0 +1,58 @@
+import { Card } from "@/shared/components/ui/card";
+import { formatSeoulDate } from "@/shared/lib/format";
+import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
+import { SUBPROCESSING_COPY as COPY } from "../model/copy";
+
+type DocumentBodyProps = {
+  title: string;
+  version: string;
+  effectiveAt?: string | null;
+  body: string;
+};
+
+/** 서버가 게시한 문서 본문을 줄바꿈만 살려 그대로 보여 준다. 본문을 해석하거나 덧붙이지 않는다. */
+function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-body font-semibold text-ink">{title}</h3>
+      <p className="text-caption text-ink-2">
+        버전 {version}
+        {effectiveAt ? ` · 시행 ${formatSeoulDate(effectiveAt)}` : ""}
+      </p>
+      <div
+        role="region"
+        aria-label={`${title} 본문`}
+        tabIndex={0}
+        className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-line px-4 py-3 text-caption text-ink focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        {body}
+      </div>
+    </div>
+  );
+}
+
+export function SubprocessingDocuments({ status }: { status: SubprocessingStatus }) {
+  const current = status.current;
+  return (
+    <Card title={COPY.documentsCard}>
+      {current ? (
+        <div className="flex flex-col gap-6">
+          <DocumentBody
+            title={COPY.noticeDocument}
+            version={current.noticeVersion}
+            effectiveAt={current.noticeEffectiveAt}
+            body={current.noticeBody}
+          />
+          <DocumentBody
+            title={COPY.providerListDocument}
+            version={current.providerListVersion}
+            effectiveAt={current.providerListEffectiveAt}
+            body={current.providerListBody}
+          />
+        </div>
+      ) : (
+        <p className="text-caption text-ink-2">{COPY.documentsEmpty}</p>
+      )}
+    </Card>
+  );
+}
