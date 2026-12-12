@@ -562,9 +562,9 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       await expect(check).not.toBeChecked();
       const save = preferenceTab.getByRole("button", { name: "선호 저장", exact: true });
       await save.click();
-      await expect(preferenceTab.getByRole("alert")).toContainText(
-        "저장 동의(선택)를 확인해 주세요",
-      );
+      await expect(
+        preferenceTab.getByText("기본 방문 선호 저장 동의(선택)를 확인해 주세요."),
+      ).toBeVisible();
       await forceCheck(check);
       const saved = responseFor(preferenceTab, "PUT", preferencesPath);
       await save.click();
