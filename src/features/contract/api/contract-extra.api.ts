@@ -2,6 +2,7 @@ import {
   ContractDocumentDownloadResponseSchema,
   ContractDocumentResponseSchema,
   ContractDocumentRevisionResponseSchema,
+  ContractFeeCapPreviewResponseSchema,
   ContractFeeListResponseSchema,
   ContractFeeResponseSchema,
   ContractFeeRevisionResponseSchema,
@@ -13,13 +14,14 @@ import {
   ContractPaymentTransactionResponseSchema,
 } from "@/lib/api/contracts/contract.schema";
 import type {
+  ContractFeeAssetKind,
   ContractFeeCreateRequest,
   ContractFeeRevisionCreateRequest,
   ContractFeeTransactionCreateRequest,
   ContractPaymentScheduleCreateRequest,
   ContractPaymentTransactionCreateRequest,
 } from "@/lib/api/contracts/contract.schema";
-import { apiFetch } from "@/shared/api/client";
+import { apiFetch, withQuery } from "@/shared/api/client";
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
@@ -49,6 +51,18 @@ export function fetchDocumentDownload(contractId: number, documentId: number) {
 
 export function listFees(contractId: number) {
   return apiFetch(`/api/contracts/${contractId}/fees`, { schema: ContractFeeListResponseSchema });
+}
+
+export function fetchFeeCap(
+  contractId: number,
+  assetKind: ContractFeeAssetKind,
+  signal: AbortSignal,
+) {
+  return apiFetch(withQuery(`/api/contracts/${contractId}/fees/preview`, { assetKind }), {
+    schema: ContractFeeCapPreviewResponseSchema.refine((result) => result.assetKind === assetKind),
+    cache: "no-store",
+    signal,
+  });
 }
 
 export function createFee(contractId: number, request: ContractFeeCreateRequest) {
