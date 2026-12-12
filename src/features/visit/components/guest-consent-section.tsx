@@ -16,7 +16,6 @@ import { recordGuestConsent, withdrawGuestConsents } from "../api/guest-privacy.
 import { logoutCustomerPortal } from "../api/follow.api";
 import {
   findPurpose,
-  GUEST_CONSENT_QUERY_KEY,
   resetPreferenceCaches,
   resetVerifiedSessionCaches,
   setGuestConsentStatus,
@@ -87,7 +86,7 @@ export function GuestConsentSection({ token }: { token: string }) {
   const record = useMutation({
     mutationFn: recordGuestConsent,
     onSuccess: async (change) => {
-      setGuestConsentStatus(queryClient, change.status);
+      setGuestConsentStatus(queryClient, status.queryKey, change.status);
       setCheckedFor(null);
       setError(undefined);
       setNotice(undefined);
@@ -99,14 +98,14 @@ export function GuestConsentSection({ token }: { token: string }) {
       setNotice(undefined);
       setError(describeConsentError(caught));
       // 안내·문구 버전이 바뀌었거나 기능이 닫혔을 수 있으므로 서버 상태를 다시 받는다.
-      void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: status.queryKey });
     },
   });
 
   const withdraw = useMutation({
     mutationFn: withdrawGuestConsents,
     onSuccess: async (change, variables) => {
-      setGuestConsentStatus(queryClient, change.status);
+      setGuestConsentStatus(queryClient, status.queryKey, change.status);
       setError(undefined);
       let loggedOut = false;
       if (variables.purposeCodes.includes(EMAIL)) {
@@ -136,7 +135,7 @@ export function GuestConsentSection({ token }: { token: string }) {
     onError: (caught) => {
       setNotice(undefined);
       setError(describeConsentError(caught));
-      void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: status.queryKey });
     },
   });
 

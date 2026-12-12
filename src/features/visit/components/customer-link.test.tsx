@@ -201,7 +201,22 @@ describe("verified customer request view", () => {
     await user.type(screen.getByLabelText("인증번호"), "123456");
     await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
     await screen.findByText(/저장한 기본 선호: 금/);
-    expect(client.getQueryData(["customer-visit-portal", MOCK_CUSTOMER_TOKEN])).toBeUndefined();
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey),
+      ),
+    ).not.toContain(MOCK_CUSTOMER_TOKEN);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey),
+      ),
+    ).not.toContain(secondToken);
     cleanup();
     renderWithClient(MOCK_CUSTOMER_TOKEN);
     await waitFor(() => expect(screen.queryByText(/저장한 기본 선호: 금/)).toBeNull());
@@ -295,7 +310,7 @@ describe("verified customer request view", () => {
     expect(submissions).toBe(0);
     verified = false;
     await portalClient.invalidateQueries({
-      queryKey: ["customer-visit-portal", MOCK_CUSTOMER_TOKEN],
+      queryKey: ["customer-visit-portal"],
     });
     await waitFor(() => expect(screen.queryByText(/2026-11-11 ~ 2026-11-20/)).toBeNull());
   });

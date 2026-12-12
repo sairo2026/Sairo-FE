@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -65,6 +65,42 @@ async function fillLease(user: User) {
 }
 
 describe("계약 등록", () => {
+  it("이전 고객 검색을 취소하고 요청 실패와 빈 결과를 구분한다", async () => {
+    const terms: string[] = [];
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.get("/api/customers", async ({ request }) => {
+        const term = new URL(request.url).searchParams.get("keyword");
+        if (!term) return;
+        terms.push(term);
+        if (term === "먼저") {
+          firstSignal = request.signal;
+          await new Promise<void>((resolve) => {
+            if (request.signal.aborted) resolve();
+            else request.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        }
+        if (terms.length < 3) return mockErrors.server();
+        return HttpResponse.json({ page: 0, size: 25, totalElements: 0, items: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
+    const label = "매도·임대인 1 고객 연결";
+    const field = await screen.findByLabelText(`${label} 검색`);
+    await user.type(field, "먼저");
+    await waitFor(() => expect(terms).toEqual(["먼저"]));
+    await user.clear(field);
+    await user.type(field, "나중");
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    expect(await screen.findByText("고객을 찾는 중 문제가 발생했습니다.")).toBeTruthy();
+    expect(terms).toEqual(["먼저", "나중"]);
+    expect(screen.queryByText("검색 결과 없음")).toBeNull();
+    await user.click(screen.getByRole("button", { name: `${label} 다시 검색` }));
+    expect(await screen.findByText("검색 결과 없음")).toBeTruthy();
+    expect(terms).toEqual(["먼저", "나중", "나중"]);
+  });
+
   it("매물 이름을 보여주고 거래유형에 따라 입력 항목이 바뀐다", async () => {
     const user = userEvent.setup();
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });

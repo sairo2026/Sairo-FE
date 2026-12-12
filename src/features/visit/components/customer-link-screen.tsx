@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   AvailableTimesSubmitRequest,
   PublicConfirmedVisitResponse,
@@ -55,11 +55,8 @@ import {
 } from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
-import {
-  GUEST_CONSENT_QUERY_KEY,
-  isEmailConsentBlocking,
-  useGuestConsentStatus,
-} from "../hooks/guest-consent-queries";
+import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
+import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
 import { GuestRightsRequestButton } from "./guest-rights-request";
@@ -202,17 +199,21 @@ function CustomerPortalPanel({
   const [code, setCode] = useState("");
   const [continuedWithout, setContinuedWithout] = useState(false);
   const consent = useGuestConsentStatus(token);
+  const scope = useGuestLinkScope();
+  const portalKey = ["customer-visit-portal", scope] as const;
   const consentBlocking = isEmailConsentBlocking(consent.data);
   const existing = useQuery({
-    queryKey: ["customer-visit-portal", token],
-    queryFn: () => fetchCustomerPortalRequests(token),
+    queryKey: portalKey,
+    queryFn: ({ signal }) => fetchCustomerPortalRequests(token, signal),
     retry: false,
+    gcTime: 0,
   });
   const preference = useQuery({
-    queryKey: ["customer-visit-preference", token],
-    queryFn: () => fetchCustomerLinkPreference(token),
+    queryKey: ["customer-visit-preference", scope],
+    queryFn: ({ signal }) => fetchCustomerLinkPreference(token, signal),
     enabled: Boolean(onReuse) && existing.data?.verified === true,
     retry: false,
+    gcTime: 0,
   });
   const availability = useLaunchAvailability();
   const emailAllowed =
@@ -227,7 +228,7 @@ function CustomerPortalPanel({
           caught.code,
         )
       ) {
-        void queryClient.invalidateQueries({ queryKey: GUEST_CONSENT_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: consent.queryKey });
       }
     },
   });
@@ -245,11 +246,14 @@ function CustomerPortalPanel({
       return { requests, reusable };
     },
     onSuccess: ({ requests, reusable }) => {
-      queryClient.removeQueries({ queryKey: ["customer-visit-portal"] });
+      queryClient.removeQueries({
+        queryKey: ["customer-visit-portal"],
+        predicate: (query) => query.queryKey[1] !== scope,
+      });
       queryClient.removeQueries({ queryKey: ["customer-visit-portal-index"] });
       queryClient.removeQueries({ queryKey: ["customer-portal-request"] });
       queryClient.removeQueries({ queryKey: ["customer-visit-preference"] });
-      queryClient.setQueryData(["customer-visit-portal", token], requests);
+      queryClient.setQueriesData({ queryKey: portalKey, exact: true }, requests);
       onReuse?.(reusable.timeSlots);
       setCode("");
     },
@@ -266,7 +270,9 @@ function CustomerPortalPanel({
     },
   });
   // 동의 기능이 켜져 있는데 이메일 인증 동의가 유효하지 않으면 인증된 상태 화면도 보이지 않는다.
-  const items = existing.data?.verified && !consentBlocking ? existing.data.items : undefined;
+  const consentKnown = consent.data !== undefined && !consent.isError;
+  const items =
+    existing.data?.verified && consentKnown && !consentBlocking ? existing.data.items : undefined;
   if (!existing.data?.available) return null;
   return (
     <div className="rounded-control border border-line bg-surface px-3.5 py-3">
@@ -345,6 +351,19 @@ function CustomerPortalPanel({
             이 기기에서 방문 요청 보기 종료
           </Button>
         </div>
+      ) : emailAllowed && !consentKnown ? (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          <p className="text-caption text-ink-2">
+            {consent.isError
+              ? "이메일 인증에 필요한 동의 상태를 확인하지 못했습니다. 방문 가능 시간은 계속 제출할 수 있습니다."
+              : "이메일 인증에 필요한 동의 상태를 확인하고 있습니다."}
+          </p>
+          {consent.isError ? (
+            <Button size="sm" variant="outlined" onClick={() => void consent.refetch()}>
+              동의 상태 다시 확인
+            </Button>
+          ) : null}
+        </div>
       ) : emailAllowed && consentBlocking ? (
         <div className="mt-3 flex flex-col items-start gap-2">
           <p className="text-caption text-ink-2">{GUEST_EMAIL_GATE_COPY.needConsent}</p>
@@ -421,6 +440,7 @@ export function TimeForm({
   link: PublicVisitLinkResponse;
 }) {
   const queryClient = useQueryClient();
+  const scope = useGuestLinkScope();
   const initial = parseSubmittedSlots(link.submittedTimeSlots);
   const dates = listWindowDates(link.candidateWindow);
   const [selected, setSelected] = useState<SelectedBlocks>(() => initialBlocks(link));
@@ -443,7 +463,7 @@ export function TimeForm({
   const isResubmit = initial.length > 0;
   const portalPreference = useQuery({
     queryKey: ["customer-visit-preference"],
-    queryFn: fetchCustomerPreference,
+    queryFn: ({ signal }) => fetchCustomerPreference(signal),
     enabled: portalCoordinationId !== undefined && !isClosed,
     retry: false,
   });
@@ -541,7 +561,7 @@ export function TimeForm({
       await queryClient.invalidateQueries({
         queryKey:
           portalCoordinationId === undefined
-            ? ["visit-public", token]
+            ? ["visit-public", scope]
             : ["customer-portal-request", portalCoordinationId],
       });
       if (portalCoordinationId !== undefined)
@@ -552,7 +572,7 @@ export function TimeForm({
         void queryClient.invalidateQueries({
           queryKey:
             portalCoordinationId === undefined
-              ? ["visit-public", token]
+              ? ["visit-public", scope]
               : ["customer-portal-request", portalCoordinationId],
         });
       }
@@ -1000,10 +1020,12 @@ function ConfirmedTab({
   contact: string;
   isPartial: boolean;
 }) {
+  const scope = useGuestLinkScope();
   const query = useQuery({
-    queryKey: ["visit-public", token, "confirmed"],
+    queryKey: ["visit-public", scope, "confirmed"],
     queryFn: ({ signal }) => fetchCustomerConfirmed(token, signal),
     retry: false,
+    gcTime: 0,
   });
   if (query.isPending) return <PageSkeleton />;
   if (query.isError) {
@@ -1024,14 +1046,28 @@ function ConfirmedTab({
 
 export function CustomerLinkScreen({ token }: { token: string | undefined }) {
   const normalized = normalizeLinkToken(token);
+  if (normalized === null) return <LinkProblem />;
+  return <CustomerLinkSession key={normalized} token={normalized} />;
+}
+
+function CustomerLinkSession({ token }: { token: string }) {
+  const scope = useId();
+  return (
+    <GuestLinkScope.Provider value={scope}>
+      <CustomerLinkContent token={token} />
+    </GuestLinkScope.Provider>
+  );
+}
+
+function CustomerLinkContent({ token: normalized }: { token: string }) {
+  const scope = useGuestLinkScope();
   const [pickedTab, setTab] = useState<string>();
   const query = useQuery({
-    queryKey: ["visit-public", normalized],
-    queryFn: ({ signal }) => fetchCustomerLink(normalized ?? "", signal),
-    enabled: normalized !== null,
+    queryKey: ["visit-public", scope],
+    queryFn: ({ signal }) => fetchCustomerLink(normalized, signal),
     retry: false,
+    gcTime: 0,
   });
-  if (normalized === null) return <LinkProblem />;
   if (query.isPending) return <PageSkeleton />;
   if (query.isError) {
     const error = query.error;
