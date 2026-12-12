@@ -60,7 +60,10 @@ export type PublicPricing = z.infer<typeof PublicPricingWireSchema>;
 
 export const ReturnGrantStatusWireSchema = ReturnGrantStatusResponseSchema;
 export const ArchiveGrantStatusWireSchema = ArchiveGrantStatusResponseSchema;
-export const ExportWireSchema = ReturnGrantExportResponseSchema;
+export const ExportWireSchema = ReturnGrantExportResponseSchema.extend({
+  downloadUrl: z.url({ protocol: /^https$/ }).nullish(),
+  expiresAt: z.iso.datetime({ offset: true }).nullish(),
+});
 export type ExportResult = z.infer<typeof ExportWireSchema>;
 
 export const TaxRecipientWireSchema = TaxRecipientResponseSchema;
