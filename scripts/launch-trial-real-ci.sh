@@ -311,9 +311,19 @@ status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
 if ((status == 0)) && [[ "${E2E_VERIFY_SCAN_UI_BATCH:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  [[ "$(curl --silent --show-error --max-time 12 --output /dev/null --write-out '%{http_code}' \
-    "http://127.0.0.1:$E2E_PORT/import/scan")" == 404 ]]
-  echo 'SAIRO-EVIDENCE production build gates the local scan route'
+  scan_status=$(curl --silent --show-error --max-time 12 --output "$private_dir/scan-gate.html" \
+    --write-out '%{http_code}' "http://127.0.0.1:$E2E_PORT/import/scan")
+  if [[ "$scan_status" == 404 ]] || { [[ "$scan_status" == 200 ]] \
+    && grep -q 'NEXT_HTTP_ERROR_FALLBACK;404' "$private_dir/scan-gate.html"; }; then
+    if grep -q 'data-testid="scan-files"' "$private_dir/scan-gate.html"; then
+      echo 'Production build rendered the development scan control.' >&2
+      exit 1
+    fi
+    echo "SAIRO-EVIDENCE production build gates the local scan route HTTP $scan_status"
+  else
+    echo "Unexpected production scan route result HTTP $scan_status" >&2
+    exit 1
+  fi
   kill -- "-$frontend_pid"
   wait "$frontend_pid" || true
   setsid npm run dev -- --hostname 127.0.0.1 --port "$E2E_PORT" >"$private_dir/frontend-dev.log" 2>&1 &
