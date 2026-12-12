@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_pwa_offline:
+        description: "장착된 운영 빌드에서 인증된 브라우저의 오프라인·재연결을 검증한다."
+        required: false
+        default: false
+        type: boolean
       special_issuance_paused:
         description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
         required: false
@@ -63,6 +68,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '582e2a2557435ad163e987133a7f96acc47ec12e' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_VERIFY_PWA_OFFLINE: ${{ inputs.verify_pwa_offline && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}

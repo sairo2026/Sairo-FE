@@ -311,6 +311,9 @@ run_browser_specs() {
 
 status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if ((status == 0)) && [[ "${E2E_VERIFY_PWA_OFFLINE:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/pwa-offline.spec.ts || status=$?
+fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
