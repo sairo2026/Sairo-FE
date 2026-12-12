@@ -16,6 +16,7 @@ import {
 import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
+import { LaunchPaidPromotionSchema } from "../api/launch-paid-promotion.api";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
@@ -97,6 +98,140 @@ describe("출시 유료 프로모션 카드", () => {
     show();
     await screen.findByRole("button", { name: "지금 결제" });
     expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+
+  it("V2는 서버가 보낸 확인 문구를 각각 선택해야 신청과 결제 동의를 기록한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const endpoint = "/api/subscriptions/launch-paid-promotion";
+    const contractPost = vi.fn();
+    const consentPost = vi.fn();
+    let missingRefundCheck = true;
+    const amount = {
+      priceRevision: 1,
+      policyRevisionId: 7,
+      planCode: "PRO",
+      planName: "프로",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      discountPercent: 50,
+      firstPaymentAmountWon: 29500,
+      firstPaymentVatAmountWon: 2682,
+      discountAmountWon: 29500,
+      freeMonths: 3,
+      freeBenefitAmountWon: 177000,
+      termsVersion: "1.1",
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      statement: "서버 신청 확정 문구",
+      statementHash: "contract-hash",
+    };
+    const checks = (label: string) => [
+      { code: "CHECK_REFUND_TERMS_V2", text: "서버 해지·환불 확인" },
+      { code: "CHECK_FIRST_PAYMENT_V2", text: label },
+    ];
+    const ready = {
+      enabled: true,
+      state: "READY_FOR_CONSENT",
+      contract: {
+        ...amount,
+        contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+        confirmedAt: "2026-12-12T12:00:00+09:00",
+      },
+      consent: {
+        termsVersion: "1.1",
+        statementVersion: "LAUNCH_PAID_PROMOTION_CONSENT_V2",
+        statement: "서버 결제 동의 문구",
+        statementHash: "consent-hash",
+        consented: false,
+        checkItems: checks("서버 결제 조건 확인"),
+      },
+      cardReady: true,
+      reconsentRequired: false,
+      firstPaymentRequiresExplicitAction: true,
+    };
+    expect(
+      LaunchPaidPromotionSchema.safeParse({
+        ...ready,
+        state: "CARD_REQUIRED",
+        cardReady: false,
+        consent: { ...ready.consent, statement: null, statementHash: null },
+      }).success,
+    ).toBe(true);
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        if (contractPost.mock.calls.length > 0) return HttpResponse.json(ready);
+        if (!new URL(request.url).searchParams.has("planCode")) return undefined;
+        return HttpResponse.json({
+          ...ready,
+          state: "ELIGIBLE",
+          contract: null,
+          consent: null,
+          offer: {
+            ...amount,
+            occupiedSeats: 3,
+            termsContentHash: "terms-hash",
+            checkItems: missingRefundCheck
+              ? [{ code: "CHECK_FIRST_PAYMENT_V2", text: "서버 신청 조건 확인" }]
+              : checks("서버 신청 조건 확인"),
+          },
+        });
+      }),
+      http.post(`${endpoint}/contract`, async ({ request }) => {
+        contractPost(await request.json());
+        return HttpResponse.json(ready);
+      }),
+      http.post(`${endpoint}/consent`, async ({ request }) => {
+        consentPost(await request.json());
+        return errorResponse(409, "CONSENT_TERMS_MISMATCH", "내용 변경");
+      }),
+    );
+    show();
+    const incomplete = within(await promotionCard());
+    await user.click(incomplete.getByRole("radio", { name: /프로/ }));
+    expect(await incomplete.findByText(/동의 항목을 확인할 수 없습니다/)).not.toBeNull();
+    expect(incomplete.queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
+    expect(contractPost).not.toHaveBeenCalled();
+    cleanup();
+    missingRefundCheck = false;
+    show();
+    const card = within(await promotionCard());
+    await user.click(card.getByRole("radio", { name: /프로/ }));
+    const contractCheck = await card.findByRole("checkbox", { name: "서버 신청 조건 확인" });
+    const confirm = card.getByRole("button", { name: "이 요금제로 신청 확정" });
+    expect(contractCheck).toHaveProperty("checked", false);
+    await user.click(contractCheck);
+    expect(confirm).toHaveProperty("disabled", true);
+    expect(contractPost).not.toHaveBeenCalled();
+    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+    await user.click(confirm);
+    const purchaseCheck = await card.findByRole("checkbox", { name: "서버 결제 조건 확인" });
+    expect(contractPost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        confirmed: true,
+        refundTermsAcknowledged: true,
+        statementHash: "contract-hash",
+      }),
+    );
+    const consent = card.getByRole("button", { name: "결제 조건 동의 기록" });
+    await user.click(card.getByRole("checkbox", { name: "서버 해지·환불 확인" }));
+    expect(consent).toHaveProperty("disabled", true);
+    await user.click(purchaseCheck);
+    await user.click(consent);
+    expect(await card.findByText(/최신 조건을 다시 불러왔으니/)).not.toBeNull();
+    expect(consentPost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        confirmed: true,
+        refundTermsAcknowledged: true,
+        statementHash: "consent-hash",
+      }),
+    );
+    expect(card.getByRole("checkbox", { name: "서버 해지·환불 확인" })).toHaveProperty(
+      "checked",
+      false,
+    );
   });
 
   it("요금제 선택→신청 확정→동의→첫 결제까지 서버 값으로 이어지고 첫 결제는 버튼을 눌러야만 진행된다", async () => {
@@ -521,6 +656,14 @@ describe("첫 결제 실패 안내", () => {
     const card = await failFirstPayment(() => errorResponse(500, "INTERNAL_ERROR", "오류"));
     expect(await within(card).findByText(PAYMENT_RESULT_UNKNOWN_COPY)).not.toBeNull();
     expect(within(card).queryByText(/결제된 금액은 없습니다/)).toBeNull();
+  });
+
+  it("인증된 이메일이 필요한 경우 발송 장애와 구분해 이메일 확인을 안내한다", () => {
+    const missing = new ApiError(403, { code: "VERIFIED_EMAIL_REQUIRED", message: "x" });
+    const unavailable = new ApiError(503, { code: "EMAIL_DELIVERY_UNAVAILABLE", message: "x" });
+    expect(promotionErrorCopy(missing, "consent")).toContain("설정에서 이메일을 인증");
+    expect(promotionErrorCopy(unavailable, "consent")).toContain("안내 이메일을 보낼 수 없습니다");
+    expect(promotionErrorCopy(missing, "payment")).not.toContain("결제된 금액은 없습니다");
   });
 
   it("거절이 확정된 코드에만 '결제된 금액은 없습니다'를 쓴다", () => {
