@@ -188,7 +188,7 @@ test.beforeAll(async ({ browser, request }) => {
 });
 
 test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개사 로그인, 화면·저장소·캐시·뒤로 가기·새 창·두 탭", async () => {
-  test.setTimeout(900_000);
+  test.setTimeout(240_000);
   const dir = mkdtempSync(join(outDir(), "chrome-profile-"));
   const context: BrowserContext = await chromium.launchPersistentContext(dir, {
     channel: "chrome",
@@ -198,10 +198,13 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     timezoneId: "Asia/Seoul",
     serviceWorkers: "allow",
   });
+  context.setDefaultTimeout(12_000);
+  context.setDefaultNavigationTimeout(20_000);
   context.on("request", (r) => hosts.add(new URL(r.url()).host));
   try {
     const tab1 = context.pages()[0] ?? (await context.newPage());
     await emailLogin(tab1, world.a.owner.email);
+    console.log("SAIRO-EVIDENCE account-switch office A signed in");
     const aPaths = [
       "/home",
       "/properties",
@@ -258,6 +261,7 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     await tab1.getByRole("button", { name: /내 계정/ }).click();
     await tab1.getByRole("button", { name: "로그아웃" }).click();
     await expect(tab1).toHaveURL(/\/login/, { timeout: 15_000 });
+    console.log("SAIRO-EVIDENCE account-switch first tab logged out");
     // Tab 2 is not touched: the logout must reach it on its own.
     const propagated = await expect
       .poll(() => new URL(tab2.url()).pathname, { timeout: 15_000 })
@@ -272,19 +276,18 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     await tab2.bringToFront();
     await tab2.waitForTimeout(1500);
     const tab2AfterFocus = found(await tab2.locator("body").innerText());
-    await tab2
-      .getByRole("link", { name: "매물" })
-      .first()
-      .click()
-      .catch(() => undefined);
+    const propertyLink = tab2.getByRole("link", { name: "매물" }).first();
+    if (await propertyLink.isVisible()) {
+      await propertyLink.click();
+    } else {
+      await tab2.goto("/properties");
+    }
     await tab2.waitForTimeout(3000);
+    const dialog = tab2.getByRole("dialog").first();
     const tab2AfterNav = {
       url: new URL(tab2.url()).pathname,
       markers: found(await tab2.locator("body").innerText()),
-      dialog: await tab2
-        .getByRole("dialog")
-        .innerText()
-        .catch(() => ""),
+      dialog: (await dialog.isVisible()) ? await dialog.innerText() : "",
     };
     await shot(tab2, "item2-02-tab2-after-nav.png", false);
     result.twoTabs = {
@@ -300,6 +303,7 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
 
     // B agent logs in on the same tab
     await emailLogin(tab1, world.bAgent?.email ?? "");
+    console.log("SAIRO-EVIDENCE account-switch office B signed in");
     const bSeen: Record<string, { markers: string[]; leakedResponses: string[] }> = {};
     const leaked: string[] = [];
     tab1.on("response", async (r) => {
@@ -347,6 +351,7 @@ test("2-1 같은 Chrome 프로필: A 대표 작업 → 로그아웃 → B 중개
     await win.close();
     result.markersChecked = markers.length;
     result.requestHosts = [...hosts];
+    console.log("SAIRO-EVIDENCE account-switch navigation and storage inspected");
   } finally {
     await context.close();
     writeResult("item2-account-switch.json", result);
