@@ -11,18 +11,17 @@ import type { SubprocessingPurpose, SubprocessingStatus } from "../api/subproces
 import { useRefreshSubprocessingStatus, useWithdrawConsent } from "../hooks/subprocessing-queries";
 import {
   REQUIREMENT,
-  isRequiredEffective,
   isRequiredWithdrawn,
   isWithdrawable,
   stateLabel,
 } from "../model/consent-model";
-import { ALLOWED_TASKS, describeRestriction } from "../model/grace";
 import {
   REQUIRED_WITHDRAWAL_NOTICE,
   SUBPROCESSING_COPY as COPY,
   describeConsentError,
   describeCopyStatus,
 } from "../model/copy";
+import { RestrictionNotice } from "./restriction-notice";
 
 function stateTone(purpose: SubprocessingPurpose) {
   if (purpose.state === "CONSENTED" && purpose.effective) return "green" as const;
@@ -39,21 +38,6 @@ export function RequiredWithdrawalGuide() {
         <TextLink href="/exports">{COPY.exportLink}</TextLink>
         <TextLink href="/billing">{COPY.cancelLink}</TextLink>
       </div>
-    </div>
-  );
-}
-
-/** 필수 동의가 없을 때 제한 안내와 제한 중에도 쓸 수 있는 업무 목록. 서버가 실제로 막는다고 단정하지 않는다. */
-export function RestrictionGuide({ status }: { status: SubprocessingStatus }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-control border border-line px-4 py-3">
-      <p className="text-caption font-semibold text-ink">{describeRestriction(status)}</p>
-      <p className="text-caption text-ink-2">제한 상태에서도 쓸 수 있는 업무</p>
-      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-caption text-ink-2">
-        {ALLOWED_TASKS.map((task) => (
-          <li key={task}>{task}</li>
-        ))}
-      </ul>
     </div>
   );
 }
@@ -161,7 +145,7 @@ export function SubprocessingStatusCard({ status }: { status: SubprocessingStatu
           ))}
         </ul>
         {isRequiredWithdrawn(status) ? <RequiredWithdrawalGuide /> : null}
-        {status.open && !isRequiredEffective(status) ? <RestrictionGuide status={status} /> : null}
+        <RestrictionNotice status={status} />
         {status.customerEmailGateEnforced ? (
           <p className="text-caption text-ink-2">{COPY.emailGateNote}</p>
         ) : null}

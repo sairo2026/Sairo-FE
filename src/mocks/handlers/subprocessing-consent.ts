@@ -39,6 +39,9 @@ export type MockSubprocessingState = {
   graceEndsOn: string | null;
   graceActive: boolean;
   postGracePolicy: string;
+  /** true면 필수 동의가 없는 동안 서버가 새 개인정보 저장 제한 중(restricted=true)이라고 내려 준다. */
+  restrictionActive: boolean;
+  effectiveOn: string | null;
   copyStatus: string;
   copyVersion: string;
   noticeVersion: string;
@@ -55,6 +58,8 @@ function initialState(): MockSubprocessingState {
     graceEndsOn: null,
     graceActive: false,
     postGracePolicy: "UNDECIDED",
+    restrictionActive: false,
+    effectiveOn: null,
     copyStatus: "CANDIDATE_UNAPPROVED",
     copyVersion: "TEST-COPY-1",
     noticeVersion: "N1",
@@ -129,6 +134,8 @@ function buildStatus() {
     graceEndsOn: state.graceEndsOn,
     graceActive: state.graceActive,
     postGracePolicy: state.postGracePolicy,
+    restricted: usable && state.restrictionActive && !requiredEffective,
+    effectiveOn: state.effectiveOn,
     canManage: owner,
     current: state.open
       ? {
