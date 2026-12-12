@@ -24,7 +24,8 @@ export function describeGraceLines(
   } else {
     lines.push(`이행 기간은 ${notice.endsOn}까지입니다.`);
   }
-  const policy = describePostGracePolicy(status.postGracePolicy);
+  // 서버가 이미 제한 중이라고 알려 주면 제한 안내가 더 정확하므로 종료 뒤 방침 설정값 문장은 붙이지 않는다.
+  const policy = status.restricted ? null : describePostGracePolicy(status.postGracePolicy);
   if (policy !== null) lines.push(policy);
   return { level, lines };
 }

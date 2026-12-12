@@ -44,7 +44,10 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const sessionExpiryRef = useRef<SessionExpiry | null>(null);
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null);
   const [hasStepUpNotice, setHasStepUpNotice] = useState(false);
-  const [consentRequired, setConsentRequired] = useState<{ isOwner: boolean } | null>(null);
+  const [consentRequired, setConsentRequired] = useState<{
+    isOwner: boolean;
+    allowedTasks?: string[];
+  } | null>(null);
   const pendingStepUp = useRef<Promise<boolean> | null>(null);
   const stepUpRequestRef = useRef<StepUpRequest | null>(null);
   const pathnameRef = useRef(pathname);
@@ -96,7 +99,10 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       if (event.type === "consent-required") {
         // 재위탁 필수 동의가 없어 막힌 요청이다. 일반 권한 오류로 두지 않고 동의 안내를 띄운다.
         const context = queryClient.getQueryData<AuthContextResponse>(authContextQueryKey);
-        setConsentRequired({ isOwner: context?.role === "OWNER" });
+        setConsentRequired({
+          isOwner: context?.role === "OWNER",
+          allowedTasks: event.error.allowedTasks,
+        });
         return;
       }
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
@@ -210,6 +216,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       {!hidePreviousScreen && consentRequired ? (
         <ConsentRequiredDialog
           isOwner={consentRequired.isOwner}
+          allowedTasks={consentRequired.allowedTasks}
           onClose={() => setConsentRequired(null)}
         />
       ) : null}

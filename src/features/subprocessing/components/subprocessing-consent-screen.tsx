@@ -32,7 +32,7 @@ function OwnerBody({ status }: { status: SubprocessingStatus }) {
 /**
  * 사무소 대표가 재위탁 동의를 확인하고 동의·철회하는 화면.
  * 서버가 기능을 끄거나(enabled=false) 열어 주지 않으면(404·403) 없는 화면과 같은 안내만 보이고,
- * 확인이 끝나기 전에는 제목도 그리지 않는다. 대표가 아니면 안내 한 줄만 보인다.
+ * 확인이 끝나기 전에는 제목도 그리지 않는다. 대표가 아니면 "대표가 동의해야 합니다"만 보인다.
  */
 export function SubprocessingConsentScreen() {
   const query = useSubprocessingStatus(true, { isFresh: true });

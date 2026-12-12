@@ -49,33 +49,3 @@ export function describePostGracePolicy(policy: string | null | undefined): stri
       return null;
   }
 }
-
-/** 필수 동의가 없을 때 제한 상태에서도 쓸 수 있는 업무. 문서 17의 허용 목록이며 서버 제한 여부를 뜻하지 않는다. */
-export const ALLOWED_TASKS = [
-  "조회",
-  "자료 내보내기",
-  "권리 요청·정정·삭제",
-  "링크 폐기·재발급",
-  "방문 취소",
-  "구독 결제 해지",
-  "지원 문의",
-  "기존 링크에 대한 고객·승인자 응답",
-] as const;
-
-/**
- * 필수 동의가 없을 때의 제한 안내 문장. 서버가 이행 기간 종료와 종료 후 방침(새 고객 정보 입력 제한)을
- * 모두 알려 준 경우에만 "제한됩니다"라고 쓰고, 그 밖에는 "제한될 수 있습니다"로 쓴다.
- */
-export function describeRestriction(status: {
-  graceEndsOn?: string | null;
-  graceActive: boolean;
-  postGracePolicy?: string | null;
-}): string {
-  const isPolicyInForce =
-    Boolean(status.graceEndsOn) &&
-    !status.graceActive &&
-    status.postGracePolicy === "RESTRICT_NEW_CUSTOMER_DATA_WRITES";
-  return isPolicyInForce
-    ? "이행 기간이 끝났고 종료 후 방침이 새 고객 정보 입력 제한이므로, 필수 재위탁 동의가 없으면 새 고객 정보 처리가 제한됩니다."
-    : "필수 재위탁 동의가 없으면 새 고객 정보 처리가 제한될 수 있습니다. 동의가 필요합니다.";
-}

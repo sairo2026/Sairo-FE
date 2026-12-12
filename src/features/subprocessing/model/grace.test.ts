@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeGraceLevel, describePostGracePolicy, describeRestriction } from "./grace";
+import { describeGraceLevel, describePostGracePolicy } from "./grace";
 
 describe("이행 기간 날짜 계산(서울 날짜 기준)", () => {
   it("남은 날수로 일반·7일 전·1일 전·종료를 가른다", () => {
@@ -20,27 +20,10 @@ describe("이행 기간 날짜 계산(서울 날짜 기준)", () => {
   });
 });
 
-describe("종료 뒤 방침과 제한 문구", () => {
+describe("종료 뒤 방침 문구", () => {
   it("알려진 방침 값만 풀어 쓴다", () => {
     expect(describePostGracePolicy("UNDECIDED")).toContain("정해지지 않았습니다");
     expect(describePostGracePolicy("RESTRICT_NEW_CUSTOMER_DATA_WRITES")).toContain("방침 설정값");
     expect(describePostGracePolicy("OTHER")).toBeNull();
-  });
-
-  it("종료와 제한 방침을 서버가 모두 알려 줄 때만 제한됩니다로 쓴다", () => {
-    const base = { graceEndsOn: "2026-12-31", graceActive: false };
-    expect(
-      describeRestriction({ ...base, postGracePolicy: "RESTRICT_NEW_CUSTOMER_DATA_WRITES" }),
-    ).toContain("제한됩니다");
-    expect(describeRestriction({ ...base, postGracePolicy: "UNDECIDED" })).toContain(
-      "제한될 수 있습니다",
-    );
-    expect(
-      describeRestriction({
-        graceEndsOn: "2026-12-31",
-        graceActive: true,
-        postGracePolicy: "RESTRICT_NEW_CUSTOMER_DATA_WRITES",
-      }),
-    ).toContain("제한될 수 있습니다");
   });
 });
