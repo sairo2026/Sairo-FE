@@ -127,6 +127,9 @@ report_backend_start_failure() {
 if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
   report_backend_start_failure
+  # 빌드 단계 실패는 컴파일·의존성 문제라 비밀값이 없다. 원인 파악을 위해 끝부분만 낸다.
+  echo 'Gradle build output (tail):' >&2
+  tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
 fi
 mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
