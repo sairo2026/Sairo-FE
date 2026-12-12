@@ -160,10 +160,7 @@ export async function readLaunchPaidPromotion(plan: PromotionPlanCode | null) {
 }
 
 /** 계약 확정 요청 본문. GET ?planCode=의 offer 값을 그대로 되돌려 보낸다. 결제는 일어나지 않는다. */
-export function contractBody(
-  offer: PromotionOffer,
-  acknowledgements: PromotionAcknowledgements = { confirmed: true },
-) {
+export function contractBody(offer: PromotionOffer, acknowledgements: PromotionAcknowledgements) {
   return {
     planCode: offer.planCode,
     policyRevisionId: offer.policyRevisionId,
@@ -195,7 +192,7 @@ export function confirmLaunchPaidPromotionContract(
 export function consentBody(
   contract: PromotionContract,
   consent: PromotionConsent,
-  acknowledgements: PromotionAcknowledgements = { confirmed: true },
+  acknowledgements: PromotionAcknowledgements,
 ) {
   return {
     contractId: contract.contractId,
