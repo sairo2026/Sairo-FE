@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -220,13 +220,29 @@ function PreferenceForm({
 
 export function CustomerPortalPreferences() {
   const queryClient = useQueryClient();
+  const scope = useId();
   const [message, setMessage] = useState("");
   const statusRef = useRef<HTMLParagraphElement>(null);
   const preference = useQuery({
-    queryKey: CUSTOMER_PREFERENCE_QUERY_KEY,
+    queryKey: [...CUSTOMER_PREFERENCE_QUERY_KEY, scope],
     queryFn: ({ signal }) => fetchCustomerPreference(signal),
     retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: "always",
   });
+  const current = preference.isError ? undefined : preference.data;
+
+  function updatePreference(value: CustomerPreference) {
+    queryClient.setQueriesData<CustomerPreference>(
+      {
+        queryKey: CUSTOMER_PREFERENCE_QUERY_KEY,
+        predicate: (query) =>
+          queryClient.getQueryData<CustomerPreference>(query.queryKey)?.sessionBinding ===
+          value.sessionBinding,
+      },
+      value,
+    );
+  }
 
   return (
     <section
@@ -241,12 +257,12 @@ export function CustomerPortalPreferences() {
           선호 요일·시간을 같은 사무소의 다음 방문 요청에 참고하도록 저장합니다. 날짜별 가능 시간은
           요청마다 확인합니다.
         </p>
-        {preference.data?.retentionUntil ? (
-          <p className="text-caption text-ink-2">보관 기한: {preference.data.retentionUntil}</p>
+        {current?.retentionUntil ? (
+          <p className="text-caption text-ink-2">보관 기한: {current.retentionUntil}</p>
         ) : null}
       </div>
       <p className="text-caption text-ink-2">
-        {preference.data?.preferenceDisclosureText.split("\n").map((line) => (
+        {current?.preferenceDisclosureText.split("\n").map((line) => (
           <span key={line} className="block">
             {line}
           </span>
@@ -283,12 +299,12 @@ export function CustomerPortalPreferences() {
           preference={preference.data}
           checkingNotice={preference.isFetching}
           onSaved={(value) => {
-            queryClient.setQueriesData({ queryKey: CUSTOMER_PREFERENCE_QUERY_KEY }, value);
+            updatePreference(value);
             setMessage("기본 선호를 저장했습니다.");
             statusRef.current?.focus();
           }}
           onDeleted={(value) => {
-            queryClient.setQueriesData({ queryKey: CUSTOMER_PREFERENCE_QUERY_KEY }, value);
+            updatePreference(value);
             setMessage("기본 선호를 삭제했습니다.");
             statusRef.current?.focus();
           }}
