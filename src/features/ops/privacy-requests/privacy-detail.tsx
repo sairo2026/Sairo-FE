@@ -289,6 +289,7 @@ function PrivacyBody({ detail }: { detail: PrivacyDetail }) {
       ) : null}
       {detail.handlerType === "OFFICE" && detail.identityStatus === "VERIFIED" ? (
         <RequesterNotices
+          key={detail.requestId}
           requestId={detail.requestId}
           canRecord={detail.status !== "COMPLETED" && detail.status !== "REJECTED"}
         />
