@@ -28,7 +28,7 @@ export async function signupViaUi(page: Page, request: APIRequestContext, member
   await page.getByLabel(/^이름/).fill(member.name);
   await page.getByLabel(/^이메일 인증/).fill(member.email);
   await page.getByRole("button", { name: "인증 링크 받기" }).click();
-  await expect(page.getByText(/인증 링크를 보냈습니다/)).toBeVisible();
+  await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
 
   const mail = await capturedMessage(request, "mail", member.email, {
     match: /signup\/verify-email\?token=/,

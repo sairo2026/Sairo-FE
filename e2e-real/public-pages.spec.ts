@@ -1,23 +1,34 @@
 import { expect, test } from "./support/test";
 
-type Pricing = {
+type PublicPricing = {
   priceVersion: string;
-  plans: { planCode: string; baseAmount: number }[];
+  vatIncluded: boolean;
+  plans: { baseAmount: number; includedMembers: number }[];
 };
+
+const publishedPlans = [
+  { baseAmount: 39_000, includedMembers: 1 },
+  { baseAmount: 59_000, includedMembers: 3 },
+  { baseAmount: 79_000, includedMembers: 5 },
+];
 
 test("공개 요금 API와 /pricing이 게시된 표준 요금표를 보여준다", async ({ page, request }) => {
   const response = await request.get("/api/public/pricing", { maxRedirects: 0 });
   expect(response.status()).toBe(200);
-  const pricing = (await response.json()) as Pricing;
-  expect(pricing.priceVersion).toBe("2026-STANDARD");
-  expect(pricing.plans.some((plan) => plan.baseAmount === 39900)).toBe(true);
+  const pricing = (await response.json()) as PublicPricing;
+  expect(pricing.priceVersion).toMatch(/^flat-rate-/);
+  expect(pricing.vatIncluded).toBe(true);
+  expect(
+    pricing.plans.map(({ baseAmount, includedMembers }) => ({ baseAmount, includedMembers })),
+  ).toEqual(publishedPlans);
 
   await page.goto("/pricing");
-  await expect(
-    page.getByRole("heading", { level: 1, name: "사무소 단위 월 구독 요금" }),
-  ).toBeVisible();
-  await expect(page.getByText("39,900").first()).toBeVisible();
-  await expect(page.getByText(/별도 견적|도입 문의/)).toHaveCount(0);
+  const cards = page.getByRole("list", { name: "정액 요금제" }).getByRole("listitem");
+  for (const { baseAmount, includedMembers } of publishedPlans) {
+    const card = cards.filter({ hasText: `전체 사용자 ${includedMembers}명까지` });
+    await expect(card.getByText(`월 ${baseAmount.toLocaleString("ko-KR")}원`)).toBeVisible();
+    await expect(card.getByText("부가세 포함")).toBeVisible();
+  }
   await expect(page.locator("section[role='alert']")).toHaveCount(0);
 });
 

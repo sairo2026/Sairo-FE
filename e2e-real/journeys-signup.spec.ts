@@ -61,7 +61,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     const response = await sent;
     expect(response.status()).toBe(202);
     expect(await response.json()).toMatchObject({ resendAfterSeconds: 60 });
-    await expect(page.getByText(/인증 링크를 보냈습니다/)).toBeVisible();
+    await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
     firstMailBody = (
       await capturedMessage(request, "mail", member.email, { match: /verify-email\?token=/ })
     ).body;

@@ -1321,6 +1321,7 @@ export const GuestPrivacyIntakeStatusSchema = z.object({
   receivedAt: z.iso.datetime({ offset: true }),
   resultDueAt: z.iso.datetime({ offset: true }),
   closedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  followupCode: z.string().nullish(),
 });
 export type GuestPrivacyIntakeStatus = z.infer<typeof GuestPrivacyIntakeStatusSchema>;
 
