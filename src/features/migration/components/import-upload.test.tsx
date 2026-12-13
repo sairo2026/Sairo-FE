@@ -156,6 +156,32 @@ describe("데이터 이전 업로드 화면", () => {
     append.mockRestore();
   });
 
+  it("화면을 떠나면 이전 업로드 요청을 중단한다", async () => {
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/import-batches", async () => {
+        await pending;
+        return HttpResponse.json(buildMockBatch({ batchId: 402 }).detail);
+      }),
+    );
+    const abort = vi.spyOn(XMLHttpRequest.prototype, "abort");
+    const user = userEvent.setup();
+    const view = renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "scope.csv"));
+    try {
+      await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+      await waitFor(() => expect(sentBodies).toHaveLength(1));
+      view.unmount();
+      expect(abort).toHaveBeenCalled();
+    } finally {
+      release();
+    }
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("파일 전송에서 실패한 응답은 다시 보내기 전에 접수 이력을 확인하도록 안내한다", async () => {
     let release: () => void = () => undefined;
     const pending = new Promise<void>((resolve) => {
