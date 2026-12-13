@@ -237,7 +237,8 @@ describe("청구서 상세와 환불 신청", () => {
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("접수 후 3영업일 안에 검토 결과를 알려드립니다");
+    await within(dialog).findByRole("option", { name: "중복 청구" });
+    expect(dialog.textContent).not.toContain("3영업일");
     expect(dialog.textContent).toContain("무료 이용 기간은 금액으로 환불되지 않습니다");
     await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
     expect(await within(dialog).findByText("환불 사유를 선택해 주세요.")).not.toBeNull();
@@ -256,6 +257,7 @@ describe("청구서 상세와 환불 신청", () => {
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "중복 청구" });
     await user.selectOptions(within(dialog).getByRole("combobox"), "DUPLICATE_CHARGE");
     await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
     expect(
@@ -287,16 +289,51 @@ describe("청구서 상세와 환불 신청", () => {
     ]);
   });
 
-  it("사유 목록을 받지 못하면 중복 청구와 잘못된 청구만 고를 수 있다", async () => {
+  it("구형 서버에 사유 목록이 없으면 지원하는 두 가지 사유만 고를 수 있다", async () => {
+    server.use(http.get("/api/refund-request-reasons", () => mockErrors.notFound()));
+    const user = userEvent.setup();
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "환불 신청" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "중복 청구" });
+    const options = within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual(["선택해 주세요", "중복 청구", "잘못된 청구"]);
+  });
+
+  it("서버 사유 목록이 일시적으로 실패하면 추측한 사유 대신 재조회를 제공한다", async () => {
     server.use(http.get("/api/refund-request-reasons", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
-    const options = within(dialog)
-      .getAllByRole("option")
-      .map((option) => option.textContent);
-    expect(options).toEqual(["선택해 주세요", "중복 청구", "잘못된 청구"]);
+    expect(await within(dialog).findByText("환불 사유 목록을 불러오지 못했습니다.")).toBeTruthy();
+    expect(
+      (within(dialog).getByRole("button", { name: "환불 신청" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(within(dialog).queryByRole("option", { name: "중복 청구" })).toBeNull();
+    server.resetHandlers();
+    await user.click(within(dialog).getByRole("button", { name: "사유 다시 불러오기" }));
+    expect(await within(dialog).findByRole("option", { name: "중복 청구" })).toBeTruthy();
+  });
+
+  it("법령에 따른 청약철회의 안내와 실제 접수 결과를 별도로 표시한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "환불 신청" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "법령에 따른 청약철회·환불" });
+    await user.selectOptions(within(dialog).getByRole("combobox"), "LEGAL_WITHDRAWAL");
+    expect(
+      within(dialog).getByText(/적용되는 법정 기한에 맞춰 결제하신 수단으로 환급합니다/),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText(/3영업일 안에 검토/)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
+    expect(
+      await within(dialog).findByText(/법령에 따른 청약철회·환불 요청을 접수했습니다/),
+    ).toBeTruthy();
+    expect(billingState.refunds.at(-1)?.reasonCode).toBe("LEGAL_WITHDRAWAL");
   });
 
   it("이미 처리 중인 같은 신청이 있으면 기존 신청 안내를 보여준다", async () => {
@@ -309,6 +346,7 @@ describe("청구서 상세와 환불 신청", () => {
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "중복 청구" });
     await user.selectOptions(within(dialog).getByRole("combobox"), "DUPLICATE_CHARGE");
     await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
     expect(
@@ -326,6 +364,7 @@ describe("청구서 상세와 환불 신청", () => {
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "잘못된 청구" });
     await user.selectOptions(within(dialog).getByRole("combobox"), "INCORRECT_CHARGE");
     await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain("진행할 수 없습니다");
@@ -337,6 +376,7 @@ describe("청구서 상세와 환불 신청", () => {
     renderOffice(<InvoiceDetailScreen invoiceId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "환불 신청" }));
     const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: "잘못된 청구" });
     await user.selectOptions(within(dialog).getByRole("combobox"), "INCORRECT_CHARGE");
     await user.click(within(dialog).getByRole("button", { name: "환불 신청" }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
@@ -375,6 +415,15 @@ describe("환불 신청 내역", () => {
     renderOffice(<RefundsScreen />, { role: "OWNER" });
     expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+  });
+
+  it("접수된 법정 청약철회 내역에는 일반 검토 일정 대신 법정 환급 기한을 안내한다", async () => {
+    billingState.refunds = [{ ...received, reasonCode: "LEGAL_WITHDRAWAL" }];
+    renderOffice(<RefundDetailScreen refundId={901} />, { role: "OWNER" });
+    expect(
+      await screen.findByText(/적용되는 법정 기한에 맞춰 결제하신 수단으로 환급합니다/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/3영업일 안에 검토 결과/)).toBeNull();
   });
 
   it.each([

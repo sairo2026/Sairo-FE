@@ -5,13 +5,14 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -24,6 +25,10 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
+import {
+  useImportUploadSession,
+  type ImportUploadSession,
+} from "../hooks/use-import-upload-session";
 import {
   BATCH_STATUS,
   IMPORT_ACCEPTED_EXTENSIONS,
@@ -48,7 +53,7 @@ function validateFile(file: File | null): string | undefined {
   return undefined;
 }
 
-function UploadForm({ remaining }: { remaining: number }) {
+function UploadForm({ remaining, session }: { remaining: number; session: ImportUploadSession }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
@@ -59,13 +64,7 @@ function UploadForm({ remaining }: { remaining: number }) {
   const [error, setError] = useState<string>();
 
   const [progress, setProgress] = useState<number>();
-  const activeUpload = useRef<AbortController | null>(null);
-  useEffect(() => {
-    return () => {
-      activeUpload.current?.abort();
-      activeUpload.current = null;
-    };
-  }, []);
+  const { canStartUpload, beginUpload, endUpload } = session;
   const attempt = useRef<{ key: string; expiresAt: number } | null>(null);
   const [receiptUncertain, setReceiptUncertain] = useState(false);
 
@@ -112,12 +111,12 @@ function UploadForm({ remaining }: { remaining: number }) {
       }
     },
     onSettled: (_batch, _error, request) => {
-      if (activeUpload.current?.signal === request.signal) activeUpload.current = null;
+      endUpload(request.signal);
     },
   });
 
   function submit() {
-    if (isReadOnly || activeUpload.current) return;
+    if (isReadOnly || !canStartUpload()) return;
     const nextFileError = validateFile(file);
     const nextTargetError = targetType === "" ? IMPORT_COPY.targetRequired : undefined;
     setFileError(nextFileError);
@@ -140,13 +139,13 @@ function UploadForm({ remaining }: { remaining: number }) {
         expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
       };
     }
-    const controller = new AbortController();
-    activeUpload.current = controller;
+    const signal = beginUpload();
+    if (!signal) return;
     setProgress(undefined);
     mutation.mutate({
       file,
       targetType,
-      signal: controller.signal,
+      signal,
       idempotencyKey: attempt.current.key,
     });
   }
@@ -271,9 +270,17 @@ function History({ items }: { items: Item[] }) {
 
 export function ImportUploadScreen() {
   const { context, isReadOnly, role } = useOfficeAccess();
+  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  return <ImportWorkspace key={`${context.officeId}:${isReadOnly}`} />;
+}
+
+function ImportWorkspace() {
   const intake = useCustomerIntake();
   const query = useImportBatches();
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  const session = useImportUploadSession();
+  if (session.checkingSession) {
+    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -283,10 +290,7 @@ export function ImportUploadScreen() {
         {(data) => (
           <>
             {intake.allowed ? (
-              <UploadForm
-                key={`${context.officeId ?? ""}:${isReadOnly}`}
-                remaining={data.remainingThisMonth}
-              />
+              <UploadForm remaining={data.remainingThisMonth} session={session} />
             ) : (
               <FormNotice>{intake.notice}</FormNotice>
             )}
