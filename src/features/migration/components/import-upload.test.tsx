@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
+import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -210,15 +210,30 @@ describe("데이터 이전 업로드 화면", () => {
     expect(await screen.findByText(/30초 뒤에 다시 시도/)).not.toBeNull();
   });
 
-  it("서버 오류는 일시적 오류 안내로 보여준다", async () => {
+  it.each([
+    {
+      condition: "게이트웨이 오류",
+      respond: () => errorResponse(502, "INTERNAL_ERROR", "서버 오류"),
+    },
+    { condition: "본문 파싱 오류", respond: () => HttpResponse.text("unavailable response") },
+    { condition: "응답 계약 오류", respond: () => HttpResponse.json({ batchId: "invalid" }) },
+  ])("$condition 뒤에 저장된 접수를 이력에서 다시 읽는다", async ({ respond }) => {
+    let posts = 0;
     server.use(
-      http.post("/api/import-batches", () => errorResponse(500, "INTERNAL_ERROR", "내부 오류")),
+      http.post("/api/import-batches", () => {
+        posts++;
+        migrationState.batches.unshift(buildMockBatch({ batchId: 401, fileName: "먼저 저장.csv" }));
+        return respond();
+      }),
     );
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await choose(user, new File(["a"], "x.xlsx"));
+    await choose(user, new File(["a"], "uncertain.csv"));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(await screen.findAllByRole("link", { name: "먼저 저장.csv" })).toHaveLength(1);
+    expect(posts).toBe(1);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("읽기 전용 상태에서는 올리기를 막는다", async () => {

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
-import { ApiNetworkError } from "@/shared/api/client";
+import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -73,7 +73,12 @@ function UploadForm({ remaining }: { remaining: number }) {
       router.push(`/import/${batch.batchId}`);
     },
     onError: async (caught) => {
-      if (caught instanceof ApiNetworkError && caught.kind !== "aborted") {
+      const receiptUncertain =
+        (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
+        (caught instanceof ApiError && caught.status >= 500) ||
+        caught instanceof ApiContractError ||
+        caught instanceof SyntaxError;
+      if (receiptUncertain) {
         setError(
           "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요.",
         );
