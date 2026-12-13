@@ -34,6 +34,12 @@ function StatusResult({ result }: { result: GuestPrivacyIntakeStatus }) {
       ? [["종결일", formatSeoulDateTime(result.closedAt)] as [string, string]]
       : []),
   ];
+  const followup =
+    result.followupCode === "LATE_REQUESTER"
+      ? COPY.delayNotice
+      : result.followupCode === "DUE_REQUESTER"
+        ? COPY.deadlineNotice
+        : null;
   return (
     <div className="flex flex-col gap-2" role="status">
       <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 rounded-control border border-line bg-surface px-4 py-3 text-caption">
@@ -44,6 +50,9 @@ function StatusResult({ result }: { result: GuestPrivacyIntakeStatus }) {
           </div>
         ))}
       </dl>
+      {followup && result.status === "CONVERTED" && result.verificationStatus === "VERIFIED" ? (
+        <p className="text-caption text-ink">{followup}</p>
+      ) : null}
       {result.verificationStatus === "PENDING" && result.status !== "CLOSED" ? (
         <p className="text-caption text-ink-2">{COPY.verificationPendingNote}</p>
       ) : null}

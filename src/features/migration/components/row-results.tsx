@@ -160,6 +160,18 @@ function OutcomeList({
     <QueryGate query={query} loadingLabel="줄별 결과를 불러오는 중입니다.">
       {(data) => {
         const pageCount = Math.max(1, Math.ceil(data.totalElements / PAGE_SIZE));
+        if (data.totalElements > 0 && page > pageCount) {
+          return (
+            <div className="flex flex-col items-start gap-3 py-4">
+              <p className="text-caption text-ink-2">
+                처리 결과가 바뀌어 이 쪽에는 표시할 줄이 없습니다.
+              </p>
+              <Button variant="outlined" size="sm" onClick={() => setPage(pageCount)}>
+                마지막 결과 쪽 보기
+              </Button>
+            </div>
+          );
+        }
         if (data.rows.length === 0) {
           return <p className="py-4 text-caption text-ink-2">{IMPORT_COPY.noRowsInTab[outcome]}</p>;
         }

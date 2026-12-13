@@ -207,6 +207,8 @@ export const GUEST_RECEIPT_COPY = {
   lookupSubmit: "상태 확인",
   lookupOpen: "접수 처리 상태 확인",
   lookupBack: "돌아가기",
+  delayNotice: "처리가 지연되고 있습니다. 현재 상태와 처리 기한을 확인해 주세요.",
+  deadlineNotice: "처리 기한이 도래했습니다. 현재 처리 상태를 확인해 주세요.",
   errors: {
     empty: "접수 확인 코드를 입력해 주세요.",
     notOpen:
