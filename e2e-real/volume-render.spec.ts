@@ -5,6 +5,7 @@ import { expect, test } from "./support/test";
 
 const rowsPerEntity = Number(process.env.E2E_FE_VOLUME_ROWS ?? 200_000);
 const samples = 20;
+const searchSamples = 12;
 
 function seedOffice(officeId: number) {
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
@@ -58,7 +59,7 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
       const rows = document.querySelectorAll<HTMLAnchorElement>(`a[href^="${route}/"]`);
       const item = [...rows].find((row) => {
         const label = row.getAttribute("aria-label") ?? row.textContent;
-        return label?.includes(fixtureLabel) && row.getClientRects().length > 0;
+        return label?.includes(fixtureLabel) && row.checkVisibility({ visibilityProperty: true });
       });
       return item ? performance.timeOrigin + performance.now() : false;
     },
@@ -85,14 +86,51 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   expect(body.items.length).toBeGreaterThan(0);
   expect(body.items.length).toBeLessThanOrEqual(100);
   const phases = result.request().timing();
+  const resource = await page.evaluate((pathname) => {
+    const match = performance.getEntriesByType("resource").findLast((entry) => {
+      const url = new URL(entry.name);
+      return url.pathname === pathname;
+    }) as PerformanceResourceTiming | undefined;
+    if (!match) return null;
+    return {
+      requestAt: performance.timeOrigin + match.requestStart,
+      responseAt: performance.timeOrigin + match.responseEnd,
+    };
+  }, `/api${route}`);
+  const hasPhases = resource && resource.requestAt >= clickedAt && resource.responseAt <= paintedAt;
   return {
     renderMs,
     assertionMs,
     responseMs: phases.responseEnd - phases.requestStart,
-    beforeRequestMs: phases.startTime + phases.requestStart - clickedAt,
-    afterResponseMs: Math.max(0, paintedAt - (phases.startTime + phases.responseEnd)),
+    browserPhases: hasPhases
+      ? { before: resource.requestAt - clickedAt, after: paintedAt - resource.responseAt }
+      : null,
     returned: body.items.length,
   };
+}
+
+async function measureSearch(page: Page, route: "/properties" | "/customers", keyword: string) {
+  const search = page.getByRole("searchbox", {
+    name: route === "/properties" ? "매물 검색" : "고객 검색",
+  });
+  await search.fill(keyword);
+  const match = page.getByRole("link", { name: keyword, exact: true });
+  const response = page.waitForResponse(
+    (candidate) => {
+      const url = new URL(candidate.url());
+      return url.pathname === `/api${route}` && url.searchParams.get("keyword") === keyword;
+    },
+    { timeout: 20_000 },
+  );
+  const start = performance.now();
+  await search.press("Enter");
+  const result = await response;
+  expect(result.status()).toBe(200);
+  const body = (await result.json()) as { items: { name: string }[]; totalElements: number };
+  expect(body.totalElements).toBe(1);
+  expect(body.items.map((value) => value.name)).toEqual([keyword]);
+  await expect(match).toBeVisible({ timeout: 20_000 });
+  return performance.now() - start;
 }
 
 test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해 측정한다", async ({
@@ -118,8 +156,18 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
         .map(({ responseMs }) => responseMs)
         .filter((value) => value >= 0);
       expect(responseTimes).toHaveLength(samples);
+      const browserPhases = phases.flatMap((phase) => phase.browserPhases ?? []);
       console.log(
-        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} beforeRequestP95ms=${p95(phases.map(({ beforeRequestMs }) => beforeRequestMs))} responseP95ms=${p95(responseTimes)} afterResponseP95ms=${p95(phases.map(({ afterResponseMs }) => afterResponseMs))} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
+        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} responseP95ms=${p95(responseTimes)} browserResourceSamples=${browserPhases.length} beforeRequestP95ms=${browserPhases.length ? p95(browserPhases.map(({ before }) => before)) : "unavailable"} afterResponseP95ms=${browserPhases.length ? p95(browserPhases.map(({ after }) => after)) : "unavailable"} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
+      );
+      const searchTimes: number[] = [];
+      for (let index = 0; index < searchSamples; index++) {
+        searchTimes.push(
+          await measureSearch(page, path, `${label}${rowsPerEntity / 2 + 107 + index}`),
+        );
+      }
+      console.log(
+        `SAIRO-EVIDENCE isolated exact search ${path} n=${searchSamples} size=${rowsPerEntity / 1000}k browserAssertionP95ms=${p95(searchTimes)} rows=1`,
       );
     }
   } finally {
