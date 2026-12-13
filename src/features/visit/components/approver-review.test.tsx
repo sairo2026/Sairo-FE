@@ -18,7 +18,7 @@ import {
 } from "@/mocks/handlers/visit-review";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
-import { approverBase } from "../api/approver.api";
+
 import { ApproverLinkScreen } from "./approver-link-screen";
 import { allSkipped, ApproverReviewPanel } from "./approver-reviews";
 
@@ -53,7 +53,7 @@ function renderIsolatedReviews(token = MOCK_PRIMARY_TOKEN) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <ApproverReviewPanel
-        base={approverBase({ kind: "link", token })}
+        base={{ token, scope: "approver-review-fixture" }}
         readOnly={token === MOCK_CO_APPROVER_TOKEN}
       />
     </QueryClientProvider>,
