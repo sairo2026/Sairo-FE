@@ -128,6 +128,7 @@ test("공용면적과 지역·입주·가격·활성 거래의 경계를 실제 
     leaseFilters.set("dealType", "JEONSE");
     expect(await results(leaseFilters)).toEqual([completed.id]);
 
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/properties");
     await page
       .getByLabel("지역", { exact: true })
@@ -146,6 +147,12 @@ test("공용면적과 지역·입주·가격·활성 거래의 경계를 실제 
     expect((await applied).status()).toBe(200);
     await expect(page.getByRole("link", { name: `${runKey} 4` })).toBeVisible();
     await expect(page.getByRole("link", { name: `${runKey} 6` })).toHaveCount(0);
+
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+    }));
+    expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
 
     const before = await pageApi<Property>(page, "GET", matching.path);
     expect(before.body.commonAreaSqm).toBe(12.34);
