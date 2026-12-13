@@ -78,9 +78,22 @@ npx playwright test --config=playwright.real.config.ts --trace off \
   --reporter=json e2e-real/enterprise-lead-notice.spec.ts >"$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json"
 result=$?
 set -e
-jq '{stats, errors: [.suites[].specs[].tests[].results[].errors[]? |
-  {file: (.location.file | split("/") | last), line: .location.line}]}' \
-  "$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json"
+jq -c 'def clean: gsub("\u001b\\[[0-9;]*m"; "")
+      | gsub("https?://[^\\s]+"; "[redacted]")
+      | gsub("[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+"; "[redacted]")
+      | gsub("[A-Za-z0-9_-]{24,}"; "[redacted]")
+      | gsub("[0-9]{6,}"; "[redacted]");
+    def brief: (.message // "") | clean | split("\n")
+      | map(select(test("^\\s*(Locator:|- waiting for|[A-Za-z]*Error:)")) | .[0:200]) | .[0:3];
+    {
+    passed: .stats.expected, failed: .stats.unexpected, flaky: .stats.flaky, skipped: .stats.skipped,
+    stages: [.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE ")) | clean],
+    failedCases: [
+      .. | objects | .specs[]? | select(any(.tests[].results[]; .status == "failed" or .status == "timedOut")) |
+      {line, status: [.tests[].results[].status], errorLines: [.tests[].results[].errors[]?.location.line],
+       errors: [.tests[].results[].errors[]? | {at: (((.location.file // "") | split("/") | last) + ":" + ((.location.line // 0) | tostring)), message: brief}]}
+    ]
+  }' "$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json"
 if (( result != 0 )); then
   grep -o 'SAIRO-EVIDENCE [^"\\]*' "$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json" | tail -20 || true
 fi
