@@ -148,7 +148,7 @@ test("여정 23 운영자가 무료 프로모션을 만들고 다른 운영자�
   });
 
   await test.step("다른 결제담당 운영자가 재인증 후 승인·활성화한다", async () => {
-    const reviewer = await storedOperatorLogin(browser, "reviewer");
+    const reviewer = await storedOperatorLogin(browser, "billing");
     try {
       await operatorStepUp(reviewer);
       const page = reviewer.page;
