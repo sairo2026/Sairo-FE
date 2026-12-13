@@ -24,7 +24,7 @@ export function listImportBatches() {
 }
 
 export function uploadImportFile(
-  request: { file: File; targetType: string },
+  request: { file: File; targetType: string; signal?: AbortSignal },
   onUploadProgress?: (loaded: number, total: number) => void,
 ) {
   const form = new FormData();
@@ -33,6 +33,7 @@ export function uploadImportFile(
   return apiFetch("/api/import-batches", {
     method: "POST",
     body: form,
+    signal: request.signal,
     onUploadProgress,
     timeoutMs: 180_000,
     retry: false,
