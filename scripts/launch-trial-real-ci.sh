@@ -356,8 +356,13 @@ if [[ "$wall_clock_fixture" == 1 ]]; then
 else
   expected_entitlements='> 0'
 fi
+expected_extra_zero_periods=0
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  expected_extra_zero_periods=1
+fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
-    (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
+    (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) - $expected_extra_zero_periods AND
+  NOT EXISTS (SELECT FROM promotion_period WHERE charged_amount IS DISTINCT FROM 0) AND
   NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
   (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
