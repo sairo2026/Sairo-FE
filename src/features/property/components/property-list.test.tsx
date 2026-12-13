@@ -153,6 +153,29 @@ describe("매물 목록", () => {
     expect(screen.getByLabelText("면적 하한(㎡)")).toHaveProperty("value", "50");
   });
 
+  it("공용면적 조건을 기존 범위와 함께 서버에 전달한다", async () => {
+    const requests: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/properties", ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await screen.findByText(/등록된 매물이 없습니다/);
+    await user.selectOptions(screen.getByLabelText("면적 종류"), "COMMON");
+    await user.type(screen.getByLabelText("면적 하한(㎡)"), "10");
+    await user.type(screen.getByLabelText("면적 상한(㎡)"), "15");
+    await user.click(screen.getByRole("button", { name: "조건 적용" }));
+    await waitFor(() => {
+      const params = requests.at(-1);
+      expect(params?.get("areaType")).toBe("COMMON");
+      expect(params?.get("areaMin")).toBe("10");
+      expect(params?.get("areaMax")).toBe("15");
+    });
+  });
+
   it("거래유형을 고르기 전에는 가격 입력이 막히고 안내가 보인다", async () => {
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "국민대 앞 아파트" });

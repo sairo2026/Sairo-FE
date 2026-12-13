@@ -143,6 +143,16 @@ describe("매물 입력 검증", () => {
     expect("categoryId" in update).toBe(false);
     expect(update.registrationStage).toBe("ACTIVE");
     expect(toUpdateRequest(base, false).registrationStage).toBeUndefined();
+    expect(toCreateRequest({ ...base, commonAreaSqm: "12.34" }).commonAreaSqm).toBe(12.34);
+    expect(toCreateRequest({ ...base, supplyAreaSqm: "110" }).commonAreaSqm).toBeNull();
+    expect(toUpdateRequest({ ...base, commonAreaSqm: "12.34" }, false, 12.34)).not.toHaveProperty(
+      "commonAreaSqm",
+    );
+    expect(toUpdateRequest(base, false, 12.34)).toHaveProperty("commonAreaSqm", null);
+    expect(toUpdateRequest({ ...base, commonAreaSqm: "30" }, false, 12.34)).toHaveProperty(
+      "commonAreaSqm",
+      30,
+    );
   });
 });
 
