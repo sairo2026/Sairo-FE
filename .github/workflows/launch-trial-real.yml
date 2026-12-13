@@ -36,6 +36,11 @@ on:
           - "200000"
           - "500000"
           - "1000000"
+      verify_public_entry:
+        description: "격리 BE에서 가입 이메일 재전송, 공개 요금·법률 문서, 모바일 링크 오류를 검증한다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
       special_issuance_paused:
         description: "BE 후보의 특별 무료 혜택 신규 제안 중지 정책을 검증한다."
         required: false
@@ -73,6 +78,7 @@ jobs:
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_FE_VOLUME_ROWS: ${{ inputs.volume_rows || '200000' }}
+      E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
@@ -101,6 +107,10 @@ jobs:
           fi
           if [[ "$E2E_ENTERPRISE_LEAD_NOTICE" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "enterprise_lead_notice requires an explicit be_ref." >&2
+            exit 1
+          fi
+          if [[ "$E2E_VERIFY_PUBLIC_ENTRY" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "verify_public_entry requires an explicit be_ref." >&2
             exit 1
           fi
           # 동의 시험은 필수 동의를 철회한 사무소로 고객을 만들므로 제한 정책과 같은 BE에서 돌릴 수 없다.
