@@ -360,6 +360,84 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
   }
 });
 
+test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 실패를 검수한다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    const source = `retry-${RUN}`;
+    const fixedName = `재처리검수${RUN}-26`;
+    const lines = Array.from({ length: 28 }, (_, index) => {
+      const email = index >= 1 && index <= 26 ? "형식오류" : "";
+      return `${source}-${index},재처리검수${RUN}-${index},${email}`;
+    });
+    await page.goto("/import");
+    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    await page.locator("#import-file").setInputFiles({
+      name: `${source}.csv`,
+      mimeType: "text/csv",
+      buffer: Buffer.from(["고객번호,고객명,이메일", ...lines].join("\r\n"), "utf-8"),
+    });
+    const uploadResponse = responseFor(page, "POST", "/api/import-batches");
+    await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+    const upload = await uploadResponse;
+    expect(upload.status()).toBeLessThan(300);
+    const { batchId } = (await upload.json()) as { batchId: number };
+    const batchPath = `/api/import-batches/${batchId}`;
+    await page.getByLabel("원본 시스템 이름").fill(source);
+    await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+
+    const errorsOnly = page.getByRole("checkbox", { name: "오류 행만 보기 (현재 페이지)" });
+    const previewPages = page.getByRole("navigation", { name: "미리보기 행 페이지 이동" });
+    await errorsOnly.check();
+    await previewPages.getByRole("button", { name: "다음" }).click();
+    await expect(previewPages.getByRole("button", { name: "2쪽" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(errorsOnly).toBeChecked();
+    await expect(page.getByText("28행", { exact: true })).toBeVisible();
+    await expect(page.getByText("29행", { exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "이전 실행" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+    await expect(page.getByText(/전체 28건 중 성공 2건, 실패 26건/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page
+      .getByRole("navigation", { name: "줄별 결과 쪽 이동" })
+      .getByRole("button", { name: "2쪽" })
+      .click();
+    const failed = page.getByRole("list", { name: "실패한 줄" }).getByRole("listitem").first();
+    await expect(failed.getByText("파일 28행")).toBeVisible();
+    await failed.getByLabel("이메일").fill(`${source}@example.com`);
+    await failed.getByRole("button", { name: "고친 값 저장" }).click();
+    await expect(failed.getByText("고침 저장됨")).toBeVisible();
+    await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
+    await expect(page.getByText(/전체 28건 중 성공 3건, 실패 25건/)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByRole("button", { name: "마지막 결과 쪽 보기" }).click();
+    await expect(page.getByText("파일 3행", { exact: true })).toBeVisible();
+    await expect(page.getByText("파일 28행", { exact: true })).toHaveCount(0);
+
+    const rows = await pageApi<{ totalElements: number; rows: unknown[] }>(
+      page,
+      "GET",
+      `${batchPath}/rows?outcome=FAILED&page=1&size=25`,
+    );
+    expect(rows.status()).toBe(200);
+    expect(rows.body).toMatchObject({ totalElements: 25, rows: [] });
+    const saved = await pageApi<{ items: { name: string }[] }>(
+      page,
+      "GET",
+      `/api/customers?keyword=${encodeURIComponent(fixedName)}`,
+    );
+    expect(saved.body.items.filter((item) => item.name === fixedName)).toHaveLength(1);
+    console.log("SAIRO-EVIDENCE import preview filter, failed-row correction and requery passed");
+  } finally {
+    await context.close();
+  }
+});
+
 test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 찾을 수 없고 목록·검색에도 없다", async ({
   browser,
 }) => {
