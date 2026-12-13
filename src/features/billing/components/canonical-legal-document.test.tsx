@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
-import { findLegalDocumentByTermsCodeAndVersion } from "@/shared/legal/registry";
+import { findLegalDocument, findLegalDocumentByTermsCodeAndVersion } from "@/shared/legal/registry";
 import type * as serverPublicData from "@/shared/lib/server-public-data";
 import { CanonicalLegalDocument } from "./canonical-legal-document";
 
@@ -66,6 +66,16 @@ describe("공개 약관의 열람 버전", () => {
     );
   });
 
+  it("정정본 1.1.3은 실제 공개 시점부터 기본 본문이 되고 1.1.2를 보존한다", async () => {
+    const publication = Date.parse(findLegalDocument("privacy")?.publishedAt ?? "");
+    vi.setSystemTime(publication - 1);
+    expect((await open("privacy")).props.previousVersion).toBe("1.1.2");
+    await expect(open("privacy", "1.1.3")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    vi.setSystemTime(publication);
+    expect((await open("privacy")).props.previousVersion).toBeUndefined();
+    expect((await open("privacy", "1.1.2")).props.previousVersion).toBe("1.1.2");
+  });
+
   it("시행 전 공고 화면은 시행 예정임을 알리고 현재 시행 본문으로 돌아갈 수 있다", async () => {
     vi.setSystemTime(new Date("2026-11-29T00:00:00+09:00"));
     show(await open("subscription-terms", "1.1"));
@@ -106,7 +116,7 @@ describe("공개 약관의 열람 버전", () => {
 
     vi.setSystemTime(new Date("2026-12-12T16:28:20.479+09:00"));
     const current = await open("privacy");
-    expect(current.props.previousVersion).toBeUndefined();
+    expect(current.props.previousVersion).toBe("1.1.2");
     expect(current.props.upcomingDate).toBeUndefined();
     for (const version of ["1.1.1", "1.1", "1.0"]) {
       const old = await open("privacy", version);
@@ -173,7 +183,7 @@ describe("동의 화면의 약관 모달", () => {
     ["PRIVACY", "1.0", "/legal/previous/privacy/1.0"],
     ["PRIVACY", "1.1", "/legal/previous/privacy/1.1"],
     ["PRIVACY", "1.1.1", "/legal/previous/privacy/1.1.1"],
-    ["PRIVACY", "1.1.2", "/legal/privacy?version=1.1.2"],
+    ["PRIVACY", "1.1.2", "/legal/previous/privacy/1.1.2"],
     ["MARKETING", "1.0", "/legal/marketing?version=1.0"],
   ])("%s %s 동의 본문의 전문 링크는 같은 버전을 연다", (code, version, href) => {
     const document = findLegalDocumentByTermsCodeAndVersion(code, version);

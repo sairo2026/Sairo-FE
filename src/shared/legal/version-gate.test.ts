@@ -29,15 +29,16 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/policies/terms/1.1")).toBe("pass");
   });
 
-  it("처리방침은 정정본 1.1.2와 이전 판 1.1.1, 1.1, 1.0 주소를 모두 보여주고 1.1.2는 이전 판 주소로 열지 않는다", () => {
-    for (const version of ["1.1.2", "1.1.1", "1.1", "1.0"]) {
+  it("처리방침은 정정본 1.1.3 및 이전 판의 주소를 보존한다", () => {
+    for (const version of ["1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"]) {
       expect(gate(`/legal/privacy?version=${version}`)).toBe("pass");
       expect(gate(`/legal/policies/PRIVACY/${version}`)).toBe("pass");
     }
     expect(gate("/legal/previous/privacy/1.1")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.0")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.1.1")).toBe("pass");
-    expect(gate("/legal/previous/privacy/1.1.2")).toBe("to-legal-index");
+    expect(gate("/legal/previous/privacy/1.1.2")).toBe("pass");
+    expect(gate("/legal/previous/privacy/1.1.3")).toBe("to-legal-index");
     expect(gate("/legal/privacy?version=1.2")).toBe("not-found");
   });
 
