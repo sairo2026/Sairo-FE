@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FRONT_ORIGIN } from "./support/env";
 import { type Browser } from "@playwright/test";
-import { loginAs, openPublicPage, pageApi, PASSWORD } from "./support/flows";
+import { openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { ensureWorld } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
@@ -194,8 +194,14 @@ test("확인한 합성 고객을 반입하고 응답을 잃었을 때 같은 접
     expect(history.status).toBe(200);
     expect(history.body.items.filter((item) => item.batchId === batchId)).toHaveLength(1);
     expect(history.body.remainingThisMonth).toBe(originalHistory.body.remainingThisMonth - 1);
-    const other = await loginAs(browser, world.b.owner.email);
+    const other = await openPublicPage(browser, FRONT_ORIGIN.replace("localhost", "127.0.0.1"));
     try {
+      await other.page.goto("/coming-soon");
+      const login = await pageApi(other.page, "POST", "/api/auth/login", {
+        email: world.b.owner.email,
+        password: PASSWORD,
+      });
+      expect(login.status).toBe(200);
       expect((await pageApi(other.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(404);
     } finally {
       await other.context.close();
