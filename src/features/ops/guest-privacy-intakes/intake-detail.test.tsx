@@ -276,26 +276,31 @@ describe("전환과 종결 실행", () => {
     expect(bodies[0]?.internalDueAt).toBeNull();
   });
 
-  it("서버가 범위를 벗어난 내부 목표를 거절하면 입력 필드에서 수정할 수 있다", async () => {
-    server.use(
-      http.post("/api/ops/guest-privacy-intakes/:id/resolve", () =>
-        mockErrors.validation([
-          { field: "internalDueAt", code: "OUT_OF_RANGE", message: "범위를 벗어났습니다." },
-        ]),
-      ),
-    );
-    const user = userEvent.setup();
-    await loaded(41);
-    await pickConvert(user);
-    await fillConvert(user);
-    fireEvent.change(screen.getByLabelText("내부 목표 날짜"), { target: { value: "2027-01-01" } });
-    await user.click(submitButton("권리 요청으로 전환"));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
+  it.each(["internalDueAt", "legalDueAt"])(
+    "서버가 %s 범위 오류를 반환하면 내부 목표를 수정할 수 있다",
+    async (field) => {
+      server.use(
+        http.post("/api/ops/guest-privacy-intakes/:id/resolve", () =>
+          mockErrors.validation([{ field, code: "OUT_OF_RANGE", message: "범위를 벗어났습니다." }]),
+        ),
+      );
+      const user = userEvent.setup();
+      await loaded(41);
+      await pickConvert(user);
+      await fillConvert(user);
+      fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+        target: { value: "2027-01-01" },
+      });
+      await user.click(submitButton("권리 요청으로 전환"));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
 
-    expect(await screen.findByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("내부 목표 날짜"), { target: { value: "2026-12-13" } });
-    expect(screen.queryByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeNull();
-  });
+      expect(await screen.findByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+        target: { value: "2026-12-13" },
+      });
+      expect(screen.queryByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeNull();
+    },
+  );
 
   it("종결하면 종결 사유를 안내하고 종결 상태로 바뀐다", async () => {
     const user = userEvent.setup();

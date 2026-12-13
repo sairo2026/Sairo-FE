@@ -83,7 +83,9 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
       } else if (
         caught instanceof ApiError &&
         caught.fieldErrors?.some(
-          (field) => field.field === "internalDueAt" && field.code === "OUT_OF_RANGE",
+          (field) =>
+            field.code === "OUT_OF_RANGE" &&
+            (field.field === "internalDueAt" || field.field === "legalDueAt"),
         )
       ) {
         setInternalDueError("내부 목표는 접수 시각부터 결과 기한 사이로 입력해 주세요.");
