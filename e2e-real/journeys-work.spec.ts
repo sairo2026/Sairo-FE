@@ -415,8 +415,11 @@ test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 
     await expect(page.getByText(/전체 28건 중 성공 3건, 실패 25건/)).toBeVisible({
       timeout: 30_000,
     });
-    await page.getByRole("button", { name: "마지막 결과 쪽 보기" }).click();
-    await expect(page.getByText("파일 3행", { exact: true })).toBeVisible();
+    const lastPage = page.getByRole("button", { name: "마지막 결과 쪽 보기" });
+    const firstRemainingRow = page.getByText("파일 3행", { exact: true });
+    await expect(lastPage.or(firstRemainingRow).first()).toBeVisible();
+    if (await lastPage.isVisible()) await lastPage.click();
+    await expect(firstRemainingRow).toBeVisible();
     await expect(page.getByText("파일 28행", { exact: true })).toHaveCount(0);
 
     const rows = await pageApi<{ totalElements: number; rows: unknown[] }>(
