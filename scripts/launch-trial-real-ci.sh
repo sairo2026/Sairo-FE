@@ -317,7 +317,27 @@ if ((status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
 fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
+  scan_status=$(curl --silent --show-error --max-time 12 --output "$private_dir/scan-gate.html" \
+    --write-out '%{http_code}' "http://127.0.0.1:$E2E_PORT/import/scan")
+  if [[ "$scan_status" != 404 ]] && { [[ "$scan_status" != 200 ]] \
+    || ! grep -q 'NEXT_HTTP_ERROR_FALLBACK;404' "$private_dir/scan-gate.html"; }; then
+    echo "Unexpected default scan route result HTTP $scan_status" >&2
+    exit 1
+  fi
+  if grep -q 'data-testid="scan-files"' "$private_dir/scan-gate.html"; then
+    echo 'The standard runtime exposed scan controls.' >&2
+    exit 1
+  fi
+  echo "SAIRO-EVIDENCE standard production build keeps local scanning gated HTTP $scan_status"
+  kill -- "-$frontend_pid"
+  wait "$frontend_pid" || true
+  SAIRO_LOCAL_SCAN_PORT="$E2E_PORT" setsid node scripts/start-local-scan-review.mjs >"$private_dir/frontend-scan.log" 2>&1 &
+  frontend_pid=$!
+  if ! wait_for_http "http://127.0.0.1:$E2E_PORT/coming-soon" "$frontend_pid" 60; then
+    echo 'The operator launcher did not start on loopback.' >&2
+    exit 1
+  fi
+  run_browser_specs e2e-real/scan-ui-batch.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
