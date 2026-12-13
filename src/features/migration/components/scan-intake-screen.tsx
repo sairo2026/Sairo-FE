@@ -54,9 +54,9 @@ function reviewPriority(page: OcrPage): number {
 }
 
 export function ScanIntakeScreen() {
-  const { officeId, role, isReadOnly } = useOfficeAccess();
+  const { context, role, isReadOnly } = useOfficeAccess();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
-  return <ScanReview key={`${officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
+  return <ScanReview key={`${context.officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
 }
 
 function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
@@ -585,11 +585,11 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
           원본 대조·집중 검수
         </h2>
         <p className="mt-2 text-body text-ink-2">
-          BE 로컬 실행의 JSONL 결과를 선택하면 원본 SHA와 이름을 확인한 페이지부터 표시합니다.
-          신뢰도·매물 필드 추출은 아직 제공되지 않습니다.
+          이 기기에서 실행한 OCR의 JSONL 결과를 선택하면 원본 SHA와 이름을 확인한 페이지부터
+          표시합니다. 신뢰도·매물 필드 추출은 아직 제공되지 않습니다.
         </p>
         <label className="mt-4 flex flex-col gap-1 text-caption font-semibold text-ink">
-          합성 OCR 결과 JSONL 선택
+          로컬 OCR 결과 JSONL 선택
           <input
             data-testid="ocr-result"
             type="file"
