@@ -157,6 +157,20 @@ export function issueApproverLink(propertyId: number, approvalId: number) {
   });
 }
 
+export function reissueApproverLink(
+  propertyId: number,
+  approvalId: number,
+  expectedLinkId: number,
+) {
+  return apiFetch(
+    withQuery(`${propertyLinkPath(propertyId, approvalId)}/reissue`, { expectedLinkId }),
+    {
+      method: "POST",
+      schema: ApproverPropertyLinkIssueResponseSchema,
+    },
+  );
+}
+
 export function revokeApproverLink(propertyId: number, approvalId: number) {
   return apiFetch(propertyLinkPath(propertyId, approvalId), { method: "DELETE" });
 }

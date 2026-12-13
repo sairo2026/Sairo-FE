@@ -1,8 +1,7 @@
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 
 /**
- * BE가 403 본문과 제한 규칙에 쓰는 허용 업무 코드 전체(OfficeWriteRestrictionInterceptor.ALLOWED_TASKS).
- * 화면의 기본 목록은 이 전체 코드를 아래 표시 규칙으로 바꾼 결과이며, 표시 문구는 이 파일에서만 정한다.
+ * 허용 업무 코드가 없는 기존 서버 응답의 기본 목록.
  */
 export const SERVER_ALLOWED_TASK_CODES: readonly string[] = [
   "VIEW",
@@ -23,7 +22,7 @@ export const SERVER_ALLOWED_TASK_CODES: readonly string[] = [
 
 /**
  * 제한 중에도 쓸 수 있는 업무의 표시 규칙. 서비스 안내(문서 17)의 항목 중 서버가 실제로 허용하는 코드만 담는다.
- * 링크 연장은 현재 서버 허용 업무 계약에 포함되지 않는다.
+ * 링크 연장은 서버가 명시한 응답에서만 표시한다.
  */
 const TASK_GROUPS: readonly {
   prefix?: string;
@@ -44,6 +43,7 @@ const TASK_GROUPS: readonly {
     items: [
       ["LINK_REVOKE", "폐기"],
       ["LINK_REISSUE", "재발급"],
+      ["LINK_EXTEND", "연장"],
     ],
   },
   { items: [["VISIT_CANCEL", "방문 취소"]] },
