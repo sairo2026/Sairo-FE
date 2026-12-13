@@ -12,6 +12,8 @@ import {
   legalDocumentPath,
   previousLegalDocumentPath,
   effectiveLegalVersion,
+  isPublishedLegalVersion,
+  legalVersionEffectiveLabel,
   legalVersionPeriods,
   publishedLegalVersionPath,
 } from "@/shared/legal/registry";
@@ -20,12 +22,14 @@ import type { LegalDocumentSlug } from "@/shared/legal/registry";
 function LegalVersionHistory({
   slug,
   shownVersion,
+  asOf,
 }: {
   slug: LegalDocumentSlug;
   shownVersion: string;
+  asOf?: number;
 }) {
   const current = findLegalDocument(slug);
-  const periods = current ? legalVersionPeriods(current) : [];
+  const periods = current ? legalVersionPeriods(current, asOf) : [];
   if (!current || periods.length < 2) return null;
   return (
     <section
@@ -45,7 +49,7 @@ function LegalVersionHistory({
               <>
                 <Link
                   href={
-                    item.isCurrent
+                    item.isCurrent || item.isUpcoming
                       ? publishedLegalVersionPath(slug, item.version)
                       : previousLegalDocumentPath(slug, item.version)
                   }
@@ -75,16 +79,19 @@ export function LegalDocumentScreen({
   slug,
   previousVersion,
   upcomingDate,
+  asOf,
   initialCompanyInfo,
 }: {
   slug: LegalDocumentSlug;
   previousVersion?: string;
   upcomingDate?: string;
+  asOf?: number;
   initialCompanyInfo?: LegalCompanyInfo;
 }) {
   const current = findLegalDocument(slug);
   const document = previousVersion ? findPreviousLegalDocument(slug, previousVersion) : current;
   if (!current || !document) return null;
+  const latestIsPublished = isPublishedLegalVersion(current, current.version, asOf);
   return (
     <div className="flex flex-col gap-10">
       <div>
@@ -93,20 +100,22 @@ export function LegalDocumentScreen({
             {upcomingDate
               ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
               : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
-            <Link
-              href={publishedLegalVersionPath(slug, current.version)}
-              className="text-primary underline"
-            >
-              {upcomingDate
-                ? `개정 버전 ${current.version} 보기`
-                : `다른 버전 ${current.version} 보기`}
-            </Link>
+            {latestIsPublished ? (
+              <Link
+                href={publishedLegalVersionPath(slug, current.version)}
+                className="text-primary underline"
+              >
+                {upcomingDate
+                  ? `개정 버전 ${current.version} 보기`
+                  : `다른 버전 ${current.version} 보기`}
+              </Link>
+            ) : null}
           </p>
         ) : current.previous ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
             {upcomingDate
               ? `이 문서는 ${upcomingDate}부터 시행하는 개정 버전 ${current.version}입니다.`
-              : `시행 버전 ${current.version}은 ${current.effectiveDate}부터 시행합니다.`}{" "}
+              : `시행 버전 ${current.version}은 ${legalVersionEffectiveLabel(current)}부터 시행합니다.`}{" "}
             <Link
               href={
                 upcomingDate
@@ -121,7 +130,7 @@ export function LegalDocumentScreen({
             </Link>
           </p>
         ) : null}
-        <LegalVersionHistory slug={slug} shownVersion={document.version} />
+        <LegalVersionHistory slug={slug} shownVersion={document.version} asOf={asOf} />
         {slug === "marketing" ? (
           <p className="mb-4 text-body text-ink-2">
             이메일 수신 설정은{" "}

@@ -305,6 +305,7 @@ export const ContractDraftUpdateRequestSchema = z.object({
   sellerLandlordParties: z
     .array(
       z.object({
+        partyId: z.int().positive().optional(),
         name: z.string(),
         phone: z.string().nullable().optional(),
         customerId: z.number().nullable().optional(),
@@ -316,6 +317,7 @@ export const ContractDraftUpdateRequestSchema = z.object({
   buyerTenantParties: z
     .array(
       z.object({
+        partyId: z.int().positive().optional(),
         name: z.string(),
         phone: z.string().nullable().optional(),
         customerId: z.number().nullable().optional(),

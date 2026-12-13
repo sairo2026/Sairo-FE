@@ -4,6 +4,7 @@ import {
   findLegalDocument,
   isPublishedLegalVersion,
   legalRequestTime,
+  legalVersionEffectiveLabel,
   type LegalDocumentSlug,
 } from "@/shared/legal/registry";
 import { loadPublicCompanyInfo } from "@/shared/lib/server-public-data";
@@ -22,14 +23,23 @@ export async function CanonicalLegalDocument({
   const { version } = await searchParams;
   const document = findLegalDocument(slug);
   if (!document) notFound();
-  const effectiveVersion = effectiveLegalVersion(document, legalRequestTime());
+  const asOf = legalRequestTime();
+  const effectiveVersion = effectiveLegalVersion(document, asOf);
   const selected = version ?? effectiveVersion;
-  if (typeof selected !== "string" || !isPublishedLegalVersion(document, selected)) notFound();
+  if (typeof selected !== "string" || !isPublishedLegalVersion(document, selected, asOf))
+    notFound();
   return (
     <LegalDocumentScreen
       slug={slug}
       previousVersion={selected === document.version ? undefined : selected}
-      upcomingDate={effectiveVersion === document.version ? undefined : document.effectiveDate}
+      asOf={asOf}
+      upcomingDate={
+        effectiveVersion !== document.version &&
+        (selected === effectiveVersion || selected === document.version) &&
+        isPublishedLegalVersion(document, document.version, asOf)
+          ? legalVersionEffectiveLabel(document)
+          : undefined
+      }
       initialCompanyInfo={await loadPublicCompanyInfo()}
     />
   );

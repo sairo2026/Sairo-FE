@@ -9,6 +9,10 @@ import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
 import { findLegalDocumentByTermsCodeAndVersion } from "@/shared/legal/registry";
 import { CanonicalLegalDocument } from "./canonical-legal-document";
 
+vi.mock("@/shared/lib/server-public-data", () => ({
+  loadPublicCompanyInfo: async () => undefined,
+}));
+
 let stopServer: () => void;
 beforeAll(() => {
   stopServer = startMockServer();
@@ -92,7 +96,13 @@ describe("공개 약관의 열람 버전", () => {
   });
 
   it("처리방침 정정본 1.1.2는 시행일 이후 기본으로 열리고 1.1.1, 1.1, 1.0은 그대로 열람된다", async () => {
-    vi.setSystemTime(new Date("2026-12-12T00:00:00+09:00"));
+    vi.setSystemTime(new Date("2026-12-12T16:28:20.478+09:00"));
+    const before = await open("privacy");
+    expect(before.props.previousVersion).toBe("1.1.1");
+    expect(before.props.upcomingDate).toBeUndefined();
+    await expect(open("privacy", "1.1.2")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+
+    vi.setSystemTime(new Date("2026-12-12T16:28:20.479+09:00"));
     const current = await open("privacy");
     expect(current.props.previousVersion).toBeUndefined();
     expect(current.props.upcomingDate).toBeUndefined();
@@ -102,10 +112,18 @@ describe("공개 약관의 열람 버전", () => {
       expect(old.props.upcomingDate).toBeUndefined();
     }
     show(await open("privacy"));
-    expect(screen.getByText(/버전 1\.1\.2 · 2026년 12월 12일부터 · 현재 시행 중/)).toBeTruthy();
-    expect(screen.getByText(/2026년 12월 1일부터 2026년 12월 11일까지/)).toBeTruthy();
     expect(
-      screen.getByText(/2026년 12월 12일부터 같은 날 다음 정정본이 게시되기 전까지/),
+      screen.getByText(
+        /버전 1\.1\.2 · 2026년 12월 12일 16:28:20\.479 \(한국시간\)부터 · 현재 시행 중/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/2026년 12월 1일부터 2026년 12월 12일 정정본 게시 시점 직전까지/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /2026년 12월 12일 정정본 게시 시점부터 2026년 12월 12일 16:28:20\.479 \(한국시간\) 직전까지/,
+      ),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "버전 1.1.1" }).getAttribute("href")).toBe(
       "/legal/previous/privacy/1.1.1",

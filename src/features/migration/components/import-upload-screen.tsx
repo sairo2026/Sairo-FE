@@ -5,8 +5,9 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
+import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -56,24 +57,62 @@ function UploadForm({ remaining }: { remaining: number }) {
   const [targetError, setTargetError] = useState<string>();
   const [error, setError] = useState<string>();
 
+  const [progress, setProgress] = useState<number>();
+  const activeUpload = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      activeUpload.current?.abort();
+      activeUpload.current = null;
+    };
+  }, []);
+
   const mutation = useMutation({
-    mutationFn: uploadImportFile,
-    onSuccess: async (batch) => {
+    gcTime: 0,
+    mutationFn: (request: Parameters<typeof uploadImportFile>[0]) =>
+      uploadImportFile(request, (loaded, total) => {
+        setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+      }),
+    onSuccess: async (batch, request) => {
+      if (request.signal?.aborted) return;
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      if (request.signal?.aborted) return;
+      setFile(null);
       router.push(`/import/${batch.batchId}`);
     },
-    onError: (caught) => setError(describeMigrationError(caught, "파일을 올리지 못했습니다.")),
+    onError: async (caught, request) => {
+      if (request.signal?.aborted) return;
+      const receiptUncertain =
+        (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
+        (caught instanceof ApiError && caught.status >= 500) ||
+        caught instanceof ApiContractError ||
+        caught instanceof SyntaxError;
+      if (receiptUncertain) {
+        setError(
+          "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요.",
+        );
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      } else {
+        setError(describeMigrationError(caught, "파일을 올리지 못했습니다."));
+      }
+    },
+    onSettled: (_batch, _error, request) => {
+      if (activeUpload.current?.signal === request.signal) activeUpload.current = null;
+    },
   });
 
   function submit() {
+    if (isReadOnly || activeUpload.current) return;
     const nextFileError = validateFile(file);
     const nextTargetError = targetType === "" ? IMPORT_COPY.targetRequired : undefined;
     setFileError(nextFileError);
     setTargetError(nextTargetError);
     setError(undefined);
     if (nextFileError || nextTargetError || !file) return;
-    mutation.mutate({ file, targetType });
+    const controller = new AbortController();
+    activeUpload.current = controller;
+    setProgress(undefined);
+    mutation.mutate({ file, targetType, signal: controller.signal });
   }
 
   return (
@@ -92,7 +131,7 @@ function UploadForm({ remaining }: { remaining: number }) {
           setTargetError(undefined);
         }}
         error={targetError}
-        disabled={isReadOnly}
+        disabled={isReadOnly || mutation.isPending}
       />
       <ImportGuide targetType={targetType} />
       <FileField
@@ -105,9 +144,24 @@ function UploadForm({ remaining }: { remaining: number }) {
           setFile(next);
           setFileError(undefined);
         }}
-        disabled={isReadOnly}
+        disabled={isReadOnly || mutation.isPending}
         error={fileError}
       />
+      {mutation.isPending && (
+        <div className="flex flex-col gap-2">
+          <progress
+            aria-label="파일 전송 진행률"
+            className="h-2 w-full accent-primary"
+            max={100}
+            value={progress}
+          />
+          <p className="text-caption text-ink-2" role="status">
+            {progress === 100
+              ? "파일 전송 완료. 서버에서 접수 결과를 확인하고 있습니다."
+              : "파일을 전송하고 있습니다."}
+          </p>
+        </div>
+      )}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isReadOnly ? (
         <p className="text-caption text-ink-2">
@@ -178,7 +232,7 @@ function History({ items }: { items: Item[] }) {
 }
 
 export function ImportUploadScreen() {
-  const { role } = useOfficeAccess();
+  const { context, isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const query = useImportBatches();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
@@ -191,7 +245,10 @@ export function ImportUploadScreen() {
         {(data) => (
           <>
             {intake.allowed ? (
-              <UploadForm remaining={data.remainingThisMonth} />
+              <UploadForm
+                key={`${context.officeId ?? ""}:${isReadOnly}`}
+                remaining={data.remainingThisMonth}
+              />
             ) : (
               <FormNotice>{intake.notice}</FormNotice>
             )}

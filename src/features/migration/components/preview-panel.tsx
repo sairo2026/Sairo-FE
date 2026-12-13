@@ -72,19 +72,22 @@ function PreviewBody({
   data,
   page,
   size,
+  onlyErrors,
+  onOnlyErrorsChange,
   onPageChange,
   onSizeChange,
 }: Props & {
   data: ImportPreview;
   page: number;
   size: PageSize;
+  onlyErrors: boolean;
+  onOnlyErrorsChange: (checked: boolean) => void;
   onPageChange: (page: number) => void;
   onSizeChange: (size: PageSize) => void;
 }) {
   const queryClient = useQueryClient();
   const batches = useImportBatches();
   const remaining = batches.data?.remainingThisMonth;
-  const [onlyErrors, setOnlyErrors] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -137,7 +140,7 @@ function PreviewBody({
       <Checkbox
         label="오류 행만 보기 (현재 페이지)"
         checked={onlyErrors}
-        onCheckedChange={setOnlyErrors}
+        onCheckedChange={onOnlyErrorsChange}
       />
       <DataTable<PreviewRow>
         caption="미리보기 행"
@@ -148,7 +151,7 @@ function PreviewBody({
         pageSize={size}
         onPageChange={onPageChange}
         onPageSizeChange={onSizeChange}
-        emptyMessage="표시할 행이 없습니다."
+        emptyMessage={onlyErrors ? "이 페이지에 오류 행이 없습니다." : "표시할 행이 없습니다."}
         columns={[
           { key: "row", header: "행", render: (row) => `${row.sourceRowNumber}행` },
           {
@@ -229,6 +232,7 @@ function PreviewBody({
 export function PreviewPanel({ batchId, isLocked }: Props) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
+  const [onlyErrors, setOnlyErrors] = useState(false);
   const query = useImportPreview(batchId, { page: page - 1, size }, true);
   return (
     <Card title="미리보기">
@@ -240,6 +244,8 @@ export function PreviewPanel({ batchId, isLocked }: Props) {
             data={data}
             page={page}
             size={size}
+            onlyErrors={onlyErrors}
+            onOnlyErrorsChange={setOnlyErrors}
             onPageChange={setPage}
             onSizeChange={(next) => {
               setSize(next);

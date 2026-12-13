@@ -27,7 +27,7 @@ export default function Page() {
           <LegalMarkdown blocks={blocks} />
         </div>
         <p className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-body">
-          <Link href="/legal/privacy" className="text-primary underline">
+          <Link href="/legal/privacy?version=1.1.2" className="text-primary underline">
             정정본 1.1.2 보기
           </Link>
           <Link href="/legal/previous/privacy/1.1.1" className="text-primary underline">

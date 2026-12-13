@@ -1,8 +1,7 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type {
   AccessApprovalHistoryResponse,
   VisitCoordinationDetailResponse,
@@ -12,8 +11,8 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { issueApproverLink } from "../api/visit.api";
-import { useAccessApprovals, useApproverLinkStatus, visitKeys } from "../hooks/visit-queries";
+import { approverLinkActions, useApproverLinkIssue } from "../hooks/use-approver-link-issue";
+import { useAccessApprovals, useApproverLinkStatus } from "../hooks/visit-queries";
 import {
   APPROVAL_ROLE_LABEL,
   APPROVER_TYPE_LABEL,
@@ -22,9 +21,7 @@ import {
   labelOf,
   linkValidity,
 } from "../model/labels";
-import { describeVisitError } from "../model/messages";
 import { IssuedLinkDialog } from "./issued-link-dialog";
-import type { IssuedLink } from "./issued-link-dialog";
 import { LinkIssueGuidance } from "./link-legal-notices";
 import { openStageDetails } from "./stage-anchor";
 
@@ -59,11 +56,9 @@ function ApproverLinkRow({
   /** 사용할 수 있는 다른 승인자가 있을 때만 이 행에서 새 출입승인 등록으로 안내한다. 없으면 위쪽 지정 안내가 대신한다. */
   canRegisterNew: boolean;
 }) {
-  const queryClient = useQueryClient();
   const status = useApproverLinkStatus(propertyId, approval.approvalId, true);
-  const [issued, setIssued] = useState<IssuedLink | null>(null);
-  const [isConfirmingReissue, setIsConfirmingReissue] = useState(false);
-  const [error, setError] = useState<string>();
+  const issue = useApproverLinkIssue(propertyId, approval.approvalId);
+  const [expectedLinkId, setExpectedLinkId] = useState<number | null>(null);
   const name = approval.approverName ?? "이름 없음";
   const [now] = useState(() => new Date().getTime());
   // 출입승인 기간이 끝나면 서버가 링크 발급을 거절하므로 발급 버튼 대신 새로 등록하라고 안내한다.
@@ -72,32 +67,11 @@ function ApproverLinkRow({
   const linkExpiresAt = status.data?.expiresAt;
   const isLinkExpired =
     hasLink && typeof linkExpiresAt === "string" && Date.parse(linkExpiresAt) <= now;
-  // 확인 창의 버튼은 같은 순간의 두 번째 클릭을 거를 수 없어 진행 중 여부를 따로 기억한다.
-  const inFlight = useRef(false);
-  function requestIssue() {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    issue.mutate();
-  }
-
-  const issue = useMutation({
-    mutationFn: () => issueApproverLink(propertyId, approval.approvalId),
-    onSettled: () => {
-      inFlight.current = false;
-    },
-    onSuccess: async (result) => {
-      setError(undefined);
-      setIsConfirmingReissue(false);
-      setIssued({ publicUrl: result.publicUrl, expiresAt: result.expiresAt });
-      await queryClient.invalidateQueries({
-        queryKey: visitKeys.approverLink(propertyId, approval.approvalId),
-      });
-    },
-    onError: (caught) => {
-      setIsConfirmingReissue(false);
-      setError(describeVisitError(caught, "링크를 발급하지 못했습니다."));
-    },
-  });
+  const { canIssue, reissueLinkId } = approverLinkActions(
+    status.isSuccess ? status.data : undefined,
+  );
+  const issueLabel = reissueLinkId !== null ? "승인자 링크 재발급" : "승인자 링크 발급";
+  const canChangeLink = canIssue || reissueLinkId !== null;
 
   return (
     <li className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
@@ -147,37 +121,43 @@ function ApproverLinkRow({
       {approval.approvalRole === "CO_APPROVER" ? (
         <p className="text-caption text-ink-2">공동 승인자 링크는 읽기 전용입니다.</p>
       ) : null}
-      {error ? <FormAlert>{error}</FormAlert> : null}
-      {isApprovalExpired ? null : (
+      {issue.error ? <FormAlert>{issue.error}</FormAlert> : null}
+      {!isApprovalExpired && (canChangeLink || status.isPending || status.isError) ? (
         <div>
           <Button
             size="sm"
             variant="outlined"
             guardDoubleClick
             isLoading={issue.isPending}
-            disabled={isReadOnly || status.isPending || status.isError}
-            aria-label={`${name} ${hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}`}
-            onClick={() => (hasLink ? setIsConfirmingReissue(true) : requestIssue())}
+            disabled={isReadOnly || !canChangeLink}
+            aria-label={`${name} ${issueLabel}`}
+            onClick={() =>
+              reissueLinkId === null ? issue.submit(null) : setExpectedLinkId(reissueLinkId)
+            }
           >
-            {hasLink ? "승인자 링크 재발급" : "승인자 링크 발급"}
+            {issueLabel}
           </Button>
         </div>
-      )}
+      ) : null}
       <IssuedLinkDialog
         title={`승인자 링크 · ${name}`}
-        link={issued}
+        link={!isReadOnly && !isApprovalExpired ? issue.issued : null}
         notice={`${name} 승인자에게 전달하는 링크입니다. 고객 링크가 아닙니다. 이 링크는 지금만 볼 수 있으니 복사해 승인자에게 직접 전달해 주세요. 사이로가 대신 보내 주지 않습니다.`}
         guidance={<LinkIssueGuidance />}
-        onClose={() => setIssued(null)}
+        onClose={issue.closeIssued}
       />
       <ConfirmDialog
-        isOpen={isConfirmingReissue}
+        isOpen={expectedLinkId !== null && !isReadOnly && !isApprovalExpired}
         title="승인자 링크를 재발급하시겠습니까?"
         message="재발급하면 이전에 전달한 승인자 링크는 즉시 사용할 수 없게 됩니다. 새 링크를 승인자에게 다시 전달해 주세요."
         confirmLabel="재발급"
         isPending={issue.isPending}
-        onConfirm={requestIssue}
-        onCancel={() => setIsConfirmingReissue(false)}
+        onConfirm={() => {
+          if (expectedLinkId === null) return;
+          setExpectedLinkId(null);
+          issue.submit(expectedLinkId);
+        }}
+        onCancel={() => setExpectedLinkId(null)}
       />
     </li>
   );
