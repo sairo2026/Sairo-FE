@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { findLegalDocument, findPreviousLegalDocument } from "./registry";
+import { effectiveLegalVersion, findLegalDocument, findPreviousLegalDocument } from "./registry";
 
 describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   it("FE 1.1 원문 해시는 BE V32 카탈로그 해시와 일치한다", () => {
@@ -9,7 +9,8 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
       "subscription-terms": "011d39a2d4c8a1cf4ca253d0299a0a07ca00f9e72d8820404f3baedd118b7d86",
     } as const;
     for (const [slug, hash] of Object.entries(expected)) {
-      const document = findLegalDocument(slug);
+      const document =
+        slug === "terms" ? findPreviousLegalDocument(slug, "1.1") : findLegalDocument(slug);
       expect(document?.version).toBe("1.1");
       if (!document) throw new Error(`${slug} 약관이 없습니다`);
       expect(
@@ -25,8 +26,13 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
       createHash("sha256").update(previous.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
     ).toBe("371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4");
   });
-  it("두 문서는 새 시행 버전을 쓴다", () => {
-    expect(findLegalDocument("terms")?.version).toBe("1.1");
+  it("이용약관의 등록 버전과 적용 시각을 구분하고 처리방침 1.1.2를 보존한다", () => {
+    const terms = findLegalDocument("terms");
+    if (!terms) throw new Error("이용약관이 없습니다");
+    expect(terms.version).toBe("1.2");
+    const effectiveAt = Date.parse(terms.effectiveAt ?? "");
+    expect(effectiveLegalVersion(terms, effectiveAt - 1)).toBe("1.1");
+    expect(effectiveLegalVersion(terms, effectiveAt)).toBe("1.2");
     expect(findLegalDocument("privacy")?.version).toBe("1.1.2");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {

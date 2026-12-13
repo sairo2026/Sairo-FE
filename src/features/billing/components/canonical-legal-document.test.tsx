@@ -7,10 +7,11 @@ import { startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
 import { findLegalDocumentByTermsCodeAndVersion } from "@/shared/legal/registry";
+import type * as serverPublicData from "@/shared/lib/server-public-data";
 import { CanonicalLegalDocument } from "./canonical-legal-document";
 
 vi.mock("@/shared/lib/server-public-data", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/lib/server-public-data")>()),
+  ...(await importOriginal<typeof serverPublicData>()),
   loadPublicCompanyInfo: async () => undefined,
 }));
 

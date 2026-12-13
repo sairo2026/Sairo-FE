@@ -1,12 +1,17 @@
-﻿import { createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { GET } from "@/app/legal/source/[termsCode]/[version]/route";
 import { confirmedPublicLegalVersion } from "@/shared/lib/server-public-data";
-import { effectiveLegalVersion, findLegalDocument, legalVersionPeriods } from "./registry";
+import {
+  effectiveLegalVersion,
+  findCatalogLegalDocument,
+  findLegalDocument,
+  legalVersionPeriods,
+} from "./registry";
 import { legalVersionGate } from "./version-gate";
 
-const publishing = Date.parse("2026-12-13T14:00:00+09:00");
-const effective = Date.parse("2026-12-13T15:00:00+09:00");
+const publishing = Date.parse("2026-12-13T18:00:00+09:00");
+const effective = Date.parse("2026-12-13T19:00:00+09:00");
 const source = (version: string) =>
   GET(new Request(`http://localhost/legal/source/TOS/${version}`), {
     params: Promise.resolve({ termsCode: "TOS", version }),
@@ -26,6 +31,9 @@ it("게시 전에는 이전 기본판을 보존하고 사전 게시, 정확 시�
   expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
   expect(legalVersionGate("/legal/terms", new URLSearchParams("version=1.2"))).toBe("not-found");
   expect((await source("1.2")).status).toBe(404);
+  // 이미 전환된 서버의 응답은 사용자의 느린 기기 시계에서도 읽을 수 있다.
+  expect(findCatalogLegalDocument("TOS", "1.2")?.version).toBe("1.2");
+  expect(findCatalogLegalDocument("TOS", "9.9")).toBeUndefined();
 
   vi.setSystemTime(publishing);
   const response = await source("1.2");

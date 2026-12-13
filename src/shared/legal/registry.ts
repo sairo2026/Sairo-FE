@@ -58,8 +58,8 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.2",
     body: TERMS_BODY_1_2,
     effectiveDate: "2026년 12월 13일",
-    publishedAt: "2026-12-13T14:00:00+09:00",
-    effectiveAt: "2026-12-13T15:00:00+09:00",
+    publishedAt: "2026-12-13T18:00:00+09:00",
+    effectiveAt: "2026-12-13T19:00:00+09:00",
     previous: { version: "1.1", body: TERMS_BODY, effectiveDate: "2026년 12월 1일" },
     olderVersions: [{ version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" }],
     termsCode: "TOS",
@@ -137,14 +137,24 @@ export function findLegalDocumentByTermsCode(termsCode: string): LegalDocument |
   return LEGAL_DOCUMENTS.find((document) => document.termsCode === termsCode);
 }
 
-/** 서버가 동의 대상으로 제시한 버전과 같은 본문만 보여준다. */
 export function findLegalDocumentByTermsCodeAndVersion(
   termsCode: string,
   version: string,
 ): LegalDocument | undefined {
   const current = findLegalDocumentByTermsCode(termsCode);
   if (!current || !isPublishedLegalVersion(current, version)) return undefined;
-  return current.version === version ? current : findPreviousLegalDocument(current.slug, version);
+  return findCatalogLegalDocument(termsCode, version);
+}
+
+/** 동의 카탈로그의 버전은 서버가 확정한다. 가입 기기의 시계는 효력 판단에 쓰지 않는다. */
+export function findCatalogLegalDocument(
+  termsCode: string,
+  version: string,
+): LegalDocument | undefined {
+  const current = findLegalDocumentByTermsCode(termsCode);
+  return current?.version === version
+    ? current
+    : current && findPreviousLegalDocument(current.slug, version);
 }
 
 const POLICY_KIND_ALIASES: Readonly<Record<string, LegalDocumentSlug>> = {

@@ -97,8 +97,9 @@ export function LegalDocumentScreen({
   if (!current || !document) return null;
   const latestIsPublished = isPublishedLegalVersion(current, current.version, asOf);
   const awaitingActivation =
+    asOf !== undefined &&
     activeVersion !== undefined &&
-    activeVersion !== effectiveLegalVersion(current, asOf ?? Date.now());
+    activeVersion !== effectiveLegalVersion(current, asOf);
   return (
     <div className="flex flex-col gap-10">
       <div>
