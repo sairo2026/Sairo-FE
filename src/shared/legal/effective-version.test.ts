@@ -37,6 +37,7 @@ describe("공개 약관의 한국시간 시행일", () => {
 
   it("공개한 예정판은 실제 시행 전까지 현재 판을 바꾸지 않는다", () => {
     const current = doc("terms");
+    if (!current.effectiveDate) throw new Error("Missing current terms date");
     const next = {
       ...current,
       version: "1.2",
@@ -46,7 +47,7 @@ describe("공개 약관의 한국시간 시행일", () => {
       previous: {
         version: current.version,
         body: current.body,
-        effectiveDate: current.effectiveDate!,
+        effectiveDate: current.effectiveDate,
       },
     };
     const publication = Date.parse(next.publishedAt);
