@@ -68,6 +68,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '582e2a2557435ad163e987133a7f96acc47ec12e' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_PROPERTY_ADDRESS_TEST: "1"
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}

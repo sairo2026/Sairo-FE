@@ -25,7 +25,7 @@ export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
-  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_PROPERTY_ADDRESS_TEST:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
 fi
@@ -121,6 +121,23 @@ gradle.projectsEvaluated {
 }
 GRADLE
 
+if [[ "${E2E_PROPERTY_ADDRESS_TEST:-0}" == 1 ]]; then
+  PYTHONPATH="$backend_path/tools/address_catalog" python3 - "$private_dir" <<'PYADDRESS'
+from pathlib import Path
+from sys import argv
+from test_build_address_catalog import road
+from build_address_catalog import main
+
+target = Path(argv[1])
+source = target / "synthetic-road.txt"
+source.write_text(road() + "\n", encoding="utf-8")
+raise SystemExit(main([
+    "--road", str(source), "--snapshot", "2026-12-01", "--encoding", "utf-8",
+    "--output", str(target / "addresses.sqlite"),
+]))
+PYADDRESS
+fi
+
 report_backend_start_failure() {
   echo 'The pinned BE did not become healthy. Detected error classes and conflicting bean names:' >&2
   grep -Eo '\b[A-Za-z]*(Exception|Error)\b' "$private_dir/backend.log" | sort -u | head -n 12 >&2 || true
@@ -180,6 +197,9 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_EFFECTIVE_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=RESTRICT_NEW_CUSTOMER_DATA_WRITES
+  fi
+  if [[ "${E2E_PROPERTY_ADDRESS_TEST:-0}" == 1 ]]; then
+    export SAIRO_PROPERTY_ADDRESS_CATALOG_PATH="$private_dir/addresses.sqlite"
   fi
   exec setsid java -Dloader.path="$E2E_RUNTIME_DIR" -cp "${boot_jars[0]}" \
     org.springframework.boot.loader.launch.PropertiesLauncher
@@ -314,6 +334,9 @@ run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
 if ((status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-signup.spec.ts e2e-real/public-pages.spec.ts \
     e2e-real/mobile-public-link-error.spec.ts || status=$?
+fi
+if ((status == 0)) && [[ "${E2E_PROPERTY_ADDRESS_TEST:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/property-address.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
