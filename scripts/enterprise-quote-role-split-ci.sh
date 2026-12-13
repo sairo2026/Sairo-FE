@@ -64,6 +64,28 @@ sed -i 's/-f "$workdir\/compose.smoke.yml")/-f "$workdir\/compose.smoke.yml" -f 
 grep -F 'compose.fe-quote.yml' "$runtime/smoke.sh" >/dev/null
 cat >> "$runtime/smoke.sh" <<'SMOKE'
 
+# The BE boundary smoke fixture only publishes PERSONAL. The real pricing
+# page requires all three approved plan versions before it shows intake.
+migrator <<'QUOTE_FIXTURE'
+INSERT INTO public.billing_flat_rate_price_version
+    (plan_code, revision, member_limit, displayed_monthly_amount_won, vat_included, vat_rate_bp,
+     terms_code, terms_version, terms_content_hash, effective_at, approval_reference)
+SELECT seeded.code, 1, seeded.members, seeded.amount, true, 1000,
+       terms.terms_code, terms.terms_version, terms.content_hash, terms.effective_at, 'synthetic-fe-quote'
+FROM (VALUES ('PRO', 3, 59000), ('BUSINESS', 5, 79000)) AS seeded(code, members, amount)
+CROSS JOIN (
+    SELECT terms_code, terms_version, content_hash, effective_at
+    FROM public.terms_catalog
+    WHERE terms_code = 'SUBSCRIPTION_PURCHASE' AND effective_at <= now()
+    ORDER BY effective_at DESC, terms_version DESC LIMIT 1
+) terms
+ON CONFLICT DO NOTHING;
+QUOTE_FIXTURE
+curl --silent --show-error --fail --max-time 8 http://127.0.0.1:8080/api/public/launch-offer |
+  jq -e '.published and .businessMaxAvailableForInquiry and (.plans | length == 3)' >/dev/null
+curl --silent --show-error --fail --max-time 8 http://127.0.0.1:8080/api/enterprise-leads/notice |
+  jq -e '.intakeOpen' >/dev/null
+echo 'SAIRO-EVIDENCE isolated quote pricing and notice prerequisites were served'
 export E2E_DB_CONTAINER
 E2E_DB_CONTAINER=$("${compose[@]}" ps -q db)
 export E2E_DB_NAME=boundary_test E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080

@@ -171,6 +171,10 @@ test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 �
     sqlRows(`SELECT count(*)::integer AS count FROM enterprise_quote_acceptance_evidence
       WHERE quote_id = ${quoteId} AND service_scope_confirmed AND refund_terms_acknowledged`),
   ).toEqual([{ count: 1 }]);
+  expect(sqlRows("SELECT count(*)::integer AS count FROM billing_invoice")).toEqual([{ count: 0 }]);
+  expect(sqlRows("SELECT count(*)::integer AS count FROM billing_charge_attempt")).toEqual([
+    { count: 0 },
+  ]);
   console.log(
     "SAIRO-EVIDENCE enterprise quote contains confirmed server terms and recovers via GET",
   );
