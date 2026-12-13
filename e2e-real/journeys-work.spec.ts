@@ -278,11 +278,39 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         mimeType: "text/csv",
         buffer: Buffer.from(csv, "utf-8"),
       });
-      const created = responseFor(page, "POST", "/api/import-batches");
+      type History = {
+        items: { batchId: number; fileName: string }[];
+        remainingThisMonth: number;
+      };
+      const originalHistory = await pageApi<History>(page, "GET", "/api/import-batches");
+      expect(originalHistory.status).toBe(200);
+      const receiptRequest = (url: URL) => url.pathname === "/api/import-batches";
+      const attempts: string[] = [];
+      const original = { batchId: 0 };
+      await page.route(receiptRequest, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        attempts.push(route.request().headers()["idempotency-key"] ?? "");
+        if (attempts.length > 1) return route.continue();
+        const response = await route.fetch({ maxRetries: 0 });
+        expect(response.status()).toBe(201);
+        original.batchId = ((await response.json()) as { batchId: number }).batchId;
+        await route.abort("failed");
+      });
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      await expect(page.getByText(/서버 접수 결과를 확인하지 못했습니다/)).toBeVisible();
+      await expect(page.getByRole("link", { name: `journey-${RUN}.csv` })).toBeVisible();
+      const created = responseFor(page, "POST", "/api/import-batches");
+      await page.getByRole("button", { name: "같은 접수 결과 다시 확인" }).click();
       const upload = await created;
-      expect(upload.status()).toBeLessThan(300);
+      await page.unroute(receiptRequest);
+      expect(upload.status()).toBe(200);
       batchId = ((await upload.json()) as { batchId: number }).batchId;
+      expect(batchId).toBe(original.batchId);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0]).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      expect(attempts[1]).toBe(attempts[0]);
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
@@ -297,6 +325,25 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       await expect(page.getByText(/전체 2건 중 성공 2건, 실패 0건/)).toBeVisible({
         timeout: 30_000,
       });
+      const finalHistory = await pageApi<History>(page, "GET", "/api/import-batches");
+      expect(finalHistory.status).toBe(200);
+      expect(
+        finalHistory.body.items.filter((batch) => batch.fileName === `journey-${RUN}.csv`),
+      ).toMatchObject([{ batchId }]);
+      expect(finalHistory.body.remainingThisMonth).toBe(
+        originalHistory.body.remainingThisMonth - 1,
+      );
+      const other = await loginAs(browser, world.b.owner.email);
+      try {
+        expect((await pageApi(other.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(
+          404,
+        );
+      } finally {
+        await other.context.close();
+      }
+      console.log(
+        "SAIRO-EVIDENCE lost upload reply recovered same batch, one quota use, other office 404",
+      );
       await captureEvidence(page, "j29-import-result.png");
       const detail = await pageApi<{
         status: string;
