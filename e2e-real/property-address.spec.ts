@@ -35,6 +35,15 @@ test("기본 도로명·지번 조회 뒤 매물 및 면적을 저장하고 재�
     expect(new URL(lookupResponse.url()).search).toBe("");
     await expect(dialog.getByText(`도로명 ${roadAddress}`)).toBeVisible();
     await expect(dialog.getByText(`지번 ${lotAddress}`)).toBeVisible();
+    const lotLookup = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/addresses/search",
+    );
+    await search.fill("표본동 14");
+    await search.press("Enter");
+    const lotResponse = await lotLookup;
+    expect(lotResponse.status()).toBe(200);
+    expect(lotResponse.request().postDataJSON()).toEqual({ query: "표본동 14" });
+    await expect(dialog.getByText("지번 가상특별자치도 모형시 모형구 표본동 14")).toBeVisible();
     await dialog.getByRole("button", { name: `도로명 주소 선택 ${roadAddress}` }).click();
     await expect(page.getByLabel("매물 주소")).toHaveValue(roadAddress);
     await expect(detail).toHaveValue(detailAddress);

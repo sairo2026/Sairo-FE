@@ -125,14 +125,16 @@ if [[ "${E2E_PROPERTY_ADDRESS_TEST:-0}" == 1 ]]; then
   PYTHONPATH="$backend_path/tools/address_catalog" python3 - "$private_dir" <<'PYADDRESS'
 from pathlib import Path
 from sys import argv
-from test_build_address_catalog import road
+from test_build_address_catalog import related, road
 from build_address_catalog import main
 
 target = Path(argv[1])
 source = target / "synthetic-road.txt"
 source.write_text(road() + "\n", encoding="utf-8")
+lots = target / "synthetic-related-lot.txt"
+lots.write_text(related() + "\n", encoding="utf-8")
 raise SystemExit(main([
-    "--road", str(source), "--snapshot", "2026-12-01", "--encoding", "utf-8",
+    "--road", str(source), "--jibun", str(lots), "--snapshot", "2026-12-01", "--encoding", "utf-8",
     "--output", str(target / "addresses.sqlite"),
 ]))
 PYADDRESS
