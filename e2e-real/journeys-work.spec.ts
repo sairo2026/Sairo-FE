@@ -278,9 +278,43 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         mimeType: "text/csv",
         buffer: Buffer.from(csv, "utf-8"),
       });
+      await page.evaluate(() => {
+        const nativeSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body) {
+          if (body instanceof FormData && body.has("targetType")) {
+            this.upload.addEventListener("progress", (event) => {
+              document.documentElement.dataset.importUploadedBytes = String(event.loaded);
+            });
+          }
+          nativeSend.call(this, body);
+        };
+      });
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const target = (url: URL) => url.pathname === "/api/import-batches";
+      await page.route(target, async (route) => {
+        if (route.request().method() === "POST") await held;
+        await route.continue();
+      });
       const created = responseFor(page, "POST", "/api/import-batches");
-      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      try {
+        await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+        await expect(page.getByRole("progressbar")).toBeVisible();
+        await expect(page.getByLabel("이전할 자료")).toBeDisabled();
+      } finally {
+        release();
+      }
       const upload = await created;
+      await page.unroute(target);
+      expect(upload.request().resourceType()).toBe("xhr");
+      await expect
+        .poll(() =>
+          page.evaluate(() => Number(document.documentElement.dataset.importUploadedBytes)),
+        )
+        .toBeGreaterThan(0);
+      console.log("SAIRO-EVIDENCE real multipart XHR progress recorded and receipt returned");
       expect(upload.status()).toBeLessThan(300);
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
