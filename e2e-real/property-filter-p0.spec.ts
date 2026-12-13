@@ -74,7 +74,7 @@ test("공용면적과 지역·입주·가격·활성 거래의 경계를 실제 
         registrationStage: "ACTIVE",
       });
       expect(activation.status()).toBe(200);
-      return { id: created.body.propertyId, path, offer: offer.body };
+      return { id: created.body.propertyId, path };
     }
 
     const matching = await seed(1, "강남구", { date: moveInBy });
@@ -89,15 +89,22 @@ test("공용면적과 지역·입주·가격·활성 거래의 경계를 실제 
       depositAmount: 200_000_000,
     });
     expect(lease.status).toBe(201);
-    const close = await patch(
-      context,
-      `${completed.path}/offers/${completed.offer.offerId}`,
-      completed.offer.version,
+    const signed = await pageApi<{ contractStatus: string }>(
+      page,
+      "POST",
+      `${completed.path}/contracts`,
       {
-        status: "COMPLETED",
+        dealType: "SALE",
+        managingMembershipId: Number(manager),
+        signedDate: dateAfter(-1),
+        balanceDueDate: dateAfter(30),
+        salePrice: 200_000_000,
+        sellerLandlordParties: [{ name: "Fixture Seller" }],
+        buyerTenantParties: [{ name: "Fixture Buyer" }],
       },
     );
-    expect(close.status()).toBe(200);
+    expect(signed.status).toBe(201);
+    expect(signed.body.contractStatus).toBe("SIGNED");
     const filters = new URLSearchParams({
       keyword: runKey,
       searchScope: "AVAILABLE",
