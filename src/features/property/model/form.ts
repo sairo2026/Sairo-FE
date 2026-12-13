@@ -121,7 +121,8 @@ export function formFromDetail(detail: PropertyDetailResponse): PropertyFormValu
 }
 
 function isPositiveDecimal(value: string): boolean {
-  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0;
+  const number = Number(value);
+  return /^\d+(\.\d+)?$/.test(value) && Number.isFinite(number) && number > 0;
 }
 
 function lengthError(label: string, value: string, max: number): string | undefined {
@@ -221,8 +222,11 @@ export function validatePropertyForm(
       errors[field] = `${topicParticle(label)} 0보다 큰 숫자로 입력해 주세요.`;
     }
   }
-  const commonAreaFraction = values.commonAreaSqm.trim().split(".")[1];
-  if (!errors.commonAreaSqm && (commonAreaFraction?.length ?? 0) > 2) {
+  const commonArea = values.commonAreaSqm.trim();
+  if (!errors.commonAreaSqm && Number(commonArea) >= 10_000_000_000) {
+    errors.commonAreaSqm = "공용면적은 9,999,999,999.99㎡ 이하로 입력해 주세요.";
+  }
+  if (!errors.commonAreaSqm && (commonArea.split(".")[1]?.length ?? 0) > 2) {
     errors.commonAreaSqm = "공용면적은 소수 둘째 자리까지 입력해 주세요.";
   }
   const fee = values.maintenanceFeeAmount.trim();
@@ -268,7 +272,10 @@ function nullable(value: string): string | null {
 
 function nullableNumber(value: string): number | null {
   const trimmed = value.trim();
-  return trimmed === "" ? null : Number(trimmed);
+  if (trimmed === "") return null;
+  const number = Number(trimmed);
+  if (!Number.isFinite(number)) throw new TypeError("Invalid property form number");
+  return number;
 }
 
 export function toCreateRequest(values: PropertyFormValues): PropertyCreateRequest {

@@ -145,6 +145,15 @@ describe("매물 입력 검증", () => {
     expect(toUpdateRequest(base, false).registrationStage).toBeUndefined();
     expect(toCreateRequest({ ...base, commonAreaSqm: "12.34" }).commonAreaSqm).toBe(12.34);
     expect(toCreateRequest({ ...base, supplyAreaSqm: "110" }).commonAreaSqm).toBeNull();
+    const oversized = { ...base, commonAreaSqm: "9".repeat(400) };
+    expect(validatePropertyForm(oversized, create).commonAreaSqm).toBeDefined();
+    expect(
+      validatePropertyForm({ ...base, commonAreaSqm: "10000000000" }, create).commonAreaSqm,
+    ).toBeDefined();
+    expect(
+      validatePropertyForm({ ...base, commonAreaSqm: "9999999999.99" }, create).commonAreaSqm,
+    ).toBeUndefined();
+    expect(() => toUpdateRequest(oversized, false, 12.34)).toThrow(TypeError);
     expect(toUpdateRequest({ ...base, commonAreaSqm: "12.34" }, false, 12.34)).not.toHaveProperty(
       "commonAreaSqm",
     );
