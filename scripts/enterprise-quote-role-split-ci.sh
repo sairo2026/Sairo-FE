@@ -30,6 +30,8 @@ export SAIRO_QUOTE_FE_PATH="$frontend"
 cat > "$runtime/compose.fe-quote.yml" <<'YAML'
 services:
   member:
+    environment:
+      SAIRO_BILLING_LAUNCH_OFFER_PUBLISHED: "true"
     command:
       - --sairo.db.runtime-mode=MEMBER
       - --sairo.batch.enabled=false
