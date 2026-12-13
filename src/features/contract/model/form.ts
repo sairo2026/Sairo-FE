@@ -225,10 +225,11 @@ export function validateContractForm(
   return errors;
 }
 
-function partyRequests(parties: PartyInput[]) {
+function partyRequests(parties: PartyInput[], preserveIds = false) {
   return parties
     .filter((party) => party.name.trim() !== "")
     .map((party) => ({
+      ...(preserveIds && party.partyId !== null ? { partyId: party.partyId } : {}),
       name: party.name.trim(),
       phone: normalizeContactNumber(party.phone),
       customerId: party.customerId === "" ? null : Number(party.customerId),
@@ -268,8 +269,8 @@ export function toDraftUpdateRequest(values: ContractFormValues): ContractDraftU
   return {
     dealType,
     ...(managingMembershipId === "" ? {} : { managingMembershipId: Number(managingMembershipId) }),
-    sellerLandlordParties: partyRequests(values.sellerParties),
-    buyerTenantParties: partyRequests(values.buyerParties),
+    sellerLandlordParties: partyRequests(values.sellerParties, true),
+    buyerTenantParties: partyRequests(values.buyerParties, true),
     signedDate: nullIfEmpty(values.signedDate),
     ...amountsFor(values),
   };
