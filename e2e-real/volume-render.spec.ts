@@ -137,6 +137,27 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   });
   await search.fill(keyword);
   const match = page.getByRole("link", { name: keyword, exact: true });
+  const mark = "sairo-isolated-search-submit";
+  await search.evaluate((input, markName) => {
+    performance.clearMarks(markName);
+    input.addEventListener(
+      "keydown",
+      (event) => {
+        if ((event as KeyboardEvent).key === "Enter") performance.mark(markName);
+      },
+      { once: true, capture: true },
+    );
+  }, mark);
+  const painted = page.waitForFunction(
+    ({ route, keyword }) => {
+      const link = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>(`a[href^="${route}/"]`),
+      ).find((entry) => entry.textContent?.trim() === keyword && entry.checkVisibility());
+      return link ? performance.now() : false;
+    },
+    { route, keyword },
+    { timeout: 20_000 },
+  );
   const response = page.waitForResponse(
     (candidate) => {
       const url = new URL(candidate.url());
@@ -161,7 +182,41 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   }
   expect(body.items.map((value) => value.name)).toEqual([keyword]);
   await expect(match).toBeVisible({ timeout: 20_000 });
-  return performance.now() - start;
+  const assertionMs = performance.now() - start;
+  const paintHandle = await painted;
+  const paintedAt = await paintHandle.jsonValue();
+  await paintHandle.dispose();
+  const browserPhases = await page.evaluate(
+    ({ mark, path, keyword, paintedAt }) => {
+      const submitted = performance.getEntriesByName(mark, "mark").at(-1);
+      const resource = (
+        performance.getEntriesByType("resource") as PerformanceResourceTiming[]
+      ).findLast((item) => {
+        const url = new URL(item.name);
+        return (
+          url.pathname === path &&
+          url.searchParams.get("keyword") === keyword &&
+          submitted &&
+          item.startTime >= submitted.startTime
+        );
+      });
+      if (
+        !submitted ||
+        !resource ||
+        typeof paintedAt !== "number" ||
+        paintedAt < resource.responseEnd
+      ) {
+        return null;
+      }
+      return {
+        before: resource.startTime - submitted.startTime,
+        api: resource.responseEnd - resource.startTime,
+        after: paintedAt - resource.responseEnd,
+      };
+    },
+    { mark, path: listApiPath(route), keyword, paintedAt },
+  );
+  return { assertionMs, browserPhases };
 }
 
 async function measureRequestWave(request: APIRequestContext, useSlice: boolean) {
@@ -272,7 +327,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
       console.log(
         `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} responseP95ms=${p95(responseTimes)} clockAlignedSamples=${browserPhases.length} beforeRequestP95ms=${browserPhases.length ? p95(browserPhases.map(({ before }) => before)) : "unavailable"} afterResponseP95ms=${browserPhases.length ? p95(browserPhases.map(({ after }) => after)) : "unavailable"} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
       );
-      const searchTimes: number[] = [];
+      const searchTimes: Awaited<ReturnType<typeof measureSearch>>[] = [];
       const table = path === "/properties" ? "property" : "customer";
       for (let index = 0; index < searchSamples; index++) {
         const target = `${label} ${rowsPerEntity / 2 + 107 + index}`;
@@ -283,8 +338,9 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
         ).toBe("1");
         searchTimes.push(await measureSearch(page, path, target));
       }
+      const searchPhases = searchTimes.flatMap(({ browserPhases }) => browserPhases ?? []);
       console.log(
-        `SAIRO-EVIDENCE isolated exact search ${path} n=${searchSamples} size=${rowsPerEntity / 1000}k browserAssertionP95ms=${p95(searchTimes)} rows=1`,
+        `SAIRO-EVIDENCE isolated exact search ${path} n=${searchSamples} size=${rowsPerEntity / 1000}k browserAssertionP95ms=${p95(searchTimes.map(({ assertionMs }) => assertionMs))} matchedBrowserSamples=${searchPhases.length} beforeRequestP95ms=${searchPhases.length ? p95(searchPhases.map(({ before }) => before)) : "unavailable"} apiP95ms=${searchPhases.length ? p95(searchPhases.map(({ api }) => api)) : "unavailable"} afterResponseP95ms=${searchPhases.length ? p95(searchPhases.map(({ after }) => after)) : "unavailable"} rows=1`,
       );
     }
   } finally {
