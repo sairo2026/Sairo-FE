@@ -130,8 +130,22 @@ report_backend_start_failure() {
     | sort -u | head -n 8 >&2 || true
 }
 
-if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
-  bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+backend_build_ready=false
+for retry_delay in 0 15 45; do
+  if ((retry_delay > 0)); then
+    echo "Maven Central returned 429; retrying the pinned dependency build in $retry_delay seconds."
+    sleep "$retry_delay"
+  fi
+  if (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
+    bootJar prepareLaunchBrowserFixtures --no-daemon --max-workers=2) >"$private_dir/backend.log" 2>&1; then
+    backend_build_ready=true
+    break
+  fi
+  if ! grep -Eq 'https://repo\.maven\.apache\.org/.*Received status code 429' "$private_dir/backend.log"; then
+    break
+  fi
+done
+if [[ "$backend_build_ready" != true ]]; then
   report_backend_start_failure
   # 빌드 단계 실패는 컴파일·의존성 문제라 비밀값이 없다. 원인 파악을 위해 끝부분만 낸다.
   echo 'Gradle build output (tail):' >&2
