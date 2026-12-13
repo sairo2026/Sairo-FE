@@ -1672,6 +1672,7 @@ export type ApproverPropertyLinkIssueResponse = z.infer<
 export const ApproverPropertyLinkStatusResponseSchema = z.object({
   hasActiveLink: z.boolean(),
   linkId: z.number().nullable().optional(),
+  reissueAllowed: z.boolean().optional(),
   approvalRole: z.enum(["PRIMARY", "CO_APPROVER"]),
   issuedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   expiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
