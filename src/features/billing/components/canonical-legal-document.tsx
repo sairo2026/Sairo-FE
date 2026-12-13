@@ -7,7 +7,10 @@ import {
   legalVersionEffectiveLabel,
   type LegalDocumentSlug,
 } from "@/shared/legal/registry";
-import { loadPublicCompanyInfo } from "@/shared/lib/server-public-data";
+import {
+  confirmedPublicLegalVersion,
+  loadPublicCompanyInfo,
+} from "@/shared/lib/server-public-data";
 import { LegalDocumentScreen } from "./legal-document-screen";
 
 export type LegalVersionQuery = Promise<{ version?: string | string[] }>;
@@ -24,7 +27,7 @@ export async function CanonicalLegalDocument({
   const document = findLegalDocument(slug);
   if (!document) notFound();
   const asOf = legalRequestTime();
-  const effectiveVersion = effectiveLegalVersion(document, asOf);
+  const effectiveVersion = await confirmedPublicLegalVersion(document, asOf);
   const selected = version ?? effectiveVersion;
   if (typeof selected !== "string" || !isPublishedLegalVersion(document, selected, asOf))
     notFound();
@@ -33,7 +36,9 @@ export async function CanonicalLegalDocument({
       slug={slug}
       previousVersion={selected === document.version ? undefined : selected}
       asOf={asOf}
+      activeVersion={effectiveVersion}
       upcomingDate={
+        effectiveVersion === effectiveLegalVersion(document, asOf) &&
         effectiveVersion !== document.version &&
         (selected === effectiveVersion || selected === document.version) &&
         isPublishedLegalVersion(document, document.version, asOf)
