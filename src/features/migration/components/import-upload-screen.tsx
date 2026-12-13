@@ -5,7 +5,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -58,7 +58,13 @@ function UploadForm({ remaining }: { remaining: number }) {
   const [error, setError] = useState<string>();
 
   const [progress, setProgress] = useState<number>();
-  const activeUpload = useRef(false);
+  const activeUpload = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      activeUpload.current?.abort();
+      activeUpload.current = null;
+    };
+  }, []);
 
   const mutation = useMutation({
     gcTime: 0,
@@ -66,13 +72,16 @@ function UploadForm({ remaining }: { remaining: number }) {
       uploadImportFile(request, (loaded, total) => {
         setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
       }),
-    onSuccess: async (batch) => {
+    onSuccess: async (batch, request) => {
+      if (request.signal?.aborted) return;
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      if (request.signal?.aborted) return;
       setFile(null);
       router.push(`/import/${batch.batchId}`);
     },
-    onError: async (caught) => {
+    onError: async (caught, request) => {
+      if (request.signal?.aborted) return;
       const receiptUncertain =
         (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
         (caught instanceof ApiError && caught.status >= 500) ||
@@ -87,8 +96,8 @@ function UploadForm({ remaining }: { remaining: number }) {
         setError(describeMigrationError(caught, "파일을 올리지 못했습니다."));
       }
     },
-    onSettled: () => {
-      activeUpload.current = false;
+    onSettled: (_batch, _error, request) => {
+      if (activeUpload.current?.signal === request.signal) activeUpload.current = null;
     },
   });
 
@@ -100,9 +109,10 @@ function UploadForm({ remaining }: { remaining: number }) {
     setTargetError(nextTargetError);
     setError(undefined);
     if (nextFileError || nextTargetError || !file) return;
-    activeUpload.current = true;
+    const controller = new AbortController();
+    activeUpload.current = controller;
     setProgress(undefined);
-    mutation.mutate({ file, targetType });
+    mutation.mutate({ file, targetType, signal: controller.signal });
   }
 
   return (
@@ -222,7 +232,7 @@ function History({ items }: { items: Item[] }) {
 }
 
 export function ImportUploadScreen() {
-  const { role } = useOfficeAccess();
+  const { context, isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const query = useImportBatches();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
@@ -235,7 +245,10 @@ export function ImportUploadScreen() {
         {(data) => (
           <>
             {intake.allowed ? (
-              <UploadForm remaining={data.remainingThisMonth} />
+              <UploadForm
+                key={`${context.officeId ?? ""}:${isReadOnly}`}
+                remaining={data.remainingThisMonth}
+              />
             ) : (
               <FormNotice>{intake.notice}</FormNotice>
             )}
