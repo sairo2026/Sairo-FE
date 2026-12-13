@@ -290,6 +290,22 @@ describe("미리보기와 실행", () => {
     expect(await screen.findByText("27행")).not.toBeNull();
   });
 
+  it("오류 행만 보는 선택을 다음 페이지에도 유지한다", async () => {
+    migrationState.previewRowCount = 26;
+    const user = userEvent.setup();
+    await toPreview(user);
+    await user.click(screen.getByLabelText("오류 행만 보기 (현재 페이지)"));
+    await user.click(screen.getByRole("button", { name: "다음" }));
+
+    expect(await screen.findByText("이 페이지에 오류 행이 없습니다.")).not.toBeNull();
+    const errorsOnly = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "오류 행만 보기 (현재 페이지)",
+    });
+    expect(errorsOnly.checked).toBe(true);
+    await user.click(errorsOnly);
+    expect(screen.getByText("27행")).not.toBeNull();
+  });
+
   it("미리보기 조회가 실패하면 다시 시도할 수 있다", async () => {
     const user = userEvent.setup();
     openBatch(302);
