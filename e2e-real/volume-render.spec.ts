@@ -145,7 +145,7 @@ async function measureRequestWave(request: APIRequestContext) {
   const started = performance.now();
   const results = await Promise.all(
     Array.from({ length: 100 }, async (_, index) => {
-      const path = targets[index % targets.length];
+      const path = targets[index % targets.length] ?? targets[0];
       const requestStarted = performance.now();
       const response = await request.get(new URL(path, FRONT_ORIGIN).href, {
         maxRetries: 0,
