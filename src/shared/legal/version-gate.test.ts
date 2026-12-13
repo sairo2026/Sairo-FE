@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGAL_DOCUMENTS } from "./registry";
 import { legalVersionGate } from "./version-gate";
 
@@ -8,6 +8,12 @@ function gate(url: string) {
 }
 
 describe("약관 버전 주소 판정", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:00:00+09:00"));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it.each(LEGAL_DOCUMENTS.map((document) => [document.slug, document.version]))(
     "%s 문서의 현재 버전 %s 주소는 그대로 보여준다",
     (slug, version) => {
@@ -22,15 +28,16 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/policies/terms/1.1")).toBe("pass");
   });
 
-  it("처리방침은 정정본 1.1.2와 이전 판 1.1.1, 1.1, 1.0 주소를 모두 보여주고 1.1.2는 이전 판 주소로 열지 않는다", () => {
-    for (const version of ["1.1.2", "1.1.1", "1.1", "1.0"]) {
+  it("처리방침은 정정본 1.1.3 및 이전 판의 주소를 보존한다", () => {
+    for (const version of ["1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"]) {
       expect(gate(`/legal/privacy?version=${version}`)).toBe("pass");
       expect(gate(`/legal/policies/PRIVACY/${version}`)).toBe("pass");
     }
     expect(gate("/legal/previous/privacy/1.1")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.0")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.1.1")).toBe("pass");
-    expect(gate("/legal/previous/privacy/1.1.2")).toBe("to-legal-index");
+    expect(gate("/legal/previous/privacy/1.1.2")).toBe("pass");
+    expect(gate("/legal/previous/privacy/1.1.3")).toBe("to-legal-index");
     expect(gate("/legal/privacy?version=1.2")).toBe("not-found");
   });
 

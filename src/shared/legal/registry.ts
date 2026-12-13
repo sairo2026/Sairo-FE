@@ -1,5 +1,6 @@
 import { MARKETING_BODY } from "./documents/marketing";
 import { PRIVACY_BODY } from "./documents/privacy";
+import { PRIVACY_BODY_1_1_3 } from "./documents/privacy-1-1-3";
 import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing";
 import { REFUND_BODY } from "./documents/refund";
 import { SUBSCRIPTION_TERMS_BODY } from "./documents/subscription-terms";
@@ -65,18 +66,25 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "privacy",
     title: "개인정보처리방침",
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
-    version: "1.1.2",
-    body: PRIVACY_BODY,
-    publishedAt: "2026-12-12T16:28:20.479+09:00",
-    effectiveAt: "2026-12-12T16:28:20.479+09:00",
-    effectiveDate: "2026년 12월 12일",
+    version: "1.1.3",
+    body: PRIVACY_BODY_1_1_3,
+    publishedAt: "2026-12-13T16:00:00+09:00",
+    effectiveAt: "2026-12-13T16:00:00+09:00",
+    effectiveDate: "2026년 12월 13일",
     previous: {
-      version: "1.1.1",
-      body: PRIVACY_BODY_1_1_1,
+      version: "1.1.2",
+      body: PRIVACY_BODY,
+      publishedAt: "2026-12-12T16:28:20.479+09:00",
+      effectiveAt: "2026-12-12T16:28:20.479+09:00",
       effectiveDate: "2026년 12월 12일",
-      effectiveOnPublication: true,
     },
     olderVersions: [
+      {
+        version: "1.1.1",
+        body: PRIVACY_BODY_1_1_1,
+        effectiveDate: "2026년 12월 12일",
+        effectiveOnPublication: true,
+      },
       { version: "1.1", body: PRIVACY_BODY_1_1, effectiveDate: "2026년 12월 1일" },
       { version: "1.0", body: PRIVACY_BODY_1_0, effectiveDate: "2026년 11월 10일" },
     ],
