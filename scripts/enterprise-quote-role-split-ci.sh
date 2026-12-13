@@ -54,8 +54,12 @@ services:
       - --sairo.bootstrap.operator.enabled=true
       - --sairo.billing.charging-started=false
   router:
+    networks: [isolated, browser-ingress]
     ports:
       - "127.0.0.1:8080:8080"
+networks:
+  browser-ingress:
+    driver: bridge
 YAML
 sed -i '/~\^\[\^:\]+:\/api\/ops/a\    ~^[^:]+:/api/__e2e/messages/  operator;' "$runtime/smoke-nginx.conf"
 grep -F ':/api/__e2e/messages/' "$runtime/smoke-nginx.conf" >/dev/null
