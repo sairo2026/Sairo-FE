@@ -11,6 +11,10 @@ const fixture = vi.hoisted(() => ({
   upload: vi.fn(),
 }));
 
+import type * as migrationQueries from "../hooks/migration-queries";
+import type * as migrationApi from "../api/migration.api";
+import type * as scanIntake from "../model/scan-intake";
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: fixture.push }) }));
 vi.mock("@/shared/session/office-access-context", () => ({
   useOfficeAccess: () => ({
@@ -23,15 +27,15 @@ vi.mock("@/shared/components/feedback/launch-availability", () => ({
   useCustomerIntake: () => ({ allowed: true }),
 }));
 vi.mock("../hooks/migration-queries", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../hooks/migration-queries")>()),
+  ...(await importOriginal<typeof migrationQueries>()),
   useImportBatches: () => ({ data: { remainingThisMonth: 1 } }),
 }));
 vi.mock("../api/migration.api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../api/migration.api")>()),
+  ...(await importOriginal<typeof migrationApi>()),
   uploadImportFile: fixture.upload,
 }));
 vi.mock("../model/scan-intake", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../model/scan-intake")>()),
+  ...(await importOriginal<typeof scanIntake>()),
   inspectScanFile: async () => ({ state: "READY", pages: 1, digest: "a".repeat(64), issues: [] }),
 }));
 
