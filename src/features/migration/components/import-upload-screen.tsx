@@ -21,7 +21,7 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { uploadImportFile } from "../api/migration.api";
+import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
@@ -92,6 +92,10 @@ function UploadForm({ remaining }: { remaining: number }) {
     },
     onError: async (caught, request) => {
       if (request.signal?.aborted) return;
+      if (caught instanceof ImportUploadAccessError) {
+        setError(describeMigrationError(caught, "자료 이전 권한을 확인하지 못했습니다."));
+        return;
+      }
       const uncertain =
         (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
         (caught instanceof ApiError && caught.status >= 500) ||

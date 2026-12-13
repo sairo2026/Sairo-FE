@@ -9,7 +9,9 @@ import {
   ImportSheetSelectResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
 import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+import { fetchUploadSubprocessingStatus } from "@/features/subprocessing/api/subprocessing-consent.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { fetchLaunchAvailability } from "@/shared/api/launch-availability";
 import {
   BatchDetailWireSchema,
   ImportRowResultsSchema,
@@ -23,10 +25,30 @@ export function listImportBatches() {
   return apiFetch("/api/import-batches", { schema: ImportBatchListResponseSchema });
 }
 
-export function uploadImportFile(
+export class ImportUploadAccessError extends Error {
+  constructor(readonly reason: "unavailable" | "closed" | "office" | "consent") {
+    super("Import upload preflight rejected");
+  }
+}
+
+export async function uploadImportFile(
   request: { file: File; targetType: string; signal?: AbortSignal; idempotencyKey?: string },
   onUploadProgress?: (loaded: number, total: number) => void,
 ) {
+  const { signal } = request;
+  const [availability, office] = await Promise.all([
+    fetchLaunchAvailability(signal),
+    fetchUploadSubprocessingStatus(signal),
+  ]).catch(() => {
+    signal?.throwIfAborted();
+    throw new ImportUploadAccessError("unavailable");
+  });
+  signal?.throwIfAborted();
+  if (!availability.customerIntake) throw new ImportUploadAccessError("closed");
+  if (!office.canManage) throw new ImportUploadAccessError("office");
+  if (office.restricted || (office.enabled && !office.open)) {
+    throw new ImportUploadAccessError("consent");
+  }
   const form = new FormData();
   form.append("file", request.file);
   form.append("targetType", request.targetType);
