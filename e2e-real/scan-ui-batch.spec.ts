@@ -197,11 +197,12 @@ test("확인한 합성 고객을 반입하고 응답을 잃었을 때 같은 접
     const other = await openPublicPage(browser, FRONT_ORIGIN.replace("localhost", "127.0.0.1"));
     try {
       await other.page.goto("/coming-soon");
+      expect((await pageApi(other.page, "GET", "/api/terms?context=SIGNUP")).status).toBe(200);
       const login = await pageApi(other.page, "POST", "/api/auth/login", {
         email: world.b.owner.email,
         password: PASSWORD,
       });
-      expect(login.status).toBe(200);
+      expect(login.status, "initial session of the other isolated office").toBe(200);
       expect((await pageApi(other.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(404);
     } finally {
       await other.context.close();
