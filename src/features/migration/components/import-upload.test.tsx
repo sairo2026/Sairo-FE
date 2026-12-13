@@ -18,31 +18,28 @@ vi.mock("next/navigation", () => ({
 }));
 
 let stopServer: () => void;
-let originalFetch: typeof fetch;
-let sentForms: FormData[] = [];
+let sentBodies: string[] = [];
 
 beforeAll(() => {
   stopServer = startMockServer();
-  originalFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    if (init?.body instanceof FormData) {
-      sentForms.push(init.body);
-      return originalFetch(input, { ...init, body: undefined });
+  server.events.on("request:start", async ({ request }) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/import-batches") {
+      sentBodies.push(await request.clone().text());
     }
-    return originalFetch(input, init);
-  };
+  });
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   server.resetHandlers();
   resetMigrationState();
   push.mockClear();
-  sentForms = [];
+  sentBodies = [];
 });
 
 afterAll(() => {
-  globalThis.fetch = originalFetch;
+  server.events.removeAllListeners("request:start");
   stopServer();
 });
 
@@ -115,7 +112,7 @@ describe("데이터 이전 업로드 화면", () => {
     await choose(user, new File(["a"], "list.csv", { type: "text/csv" }));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/400"));
-    expect(sentForms[0]?.get("targetType")).toBe("CUSTOMER");
+    await waitFor(() => expect(sentBodies[0]).toMatch(/name="targetType"\r?\n\r?\nCUSTOMER/));
   });
 
   it("파일과 종류를 고르지 않으면 항목별 오류를 보여준다", async () => {
@@ -150,11 +147,43 @@ describe("데이터 이전 업로드 화면", () => {
   it("올리면 매핑 화면으로 이동한다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await choose(user, new File(["a"], "new.xlsx"));
+    const file = new File(["a"], "new.xlsx");
+    const append = vi.spyOn(FormData.prototype, "append");
+    await choose(user, file);
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/400"));
-    const sent = sentForms[0]?.get("file");
-    expect(sent instanceof File ? sent.name : null).toBe("new.xlsx");
+    expect(append).toHaveBeenCalledWith("file", file);
+    append.mockRestore();
+  });
+
+  it("파일 전송에서 실패한 응답은 다시 보내기 전에 접수 이력을 확인하도록 안내한다", async () => {
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    server.use(
+      http.post("/api/import-batches", async () => {
+        posts++;
+        await pending;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "pending.xlsx"));
+    const submit = screen.getByRole("button", { name: "올리고 매핑하러 가기" });
+    try {
+      await user.click(submit);
+      expect(await screen.findByRole("progressbar", { name: "파일 전송 진행률" })).not.toBeNull();
+      expect(screen.getByLabelText(/파일 \(XLS/)).toHaveProperty("disabled", true);
+      await user.click(submit);
+      await waitFor(() => expect(posts).toBe(1));
+    } finally {
+      release();
+    }
+    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it.each([
