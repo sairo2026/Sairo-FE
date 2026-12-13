@@ -29,7 +29,7 @@ describe("처리방침 정정 안내", () => {
       "/legal/previous/privacy/1.1",
     );
     expect(screen.getByRole("link", { name: "정정본 1.1.2 보기" }).getAttribute("href")).toBe(
-      "/legal/privacy",
+      "/legal/privacy?version=1.1.2",
     );
     expect(document.body.textContent).not.toMatch(/문제없|모두 적법/);
   });
