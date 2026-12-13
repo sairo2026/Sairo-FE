@@ -2,8 +2,9 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/mocks/handlers/auth";
 import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
@@ -29,11 +30,16 @@ beforeAll(() => {
   });
 });
 
+beforeEach(() => {
+  setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   server.resetHandlers();
   resetMigrationState();
+  resetMockAuthState();
   push.mockClear();
   sentBodies = [];
 });
@@ -154,6 +160,61 @@ describe("데이터 이전 업로드 화면", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/400"));
     expect(append).toHaveBeenCalledWith("file", file);
     append.mockRestore();
+  });
+
+  it.each([
+    [
+      "현재 제한",
+      { enabled: true, open: true, restricted: true, canManage: true },
+      /필수 재위탁 동의/,
+    ],
+    [
+      "문서 게시 전",
+      { enabled: true, open: false, restricted: false, canManage: true },
+      /필수 재위탁 동의/,
+    ],
+    [
+      "대표 권한 변경",
+      { enabled: true, open: true, restricted: false, canManage: false },
+      /대표 권한을 다시 확인/,
+    ],
+    [
+      "상태 미확인",
+      { enabled: true, open: true, canManage: true },
+      /자료 이전 권한을 확인하지 못했습니다/,
+    ],
+  ] as const)(
+    "전송 직전 %s 상태라면 파일이 네트워크를 나가지 않는다",
+    async (_scenario, status, notice) => {
+      server.use(
+        http.get("/api/offices/current/subprocessing-consent", () => HttpResponse.json(status)),
+      );
+      const user = userEvent.setup();
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      await choose(user, new File(["합성 고객 자료"], "preflight.csv"));
+      await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+      expect(await screen.findByText(notice)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+      expect(sentBodies).toHaveLength(0);
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
+
+  it("열린 화면에서도 서버 전역 등록 설정이 바뀌면 전송을 시작하지 않는다", async () => {
+    let customerIntake = true;
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ ...launchAvailabilityFixture, customerIntake }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["합성 고객 자료"], "preflight.csv"));
+    customerIntake = false;
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText(/현재 자료 가져오기를 받지 않습니다/)).not.toBeNull();
+    expect(sentBodies).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
   });
 
   it("화면을 떠나면 이전 업로드 요청을 중단한다", async () => {

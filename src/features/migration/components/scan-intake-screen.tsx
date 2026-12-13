@@ -10,7 +10,7 @@ import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { uploadImportFile } from "../api/migration.api";
+import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
   findMissingPageNumbers,
@@ -145,7 +145,10 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     },
     onError: (caught, request) => {
       if (request.signal?.aborted) return;
-      if (!(caught instanceof ApiError) || caught.status === 408 || caught.status >= 500) {
+      if (
+        !(caught instanceof ImportUploadAccessError) &&
+        (!(caught instanceof ApiError) || caught.status === 408 || caught.status >= 500)
+      ) {
         uploadPhaseRef.current = "uncertain";
         setUploadUncertain(true);
         setUploadError(
