@@ -6,7 +6,6 @@ import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { sqlExec } from "./support/tenancy-db";
 import { clockOffsetMs } from "./support/env";
-import { xsrfHeaders } from "./support/ops";
 
 // 재위탁 제한 정책(RESTRICT_NEW_CUSTOMER_DATA_WRITES)을 켠 격리 BE(E2E_PRIVACY_RESTRICTION=1)에서만 도는 시험이다.
 // 다른 시험이 끝난 뒤 맨 마지막에 돌고, 격리 사무소(여정 A)에서만 제한 상태를 만든다. 다른 사무소는 건드리지 않는다.
@@ -120,22 +119,19 @@ async function prepareExistingVisit(page: Page, coordinationId: number, customer
   expect(detail.status).toBe(200);
   const [candidate] = detail.body.candidateProperties;
   if (!candidate) throw new Error("Missing visit candidate");
-  const schedule = await page
-    .context()
-    .request.put(new URL(`${prefix}/schedule`, page.url()).href, {
-      headers: { "If-Match": String(detail.body.version), ...(await xsrfHeaders(page.context())) },
-      data: {
-        items: [
-          {
-            candidatePropertyId: candidate.candidatePropertyId,
-            sortOrder: 1,
-            visitDurationMinutes: 30,
-            travelDurationMinutes: 0,
-          },
-        ],
-      },
-    });
-  expect(schedule.status()).toBeLessThan(300);
+  await page.goto(coordinationPath);
+  const scheduleRow = page.getByRole("listitem").filter({ has: page.getByLabel("방문 순서") });
+  await scheduleRow.getByLabel("방문 순서").fill("1");
+  await scheduleRow.getByLabel("방문 소요시간 (분)").fill("30");
+  await scheduleRow.getByLabel("다음 매물까지 이동시간 (분)").fill("0");
+  const schedule = observe(page, "PUT", /\/api\/visit-coordinations\/\d+\/schedule$/);
+  await page.getByRole("button", { name: "일정 저장" }).click();
+  const scheduleResponse = await schedule;
+  evidence("기존 방문 일정 저장", scheduleResponse.status());
+  if (!scheduleResponse.ok()) {
+    const result = (await scheduleResponse.json()) as { code?: string };
+    throw new Error(`Schedule was not saved: ${scheduleResponse.status()} ${result.code ?? ""}`);
+  }
   const request = await pageApi(page, "POST", `${prefix}/visit-requests`, {
     candidatePropertyId: candidate.candidatePropertyId,
     requestedStartAt: seoulAt(2, "10:00"),
