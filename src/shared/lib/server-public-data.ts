@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { TermsCatalogResponseSchema } from "@/lib/api/contracts/auth.schema";
 import {
   PublicLaunchOfferResponseSchema,
   PublicPricingResponseSchema,
@@ -7,6 +8,8 @@ import type { PublicLaunchOffer, PublicPricingResponse } from "@/lib/api/contrac
 import { PublicCompanyInfoResponseSchema } from "@/lib/api/contracts/public-site.schema";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { ZodType } from "zod";
+
+import { effectiveLegalVersion, type LegalDocument } from "@/shared/legal/registry";
 
 const API_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:8080";
 const REVALIDATE_SECONDS = 60;
@@ -43,3 +46,29 @@ export function loadPublicPricing(): Promise<PublicPricingResponse | undefined> 
 export const loadPublicLaunchOffer = cache((): Promise<PublicLaunchOffer | undefined> =>
   loadPublicJson("/api/public/launch-offer", PublicLaunchOfferResponseSchema, true),
 );
+
+const loadCurrentSignupTerms = cache(() =>
+  loadPublicJson("/api/terms?context=SIGNUP", TermsCatalogResponseSchema, true),
+);
+
+export async function confirmedPublicLegalVersion(document: LegalDocument, asOf: number) {
+  const planned = effectiveLegalVersion(document, asOf);
+  if (
+    document.termsCode !== "TOS" ||
+    !document.effectiveAt ||
+    planned !== document.version ||
+    !document.previous
+  ) {
+    return planned;
+  }
+
+  const response = await loadCurrentSignupTerms();
+  const matching = response?.items.find(
+    (item) =>
+      item.termsCode === document.termsCode &&
+      item.version === planned &&
+      item.required &&
+      !item.reconsentRequired,
+  );
+  return matching ? planned : document.previous.version;
+}

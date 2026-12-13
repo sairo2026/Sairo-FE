@@ -11,6 +11,7 @@ import { REFUND_BODY_1_0 } from "./documents/previous/refund-1-0";
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "./documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "./documents/previous/terms-1-0";
 import { TERMS_BODY } from "./documents/terms";
+import { TERMS_BODY_1_2 } from "./documents/terms-1-2";
 
 export type LegalDocumentSlug =
   | "terms"
@@ -55,10 +56,13 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "terms",
     title: "이용약관",
     summary: "사무소가 사이로를 이용하는 조건과 회사와 사무소의 권리와 의무입니다.",
-    version: "1.1",
-    body: TERMS_BODY,
-    effectiveDate: "2026년 12월 1일",
-    previous: { version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" },
+    version: "1.2",
+    body: TERMS_BODY_1_2,
+    effectiveDate: "2026년 12월 13일",
+    publishedAt: "2026-12-13T18:00:00+09:00",
+    effectiveAt: "2026-12-13T19:00:00+09:00",
+    previous: { version: "1.1", body: TERMS_BODY, effectiveDate: "2026년 12월 1일" },
+    olderVersions: [{ version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" }],
     termsCode: "TOS",
     policyKind: "TERMS",
   },
@@ -303,31 +307,35 @@ export function legalVersionEffectiveLabel(
 export function legalVersionPeriods(
   document: LegalDocument,
   asOf = legalRequestTime(),
+  activeVersion = effectiveLegalVersion(document, asOf),
 ): readonly LegalVersionPeriod[] {
-  const current = effectiveLegalVersion(document, asOf);
+  const deferred = activeVersion !== effectiveLegalVersion(document, asOf);
   const chain = legalVersionTimeline(document).filter((item) =>
     isPublishedLegalVersion(document, item.version, asOf),
   );
   return chain.map((item, index) => {
     const next = chain[index - 1];
     const begins = legalVersionEffectiveLabel(item);
-    const upcoming = startOfLegalVersion(item) > asOf;
+    const awaiting = deferred && item.version === document.version;
+    const upcoming = awaiting || startOfLegalVersion(item) > asOf;
     const nextBegins = next ? legalVersionEffectiveLabel(next) : undefined;
     const endedSameDay =
       next && parseKoreanDate(next.effectiveDate) <= parseKoreanDate(item.effectiveDate);
     return {
       version: item.version,
       effectiveDate: item.effectiveDate,
-      period: upcoming
-        ? `${begins} 시행 예정`
-        : !next
-          ? `${begins}부터`
-          : next.effectiveAt || next.publishedAt || next.effectiveOnPublication
-            ? `${begins}부터 ${nextBegins} 직전까지`
-            : endedSameDay
-              ? `${begins}부터 같은 날 다음 정정본이 게시되기 전까지`
-              : `${begins}부터 ${dayBefore(next.effectiveDate)}까지`,
-      isCurrent: item.version === current,
+      period: awaiting
+        ? "시행 확인 대기"
+        : upcoming
+          ? `${begins} 시행 예정`
+          : !next || (deferred && next.version === document.version)
+            ? `${begins}부터`
+            : next.effectiveAt || next.publishedAt || next.effectiveOnPublication
+              ? `${begins}부터 ${nextBegins} 직전까지`
+              : endedSameDay
+                ? `${begins}부터 같은 날 다음 정정본이 게시되기 전까지`
+                : `${begins}부터 ${dayBefore(next.effectiveDate)}까지`,
+      isCurrent: item.version === activeVersion,
       isUpcoming: upcoming,
     };
   });

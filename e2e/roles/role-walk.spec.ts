@@ -1,3 +1,4 @@
+import { findLegalDocument, isPublishedLegalVersion } from "../../src/shared/legal/registry";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -311,7 +312,17 @@ test.describe("공개 화면의 법적 고지와 필수·선택 표시", () => {
   for (const route of publicRoutes) {
     test(`${route.path} 제목, 하단 사업자 정보·법적 링크`, async ({ page }) => {
       const probe = attachProbe(page);
-      await page.goto(route.path);
+      const terms = findLegalDocument("terms");
+      const notPublished =
+        route.path === "/legal/notices/terms-1-2" &&
+        terms &&
+        !isPublishedLegalVersion(terms, "1.2");
+      const response = await page.goto(route.path);
+      if (notPublished) {
+        expect(response?.status()).toBe(404);
+        await expect(page.getByRole("heading", { name: "이용약관 1.2 개정 안내" })).toHaveCount(0);
+        return;
+      }
       await settle(page);
       const facts = await collectFacts(page);
       expect.soft(facts.headings.length, "제목 없음").toBeGreaterThan(0);

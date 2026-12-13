@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LEGAL_DOCUMENTS } from "./registry";
+import { findLegalDocument, LEGAL_DOCUMENTS } from "./registry";
 import { legalVersionGate } from "./version-gate";
 
 function gate(url: string) {
@@ -24,6 +24,7 @@ describe("약관 버전 주소 판정", () => {
   it("직전 시행 버전 주소는 그대로 보여준다", () => {
     expect(gate("/legal/terms?version=1.0")).toBe("pass");
     expect(gate("/legal/previous/terms/1.0")).toBe("pass");
+    expect(gate("/legal/previous/terms/1.1")).toBe("pass");
     expect(gate("/legal/policies/TERMS/1.0")).toBe("pass");
     expect(gate("/legal/policies/terms/1.1")).toBe("pass");
   });
@@ -63,9 +64,20 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/policies/PRICING/9.9")).toBe("pass");
   });
 
+  it("개정판 1.2 주소는 등록된 게시 시각부터 열린다", () => {
+    const publishedAt = Date.parse(findLegalDocument("terms")?.publishedAt ?? "");
+    vi.setSystemTime(publishedAt - 1);
+    expect(gate("/legal/terms?version=1.2")).toBe("not-found");
+    expect(gate("/legal/notices/terms-1-2")).toBe("not-found");
+    expect(gate("/legal/terms?version=1.1")).toBe("pass");
+    vi.setSystemTime(publishedAt);
+    expect(gate("/legal/terms?version=1.2")).toBe("pass");
+    expect(gate("/legal/notices/terms-1-2")).toBe("pass");
+  });
+
   it("없는 직전 버전 주소는 약관 목록으로 보낸다", () => {
     expect(gate("/legal/previous/terms/9.9")).toBe("to-legal-index");
-    expect(gate("/legal/previous/terms/1.1")).toBe("to-legal-index");
+    expect(gate("/legal/previous/terms/1.2")).toBe("to-legal-index");
     expect(gate("/legal/previous/unknown/1.0")).toBe("to-legal-index");
   });
 });

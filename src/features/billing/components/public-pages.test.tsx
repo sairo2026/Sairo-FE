@@ -559,16 +559,23 @@ describe("약관과 환불정책 페이지", () => {
   it("이용약관 조항과 목차를 보여준다", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <LegalDocumentScreen slug="terms" />
+        <LegalDocumentScreen
+          slug="terms"
+          previousVersion="1.1"
+          activeVersion="1.1"
+          asOf={Date.parse("2026-12-13T12:00:00+09:00")}
+        />
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("heading", { level: 1, name: "이용약관" })).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "이용약관 (시행 버전 1.1)" }),
+    ).not.toBeNull();
     expect(screen.getByRole("heading", { name: "제1조 (목적)" })).not.toBeNull();
     expect(screen.getByRole("heading", { name: "제23조 (준거법과 관할)" })).not.toBeNull();
-    const toc = screen.getByRole("navigation", { name: "이용약관 목차" });
+    const toc = screen.getByRole("navigation", { name: "이용약관 (시행 버전 1.1) 목차" });
     expect(within(toc).getAllByRole("link").length).toBeGreaterThanOrEqual(23);
-    expect(screen.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일")).not.toBeNull();
-    const previous = screen.getByRole("link", { name: "다른 버전 1.0 보기" });
+    expect(screen.getByText(/버전 1\.1.*현재 시행 중.*지금 보는 문서/)).not.toBeNull();
+    const previous = screen.getByRole("link", { name: "버전 1.0" });
     expect(previous.getAttribute("href")).toBe("/legal/previous/terms/1.0");
   });
 

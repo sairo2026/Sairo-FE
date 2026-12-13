@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { LegalIndexScreen } from "@/features/billing/components/legal-document-screen";
 import { PublicBusinessFooterServer } from "@/features/billing/components/public-business-footer.server";
 import { PublicSiteLayout } from "@/shared/layouts/layouts";
-import { legalRequestTime } from "@/shared/legal/registry";
+import { findLegalDocument, legalRequestTime } from "@/shared/legal/registry";
+import { confirmedPublicLegalVersion } from "@/shared/lib/server-public-data";
 import { INDEXABLE_ROBOTS, publicPageSocialMetadata } from "@/shared/lib/site-metadata";
 
 export const metadata: Metadata = {
@@ -20,9 +21,11 @@ export const metadata: Metadata = {
 export default async function Page() {
   await connection();
   const asOf = legalRequestTime();
+  const terms = findLegalDocument("terms");
+  const confirmedTermsVersion = terms ? await confirmedPublicLegalVersion(terms, asOf) : undefined;
   return (
     <PublicSiteLayout footer={<PublicBusinessFooterServer />}>
-      <LegalIndexScreen asOf={asOf} />
+      <LegalIndexScreen asOf={asOf} confirmedTermsVersion={confirmedTermsVersion} />
     </PublicSiteLayout>
   );
 }
