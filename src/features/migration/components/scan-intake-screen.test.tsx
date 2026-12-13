@@ -48,10 +48,10 @@ describe("종이 자료 검수 사무소 경계", () => {
     vi.stubGlobal(
       "URL",
       class extends URL {
-        static createObjectURL() {
+        static override createObjectURL() {
           return "blob:local-review";
         }
-        static revokeObjectURL() {
+        static override revokeObjectURL() {
           return undefined;
         }
       },
