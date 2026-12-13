@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   OpsArchiveGrantListResponseSchema,
   OpsPrivacyRequestDetailResponseSchema,
@@ -12,6 +13,16 @@ export const PrivacyDetailSchema = OpsPrivacyRequestDetailResponseSchema;
 export type PrivacyDetail = OpsPrivacyRequestDetailResponse;
 export const ReturnGrantListSchema = OpsReturnGrantListResponseSchema;
 export const ArchiveGrantListSchema = OpsArchiveGrantListResponseSchema;
+
+export const RequesterNoticeSchema = z.object({
+  action: z.enum(["LATE_REQUESTER", "DUE_REQUESTER"]),
+  scheduledAt: z.iso.datetime({ offset: true }),
+  channel: z.enum(["EMAIL", "PHONE"]).nullish(),
+  notifiedAt: z.iso.datetime({ offset: true }).nullish(),
+  recordedAt: z.iso.datetime({ offset: true }).nullish(),
+});
+export const RequesterNoticeListSchema = z.array(RequesterNoticeSchema);
+export type RequesterNotice = z.infer<typeof RequesterNoticeSchema>;
 
 export const REQUEST_TYPE_LABELS: Record<string, string> = {
   ACCESS: "열람",

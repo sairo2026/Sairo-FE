@@ -497,6 +497,7 @@ function transferValidation(body: Record<string, unknown>, archive: boolean) {
 }
 
 export const opsPrivacyHandlers: RequestHandler[] = [
+  http.get("/api/ops/privacy-requests/:id/requester-notices", () => mockErrors.notFound()),
   http.get("/api/ops/privacy-requests", ({ request }) => {
     const rejected = requireMockOps(PRIVACY);
     if (rejected) return rejected;

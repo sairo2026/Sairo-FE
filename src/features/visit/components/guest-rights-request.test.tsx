@@ -8,6 +8,7 @@ import { errorResponse } from "@/mocks/error-responses";
 import { resetSupportInquiryState, supportInquiryState } from "@/mocks/handlers/support";
 import { server, startMockServer } from "@/mocks/server";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
+import { GuestIntakeStatusLookup } from "./guest-intake-status";
 import { LinkCommonNotices } from "./link-legal-notices";
 import { GuestRightsRequestButton, isContactValid } from "./guest-rights-request";
 
@@ -60,6 +61,31 @@ describe("연락처 형식 검사", () => {
 });
 
 describe("내 정보 요청하기", () => {
+  it.each([
+    ["LATE_REQUESTER", "CONVERTED", /처리가 지연되고 있습니다/],
+    ["DUE_REQUESTER", "CONVERTED", /처리 기한이 도래했습니다/],
+    ["DUE_REQUESTER", "CLOSED", null],
+  ])("서버 후속 안내를 상태에 맞춰 표시한다 (%s, %s)", async (followupCode, status, notice) => {
+    server.use(
+      http.post("/api/public/privacy-intakes/status", () =>
+        HttpResponse.json({
+          requestType: "ACCESS",
+          status,
+          verificationStatus: "VERIFIED",
+          officeName: CONTEXT.officeName,
+          receivedAt: "2026-12-12T09:00:00+09:00",
+          resultDueAt: "2026-12-22T09:00:00+09:00",
+          followupCode,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<GuestIntakeStatusLookup initialCode="SYNTHETIC-CODE" onBack={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "상태 확인" }));
+    expect(await screen.findByText(CONTEXT.officeName)).toBeTruthy();
+    if (notice) expect(screen.getByText(notice)).toBeTruthy();
+    else expect(screen.queryByText(/처리 기한이 도래했습니다/)).toBeNull();
+  });
   it("서버가 발급한 확인 코드 사용 기한을 접수 결과에 표시한다", async () => {
     server.use(
       http.post("/api/public/privacy-intakes", () =>
