@@ -27,7 +27,7 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   });
   it("두 문서는 새 시행 버전을 쓴다", () => {
     expect(findLegalDocument("terms")?.version).toBe("1.1");
-    expect(findLegalDocument("privacy")?.version).toBe("1.1.2");
+    expect(findLegalDocument("privacy")?.version).toBe("1.1.3");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
     const previous = findPreviousLegalDocument("privacy", "1.1.1");
@@ -37,7 +37,7 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     ).toBe("3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162");
   });
   it("정정본 1.1.2 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
-    const current = findLegalDocument("privacy");
+    const current = findPreviousLegalDocument("privacy", "1.1.2");
     if (!current) throw new Error("처리방침이 없습니다");
     expect(
       createHash("sha256").update(current.body.replaceAll("\r\n", "\n"), "utf8").digest("hex"),
@@ -67,7 +67,7 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   });
 
   it("정정본 1.1.2는 1.1.1에서 제7조 AWS·Resend 행, 제8조 제3항, 개정 이력만 바꾼다", () => {
-    const current = findLegalDocument("privacy");
+    const current = findPreviousLegalDocument("privacy", "1.1.2");
     const previous = findPreviousLegalDocument("privacy", "1.1.1");
     if (!current || !previous) throw new Error("처리방침이 없습니다");
     const before = previous.body.replaceAll("\r\n", "\n").split("\n");
