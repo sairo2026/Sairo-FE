@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const ids = "363,364,365,366,367,368,381,385,386,387,388,389,390,391,392,494,496,510,511,512,539,589,590,591,592,593,598,847,957,958";
+const ids = "363,364,365,366,367,368,381,385,386,387,388,389,390,391,392,494,496,510,511,512,539,589,590,591,592,593,598,847,957,958,382,383,384,1333,1334";
 const replayIds = process.env.REPLAY_IDS ?? ids;
 const dataPath = ".replay-harness/screens.json";
 const data = JSON.parse(readFileSync(dataPath, "utf8"));
@@ -17,6 +17,25 @@ for (const state of data.screens) {
   if (Number(state.id) >= 363 && Number(state.id) <= 368) {
     steps = [{ click: "더보기", exact: true }, { click: "매물 보관", exact: true }, ...rest];
     reason = "매물 상세 보관을 더보기 메뉴에서 시작한다.";
+  } else if (["382", "383", "384"].includes(state.id)) {
+    steps = state.steps.map((step) =>
+      step.click === "검색" ? { ...step, exact: true } : step,
+    );
+    reason = "주소 검색과 구분하여 소유자 검색 버튼을 선택한다.";
+  } else if (["1333", "1334"].includes(state.id)) {
+    const targetDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+      new Date(Date.now() + 86_400_000),
+    );
+    steps = state.steps.map((step) => {
+      if (step.fill?.[0] === "법정 기한 날짜") {
+        return { expectText: "결과 기한은 최초 접수 후 10일과 정식 전환 후 7일 중 이른 시각입니다." };
+      }
+      if (step.fill?.[0] === "내부 기한 날짜") {
+        return { fill: ["내부 목표 날짜", targetDate] };
+      }
+      return step;
+    });
+    reason = "서버 결과 기한 안내와 선택 입력인 내부 목표 날짜를 확인한다.";
   } else if (state.id === "381") {
     steps = state.steps.map((step) =>
       step.fill?.[0].startsWith("^가격") ? { fill: ["^보증금", step.fill[1]] } : step,
