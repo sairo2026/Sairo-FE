@@ -16,6 +16,7 @@ import {
 } from "@/lib/api/contracts/support.schema";
 import type {
   EnterpriseLeadCreateRequest,
+  EnterpriseLeadQuoteDecisionRequest,
   PrivacyRequestCreateRequest,
   SupportInquiryCreateRequest,
 } from "@/lib/api/contracts/support.schema";
@@ -122,6 +123,7 @@ export function fetchEnterpriseLead(request: { leadId: number; trackingKey: stri
   return apiFetch(`/api/enterprise-leads/${request.leadId}`, {
     headers: { "X-Tracking-Key": request.trackingKey },
     schema: EnterpriseLeadStatusResponseSchema,
+    cache: "no-store",
     ...PUBLIC_REQUEST,
   });
 }
@@ -130,10 +132,14 @@ export function acceptEnterpriseQuote(request: {
   leadId: number;
   quoteId: number;
   trackingKey: string;
+  decision: EnterpriseLeadQuoteDecisionRequest;
 }) {
   return apiFetch(`/api/enterprise-leads/${request.leadId}/quotes/${request.quoteId}/accept`, {
     method: "POST",
     headers: { "X-Tracking-Key": request.trackingKey },
+    body: request.decision,
+    retry: false,
+    cache: "no-store",
     schema: EnterpriseQuoteAcceptResponseSchema,
     ...PUBLIC_REQUEST,
   });

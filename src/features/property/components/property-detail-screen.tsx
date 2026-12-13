@@ -49,6 +49,24 @@ import { OffersPanel } from "./offers-panel";
 const RELATED_ROW_CLASS =
   "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
 const RELATED_CHEVRON_CLASS = "shrink-0 text-body font-bold text-ink-2";
+const PYEONG_PER_SQUARE_METRE = 0.3025;
+const pyeongFormat = new Intl.NumberFormat("ko-KR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
+
+function PropertyArea({ sqm }: { sqm: number | null | undefined }) {
+  if (typeof sqm !== "number" || !Number.isFinite(sqm) || sqm <= 0) return <>미확인</>;
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-2">
+      <span>{formatArea(sqm)}</span>
+      <span className="text-caption text-ink-2">
+        약 {pyeongFormat.format(sqm * PYEONG_PER_SQUARE_METRE)}평
+      </span>
+    </span>
+  );
+}
 
 function customValueText(type: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "-";
@@ -60,6 +78,7 @@ function customValueText(type: string, value: unknown): string {
 function unconfirmedOf(property: PropertyDetailResponse) {
   const missingAreas = [
     property.exclusiveAreaSqm,
+    property.commonAreaSqm,
     property.supplyAreaSqm,
     property.landAreaSqm,
     property.grossFloorAreaSqm,
@@ -138,31 +157,23 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
           items={[
             {
               label: "전용면적",
-              value:
-                typeof property.exclusiveAreaSqm !== "number"
-                  ? "미확인"
-                  : formatArea(property.exclusiveAreaSqm),
+              value: <PropertyArea sqm={property.exclusiveAreaSqm} />,
+            },
+            {
+              label: "공용면적",
+              value: <PropertyArea sqm={property.commonAreaSqm} />,
             },
             {
               label: "공급면적",
-              value:
-                typeof property.supplyAreaSqm !== "number"
-                  ? "미확인"
-                  : formatArea(property.supplyAreaSqm),
+              value: <PropertyArea sqm={property.supplyAreaSqm} />,
             },
             {
               label: "대지면적",
-              value:
-                typeof property.landAreaSqm !== "number"
-                  ? "미확인"
-                  : formatArea(property.landAreaSqm),
+              value: <PropertyArea sqm={property.landAreaSqm} />,
             },
             {
               label: "연면적",
-              value:
-                typeof property.grossFloorAreaSqm !== "number"
-                  ? "미확인"
-                  : formatArea(property.grossFloorAreaSqm),
+              value: <PropertyArea sqm={property.grossFloorAreaSqm} />,
             },
           ]}
         />

@@ -109,13 +109,19 @@ export async function createCoordination(page: Page, customer: string, property:
   return { path, token: link.split("/").at(-1) ?? "" };
 }
 
-export async function issueApproval(page: Page, propertyPath: string, name: string, phone: string) {
+export async function issueApproval(
+  page: Page,
+  propertyPath: string,
+  name: string,
+  phone: string,
+  validFrom = seoulDate(-1),
+) {
   await page.goto(`${propertyPath}/access-approvals`);
   await page.getByRole("button", { name: "+ 출입승인 등록" }).click();
   const dialog = page.getByRole("dialog", { name: "출입승인 등록" });
   await dialog.getByLabel("승인자 이름").fill(name);
   await dialog.getByLabel("승인자 연락처").fill(phone);
-  await dialog.getByLabel("승인 시작일").fill(seoulDate(-1));
+  await dialog.getByLabel("승인 시작일").fill(validFrom);
   await dialog.getByLabel("승인 종료일").fill("2099-12-31");
   await dialog.getByRole("button", { name: "등록", exact: true }).click();
   await expect(dialog).toBeHidden();

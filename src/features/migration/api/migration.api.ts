@@ -23,13 +23,21 @@ export function listImportBatches() {
   return apiFetch("/api/import-batches", { schema: ImportBatchListResponseSchema });
 }
 
-export function uploadImportFile(request: { file: File; targetType: string }) {
+export function uploadImportFile(
+  request: { file: File; targetType: string; signal?: AbortSignal; idempotencyKey?: string },
+  onUploadProgress?: (loaded: number, total: number) => void,
+) {
   const form = new FormData();
   form.append("file", request.file);
   form.append("targetType", request.targetType);
   return apiFetch("/api/import-batches", {
     method: "POST",
     body: form,
+    signal: request.signal,
+    onUploadProgress,
+    idempotencyKey: request.idempotencyKey,
+    timeoutMs: 180_000,
+    retry: false,
     schema: ImportBatchStatusResponseSchema,
   });
 }

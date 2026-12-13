@@ -41,6 +41,10 @@ export type PropertyListParams = {
   areaType?: string;
   areaMin?: number;
   areaMax?: number;
+  searchScope?: "AVAILABLE";
+  region?: string;
+  moveInType?: string;
+  moveInBy?: string;
   managingMembershipId?: number;
   registrationStage?: string;
   archived?: boolean;
@@ -61,13 +65,13 @@ export function listProperties(params: PropertyListParams, signal?: AbortSignal)
 }
 
 export function checkDuplicateProperty(address: string, addressDetail: string) {
-  return apiFetch(
-    withQuery("/api/properties/duplicate-check", {
-      address,
-      addressDetail: addressDetail === "" ? undefined : addressDetail,
-    }),
-    { schema: PropertyDuplicateCheckResponseSchema },
-  );
+  return apiFetch("/api/properties/duplicate-check", {
+    method: "POST",
+    body: { address, ...(addressDetail ? { addressDetail } : {}) },
+    cache: "no-store",
+    retry: false,
+    schema: PropertyDuplicateCheckResponseSchema,
+  });
 }
 
 export function createProperty(request: PropertyCreateRequest, idempotencyKey?: string) {

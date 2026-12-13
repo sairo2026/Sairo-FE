@@ -1,3 +1,4 @@
+import { sendFormUpload, type UploadProgress } from "./form-upload";
 import { API_ERROR_CODES, ApiErrorBodySchema } from "@/lib/api/contracts/errors";
 import type { ZodType } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
@@ -91,6 +92,7 @@ export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> 
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  onUploadProgress?: UploadProgress;
   /** 조회(GET, HEAD)에만 적용한다. 변경 요청은 중복 실행을 피하려고 다시 보내지 않는다. */
   retry?: false | RetryOptions;
   /** 성공 응답을 이 스키마로 검증한다. */
@@ -156,6 +158,7 @@ const CLIENT_ONLY_KEYS = new Set([
   "signal",
   "method",
   "timeoutMs",
+  "onUploadProgress",
   "retry",
   "schema",
   "idempotencyKey",
@@ -184,20 +187,37 @@ async function sendOnce<T>(
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   let response: Response;
   try {
-    response = await fetch(path, {
-      ...toFetchInit(options),
-      method,
-      credentials: "include",
-      signal: combineSignals(timeoutMs ?? DEFAULT_TIMEOUT_MS, signal),
-      headers: {
-        ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
-        ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
-        ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-        [REQUEST_ID_HEADER]: requestId,
-        ...headers,
-      },
-      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-    });
+    const requestSignal = combineSignals(timeoutMs ?? DEFAULT_TIMEOUT_MS, signal);
+    const requestHeaders: HeadersInit = {
+      ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
+      ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
+      ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      [REQUEST_ID_HEADER]: requestId,
+      ...headers,
+    };
+    if (
+      method === "POST" &&
+      isFormData &&
+      options.onUploadProgress &&
+      typeof XMLHttpRequest !== "undefined"
+    ) {
+      response = await sendFormUpload(
+        path,
+        body,
+        new Headers(requestHeaders),
+        requestSignal,
+        options.onUploadProgress,
+      );
+    } else {
+      response = await fetch(path, {
+        ...toFetchInit(options),
+        method,
+        credentials: "include",
+        signal: requestSignal,
+        headers: requestHeaders,
+        body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+      });
+    }
   } catch (error) {
     throw toNetworkError(error, requestId, signal);
   }
