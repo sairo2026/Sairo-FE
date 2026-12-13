@@ -127,6 +127,11 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   const result = await response;
   expect(result.status()).toBe(200);
   const body = (await result.json()) as { items: { name: string }[]; totalElements: number };
+  if (body.totalElements !== 1 || body.items.length !== 1 || body.items[0]?.name !== keyword) {
+    console.log(
+      `SAIRO-EVIDENCE isolated exact search mismatch ${route} total=${body.totalElements} rows=${body.items.length} exact=${body.items.some(({ name }) => name === keyword)}`,
+    );
+  }
   expect(body.totalElements).toBe(1);
   expect(body.items.map((value) => value.name)).toEqual([keyword]);
   await expect(match).toBeVisible({ timeout: 20_000 });
@@ -161,10 +166,15 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
         `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} responseP95ms=${p95(responseTimes)} browserResourceSamples=${browserPhases.length} beforeRequestP95ms=${browserPhases.length ? p95(browserPhases.map(({ before }) => before)) : "unavailable"} afterResponseP95ms=${browserPhases.length ? p95(browserPhases.map(({ after }) => after)) : "unavailable"} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
       );
       const searchTimes: number[] = [];
+      const table = path === "/properties" ? "property" : "customer";
       for (let index = 0; index < searchSamples; index++) {
-        searchTimes.push(
-          await measureSearch(page, path, `${label}${rowsPerEntity / 2 + 107 + index}`),
-        );
+        const target = `${label}${rowsPerEntity / 2 + 107 + index}`;
+        expect(
+          sqlExec(
+            `SELECT count(*) FROM ${table} WHERE office_id = ${world.a.officeId} AND name = '${target}'`,
+          ),
+        ).toBe("1");
+        searchTimes.push(await measureSearch(page, path, target));
       }
       console.log(
         `SAIRO-EVIDENCE isolated exact search ${path} n=${searchSamples} size=${rowsPerEntity / 1000}k browserAssertionP95ms=${p95(searchTimes)} rows=1`,
