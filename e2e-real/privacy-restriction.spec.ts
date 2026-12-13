@@ -411,6 +411,34 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const exportsList = await pageApi(page, "GET", "/api/exports");
     evidence("자료 내보내기 목록(제한 중 허용)", exportsList.status);
     expect(exportsList.status).toBe(200);
+    const earlierImports = await pageApi(page, "GET", "/api/import-batches");
+    expect(earlierImports.status).toBe(200);
+    let blockedImportPosts = 0;
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/import-batches"
+      ) {
+        blockedImportPosts++;
+      }
+    });
+    await page.goto("/import");
+    await expect(page.getByRole("heading", { name: "이전 이력" })).toBeVisible();
+    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    await page.locator("#import-file").setInputFiles({
+      name: "synthetic-restricted.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("고객명\n격리 합성 제한 확인\n", "utf8"),
+    });
+    await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+    await expect(
+      page.getByText("필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다."),
+    ).toBeVisible();
+    expect(blockedImportPosts).toBe(0);
+    expect((await pageApi(page, "GET", "/api/import-batches")).body).toEqual(earlierImports.body);
+    console.log(
+      "SAIRO-EVIDENCE restricted office keeps import history, sends zero POST multipart requests",
+    );
     const reissued = await pageApi(
       page,
       "POST",

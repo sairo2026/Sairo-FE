@@ -60,6 +60,35 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
     expect(uploads).toBe(0);
     await ocr.setInputFiles(fixture);
     await expect(page.getByText(/보증금 1200만원/)).toBeVisible();
+    const original = await readFile(
+      join(process.cwd(), "e2e", "fixtures", "scan", "source", "001.png"),
+    );
+    const width = original.readUInt32BE(16);
+    const height = original.readUInt32BE(20);
+    await page.getByLabel("영역 재인식 결과 (JSONL)").setInputFiles({
+      name: "synthetic-regions.jsonl",
+      mimeType: "application/x-ndjson",
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...JSON.parse(validLine),
+          content: {
+            engine: "handwriting-line",
+            image_width: width,
+            image_height: height,
+            box: [1, 1, 2, 2],
+            text: "합성 영역 대조값",
+          },
+        }),
+      ),
+    });
+    await expect(page.getByText("합성 영역 대조값")).toBeVisible();
+    await expect(page.getByText(/보증금 1200만원/)).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "원본 이미지 이동" })
+        .locator('div[aria-hidden="true"][style]'),
+    ).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "매물명 *" })).toHaveValue("");
     const upload = page.getByRole("button", { name: "확인한 묶음 업로드·매핑으로 이동" });
     for (const [index, detail] of ["101동 201호", "102동 202호"].entries()) {
       await page.getByRole("textbox", { name: "매물명 *" }).fill(`${prefix}-${index + 1}`);
