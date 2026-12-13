@@ -308,7 +308,13 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     const propertyPath = await createProperty(page, propertyName, manager);
     evidence("제한 전 매물 저장", (await propertySaved).status());
     approverManagePath = `${propertyPath}/access-approvals`;
-    approverToken = await issueApproval(page, propertyPath, `제한승인자${RUN}`, phoneOf("7"));
+    approverToken = await issueApproval(
+      page,
+      propertyPath,
+      `제한승인자${RUN}`,
+      phoneOf("7"),
+      seoulAt(-1, "00:00").slice(0, 10),
+    );
     const approvals = await pageApi<{ items: { approvalId: number }[] }>(
       page,
       "GET",
