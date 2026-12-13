@@ -8,25 +8,13 @@ backend=$(realpath ../backend)
 private_dir=$(mktemp -d)
 trap 'rm -rf -- "$private_dir"' EXIT
 chmod 700 "$private_dir"
-export E2E_FIXTURE_TOKEN
-E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
-
-(cd "$backend" && ./gradlew testClasses --no-daemon --max-workers=2)
-fixture_root="$private_dir/fixture"
-fixture_package="$fixture_root/com/sairo/be/e2e"
-mkdir -p "$fixture_package" "$private_dir/bootstrap"
-for name in E2EIntegrationIsolation E2EMessagesController; do
-  cp "$backend/build/classes/java/test/com/sairo/be/e2e/$name.class" "$fixture_package/"
-done
-chmod -R a+rX "$fixture_root"
+mkdir -p "$private_dir/bootstrap"
 docker build -t sairo-be:ci "$backend"
 
 runtime="$backend/deploy/db-runtime"
-export SAIRO_QUOTE_FIXTURE_PATH="$fixture_root"
 export SAIRO_QUOTE_BOOTSTRAP_PATH="$private_dir/bootstrap"
 export SAIRO_QUOTE_FE_PATH="$frontend"
 # Reuse the pinned BE's official image, isolated network, schema, grants, routing and role assertions.
-# This overlay loads the synthetic inbox only in the operator process.
 cat > "$runtime/compose.fe-quote.yml" <<'YAML'
 services:
   member:
@@ -40,14 +28,10 @@ services:
       - --sairo.billing.charging-started=false
   operator:
     environment:
-      SPRING_PROFILES_ACTIVE: db-runtime-smoke,local-e2e
-      E2E_FIXTURE_TOKEN: ${E2E_FIXTURE_TOKEN:?}
       FRONTEND_BASE_URL: http://localhost:3000
       SAIRO_BOOTSTRAP_OPERATOR_EMAIL: bootstrap@quote-e2e.example.invalid
+      SAIRO_BOOTSTRAP_OPERATOR_NAME: Isolated quote operator
       SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE: /var/sairo/bootstrap/invitation.txt
-    volumes:
-      - ${SAIRO_QUOTE_FIXTURE_PATH:?}:/e2e-fixture:ro
-    entrypoint: [java, "-Dloader.path=/e2e-fixture", -cp, app.jar, org.springframework.boot.loader.launch.PropertiesLauncher]
     command:
       - --sairo.db.runtime-mode=OPERATOR
       - --sairo.batch.enabled=true
@@ -61,8 +45,6 @@ networks:
   browser-ingress:
     driver: bridge
 YAML
-sed -i '/~\^\[\^:\]+:\/api\/ops/a\    ~^[^:]+:/api/__e2e/messages/  operator;' "$runtime/smoke-nginx.conf"
-grep -F ':/api/__e2e/messages/' "$runtime/smoke-nginx.conf" >/dev/null
 # Invoke the browser before the official smoke runner cleans up the containers.
 sed -i 's/-f "$workdir\/compose.smoke.yml")/-f "$workdir\/compose.smoke.yml" -f "$workdir\/compose.fe-quote.yml")/' "$runtime/smoke.sh"
 grep -F 'compose.fe-quote.yml' "$runtime/smoke.sh" >/dev/null

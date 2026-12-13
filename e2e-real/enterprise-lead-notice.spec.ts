@@ -1,13 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { clockOffsetMs } from "./support/env";
-import { prepareOperator } from "./support/operator-setup";
-import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
-import { DB_CONTAINER, DB_NAME, sqlRows } from "./support/tenancy-db";
+import { adminSession, operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
+import { DB_CONTAINER, DB_NAME, sqlExec, sqlRows } from "./support/tenancy-db";
 
 test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 같은 접수로 확인한다", async ({
   page,
   browser,
-  request,
 }) => {
   const noticeResponse = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/enterprise-leads/notice",
@@ -83,14 +81,30 @@ test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 �
   expect(process.env.E2E_ENTERPRISE_QUOTE_ROLE_SPLIT).toBe("1");
   expect(DB_CONTAINER).toMatch(/^[a-f0-9]{64}$/);
   expect(DB_NAME).toBe("boundary_test");
-  await prepareOperator(browser, request, "enterprise-quote", ["고객지원"]);
-  const operator = await storedOperatorLogin(browser, "enterprise-quote");
-  const [actor] = sqlRows<{ id: number }>(
-    "SELECT id FROM operator_account WHERE name = '출시 시험 고객지원' AND status = 'ACTIVE'",
-  );
-  if (!actor) throw new Error("Missing isolated support operator");
   const leadId: number = result.leadId;
   const opsPath = `/api/ops/enterprise-leads/${leadId}`;
+  const bootstrap = await adminSession(browser);
+  try {
+    const response = await bootstrap.context.request.get(opsPath);
+    expect(response.status()).toBe(403);
+  } finally {
+    await bootstrap.context.close();
+  }
+  const actors = sqlRows<{ id: number }>(
+    "SELECT id FROM operator_account WHERE name = 'Isolated quote operator' AND status = 'ACTIVE'",
+  );
+  expect(actors).toHaveLength(1);
+  const [actor] = actors;
+  if (!actor) throw new Error("Missing isolated operator account");
+  // Provision the SUPPORT-only role for this synthetic account. Login and step-up still use the BE.
+  const updated = sqlExec(`WITH changed AS (
+    UPDATE operator_role_assignment
+    SET role = 'SUPPORT'
+    WHERE operator_account_id = ${actor.id} AND role = 'SECURITY_ADMIN'
+    RETURNING id
+  ) SELECT count(*) FROM changed`);
+  expect(updated).toBe("1");
+  const operator = await storedOperatorLogin(browser, "admin");
   const serviceScope = "격리 고객·매물 검수와 이전";
   const refundTerms = "검수 시작 전 전액 환불";
   let quoteId = 0;
