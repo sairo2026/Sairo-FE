@@ -95,6 +95,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     body: REFUND_BODY,
     effectiveDate: "2026년 11월 23일",
     previous: { version: "1.0", body: REFUND_BODY_1_0, effectiveDate: "2026년 11월 10일" },
+    termsCode: "REFUND_POLICY",
     policyKind: "REFUND",
   },
   {

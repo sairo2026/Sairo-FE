@@ -61,6 +61,23 @@ describe("매물 상세", () => {
     expect(link.getAttribute("href")).toBe("/properties/501/access-approvals");
   });
 
+  it("면적 종류별로 저장된 제곱미터와 참고 평을 함께 표시한다", async () => {
+    withProperty({
+      propertyId: 501,
+      name: "면적 확인 매물",
+      exclusiveAreaSqm: 84.99,
+      supplyAreaSqm: 110,
+      landAreaSqm: null,
+      grossFloorAreaSqm: 300,
+    });
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    await screen.findByRole("heading", { name: "면적" });
+    expect(screen.getByText("84.99㎡").parentElement?.textContent).toContain("약 25.71평");
+    expect(screen.getByText("110.00㎡").parentElement?.textContent).toContain("약 33.28평");
+    expect(screen.getByText("300.00㎡").parentElement?.textContent).toContain("약 90.75평");
+    expect(screen.getByText("대지면적").nextElementSibling?.textContent).toBe("미확인");
+  });
+
   it("방문 조율 시작 링크는 매물을 지정해 조율 생성으로 보낸다", async () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     const link = await screen.findByRole("link", { name: "방문 조율 시작" });
