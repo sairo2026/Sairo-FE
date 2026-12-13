@@ -21,8 +21,12 @@ import {
 
 export type PageParams = { page: number; size: number };
 
-export function listImportBatches() {
-  return apiFetch("/api/import-batches", { schema: ImportBatchListResponseSchema });
+export function listImportBatches(signal?: AbortSignal) {
+  return apiFetch("/api/import-batches", {
+    schema: ImportBatchListResponseSchema,
+    cache: "no-store",
+    signal,
+  });
 }
 
 export class ImportUploadAccessError extends Error {

@@ -6,12 +6,17 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
+import {
+  useImportUploadSession,
+  type ImportUploadSession,
+} from "../hooks/use-import-upload-session";
 import {
   findMissingPageNumbers,
   inspectScanFile,
@@ -90,10 +95,24 @@ function reviewPriority(page: OcrPage): number {
 export function ScanIntakeScreen() {
   const { context, role, isReadOnly } = useOfficeAccess();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
-  return <ScanReview key={`${context.officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
+  return <ScanWorkspace key={`${context.officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
 }
 
-function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
+function ScanWorkspace({ isReadOnly }: { isReadOnly: boolean }) {
+  const session = useImportUploadSession();
+  if (session.checkingSession) {
+    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+  }
+  return <ScanReview isReadOnly={isReadOnly} session={session} />;
+}
+
+function ScanReview({
+  isReadOnly,
+  session,
+}: {
+  isReadOnly: boolean;
+  session: ImportUploadSession;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const intake = useCustomerIntake();
@@ -105,7 +124,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
   const ocrLoadRef = useRef(0);
   const cursorRef = useRef(0);
   const entriesRef = useRef<ScanItem[]>([]);
-  const uploadController = useRef<AbortController | null>(null);
+  const { canStartUpload, beginUpload, endUpload } = session;
   const uploadAttempt = useRef<ScanUploadAttempt | null>(null);
   const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded" | "uncertain">("idle");
   const [items, setItems] = useState<ScanItem[]>([]);
@@ -172,11 +191,11 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       setUploadUncertain(false);
       setUploadError(describeMigrationError(caught, "검수한 정형 결과를 올리지 못했습니다."));
     },
+    onSettled: (_batch, _error, request) => endUpload(request.signal),
   });
 
   useEffect(() => {
     return () => {
-      uploadController.current?.abort();
       batchRef.current += 1;
       ocrLoadRef.current += 1;
       entriesRef.current = [];
@@ -445,19 +464,20 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       );
       return;
     }
+    const signal = beginUpload();
+    if (!signal) return;
     uploadPhaseRef.current = "pending";
-    uploadController.current = new AbortController();
     setUploadProgress(undefined);
     upload.mutate({
       file: attempt.file,
       targetType: attempt.targetType,
-      signal: uploadController.current.signal,
+      signal,
       idempotencyKey: attempt.key,
     });
   }
 
   function uploadReviewedBatch() {
-    if (isReadOnly || !intake.allowed) return;
+    if (isReadOnly || !intake.allowed || !canStartUpload()) return;
     if (uploadPhaseRef.current === "uncertain" && uploadAttempt.current) {
       setUploadError(null);
       sendUpload(uploadAttempt.current);
