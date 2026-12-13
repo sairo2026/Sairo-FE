@@ -27,6 +27,15 @@ on:
         required: false
         default: false
         type: boolean
+      volume_rows:
+        description: "격리 사무소에 매물과 고객 각각 생성할 합성 행 수"
+        required: false
+        default: "200000"
+        type: choice
+        options:
+          - "200000"
+          - "500000"
+          - "1000000"
       verify_public_entry:
         description: "격리 BE에서 가입 이메일 재전송, 공개 요금·법률 문서, 모바일 링크 오류를 검증한다. be_ref 지정이 필요하다."
         required: false
@@ -68,6 +77,7 @@ jobs:
       LAUNCH_BE_REF: ${{ inputs.be_ref || '582e2a2557435ad163e987133a7f96acc47ec12e' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
+      E2E_FE_VOLUME_ROWS: ${{ inputs.volume_rows || '200000' }}
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}
       E2E_SPECIAL_ISSUANCE_PAUSED: ${{ inputs.special_issuance_paused && '1' || '0' }}
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
