@@ -47,52 +47,41 @@ function p95(measurements: number[]): number {
 async function measureList(page: Page, route: "/properties" | "/customers", fixtureLabel: string) {
   const navigation = page.locator(`nav a[href="${route}"]:visible`).first();
   await navigation.waitFor({ state: "visible" });
-  await navigation.evaluate(
-    (target, { route, fixtureLabel }) => {
-      target.addEventListener(
-        "click",
-        () => {
-          performance.mark("sairo-list-click");
-          let found = false;
-          const record = () => {
-            if (found) return;
-            const rows = document.querySelectorAll<HTMLAnchorElement>(`main a[href^="${route}/"]`);
-            const visible = [...rows].some(
-              (row) => row.textContent?.includes(fixtureLabel) && row.getClientRects().length > 0,
-            );
-            if (!visible) return;
-            found = true;
-            observer.disconnect();
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => performance.mark("sairo-list-visible"));
-            });
-          };
-          const observer = new MutationObserver(record);
-          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-          record();
-        },
-        { once: true },
-      );
-    },
-    { route, fixtureLabel },
-  );
   const visible = page.getByRole("link", { name: new RegExp(fixtureLabel) }).first();
   const response = page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
     return candidate.request().method() === "GET" && url.pathname === `/api${route}`;
   });
+  const painted = page.waitForFunction(
+    ({ route, fixtureLabel }) => {
+      if (location.pathname !== route) return false;
+      const rows = document.querySelectorAll<HTMLAnchorElement>(`a[href^="${route}/"]`);
+      const item = [...rows].find((row) => {
+        const label = row.getAttribute("aria-label") ?? row.textContent;
+        return label?.includes(fixtureLabel) && row.getClientRects().length > 0;
+      });
+      if (!item) return false;
+      return new Promise<number>((resolve) => {
+        requestAnimationFrame(() => resolve(performance.timeOrigin + performance.now()));
+      });
+    },
+    { route, fixtureLabel },
+    { timeout: 25_000 },
+  );
+  const clickedAt = await navigation.evaluate(() => performance.timeOrigin + performance.now());
   const start = performance.now();
-  await navigation.click();
-  await expect(visible).toBeVisible({ timeout: 20_000 });
-  const assertionMs = performance.now() - start;
-  await page.waitForFunction(() => performance.getEntriesByName("sairo-list-visible").length === 1);
-  const browserTiming = await page.evaluate(() => {
-    const start = performance.getEntriesByName("sairo-list-click")[0]?.startTime;
-    const end = performance.getEntriesByName("sairo-list-visible")[0]?.startTime;
-    if (start === undefined || end === undefined) throw new Error("Missing browser list timings");
-    return { renderMs: end - start, clickedAt: performance.timeOrigin + start };
-  });
-  const result = await response;
+  const [paint, assertionMs, result] = await Promise.all([
+    painted,
+    navigation.click().then(async () => {
+      await expect(visible).toBeVisible({ timeout: 20_000 });
+      return performance.now() - start;
+    }),
+    response,
+  ]);
+  const paintedAt = await paint.jsonValue();
+  await paint.dispose();
+  if (typeof paintedAt !== "number") throw new Error("Missing browser list paint time");
+  const renderMs = paintedAt - clickedAt;
   expect(result.status()).toBe(200);
   const body = (await result.json()) as { items: unknown[]; totalElements: number };
   expect(body.totalElements).toBeGreaterThanOrEqual(rowsPerEntity);
@@ -100,14 +89,11 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   expect(body.items.length).toBeLessThanOrEqual(100);
   const phases = result.request().timing();
   return {
-    renderMs: browserTiming.renderMs,
+    renderMs,
     assertionMs,
     responseMs: phases.responseEnd - phases.requestStart,
-    beforeRequestMs: phases.startTime + phases.requestStart - browserTiming.clickedAt,
-    afterResponseMs: Math.max(
-      0,
-      browserTiming.renderMs - (phases.startTime + phases.responseEnd - browserTiming.clickedAt),
-    ),
+    beforeRequestMs: phases.startTime + phases.requestStart - clickedAt,
+    afterResponseMs: Math.max(0, paintedAt - (phases.startTime + phases.responseEnd)),
     returned: body.items.length,
   };
 }
