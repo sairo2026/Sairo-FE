@@ -12,7 +12,8 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
 }) => {
   test.setTimeout(300_000);
   const world = await ensureWorld(browser, request);
-  const { context, page } = await openPublicPage(browser);
+  const localOrigin = FRONT_ORIGIN.replace("localhost", "127.0.0.1");
+  const { context, page } = await openPublicPage(browser, localOrigin);
   const prefix = `합성장부-${randomUUID().slice(0, 8)}`;
   const root = join(process.cwd(), "e2e", "fixtures", "scan");
   const importPath = "/api/import-batches";
@@ -22,7 +23,6 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
   });
   try {
     // Use the exact origin bound by the operator launcher and its own server session.
-    const localOrigin = FRONT_ORIGIN.replace("localhost", "127.0.0.1");
     await page.goto(`${localOrigin}/coming-soon`);
     expect((await pageApi(page, "GET", "/api/terms?context=SIGNUP")).status).toBe(200);
     const login = await pageApi(page, "POST", "/api/auth/login", {

@@ -107,14 +107,14 @@ export async function forceCheck(locator: Locator) {
   }).toPass({ timeout: 10_000 });
 }
 
-export async function openPublicPage(browser: Browser) {
+export async function openPublicPage(browser: Browser, frontOrigin = FRONT_ORIGIN) {
   const context = await browser.newContext({
-    baseURL: FRONT_ORIGIN,
+    baseURL: frontOrigin,
     serviceWorkers: "block",
     locale: "ko-KR",
     timezoneId: "Asia/Seoul",
   });
-  await protectLocalContext(context);
+  await protectLocalContext(context, frontOrigin);
   const page = await context.newPage();
   return { context, page };
 }
