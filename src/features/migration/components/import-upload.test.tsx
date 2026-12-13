@@ -236,6 +236,38 @@ describe("데이터 이전 업로드 화면", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("같은 반입 접수를 확인할 때 UUID를 재사용하고 새 파일 선택에는 새 키를 쓴다", async () => {
+    const keys: string[] = [];
+    const initialCount = migrationState.batches.length;
+    const batch = buildMockBatch({ batchId: 402, fileName: "같은 자료.csv" });
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key") ?? "");
+        if (keys.length === 1) {
+          migrationState.batches.unshift(batch);
+          return HttpResponse.error();
+        }
+        return HttpResponse.json(batch.detail);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "같은 자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    await user.click(await screen.findByRole("button", { name: "같은 접수 결과 다시 확인" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/import/402"));
+    expect(keys[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(keys[1]).toBe(keys[0]);
+    expect(migrationState.batches).toHaveLength(initialCount + 1);
+
+    await user.upload(screen.getByLabelText(/파일 \(XLS/), new File(["a"], "같은 자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it("읽기 전용 상태에서는 올리기를 막는다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER", isReadOnly: true });
     await screen.findByRole("link", { name: "고객목록.xlsx" });

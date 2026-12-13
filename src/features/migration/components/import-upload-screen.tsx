@@ -36,6 +36,8 @@ import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
 
+const UPLOAD_ATTEMPT_DURATION_MS = 24 * 60 * 60 * 1000;
+
 function validateFile(file: File | null): string | undefined {
   if (!file) return IMPORT_COPY.fileRequired;
   const lower = file.name.toLowerCase();
@@ -59,6 +61,14 @@ function UploadForm({ remaining }: { remaining: number }) {
 
   const [progress, setProgress] = useState<number>();
   const activeUpload = useRef(false);
+  const attempt = useRef<{ key: string; expiresAt: number } | null>(null);
+  const [receiptUncertain, setReceiptUncertain] = useState(false);
+
+  function discardAttempt() {
+    attempt.current = null;
+    setReceiptUncertain(false);
+    setError(undefined);
+  }
 
   const mutation = useMutation({
     gcTime: 0,
@@ -69,16 +79,18 @@ function UploadForm({ remaining }: { remaining: number }) {
     onSuccess: async (batch) => {
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      discardAttempt();
       setFile(null);
       router.push(`/import/${batch.batchId}`);
     },
     onError: async (caught) => {
-      const receiptUncertain =
+      const uncertain =
         (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
         (caught instanceof ApiError && caught.status >= 500) ||
         caught instanceof ApiContractError ||
         caught instanceof SyntaxError;
-      if (receiptUncertain) {
+      setReceiptUncertain(uncertain);
+      if (uncertain) {
         setError(
           "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요.",
         );
@@ -100,9 +112,25 @@ function UploadForm({ remaining }: { remaining: number }) {
     setTargetError(nextTargetError);
     setError(undefined);
     if (nextFileError || nextTargetError || !file) return;
+    if (attempt.current && Date.now() >= attempt.current.expiresAt) {
+      setError(
+        "같은 접수를 확인할 수 있는 24시간이 지났습니다. 이전 이력을 확인한 뒤 새로 올릴 파일을 선택해 주세요.",
+      );
+      return;
+    }
+    if (attempt.current === null) {
+      if (typeof crypto.randomUUID !== "function") {
+        setError("파일을 올리려면 보안 연결을 지원하는 브라우저로 다시 열어 주세요.");
+        return;
+      }
+      attempt.current = {
+        key: crypto.randomUUID(),
+        expiresAt: Date.now() + UPLOAD_ATTEMPT_DURATION_MS,
+      };
+    }
     activeUpload.current = true;
     setProgress(undefined);
-    mutation.mutate({ file, targetType });
+    mutation.mutate({ file, targetType, idempotencyKey: attempt.current.key });
   }
 
   return (
@@ -118,6 +146,7 @@ function UploadForm({ remaining }: { remaining: number }) {
         options={TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }))}
         onValueChange={(value) => {
           setTargetType(value);
+          discardAttempt();
           setTargetError(undefined);
         }}
         error={targetError}
@@ -132,6 +161,7 @@ function UploadForm({ remaining }: { remaining: number }) {
         file={file}
         onFileChange={(next) => {
           setFile(next);
+          discardAttempt();
           setFileError(undefined);
         }}
         disabled={isReadOnly || mutation.isPending}
@@ -160,7 +190,7 @@ function UploadForm({ remaining }: { remaining: number }) {
       ) : null}
       <div>
         <Button isLoading={mutation.isPending} disabled={isReadOnly} onClick={submit}>
-          올리고 매핑하러 가기
+          {receiptUncertain ? "같은 접수 결과 다시 확인" : "올리고 매핑하러 가기"}
         </Button>
       </div>
     </section>
