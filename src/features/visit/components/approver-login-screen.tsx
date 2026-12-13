@@ -12,9 +12,13 @@ import { ApproverOtpForm } from "./approver-otp";
 import { ApproverPrivacyNotice } from "./approver-privacy-notice";
 
 export function ApproverLoginScreen({ token }: { token?: string }) {
+  const normalized = normalizeLinkToken(token);
+  return <ApproverLoginWorkspace key={normalized ?? "login"} token={normalized} />;
+}
+
+function ApproverLoginWorkspace({ token: normalized }: { token: string | null }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const normalized = token === undefined ? null : normalizeLinkToken(token);
   const base = { token: normalized ?? "", scope: useId() };
   const enabled = normalized !== null;
   const conditions = useApproverConditions(base, enabled);

@@ -3,10 +3,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
+  MOCK_CO_APPROVER_TOKEN,
   MOCK_PRIMARY_TOKEN,
   getMockApproverState,
   resetMockApproverState,
@@ -84,6 +85,79 @@ describe("승인자 번호 인증", () => {
     await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
     return screen.findByLabelText("인증번호 6자리");
   }
+
+  it("계정 만들기 링크를 바꾸면 이전 응답을 취소하고 새 링크의 고지로 번호를 확인한다", async () => {
+    const started = vi.fn();
+    const aborted = vi.fn();
+    const newRead = vi.fn();
+    const submitted: unknown[] = [];
+    const oldCondition = getMockApproverState().conditions.find((item) => item.approvalId === 7001);
+    if (!oldCondition) throw new Error("Missing approver test fixture");
+    let releaseOld!: () => void;
+    const oldResponse = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    server.use(
+      http.post(
+        "/api/public/approver-property-links/access/conditions/read",
+        async ({ request }) => {
+          const { token } = (await request.clone().json()) as { token: string };
+          if (token === MOCK_PRIMARY_TOKEN) {
+            request.signal.addEventListener("abort", aborted, { once: true });
+            started();
+            await oldResponse;
+            return HttpResponse.json({
+              ...oldCondition,
+              normalizedRanges: [],
+              normalizationApplied: false,
+              privacyNotice: {
+                noticeCode: "GUEST_LINK_NOTICE_APPROVER",
+                noticeVersion: "notice-a",
+                retentionDays: 365,
+              },
+            });
+          }
+          if (token === MOCK_CO_APPROVER_TOKEN) newRead();
+          return undefined;
+        },
+      ),
+      http.post("/api/public/approver-auth/verify", async ({ request }) => {
+        submitted.push(await request.clone().json());
+        return undefined;
+      }),
+    );
+    const client = createQueryClient();
+    const screenFor = (token: string) => (
+      <QueryClientProvider client={client}>
+        <ApproverLoginScreen token={token} />
+      </QueryClientProvider>
+    );
+    setMockApproverState({ noticeVersion: "notice-a" });
+    const { rerender } = render(screenFor(MOCK_PRIMARY_TOKEN));
+    try {
+      await waitFor(() => expect(started).toHaveBeenCalledOnce());
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText("휴대폰 번호"), "01099998888");
+      setMockApproverState({ noticeVersion: "notice-b" });
+      rerender(screenFor(MOCK_CO_APPROVER_TOKEN));
+      await waitFor(() => expect(newRead).toHaveBeenCalledOnce());
+      await waitFor(() => expect(aborted).toHaveBeenCalledOnce());
+      expect((screen.getByLabelText("휴대폰 번호") as HTMLInputElement).value).toBe("");
+      releaseOld();
+      await user.type(await sendCode(user), "123456");
+      await user.click(screen.getByRole("button", { name: "인증하고 계정 만들기" }));
+      await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/approver/account"));
+      expect(submitted).toMatchObject([
+        {
+          purpose: "CLAIM",
+          linkToken: MOCK_CO_APPROVER_TOKEN,
+          acknowledgedNoticeVersion: "notice-b",
+        },
+      ]);
+    } finally {
+      releaseOld();
+    }
+  });
 
   it("번호를 보내면 남은 시간과 재발송 대기와 남은 입력 횟수를 보여준다", async () => {
     const user = userEvent.setup();
