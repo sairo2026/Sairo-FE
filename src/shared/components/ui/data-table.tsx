@@ -46,7 +46,9 @@ export type DataTableProps<Row> = {
   /** 서버가 현재 페이지와 정렬 기준으로 잘라서 준 행이다. */
   rows: Row[];
   getRowId: (row: Row) => string;
-  totalCount: number;
+  totalCount?: number;
+  hasNext?: boolean;
+  countAction?: ReactNode;
   page: number;
   pageSize: PageSize;
   onPageChange: (page: number) => void;
@@ -85,6 +87,8 @@ export function DataTable<Row>({
   rows,
   getRowId,
   totalCount,
+  hasNext,
+  countAction,
   page,
   pageSize,
   onPageChange,
@@ -99,7 +103,8 @@ export function DataTable<Row>({
   getRowHref,
   selection,
 }: DataTableProps<Row>) {
-  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
+  const pageCount =
+    totalCount === undefined ? undefined : Math.max(1, Math.ceil(totalCount / pageSize));
   const holderRef = useRef<HTMLDivElement>(null);
   const [heldHeight, setHeldHeight] = useState(0);
 
@@ -275,7 +280,14 @@ export function DataTable<Row>({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-2">
-        <p>총 {formatCount(totalCount)}건</p>
+        {totalCount === undefined ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {isLoading ? null : <p>현재 화면 {formatCount(rows.length)}건</p>}
+            {countAction}
+          </div>
+        ) : (
+          <p>총 {formatCount(totalCount)}건</p>
+        )}
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
             페이지당
@@ -295,6 +307,7 @@ export function DataTable<Row>({
             label={`${caption} 페이지 이동`}
             page={page}
             pageCount={pageCount}
+            hasNext={hasNext}
             onPageChange={onPageChange}
           />
         </div>

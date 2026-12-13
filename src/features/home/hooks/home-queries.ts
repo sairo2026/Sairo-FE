@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
-import { listCustomers } from "@/features/customer/api/customer.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { listProperties } from "@/features/property/api/property.api";
 import { propertyKeys } from "@/features/property/hooks/property-queries";
@@ -57,6 +57,7 @@ export function useMyMembership() {
 }
 
 const FIRST_USE_PROBE = { page: 0, size: 25 } as const;
+const FIRST_CUSTOMER_PROBE = { page: 0, size: 1 } as const;
 
 /** 매물과 고객이 모두 하나도 없는 새 사무소인지 확인한다. 둘 다 불러온 뒤에만 참이 된다. */
 export function useIsEmptyOffice(enabled: boolean) {
@@ -66,9 +67,9 @@ export function useIsEmptyOffice(enabled: boolean) {
     enabled,
   });
   const customers = useQuery({
-    queryKey: customerKeys.list(FIRST_USE_PROBE),
-    queryFn: () => listCustomers(FIRST_USE_PROBE),
+    queryKey: customerKeys.list(FIRST_CUSTOMER_PROBE),
+    queryFn: ({ signal }) => listCustomerSlice(FIRST_CUSTOMER_PROBE, signal),
     enabled,
   });
-  return properties.data?.totalElements === 0 && customers.data?.totalElements === 0;
+  return properties.data?.totalElements === 0 && customers.data?.items.length === 0;
 }
