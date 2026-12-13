@@ -318,6 +318,7 @@ fi
 if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   export REAL_FOLLOWUP_OUT="$private_dir/followup"
+  mkdir -p -- "$REAL_FOLLOWUP_OUT"
   run_browser_specs e2e-real/followup-account-switch.spec.ts \
     e2e-real/followup-approver-account.spec.ts e2e-real/journeys-billing.spec.ts || status=$?
 fi

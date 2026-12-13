@@ -1,3 +1,4 @@
+import { clockOffsetMs } from "./support/env";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { capturedMessage } from "./support/messages";
@@ -116,7 +117,9 @@ test("여정 23 운영자가 무료 프로모션을 만들고 다른 운영자�
       await page.getByLabel("캠페인 이름").fill(CAMPAIGN);
       await page.getByLabel(/코드 \(대문자/).fill(CODE);
       const local = (days: number) =>
-        new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 16);
+        new Date(Date.now() + clockOffsetMs() + 9 * 3_600_000 + days * 86_400_000)
+          .toISOString()
+          .slice(0, 16);
       await page.getByLabel(/적용 시작/).fill(local(-2));
       await page.getByLabel(/적용 종료/).fill(local(10));
       await page.getByLabel(/최대 사무소 수/).fill("3");
@@ -179,7 +182,12 @@ test("여정 23 운영자가 무료 프로모션을 만들고 다른 운영자�
       await page.getByLabel("프로모션 코드").fill(CODE);
       const redeemed = responseFor(page, "POST", "/api/billing/promotion-periods/redeem");
       await page.getByRole("button", { name: "무료 프로모션 적용하기" }).click();
-      expect((await redeemed).status()).toBe(201);
+      const redeemResponse = await redeemed;
+      const redeemResult = (await redeemResponse.json().catch(() => ({}))) as { code?: string };
+      expect(
+        redeemResponse.status(),
+        `promotion redemption code=${redeemResult.code ?? "none"}`,
+      ).toBe(201);
       await expect(page.getByText("현재 프로모션", { exact: true })).toBeVisible();
       await captureEvidence(page, "j23-owner-promotion-current.png");
       const current = await pageApi<{ campaignCode: string; conversionStatus: string }>(
