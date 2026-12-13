@@ -34,30 +34,60 @@ export type ReviewedProperty = {
   addressDetail: string;
 };
 
+export type ReviewedCustomer = {
+  name: string;
+  customerNumber: string;
+  phone: string;
+  email: string;
+};
+
+function reviewedCsvRow(values: readonly string[]): string {
+  if (values.some((value) => /[\x00-\x1f\x7f]/.test(value) || /^[=+@-]/.test(value))) {
+    throw new Error("제어 문자 또는 수식으로 해석될 수 있는 첫 글자는 사용할 수 없습니다.");
+  }
+  return values.map((value) => `"${value.replaceAll('"', '""')}"`).join(",");
+}
+
 /** 검수자가 확정한 세 필드만 기존 표 가져오기 계약으로 보낸다. 원본과 OCR 본문은 포함하지 않는다. */
 export function reviewedPropertyRow(input: ReviewedProperty): string {
   const name = input.name.trim();
   const address = input.address.trim();
   const addressDetail = input.addressDetail.trim();
-  const values = [name, address, addressDetail];
   if (!name || !address) throw new Error("매물명과 기본주소를 모두 확인해 주세요.");
   if (name.length > 100 || address.length > 255 || addressDetail.length > 255) {
     throw new Error("매물명은 100자, 주소와 상세주소는 각각 255자 이하로 입력해 주세요.");
   }
-  if (values.some((value) => /[\x00-\x1f\x7f]/.test(value) || /^[=+@-]/.test(value))) {
-    throw new Error("제어 문자 또는 수식으로 해석될 수 있는 첫 글자는 사용할 수 없습니다.");
+  return reviewedCsvRow([name, address, addressDetail]);
+}
+
+export function reviewedCustomerRow(input: ReviewedCustomer): string {
+  const name = input.name.trim();
+  const customerNumber = input.customerNumber.trim();
+  const phone = input.phone.trim();
+  const email = input.email.trim();
+  if (!name) throw new Error("원본에서 고객명을 확인해 주세요.");
+  if (customerNumber.length > 200 || name.length > 100 || phone.length > 30 || email.length > 254) {
+    throw new Error(
+      "고객번호 200자, 고객명 100자, 연락처 30자, 이메일 254자 이내로 입력해 주세요.",
+    );
   }
-  const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
-  return values.map(cell).join(",");
+  return reviewedCsvRow([customerNumber, name, phone, email]);
+}
+
+function reviewedBatchCsv(headers: string, records: readonly string[]): string {
+  if (!records.length) throw new Error("원본과 대조를 마친 행을 추가해 주세요.");
+  if (new Set(records).size !== records.length) {
+    throw new Error("이 묶음에 같은 값의 행이 있습니다. 한 행만 남겨 주세요.");
+  }
+  return `\uFEFF${headers}\r\n${records.join("\r\n")}\r\n`;
 }
 
 export function reviewedPropertyBatchCsv(rows: readonly ReviewedProperty[]): string {
-  if (!rows.length) throw new Error("검수를 마친 매물을 추가해 주세요.");
-  const records = rows.map(reviewedPropertyRow);
-  if (new Set(records).size !== records.length) {
-    throw new Error("이 묶음에 매물명과 주소가 같은 행이 있습니다. 한 행만 남겨 주세요.");
-  }
-  return `\uFEFF매물명,주소,상세주소\r\n${records.join("\r\n")}\r\n`;
+  return reviewedBatchCsv("매물명,주소,상세주소", rows.map(reviewedPropertyRow));
+}
+
+export function reviewedCustomerBatchCsv(rows: readonly ReviewedCustomer[]): string {
+  return reviewedBatchCsv("고객번호,고객명,연락처,이메일", rows.map(reviewedCustomerRow));
 }
 
 const SCAN_EXTENSIONS = /\.(pdf|png|jpe?g|webp)$/i;

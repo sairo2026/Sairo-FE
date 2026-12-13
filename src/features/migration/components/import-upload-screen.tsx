@@ -29,14 +29,13 @@ import {
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_MONTHLY_LIMIT,
+  IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
-
-const UPLOAD_ATTEMPT_DURATION_MS = 24 * 60 * 60 * 1000;
 
 function validateFile(file: File | null): string | undefined {
   if (!file) return IMPORT_COPY.fileRequired;
@@ -134,7 +133,7 @@ function UploadForm({ remaining }: { remaining: number }) {
       }
       attempt.current = {
         key: crypto.randomUUID(),
-        expiresAt: Date.now() + UPLOAD_ATTEMPT_DURATION_MS,
+        expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
       };
     }
     const controller = new AbortController();
