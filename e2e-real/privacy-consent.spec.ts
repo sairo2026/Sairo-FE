@@ -591,7 +591,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      "/api/public/customer-visit-links/access/consents",
       "비회원 이메일 인증 동의 기록",
       200,
     );
@@ -602,7 +602,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => sendCode.click(),
       "POST",
-      `${portalPath(linkPath)}/otp`,
+      "/api/public/customer-visit-links/access/portal/otp",
       "비회원 인증번호 요청(동의 후)",
       200,
     );
@@ -616,7 +616,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "내 방문 요청 확인하기" }).click(),
       "POST",
-      `${portalPath(linkPath)}/verify`,
+      "/api/public/customer-visit-links/access/portal/verify",
       "비회원 인증번호 확인",
       200,
     );
@@ -627,7 +627,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "동의 철회", exact: true }).click(),
       "POST",
-      `${consentsPath(linkPath)}/withdrawals`,
+      "/api/public/customer-visit-links/access/consents/withdrawals",
       "비회원 이메일 인증 동의 철회",
       200,
     );
@@ -661,7 +661,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      "/api/public/customer-visit-links/access/consents",
       "비회원 이메일 인증 재동의 기록",
       200,
     );
