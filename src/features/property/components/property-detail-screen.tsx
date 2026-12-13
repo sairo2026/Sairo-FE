@@ -78,6 +78,7 @@ function customValueText(type: string, value: unknown): string {
 function unconfirmedOf(property: PropertyDetailResponse) {
   const missingAreas = [
     property.exclusiveAreaSqm,
+    property.commonAreaSqm,
     property.supplyAreaSqm,
     property.landAreaSqm,
     property.grossFloorAreaSqm,
@@ -157,6 +158,10 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
             {
               label: "전용면적",
               value: <PropertyArea sqm={property.exclusiveAreaSqm} />,
+            },
+            {
+              label: "공용면적",
+              value: <PropertyArea sqm={property.commonAreaSqm} />,
             },
             {
               label: "공급면적",

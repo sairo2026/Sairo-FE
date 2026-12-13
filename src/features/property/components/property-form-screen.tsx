@@ -499,7 +499,7 @@ export function PropertyForm(props: FormProps) {
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate),
+          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
           current?.version ?? detail.version,
         );
         let version = updated.version;
@@ -1018,6 +1018,15 @@ export function PropertyForm(props: FormProps) {
                   value={values.exclusiveAreaSqm}
                   onValueChange={(value) => setField("exclusiveAreaSqm", value)}
                   error={errors.exclusiveAreaSqm}
+                />
+                <TextField
+                  label="공용면적"
+                  unit="㎡"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={values.commonAreaSqm}
+                  onValueChange={(value) => setField("commonAreaSqm", value)}
+                  error={errors.commonAreaSqm}
                 />
                 <TextField
                   label="공급면적"

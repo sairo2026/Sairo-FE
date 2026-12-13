@@ -66,6 +66,7 @@ describe("매물 상세", () => {
       propertyId: 501,
       name: "면적 확인 매물",
       exclusiveAreaSqm: 84.99,
+      commonAreaSqm: 12.34,
       supplyAreaSqm: 110,
       landAreaSqm: null,
       grossFloorAreaSqm: 300,
@@ -73,6 +74,7 @@ describe("매물 상세", () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     await screen.findByRole("heading", { name: "면적" });
     expect(screen.getByText("84.99㎡").parentElement?.textContent).toContain("약 25.71평");
+    expect(screen.getByText("12.34㎡").parentElement?.textContent).toContain("약 3.73평");
     expect(screen.getByText("110.00㎡").parentElement?.textContent).toContain("약 33.28평");
     expect(screen.getByText("300.00㎡").parentElement?.textContent).toContain("약 90.75평");
     expect(screen.getByText("대지면적").nextElementSibling?.textContent).toBe("미확인");
