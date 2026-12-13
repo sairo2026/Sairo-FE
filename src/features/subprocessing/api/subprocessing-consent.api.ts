@@ -50,6 +50,7 @@ export const SubprocessingStatusSchema = z.object({
   postGracePolicy: z.string().nullish(),
   /** 지금 이 사무소의 새 개인정보 저장·새 방문 링크 발송이 재위탁 동의 부족으로 막혀 있는지. 서버 값만 믿는다. */
   restricted: z.boolean().default(false),
+  allowedTasks: z.array(z.string()).nullish(),
   /** 신규 승인 사무소에 제한을 적용하는 시행일(yyyy-MM-dd, 서울 기준). */
   effectiveOn: z.string().nullish(),
   canManage: z.boolean(),
