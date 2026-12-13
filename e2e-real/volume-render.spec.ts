@@ -86,24 +86,19 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   expect(body.items.length).toBeGreaterThan(0);
   expect(body.items.length).toBeLessThanOrEqual(100);
   const phases = result.request().timing();
-  const resource = await page.evaluate((pathname) => {
-    const match = performance.getEntriesByType("resource").findLast((entry) => {
-      const url = new URL(entry.name);
-      return url.pathname === pathname;
-    }) as PerformanceResourceTiming | undefined;
-    if (!match) return null;
-    return {
-      requestAt: performance.timeOrigin + match.requestStart,
-      responseAt: performance.timeOrigin + match.responseEnd,
-    };
-  }, `/api${route}`);
-  const hasPhases = resource && resource.requestAt >= clickedAt && resource.responseAt <= paintedAt;
+  const requestAt = phases.startTime + phases.requestStart;
+  const responseAt = phases.startTime + phases.responseEnd;
+  const hasPhases =
+    phases.requestStart >= 0 &&
+    phases.responseEnd >= phases.requestStart &&
+    requestAt >= clickedAt &&
+    responseAt <= paintedAt;
   return {
     renderMs,
     assertionMs,
     responseMs: phases.responseEnd - phases.requestStart,
     browserPhases: hasPhases
-      ? { before: resource.requestAt - clickedAt, after: paintedAt - resource.responseAt }
+      ? { before: requestAt - clickedAt, after: paintedAt - responseAt }
       : null,
     returned: body.items.length,
   };
@@ -163,7 +158,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
       expect(responseTimes).toHaveLength(samples);
       const browserPhases = phases.flatMap((phase) => phase.browserPhases ?? []);
       console.log(
-        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} responseP95ms=${p95(responseTimes)} browserResourceSamples=${browserPhases.length} beforeRequestP95ms=${browserPhases.length ? p95(browserPhases.map(({ before }) => before)) : "unavailable"} afterResponseP95ms=${browserPhases.length ? p95(browserPhases.map(({ after }) => after)) : "unavailable"} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
+        `SAIRO-EVIDENCE isolated volume ${path} n=${samples} size=${rowsPerEntity / 1000}k renderP95ms=${p95(phases.map(({ renderMs }) => renderMs))} browserAssertionP95ms=${p95(phases.map(({ assertionMs }) => assertionMs))} responseP95ms=${p95(responseTimes)} clockAlignedSamples=${browserPhases.length} beforeRequestP95ms=${browserPhases.length ? p95(browserPhases.map(({ before }) => before)) : "unavailable"} afterResponseP95ms=${browserPhases.length ? p95(browserPhases.map(({ after }) => after)) : "unavailable"} pageMaxRows=${Math.max(...phases.map(({ returned }) => returned))}`,
       );
       const searchTimes: number[] = [];
       const table = path === "/properties" ? "property" : "customer";
