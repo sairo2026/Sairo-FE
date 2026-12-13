@@ -135,8 +135,8 @@ export async function selectByApi(
   return callMockApi(
     page,
     "POST",
-    `/api/public/approver-property-links/${token}/visit-requests/${requestId}/select`,
-    { comparedRequestIds, acknowledgedNoticeVersion: NOTICE_VERSION },
+    `/api/public/approver-property-links/access/visit-requests/${requestId}/select`,
+    { token, payload: { comparedRequestIds, acknowledgedNoticeVersion: NOTICE_VERSION } },
     { "If-Match": String(version) },
   );
 }
@@ -196,15 +196,18 @@ export async function createCoordinationWithTimes(
   const submitted = await callMockApi(
     page,
     "POST",
-    `/api/public/customer-visit-links/${token}/available-times`,
+    "/api/public/customer-visit-links/access/available-times",
     {
-      timeSlots: [
-        input.times ?? {
-          startsAt: "2026-11-12T10:00:00+09:00",
-          endsAt: "2026-11-12T14:00:00+09:00",
-        },
-      ],
-      acknowledgedNoticeVersion: "visit-customer-v1",
+      token: token,
+      payload: {
+        timeSlots: [
+          input.times ?? {
+            startsAt: "2026-11-12T10:00:00+09:00",
+            endsAt: "2026-11-12T14:00:00+09:00",
+          },
+        ],
+        acknowledgedNoticeVersion: "visit-customer-v1",
+      },
     },
   );
   expect(submitted.status).toBe(200);

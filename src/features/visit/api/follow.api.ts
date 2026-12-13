@@ -1,3 +1,4 @@
+import { guestLinkFetch } from "./guest-link.api";
 import {
   AssistantNoticeConfirmResponseSchema,
   AssistantNoticeListResponseSchema,
@@ -209,12 +210,8 @@ export function listAssistantSupervision(params: { page: number; size: number })
   });
 }
 
-function customerBase(token: string) {
-  return `/api/public/customer-visit-links/${encodeURIComponent(token)}`;
-}
-
 export function fetchCustomerLink(token: string, signal?: AbortSignal) {
-  return apiFetch(customerBase(token), {
+  return guestLinkFetch("customer", token, "", {
     signal,
     retry: false,
     schema: PublicVisitLinkResponseSchema,
@@ -222,7 +219,7 @@ export function fetchCustomerLink(token: string, signal?: AbortSignal) {
 }
 
 export function previewReusableCustomerTimes(token: string, previousToken: string) {
-  return apiFetch(`${customerBase(token)}/reusable-times`, {
+  return guestLinkFetch("customer", token, "/reusable-times", {
     method: "POST",
     body: { previousToken },
     retry: false,
@@ -231,14 +228,14 @@ export function previewReusableCustomerTimes(token: string, previousToken: strin
 }
 
 export function previewBrowserReusableCustomerTimes(token: string) {
-  return apiFetch(`${customerBase(token)}/reusable-times`, {
+  return guestLinkFetch("customer", token, "/reusable-times", {
     retry: false,
     schema: ReusableTimesSchema,
   });
 }
 
 export function sendCustomerPortalCode(token: string) {
-  return apiFetch(`${customerBase(token)}/portal/otp`, {
+  return guestLinkFetch("customer", token, "/portal/otp", {
     method: "POST",
     body: {},
     retry: false,
@@ -247,7 +244,7 @@ export function sendCustomerPortalCode(token: string) {
 }
 
 export function verifyCustomerPortalCode(token: string, code: string) {
-  return apiFetch(`${customerBase(token)}/portal/verify`, {
+  return guestLinkFetch("customer", token, "/portal/verify", {
     method: "POST",
     body: { code },
     retry: false,
@@ -256,7 +253,7 @@ export function verifyCustomerPortalCode(token: string, code: string) {
 }
 
 export function fetchCustomerPortalRequests(token: string, signal?: AbortSignal) {
-  return apiFetch(`${customerBase(token)}/portal`, {
+  return guestLinkFetch("customer", token, "/portal", {
     signal,
     cache: "no-store",
     retry: false,
@@ -281,15 +278,12 @@ export function fetchCustomerPreference(signal?: AbortSignal) {
 }
 
 export function fetchCustomerLinkPreference(token: string, signal?: AbortSignal) {
-  return apiFetch(
-    `/api/public/customer-visit-links/${encodeURIComponent(token)}/portal/preferences`,
-    {
-      signal,
-      cache: "no-store",
-      retry: false,
-      schema: CustomerPreferenceSchema,
-    },
-  );
+  return guestLinkFetch("customer", token, "/portal/preferences", {
+    signal,
+    cache: "no-store",
+    retry: false,
+    schema: CustomerPreferenceSchema,
+  });
 }
 
 export function saveCustomerPreference(input: CustomerPreferenceInput) {
@@ -360,14 +354,14 @@ export function logoutCustomerPortalIndex() {
 }
 
 export function previewCustomerPortalTimes(token: string) {
-  return apiFetch(`${customerBase(token)}/portal/reusable-times`, {
+  return guestLinkFetch("customer", token, "/portal/reusable-times", {
     retry: false,
     schema: ReusableTimesSchema,
   });
 }
 
 export function logoutCustomerPortal(token: string) {
-  return apiFetch(`${customerBase(token)}/portal/logout`, {
+  return guestLinkFetch("customer", token, "/portal/logout", {
     method: "POST",
     body: {},
     retry: false,
@@ -375,7 +369,7 @@ export function logoutCustomerPortal(token: string) {
 }
 
 export function submitCustomerTimes(token: string, request: AvailableTimesSubmitRequest) {
-  return apiFetch(`${customerBase(token)}/available-times`, {
+  return guestLinkFetch("customer", token, "/available-times", {
     method: "POST",
     body: request,
     schema: CustomerAvailableTimesResponseSchema,
@@ -383,7 +377,7 @@ export function submitCustomerTimes(token: string, request: AvailableTimesSubmit
 }
 
 export function fetchCustomerConfirmed(token: string, signal?: AbortSignal) {
-  return apiFetch(`${customerBase(token)}/confirmed`, {
+  return guestLinkFetch("customer", token, "/confirmed", {
     signal,
     retry: false,
     schema: PublicConfirmedVisitResponseSchema,

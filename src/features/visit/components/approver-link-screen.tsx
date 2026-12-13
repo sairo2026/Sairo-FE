@@ -1,7 +1,8 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
@@ -12,11 +13,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import {
-  approverBase,
-  previewApproverConditions,
-  saveApproverConditions,
-} from "../api/approver.api";
+import { previewApproverConditions, saveApproverConditions } from "../api/approver.api";
 import {
   useApproverConditions,
   useApproverConfirmed,
@@ -80,7 +77,11 @@ function isLinkError(error: unknown): boolean {
 
 export function ApproverLinkScreen({ token }: { token: string | undefined }) {
   const normalized = normalizeLinkToken(token);
-  const base = approverBase({ kind: "link", token: normalized ?? "" });
+  return <ApproverLinkWorkspace key={normalized ?? "invalid"} token={normalized} />;
+}
+
+function ApproverLinkWorkspace({ token: normalized }: { token: string | null }) {
+  const base = { token: normalized ?? "", scope: useId() };
   return (
     <ApproverWorkspace
       base={base}
@@ -98,7 +99,7 @@ export function ApproverWorkspace({
   linkToken,
   approvalId,
 }: {
-  base: string;
+  base: ApproverAccess;
   mode: "link" | "portal";
   enabled: boolean;
   linkToken?: string;

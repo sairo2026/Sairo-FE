@@ -1,3 +1,5 @@
+import { approverAccessFetch } from "./guest-link.api";
+import type { ApproverAccess } from "./guest-link.api";
 import { z } from "zod";
 import {
   ApproverConditionImpactPreviewResponseSchema,
@@ -34,16 +36,10 @@ export const ConditionHistorySchema = z.object({
 });
 export type ConditionHistory = z.infer<typeof ConditionHistorySchema>;
 
-export type ApproverTarget = { kind: "link"; token: string };
-
-export function approverBase(target: ApproverTarget): string {
-  return `/api/public/approver-property-links/${encodeURIComponent(target.token)}`;
-}
-
 const GUEST = { skipAuthEvents: true } as const;
 
-export function fetchApproverConditions(base: string, signal?: AbortSignal) {
-  return apiFetch(`${base}/conditions`, {
+export function fetchApproverConditions(base: ApproverAccess, signal?: AbortSignal) {
+  return approverAccessFetch(base, "/conditions", {
     ...GUEST,
     signal,
     retry: false,
@@ -51,8 +47,11 @@ export function fetchApproverConditions(base: string, signal?: AbortSignal) {
   });
 }
 
-export function previewApproverConditions(base: string, request: ApproverConditionUpsertRequest) {
-  return apiFetch(`${base}/conditions/impact-preview`, {
+export function previewApproverConditions(
+  base: ApproverAccess,
+  request: ApproverConditionUpsertRequest,
+) {
+  return approverAccessFetch(base, "/conditions/impact-preview", {
     ...GUEST,
     method: "POST",
     body: request,
@@ -60,8 +59,11 @@ export function previewApproverConditions(base: string, request: ApproverConditi
   });
 }
 
-export function saveApproverConditions(base: string, request: ApproverConditionUpsertRequest) {
-  return apiFetch(`${base}/conditions`, {
+export function saveApproverConditions(
+  base: ApproverAccess,
+  request: ApproverConditionUpsertRequest,
+) {
+  return approverAccessFetch(base, "/conditions", {
     ...GUEST,
     method: "PUT",
     body: request,
@@ -69,8 +71,8 @@ export function saveApproverConditions(base: string, request: ApproverConditionU
   });
 }
 
-export function fetchApproverRequests(base: string, signal?: AbortSignal) {
-  return apiFetch(`${base}/visit-requests`, {
+export function fetchApproverRequests(base: ApproverAccess, signal?: AbortSignal) {
+  return approverAccessFetch(base, "/visit-requests", {
     ...GUEST,
     signal,
     retry: false,
@@ -79,12 +81,12 @@ export function fetchApproverRequests(base: string, signal?: AbortSignal) {
 }
 
 export function selectApproverRequest(
-  base: string,
+  base: ApproverAccess,
   requestId: number,
   request: ApproverSelectionRequest,
   version: number,
 ) {
-  return apiFetch(`${base}/visit-requests/${requestId}/select`, {
+  return approverAccessFetch(base, `/visit-requests/${requestId}/select`, {
     ...GUEST,
     method: "POST",
     body: request,
@@ -93,8 +95,8 @@ export function selectApproverRequest(
   });
 }
 
-export function fetchApproverConfirmed(base: string, signal?: AbortSignal) {
-  return apiFetch(`${base}/confirmed-schedules`, {
+export function fetchApproverConfirmed(base: ApproverAccess, signal?: AbortSignal) {
+  return approverAccessFetch(base, "/confirmed-schedules", {
     ...GUEST,
     signal,
     retry: false,

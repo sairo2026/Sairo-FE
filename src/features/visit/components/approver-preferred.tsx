@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "@/shared/api/client";
@@ -15,7 +16,13 @@ import { approverKeys } from "../hooks/approver-queries";
 import { reviewKeys, usePreferredBrokers } from "../hooks/review-queries";
 import { describeVisitError } from "../model/messages";
 
-export function ApproverPreferredPanel({ base, readOnly }: { base: string; readOnly: boolean }) {
+export function ApproverPreferredPanel({
+  base,
+  readOnly,
+}: {
+  base: ApproverAccess;
+  readOnly: boolean;
+}) {
   const queryClient = useQueryClient();
   const query = usePreferredBrokers(base);
   const [error, setError] = useState<string>();

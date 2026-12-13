@@ -6,7 +6,7 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import { approverBase } from "../api/approver.api";
+import { useId } from "react";
 import { useApproverConditions, useApproverRequests } from "../hooks/approver-queries";
 import { ApproverOtpForm } from "./approver-otp";
 import { ApproverPrivacyNotice } from "./approver-privacy-notice";
@@ -15,7 +15,7 @@ export function ApproverLoginScreen({ token }: { token?: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const normalized = token === undefined ? null : normalizeLinkToken(token);
-  const base = approverBase({ kind: "link", token: normalized ?? "" });
+  const base = { token: normalized ?? "", scope: useId() };
   const enabled = normalized !== null;
   const conditions = useApproverConditions(base, enabled);
   const requests = useApproverRequests(base, enabled);

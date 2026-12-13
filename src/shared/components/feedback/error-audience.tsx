@@ -11,7 +11,9 @@ const ErrorAudienceContext = createContext<ErrorAudience | null>(null);
 export function audienceForPath(pathname: string | null): ErrorAudience {
   if (pathname === "/ops" || pathname?.startsWith("/ops/")) return "ops";
   if (
+    pathname === "/approver" ||
     pathname?.startsWith("/approver/") ||
+    pathname === "/visit-responses" ||
     pathname?.startsWith("/visit-responses/") ||
     pathname === "/visit/portal" ||
     pathname?.startsWith("/visit/portal/")
