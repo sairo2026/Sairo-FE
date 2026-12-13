@@ -1,11 +1,15 @@
-import type { Page, Response } from "@playwright/test";
+import { createHash } from "node:crypto";
+import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, phoneOf } from "./support/followup";
 import { forceCheck, openPublicPage, pageApi } from "./support/flows";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { capturedMessage } from "./support/messages";
 import { publishConsentDocuments } from "./support/consent-docs";
-import { sqlExec } from "./support/tenancy-db";
+import { prepareOperator } from "./support/operator-setup";
+import { operatorStepUp, storedOperatorLogin } from "./support/ops";
+import { clockOffsetMs } from "./support/env";
+import { DB_CONTAINER, DB_NAME, sqlExec, sqlRows } from "./support/tenancy-db";
 
 // 개인정보 동의 플래그를 켠 격리 BE(E2E_PRIVACY_CONSENT=1)에서만 도는 시험이다.
 // 사무소 재위탁 동의(/privacy/subprocessing)와 비회원 고객 선택 동의·내 정보 요청하기를 실제 브라우저로 확인한다.
@@ -22,6 +26,79 @@ const DOC_VERSION = `E${RUN}`;
 const NOTICE_FIRST_LINE = `재위탁 시험용 처리위탁 안내 ${RUN}`;
 const PROVIDER_FIRST_LINE = `재위탁 시험용 수탁사 목록 ${RUN}`;
 const OFFICE_CONSENT_PATH = "/api/offices/current/subprocessing-consent";
+
+async function verifyConvertedDeadline(
+  browser: Browser,
+  request: APIRequestContext,
+  publicPage: Page,
+  receiptCode: string,
+) {
+  expect(DB_CONTAINER).toBe("sairo-launch-postgres");
+  expect(DB_NAME).toBe("sairo_launch_e2e");
+  const hash = createHash("sha256").update(receiptCode).digest("hex");
+  const [intake] = sqlRows<{ id: number }>(
+    `select id from legal_guest_privacy_intake where receipt_hash = '${hash}'
+     and office_id = ${world.a.officeId} and status = 'RECEIVED'`,
+  );
+  if (!intake) throw new Error("Missing isolated public intake");
+  await prepareOperator(browser, request, "privacy-deadline", ["개인정보담당"]);
+  const operator = await storedOperatorLogin(browser, "privacy-deadline");
+  try {
+    const page = operator.page;
+    await operatorStepUp(operator);
+    await page.goto(`/ops/guest-privacy-intakes/${intake.id}`);
+    await page.getByRole("radio", { name: "본인 확인됨" }).click();
+    await page.getByRole("radio", { name: "권리 요청으로 전환" }).click();
+    await page.getByLabel("적용 법적 근거").fill("격리 시험 검토 중");
+    await page.getByLabel("요청 범위").fill("방문 조건 열람");
+    await expect(page.getByText(/최초 접수 후 10일과 정식 전환 후 7일 중 이른 시각/)).toBeVisible();
+    const resolve = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname ===
+            `/api/ops/guest-privacy-intakes/${intake.id}/resolve`,
+      );
+    async function submit() {
+      await page.getByRole("button", { name: "권리 요청으로 전환" }).click();
+      const response = resolve();
+      await page.getByRole("dialog").getByRole("button", { name: "전환", exact: true }).click();
+      return response;
+    }
+    await page.getByLabel("내부 목표 날짜").fill("2099-12-20");
+    expect((await submit()).status()).toBe(400);
+    await expect(page.getByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeVisible();
+    await page.getByLabel("내부 목표 날짜").fill("");
+    const earliest = Date.now() + clockOffsetMs();
+    const converted = await submit();
+    expect(converted.status()).toBe(200);
+    expect(converted.request().postDataJSON()).not.toHaveProperty("legalDueAt");
+    const { privacyRequestId } = (await converted.json()) as { privacyRequestId: number };
+    const latest = Date.now() + clockOffsetMs();
+    const formal = await pageApi<{ legalDueAt: string; internalDueAt: string }>(
+      page,
+      "GET",
+      `/api/ops/privacy-requests/${privacyRequestId}`,
+    );
+    expect(formal.status).toBe(200);
+    const status = await pageApi<{ resultDueAt: string }>(
+      publicPage,
+      "POST",
+      "/api/public/privacy-intakes/status",
+      { receiptCode },
+    );
+    expect(status.status).toBe(200);
+    const due = Date.parse(status.body.resultDueAt);
+    expect(due).toBe(Date.parse(formal.body.legalDueAt));
+    expect(due).toBe(Date.parse(formal.body.internalDueAt));
+    const sevenDays = 7 * 86_400_000;
+    expect(due).toBeGreaterThanOrEqual(earliest + sevenDays - 1_000);
+    expect(due).toBeLessThanOrEqual(latest + sevenDays + 1_000);
+    console.log("SAIRO-EVIDENCE converted inquiry operator and guest outcome deadlines match");
+  } finally {
+    await operator.context.close();
+  }
+}
 
 // 서버가 정한 고정 안내. 화면이 바꾸지 않고 그대로 보여 주는지 확인한다.
 const REQUIRED_WITHDRAWAL_NOTICE =
@@ -598,6 +675,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const receipt = dialog.getByLabel("접수 확인 코드", { exact: true });
     await expect(receipt).toBeVisible();
     await expect(receipt).toHaveValue(/^[A-Za-z0-9_-]{16,}$/);
+    const receiptCode = await receipt.inputValue();
     const { receiptExpiresAt } = (await intakeResponse.json()) as { receiptExpiresAt?: string };
     if (receiptExpiresAt) {
       await expect(dialog.getByText(/확인 코드 사용 기한/)).toBeVisible();
@@ -618,6 +696,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await expect(dialog.getByText("접수됨", { exact: true })).toBeVisible();
     await expect(dialog.getByText("본인 확인 전", { exact: true })).toBeVisible();
     await expect(dialog.getByText("본인 확인 전에는 열람·삭제를 처리하지 않습니다.")).toBeVisible();
+    await verifyConvertedDeadline(browser, request, page, receiptCode);
     // 모르는 코드는 찾을 수 없다고 안내한다.
     await dialog.getByLabel("접수 확인 코드", { exact: true }).fill("x".repeat(22));
     await clickAndExpect(

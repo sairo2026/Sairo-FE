@@ -335,8 +335,8 @@ export const propertyHandlers = [
     return HttpResponse.json(paged(filtered.map(toListItem), url));
   }),
 
-  http.get("/api/properties/duplicate-check", ({ request }) => {
-    const address = new URL(request.url).searchParams.get("address") ?? "";
+  http.post("/api/properties/duplicate-check", async ({ request }) => {
+    const { address = "" } = (await request.json()) as { address?: string };
     const matches = state.properties
       .filter((item) => address !== "" && item.address === address)
       .map((item) => ({

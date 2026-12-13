@@ -21,6 +21,8 @@ import { TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/terms-1-0";
 import { PRIVACY_BODY } from "@/shared/legal/documents/privacy";
 import { SUBSCRIPTION_TERMS_BODY } from "@/shared/legal/documents/subscription-terms";
 import { TERMS_BODY } from "@/shared/legal/documents/terms";
+import { REFUND_BODY } from "@/shared/legal/documents/refund";
+import { REFUND_BODY_1_0 } from "@/shared/legal/documents/previous/refund-1-0";
 import { GET } from "./route";
 
 /** 서버 약관 카탈로그(V15, V30, V31, V32 적용 뒤)의 모든 행과 등록 해시다. */
@@ -31,6 +33,8 @@ const CATALOG = [
   ["PRIVACY", "1.1", "371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4"],
   ["PRIVACY", "1.1.1", "3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162"],
   ["PRIVACY", "1.1.2", "d487034ab5325a256672c7f1f54c47eae20c3b59f47f904e25d1940bc283535b"],
+  ["REFUND_POLICY", "1.0", "ca3b07b5745e93e265a254da95daec416da3bf170e3822e90b092603e2c970cc"],
+  ["REFUND_POLICY", "1.1", "76a55240d3c5d86a86793b43d3c8a99e6b464ddbe0cfa4592cd0a514412a83f3"],
   ["MARKETING", "1.0", "d0822e7880f278f5cf0b65f0f0ea63cd4530390c93813deedf780fa49d315dff"],
   ["CARD_REGISTRATION", "1.0", "f97894164c79aeb5ddb398f57096a7ddc5bd214e9194e4999dadf4e53d105540"],
   [
@@ -92,6 +96,8 @@ describe("약관 원문 해시 점검용 원문", () => {
     ["PRIVACY", "1.0", PRIVACY_BODY_1_0],
     ["SUBSCRIPTION_PURCHASE", "1.1", SUBSCRIPTION_TERMS_BODY],
     ["SUBSCRIPTION_PURCHASE", "1.0", SUBSCRIPTION_TERMS_BODY_1_0],
+    ["REFUND_POLICY", "1.0", REFUND_BODY_1_0],
+    ["REFUND_POLICY", "1.1", REFUND_BODY],
     ["MARKETING", "1.0", MARKETING_BODY],
     ["CARD_REGISTRATION", "1.0", CARD_REGISTRATION_NOTICE_1_0],
     ["GUEST_LINK_NOTICE_APPROVER", "1.0", GUEST_LINK_NOTICE_APPROVER_1_0],
@@ -106,6 +112,7 @@ describe("약관 원문 해시 점검용 원문", () => {
   it.each([
     ["TOS", "0.9"],
     ["REFUND", "1.0"],
+    ["REFUND_POLICY", "1.2"],
     ["CARD_REGISTRATION", "1.1"],
     ["constructor", "1.0"],
   ])("원문이 없는 %s %s는 404이고 캐시하지 않는다", async (code, version) => {
