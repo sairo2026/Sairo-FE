@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { FRONT_ORIGIN } from "./support/env";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 import { expect, test } from "./support/test";
@@ -45,7 +46,12 @@ function p95(measurements: number[]): number {
   return Math.round(ordered[Math.ceil(ordered.length * 0.95) - 1] ?? 0);
 }
 
-async function measureList(page: Page, route: "/properties" | "/customers", fixtureLabel: string) {
+async function measureList(
+  page: Page,
+  route: "/properties" | "/customers",
+  fixtureLabel: string,
+  onClick?: () => void,
+) {
   const navigation = page.locator(`nav a[href="${route}"]:visible`).first();
   await navigation.waitFor({ state: "visible" });
   const visible = page.getByRole("link", { name: new RegExp(fixtureLabel) }).first();
@@ -68,6 +74,7 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
   );
   const clickedAt = await navigation.evaluate(() => performance.timeOrigin + performance.now());
   const start = performance.now();
+  onClick?.();
   const [paint, assertionMs, result] = await Promise.all([
     painted,
     navigation.click().then(async () => {
@@ -133,6 +140,55 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   return performance.now() - start;
 }
 
+async function measureRequestWave(request: APIRequestContext) {
+  const targets = ["/api/properties?size=25", "/api/customers?size=25", "/api/home"] as const;
+  const started = performance.now();
+  const results = await Promise.all(
+    Array.from({ length: 100 }, async (_, index) => {
+      const path = targets[index % targets.length];
+      const requestStarted = performance.now();
+      const response = await request.get(new URL(path, FRONT_ORIGIN).href, {
+        maxRetries: 0,
+        maxRedirects: 0,
+        timeout: 30_000,
+      });
+      try {
+        const status = response.status();
+        const body =
+          status === 200 && path !== "/api/home"
+            ? ((await response.json()) as { items: unknown[] })
+            : null;
+        return {
+          path,
+          status,
+          rows: body?.items.length ?? null,
+          completedAt: performance.now(),
+          durationMs: performance.now() - requestStarted,
+        };
+      } finally {
+        await response.dispose();
+      }
+    }),
+  );
+  for (const path of targets) {
+    const matching = results.filter((result) => result.path === path);
+    const counts = Object.fromEntries(
+      [...new Set(matching.map(({ status }) => status))].map((status) => [
+        status,
+        matching.filter((result) => result.status === status).length,
+      ]),
+    );
+    console.log(
+      `SAIRO-EVIDENCE isolated overlapping requests ${path} n=${matching.length} p95Ms=${p95(matching.map(({ durationMs }) => durationMs))} statuses=${JSON.stringify(counts)} maxRows=${Math.max(...matching.map(({ rows }) => rows ?? 0))}`,
+    );
+  }
+  return {
+    finishedAt: Math.max(...results.map(({ completedAt }) => completedAt)),
+    failed: results.filter(({ status }) => status !== 200).length,
+    elapsedMs: Math.round(performance.now() - started),
+  };
+}
+
 test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해 측정한다", async ({
   browser,
   request,
@@ -142,6 +198,28 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
   seedOffice(world.a.officeId);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
+    if (rowsPerEntity === 200_000) {
+      await page.goto("/home");
+      let browserClickAt = 0;
+      let startWave!: () => void;
+      const waveReady = new Promise<void>((resolve) => {
+        startWave = resolve;
+      });
+      const measuredNavigation = measureList(page, "/properties", "부하매물", startWave).then(
+        (result) => {
+          browserClickAt = performance.now() - result.assertionMs;
+          return result;
+        },
+      );
+      const [wave, navigation] = await Promise.all([
+        waveReady.then(() => measureRequestWave(context.request)),
+        measuredNavigation,
+      ]);
+      console.log(
+        `SAIRO-EVIDENCE isolated real route during 100 reads workloadMs=${wave.elapsedMs} browserOverlap=${browserClickAt < wave.finishedAt} renderMs=${Math.round(navigation.renderMs)} assertionMs=${Math.round(navigation.assertionMs)} failures=${wave.failed}`,
+      );
+      expect(wave.failed).toBe(0);
+    }
     for (const [path, label] of [
       ["/properties", "부하매물"],
       ["/customers", "부하고객"],
