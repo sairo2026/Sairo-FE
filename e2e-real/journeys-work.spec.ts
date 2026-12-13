@@ -424,7 +424,7 @@ test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 
       "GET",
       `${batchPath}/rows?outcome=FAILED&page=1&size=25`,
     );
-    expect(rows.status()).toBe(200);
+    expect(rows.status).toBe(200);
     expect(rows.body).toMatchObject({ totalElements: 25, rows: [] });
     const saved = await pageApi<{ items: { name: string }[] }>(
       page,
