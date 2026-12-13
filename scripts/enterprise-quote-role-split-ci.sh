@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ "${CI:-}" == true && "$API_PROXY_TARGET" == "http://127.0.0.1:8080" ]]
+[[ "$NEXT_PUBLIC_API_MOCKING" == disabled ]]
+frontend=$(pwd)
+backend=$(realpath ../backend)
+private_dir=$(mktemp -d)
+trap 'rm -rf -- "$private_dir"' EXIT
+chmod 700 "$private_dir"
+export E2E_FIXTURE_TOKEN
+E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
+
+(cd "$backend" && ./gradlew testClasses --no-daemon --max-workers=2)
+fixture_root="$private_dir/fixture"
+fixture_package="$fixture_root/com/sairo/be/e2e"
+mkdir -p "$fixture_package" "$private_dir/bootstrap"
+for name in E2EIntegrationIsolation E2EMessagesController; do
+  cp "$backend/build/classes/java/test/com/sairo/be/e2e/$name.class" "$fixture_package/"
+done
+chmod -R a+rX "$fixture_root"
+docker build -t sairo-be:ci "$backend"
+
+runtime="$backend/deploy/db-runtime"
+export SAIRO_QUOTE_FIXTURE_PATH="$fixture_root"
+export SAIRO_QUOTE_BOOTSTRAP_PATH="$private_dir/bootstrap"
+export SAIRO_QUOTE_FE_PATH="$frontend"
+# Reuse the pinned BE's official image, isolated network, schema, grants, routing and role assertions.
+# This overlay loads the synthetic inbox only in the operator process.
+cat > "$runtime/compose.fe-quote.yml" <<'YAML'
+services:
+  member:
+    command:
+      - --sairo.db.runtime-mode=MEMBER
+      - --sairo.batch.enabled=false
+      - --sairo.support.enterprise-lead-intake-enabled=true
+      - --sairo.support.enterprise-quote-acceptance-enabled=true
+      - --sairo.billing.charging-started=false
+  operator:
+    environment:
+      SPRING_PROFILES_ACTIVE: db-runtime-smoke,local-e2e
+      E2E_FIXTURE_TOKEN: ${E2E_FIXTURE_TOKEN:?}
+      FRONTEND_BASE_URL: http://localhost:3000
+      SAIRO_BOOTSTRAP_OPERATOR_EMAIL: bootstrap@quote-e2e.example.invalid
+      SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE: /var/sairo/bootstrap/invitation.txt
+    volumes:
+      - ${SAIRO_QUOTE_FIXTURE_PATH:?}:/e2e-fixture:ro
+    entrypoint: [java, "-Dloader.path=/e2e-fixture", -cp, app.jar, org.springframework.boot.loader.launch.PropertiesLauncher]
+    command:
+      - --sairo.db.runtime-mode=OPERATOR
+      - --sairo.batch.enabled=true
+      - --sairo.bootstrap.operator.enabled=true
+      - --sairo.billing.charging-started=false
+  router:
+    ports:
+      - "127.0.0.1:8080:8080"
+YAML
+sed -i '/~\^\[\^:\]+:\/api\/ops/a\    ~^[^:]+:/api/__e2e/messages/  operator;' "$runtime/smoke-nginx.conf"
+grep -F ':/api/__e2e/messages/' "$runtime/smoke-nginx.conf" >/dev/null
+# Invoke the browser before the official smoke runner cleans up the containers.
+sed -i 's/-f "$workdir\/compose.smoke.yml")/-f "$workdir\/compose.smoke.yml" -f "$workdir\/compose.fe-quote.yml")/' "$runtime/smoke.sh"
+grep -F 'compose.fe-quote.yml' "$runtime/smoke.sh" >/dev/null
+cat >> "$runtime/smoke.sh" <<'SMOKE'
+
+export E2E_DB_CONTAINER
+E2E_DB_CONTAINER=$("${compose[@]}" ps -q db)
+export E2E_DB_NAME=boundary_test E2E_PORT=3000 E2E_API_ORIGIN=http://127.0.0.1:8080
+export E2E_ENTERPRISE_LEAD_NOTICE=1 E2E_ENTERPRISE_QUOTE_ROLE_SPLIT=1
+export E2E_BOOTSTRAP_INVITATION_FILE="$SAIRO_QUOTE_BOOTSTRAP_PATH/invitation.txt"
+export E2E_OPERATOR_STATE="$SAIRO_QUOTE_BOOTSTRAP_PATH/playwright-operators.json"
+umask 077
+"${compose[@]}" exec -T operator cat /var/sairo/bootstrap/invitation.txt >"$E2E_BOOTSTRAP_INVITATION_FILE"
+test -s "$E2E_BOOTSTRAP_INVITATION_FILE"
+cd "$SAIRO_QUOTE_FE_PATH"
+# Fixture and invitation artifacts remain local and are never uploaded as failure artifacts.
+set +e
+npx playwright test --config=playwright.real.config.ts --trace off \
+  --reporter=json e2e-real/enterprise-lead-notice.spec.ts >"$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json"
+result=$?
+set -e
+jq '{stats, errors: [.suites[].specs[].tests[].results[].errors[]? |
+  {file: (.location.file | split("/") | last), line: .location.line}]}' \
+  "$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json"
+if (( result != 0 )); then
+  grep -o 'SAIRO-EVIDENCE [^"\\]*' "$SAIRO_QUOTE_BOOTSTRAP_PATH/result.json" | tail -20 || true
+fi
+exit "$result"
+SMOKE
+bash "$runtime/smoke.sh"

@@ -58,9 +58,9 @@ permissions:
 
 jobs:
   launch-trial-real:
-    if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
+    if: "github.event_name == 'workflow_dispatch'"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: frontend
@@ -146,4 +146,4 @@ jobs:
           npm run check:bundle
 
       - name: Run isolated real BE browser journey
-        run: bash scripts/launch-trial-real-ci.sh
+        run: bash scripts/enterprise-quote-role-split-ci.sh

@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
+import { clockOffsetMs } from "./support/env";
+import { prepareOperator } from "./support/operator-setup";
+import { operatorStepUp, storedOperatorLogin, xsrfHeaders } from "./support/ops";
+import { DB_CONTAINER, DB_NAME, sqlRows } from "./support/tenancy-db";
 
 test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 같은 접수로 확인한다", async ({
   page,
+  browser,
+  request,
 }) => {
   const noticeResponse = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/enterprise-leads/notice",
@@ -73,4 +79,99 @@ test("서버 고지를 확인한 뒤 응답이 끊긴 합성 도입 문의를 �
     page.getByText(`접수 번호는 ${result.leadId}입니다`, { exact: false }),
   ).toBeVisible();
   await expect(page.getByText(result.trackingKey, { exact: true })).toBeVisible();
+
+  expect(process.env.E2E_ENTERPRISE_QUOTE_ROLE_SPLIT).toBe("1");
+  expect(DB_CONTAINER).toMatch(/^[a-f0-9]{64}$/);
+  expect(DB_NAME).toBe("boundary_test");
+  await prepareOperator(browser, request, "enterprise-quote", ["고객지원"]);
+  const operator = await storedOperatorLogin(browser, "enterprise-quote");
+  const [actor] = sqlRows<{ id: number }>(
+    "SELECT id FROM operator_account WHERE name = '출시 시험 고객지원' AND status = 'ACTIVE'",
+  );
+  if (!actor) throw new Error("Missing isolated support operator");
+  const leadId: number = result.leadId;
+  const opsPath = `/api/ops/enterprise-leads/${leadId}`;
+  const serviceScope = "격리 고객·매물 검수와 이전";
+  const refundTerms = "검수 시작 전 전액 환불";
+  let quoteId = 0;
+  try {
+    await operatorStepUp(operator);
+    const lead = await operator.context.request.get(opsPath);
+    expect(lead.status()).toBe(200);
+    let leadVersion = ((await lead.json()) as { version: number }).version;
+    async function update(action: string, expected: number, body?: object) {
+      const response = await operator.context.request.post(`${opsPath}/${action}`, {
+        headers: { "If-Match": String(leadVersion), ...(await xsrfHeaders(operator.context)) },
+        data: body,
+        maxRetries: 0,
+      });
+      expect(response.status()).toBe(expected);
+      const payload = (await response.json()) as { version: number; quoteId?: number };
+      leadVersion = payload.version;
+      return payload;
+    }
+    await update("assign", 200, { assignedOperatorId: actor.id });
+    await update("consultation-start", 200);
+    const due = new Date(Date.now() + clockOffsetMs() + 14 * 86_400_000).toISOString().slice(0, 10);
+    quoteId =
+      (
+        await update("quote", 201, {
+          officeCount: 2,
+          seatCount: 15,
+          quoteAmount: 165000,
+          taxAmount: 15000,
+          deliveryDueAt: due,
+          paymentMethod: "계좌이체",
+          serviceScope,
+          refundTerms,
+        })
+      ).quoteId ?? 0;
+    expect(quoteId).toBeGreaterThan(0);
+  } finally {
+    await operator.context.close();
+  }
+
+  await page.reload();
+  await page.getByText("접수한 도입 문의 확인").click();
+  await page.getByRole("textbox", { name: /접수 번호/ }).fill(String(leadId));
+  await page.getByRole("textbox", { name: /접수 확인 코드/ }).fill(result.trackingKey);
+  await page.getByRole("button", { name: "처리 상태 조회", exact: true }).click();
+  await expect(page.getByText(serviceScope, { exact: true })).toBeVisible();
+  await expect(page.getByText(refundTerms, { exact: true })).toBeVisible();
+  const quotePanel = page.locator("details").filter({ hasText: "접수한 도입 문의 확인" });
+  const checks = quotePanel.getByRole("checkbox");
+  await expect(checks).toHaveCount(2);
+  const acceptQuote = quotePanel.getByRole("button", { name: "견적 수락 기록" });
+  await expect(acceptQuote).toBeDisabled();
+  await checks.nth(0).check();
+  await expect(acceptQuote).toBeDisabled();
+  await checks.nth(1).check();
+  let postCount = 0;
+  await page.route(
+    (url) => url.pathname === `/api/enterprise-leads/${leadId}/quotes/${quoteId}/accept`,
+    async (route) => {
+      const req = route.request();
+      expect(req.headers()["x-tracking-key"] === result.trackingKey).toBe(true);
+      expect(req.postDataJSON()).toMatchObject({
+        acknowledgedQuoteVersion: 1,
+        acknowledgedQuoteTermsHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        confirmed: true,
+        refundTermsAcknowledged: true,
+      });
+      postCount++;
+      const response = await route.fetch({ maxRetries: 0 });
+      expect(response.status()).toBe(200);
+      await route.abort("failed");
+    },
+  );
+  await acceptQuote.click();
+  await expect(quotePanel.getByText("견적 수락이 기록되었습니다.")).toBeVisible();
+  expect(postCount).toBe(1);
+  expect(
+    sqlRows(`SELECT count(*)::integer AS count FROM enterprise_quote_acceptance_evidence
+      WHERE quote_id = ${quoteId} AND service_scope_confirmed AND refund_terms_acknowledged`),
+  ).toEqual([{ count: 1 }]);
+  console.log(
+    "SAIRO-EVIDENCE enterprise quote contains confirmed server terms and recovers via GET",
+  );
 });
