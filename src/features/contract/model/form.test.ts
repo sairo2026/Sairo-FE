@@ -126,7 +126,9 @@ describe("계약 입력 모델", () => {
     });
     expect(update.sellerLandlordParties?.[1]).not.toHaveProperty("partyId");
     expect(update.buyerTenantParties?.[0]).toHaveProperty("partyId", 22);
-    expect(toDraftCreateRequest(form).sellerLandlordParties[0]).not.toHaveProperty("partyId");
+    const createdParty = toDraftCreateRequest(form).sellerLandlordParties?.[0];
+    expect(createdParty).toMatchObject({ name: "정정한 임대인" });
+    expect(createdParty).not.toHaveProperty("partyId");
   });
 
   it("사유는 비어 있거나 2000자를 넘으면 오류다", () => {
