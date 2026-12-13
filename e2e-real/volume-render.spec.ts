@@ -61,7 +61,12 @@ async function measureList(
   const visible = page.getByRole("link", { name: new RegExp(fixtureLabel) }).first();
   const response = page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
-    return candidate.request().method() === "GET" && url.pathname === listApiPath(route);
+    return (
+      candidate.request().method() === "GET" &&
+      url.pathname === listApiPath(route) &&
+      url.searchParams.get("size") === "25" &&
+      !url.searchParams.has("keyword")
+    );
   });
   const painted = page.waitForFunction(
     ({ route, fixtureLabel }) => {
@@ -91,6 +96,8 @@ async function measureList(
   await paint.dispose();
   if (typeof paintedAt !== "number") throw new Error("Missing browser list paint time");
   const renderMs = paintedAt - clickedAt;
+  if (!result.ok())
+    console.log("SAIRO-EVIDENCE isolated list read " + route + " HTTP " + result.status());
   expect(result.status()).toBe(200);
   const body = (await result.json()) as {
     items: unknown[];
@@ -216,8 +223,16 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
   seedOffice(world.a.officeId);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
+    const preflight = await context.request.get(
+      new URL("/api/customers/slice?page=0&size=25", FRONT_ORIGIN).href,
+    );
+    try {
+      expect(preflight.status(), "customer slice preflight before traffic").toBe(200);
+    } finally {
+      await preflight.dispose();
+    }
     for (const useSlice of [false, true]) {
-      await page.goto("/home");
+      await page.goto("/contracts");
       let browserClickAt = 0;
       let startWave!: () => void;
       const waveReady = new Promise<void>((resolve) => {
@@ -245,7 +260,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
     ] as const) {
       const phases: Awaited<ReturnType<typeof measureList>>[] = [];
       for (let i = 0; i <= samples; i++) {
-        await page.goto("/home");
+        await page.goto("/contracts");
         const result = await measureList(page, path, label);
         if (i > 0) phases.push(result);
       }
