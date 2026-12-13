@@ -407,7 +407,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     setRegionError(null);
     try {
       if (file.size > REGION_REVIEW_MAX_BYTES) {
-        throw new Error("영역 재인식 결과는 1MiB 이하의 JSONL 파일만 열 수 있습니다.");
+        throw new ScanReviewError("영역 재인식 결과는 1MiB 이하의 JSONL 파일만 열 수 있습니다.");
       }
       const text = await file.text();
       if (request !== ocrLoadRef.current || uploadPhaseRef.current !== "idle") return;
@@ -418,7 +418,9 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     } catch (error) {
       if (request === ocrLoadRef.current && uploadPhaseRef.current === "idle") {
         setRegionError(
-          error instanceof Error ? error.message : "영역 재인식 결과를 열 수 없습니다.",
+          error instanceof ScanReviewError
+            ? error.displayMessage
+            : "영역 재인식 결과를 열 수 없습니다.",
         );
       }
     }

@@ -158,10 +158,10 @@ function readOcrLine(line: string, index: number) {
   try {
     raw = JSON.parse(line);
   } catch {
-    throw new Error(`${index + 1}번째 검수 결과가 JSON 형식이 아닙니다.`);
+    throw new ScanReviewError(`${index + 1}번째 검수 결과가 JSON 형식이 아닙니다.`);
   }
   if (!raw || typeof raw !== "object")
-    throw new Error(`${index + 1}번째 검수 결과 형식이 올바르지 않습니다.`);
+    throw new ScanReviewError(`${index + 1}번째 검수 결과 형식이 올바르지 않습니다.`);
   const row = raw as Record<string, unknown>;
   const content =
     row.content && typeof row.content === "object" ? (row.content as Record<string, unknown>) : {};
@@ -173,7 +173,7 @@ function readOcrLine(line: string, index: number) {
     typeof row.state !== "string" ||
     !Array.isArray(row.flags)
   ) {
-    throw new Error(`${index + 1}번째 검수 결과에 필수 정보가 없습니다.`);
+    throw new ScanReviewError(`${index + 1}번째 검수 결과에 필수 정보가 없습니다.`);
   }
   const lines = Array.isArray(content.lines) ? content.lines : [];
   const recognized = lines
@@ -204,14 +204,14 @@ export function parseOcrJsonl(text: string): OcrPage[] {
 function readOcrRegion(line: string, index: number, page: OcrPage): OcrRegionReview {
   const { page: result, content } = readOcrLine(line, index);
   if (result.engine !== "handwriting-line") {
-    throw new Error("로컬 영역 재인식으로 생성한 결과 파일을 선택해 주세요.");
+    throw new ScanReviewError("로컬 영역 재인식으로 생성한 결과 파일을 선택해 주세요.");
   }
   if (
     result.name !== page.name ||
     result.document_digest !== page.document_digest ||
     result.number !== page.number
   ) {
-    throw new Error("현재 원본과 파일명, SHA-256, 쪽 번호가 일치하지 않습니다.");
+    throw new ScanReviewError("현재 원본과 파일명, SHA-256, 쪽 번호가 일치하지 않습니다.");
   }
   const imageWidth = Number.isSafeInteger(content.image_width) ? Number(content.image_width) : 0;
   const imageHeight = Number.isSafeInteger(content.image_height) ? Number(content.image_height) : 0;
@@ -220,7 +220,7 @@ function readOcrRegion(line: string, index: number, page: OcrPage): OcrRegionRev
     content.box.length !== 4 ||
     !content.box.every(Number.isSafeInteger)
   ) {
-    throw new Error("영역 위치가 올바르지 않습니다.");
+    throw new ScanReviewError("영역 위치가 올바르지 않습니다.");
   }
   const [x, y, width, height] = content.box as [number, number, number, number];
   if (
@@ -231,7 +231,7 @@ function readOcrRegion(line: string, index: number, page: OcrPage): OcrRegionRev
     width > imageWidth - x ||
     height > imageHeight - y
   ) {
-    throw new Error("재인식 영역이 원본 쪽 범위를 벗어납니다.");
+    throw new ScanReviewError("재인식 영역이 원본 쪽 범위를 벗어납니다.");
   }
   return { text: result.text, region: { imageWidth, imageHeight, x, y, width, height } };
 }
@@ -239,11 +239,13 @@ function readOcrRegion(line: string, index: number, page: OcrPage): OcrRegionRev
 export function parseOcrRegions(text: string, page: OcrPage): OcrRegionReview[] {
   const lines = text.split(/\r?\n/).filter(Boolean);
   if (!lines.length || lines.length > 25) {
-    throw new Error("현재 쪽에서 재인식한 영역 1~25개의 결과를 선택해 주세요.");
+    throw new ScanReviewError("현재 쪽에서 재인식한 영역 1~25개의 결과를 선택해 주세요.");
   }
   const reviews = lines.map((line, index) => readOcrRegion(line, index, page));
   if (new Set(reviews.map(({ region }) => JSON.stringify(region))).size !== reviews.length) {
-    throw new Error("같은 위치의 결과가 두 번 이상 있습니다. 최신 결과를 한 번만 넣어 주세요.");
+    throw new ScanReviewError(
+      "같은 위치의 결과가 두 번 이상 있습니다. 최신 결과를 한 번만 넣어 주세요.",
+    );
   }
   return reviews;
 }
