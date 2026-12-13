@@ -168,7 +168,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
       const searchTimes: number[] = [];
       const table = path === "/properties" ? "property" : "customer";
       for (let index = 0; index < searchSamples; index++) {
-        const target = `${label}${rowsPerEntity / 2 + 107 + index}`;
+        const target = `${label} ${rowsPerEntity / 2 + 107 + index}`;
         expect(
           sqlExec(
             `SELECT count(*) FROM ${table} WHERE office_id = ${world.a.officeId} AND name = '${target}'`,
