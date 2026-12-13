@@ -63,7 +63,14 @@ async function fillAmounts(user: User, dialog: HTMLElement, total = "1000000") {
 }
 
 describe("중개보수·수납", () => {
-  it("선택한 중개대상물에 대해 서버 상한과 부가세 제외 기준을 표시한다", async () => {
+  it.each([
+    ["SEOUL", "서울특별시"],
+    ["BUSAN", "부산광역시"],
+    ["DAEGU", "대구광역시"],
+    ["GWANGJU", "광주광역시"],
+    ["JEONNAM_GWANGJU", "전남광주통합특별시"],
+    ["NEW_REGION", "적용 근거에서 확인해 주세요."],
+  ])("서버 지역 코드 %s와 중개보수 상한을 표시한다", async (jurisdiction, label) => {
     const choices: string[] = [];
     server.use(
       http.get("/api/contracts/9101/fees/preview", ({ request }) => {
@@ -73,7 +80,7 @@ describe("중개보수·수납", () => {
           assetKind,
           dealType: "MONTHLY",
           calculationDate: "2026-12-01",
-          jurisdiction: "SEOUL",
+          jurisdiction,
           effectiveSince: "2021-12-30",
           sourceUrl: "https://land.seoul.go.kr/land/broker/brokerageCommission.do",
           transactionValueWon: 45_000_000,
@@ -92,6 +99,7 @@ describe("중개보수·수납", () => {
     expect(await dialog.findByText("199,999원")).not.toBeNull();
     expect(dialog.getByText("한쪽의 법정 상한(부가세 제외)")).not.toBeNull();
     expect(dialog.getByText("45,000,000원")).not.toBeNull();
+    expect(dialog.getByText(label)).not.toBeNull();
     expect(dialog.getByText("0.5%")).not.toBeNull();
     expect(dialog.getByRole("link", { name: "적용 근거 보기" }).getAttribute("rel")).toBe(
       "noreferrer",

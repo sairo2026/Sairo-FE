@@ -22,7 +22,27 @@ const ASSET_OPTIONS = [
   { value: "QUALIFIED_OFFICETEL", label: "요건을 충족한 오피스텔" },
   { value: "OTHER", label: "그 외 중개대상물" },
 ];
-const JURISDICTIONS = { SEOUL: "서울특별시", GYEONGGI: "경기도", NATIONAL: "전국" };
+const JURISDICTIONS: Partial<Record<string, string>> = {
+  SEOUL: "서울특별시",
+  BUSAN: "부산광역시",
+  DAEGU: "대구광역시",
+  INCHEON: "인천광역시",
+  GWANGJU: "광주광역시",
+  DAEJEON: "대전광역시",
+  ULSAN: "울산광역시",
+  SEJONG: "세종특별자치시",
+  GYEONGGI: "경기도",
+  GANGWON: "강원특별자치도",
+  CHUNGBUK: "충청북도",
+  CHUNGNAM: "충청남도",
+  JEONBUK: "전북특별자치도",
+  JEONNAM: "전라남도",
+  JEONNAM_GWANGJU: "전남광주통합특별시",
+  GYEONGBUK: "경상북도",
+  GYEONGNAM: "경상남도",
+  JEJU: "제주특별자치도",
+  NATIONAL: "전국",
+};
 
 function FeeCapResult({
   contractId,
@@ -80,7 +100,10 @@ function FeeCapResult({
           ...(result.fixedCapWon === null
             ? []
             : [{ label: "금액 한도", value: formatKrw(result.fixedCapWon) }]),
-          { label: "적용 지역", value: JURISDICTIONS[result.jurisdiction] },
+          {
+            label: "적용 지역",
+            value: JURISDICTIONS[result.jurisdiction] ?? "적용 근거에서 확인해 주세요.",
+          },
           { label: "계산 기준일", value: result.calculationDate },
           { label: "기준 시행일", value: result.effectiveSince },
         ]}

@@ -305,6 +305,7 @@ export const ContractDraftUpdateRequestSchema = z.object({
   sellerLandlordParties: z
     .array(
       z.object({
+        partyId: z.int().positive().optional(),
         name: z.string(),
         phone: z.string().nullable().optional(),
         customerId: z.number().nullable().optional(),
@@ -316,6 +317,7 @@ export const ContractDraftUpdateRequestSchema = z.object({
   buyerTenantParties: z
     .array(
       z.object({
+        partyId: z.int().positive().optional(),
         name: z.string(),
         phone: z.string().nullable().optional(),
         customerId: z.number().nullable().optional(),
@@ -743,7 +745,10 @@ export const ContractFeeCapPreviewResponseSchema = z.object({
   assetKind: ContractFeeAssetKindSchema,
   dealType: z.enum(["SALE", "JEONSE", "MONTHLY"]),
   calculationDate: z.iso.date(),
-  jurisdiction: z.enum(["SEOUL", "GYEONGGI", "NATIONAL"]),
+  jurisdiction: z
+    .string()
+    .max(40)
+    .regex(/^[A-Z]+(?:_[A-Z]+)*$/),
   effectiveSince: z.iso.date(),
   sourceUrl: z.url({ protocol: /^https$/ }),
   transactionValueWon: z.int().nonnegative(),

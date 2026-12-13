@@ -6,6 +6,7 @@ import {
   toCorrectionRequest,
   toCreateRequest,
   toDraftCreateRequest,
+  toDraftUpdateRequest,
   toSeoulDateTime,
   validateContractForm,
   validateReason,
@@ -108,6 +109,26 @@ describe("계약 입력 모델", () => {
         [null, 2],
       ],
     );
+  });
+
+  it("초안 수정은 기존 당사자 번호를 보내고 새 당사자와 신규 계약에는 번호를 보내지 않는다", () => {
+    const form = leaseForm();
+    form.sellerParties = [
+      newParty({ partyId: 11, name: " 정정한 임대인 " }),
+      newParty({ name: "새 임대인" }),
+    ];
+    form.buyerParties = [newParty({ partyId: 22, name: "임차인" })];
+
+    const update = toDraftUpdateRequest(form);
+    expect(update.sellerLandlordParties?.[0]).toMatchObject({
+      partyId: 11,
+      name: "정정한 임대인",
+    });
+    expect(update.sellerLandlordParties?.[1]).not.toHaveProperty("partyId");
+    expect(update.buyerTenantParties?.[0]).toHaveProperty("partyId", 22);
+    const createdParty = toDraftCreateRequest(form).sellerLandlordParties?.[0];
+    expect(createdParty).toMatchObject({ name: "정정한 임대인" });
+    expect(createdParty).not.toHaveProperty("partyId");
   });
 
   it("사유는 비어 있거나 2000자를 넘으면 오류다", () => {

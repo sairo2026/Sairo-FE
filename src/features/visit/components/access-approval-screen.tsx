@@ -18,7 +18,8 @@ import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { createAccessApproval, issueApproverLink, revokeApproverLink } from "../api/visit.api";
+import { createAccessApproval, revokeApproverLink } from "../api/visit.api";
+import { approverLinkActions, useApproverLinkIssue } from "../hooks/use-approver-link-issue";
 import { useAccessApprovals, useApproverLinkStatus, visitKeys } from "../hooks/visit-queries";
 import {
   APPROVAL_ROLE_LABEL,
@@ -31,7 +32,6 @@ import { todayKst, toKstIso } from "../model/time";
 import { ACCESS_APPROVAL_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { LinkIssueGuidance } from "./link-legal-notices";
 import { IssuedLinkDialog } from "./issued-link-dialog";
-import type { IssuedLink } from "./issued-link-dialog";
 
 type Approval = AccessApprovalHistoryResponse["items"][number];
 
@@ -260,37 +260,27 @@ function ApprovalRow({
   canManageLinks: boolean;
   isReadOnly: boolean;
 }) {
-  const queryClient = useQueryClient();
   const isRevoked = approval.revokedAt !== null;
   const status = useApproverLinkStatus(
     propertyId,
     approval.approvalId,
     canManageLinks && !isRevoked,
   );
-  const [issued, setIssued] = useState<IssuedLink | null>(null);
+  const issue = useApproverLinkIssue(propertyId, approval.approvalId);
+  const [expectedLinkId, setExpectedLinkId] = useState<number | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
   const [error, setError] = useState<string>();
-  const refresh = () =>
-    queryClient.invalidateQueries({
-      queryKey: visitKeys.approverLink(propertyId, approval.approvalId),
-    });
-
-  const issue = useMutation({
-    mutationFn: () => issueApproverLink(propertyId, approval.approvalId),
-    onSuccess: async (result) => {
-      setError(undefined);
-      setIssued({ publicUrl: result.publicUrl, expiresAt: result.expiresAt });
-      await refresh();
-    },
-    onError: (caught) => setError(describeVisitError(caught, "링크를 발급하지 못했습니다.")),
-  });
+  const { canIssue, reissueLinkId } = approverLinkActions(
+    status.isSuccess ? status.data : undefined,
+  );
 
   const revoke = useMutation({
     mutationFn: () => revokeApproverLink(propertyId, approval.approvalId),
     onSuccess: async () => {
       setError(undefined);
       setIsRevoking(false);
-      await refresh();
+      issue.closeIssued();
+      await issue.refresh();
     },
     onError: (caught) => {
       setIsRevoking(false);
@@ -353,20 +343,26 @@ function ApprovalRow({
                 <p className="text-caption text-ink-2">공동 승인자 링크는 읽기 전용입니다.</p>
               ) : null}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="outlined"
-                  isLoading={issue.isPending}
-                  disabled={isReadOnly}
-                  onClick={() => issue.mutate()}
-                >
-                  {hasLink ? "링크 재발급" : "링크 발급"}
-                </Button>
+                {canIssue || reissueLinkId !== null ? (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    isLoading={issue.isPending}
+                    disabled={isReadOnly || revoke.isPending}
+                    onClick={() => {
+                      setError(undefined);
+                      if (reissueLinkId === null) issue.submit(null);
+                      else setExpectedLinkId(reissueLinkId);
+                    }}
+                  >
+                    {reissueLinkId !== null ? "링크 재발급" : "링크 발급"}
+                  </Button>
+                ) : null}
                 {hasLink ? (
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || issue.isPending}
                     onClick={() => setIsRevoking(true)}
                   >
                     링크 폐기
@@ -391,12 +387,26 @@ function ApprovalRow({
         </>
       )}
       {error ? <FormAlert>{error}</FormAlert> : null}
+      {issue.error ? <FormAlert>{issue.error}</FormAlert> : null}
       <IssuedLinkDialog
         title="승인자 링크"
-        link={issued}
+        link={canManageLinks && !isRevoked && !isReadOnly ? issue.issued : null}
         notice="활성 링크는 출입승인당 하나이고 이 링크는 지금만 볼 수 있습니다. 복사해 승인자에게 전달해 주세요. 링크를 폐기해도 승인자 계정 접근에는 영향이 없고, 접근을 끊으려면 출입승인을 철회해야 하며, 철회는 조율 상세 맨 아래의 출입승인 철회 접수에서 진행합니다."
         guidance={<LinkIssueGuidance />}
-        onClose={() => setIssued(null)}
+        onClose={issue.closeIssued}
+      />
+      <ConfirmDialog
+        isOpen={expectedLinkId !== null && canManageLinks && !isRevoked && !isReadOnly}
+        title="승인자 링크를 재발급하시겠습니까?"
+        message="재발급하면 이전 승인자 링크는 즉시 사용할 수 없게 됩니다."
+        confirmLabel="재발급"
+        isPending={issue.isPending}
+        onConfirm={() => {
+          if (expectedLinkId === null) return;
+          setExpectedLinkId(null);
+          issue.submit(expectedLinkId);
+        }}
+        onCancel={() => setExpectedLinkId(null)}
       />
       <ConfirmDialog
         isOpen={isRevoking}

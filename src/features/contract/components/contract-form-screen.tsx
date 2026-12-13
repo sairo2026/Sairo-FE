@@ -71,6 +71,7 @@ function FormBody({
   const [version, setVersion] = useState(contract?.version ?? 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
+  const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   function fail(error: unknown, fallback: string) {
@@ -103,8 +104,16 @@ function FormBody({
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
-        const signed = await signDraft(contract.contractId, saved.version);
-        return signed.contractId;
+        try {
+          const signed = await signDraft(contract.contractId, saved.version);
+          return signed.contractId;
+        } catch (error) {
+          setReviewSavedDraft(true);
+          await queryClient.invalidateQueries({
+            queryKey: contractKeys.detail(contract.contractId),
+          });
+          throw error;
+        }
       }
       if (targetPropertyId === null) throw new Error("매물을 선택해 주세요.");
       const created = await createSignedContract(targetPropertyId, toCreateRequest(values));
@@ -127,6 +136,7 @@ function FormBody({
   });
 
   function submit(mode: "draft" | "sign") {
+    if (reviewSavedDraft) return;
     const next = validateContractForm(values, mode, {
       requireManager: contract === null,
       original: contract,
@@ -143,6 +153,7 @@ function FormBody({
   }
 
   const busy = saveDraft.isPending || sign.isPending || remove.isPending;
+  const writeDisabled = busy || isReadOnly || reviewSavedDraft;
   const propertyOptions = (properties.data?.items ?? []).map((item) => ({
     value: String(item.propertyId),
     label: item.address ? `${item.name} · ${item.address}` : item.name,
@@ -170,6 +181,17 @@ function FormBody({
         />
         <FormNotice>{CONTRACT_ENTRY_COPY.parties}</FormNotice>
         {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {contract && reviewSavedDraft ? (
+          <FormNotice>
+            초안은 저장했습니다.{" "}
+            <Link
+              href={`/contracts/${contract.contractId}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              계약 상세에서 현재 상태 확인
+            </Link>
+          </FormNotice>
+        ) : null}
         <fieldset className="flex min-w-0 flex-col gap-3">
           <FieldLabel as="legend">매물</FieldLabel>
           {propertyId !== null || contract ? (
@@ -220,25 +242,21 @@ function FormBody({
         />
         <div className="flex flex-wrap justify-start gap-2">
           {contract ? (
-            <Button
-              variant="ghost"
-              disabled={busy || isReadOnly}
-              onClick={() => setConfirmDelete(true)}
-            >
+            <Button variant="ghost" disabled={writeDisabled} onClick={() => setConfirmDelete(true)}>
               초안 삭제
             </Button>
           ) : null}
           <Button
             variant="outlined"
             isLoading={saveDraft.isPending}
-            disabled={busy || isReadOnly}
+            disabled={writeDisabled}
             onClick={() => submit("draft")}
           >
             초안 저장
           </Button>
           <Button
             isLoading={sign.isPending}
-            disabled={busy || isReadOnly}
+            disabled={writeDisabled}
             onClick={() => submit("sign")}
           >
             체결 등록

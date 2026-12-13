@@ -1321,6 +1321,7 @@ export const GuestPrivacyIntakeStatusSchema = z.object({
   receivedAt: z.iso.datetime({ offset: true }),
   resultDueAt: z.iso.datetime({ offset: true }),
   closedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  followupCode: z.string().nullish(),
 });
 export type GuestPrivacyIntakeStatus = z.infer<typeof GuestPrivacyIntakeStatusSchema>;
 
@@ -1672,6 +1673,7 @@ export type ApproverPropertyLinkIssueResponse = z.infer<
 export const ApproverPropertyLinkStatusResponseSchema = z.object({
   hasActiveLink: z.boolean(),
   linkId: z.number().nullable().optional(),
+  reissueAllowed: z.boolean().optional(),
   approvalRole: z.enum(["PRIMARY", "CO_APPROVER"]),
   issuedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   expiresAt: z.iso.datetime({ offset: true }).nullable().optional(),

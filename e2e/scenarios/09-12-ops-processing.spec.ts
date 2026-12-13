@@ -77,7 +77,7 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
     await expect(page.getByText(/요청을 접수했습니다/)).toBeVisible();
   });
 
-  test("운영자가 비회원 접수를 본인확인하고 법정 기한을 정해 권리 요청으로 전환한다", async ({
+  test("운영자가 비회원 접수를 본인확인하고 결과 기한을 서버에 맡기고 권리 요청으로 전환한다", async ({
     page,
   }) => {
     await page.goto("/ops/guest-privacy-intakes/41");
@@ -85,11 +85,17 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
     await page.getByRole("radio", { name: "권리 요청으로 전환" }).check({ force: true });
     await page.getByLabel("적용 법적 근거").fill("개인정보 보호법 제35조");
     await page.getByLabel("요청 범위").fill("방문 조건 열람");
-    await page.getByLabel("법정 기한 날짜").fill("2026-12-20");
-    await page.getByLabel("내부 기한 날짜").fill("2026-12-17");
+    const resolution = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/api/ops/guest-privacy-intakes/41/resolve",
+    );
     await page.getByRole("button", { name: "권리 요청으로 전환" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "전환", exact: true }).click();
     await expect(page.getByText("전환 완료").first()).toBeVisible();
+    const body = (await resolution).postDataJSON();
+    expect(body).not.toHaveProperty("legalDueAt");
+    expect(body).toHaveProperty("internalDueAt", null);
   });
 
   test("운영자가 전달·보완·결정·실행 이력을 남기고 증빙과 함께 완료한다", async ({ page }) => {
@@ -193,11 +199,17 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
       await page.getByRole("radio", { name: "권리 요청으로 전환" }).check({ force: true });
       await page.getByLabel("적용 법적 근거").fill("개인정보 보호법 제35조");
       await page.getByLabel("요청 범위").fill("방문 조건 열람");
-      await page.getByLabel("법정 기한 날짜").fill("2026-12-20");
-      await page.getByLabel("내부 기한 날짜").fill("2026-12-17");
+      const resolution = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/api/ops/guest-privacy-intakes/41/resolve",
+      );
       await page.getByRole("button", { name: "권리 요청으로 전환" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "전환", exact: true }).click();
       await expect(page.getByText("전환 완료").first()).toBeVisible();
+      const body = (await resolution).postDataJSON();
+      expect(body).not.toHaveProperty("legalDueAt");
+      expect(body).toHaveProperty("internalDueAt", null);
       const intake = await callMockApi(page, "GET", "/api/ops/guest-privacy-intakes/41");
       const convertedId = (intake.body as { privacyRequestId: number }).privacyRequestId;
       expect(convertedId).toBeGreaterThan(0);
