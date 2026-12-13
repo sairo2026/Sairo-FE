@@ -95,7 +95,7 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
     await expect(page.getByText("전환 완료").first()).toBeVisible();
     const body = (await resolution).postDataJSON();
     expect(body).not.toHaveProperty("legalDueAt");
-    expect(body).not.toHaveProperty("internalDueAt");
+    expect(body).toHaveProperty("internalDueAt", null);
   });
 
   test("운영자가 전달·보완·결정·실행 이력을 남기고 증빙과 함께 완료한다", async ({ page }) => {
@@ -209,7 +209,7 @@ test.describe("시나리오 10 개인정보 권리 요청", () => {
       await expect(page.getByText("전환 완료").first()).toBeVisible();
       const body = (await resolution).postDataJSON();
       expect(body).not.toHaveProperty("legalDueAt");
-      expect(body).not.toHaveProperty("internalDueAt");
+      expect(body).toHaveProperty("internalDueAt", null);
       const intake = await callMockApi(page, "GET", "/api/ops/guest-privacy-intakes/41");
       const convertedId = (intake.body as { privacyRequestId: number }).privacyRequestId;
       expect(convertedId).toBeGreaterThan(0);
