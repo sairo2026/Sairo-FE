@@ -292,9 +292,17 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         attempts.push(route.request().headers()["idempotency-key"] ?? "");
         if (attempts.length > 1) return route.continue();
         const response = await route.fetch({ maxRetries: 0 });
-        expect(response.status()).toBe(201);
-        original.batchId = ((await response.json()) as { batchId: number }).batchId;
-        await route.abort("failed");
+        try {
+          if (response.status() !== 200) {
+            console.log(`SAIRO-EVIDENCE initial upload HTTP ${response.status()}`);
+          }
+          if (response.status() === 200) {
+            original.batchId = ((await response.json()) as { batchId: number }).batchId;
+          }
+        } finally {
+          await response.dispose();
+          await route.abort("failed");
+        }
       });
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
       await expect(page.getByText(/서버 접수 결과를 확인하지 못했습니다/)).toBeVisible();
@@ -305,6 +313,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       await page.unroute(receiptRequest);
       expect(upload.status()).toBe(200);
       batchId = ((await upload.json()) as { batchId: number }).batchId;
+      expect(original.batchId).toBeGreaterThan(0);
       expect(batchId).toBe(original.batchId);
       expect(attempts).toHaveLength(2);
       expect(attempts[0]).toMatch(
