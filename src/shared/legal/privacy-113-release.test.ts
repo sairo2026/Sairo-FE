@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { GET } from "@/app/legal/source/[termsCode]/[version]/route";
-import { findLegalDocument, legalVersionPeriods } from "./registry";
+import { findCatalogLegalDocument, findLegalDocument, legalVersionPeriods } from "./registry";
 
 const source = (version: string) =>
   GET(new Request("http://localhost/legal/source/PRIVACY/" + version), {
@@ -17,6 +17,8 @@ it("공개 직전까지 1.1.2를 유지하고 공개부터 같은 정정본 원�
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(publication - 1);
   expect((await source("1.1.3")).status).toBe(404);
+  expect(findCatalogLegalDocument("PRIVACY", "1.1.3")?.version).toBe("1.1.3");
+  expect(findCatalogLegalDocument("PRIVACY", "9.9")).toBeUndefined();
   expect(legalVersionPeriods(privacy, publication - 1)[0]).toMatchObject({
     version: "1.1.2",
     isCurrent: true,

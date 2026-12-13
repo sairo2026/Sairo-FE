@@ -5,10 +5,7 @@ import type { TermsCatalogResponse } from "@/lib/api/contracts/auth.schema";
 import { Checkbox, TermsItem } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
-import {
-  findLegalDocumentByTermsCode,
-  findLegalDocumentByTermsCodeAndVersion,
-} from "@/shared/legal/registry";
+import { findLegalDocumentByTermsCode, findCatalogLegalDocument } from "@/shared/legal/registry";
 import type { LegalDocument } from "@/shared/legal/registry";
 import { COLLECTION_TABLE_COPY, PRIVACY_NOTICE_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
 import { breakSentences } from "@/shared/lib/sentences";
@@ -65,7 +62,7 @@ export function hasBlockingTermsVersionMismatch(
 function isLocalVersionUnavailable(item: TermsCatalogItem): boolean {
   return (
     findLegalDocumentByTermsCode(item.termsCode) !== undefined &&
-    findLegalDocumentByTermsCodeAndVersion(item.termsCode, item.version) === undefined
+    findCatalogLegalDocument(item.termsCode, item.version) === undefined
   );
 }
 
@@ -121,7 +118,7 @@ export function TermsAgreementSection({
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
 
   function openFullText(item: TermsCatalogItem) {
-    const document = findLegalDocumentByTermsCodeAndVersion(item.termsCode, item.version);
+    const document = findCatalogLegalDocument(item.termsCode, item.version);
     if (document) setOpenDocument(document);
   }
 
@@ -161,8 +158,7 @@ export function TermsAgreementSection({
           />
         ) : null}
         {visibleItems.map((item) => {
-          const hasBody =
-            findLegalDocumentByTermsCodeAndVersion(item.termsCode, item.version) !== undefined;
+          const hasBody = findCatalogLegalDocument(item.termsCode, item.version) !== undefined;
           const versionUnavailable = isLocalVersionUnavailable(item);
           const isChanged = changedCodes.includes(item.termsCode) && !selection[item.termsCode];
           if (!isAgreementItem(item)) {
