@@ -1,10 +1,12 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { createCustomer, createProperty, phoneOf } from "./support/followup";
+import { createCustomer, createProperty, issueApproval, phoneOf } from "./support/followup";
 import { forceCheck, openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { sqlExec } from "./support/tenancy-db";
+import { clockOffsetMs } from "./support/env";
+import { xsrfHeaders } from "./support/ops";
 
 // 재위탁 제한 정책(RESTRICT_NEW_CUSTOMER_DATA_WRITES)을 켠 격리 BE(E2E_PRIVACY_RESTRICTION=1)에서만 도는 시험이다.
 // 다른 시험이 끝난 뒤 맨 마지막에 돌고, 격리 사무소(여정 A)에서만 제한 상태를 만든다. 다른 사무소는 건드리지 않는다.
@@ -25,13 +27,12 @@ const FAR_DATE = "2099-12-31";
 const HEADLINE = "새 개인정보 저장과 새 방문 링크 발송이 제한 중입니다.";
 const ALLOWED_TITLE = "제한 중에도 쓸 수 있는 업무";
 const OWNER_ONLY = "대표가 동의해야 합니다";
-// 서버가 허용하는 업무 코드를 서비스 안내 항목으로 바꾼 표시 목록. 서버에 링크 연장 코드가 없어 "연장"은 없다.
 const DEFAULT_ALLOWED = [
   "조회",
   "자료 내보내기",
   "자료 반환",
   "권리 요청·정정·삭제",
-  "링크 폐기·재발급",
+  "링크 폐기·재발급·연장",
   "방문 취소",
   "동의 철회",
   "재위탁 동의 화면",
@@ -49,6 +50,7 @@ type OfficeConsent = {
   restricted: boolean;
   effectiveOn: string | null;
   canManage: boolean;
+  allowedTasks: string[];
   current: { noticeVersion: string; providerListVersion: string } | null;
   copy: { version: string };
   purposes: { purposeCode: string; requirement: string; label: string }[];
@@ -64,9 +66,83 @@ let world: JourneyWorld;
 let propertyName = "";
 let customerName = "";
 let coordinationPath = "";
+let approverToken = "";
+let approverLinkPath = "";
+let approverManagePath = "";
+let draftId = 0;
 
 function evidence(step: string, status: number | string) {
   console.log(`SAIRO-EVIDENCE 제한 ${step} HTTP ${status}`);
+}
+
+function seoulAt(days: number, time: string) {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+    new Date(Date.now() + clockOffsetMs() + days * 86_400_000),
+  );
+  return `${day}T${time}:00+09:00`;
+}
+
+async function prepareExistingVisit(page: Page, coordinationId: number, customerToken: string) {
+  const prefix = `/api/visit-coordinations/${coordinationId}`;
+  const conditions = await pageApi(
+    page,
+    "PUT",
+    `/api/public/approver-property-links/${approverToken}/conditions`,
+    {
+      appliesFrom: seoulAt(0, "00:00"),
+      appliesUntil: seoulAt(30, "23:00"),
+      windows: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+        windowType: "WEEKDAY",
+        weekday,
+        startsTime: "09:00",
+        endsTime: "20:00",
+        isException: false,
+      })),
+      impactAcknowledged: false,
+      acknowledgedNoticeVersion: "1.0",
+    },
+  );
+  expect(conditions.status).toBeLessThan(300);
+  const times = await pageApi(
+    page,
+    "POST",
+    `/api/public/customer-visit-links/${customerToken}/available-times`,
+    {
+      acknowledgedNoticeVersion: "1.0",
+      timeSlots: [{ startsAt: seoulAt(2, "10:00"), endsAt: seoulAt(2, "12:00") }],
+    },
+  );
+  expect(times.status).toBeLessThan(300);
+  const detail = await pageApi<{
+    candidateProperties: { candidatePropertyId: number }[];
+    version: number;
+  }>(page, "GET", prefix);
+  expect(detail.status).toBe(200);
+  const [candidate] = detail.body.candidateProperties;
+  if (!candidate) throw new Error("Missing visit candidate");
+  const schedule = await page
+    .context()
+    .request.put(new URL(`${prefix}/schedule`, page.url()).href, {
+      headers: { "If-Match": String(detail.body.version), ...(await xsrfHeaders(page.context())) },
+      data: {
+        items: [
+          {
+            candidatePropertyId: candidate.candidatePropertyId,
+            sortOrder: 1,
+            visitDurationMinutes: 30,
+            travelDurationMinutes: 0,
+          },
+        ],
+      },
+    });
+  expect(schedule.status()).toBeLessThan(300);
+  const request = await pageApi(page, "POST", `${prefix}/visit-requests`, {
+    candidatePropertyId: candidate.candidatePropertyId,
+    requestedStartAt: seoulAt(2, "10:00"),
+    requestedEndAt: seoulAt(2, "10:30"),
+    expectedDurationMinutes: 30,
+  });
+  expect(request.status).toBeLessThan(300);
 }
 
 /**
@@ -233,8 +309,29 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     // 제한 전에 만든 고객·매물·방문 조율·고객 링크는 제한 중 허용 업무(링크 재발급 등)를 확인하는 데 쓴다.
     const manager = world.a.owner.name;
     const propertySaved = observe(page, "POST", /^\/api\/properties$/);
-    await createProperty(page, propertyName, manager);
+    const propertyPath = await createProperty(page, propertyName, manager);
     evidence("제한 전 매물 저장", (await propertySaved).status());
+    approverManagePath = `${propertyPath}/access-approvals`;
+    approverToken = await issueApproval(page, propertyPath, `제한승인자${RUN}`, phoneOf("7"));
+    const approvals = await pageApi<{ items: { approvalId: number }[] }>(
+      page,
+      "GET",
+      `/api${approverManagePath}`,
+    );
+    const [approval] = approvals.body.items;
+    if (!approval) throw new Error("Missing approval");
+    approverLinkPath = `/api${approverManagePath}/${approval.approvalId}/approver-property-link`;
+    const propertyId = Number(propertyPath.split("/").at(-1));
+
+    await page.goto(`/contracts/new?propertyId=${propertyId}`);
+    await page.getByLabel(/거래 유형/).selectOption("SALE");
+    await page.getByLabel(/담당 공인중개사/).selectOption({ label: manager });
+    await page.getByLabel("매도·임대인 1 이름").fill(`기존당사자${RUN}`);
+    const draftSaved = observe(page, "POST", /\/api\/properties\/\d+\/contracts\/drafts$/);
+    await page.getByRole("button", { name: "초안 저장" }).click();
+    const draft = await draftSaved;
+    expect(draft.status()).toBe(201);
+    draftId = ((await draft.json()) as { contractId: number }).contractId;
     const customerSaved = observe(page, "POST", /^\/api\/customers$/);
     await createCustomer(
       page,
@@ -259,6 +356,12 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     await page.getByRole("button", { name: "고객 링크 발급" }).click();
     await expect(page.getByLabel("발급된 링크")).toBeVisible();
     evidence("제한 전 고객 링크 발급", (await linkIssued).status());
+    const customerToken = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname
+      .split("/")
+      .at(-1);
+    if (!customerToken) throw new Error("Missing customer token");
+    const coordinationId = Number(coordinationPath.split("/").at(-1));
+    await prepareExistingVisit(page, coordinationId, customerToken);
   } finally {
     await owner.context.close();
   }
@@ -273,6 +376,9 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const page = owner.page;
     const status = await readStatus(page, "재위탁 상태 조회(제한 중)");
     expect(status).toMatchObject({ restricted: true, effectiveOn: FAR_DATE, enabled: true });
+    expect(status.allowedTasks).toEqual(
+      expect.arrayContaining(["LINK_EXTEND", "RETURN", "CONSENT_SCREEN"]),
+    );
 
     // 홈 배너: 제한 사실, 시행일, 허용 업무, 동의 화면 링크.
     await page.goto("/home");
@@ -312,6 +418,78 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     expect(reissued.status).toBeLessThan(300);
     await page.goto("/exports");
     await expect(page).toHaveURL(/\/exports$/);
+
+    const linkStatus = await pageApi<{ linkId: number; reissueAllowed: boolean }>(
+      page,
+      "GET",
+      approverLinkPath,
+    );
+    expect(linkStatus.body.reissueAllowed).toBe(true);
+    const blockedIssue = await pageApi<{ code: string }>(page, "POST", approverLinkPath);
+    expect(blockedIssue.status).toBe(403);
+    expect(blockedIssue.body.code).toBe("SUBPROCESSING_CONSENT_REQUIRED");
+    await page.goto(approverManagePath);
+    await page.getByRole("button", { name: "링크 재발급", exact: true }).click();
+    const replace = observe(page, "POST", /\/approver-property-link\/reissue$/);
+    await page
+      .getByRole("dialog", { name: "승인자 링크를 재발급하시겠습니까?" })
+      .getByRole("button", { name: "재발급" })
+      .click();
+    const replacement = await replace;
+    expect(new URL(replacement.url()).searchParams.get("expectedLinkId")).toBe(
+      String(linkStatus.body.linkId),
+    );
+    expect(replacement.status()).toBe(201);
+    const newLink = (await replacement.json()) as { linkId: number; publicUrl: string };
+    expect(newLink.linkId).not.toBe(linkStatus.body.linkId);
+    const issued = page.getByRole("dialog", { name: "승인자 링크", exact: true });
+    const displayed = await issued.getByLabel("발급된 링크").inputValue();
+    expect(displayed === newLink.publicUrl).toBe(true);
+    await issued.getByRole("button", { name: "닫기" }).first().click();
+    const old = await pageApi(
+      page,
+      "GET",
+      `/api/public/approver-property-links/${approverToken}/conditions`,
+    );
+    expect(old.status).toBe(404);
+    const stale = await pageApi<{ code: string }>(
+      page,
+      "POST",
+      `${approverLinkPath}/reissue?expectedLinkId=${linkStatus.body.linkId}`,
+    );
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("VERSION_CONFLICT");
+    evidence("기존 승인자 링크 교체 및 폐기", replacement.status());
+
+    const beforeDraft = await pageApi<{ sellerLandlordParties: { partyId: number }[] }>(
+      page,
+      "GET",
+      `/api/contracts/${draftId}`,
+    );
+    const beforeParty = beforeDraft.body.sellerLandlordParties[0];
+    if (!beforeParty) throw new Error("Missing existing draft party");
+    await page.goto(`/contracts/${draftId}`);
+    await page.getByRole("link", { name: "초안 수정" }).click();
+    await page.getByLabel("매도·임대인 1 이름").fill(`정정당사자${RUN}`);
+    const draftCorrection = observe(page, "PATCH", /\/api\/contracts\/\d+\/draft$/);
+    await page.getByRole("button", { name: "초안 저장" }).click();
+    const correctedDraft = await draftCorrection;
+    expect(correctedDraft.status()).toBe(200);
+    expect(correctedDraft.request().postDataJSON()).toMatchObject({
+      sellerLandlordParties: [{ partyId: beforeParty.partyId, name: `정정당사자${RUN}` }],
+    });
+    await page.getByRole("link", { name: "초안 수정" }).click();
+    await page.getByLabel("매도·임대인 1 연락처").fill(phoneOf("9"));
+    const newContact = observe(page, "PATCH", /\/api\/contracts\/\d+\/draft$/);
+    await page.getByRole("button", { name: "초안 저장" }).click();
+    const blockedContact = await newContact;
+    expect(blockedContact.status()).toBe(403);
+    expect(((await blockedContact.json()) as ConsentRequiredBody).code).toBe(
+      "SUBPROCESSING_CONSENT_REQUIRED",
+    );
+    await expectConsentRequiredDialog(page);
+    evidence("기존 계약 당사자 이름 정정", correctedDraft.status());
+    evidence("기존 계약 당사자 새 연락처 거절", blockedContact.status());
 
     // 새 개인정보 저장: 서버가 403 SUBPROCESSING_CONSENT_REQUIRED, 화면은 일반 오류 대신 안내 창.
     await fillCustomerForm(page, `제한막힘고객${RUN}`, world.a.owner.name, phoneOf(`${RUN}9`));
