@@ -23,6 +23,7 @@ import {
   reviewedCustomerRow,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
+  ScanReviewError,
   validateScanFiles,
 } from "../model/scan-intake";
 import type {
@@ -469,7 +470,11 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       setSourceConfirmed(false);
       setBatchChecked(false);
     } catch (error) {
-      if (error instanceof Error) setUploadError(error.message);
+      setUploadError(
+        error instanceof ScanReviewError
+          ? error.displayMessage
+          : "확인한 행을 추가하지 못했습니다.",
+      );
     }
   }
 
@@ -537,7 +542,11 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       uploadAttempt.current = attempt;
       sendUpload(attempt);
     } catch (error) {
-      if (error instanceof Error) setUploadError(error.message);
+      setUploadError(
+        error instanceof ScanReviewError
+          ? error.displayMessage
+          : "확인한 자료의 파일을 준비하지 못했습니다.",
+      );
     }
   }
 

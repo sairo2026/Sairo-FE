@@ -62,9 +62,17 @@ export type ReviewedCustomer = {
   email: string;
 };
 
+export class ScanReviewError extends Error {
+  constructor(readonly displayMessage: string) {
+    super(displayMessage);
+  }
+}
+
 function reviewedCsvRow(values: readonly string[]): string {
   if (values.some((value) => /[\x00-\x1f\x7f]/.test(value) || /^[=+@-]/.test(value))) {
-    throw new Error("제어 문자 또는 수식으로 해석될 수 있는 첫 글자는 사용할 수 없습니다.");
+    throw new ScanReviewError(
+      "제어 문자 또는 수식으로 해석될 수 있는 첫 글자는 사용할 수 없습니다.",
+    );
   }
   return values.map((value) => `"${value.replaceAll('"', '""')}"`).join(",");
 }
@@ -74,9 +82,9 @@ export function reviewedPropertyRow(input: ReviewedProperty): string {
   const name = input.name.trim();
   const address = input.address.trim();
   const addressDetail = input.addressDetail.trim();
-  if (!name || !address) throw new Error("매물명과 기본주소를 모두 확인해 주세요.");
+  if (!name || !address) throw new ScanReviewError("매물명과 기본주소를 모두 확인해 주세요.");
   if (name.length > 100 || address.length > 255 || addressDetail.length > 255) {
-    throw new Error("매물명은 100자, 주소와 상세주소는 각각 255자 이하로 입력해 주세요.");
+    throw new ScanReviewError("매물명은 100자, 주소와 상세주소는 각각 255자 이하로 입력해 주세요.");
   }
   return reviewedCsvRow([name, address, addressDetail]);
 }
@@ -86,9 +94,9 @@ export function reviewedCustomerRow(input: ReviewedCustomer): string {
   const customerNumber = input.customerNumber.trim();
   const phone = input.phone.trim();
   const email = input.email.trim();
-  if (!name) throw new Error("원본에서 고객명을 확인해 주세요.");
+  if (!name) throw new ScanReviewError("원본에서 고객명을 확인해 주세요.");
   if (customerNumber.length > 200 || name.length > 100 || phone.length > 30 || email.length > 254) {
-    throw new Error(
+    throw new ScanReviewError(
       "고객번호 200자, 고객명 100자, 연락처 30자, 이메일 254자 이내로 입력해 주세요.",
     );
   }
@@ -96,9 +104,9 @@ export function reviewedCustomerRow(input: ReviewedCustomer): string {
 }
 
 function reviewedBatchCsv(headers: string, records: readonly string[]): string {
-  if (!records.length) throw new Error("원본과 대조를 마친 행을 추가해 주세요.");
+  if (!records.length) throw new ScanReviewError("원본과 대조를 마친 행을 추가해 주세요.");
   if (new Set(records).size !== records.length) {
-    throw new Error("이 묶음에 같은 값의 행이 있습니다. 한 행만 남겨 주세요.");
+    throw new ScanReviewError("이 묶음에 같은 값의 행이 있습니다. 한 행만 남겨 주세요.");
   }
   return `\uFEFF${headers}\r\n${records.join("\r\n")}\r\n`;
 }
