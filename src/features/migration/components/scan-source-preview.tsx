@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 import { Button } from "@/shared/components/ui/button";
-import type { ScanRegion } from "../model/scan-intake";
+import { hasMatchingOcrScale, type ScanRegion } from "../model/scan-intake";
 
 const ZOOMS = [
   { label: "맞춤", width: "w-full" },
@@ -25,8 +25,7 @@ export function ScanSourcePreview({
 }) {
   const [level, setLevel] = useState(0);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const canMarkRegion =
-    region && size?.width === region.imageWidth && size.height === region.imageHeight;
+  const canMarkRegion = region && size && hasMatchingOcrScale(region, size.width, size.height);
   if (!url) return <p className="mt-2 text-caption text-ink-2">일치하는 원본이 없습니다.</p>;
 
   if (/\.pdf$/i.test(name)) {

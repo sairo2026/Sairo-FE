@@ -39,6 +39,16 @@ export type ScanRegion = {
 
 export type OcrRegionReview = { text: string; region: ScanRegion };
 
+export function hasMatchingOcrScale(region: ScanRegion, width: number, height: number): boolean {
+  // The local OCR tool orients images and makes a 2400px thumbnail without cropping.
+  const scale = 2400 / Math.max(width, height);
+  if (scale >= 1) return width === region.imageWidth && height === region.imageHeight;
+  return (
+    Math.abs(width * scale - region.imageWidth) < 1 &&
+    Math.abs(height * scale - region.imageHeight) < 1
+  );
+}
+
 export type ReviewedProperty = {
   name: string;
   address: string;

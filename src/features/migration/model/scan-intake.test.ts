@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   findMissingPageNumbers,
+  hasMatchingOcrScale,
   isSupportedScanFile,
   matchOcrPages,
   parseOcrJsonl,
@@ -151,5 +152,15 @@ describe("종이 장부 로컬 준비", () => {
       ),
     ).toThrow(/범위/);
     expect(() => parseOcrRegions(`${json}\n${json}`, page)).toThrow(/같은 위치/);
+  });
+
+  it("스캐너 원본의 비율을 보존해 축소한 영역만 이미지에 표시한다", () => {
+    const region = { imageWidth: 1697, imageHeight: 2400, x: 100, y: 200, width: 300, height: 50 };
+    expect(hasMatchingOcrScale(region, 2480, 3507)).toBe(true);
+    expect(hasMatchingOcrScale(region, 3507, 2480)).toBe(false);
+    expect(hasMatchingOcrScale({ ...region, imageWidth: 1705 }, 2480, 3507)).toBe(false);
+    expect(
+      hasMatchingOcrScale({ ...region, imageWidth: 1500, imageHeight: 1200 }, 1500, 1200),
+    ).toBe(true);
   });
 });
