@@ -2,6 +2,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { mockSearchUrl } from "@/mocks/search-request";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -157,7 +158,13 @@ describe("매물 목록", () => {
     const requests: URLSearchParams[] = [];
     server.use(
       http.get("/api/properties", ({ request }) => {
+        expect(new URL(request.url).searchParams.has("region")).toBe(false);
         requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      }),
+      http.post("/api/properties/search", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        requests.push((await mockSearchUrl(request)).searchParams);
         return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
       }),
     );
@@ -245,10 +252,16 @@ describe("매물 목록", () => {
   });
 
   it("검색어와 보관 보기를 조회 조건으로 보낸다", async () => {
-    const requests: string[] = [];
+    const searched: Array<{ keyword?: string; archived?: boolean }> = [];
     server.use(
       http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).search);
+        expect(new URL(request.url).searchParams.has("keyword")).toBe(false);
+        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      }),
+      http.post("/api/properties/search", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { criteria } = (await request.json()) as { criteria: (typeof searched)[number] };
+        searched.push(criteria);
         return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
       }),
     );
@@ -257,9 +270,9 @@ describe("매물 목록", () => {
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.type(screen.getByRole("searchbox"), "정릉");
     await user.click(screen.getByRole("button", { name: "검색" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("keyword="))).toBe(true));
+    await waitFor(() => expect(searched.at(-1)).toMatchObject({ keyword: "정릉" }));
     await user.click(screen.getByRole("switch", { name: "보관된 매물만 보기" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("archived=true"))).toBe(true));
+    await waitFor(() => expect(searched.at(-1)).toMatchObject({ keyword: "정릉", archived: true }));
     expect(await screen.findByText("보관된 매물이 없습니다.")).not.toBeNull();
   });
 

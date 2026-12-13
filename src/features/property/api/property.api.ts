@@ -58,6 +58,17 @@ function ifMatch(version: number) {
 }
 
 export function listProperties(params: PropertyListParams, signal?: AbortSignal) {
+  if (params.keyword || params.region) {
+    const { page, size, ...criteria } = params;
+    return apiFetch("/api/properties/search", {
+      method: "POST",
+      body: { criteria, page, size },
+      cache: "no-store",
+      retry: false,
+      schema: PropertyListResponseSchema,
+      signal,
+    });
+  }
   return apiFetch(withQuery("/api/properties", { ...params }), {
     schema: PropertyListResponseSchema,
     signal,
