@@ -24,7 +24,7 @@ export function listImportBatches() {
 }
 
 export function uploadImportFile(
-  request: { file: File; targetType: string; signal?: AbortSignal },
+  request: { file: File; targetType: string; signal?: AbortSignal; idempotencyKey?: string },
   onUploadProgress?: (loaded: number, total: number) => void,
 ) {
   const form = new FormData();
@@ -35,6 +35,7 @@ export function uploadImportFile(
     body: form,
     signal: request.signal,
     onUploadProgress,
+    idempotencyKey: request.idempotencyKey,
     timeoutMs: 180_000,
     retry: false,
     schema: ImportBatchStatusResponseSchema,
