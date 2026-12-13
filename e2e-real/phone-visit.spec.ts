@@ -71,7 +71,7 @@ test("전화로 합의한 방문 기록을 저장하고 일정과 사무소 접�
     expect(list.body.items).toMatchObject([{ id: persisted.id, recordKind: "PHONE_AGREED", memo }]);
     const after = await pageApi(page, "GET", detailPath);
     expect(after.status).toBe(200);
-    expect(after.body).toMatchObject(before.body as object);
+    expect(after.body).toEqual(before.body);
     await page.reload();
     await expect(
       page.getByRole("list", { name: "방문 연락 기록 목록" }).getByText(memo),
