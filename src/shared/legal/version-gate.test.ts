@@ -67,9 +67,11 @@ describe("약관 버전 주소 판정", () => {
     const publishedAt = Date.parse(findLegalDocument("terms")?.publishedAt ?? "");
     vi.setSystemTime(publishedAt - 1);
     expect(gate("/legal/terms?version=1.2")).toBe("not-found");
+    expect(gate("/legal/notices/terms-1-2")).toBe("not-found");
     expect(gate("/legal/terms?version=1.1")).toBe("pass");
     vi.setSystemTime(publishedAt);
     expect(gate("/legal/terms?version=1.2")).toBe("pass");
+    expect(gate("/legal/notices/terms-1-2")).toBe("pass");
   });
 
   it("없는 직전 버전 주소는 약관 목록으로 보낸다", () => {
