@@ -71,7 +71,7 @@ describe("매물 상세", () => {
       grossFloorAreaSqm: 300,
     });
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
-    await screen.findByRole("heading", { name: "면적", exact: true });
+    await screen.findByRole("heading", { name: "면적" });
     expect(screen.getByText("84.99㎡").parentElement?.textContent).toContain("약 25.71평");
     expect(screen.getByText("110.00㎡").parentElement?.textContent).toContain("약 33.28평");
     expect(screen.getByText("300.00㎡").parentElement?.textContent).toContain("약 90.75평");

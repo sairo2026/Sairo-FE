@@ -61,7 +61,7 @@ describe("매물 등록", () => {
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
     const detail = screen.getByLabelText<HTMLInputElement>("상세 주소 (선택)");
     await user.type(detail, "101동 202호");
-    await user.click(screen.getByRole("button", { name: "주소 검색", exact: true }));
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
     const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
     const query = within(dialog).getByRole("searchbox", { name: "찾을 도로명 또는 지번" });
     await user.type(query, "한누리대로 1811{Enter}");
@@ -84,7 +84,7 @@ describe("매물 등록", () => {
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
     const address = screen.getByLabelText<HTMLInputElement>("매물 주소");
     await user.type(address, "직접 입력한 주소");
-    await user.click(screen.getByRole("button", { name: "주소 검색", exact: true }));
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
     const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
     await user.type(within(dialog).getByRole("searchbox"), "도로명{Enter}");
     expect(await within(dialog).findByText(/매물 주소를 직접 입력해 주세요/)).toBeTruthy();
