@@ -23,13 +23,15 @@ function LegalVersionHistory({
   slug,
   shownVersion,
   asOf,
+  activeVersion,
 }: {
   slug: LegalDocumentSlug;
   shownVersion: string;
   asOf?: number;
+  activeVersion?: string;
 }) {
   const current = findLegalDocument(slug);
-  const periods = current ? legalVersionPeriods(current, asOf) : [];
+  const periods = current ? legalVersionPeriods(current, asOf, activeVersion) : [];
   if (!current || periods.length < 2) return null;
   return (
     <section
@@ -80,18 +82,23 @@ export function LegalDocumentScreen({
   previousVersion,
   upcomingDate,
   asOf,
+  activeVersion,
   initialCompanyInfo,
 }: {
   slug: LegalDocumentSlug;
   previousVersion?: string;
   upcomingDate?: string;
   asOf?: number;
+  activeVersion?: string;
   initialCompanyInfo?: LegalCompanyInfo;
 }) {
   const current = findLegalDocument(slug);
   const document = previousVersion ? findPreviousLegalDocument(slug, previousVersion) : current;
   if (!current || !document) return null;
   const latestIsPublished = isPublishedLegalVersion(current, current.version, asOf);
+  const awaitingActivation =
+    activeVersion !== undefined &&
+    activeVersion !== effectiveLegalVersion(current, asOf ?? Date.now());
   return (
     <div className="flex flex-col gap-10">
       <div>
@@ -115,7 +122,9 @@ export function LegalDocumentScreen({
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
             {upcomingDate
               ? `이 문서는 ${upcomingDate}부터 시행하는 개정 버전 ${current.version}입니다.`
-              : `시행 버전 ${current.version}은 ${legalVersionEffectiveLabel(current)}부터 시행합니다.`}{" "}
+              : awaitingActivation
+                ? `개정 버전 ${current.version}은 시행 확인을 기다리고 있습니다.`
+                : `시행 버전 ${current.version}은 ${legalVersionEffectiveLabel(current)}부터 시행합니다.`}{" "}
             <Link
               href={
                 upcomingDate
@@ -130,7 +139,19 @@ export function LegalDocumentScreen({
             </Link>
           </p>
         ) : null}
-        <LegalVersionHistory slug={slug} shownVersion={document.version} asOf={asOf} />
+        <LegalVersionHistory
+          slug={slug}
+          shownVersion={document.version}
+          asOf={asOf}
+          activeVersion={activeVersion}
+        />
+        {slug === "terms" && isPublishedLegalVersion(current, "1.2", asOf) ? (
+          <p className="mb-4 text-body">
+            <Link href="/legal/notices/terms-1-2" className="text-primary underline">
+              이용약관 1.2 개정 안내 보기
+            </Link>
+          </p>
+        ) : null}
         {slug === "marketing" ? (
           <p className="mb-4 text-body text-ink-2">
             이메일 수신 설정은{" "}
@@ -158,7 +179,13 @@ export function LegalDocumentScreen({
   );
 }
 
-export function LegalIndexScreen({ asOf }: { asOf: number }) {
+export function LegalIndexScreen({
+  asOf,
+  confirmedTermsVersion,
+}: {
+  asOf: number;
+  confirmedTermsVersion?: string;
+}) {
   return (
     <div>
       <PageHeader
@@ -175,7 +202,10 @@ export function LegalIndexScreen({ asOf }: { asOf: number }) {
               <span className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-h3 font-semibold text-ink">{item.title}</span>
                 <span className="text-caption text-ink-2">
-                  시행 버전 {effectiveLegalVersion(item, asOf)}
+                  시행 버전{" "}
+                  {item.slug === "terms" && confirmedTermsVersion
+                    ? confirmedTermsVersion
+                    : effectiveLegalVersion(item, asOf)}
                 </span>
               </span>
               <span className="mt-1 block text-body text-ink-2">{item.summary}</span>
