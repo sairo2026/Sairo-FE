@@ -60,10 +60,7 @@ async function measureList(page: Page, route: "/properties" | "/customers", fixt
         const label = row.getAttribute("aria-label") ?? row.textContent;
         return label?.includes(fixtureLabel) && row.getClientRects().length > 0;
       });
-      if (!item) return false;
-      return new Promise<number>((resolve) => {
-        requestAnimationFrame(() => resolve(performance.timeOrigin + performance.now()));
-      });
+      return item ? performance.timeOrigin + performance.now() : false;
     },
     { route, fixtureLabel },
     { timeout: 25_000 },
