@@ -1,3 +1,4 @@
+import { assertGuestLinkTransport } from "./support/guest-link-transport";
 import { createHash } from "node:crypto";
 import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -514,7 +515,16 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
   const { context, page } = await openPublicPage(browser);
   try {
     // 2) 사무소의 재위탁 동의가 없으면(앞 시험에서 모두 철회됨) 서버가 인증번호 발송을 거절한다.
-    await page.goto(linkPath);
+    await assertGuestLinkTransport(page, "customer", linkPath, "legacy");
+    const fragment = await openPublicPage(browser);
+    try {
+      await assertGuestLinkTransport(fragment.page, "customer", linkPath, "fragment");
+      await expect(
+        fragment.page.getByRole("heading", { name: "선택 동의", exact: true }),
+      ).toBeVisible();
+    } finally {
+      await fragment.context.close();
+    }
     await expect(page.getByRole("heading", { name: "선택 동의", exact: true })).toBeVisible();
     const status = await pageApi<GuestStatus>(page, "GET", consentsPath(linkPath));
     evidence("비회원 동의 상태 조회", status.status);
