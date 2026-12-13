@@ -41,6 +41,10 @@ export type PropertyListParams = {
   areaType?: string;
   areaMin?: number;
   areaMax?: number;
+  searchScope?: "AVAILABLE";
+  region?: string;
+  moveInType?: string;
+  moveInBy?: string;
   managingMembershipId?: number;
   registrationStage?: string;
   archived?: boolean;
