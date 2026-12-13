@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 import { Button } from "@/shared/components/ui/button";
+import type { ScanRegion } from "../model/scan-intake";
 
 const ZOOMS = [
   { label: "맞춤", width: "w-full" },
@@ -15,12 +16,17 @@ export function ScanSourcePreview({
   url,
   name,
   page,
+  region,
 }: {
   url: string | null;
   name: string;
   page: number;
+  region?: ScanRegion;
 }) {
   const [level, setLevel] = useState(0);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const canMarkRegion =
+    region && size?.width === region.imageWidth && size.height === region.imageHeight;
   if (!url) return <p className="mt-2 text-caption text-ink-2">일치하는 원본이 없습니다.</p>;
 
   if (/\.pdf$/i.test(name)) {
@@ -79,15 +85,39 @@ export function ScanSourcePreview({
         tabIndex={0}
         className="mt-2 max-h-[480px] min-w-0 overflow-auto rounded-control border border-line focus-visible:outline-2 focus-visible:outline-primary"
       >
-        <Image
-          src={url}
-          alt={`${name} 원본`}
-          width={1200}
-          height={800}
-          unoptimized
-          className={`block h-auto max-w-none ${ZOOMS[level]?.width}`}
-        />
+        <div className={`relative max-w-none ${ZOOMS[level]?.width}`}>
+          <Image
+            src={url}
+            alt={`${name} 원본`}
+            width={1200}
+            height={800}
+            unoptimized
+            className="block h-auto w-full"
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              setSize({ width: image.naturalWidth, height: image.naturalHeight });
+            }}
+          />
+          {canMarkRegion ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute border-2 border-primary bg-primary/10 outline outline-1 outline-white"
+              style={{
+                left: `${(region.x / region.imageWidth) * 100}%`,
+                top: `${(region.y / region.imageHeight) * 100}%`,
+                width: `${(region.width / region.imageWidth) * 100}%`,
+                height: `${(region.height / region.imageHeight) * 100}%`,
+              }}
+            />
+          ) : null}
+        </div>
       </div>
+      {region && size && !canMarkRegion ? (
+        <p className="mt-2 text-caption text-ink-2">
+          재인식에 사용한 이미지 크기가 달라 화면에 영역을 표시할 수 없습니다. 영역 결과의 좌표를
+          확인해 주세요.
+        </p>
+      ) : null}
     </>
   );
 }

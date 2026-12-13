@@ -18,13 +18,20 @@ import {
   isSupportedScanFile,
   matchOcrPages,
   parseOcrJsonl,
+  parseOcrRegions,
   reviewedCustomerBatchCsv,
   reviewedCustomerRow,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
   validateScanFiles,
 } from "../model/scan-intake";
-import type { OcrPage, ReviewedCustomer, ReviewedProperty, ScanItem } from "../model/scan-intake";
+import type {
+  OcrPage,
+  OcrRegionReview,
+  ReviewedCustomer,
+  ReviewedProperty,
+  ScanItem,
+} from "../model/scan-intake";
 import { describeMigrationError } from "../model/messages";
 import { IMPORT_MAX_FILE_BYTES, IMPORT_UPLOAD_RECEIPT_WINDOW_MS } from "../model/labels";
 import { ScanSourcePreview } from "./scan-source-preview";
@@ -41,6 +48,7 @@ const EMPTY_REVIEW: ReviewFields = {
   email: "",
 };
 const REVIEW_PAGE_SIZE = 25;
+const REGION_REVIEW_MAX_BYTES = 1024 * 1024;
 
 type ConfirmedRow = { row: ReviewFields; key: string; sourceLabel: string };
 type ScanUploadAttempt = { file: File; targetType: ScanTarget; key: string; expiresAt: number };
@@ -86,6 +94,10 @@ function reviewPriority(page: OcrPage): number {
   return 2;
 }
 
+function reviewKey(page: OcrPage): string {
+  return `${page.document_digest}:${page.number}:${page.name}`;
+}
+
 export function ScanIntakeScreen() {
   const { context, role, isReadOnly } = useOfficeAccess();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
@@ -114,6 +126,9 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
   const [activePage, setActivePage] = useState<OcrPage | null>(null);
   const [preview, setPreview] = useState<{ page: OcrPage; url: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [regionReviews, setRegionReviews] = useState<Record<string, OcrRegionReview[]>>({});
+  const [selectedRegion, setSelectedRegion] = useState(0);
+  const [regionError, setRegionError] = useState<string | null>(null);
   const [excludedCount, setExcludedCount] = useState(0);
   const [targetType, setTargetType] = useState<ScanTarget>("PROPERTY");
   const [draft, setDraft] = useState(EMPTY_REVIEW);
@@ -291,6 +306,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     setBatchChecked(false);
     setActivePage(null);
     setReviewNotes({});
+    setRegionReviews({});
+    setRegionError(null);
     upload.reset();
     setDraft(EMPTY_REVIEW);
     setSourceConfirmed(false);
@@ -366,6 +383,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       setBatchChecked(false);
       setActivePage(matched[0] ?? null);
       setReviewNotes({});
+      setRegionReviews({});
+      setRegionError(null);
       setDraft(EMPTY_REVIEW);
       setSourceConfirmed(false);
       setUploadError(null);
@@ -377,6 +396,30 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     } catch {
       if (request !== ocrLoadRef.current) return;
       setError("검수 결과를 열 수 없습니다. JSONL 형식과 페이지 정보를 확인해 주세요.");
+    }
+  }
+
+  async function selectRegionReview(file: File | undefined) {
+    if (!file || !activePage || isReadOnly || uploadPhaseRef.current !== "idle") return;
+    const page = activePage;
+    const request = ++ocrLoadRef.current;
+    setRegionError(null);
+    try {
+      if (file.size > REGION_REVIEW_MAX_BYTES) {
+        throw new Error("영역 재인식 결과는 1MiB 이하의 JSONL 파일만 열 수 있습니다.");
+      }
+      const text = await file.text();
+      if (request !== ocrLoadRef.current || uploadPhaseRef.current !== "idle") return;
+      const reviews = parseOcrRegions(text, page);
+      setRegionReviews((current) => ({ ...current, [reviewKey(page)]: reviews }));
+      setSelectedRegion(0);
+      setSourceConfirmed(false);
+    } catch (error) {
+      if (request === ocrLoadRef.current && uploadPhaseRef.current === "idle") {
+        setRegionError(
+          error instanceof Error ? error.message : "영역 재인식 결과를 열 수 없습니다.",
+        );
+      }
     }
   }
 
@@ -507,18 +550,21 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     )
       return;
     setActivePage(page);
+    ocrLoadRef.current += 1;
     setReviewOffset(REVIEW_PAGE_SIZE * Math.floor(index / REVIEW_PAGE_SIZE));
     setDraft(EMPTY_REVIEW);
     setSourceConfirmed(false);
     setUploadError(null);
+    setRegionError(null);
+    setSelectedRegion(0);
   }
 
   const checked = items.filter(
     (item) => item.state !== "QUEUED" && item.state !== "CHECKING",
   ).length;
-  const pageKey = activePage
-    ? `${activePage.document_digest}:${activePage.number}:${activePage.name}`
-    : "";
+  const pageKey = activePage ? reviewKey(activePage) : "";
+  const pageRegions = regionReviews[pageKey] ?? [];
+  const regionReview = pageRegions[selectedRegion];
   const activeIndex = activePage ? pages.indexOf(activePage) : -1;
   const confirmedStart = Math.min(
     confirmedOffset,
@@ -718,7 +764,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
               aria-label="검수 페이지"
             >
               {pages.slice(reviewOffset, reviewOffset + REVIEW_PAGE_SIZE).map((page, index) => {
-                const key = `${page.document_digest}:${page.number}:${page.name}`;
+                const key = reviewKey(page);
                 return (
                   <button
                     key={key}
@@ -799,6 +845,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
                     url={preview?.page === activePage ? preview.url : null}
                     name={activePage.name}
                     page={activePage.number}
+                    region={regionReview?.region}
                   />
                 </div>
                 <div className="min-w-0">
@@ -808,6 +855,64 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
                   <pre className="mt-2 max-h-[300px] overflow-auto whitespace-pre-wrap rounded-control border border-line bg-board p-3 text-body text-ink">
                     {activePage.text || "인식된 글자가 없습니다."}
                   </pre>
+                  <div className="mt-4 space-y-2">
+                    <label className="block text-caption font-semibold text-ink">
+                      영역 재인식 결과 (JSONL)
+                      <input
+                        type="file"
+                        accept=".jsonl,application/x-ndjson"
+                        disabled={reviewLocked}
+                        className="mt-1 block max-w-full text-body"
+                        onChange={(event) => {
+                          void selectRegionReview(event.currentTarget.files?.[0]);
+                          event.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                    <p className="text-caption text-ink-2">
+                      로컬 재인식 도구에서 생성한 현재 쪽의 영역 결과를 선택해 주세요.
+                    </p>
+                    {regionError ? (
+                      <p role="alert" className="text-caption text-status-error">
+                        {regionError}
+                      </p>
+                    ) : null}
+                    {pageRegions.length > 1 ? (
+                      <div
+                        className="flex flex-wrap gap-2"
+                        role="group"
+                        aria-label="재인식 영역 선택"
+                      >
+                        {pageRegions.map(({ region }, index) => (
+                          <Button
+                            key={JSON.stringify(region)}
+                            variant={index === selectedRegion ? "submit" : "outlined"}
+                            aria-pressed={index === selectedRegion}
+                            size="sm"
+                            disabled={reviewLocked}
+                            onClick={() => {
+                              setSelectedRegion(index);
+                              setSourceConfirmed(false);
+                            }}
+                          >
+                            영역 {index + 1}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {regionReview ? (
+                      <div className="rounded-control border border-line bg-board p-3">
+                        <p className="text-caption text-ink-2">
+                          영역 좌표 (px) · 왼쪽 {regionReview.region.x} · 위 {regionReview.region.y}{" "}
+                          · 가로 {regionReview.region.width} · 세로 {regionReview.region.height}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-body text-ink">
+                          {regionReview.text ||
+                            "이 영역에서 확인할 수 있는 글자를 찾지 못했습니다."}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
                   <label className="mt-4 block text-caption font-semibold text-ink">
                     검수 메모 (이 탭에서만 유지)
                     <textarea

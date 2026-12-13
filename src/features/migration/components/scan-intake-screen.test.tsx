@@ -86,6 +86,44 @@ async function loadReview() {
 }
 
 describe("종이 자료 검수 사무소 경계", () => {
+  it("일치하는 영역 결과만 원문 옆에 추가하고 확인 입력에는 복사하지 않는다", async () => {
+    const client = new QueryClient();
+    render(withReview(client));
+    await loadReview();
+    const regionInput = screen.getByLabelText("영역 재인식 결과 (JSONL)");
+    function pickRegion(digest: string) {
+      const text = JSON.stringify({
+        name: "first-office.png",
+        document_digest: digest,
+        number: 1,
+        state: "REVIEW_REQUIRED",
+        flags: [],
+        content: {
+          engine: "handwriting-line",
+          image_width: 400,
+          image_height: 800,
+          box: [12, 24, 300, 40],
+          text: "시험 영역 인식 결과",
+        },
+      });
+      return Object.assign(new File([text], "region.jsonl"), { text: async () => text });
+    }
+    fireEvent.change(regionInput, { target: { files: [pickRegion("b".repeat(64))] } });
+    await screen.findByText(/현재 원본과 파일명, SHA-256, 쪽 번호가 일치하지 않습니다/);
+    expect(screen.queryByText("시험 영역 인식 결과")).toBeNull();
+
+    const confirmation = screen.getByRole("checkbox", {
+      name: /원본과 입력값을 직접 대조했습니다/,
+    });
+    fireEvent.click(confirmation);
+    fireEvent.change(regionInput, { target: { files: [pickRegion("a".repeat(64))] } });
+    await screen.findByText("시험 영역 인식 결과");
+    expect(screen.getByText("첫 사무소 시험 원본")).toBeTruthy();
+    expect((confirmation as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("textbox", { name: "매물명 *" }) as HTMLInputElement).value).toBe("");
+    expect(fixture.upload).not.toHaveBeenCalled();
+  });
+
   it("같은 대표 권한으로 사무소가 바뀌면 원본과 행을 지우고 이전 전송 결과를 버린다", async () => {
     let finishUpload: (value: { batchId: number }) => void = () => undefined;
     fixture.upload.mockReturnValue(
