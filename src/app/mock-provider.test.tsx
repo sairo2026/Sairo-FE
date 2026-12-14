@@ -25,4 +25,5 @@ it("StrictMode에서 효과가 다시 실행되어도 모의 API를 한 번만 �
 
   expect(await screen.findByText("준비됨")).toBeDefined();
   expect(start).toHaveBeenCalledTimes(1);
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ quiet: true }));
 });

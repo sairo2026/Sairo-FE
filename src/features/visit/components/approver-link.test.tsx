@@ -74,6 +74,16 @@ describe("승인자 링크 화면 조건 등록", () => {
     expect(screen.getAllByDisplayValue("10:00").length).toBeGreaterThan(0);
   });
 
+  it("계정 링크는 토큰을 요청 경로와 query에 넣지 않는다", async () => {
+    renderLink();
+    const link = await screen.findByRole("link", { name: "번호 인증 계정 만들기·로그인" });
+    const url = new URL(link.getAttribute("href") ?? "", window.location.origin);
+    expect(url.pathname).toBe("/approver/account/login");
+    expect(url.search).toBe("");
+    expect(url.hash).toBe(`#${MOCK_PRIMARY_TOKEN}`);
+    expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
   it("선택을 기다리는 신청이 있으면 신청 비교 탭으로 가는 안내를 먼저 보여준다", async () => {
     const user = userEvent.setup();
     renderLink();

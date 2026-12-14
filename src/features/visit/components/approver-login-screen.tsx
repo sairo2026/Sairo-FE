@@ -6,7 +6,7 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { useApproverConditions, useApproverRequests } from "../hooks/approver-queries";
 import { ApproverOtpForm } from "./approver-otp";
 import { ApproverPrivacyNotice } from "./approver-privacy-notice";
@@ -14,6 +14,28 @@ import { ApproverPrivacyNotice } from "./approver-privacy-notice";
 export function ApproverLoginScreen({ token }: { token?: string }) {
   const normalized = normalizeLinkToken(token);
   return <ApproverLoginWorkspace key={normalized ?? "login"} token={normalized} />;
+}
+
+export function ApproverLoginFromFragment() {
+  const [token, setToken] = useState<string | null>();
+
+  useEffect(() => {
+    const fragment = window.location.hash.slice(1);
+    window.history.replaceState(null, "", "/approver/account/login");
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setToken(normalizeLinkToken(fragment));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (token === undefined) {
+    return <p role="status">승인자 계정 화면 확인 중</p>;
+  }
+
+  return <ApproverLoginScreen token={token ?? undefined} />;
 }
 
 function ApproverLoginWorkspace({ token: normalized }: { token: string | null }) {

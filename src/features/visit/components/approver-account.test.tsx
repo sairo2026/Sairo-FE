@@ -23,7 +23,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
 import { ApproverAccountScreen } from "./approver-account-screen";
 import { ApproverBulkScreen } from "./approver-bulk-screen";
-import { ApproverLoginScreen } from "./approver-login-screen";
+import { ApproverLoginFromFragment, ApproverLoginScreen } from "./approver-login-screen";
 import { ApproverPortalApprovalScreen } from "./approver-link-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -85,6 +85,35 @@ describe("승인자 번호 인증", () => {
     await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
     return screen.findByLabelText("인증번호 6자리");
   }
+
+  it("fragment 토큰을 읽자마자 URL에서 지우고 기존 계정 생성 입력으로 전달한다", async () => {
+    const submitted: Array<Record<string, unknown>> = [];
+    server.use(
+      http.post("/api/public/approver-auth/verify", async ({ request }) => {
+        submitted.push((await request.clone().json()) as Record<string, unknown>);
+        return undefined;
+      }),
+    );
+    window.history.replaceState(null, "", `/approver/account/login#${MOCK_PRIMARY_TOKEN}`);
+    try {
+      renderPage(<ApproverLoginFromFragment />);
+      await screen.findByText("번호 인증으로 계정 만들기");
+      expect(window.location.pathname).toBe("/approver/account/login");
+      expect(window.location.search).toBe("");
+      expect(window.location.hash).toBe("");
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText("휴대폰 번호"), "01012345678");
+      await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
+      await user.type(await screen.findByLabelText("인증번호 6자리"), "123456");
+      await screen.findByText("개인정보 수집 안내");
+      await user.click(screen.getByRole("button", { name: "인증하고 계정 만들기" }));
+      await waitFor(() => expect(submitted).toHaveLength(1));
+      expect(submitted[0]).toMatchObject({ purpose: "CLAIM", linkToken: MOCK_PRIMARY_TOKEN });
+      expect(submitted[0]?.acknowledgedNoticeVersion).toBe(getMockApproverState().noticeVersion);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
 
   it("계정 만들기 링크를 바꾸면 이전 응답을 취소하고 새 링크의 고지로 번호를 확인한다", async () => {
     const started = vi.fn();

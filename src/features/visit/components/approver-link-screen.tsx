@@ -190,16 +190,17 @@ export function ApproverWorkspace({
       {mode === "link" ? (
         <FormNotice>
           {APPROVER_ACCOUNT_NOTICE}{" "}
-          <Link
+          <a
             href={
               linkToken
-                ? `/approver/account/login?token=${encodeURIComponent(linkToken)}`
+                ? `/approver/account/login#${encodeURIComponent(linkToken)}`
                 : "/approver/account/login"
             }
+            referrerPolicy="no-referrer"
             className="font-semibold text-primary underline clickable-link"
           >
             번호 인증 계정 만들기·로그인
-          </Link>
+          </a>
         </FormNotice>
       ) : (
         <Link
