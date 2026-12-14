@@ -114,7 +114,7 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
     expect(screen.queryByRole("button", { name: "처리 지연 안내 기록" })).toBeNull();
   });
 
-  it("결과 제공 기한 연장 안내에는 사유와 실제로 안내한 연장 기한을 서버에 보낸다", async () => {
+  it("기한 뒤 진행 안내를 따로 기록하고 연장이나 결과 제공 완료로 처리하지 않는다", async () => {
     const pending = {
       ...scheduled,
       action: "RESULT_DUE_REQUESTER",
@@ -124,11 +124,10 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
     const recorded = {
       ...pending,
       channel: "EMAIL",
-      notifiedAt: "2020-01-01T01:23:45Z",
+      notifiedAt: "2020-01-02T01:23:45Z",
       recordedAt: "2020-01-02T02:00:00Z",
-      noticeOutcome: "EXTENSION",
+      noticeOutcome: "PROGRESS",
       delayReason: "RECORD_COLLECTION",
-      extendedDueAt: "2020-01-03T00:00:00Z",
     };
     server.use(
       http.get(path, () => HttpResponse.json([received ? recorded : pending])),
@@ -139,31 +138,27 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
     );
     const user = userEvent.setup();
     renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
-    await user.click(await screen.findByRole("button", { name: "결과 제공·연장 안내 기록" }));
-    const dialog = within(screen.getByRole("dialog", { name: "결과 제공·연장 안내 기록" }));
-    await user.selectOptions(dialog.getByLabelText("안내 내용"), "EXTENSION");
-    await user.selectOptions(dialog.getByLabelText("처리 지연·연장 사유"), "RECORD_COLLECTION");
+    await user.click(await screen.findByRole("button", { name: "결과 제공 기한 진행 안내 기록" }));
+    const dialog = within(screen.getByRole("dialog", { name: "결과 제공 기한 진행 안내 기록" }));
+    expect(dialog.queryByLabelText(/연장 기한/)).toBeNull();
+    expect(dialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeTruthy();
+    await user.selectOptions(dialog.getByLabelText("처리 지연 사유"), "RECORD_COLLECTION");
     await user.selectOptions(dialog.getByLabelText("실제 안내 방법"), "EMAIL");
     fireEvent.change(dialog.getByLabelText("실제 안내 시각 (한국시간)"), {
-      target: { value: "2020-01-01T10:23:45" },
-    });
-    await user.click(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
-    expect(dialog.getByRole("button", { name: "안내 이력 저장" })).toHaveProperty("disabled", true);
-    fireEvent.change(dialog.getByLabelText("안내한 연장 기한 (한국시간)"), {
-      target: { value: "2020-01-03T09:00:00" },
+      target: { value: "2020-01-02T10:23:45" },
     });
     await user.click(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
     await user.click(dialog.getByRole("button", { name: "안내 이력 저장" }));
     expect(await screen.findByText("안내 기록 완료")).toBeTruthy();
     expect(received).toEqual({
       channel: "EMAIL",
-      notifiedAt: "2020-01-01T01:23:45.000Z",
+      notifiedAt: "2020-01-02T01:23:45.000Z",
       verifiedChannel: true,
-      noticeOutcome: "EXTENSION",
+      noticeOutcome: "PROGRESS",
       delayReason: "RECORD_COLLECTION",
-      extendedDueAt: "2020-01-03T00:00:00.000Z",
     });
     expect(screen.getByText("관련 기록 확인")).toBeTruthy();
+    expect(screen.getByText("기존 기한이 지난 뒤 안내")).toBeTruthy();
   });
 
   it("구형 서버에 경로가 없으면 기존 권리 요청 화면에 후속 안내 제어를 추가하지 않는다", async () => {

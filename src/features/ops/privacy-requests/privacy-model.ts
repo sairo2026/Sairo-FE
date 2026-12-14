@@ -46,7 +46,7 @@ export const RequesterNoticeQueueSchema = PrivacyListSchema.pick({
 export const REQUESTER_NOTICE_ACTION_LABELS = {
   LATE_REQUESTER: "처리 지연 안내",
   DUE_REQUESTER: "처리 기한 안내",
-  RESULT_DUE_REQUESTER: "결과 제공·연장 안내",
+  RESULT_DUE_REQUESTER: "결과 제공 기한 진행 안내",
 };
 export const REQUESTER_NOTICE_CHANNEL_LABELS = { EMAIL: "이메일", PHONE: "전화" };
 export const REQUESTER_NOTICE_OUTCOME_LABELS = {

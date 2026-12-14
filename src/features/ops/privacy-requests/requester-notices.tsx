@@ -25,15 +25,10 @@ const CHANNEL_OPTIONS = [
   { value: "PHONE", label: CHANNEL_LABELS.PHONE },
 ];
 
-const OUTCOME_OPTIONS = [
-  { value: "", label: "안내 내용을 선택해 주세요", isDisabled: true },
-  ...Object.entries(OUTCOME_LABELS).map(([value, label]) => ({ value, label })),
-];
 const REASON_OPTIONS = [
   { value: "", label: "사유를 선택해 주세요", isDisabled: true },
   ...Object.entries(REASON_LABELS).map(([value, label]) => ({ value, label })),
 ];
-type Outcome = NonNullable<RequesterNotice["noticeOutcome"]>;
 type Reason = NonNullable<RequesterNotice["delayReason"]>;
 
 function RecordNoticeDialog({
@@ -48,15 +43,11 @@ function RecordNoticeDialog({
   const record = useRecordRequesterNotice(requestId);
   const [channel, setChannel] = useState<"EMAIL" | "PHONE" | "">("");
   const [localTime, setLocalTime] = useState("");
-  const [outcome, setOutcome] = useState<Outcome | "">("");
   const [reason, setReason] = useState<Reason | "">("");
-  const [extendedTime, setExtendedTime] = useState("");
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isResultNotice = notice.action === "RESULT_DUE_REQUESTER";
-  const hasResultDetails =
-    !isResultNotice ||
-    (notice.resultDueAt && outcome && reason && (outcome !== "EXTENSION" || extendedTime));
+  const hasResultDetails = !isResultNotice || (notice.resultDueAt && reason);
 
   async function submit() {
     if (!channel || !verified || !hasResultDetails || record.isPending) return;
@@ -69,29 +60,13 @@ function RecordNoticeDialog({
       setError("안내 시각은 예정 시각 이후부터 현재 시각까지 입력할 수 있습니다.");
       return;
     }
-    let extendedDueAt: string | undefined;
-    if (isResultNotice && outcome === "EXTENSION") {
-      const end = Date.parse(`${extendedTime}+09:00`);
-      if (
-        !Number.isFinite(end) ||
-        !notice.resultDueAt ||
-        end <= Date.parse(notice.resultDueAt) ||
-        end <= notifiedMs
-      ) {
-        setError("연장 기한은 기존 결과 제공 기한과 실제 안내 시각 이후로 입력해 주세요.");
-        return;
-      }
-      extendedDueAt = new Date(end).toISOString();
-    }
     setError(null);
     try {
       await record.mutateAsync({
         action: notice.action,
         channel,
         notifiedAt: new Date(notifiedMs).toISOString(),
-        ...(isResultNotice && outcome && reason
-          ? { noticeOutcome: outcome, delayReason: reason, extendedDueAt }
-          : {}),
+        ...(isResultNotice && reason ? { noticeOutcome: "PROGRESS", delayReason: reason } : {}),
       });
       onClose();
     } catch (error) {
@@ -141,18 +116,12 @@ function RecordNoticeDialog({
                 서버에서 결과 제공 기한을 확인할 수 없습니다. 요청을 다시 확인해 주세요.
               </FormAlert>
             )}
+            <p className="text-body">
+              이 기록은 진행 안내에 사용합니다. 결과 제공 기한은 그대로 유지되며, 처리 결과는 요청
+              상세에서 별도로 기록합니다.
+            </p>
             <SelectField
-              label="안내 내용"
-              options={OUTCOME_OPTIONS}
-              value={outcome}
-              disabled={record.isPending}
-              onValueChange={(value) => {
-                setOutcome(value === "PROGRESS" || value === "EXTENSION" ? value : "");
-                setVerified(false);
-              }}
-            />
-            <SelectField
-              label="처리 지연·연장 사유"
+              label="처리 지연 사유"
               options={REASON_OPTIONS}
               value={reason}
               disabled={record.isPending}
@@ -161,22 +130,6 @@ function RecordNoticeDialog({
                 setVerified(false);
               }}
             />
-            {outcome === "EXTENSION" ? (
-              <label className="flex flex-col gap-1 text-body">
-                안내한 연장 기한 (한국시간)
-                <input
-                  type="datetime-local"
-                  step={1}
-                  value={extendedTime}
-                  disabled={record.isPending}
-                  className="h-12 min-w-0 rounded-control border border-control bg-white px-4 text-body"
-                  onChange={(event) => {
-                    setExtendedTime(event.target.value);
-                    setVerified(false);
-                  }}
-                />
-              </label>
-            ) : null}
           </>
         ) : null}
         <SelectField
@@ -262,6 +215,15 @@ export function RequesterNotices({
                 {
                   label: "기록 상태",
                   value: notice.recordedAt ? "안내 기록 완료" : "안내 기록 대기",
+                },
+                {
+                  label: "기존 기한과 비교",
+                  value:
+                    notice.notifiedAt &&
+                    notice.resultDueAt &&
+                    Date.parse(notice.notifiedAt) > Date.parse(notice.resultDueAt)
+                      ? "기존 기한이 지난 뒤 안내"
+                      : null,
                 },
                 {
                   label: "안내 방법",
