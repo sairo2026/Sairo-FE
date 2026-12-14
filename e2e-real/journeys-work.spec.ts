@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
 import { pageApi } from "./support/flows";
@@ -260,10 +261,58 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
   });
 });
 
-test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser }) => {
+test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser, request }) => {
   test.setTimeout(300_000);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
+    const consentPath = "/api/offices/current/subprocessing-consent";
+    const readConsent = () =>
+      pageApi<{
+        enabled: boolean;
+        open: boolean;
+        restricted: boolean;
+        canManage: boolean;
+        current?: { noticeVersion: string; providerListVersion: string };
+        copy: { version: string };
+        purposes: { requirement: string; purposeCode: string }[];
+      }>(page, "GET", consentPath);
+    let consent = await readConsent();
+    expect(consent.status).toBe(200);
+    if (consent.body.enabled) {
+      if (!consent.body.open) {
+        await publishConsentDocuments(
+          browser,
+          request,
+          {
+            version: `IMPORT-${RUN}`,
+            noticeFirstLine: "CSV 격리 검증용 처리위탁 안내",
+            providerFirstLine: "CSV 격리 검증용 수탁사 목록",
+          },
+          (step, status) => console.log(`SAIRO-EVIDENCE CSV consent ${step} HTTP ${status}`),
+        );
+        consent = await readConsent();
+      }
+      expect(consent.status).toBe(200);
+      expect(consent.body.open).toBe(true);
+      expect(consent.body.canManage).toBe(true);
+      const { current, copy, purposes } = consent.body;
+      if (!current) throw new Error("The isolated consent documents are not active");
+      const purposeCodes = purposes
+        .filter((purpose) => purpose.requirement === "REQUIRED")
+        .map((purpose) => purpose.purposeCode);
+      expect(purposeCodes.length).toBeGreaterThan(0);
+      expect(
+        (
+          await pageApi(page, "POST", consentPath, {
+            noticeVersion: current.noticeVersion,
+            providerListVersion: current.providerListVersion,
+            copyVersion: copy.version,
+            purposeCodes,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await readConsent()).body.restricted).toBe(false);
+    }
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
@@ -278,16 +327,19 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         mimeType: "text/csv",
         buffer: Buffer.from(csv, "utf-8"),
       });
-      const created = responseFor(page, "POST", "/api/import-batches");
-      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
-      const upload = await created;
+      const [upload] = await Promise.all([
+        responseFor(page, "POST", "/api/import-batches"),
+        page.getByRole("button", { name: "올리고 매핑하러 가기" }).click(),
+      ]);
       expect(upload.status()).toBeLessThan(300);
+      console.log("SAIRO-EVIDENCE tabular import POST accepted");
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
+      console.log("SAIRO-EVIDENCE tabular import mapping accepted");
       await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
       await page.getByRole("button", { name: "이전 실행" }).click();
       const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
