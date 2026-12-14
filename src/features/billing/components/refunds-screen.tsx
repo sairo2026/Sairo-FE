@@ -24,12 +24,12 @@ import { RefundGuide } from "./refund-guide";
 type Row = RefundRequestListResponse["items"][number];
 
 function reasonLabel(code: string) {
-  return REFUND_REASONS.find((item) => item.value === code)?.label ?? code;
+  return REFUND_REASONS.find((item) => item.value === code)?.label ?? "사유 확인 중";
 }
 
 function RefundStatusBadge({ status }: { status: string }) {
   const label = labelOf(REFUND_STATUS, status);
-  return <StatusBadge tone={label?.tone ?? "gray"} label={label?.label ?? status} />;
+  return <StatusBadge tone={label?.tone ?? "gray"} label={label?.label ?? "상태 확인 중"} />;
 }
 
 export function RefundsScreen({ invoiceId }: { invoiceId?: number }) {
@@ -134,7 +134,11 @@ function StatusNote({ refund }: { refund: RefundStatus }) {
       </MutedNote>
     );
   }
-  return <MutedNote>접수일로부터 3영업일 안에 검토 결과를 알려 드립니다.</MutedNote>;
+  return (
+    <MutedNote>
+      {refund.reasonCode === "LEGAL_WITHDRAWAL" ? COPY.refundLegalTiming : COPY.refundReviewTiming}
+    </MutedNote>
+  );
 }
 
 function RefundView({ refund }: { refund: RefundStatus }) {
