@@ -43,7 +43,7 @@ async function verifyConvertedDeadline(
   if (!intake) throw new Error("Missing isolated public intake");
   expect(Number.isSafeInteger(intake.id) && intake.id > 0).toBe(true);
   const day = 86_400_000;
-  const receivedAtSeconds = Math.floor((Date.now() + clockOffsetMs() - 5 * day) / 1_000);
+  const receivedAtSeconds = Math.floor((Date.now() + clockOffsetMs() - 11 * day) / 1_000);
   sqlExec(`
     UPDATE legal_guest_privacy_intake
     SET received_at = to_timestamp(${receivedAtSeconds})
@@ -100,6 +100,7 @@ async function verifyConvertedDeadline(
     expect(due).toBe(Date.parse(formal.body.internalDueAt));
     expect(due).toBe(receivedAtSeconds * 1_000 + 10 * day);
     expect(due).toBeLessThan(earliest + 7 * day);
+    expect(due).toBeLessThan(earliest);
     console.log(
       "SAIRO-EVIDENCE earlier received plus ten day deadline matches operator and guest views",
     );
@@ -151,9 +152,50 @@ async function verifyConvertedDeadline(
     const noticeDialog = page.getByRole("dialog", { name: "결과 제공 기한 진행 안내 기록" });
     await expect(noticeDialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeVisible();
     await expect(noticeDialog.getByLabel(/연장 기한/)).toHaveCount(0);
-    await noticeDialog.getByRole("button", { name: "취소", exact: true }).click();
+    const recordPath = `/api/ops/privacy-requests/${privacyRequestId}/requester-notices/RESULT_DUE_REQUESTER`;
+    const noticeTime = new Date((scheduled + 10) * 1000);
+    const channel = queued?.verifiedChannel;
+    expect(channel).toBe("EMAIL");
+    const rejected = await pageApi(page, "POST", recordPath, {
+      channel,
+      verifiedChannel: true,
+      notifiedAt: noticeTime.toISOString(),
+      noticeOutcome: "EXTENSION",
+      delayReason: "RECORD_COLLECTION",
+      extendedDueAt: new Date(earliest + day).toISOString(),
+    });
+    expect(rejected.status).toBe(400);
+    await noticeDialog.getByLabel("실제 안내 방법").selectOption("EMAIL");
+    await noticeDialog.getByLabel("처리 지연 사유").selectOption("RECORD_COLLECTION");
+    const seoulTime = new Date(noticeTime.getTime() + 9 * 3_600_000).toISOString().slice(0, 19);
+    await noticeDialog.getByLabel(/실제 안내 시각/).fill(seoulTime);
+    await noticeDialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }).check();
+    const recorded = page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === recordPath,
+      { timeout: 25_000 },
+    );
+    await noticeDialog.getByRole("button", { name: "안내 이력 저장" }).click();
+    const saved = await recorded;
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).not.toHaveProperty("extendedDueAt");
+    expect(await saved.json()).toMatchObject({
+      noticeOutcome: "PROGRESS",
+      noticeKind: "PROGRESS_LATE",
+      extensionEligible: false,
+      extendedDueAt: null,
+    });
+    await expect(page.getByText("기존 기한이 지난 뒤 안내")).toBeVisible();
+    await expect(page.getByText("진행 안내 기록됨 · 결과 제공 별도 확인")).toBeVisible();
+    const current = await pageApi<{ resultDueAt: string }>(
+      publicPage,
+      "POST",
+      "/api/public/privacy-intakes/status",
+      { receiptCode },
+    );
+    expect(current.status).toBe(200);
+    expect(Date.parse(current.body.resultDueAt)).toBe(due);
     console.log(
-      "SAIRO-EVIDENCE requester notice queue 200 no-store, verified channel only, detail pending",
+      "SAIRO-EVIDENCE requester notice queue 200 no-store, extension rejected 400, late progress recorded, original deadline unchanged",
     );
 
     await prepareOperator(browser, request, "notice-queue-denied", ["결제담당"]);
