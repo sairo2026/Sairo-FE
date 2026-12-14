@@ -29,10 +29,8 @@ import type {
   PropertyInterestCreateRequest,
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
-import {
-  PropertyCategoryListResponseSchema,
-  PropertyListResponseSchema,
-} from "@/lib/api/contracts/property.schema";
+import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
+import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
 
@@ -220,10 +218,7 @@ export function fetchCandidateProperties(conditionId: number) {
 }
 
 export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { keyword, page: 0, size: 25 }), {
-    schema: PropertyListResponseSchema,
-    signal,
-  });
+  return listPropertySlice({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {

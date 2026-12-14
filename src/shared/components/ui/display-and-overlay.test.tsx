@@ -158,11 +158,13 @@ const columns: DataTableColumn<Row>[] = [
 function TableHarness({
   rows,
   total,
+  hasNext,
   errorMessage,
   onRetry,
 }: {
   rows: Row[];
-  total: number;
+  total?: number;
+  hasNext?: boolean;
   errorMessage?: string;
   onRetry?: () => void;
 }) {
@@ -177,6 +179,7 @@ function TableHarness({
         rows={rows}
         getRowId={(row) => row.id}
         totalCount={total}
+        hasNext={hasNext}
         page={page}
         pageSize={pageSize}
         onPageChange={setPage}
@@ -218,6 +221,23 @@ describe("DataTable", () => {
     expect(screen.getByTestId("state").textContent).toBe("2|25||");
     await userEvent.selectOptions(sizeSelect, "100");
     expect(screen.getByTestId("state").textContent).toContain("|100|");
+  });
+
+  it("총건수 응답을 기다리지 않고 현재 행과 앞뒤 이동을 표시한다", async () => {
+    const { rerender } = render(<TableHarness rows={[{ id: "1", name: "가" }]} hasNext />);
+    expect(screen.getByText("가")).toBeTruthy();
+    expect(screen.getByText("현재 화면 1건")).toBeTruthy();
+    expect(screen.queryByText(/^총 /)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(screen.getByRole("button", { name: "2쪽" }).getAttribute("aria-current")).toBe("page");
+    rerender(<TableHarness rows={[{ id: "2", name: "나" }]} hasNext={false} />);
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "이전" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    rerender(<TableHarness rows={[{ id: "2", name: "나" }]} total={26} />);
+    expect(screen.getByText("총 26건")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1쪽" })).toBeTruthy();
   });
 
   it("빈 화면 안내를 보여준다", () => {
