@@ -7,6 +7,7 @@ import { expect, test } from "./support/test";
 const rowsPerEntity = Number(process.env.E2E_FE_VOLUME_ROWS ?? 200_000);
 const samples = 20;
 const searchSamples = 12;
+const firstCustomerPage = { page: 0, size: 25, criteria: {} };
 
 function seedOffice(officeId: number) {
   expect(DB_CONTAINER).toBe("sairo-launch-postgres");
@@ -61,9 +62,15 @@ async function measureList(
   const visible = page.getByRole("link", { name: new RegExp(fixtureLabel) }).first();
   const response = page.waitForResponse((candidate) => {
     const url = new URL(candidate.url());
+    if (url.pathname !== listApiPath(route)) return false;
+    if (route === "/customers") {
+      const request = candidate.request();
+      if (request.method() !== "POST" || url.search) return false;
+      const body = request.postDataJSON();
+      return body?.size === 25 && body.criteria?.keyword === undefined;
+    }
     return (
       candidate.request().method() === "GET" &&
-      url.pathname === listApiPath(route) &&
       url.searchParams.get("size") === "25" &&
       !url.searchParams.has("keyword")
     );
@@ -111,7 +118,7 @@ async function measureList(
     expect(body.totalElements).toBeGreaterThanOrEqual(rowsPerEntity);
   }
   expect(body.items.length).toBeGreaterThan(0);
-  expect(body.items.length).toBeLessThanOrEqual(100);
+  expect(body.items.length).toBeLessThanOrEqual(25);
   const phases = result.request().timing();
   const requestAt = phases.startTime + phases.requestStart;
   const responseAt = phases.startTime + phases.responseEnd;
@@ -161,7 +168,13 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   const response = page.waitForResponse(
     (candidate) => {
       const url = new URL(candidate.url());
-      return url.pathname === listApiPath(route) && url.searchParams.get("keyword") === keyword;
+      if (url.pathname !== listApiPath(route)) return false;
+      const request = candidate.request();
+      return route === "/customers"
+        ? request.method() === "POST" &&
+            !url.search &&
+            request.postDataJSON()?.criteria?.keyword === keyword
+        : request.method() === "GET" && url.searchParams.get("keyword") === keyword;
     },
     { timeout: 20_000 },
   );
@@ -187,7 +200,7 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
   const paintedAt = await paintHandle.jsonValue();
   await paintHandle.dispose();
   const browserPhases = await page.evaluate(
-    ({ mark, path, keyword, paintedAt }) => {
+    ({ mark, path, keyword, paintedAt, bodySearch }) => {
       const submitted = performance.getEntriesByName(mark, "mark").at(-1);
       const resource = (
         performance.getEntriesByType("resource") as PerformanceResourceTiming[]
@@ -195,7 +208,7 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
         const url = new URL(item.name);
         return (
           url.pathname === path &&
-          url.searchParams.get("keyword") === keyword &&
+          (bodySearch ? url.search === "" : url.searchParams.get("keyword") === keyword) &&
           submitted &&
           item.startTime >= submitted.startTime
         );
@@ -214,24 +227,29 @@ async function measureSearch(page: Page, route: "/properties" | "/customers", ke
         after: paintedAt - resource.responseEnd,
       };
     },
-    { mark, path: listApiPath(route), keyword, paintedAt },
+    { mark, path: listApiPath(route), keyword, paintedAt, bodySearch: route === "/customers" },
   );
   return { assertionMs, browserPhases };
 }
 
-async function measureRequestWave(request: APIRequestContext, useSlice: boolean) {
-  const customerPath = useSlice ? "/api/customers/slice?size=25" : "/api/customers?size=25";
+async function measureRequestWave(request: APIRequestContext, useSlice: boolean, csrf: string) {
+  const customerPath = useSlice ? "/api/customers/slice" : "/api/customers?size=25";
   const targets = ["/api/properties?size=25", customerPath, "/api/home"] as const;
   const started = performance.now();
   const results = await Promise.all(
     Array.from({ length: 100 }, async (_, index) => {
       const path = targets[index % targets.length] ?? targets[0];
       const requestStarted = performance.now();
-      const response = await request.get(new URL(path, FRONT_ORIGIN).href, {
-        maxRetries: 0,
-        maxRedirects: 0,
-        timeout: 30_000,
-      });
+      const url = new URL(path, FRONT_ORIGIN).href;
+      const options = { maxRetries: 0, maxRedirects: 0, timeout: 30_000 };
+      const response =
+        path === "/api/customers/slice"
+          ? await request.post(url, {
+              ...options,
+              data: firstCustomerPage,
+              headers: { "X-XSRF-TOKEN": csrf },
+            })
+          : await request.get(url, options);
       try {
         const status = response.status();
         const body =
@@ -278,8 +296,16 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
   seedOffice(world.a.officeId);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
-    const preflight = await context.request.get(
-      new URL("/api/customers/slice?page=0&size=25", FRONT_ORIGIN).href,
+    const csrf = (await context.cookies(FRONT_ORIGIN)).find(
+      ({ name }) => name === "XSRF-TOKEN",
+    )?.value;
+    if (!csrf) throw new Error("Missing CSRF cookie for isolated request wave");
+    const preflight = await context.request.post(
+      new URL("/api/customers/slice", FRONT_ORIGIN).href,
+      {
+        data: firstCustomerPage,
+        headers: { "X-XSRF-TOKEN": csrf },
+      },
     );
     try {
       expect(preflight.status(), "customer slice preflight before traffic").toBe(200);
@@ -300,7 +326,7 @@ test("격리 대형 사무소에서 첫 목록 표시와 API 응답을 분리해
         },
       );
       const [wave, navigation] = await Promise.all([
-        waveReady.then(() => measureRequestWave(context.request, useSlice)),
+        waveReady.then(() => measureRequestWave(context.request, useSlice, csrf)),
         measuredNavigation,
       ]);
       console.log(
