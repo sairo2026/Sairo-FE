@@ -276,8 +276,11 @@ test.describe("시나리오 16 승인자 계정", () => {
     const select = await callMockApi(
       page,
       "POST",
-      "/api/public/approver-property-links/approver-token-coapprover-0001/visit-requests/9001/select",
-      { comparedRequestIds: [9001], acknowledgedNoticeVersion: "2026-11" },
+      "/api/public/approver-property-links/access/visit-requests/9001/select",
+      {
+        token: "approver-token-coapprover-0001",
+        payload: { comparedRequestIds: [9001], acknowledgedNoticeVersion: "2026-11" },
+      },
     );
     expect(select.status).toBe(403);
     expect(select.body).toMatchObject({ code: "APPROVER_READ_ONLY" });
@@ -492,24 +495,27 @@ test.describe("시나리오 17 날짜별 조건", () => {
       const saved = await callMockApi(
         page,
         "PUT",
-        `/api/public/approver-property-links/${APPROVER_TOKEN}/conditions`,
+        "/api/public/approver-property-links/access/conditions",
         {
-          appliesFrom: "2026-11-10T00:00:00+09:00",
-          appliesUntil: "2026-12-31T23:59:59+09:00",
-          windows: [
-            {
-              windowType: "WEEKDAY",
-              weekday: 4,
-              windowDate: null,
-              startsTime: "10:00",
-              endsTime: "12:00",
-              isException: false,
-            },
-          ],
-          dateRules: rule ? [{ ruleDate: DAY, ...rule }] : [],
-          impactAcknowledged: true,
-          acknowledgedNoticeVersion: NOTICE_VERSION,
-          ...base,
+          token: APPROVER_TOKEN,
+          payload: {
+            appliesFrom: "2026-11-10T00:00:00+09:00",
+            appliesUntil: "2026-12-31T23:59:59+09:00",
+            windows: [
+              {
+                windowType: "WEEKDAY",
+                weekday: 4,
+                windowDate: null,
+                startsTime: "10:00",
+                endsTime: "12:00",
+                isException: false,
+              },
+            ],
+            dateRules: rule ? [{ ruleDate: DAY, ...rule }] : [],
+            impactAcknowledged: true,
+            acknowledgedNoticeVersion: NOTICE_VERSION,
+            ...base,
+          },
         },
       );
       expect(saved.status).toBe(200);

@@ -1,3 +1,4 @@
+import { guestLinkFetch } from "./guest-link.api";
 import {
   GuestConsentChangeSchema,
   GuestConsentStatusSchema,
@@ -46,15 +47,15 @@ export function submitGuestPrivacyIntake(request: {
   });
 }
 
-/** 링크 토큰은 경로에만 둔다. 로그인·CSRF 없이 호출하며 인증 이벤트와 단계 인증을 건드리지 않는다. */
+/** 링크 토큰은 요청 본문에만 둔다. 로그인·CSRF 없이 호출하며 인증 이벤트와 단계 인증을 건드리지 않는다. */
 const GUEST = { retry: false, skipAuthEvents: true, skipStepUp: true } as const;
 
-function consentBase(token: string) {
-  return `/api/public/customer-visit-links/${encodeURIComponent(token)}/consents`;
-}
-
 export function fetchGuestConsents(token: string, signal?: AbortSignal) {
-  return apiFetch(consentBase(token), { ...GUEST, signal, schema: GuestConsentStatusSchema });
+  return guestLinkFetch("customer", token, "/consents", {
+    ...GUEST,
+    signal,
+    schema: GuestConsentStatusSchema,
+  });
 }
 
 export function recordGuestConsent(request: {
@@ -64,7 +65,7 @@ export function recordGuestConsent(request: {
   purposeCodes: GuestConsentPurposeCode[];
 }) {
   const { token, ...body } = request;
-  return apiFetch(consentBase(token), {
+  return guestLinkFetch("customer", token, "/consents", {
     ...GUEST,
     method: "POST",
     body,
@@ -76,7 +77,7 @@ export function withdrawGuestConsents(request: {
   token: string;
   purposeCodes: GuestConsentPurposeCode[];
 }) {
-  return apiFetch(`${consentBase(request.token)}/withdrawals`, {
+  return guestLinkFetch("customer", request.token, "/consents/withdrawals", {
     ...GUEST,
     method: "POST",
     body: { purposeCodes: request.purposeCodes },

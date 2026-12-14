@@ -28,11 +28,9 @@ test("고객이 가능 시간을 모두 취소하면 제출 완료 대신 취소
   await page.getByRole("button", { name: "제출한 시간 모두 취소", exact: true }).click();
   await expect(page.getByText("제출한 시간을 모두 취소했습니다.", { exact: true })).toBeVisible();
   await expect(submitted).toHaveCount(0);
-  const saved = await callMockApi(
-    page,
-    "GET",
-    "/api/public/customer-visit-links/customer-token-0000001",
-  );
+  const saved = await callMockApi(page, "POST", "/api/public/customer-visit-links/access/read", {
+    token: "customer-token-0000001",
+  });
   expect(saved.status).toBe(200);
   expect(saved.body).toMatchObject({ submittedTimeSlots: [] });
 });
