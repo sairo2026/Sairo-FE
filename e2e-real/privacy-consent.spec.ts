@@ -26,6 +26,7 @@ const DOC_VERSION = `E${RUN}`;
 const NOTICE_FIRST_LINE = `재위탁 시험용 처리위탁 안내 ${RUN}`;
 const PROVIDER_FIRST_LINE = `재위탁 시험용 수탁사 목록 ${RUN}`;
 const OFFICE_CONSENT_PATH = "/api/offices/current/subprocessing-consent";
+const CUSTOMER_LINK_ACCESS = "/api/public/customer-visit-links/access";
 
 async function verifyConvertedDeadline(
   browser: Browser,
@@ -307,6 +308,12 @@ async function clickAndExpect(
   }
   evidence(step, response.status());
   expect(response.status(), step).toBe(expectedStatus);
+  const url = new URL(response.url());
+  if (url.pathname.startsWith(`${CUSTOMER_LINK_ACCESS}/`)) {
+    expect(url.search).toBe("");
+    const body = response.request().postDataJSON() as { token?: unknown };
+    expect(typeof body.token).toBe("string");
+  }
   return response;
 }
 
@@ -614,23 +621,32 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);
     coordinationPath = new URL(page.url()).pathname;
     await page.getByRole("button", { name: "고객 링크 발급" }).click();
-    linkPath = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname;
+    const link = new URL(await page.getByLabel("발급된 링크").inputValue());
+    linkPath = link.pathname + link.hash;
   } finally {
     await owner.context.close();
   }
   const coordinationId = Number(coordinationPath.split("/").at(-1));
-  const tokenOf = (path: string) => path.split("/").at(-1) ?? "";
-  const consentsPath = (path: string) =>
-    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/consents`;
-  const portalPath = (path: string) =>
-    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/portal`;
+  const tokenOf = (path: string) => {
+    const url = new URL(path, "https://example.test");
+    return url.hash.slice(1) || url.pathname.split("/").at(-1) || "";
+  };
+  const consentsPath = `${CUSTOMER_LINK_ACCESS}/consents`;
+  const portalPath = `${CUSTOMER_LINK_ACCESS}/portal`;
+  const guestBody = (path: string, payload?: object) =>
+    payload ? { token: tokenOf(path), payload } : { token: tokenOf(path) };
 
   const { context, page } = await openPublicPage(browser);
   try {
     // 2) 사무소의 재위탁 동의가 없으면(앞 시험에서 모두 철회됨) 서버가 인증번호 발송을 거절한다.
     await page.goto(linkPath);
     await expect(page.getByRole("heading", { name: "선택 동의", exact: true })).toBeVisible();
-    const status = await pageApi<GuestStatus>(page, "GET", consentsPath(linkPath));
+    const status = await pageApi<GuestStatus>(
+      page,
+      "POST",
+      `${consentsPath}/read`,
+      guestBody(linkPath),
+    );
     evidence("비회원 동의 상태 조회", status.status);
     expect(status.status).toBe(200);
     expect(status.body.enabled).toBe(true);
@@ -645,8 +661,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const noOfficeConsent = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("사무소 재위탁 동의 없음 인증번호 요청", noOfficeConsent.status);
     expect(noOfficeConsent.status).toBe(403);
@@ -665,8 +681,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const noGuestConsent = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("고객 선택 동의 없음 인증번호 요청", noGuestConsent.status);
     expect(noGuestConsent.status).toBe(403);
@@ -695,7 +711,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      consentsPath,
       "비회원 이메일 인증 동의 기록",
       200,
     );
@@ -706,7 +722,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => sendCode.click(),
       "POST",
-      `${portalPath(linkPath)}/otp`,
+      `${portalPath}/otp`,
       "비회원 인증번호 요청(동의 후)",
       200,
     );
@@ -720,7 +736,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "내 방문 요청 확인하기" }).click(),
       "POST",
-      `${portalPath(linkPath)}/verify`,
+      `${portalPath}/verify`,
       "비회원 인증번호 확인",
       200,
     );
@@ -731,7 +747,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "동의 철회", exact: true }).click(),
       "POST",
-      `${consentsPath(linkPath)}/withdrawals`,
+      `${consentsPath}/withdrawals`,
       "비회원 이메일 인증 동의 철회",
       200,
     );
@@ -742,8 +758,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const afterWithdrawal = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("비회원 철회 뒤 인증번호 요청", afterWithdrawal.status);
     expect(afterWithdrawal.status).toBe(403);
@@ -752,8 +768,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const again = await pageApi<{ changed: boolean }>(
       page,
       "POST",
-      `${consentsPath(linkPath)}/withdrawals`,
-      { purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"] },
+      `${consentsPath}/withdrawals`,
+      guestBody(linkPath, { purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"] }),
     );
     evidence("비회원 이중 철회", again.status);
     expect(again.status).toBe(200);
@@ -765,7 +781,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      consentsPath,
       "비회원 이메일 인증 재동의 기록",
       200,
     );
@@ -835,7 +851,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       await staff.page.goto(coordinationPath);
       await staff.page.getByRole("button", { name: "링크 재발급" }).click();
       await staff.page.getByRole("button", { name: "재발급", exact: true }).click();
-      reissuedPath = new URL(await staff.page.getByLabel("발급된 링크").inputValue()).pathname;
+      const reissued = new URL(await staff.page.getByLabel("발급된 링크").inputValue());
+      reissuedPath = reissued.pathname + reissued.hash;
     } finally {
       await staff.context.close();
     }
@@ -846,7 +863,12 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       await expect(
         revoked.page.getByRole("heading", { name: "링크를 열 수 없습니다" }),
       ).toBeVisible();
-      const revokedStatus = await pageApi(revoked.page, "GET", consentsPath(linkPath));
+      const revokedStatus = await pageApi(
+        revoked.page,
+        "POST",
+        `${consentsPath}/read`,
+        guestBody(linkPath),
+      );
       evidence("폐기 링크 동의 상태 조회", revokedStatus.status);
       expect(revokedStatus.status).toBe(404);
       // 관찰 기록: 서버는 폐기 링크의 권리 요청도 받지만 화면이 접수 경로를 여는지 확인한다.
@@ -855,7 +877,12 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
         .count();
       console.log(`SAIRO-EVIDENCE 동의 폐기 링크 화면 내 정보 요청하기 표시 ${rightsOffered}건`);
       const noticeVersion = (
-        await pageApi<GuestStatus>(revoked.page, "GET", consentsPath(reissuedPath))
+        await pageApi<GuestStatus>(
+          revoked.page,
+          "POST",
+          `${consentsPath}/read`,
+          guestBody(reissuedPath),
+        )
       ).body.noticeVersion;
       const revokedIntake = await pageApi<{ receiptCode?: string }>(
         revoked.page,
@@ -894,20 +921,21 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       ).toBeVisible();
       const expiredStatus = await pageApi<GuestStatus>(
         expired.page,
-        "GET",
-        consentsPath(reissuedPath),
+        "POST",
+        `${consentsPath}/read`,
+        guestBody(reissuedPath),
       );
       evidence("만료 링크 동의 상태 조회", expiredStatus.status);
       expect(expiredStatus.status).toBe(200);
       const expiredRecord = await pageApi<{ code: string }>(
         expired.page,
         "POST",
-        consentsPath(reissuedPath),
-        {
+        consentsPath,
+        guestBody(reissuedPath, {
           noticeVersion: expiredStatus.body.noticeVersion,
           copyVersion: emailPurpose.copy.version,
           purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"],
-        },
+        }),
       );
       evidence("만료 링크 동의 기록 시도", expiredRecord.status);
       expect(expiredRecord.status).toBe(404);
