@@ -263,7 +263,8 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
 
 test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser, request }) => {
   test.setTimeout(300_000);
-  const { context, page } = await loginAs(browser, world.a.owner.email);
+  // Leave office A's consent history untouched for the subsequent privacy journey.
+  const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
     const consentPath = "/api/offices/current/subprocessing-consent";
     const readConsent = () =>
@@ -361,9 +362,11 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       for (const name of IMPORT_NAMES) {
         const found = await pageApi<{ items: { name: string }[] }>(
           page,
-          "GET",
-          `/api/customers?keyword=${encodeURIComponent(name)}`,
+          "POST",
+          "/api/customers/slice",
+          { criteria: { keyword: name }, page: 0, size: 25 },
         );
+        expect(found.status).toBe(200);
         expect(found.body.items.map((item) => item.name)).toContain(name);
       }
       await page.goto("/customers");
@@ -387,7 +390,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       const link = page.getByRole("link", { name: "파일 내려받기" });
       await expect(link).toHaveAttribute(
         "href",
-        new RegExp(`exports/${world.a.officeId}/${exportId}-.+\\.zip`),
+        new RegExp(`exports/${world.b.officeId}/${exportId}-.+\\.zip`),
       );
       const status = await pageApi<{ status: string; downloadUrl: string }>(
         page,
@@ -397,14 +400,26 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       expect(status.body.status).toBe("COMPLETED");
       await captureEvidence(page, "j29-export-completed.png");
       console.log(`J29 exportId=${exportId} downloadHost=${new URL(status.body.downloadUrl).host}`);
-      const ownerB = await loginAs(browser, world.b.owner.email);
+      const otherOffice = await loginAs(browser, world.a.owner.email);
       try {
-        expect((await pageApi(ownerB.page, "GET", `/api/exports/${exportId}`)).status).toBe(404);
-        expect((await pageApi(ownerB.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(
+        expect((await pageApi(otherOffice.page, "GET", `/api/exports/${exportId}`)).status).toBe(
           404,
         );
+        expect(
+          (await pageApi(otherOffice.page, "GET", `/api/import-batches/${batchId}`)).status,
+        ).toBe(404);
+        for (const name of IMPORT_NAMES) {
+          const found = await pageApi<{ items: unknown[] }>(
+            otherOffice.page,
+            "POST",
+            "/api/customers/slice",
+            { criteria: { keyword: name }, page: 0, size: 25 },
+          );
+          expect(found.status).toBe(200);
+          expect(found.body.items).toHaveLength(0);
+        }
       } finally {
-        await ownerB.context.close();
+        await otherOffice.context.close();
       }
     });
   } finally {
@@ -554,11 +569,11 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, ...IMPORT_NAMES]) {
+      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME]) {
         await expect(page.getByText(secret)).toHaveCount(0);
       }
     }
-    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME, IMPORT_NAMES[0]]) {
+    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME]) {
       for (const list of ["/api/properties", "/api/customers"]) {
         const found = await pageApi<{ items: unknown[]; totalElements: number }>(
           page,
