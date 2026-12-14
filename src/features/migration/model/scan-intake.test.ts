@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   findMissingPageNumbers,
+  hasMatchingOcrScale,
   isSupportedScanFile,
   matchOcrPages,
   parseOcrJsonl,
+  parseOcrRegions,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
   validateScanFiles,
@@ -108,5 +110,57 @@ describe("종이 장부 로컬 준비", () => {
     expect(() =>
       reviewedPropertyRow({ name: "가".repeat(101), address: "서울", addressDetail: "" }),
     ).toThrow(/100자/);
+  });
+
+  it("영역 결과는 동일 원본과 쪽의 유효한 좌표만 연결한다", () => {
+    const page = {
+      name: "001.png",
+      document_digest: "a".repeat(64),
+      number: 1,
+      state: "REVIEW_REQUIRED",
+      flags: [],
+      engine: "windows-ko",
+      text: "합성 페이지",
+    };
+    const content = {
+      engine: "handwriting-line",
+      image_width: 1000,
+      image_height: 2000,
+      box: [100, 200, 300, 50],
+      text: "대조가 필요한 후보",
+    };
+    const json = JSON.stringify({ ...page, content });
+    const next = JSON.stringify({ ...page, content: { ...content, box: [100, 300, 250, 50] } });
+    expect(parseOcrRegions(`${json}\n${next}`, page)).toEqual([
+      {
+        text: "대조가 필요한 후보",
+        region: { imageWidth: 1000, imageHeight: 2000, x: 100, y: 200, width: 300, height: 50 },
+      },
+      {
+        text: "대조가 필요한 후보",
+        region: { imageWidth: 1000, imageHeight: 2000, x: 100, y: 300, width: 250, height: 50 },
+      },
+    ]);
+    expect(() => parseOcrRegions(json, { ...page, number: 2 })).toThrow(/쪽 번호/);
+    expect(() => parseOcrRegions(json, { ...page, document_digest: "b".repeat(64) })).toThrow(
+      /SHA-256/,
+    );
+    expect(() =>
+      parseOcrRegions(
+        JSON.stringify({ ...page, content: { ...content, box: [800, 200, 300, 50] } }),
+        page,
+      ),
+    ).toThrow(/범위/);
+    expect(() => parseOcrRegions(`${json}\n${json}`, page)).toThrow(/같은 위치/);
+  });
+
+  it("스캐너 원본의 비율을 보존해 축소한 영역만 이미지에 표시한다", () => {
+    const region = { imageWidth: 1697, imageHeight: 2400, x: 100, y: 200, width: 300, height: 50 };
+    expect(hasMatchingOcrScale(region, 2480, 3507)).toBe(true);
+    expect(hasMatchingOcrScale(region, 3507, 2480)).toBe(false);
+    expect(hasMatchingOcrScale({ ...region, imageWidth: 1705 }, 2480, 3507)).toBe(false);
+    expect(
+      hasMatchingOcrScale({ ...region, imageWidth: 1500, imageHeight: 1200 }, 1500, 1200),
+    ).toBe(true);
   });
 });

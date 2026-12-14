@@ -5,13 +5,14 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -21,22 +22,25 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { uploadImportFile } from "../api/migration.api";
+import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
+import {
+  useImportUploadSession,
+  type ImportUploadSession,
+} from "../hooks/use-import-upload-session";
 import {
   BATCH_STATUS,
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_MONTHLY_LIMIT,
+  IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
-
-const UPLOAD_ATTEMPT_DURATION_MS = 24 * 60 * 60 * 1000;
 
 function validateFile(file: File | null): string | undefined {
   if (!file) return IMPORT_COPY.fileRequired;
@@ -49,7 +53,7 @@ function validateFile(file: File | null): string | undefined {
   return undefined;
 }
 
-function UploadForm({ remaining }: { remaining: number }) {
+function UploadForm({ remaining, session }: { remaining: number; session: ImportUploadSession }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
@@ -60,15 +64,17 @@ function UploadForm({ remaining }: { remaining: number }) {
   const [error, setError] = useState<string>();
 
   const [progress, setProgress] = useState<number>();
-  const activeUpload = useRef<AbortController | null>(null);
-  useEffect(() => {
-    return () => {
-      activeUpload.current?.abort();
-      activeUpload.current = null;
-    };
-  }, []);
+  const { canStartUpload, beginUpload, endUpload, cancelUpload } = session;
+  const formSignal = useRef<AbortSignal | null>(null);
   const attempt = useRef<{ key: string; expiresAt: number } | null>(null);
   const [receiptUncertain, setReceiptUncertain] = useState(false);
+
+  useLayoutEffect(() => {
+    return () => {
+      const signal = formSignal.current;
+      if (signal) cancelUpload(signal);
+    };
+  }, [cancelUpload]);
 
   function discardAttempt() {
     attempt.current = null;
@@ -80,7 +86,9 @@ function UploadForm({ remaining }: { remaining: number }) {
     gcTime: 0,
     mutationFn: (request: Parameters<typeof uploadImportFile>[0]) =>
       uploadImportFile(request, (loaded, total) => {
-        setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+        if (!request.signal?.aborted) {
+          setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+        }
       }),
     onSuccess: async (batch, request) => {
       if (request.signal?.aborted) return;
@@ -93,6 +101,10 @@ function UploadForm({ remaining }: { remaining: number }) {
     },
     onError: async (caught, request) => {
       if (request.signal?.aborted) return;
+      if (caught instanceof ImportUploadAccessError) {
+        setError(describeMigrationError(caught, "자료 이전 권한을 확인하지 못했습니다."));
+        return;
+      }
       const uncertain =
         (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
         (caught instanceof ApiError && caught.status >= 500) ||
@@ -109,12 +121,13 @@ function UploadForm({ remaining }: { remaining: number }) {
       }
     },
     onSettled: (_batch, _error, request) => {
-      if (activeUpload.current?.signal === request.signal) activeUpload.current = null;
+      endUpload(request.signal);
+      if (formSignal.current === request.signal) formSignal.current = null;
     },
   });
 
   function submit() {
-    if (isReadOnly || activeUpload.current) return;
+    if (isReadOnly || !canStartUpload()) return;
     const nextFileError = validateFile(file);
     const nextTargetError = targetType === "" ? IMPORT_COPY.targetRequired : undefined;
     setFileError(nextFileError);
@@ -134,16 +147,17 @@ function UploadForm({ remaining }: { remaining: number }) {
       }
       attempt.current = {
         key: crypto.randomUUID(),
-        expiresAt: Date.now() + UPLOAD_ATTEMPT_DURATION_MS,
+        expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
       };
     }
-    const controller = new AbortController();
-    activeUpload.current = controller;
+    const signal = beginUpload();
+    if (!signal) return;
+    formSignal.current = signal;
     setProgress(undefined);
     mutation.mutate({
       file,
       targetType,
-      signal: controller.signal,
+      signal,
       idempotencyKey: attempt.current.key,
     });
   }
@@ -268,9 +282,17 @@ function History({ items }: { items: Item[] }) {
 
 export function ImportUploadScreen() {
   const { context, isReadOnly, role } = useOfficeAccess();
+  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  return <ImportWorkspace key={`${context.officeId}:${isReadOnly}`} />;
+}
+
+function ImportWorkspace() {
   const intake = useCustomerIntake();
   const query = useImportBatches();
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  const session = useImportUploadSession();
+  if (session.checkingSession) {
+    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -280,10 +302,7 @@ export function ImportUploadScreen() {
         {(data) => (
           <>
             {intake.allowed ? (
-              <UploadForm
-                key={`${context.officeId ?? ""}:${isReadOnly}`}
-                remaining={data.remainingThisMonth}
-              />
+              <UploadForm remaining={data.remainingThisMonth} session={session} />
             ) : (
               <FormNotice>{intake.notice}</FormNotice>
             )}
