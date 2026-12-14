@@ -7,8 +7,8 @@ for (const width of [390, 320]) {
     const { context, page } = await openMobile(browser, width);
     try {
       for (const [path, accessPath] of [
-        ["visit-responses", "/api/public/customer-visit-links/access"],
-        ["approver", "/api/public/approver-property-links/access"],
+        ["visit-responses", "/api/public/customer-visit-links/access/read"],
+        ["approver", "/api/public/approver-property-links/access/conditions/read"],
       ] as const) {
         const unknownToken = randomBytes(32).toString("base64url");
         const rejected = page.waitForResponse(
@@ -17,7 +17,9 @@ for (const width of [390, 320]) {
             new URL(response.url()).pathname === accessPath,
           { timeout: 25_000 },
         );
-        await page.goto(`/${path}/${unknownToken}`);
+        const document = await page.goto(`/${path}/${unknownToken}`);
+        expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
+        expect(document?.headers()["cache-control"]).toContain("no-store");
         const response = await rejected;
         expect(response.status()).toBe(404);
         expect(new URL(response.url()).search).toBe("");
