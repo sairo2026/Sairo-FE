@@ -5,7 +5,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -64,9 +64,17 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
   const [error, setError] = useState<string>();
 
   const [progress, setProgress] = useState<number>();
-  const { canStartUpload, beginUpload, endUpload } = session;
+  const { canStartUpload, beginUpload, endUpload, cancelUpload } = session;
+  const formSignal = useRef<AbortSignal | null>(null);
   const attempt = useRef<{ key: string; expiresAt: number } | null>(null);
   const [receiptUncertain, setReceiptUncertain] = useState(false);
+
+  useLayoutEffect(() => {
+    return () => {
+      const signal = formSignal.current;
+      if (signal) cancelUpload(signal);
+    };
+  }, [cancelUpload]);
 
   function discardAttempt() {
     attempt.current = null;
@@ -78,7 +86,9 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
     gcTime: 0,
     mutationFn: (request: Parameters<typeof uploadImportFile>[0]) =>
       uploadImportFile(request, (loaded, total) => {
-        setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+        if (!request.signal?.aborted) {
+          setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+        }
       }),
     onSuccess: async (batch, request) => {
       if (request.signal?.aborted) return;
@@ -112,6 +122,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
     },
     onSettled: (_batch, _error, request) => {
       endUpload(request.signal);
+      if (formSignal.current === request.signal) formSignal.current = null;
     },
   });
 
@@ -141,6 +152,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
     }
     const signal = beginUpload();
     if (!signal) return;
+    formSignal.current = signal;
     setProgress(undefined);
     mutation.mutate({
       file,
