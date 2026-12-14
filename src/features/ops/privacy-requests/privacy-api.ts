@@ -70,16 +70,18 @@ export function useRecordRequesterNotice(requestId: number) {
   return useMutation({
     mutationFn: ({
       action,
-      channel,
-      notifiedAt,
+      ...notice
     }: {
       action: RequesterNotice["action"];
       channel: NonNullable<RequesterNotice["channel"]>;
       notifiedAt: string;
+      noticeOutcome?: NonNullable<RequesterNotice["noticeOutcome"]>;
+      delayReason?: NonNullable<RequesterNotice["delayReason"]>;
+      extendedDueAt?: string;
     }) =>
       apiFetch(`/api/ops/privacy-requests/${requestId}/requester-notices/${action}`, {
         method: "POST",
-        body: { channel, notifiedAt, verifiedChannel: true },
+        body: { ...notice, verifiedChannel: true },
         schema: RequesterNoticeSchema,
         retry: false,
       }),
