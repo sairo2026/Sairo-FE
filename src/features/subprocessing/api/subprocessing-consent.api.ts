@@ -94,6 +94,22 @@ export function fetchSubprocessingStatus() {
   return apiFetch(BASE_PATH, { schema: SubprocessingStatusSchema, cache: "no-store" });
 }
 
+const UploadSubprocessingStatusSchema = SubprocessingStatusSchema.pick({
+  enabled: true,
+  open: true,
+  canManage: true,
+}).extend({ restricted: z.boolean() });
+
+export function fetchUploadSubprocessingStatus(signal?: AbortSignal) {
+  return apiFetch(BASE_PATH, {
+    schema: UploadSubprocessingStatusSchema,
+    cache: "no-store",
+    timeoutMs: 5000,
+    retry: false,
+    signal,
+  });
+}
+
 export function recordSubprocessingConsent(request: ConsentRequest) {
   return apiFetch(BASE_PATH, { method: "POST", body: request, schema: ChangeSchema });
 }
