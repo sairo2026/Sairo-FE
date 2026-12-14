@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 
 export type ImportUploadSession = ReturnType<typeof useImportUploadSession>;
@@ -41,5 +41,12 @@ export function useImportUploadSession() {
     if (controllerRef.current?.signal === signal) controllerRef.current = null;
   }
 
-  return { canStartUpload, beginUpload, endUpload, checkingSession };
+  const cancelUpload = useCallback((signal: AbortSignal) => {
+    const controller = controllerRef.current;
+    if (controller?.signal !== signal) return;
+    controllerRef.current = null;
+    controller.abort();
+  }, []);
+
+  return { canStartUpload, beginUpload, endUpload, cancelUpload, checkingSession };
 }
