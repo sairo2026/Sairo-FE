@@ -101,7 +101,8 @@ test.beforeAll(async ({ browser, request }) => {
       .map((p) => p.purposeCode);
     expect(purposeCodes.length).toBeGreaterThan(0);
     const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
-      ...current,
+      noticeVersion: current.noticeVersion,
+      providerListVersion: current.providerListVersion,
       copyVersion: copy.version,
       purposeCodes,
     });
