@@ -11,6 +11,7 @@ import {
   PrivacyDetailSchema,
   PrivacyListSchema,
   RequesterNoticeListSchema,
+  RequesterNoticeQueueSchema,
   RequesterNoticeSchema,
   ReturnGrantListSchema,
 } from "./privacy-model";
@@ -52,21 +53,35 @@ export function useRequesterNotices(requestId: number) {
   });
 }
 
+export function useRequesterNoticeQueue(params: { page: number; size: number }) {
+  return useQuery({
+    queryKey: opsKeys.scope(SCOPE, "requester-notice-queue", params),
+    queryFn: ({ signal }) =>
+      apiFetch(opsPath("/api/ops/privacy-requests/requester-notice-queue", params), {
+        cache: "no-store",
+        schema: RequesterNoticeQueueSchema,
+        signal,
+      }),
+  });
+}
+
 export function useRecordRequesterNotice(requestId: number) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({
       action,
-      channel,
-      notifiedAt,
+      ...notice
     }: {
       action: RequesterNotice["action"];
       channel: NonNullable<RequesterNotice["channel"]>;
       notifiedAt: string;
+      noticeOutcome?: NonNullable<RequesterNotice["noticeOutcome"]>;
+      delayReason?: NonNullable<RequesterNotice["delayReason"]>;
+      extendedDueAt?: string;
     }) =>
       apiFetch(`/api/ops/privacy-requests/${requestId}/requester-notices/${action}`, {
         method: "POST",
-        body: { channel, notifiedAt, verifiedChannel: true },
+        body: { ...notice, verifiedChannel: true },
         schema: RequesterNoticeSchema,
         retry: false,
       }),

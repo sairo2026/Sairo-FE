@@ -11,18 +11,30 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { describeOpsError } from "../model/ops-errors";
 import { useRecordRequesterNotice, useRequesterNotices } from "./privacy-api";
+import {
+  REQUESTER_NOTICE_ACTION_LABELS as ACTION_LABELS,
+  REQUESTER_NOTICE_CHANNEL_LABELS as CHANNEL_LABELS,
+  REQUESTER_NOTICE_OUTCOME_LABELS as OUTCOME_LABELS,
+  REQUESTER_NOTICE_REASON_LABELS as REASON_LABELS,
+} from "./privacy-model";
 import type { RequesterNotice } from "./privacy-model";
 
-const ACTION_LABELS = {
-  LATE_REQUESTER: "처리 지연 안내",
-  DUE_REQUESTER: "처리 기한 안내",
-};
-const CHANNEL_LABELS = { EMAIL: "이메일", PHONE: "전화" };
 const CHANNEL_OPTIONS = [
   { value: "", label: "연락 방법을 선택해 주세요", isDisabled: true },
   { value: "EMAIL", label: CHANNEL_LABELS.EMAIL },
   { value: "PHONE", label: CHANNEL_LABELS.PHONE },
 ];
+
+const OUTCOME_OPTIONS = [
+  { value: "", label: "안내 내용을 선택해 주세요", isDisabled: true },
+  ...Object.entries(OUTCOME_LABELS).map(([value, label]) => ({ value, label })),
+];
+const REASON_OPTIONS = [
+  { value: "", label: "사유를 선택해 주세요", isDisabled: true },
+  ...Object.entries(REASON_LABELS).map(([value, label]) => ({ value, label })),
+];
+type Outcome = NonNullable<RequesterNotice["noticeOutcome"]>;
+type Reason = NonNullable<RequesterNotice["delayReason"]>;
 
 function RecordNoticeDialog({
   requestId,
@@ -36,11 +48,18 @@ function RecordNoticeDialog({
   const record = useRecordRequesterNotice(requestId);
   const [channel, setChannel] = useState<"EMAIL" | "PHONE" | "">("");
   const [localTime, setLocalTime] = useState("");
+  const [outcome, setOutcome] = useState<Outcome | "">("");
+  const [reason, setReason] = useState<Reason | "">("");
+  const [extendedTime, setExtendedTime] = useState("");
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isResultNotice = notice.action === "RESULT_DUE_REQUESTER";
+  const hasResultDetails =
+    !isResultNotice ||
+    (notice.resultDueAt && outcome && reason && (outcome !== "EXTENSION" || extendedTime));
 
   async function submit() {
-    if (!channel || !verified || record.isPending) return;
+    if (!channel || !verified || !hasResultDetails || record.isPending) return;
     const notifiedMs = Date.parse(`${localTime}+09:00`);
     if (!Number.isFinite(notifiedMs)) {
       setError("실제로 안내한 날짜와 시각을 입력해 주세요.");
@@ -50,12 +69,29 @@ function RecordNoticeDialog({
       setError("안내 시각은 예정 시각 이후부터 현재 시각까지 입력할 수 있습니다.");
       return;
     }
+    let extendedDueAt: string | undefined;
+    if (isResultNotice && outcome === "EXTENSION") {
+      const end = Date.parse(`${extendedTime}+09:00`);
+      if (
+        !Number.isFinite(end) ||
+        !notice.resultDueAt ||
+        end <= Date.parse(notice.resultDueAt) ||
+        end <= notifiedMs
+      ) {
+        setError("연장 기한은 기존 결과 제공 기한과 실제 안내 시각 이후로 입력해 주세요.");
+        return;
+      }
+      extendedDueAt = new Date(end).toISOString();
+    }
     setError(null);
     try {
       await record.mutateAsync({
         action: notice.action,
         channel,
         notifiedAt: new Date(notifiedMs).toISOString(),
+        ...(isResultNotice && outcome && reason
+          ? { noticeOutcome: outcome, delayReason: reason, extendedDueAt }
+          : {}),
       });
       onClose();
     } catch (error) {
@@ -82,7 +118,7 @@ function RecordNoticeDialog({
           <Button
             variant="submit"
             isLoading={record.isPending}
-            disabled={!channel || !localTime || !verified}
+            disabled={!channel || !localTime || !verified || !hasResultDetails}
             onClick={() => void submit()}
           >
             안내 이력 저장
@@ -94,6 +130,55 @@ function RecordNoticeDialog({
         <p className="text-caption text-ink-2">
           이미 완료한 안내를 기록합니다. 중요 업무 재인증이 필요할 수 있습니다.
         </p>
+        {isResultNotice ? (
+          <>
+            {notice.resultDueAt ? (
+              <p className="text-body">
+                기존 결과 제공 기한 {formatSeoulDateTime(notice.resultDueAt)}
+              </p>
+            ) : (
+              <FormAlert>
+                서버에서 결과 제공 기한을 확인할 수 없습니다. 요청을 다시 확인해 주세요.
+              </FormAlert>
+            )}
+            <SelectField
+              label="안내 내용"
+              options={OUTCOME_OPTIONS}
+              value={outcome}
+              disabled={record.isPending}
+              onValueChange={(value) => {
+                setOutcome(value === "PROGRESS" || value === "EXTENSION" ? value : "");
+                setVerified(false);
+              }}
+            />
+            <SelectField
+              label="처리 지연·연장 사유"
+              options={REASON_OPTIONS}
+              value={reason}
+              disabled={record.isPending}
+              onValueChange={(value) => {
+                setReason(Object.hasOwn(REASON_LABELS, value) ? (value as Reason) : "");
+                setVerified(false);
+              }}
+            />
+            {outcome === "EXTENSION" ? (
+              <label className="flex flex-col gap-1 text-body">
+                안내한 연장 기한 (한국시간)
+                <input
+                  type="datetime-local"
+                  step={1}
+                  value={extendedTime}
+                  disabled={record.isPending}
+                  className="h-12 min-w-0 rounded-control border border-control bg-white px-4 text-body"
+                  onChange={(event) => {
+                    setExtendedTime(event.target.value);
+                    setVerified(false);
+                  }}
+                />
+              </label>
+            ) : null}
+          </>
+        ) : null}
         <SelectField
           label="실제 안내 방법"
           options={CHANNEL_OPTIONS}
@@ -171,6 +256,10 @@ export function RequesterNotices({
               items={[
                 { label: "예정 시각", value: formatSeoulDateTime(notice.scheduledAt) },
                 {
+                  label: "결과 제공 기한",
+                  value: notice.resultDueAt ? formatSeoulDateTime(notice.resultDueAt) : null,
+                },
+                {
                   label: "기록 상태",
                   value: notice.recordedAt ? "안내 기록 완료" : "안내 기록 대기",
                 },
@@ -185,6 +274,18 @@ export function RequesterNotices({
                 {
                   label: "기록 시각",
                   value: notice.recordedAt ? formatSeoulDateTime(notice.recordedAt) : null,
+                },
+                {
+                  label: "안내 내용",
+                  value: notice.noticeOutcome ? OUTCOME_LABELS[notice.noticeOutcome] : null,
+                },
+                {
+                  label: "처리 지연·연장 사유",
+                  value: notice.delayReason ? REASON_LABELS[notice.delayReason] : null,
+                },
+                {
+                  label: "안내한 연장 기한",
+                  value: notice.extendedDueAt ? formatSeoulDateTime(notice.extendedDueAt) : null,
                 },
               ]}
             />

@@ -142,12 +142,20 @@ export function PrivacyQueueScreen() {
       description="개인정보 권리 요청을 기한 안에 처리합니다."
       roles={["PRIVACY"]}
       actions={
-        <Link
-          href="/ops/privacy-requests/grants"
-          className="text-body font-semibold text-primary underline clickable-link"
-        >
-          반환·보관 권한 현황
-        </Link>
+        <>
+          <Link
+            href="/ops/privacy-requests/requester-notices"
+            className="text-body font-semibold text-primary underline clickable-link"
+          >
+            요청자 안내 대기
+          </Link>
+          <Link
+            href="/ops/privacy-requests/grants"
+            className="text-body font-semibold text-primary underline clickable-link"
+          >
+            반환·보관 권한 현황
+          </Link>
+        </>
       }
     >
       <PrivacyTable />
