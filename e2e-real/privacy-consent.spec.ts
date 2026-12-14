@@ -95,6 +95,61 @@ async function verifyConvertedDeadline(
     expect(due).toBeGreaterThanOrEqual(earliest + sevenDays - 1_000);
     expect(due).toBeLessThanOrEqual(latest + sevenDays + 1_000);
     console.log("SAIRO-EVIDENCE converted inquiry operator and guest outcome deadlines match");
+
+    // Exercise the operator UI against a due scheduler row in this disposable database.
+    // The fixture does not send a message or mark a communication as completed.
+    expect(Number.isSafeInteger(privacyRequestId) && privacyRequestId > 0).toBe(true);
+    expect(Number.isSafeInteger(intake.id) && intake.id > 0).toBe(true);
+    const scheduled = Math.floor((earliest - 60_000) / 1000);
+    sqlExec(`
+        INSERT INTO guest_privacy_followup
+          (intake_id, privacy_request_id, office_id, action, scheduled_at, recorded_at, notified_owner_count)
+        SELECT id, privacy_request_id, office_id, 'LATE_REQUESTER', to_timestamp(${scheduled}), now(), 0
+        FROM legal_guest_privacy_intake
+        WHERE id = ${intake.id} AND privacy_request_id = ${privacyRequestId}
+          AND office_id = ${world.a.officeId} AND status = 'CONVERTED'
+      `);
+    const queuePath = "/api/ops/privacy-requests/requester-notice-queue";
+    const response = page.waitForResponse(
+      (result) =>
+        result.request().method() === "GET" && new URL(result.url()).pathname === queuePath,
+    );
+    await page.goto("/ops/privacy-requests/requester-notices");
+    const pending = await response;
+    expect(pending.status()).toBe(200);
+    expect(pending.headers()["cache-control"]).toContain("no-store");
+    const body = (await pending.json()) as {
+      items: { requestId: number; action: string; verifiedChannel: string }[];
+    };
+    const queued = body.items.find(
+      (item) => item.requestId === privacyRequestId && item.action === "LATE_REQUESTER",
+    );
+    expect(queued).toBeDefined();
+    expect(Object.keys(queued ?? {}).sort()).toEqual([
+      "action",
+      "requestId",
+      "scheduledAt",
+      "verifiedChannel",
+    ]);
+    const link = page.getByRole("link", { name: `개인정보 요청 ${privacyRequestId} 상세` });
+    await expect(link).toBeVisible();
+    await expect(link.locator("xpath=ancestor::tr")).toContainText("처리 지연 안내");
+    await link.click();
+    await expect(page.getByText("안내 기록 대기")).toBeVisible();
+    console.log(
+      "SAIRO-EVIDENCE requester notice queue 200 no-store, verified channel only, detail pending",
+    );
+
+    await prepareOperator(browser, request, "notice-queue-denied", ["결제담당"]);
+    const other = await storedOperatorLogin(browser, "notice-queue-denied");
+    try {
+      await other.page.goto("/ops/privacy-requests/requester-notices");
+      await expect(other.page.getByText("이 화면을 볼 수 있는 운영 역할이 아닙니다")).toBeVisible();
+      expect((await pageApi(other.page, "GET", queuePath)).status).toBe(403);
+      console.log("SAIRO-EVIDENCE requester notice queue denies billing-only operator HTTP 403");
+    } finally {
+      await other.context.close();
+    }
   } finally {
     await operator.context.close();
   }
