@@ -22,8 +22,12 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
-import type { PropertyListParams } from "../api/property.api";
-import { usePropertyCategories, usePropertyList } from "../hooks/property-queries";
+import type { PropertyCountParams } from "../api/property.api";
+import {
+  usePropertyCategories,
+  usePropertyCount,
+  usePropertySlice,
+} from "../hooks/property-queries";
 import { daysUntil, formatOfferPrice, joinNames } from "../model/format";
 import {
   AREA_TYPES,
@@ -128,7 +132,7 @@ function hasActiveFilter(filters: Filters): boolean {
   return JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
 }
 
-function toParams(filters: Filters, page: number, size: number): PropertyListParams {
+function toCountCriteria(filters: Filters): PropertyCountParams {
   const hasArea = filters.areaMin.trim() !== "" || filters.areaMax.trim() !== "";
   return {
     keyword: filters.keyword.trim() === "" ? undefined : filters.keyword.trim(),
@@ -150,9 +154,6 @@ function toParams(filters: Filters, page: number, size: number): PropertyListPar
         }
       : {}),
     archived: filters.archived && !filters.availableOnly ? true : undefined,
-    sort: filters.sort || undefined,
-    page: page - 1,
-    size,
   };
 }
 
@@ -161,13 +162,21 @@ export function PropertyListScreen() {
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
+  const [showCount, setShowCount] = useState(false);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  const query = usePropertyList(toParams(applied, page, size));
+  const countCriteria = toCountCriteria(applied);
+  const query = usePropertySlice({
+    ...countCriteria,
+    sort: applied.sort || undefined,
+    page: page - 1,
+    size,
+  });
+  const count = usePropertyCount(countCriteria, showCount);
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -176,6 +185,7 @@ export function PropertyListScreen() {
   function applyNow(next: Filters) {
     setFilterError(undefined);
     setSelectedIds(new Set());
+    setShowCount(false);
     setApplied(next);
     setPage(1);
   }
@@ -572,7 +582,27 @@ export function PropertyListScreen() {
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={query.data?.totalElements ?? 0}
+        totalCount={showCount && !count.isError ? count.data?.totalElements : undefined}
+        hasNext={query.data?.hasNext ?? false}
+        countAction={
+          query.data ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={showCount && count.isFetching}
+              onClick={() => {
+                if (showCount) void count.refetch();
+                else setShowCount(true);
+              }}
+            >
+              {showCount && count.isError
+                ? "전체 건수 다시 확인"
+                : showCount && count.isFetching
+                  ? "전체 건수 조회 중"
+                  : "전체 건수 확인"}
+            </Button>
+          ) : null
+        }
         page={page}
         pageSize={size}
         onPageChange={(next) => {
