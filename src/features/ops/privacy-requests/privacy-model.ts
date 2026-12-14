@@ -22,6 +22,7 @@ export const RequesterNoticeSchema = z.object({
   notifiedAt: z.iso.datetime({ offset: true }).nullish(),
   recordedAt: z.iso.datetime({ offset: true }).nullish(),
   noticeOutcome: z.enum(["PROGRESS", "EXTENSION"]).nullish(),
+  noticeKind: z.enum(["GENERAL", "PROGRESS", "PROGRESS_LATE"]).nullish(),
   delayReason: z
     .enum(["OFFICE_REVIEW", "RECORD_COLLECTION", "IDENTITY_VERIFICATION", "OTHER_DOCUMENTED"])
     .nullish(),
