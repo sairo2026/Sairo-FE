@@ -108,7 +108,7 @@ async function verifyConvertedDeadline(
     // Exercise the operator UI against a due scheduler row in this disposable database.
     // The fixture does not send a message or mark a communication as completed.
     expect(Number.isSafeInteger(privacyRequestId) && privacyRequestId > 0).toBe(true);
-    const scheduled = Math.floor((earliest - 60_000) / 1000);
+    const scheduled = Math.floor((due - 60_000) / 1000);
     const resultDueAt = Math.floor(due / 1000);
     sqlExec(`
         INSERT INTO guest_privacy_followup
@@ -118,6 +118,7 @@ async function verifyConvertedDeadline(
         FROM legal_guest_privacy_intake
         WHERE id = ${intake.id} AND privacy_request_id = ${privacyRequestId}
           AND office_id = ${world.a.officeId} AND status = 'CONVERTED'
+        ON CONFLICT DO NOTHING
       `);
     const queuePath = "/api/ops/privacy-requests/requester-notice-queue";
     const response = page.waitForResponse(
@@ -153,7 +154,7 @@ async function verifyConvertedDeadline(
     await expect(noticeDialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeVisible();
     await expect(noticeDialog.getByLabel(/연장 기한/)).toHaveCount(0);
     const recordPath = `/api/ops/privacy-requests/${privacyRequestId}/requester-notices/RESULT_DUE_REQUESTER`;
-    const noticeTime = new Date((scheduled + 10) * 1000);
+    const noticeTime = new Date(Math.floor((earliest - 50_000) / 1000) * 1000);
     const channel = queued?.verifiedChannel;
     expect(channel).toBe("EMAIL");
     const rejected = await pageApi(page, "POST", recordPath, {
