@@ -65,6 +65,7 @@ type ConsentRequiredBody = {
 let world: JourneyWorld;
 let propertyName = "";
 let customerName = "";
+let customerPhone = "";
 let coordinationPath = "";
 let approverToken = "";
 let approverLinkPath = "";
@@ -279,6 +280,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
 }) => {
   propertyName = `제한시험매물${RUN}`;
   customerName = `제한시험고객${RUN}`;
+  customerPhone = phoneOf(RUN);
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     const page = owner.page;
@@ -341,7 +343,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
       customerName,
       `e2e-restrict-ok-${RUN}@example.com`,
       manager,
-      phoneOf(RUN),
+      customerPhone,
     );
     evidence("제한 전 고객 저장", (await customerSaved).status());
     await page.goto("/coordinations/new");
@@ -434,7 +436,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
       page,
       "POST",
       "/api/customers/duplicate-candidates",
-      { name: customerName, phone: dashed(phoneOf(RUN)) },
+      { name: customerName, phone: dashed(customerPhone) },
     );
     expect(duplicates.status).toBe(200);
     expect(duplicates.body.items.some((item) => item.name === customerName)).toBe(true);
