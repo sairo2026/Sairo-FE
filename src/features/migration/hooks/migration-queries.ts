@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
   fetchImportRows,
@@ -24,7 +25,11 @@ export const migrationKeys = {
 };
 
 export function useImportBatches() {
-  return useQuery({ queryKey: migrationKeys.batches, queryFn: listImportBatches });
+  const { context } = useOfficeAccess();
+  return useQuery({
+    queryKey: [...migrationKeys.batches, context.officeId],
+    queryFn: ({ signal }) => listImportBatches(signal),
+  });
 }
 
 const POLL_INTERVAL_MS = 2000;
