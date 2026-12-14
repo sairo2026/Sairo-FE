@@ -9,7 +9,11 @@ export function previousCustomerToken(value: string, origin: string): string | n
   if (direct) return direct;
   try {
     const url = new URL(raw);
-    if (url.origin !== origin || url.search || url.hash) return null;
+    if (url.origin !== origin || url.search || url.username || url.password) return null;
+    if (url.pathname === "/visit-responses" || url.pathname === "/visit-responses/") {
+      return normalizeLinkToken(url.hash.slice(1));
+    }
+    if (url.hash) return null;
     const match = /^\/visit-responses\/([^/]+)\/?$/.exec(url.pathname);
     return match ? normalizeLinkToken(match[1]) : null;
   } catch {

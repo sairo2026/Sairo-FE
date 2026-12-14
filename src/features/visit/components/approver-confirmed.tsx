@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import type { ApproverConfirmedScheduleResponse } from "@/lib/api/contracts/visit.schema";
 import type { ApproverCompare } from "../api/approver.api";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
@@ -22,7 +23,7 @@ export function ApproverConfirmed({
   readOnly,
   noticeVersion,
 }: {
-  base: string;
+  base: ApproverAccess;
   data: ApproverConfirmedScheduleResponse;
   changeData: ApproverCompare | null;
   readOnly: boolean;
