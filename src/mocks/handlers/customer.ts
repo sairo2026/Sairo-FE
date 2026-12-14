@@ -298,18 +298,17 @@ function hasSensitive(body: Record<string, unknown>): boolean {
   return Object.values(body).some((value) => typeof value === "string" && SENSITIVE.test(value));
 }
 
-function listCustomerResponse(url: URL) {
+function filteredCustomers(url: URL) {
   const role = url.searchParams.get("role");
   const keyword = url.searchParams.get("keyword");
   const archived = url.searchParams.get("archived") === "true";
-  const filtered = state.customers.filter((item) => {
+  return state.customers.filter((item) => {
     if (item.status === "MERGED") return false;
     if (Boolean(item.deletedAt) !== archived) return false;
     if (role && !item.roles.includes(role)) return false;
     if (keyword && !`${item.name}${item.phone ?? ""}`.includes(keyword)) return false;
     return true;
   });
-  return HttpResponse.json(paged(filtered.map(toListItem), url));
 }
 
 function duplicateCustomerResponse(name: string | null, phone: string | null) {
@@ -331,10 +330,30 @@ function duplicateCustomerResponse(name: string | null, phone: string | null) {
 }
 
 export const customerHandlers = [
-  http.get("/api/customers", ({ request }) => listCustomerResponse(new URL(request.url))),
-  http.post("/api/customers/search", async ({ request }) =>
-    listCustomerResponse(await mockSearchUrl(request)),
+  http.get("/api/customers", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
+  }),
+  http.post("/api/customers/search", async ({ request }) => {
+    const url = await mockSearchUrl(request);
+    return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
+  }),
+
+  http.post("/api/customers/slice", async ({ request }) => {
+    const url = await mockSearchUrl(request);
+    const { totalElements, ...slice } = paged(filteredCustomers(url).map(toListItem), url);
+    return HttpResponse.json({
+      ...slice,
+      hasNext: (slice.page + 1) * slice.size < totalElements,
+    });
+  }),
+
+  http.post("/api/customers/count", async ({ request }) =>
+    HttpResponse.json({
+      totalElements: filteredCustomers(await mockSearchUrl(request)).length,
+    }),
   ),
+
   http.get("/api/customers/duplicate-candidates", ({ request }) => {
     const { searchParams } = new URL(request.url);
     return duplicateCustomerResponse(searchParams.get("name"), searchParams.get("phone"));

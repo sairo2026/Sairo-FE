@@ -7,6 +7,7 @@ import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
 import { CallLink } from "@/shared/components/ui/call-link";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { DataTable } from "@/shared/components/ui/data-table";
@@ -17,7 +18,7 @@ import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-fie
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { useCustomerList } from "../hooks/customer-queries";
+import { useCustomerCount, useCustomerList } from "../hooks/customer-queries";
 import {
   CUSTOMER_ROLES,
   CUSTOMER_ROLE_LABEL,
@@ -44,15 +45,21 @@ export function CustomerListScreen() {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [selected, setSelected] = useState<number[]>([]);
+  const [showCount, setShowCount] = useState(false);
 
-  const query = useCustomerList({
+  const filters = {
     role: roleFilter || undefined,
-    keyword: keyword.trim() === "" ? undefined : keyword.trim(),
+    keyword: keyword.trim() || undefined,
     archived: archived ? true : undefined,
+  };
+  const query = useCustomerList({
+    ...filters,
     sort: sort || undefined,
     page: page - 1,
     size,
   });
+
+  const count = useCustomerCount(filters, showCount);
 
   function toggleSelected(customerId: number) {
     setSelected((current) => {
@@ -168,6 +175,7 @@ export function CustomerListScreen() {
             onValueChange={setDraftKeyword}
             onSearch={() => {
               setKeyword(draftKeyword);
+              setShowCount(false);
               setPage(1);
             }}
           />
@@ -184,6 +192,7 @@ export function CustomerListScreen() {
           ]}
           onValueChange={(value) => {
             setRoleFilter(value);
+            setShowCount(false);
             setPage(1);
           }}
         />
@@ -204,6 +213,7 @@ export function CustomerListScreen() {
             checked={archived}
             onCheckedChange={(value) => {
               setArchived(value);
+              setShowCount(false);
               setSelected([]);
               setPage(1);
             }}
@@ -232,7 +242,27 @@ export function CustomerListScreen() {
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
-        totalCount={query.data?.totalElements ?? 0}
+        totalCount={showCount && !count.isError ? count.data?.totalElements : undefined}
+        hasNext={query.data?.hasNext ?? false}
+        countAction={
+          query.data ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={showCount && count.isFetching}
+              onClick={() => {
+                if (showCount) void count.refetch();
+                else setShowCount(true);
+              }}
+            >
+              {count.isError && showCount
+                ? "전체 건수 다시 확인"
+                : showCount && count.isFetching
+                  ? "전체 건수 조회 중"
+                  : "전체 건수 확인"}
+            </Button>
+          ) : null
+        }
         page={page}
         pageSize={size}
         onPageChange={setPage}
