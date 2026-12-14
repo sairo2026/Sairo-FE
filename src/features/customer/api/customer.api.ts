@@ -63,15 +63,24 @@ export function listCustomers(params: CustomerListParams, signal?: AbortSignal) 
   });
 }
 
-export function listCustomerSlice(params: CustomerListParams, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/customers/slice", { ...params }), {
+export function listCustomerSlice(
+  { page, size, ...criteria }: CustomerListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/customers/slice", {
+    method: "POST",
+    body: { criteria, page, size },
+    cache: "no-store",
     schema: CustomerSliceWireSchema,
     signal,
   });
 }
 
 export function countCustomers(params: CustomerCountParams, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/customers/count", { ...params }), {
+  return apiFetch("/api/customers/count", {
+    method: "POST",
+    body: { criteria: params },
+    cache: "no-store",
     schema: CustomerCountWireSchema,
     signal,
   });

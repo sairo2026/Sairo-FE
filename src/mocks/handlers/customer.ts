@@ -310,14 +310,31 @@ function filteredCustomers(url: URL) {
   });
 }
 
+async function customerBodyCriteria(request: Request): Promise<URL> {
+  const body = (await request.json()) as {
+    criteria?: Record<string, string | boolean | undefined>;
+    page?: number;
+    size?: number;
+  };
+  const url = new URL(request.url);
+  for (const [key, value] of Object.entries({
+    ...body.criteria,
+    page: body.page,
+    size: body.size,
+  })) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
+  return url;
+}
+
 export const customerHandlers = [
   http.get("/api/customers", ({ request }) => {
     const url = new URL(request.url);
     return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
   }),
 
-  http.get("/api/customers/slice", ({ request }) => {
-    const url = new URL(request.url);
+  http.post("/api/customers/slice", async ({ request }) => {
+    const url = await customerBodyCriteria(request);
     const { totalElements, ...slice } = paged(filteredCustomers(url).map(toListItem), url);
     return HttpResponse.json({
       ...slice,
@@ -325,8 +342,10 @@ export const customerHandlers = [
     });
   }),
 
-  http.get("/api/customers/count", ({ request }) =>
-    HttpResponse.json({ totalElements: filteredCustomers(new URL(request.url)).length }),
+  http.post("/api/customers/count", async ({ request }) =>
+    HttpResponse.json({
+      totalElements: filteredCustomers(await customerBodyCriteria(request)).length,
+    }),
   ),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {
