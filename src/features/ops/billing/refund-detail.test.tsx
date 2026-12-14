@@ -14,12 +14,74 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { RefundDetailScreen } from "./refund-detail";
+import { WithdrawalOriginalRegistration } from "./withdrawal-original-registration";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/billing/refunds/2",
   useSearchParams: () => new URLSearchParams(),
 }));
+
+it("승인된 사건 보관 일정의 기준 시각과 ID만 전송한다", async () => {
+  const originals = "/api/ops/refund-requests/5/legal-withdrawal/originals";
+  const schedule = {
+    id: "d0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+    basis: "BUSINESS_CONTRACT",
+    recordKind: "DECISION",
+    anchorAt: "2026-11-01T09:00:00.123456+09:00",
+    maximumDays: 90,
+    basisOriginalId: "e0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+    policyVersion: "isolated-1",
+    syntheticOnly: true,
+  };
+  const saved = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({
+      source: "SERVICE_AMOUNT_SNAPSHOT",
+      occurredAt: schedule.anchorAt,
+      sourceExtract: "Synthetic service statement",
+      retentionClass: "BUSINESS_DOCUMENTED",
+      retentionScheduleId: schedule.id,
+      minimizationConfirmed: true,
+    });
+    return HttpResponse.json({
+      id: "f0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+      kind: "DECISION",
+      source: "SERVICE_AMOUNT_SNAPSHOT",
+      occurredAt: schedule.anchorAt,
+      recordedAt: "2026-11-02T00:00:00Z",
+      recordedBy: 1,
+      digest: "a".repeat(64),
+      retentionClass: "BUSINESS_DOCUMENTED",
+      retentionDueAt: "2027-01-30T00:00:00Z",
+    });
+  });
+  server.use(
+    http.get(`${originals}/retention-schedules`, () => HttpResponse.json([schedule])),
+    http.post(originals, saved),
+  );
+  const close = vi.fn();
+  const user = userEvent.setup();
+  renderOpsScreen(
+    <WithdrawalOriginalRegistration
+      refundId={5}
+      appReceivedAt="2026-11-01T09:00:00+09:00"
+      onClose={close}
+    />,
+    ["BILLING"],
+    1,
+  );
+  await user.selectOptions(screen.getByLabelText("근거 출처"), "SERVICE_AMOUNT_SNAPSHOT");
+  await user.selectOptions(screen.getByLabelText("근거 보관 분류"), "BUSINESS_DOCUMENTED");
+  expect(screen.queryByLabelText(/보관 기한/)).toBeNull();
+  expect(screen.queryByLabelText(/근거 발생 시각/)).toBeNull();
+  await screen.findByRole("option", { name: /업무 계약.*최대 90일/ });
+  await user.selectOptions(screen.getByLabelText("이 사건의 승인된 보관 일정"), schedule.id);
+  await user.type(screen.getByLabelText("확인에 필요한 발췌"), "Synthetic service statement");
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: /^근거 등록$/ }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(saved).toHaveBeenCalledOnce();
+});
 
 const REVIEWING_SERVICE_FAILURE = {
   refundId: 5,
@@ -62,6 +124,136 @@ function renderDetail(refundId: number, roles: OpsRole[] = ["BILLING"]) {
 function isBlocked(element: HTMLElement) {
   return element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
 }
+
+describe("법정 청약철회의 독립 검토", () => {
+  const endpoint = "/api/ops/refund-requests/5";
+  const determination = {
+    channel: "WRITTEN",
+    effectiveDate: "2026-11-01",
+    receiptEvidenceId: "05d279df-340b-40fa-8cdb-e85c9ecfa2b0",
+    decision: "DIVISIBLE_UNPROVIDED",
+    decisionEvidenceId: "b77f7981-ced9-4e98-a50a-163212249da1",
+    refundDueDate: "2026-11-04",
+    calendarEvidenceId: "5c3b1ace-14e5-498c-9564-b633f8139473",
+    providedAmount: 4000,
+    unprovidedAmount: 7000,
+  };
+  const evidence = {
+    id: 5,
+    operatorId: 1,
+    recordedAt: "2026-11-01T10:00:00+09:00",
+    determination,
+  };
+
+  function serveLegalRefund(record: typeof evidence | null) {
+    server.use(
+      http.get(endpoint, () =>
+        HttpResponse.json({
+          ...REVIEWING_SERVICE_FAILURE,
+          reasonCode: "LEGAL_WITHDRAWAL",
+          reasonEventType: "USER_REQUEST",
+          reasonEventId: null,
+        }),
+      ),
+      http.get(`${endpoint}/legal-withdrawal`, () =>
+        HttpResponse.json({
+          refundId: 5,
+          assigneeOperatorId: 1,
+          appReceivedAt: "2026-11-01T09:00:00+09:00",
+          evidence: record,
+          pgRequestStartedAt: null,
+          refundConfirmedAt: null,
+          refundStatus: "REVIEWING",
+        }),
+      ),
+    );
+  }
+
+  it.each([null, evidence])("근거가 없거나 내가 근거를 기록했으면 검토를 막는다", (record) => {
+    serveLegalRefund(record);
+    renderDetail(5);
+    return screen.findByText("법정 청약철회").then(() => {
+      expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(true);
+      expect(isBlocked(screen.getByRole("button", { name: /^거절$/ }))).toBe(true);
+      expect(screen.getByRole("button", { name: "근거 선택 및 판정 기록" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "근거 검토 확인" })).toBeNull();
+      expect(screen.queryByLabelText("접수 근거 번호")).toBeNull();
+    });
+  });
+
+  it("다른 운영자가 확인한 미제공 부분을 표시하고 별도 운영자에게 승인만 제공한다", async () => {
+    const review = vi.fn(() => HttpResponse.json({ refundId: 5, status: "APPROVED" }));
+    const originals = [
+      {
+        id: determination.receiptEvidenceId,
+        kind: "RECEIPT",
+        source: "WRITTEN_EXTRACT",
+        digest: "a".repeat(64),
+      },
+      {
+        id: determination.decisionEvidenceId,
+        kind: "DECISION",
+        source: "SERVICE_AMOUNT_SNAPSHOT",
+        digest: "b".repeat(64),
+      },
+      {
+        id: determination.calendarEvidenceId,
+        kind: "CALENDAR",
+        source: "APPROVED_CALENDAR_VERSION",
+        digest: "c".repeat(64),
+      },
+    ];
+    const reviewed = vi.fn(async ({ request }: { request: Request }) => {
+      expect(await request.json()).toEqual({
+        determinationId: evidence.id,
+        digests: originals.map((original) => original.digest),
+      });
+      return new HttpResponse(null, { status: 204 });
+    });
+    serveLegalRefund(evidence);
+    server.use(
+      http.post(`${endpoint}/review`, review),
+      http.post(`${endpoint}/legal-withdrawal/originals/review`, reviewed),
+      http.get(`${endpoint}/legal-withdrawal/originals/:id`, ({ params }) => {
+        const original = originals.find(({ id }) => id === params.id);
+        if (!original) return mockErrors.notFound();
+        return HttpResponse.json({
+          original: {
+            ...original,
+            occurredAt: "2026-11-01T00:00:00Z",
+            recordedAt: "2026-11-01T01:00:00Z",
+            recordedBy: 1,
+            retentionClass: "TRANSACTION",
+            retentionDueAt: "2031-11-01T00:00:00Z",
+          },
+          sourceExtract: "격리된 검토 근거 예시",
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<RefundDetailScreen refundId={5} />, ["BILLING"], 2);
+    expect(await screen.findByText("미제공 부분 환급")).toBeTruthy();
+    expect(screen.getByText("2026-11-04")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "근거 선택 및 판정 기록" })).toBeNull();
+    expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(true);
+    for (const label of ["접수 근거 보기", "서비스·금액 판정 근거 보기", "영업일 산정 근거 보기"]) {
+      await user.click(screen.getByRole("button", { name: label }));
+      const original = await screen.findByRole("dialog", { name: "이 사건의 근거 원본" });
+      expect(within(original).getByText("격리된 검토 근거 예시")).toBeTruthy();
+      await user.click(within(original).getByRole("button", { name: "내용 확인" }));
+      expect(screen.queryByText("격리된 검토 근거 예시")).toBeNull();
+    }
+    await user.click(screen.getByRole("button", { name: "근거 검토 확인" }));
+    expect(await screen.findByText("현재 판정의 근거 검토가 기록되었습니다.")).toBeTruthy();
+    expect(reviewed).toHaveBeenCalledOnce();
+    expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(false);
+    expect(isBlocked(screen.getByRole("button", { name: /^거절$/ }))).toBe(true);
+    await user.click(screen.getByRole("button", { name: /^승인$/ }));
+    const confirmation = screen.getByRole("dialog", { name: "환불 검토 승인" });
+    expect(within(confirmation).queryByLabelText("환불 사유 사건 ID")).toBeNull();
+    expect(review).not.toHaveBeenCalled();
+  });
+});
 
 describe("환불 상세 표시", () => {
   it("권리액과 기환불과 예약액과 사건 정보를 보인다", async () => {

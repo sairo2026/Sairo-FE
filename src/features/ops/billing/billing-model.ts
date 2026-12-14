@@ -54,6 +54,7 @@ export const REFUND_EVENT_TYPE_LABELS: Record<string, string> = {
   SERVICE_INCIDENT: "서비스 장애",
   LATE_APPROVAL: "승인 지연",
   POLICY_COMPENSATION: "정책 외 보상",
+  USER_REQUEST: "고객 요청",
 };
 
 export const RECONCILIATION_STATUS: OpsStatusMap = {

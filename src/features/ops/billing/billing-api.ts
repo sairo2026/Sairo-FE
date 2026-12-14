@@ -4,10 +4,8 @@ import {
   OpsBillingReconciliationResolveResponseSchema,
   OpsInternalTestOfficeListSchema,
   OpsInternalTestOfficeSchema,
-  OpsRefundDetailResponseSchema,
   OpsRefundExecuteResponseSchema,
   OpsRefundReprocessResponseSchema,
-  OpsRefundRequestListResponseSchema,
   OpsRefundReviewResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
 import type {
@@ -18,6 +16,7 @@ import type {
 } from "@/lib/api/contracts/ops.schema";
 import { apiFetch } from "@/shared/api/client";
 import { opsKeys, opsPath } from "../api/ops-api";
+import { OpsRefundDetailWireSchema, OpsRefundListWireSchema } from "./refund-wire";
 import type { OpsListParams } from "../api/ops-api";
 import { OpsInvoiceDetailWireSchema, OpsInvoiceListWireSchema } from "./invoice-wire";
 
@@ -78,7 +77,7 @@ export function useRefundList(params: OpsListParams) {
     queryKey: opsKeys.scope(SCOPE, "refunds", params),
     queryFn: () =>
       apiFetch(opsPath("/api/ops/refund-requests", params), {
-        schema: OpsRefundRequestListResponseSchema,
+        schema: OpsRefundListWireSchema,
       }),
   });
 }
@@ -87,7 +86,7 @@ export function useRefundDetail(refundId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "refund", refundId),
     queryFn: () =>
-      apiFetch(`/api/ops/refund-requests/${refundId}`, { schema: OpsRefundDetailResponseSchema }),
+      apiFetch(`/api/ops/refund-requests/${refundId}`, { schema: OpsRefundDetailWireSchema }),
   });
 }
 
