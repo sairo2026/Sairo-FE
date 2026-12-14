@@ -5,7 +5,7 @@ import { pageApi } from "./support/flows";
 import { ensureWorld } from "./support/journey-world";
 import { prepareOperator } from "./support/operator-setup";
 import { operatorStepUp, storedOperatorLogin } from "./support/ops";
-import { DB_CONTAINER, DB_NAME, sqlExec, sqlValue } from "./support/tenancy-db";
+import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 import { expect, test } from "./support/test";
 
 function postResponse(page: Page, path: string) {
@@ -32,7 +32,7 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
   const local = (at: Date) => new Date(at.getTime() + 9 * 3_600_000).toISOString().slice(0, 19);
   const extract = "Synthetic service amount observation";
   const id = Number(
-    sqlValue(`
+    sqlExec(`
       WITH fixture_invoice AS (
         INSERT INTO billing_invoice
           (office_id, invoice_kind, billing_period_end, amount, member_count_snapshot,
