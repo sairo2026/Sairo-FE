@@ -1,0 +1,62 @@
+name: 격리 공개 화면 ZAP 수동 분석
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/fe-zap-passive-evidence.yml
+      - .github/zap-public/**
+
+permissions:
+  contents: read
+
+jobs:
+  passive:
+    if: github.event.pull_request.head.ref == 'test/fe-zap-passive-evidence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      API_PROXY_TARGET: http://127.0.0.1:3210
+      NEXT_PUBLIC_API_MOCKING: disabled
+      NEXT_PUBLIC_DEMO_MODE: disabled
+      NEXT_TELEMETRY_DISABLED: 1
+      CANDIDATE_SHA: 96e8884182a152c618f9787595586d923f48ca9d
+      ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: 동일 후보의 프로덕션 빌드와 정의된 GET 응답 점검
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm ci
+          npm run build
+          out="$RUNNER_TEMP/sairo-zap-public"
+          mkdir -m 0777 "$out"
+          printf '%s\n%s\n' "$CANDIDATE_SHA" "$ZAP_IMAGE" > "$out/versions.txt"
+          cp "$GITHUB_WORKSPACE/.github/zap-public/plan.yml" "$out/plan.yml"
+          node "$GITHUB_WORKSPACE/.github/zap-public/browser-perf-api.cjs" > "$out/fixture.log" 2>&1 &
+          fixture_pid=$!
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3212 > "$out/server.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" "$fixture_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 6 --retry-connrefused http://127.0.0.1:3212/pricing > /dev/null
+          docker run --rm --network host -v "$out:/zap/wrk:rw" "$ZAP_IMAGE" zap.sh -cmd -autorun /zap/wrk/plan.yml | tee "$out/zap.log"
+          test -s "$out/zap-passive.json"
+          npx playwright install --with-deps chromium
+          node "$GITHUB_WORKSPACE/.github/zap-public/csp-style-compatibility.cjs" "$out/csp-style-compatibility.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-passive-public
+          path: ${{ runner.temp }}/sairo-zap-public
+          retention-days: 7
