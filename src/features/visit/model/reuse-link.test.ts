@@ -12,6 +12,18 @@ describe("previousCustomerToken", () => {
         "https://app.sairo.agency",
       ),
     ).toBe(TOKEN);
+    expect(
+      previousCustomerToken(
+        `https://app.sairo.agency/visit-responses#${TOKEN}`,
+        "https://app.sairo.agency",
+      ),
+    ).toBe(TOKEN);
+    expect(
+      previousCustomerToken(
+        `https://app.sairo.agency/visit-responses?extra=yes#${TOKEN}`,
+        "https://app.sairo.agency",
+      ),
+    ).toBeNull();
   });
 
   it("rejects another origin, another path, and query parameters", () => {

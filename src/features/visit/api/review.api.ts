@@ -1,3 +1,5 @@
+import { approverAccessFetch } from "./guest-link.api";
+import type { ApproverAccess } from "./guest-link.api";
 import {
   ApproverConditionBulkApplyResponseSchema,
   ApproverConditionBulkPreviewResponseSchema,
@@ -33,8 +35,8 @@ export function portalApprovalBase(approvalId: number): string {
   return `/api/approver-portal/approvals/${approvalId}`;
 }
 
-export function fetchApproverReviews(base: string, signal?: AbortSignal) {
-  return apiFetch(`${base}/visit-reviews`, {
+export function fetchApproverReviews(base: ApproverAccess, signal?: AbortSignal) {
+  return approverAccessFetch(base, "/visit-reviews", {
     ...GUEST,
     signal,
     retry: false,
@@ -43,12 +45,12 @@ export function fetchApproverReviews(base: string, signal?: AbortSignal) {
 }
 
 export function saveApproverReview(
-  base: string,
+  base: ApproverAccess,
   scheduleItemId: number,
   request: ApproverVisitReviewUpsertRequest,
   version: number | null | undefined,
 ) {
-  return apiFetch(`${base}/visit-reviews/${scheduleItemId}`, {
+  return approverAccessFetch(base, `/visit-reviews/${scheduleItemId}`, {
     ...GUEST,
     method: "PUT",
     body: request,
@@ -58,8 +60,12 @@ export function saveApproverReview(
   });
 }
 
-export function withdrawApproverReview(base: string, scheduleItemId: number, version: number) {
-  return apiFetch(`${base}/visit-reviews/${scheduleItemId}/withdraw`, {
+export function withdrawApproverReview(
+  base: ApproverAccess,
+  scheduleItemId: number,
+  version: number,
+) {
+  return approverAccessFetch(base, `/visit-reviews/${scheduleItemId}/withdraw`, {
     ...GUEST,
     method: "POST",
     headers: { "If-Match": String(version) },
@@ -67,8 +73,8 @@ export function withdrawApproverReview(base: string, scheduleItemId: number, ver
   });
 }
 
-export function fetchPreferredBrokers(base: string, signal?: AbortSignal) {
-  return apiFetch(`${base}/preferred-brokers`, {
+export function fetchPreferredBrokers(base: ApproverAccess, signal?: AbortSignal) {
+  return approverAccessFetch(base, "/preferred-brokers", {
     ...GUEST,
     signal,
     retry: false,
@@ -77,10 +83,10 @@ export function fetchPreferredBrokers(base: string, signal?: AbortSignal) {
 }
 
 export function designatePreferredBroker(
-  base: string,
+  base: ApproverAccess,
   request: ApproverPreferredBrokerCreateRequest,
 ) {
-  return apiFetch(`${base}/preferred-brokers`, {
+  return approverAccessFetch(base, "/preferred-brokers", {
     ...GUEST,
     method: "POST",
     body: request,
@@ -88,8 +94,8 @@ export function designatePreferredBroker(
   });
 }
 
-export function releasePreferredBroker(base: string, preferredBrokerId: number) {
-  return apiFetch(`${base}/preferred-brokers/${preferredBrokerId}/release`, {
+export function releasePreferredBroker(base: ApproverAccess, preferredBrokerId: number) {
+  return approverAccessFetch(base, `/preferred-brokers/${preferredBrokerId}/release`, {
     ...GUEST,
     method: "POST",
     schema: ApproverPreferredBrokerResponseSchema,

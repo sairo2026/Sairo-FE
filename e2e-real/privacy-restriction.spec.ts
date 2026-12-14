@@ -1,3 +1,4 @@
+import { assertGuestLinkTransport } from "./support/guest-link-transport";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, issueApproval, phoneOf } from "./support/followup";
@@ -448,6 +449,15 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const displayed = await issued.getByLabel("발급된 링크").inputValue();
     expect(displayed === newLink.publicUrl).toBe(true);
     await issued.getByRole("button", { name: "닫기" }).first().click();
+    const currentLink = new URL(newLink.publicUrl).pathname;
+    for (const mode of ["legacy", "fragment"] as const) {
+      const guest = await openPublicPage(browser);
+      try {
+        await assertGuestLinkTransport(guest.page, "approver", currentLink, mode);
+      } finally {
+        await guest.context.close();
+      }
+    }
     const old = await pageApi(
       page,
       "GET",
