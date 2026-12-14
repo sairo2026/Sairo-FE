@@ -128,6 +128,7 @@ async function verifyConvertedDeadline(
     );
     await page.goto("/ops/privacy-requests/requester-notices");
     const pending = await response;
+    console.log(`SAIRO-EVIDENCE requester notice queue HTTP ${pending.status()}`);
     expect(pending.status()).toBe(200);
     expect(pending.headers()["cache-control"]).toContain("no-store");
     const body = (await pending.json()) as {
