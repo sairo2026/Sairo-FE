@@ -94,10 +94,28 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
             .getByLabel(/증빙 문서에 적힌 업무 근거 기한/)
             .fill(local(new Date(occurred.getTime() + 90 * 86_400_000)));
         } else {
+          const schedules = scheduleId
+            ? page.waitForResponse(
+                (result) =>
+                  result.request().method() === "GET" &&
+                  new URL(result.url()).pathname === `${api}/originals/retention-schedules`,
+                { timeout: 25_000 },
+              )
+            : null;
           await dialog.getByLabel("근거 보관 분류").selectOption(retentionClass);
+          if (schedules) {
+            const response = await schedules;
+            console.log(`SAIRO-EVIDENCE read approved schedules HTTP ${response.status()}`);
+            expect(response.status()).toBe(200);
+            expect(response.headers()["cache-control"]).toContain("no-store");
+            const items = (await response.json()) as { id: string; recordKind: string }[];
+            expect(items).toContainEqual(
+              expect.objectContaining({ id: scheduleId, recordKind: "DECISION" }),
+            );
+          }
         }
         if (scheduleId) {
-          await dialog.getByRole("option", { name: /업무 계약.*최대 5일/ }).waitFor();
+          await expect(dialog.getByRole("option", { name: /업무 계약.*최대 5일/ })).toHaveCount(1);
           await dialog.getByLabel("이 사건의 승인된 보관 일정").selectOption(scheduleId);
           await expect(dialog.getByLabel(/근거 발생 시각/)).toHaveCount(0);
         } else {
