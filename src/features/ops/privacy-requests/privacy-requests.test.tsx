@@ -168,6 +168,14 @@ describe("요청자 안내 대기", () => {
     expect(await screen.findByText("이 화면을 볼 수 있는 운영 역할이 아닙니다")).toBeTruthy();
     expect(getQueue).not.toHaveBeenCalled();
   });
+
+  it("대기 업무 조회가 실패하면 빈 목록이나 0건으로 표시하지 않는다", async () => {
+    server.use(http.get(endpoint, () => mockErrors.server()));
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["PRIVACY"]);
+    expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(screen.queryByText("총 0건")).toBeNull();
+    expect(screen.queryByText("안내 수행을 확인할 요청이 없습니다.")).toBeNull();
+  });
 });
 
 describe("개인정보 요청 큐", () => {

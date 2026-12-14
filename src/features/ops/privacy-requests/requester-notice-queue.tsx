@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
@@ -12,43 +13,47 @@ function RequesterNoticeQueue() {
   const query = useRequesterNoticeQueue({ page: paging.page, size: paging.size });
 
   return (
-    <OpsTable
-      caption="요청자 안내 대기 목록"
-      query={query}
-      paging={paging}
-      getRowId={(row) => `${row.requestId}-${row.action}`}
-      emptyMessage="안내 수행을 확인할 요청이 없습니다."
-      columns={[
-        {
-          key: "requestId",
-          header: "요청 번호",
-          render: (row) => (
-            <Link
-              href={`/ops/privacy-requests/${row.requestId}`}
-              className="font-semibold text-primary underline clickable-link"
-              aria-label={`개인정보 요청 ${row.requestId} 상세`}
-            >
-              {row.requestId}
-            </Link>
-          ),
-        },
-        {
-          key: "action",
-          header: "안내 업무",
-          render: (row) => REQUESTER_NOTICE_ACTION_LABELS[row.action],
-        },
-        {
-          key: "scheduledAt",
-          header: "안내 예정 시각",
-          render: (row) => formatSeoulDateTime(row.scheduledAt),
-        },
-        {
-          key: "verifiedChannel",
-          header: "확인된 연락 방법",
-          render: (row) => REQUESTER_NOTICE_CHANNEL_LABELS[row.verifiedChannel],
-        },
-      ]}
-    />
+    <QueryGate query={query} loadingLabel="요청자 안내 대기를 불러오는 중입니다.">
+      {() => (
+        <OpsTable
+          caption="요청자 안내 대기 목록"
+          query={query}
+          paging={paging}
+          getRowId={(row) => `${row.requestId}-${row.action}`}
+          emptyMessage="안내 수행을 확인할 요청이 없습니다."
+          columns={[
+            {
+              key: "requestId",
+              header: "요청 번호",
+              render: (row) => (
+                <Link
+                  href={`/ops/privacy-requests/${row.requestId}`}
+                  className="font-semibold text-primary underline clickable-link"
+                  aria-label={`개인정보 요청 ${row.requestId} 상세`}
+                >
+                  {row.requestId}
+                </Link>
+              ),
+            },
+            {
+              key: "action",
+              header: "안내 업무",
+              render: (row) => REQUESTER_NOTICE_ACTION_LABELS[row.action],
+            },
+            {
+              key: "scheduledAt",
+              header: "안내 예정 시각",
+              render: (row) => formatSeoulDateTime(row.scheduledAt),
+            },
+            {
+              key: "verifiedChannel",
+              header: "확인된 연락 방법",
+              render: (row) => REQUESTER_NOTICE_CHANNEL_LABELS[row.verifiedChannel],
+            },
+          ]}
+        />
+      )}
+    </QueryGate>
   );
 }
 
