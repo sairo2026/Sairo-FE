@@ -168,7 +168,7 @@ describe("고객 등록", () => {
         { status: 201 },
       ),
     );
-    server.use(http.get("/api/customers/duplicate-candidates", check));
+    server.use(http.post("/api/customers/duplicate-candidates", check));
     server.use(http.post("/api/customers", create));
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
     await fillRequired(user);
@@ -189,8 +189,11 @@ describe("고객 등록", () => {
     const checkedNames: (string | null)[] = [];
     const releaseCheck = Promise.withResolvers<void>();
     server.use(
-      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
-        checkedNames.push(new URL(request.url).searchParams.get("name"));
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { name, phone } = (await request.json()) as { name: string; phone: string };
+        checkedNames.push(name);
+        expect(phone).toBe("010-9999-8888");
         await releaseCheck.promise;
         return HttpResponse.json({ items: [] });
       }),
@@ -221,7 +224,7 @@ describe("고객 등록", () => {
     const allowOldReply = Promise.withResolvers<void>();
     const create = vi.fn(() => HttpResponse.json({}, { status: 500 }));
     server.use(
-      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
         lookupStarted.resolve(request.signal);
         await allowOldReply.promise;
         return HttpResponse.json({ items: [] });

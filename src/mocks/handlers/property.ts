@@ -7,6 +7,7 @@ import type {
 } from "@/lib/api/contracts/property.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
+import { mockSearchUrl } from "../search-request";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -306,35 +307,38 @@ function categoryOf(id: number) {
   return state.categories.find((item) => item.categoryId === id);
 }
 
-export const propertyHandlers = [
-  http.get("/api/properties", ({ request }) => {
-    const url = new URL(request.url);
-    const keyword = url.searchParams.get("keyword");
-    const categoryId = url.searchParams.get("categoryId");
-    const dealType = url.searchParams.get("dealType");
-    const stage = url.searchParams.get("registrationStage");
-    const manager = url.searchParams.get("managingMembershipId");
-    const archived = url.searchParams.get("archived") === "true";
-    const areaMin = url.searchParams.get("areaMin");
-    const areaMax = url.searchParams.get("areaMax");
-    if ((areaMin || areaMax) && !url.searchParams.get("areaType")) {
-      return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
-    }
-    if ((url.searchParams.get("priceMin") || url.searchParams.get("priceMax")) && !dealType) {
-      return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
-    }
-    const filtered = state.properties.filter((item) => {
-      if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
-      if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
-      if (categoryId && String(item.categoryId) !== categoryId) return false;
-      if (stage && item.registrationStage !== stage) return false;
-      if (manager && String(item.managingMembershipId) !== manager) return false;
-      if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
-      return true;
-    });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
-  }),
+function listPropertyResponse(url: URL) {
+  const keyword = url.searchParams.get("keyword");
+  const categoryId = url.searchParams.get("categoryId");
+  const dealType = url.searchParams.get("dealType");
+  const stage = url.searchParams.get("registrationStage");
+  const manager = url.searchParams.get("managingMembershipId");
+  const archived = url.searchParams.get("archived") === "true";
+  const areaMin = url.searchParams.get("areaMin");
+  const areaMax = url.searchParams.get("areaMax");
+  if ((areaMin || areaMax) && !url.searchParams.get("areaType")) {
+    return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
+  }
+  if ((url.searchParams.get("priceMin") || url.searchParams.get("priceMax")) && !dealType) {
+    return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
+  }
+  const filtered = state.properties.filter((item) => {
+    if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
+    if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
+    if (categoryId && String(item.categoryId) !== categoryId) return false;
+    if (stage && item.registrationStage !== stage) return false;
+    if (manager && String(item.managingMembershipId) !== manager) return false;
+    if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
+    return true;
+  });
+  return HttpResponse.json(paged(filtered.map(toListItem), url));
+}
 
+export const propertyHandlers = [
+  http.get("/api/properties", ({ request }) => listPropertyResponse(new URL(request.url))),
+  http.post("/api/properties/search", async ({ request }) =>
+    listPropertyResponse(await mockSearchUrl(request)),
+  ),
   http.post("/api/properties/duplicate-check", async ({ request }) => {
     const { address = "" } = (await request.json()) as { address?: string };
     const matches = state.properties
