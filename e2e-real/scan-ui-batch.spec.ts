@@ -7,6 +7,37 @@ import { openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { ensureWorld } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
+async function expectUploadSeed(page: Awaited<ReturnType<typeof openPublicPage>>["page"]) {
+  const [availability, office] = await Promise.all([
+    pageApi<{ customerIntake: boolean }>(page, "GET", "/api/public/launch-availability"),
+    pageApi<{ canManage: boolean; enabled: boolean; open: boolean; restricted: boolean }>(
+      page,
+      "GET",
+      "/api/offices/current/subprocessing-consent",
+    ),
+  ]);
+  const flags = {
+    customerIntake: availability.body?.customerIntake === true,
+    canManage: office.body?.canManage === true,
+    enabled: office.body?.enabled === true,
+    open: office.body?.open === true,
+    restricted: office.body?.restricted === true,
+    restrictedPresent: typeof office.body?.restricted === "boolean",
+  };
+  console.log(
+    `SAIRO-EVIDENCE local scan preflight seed availability HTTP ${availability.status} office HTTP ${office.status} ${JSON.stringify(flags)}`,
+  );
+  expect(availability.status).toBe(200);
+  expect(office.status).toBe(200);
+  expect(flags).toMatchObject({
+    customerIntake: true,
+    canManage: true,
+    restricted: false,
+    restrictedPresent: true,
+  });
+  if (flags.enabled) expect(flags.open).toBe(true);
+}
+
 async function openScanWorkspace(browser: Browser, owner: { email: string }, officeId: number) {
   const localOrigin = FRONT_ORIGIN.replace("localhost", "127.0.0.1");
   const { context, page } = await openPublicPage(browser, localOrigin);
@@ -101,9 +132,11 @@ test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저
     await expect(upload).toBeDisabled();
     expect(uploads).toBe(0);
     await page.getByRole("checkbox", { name: /확인한 매물만 한 CSV/ }).check();
+    await expectUploadSeed(page);
     const uploaded = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" && new URL(response.url()).pathname === importPath,
+      { timeout: 30_000 },
     );
     await upload.click();
     const response = await uploaded;
@@ -167,6 +200,7 @@ test("확인한 합성 고객을 반입하고 응답을 잃었을 때 같은 접
     await page.getByRole("checkbox", { name: /확인한 고객만 한 CSV/ }).check();
     const originalHistory = await pageApi<History>(page, "GET", importPath);
     expect(originalHistory.status).toBe(200);
+    await expectUploadSeed(page);
     let originalBatchId: number | undefined;
     const keys: string[] = [];
     await page.route(isUpload, async (route) => {
