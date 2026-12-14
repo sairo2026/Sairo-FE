@@ -41,6 +41,14 @@ async function verifyConvertedDeadline(
      and office_id = ${world.a.officeId} and status = 'RECEIVED'`,
   );
   if (!intake) throw new Error("Missing isolated public intake");
+  expect(Number.isSafeInteger(intake.id) && intake.id > 0).toBe(true);
+  const day = 86_400_000;
+  const receivedAtSeconds = Math.floor((Date.now() + clockOffsetMs() - 5 * day) / 1_000);
+  sqlExec(`
+    UPDATE legal_guest_privacy_intake
+    SET received_at = to_timestamp(${receivedAtSeconds})
+    WHERE id = ${intake.id} AND office_id = ${world.a.officeId} AND status = 'RECEIVED'
+  `);
   await prepareOperator(browser, request, "privacy-deadline", ["개인정보담당"]);
   const operator = await storedOperatorLogin(browser, "privacy-deadline");
   try {
@@ -74,7 +82,6 @@ async function verifyConvertedDeadline(
     expect(converted.status()).toBe(200);
     expect(converted.request().postDataJSON()).not.toHaveProperty("legalDueAt");
     const { privacyRequestId } = (await converted.json()) as { privacyRequestId: number };
-    const latest = Date.now() + clockOffsetMs();
     const formal = await pageApi<{ legalDueAt: string; internalDueAt: string }>(
       page,
       "GET",
@@ -91,15 +98,15 @@ async function verifyConvertedDeadline(
     const due = Date.parse(status.body.resultDueAt);
     expect(due).toBe(Date.parse(formal.body.legalDueAt));
     expect(due).toBe(Date.parse(formal.body.internalDueAt));
-    const sevenDays = 7 * 86_400_000;
-    expect(due).toBeGreaterThanOrEqual(earliest + sevenDays - 1_000);
-    expect(due).toBeLessThanOrEqual(latest + sevenDays + 1_000);
-    console.log("SAIRO-EVIDENCE converted inquiry operator and guest outcome deadlines match");
+    expect(due).toBe(receivedAtSeconds * 1_000 + 10 * day);
+    expect(due).toBeLessThan(earliest + 7 * day);
+    console.log(
+      "SAIRO-EVIDENCE earlier received plus ten day deadline matches operator and guest views",
+    );
 
     // Exercise the operator UI against a due scheduler row in this disposable database.
     // The fixture does not send a message or mark a communication as completed.
     expect(Number.isSafeInteger(privacyRequestId) && privacyRequestId > 0).toBe(true);
-    expect(Number.isSafeInteger(intake.id) && intake.id > 0).toBe(true);
     const scheduled = Math.floor((earliest - 60_000) / 1000);
     sqlExec(`
         INSERT INTO guest_privacy_followup
