@@ -50,7 +50,7 @@ function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: ()
       footer={
         <>
           <Button variant="cancel" disabled={assign.isPending} onClick={onClose}>
-            ??
+            닫기
           </Button>
           <Button
             variant="submit"
@@ -58,7 +58,7 @@ function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: ()
             disabled={!assignee}
             onClick={() => void submit()}
           >
-            ?? ??
+            담당 지정
           </Button>
         </>
       }
