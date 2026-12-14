@@ -127,10 +127,11 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
       notifiedAt: "2020-01-02T01:23:45Z",
       recordedAt: "2020-01-02T02:00:00Z",
       noticeOutcome: "PROGRESS",
+      noticeKind: "PROGRESS_LATE",
       delayReason: "RECORD_COLLECTION",
     };
     server.use(
-      http.get(path, () => HttpResponse.json([received ? recorded : pending])),
+      http.get(path, () => HttpResponse.json(received ? [pending, recorded] : [pending])),
       http.post(`${path}/RESULT_DUE_REQUESTER`, async ({ request }) => {
         received = await request.json();
         return HttpResponse.json(recorded);
@@ -159,6 +160,8 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
     });
     expect(screen.getByText("관련 기록 확인")).toBeTruthy();
     expect(screen.getByText("기존 기한이 지난 뒤 안내")).toBeTruthy();
+    expect(screen.getByText("진행 안내 기록됨 · 결과 제공 별도 확인")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "결과 제공 기한 진행 안내 기록" })).toBeNull();
   });
 
   it("구형 서버에 경로가 없으면 기존 권리 요청 화면에 후속 안내 제어를 추가하지 않는다", async () => {
