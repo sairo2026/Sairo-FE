@@ -59,7 +59,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     version: "1.2",
     body: TERMS_BODY_1_2,
     effectiveDate: "2026년 12월 15일",
-    publishedAt: "2026-12-15T18:00:00+09:00",
+    publishedAt: "2026-12-13T18:00:00+09:00",
     effectiveAt: "2026-12-15T19:00:00+09:00",
     previous: { version: "1.1", body: TERMS_BODY, effectiveDate: "2026년 12월 1일" },
     olderVersions: [{ version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" }],

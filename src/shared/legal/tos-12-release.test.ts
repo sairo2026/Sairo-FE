@@ -10,7 +10,7 @@ import {
 } from "./registry";
 import { legalVersionGate } from "./version-gate";
 
-const publishing = Date.parse("2026-12-15T18:00:00+09:00");
+const publishing = Date.parse("2026-12-13T18:00:00+09:00");
 const effective = Date.parse("2026-12-15T19:00:00+09:00");
 const source = (version: string) =>
   GET(new Request(`http://localhost/legal/source/TOS/${version}`), {
@@ -26,10 +26,6 @@ it("게시 전에는 이전 기본판을 보존하고 사전 게시, 정확 시�
   vi.useFakeTimers({ toFake: ["Date"] });
   const terms = findLegalDocument("terms");
   if (!terms) throw new Error("TOS is missing");
-
-  vi.setSystemTime(Date.parse("2026-12-13T19:00:00+09:00"));
-  expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
-  expect((await source("1.2")).status).toBe(404);
 
   vi.setSystemTime(publishing - 1);
   expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
@@ -49,6 +45,12 @@ it("게시 전에는 이전 기본판을 보존하고 사전 게시, 정확 시�
     "1294ce55ce1d7573033db3637e05bf7dddaae58c09db3b23d1d4ef13a61f02b7",
   );
   expect(legalVersionGate("/legal/terms", new URLSearchParams("version=1.2"))).toBe("pass");
+  vi.setSystemTime(Date.parse("2026-12-13T19:00:00+09:00"));
+  expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
+  const stillPublished = await source("1.2");
+  expect(stillPublished.status).toBe(200);
+  expect(stillPublished.headers.get("Cache-Control")).toBe("no-store");
+  expect(Buffer.from(await stillPublished.arrayBuffer())).toEqual(raw);
   vi.setSystemTime(effective - 1);
   expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
   vi.setSystemTime(effective);
