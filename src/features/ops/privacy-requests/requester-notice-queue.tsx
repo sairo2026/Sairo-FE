@@ -46,6 +46,11 @@ function RequesterNoticeQueue() {
               render: (row) => formatSeoulDateTime(row.scheduledAt),
             },
             {
+              key: "resultDueAt",
+              header: "결과 제공 기한",
+              render: (row) => (row.resultDueAt ? formatSeoulDateTime(row.resultDueAt) : "—"),
+            },
+            {
               key: "verifiedChannel",
               header: "확인된 연락 방법",
               render: (row) => REQUESTER_NOTICE_CHANNEL_LABELS[row.verifiedChannel],
