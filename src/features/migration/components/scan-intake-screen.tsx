@@ -6,31 +6,70 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { uploadImportFile } from "../api/migration.api";
+import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
+import {
+  useImportUploadSession,
+  type ImportUploadSession,
+} from "../hooks/use-import-upload-session";
 import {
   findMissingPageNumbers,
   inspectScanFile,
   isSupportedScanFile,
   matchOcrPages,
   parseOcrJsonl,
+  reviewedCustomerBatchCsv,
+  reviewedCustomerRow,
   reviewedPropertyBatchCsv,
   reviewedPropertyRow,
+  ScanReviewError,
   validateScanFiles,
 } from "../model/scan-intake";
-import type { OcrPage, ReviewedProperty, ScanItem } from "../model/scan-intake";
+import type { OcrPage, ReviewedCustomer, ReviewedProperty, ScanItem } from "../model/scan-intake";
 import { describeMigrationError } from "../model/messages";
-import { IMPORT_MAX_FILE_BYTES } from "../model/labels";
+import { IMPORT_MAX_FILE_BYTES, IMPORT_UPLOAD_RECEIPT_WINDOW_MS } from "../model/labels";
 import { ScanSourcePreview } from "./scan-source-preview";
 
-const EMPTY_PROPERTY: ReviewedProperty = { name: "", address: "", addressDetail: "" };
+type ScanTarget = "PROPERTY" | "CUSTOMER";
+type ReviewFields = ReviewedProperty & ReviewedCustomer;
+
+const EMPTY_REVIEW: ReviewFields = {
+  name: "",
+  address: "",
+  addressDetail: "",
+  customerNumber: "",
+  phone: "",
+  email: "",
+};
 const REVIEW_PAGE_SIZE = 25;
 
-type ConfirmedRow = { row: ReviewedProperty; key: string; sourceLabel: string };
+type ConfirmedRow = { row: ReviewFields; key: string; sourceLabel: string };
+type ScanUploadAttempt = { file: File; targetType: ScanTarget; key: string; expiresAt: number };
+
+const REVIEW_FIELDS = {
+  PROPERTY: [
+    { name: "name", label: "매물명", required: true, maxLength: 100, type: "text" },
+    { name: "address", label: "기본주소", required: true, maxLength: 255, type: "text" },
+    { name: "addressDetail", label: "상세주소", required: false, maxLength: 255, type: "text" },
+  ],
+  CUSTOMER: [
+    { name: "name", label: "고객명", required: true, maxLength: 100, type: "text" },
+    {
+      name: "customerNumber",
+      label: "기존 고객번호",
+      required: false,
+      maxLength: 200,
+      type: "text",
+    },
+    { name: "phone", label: "연락처", required: false, maxLength: 30, type: "tel" },
+    { name: "email", label: "이메일", required: false, maxLength: 254, type: "email" },
+  ],
+} as const;
 
 function stateLabel(state: ScanItem["state"]): string {
   switch (state) {
@@ -56,10 +95,24 @@ function reviewPriority(page: OcrPage): number {
 export function ScanIntakeScreen() {
   const { context, role, isReadOnly } = useOfficeAccess();
   if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
-  return <ScanReview key={`${context.officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
+  return <ScanWorkspace key={`${context.officeId}:${isReadOnly}`} isReadOnly={isReadOnly} />;
 }
 
-function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
+function ScanWorkspace({ isReadOnly }: { isReadOnly: boolean }) {
+  const session = useImportUploadSession();
+  if (session.checkingSession) {
+    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+  }
+  return <ScanReview isReadOnly={isReadOnly} session={session} />;
+}
+
+function ScanReview({
+  isReadOnly,
+  session,
+}: {
+  isReadOnly: boolean;
+  session: ImportUploadSession;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const intake = useCustomerIntake();
@@ -71,7 +124,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
   const ocrLoadRef = useRef(0);
   const cursorRef = useRef(0);
   const entriesRef = useRef<ScanItem[]>([]);
-  const uploadController = useRef<AbortController | null>(null);
+  const { canStartUpload, beginUpload, endUpload } = session;
+  const uploadAttempt = useRef<ScanUploadAttempt | null>(null);
   const uploadPhaseRef = useRef<"idle" | "pending" | "succeeded" | "uncertain">("idle");
   const [items, setItems] = useState<ScanItem[]>([]);
   const [paused, setPaused] = useState(false);
@@ -81,7 +135,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
   const [preview, setPreview] = useState<{ page: OcrPage; url: string } | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [excludedCount, setExcludedCount] = useState(0);
-  const [reviewedProperty, setReviewedProperty] = useState<ReviewedProperty>(EMPTY_PROPERTY);
+  const [targetType, setTargetType] = useState<ScanTarget>("PROPERTY");
+  const [draft, setDraft] = useState(EMPTY_REVIEW);
   const [sourceConfirmed, setSourceConfirmed] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [confirmedRows, setConfirmedRows] = useState<ConfirmedRow[]>([]);
@@ -89,35 +144,58 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
   const [confirmedOffset, setConfirmedOffset] = useState(0);
   const [batchChecked, setBatchChecked] = useState(false);
   const [uploadUncertain, setUploadUncertain] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>();
 
   const upload = useMutation({
-    mutationFn: (request: Parameters<typeof uploadImportFile>[0]) => uploadImportFile(request),
+    gcTime: 0,
+    mutationFn: (request: Parameters<typeof uploadImportFile>[0]) =>
+      uploadImportFile(request, (loaded, total) => {
+        if (!request.signal?.aborted) {
+          setUploadProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+        }
+      }),
     onSuccess: async (batch, request) => {
       if (request.signal?.aborted) return;
       uploadPhaseRef.current = "succeeded";
+      uploadAttempt.current = null;
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       if (!request.signal?.aborted) router.push(`/import/${batch.batchId}`);
     },
     onError: (caught, request) => {
       if (request.signal?.aborted) return;
-      if (!(caught instanceof ApiError) || caught.status === 408 || caught.status >= 500) {
+      if (
+        !(caught instanceof ImportUploadAccessError) &&
+        (!(caught instanceof ApiError) || caught.status === 408 || caught.status >= 500)
+      ) {
         uploadPhaseRef.current = "uncertain";
         setUploadUncertain(true);
         setUploadError(
-          "업로드 결과를 확인하지 못했습니다. 같은 파일을 보내기 전에 가져오기 이력을 확인해 주세요.",
+          "서버 접수 결과를 확인하지 못했습니다. 같은 접수 결과를 다시 확인하거나 가져오기 이력을 확인해 주세요.",
         );
         void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
         return;
       }
+      if (uploadUncertain) {
+        uploadPhaseRef.current = "uncertain";
+        setUploadError(
+          describeMigrationError(
+            caught,
+            "같은 접수 결과를 확인하지 못했습니다. 가져오기 이력을 확인해 주세요.",
+          ),
+        );
+        return;
+      }
       uploadPhaseRef.current = "idle";
+      uploadAttempt.current = null;
+      setUploadUncertain(false);
       setUploadError(describeMigrationError(caught, "검수한 정형 결과를 올리지 못했습니다."));
     },
+    onSettled: (_batch, _error, request) => endUpload(request.signal),
   });
 
   useEffect(() => {
     return () => {
-      uploadController.current?.abort();
       batchRef.current += 1;
       ocrLoadRef.current += 1;
       entriesRef.current = [];
@@ -218,7 +296,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     }
     if (
       confirmedRows.length &&
-      !window.confirm("원본을 바꾸면 확인한 매물 행이 없어집니다. 계속할까요?")
+      !window.confirm("원본을 바꾸면 확인한 행이 없어집니다. 계속할까요?")
     )
       return;
     setError(null);
@@ -237,7 +315,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     setActivePage(null);
     setReviewNotes({});
     upload.reset();
-    setReviewedProperty(EMPTY_PROPERTY);
+    setDraft(EMPTY_REVIEW);
     setSourceConfirmed(false);
     setUploadError(null);
     const missing = findMissingPageNumbers(files.map((file) => file.name));
@@ -281,7 +359,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     if (!file || isReadOnly || uploadPhaseRef.current !== "idle" || upload.isPending) return;
     if (
       confirmedRows.length &&
-      !window.confirm("인식 결과를 바꾸면 확인한 매물 행이 없어집니다. 계속할까요?")
+      !window.confirm("인식 결과를 바꾸면 확인한 행이 없어집니다. 계속할까요?")
     )
       return;
     const request = ++ocrLoadRef.current;
@@ -311,7 +389,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       setBatchChecked(false);
       setActivePage(matched[0] ?? null);
       setReviewNotes({});
-      setReviewedProperty(EMPTY_PROPERTY);
+      setDraft(EMPTY_REVIEW);
       setSourceConfirmed(false);
       setUploadError(null);
       setError(
@@ -325,7 +403,26 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     }
   }
 
-  function addReviewedProperty() {
+  function changeTarget(next: ScanTarget) {
+    if (
+      next === targetType ||
+      confirmedRows.length ||
+      isReadOnly ||
+      uploadPhaseRef.current !== "idle"
+    )
+      return;
+    if (
+      Object.values(draft).some(Boolean) &&
+      !window.confirm("자료 종류를 바꾸면 입력 중인 값이 지워집니다. 계속할까요?")
+    )
+      return;
+    setTargetType(next);
+    setDraft(EMPTY_REVIEW);
+    setSourceConfirmed(false);
+    setUploadError(null);
+  }
+
+  function addReviewedRow() {
     setUploadError(null);
     if (!activePage || !sourceConfirmed || isReadOnly || uploadPhaseRef.current !== "idle") return;
     const source = entriesRef.current.find(
@@ -336,33 +433,59 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       return;
     }
     try {
-      const key = reviewedPropertyRow(reviewedProperty);
+      const key =
+        targetType === "PROPERTY" ? reviewedPropertyRow(draft) : reviewedCustomerRow(draft);
       if (confirmedRows.some((item) => item.key === key)) {
-        setUploadError("이미 확인한 매물명과 주소가 같습니다. 기존 행을 확인해 주세요.");
+        setUploadError("같은 값으로 확인한 행이 있습니다. 기존 행을 확인해 주세요.");
         return;
       }
       const sourceLabel = `${activePage.name} · ${activePage.number}쪽`;
       ocrLoadRef.current += 1;
       setConfirmedRows((rows) =>
-        rows.some((item) => item.key === key)
-          ? rows
-          : [...rows, { row: reviewedProperty, key, sourceLabel }],
+        rows.some((item) => item.key === key) ? rows : [...rows, { row: draft, key, sourceLabel }],
       );
       setConfirmedOffset(REVIEW_PAGE_SIZE * Math.floor(confirmedRows.length / REVIEW_PAGE_SIZE));
-      setReviewedProperty(EMPTY_PROPERTY);
+      setDraft(EMPTY_REVIEW);
       setSourceConfirmed(false);
       setBatchChecked(false);
-    } catch {
-      setUploadError("매물명·주소의 필수값, 길이, 제어 문자와 수식 시작 글자를 확인해 주세요.");
+    } catch (error) {
+      setUploadError(
+        error instanceof ScanReviewError
+          ? error.displayMessage
+          : "확인한 행을 추가하지 못했습니다.",
+      );
     }
   }
 
+  function sendUpload(attempt: ScanUploadAttempt) {
+    if (Date.now() >= attempt.expiresAt) {
+      setUploadError(
+        "같은 접수를 확인할 수 있는 24시간이 지났습니다. 가져오기 이력을 확인해 주세요.",
+      );
+      return;
+    }
+    const signal = beginUpload();
+    if (!signal) return;
+    uploadPhaseRef.current = "pending";
+    setUploadProgress(undefined);
+    upload.mutate({
+      file: attempt.file,
+      targetType: attempt.targetType,
+      signal,
+      idempotencyKey: attempt.key,
+    });
+  }
+
   function uploadReviewedBatch() {
+    if (isReadOnly || !intake.allowed || !canStartUpload()) return;
+    if (uploadPhaseRef.current === "uncertain" && uploadAttempt.current) {
+      setUploadError(null);
+      sendUpload(uploadAttempt.current);
+      return;
+    }
     if (
       !batchChecked ||
       !confirmedRows.length ||
-      isReadOnly ||
-      !intake.allowed ||
       !batches.data ||
       batches.data.remainingThisMonth <= 0 ||
       uploadPhaseRef.current !== "idle"
@@ -370,9 +493,18 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
       return;
     setUploadError(null);
     try {
+      if (typeof crypto.randomUUID !== "function") {
+        setUploadError("파일을 올리려면 보안 연결을 지원하는 브라우저로 다시 열어 주세요.");
+        return;
+      }
+      const rows = confirmedRows.map(({ row }) => row);
+      const csv =
+        targetType === "PROPERTY" ? reviewedPropertyBatchCsv(rows) : reviewedCustomerBatchCsv(rows);
       const file = new File(
-        [reviewedPropertyBatchCsv(confirmedRows.map(({ row }) => row))],
-        "scanned-property-reviewed.csv",
+        [csv],
+        targetType === "PROPERTY"
+          ? "scanned-property-reviewed.csv"
+          : "scanned-customer-reviewed.csv",
         {
           type: "text/csv;charset=utf-8",
         },
@@ -381,11 +513,20 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
         setUploadError("정형 가져오기 파일의 20MB 한도를 넘었습니다. 묶음을 나누어 올려 주세요.");
         return;
       }
-      uploadPhaseRef.current = "pending";
-      uploadController.current = new AbortController();
-      upload.mutate({ file, targetType: "PROPERTY", signal: uploadController.current.signal });
-    } catch {
-      setUploadError("매물명·주소의 필수값, 길이, 제어 문자와 수식 시작 글자를 확인해 주세요.");
+      const attempt = {
+        file,
+        targetType,
+        key: crypto.randomUUID(),
+        expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+      };
+      uploadAttempt.current = attempt;
+      sendUpload(attempt);
+    } catch (error) {
+      setUploadError(
+        error instanceof ScanReviewError
+          ? error.displayMessage
+          : "확인한 자료의 파일을 준비하지 못했습니다.",
+      );
     }
   }
 
@@ -393,13 +534,13 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     const page = pages[index];
     if (!page || page === activePage || uploadPhaseRef.current !== "idle") return;
     if (
-      Object.values(reviewedProperty).some((value) => value !== "") &&
+      Object.values(draft).some(Boolean) &&
       !window.confirm("작성 중인 값을 목록에 추가하지 않고 다른 원본으로 이동할까요?")
     )
       return;
     setActivePage(page);
     setReviewOffset(REVIEW_PAGE_SIZE * Math.floor(index / REVIEW_PAGE_SIZE));
-    setReviewedProperty(EMPTY_PROPERTY);
+    setDraft(EMPTY_REVIEW);
     setSourceConfirmed(false);
     setUploadError(null);
   }
@@ -415,6 +556,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
     confirmedOffset,
     REVIEW_PAGE_SIZE * Math.floor(Math.max(0, confirmedRows.length - 1) / REVIEW_PAGE_SIZE),
   );
+  const targetLabel = targetType === "PROPERTY" ? "매물" : "고객";
+  const reviewLocked = isReadOnly || upload.isPending || upload.isSuccess || uploadUncertain;
 
   return (
     <div className="flex flex-col gap-6">
@@ -427,9 +570,8 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
         role="status"
         className="rounded-control border border-line bg-primary-soft p-4 text-body text-ink"
       >
-        원본 업로드·OCR 실행·DB 저장은 연결되지 않았습니다. 검수자가 확정한 정형 매물 CSV만 기존
-        가져오기 API로 올립니다. 원본과 OCR 결과·메모는 이 탭에서만 유지되며 새로고침하면
-        사라집니다.
+        원본과 OCR 결과·메모는 이 탭에서 대조하며 새로고침하면 사라집니다. 검수자가 확정한 매물 또는
+        고객 필드만 정형 CSV로 올리고 기존 가져오기에서 매핑과 미리보기를 진행합니다.
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <ButtonLink href="/import" variant="outlined" size="action">
@@ -586,7 +728,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
         </h2>
         <p className="mt-2 text-body text-ink-2">
           이 기기에서 실행한 OCR의 JSONL 결과를 선택하면 원본 SHA와 이름을 확인한 페이지부터
-          표시합니다. 신뢰도·매물 필드 추출은 아직 제공되지 않습니다.
+          표시합니다. 중요한 필드는 원본과 직접 대조해 입력해 주세요.
         </p>
         <label className="mt-4 flex flex-col gap-1 text-caption font-semibold text-ink">
           로컬 OCR 결과 JSONL 선택
@@ -725,31 +867,54 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
           className="rounded-control border border-line bg-white p-5"
         >
           <h2 id="scan-structured-title" className="text-h3 font-semibold text-ink">
-            매물 행 확인 및 일괄 가져오기
+            {targetLabel} 행 확인 및 일괄 가져오기
           </h2>
           <p className="mt-2 text-body text-ink-2">
             {activePage.name} · {activePage.number}쪽의 원본을 직접 보고 입력해 주세요. OCR 글자는
-            자동으로 입력되지 않습니다. 파일 1개에 매물이 여러 건이면 각 행을 따로 검수해야 합니다.
+            자동으로 입력되지 않습니다. 한 페이지에 여러 건이 있으면 각 행을 따로 확인해 주세요.
           </p>
+          <fieldset className="mt-4" disabled={reviewLocked || confirmedRows.length > 0}>
+            <legend className="text-caption font-semibold text-ink">이전할 자료</legend>
+            <div className="mt-2 flex gap-4 text-body text-ink">
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="scan-target"
+                  checked={targetType === "PROPERTY"}
+                  onChange={() => changeTarget("PROPERTY")}
+                />
+                매물
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="scan-target"
+                  checked={targetType === "CUSTOMER"}
+                  onChange={() => changeTarget("CUSTOMER")}
+                />
+                고객
+              </label>
+            </div>
+          </fieldset>
+          {targetType === "CUSTOMER" ? (
+            <p className="mt-2 text-caption text-ink-2">
+              고객번호는 원본에 기록된 번호만 입력해 주세요. 확인한 연락처와 이메일이 없으면 비워
+              두세요. 중복 후보는 다음 미리보기에서 확인할 수 있습니다.
+            </p>
+          ) : null}
           <div className="mt-4 grid gap-4 md:grid-cols-3">
-            {(
-              [
-                ["name", "매물명", true],
-                ["address", "기본주소", true],
-                ["addressDetail", "상세주소", false],
-              ] as const
-            ).map(([key, label, required]) => (
-              <label key={key} className="flex flex-col gap-1 text-caption font-semibold text-ink">
+            {REVIEW_FIELDS[targetType].map(({ name, label, required, maxLength, type }) => (
+              <label key={name} className="flex flex-col gap-1 text-caption font-semibold text-ink">
                 {label}
                 {required ? " *" : ""}
                 <input
-                  type="text"
-                  value={reviewedProperty[key]}
-                  maxLength={key === "name" ? 100 : 255}
+                  type={type}
+                  value={draft[name]}
+                  maxLength={maxLength}
                   autoComplete="off"
-                  disabled={isReadOnly || upload.isPending}
+                  disabled={reviewLocked}
                   onChange={(event) => {
-                    setReviewedProperty((current) => ({ ...current, [key]: event.target.value }));
+                    setDraft((current) => ({ ...current, [name]: event.target.value }));
                     setSourceConfirmed(false);
                   }}
                   className="min-h-11 rounded-control border border-line px-3 text-body text-ink"
@@ -761,7 +926,7 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
             <input
               type="checkbox"
               checked={sourceConfirmed}
-              disabled={isReadOnly || upload.isPending}
+              disabled={reviewLocked}
               onChange={(event) => setSourceConfirmed(event.target.checked)}
             />
             원본과 입력값을 직접 대조했습니다.
@@ -769,18 +934,18 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               variant="outlined"
-              disabled={isReadOnly || !sourceConfirmed || upload.isPending || uploadUncertain}
-              onClick={addReviewedProperty}
+              disabled={reviewLocked || !sourceConfirmed}
+              onClick={addReviewedRow}
             >
               확인한 행 추가
             </Button>
             <p role="status" className="text-caption text-ink-2">
-              확인한 매물 {confirmedRows.length}행
+              확인한 {targetLabel} {confirmedRows.length}행
             </p>
           </div>
           {confirmedRows.length ? (
             <div className="mt-4 rounded-control border border-line p-3">
-              <ul aria-label="확인한 매물" className="divide-y divide-line">
+              <ul aria-label={`확인한 ${targetLabel}`} className="divide-y divide-line">
                 {confirmedRows
                   .slice(confirmedStart, confirmedStart + REVIEW_PAGE_SIZE)
                   .map(({ row, key, sourceLabel }) => (
@@ -791,15 +956,19 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
                       <div className="min-w-0 break-words">
                         <strong>{row.name}</strong>
                         <p>
-                          {row.address} {row.addressDetail}
+                          {targetType === "PROPERTY"
+                            ? [row.address, row.addressDetail].filter(Boolean).join(" ")
+                            : [row.customerNumber, row.phone, row.email]
+                                .filter(Boolean)
+                                .join(" · ")}
                         </p>
                         <p className="text-ink-2">{sourceLabel}</p>
                       </div>
                       <Button
                         variant="outlined"
                         size="sm"
-                        aria-label={`${row.name}, ${row.address} ${row.addressDetail} 행 제거`}
-                        disabled={isReadOnly || upload.isPending}
+                        aria-label={`${row.name}, ${sourceLabel} 행 제거`}
+                        disabled={reviewLocked}
                         onClick={() => {
                           setConfirmedRows((rows) => rows.filter((item) => item.key !== key));
                           setBatchChecked(false);
@@ -839,10 +1008,10 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
                 <input
                   type="checkbox"
                   checked={batchChecked}
-                  disabled={isReadOnly || upload.isPending}
+                  disabled={reviewLocked}
                   onChange={(event) => setBatchChecked(event.target.checked)}
                 />
-                확인한 매물만 한 CSV로 보내는 데 동의합니다. 원본·OCR 본문·메모는 포함하지 않습니다.
+                확인한 {targetLabel}만 한 CSV로 보냅니다. 원본·OCR 본문·메모는 이 탭에 유지됩니다.
               </label>
             </div>
           ) : null}
@@ -855,26 +1024,39 @@ function ScanReview({ isReadOnly }: { isReadOnly: boolean }) {
               {uploadError}
             </p>
           ) : null}
+          {upload.isPending ? (
+            <div className="mt-3">
+              <progress
+                aria-label="확인한 자료 전송 진행률"
+                className="h-2 w-full accent-primary"
+                max={100}
+                value={uploadProgress}
+              />
+              <p role="status" className="text-caption text-ink-2">
+                {uploadProgress === 100
+                  ? "파일 전송 완료. 서버 접수 결과를 확인하고 있습니다."
+                  : "확인한 자료를 전송하고 있습니다."}
+              </p>
+            </div>
+          ) : null}
           <div className="mt-4">
             <Button
               isLoading={upload.isPending}
               disabled={
                 isReadOnly ||
                 !intake.allowed ||
-                !batches.data ||
-                batches.data.remainingThisMonth <= 0 ||
-                !batchChecked ||
                 upload.isSuccess ||
-                uploadUncertain
+                (!uploadUncertain &&
+                  (!batches.data || batches.data.remainingThisMonth <= 0 || !batchChecked))
               }
               onClick={uploadReviewedBatch}
             >
-              확인한 묶음 업로드·매핑으로 이동
+              {uploadUncertain ? "같은 접수 결과 다시 확인" : "확인한 묶음 업로드·매핑으로 이동"}
             </Button>
           </div>
           <p className="mt-3 text-caption text-ink-2">
-            업로드 뒤 매핑과 미리보기에서 다시 확인합니다. 매물 DB 저장은 그 다음의 별도 실행
-            단계입니다.
+            업로드 뒤 매핑과 미리보기에서 다시 확인합니다. {targetLabel} DB 저장은 그 다음의 별도
+            실행 단계입니다.
           </p>
         </section>
       ) : null}
