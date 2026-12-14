@@ -11,6 +11,7 @@ import {
   PrivacyDetailSchema,
   PrivacyListSchema,
   RequesterNoticeListSchema,
+  RequesterNoticeQueueSchema,
   RequesterNoticeSchema,
   ReturnGrantListSchema,
 } from "./privacy-model";
@@ -49,6 +50,18 @@ export function useRequesterNotices(requestId: number) {
         retry: false,
       }),
     retry: false,
+  });
+}
+
+export function useRequesterNoticeQueue(params: { page: number; size: number }) {
+  return useQuery({
+    queryKey: opsKeys.scope(SCOPE, "requester-notice-queue", params),
+    queryFn: ({ signal }) =>
+      apiFetch(opsPath("/api/ops/privacy-requests/requester-notice-queue", params), {
+        cache: "no-store",
+        schema: RequesterNoticeQueueSchema,
+        signal,
+      }),
   });
 }
 

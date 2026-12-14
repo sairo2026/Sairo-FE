@@ -11,13 +11,12 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { describeOpsError } from "../model/ops-errors";
 import { useRecordRequesterNotice, useRequesterNotices } from "./privacy-api";
+import {
+  REQUESTER_NOTICE_ACTION_LABELS as ACTION_LABELS,
+  REQUESTER_NOTICE_CHANNEL_LABELS as CHANNEL_LABELS,
+} from "./privacy-model";
 import type { RequesterNotice } from "./privacy-model";
 
-const ACTION_LABELS = {
-  LATE_REQUESTER: "처리 지연 안내",
-  DUE_REQUESTER: "처리 기한 안내",
-};
-const CHANNEL_LABELS = { EMAIL: "이메일", PHONE: "전화" };
 const CHANNEL_OPTIONS = [
   { value: "", label: "연락 방법을 선택해 주세요", isDisabled: true },
   { value: "EMAIL", label: CHANNEL_LABELS.EMAIL },

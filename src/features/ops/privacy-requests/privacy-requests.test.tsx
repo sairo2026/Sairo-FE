@@ -13,6 +13,7 @@ import { GrantsScreen } from "./grants-screen";
 import { PrivacyDetailScreen } from "./privacy-detail";
 import { grantStatus, unavailableReason, validateProcess, validateTransfer } from "./privacy-model";
 import { PrivacyQueueScreen } from "./privacy-queue";
+import { RequesterNoticeQueueScreen } from "./requester-notice-queue";
 import { RequesterNotices } from "./requester-notices";
 
 vi.mock("next/navigation", () => ({
@@ -124,6 +125,48 @@ describe("비회원 권리 요청 후속 안내 기록", () => {
     renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
     await waitFor(() => expect(seen).toHaveBeenCalledOnce());
     expect(screen.queryByText("요청자 후속 안내")).toBeNull();
+  });
+});
+
+describe("요청자 안내 대기", () => {
+  const endpoint = "/api/ops/privacy-requests/requester-notice-queue";
+
+  it("서버가 준 처리 항목을 표시하고 실제 기록이 있는 요청 상세로 연결한다", async () => {
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        expect(new URL(request.url).searchParams.get("page")).toBe("0");
+        expect(new URL(request.url).searchParams.get("size")).toBe("25");
+        return HttpResponse.json({
+          ...emptyPage,
+          totalElements: 1,
+          items: [
+            {
+              requestId: 501,
+              action: "LATE_REQUESTER",
+              scheduledAt: "2026-12-09T09:15:00+09:00",
+              verifiedChannel: "EMAIL",
+              contactValue: "fixture-only@example.invalid",
+            },
+          ],
+        });
+      }),
+    );
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["PRIVACY"]);
+    const link = await screen.findByRole("link", { name: "개인정보 요청 501 상세" });
+    expect(link.getAttribute("href")).toBe("/ops/privacy-requests/501");
+    const row = within(closestRow(link));
+    expect(row.getByText("처리 지연 안내")).toBeTruthy();
+    expect(row.getByText("이메일")).toBeTruthy();
+    expect(row.queryByText("fixture-only@example.invalid")).toBeNull();
+    expect(screen.queryByRole("button", { name: "안내 이력 저장" })).toBeNull();
+  });
+
+  it("개인정보 운영 권한이 없으면 직접 진입해도 대기 업무를 조회하지 않는다", async () => {
+    const getQueue = vi.fn(() => HttpResponse.json(emptyPage));
+    server.use(http.get(endpoint, getQueue));
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["BILLING"]);
+    expect(await screen.findByText("이 화면을 볼 수 있는 운영 역할이 아닙니다")).toBeTruthy();
+    expect(getQueue).not.toHaveBeenCalled();
   });
 });
 

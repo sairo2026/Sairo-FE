@@ -24,6 +24,25 @@ export const RequesterNoticeSchema = z.object({
 export const RequesterNoticeListSchema = z.array(RequesterNoticeSchema);
 export type RequesterNotice = z.infer<typeof RequesterNoticeSchema>;
 
+export const RequesterNoticeQueueSchema = PrivacyListSchema.pick({
+  page: true,
+  size: true,
+  totalElements: true,
+}).extend({
+  items: z.array(
+    RequesterNoticeSchema.pick({ action: true, scheduledAt: true }).extend({
+      requestId: z.number().int().positive(),
+      verifiedChannel: z.enum(["EMAIL", "PHONE"]),
+    }),
+  ),
+});
+
+export const REQUESTER_NOTICE_ACTION_LABELS = {
+  LATE_REQUESTER: "처리 지연 안내",
+  DUE_REQUESTER: "처리 기한 안내",
+};
+export const REQUESTER_NOTICE_CHANNEL_LABELS = { EMAIL: "이메일", PHONE: "전화" };
+
 export const REQUEST_TYPE_LABELS: Record<string, string> = {
   ACCESS: "열람",
   CORRECTION: "정정",
