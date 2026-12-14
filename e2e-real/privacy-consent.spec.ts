@@ -144,9 +144,14 @@ async function verifyConvertedDeadline(
     expect(Date.parse(queued?.resultDueAt ?? "")).toBe(due);
     const link = page.getByRole("link", { name: `개인정보 요청 ${privacyRequestId} 상세` });
     await expect(link).toBeVisible();
-    await expect(link.locator("xpath=ancestor::tr")).toContainText("결과 제공·연장 안내");
+    await expect(link.locator("xpath=ancestor::tr")).toContainText("결과 제공 기한 진행 안내");
     await link.click();
     await expect(page.getByText("안내 기록 대기")).toBeVisible();
+    await page.getByRole("button", { name: "결과 제공 기한 진행 안내 기록" }).click();
+    const noticeDialog = page.getByRole("dialog", { name: "결과 제공 기한 진행 안내 기록" });
+    await expect(noticeDialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeVisible();
+    await expect(noticeDialog.getByLabel(/연장 기한/)).toHaveCount(0);
+    await noticeDialog.getByRole("button", { name: "취소", exact: true }).click();
     console.log(
       "SAIRO-EVIDENCE requester notice queue 200 no-store, verified channel only, detail pending",
     );
