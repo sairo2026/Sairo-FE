@@ -75,9 +75,8 @@ export function useRecordRequesterNotice(requestId: number) {
       action: RequesterNotice["action"];
       channel: NonNullable<RequesterNotice["channel"]>;
       notifiedAt: string;
-      noticeOutcome?: NonNullable<RequesterNotice["noticeOutcome"]>;
+      noticeOutcome?: "PROGRESS";
       delayReason?: NonNullable<RequesterNotice["delayReason"]>;
-      extendedDueAt?: string;
     }) =>
       apiFetch(`/api/ops/privacy-requests/${requestId}/requester-notices/${action}`, {
         method: "POST",
