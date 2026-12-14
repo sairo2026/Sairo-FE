@@ -3,18 +3,27 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FRONT_ORIGIN } from "./support/env";
 import { type Browser } from "@playwright/test";
+import { publishConsentDocuments } from "./support/consent-docs";
 import { openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { ensureWorld } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
+const OFFICE_CONSENT_PATH = "/api/offices/current/subprocessing-consent";
+
+type ScanOfficeConsent = {
+  enabled: boolean;
+  open: boolean;
+  canManage: boolean;
+  restricted: boolean;
+  current: { noticeVersion: string; providerListVersion: string } | null;
+  copy: { version: string };
+  purposes: { requirement: string; purposeCode: string }[];
+};
+
 async function expectUploadSeed(page: Awaited<ReturnType<typeof openPublicPage>>["page"]) {
   const [availability, office] = await Promise.all([
     pageApi<{ customerIntake: boolean }>(page, "GET", "/api/public/launch-availability"),
-    pageApi<{ canManage: boolean; enabled: boolean; open: boolean; restricted: boolean }>(
-      page,
-      "GET",
-      "/api/offices/current/subprocessing-consent",
-    ),
+    pageApi<ScanOfficeConsent>(page, "GET", OFFICE_CONSENT_PATH),
   ]);
   const flags = {
     customerIntake: availability.body?.customerIntake === true,
@@ -58,6 +67,51 @@ async function openScanWorkspace(browser: Browser, owner: { email: string }, off
   await expect(page.getByText("1/1개 파일 확인 완료")).toBeVisible();
   return { context, page, fixture: join(root, "review-v2", "synthetic-review.jsonl") };
 }
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(300_000);
+  const { a } = await ensureWorld(browser, request);
+  const { context, page } = await openScanWorkspace(browser, a.owner, a.officeId);
+  const readConsent = () => pageApi<ScanOfficeConsent>(page, "GET", OFFICE_CONSENT_PATH);
+  try {
+    let consent = await readConsent();
+    expect(consent.status).toBe(200);
+    expect(consent.body.canManage).toBe(true);
+    if (!consent.body.enabled) return;
+
+    if (!consent.body.open) {
+      await publishConsentDocuments(
+        browser,
+        request,
+        {
+          version: `SCAN-${randomUUID().slice(0, 8)}`,
+          noticeFirstLine: "스캔 격리 검증용 처리위탁 안내",
+          providerFirstLine: "스캔 격리 검증용 수탁사 목록",
+        },
+        (step, status) => console.log(`SAIRO-EVIDENCE scan consent seed ${step} HTTP ${status}`),
+      );
+      consent = await readConsent();
+      expect(consent.status).toBe(200);
+      expect(consent.body.open).toBe(true);
+    }
+    const { current, copy, purposes } = consent.body;
+    if (!current) throw new Error("Synthetic consent documents are not active");
+    const purposeCodes = purposes
+      .filter((p) => p.requirement === "REQUIRED")
+      .map((p) => p.purposeCode);
+    expect(purposeCodes.length).toBeGreaterThan(0);
+    const recorded = await pageApi(page, "POST", OFFICE_CONSENT_PATH, {
+      ...current,
+      copyVersion: copy.version,
+      purposeCodes,
+    });
+    console.log(`SAIRO-EVIDENCE scan consent seed required POST HTTP ${recorded.status}`);
+    expect(recorded.status).toBe(200);
+    await expectUploadSeed(page);
+  } finally {
+    await context.close();
+  }
+});
 
 test("로컬 장부에서 확인한 두 행을 격리 BE에 한 묶음으로 저장한다", async ({
   browser,
