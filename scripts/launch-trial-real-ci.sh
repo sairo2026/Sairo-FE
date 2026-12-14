@@ -153,6 +153,10 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
+  fi
   if [[ "$wall_clock_fixture" == 1 ]]; then
     export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
   fi
@@ -321,6 +325,7 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
     e2e-real/property-slice.spec.ts || status=$?
+  run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
