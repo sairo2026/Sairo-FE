@@ -1,4 +1,13 @@
 import { describeApiError } from "@/shared/lib/error-copy";
+import { ImportUploadAccessError } from "../api/migration.api";
+
+const UPLOAD_ACCESS_MESSAGE = {
+  unavailable:
+    "파일을 보내기 전 사무소의 자료 이전 권한을 확인하지 못했습니다. 다시 시도해 주세요.",
+  closed: "현재 자료 가져오기를 받지 않습니다. 이전 이력과 기존 자료는 확인할 수 있습니다.",
+  office: "사무소 대표 권한을 다시 확인해 주세요. 파일은 전송되지 않았습니다.",
+  consent: "필수 재위탁 동의를 확인해 주세요. 파일은 전송되지 않았습니다.",
+} as const;
 
 export const IMPORT_COPY = {
   uploadTitle: "데이터 이전",
@@ -101,5 +110,6 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
 };
 
 export function describeMigrationError(error: unknown, fallback: string): string {
+  if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
 }

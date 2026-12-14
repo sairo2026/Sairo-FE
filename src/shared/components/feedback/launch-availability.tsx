@@ -4,26 +4,21 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import type { QueryState } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { z } from "zod";
-import { apiFetch } from "@/shared/api/client";
+import {
+  fetchLaunchAvailability,
+  type LaunchAvailabilityState,
+} from "@/shared/api/launch-availability";
 import { FormNotice } from "./form-frame";
 import { PageSkeleton } from "./skeleton";
 import { Button } from "../ui/button";
 
-const schema = z.object({
-  memberSignup: z.boolean(),
-  officeAdmission: z.boolean(),
-  customerIntake: z.boolean(),
-  customerEmailVerification: z.boolean(),
-});
-
-type LaunchFeature = keyof z.infer<typeof schema>;
+type LaunchFeature = keyof LaunchAvailabilityState;
 
 export const LAUNCH_AVAILABILITY_QUERY_KEY = ["public", "launch-availability"] as const;
 
 export function isOfficeAdmissionOpen(
   availability?: Pick<
-    QueryState<Pick<z.infer<typeof schema>, "officeAdmission">>,
+    QueryState<Pick<LaunchAvailabilityState, "officeAdmission">>,
     "data" | "status" | "fetchStatus"
   >,
 ) {
@@ -47,14 +42,7 @@ export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
 export function useLaunchAvailability({ retryOnMount = true }: { retryOnMount?: boolean } = {}) {
   return useQuery({
     queryKey: LAUNCH_AVAILABILITY_QUERY_KEY,
-    queryFn: () =>
-      apiFetch("/api/public/launch-availability", {
-        schema,
-        cache: "no-store",
-        skipAuthEvents: true,
-        timeoutMs: 5000,
-        retry: false,
-      }),
+    queryFn: ({ signal }) => fetchLaunchAvailability(signal),
     retry: false,
     retryOnMount,
   });

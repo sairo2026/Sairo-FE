@@ -4,6 +4,7 @@ type Labeled = { label: string; tone: BadgeTone };
 
 export const IMPORT_MONTHLY_LIMIT = 5;
 export const IMPORT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const IMPORT_UPLOAD_RECEIPT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const IMPORT_ACCEPTED_EXTENSIONS = [".xls", ".xlsx", ".csv"] as const;
 
 export const TARGET_TYPES: ReadonlyArray<{ value: string; label: string }> = [
