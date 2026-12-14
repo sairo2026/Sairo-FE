@@ -21,7 +21,6 @@ export const contractKeys = {
   property: (propertyId: number) => ["contract", "property", propertyId] as const,
   duplicateCandidates: ["contract", "duplicate-candidates"] as const,
   customerOptions: ["contract", "customers"] as const,
-  propertyOptions: ["contract", "properties"] as const,
 };
 
 export function useContractList(params: ContractListParams) {

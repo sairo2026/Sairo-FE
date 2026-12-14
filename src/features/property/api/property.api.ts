@@ -30,7 +30,8 @@ import type {
   PropertyPhotoUpdateRequest,
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
-import { apiFetch, withQuery } from "@/shared/api/client";
+import { apiFetch } from "@/shared/api/client";
+import { z } from "zod";
 
 export type PropertyListParams = {
   keyword?: string;
@@ -57,20 +58,34 @@ function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listProperties(params: PropertyListParams, signal?: AbortSignal) {
-  if (params.keyword || params.region) {
-    const { page, size, ...criteria } = params;
-    return apiFetch("/api/properties/search", {
-      method: "POST",
-      body: { criteria, page, size },
-      cache: "no-store",
-      retry: false,
-      schema: PropertyListResponseSchema,
-      signal,
-    });
-  }
-  return apiFetch(withQuery("/api/properties", { ...params }), {
-    schema: PropertyListResponseSchema,
+export type PropertyCountParams = Omit<PropertyListParams, "page" | "size" | "sort">;
+
+const PropertySliceSchema = PropertyListResponseSchema.pick({
+  items: true,
+  page: true,
+  size: true,
+}).extend({ hasNext: z.boolean() });
+const PropertyCountSchema = z.object({ totalElements: z.number().int().nonnegative() });
+
+export function listPropertySlice(
+  { page, size, ...criteria }: PropertyListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/properties/slice", {
+    method: "POST",
+    body: { criteria, page, size },
+    cache: "no-store",
+    schema: PropertySliceSchema,
+    signal,
+  });
+}
+
+export function countProperties(criteria: PropertyCountParams, signal?: AbortSignal) {
+  return apiFetch("/api/properties/count", {
+    method: "POST",
+    body: { criteria },
+    cache: "no-store",
+    schema: PropertyCountSchema,
     signal,
   });
 }

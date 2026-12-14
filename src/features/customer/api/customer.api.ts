@@ -30,7 +30,7 @@ import type {
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
-import { listProperties } from "@/features/property/api/property.api";
+import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
 
@@ -232,7 +232,7 @@ export function fetchCandidateProperties(conditionId: number) {
 }
 
 export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return listProperties({ keyword, page: 0, size: 25 }, signal);
+  return listPropertySlice({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {
