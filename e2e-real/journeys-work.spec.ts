@@ -279,15 +279,34 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         buffer: Buffer.from(csv, "utf-8"),
       });
       const created = responseFor(page, "POST", "/api/import-batches");
+      const availability = responseFor(page, "GET", "/api/public/launch-availability");
+      const consent = responseFor(page, "GET", "/api/offices/current/subprocessing-consent");
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      const [launchRead, consentRead] = await Promise.all([availability, consent]);
+      const launch = launchRead.ok() ? await launchRead.json() : {};
+      const c3 = consentRead.ok() ? await consentRead.json() : {};
+      console.log(
+        "SAIRO-EVIDENCE import preflight " +
+          JSON.stringify({
+            availabilityStatus: launchRead.status(),
+            consentStatus: consentRead.status(),
+            customerIntake: launch.data?.customerIntake ?? launch.customerIntake,
+            canManage: c3.data?.canManage ?? c3.canManage,
+            restricted: c3.data?.restricted ?? c3.restricted,
+            enabled: c3.data?.enabled ?? c3.enabled,
+            open: c3.data?.open ?? c3.open,
+          }),
+      );
       const upload = await created;
       expect(upload.status()).toBeLessThan(300);
+      console.log("SAIRO-EVIDENCE tabular import POST accepted");
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
+      console.log("SAIRO-EVIDENCE tabular import mapping accepted");
       await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
       await page.getByRole("button", { name: "이전 실행" }).click();
       const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
