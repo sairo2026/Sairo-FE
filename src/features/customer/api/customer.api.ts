@@ -34,7 +34,12 @@ import {
   PropertyListResponseSchema,
 } from "@/lib/api/contracts/property.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
+import {
+  CustomerCountWireSchema,
+  CustomerDetailWireSchema,
+  CustomerSliceWireSchema,
+  CustomerUpdateWireSchema,
+} from "./wire";
 
 export type CustomerListParams = {
   role?: string;
@@ -45,6 +50,8 @@ export type CustomerListParams = {
   size: number;
 };
 
+export type CustomerCountParams = Pick<CustomerListParams, "role" | "keyword" | "archived">;
+
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
@@ -52,6 +59,29 @@ function ifMatch(version: number) {
 export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/customers", { ...params }), {
     schema: CustomerListResponseSchema,
+    signal,
+  });
+}
+
+export function listCustomerSlice(
+  { page, size, ...criteria }: CustomerListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/customers/slice", {
+    method: "POST",
+    body: { criteria, page, size },
+    cache: "no-store",
+    schema: CustomerSliceWireSchema,
+    signal,
+  });
+}
+
+export function countCustomers(params: CustomerCountParams, signal?: AbortSignal) {
+  return apiFetch("/api/customers/count", {
+    method: "POST",
+    body: { criteria: params },
+    cache: "no-store",
+    schema: CustomerCountWireSchema,
     signal,
   });
 }

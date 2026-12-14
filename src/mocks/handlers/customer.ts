@@ -297,21 +297,56 @@ function hasSensitive(body: Record<string, unknown>): boolean {
   return Object.values(body).some((value) => typeof value === "string" && SENSITIVE.test(value));
 }
 
+function filteredCustomers(url: URL) {
+  const role = url.searchParams.get("role");
+  const keyword = url.searchParams.get("keyword");
+  const archived = url.searchParams.get("archived") === "true";
+  return state.customers.filter((item) => {
+    if (item.status === "MERGED") return false;
+    if (Boolean(item.deletedAt) !== archived) return false;
+    if (role && !item.roles.includes(role)) return false;
+    if (keyword && !`${item.name}${item.phone ?? ""}`.includes(keyword)) return false;
+    return true;
+  });
+}
+
+async function customerBodyCriteria(request: Request): Promise<URL> {
+  const body = (await request.json()) as {
+    criteria?: Record<string, string | boolean | undefined>;
+    page?: number;
+    size?: number;
+  };
+  const url = new URL(request.url);
+  for (const [key, value] of Object.entries({
+    ...body.criteria,
+    page: body.page,
+    size: body.size,
+  })) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
+  return url;
+}
+
 export const customerHandlers = [
   http.get("/api/customers", ({ request }) => {
     const url = new URL(request.url);
-    const role = url.searchParams.get("role");
-    const keyword = url.searchParams.get("keyword");
-    const archived = url.searchParams.get("archived") === "true";
-    const filtered = state.customers.filter((item) => {
-      if (item.status === "MERGED") return false;
-      if (Boolean(item.deletedAt) !== archived) return false;
-      if (role && !item.roles.includes(role)) return false;
-      if (keyword && !`${item.name}${item.phone ?? ""}`.includes(keyword)) return false;
-      return true;
-    });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
+    return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
   }),
+
+  http.post("/api/customers/slice", async ({ request }) => {
+    const url = await customerBodyCriteria(request);
+    const { totalElements, ...slice } = paged(filteredCustomers(url).map(toListItem), url);
+    return HttpResponse.json({
+      ...slice,
+      hasNext: (slice.page + 1) * slice.size < totalElements,
+    });
+  }),
+
+  http.post("/api/customers/count", async ({ request }) =>
+    HttpResponse.json({
+      totalElements: filteredCustomers(await customerBodyCriteria(request)).length,
+    }),
+  ),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {
     const url = new URL(request.url);

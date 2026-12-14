@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
-import { listCustomers } from "@/features/customer/api/customer.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { listProperties } from "@/features/property/api/property.api";
 import { propertyKeys } from "@/features/property/hooks/property-queries";
@@ -67,8 +67,8 @@ export function useIsEmptyOffice(enabled: boolean) {
   });
   const customers = useQuery({
     queryKey: customerKeys.list(FIRST_USE_PROBE),
-    queryFn: () => listCustomers(FIRST_USE_PROBE),
+    queryFn: ({ signal }) => listCustomerSlice(FIRST_USE_PROBE, signal),
     enabled,
   });
-  return properties.data?.totalElements === 0 && customers.data?.totalElements === 0;
+  return properties.data?.totalElements === 0 && customers.data?.items.length === 0;
 }
