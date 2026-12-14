@@ -38,9 +38,11 @@ const kindLabels = {
 
 export function WithdrawalEvidenceEditor({
   refundId,
+  appReceivedAt,
   onClose,
 }: {
   refundId: number;
+  appReceivedAt: string;
   onClose: () => void;
 }) {
   const [page, setPage] = useState(0);
@@ -65,7 +67,7 @@ export function WithdrawalEvidenceEditor({
     setForm((current) => ({ ...current, [field]: value }));
   }
 
-  function picker(kind: WithdrawalOriginal["kind"]) {
+  function picker(kind: keyof typeof kindLabels) {
     const previous = selected[kind];
     const available = originals.data?.items.filter((item) => item.kind === kind) ?? [];
     const choices =
@@ -132,7 +134,11 @@ export function WithdrawalEvidenceEditor({
 
   if (registering) {
     return (
-      <WithdrawalOriginalRegistration refundId={refundId} onClose={() => setRegistering(false)} />
+      <WithdrawalOriginalRegistration
+        refundId={refundId}
+        appReceivedAt={appReceivedAt}
+        onClose={() => setRegistering(false)}
+      />
     );
   }
 

@@ -50,7 +50,7 @@ function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: ()
       footer={
         <>
           <Button variant="cancel" disabled={assign.isPending} onClick={onClose}>
-            ??
+            닫기
           </Button>
           <Button
             variant="submit"
@@ -58,7 +58,7 @@ function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: ()
             disabled={!assignee}
             onClick={() => void submit()}
           >
-            ?? ??
+            담당 지정
           </Button>
         </>
       }
@@ -155,7 +155,11 @@ export function LegalWithdrawalCard({
         <AssignmentDialog refundId={data.refundId} onClose={() => setAssigning(false)} />
       ) : null}
       {editing ? (
-        <WithdrawalEvidenceEditor refundId={data.refundId} onClose={() => setEditing(false)} />
+        <WithdrawalEvidenceEditor
+          refundId={data.refundId}
+          appReceivedAt={data.appReceivedAt}
+          onClose={() => setEditing(false)}
+        />
       ) : null}
       {independent ? (
         confirmedEvidenceId === evidence.id ? (

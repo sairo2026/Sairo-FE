@@ -10,11 +10,26 @@ const originalSource = z.enum([
   "SUPPORT_EXTRACT",
   "SERVICE_AMOUNT_SNAPSHOT",
   "APPROVED_CALENDAR_VERSION",
+  "BUSINESS_BASIS_SNAPSHOT",
 ]);
-const retentionClass = z.enum(["TRANSACTION", "COMPLAINT", "BUSINESS_DOCUMENTED"]);
+const retentionClass = z.enum([
+  "TRANSACTION",
+  "COMPLAINT",
+  "OPERATIONAL_SHORT",
+  "BUSINESS_DOCUMENTED",
+]);
+const retentionBasis = z.enum([
+  "BUSINESS_CONTRACT",
+  "BUSINESS_DISPUTE",
+  "OTHER_OBLIGATION",
+  "CONSUMER_WITHDRAWAL_RECORD",
+  "CONSUMER_COMPLAINT_RECORD",
+  "CONSUMER_LIKE_WITHDRAWAL_RECORD",
+  "CONSUMER_LIKE_COMPLAINT_RECORD",
+]);
 const metadata = z.object({
   id: z.uuid(),
-  kind: z.enum(["RECEIPT", "DECISION", "CALENDAR"]),
+  kind: z.enum(["RECEIPT", "DECISION", "CALENDAR", "RETENTION_BASIS"]),
   source: originalSource,
   occurredAt: instant,
   recordedAt: instant,
@@ -30,6 +45,18 @@ const originalsSchema = z.object({
   totalElements: z.number().int().nonnegative(),
 });
 const originalContentSchema = z.object({ original: metadata, sourceExtract: z.string() });
+const retentionSchedulesSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    basis: retentionBasis,
+    recordKind: z.enum(["RECEIPT", "DECISION", "CALENDAR"]),
+    anchorAt: instant,
+    maximumDays: z.number().int().positive(),
+    basisOriginalId: z.uuid(),
+    policyVersion: z.string().min(1),
+    syntheticOnly: z.boolean(),
+  }),
+);
 
 export type WithdrawalOriginal = z.infer<typeof metadata>;
 export type WithdrawalOriginalContent = z.infer<typeof originalContentSchema>;
@@ -38,12 +65,29 @@ type RegisterOriginal = {
   occurredAt?: string;
   sourceExtract?: string;
   retentionClass: z.infer<typeof retentionClass>;
-  businessRetentionDueAt?: string;
+  retentionScheduleId?: string;
+  documentedBasisUntil?: string;
   minimizationConfirmed: boolean;
 };
 
 function originalsPath(refundId: number) {
   return `/api/ops/refund-requests/${refundId}/legal-withdrawal/originals`;
+}
+
+export function useWithdrawalRetentionSchedules(refundId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: opsKeys.scope("billing", "withdrawal-retention-schedules", refundId),
+    queryFn: ({ signal }) =>
+      apiFetch(`${originalsPath(refundId)}/retention-schedules`, {
+        cache: "no-store",
+        retry: false,
+        signal,
+        schema: retentionSchedulesSchema,
+      }),
+    enabled,
+    gcTime: 0,
+    retry: false,
+  });
 }
 
 export function useWithdrawalOriginals(refundId: number, page: number, enabled: boolean) {
