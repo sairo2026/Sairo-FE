@@ -6,16 +6,22 @@ for (const width of [390, 320]) {
   test(`잘못된 고객과 승인자 공개 링크를 ${width}px 화면에서 안내한다`, async ({ browser }) => {
     const { context, page } = await openMobile(browser, width);
     try {
-      for (const path of ["visit-responses", "approver"]) {
+      for (const [path, accessPath] of [
+        ["visit-responses", "/api/public/customer-visit-links/access"],
+        ["approver", "/api/public/approver-property-links/access"],
+      ] as const) {
         const unknownToken = randomBytes(32).toString("base64url");
         const rejected = page.waitForResponse(
           (response) =>
-            response.request().method() === "GET" &&
-            new URL(response.url()).pathname.startsWith("/api/") &&
-            response.url().includes(unknownToken),
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === accessPath,
+          { timeout: 25_000 },
         );
         await page.goto(`/${path}/${unknownToken}`);
-        expect((await rejected).status()).toBe(404);
+        const response = await rejected;
+        expect(response.status()).toBe(404);
+        expect(new URL(response.url()).search).toBe("");
+        expect(response.request().postDataJSON()).toEqual({ token: unknownToken });
         await expect(page.getByRole("heading", { name: "링크를 열 수 없습니다" })).toBeVisible();
         await measureLayout(
           page,
