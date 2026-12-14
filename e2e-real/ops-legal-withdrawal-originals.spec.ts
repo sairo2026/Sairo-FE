@@ -8,10 +8,13 @@ import { operatorStepUp, storedOperatorLogin } from "./support/ops";
 import { DB_CONTAINER, DB_NAME, sqlExec } from "./support/tenancy-db";
 import { expect, test } from "./support/test";
 
+test.use({ actionTimeout: 25_000, navigationTimeout: 35_000 });
+
 function postResponse(page: Page, path: string) {
   return page.waitForResponse(
     (response) =>
       response.request().method() === "POST" && new URL(response.url()).pathname === path,
+    { timeout: 25_000 },
   );
 }
 
@@ -49,28 +52,30 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
     `),
   );
   expect(Number.isSafeInteger(id) && id > 0).toBe(true);
+  console.log("SAIRO-EVIDENCE disposable withdrawal fixture created");
   const api = `/api/ops/refund-requests/${id}/legal-withdrawal`;
   const url = `/ops/billing/refunds/${id}`;
   try {
     await prepareOperator(browser, request, "withdrawalauthor", ["결제담당"]);
     await prepareOperator(browser, request, "withdrawalreviewer", ["결제담당"]);
+    console.log("SAIRO-EVIDENCE disposable billing operators enrolled");
     const author = await storedOperatorLogin(browser, "withdrawalauthor");
     try {
       const page = author.page;
       await operatorStepUp(author);
       await page.goto(url);
+      console.log("SAIRO-EVIDENCE assignee opened withdrawal page");
       const me = await pageApi<{ operatorId: number }>(page, "GET", "/api/ops/me");
       expect(me.status).toBe(200);
       expect(Number.isSafeInteger(me.body.operatorId) && me.body.operatorId > 0).toBe(true);
-      expect(
-        (
-          await pageApi(page, "POST", `${api}/assignment`, {
-            assigneeOperatorId: me.body.operatorId,
-          })
-        ).status,
-      ).toBe(200);
+      const assigned = await pageApi(page, "POST", `${api}/assignment`, {
+        assigneeOperatorId: me.body.operatorId,
+      });
+      console.log(`SAIRO-EVIDENCE assignment HTTP ${assigned.status}`);
+      expect(assigned.status).toBe(200);
       await page.reload();
       await page.getByRole("button", { name: "근거 선택 및 판정 기록" }).click();
+      console.log("SAIRO-EVIDENCE opened case evidence editor");
       const editor = page.getByRole("dialog", { name: "청약철회 근거와 판정 기록" });
 
       async function register(
@@ -79,6 +84,7 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
         retentionClass: string,
         scheduleId?: string,
       ) {
+        console.log(`SAIRO-EVIDENCE register ${source} started`);
         await editor.getByRole("button", { name: "이 사건에 근거 등록" }).click();
         const dialog = page.getByRole("dialog", { name: "이 청약철회 사건에 근거 등록" });
         await dialog.getByLabel("근거 출처").selectOption(source);
@@ -102,6 +108,7 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
         const response = postResponse(page, `${api}/originals`);
         await dialog.getByRole("button", { name: "근거 등록", exact: true }).click();
         const saved = await response;
+        console.log(`SAIRO-EVIDENCE register ${source} HTTP ${saved.status()}`);
         expect(saved.status()).toBe(200);
         expect(saved.headers()["cache-control"]).toContain("no-store");
         expect(saved.request().postDataJSON()).not.toHaveProperty("businessRetentionDueAt");
@@ -147,7 +154,9 @@ test("지정 담당자가 보관 근거를 등록하고 별도 결제 운영자�
       await editor.getByLabel("서비스·금액 판정 근거").selectOption(decision.id);
       const evidence = postResponse(page, `${api}/evidence`);
       await editor.getByRole("button", { name: "판정 저장" }).click();
-      expect((await evidence).status()).toBe(200);
+      const recorded = await evidence;
+      console.log(`SAIRO-EVIDENCE record determination HTTP ${recorded.status()}`);
+      expect(recorded.status()).toBe(200);
       await expect(editor).toBeHidden();
       await expect(page.getByRole("button", { name: "근거 검토 확인" })).toHaveCount(0);
     } finally {
