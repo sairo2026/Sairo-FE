@@ -56,17 +56,24 @@ export function listCustomers(params: CustomerListParams, signal?: AbortSignal) 
   });
 }
 
-export function findDuplicateCustomers(name: string, phone: string) {
+export function findDuplicateCustomers(name: string, phone: string, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/customers/duplicate-candidates", { name, phone }), {
     schema: DuplicateCustomerCheckResponseSchema,
+    cache: "no-store",
+    signal,
   });
 }
 
-export function createCustomer(request: CustomerCreateRequest, idempotencyKey?: string) {
+export function createCustomer(
+  request: CustomerCreateRequest,
+  idempotencyKey?: string,
+  signal?: AbortSignal,
+) {
   return apiFetch("/api/customers", {
     method: "POST",
     body: request,
     idempotencyKey,
+    signal,
     schema: CustomerCreateResponseSchema,
   });
 }
@@ -79,11 +86,13 @@ export function updateCustomer(
   customerId: number,
   request: CustomerUpdateRequest,
   version: number,
+  signal?: AbortSignal,
 ) {
   return apiFetch(`/api/customers/${customerId}`, {
     method: "PATCH",
     body: request,
     headers: ifMatch(version),
+    signal,
     schema: CustomerUpdateWireSchema,
   });
 }

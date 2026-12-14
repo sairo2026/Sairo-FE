@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +12,10 @@ import {
   setMockCustomerState,
 } from "@/mocks/handlers/customer";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { createQueryClient } from "@/shared/api/query-client";
+import { ToastProvider } from "@/shared/components/ui/toast";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
 import { CustomerCreateScreen, CustomerEditScreen } from "./customer-form-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -208,6 +212,53 @@ describe("고객 등록", () => {
 
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
     expect(getMockCustomerState().customers[0]?.name).toBe("확인할 고객");
+  });
+
+  it("사무소를 바꾸면 중복 확인을 중단하고 이전 입력으로 등록하지 않는다", async () => {
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    const lookupStarted = Promise.withResolvers<AbortSignal>();
+    const allowOldReply = Promise.withResolvers<void>();
+    const create = vi.fn(() => HttpResponse.json({}, { status: 500 }));
+    server.use(
+      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
+        lookupStarted.resolve(request.signal);
+        await allowOldReply.promise;
+        return HttpResponse.json({ items: [] });
+      }),
+      http.post("/api/customers", create),
+    );
+    function officeForm(officeId: number) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <OfficeAccessProvider
+            value={{
+              role: "AGENT",
+              isReadOnly: false,
+              context: accessContext({ officeId, accessCondition: "ACTIVE", role: "AGENT" }),
+            }}
+          >
+            <ToastProvider>
+              <CustomerCreateScreen />
+            </ToastProvider>
+          </OfficeAccessProvider>
+        </QueryClientProvider>
+      );
+    }
+    const view = render(officeForm(12));
+    await fillRequired(user, "이전 사무소 시험 고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    const requestSignal = await lookupStarted.promise;
+    try {
+      view.rerender(officeForm(13));
+      expect(requestSignal.aborted).toBe(true);
+      expect(screen.getByLabelText<HTMLInputElement>(/^이름/).value).toBe("");
+    } finally {
+      await act(async () => allowOldReply.resolve());
+    }
+    expect(create).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it("등록 실패 뒤 같은 입력으로 다시 제출할 수 있다", async () => {
