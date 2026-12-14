@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Response } from "@playwright/test";
 import { pageApi } from "./support/flows";
-import { createProperty } from "./support/followup";
+import { createCustomer, createProperty } from "./support/followup";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { expect, test } from "./support/test";
 
@@ -80,6 +80,22 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
     expectPrivateRead(await visit);
     await expect(page.getByRole("checkbox", { name: `${name} 선택` })).toBeVisible();
 
+    const suffix = String(Date.now()).slice(-8);
+    await createCustomer(
+      page,
+      "합성 관심 매물 고객",
+      `interest-${suffix}@example.test`,
+      world.a.owner.name,
+      `010-${suffix.slice(0, 4)}-${suffix.slice(4)}`,
+    );
+    await page.getByRole("tab", { name: "관련 매물" }).click();
+    await page.getByRole("button", { name: "연결 추가" }).click();
+    await page.getByLabel("매물 검색").fill(name);
+    const interest = expectResponse(page, SLICE, name);
+    await page.getByRole("button", { name: "검색", exact: true }).click();
+    expectPrivateRead(await interest);
+    await expect(page.getByRole("radio", { name: new RegExp(name) })).toBeVisible();
+
     const other = await loginAs(browser, world.b.owner.email);
     try {
       const mismatch = await pageApi<PageResult>(other.page, "POST", SLICE, {
@@ -97,7 +113,7 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
       await other.context.close();
     }
     console.log(
-      "SAIRO-EVIDENCE property POST slice and count; home, contract, task and visit pickers; separate office empty",
+      "SAIRO-EVIDENCE property POST slice and count; home, contract, task, visit and interest pickers; separate office empty",
     );
   } finally {
     await owner.context.close();
