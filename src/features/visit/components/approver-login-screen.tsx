@@ -6,7 +6,7 @@ import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useApproverConditions, useApproverRequests } from "../hooks/approver-queries";
 import { ApproverOtpForm } from "./approver-otp";
 import { ApproverPrivacyNotice } from "./approver-privacy-notice";
@@ -18,13 +18,17 @@ export function ApproverLoginScreen({ token }: { token?: string }) {
 
 export function ApproverLoginFromFragment() {
   const [token, setToken] = useState<string | null>();
+  const parsedToken = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    const fragment = window.location.hash.slice(1);
-    window.history.replaceState(null, "", "/approver/account/login");
+    if (parsedToken.current === undefined) {
+      parsedToken.current = normalizeLinkToken(window.location.hash.slice(1));
+      window.history.replaceState(null, "", "/approver/account/login");
+    }
+    const token = parsedToken.current;
     let active = true;
     queueMicrotask(() => {
-      if (active) setToken(normalizeLinkToken(fragment));
+      if (active) setToken(token);
     });
     return () => {
       active = false;
