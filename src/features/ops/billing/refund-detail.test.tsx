@@ -113,7 +113,8 @@ describe("법정 청약철회의 독립 검토", () => {
     return screen.findByText("법정 청약철회").then(() => {
       expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(true);
       expect(isBlocked(screen.getByRole("button", { name: /^거절$/ }))).toBe(true);
-      expect(screen.getByRole("button", { name: "근거 기록" })).toBeTruthy();
+      expect(screen.getByText(/사건에 연결된 근거 목록을 확인할 수 있을 때/)).toBeTruthy();
+      expect(screen.queryByLabelText("접수 근거 번호")).toBeNull();
     });
   });
 

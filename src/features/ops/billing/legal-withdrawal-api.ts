@@ -4,7 +4,7 @@ import { apiFetch } from "@/shared/api/client";
 import { opsKeys } from "../api/ops-api";
 
 const amount = z.number().int().nonnegative();
-export const withdrawalEvidenceSchema = z.object({
+const withdrawalEvidenceSchema = z.object({
   channel: z.enum(["APP", "WRITTEN", "CUSTOMER_SUPPORT"]),
   effectiveDate: z.iso.date(),
   receiptEvidenceId: z.uuid(),
@@ -58,17 +58,6 @@ export function useLegalWithdrawalActions(refundId: number) {
         apiFetch(`${path(refundId)}/assignment`, {
           method: "POST",
           body: { assigneeOperatorId },
-          cache: "no-store",
-          schema: withdrawalCaseSchema,
-          retry: false,
-        }),
-      onSettled: refresh,
-    }),
-    record: useMutation({
-      mutationFn: (body: WithdrawalEvidence) =>
-        apiFetch(`${path(refundId)}/evidence`, {
-          method: "POST",
-          body,
           cache: "no-store",
           schema: withdrawalCaseSchema,
           retry: false,

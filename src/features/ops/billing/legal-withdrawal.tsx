@@ -4,15 +4,12 @@ import { useState } from "react";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
-import { SelectField } from "@/shared/components/ui/select-field";
-import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { OperatorSelect } from "../components/common/operator-select";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { describeBillingError, REFUND_REVIEWABLE } from "./billing-model";
-import { useLegalWithdrawalActions, withdrawalEvidenceSchema } from "./legal-withdrawal-api";
+import { useLegalWithdrawalActions } from "./legal-withdrawal-api";
 import type { WithdrawalCase, WithdrawalEvidence } from "./legal-withdrawal-api";
 
 const CHANNELS = { APP: "서비스 화면", WRITTEN: "서면", CUSTOMER_SUPPORT: "고객지원" };
@@ -22,81 +19,23 @@ const DECISIONS = {
   NOT_APPLICABLE: "법정 환급 대상 아님",
 };
 
-function options(labels: Record<string, string>) {
-  return [
-    { value: "", label: "선택해 주세요", isDisabled: true },
-    ...Object.entries(labels).map(([value, label]) => ({ value, label })),
-  ];
-}
-
-type DialogKind = "assign" | "record";
-
-function WithdrawalDialog({
-  data,
-  kind,
-  onClose,
-}: {
-  data: WithdrawalCase;
-  kind: DialogKind;
-  onClose: () => void;
-}) {
-  const { assign, record } = useLegalWithdrawalActions(data.refundId);
+function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: () => void }) {
+  const { assign } = useLegalWithdrawalActions(refundId);
   const [assignee, setAssignee] = useState("");
-  const [form, setForm] = useState({
-    channel: "",
-    effectiveDate: "",
-    receiptEvidenceId: "",
-    decision: "",
-    decisionEvidenceId: "",
-    refundDueDate: "",
-    calendarEvidenceId: "",
-    providedAmount: "",
-    unprovidedAmount: "",
-  });
   const [error, setError] = useState<string>();
-  const pending = assign.isPending || record.isPending;
-  const requiresAmounts = form.decision !== "" && form.decision !== "NOT_APPLICABLE";
-
-  function edit(field: keyof typeof form, value: string) {
-    setForm((current) => ({ ...current, [field]: value }));
-  }
 
   async function submit() {
-    if (pending) return;
+    const id = Number(assignee);
+    if (assign.isPending || !Number.isSafeInteger(id) || id < 1) return;
     setError(undefined);
     try {
-      if (kind === "assign") {
-        const id = Number(assignee);
-        if (!Number.isSafeInteger(id) || id < 1) return;
-        await assign.mutateAsync(id);
-      } else {
-        const parsed = withdrawalEvidenceSchema.safeParse({
-          ...form,
-          receiptEvidenceId: form.receiptEvidenceId.trim(),
-          decisionEvidenceId: form.decisionEvidenceId.trim(),
-          refundDueDate: requiresAmounts ? form.refundDueDate : null,
-          calendarEvidenceId: requiresAmounts ? form.calendarEvidenceId.trim() : null,
-          providedAmount:
-            requiresAmounts && form.providedAmount !== "" ? Number(form.providedAmount) : null,
-          unprovidedAmount:
-            requiresAmounts && form.unprovidedAmount !== "" ? Number(form.unprovidedAmount) : null,
-        });
-        if (
-          !parsed.success ||
-          (requiresAmounts &&
-            (parsed.data.providedAmount === null || parsed.data.unprovidedAmount === null))
-        ) {
-          setError("효력일, 근거 번호(UUID), 판정과 해당하는 기한·금액을 확인해 주세요.");
-          return;
-        }
-        await record.mutateAsync(parsed.data);
-      }
+      await assign.mutateAsync(id);
       onClose();
     } catch (caught) {
       setError(
         describeBillingError(
           caught,
-          "저장 결과를 확인하지 못했습니다. 사건의 최신 기록을 확인해 주세요.",
+          "담당 지정 결과를 확인하지 못했습니다. 사건의 최신 기록을 확인해 주세요.",
         ),
       );
     }
@@ -105,22 +44,22 @@ function WithdrawalDialog({
   return (
     <Modal
       isOpen
-      title={kind === "assign" ? "청약철회 담당 지정" : "청약철회 근거 기록"}
+      title="청약철회 담당 지정"
       onClose={() => {
-        if (!pending) onClose();
+        if (!assign.isPending) onClose();
       }}
       footer={
         <>
-          <Button variant="cancel" disabled={pending} onClick={onClose}>
-            취소
+          <Button variant="cancel" disabled={assign.isPending} onClick={onClose}>
+            ??
           </Button>
           <Button
             variant="submit"
-            isLoading={pending}
-            disabled={kind === "assign" && assignee === ""}
+            isLoading={assign.isPending}
+            disabled={!assignee}
             onClick={() => void submit()}
           >
-            {kind === "assign" ? "담당 저장" : "근거 저장"}
+            ?? ??
           </Button>
         </>
       }
@@ -129,87 +68,13 @@ function WithdrawalDialog({
         <p className="text-caption text-ink-2">
           저장하려면 최근 5분 이내의 운영자 재인증이 필요합니다.
         </p>
-        {kind === "assign" ? (
-          <OperatorSelect
-            label="담당 결제 운영자"
-            value={assignee}
-            onValueChange={setAssignee}
-            disabled={pending}
-            requiredRole="BILLING"
-          />
-        ) : (
-          <fieldset disabled={pending} className="flex flex-col gap-4">
-            <p className="text-caption text-ink-2">
-              접수, 판정, 기한의 원본은 승인된 증빙 보관소에서 확인하고 이곳에는 참조 번호만 입력해
-              주세요.
-            </p>
-            <SelectField
-              label="실제 접수 경로"
-              value={form.channel}
-              onValueChange={(value) => edit("channel", value)}
-              options={options(CHANNELS)}
-            />
-            <DateTimeField
-              kind="date"
-              label="청약철회 효력일"
-              value={form.effectiveDate}
-              onValueChange={(value) => edit("effectiveDate", value)}
-              required
-            />
-            <TextField
-              label="접수 근거 번호"
-              value={form.receiptEvidenceId}
-              onValueChange={(value) => edit("receiptEvidenceId", value)}
-              maxLength={36}
-              required
-            />
-            <SelectField
-              label="법정 환급 판정"
-              value={form.decision}
-              onValueChange={(value) => edit("decision", value)}
-              options={options(DECISIONS)}
-            />
-            <TextField
-              label="판정 근거 번호"
-              value={form.decisionEvidenceId}
-              onValueChange={(value) => edit("decisionEvidenceId", value)}
-              maxLength={36}
-              required
-            />
-            {requiresAmounts ? (
-              <>
-                <DateTimeField
-                  kind="date"
-                  label="확인한 환급 기한"
-                  value={form.refundDueDate}
-                  onValueChange={(value) => edit("refundDueDate", value)}
-                  required
-                />
-                <TextField
-                  label="영업일 산정 근거 번호"
-                  value={form.calendarEvidenceId}
-                  onValueChange={(value) => edit("calendarEvidenceId", value)}
-                  maxLength={36}
-                  required
-                />
-                <TextField
-                  kind="number"
-                  label="제공분 금액(원)"
-                  value={form.providedAmount}
-                  onValueChange={(value) => edit("providedAmount", value)}
-                  required
-                />
-                <TextField
-                  kind="number"
-                  label="미제공분 금액(원)"
-                  value={form.unprovidedAmount}
-                  onValueChange={(value) => edit("unprovidedAmount", value)}
-                  required
-                />
-              </>
-            ) : null}
-          </fieldset>
-        )}
+        <OperatorSelect
+          label="담당 결제 운영자"
+          value={assignee}
+          onValueChange={setAssignee}
+          disabled={assign.isPending}
+          requiredRole="BILLING"
+        />
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
     </Modal>
@@ -220,11 +85,8 @@ function evidenceItems(evidence: WithdrawalEvidence) {
   return [
     { label: "실제 접수 경로", value: CHANNELS[evidence.channel] },
     { label: "청약철회 효력일", value: evidence.effectiveDate },
-    { label: "접수 근거 번호", value: evidence.receiptEvidenceId },
     { label: "법정 환급 판정", value: DECISIONS[evidence.decision] },
-    { label: "판정 근거 번호", value: evidence.decisionEvidenceId },
     { label: "확인한 환급 기한", value: evidence.refundDueDate },
-    { label: "영업일 산정 근거 번호", value: evidence.calendarEvidenceId },
     {
       label: "제공분",
       value: evidence.providedAmount === null ? null : formatKrw(evidence.providedAmount),
@@ -243,7 +105,7 @@ export function LegalWithdrawalCard({
   data: WithdrawalCase;
   operatorId: number;
 }) {
-  const [dialog, setDialog] = useState<DialogKind>();
+  const [assigning, setAssigning] = useState(false);
   const canPrepare = REFUND_REVIEWABLE.includes(data.refundStatus);
   const evidence = data.evidence;
 
@@ -272,16 +134,18 @@ export function LegalWithdrawalCard({
       />
       {canPrepare ? (
         <div className="mt-4 flex flex-wrap gap-3">
-          <Button variant="ghost" onClick={() => setDialog("assign")}>
+          <Button variant="ghost" onClick={() => setAssigning(true)}>
             담당 지정
           </Button>
           {data.assigneeOperatorId === operatorId ? (
-            <Button onClick={() => setDialog("record")}>근거 기록</Button>
+            <p className="text-caption text-ink-2">
+              이 사건에 연결된 근거 목록을 확인할 수 있을 때 판정을 기록할 수 있습니다.
+            </p>
           ) : null}
         </div>
       ) : null}
-      {dialog ? (
-        <WithdrawalDialog data={data} kind={dialog} onClose={() => setDialog(undefined)} />
+      {assigning ? (
+        <AssignmentDialog refundId={data.refundId} onClose={() => setAssigning(false)} />
       ) : null}
     </Card>
   );
