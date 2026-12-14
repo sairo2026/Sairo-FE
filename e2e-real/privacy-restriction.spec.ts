@@ -1,7 +1,7 @@
 import { assertGuestLinkTransport } from "./support/guest-link-transport";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { createCustomer, createProperty, issueApproval, phoneOf } from "./support/followup";
+import { createCustomer, createProperty, dashed, issueApproval, phoneOf } from "./support/followup";
 import { forceCheck, openPublicPage, pageApi, PASSWORD } from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
@@ -409,6 +409,37 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const customers = await pageApi(page, "GET", "/api/customers");
     evidence("고객 조회(제한 중 허용)", customers.status);
     expect(customers.status).toBe(200);
+
+    for (const [kind, name] of [
+      ["customers", customerName],
+      ["properties", propertyName],
+    ] as const) {
+      await page.goto(`/${kind}`);
+      const search = page.getByRole("searchbox");
+      await search.fill(name);
+      const result = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `/api/${kind}/search`,
+      );
+      await search.press("Enter");
+      const found = await result;
+      expect(found.status()).toBe(200);
+      expect(new URL(found.url()).search).toBe("");
+      expect(found.headers()["cache-control"]).toContain("no-store");
+      await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+      evidence(`${kind} POST 조회(제한 중 허용)`, found.status());
+    }
+    const duplicates = await pageApi<{ items: { name: string }[] }>(
+      page,
+      "POST",
+      "/api/customers/duplicate-candidates",
+      { name: customerName, phone: dashed(phoneOf(RUN)) },
+    );
+    expect(duplicates.status).toBe(200);
+    expect(duplicates.body.items.some((item) => item.name === customerName)).toBe(true);
+    evidence("고객 중복 후보 POST 조회(제한 중 허용)", duplicates.status);
+
     const exportsList = await pageApi(page, "GET", "/api/exports");
     evidence("자료 내보내기 목록(제한 중 허용)", exportsList.status);
     expect(exportsList.status).toBe(200);
