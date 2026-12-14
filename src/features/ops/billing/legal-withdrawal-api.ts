@@ -4,7 +4,17 @@ import { apiFetch } from "@/shared/api/client";
 import { opsKeys } from "../api/ops-api";
 
 const amount = z.number().int().nonnegative();
-const withdrawalEvidenceSchema = z.object({
+export const WITHDRAWAL_CHANNEL_LABELS = {
+  APP: "서비스 화면",
+  WRITTEN: "서면",
+  CUSTOMER_SUPPORT: "고객지원",
+};
+export const WITHDRAWAL_DECISION_LABELS = {
+  FULL: "전액 환급",
+  DIVISIBLE_UNPROVIDED: "미제공 부분 환급",
+  NOT_APPLICABLE: "법정 환급 대상 아님",
+};
+export const withdrawalEvidenceSchema = z.object({
   channel: z.enum(["APP", "WRITTEN", "CUSTOMER_SUPPORT"]),
   effectiveDate: z.iso.date(),
   receiptEvidenceId: z.uuid(),
@@ -58,6 +68,17 @@ export function useLegalWithdrawalActions(refundId: number) {
         apiFetch(`${path(refundId)}/assignment`, {
           method: "POST",
           body: { assigneeOperatorId },
+          cache: "no-store",
+          schema: withdrawalCaseSchema,
+          retry: false,
+        }),
+      onSettled: refresh,
+    }),
+    record: useMutation({
+      mutationFn: (body: WithdrawalEvidence) =>
+        apiFetch(`${path(refundId)}/evidence`, {
+          method: "POST",
+          body,
           cache: "no-store",
           schema: withdrawalCaseSchema,
           retry: false,

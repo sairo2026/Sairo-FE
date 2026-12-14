@@ -9,15 +9,14 @@ import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
 import { OperatorSelect } from "../components/common/operator-select";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { describeBillingError, REFUND_REVIEWABLE } from "./billing-model";
-import { useLegalWithdrawalActions } from "./legal-withdrawal-api";
+import {
+  useLegalWithdrawalActions,
+  WITHDRAWAL_CHANNEL_LABELS,
+  WITHDRAWAL_DECISION_LABELS,
+} from "./legal-withdrawal-api";
 import type { WithdrawalCase, WithdrawalEvidence } from "./legal-withdrawal-api";
-
-const CHANNELS = { APP: "서비스 화면", WRITTEN: "서면", CUSTOMER_SUPPORT: "고객지원" };
-const DECISIONS = {
-  FULL: "전액 환급",
-  DIVISIBLE_UNPROVIDED: "미제공 부분 환급",
-  NOT_APPLICABLE: "법정 환급 대상 아님",
-};
+import { WithdrawalEvidenceEditor } from "./withdrawal-evidence-editor";
+import { WithdrawalEvidenceReview } from "./withdrawal-evidence-review";
 
 function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: () => void }) {
   const { assign } = useLegalWithdrawalActions(refundId);
@@ -83,9 +82,9 @@ function AssignmentDialog({ refundId, onClose }: { refundId: number; onClose: ()
 
 function evidenceItems(evidence: WithdrawalEvidence) {
   return [
-    { label: "실제 접수 경로", value: CHANNELS[evidence.channel] },
+    { label: "실제 접수 경로", value: WITHDRAWAL_CHANNEL_LABELS[evidence.channel] },
     { label: "청약철회 효력일", value: evidence.effectiveDate },
-    { label: "법정 환급 판정", value: DECISIONS[evidence.decision] },
+    { label: "법정 환급 판정", value: WITHDRAWAL_DECISION_LABELS[evidence.decision] },
     { label: "확인한 환급 기한", value: evidence.refundDueDate },
     {
       label: "제공분",
@@ -101,13 +100,23 @@ function evidenceItems(evidence: WithdrawalEvidence) {
 export function LegalWithdrawalCard({
   data,
   operatorId,
+  confirmedEvidenceId,
+  onConfirmed,
 }: {
   data: WithdrawalCase;
   operatorId: number;
+  confirmedEvidenceId?: number;
+  onConfirmed: (id: number) => void;
 }) {
   const [assigning, setAssigning] = useState(false);
+  const [editing, setEditing] = useState(false);
   const canPrepare = REFUND_REVIEWABLE.includes(data.refundStatus);
   const evidence = data.evidence;
+  const independent =
+    canPrepare &&
+    evidence &&
+    evidence.operatorId !== operatorId &&
+    data.assigneeOperatorId !== operatorId;
 
   return (
     <Card title="법정 청약철회">
@@ -138,14 +147,29 @@ export function LegalWithdrawalCard({
             담당 지정
           </Button>
           {data.assigneeOperatorId === operatorId ? (
-            <p className="text-caption text-ink-2">
-              이 사건에 연결된 근거 목록을 확인할 수 있을 때 판정을 기록할 수 있습니다.
-            </p>
+            <Button onClick={() => setEditing(true)}>근거 선택 및 판정 기록</Button>
           ) : null}
         </div>
       ) : null}
       {assigning ? (
         <AssignmentDialog refundId={data.refundId} onClose={() => setAssigning(false)} />
+      ) : null}
+      {editing ? (
+        <WithdrawalEvidenceEditor refundId={data.refundId} onClose={() => setEditing(false)} />
+      ) : null}
+      {independent ? (
+        confirmedEvidenceId === evidence.id ? (
+          <p role="status" className="mt-4 text-body">
+            현재 판정의 근거 검토가 기록되었습니다.
+          </p>
+        ) : (
+          <WithdrawalEvidenceReview
+            key={evidence.id}
+            refundId={data.refundId}
+            evidence={evidence}
+            onConfirmed={onConfirmed}
+          />
+        )
       ) : null}
     </Card>
   );

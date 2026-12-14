@@ -221,6 +221,7 @@ function RefundBody({ detail }: { detail: OpsRefundDetail }) {
   const legalWithdrawal = useLegalWithdrawal(detail.refundId, isLegalWithdrawal);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirmedEvidence, setConfirmedEvidence] = useState<{ id: number; operatorId: number }>();
 
   const isPolicy = detail.reasonCode === "POLICY_COMPENSATION";
   const reviewedBySelf = isPolicy && detail.reviewedByOperatorId === session.operatorId;
@@ -231,11 +232,14 @@ function RefundBody({ detail }: { detail: OpsRefundDetail }) {
   const isSelfExecution = reviewedBySelf && !canSoleDecide;
   const isReviewable = REFUND_REVIEWABLE.includes(detail.status);
   const legalEvidence = legalWithdrawal.data?.evidence;
+  const confirmedEvidenceId =
+    confirmedEvidence?.operatorId === session.operatorId ? confirmedEvidence.id : undefined;
   const legalReviewerCanDecide =
     legalWithdrawal.isSuccess &&
     REFUND_REVIEWABLE.includes(legalWithdrawal.data.refundStatus) &&
     legalEvidence !== null &&
     legalEvidence !== undefined &&
+    confirmedEvidenceId === legalEvidence.id &&
     legalEvidence.operatorId !== session.operatorId;
   const canApprove =
     isReviewable &&
@@ -272,7 +276,13 @@ function RefundBody({ detail }: { detail: OpsRefundDetail }) {
       {isLegalWithdrawal ? (
         <QueryGate query={legalWithdrawal} loadingLabel="법정 청약철회 내역을 불러오는 중입니다.">
           {(data) => (
-            <LegalWithdrawalCard key={data.refundId} data={data} operatorId={session.operatorId} />
+            <LegalWithdrawalCard
+              key={`${session.operatorId}:${data.refundId}`}
+              data={data}
+              operatorId={session.operatorId}
+              confirmedEvidenceId={confirmedEvidenceId}
+              onConfirmed={(id) => setConfirmedEvidence({ id, operatorId: session.operatorId })}
+            />
           )}
         </QueryGate>
       ) : null}
