@@ -350,7 +350,8 @@ sql -c "
     'entitlements', (SELECT count(*) FROM billing_launch_trial_entitlement),
     'zeroWonPeriods', (SELECT count(*) FROM promotion_period WHERE charged_amount = 0),
     'chargedWon', (SELECT coalesce(sum(charged_amount), 0) FROM promotion_period),
-    'invoices', (SELECT count(*) FROM billing_invoice),
+    'invoices', (SELECT count(*) FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
+    'syntheticWithdrawalInvoices', (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE'),
     'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt),
     'operatorSelfNameAudits', (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED')
   );
@@ -361,8 +362,17 @@ if [[ "$wall_clock_fixture" == 1 ]]; then
 else
   expected_entitlements='> 0'
 fi
+expected_withdrawal_fixtures=0
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  expected_withdrawal_fixtures=1
+fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
-  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+  NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE' AND invoice_kind = 'ONE_TIME') =
+    $expected_withdrawal_fixtures AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE') =
+    $expected_withdrawal_fixtures AND
+  NOT EXISTS (SELECT FROM billing_charge_attempt) AND
   (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
