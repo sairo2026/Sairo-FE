@@ -1,5 +1,6 @@
 import { MARKETING_BODY } from "./documents/marketing";
 import { PRIVACY_BODY } from "./documents/privacy";
+import { PRIVACY_BODY_1_1_3 } from "./documents/privacy-1-1-3";
 import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing";
 import { REFUND_BODY } from "./documents/refund";
 import { SUBSCRIPTION_TERMS_BODY } from "./documents/subscription-terms";
@@ -10,6 +11,7 @@ import { REFUND_BODY_1_0 } from "./documents/previous/refund-1-0";
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "./documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "./documents/previous/terms-1-0";
 import { TERMS_BODY } from "./documents/terms";
+import { TERMS_BODY_1_2 } from "./documents/terms-1-2";
 
 export type LegalDocumentSlug =
   | "terms"
@@ -19,9 +21,19 @@ export type LegalDocumentSlug =
   | "processing-outsourcing"
   | "marketing";
 
-export type LegalVersionRecord = { version: string; body: string; effectiveDate: string };
+type LegalVersionTiming = {
+  publishedAt?: string;
+  effectiveAt?: string;
+  effectiveOnPublication?: boolean;
+};
 
-export type LegalDocument = {
+export type LegalVersionRecord = LegalVersionTiming & {
+  version: string;
+  body: string;
+  effectiveDate: string;
+};
+
+export type LegalDocument = LegalVersionTiming & {
   slug: LegalDocumentSlug;
   title: string;
   summary: string;
@@ -44,10 +56,13 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "terms",
     title: "이용약관",
     summary: "사무소가 사이로를 이용하는 조건과 회사와 사무소의 권리와 의무입니다.",
-    version: "1.1",
-    body: TERMS_BODY,
-    effectiveDate: "2026년 12월 1일",
-    previous: { version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" },
+    version: "1.2",
+    body: TERMS_BODY_1_2,
+    effectiveDate: "2026년 12월 15일",
+    publishedAt: "2026-12-13T18:00:00+09:00",
+    effectiveAt: "2026-12-15T19:00:00+09:00",
+    previous: { version: "1.1", body: TERMS_BODY, effectiveDate: "2026년 12월 1일" },
+    olderVersions: [{ version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" }],
     termsCode: "TOS",
     policyKind: "TERMS",
   },
@@ -55,11 +70,25 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "privacy",
     title: "개인정보처리방침",
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
-    version: "1.1.2",
-    body: PRIVACY_BODY,
-    effectiveDate: "2026년 12월 12일",
-    previous: { version: "1.1.1", body: PRIVACY_BODY_1_1_1, effectiveDate: "2026년 12월 12일" },
+    version: "1.1.3",
+    body: PRIVACY_BODY_1_1_3,
+    publishedAt: "2026-12-13T17:00:00+09:00",
+    effectiveAt: "2026-12-13T17:00:00+09:00",
+    effectiveDate: "2026년 12월 13일",
+    previous: {
+      version: "1.1.2",
+      body: PRIVACY_BODY,
+      publishedAt: "2026-12-12T16:28:20.479+09:00",
+      effectiveAt: "2026-12-12T16:28:20.479+09:00",
+      effectiveDate: "2026년 12월 12일",
+    },
     olderVersions: [
+      {
+        version: "1.1.1",
+        body: PRIVACY_BODY_1_1_1,
+        effectiveDate: "2026년 12월 12일",
+        effectiveOnPublication: true,
+      },
       { version: "1.1", body: PRIVACY_BODY_1_1, effectiveDate: "2026년 12월 1일" },
       { version: "1.0", body: PRIVACY_BODY_1_0, effectiveDate: "2026년 11월 10일" },
     ],
@@ -74,6 +103,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     body: REFUND_BODY,
     effectiveDate: "2026년 11월 23일",
     previous: { version: "1.0", body: REFUND_BODY_1_0, effectiveDate: "2026년 11월 10일" },
+    termsCode: "REFUND_POLICY",
     policyKind: "REFUND",
   },
   {
@@ -116,14 +146,24 @@ export function findLegalDocumentByTermsCode(termsCode: string): LegalDocument |
   return LEGAL_DOCUMENTS.find((document) => document.termsCode === termsCode);
 }
 
-/** 서버가 동의 대상으로 제시한 버전과 같은 본문만 보여준다. */
 export function findLegalDocumentByTermsCodeAndVersion(
   termsCode: string,
   version: string,
 ): LegalDocument | undefined {
   const current = findLegalDocumentByTermsCode(termsCode);
-  if (!current) return undefined;
-  return current.version === version ? current : findPreviousLegalDocument(current.slug, version);
+  if (!current || !isPublishedLegalVersion(current, version)) return undefined;
+  return findCatalogLegalDocument(termsCode, version);
+}
+
+/** 동의 카탈로그의 버전은 서버가 확정한다. 가입 기기의 시계는 효력 판단에 쓰지 않는다. */
+export function findCatalogLegalDocument(
+  termsCode: string,
+  version: string,
+): LegalDocument | undefined {
+  const current = findLegalDocumentByTermsCode(termsCode);
+  return current?.version === version
+    ? current
+    : current && findPreviousLegalDocument(current.slug, version);
 }
 
 const POLICY_KIND_ALIASES: Readonly<Record<string, LegalDocumentSlug>> = {
@@ -146,18 +186,31 @@ export function legalRequestTime(): number {
   return Date.now();
 }
 
-/** 시행일은 서비스 기준인 한국 표준시 자정부터 적용한다. */
-export function effectiveLegalVersion(document: LegalDocument, asOf: number): string {
-  if (!document.previous || !document.effectiveDate) return document.version;
-  // 같은 날 시행인 정정본이 여러 개면 가장 나중에 게시한(앞선) 판을 먼저 고른다.
-  const chain = [
-    { version: document.version, effectiveDate: document.effectiveDate },
+function legalVersionTimeline(document: LegalDocument): readonly LegalVersionRecord[] {
+  if (!document.effectiveDate) return [];
+  const { version, body, effectiveDate, effectiveAt, publishedAt, effectiveOnPublication } =
+    document;
+  return [
+    { version, body, effectiveDate, effectiveAt, publishedAt, effectiveOnPublication },
     ...legalPreviousVersions(document),
   ];
-  const effective = chain.find(
-    (item) => asOf >= parseKoreanDate(item.effectiveDate) - KST_OFFSET_MS,
+}
+
+function startOfLegalVersion(record: LegalVersionTiming & { effectiveDate: string }): number {
+  const effective = record.effectiveAt
+    ? Date.parse(record.effectiveAt)
+    : parseKoreanDate(record.effectiveDate) - KST_OFFSET_MS;
+  return record.publishedAt ? Math.max(effective, Date.parse(record.publishedAt)) : effective;
+}
+
+export function effectiveLegalVersion(document: LegalDocument, asOf: number): string {
+  if (!document.previous) return document.version;
+  const chain = legalVersionTimeline(document);
+  return (
+    chain.find((record) => asOf >= startOfLegalVersion(record))?.version ??
+    chain.at(-1)?.version ??
+    document.version
   );
-  return (effective ?? chain.at(-1))?.version ?? document.version;
 }
 
 export function publishedLegalVersionPath(slug: LegalDocumentSlug, version: string): string {
@@ -182,6 +235,9 @@ export function findPreviousLegalDocument(
     version: record.version,
     body: record.body,
     effectiveDate: record.effectiveDate,
+    effectiveAt: record.effectiveAt,
+    publishedAt: record.publishedAt,
+    effectiveOnPublication: record.effectiveOnPublication,
     previous: undefined,
     olderVersions: undefined,
   };
@@ -193,11 +249,16 @@ export function legalPreviousVersions(document: LegalDocument): readonly LegalVe
 }
 
 /** 게시된 버전(현재 판과 이전 판)인지 확인한다. */
-export function isPublishedLegalVersion(document: LegalDocument, version: string): boolean {
-  return (
-    version === document.version ||
-    legalPreviousVersions(document).some((item) => item.version === version)
-  );
+export function isPublishedLegalVersion(
+  document: LegalDocument,
+  version: string,
+  asOf = legalRequestTime(),
+): boolean {
+  const record =
+    version === document.version
+      ? document
+      : legalPreviousVersions(document).find((item) => item.version === version);
+  return Boolean(record && (!record.publishedAt || asOf >= Date.parse(record.publishedAt)));
 }
 
 export type LegalVersionPeriod = {
@@ -206,6 +267,7 @@ export type LegalVersionPeriod = {
   /** 적용 기간을 문장으로 적은 값이다. 현재 판은 시행일부터 계속 적용한다. */
   period: string;
   isCurrent: boolean;
+  isUpcoming: boolean;
 };
 
 const KOREAN_DATE = /^(\d{4})년 (\d{1,2})월 (\d{1,2})일$/;
@@ -223,27 +285,58 @@ function dayBefore(value: string): string {
   return `${date.getUTCFullYear()}년 ${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일`;
 }
 
-/** 판별 시행일과 적용 기간이다. 이전 판은 다음 판 시행일의 전날까지 적용한 것으로 적는다. */
-export function legalVersionPeriods(document: LegalDocument): readonly LegalVersionPeriod[] {
-  if (!document.effectiveDate) return [];
-  const chain = [
-    { version: document.version, effectiveDate: document.effectiveDate },
-    ...legalPreviousVersions(document),
-  ];
+export function legalVersionEffectiveLabel(
+  record: LegalVersionTiming & { effectiveDate?: string },
+) {
+  if (!record.effectiveDate) return undefined;
+  if (!record.effectiveAt && !record.publishedAt) {
+    return record.effectiveOnPublication
+      ? `${record.effectiveDate} 정정본 게시 시점`
+      : record.effectiveDate;
+  }
+  const stamp = startOfLegalVersion({ ...record, effectiveDate: record.effectiveDate });
+  const date = new Date(stamp + KST_OFFSET_MS);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const milliseconds = date.getUTCMilliseconds();
+  const fraction = milliseconds ? `.${String(milliseconds).padStart(3, "0")}` : "";
+  const clock = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}${fraction}`;
+  return `${date.getUTCFullYear()}년 ${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일 ${clock} (한국시간)`;
+}
+
+/** 공개된 버전의 현재 상태와 적용 기간이다. 정확한 전환 시각이 있으면 그 시각을 사용한다. */
+export function legalVersionPeriods(
+  document: LegalDocument,
+  asOf = legalRequestTime(),
+  activeVersion = effectiveLegalVersion(document, asOf),
+): readonly LegalVersionPeriod[] {
+  const deferred = activeVersion !== effectiveLegalVersion(document, asOf);
+  const chain = legalVersionTimeline(document).filter((item) =>
+    isPublishedLegalVersion(document, item.version, asOf),
+  );
   return chain.map((item, index) => {
     const next = chain[index - 1];
-    // 같은 날 정정본이 이어서 게시되면 "전날까지"로 적을 수 없어 같은 날 안에서 끝난다고 적는다.
+    const begins = legalVersionEffectiveLabel(item);
+    const awaiting = deferred && item.version === document.version;
+    const upcoming = awaiting || startOfLegalVersion(item) > asOf;
+    const nextBegins = next ? legalVersionEffectiveLabel(next) : undefined;
     const endedSameDay =
       next && parseKoreanDate(next.effectiveDate) <= parseKoreanDate(item.effectiveDate);
     return {
       version: item.version,
       effectiveDate: item.effectiveDate,
-      period: !next
-        ? `${item.effectiveDate}부터`
-        : endedSameDay
-          ? `${item.effectiveDate}부터 같은 날 다음 정정본이 게시되기 전까지`
-          : `${item.effectiveDate}부터 ${dayBefore(next.effectiveDate)}까지`,
-      isCurrent: index === 0,
+      period: awaiting
+        ? "시행 확인 대기"
+        : upcoming
+          ? `${begins} 시행 예정`
+          : !next || (deferred && next.version === document.version)
+            ? `${begins}부터`
+            : next.effectiveAt || next.publishedAt || next.effectiveOnPublication
+              ? `${begins}부터 ${nextBegins} 직전까지`
+              : endedSameDay
+                ? `${begins}부터 같은 날 다음 정정본이 게시되기 전까지`
+                : `${begins}부터 ${dayBefore(next.effectiveDate)}까지`,
+      isCurrent: item.version === activeVersion,
+      isUpcoming: upcoming,
     };
   });
 }

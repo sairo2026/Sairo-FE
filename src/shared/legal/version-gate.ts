@@ -34,6 +34,11 @@ export function legalVersionGate(
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] !== "legal") return "pass";
 
+  if (pathname === "/legal/notices/terms-1-2") {
+    const terms = findLegalDocument("terms");
+    return terms && isPublishedVersion(terms, "1.2") ? "pass" : "not-found";
+  }
+
   if (segments.length === 2) {
     const document = findLegalDocument(segments[1] ?? "");
     const versions = searchParams.getAll("version");

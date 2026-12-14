@@ -10,6 +10,7 @@ import { Badge, DDayTag, TradeTypeTag } from "@/shared/components/ui/badge";
 import type { TradeType } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
 import { DataTable } from "@/shared/components/ui/data-table";
+import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -58,9 +59,15 @@ type Filters = {
   areaMax: string;
   priceMin: string;
   priceMax: string;
+  availableOnly: boolean;
+  region: string;
+  moveInType: string;
+  moveInBy: string;
   archived: boolean;
   sort: string;
 };
+
+const EMPTY_AVAILABILITY_FIELDS = { region: "", moveInType: "", moveInBy: "" };
 
 const EMPTY_FILTERS: Filters = {
   keyword: "",
@@ -73,6 +80,8 @@ const EMPTY_FILTERS: Filters = {
   areaMax: "",
   priceMin: "",
   priceMax: "",
+  availableOnly: false,
+  ...EMPTY_AVAILABILITY_FIELDS,
   archived: false,
   sort: "",
 };
@@ -132,7 +141,15 @@ function toParams(filters: Filters, page: number, size: number): PropertyListPar
     areaMax: optionalNumber(filters.areaMax),
     priceMin: filters.dealType ? optionalNumber(filters.priceMin, MAN_WON) : undefined,
     priceMax: filters.dealType ? optionalNumber(filters.priceMax, MAN_WON) : undefined,
-    archived: filters.archived ? true : undefined,
+    ...(filters.availableOnly
+      ? {
+          searchScope: "AVAILABLE",
+          region: filters.region.trim().replace(/\s+/g, " ") || undefined,
+          moveInType: filters.moveInType || undefined,
+          moveInBy: filters.moveInBy || undefined,
+        }
+      : {}),
+    archived: filters.archived && !filters.availableOnly ? true : undefined,
     sort: filters.sort || undefined,
     page: page - 1,
     size,
@@ -421,11 +438,69 @@ export function PropertyListScreen() {
           <Toggle
             label="보관된 매물만 보기"
             checked={draft.archived}
-            onCheckedChange={(value) => changeImmediate("archived", value)}
+            onCheckedChange={(value) =>
+              changeImmediate(
+                "archived",
+                value,
+                value ? { availableOnly: false, ...EMPTY_AVAILABILITY_FIELDS } : {},
+              )
+            }
           />
         </div>
       </div>
       <div className="flex flex-col gap-3 text-caption text-ink-2">
+        <div className="flex items-center gap-5 text-body font-semibold">
+          <span>중개 가능한 거래만</span>
+          <Toggle
+            label="중개 가능한 거래만"
+            checked={draft.availableOnly}
+            onCheckedChange={(value) =>
+              changeImmediate(
+                "availableOnly",
+                value,
+                value ? { archived: false, registrationStage: "" } : EMPTY_AVAILABILITY_FIELDS,
+              )
+            }
+          />
+        </div>
+        {draft.availableOnly && (
+          <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+            <TextField
+              label="지역"
+              size="compact"
+              placeholder="서울특별시 강남구"
+              hint="시·도부터 시·군·구 순으로 입력해 주세요."
+              value={draft.region}
+              onValueChange={(value) => update("region", value)}
+            />
+            <SelectField
+              label="입주 조건"
+              size="compact"
+              value={draft.moveInType}
+              options={[
+                { value: "", label: "전체" },
+                { value: "FIXED", label: "날짜 확정" },
+                { value: "NEGOTIABLE", label: "협의" },
+                { value: "UNKNOWN", label: "미확인" },
+              ]}
+              onValueChange={(value) =>
+                setDraft((current) => ({
+                  ...current,
+                  moveInType: value,
+                  moveInBy: value === "" || value === "FIXED" ? current.moveInBy : "",
+                }))
+              }
+            />
+            {(draft.moveInType === "" || draft.moveInType === "FIXED") && (
+              <DateTimeField
+                kind="date"
+                label="입주 가능 기한"
+                value={draft.moveInBy}
+                onValueChange={(value) => update("moveInBy", value)}
+              />
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
           <SelectField
             label="면적 종류"

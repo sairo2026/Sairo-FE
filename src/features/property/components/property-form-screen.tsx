@@ -33,6 +33,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
+import { PropertyAddressLookup } from "./property-address-lookup";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -402,6 +403,7 @@ export function PropertyForm(props: FormProps) {
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [isAddressLookupOpen, setIsAddressLookupOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const [scope, setScope] = useState<InputScope>("all");
@@ -441,6 +443,11 @@ export function PropertyForm(props: FormProps) {
   function setField<K extends PropertyFormField>(key: K, value: PropertyFormValues[K]) {
     setValues((currentValues) => ({ ...currentValues, [key]: value }));
     setErrors((currentErrors) => ({ ...currentErrors, [key]: undefined }));
+  }
+
+  function updateAddress(value: string) {
+    setField("address", value);
+    setField("duplicateOverrideReason", "");
   }
 
   function validateAll(activate: boolean) {
@@ -492,7 +499,7 @@ export function PropertyForm(props: FormProps) {
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate),
+          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
           current?.version ?? detail.version,
         );
         let version = updated.version;
@@ -843,16 +850,24 @@ export function PropertyForm(props: FormProps) {
                 error={errors.name}
               />
               <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_220px]">
-                <TextField
-                  label="매물 주소"
-                  placeholder="도로명 또는 지번 주소"
-                  value={values.address}
-                  onValueChange={(value) => {
-                    setField("address", value);
-                    setField("duplicateOverrideReason", "");
-                  }}
-                  error={errors.address}
-                />
+                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                  <TextField
+                    label="매물 주소"
+                    placeholder="도로명 또는 지번 주소"
+                    value={values.address}
+                    onValueChange={updateAddress}
+                    error={errors.address}
+                  />
+                  <Button
+                    className="w-fit sm:mt-7"
+                    variant="outlined"
+                    aria-haspopup="dialog"
+                    disabled={isReadOnly || isBusy}
+                    onClick={() => setIsAddressLookupOpen(true)}
+                  >
+                    주소 검색
+                  </Button>
+                </div>
                 <TextField
                   label="상세 주소 (선택)"
                   placeholder="동·호수"
@@ -1003,6 +1018,15 @@ export function PropertyForm(props: FormProps) {
                   value={values.exclusiveAreaSqm}
                   onValueChange={(value) => setField("exclusiveAreaSqm", value)}
                   error={errors.exclusiveAreaSqm}
+                />
+                <TextField
+                  label="공용면적"
+                  unit="㎡"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={values.commonAreaSqm}
+                  onValueChange={(value) => setField("commonAreaSqm", value)}
+                  error={errors.commonAreaSqm}
                 />
                 <TextField
                   label="공급면적"
@@ -1274,6 +1298,15 @@ export function PropertyForm(props: FormProps) {
           />
         ) : null}
       </form>
+      {isAddressLookupOpen ? (
+        <PropertyAddressLookup
+          onSelect={(address) => {
+            updateAddress(address);
+            setIsAddressLookupOpen(false);
+          }}
+          onClose={() => setIsAddressLookupOpen(false)}
+        />
+      ) : null}
     </OfficeFieldScope>
   );
 }

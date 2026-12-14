@@ -37,23 +37,17 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
   const [action, setAction] = useState("");
   const [legalBasis, setLegalBasis] = useState("");
   const [requestScope, setRequestScope] = useState("");
-  const [legalDate, setLegalDate] = useState("");
-  const [legalTime, setLegalTime] = useState("18:00");
   const [internalDate, setInternalDate] = useState("");
   const [internalTime, setInternalTime] = useState("18:00");
   const [closeReason, setCloseReason] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [internalDueError, setInternalDueError] = useState<string>();
 
   const effectiveAction = verification === "FAILED" ? "CLOSE" : action;
-  const legalDueAt = legalDate === "" ? null : toSeoulIso(legalDate, legalTime);
   const internalDueAt = internalDate === "" ? null : toSeoulIso(internalDate, internalTime);
-  const dueOrderError =
-    legalDueAt && internalDueAt && Date.parse(legalDueAt) < Date.parse(internalDueAt)
-      ? "법정 기한은 내부 기한 이후여야 합니다."
-      : undefined;
 
-  let isReady = verification !== "" && effectiveAction !== "" && dueOrderError === undefined;
+  let isReady = verification !== "" && effectiveAction !== "";
   if (effectiveAction === "CONVERT") {
     isReady = isReady && legalBasis.trim() !== "" && requestScope.trim() !== "";
   } else if (effectiveAction === "CLOSE") {
@@ -62,6 +56,7 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
 
   async function submit() {
     setError(null);
+    setInternalDueError(undefined);
     const isConvert = effectiveAction === "CONVERT";
     try {
       const result = await resolve.mutateAsync({
@@ -69,7 +64,6 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
         action: effectiveAction,
         legalBasis: isConvert ? legalBasis.trim() : null,
         requestScope: isConvert ? requestScope.trim() : null,
-        legalDueAt: isConvert ? legalDueAt : null,
         internalDueAt: isConvert ? internalDueAt : null,
         closeReason: isConvert ? null : closeReason,
       });
@@ -86,6 +80,15 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
       const message = describeOpsError(caught, "처리하지 못했습니다.");
       if (caught instanceof ApiError && caught.code === "GUEST_INTAKE_ALREADY_CONVERTED") {
         onDone({ tone: "error", text: message });
+      } else if (
+        caught instanceof ApiError &&
+        caught.fieldErrors?.some(
+          (field) =>
+            field.code === "OUT_OF_RANGE" &&
+            (field.field === "internalDueAt" || field.field === "legalDueAt"),
+        )
+      ) {
+        setInternalDueError("내부 목표는 접수 시각부터 결과 기한 사이로 입력해 주세요.");
       } else {
         setError(message);
       }
@@ -147,34 +150,28 @@ function ResolveForm({ intake, onDone }: { intake: IntakeItem; onDone: (notice: 
             />
             <div className="flex flex-wrap gap-4">
               <DateTimeField
-                label="법정 기한 날짜"
-                kind="date"
-                value={legalDate}
-                onValueChange={setLegalDate}
-              />
-              <DateTimeField
-                label="법정 기한 시각"
-                kind="time"
-                value={legalTime}
-                onValueChange={setLegalTime}
-                error={dueOrderError}
-              />
-              <DateTimeField
-                label="내부 기한 날짜"
+                label="내부 목표 날짜"
                 kind="date"
                 value={internalDate}
-                onValueChange={setInternalDate}
+                onValueChange={(value) => {
+                  setInternalDueError(undefined);
+                  setInternalDate(value);
+                }}
               />
               <DateTimeField
-                label="내부 기한 시각"
+                label="내부 목표 시각"
                 kind="time"
                 value={internalTime}
-                onValueChange={setInternalTime}
+                error={internalDueError}
+                onValueChange={(value) => {
+                  setInternalDueError(undefined);
+                  setInternalTime(value);
+                }}
               />
             </div>
             <p className="text-caption text-ink-2">
-              비워 두면 법정 기한은 접수일 10일 뒤, 내부 기한은 접수일 7일 뒤로 정해집니다. 법정
-              기한은 내부 기한 이후여야 합니다.
+              결과 기한은 최초 접수 후 10일과 정식 전환 후 7일 중 이른 시각입니다. 내부 목표를 비워
+              두면 결과 기한을 따릅니다. 더 이른 내부 목표를 정할 수 있습니다.
             </p>
           </div>
         ) : null}

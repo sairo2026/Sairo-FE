@@ -102,6 +102,7 @@ export const TARGET_FIELD_LABEL: Record<string, string> = {
   exclusiveAreaSqm: "전용면적(㎡)",
   supplyAreaSqm: "공급면적(㎡)",
   landAreaSqm: "대지면적(㎡)",
+  commonAreaSqm: "공용면적(㎡)",
   grossFloorAreaSqm: "연면적(㎡)",
   moveInDate: "입주 가능일",
   moveInNegotiable: "입주일 협의 가능 여부",

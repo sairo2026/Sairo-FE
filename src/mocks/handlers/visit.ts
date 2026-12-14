@@ -384,6 +384,29 @@ function requireStaff() {
   return state.callerRole === "DEPUTY" ? mockErrors.forbidden() : null;
 }
 
+function mintApproverLink(approval: MockApproval) {
+  const linkId = state.nextId++;
+  const token = randomToken("approver-token");
+  const expiresAt = "2026-11-17T09:00:00+09:00";
+  linkHook?.(token, { approvalId: approval.approvalId, role: approval.approvalRole });
+  state.approverLinks = {
+    ...state.approverLinks,
+    [approval.approvalId]: { linkId, issuedAt: NOW, expiresAt, lastAccessedAt: null },
+  };
+  return HttpResponse.json(
+    {
+      linkId,
+      approvalId: approval.approvalId,
+      approvalRole: approval.approvalRole,
+      token,
+      publicUrl: `https://sairo.example.com/approver/${token}`,
+      issuedAt: NOW,
+      expiresAt,
+    },
+    { status: 201 },
+  );
+}
+
 export const visitHandlers = [
   http.get("/api/visit-coordinations", ({ request }) => {
     const url = new URL(request.url);
@@ -903,6 +926,7 @@ export const visitHandlers = [
       return HttpResponse.json({
         hasActiveLink: Boolean(link),
         linkId: link?.linkId ?? null,
+        reissueAllowed: Boolean(link) && !approval.revokedAt,
         approvalRole: approval.approvalRole,
         issuedAt: link?.issuedAt ?? null,
         expiresAt: link?.expiresAt ?? null,
@@ -921,30 +945,28 @@ export const visitHandlers = [
       if (!approval) return mockErrors.notFound();
       if (approval.revokedAt)
         return errorResponse(409, "INVALID_TRANSITION", "링크를 발급할 수 없는 출입승인입니다.");
-      const linkId = state.nextId++;
-      const token = randomToken("approver-token");
-      linkHook?.(token, { approvalId: approval.approvalId, role: approval.approvalRole });
-      state.approverLinks = {
-        ...state.approverLinks,
-        [approval.approvalId]: {
-          linkId,
-          issuedAt: NOW,
-          expiresAt: "2026-11-17T09:00:00+09:00",
-          lastAccessedAt: null,
-        },
-      };
-      return HttpResponse.json(
-        {
-          linkId,
-          approvalId: approval.approvalId,
-          approvalRole: approval.approvalRole,
-          token,
-          publicUrl: `https://sairo.example.com/approver/${token}`,
-          issuedAt: NOW,
-          expiresAt: "2026-11-17T09:00:00+09:00",
-        },
-        { status: 201 },
+      return mintApproverLink(approval);
+    },
+  ),
+
+  http.post(
+    "/api/properties/:propertyId/access-approvals/:approvalId/approver-property-link/reissue",
+    ({ params, request }) => {
+      const denied = requireStaff();
+      if (denied) return denied;
+      const approval = state.approvals.find(
+        (item) =>
+          String(item.approvalId) === params.approvalId &&
+          String(item.propertyId) === params.propertyId,
       );
+      if (!approval) return mockErrors.notFound();
+      const link = state.approverLinks[approval.approvalId];
+      if (!link || approval.revokedAt)
+        return errorResponse(409, "INVALID_TRANSITION", "재발급할 수 있는 기존 링크가 없습니다.");
+      const expected = new URL(request.url).searchParams.get("expectedLinkId");
+      if (expected !== String(link.linkId))
+        return errorResponse(409, "VERSION_CONFLICT", "다른 곳에서 링크가 바뀌었습니다.");
+      return mintApproverLink(approval);
     },
   ),
 
