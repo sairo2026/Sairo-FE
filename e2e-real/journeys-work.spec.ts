@@ -595,3 +595,66 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await context.close();
   }
 });
+
+test("같은 사무소 고객을 병합하고 남은 고객에서 이전 상담을 확인한다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  const name = `병합 여정 고객 ${RUN}`;
+  const consultation = `병합 전 고객의 후속 상담 ${RUN}`;
+
+  async function registerCustomer(phone: string) {
+    await page.goto("/customers/new");
+    await page.getByLabel(/^이름/).fill(name);
+    await page.getByLabel("연락처", { exact: true }).fill(phone);
+    await page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await page.getByLabel(/^수집 경로/).fill("전화 문의");
+    await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
+    await page.getByLabel(/^수집 목적/).fill("매물 상담");
+    await page.getByLabel(/^보유 기한/).fill(seoulParts(30 * 86_400_000).date);
+    const created = responseFor(page, "POST", "/api/customers");
+    await page.getByRole("button", { name: "등록", exact: true }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const { customerId } = (await response.json()) as { customerId: number };
+    await expect(page).toHaveURL(new RegExp(`/customers/${customerId}$`));
+    return customerId;
+  }
+
+  try {
+    const primary = await registerCustomer("01077001171");
+    const secondary = await registerCustomer("01077001172");
+    const { date, time } = seoulParts(-60_000);
+    const recorded = await pageApi(page, "POST", `/api/customers/${secondary}/consultations`, {
+      occurredAt: `${date}T${time}:00+09:00`,
+      content: consultation,
+      consultationType: "FOLLOWUP",
+    });
+    expect(recorded.status).toBe(201);
+
+    await page.goto(`/customers/merge?primary=${primary}&merged=${secondary}`);
+    await expect(page.getByRole("heading", { name: "고객 병합" })).toBeVisible();
+    const merge = page.getByRole("button", { name: "고객 A로 병합하기" });
+    await expect(merge).toBeDisabled();
+    await page.getByRole("radio", { name: "연락처 고객 A 값 선택" }).click();
+    await page.getByLabel(/충돌 정리 메모/).fill("격리 시험 자료의 동일 고객임을 확인했습니다.");
+    await page.getByRole("checkbox", { name: /되돌릴 수 없다는 점을 확인했습니다/ }).click();
+    const merged = responseFor(page, "POST", "/api/customers/merge");
+    await merge.click();
+    const mergeResponse = await merged;
+    expect(mergeResponse.status()).toBe(200);
+    expect(await mergeResponse.json()).toMatchObject({
+      primaryCustomerId: primary,
+      mergedCustomerId: secondary,
+    });
+    await expect(page).toHaveURL(new RegExp(`/customers/${primary}$`));
+    await page.getByRole("tab", { name: "상담 이력" }).click();
+    await expect(page.getByText(consultation, { exact: true })).toBeVisible();
+
+    await page.goto(`/customers/${secondary}`);
+    const retainedCustomer = page.getByRole("link", { name: "남은 고객으로 이동" });
+    await expect(retainedCustomer).toHaveAttribute("href", `/customers/${primary}`);
+    await retainedCustomer.click();
+    await expect(page).toHaveURL(new RegExp(`/customers/${primary}$`));
+  } finally {
+    await context.close();
+  }
+});
