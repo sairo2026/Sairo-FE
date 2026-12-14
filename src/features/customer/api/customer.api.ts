@@ -29,10 +29,8 @@ import type {
   PropertyInterestCreateRequest,
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
-import {
-  PropertyCategoryListResponseSchema,
-  PropertyListResponseSchema,
-} from "@/lib/api/contracts/property.schema";
+import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
+import { listProperties } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
 
@@ -50,6 +48,17 @@ function ifMatch(version: number) {
 }
 
 export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
+  if (params.keyword) {
+    const { page, size, ...criteria } = params;
+    return apiFetch("/api/customers/search", {
+      method: "POST",
+      body: { criteria, page, size },
+      cache: "no-store",
+      retry: false,
+      schema: CustomerListResponseSchema,
+      signal,
+    });
+  }
   return apiFetch(withQuery("/api/customers", { ...params }), {
     schema: CustomerListResponseSchema,
     signal,
@@ -57,9 +66,12 @@ export function listCustomers(params: CustomerListParams, signal?: AbortSignal) 
 }
 
 export function findDuplicateCustomers(name: string, phone: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/customers/duplicate-candidates", { name, phone }), {
+  return apiFetch("/api/customers/duplicate-candidates", {
+    method: "POST",
+    body: { name, phone },
     schema: DuplicateCustomerCheckResponseSchema,
     cache: "no-store",
+    retry: false,
     signal,
   });
 }
@@ -220,10 +232,7 @@ export function fetchCandidateProperties(conditionId: number) {
 }
 
 export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { keyword, page: 0, size: 25 }), {
-    schema: PropertyListResponseSchema,
-    signal,
-  });
+  return listProperties({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {
