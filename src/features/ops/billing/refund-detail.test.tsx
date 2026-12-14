@@ -63,6 +63,77 @@ function isBlocked(element: HTMLElement) {
   return element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
 }
 
+describe("법정 청약철회의 독립 검토", () => {
+  const endpoint = "/api/ops/refund-requests/5";
+  const determination = {
+    channel: "WRITTEN",
+    effectiveDate: "2026-11-01",
+    receiptEvidenceId: "05d279df-340b-40fa-8cdb-e85c9ecfa2b0",
+    decision: "DIVISIBLE_UNPROVIDED",
+    decisionEvidenceId: "b77f7981-ced9-4e98-a50a-163212249da1",
+    refundDueDate: "2026-11-04",
+    calendarEvidenceId: "5c3b1ace-14e5-498c-9564-b633f8139473",
+    providedAmount: 4000,
+    unprovidedAmount: 7000,
+  };
+  const evidence = {
+    id: 5,
+    operatorId: 1,
+    recordedAt: "2026-11-01T10:00:00+09:00",
+    determination,
+  };
+
+  function serveLegalRefund(record: typeof evidence | null) {
+    server.use(
+      http.get(endpoint, () =>
+        HttpResponse.json({
+          ...REVIEWING_SERVICE_FAILURE,
+          reasonCode: "LEGAL_WITHDRAWAL",
+          reasonEventType: "USER_REQUEST",
+          reasonEventId: null,
+        }),
+      ),
+      http.get(`${endpoint}/legal-withdrawal`, () =>
+        HttpResponse.json({
+          refundId: 5,
+          assigneeOperatorId: 1,
+          appReceivedAt: "2026-11-01T09:00:00+09:00",
+          evidence: record,
+          pgRequestStartedAt: null,
+          refundConfirmedAt: null,
+          refundStatus: "REVIEWING",
+        }),
+      ),
+    );
+  }
+
+  it.each([null, evidence])("근거가 없거나 내가 근거를 기록했으면 검토를 막는다", (record) => {
+    serveLegalRefund(record);
+    renderDetail(5);
+    return screen.findByText("법정 청약철회").then(() => {
+      expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(true);
+      expect(isBlocked(screen.getByRole("button", { name: /^거절$/ }))).toBe(true);
+      expect(screen.getByRole("button", { name: "근거 기록" })).toBeTruthy();
+    });
+  });
+
+  it("다른 운영자가 확인한 미제공 부분을 표시하고 별도 운영자에게 승인만 제공한다", async () => {
+    const review = vi.fn(() => HttpResponse.json({ refundId: 5, status: "APPROVED" }));
+    serveLegalRefund(evidence);
+    server.use(http.post(`${endpoint}/review`, review));
+    renderOpsScreen(<RefundDetailScreen refundId={5} />, ["BILLING"], 2);
+    expect(await screen.findByText("미제공 부분 환급")).toBeTruthy();
+    expect(screen.getByText("2026-11-04")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "근거 기록" })).toBeNull();
+    expect(isBlocked(screen.getByRole("button", { name: /^승인$/ }))).toBe(false);
+    expect(isBlocked(screen.getByRole("button", { name: /^거절$/ }))).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: /^승인$/ }));
+    const confirmation = screen.getByRole("dialog", { name: "환불 검토 승인" });
+    expect(within(confirmation).queryByLabelText("환불 사유 사건 ID")).toBeNull();
+    expect(review).not.toHaveBeenCalled();
+  });
+});
+
 describe("환불 상세 표시", () => {
   it("권리액과 기환불과 예약액과 사건 정보를 보인다", async () => {
     renderDetail(2);
