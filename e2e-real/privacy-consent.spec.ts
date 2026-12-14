@@ -108,10 +108,12 @@ async function verifyConvertedDeadline(
     // The fixture does not send a message or mark a communication as completed.
     expect(Number.isSafeInteger(privacyRequestId) && privacyRequestId > 0).toBe(true);
     const scheduled = Math.floor((earliest - 60_000) / 1000);
+    const resultDueAt = Math.floor(due / 1000);
     sqlExec(`
         INSERT INTO guest_privacy_followup
-          (intake_id, privacy_request_id, office_id, action, scheduled_at, recorded_at, notified_owner_count)
-        SELECT id, privacy_request_id, office_id, 'LATE_REQUESTER', to_timestamp(${scheduled}), now(), 0
+          (intake_id, privacy_request_id, office_id, action, scheduled_at, result_due_at, recorded_at, notified_owner_count)
+        SELECT id, privacy_request_id, office_id, 'RESULT_DUE_REQUESTER',
+          to_timestamp(${scheduled}), to_timestamp(${resultDueAt}), now(), 0
         FROM legal_guest_privacy_intake
         WHERE id = ${intake.id} AND privacy_request_id = ${privacyRequestId}
           AND office_id = ${world.a.officeId} AND status = 'CONVERTED'
@@ -126,21 +128,23 @@ async function verifyConvertedDeadline(
     expect(pending.status()).toBe(200);
     expect(pending.headers()["cache-control"]).toContain("no-store");
     const body = (await pending.json()) as {
-      items: { requestId: number; action: string; verifiedChannel: string }[];
+      items: { requestId: number; action: string; verifiedChannel: string; resultDueAt: string }[];
     };
     const queued = body.items.find(
-      (item) => item.requestId === privacyRequestId && item.action === "LATE_REQUESTER",
+      (item) => item.requestId === privacyRequestId && item.action === "RESULT_DUE_REQUESTER",
     );
     expect(queued).toBeDefined();
     expect(Object.keys(queued ?? {}).sort()).toEqual([
       "action",
       "requestId",
+      "resultDueAt",
       "scheduledAt",
       "verifiedChannel",
     ]);
+    expect(Date.parse(queued?.resultDueAt ?? "")).toBe(due);
     const link = page.getByRole("link", { name: `개인정보 요청 ${privacyRequestId} 상세` });
     await expect(link).toBeVisible();
-    await expect(link.locator("xpath=ancestor::tr")).toContainText("처리 지연 안내");
+    await expect(link.locator("xpath=ancestor::tr")).toContainText("결과 제공·연장 안내");
     await link.click();
     await expect(page.getByText("안내 기록 대기")).toBeVisible();
     console.log(
