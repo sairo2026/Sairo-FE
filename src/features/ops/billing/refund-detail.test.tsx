@@ -14,12 +14,74 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { RefundDetailScreen } from "./refund-detail";
+import { WithdrawalOriginalRegistration } from "./withdrawal-original-registration";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/billing/refunds/2",
   useSearchParams: () => new URLSearchParams(),
 }));
+
+it("승인된 사건 보관 일정의 기준 시각과 ID만 전송한다", async () => {
+  const originals = "/api/ops/refund-requests/5/legal-withdrawal/originals";
+  const schedule = {
+    id: "d0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+    basis: "BUSINESS_CONTRACT",
+    recordKind: "DECISION",
+    anchorAt: "2026-11-01T09:00:00.123456+09:00",
+    maximumDays: 90,
+    basisOriginalId: "e0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+    policyVersion: "isolated-1",
+    syntheticOnly: true,
+  };
+  const saved = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({
+      source: "SERVICE_AMOUNT_SNAPSHOT",
+      occurredAt: schedule.anchorAt,
+      sourceExtract: "Synthetic service statement",
+      retentionClass: "BUSINESS_DOCUMENTED",
+      retentionScheduleId: schedule.id,
+      minimizationConfirmed: true,
+    });
+    return HttpResponse.json({
+      id: "f0a1b2c3-d4e5-46f7-89a0-b1c2d3e4f5a6",
+      kind: "DECISION",
+      source: "SERVICE_AMOUNT_SNAPSHOT",
+      occurredAt: schedule.anchorAt,
+      recordedAt: "2026-11-02T00:00:00Z",
+      recordedBy: 1,
+      digest: "a".repeat(64),
+      retentionClass: "BUSINESS_DOCUMENTED",
+      retentionDueAt: "2027-01-30T00:00:00Z",
+    });
+  });
+  server.use(
+    http.get(`${originals}/retention-schedules`, () => HttpResponse.json([schedule])),
+    http.post(originals, saved),
+  );
+  const close = vi.fn();
+  const user = userEvent.setup();
+  renderOpsScreen(
+    <WithdrawalOriginalRegistration
+      refundId={5}
+      appReceivedAt="2026-11-01T09:00:00+09:00"
+      onClose={close}
+    />,
+    ["BILLING"],
+    1,
+  );
+  await user.selectOptions(screen.getByLabelText("근거 출처"), "SERVICE_AMOUNT_SNAPSHOT");
+  await user.selectOptions(screen.getByLabelText("근거 보관 분류"), "BUSINESS_DOCUMENTED");
+  expect(screen.queryByLabelText(/보관 기한/)).toBeNull();
+  expect(screen.queryByLabelText(/근거 발생 시각/)).toBeNull();
+  await screen.findByRole("option", { name: /업무 계약.*최대 90일/ });
+  await user.selectOptions(screen.getByLabelText("이 사건의 승인된 보관 일정"), schedule.id);
+  await user.type(screen.getByLabelText("확인에 필요한 발췌"), "Synthetic service statement");
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: /^근거 등록$/ }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(saved).toHaveBeenCalledOnce();
+});
 
 const REVIEWING_SERVICE_FAILURE = {
   refundId: 5,

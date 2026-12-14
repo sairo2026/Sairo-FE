@@ -155,7 +155,11 @@ export function LegalWithdrawalCard({
         <AssignmentDialog refundId={data.refundId} onClose={() => setAssigning(false)} />
       ) : null}
       {editing ? (
-        <WithdrawalEvidenceEditor refundId={data.refundId} onClose={() => setEditing(false)} />
+        <WithdrawalEvidenceEditor
+          refundId={data.refundId}
+          appReceivedAt={data.appReceivedAt}
+          onClose={() => setEditing(false)}
+        />
       ) : null}
       {independent ? (
         confirmedEvidenceId === evidence.id ? (
