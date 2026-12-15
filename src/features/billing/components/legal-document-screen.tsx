@@ -105,7 +105,7 @@ export function LegalDocumentScreen({
       <div>
         {previousVersion ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
-            {current.postponed && current.postponementNotice
+            {current.postponed && current.postponementNotice && previousVersion === activeVersion
               ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. ${current.postponementNotice}`
               : upcomingDate
                 ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
@@ -115,7 +115,7 @@ export function LegalDocumentScreen({
                 href={publishedLegalVersionPath(slug, current.version)}
                 className="text-primary underline"
               >
-                {upcomingDate || current.postponed
+                {upcomingDate || (current.postponed && previousVersion === activeVersion)
                   ? `개정 버전 ${current.version} 보기`
                   : `다른 버전 ${current.version} 보기`}
               </Link>

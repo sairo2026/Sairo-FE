@@ -556,6 +556,43 @@ describe("약관과 환불정책 페이지", () => {
     expect(screen.getByText(/이메일로 공지·혜택 안내 받기/)).not.toBeNull();
   });
 
+  it("이용약관 1.2 시행 연기 중에는 현행 1.1만 현재 판으로 안내하고 이전 판의 시행일을 유지한다", () => {
+    const postponed =
+      "이용약관 1.2의 시행을 연기합니다. 시행 일정은 필요한 확인을 마친 뒤 다시 안내하며, 그때까지 현행 이용약관 1.1이 계속 적용됩니다.";
+    const asOf = Date.parse("2026-12-15T19:30:00+09:00");
+    const renderTerms = (previousVersion?: string) =>
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <LegalDocumentScreen
+            slug="terms"
+            previousVersion={previousVersion}
+            asOf={asOf}
+            activeVersion="1.1"
+          />
+        </QueryClientProvider>,
+      );
+
+    const current = renderTerms("1.1");
+    expect(current.container.textContent).toContain(
+      `이 문서는 현재 시행 중인 버전 1.1입니다. ${postponed}`,
+    );
+    expect(screen.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일")).not.toBeNull();
+    expect(screen.getByText("이 약관은 2026년 12월 1일부터 시행합니다.")).not.toBeNull();
+    expect(current.container.textContent).not.toMatch(/추후 안내할 날|시행 확인 대기|시행 예정/);
+    cleanup();
+
+    const old = renderTerms("1.0");
+    expect(old.container.textContent).toContain("이 문서는 시행 버전 1.0입니다.");
+    expect(old.container.textContent).not.toContain("현재 시행 중인 버전 1.0");
+    expect(screen.getByText("시행 버전 1.0 / 시행일 2026년 11월 10일")).not.toBeNull();
+    cleanup();
+
+    const revision = renderTerms();
+    expect(revision.container.textContent).toContain(postponed);
+    expect(screen.getByText("시행 버전 1.2 / 시행일 추후 안내할 날")).not.toBeNull();
+    expect(revision.container.textContent).not.toMatch(/2026년 12월 15일|시행 확인 대기/);
+  });
+
   it("이용약관 조항과 목차를 보여준다", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>

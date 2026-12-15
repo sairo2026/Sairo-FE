@@ -262,6 +262,9 @@ export function findPreviousLegalDocument(
     effectiveAt: record.effectiveAt,
     publishedAt: record.publishedAt,
     effectiveOnPublication: record.effectiveOnPublication,
+    // 연기는 현재 개정판에만 적용한다. 이미 시행한 이전 판은 원래 시행일을 그대로 보여준다.
+    postponed: record.postponed,
+    postponementNotice: undefined,
     previous: undefined,
     olderVersions: undefined,
   };

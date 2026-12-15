@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { effectiveLegalVersion, findLegalDocument, findPreviousLegalDocument } from "./registry";
+import {
+  displayedEffectiveDate,
+  effectiveLegalVersion,
+  findCatalogLegalDocument,
+  findLegalDocument,
+  findPreviousLegalDocument,
+} from "./registry";
 
 describe("이용약관과 개인정보처리방침의 사실 정정", () => {
   it("FE 1.1 원문 해시는 BE V32 카탈로그 해시와 일치한다", () => {
@@ -35,6 +41,18 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     // 예정 시행을 연기했으므로 예정 시각이 지나도 1.1을 적용한다.
     expect(terms.postponed).toBe(true);
     expect(effectiveLegalVersion(terms, effectiveAt)).toBe("1.1");
+    // 연기는 1.2에만 적용하고, 이미 시행한 판과 가입 동의 카탈로그의 1.1은 원래 시행일을 유지한다.
+    for (const [version, date] of [
+      ["1.1", "2026년 12월 1일"],
+      ["1.0", "2026년 11월 10일"],
+    ] as const) {
+      const previous = findPreviousLegalDocument("terms", version);
+      expect(previous?.postponed).toBeFalsy();
+      expect(previous?.postponementNotice).toBeUndefined();
+      expect(previous && displayedEffectiveDate(previous)).toBe(date);
+    }
+    const catalog = findCatalogLegalDocument("TOS", "1.1");
+    expect(catalog && displayedEffectiveDate(catalog)).toBe("2026년 12월 1일");
     expect(findLegalDocument("privacy")?.version).toBe("1.1.3");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
