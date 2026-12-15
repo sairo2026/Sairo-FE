@@ -34,6 +34,15 @@ export const EXACT_COUNT_RETRY_OPTIONS = {
     (isRateLimited(error) ? retryAfterSeconds(error) : DEFAULT_RETRY_AFTER_SECONDS) * 1_000,
 } as const;
 
+type CountQuery = {
+  data?: CountResult;
+  error: unknown;
+  isPending: boolean;
+  isFetching: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+};
+
 /** 표에 넘길 정확한 전체 건수. 상한에 걸린 건수는 정확하지 않으므로 넘기지 않는다. */
 export function exactTotalCount(
   bounded: CountQuery,
