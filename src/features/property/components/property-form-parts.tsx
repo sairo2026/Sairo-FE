@@ -133,7 +133,8 @@ export function CustomerNamePicker({
   const [keyword, setKeyword] = useState("");
   const search = useQuery({
     queryKey: ["property", "party-search", keyword],
-    queryFn: ({ signal }) => listCustomerSlice({ keyword, page: 0, size: NAME_SEARCH_SIZE }, signal),
+    queryFn: ({ signal }) =>
+      listCustomerSlice({ keyword, page: 0, size: NAME_SEARCH_SIZE }, signal),
     enabled: keyword !== "",
   });
   const hint =
