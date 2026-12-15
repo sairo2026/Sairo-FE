@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Response } from "@playwright/test";
+import { expectCountBody } from "./support/count";
 import { pageApi } from "./support/flows";
 import { createCustomer, createProperty } from "./support/followup";
 import { ensureWorld, loginAs } from "./support/journey-world";
@@ -57,7 +58,7 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
     const count = await counting;
     expectPrivateRead(count);
     expect(count.request().postDataJSON()).toEqual({ criteria: { keyword: name }, limit: 10_000 });
-    expect(await count.json()).toEqual({ totalElements: 1, capped: false });
+    expectCountBody(await count.json(), 1, false);
     await expect(page.getByText("총 1건", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "정확한 건수 보기" })).toHaveCount(0);
 
@@ -113,14 +114,16 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
         COUNT,
         { criteria: { keyword: name } },
       );
-      expect(otherCount).toEqual({ status: 200, body: { totalElements: 0, capped: false } });
+      expect(otherCount.status).toBe(200);
+      expectCountBody(otherCount.body, 0, false);
       const otherBounded = await pageApi<{ totalElements: number; capped: boolean }>(
         other.page,
         "POST",
         COUNT,
         { criteria: { keyword: name }, limit: 10_000 },
       );
-      expect(otherBounded).toEqual({ status: 200, body: { totalElements: 0, capped: false } });
+      expect(otherBounded.status).toBe(200);
+      expectCountBody(otherBounded.body, 0, false);
     } finally {
       await other.context.close();
     }

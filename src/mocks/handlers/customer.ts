@@ -360,7 +360,11 @@ export const customerHandlers = [
     // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
     const filtered = [...url.searchParams.keys()].some((key) => key !== "page" && key !== "size");
     const capped = limit !== undefined && filtered && total > limit;
-    return HttpResponse.json({ totalElements: capped ? limit : total, capped });
+    return HttpResponse.json({
+      totalElements: capped ? limit : total,
+      capped,
+      countedAt: new Date().toISOString(),
+    });
   }),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {

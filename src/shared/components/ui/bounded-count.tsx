@@ -1,13 +1,13 @@
 "use client";
 
 import { ApiError } from "@/shared/api/api-error";
-import { formatCount } from "@/shared/lib/format";
+import { formatCount, formatSeoulTime } from "@/shared/lib/format";
 import { Button } from "./button";
 
 /** 검색·필터 결과의 건수는 이 값까지만 세고, 넘으면 "이상"으로 보여준다. 정확한 건수는 사용자가 따로 요청한다. */
 export const SEARCH_COUNT_LIMIT = 10_000;
 
-export type CountResult = { totalElements: number; capped: boolean };
+export type CountResult = { totalElements: number; capped: boolean; countedAt?: string };
 
 /**
  * 정확한 건수 계산이 몰려 거절되면(429) 서버가 알려준 시간만큼 기다렸다가 두 번까지만 다시 요청한다.
@@ -90,13 +90,21 @@ export function BoundedCountAction({
   const rateLimited =
     failed && isRateLimited(exact.error) ? retryAfterSeconds(exact.error) : undefined;
   const timedOut = rateLimited !== undefined && rateLimited > EXACT_COUNT_AUTO_RETRY_MAX_SECONDS;
+  // 정확한 건수는 서버가 잠시 다시 쓸 수 있어, 지금 값처럼 보이지 않게 센 시각을 함께 보여준다.
+  const exactCount = exactRequested && !busy ? exact.data : undefined;
 
   return (
     <>
-      <p>
-        {formatCount(SEARCH_COUNT_LIMIT)}
-        {unit} 이상
-      </p>
+      {exactCount ? (
+        exactCount.countedAt ? (
+          <p>{formatSeoulTime(exactCount.countedAt)} 기준</p>
+        ) : null
+      ) : (
+        <p>
+          {formatCount(SEARCH_COUNT_LIMIT)}
+          {unit} 이상
+        </p>
+      )}
       <Button
         size="sm"
         variant="ghost"
@@ -106,7 +114,13 @@ export function BoundedCountAction({
           else onRequestExact();
         }}
       >
-        {busy ? "정확한 건수 계산 중" : failed ? "정확한 건수 다시 확인" : "정확한 건수 보기"}
+        {busy
+          ? "정확한 건수 계산 중"
+          : failed
+            ? "정확한 건수 다시 확인"
+            : exactCount
+              ? "정확한 건수 다시 세기"
+              : "정확한 건수 보기"}
       </Button>
       {rateLimited !== undefined ? (
         <p role="status">

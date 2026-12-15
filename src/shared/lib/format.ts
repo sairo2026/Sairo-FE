@@ -26,6 +26,13 @@ const slotFormatter = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
+const clockFormatter = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: SEOUL_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 function toDate(value: string | Date): Date | null {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -45,6 +52,14 @@ export function formatSeoulDateTime(value: string | Date): string {
   if (!date) return "-";
   const p = joinParts(dateTimeFormatter, date);
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+/** 서울 기준 시각을 "14:30"으로 표시한다. */
+export function formatSeoulTime(value: string | Date): string {
+  const date = toDate(value);
+  if (!date) return "-";
+  const p = joinParts(clockFormatter, date);
+  return `${p.hour}:${p.minute}`;
 }
 
 /** 서울 기준 "2026-11-10"으로 표시한다. */

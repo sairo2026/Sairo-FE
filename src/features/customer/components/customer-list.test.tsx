@@ -80,7 +80,13 @@ describe("고객 목록", () => {
         expect(new URL(request.url).search).toBe("");
         const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
         countRequests.push(body);
-        if (body.limit === undefined) return HttpResponse.json({ totalElements: 12_345 });
+        if (body.limit === undefined) {
+          return HttpResponse.json({
+            totalElements: 12_345,
+            capped: false,
+            countedAt: "2026-12-15T20:31:07+09:00",
+          });
+        }
         return body.criteria.role
           ? HttpResponse.json({ totalElements: body.limit, capped: true })
           : HttpResponse.json({ totalElements: 2, capped: false });
@@ -98,6 +104,10 @@ describe("고객 목록", () => {
     expect(countRequests.at(-1)).toEqual({ criteria: { role: "OWNER" }, limit: 10_000 });
     await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
     expect(await screen.findByText("총 12,345건")).toBeTruthy();
+    // 서버가 잠시 다시 쓴 정확한 건수일 수 있어 센 시각을 함께 보여주고, 상한 안내는 감춘다.
+    expect(screen.getByText("20:31 기준")).toBeTruthy();
+    expect(screen.queryByText("10,000명 이상")).toBeNull();
+    expect(screen.getByRole("button", { name: "정확한 건수 다시 세기" })).toBeTruthy();
     expect(countRequests.at(-1)).toEqual({ criteria: { role: "OWNER" } });
 
     // 조건을 바꾸면 정확한 건수는 사용자가 다시 요청할 때만 센다.

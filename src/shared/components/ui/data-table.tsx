@@ -280,14 +280,16 @@ export function DataTable<Row>({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-2">
-        {totalCount === undefined ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {isLoading ? null : <p>현재 화면 {formatCount(rows.length)}건</p>}
-            {countAction}
-          </div>
-        ) : (
-          <p>총 {formatCount(totalCount)}건</p>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {totalCount === undefined ? (
+            isLoading ? null : (
+              <p>현재 화면 {formatCount(rows.length)}건</p>
+            )
+          ) : (
+            <p>총 {formatCount(totalCount)}건</p>
+          )}
+          {countAction}
+        </div>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
             페이지당

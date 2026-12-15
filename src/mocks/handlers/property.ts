@@ -370,7 +370,11 @@ export const propertyHandlers = [
     // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
     const hasCriteria = Object.values(criteria ?? {}).some((value) => value !== undefined);
     const capped = limit !== undefined && hasCriteria && filtered.length > limit;
-    return HttpResponse.json({ totalElements: capped ? limit : filtered.length, capped });
+    return HttpResponse.json({
+      totalElements: capped ? limit : filtered.length,
+      capped,
+      countedAt: new Date().toISOString(),
+    });
   }),
 
   http.post("/api/properties/duplicate-check", async ({ request }) => {

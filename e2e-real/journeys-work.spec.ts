@@ -1,3 +1,4 @@
+import { expectCountBody } from "./support/count";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -657,10 +658,8 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
               ? { criteria: { keyword: digitFree } }
               : { criteria: { keyword: digitFree }, limit },
           );
-          expect(counted, `${list}/count ${limit ?? "exact"}`).toEqual({
-            status: 200,
-            body: { totalElements: 0, capped: false },
-          });
+          expect(counted.status, `${list}/count ${limit ?? "exact"}`).toBe(200);
+          expectCountBody(counted.body, 0, false);
         }
       }
     }
