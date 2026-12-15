@@ -44,6 +44,8 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
     const search = page.getByRole("searchbox", { name: "매물 검색" });
     await search.fill(name);
     const returning = expectResponse(page, SLICE, name);
+    // 검색 결과 건수는 목록과 따로, 1만 건 상한으로 자동으로 센다.
+    const counting = expectResponse(page, COUNT, name);
     await search.press("Enter");
     const slice = await returning;
     expectPrivateRead(slice);
@@ -52,13 +54,12 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
     expect(body.hasNext).toBe(false);
     await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
 
-    const counting = expectResponse(page, COUNT, name);
-    await page.getByRole("button", { name: "전체 건수 확인" }).click();
     const count = await counting;
     expectPrivateRead(count);
-    expect(count.request().postDataJSON()).toEqual({ criteria: { keyword: name } });
-    expect(await count.json()).toEqual({ totalElements: 1 });
+    expect(count.request().postDataJSON()).toEqual({ criteria: { keyword: name }, limit: 10_000 });
+    expect(await count.json()).toEqual({ totalElements: 1, capped: false });
     await expect(page.getByText("총 1건", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "정확한 건수 보기" })).toHaveCount(0);
 
     await page.goto("/contracts/new");
     const contract = expectResponse(page, SLICE, name);
