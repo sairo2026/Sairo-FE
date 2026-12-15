@@ -609,7 +609,8 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     }
 
     // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
-    await owner.page.goto("/contracts");
+    // 대상 계약은 앞선 여정에서 취소(CANCELLED)로 바뀌므로 상태 조건이 없는 전체 탭에서 찾는다.
+    await owner.page.goto("/contracts?tab=all");
     const contractSearch = owner.page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
@@ -621,9 +622,11 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     const searched = await contractSearch;
     expect(searched.status()).toBe(200);
     expect(new URL(searched.url()).search).toBe("");
-    expect(searched.request().postDataJSON()).toMatchObject({
-      criteria: { partyName: CONTRACT_PARTY },
-    });
+    const searchBody = searched.request().postDataJSON() as {
+      criteria: Record<string, unknown>;
+    };
+    expect(searchBody).toMatchObject({ criteria: { partyName: CONTRACT_PARTY } });
+    expect(searchBody.criteria).not.toHaveProperty("contractStatus");
     const found = ((await searched.json()) as { items: { contractId: number }[] }).items.map(
       (item) => item.contractId,
     );

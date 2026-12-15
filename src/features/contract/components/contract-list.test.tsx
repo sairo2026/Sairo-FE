@@ -29,6 +29,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners("request:start");
   server.resetHandlers();
   resetMockContractState();
   navigation.search = "";
@@ -164,7 +165,6 @@ describe("계약 목록", () => {
     expect(searchBodies.at(-1)).toMatchObject({ criteria: { partyName: "특별한" }, page: 0 });
     expect(listUrls.some((search) => search.includes("partyName"))).toBe(false);
     expect(listUrls.some((search) => decodeURIComponent(search).includes("특별한"))).toBe(false);
-    server.events.removeAllListeners();
   });
 
   it("계약 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
