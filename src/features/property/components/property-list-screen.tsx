@@ -9,6 +9,11 @@ import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge, DDayTag, TradeTypeTag } from "@/shared/components/ui/badge";
 import type { TradeType } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
+import {
+  BoundedCountAction,
+  exactTotalCount,
+  SEARCH_COUNT_LIMIT,
+} from "@/shared/components/ui/bounded-count";
 import { DataTable } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -176,6 +181,8 @@ export function PropertyListScreen() {
     page: page - 1,
     size,
   });
+  // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
+  const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
   const count = usePropertyCount(countCriteria, showCount);
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
@@ -582,25 +589,17 @@ export function PropertyListScreen() {
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={showCount && !count.isError ? count.data?.totalElements : undefined}
+        totalCount={exactTotalCount(boundedCount, count, showCount)}
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={showCount && count.isFetching}
-              onClick={() => {
-                if (showCount) void count.refetch();
-                else setShowCount(true);
-              }}
-            >
-              {showCount && count.isError
-                ? "전체 건수 다시 확인"
-                : showCount && count.isFetching
-                  ? "전체 건수 조회 중"
-                  : "전체 건수 확인"}
-            </Button>
+            <BoundedCountAction
+              bounded={boundedCount}
+              exact={count}
+              exactRequested={showCount}
+              unit="건"
+              onRequestExact={() => setShowCount(true)}
+            />
           ) : null
         }
         page={page}

@@ -7,9 +7,13 @@ import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
 import { CallLink } from "@/shared/components/ui/call-link";
 import { CreateLink } from "@/shared/components/ui/create-link";
+import {
+  BoundedCountAction,
+  exactTotalCount,
+  SEARCH_COUNT_LIMIT,
+} from "@/shared/components/ui/bounded-count";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -59,6 +63,8 @@ export function CustomerListScreen() {
     size,
   });
 
+  // 검색·필터 결과는 1만 명까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
+  const boundedCount = useCustomerCount(filters, true, SEARCH_COUNT_LIMIT);
   const count = useCustomerCount(filters, showCount);
 
   function toggleSelected(customerId: number) {
@@ -242,25 +248,17 @@ export function CustomerListScreen() {
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
-        totalCount={showCount && !count.isError ? count.data?.totalElements : undefined}
+        totalCount={exactTotalCount(boundedCount, count, showCount)}
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={showCount && count.isFetching}
-              onClick={() => {
-                if (showCount) void count.refetch();
-                else setShowCount(true);
-              }}
-            >
-              {count.isError && showCount
-                ? "전체 건수 다시 확인"
-                : showCount && count.isFetching
-                  ? "전체 건수 조회 중"
-                  : "전체 건수 확인"}
-            </Button>
+            <BoundedCountAction
+              bounded={boundedCount}
+              exact={count}
+              exactRequested={showCount}
+              unit="명"
+              onRequestExact={() => setShowCount(true)}
+            />
           ) : null
         }
         page={page}

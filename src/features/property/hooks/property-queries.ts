@@ -14,7 +14,8 @@ import type { PropertyCountParams, PropertyListParams } from "../api/property.ap
 export const propertyKeys = {
   all: ["property"] as const,
   slice: (params: PropertyListParams) => ["property", "slice", params] as const,
-  count: (params: PropertyCountParams) => ["property", "count", params] as const,
+  count: (params: PropertyCountParams, limit?: number) =>
+    ["property", "count", params, limit ?? "exact"] as const,
   detail: (propertyId: number) => ["property", "detail", propertyId] as const,
   offers: (propertyId: number) => ["property", "offers", propertyId] as const,
   categories: ["property", "categories"] as const,
@@ -29,10 +30,11 @@ export function usePropertySlice(params: PropertyListParams, enabled = true) {
   });
 }
 
-export function usePropertyCount(params: PropertyCountParams, enabled: boolean) {
+/** limit을 주면 그 수까지만 센다. 없으면 정확한 전체 건수를 센다. */
+export function usePropertyCount(params: PropertyCountParams, enabled: boolean, limit?: number) {
   return useQuery({
-    queryKey: propertyKeys.count(params),
-    queryFn: ({ signal }) => countProperties(params, signal),
+    queryKey: propertyKeys.count(params, limit),
+    queryFn: ({ signal }) => countProperties(params, signal, limit),
     enabled,
   });
 }

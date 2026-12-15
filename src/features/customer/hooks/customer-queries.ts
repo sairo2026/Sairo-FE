@@ -16,7 +16,8 @@ import type { CustomerCountParams, CustomerListParams } from "../api/customer.ap
 export const customerKeys = {
   all: ["customer"] as const,
   list: (params: CustomerListParams) => ["customer", "slice", params] as const,
-  count: (params: CustomerCountParams) => ["customer", "count", params] as const,
+  count: (params: CustomerCountParams, limit?: number) =>
+    ["customer", "count", params, limit ?? "exact"] as const,
   detail: (customerId: number) => ["customer", "detail", customerId] as const,
   consultations: (customerId: number) => ["customer", "consultations", customerId] as const,
   revisions: (consultationId: number) => ["customer", "revisions", consultationId] as const,
@@ -32,10 +33,11 @@ export function useCustomerList(params: CustomerListParams) {
   });
 }
 
-export function useCustomerCount(params: CustomerCountParams, enabled: boolean) {
+/** limit을 주면 그 수까지만 센다. 없으면 정확한 전체 건수를 센다. */
+export function useCustomerCount(params: CustomerCountParams, enabled: boolean, limit?: number) {
   return useQuery({
-    queryKey: customerKeys.count(params),
-    queryFn: ({ signal }) => countCustomers(params, signal),
+    queryKey: customerKeys.count(params, limit),
+    queryFn: ({ signal }) => countCustomers(params, signal, limit),
     enabled,
   });
 }

@@ -65,7 +65,11 @@ const PropertySliceSchema = PropertyListResponseSchema.pick({
   page: true,
   size: true,
 }).extend({ hasNext: z.boolean() });
-const PropertyCountSchema = z.object({ totalElements: z.number().int().nonnegative() });
+const PropertyCountSchema = z.object({
+  totalElements: z.number().int().nonnegative(),
+  // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.
+  capped: z.boolean().optional().default(false),
+});
 
 export function listPropertySlice(
   { page, size, ...criteria }: PropertyListParams,
@@ -80,10 +84,14 @@ export function listPropertySlice(
   });
 }
 
-export function countProperties(criteria: PropertyCountParams, signal?: AbortSignal) {
+export function countProperties(
+  criteria: PropertyCountParams,
+  signal?: AbortSignal,
+  limit?: number,
+) {
   return apiFetch("/api/properties/count", {
     method: "POST",
-    body: { criteria },
+    body: limit === undefined ? { criteria } : { criteria, limit },
     cache: "no-store",
     schema: PropertyCountSchema,
     signal,

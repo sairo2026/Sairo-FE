@@ -359,10 +359,18 @@ export const propertyHandlers = [
   }),
 
   http.post("/api/properties/count", async ({ request }) => {
-    const { criteria } = (await request.json()) as PropertyListBody;
+    const { criteria, limit } = (await request.json()) as PropertyListBody & { limit?: number };
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+      return mockErrors.validation([
+        { field: "limit", message: "건수 상한은 1부터 10,000까지입니다." },
+      ]);
+    }
     const filtered = matchingProperties(propertySearchParams(criteria));
     if (!Array.isArray(filtered)) return filtered;
-    return HttpResponse.json({ totalElements: filtered.length });
+    // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
+    const hasCriteria = Object.values(criteria ?? {}).some((value) => value !== undefined);
+    const capped = limit !== undefined && hasCriteria && filtered.length > limit;
+    return HttpResponse.json({ totalElements: capped ? limit : filtered.length, capped });
   }),
 
   http.post("/api/properties/duplicate-check", async ({ request }) => {

@@ -11,6 +11,8 @@ export const CustomerSliceWireSchema = CustomerListResponseSchema.omit({
 
 export const CustomerCountWireSchema = z.object({
   totalElements: z.number().int().nonnegative(),
+  // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.
+  capped: z.boolean().optional().default(false),
 });
 
 /**

@@ -85,10 +85,10 @@ export function listCustomerSlice(
   });
 }
 
-export function countCustomers(params: CustomerCountParams, signal?: AbortSignal) {
+export function countCustomers(params: CustomerCountParams, signal?: AbortSignal, limit?: number) {
   return apiFetch("/api/customers/count", {
     method: "POST",
-    body: { criteria: params },
+    body: limit === undefined ? { criteria: params } : { criteria: params, limit },
     cache: "no-store",
     schema: CustomerCountWireSchema,
     signal,

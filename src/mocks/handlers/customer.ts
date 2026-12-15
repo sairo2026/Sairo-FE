@@ -348,11 +348,20 @@ export const customerHandlers = [
     });
   }),
 
-  http.post("/api/customers/count", async ({ request }) =>
-    HttpResponse.json({
-      totalElements: filteredCustomers(await mockSearchUrl(request)).length,
-    }),
-  ),
+  http.post("/api/customers/count", async ({ request }) => {
+    const { limit } = (await request.clone().json()) as { limit?: number };
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+      return mockErrors.validation([
+        { field: "limit", message: "건수 상한은 1부터 10,000까지입니다." },
+      ]);
+    }
+    const url = await mockSearchUrl(request);
+    const total = filteredCustomers(url).length;
+    // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
+    const filtered = [...url.searchParams.keys()].some((key) => key !== "page" && key !== "size");
+    const capped = limit !== undefined && filtered && total > limit;
+    return HttpResponse.json({ totalElements: capped ? limit : total, capped });
+  }),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {
     const { searchParams } = new URL(request.url);
