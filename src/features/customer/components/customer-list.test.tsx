@@ -116,6 +116,78 @@ describe("고객 목록", () => {
     expect(countRequests.filter((request) => request.limit === undefined)).toHaveLength(1);
   });
 
+  it("다시 세기에서 서버가 최근에 센 결과를 다시 주면 같은 기준 시각임을 알리고, 새로 세면 알리지 않는다", async () => {
+    const countedAts = [
+      "2026-12-15T20:31:07+09:00",
+      "2026-12-15T20:31:07+09:00",
+      "2026-12-15T20:32:10+09:00",
+    ];
+    let exactRequests = 0;
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { limit?: number };
+        if (body.limit !== undefined) {
+          return HttpResponse.json({ totalElements: body.limit, capped: true });
+        }
+        const countedAt = countedAts[Math.min(exactRequests, countedAts.length - 1)];
+        exactRequests += 1;
+        return HttpResponse.json({ totalElements: 12_345, capped: false, countedAt });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("20:31 기준")).toBeTruthy();
+    expect(screen.queryByText(/최근에 센 결과라/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "정확한 건수 다시 세기" }));
+    expect(
+      await screen.findByText(
+        "최근에 센 결과라 20:31 기준 건수를 그대로 보여줍니다. 잠시 뒤 다시 누르면 새로 셉니다.",
+      ),
+    ).toBeTruthy();
+    expect(exactRequests).toBe(2);
+
+    await user.click(screen.getByRole("button", { name: "정확한 건수 다시 세기" }));
+    expect(await screen.findByText("20:32 기준")).toBeTruthy();
+    expect(screen.queryByText(/최근에 센 결과라/)).toBeNull();
+    expect(exactRequests).toBe(3);
+  });
+
+  it("상한 경계: 상한 미만·상한과 같은 정확 건수·상한 초과·capped 없는 이전 응답을 구분한다", async () => {
+    const responses: Record<string, object> = {
+      OWNER: { totalElements: 9_999, capped: false },
+      OCCUPANT: { totalElements: 10_000, capped: false },
+      OTHER: { totalElements: 10_000, capped: true },
+      DEMAND: { totalElements: 10_000 },
+    };
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        const role = body.criteria.role;
+        return HttpResponse.json(
+          role && responses[role] ? responses[role] : { totalElements: 2, capped: false },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect(await screen.findByText("총 2건")).toBeTruthy();
+    const roleSelect = screen.getByLabelText("역할");
+
+    for (const [role, text, capped] of [
+      ["OWNER", "총 9,999건", false],
+      ["OCCUPANT", "총 10,000건", false],
+      ["OTHER", "10,000명 이상", true],
+      ["DEMAND", "총 10,000건", false],
+    ] as const) {
+      await user.selectOptions(roleSelect, role);
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.queryByText("10,000명 이상") !== null).toBe(capped);
+      expect(screen.queryByRole("button", { name: "정확한 건수 보기" }) !== null).toBe(capped);
+    }
+  });
+
   it("정확한 건수 계산이 몰려 거절되면 알려준 시간 뒤 두 번까지만 다시 요청하고 안내한다", async () => {
     let exactRequests = 0;
     server.use(

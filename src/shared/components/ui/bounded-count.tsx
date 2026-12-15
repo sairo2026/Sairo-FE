@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { formatCount, formatSeoulTime } from "@/shared/lib/format";
 import { Button } from "./button";
@@ -71,6 +72,8 @@ export function BoundedCountAction({
   unit: "명" | "건";
   onRequestExact: () => void;
 }) {
+  // 다시 세기를 누를 때의 기준 시각. 서버가 최근(약 30초 안)에 센 결과를 다시 돌려주면 같은 시각이 온다.
+  const [recountFrom, setRecountFrom] = useState<string>();
   if (bounded.isError && !bounded.data) {
     return (
       <Button
@@ -92,6 +95,10 @@ export function BoundedCountAction({
   const timedOut = rateLimited !== undefined && rateLimited > EXACT_COUNT_AUTO_RETRY_MAX_SECONDS;
   // 정확한 건수는 서버가 잠시 다시 쓸 수 있어, 지금 값처럼 보이지 않게 센 시각을 함께 보여준다.
   const exactCount = exactRequested && !busy ? exact.data : undefined;
+  const reused =
+    recountFrom !== undefined &&
+    exactCount?.countedAt !== undefined &&
+    exactCount.countedAt === recountFrom;
 
   return (
     <>
@@ -110,6 +117,7 @@ export function BoundedCountAction({
         variant="ghost"
         disabled={busy}
         onClick={() => {
+          setRecountFrom(exactCount?.countedAt);
           if (exactRequested) void exact.refetch();
           else onRequestExact();
         }}
@@ -122,6 +130,11 @@ export function BoundedCountAction({
               ? "정확한 건수 다시 세기"
               : "정확한 건수 보기"}
       </Button>
+      {reused && exactCount?.countedAt ? (
+        <p role="status">
+          {`최근에 센 결과라 ${formatSeoulTime(exactCount.countedAt)} 기준 건수를 그대로 보여줍니다. 잠시 뒤 다시 누르면 새로 셉니다.`}
+        </p>
+      ) : null}
       {rateLimited !== undefined ? (
         <p role="status">
           {timedOut
