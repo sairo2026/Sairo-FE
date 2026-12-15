@@ -458,6 +458,8 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const displayed = await issued.getByLabel("발급된 링크").inputValue();
     expect(displayed === newLink.publicUrl).toBe(true);
     await issued.getByRole("button", { name: "닫기" }).first().click();
+    // 화면이 보낸 재발급 요청은 한 번뿐이다(아래 409 확인은 시험이 직접 보내는 요청이라 따로 센다).
+    expect(reissueRequests).toHaveLength(1);
     const old = await pageApi(
       page,
       "GET",
@@ -471,7 +473,8 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     );
     expect(stale.status).toBe(409);
     expect(stale.body.code).toBe("VERSION_CONFLICT");
-    expect(reissueRequests).toHaveLength(1);
+    // 시험이 보낸 409 확인 1건만 더해졌고, 화면의 늦은 중복 요청은 없다.
+    expect(reissueRequests).toHaveLength(2);
     evidence("기존 승인자 링크 교체 및 폐기", replacement.status());
 
     // 재발급 요청 주소에는 링크 ID만 있고 토큰은 없다. 새 토큰은 브라우저 저장소에 남지 않는다.
