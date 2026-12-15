@@ -580,6 +580,10 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       for (const query of new Set([keyword, nonDigitPrefix(keyword)])) {
         for (const path of ["get", "search", "slice"] as const) {
           const rows = await readAll(owner.page, list, path, query);
+          const returned = rows.map((row) => rowId(list, row));
+          const line = `J33 office A control ${list} ${path} ${query} -> ${rows.length} rows target=${id} found=${returned.includes(id)}`;
+          console.log(`SAIRO-EVIDENCE ${line}`);
+          test.info().annotations.push({ type: "J33 evidence", description: line });
           expect(
             rows.map((row) => rowId(list, row)),
             `A ${list} ${path} ${query}`,
@@ -594,6 +598,9 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
               ? { criteria: { keyword: query } }
               : { criteria: { keyword: query }, limit },
           );
+          const line = `J33 office A control ${list}/count ${limit ?? "exact"} ${query} -> HTTP ${counted.status} totalElements=${counted.body.totalElements}`;
+          console.log(`SAIRO-EVIDENCE ${line}`);
+          test.info().annotations.push({ type: "J33 evidence", description: line });
           expect(counted.status).toBe(200);
           expect(counted.body.totalElements, `A ${list}/count ${query}`).toBeGreaterThan(0);
         }
@@ -674,9 +681,11 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       for (const list of ["/api/properties", "/api/customers"]) {
         for (const path of ["get", "search", "slice"] as const) {
           // 숫자가 없어 전화번호 일치가 생기지 않는 A 이름 접두어는 B에서 반드시 0건이다.
-          expect(await readAll(page, list, path, prefix), `${list} ${path} ${prefix}`).toHaveLength(
-            0,
-          );
+          const prefixRows = await readAll(page, list, path, prefix);
+          const prefixLine = `J33 office B prefix ${list} ${path} ${prefix} -> ${prefixRows.length} rows`;
+          console.log(`SAIRO-EVIDENCE ${prefixLine}`);
+          test.info().annotations.push({ type: "J33 evidence", description: prefixLine });
+          expect(prefixRows, `${list} ${path} ${prefix}`).toHaveLength(0);
           if (list === "/api/properties") {
             // 매물 검색에는 전화번호 일치가 없으므로 원래 이름도 0건이어야 한다.
             expect(
@@ -704,6 +713,9 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
               ? { criteria: { keyword: prefix } }
               : { criteria: { keyword: prefix }, limit },
           );
+          const countLine = `J33 office B prefix ${list}/count ${limit ?? "exact"} ${prefix} -> HTTP ${counted.status} totalElements=${counted.body.totalElements} capped=${counted.body.capped}`;
+          console.log(`SAIRO-EVIDENCE ${countLine}`);
+          test.info().annotations.push({ type: "J33 evidence", description: countLine });
           expect(counted.status, `${list}/count ${limit ?? "exact"}`).toBe(200);
           expectCountBody(counted.body, 0, false);
         }
