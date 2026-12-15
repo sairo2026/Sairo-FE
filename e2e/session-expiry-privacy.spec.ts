@@ -13,10 +13,12 @@ test("업무 중 회원 세션이 만료되면 로그인 전에 사무소 화면
     const fetchNormally = window.fetch.bind(window);
     window.fetch = (input, options) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+      // 업무 만들기 창은 고객 선택 목록을 본문 조회(/slice)로 100명까지 읽는다.
+      const body = typeof options?.body === "string" ? (JSON.parse(options.body) as unknown) : null;
       if (
         url.origin === location.origin &&
-        url.pathname === "/api/customers" &&
-        url.searchParams.get("size") === "100"
+        url.pathname === "/api/customers/slice" &&
+        (body as { size?: number } | null)?.size === 100
       ) {
         return Promise.resolve(
           Response.json(
