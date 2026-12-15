@@ -245,11 +245,16 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
       for (let i = 0; i <= REPEATS; i++) {
         await page.goto(path);
         await expect(page.locator(row).first()).toBeVisible({ timeout: 60_000 });
+        // 쪽 수는 전체 건수가 도착한 뒤에 정해지므로, 건수를 본 다음 마지막 쪽을 고른다.
+        await expect(page.getByText(/^총 \d{1,3}(,\d{3})+건$/).first()).toBeVisible({
+          timeout: 60_000,
+        });
         const pages = page.getByRole("navigation", { name: /페이지 이동/ }).getByRole("button", {
           name: /^\d+쪽$/,
         });
         const last = pages.last();
         const lastName = (await last.getAttribute("aria-label")) ?? "";
+        expect(Number(lastName.replace(/\D/g, ""))).toBeGreaterThan(1_000);
         const listed = nextList(page, path === "/customers" ? "customers" : "properties");
         const started = Date.now();
         await last.click();
