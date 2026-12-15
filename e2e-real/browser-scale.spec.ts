@@ -1,0 +1,274 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { ensureWorld, loginAs } from "./support/journey-world";
+import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
+
+/**
+ * 대규모 사무소의 실제 브라우저 표시 시간.
+ * 격리 DB의 사무소 A에 고객·매물을 각각 E2E_BROWSER_SCALE_ROWS건(기본 20만) 넣고, 화면 진입·검색·필터·깊은 페이지에서
+ * 사용자가 실제 자료 행(또는 건수 안내)을 보게 되는 시각까지 잰다. 로딩 화면이 뜬 시각이 아니라 자료가 보인 시각이다.
+ * 각 동선은 한 번 데운 뒤 다섯 번 잰다. 결과는 SAIRO-EVIDENCE 줄로 남기고, 기능 단언(행·건수)만 실패로 삼는다.
+ */
+test.skip(
+  process.env.E2E_BROWSER_SCALE !== "1" || !dbConfigured(),
+  "E2E_BROWSER_SCALE=1 과 격리 DB가 필요하다",
+);
+test.describe.configure({ mode: "serial", timeout: 1_500_000 });
+test.use({ actionTimeout: 60_000, navigationTimeout: 90_000 });
+
+const ROWS = Number(process.env.E2E_BROWSER_SCALE_ROWS ?? "200000");
+const REPEATS = 5;
+const CUSTOMER_ROW = "main a[href^='/customers/']:has-text('규모고객')";
+const PROPERTY_ROW = "main a[href^='/properties/']:has-text('규모매물')";
+
+function evidence(name: string, detail: Record<string, unknown>) {
+  const line = `BROWSER-SCALE ${name} ${JSON.stringify(detail)}`;
+  console.log(`SAIRO-EVIDENCE ${line}`);
+  test.info().annotations.push({ type: "browser scale", description: line });
+}
+
+function seed(officeId: number) {
+  const owner = Number(
+    sqlValue(
+      `select id from office_membership where office_id = ${officeId} and role = 'OWNER' and status = 'APPROVED' order by id limit 1`,
+    ),
+  );
+  if (!Number.isSafeInteger(owner) || owner <= 0) throw new Error("Missing office owner");
+  const started = Date.now();
+  sqlExec(`
+    INSERT INTO customer (office_id, is_corporation, name, managing_membership_id, phone,
+        data_source, data_purpose, retention_until, created_at, updated_at)
+    SELECT ${officeId}, g % 25 = 0, '규모고객 ' || g, ${owner},
+        '000-' || lpad(((g / 10000) % 10000)::text, 4, '0') || '-' || lpad((g % 10000)::text, 4, '0'),
+        'PERF', 'PERF', current_date + 1825,
+        now() - ((g::bigint * 7919) % 730) * interval '1 day',
+        now() - ((g::bigint * 7919) % 730) * interval '1 day'
+    FROM generate_series(1, ${ROWS}) g;
+    INSERT INTO property (office_id, category_id, name, address, address_detail, exclusive_area_sqm,
+        supply_area_sqm, occupancy_status, managing_membership_id, registration_stage,
+        created_at, updated_at)
+    SELECT ${officeId},
+        (SELECT (array_agg(c.id ORDER BY c.id))[1 + (g % count(*))::int]
+           FROM property_category c WHERE c.office_id IS NULL),
+        '규모매물 ' || g, '가상시 가상구 가상로 ' || ((g + 1) / 2) || '번지',
+        ((g % 2) + 1) || '0' || ((g % 9) + 1) || '호',
+        20 + ((g * 37) % 130), (20 + ((g * 37) % 130)) * 1.2,
+        CASE g % 4 WHEN 0 THEN 'VACANT' WHEN 1 THEN 'OWNER_OCCUPIED'
+            WHEN 2 THEN 'TENANT_OCCUPIED' ELSE 'UNKNOWN' END,
+        ${owner}, 'ACTIVE',
+        now() - ((g::bigint * 7919) % 730) * interval '1 day',
+        now() - ((g::bigint * 7919) % 730) * interval '1 day'
+    FROM generate_series(1, ${ROWS}) g;
+    CREATE TEMP TABLE scale_c AS
+      SELECT id, row_number() OVER (ORDER BY id) AS rn FROM customer
+      WHERE office_id = ${officeId} AND data_source = 'PERF';
+    CREATE TEMP TABLE scale_p AS
+      SELECT id, row_number() OVER (ORDER BY id) AS rn FROM property
+      WHERE office_id = ${officeId} AND name LIKE '규모매물 %';
+    INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
+    SELECT ${officeId}, p.id, c.id, 'OWNER', current_date - 365
+    FROM scale_p p JOIN scale_c c ON c.rn = p.rn WHERE p.rn % 2 = 0;
+    INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
+    SELECT ${officeId}, p.id, c.id, 'OCCUPANT', current_date - 100
+    FROM scale_p p JOIN scale_c c ON c.rn = p.rn WHERE p.rn % 5 = 1;
+    INSERT INTO customer_demand_condition (customer_id, deal_type, price_min, price_max,
+        deposit_min, deposit_max, rent_min, rent_max)
+    SELECT c.id, CASE (c.rn / 3) % 3 WHEN 0 THEN 'SALE' WHEN 1 THEN 'JEONSE' ELSE 'MONTHLY' END,
+        100000000, 900000000, 10000000, 300000000, 300000, 900000
+    FROM scale_c c WHERE c.rn % 3 = 0;
+  `);
+  for (const table of [
+    "customer",
+    "property",
+    "property_owner_occupant",
+    "customer_demand_condition",
+  ]) {
+    sqlExec(`VACUUM ANALYZE ${table}`);
+  }
+  return Date.now() - started;
+}
+
+async function measure(
+  page: Page,
+  name: string,
+  act: () => Promise<unknown>,
+  visible: () => Locator,
+): Promise<void> {
+  const runsMs: number[] = [];
+  for (let i = 0; i <= REPEATS; i++) {
+    await page.goto("about:blank");
+    const started = Date.now();
+    await act();
+    await expect(visible().first()).toBeVisible({ timeout: 60_000 });
+    if (i > 0) runsMs.push(Date.now() - started);
+  }
+  const sorted = [...runsMs].sort((a, b) => a - b);
+  evidence(name, { runsMs, medianMs: sorted[Math.floor(REPEATS / 2)], maxMs: sorted.at(-1) });
+}
+
+/** 조작 직후 나가는 다음 목록 요청(건수 요청 제외)의 응답. 이전 화면에 남은 행으로 시간을 재지 않게 한다. */
+function nextList(page: Page, base: "customers" | "properties") {
+  return page.waitForResponse(
+    (response) => {
+      const path = new URL(response.url()).pathname;
+      return (
+        (path === `/api/${base}` ||
+          path === `/api/${base}/search` ||
+          path === `/api/${base}/slice`) &&
+        response.status() === 200
+      );
+    },
+    { timeout: 60_000 },
+  );
+}
+
+async function search(page: Page, path: string, label: string, keyword: string) {
+  await page.goto(path);
+  await expect(
+    page.locator(path === "/customers" ? CUSTOMER_ROW : PROPERTY_ROW).first(),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
+  const field = page.getByLabel(label);
+  await field.fill(keyword);
+  const listed = nextList(page, path === "/customers" ? "customers" : "properties");
+  const started = Date.now();
+  await field.press("Enter");
+  await listed;
+  return started;
+}
+
+test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실제 자료를 보여주는 시간", async ({
+  browser,
+  request,
+}) => {
+  const world = await ensureWorld(browser, request);
+  const seedMs = seed(world.a.officeId);
+  evidence("seed", { rowsEach: ROWS, seedMs });
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  try {
+    // 검색·필터가 없는 전체 건수는 상한 없이 정확하게 보여준다.
+    await measure(
+      page,
+      "고객 목록 진입(첫 행)",
+      () => page.goto("/customers"),
+      () => page.locator(CUSTOMER_ROW),
+    );
+    await measure(
+      page,
+      "고객 목록 진입(정확한 전체 건수)",
+      () => page.goto("/customers"),
+      () => page.getByText(/^총 \d{1,3}(,\d{3})+건$/),
+    );
+    const customerTotal = await page
+      .getByText(/^총 \d{1,3}(,\d{3})+건$/)
+      .first()
+      .innerText();
+    expect(Number(customerTotal.replace(/\D/g, ""))).toBeGreaterThanOrEqual(ROWS);
+    await measure(
+      page,
+      "매물 목록 진입(첫 행)",
+      () => page.goto("/properties"),
+      () => page.locator(PROPERTY_ROW),
+    );
+    await measure(
+      page,
+      "매물 목록 진입(정확한 전체 건수)",
+      () => page.goto("/properties"),
+      () => page.getByText(/^총 \d{1,3}(,\d{3})+건$/),
+    );
+
+    // 좁은 검색과 넓은 검색. 넓은 검색은 목록을 먼저 보여주고 건수는 상한(1만) 안내로 끝난다.
+    for (const [name, path, label, keyword, row] of [
+      ["고객 좁은 검색", "/customers", "고객 검색", "규모고객 199999", CUSTOMER_ROW],
+      ["고객 넓은 검색", "/customers", "고객 검색", "규모고객", CUSTOMER_ROW],
+      ["매물 좁은 검색", "/properties", "매물 검색", "규모매물 199999", PROPERTY_ROW],
+      ["매물 넓은 검색", "/properties", "매물 검색", "규모매물", PROPERTY_ROW],
+    ] as const) {
+      const runsMs: number[] = [];
+      for (let i = 0; i <= REPEATS; i++) {
+        const started = await search(page, path, label, keyword);
+        // 검색 결과 행: 좁은 검색은 그 이름이 정확히 보여야 한다.
+        const target =
+          keyword.endsWith(" 199999") && ROWS >= 199_999
+            ? page.locator(`${row}:has-text('${keyword}')`)
+            : page.locator(row);
+        await expect(target.first()).toBeVisible({ timeout: 60_000 });
+        if (i > 0) runsMs.push(Date.now() - started);
+      }
+      const sorted = [...runsMs].sort((a, b) => a - b);
+      evidence(name, { runsMs, medianMs: sorted[2], maxMs: sorted.at(-1) });
+    }
+    const wide = await search(page, "/customers", "고객 검색", "규모고객");
+    await expect(page.getByText("10,000명 이상")).toBeVisible({ timeout: 60_000 });
+    evidence("고객 넓은 검색 상한 건수 안내", { ms: Date.now() - wide });
+    const exactStarted = Date.now();
+    await page.getByRole("button", { name: "정확한 건수 보기" }).click();
+    const exactShown = await Promise.race([
+      page
+        .getByText(/^총 \d{1,3}(,\d{3})+건$/)
+        .first()
+        .waitFor({ timeout: 120_000 })
+        .then(() => "exact"),
+      page
+        .getByRole("status")
+        .filter({ hasText: /정확한 건수 계산|건수 계산 요청/ })
+        .first()
+        .waitFor({ timeout: 120_000 })
+        .then(() => "limited"),
+    ]);
+    evidence("고객 넓은 검색 정확한 건수", { result: exactShown, ms: Date.now() - exactStarted });
+
+    // 역할 필터(기타: 소유·점유·수요 관계가 없는 고객)와 가장 깊은 페이지.
+    const otherRuns: number[] = [];
+    for (let i = 0; i <= REPEATS; i++) {
+      await page.goto("/customers");
+      await expect(page.locator(CUSTOMER_ROW).first()).toBeVisible({ timeout: 60_000 });
+      const listed = nextList(page, "customers");
+      const started = Date.now();
+      await page.getByLabel("역할").selectOption("OTHER");
+      await listed;
+      await expect(page.locator(CUSTOMER_ROW).first()).toBeVisible({ timeout: 60_000 });
+      if (i > 0) otherRuns.push(Date.now() - started);
+    }
+    evidence("고객 기타 역할 필터", {
+      runsMs: otherRuns,
+      medianMs: [...otherRuns].sort((a, b) => a - b)[2],
+      maxMs: Math.max(...otherRuns),
+    });
+
+    for (const [name, path, row] of [
+      ["고객 마지막 페이지", "/customers", CUSTOMER_ROW],
+      ["매물 마지막 페이지", "/properties", PROPERTY_ROW],
+    ] as const) {
+      const runsMs: number[] = [];
+      for (let i = 0; i <= REPEATS; i++) {
+        await page.goto(path);
+        await expect(page.locator(row).first()).toBeVisible({ timeout: 60_000 });
+        const pages = page.getByRole("navigation", { name: /페이지 이동/ }).getByRole("button", {
+          name: /^\d+쪽$/,
+        });
+        const last = pages.last();
+        const lastName = (await last.getAttribute("aria-label")) ?? "";
+        const listed = nextList(page, path === "/customers" ? "customers" : "properties");
+        const started = Date.now();
+        await last.click();
+        await listed;
+        await expect(
+          page
+            .getByRole("navigation", { name: /페이지 이동/ })
+            .getByRole("button", { name: lastName }),
+        ).toHaveAttribute("aria-current", "page");
+        await expect(page.locator(row).first()).toBeVisible({ timeout: 60_000 });
+        if (i > 0) runsMs.push(Date.now() - started);
+      }
+      evidence(name, {
+        runsMs,
+        medianMs: [...runsMs].sort((a, b) => a - b)[2],
+        maxMs: Math.max(...runsMs),
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});

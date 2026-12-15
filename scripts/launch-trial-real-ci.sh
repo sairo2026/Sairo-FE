@@ -340,6 +340,11 @@ fi
 if ((status == 0)) && [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
   run_browser_specs e2e-real/enterprise-lead-notice.spec.ts || status=$?
 fi
+# 대량 자료는 다른 시험의 건수 단언을 흔들지 않도록 맨 마지막에 넣고 잰다.
+if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
+  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{1,7}$ ]] || { echo 'browser_scale_rows must be a number.' >&2; exit 1; }
+  run_browser_specs e2e-real/browser-scale.spec.ts || status=$?
+fi
 
 # DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다(서버가 남기는 reason= 뒤 문장, 개인정보 없음).
 grep -Eo 'reason=[^]]{1,200}' "$private_dir/backend.log" | sort | uniq -c | head -n 8 \
