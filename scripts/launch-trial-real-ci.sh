@@ -362,6 +362,22 @@ sql -c "
     'operatorSelfNameAudits', (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED')
   );
 "
+# 무과금 보증이 깨졌을 때 원인을 찾도록 청구서·결제 시도·구독의 종류·상태·시각만 낸다(개인정보·결제 키·PG 식별자 없음).
+sql -c "
+  SELECT json_build_object(
+    'invoices', (SELECT json_agg(json_build_object('office', office_id, 'kind', invoice_kind,
+        'subscription', subscription_id, 'amount', amount, 'periodEnd', billing_period_end,
+        'createdAt', to_jsonb(i)->>'created_at') ORDER BY id)
+      FROM billing_invoice i WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
+    'attempts', (SELECT json_agg(json_build_object('invoice', invoice_id, 'no', attempt_no,
+        'at', attempted_at, 'status', to_jsonb(a)->>'status', 'category', failure_category) ORDER BY id)
+      FROM billing_charge_attempt a),
+    'subscriptions', (SELECT json_agg(json_build_object('office', office_id, 'status', status,
+        'trialEndsAt', trial_ends_at, 'periodEnd', current_period_end,
+        'firstBillingAt', to_jsonb(s)->>'first_billing_scheduled_at',
+        'createdAt', to_jsonb(s)->>'created_at') ORDER BY id) FROM subscription s)
+  );
+" || true
 if ((status != 0)); then exit "$status"; fi
 if [[ "$wall_clock_fixture" == 1 ]]; then
   expected_entitlements='= 0'
