@@ -7,6 +7,7 @@ import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalMarkdown, legalTocEntries, prepareLegalBlocks } from "./legal-markdown";
 import {
+  displayedEffectiveDate,
   findLegalDocument,
   publishedLegalVersionPath,
   previousLegalDocumentPath,
@@ -25,7 +26,11 @@ function useDocumentBlocks(
     () =>
       prepareLegalBlocks(
         document.body,
-        buildLegalValues(document.version, company.data, effectiveDate ?? document.effectiveDate),
+        buildLegalValues(
+          document.version,
+          company.data,
+          effectiveDate ?? displayedEffectiveDate(document),
+        ),
       ),
     [document, company.data, effectiveDate],
   );
@@ -102,8 +107,8 @@ export function LegalDocumentModal({
         {bodyShowsVersion ? null : (
           <>
             시행 버전 {document.version}
-            {(effectiveDate ?? document.effectiveDate)
-              ? ` · 시행일 ${effectiveDate ?? document.effectiveDate}`
+            {(effectiveDate ?? displayedEffectiveDate(document))
+              ? ` · 시행일 ${effectiveDate ?? displayedEffectiveDate(document)}`
               : ""}
             {" · "}
           </>

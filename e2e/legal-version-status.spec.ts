@@ -21,6 +21,33 @@ test.describe("약관 버전 주소의 응답 상태", () => {
     ).toBeVisible();
   });
 
+  test("시행을 연기한 이용약관 1.2는 날짜 없이 연기 안내와 현행 1.1을 보여준다", async ({
+    page,
+  }) => {
+    const notice =
+      "이용약관 1.2의 시행을 연기합니다. 시행 일정은 필요한 확인을 마친 뒤 다시 안내하며, 그때까지 현행 이용약관 1.1이 계속 적용됩니다.";
+    const announcement = await page.goto("/legal/notices/terms-1-2");
+    expect(announcement?.status()).toBe(200);
+    await expect(page.getByText(notice, { exact: true })).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/12월 15일|시행 확인 대기|시행 예정/);
+
+    const revision = await page.goto("/legal/terms?version=1.2");
+    expect(revision?.status()).toBe(200);
+    await expect(page.getByText(notice)).toBeVisible();
+    await expect(
+      page.getByText("시행 버전 1.2 / 시행일 추후 안내할 날", { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("main")).not.toContainText(/2026년 12월 15일|시행 확인 대기/);
+
+    await page.goto("/legal/terms");
+    await expect(
+      page.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: "버전 1.2" }).filter({ hasText: "시행 연기" }),
+    ).toBeVisible();
+  });
+
   test("없는 직전 약관 주소는 약관 목록으로 이동한다", async ({ page }) => {
     const response = await page.goto("/legal/previous/terms/9.9");
     expect(response?.status()).toBe(200);

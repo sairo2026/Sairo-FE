@@ -32,7 +32,9 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     expect(terms.version).toBe("1.2");
     const effectiveAt = Date.parse(terms.effectiveAt ?? "");
     expect(effectiveLegalVersion(terms, effectiveAt - 1)).toBe("1.1");
-    expect(effectiveLegalVersion(terms, effectiveAt)).toBe("1.2");
+    // 예정 시행을 연기했으므로 예정 시각이 지나도 1.1을 적용한다.
+    expect(terms.postponed).toBe(true);
+    expect(effectiveLegalVersion(terms, effectiveAt)).toBe("1.1");
     expect(findLegalDocument("privacy")?.version).toBe("1.1.3");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {

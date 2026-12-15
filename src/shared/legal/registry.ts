@@ -25,6 +25,8 @@ type LegalVersionTiming = {
   publishedAt?: string;
   effectiveAt?: string;
   effectiveOnPublication?: boolean;
+  /** 예정했던 시행을 연기했다. 새 시행 일정을 정할 때까지 이 버전은 시행되지 않고 시행일도 표시하지 않는다. */
+  postponed?: boolean;
 };
 
 export type LegalVersionRecord = LegalVersionTiming & {
@@ -47,9 +49,19 @@ export type LegalDocument = LegalVersionTiming & {
   olderVersions?: readonly LegalVersionRecord[];
   termsCode?: string;
   policyKind?: string;
+  /** postponed인 개정판의 연기 안내 문구다. */
+  postponementNotice?: string;
 };
 
 export const LEGAL_DOCUMENT_VERSION = "1.0";
+
+/** 시행을 연기한 개정판 본문의 시행일 자리에 넣는 말이다. */
+export const POSTPONED_EFFECTIVE_DATE_TEXT = "추후 안내할 날";
+
+/** 본문과 화면에 표시할 시행일이다. 시행을 연기한 개정판은 날짜를 단정하지 않는다. */
+export function displayedEffectiveDate(document: LegalDocument): string | undefined {
+  return document.postponed ? POSTPONED_EFFECTIVE_DATE_TEXT : document.effectiveDate;
+}
 
 export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
   {
@@ -61,6 +73,10 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     effectiveDate: "2026년 12월 15일",
     publishedAt: "2026-12-13T18:00:00+09:00",
     effectiveAt: "2026-12-15T19:00:00+09:00",
+    // 2026-12-15 예정 시행은 필요한 확인을 마치지 못해 연기했다. 새 일정은 확인 뒤 다시 정한다.
+    postponed: true,
+    postponementNotice:
+      "이용약관 1.2의 시행을 연기합니다. 시행 일정은 필요한 확인을 마친 뒤 다시 안내하며, 그때까지 현행 이용약관 1.1이 계속 적용됩니다.",
     previous: { version: "1.1", body: TERMS_BODY, effectiveDate: "2026년 12월 1일" },
     olderVersions: [{ version: "1.0", body: TERMS_BODY_1_0, effectiveDate: "2026년 11월 10일" }],
     termsCode: "TOS",
@@ -188,15 +204,23 @@ export function legalRequestTime(): number {
 
 function legalVersionTimeline(document: LegalDocument): readonly LegalVersionRecord[] {
   if (!document.effectiveDate) return [];
-  const { version, body, effectiveDate, effectiveAt, publishedAt, effectiveOnPublication } =
-    document;
+  const {
+    version,
+    body,
+    effectiveDate,
+    effectiveAt,
+    publishedAt,
+    effectiveOnPublication,
+    postponed,
+  } = document;
   return [
-    { version, body, effectiveDate, effectiveAt, publishedAt, effectiveOnPublication },
+    { version, body, effectiveDate, effectiveAt, publishedAt, effectiveOnPublication, postponed },
     ...legalPreviousVersions(document),
   ];
 }
 
 function startOfLegalVersion(record: LegalVersionTiming & { effectiveDate: string }): number {
+  if (record.postponed) return Number.POSITIVE_INFINITY;
   const effective = record.effectiveAt
     ? Date.parse(record.effectiveAt)
     : parseKoreanDate(record.effectiveDate) - KST_OFFSET_MS;
@@ -288,7 +312,7 @@ function dayBefore(value: string): string {
 export function legalVersionEffectiveLabel(
   record: LegalVersionTiming & { effectiveDate?: string },
 ) {
-  if (!record.effectiveDate) return undefined;
+  if (!record.effectiveDate || record.postponed) return undefined;
   if (!record.effectiveAt && !record.publishedAt) {
     return record.effectiveOnPublication
       ? `${record.effectiveDate} 정정본 게시 시점`
@@ -324,17 +348,19 @@ export function legalVersionPeriods(
     return {
       version: item.version,
       effectiveDate: item.effectiveDate,
-      period: awaiting
-        ? "시행 확인 대기"
-        : upcoming
-          ? `${begins} 시행 예정`
-          : !next || (deferred && next.version === document.version)
-            ? `${begins}부터`
-            : next.effectiveAt || next.publishedAt || next.effectiveOnPublication
-              ? `${begins}부터 ${nextBegins} 직전까지`
-              : endedSameDay
-                ? `${begins}부터 같은 날 다음 정정본이 게시되기 전까지`
-                : `${begins}부터 ${dayBefore(next.effectiveDate)}까지`,
+      period: item.postponed
+        ? "시행 연기"
+        : awaiting
+          ? "시행 확인 대기"
+          : upcoming
+            ? `${begins} 시행 예정`
+            : !next || next.postponed || (deferred && next.version === document.version)
+              ? `${begins}부터`
+              : next.effectiveAt || next.publishedAt || next.effectiveOnPublication
+                ? `${begins}부터 ${nextBegins} 직전까지`
+                : endedSameDay
+                  ? `${begins}부터 같은 날 다음 정정본이 게시되기 전까지`
+                  : `${begins}부터 ${dayBefore(next.effectiveDate)}까지`,
       isCurrent: item.version === activeVersion,
       isUpcoming: upcoming,
     };

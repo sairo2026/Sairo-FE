@@ -105,15 +105,17 @@ export function LegalDocumentScreen({
       <div>
         {previousVersion ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
-            {upcomingDate
-              ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
-              : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
+            {current.postponed && current.postponementNotice
+              ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. ${current.postponementNotice}`
+              : upcomingDate
+                ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
+                : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
             {latestIsPublished ? (
               <Link
                 href={publishedLegalVersionPath(slug, current.version)}
                 className="text-primary underline"
               >
-                {upcomingDate
+                {upcomingDate || current.postponed
                   ? `개정 버전 ${current.version} 보기`
                   : `다른 버전 ${current.version} 보기`}
               </Link>
@@ -121,20 +123,22 @@ export function LegalDocumentScreen({
           </p>
         ) : current.previous ? (
           <p className="mb-4 rounded-card-flat border border-line bg-surface px-6 py-4 text-body text-ink-2">
-            {upcomingDate
-              ? `이 문서는 ${upcomingDate}부터 시행하는 개정 버전 ${current.version}입니다.`
-              : awaitingActivation
-                ? `개정 버전 ${current.version}은 시행 확인을 기다리고 있습니다.`
-                : `시행 버전 ${current.version}은 ${legalVersionEffectiveLabel(current)}부터 시행합니다.`}{" "}
+            {current.postponed && current.postponementNotice
+              ? `이 문서는 아직 시행하지 않은 개정 버전 ${current.version}입니다. ${current.postponementNotice}`
+              : upcomingDate
+                ? `이 문서는 ${upcomingDate}부터 시행하는 개정 버전 ${current.version}입니다.`
+                : awaitingActivation
+                  ? `개정 버전 ${current.version}은 시행 확인을 기다리고 있습니다.`
+                  : `시행 버전 ${current.version}은 ${legalVersionEffectiveLabel(current)}부터 시행합니다.`}{" "}
             <Link
               href={
-                upcomingDate
+                upcomingDate || current.postponed
                   ? publishedLegalVersionPath(slug, current.previous.version)
                   : previousLegalDocumentPath(slug, current.previous.version)
               }
               className="text-primary underline"
             >
-              {upcomingDate
+              {upcomingDate || current.postponed
                 ? `현재 시행 버전 ${current.previous.version} 보기`
                 : `다른 버전 ${current.previous.version} 보기`}
             </Link>
