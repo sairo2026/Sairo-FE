@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
-import { listCustomers } from "@/features/customer/api/customer.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
@@ -61,7 +61,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   const me = useMyMembership();
   const customers = useQuery({
     queryKey: homeKeys.taskCustomers,
-    queryFn: () => listCustomers({ page: 0, size: 100 }),
+    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
     enabled: !isDeputy,
   });
   const properties = usePropertySlice({ page: 0, size: 100 }, !isDeputy);

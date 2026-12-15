@@ -9,6 +9,24 @@ export const SEARCH_COUNT_LIMIT = 10_000;
 
 export type CountResult = { totalElements: number; capped: boolean };
 
+/** 정확한 건수 계산이 몰려 거절되면(429) 서버가 알려준 시간만큼 기다렸다가 두 번까지만 다시 요청한다. */
+const EXACT_COUNT_RATE_LIMIT_RETRIES = 2;
+const EXACT_COUNT_RETRY_DELAY_CAP_MS = 10_000;
+
+function isRateLimited(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 429;
+}
+
+export const EXACT_COUNT_RETRY_OPTIONS = {
+  retry: (failureCount: number, error: unknown) =>
+    failureCount < EXACT_COUNT_RATE_LIMIT_RETRIES && isRateLimited(error),
+  retryDelay: (_failureCount: number, error: unknown) =>
+    Math.min(
+      ((isRateLimited(error) ? error.retryAfterSeconds : undefined) ?? 5) * 1_000,
+      EXACT_COUNT_RETRY_DELAY_CAP_MS,
+    ),
+} as const;
+
 type CountQuery = {
   data?: CountResult;
   error: unknown;
@@ -63,9 +81,7 @@ export function BoundedCountAction({
   const busy = exactRequested && exact.isFetching;
   const failed = exactRequested && exact.isError && !busy;
   const rateLimited =
-    failed && exact.error instanceof ApiError && exact.error.status === 429
-      ? (exact.error.retryAfterSeconds ?? 5)
-      : undefined;
+    failed && isRateLimited(exact.error) ? (exact.error.retryAfterSeconds ?? 5) : undefined;
 
   return (
     <>

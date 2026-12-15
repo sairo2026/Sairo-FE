@@ -73,28 +73,107 @@ describe("고객 목록", () => {
     expect(within(corporate).getByText("법인")).not.toBeNull();
   });
 
-  it("목록을 먼저 표시하고 요청한 필터의 정확한 건수만 따로 가져온다", async () => {
-    const countRequests: SearchCriteria[] = [];
+  it("검색 결과 건수는 1만 명까지만 세고, 넘으면 정확한 건수를 따로 요청할 때만 센다", async () => {
+    const countRequests: Array<{ criteria: SearchCriteria; limit?: number }> = [];
     server.use(
       http.post("/api/customers/count", async ({ request }) => {
-        countRequests.push(await readSearchCriteria(request));
-        return HttpResponse.json({ totalElements: 2 });
+        expect(new URL(request.url).search).toBe("");
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        countRequests.push(body);
+        if (body.limit === undefined) return HttpResponse.json({ totalElements: 12_345 });
+        return body.criteria.role
+          ? HttpResponse.json({ totalElements: body.limit, capped: true })
+          : HttpResponse.json({ totalElements: 2, capped: false });
       }),
     );
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     expect((await screen.findAllByRole("link", { name: "김수요" })).length).toBeGreaterThan(0);
-    expect(countRequests).toHaveLength(0);
-    expect(screen.queryByText(/^총 /)).toBeNull();
-    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
-    await screen.findByRole("button", { name: "전체 건수 확인" });
-    await user.click(screen.getByRole("button", { name: "전체 건수 확인" }));
     expect(await screen.findByText("총 2건")).toBeTruthy();
-    expect(countRequests).toHaveLength(1);
-    expect(countRequests[0]?.role).toBe("OWNER");
+    expect(countRequests).toEqual([{ criteria: {}, limit: 10_000 }]);
+
+    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
+    expect(await screen.findByText("10,000명 이상")).toBeTruthy();
+    expect(screen.queryByText(/^총 /)).toBeNull();
+    expect(countRequests.at(-1)).toEqual({ criteria: { role: "OWNER" }, limit: 10_000 });
+    await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("총 12,345건")).toBeTruthy();
+    expect(countRequests.at(-1)).toEqual({ criteria: { role: "OWNER" } });
+
+    // 조건을 바꾸면 정확한 건수는 사용자가 다시 요청할 때만 센다.
     await user.click(screen.getByRole("switch", { name: "보관 고객 보기" }));
-    await waitFor(() => expect(screen.queryByText("총 2건")).toBeNull());
-    expect(countRequests).toHaveLength(1);
+    expect(await screen.findByText("10,000명 이상")).toBeTruthy();
+    expect(countRequests.filter((request) => request.limit === undefined)).toHaveLength(1);
+  });
+
+  it("정확한 건수 계산이 몰려 거절되면 알려준 시간 뒤 두 번까지만 다시 요청하고 안내한다", async () => {
+    let exactRequests = 0;
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        if (body.limit !== undefined) {
+          return HttpResponse.json({ totalElements: body.limit, capped: true });
+        }
+        exactRequests++;
+        return HttpResponse.json(
+          {
+            code: "RATE_LIMITED",
+            message: "요청이 많습니다.",
+            traceId: "trace-count",
+            retryAfterSeconds: 1,
+          },
+          { status: 429 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "정확한 건수 보기" }));
+    expect(screen.getByRole("button", { name: "정확한 건수 계산 중" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(
+      await screen.findByText(
+        "건수 계산 요청이 많습니다. 1초 뒤 다시 눌러 주세요.",
+        {},
+        { timeout: 5_000 },
+      ),
+    ).toBeTruthy();
+    expect(exactRequests).toBe(3);
+    expect(screen.getByRole("button", { name: "정확한 건수 다시 확인" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "김수요" }).length).toBeGreaterThan(0);
+  });
+
+  it("정확한 건수 계산이 한 번 거절돼도 잠시 뒤 다시 받아 보여준다", async () => {
+    let exactRequests = 0;
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        if (body.limit !== undefined) {
+          return HttpResponse.json({ totalElements: body.limit, capped: true });
+        }
+        exactRequests++;
+        if (exactRequests === 1) {
+          return HttpResponse.json(
+            {
+              code: "RATE_LIMITED",
+              message: "요청이 많습니다.",
+              traceId: "t",
+              retryAfterSeconds: 1,
+            },
+            { status: 429 },
+          );
+        }
+        return HttpResponse.json({ totalElements: 12_345 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("총 12,345건", {}, { timeout: 4_000 })).toBeTruthy();
+    expect(exactRequests).toBe(2);
+    expect(screen.queryByText(/건수 계산 요청이 많습니다/)).toBeNull();
   });
 
   it("연락처가 있는 행에만 전화 연결을 붙인다", async () => {

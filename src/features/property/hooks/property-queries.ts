@@ -10,6 +10,7 @@ import {
   listPropertySlice,
 } from "../api/property.api";
 import type { PropertyCountParams, PropertyListParams } from "../api/property.api";
+import { EXACT_COUNT_RETRY_OPTIONS } from "@/shared/components/ui/bounded-count";
 
 export const propertyKeys = {
   all: ["property"] as const,
@@ -36,6 +37,8 @@ export function usePropertyCount(params: PropertyCountParams, enabled: boolean, 
     queryKey: propertyKeys.count(params, limit),
     queryFn: ({ signal }) => countProperties(params, signal, limit),
     enabled,
+    // 상한 없는 정확한 건수만 서버 혼잡(429) 때 짧게 다시 요청한다.
+    ...(limit === undefined ? EXACT_COUNT_RETRY_OPTIONS : {}),
   });
 }
 

@@ -70,7 +70,7 @@ describe("매물 목록", () => {
     expect(await screen.findByText(/등록된 매물이 없습니다/)).not.toBeNull();
   });
 
-  it("전체 건수 확인이 끝나기 전에도 매물 목록을 계속 표시한다", async () => {
+  it("건수를 세는 동안에도 매물 목록을 표시하고 1만 건 상한으로 센 건수를 보여준다", async () => {
     let requests = 0;
     let resolveCount!: () => void;
     const pendingCount = new Promise<void>((resolve) => {
@@ -79,19 +79,15 @@ describe("매물 목록", () => {
     server.use(
       http.post("/api/properties/count", async ({ request }) => {
         expect(new URL(request.url).search).toBe("");
-        expect(await request.json()).toEqual({ criteria: {} });
+        expect(await request.json()).toEqual({ criteria: {}, limit: 10_000 });
         requests++;
         await pendingCount;
-        return HttpResponse.json({ totalElements: 2 });
+        return HttpResponse.json({ totalElements: 2, capped: false });
       }),
     );
-    const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     const row = await screen.findByRole("link", { name: "국민대 앞 아파트" });
-    expect(requests).toBe(0);
-    expect(screen.queryByText(/^총 /)).toBeNull();
     try {
-      await user.click(screen.getByRole("button", { name: "전체 건수 확인" }));
       await waitFor(() => expect(requests).toBe(1));
       expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).toBe(row);
       expect(screen.queryByText(/^총 /)).toBeNull();
@@ -99,6 +95,26 @@ describe("매물 목록", () => {
       resolveCount();
     }
     expect(await screen.findByText("총 2건")).not.toBeNull();
+  });
+
+  it("상한을 넘는 검색 결과는 1만 건 이상으로 보여주고 요청할 때만 정확히 센다", async () => {
+    const limits: Array<number | undefined> = [];
+    server.use(
+      http.post("/api/properties/count", async ({ request }) => {
+        const { limit } = (await request.json()) as { limit?: number };
+        limits.push(limit);
+        return limit === undefined
+          ? HttpResponse.json({ totalElements: 23_456 })
+          : HttpResponse.json({ totalElements: limit, capped: true });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("10,000건 이상")).toBeTruthy();
+    expect(limits).toEqual([10_000]);
+    await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("총 23,456건")).toBeTruthy();
+    expect(limits).toEqual([10_000, undefined]);
   });
 
   it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {

@@ -69,7 +69,7 @@ describe("계약 등록", () => {
     const terms: string[] = [];
     let firstSignal: AbortSignal | undefined;
     server.use(
-      http.post("/api/customers/search", async ({ request }) => {
+      http.post("/api/customers/slice", async ({ request }) => {
         expect(new URL(request.url).search).toBe("");
         const { criteria } = (await request.json()) as { criteria: { keyword: string } };
         const term = criteria.keyword;
@@ -83,7 +83,7 @@ describe("계약 등록", () => {
           });
         }
         if (terms.length < 3) return mockErrors.server();
-        return HttpResponse.json({ page: 0, size: 25, totalElements: 0, items: [] });
+        return HttpResponse.json({ page: 0, size: 25, hasNext: false, items: [] });
       }),
     );
     const user = userEvent.setup();
