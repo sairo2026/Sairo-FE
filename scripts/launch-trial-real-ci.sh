@@ -23,9 +23,10 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
-# 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
+# 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
+# 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
-  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
 fi
@@ -344,6 +345,7 @@ fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
     || { echo 'browser_scale_rows must be at least 30000.' >&2; exit 1; }
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/browser-scale.spec.ts || status=$?
 fi
 
@@ -370,7 +372,7 @@ sql -c "
         'createdAt', to_jsonb(i)->>'created_at') ORDER BY id)
       FROM billing_invoice i WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
     'attempts', (SELECT json_agg(json_build_object('invoice', invoice_id, 'no', attempt_no,
-        'at', attempted_at, 'status', to_jsonb(a)->>'status', 'category', failure_category) ORDER BY id)
+        'at', attempted_at, 'result', to_jsonb(a)->>'result', 'category', failure_category) ORDER BY id)
       FROM billing_charge_attempt a),
     'subscriptions', (SELECT json_agg(json_build_object('office', office_id, 'status', status,
         'trialEndsAt', trial_ends_at, 'periodEnd', current_period_end,
