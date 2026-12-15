@@ -513,11 +513,43 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
   browser,
 }) => {
   test.setTimeout(300_000);
+  type Row = { customerId?: number; propertyId?: number; name?: string };
+  type ListBody = { items: Row[]; totalElements?: number; hasNext?: boolean };
+  const rowId = (list: string, row: Row) =>
+    list === "/api/customers" ? row.customerId : row.propertyId;
+  // 숫자 앞까지의 접두어는 항상 A 이름의 일부라, 숫자(전화번호 일치) 없이 A 자료와 일치하는 검색어가 된다.
+  const nonDigitPrefix = (keyword: string) => keyword.match(/^\D+/)?.[0] ?? keyword;
+  // 결과가 한 페이지에 모두 들어왔는지까지 확인해야 뒤쪽 페이지에 숨은 행 없이 판정할 수 있다.
+  async function readAll(
+    target: Page,
+    list: string,
+    path: "get" | "search" | "slice",
+    keyword: string,
+  ): Promise<Row[]> {
+    const result =
+      path === "get"
+        ? await pageApi<ListBody>(
+            target,
+            "GET",
+            `${list}?keyword=${encodeURIComponent(keyword)}&page=0&size=100`,
+          )
+        : await pageApi<ListBody>(target, "POST", `${list}/${path}`, {
+            criteria: { keyword },
+            page: 0,
+            size: 100,
+          });
+    expect(result.status, `${list} ${path} ${keyword}`).toBe(200);
+    const { items, totalElements, hasNext } = result.body;
+    const more = totalElements === undefined ? hasNext : totalElements > items.length;
+    expect(more, `${list} ${path} ${keyword} 결과가 한 페이지를 넘음`).toBe(false);
+    return items;
+  }
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
     await owner.page.getByLabel(/^이름/).fill(CUSTOMER_NAME);
-    await owner.page.getByLabel("연락처", { exact: true }).fill("01077776666");
+    // 번호에 3을 넣어, B의 숫자 한 자리(3) 검색이 이 고객을 끌어오면 ID 단언에 바로 걸리게 한다.
+    await owner.page.getByLabel("연락처", { exact: true }).fill("01077736666");
     await owner.page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
     await owner.page.getByLabel(/^수집 경로/).fill("전화 문의");
     await owner.page.getByLabel(/^처리 근거/).selectOption("CONSENT");
@@ -539,21 +571,34 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await expect(owner.page).toHaveURL(/\/coordinations\/\d+$/);
     ids.coordination = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
 
-    // 대조군: 같은 검색어로 A 사무소는 자기 자료를 찾는다.
-    const ownCustomers = await pageApi<{ items: { customerId: number }[] }>(
-      owner.page,
-      "GET",
-      `/api/customers?keyword=${encodeURIComponent(CUSTOMER_NAME)}`,
-    );
-    expect(ownCustomers.status).toBe(200);
-    expect(ownCustomers.body.items.map((item) => item.customerId)).toContain(ids.customer);
-    const ownProperties = await pageApi<{ items: { propertyId: number }[] }>(
-      owner.page,
-      "GET",
-      `/api/properties?keyword=${encodeURIComponent(PROPERTY_NAME)}`,
-    );
-    expect(ownProperties.status).toBe(200);
-    expect(ownProperties.body.items.map((item) => item.propertyId)).toContain(ids.property);
+    // 대조군: B에서 쓸 같은 검색어(원래 이름과 숫자 앞 접두어)로 A 사무소는 모든 경로에서 자기 자료를 찾는다.
+    const controls = [
+      ["/api/customers", CUSTOMER_NAME, ids.customer],
+      ["/api/properties", PROPERTY_NAME, ids.property],
+    ] as const;
+    for (const [list, keyword, id] of controls) {
+      for (const query of new Set([keyword, nonDigitPrefix(keyword)])) {
+        for (const path of ["get", "search", "slice"] as const) {
+          const rows = await readAll(owner.page, list, path, query);
+          expect(
+            rows.map((row) => rowId(list, row)),
+            `A ${list} ${path} ${query}`,
+          ).toContain(id);
+        }
+        for (const limit of [undefined, 10_000]) {
+          const counted = await pageApi<{ totalElements: number }>(
+            owner.page,
+            "POST",
+            `${list}/count`,
+            limit === undefined
+              ? { criteria: { keyword: query } }
+              : { criteria: { keyword: query }, limit },
+          );
+          expect(counted.status).toBe(200);
+          expect(counted.body.totalElements, `A ${list}/count ${query}`).toBeGreaterThan(0);
+        }
+      }
+    }
   } finally {
     await owner.context.close();
   }
@@ -593,13 +638,10 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     // 고객 검색어의 숫자는 전화번호 일치에도 쓰인다(숫자 한 자리면 그 숫자를 포함한 번호).
     // 그래서 A 자료 이름의 숫자를 뺀 검색어는 B에서 반드시 0건이어야 하고,
     // 원래 검색어로 나온 행은 A 자료가 아니라 B가 직접 열 수 있는 B 자기 자료여야 한다.
-    type Row = { customerId?: number; propertyId?: number; name?: string };
     const secretIds: Record<string, number | undefined> = {
       "/api/customers": ids.customer,
       "/api/properties": ids.property,
     };
-    const rowId = (list: string, row: Row) =>
-      list === "/api/customers" ? row.customerId : row.propertyId;
     // A 사무소에서만 만든 이름. B도 같은 RUN으로 자기 자료(시험 29의 반입 고객)를 만들므로 RUN만으로는 가리지 않는다.
     const aOnlyNames = [PROPERTY_NAME, CUSTOMER_NAME];
     async function expectOnlyOwnRows(list: string, keyword: string, rows: Row[]) {
@@ -628,41 +670,30 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       }
     }
     for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME]) {
-      const digitFree = keyword.replace(/\d/g, "");
+      const prefix = nonDigitPrefix(keyword);
       for (const list of ["/api/properties", "/api/customers"]) {
-        const exact = await pageApi<{ items: Row[] }>(
-          page,
-          "GET",
-          `${list}?keyword=${encodeURIComponent(digitFree)}`,
-        );
-        expect(exact.status).toBe(200);
-        expect(exact.body.items, `${list} ${digitFree}`).toHaveLength(0);
-        // 실행마다 바뀌는 접미사와 무관하게, 숫자 한 자리 검색어(전화번호 일치 경로)를 항상 재현한다.
-        for (const probe of new Set([keyword, `${digitFree}3`])) {
-          const found = await pageApi<{ items: Row[] }>(
-            page,
-            "GET",
-            `${list}?keyword=${encodeURIComponent(probe)}`,
+        for (const path of ["get", "search", "slice"] as const) {
+          // 숫자가 없어 전화번호 일치가 생기지 않는 A 이름 접두어는 B에서 반드시 0건이다.
+          expect(await readAll(page, list, path, prefix), `${list} ${path} ${prefix}`).toHaveLength(
+            0,
           );
-          expect(found.status).toBe(200);
-          await expectOnlyOwnRows(list, probe, found.body.items);
-        }
-
-        for (const path of ["search", "slice"]) {
-          const posted = await pageApi<{ items: Row[] }>(page, "POST", `${list}/${path}`, {
-            criteria: { keyword: digitFree },
-            page: 0,
-            size: 25,
-          });
-          expect(posted.status, `${list}/${path}`).toBe(200);
-          expect(posted.body.items, `${list}/${path} ${digitFree}`).toHaveLength(0);
-          const postedFull = await pageApi<{ items: Row[] }>(page, "POST", `${list}/${path}`, {
-            criteria: { keyword },
-            page: 0,
-            size: 25,
-          });
-          expect(postedFull.status, `${list}/${path}`).toBe(200);
-          await expectOnlyOwnRows(`${list}`, `${path} ${keyword}`, postedFull.body.items);
+          if (list === "/api/properties") {
+            // 매물 검색에는 전화번호 일치가 없으므로 원래 이름도 0건이어야 한다.
+            expect(
+              await readAll(page, list, path, keyword),
+              `${list} ${path} ${keyword}`,
+            ).toHaveLength(0);
+            continue;
+          }
+          // 고객 검색어의 숫자는 전화번호 일치에도 쓰인다. 실행마다 바뀌는 접미사와 무관하게
+          // 숫자 한 자리 검색어를 항상 재현하고, 나온 행이 모두 B 자기 자료인지 확인한다.
+          for (const probe of new Set([keyword, `${prefix}3`])) {
+            await expectOnlyOwnRows(
+              list,
+              `${path} ${probe}`,
+              await readAll(page, list, path, probe),
+            );
+          }
         }
         for (const limit of [undefined, 10_000]) {
           const counted = await pageApi<{ totalElements: number; capped: boolean }>(
@@ -670,8 +701,8 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
             "POST",
             `${list}/count`,
             limit === undefined
-              ? { criteria: { keyword: digitFree } }
-              : { criteria: { keyword: digitFree }, limit },
+              ? { criteria: { keyword: prefix } }
+              : { criteria: { keyword: prefix }, limit },
           );
           expect(counted.status, `${list}/count ${limit ?? "exact"}`).toBe(200);
           expectCountBody(counted.body, 0, false);
