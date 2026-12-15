@@ -9,32 +9,30 @@ export const SEARCH_COUNT_LIMIT = 10_000;
 
 export type CountResult = { totalElements: number; capped: boolean };
 
-/** 정확한 건수 계산이 몰려 거절되면(429) 서버가 알려준 시간만큼 기다렸다가 두 번까지만 다시 요청한다. */
+/**
+ * 정확한 건수 계산이 몰려 거절되면(429) 서버가 알려준 시간만큼 기다렸다가 두 번까지만 다시 요청한다.
+ * 계산 시간 초과로 긴 대기(10초 초과)를 알려주면 같은 조건은 다시 해도 실패할 가능성이 커서 자동으로 다시 하지 않는다.
+ */
 const EXACT_COUNT_RATE_LIMIT_RETRIES = 2;
-const EXACT_COUNT_RETRY_DELAY_CAP_MS = 10_000;
+const EXACT_COUNT_AUTO_RETRY_MAX_SECONDS = 10;
+const DEFAULT_RETRY_AFTER_SECONDS = 5;
 
 function isRateLimited(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 429;
 }
 
+function retryAfterSeconds(error: ApiError): number {
+  return error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+}
+
 export const EXACT_COUNT_RETRY_OPTIONS = {
   retry: (failureCount: number, error: unknown) =>
-    failureCount < EXACT_COUNT_RATE_LIMIT_RETRIES && isRateLimited(error),
+    failureCount < EXACT_COUNT_RATE_LIMIT_RETRIES &&
+    isRateLimited(error) &&
+    retryAfterSeconds(error) <= EXACT_COUNT_AUTO_RETRY_MAX_SECONDS,
   retryDelay: (_failureCount: number, error: unknown) =>
-    Math.min(
-      ((isRateLimited(error) ? error.retryAfterSeconds : undefined) ?? 5) * 1_000,
-      EXACT_COUNT_RETRY_DELAY_CAP_MS,
-    ),
+    (isRateLimited(error) ? retryAfterSeconds(error) : DEFAULT_RETRY_AFTER_SECONDS) * 1_000,
 } as const;
-
-type CountQuery = {
-  data?: CountResult;
-  error: unknown;
-  isPending: boolean;
-  isFetching: boolean;
-  isError: boolean;
-  refetch: () => unknown;
-};
 
 /** 표에 넘길 정확한 전체 건수. 상한에 걸린 건수는 정확하지 않으므로 넘기지 않는다. */
 export function exactTotalCount(
@@ -81,7 +79,8 @@ export function BoundedCountAction({
   const busy = exactRequested && exact.isFetching;
   const failed = exactRequested && exact.isError && !busy;
   const rateLimited =
-    failed && isRateLimited(exact.error) ? (exact.error.retryAfterSeconds ?? 5) : undefined;
+    failed && isRateLimited(exact.error) ? retryAfterSeconds(exact.error) : undefined;
+  const timedOut = rateLimited !== undefined && rateLimited > EXACT_COUNT_AUTO_RETRY_MAX_SECONDS;
 
   return (
     <>
@@ -102,7 +101,9 @@ export function BoundedCountAction({
       </Button>
       {rateLimited !== undefined ? (
         <p role="status">
-          건수 계산 요청이 많습니다. {formatCount(rateLimited)}초 뒤 다시 눌러 주세요.
+          {timedOut
+            ? `정확한 건수 계산이 오래 걸려 멈췄습니다. 검색 조건을 좁히거나 ${formatCount(rateLimited)}초 뒤 다시 눌러 주세요.`
+            : `건수 계산 요청이 많습니다. ${formatCount(rateLimited)}초 뒤 다시 눌러 주세요.`}
         </p>
       ) : null}
     </>

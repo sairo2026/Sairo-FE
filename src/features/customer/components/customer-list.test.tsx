@@ -145,6 +145,37 @@ describe("고객 목록", () => {
     expect(screen.getAllByRole("link", { name: "김수요" }).length).toBeGreaterThan(0);
   });
 
+  it("정확한 건수 계산 시간 초과(긴 대기)는 자동으로 다시 하지 않고 조건을 좁히도록 안내한다", async () => {
+    let exactRequests = 0;
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        if (body.limit !== undefined) {
+          return HttpResponse.json({ totalElements: body.limit, capped: true });
+        }
+        exactRequests++;
+        return HttpResponse.json(
+          {
+            code: "RATE_LIMITED",
+            message: "요청이 많습니다.",
+            traceId: "t",
+            retryAfterSeconds: 60,
+          },
+          { status: 429 },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "정확한 건수 보기" }));
+    expect(
+      await screen.findByText(
+        "정확한 건수 계산이 오래 걸려 멈췄습니다. 검색 조건을 좁히거나 60초 뒤 다시 눌러 주세요.",
+      ),
+    ).toBeTruthy();
+    expect(exactRequests).toBe(1);
+  });
+
   it("정확한 건수 계산이 한 번 거절돼도 잠시 뒤 다시 받아 보여준다", async () => {
     let exactRequests = 0;
     server.use(
