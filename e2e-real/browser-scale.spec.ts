@@ -144,7 +144,11 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
 }) => {
   const world = await ensureWorld(browser, request);
   const seedMs = seed(world.a.officeId);
-  evidence("seed", { rowsEach: ROWS, seedMs });
+  // 증거 줄은 6자리 이상 숫자를 가리므로 건수는 천 단위, 시간은 초 단위로 남긴다.
+  evidence("seed", {
+    rowsEachThousands: Math.round(ROWS / 1_000),
+    seedSeconds: Math.round(seedMs / 1_000),
+  });
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
     // 검색·필터가 없는 전체 건수는 상한 없이 정확하게 보여준다.

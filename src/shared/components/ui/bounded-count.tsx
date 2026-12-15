@@ -95,7 +95,9 @@ export function BoundedCountAction({
   const timedOut = rateLimited !== undefined && rateLimited > EXACT_COUNT_AUTO_RETRY_MAX_SECONDS;
   // 정확한 건수는 서버가 잠시 다시 쓸 수 있어, 지금 값처럼 보이지 않게 센 시각을 함께 보여준다.
   const exactCount = exactRequested && !busy ? exact.data : undefined;
+  // 다시 세기가 실패하면 직전 결과가 남아 있어도 "최근 결과" 안내를 하지 않는다(오류 안내와 어긋나지 않게).
   const reused =
+    !failed &&
     recountFrom !== undefined &&
     exactCount?.countedAt !== undefined &&
     exactCount.countedAt === recountFrom;

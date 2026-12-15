@@ -342,7 +342,8 @@ if ((status == 0)) && [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
 fi
 # 대량 자료는 다른 시험의 건수 단언을 흔들지 않도록 맨 마지막에 넣고 잰다.
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
-  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{1,7}$ ]] || { echo 'browser_scale_rows must be a number.' >&2; exit 1; }
+  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
+    || { echo 'browser_scale_rows must be at least 30000.' >&2; exit 1; }
   run_browser_specs e2e-real/browser-scale.spec.ts || status=$?
 fi
 

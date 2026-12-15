@@ -154,6 +154,41 @@ describe("고객 목록", () => {
     expect(exactRequests).toBe(3);
   });
 
+  it("다시 세기가 실패하면 직전 결과가 남아 있어도 최근 결과 안내를 하지 않는다", async () => {
+    let exactRequests = 0;
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { limit?: number };
+        if (body.limit !== undefined) {
+          return HttpResponse.json({ totalElements: body.limit, capped: true });
+        }
+        exactRequests += 1;
+        if (exactRequests === 1) {
+          return HttpResponse.json({
+            totalElements: 12_345,
+            capped: false,
+            countedAt: "2026-12-15T20:31:07+09:00",
+          });
+        }
+        return exactRequests === 2 ? mockErrors.server() : mockErrors.rateLimited(30);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("20:31 기준")).toBeTruthy();
+
+    // 서버 오류: 다시 확인 버튼만 남고 최근 결과 안내는 없다.
+    await user.click(screen.getByRole("button", { name: "정확한 건수 다시 세기" }));
+    expect(await screen.findByRole("button", { name: "정확한 건수 다시 확인" })).toBeTruthy();
+    expect(screen.queryByText(/최근에 센 결과라/)).toBeNull();
+
+    // 요청 과다(긴 대기): 대기 안내만 있고 최근 결과 안내는 없다.
+    await user.click(screen.getByRole("button", { name: "정확한 건수 다시 확인" }));
+    expect(await screen.findByText(/30초 뒤 다시 눌러 주세요/)).toBeTruthy();
+    expect(screen.queryByText(/최근에 센 결과라/)).toBeNull();
+  });
+
   it("상한 경계: 상한 미만·상한과 같은 정확 건수·상한 초과·capped 없는 이전 응답을 구분한다", async () => {
     const responses: Record<string, object> = {
       OWNER: { totalElements: 9_999, capped: false },
