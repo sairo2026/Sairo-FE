@@ -498,6 +498,11 @@ function transferValidation(body: Record<string, unknown>, archive: boolean) {
 
 export const opsPrivacyHandlers: RequestHandler[] = [
   http.get("/api/ops/privacy-requests/:id/requester-notices", () => mockErrors.notFound()),
+  http.get("/api/ops/privacy-requests/requester-notice-queue", ({ request }) => {
+    const rejected = requireMockOps(PRIVACY);
+    if (rejected) return rejected;
+    return HttpResponse.json(pageOf([], new URL(request.url)));
+  }),
   http.get("/api/ops/privacy-requests", ({ request }) => {
     const rejected = requireMockOps(PRIVACY);
     if (rejected) return rejected;

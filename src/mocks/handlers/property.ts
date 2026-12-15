@@ -191,9 +191,7 @@ export function setMockPropertyState(partial: Partial<PropertyMockState>): void 
   state = { ...state, ...partial };
 }
 
-function paged<T>(items: T[], url: URL) {
-  const page = Number(url.searchParams.get("page") ?? 0);
-  const size = Number(url.searchParams.get("size") ?? 25);
+function paged<T>(items: T[], page: number, size: number) {
   return {
     items: items.slice(page * size, page * size + size),
     page,
@@ -306,33 +304,65 @@ function categoryOf(id: number) {
   return state.categories.find((item) => item.categoryId === id);
 }
 
+function matchingProperties(params: URLSearchParams) {
+  const keyword = params.get("keyword");
+  const categoryId = params.get("categoryId");
+  const dealType = params.get("dealType");
+  const stage = params.get("registrationStage");
+  const manager = params.get("managingMembershipId");
+  const archived = params.get("archived") === "true";
+  const areaMin = params.get("areaMin");
+  const areaMax = params.get("areaMax");
+  if ((areaMin || areaMax) && !params.get("areaType")) {
+    return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
+  }
+  if ((params.get("priceMin") || params.get("priceMax")) && !dealType) {
+    return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
+  }
+  return state.properties.filter((item) => {
+    if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
+    if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
+    if (categoryId && String(item.categoryId) !== categoryId) return false;
+    if (stage && item.registrationStage !== stage) return false;
+    if (manager && String(item.managingMembershipId) !== manager) return false;
+    if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
+    return true;
+  });
+}
+
+type PropertyListBody = {
+  criteria: Record<string, string | number | boolean>;
+  page?: number;
+  size?: number;
+};
+
+function propertySearchParams(criteria: PropertyListBody["criteria"]) {
+  return new URLSearchParams(Object.entries(criteria).map(([key, value]) => [key, String(value)]));
+}
+
 export const propertyHandlers = [
   http.get("/api/properties", ({ request }) => {
-    const url = new URL(request.url);
-    const keyword = url.searchParams.get("keyword");
-    const categoryId = url.searchParams.get("categoryId");
-    const dealType = url.searchParams.get("dealType");
-    const stage = url.searchParams.get("registrationStage");
-    const manager = url.searchParams.get("managingMembershipId");
-    const archived = url.searchParams.get("archived") === "true";
-    const areaMin = url.searchParams.get("areaMin");
-    const areaMax = url.searchParams.get("areaMax");
-    if ((areaMin || areaMax) && !url.searchParams.get("areaType")) {
-      return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
-    }
-    if ((url.searchParams.get("priceMin") || url.searchParams.get("priceMax")) && !dealType) {
-      return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
-    }
-    const filtered = state.properties.filter((item) => {
-      if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
-      if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
-      if (categoryId && String(item.categoryId) !== categoryId) return false;
-      if (stage && item.registrationStage !== stage) return false;
-      if (manager && String(item.managingMembershipId) !== manager) return false;
-      if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
-      return true;
-    });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
+    const params = new URL(request.url).searchParams;
+    const filtered = matchingProperties(params);
+    if (!Array.isArray(filtered)) return filtered;
+    const page = Number(params.get("page") ?? 0);
+    const size = Number(params.get("size") ?? 25);
+    return HttpResponse.json(paged(filtered.map(toListItem), page, size));
+  }),
+
+  http.post("/api/properties/slice", async ({ request }) => {
+    const { criteria, page = 0, size = 25 } = (await request.json()) as PropertyListBody;
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    if (!Array.isArray(filtered)) return filtered;
+    const { items, totalElements } = paged(filtered.map(toListItem), page, size);
+    return HttpResponse.json({ items, page, size, hasNext: (page + 1) * size < totalElements });
+  }),
+
+  http.post("/api/properties/count", async ({ request }) => {
+    const { criteria } = (await request.json()) as PropertyListBody;
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    if (!Array.isArray(filtered)) return filtered;
+    return HttpResponse.json({ totalElements: filtered.length });
   }),
 
   http.post("/api/properties/duplicate-check", async ({ request }) => {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useCustomerList } from "@/features/customer/hooks/customer-queries";
-import { usePropertyList } from "@/features/property/hooks/property-queries";
+import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { FieldLabel } from "@/shared/components/ui/field-label";
 import { Badge } from "@/shared/components/ui/badge";
 import { ScrollArea } from "@/shared/components/ui/scroll-more-hint";
@@ -148,7 +148,7 @@ export function CandidatePicker({
 }) {
   const [draft, setDraft] = useState("");
   const [keyword, setKeyword] = useState("");
-  const own = usePropertyList({
+  const own = usePropertySlice({
     keyword: keyword.trim() === "" ? undefined : keyword.trim(),
     registrationStage: "ACTIVE",
     page: 0,

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ApproverVisitReviewListResponse } from "@/lib/api/contracts/visit.schema";
@@ -61,7 +62,7 @@ function ReviewCard({
   noticeVersion,
   readOnly,
 }: {
-  base: string;
+  base: ApproverAccess;
   item: ReviewItem;
   noticeVersion: string;
   readOnly: boolean;
@@ -221,7 +222,13 @@ function ReviewCard({
   );
 }
 
-export function ApproverReviewPanel({ base, readOnly }: { base: string; readOnly: boolean }) {
+export function ApproverReviewPanel({
+  base,
+  readOnly,
+}: {
+  base: ApproverAccess;
+  readOnly: boolean;
+}) {
   const query = useApproverReviews(base);
   if (query.isPending) return <PageSkeleton label="방문 평가를 불러오는 중입니다." />;
   if (query.isError) {

@@ -69,8 +69,10 @@ describe("계약 등록", () => {
     const terms: string[] = [];
     let firstSignal: AbortSignal | undefined;
     server.use(
-      http.get("/api/customers", async ({ request }) => {
-        const term = new URL(request.url).searchParams.get("keyword");
+      http.post("/api/customers/search", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { criteria } = (await request.json()) as { criteria: { keyword: string } };
+        const term = criteria.keyword;
         if (!term) return;
         terms.push(term);
         if (term === "먼저") {

@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import type { PropertyCountParams } from "../api/property.api";
 import { PropertyListScreen } from "./property-list-screen";
 
 vi.mock("next/navigation", () => ({
@@ -32,6 +33,19 @@ afterEach(() => {
 });
 
 afterAll(() => stopServer());
+
+function captureSliceCriteria() {
+  const requests: (PropertyCountParams & { sort?: string })[] = [];
+  server.use(
+    http.post("/api/properties/slice", async ({ request }) => {
+      expect(new URL(request.url).search).toBe("");
+      const { criteria } = (await request.json()) as { criteria: (typeof requests)[number] };
+      requests.push(criteria);
+      return HttpResponse.json({ items: [], page: 0, size: 25, hasNext: false });
+    }),
+  );
+  return requests;
+}
 
 describe("매물 목록", () => {
   it("불러오는 동안 로딩을 보여주고 매물 행을 표시한다", async () => {
@@ -56,21 +70,44 @@ describe("매물 목록", () => {
     expect(await screen.findByText(/등록된 매물이 없습니다/)).not.toBeNull();
   });
 
-  it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {
-    const requests: string[] = [];
+  it("전체 건수 확인이 끝나기 전에도 매물 목록을 계속 표시한다", async () => {
+    let requests = 0;
+    let resolveCount!: () => void;
+    const pendingCount = new Promise<void>((resolve) => {
+      resolveCount = resolve;
+    });
     server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).search);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      http.post("/api/properties/count", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        expect(await request.json()).toEqual({ criteria: {} });
+        requests++;
+        await pendingCount;
+        return HttpResponse.json({ totalElements: 2 });
       }),
     );
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    const row = await screen.findByRole("link", { name: "국민대 앞 아파트" });
+    expect(requests).toBe(0);
+    expect(screen.queryByText(/^총 /)).toBeNull();
+    try {
+      await user.click(screen.getByRole("button", { name: "전체 건수 확인" }));
+      await waitFor(() => expect(requests).toBe(1));
+      expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).toBe(row);
+      expect(screen.queryByText(/^총 /)).toBeNull();
+    } finally {
+      resolveCount();
+    }
+    expect(await screen.findByText("총 2건")).not.toBeNull();
+  });
+
+  it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {
+    const requests = captureSliceCriteria();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.selectOptions(screen.getByLabelText("정렬"), "name,asc");
-    await waitFor(() =>
-      expect(requests.some((item) => item.includes("sort=name%2Casc"))).toBe(true),
-    );
+    await waitFor(() => expect(requests.at(-1)?.sort).toBe("name,asc"));
   });
 
   it("하한이 상한보다 크면 조회하지 않고 안내한다", async () => {
@@ -85,7 +122,7 @@ describe("매물 목록", () => {
   });
 
   it("조회가 실패하면 목록 안에 오류와 다시 시도 버튼을 보여준다", async () => {
-    server.use(http.get("/api/properties", () => mockErrors.server()));
+    server.use(http.post("/api/properties/slice", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
@@ -95,30 +132,24 @@ describe("매물 목록", () => {
   });
 
   it("권한이 없으면 권한 없음 화면을 보여준다", async () => {
-    server.use(http.get("/api/properties", () => mockErrors.forbidden()));
+    server.use(http.post("/api/properties/slice", () => mockErrors.forbidden()));
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 
   it("요청이 많으면 대기 안내를 보여준다", async () => {
-    server.use(http.get("/api/properties", () => mockErrors.rateLimited(30)));
+    server.use(http.post("/api/properties/slice", () => mockErrors.rateLimited(30)));
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
   });
 
   it("거래유형을 고르면 해당 거래 제안이 있는 매물만 다시 조회한다", async () => {
-    const requests: string[] = [];
-    server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).search);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
-      }),
-    );
+    const requests = captureSliceCriteria();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
-    await waitFor(() => expect(requests.some((item) => item.includes("dealType=SALE"))).toBe(true));
+    await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
   });
 
   it("면적 범위만 입력하면 면적 종류를 고르라고 안내한다", async () => {
@@ -133,38 +164,26 @@ describe("매물 목록", () => {
   });
 
   it("즉시 반영 조건은 적용 전 검색어나 면적 범위를 전송하지 않는다", async () => {
-    const requests: URLSearchParams[] = [];
-    server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).searchParams);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
-      }),
-    );
+    const requests = captureSliceCriteria();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.type(screen.getByRole("searchbox"), "아직 적용하지 않은 검색");
     await user.type(screen.getByLabelText("면적 하한(㎡)"), "50");
     await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
-    await waitFor(() => expect(requests.at(-1)?.get("dealType")).toBe("SALE"));
-    expect(requests.at(-1)?.has("keyword")).toBe(false);
-    expect(requests.at(-1)?.has("areaMin")).toBe(false);
+    await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
+    expect(requests.at(-1)?.keyword).toBeUndefined();
+    expect(requests.at(-1)?.areaMin).toBeUndefined();
     expect(screen.getByRole("searchbox")).toHaveProperty("value", "아직 적용하지 않은 검색");
     expect(screen.getByLabelText("면적 하한(㎡)")).toHaveProperty("value", "50");
   });
 
   it("수동 중개 검색에 지역과 입주 조건을 보내고 보관 목록에는 보내지 않는다", async () => {
-    const requests: URLSearchParams[] = [];
-    server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).searchParams);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
-      }),
-    );
+    const requests = captureSliceCriteria();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
-    expect(requests.at(-1)?.has("searchScope")).toBe(false);
+    expect(requests.at(-1)?.searchScope).toBeUndefined();
     expect(screen.queryByLabelText("입주 조건")).toBeNull();
 
     await user.click(screen.getByRole("switch", { name: "중개 가능한 거래만" }));
@@ -173,30 +192,26 @@ describe("매물 목록", () => {
     await user.click(screen.getByRole("button", { name: "조건 적용" }));
     await waitFor(() => {
       const params = requests.at(-1);
-      expect(params?.get("searchScope")).toBe("AVAILABLE");
-      expect(params?.get("region")).toBe("서울특별시 강남구");
-      expect(params?.get("moveInType")).toBe("NEGOTIABLE");
-      expect(params?.has("moveInBy")).toBe(false);
+      expect(params).toMatchObject({
+        searchScope: "AVAILABLE",
+        region: "서울특별시 강남구",
+        moveInType: "NEGOTIABLE",
+      });
+      expect(params?.moveInBy).toBeUndefined();
     });
 
     await user.click(screen.getByRole("switch", { name: "보관된 매물만 보기" }));
     await waitFor(() => {
       const params = requests.at(-1);
-      expect(params?.get("archived")).toBe("true");
-      expect(params?.has("searchScope")).toBe(false);
-      expect(params?.has("region")).toBe(false);
-      expect(params?.has("moveInType")).toBe(false);
+      expect(params?.archived).toBe(true);
+      expect(params?.searchScope).toBeUndefined();
+      expect(params?.region).toBeUndefined();
+      expect(params?.moveInType).toBeUndefined();
     });
   });
 
   it("공용면적 조건을 기존 범위와 함께 서버에 전달한다", async () => {
-    const requests: URLSearchParams[] = [];
-    server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).searchParams);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
-      }),
-    );
+    const requests = captureSliceCriteria();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
@@ -205,10 +220,7 @@ describe("매물 목록", () => {
     await user.type(screen.getByLabelText("면적 상한(㎡)"), "15");
     await user.click(screen.getByRole("button", { name: "조건 적용" }));
     await waitFor(() => {
-      const params = requests.at(-1);
-      expect(params?.get("areaType")).toBe("COMMON");
-      expect(params?.get("areaMin")).toBe("10");
-      expect(params?.get("areaMax")).toBe("15");
+      expect(requests.at(-1)).toMatchObject({ areaType: "COMMON", areaMin: 10, areaMax: 15 });
     });
   });
 
@@ -236,7 +248,7 @@ describe("매물 목록", () => {
 
   it("서버가 면적 종류 누락을 검증 오류로 알려도 오류 문구를 보여준다", async () => {
     server.use(
-      http.get("/api/properties", () =>
+      http.post("/api/properties/slice", () =>
         errorResponse(400, "INVALID_REQUEST", "입력값을 확인해 주세요."),
       ),
     );
@@ -245,21 +257,15 @@ describe("매물 목록", () => {
   });
 
   it("검색어와 보관 보기를 조회 조건으로 보낸다", async () => {
-    const requests: string[] = [];
-    server.use(
-      http.get("/api/properties", ({ request }) => {
-        requests.push(new URL(request.url).search);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
-      }),
-    );
+    const requests = captureSliceCriteria();
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
     await user.type(screen.getByRole("searchbox"), "정릉");
     await user.click(screen.getByRole("button", { name: "검색" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("keyword="))).toBe(true));
+    await waitFor(() => expect(requests.at(-1)?.keyword).toBe("정릉"));
     await user.click(screen.getByRole("switch", { name: "보관된 매물만 보기" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("archived=true"))).toBe(true));
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ keyword: "정릉", archived: true }));
     expect(await screen.findByText("보관된 매물이 없습니다.")).not.toBeNull();
   });
 

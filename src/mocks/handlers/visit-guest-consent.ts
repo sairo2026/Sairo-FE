@@ -1,4 +1,5 @@
-import { http, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
+import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import type {
   GuestConsentPurposeCode,
   GuestConsentPurposeState,

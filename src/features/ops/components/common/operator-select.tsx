@@ -28,6 +28,7 @@ export function OperatorSelect({
   error,
   disabled,
   hint,
+  requiredRole,
   emptyLabel = "운영자를 선택해 주세요",
 }: {
   label: string;
@@ -36,10 +37,13 @@ export function OperatorSelect({
   error?: string;
   disabled?: boolean;
   hint?: string;
+  requiredRole?: OpsRole;
   emptyLabel?: string;
 }) {
   const options = useOperatorOptions();
-  const items = options.data?.items ?? [];
+  const items = (options.data?.items ?? []).filter(
+    (item) => !requiredRole || item.roles.includes(requiredRole),
+  );
   const field = (
     <SelectField
       className="min-w-0 max-w-full"

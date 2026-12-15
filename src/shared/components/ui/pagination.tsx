@@ -5,7 +5,8 @@ import { cn } from "@/shared/lib/cn";
 export type PaginationProps = {
   label: string;
   page: number;
-  pageCount: number;
+  pageCount?: number;
+  hasNext?: boolean;
   onPageChange: (page: number) => void;
 };
 
@@ -35,7 +36,10 @@ const stepClass =
   "inline-flex h-9 min-w-[64px] items-center justify-center rounded-control border border-line bg-white px-3 text-caption font-medium text-ink-2 clickable-control disabled:cursor-not-allowed disabled:border-line disabled:bg-surface disabled:text-ink-3 disabled:hover:bg-surface disabled:hover:text-ink-3";
 
 /** 이전·다음과 쪽 번호. 현재 쪽은 채움색과 aria-current로 구분한다. */
-export function Pagination({ label, page, pageCount, onPageChange }: PaginationProps) {
+export function Pagination({ label, page, pageCount, hasNext, onPageChange }: PaginationProps) {
+  const items = pageCount === undefined ? [page] : pageItems(page, pageCount);
+  const nextDisabled =
+    hasNext === undefined ? pageCount === undefined || page >= pageCount : !hasNext;
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-1.5">
       <button
@@ -47,7 +51,7 @@ export function Pagination({ label, page, pageCount, onPageChange }: PaginationP
         이전
       </button>
       <ol className="flex items-center gap-1.5">
-        {pageItems(page, pageCount).map((item, index) =>
+        {items.map((item, index) =>
           item === null ? (
             <li key={`gap-${index}`} aria-hidden="true" className="px-1 text-ink-3">
               …
@@ -75,7 +79,7 @@ export function Pagination({ label, page, pageCount, onPageChange }: PaginationP
       <button
         type="button"
         className={stepClass}
-        disabled={page >= pageCount}
+        disabled={nextDisabled}
         onClick={() => onPageChange(page + 1)}
       >
         다음

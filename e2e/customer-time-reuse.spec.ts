@@ -12,11 +12,11 @@ test("email verification restores prior time on another browser without submitti
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      if (url.includes("/api/public/customer-visit-links/customer-token-0000001/portal")) {
+      if (url.includes("/api/public/customer-visit-links/access/portal")) {
         const verified = window.sessionStorage.getItem("portal-verified") === "yes";
         let response: object = {};
         let status = 200;
-        if (url.endsWith("/portal") && method === "GET") {
+        if (url.endsWith("/portal/read") && method === "POST") {
           response = {
             available: true,
             verified,
@@ -36,7 +36,7 @@ test("email verification restores prior time on another browser without submitti
         } else if (url.endsWith("/portal/verify") && method === "POST") {
           window.sessionStorage.setItem("portal-verified", "yes");
           response = { verified: true, expiresInSeconds: 2592000 };
-        } else if (url.endsWith("/portal/reusable-times") && method === "GET") {
+        } else if (url.endsWith("/portal/reusable-times/read") && method === "POST") {
           response = {
             timeSlots: [
               { startsAt: "2026-11-12T10:00:00+09:00", endsAt: "2026-11-12T11:00:00+09:00" },
@@ -59,7 +59,7 @@ test("email verification restores prior time on another browser without submitti
     if (request.method() === "POST" && request.url().includes("/available-times")) submissions += 1;
   });
   await fixMockClock(page);
-  await page.goto("/visit-responses/customer-token-0000001");
+  await page.goto("/visit-responses#customer-token-0000001");
   await page.getByRole("button", { name: "인증번호 받기" }).click();
   await expect(page.getByText(/p\*\*\*@example.test로 보낸/)).toBeVisible();
   await page.getByLabel("인증번호").fill("123456");
@@ -82,7 +82,7 @@ test("같은 브라우저의 유효한 이전 시간을 자동으로 보여주�
     const originalFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith("/api/public/customer-visit-links/customer-token-0000001/reusable-times")) {
+      if (url.endsWith("/api/public/customer-visit-links/access/reusable-times/read")) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -100,9 +100,7 @@ test("같은 브라우저의 유효한 이전 시간을 자동으로 보여주�
   page.on("request", (request) => {
     if (
       request.method() === "POST" &&
-      request
-        .url()
-        .includes("/api/public/customer-visit-links/customer-token-0000001/available-times")
+      request.url().includes("/api/public/customer-visit-links/access/available-times")
     ) {
       submissions += 1;
     }
@@ -121,9 +119,7 @@ test("고객이 이전 링크의 시간을 불러와 제출 전에 직접 확인
   page.on("request", (request) => {
     if (
       request.method() === "POST" &&
-      request
-        .url()
-        .includes("/api/public/customer-visit-links/customer-token-0000001/available-times")
+      request.url().includes("/api/public/customer-visit-links/access/available-times")
     ) {
       submissions.push(request.url());
     }
@@ -136,11 +132,9 @@ test("고객이 이전 링크의 시간을 불러와 제출 전에 직접 확인
   await expect(page.getByText("선택한 시간 · 11월 12일 10:00~11:00")).toBeVisible();
   await expect(page.getByLabel("이전 방문 조율 링크")).toHaveValue("");
   expect(submissions).toHaveLength(0);
-  const stored = await callMockApi(
-    page,
-    "GET",
-    "/api/public/customer-visit-links/customer-token-0000001",
-  );
+  const stored = await callMockApi(page, "POST", "/api/public/customer-visit-links/access/read", {
+    token: "customer-token-0000001",
+  });
   expect(stored.status).toBe(200);
   expect((stored.body as { submittedTimeSlots: unknown[] }).submittedTimeSlots).toEqual([]);
   await page.reload();
