@@ -537,6 +537,22 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await owner.page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(owner.page).toHaveURL(/\/coordinations\/\d+$/);
     ids.coordination = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+
+    // 대조군: 같은 검색어로 A 사무소는 자기 자료를 찾는다.
+    const ownCustomers = await pageApi<{ items: { customerId: number }[] }>(
+      owner.page,
+      "GET",
+      `/api/customers?keyword=${encodeURIComponent(CUSTOMER_NAME)}`,
+    );
+    expect(ownCustomers.status).toBe(200);
+    expect(ownCustomers.body.items.map((item) => item.customerId)).toContain(ids.customer);
+    const ownProperties = await pageApi<{ items: { propertyId: number }[] }>(
+      owner.page,
+      "GET",
+      `/api/properties?keyword=${encodeURIComponent(PROPERTY_NAME)}`,
+    );
+    expect(ownProperties.status).toBe(200);
+    expect(ownProperties.body.items.map((item) => item.propertyId)).toContain(ids.property);
   } finally {
     await owner.context.close();
   }
@@ -573,15 +589,79 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
         await expect(page.getByText(secret)).toHaveCount(0);
       }
     }
+    // 고객 검색어의 숫자는 전화번호 일치에도 쓰인다(숫자 한 자리면 그 숫자를 포함한 번호).
+    // 그래서 A 자료 이름의 숫자를 뺀 검색어는 B에서 반드시 0건이어야 하고,
+    // 원래 검색어로 나온 행은 A 자료가 아니라 B가 직접 열 수 있는 B 자기 자료여야 한다.
+    type Row = { customerId?: number; propertyId?: number; name?: string };
+    const secretIds: Record<string, number | undefined> = {
+      "/api/customers": ids.customer,
+      "/api/properties": ids.property,
+    };
+    const rowId = (list: string, row: Row) =>
+      list === "/api/customers" ? row.customerId : row.propertyId;
+    async function expectOnlyOwnRows(list: string, keyword: string, rows: Row[]) {
+      const returned = rows.map((row) => rowId(list, row));
+      console.log(
+        `J33 search ${list} ${keyword} -> ${rows.length} ids=${JSON.stringify(returned)}`,
+      );
+      expect(returned, `${list} ${keyword} A 자료`).not.toContain(secretIds[list]);
+      for (const row of rows) {
+        expect(row.name ?? "", `${list} ${keyword} 이름`).not.toContain(RUN);
+        const detail = await pageApi(page, "GET", `${list}/${rowId(list, row)}`);
+        expect(detail.status, `${list}/${rowId(list, row)} B 자기 자료`).toBe(200);
+      }
+    }
     for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME]) {
+      const digitFree = keyword.replace(/\d/g, "");
       for (const list of ["/api/properties", "/api/customers"]) {
-        const found = await pageApi<{ items: unknown[]; totalElements: number }>(
+        const exact = await pageApi<{ items: Row[] }>(
           page,
           "GET",
-          `${list}?keyword=${encodeURIComponent(keyword)}`,
+          `${list}?keyword=${encodeURIComponent(digitFree)}`,
         );
-        expect(found.status).toBe(200);
-        expect(found.body.items, `${list} ${keyword}`).toHaveLength(0);
+        expect(exact.status).toBe(200);
+        expect(exact.body.items, `${list} ${digitFree}`).toHaveLength(0);
+        // 실행마다 바뀌는 접미사와 무관하게, 숫자 한 자리 검색어(전화번호 일치 경로)를 항상 재현한다.
+        for (const probe of new Set([keyword, `${digitFree}3`])) {
+          const found = await pageApi<{ items: Row[] }>(
+            page,
+            "GET",
+            `${list}?keyword=${encodeURIComponent(probe)}`,
+          );
+          expect(found.status).toBe(200);
+          await expectOnlyOwnRows(list, probe, found.body.items);
+        }
+
+        for (const path of ["search", "slice"]) {
+          const posted = await pageApi<{ items: Row[] }>(page, "POST", `${list}/${path}`, {
+            criteria: { keyword: digitFree },
+            page: 0,
+            size: 25,
+          });
+          expect(posted.status, `${list}/${path}`).toBe(200);
+          expect(posted.body.items, `${list}/${path} ${digitFree}`).toHaveLength(0);
+          const postedFull = await pageApi<{ items: Row[] }>(page, "POST", `${list}/${path}`, {
+            criteria: { keyword },
+            page: 0,
+            size: 25,
+          });
+          expect(postedFull.status, `${list}/${path}`).toBe(200);
+          await expectOnlyOwnRows(`${list}`, `${path} ${keyword}`, postedFull.body.items);
+        }
+        for (const limit of [undefined, 10_000]) {
+          const counted = await pageApi<{ totalElements: number; capped: boolean }>(
+            page,
+            "POST",
+            `${list}/count`,
+            limit === undefined
+              ? { criteria: { keyword: digitFree } }
+              : { criteria: { keyword: digitFree }, limit },
+          );
+          expect(counted, `${list}/count ${limit ?? "exact"}`).toEqual({
+            status: 200,
+            body: { totalElements: 0, capped: false },
+          });
+        }
       }
     }
     const contracts = await pageApi<{ items: { contractId: number }[] }>(

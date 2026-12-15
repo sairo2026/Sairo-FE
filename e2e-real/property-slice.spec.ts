@@ -106,10 +106,21 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
       });
       expect(mismatch.status).toBe(200);
       expect(mismatch.body.items).toEqual([]);
-      const otherCount = await pageApi<{ totalElements: number }>(other.page, "POST", COUNT, {
-        criteria: { keyword: name },
-      });
-      expect(otherCount).toEqual({ status: 200, body: { totalElements: 0 } });
+      // 건수 응답은 정확 건수·상한 건수 모두 {totalElements, capped}다. 다른 사무소 결과는 어느 쪽이든 0건이다.
+      const otherCount = await pageApi<{ totalElements: number; capped: boolean }>(
+        other.page,
+        "POST",
+        COUNT,
+        { criteria: { keyword: name } },
+      );
+      expect(otherCount).toEqual({ status: 200, body: { totalElements: 0, capped: false } });
+      const otherBounded = await pageApi<{ totalElements: number; capped: boolean }>(
+        other.page,
+        "POST",
+        COUNT,
+        { criteria: { keyword: name }, limit: 10_000 },
+      );
+      expect(otherBounded).toEqual({ status: 200, body: { totalElements: 0, capped: false } });
     } finally {
       await other.context.close();
     }
