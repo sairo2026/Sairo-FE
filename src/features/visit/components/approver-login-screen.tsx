@@ -8,6 +8,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
 import { useEffect, useId, useRef, useState } from "react";
 import { useApproverConditions, useApproverRequests } from "../hooks/approver-queries";
+import { takeDocumentFragmentToken } from "../lib/document-fragment-token";
 import { ApproverOtpForm } from "./approver-otp";
 import { ApproverPrivacyNotice } from "./approver-privacy-notice";
 
@@ -21,9 +22,9 @@ export function ApproverLoginFromFragment() {
   const parsedToken = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
+    // StrictMode가 효과를 다시 실행해도 같은 화면에서 처음 읽은 결과를 유지한다.
     if (parsedToken.current === undefined) {
-      parsedToken.current = normalizeLinkToken(window.location.hash.slice(1));
-      window.history.replaceState(null, "", "/approver/account/login");
+      parsedToken.current = takeDocumentFragmentToken("/approver/account/login");
     }
     const token = parsedToken.current;
     let active = true;

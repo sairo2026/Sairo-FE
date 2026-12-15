@@ -25,6 +25,7 @@ import { ApproverAccountScreen } from "./approver-account-screen";
 import { ApproverBulkScreen } from "./approver-bulk-screen";
 import { ApproverLoginFromFragment, ApproverLoginScreen } from "./approver-login-screen";
 import { ApproverPortalApprovalScreen } from "./approver-link-screen";
+import { resetDocumentFragmentTokenForTest } from "../lib/document-fragment-token";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
@@ -44,6 +45,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockApproverState();
   resetMockVisitReviewState();
+  resetDocumentFragmentTokenForTest();
   navigation.push.mockClear();
 });
 
@@ -114,6 +116,34 @@ describe("승인자 번호 인증", () => {
       await waitFor(() => expect(submitted).toHaveLength(1));
       expect(submitted[0]).toMatchObject({ purpose: "CLAIM", linkToken: MOCK_PRIMARY_TOKEN });
       expect(submitted[0]?.acknowledgedNoticeVersion).toBe(getMockApproverState().noticeVersion);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("해지·로그아웃 뒤 같은 문서에서 라우터가 되살린 fragment 토큰은 쓰지 않고 로그인으로 보여준다", async () => {
+    const reads = vi.fn();
+    server.use(
+      http.post("/api/public/approver-property-links/access/conditions/read", () => {
+        reads();
+        return undefined;
+      }),
+    );
+    window.history.replaceState(null, "", `/approver/account/login#${MOCK_PRIMARY_TOKEN}`);
+    try {
+      const first = renderPage(<ApproverLoginFromFragment />);
+      await screen.findByText("번호 인증으로 계정 만들기");
+      first.unmount();
+      const readsBeforeReturn = reads.mock.calls.length;
+
+      // Next 라우터는 문서를 처음 연 주소를 기억해 같은 경로로 돌아올 때 fragment를 다시 붙인다.
+      window.history.replaceState(null, "", `/approver/account/login#${MOCK_PRIMARY_TOKEN}`);
+      renderPage(<ApproverLoginFromFragment />);
+      expect(await screen.findByRole("heading", { name: "번호 인증 로그인" })).toBeDefined();
+      expect(screen.queryByText("번호 인증으로 계정 만들기")).toBeNull();
+      expect(window.location.hash).toBe("");
+      expect(window.location.search).toBe("");
+      expect(reads.mock.calls.length).toBe(readsBeforeReturn);
     } finally {
       window.history.replaceState(null, "", "/");
     }

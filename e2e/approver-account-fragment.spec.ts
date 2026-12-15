@@ -26,6 +26,12 @@ test("승인자 링크의 계정 생성은 토큰을 URL 요청과 로그에 남
   await page.getByRole("button", { name: "인증하고 계정 만들기" }).click();
   await expect(page).toHaveURL(/\/approver\/account$/);
 
+  // 같은 문서에서 로그인 화면으로 돌아와도 이미 쓴 링크 토큰으로 계정 만들기를 다시 열지 않는다.
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "번호 인증 로그인" })).toBeVisible();
+  await expect(page).toHaveURL(/\/approver\/account\/login$/);
+  await expect(page.getByText("번호 인증으로 계정 만들기")).toHaveCount(0);
+
   expect(requestUrls.every((url) => !url.includes(APPROVER_TOKEN))).toBe(true);
   expect(consoleMessages.every((message) => !message.includes(APPROVER_TOKEN))).toBe(true);
   const browserStores = await page.evaluate(() => ({

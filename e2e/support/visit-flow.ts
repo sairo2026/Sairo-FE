@@ -330,8 +330,25 @@ export async function registerApprovalWithPhone(
 /** 승인자 링크에서 번호 인증으로 계정을 만들어 내 매물 모아보기까지 간다. */
 export async function createAccountFromLink(page: Page): Promise<void> {
   await clientNavigate(page, APPROVER_LINK);
-  await page.getByRole("link", { name: "번호 인증 계정 만들기·로그인" }).click();
+  const link = page.getByRole("link", { name: "번호 인증 계정 만들기·로그인" });
+  const target = new URL((await link.getAttribute("href")) ?? "", page.url());
+  expect(target.pathname).toBe("/approver/account/login");
+  expect(target.search).toBe("");
+  expect(target.hash).not.toBe("");
+  expect(await link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  // 실제 링크는 문서를 새로 여는 일반 링크라 브라우저 메모리에 있는 모의 API 상태가 처음으로 돌아간다.
+  // 앞 단계에서 모의 API에 등록한 출입승인을 유지하려고 같은 주소로 문서 안에서 이동한다.
+  // 링크를 실제로 눌러 문서를 새로 여는 흐름은 시나리오 16 첫 시험과 approver-account-fragment.spec.ts가 검사한다.
+  await page.evaluate((url) => {
+    const router = (window as unknown as { next?: { router?: { push(url: string): void } } }).next
+      ?.router;
+    if (!router) throw new Error("Next 라우터를 찾을 수 없습니다.");
+    router.push(url);
+  }, `${target.pathname}${target.hash}`);
   await expect(page.getByRole("heading", { name: "번호 인증으로 계정 만들기" })).toBeVisible();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/approver/account/login" && url.hash === "",
+  );
   await page.getByLabel("휴대폰 번호").fill("010-1234-5678");
   await page.getByRole("button", { name: "인증번호 받기" }).click();
   await page.getByLabel("인증번호 6자리").fill("123456");
