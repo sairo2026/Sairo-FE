@@ -17,6 +17,7 @@ test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 const RUN = Date.now().toString(36).slice(-5);
 const PROPERTY_NAME = `여정계약매물${RUN}`;
 const CUSTOMER_NAME = `여정격리고객${RUN}`;
+const CONTRACT_PARTY = "여정매도인";
 const IMPORT_NAMES = [`여정이전고객가${RUN}`, `여정이전고객나${RUN}`] as const;
 const PDF_BYTES = Buffer.from(
   `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% journey ${RUN}\n`,
@@ -95,7 +96,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(page).toHaveURL(new RegExp(`/contracts/${ids.contract}/edit$`));
     const yesterday = seoulParts(-86_400_000).date;
     await page.getByLabel("체결일", { exact: true }).fill(yesterday);
-    await page.getByLabel("매도·임대인 1 이름").fill("여정매도인");
+    await page.getByLabel("매도·임대인 1 이름").fill(CONTRACT_PARTY);
     await page.getByLabel("매수·임차인 1 이름").fill("여정매수인");
     await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
     await page.getByLabel("잔금 예정일", { exact: true }).fill(seoulParts(30 * 86_400_000).date);
@@ -606,6 +607,30 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
         }
       }
     }
+
+    // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
+    await owner.page.goto("/contracts");
+    const contractSearch = owner.page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/contracts/search",
+      { timeout: 30_000 },
+    );
+    await owner.page.getByRole("searchbox", { name: "당사자 이름" }).fill(CONTRACT_PARTY);
+    await owner.page.getByRole("searchbox", { name: "당사자 이름" }).press("Enter");
+    const searched = await contractSearch;
+    expect(searched.status()).toBe(200);
+    expect(new URL(searched.url()).search).toBe("");
+    expect(searched.request().postDataJSON()).toMatchObject({
+      criteria: { partyName: CONTRACT_PARTY },
+    });
+    const found = ((await searched.json()) as { items: { contractId: number }[] }).items.map(
+      (item) => item.contractId,
+    );
+    const contractLine = `J33 office A control /api/contracts/search partyName -> ${found.length} rows target=${ids.contract} found=${found.includes(ids.contract)}`;
+    console.log(`SAIRO-EVIDENCE ${contractLine}`);
+    test.info().annotations.push({ type: "J33 evidence", description: contractLine });
+    expect(found).toContain(ids.contract);
   } finally {
     await owner.context.close();
   }
@@ -727,6 +752,27 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       "/api/contracts",
     );
     expect(contracts.body.items.some((c) => c.contractId === ids.contract)).toBe(false);
+    // 본문 검색도 같은 사무소 범위다. A 계약의 당사자 이름으로 찾아도 A 계약은 나오지 않고, 나온 계약은 B가 열 수 있다.
+    for (const criteria of [{}, { partyName: CONTRACT_PARTY }]) {
+      const searched = await pageApi<{ items: { contractId: number }[]; totalElements: number }>(
+        page,
+        "POST",
+        "/api/contracts/search",
+        { criteria, page: 0, size: 100 },
+      );
+      expect(searched.status).toBe(200);
+      expect(searched.body.totalElements).toBeLessThanOrEqual(searched.body.items.length);
+      const rows = [];
+      for (const item of searched.body.items) {
+        const detail = await pageApi(page, "GET", `/api/contracts/${item.contractId}`);
+        rows.push({ id: item.contractId, detail: detail.status });
+      }
+      const line = `J33 office B /api/contracts/search ${"partyName" in criteria ? "partyName" : "all"} -> ${rows.length} rows ${JSON.stringify(rows)}`;
+      console.log(`SAIRO-EVIDENCE ${line}`);
+      test.info().annotations.push({ type: "J33 evidence", description: line });
+      expect(rows.map((row) => row.id)).not.toContain(ids.contract);
+      expect(rows.every((row) => row.detail === 200)).toBe(true);
+    }
     console.log(`J33 ids=${JSON.stringify(ids)}`);
   } finally {
     await context.close();
