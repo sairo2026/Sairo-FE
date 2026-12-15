@@ -29,13 +29,17 @@ export default async function Page() {
   const active = await confirmedPublicLegalVersion(terms, asOf);
   const awaiting = terms.version === "1.2" && effectiveLegalVersion(terms, asOf) !== active;
   const label = awaiting ? "시행 확인 대기" : active === "1.1" ? "시행 예정" : "시행";
+  // 시행을 연기한 동안에는 날짜나 확인 대기 표시 없이 연기 안내만 보여준다.
+  const description =
+    revision.postponed && revision.postponementNotice
+      ? revision.postponementNotice
+      : awaiting
+        ? label
+        : `${label} ${legalVersionEffectiveLabel(revision)}`;
   return (
     <PublicSiteLayout footer={<PublicBusinessFooterServer />}>
       <article>
-        <PageHeader
-          title="이용약관 1.2 개정 안내"
-          description={awaiting ? label : `${label} ${legalVersionEffectiveLabel(revision)}`}
-        />
+        <PageHeader title="이용약관 1.2 개정 안내" description={description} />
         <ul className="mt-6 list-disc space-y-2 pl-5 text-body text-ink">
           <li>
             제4조에 서비스에 적용되는 문서와 사무소 대표의 별도 재위탁 동의 절차를 명확히

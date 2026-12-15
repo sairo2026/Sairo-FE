@@ -53,18 +53,14 @@ it("게시 전에는 이전 기본판을 보존하고 사전 게시, 정확 시�
   expect(Buffer.from(await stillPublished.arrayBuffer())).toEqual(raw);
   vi.setSystemTime(effective - 1);
   expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
-  vi.setSystemTime(effective);
-  expect(effectiveLegalVersion(terms, Date.now())).toBe("1.2");
+  // 12월 15일 19:00 예정 시행은 연기했다. 예정 시각과 그 뒤에도 1.1을 적용하고 날짜를 단정하지 않는다.
+  expect(terms.postponed).toBe(true);
+  for (const asOf of [effective, effective + 365 * 24 * 60 * 60 * 1000]) {
+    vi.setSystemTime(asOf);
+    expect(effectiveLegalVersion(terms, Date.now())).toBe("1.1");
+  }
   const readCatalog = vi.fn();
   vi.stubGlobal("fetch", readCatalog);
-  readCatalog.mockResolvedValue(new Response("unavailable", { status: 503 }));
-  expect(await confirmedPublicLegalVersion(terms, Date.now())).toBe("1.1");
-  expect(legalVersionPeriods(terms, Date.now(), "1.1")[0]).toMatchObject({
-    isUpcoming: true,
-    isCurrent: false,
-    period: "시행 확인 대기",
-  });
-
   readCatalog.mockImplementation(async () =>
     Response.json({
       items: [
@@ -81,10 +77,20 @@ it("게시 전에는 이전 기본판을 보존하고 사전 게시, 정확 시�
       ],
     }),
   );
-  expect(await confirmedPublicLegalVersion(terms, Date.now())).toBe("1.2");
-  expect(readCatalog).toHaveBeenCalledWith(
-    expect.stringContaining("/api/terms?context=SIGNUP"),
-    expect.objectContaining({ cache: "no-store" }),
+  // 새 시행 일정은 화면 등록값의 연기 표시를 먼저 해제한 뒤에만 반영한다.
+  expect(await confirmedPublicLegalVersion(terms, Date.now())).toBe("1.1");
+  expect(readCatalog).not.toHaveBeenCalled();
+  const periods = legalVersionPeriods(terms, Date.now());
+  expect(periods[0]).toMatchObject({
+    version: "1.2",
+    isUpcoming: true,
+    isCurrent: false,
+    period: "시행 연기",
+  });
+  expect(periods[1]).toMatchObject({ version: "1.1", isCurrent: true });
+  expect(periods[1]?.period).toMatch(/부터$/);
+  expect(periods.map((item) => item.period).join(" ")).not.toMatch(
+    /12월 15일|시행 확인 대기|시행 예정/,
   );
   for (const version of ["1.0", "1.1"]) expect((await source(version)).status).toBe(200);
   const purchase = await GET(
