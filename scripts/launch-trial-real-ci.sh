@@ -153,6 +153,10 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
+  fi
   if [[ "$wall_clock_fixture" == 1 ]]; then
     export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
   fi
@@ -170,6 +174,7 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=UNDECIDED
     export SAIRO_PRIVACY_GUEST_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_GUEST_FOLLOWUP_ENABLED=true
     export SAIRO_PRIVACY_GUEST_CONSENT_CUSTOMER_EMAIL_GATE=true
     export SAIRO_PRIVACY_GUEST_CONSENT_SUBJECT_HMAC_SECRET="$guest_consent_subject_key"
   fi
@@ -311,16 +316,19 @@ run_browser_specs() {
 
 status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
-if ((status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
+baseline_status=$status
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-signup.spec.ts e2e-real/public-pages.spec.ts \
     e2e-real/mobile-public-link-error.spec.ts || status=$?
 fi
-if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
+  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
+    e2e-real/property-slice.spec.ts || status=$?
+  run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
-if ((status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
+if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/privacy-consent.spec.ts || status=$?
 fi
@@ -342,7 +350,8 @@ sql -c "
     'entitlements', (SELECT count(*) FROM billing_launch_trial_entitlement),
     'zeroWonPeriods', (SELECT count(*) FROM promotion_period WHERE charged_amount = 0),
     'chargedWon', (SELECT coalesce(sum(charged_amount), 0) FROM promotion_period),
-    'invoices', (SELECT count(*) FROM billing_invoice),
+    'invoices', (SELECT count(*) FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
+    'syntheticWithdrawalInvoices', (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE'),
     'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt),
     'operatorSelfNameAudits', (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED')
   );
@@ -353,8 +362,17 @@ if [[ "$wall_clock_fixture" == 1 ]]; then
 else
   expected_entitlements='> 0'
 fi
+expected_withdrawal_fixtures=0
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  expected_withdrawal_fixtures=1
+fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
-  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+  NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE' AND invoice_kind = 'ONE_TIME') =
+    $expected_withdrawal_fixtures AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE') =
+    $expected_withdrawal_fixtures AND
+  NOT EXISTS (SELECT FROM billing_charge_attempt) AND
   (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
