@@ -600,16 +600,31 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     };
     const rowId = (list: string, row: Row) =>
       list === "/api/customers" ? row.customerId : row.propertyId;
+    // A 사무소에서만 만든 이름. B도 같은 RUN으로 자기 자료(시험 29의 반입 고객)를 만들므로 RUN만으로는 가리지 않는다.
+    const aOnlyNames = [PROPERTY_NAME, CUSTOMER_NAME];
     async function expectOnlyOwnRows(list: string, keyword: string, rows: Row[]) {
-      const returned = rows.map((row) => rowId(list, row));
-      console.log(
-        `J33 search ${list} ${keyword} -> ${rows.length} ids=${JSON.stringify(returned)}`,
-      );
-      expect(returned, `${list} ${keyword} A 자료`).not.toContain(secretIds[list]);
+      // 통과·실패와 관계없이 증거를 먼저 남긴 뒤 단언한다. 이름·연락처는 남기지 않는다.
+      const evidence: { id: number | undefined; detail: number }[] = [];
       for (const row of rows) {
-        expect(row.name ?? "", `${list} ${keyword} 이름`).not.toContain(RUN);
-        const detail = await pageApi(page, "GET", `${list}/${rowId(list, row)}`);
-        expect(detail.status, `${list}/${rowId(list, row)} B 자기 자료`).toBe(200);
+        const id = rowId(list, row);
+        const detail = await pageApi(page, "GET", `${list}/${id}`);
+        evidence.push({ id, detail: detail.status });
+      }
+      const line = `J33 office B search ${list} ${keyword} -> ${rows.length} rows ${JSON.stringify(evidence)}`;
+      console.log(`SAIRO-EVIDENCE ${line}`);
+      test.info().annotations.push({ type: "J33 evidence", description: line });
+
+      expect(
+        evidence.map((item) => item.id),
+        `${list} ${keyword} A 자료`,
+      ).not.toContain(secretIds[list]);
+      for (const row of rows) {
+        for (const secret of aOnlyNames) {
+          expect(row.name ?? "", `${list} ${keyword} A 이름`).not.toContain(secret);
+        }
+      }
+      for (const item of evidence) {
+        expect(item.detail, `${list}/${item.id} B 자기 자료`).toBe(200);
       }
     }
     for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME]) {
