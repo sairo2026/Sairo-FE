@@ -311,11 +311,12 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
   };
   page.on("request", countPreview);
   const firstMs: number[] = [];
+  const previewOnlyMs: number[] = [];
   const lastMs: number[] = [];
   const firstRequests: number[] = [];
   const lastRequests: number[] = [];
   try {
-    // 표본마다 새 배치를 올린다. 같은 배치의 미리보기는 서버가 결과를 재사용하므로 첫 계산(cold)을 매번 잰다.
+    // 표본마다 새 배치를 올린다. 서버가 같은 배치의 미리보기 결과를 재사용할 수 있으므로 첫 계산(cold)을 매번 잰다.
     for (let sample = 1; sample <= IMPORT_SAMPLES; sample++) {
       await page.goto("/import");
       await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
@@ -346,10 +347,13 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
       const firstStarted = Date.now();
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
+      // 매핑 저장 응답 이후부터는 미리보기 첫 쪽만의 시간이다(BE 미리보기 측정과 비교용).
+      const previewStarted = Date.now();
       await expect(page.getByRole("cell", { name: "2행", exact: true })).toBeVisible({
         timeout: 120_000,
       });
       firstMs.push(Date.now() - firstStarted);
+      previewOnlyMs.push(Date.now() - previewStarted);
       firstRequests.push(previewRequests);
 
       const pages = page
@@ -378,6 +382,10 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
     runsMs: firstMs,
     maxMs: Math.max(...firstMs),
     previewRequests: firstRequests,
+  });
+  evidence("CSV 1만 행 미리보기 첫 쪽(매핑 저장 응답부터)", {
+    runsMs: previewOnlyMs,
+    maxMs: Math.max(...previewOnlyMs),
   });
   evidence("CSV 1만 행 미리보기 마지막 쪽", {
     runsMs: lastMs,
