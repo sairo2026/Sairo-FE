@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useHomeCalendar } from "../hooks/home-queries";
 import { isApiStatus } from "@/shared/lib/api-messages";
 import { Button } from "@/shared/components/ui/button";
@@ -105,6 +105,18 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
   // 서버가 그날 전체 건수를 주면 캘린더 안에서 이어 받고, 주지 않는 이전 서버에서만 날짜 수와 비교한다.
   const visitTotal = remote?.visitTotal;
   const moreVisits = visitTotal === undefined ? 0 : Math.max(0, visitTotal - selectedVisits.length);
+  // 더 보기에 있던 초점을 받은 뒤 되돌린다. 마지막 쪽이라 버튼이 사라지면 새로 붙은 첫 방문으로 옮긴다.
+  const listRef = useRef<HTMLUListElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const focusAfterMore = useRef<number | null>(null);
+  const isFetchingCalendar = calendar.isFetching;
+  useEffect(() => {
+    const from = focusAfterMore.current;
+    if (from === null || isFetchingCalendar) return;
+    focusAfterMore.current = null;
+    if (moreRef.current) moreRef.current.focus();
+    else listRef.current?.querySelectorAll<HTMLElement>("li > a")[from]?.focus();
+  }, [isFetchingCalendar, selectedVisits.length]);
   const hiddenVisits =
     visitTotal === undefined
       ? Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length)
@@ -239,7 +251,7 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
           </p>
         ) : null}
         {selectedVisits.length || selectedTasks.length ? (
-          <ul className="mt-2 divide-y divide-line">
+          <ul ref={listRef} className="mt-2 divide-y divide-line">
             {selectedVisits.map((visit) => (
               <li key={visit.scheduleItemId}>
                 <Link
@@ -295,11 +307,16 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
         ) : null}
         {moreVisits && calendar.hasMoreVisits ? (
           <button
+            ref={moreRef}
             type="button"
             className="mt-2 text-caption font-semibold text-primary clickable-link"
             disabled={calendar.isFetching}
-            onClick={() => {
-              if (!calendar.isFetching) void calendar.loadMoreVisits();
+            onClick={(event) => {
+              if (calendar.isFetching) return;
+              if (document.activeElement === event.currentTarget) {
+                focusAfterMore.current = selectedVisits.length;
+              }
+              void calendar.loadMoreVisits();
             }}
           >
             {calendar.isLoadingMoreVisits

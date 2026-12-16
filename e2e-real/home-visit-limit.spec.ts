@@ -1,14 +1,13 @@
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
-import { pageApi } from "./support/flows";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
 
 // 홈 오늘 방문 상한(todayVisitLimit), 캘린더 쪽 나눔(visitLimit·visitOffset), 헤더 알림 수(size=25)를
 // 실제 BE로 확인한다. 자료는 격리 DB에 사무소 A의 합성 방문·알림만 넣고, 단언은 모두 실제 BE 응답과
-// 실제 화면으로 한다. 끝나면 넣은 방문·후보·알림 행을 지운다. 후보에 쓴 합성 매물은 이 시험이 업무 여정의
-// 마지막에 돌기 때문에 남겨 둔다(지우면 매물 쪽 연결 자료와 얽힐 수 있다).
+// 실제 화면으로 한다. 끝나면 넣은 방문·후보·매물·알림 행을 지운다. 방문을 넣을 조율은 앞선 업무 여정이
+// 만든 것을 쓰므로 scripts/launch-trial-real-ci.sh에서 업무 여정 뒤에 돌린다.
 
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
@@ -22,13 +21,20 @@ const SEEDED_VISITS = 23;
 const PAGE = 20;
 
 type HomeBody = {
-  todayScheduledVisits: Array<{ scheduleItemId: number; scheduledStartAt: string }>;
+  todayScheduledVisits: Array<{
+    scheduleItemId: number;
+    coordinationId: number;
+    scheduledStartAt: string;
+    propertyAddress: string;
+    customerName: string;
+  }>;
   todayScheduledVisitCount?: number;
   unreadNotificationCount: number;
 };
 type CalendarBody = {
   visits: Array<{
     scheduleItemId: number;
+    coordinationId: number;
     scheduledStartAt: string;
     status: string;
     propertyName: string | null;
@@ -168,17 +174,11 @@ function cleanupVisits() {
   seeded.noShowId = 0;
   seeded.candidateIds = [];
   if (seeded.propertyIds.length) {
-    try {
-      sqlExec(`DELETE FROM property WHERE id IN (${seeded.propertyIds.join(",")});`);
-    } catch (error) {
-      // 매물에 다른 자료가 붙어 지우지 못해도 방문 단언과는 무관하다. 남은 사실만 기록한다.
-      evidence("property-cleanup-skipped", {
-        ids: seeded.propertyIds,
-        error: String(error).slice(0, 200),
-      });
-    }
+    // 후보를 먼저 지웠으므로 이 매물에 붙은 자료는 없다. 지우지 못하면 시험 실패로 드러낸다.
+    const ids = seeded.propertyIds;
+    seeded.propertyIds = [];
+    sqlExec(`DELETE FROM property WHERE id IN (${ids.join(",")});`);
   }
-  seeded.propertyIds = [];
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -186,12 +186,19 @@ test.beforeAll(async ({ browser, request }) => {
   world = await ensureWorld(browser, request);
 });
 
+function cleanupNotifications() {
+  if (!seeded.notificationIds.length) return;
+  const ids = seeded.notificationIds;
+  seeded.notificationIds = [];
+  sqlExec(`DELETE FROM notification WHERE id IN (${ids.join(",")});`);
+}
+
 test.afterAll(() => {
-  // 실패해도 다음 시험의 건수에 남지 않도록 넣은 행을 지운다.
-  cleanupVisits();
-  if (seeded.notificationIds.length) {
-    sqlExec(`DELETE FROM notification WHERE id IN (${seeded.notificationIds.join(",")});`);
-    seeded.notificationIds = [];
+  // 실패해도 다음 시험의 건수에 남지 않도록 넣은 행을 지운다. 한쪽 정리가 실패해도 다른 쪽은 지운다.
+  try {
+    cleanupVisits();
+  } finally {
+    cleanupNotifications();
   }
 });
 
@@ -301,7 +308,20 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
         }),
       ).toBeVisible();
       const work = page.getByRole("region", { name: "오늘 업무 리스트" });
-      await expect(work.locator('li a[href^="/coordinations/"]')).toHaveCount(PAGE);
+      const homeLinks = work.locator('li a[href^="/coordinations/"]');
+      await expect(homeLinks).toHaveCount(PAGE);
+      // 홈 목록은 실제 BE 상한 응답의 앞 20건과 같은 순서·주소·고객·조율 링크다.
+      const homeHrefs = await homeLinks.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")),
+      );
+      const homeTexts = await homeLinks.allInnerTexts();
+      home20.body.todayScheduledVisits.forEach((visit, index) => {
+        expect(homeHrefs[index], `홈 ${index + 1}번째 방문 링크`).toBe(
+          `/coordinations/${visit.coordinationId}`,
+        );
+        expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.propertyAddress);
+        expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.customerName);
+      });
       expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
 
       const calendar = page.getByRole("region", { name: "캘린더" });
@@ -326,10 +346,16 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
         (visit) => visit.propertyName?.trim() || "상세에서 방문 대상 확인",
       );
       const shownTexts = await visitLinks.allInnerTexts();
-      expect(shownTexts).toHaveLength(expectedNames.length);
-      expectedNames.forEach((name, index) =>
-        expect(shownTexts[index], `캘린더 ${index + 1}번째 방문`).toContain(name),
+      const shownHrefs = await visitLinks.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")),
       );
+      expect(shownTexts).toHaveLength(expectedNames.length);
+      expectedNames.forEach((name, index) => {
+        expect(shownTexts[index], `캘린더 ${index + 1}번째 방문`).toContain(name);
+        expect(shownHrefs[index], `캘린더 ${index + 1}번째 방문 링크`).toBe(
+          `/coordinations/${calendarAll.body.visits[index]?.coordinationId}`,
+        );
+      });
       expect(calendarRequests).toHaveLength(pageCount);
     } finally {
       page.off("request", record);
@@ -344,6 +370,8 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
         expect(params.get("visitOffset"), search).toBe(String(index * PAGE - 1));
       }
     });
+    // 넣은 방문은 시작할 때의 서울 날짜 기준이다. 시험 중 자정이 지났으면 다른 날을 본 것이므로 실패로 드러낸다.
+    expect(seoulToday(), "시험 중 서울 자정이 지났다. 다시 실행한다.").toBe(day);
     evidence("visits", {
       day,
       homeTotal,
@@ -353,8 +381,11 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
       homeRequests,
     });
   } finally {
-    cleanupVisits();
-    await context.close();
+    try {
+      cleanupVisits();
+    } finally {
+      await context.close();
+    }
   }
 });
 
@@ -397,8 +428,7 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
     ).toBe(400);
 
     // 화면: 고객 목록 같은 다른 사무소 화면에서 헤더는 /api/home을 부르지 않는다.
-    // 시험의 직접 조회는 별도 요청 컨텍스트로 보내 섞이지 않지만, 읽음 처리(pageApi)는 페이지에서 보내므로
-    // 화면을 열고 그리는 동안만 기록한다.
+    // 시험의 직접 조회는 별도 요청 컨텍스트로 보내므로, 화면 요청은 처음 이동부터 끝까지 기록한다.
     const homeCalls: string[] = [];
     const notificationCalls: string[] = [];
     const record = (request: Request) => {
@@ -406,42 +436,61 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
       if (url.pathname === "/api/home") homeCalls.push(url.search);
       if (url.pathname === "/api/notifications") notificationCalls.push(url.search);
     };
-    async function renderWhileRecording(open: () => Promise<unknown>, unread: number) {
-      page.on("request", record);
-      try {
-        await open();
-        await expect(
-          page.getByRole("button", {
-            name: unread > 0 ? `알림 열기, 읽지 않은 알림 ${unread}건` : "알림 열기",
-          }),
-        ).toBeVisible();
-        // 화면이 늦게 보내는 요청까지 잡도록 네트워크가 잠잠해질 때까지 기다린다.
-        await page
-          .waitForLoadState("networkidle", { timeout: 15_000 })
-          .catch(() => evidence("networkidle-timeout", { url: page.url() }));
-      } finally {
-        page.off("request", record);
-      }
-    }
-
-    await renderWhileRecording(() => page.goto("/customers"), before.list);
-    expect(homeCalls, "헤더가 홈 요약을 부르지 않는다").toEqual([]);
-    expect(notificationCalls).toContain("?unreadOnly=true&page=0&size=25");
-
+    const unreadCount = () =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.request().method() === "GET" &&
+          url.pathname === "/api/notifications" &&
+          url.searchParams.get("unreadOnly") === "true" &&
+          response.status() === 200
+        );
+      });
+    const bell = (unread: number) =>
+      page.getByRole("button", {
+        name: unread > 0 ? `알림 열기, 읽지 않은 알림 ${unread}건` : "알림 열기",
+      });
     const target = seeded.notificationIds[0];
-    const read = await pageApi(page, "POST", `/api/notifications/${target}/read`);
-    expect([200, 204]).toContain(read.status);
-    const after = await counts();
-    expect(after.home).toBe(before.home - 1);
-    expect(after.list).toBe(after.home);
-    await renderWhileRecording(() => page.reload(), after.list);
-    expect(homeCalls, "다시 불러와도 헤더는 홈 요약을 부르지 않는다").toEqual([]);
+    const message = sqlValue(`select message from notification where id = ${target}`);
+    let after = before;
+    page.on("request", record);
+    try {
+      const firstCount = unreadCount();
+      await page.goto("/customers");
+      await firstCount;
+      await expect(bell(before.list)).toBeVisible();
+
+      // 패널에서 읽음 처리하면 새로 고치지 않아도 헤더 건수가 바로 준다.
+      await bell(before.list).click();
+      const panel = page.getByRole("dialog", { name: "알림" });
+      const recount = unreadCount();
+      await panel.getByRole("button", { name: `${message} 읽음 처리` }).click();
+      await recount;
+      await expect(bell(before.list - 1)).toBeVisible();
+      after = await counts();
+      expect(after.home).toBe(before.home - 1);
+      expect(after.list).toBe(after.home);
+      await panel.getByRole("button", { name: "알림 닫기" }).click();
+
+      const reloaded = unreadCount();
+      await page.reload();
+      await reloaded;
+      await expect(bell(after.list)).toBeVisible();
+      // 늦게 시작하는 요청까지 기록에 들어오도록 네트워크가 잠잠해질 때까지 기다린다.
+      await page
+        .waitForLoadState("networkidle", { timeout: 15_000 })
+        .catch(() => evidence("networkidle-timeout", { url: page.url() }));
+    } finally {
+      page.off("request", record);
+    }
+    expect(homeCalls, "헤더와 알림 패널이 홈 요약을 부르지 않는다").toEqual([]);
+    expect(notificationCalls).toContain("?unreadOnly=true&page=0&size=25");
     evidence("notifications", { before, after, notificationCalls });
   } finally {
-    if (seeded.notificationIds.length) {
-      sqlExec(`DELETE FROM notification WHERE id IN (${seeded.notificationIds.join(",")});`);
-      seeded.notificationIds = [];
+    try {
+      cleanupNotifications();
+    } finally {
+      await context.close();
     }
-    await context.close();
   }
 });

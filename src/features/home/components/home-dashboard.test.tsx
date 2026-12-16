@@ -492,6 +492,7 @@ describe("홈 대시보드", () => {
   it("쪽이 계속 맞지 않으면 빠졌을 수 있다고 알리고 처음부터 다시 불러오게 한다", async () => {
     const user = userEvent.setup();
     const firstPages: string[] = [];
+    let consistent = false;
     server.use(
       http.get("/api/home/calendar", ({ request }) => {
         const params = new URL(request.url).searchParams;
@@ -506,11 +507,13 @@ describe("홈 대시보드", () => {
           propertyName: `불일치 매물 ${id}`,
           status: "SCHEDULED",
         });
-        // 다음 쪽의 겹친 첫 방문이 늘 앞 쪽 마지막 방문과 달라 계속 어긋난다.
+        // 고치기 전에는 다음 쪽의 겹친 첫 방문이 늘 앞 쪽 마지막 방문과 달라 계속 어긋난다.
         const visits =
           offset === null
             ? Array.from({ length: 20 }, (_, i) => row(9900 + i))
-            : Array.from({ length: 6 }, (_, i) => row(9950 + i));
+            : consistent
+              ? Array.from({ length: 6 }, (_, i) => row(9919 + i))
+              : Array.from({ length: 6 }, (_, i) => row(9950 + i));
         return HttpResponse.json({
           date,
           monthDays: [{ date, visitCount: 25, taskCount: 0 }],
@@ -528,11 +531,45 @@ describe("홈 대시보드", () => {
     const reload = await within(calendar).findByRole("button", { name: "처음부터 다시 불러오기" });
     expect(within(calendar).getByText(/빠진 방문이 있을 수 있습니다/)).not.toBeNull();
     expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
-    const before = firstPages.length;
-    // 자동으로 다시 받는 횟수는 상한이 있어 끝없이 요청하지 않는다.
-    expect(before).toBeLessThanOrEqual(3);
+    // 처음 1번과 자동으로 다시 받은 2번에서 멈추고 더 요청하지 않는다.
+    await waitFor(() => expect(firstPages).toHaveLength(3));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(firstPages).toHaveLength(3);
+
+    // 서버가 맞는 쪽을 주게 된 뒤 사용자가 다시 불러오면 전체 목록이 이어지고 안내가 사라진다.
+    consistent = true;
     await user.click(reload);
-    await waitFor(() => expect(firstPages.length).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(calendarVisitHrefs(calendar)).toEqual(
+        Array.from({ length: 25 }, (_, i) => `/coordinations/${9700 + i}`),
+      ),
+    );
+    expect(firstPages).toHaveLength(4);
+    expect(within(calendar).queryByText(/빠진 방문이 있을 수 있습니다/)).toBeNull();
+    expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
+  });
+
+  it("키보드로 마지막 쪽을 받으면 초점이 새로 붙은 첫 방문으로 간다", async () => {
+    const user = userEvent.setup();
+    const today = seoulTodayKey();
+    setMockWorkState({
+      todayVisits: Array.from({ length: 25 }, (_, i) => ({
+        scheduleItemId: 9800 + i,
+        coordinationId: 9700 + i,
+        scheduledStartAt: `${today}T${String(8 + Math.floor(i / 4)).padStart(2, "0")}:00:00+09:00`,
+        propertyAddress: `초점 시험 매물 ${i}`,
+        customerName: `초점 고객 ${i}`,
+      })),
+    });
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    const more = await within(calendar).findByRole("button", { name: "방문 더 보기 (20/25건)" });
+    more.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(calendarVisitHrefs(calendar)).toHaveLength(25));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("href")).toBe("/coordinations/9720"),
+    );
   });
 
   it("다시 받는 중에는 방문 더 보기를 막아 낡은 첫 쪽 뒤로 이어 받지 않는다", async () => {
