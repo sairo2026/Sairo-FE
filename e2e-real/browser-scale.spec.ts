@@ -310,6 +310,20 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
       previewRequests += 1;
   };
   page.on("request", countPreview);
+  // 업로드가 응답하지 않을 때 원인을 남긴다: 요청이 나갔는지, 네트워크 실패인지, 화면 안내가 떴는지.
+  let uploadSentAt = 0;
+  let uploadFailure = "";
+  const isUpload = (req: Request) =>
+    req.method() === "POST" && new URL(req.url()).pathname === "/api/import-batches";
+  const onUploadRequest = (req: Request) => {
+    if (isUpload(req)) uploadSentAt = Date.now();
+  };
+  const onUploadFailed = (req: Request) => {
+    if (isUpload(req)) uploadFailure = req.failure()?.errorText ?? "failed";
+  };
+  page.on("request", onUploadRequest);
+  page.on("requestfailed", onUploadFailed);
+  const uploadMs: number[] = [];
   const firstMs: number[] = [];
   const previewOnlyMs: number[] = [];
   const lastMs: number[] = [];
@@ -330,8 +344,23 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
           r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches",
         { timeout: 180_000 },
       );
+      uploadSentAt = 0;
+      uploadFailure = "";
+      const uploadStarted = Date.now();
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
-      const upload = await uploaded;
+      const upload = await uploaded.catch(async (error: unknown) => {
+        const alerts = await page.getByRole("alert").allInnerTexts();
+        evidence("CSV 업로드 무응답 진단", {
+          sample,
+          requestSent: uploadSentAt > 0,
+          sentAfterMs: uploadSentAt > 0 ? uploadSentAt - uploadStarted : null,
+          waitedSeconds: Math.round((Date.now() - uploadStarted) / 1_000),
+          networkFailure: uploadFailure || null,
+          alerts: alerts.map((text) => text.slice(0, 160)),
+        });
+        throw error;
+      });
+      uploadMs.push(Date.now() - uploadStarted);
       expect(upload.status()).toBeLessThan(300);
       const { batchId } = (await upload.json()) as { batchId: number };
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`), { timeout: 60_000 });
@@ -375,9 +404,12 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
     }
   } finally {
     page.off("request", countPreview);
+    page.off("request", onUploadRequest);
+    page.off("requestfailed", onUploadFailed);
     await context.close();
   }
   // 한 사용자·대규모 사무소(혼합 부하 아님)에서 매핑 확정 클릭부터 첫 행이 보일 때까지, 마지막 쪽 클릭부터 마지막 행까지.
+  evidence("CSV 1만 행 업로드 응답", { runsMs: uploadMs, maxMs: Math.max(...uploadMs) });
   evidence("CSV 1만 행 미리보기 첫 쪽(매핑 확정부터)", {
     runsMs: firstMs,
     maxMs: Math.max(...firstMs),
