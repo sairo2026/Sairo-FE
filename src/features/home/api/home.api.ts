@@ -26,8 +26,18 @@ export function getHomeSummary() {
   });
 }
 
-export function getHomeCalendar(date: string) {
-  return apiFetch(withQuery("/api/home/calendar", { date }), { schema: HomeCalendarWireSchema });
+/** 캘린더가 한 번에 받는 그날 방문 수. 더 보기를 누를 때마다 이만큼 더 받는다. */
+export const HOME_CALENDAR_VISIT_PAGE = 20;
+
+export function getHomeCalendar(date: string, visitOffset = 0) {
+  return apiFetch(
+    withQuery("/api/home/calendar", {
+      date,
+      visitLimit: HOME_CALENDAR_VISIT_PAGE,
+      visitOffset: visitOffset > 0 ? visitOffset : undefined,
+    }),
+    { schema: HomeCalendarWireSchema },
+  );
 }
 
 export function listTasks(params: TaskListParams) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
@@ -23,13 +23,41 @@ export function useHomeSummary() {
   return useQuery({ queryKey: homeKeys.summary, queryFn: getHomeSummary });
 }
 
+/**
+ * 선택한 날의 캘린더. 방문은 앞쪽 일부만 받고 더 보기로 이어 받는다. data는 받은 쪽을 합친 하루치다.
+ * 전체 건수(visitTotal)를 주지 않는 이전 서버는 방문 전체를 한 번에 주므로 다음 쪽이 없다.
+ */
 export function useHomeCalendar(date: string, available = true) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: homeKeys.calendar(date),
-    queryFn: () => getHomeCalendar(date),
+    queryFn: ({ pageParam }) => getHomeCalendar(date, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((sum, page) => sum + page.visits.length, 0);
+      if (last.visitTotal === undefined || last.visits.length === 0) return undefined;
+      return loaded < last.visitTotal ? loaded : undefined;
+    },
     enabled: available,
     retry: false,
   });
+  const pages = query.data?.pages;
+  const first = pages?.[0];
+  const last = pages?.[pages.length - 1];
+  const data =
+    first && last
+      ? { ...first, visits: pages.flatMap((page) => page.visits), visitTotal: last.visitTotal }
+      : undefined;
+  return {
+    data,
+    error: query.error,
+    isError: query.isError,
+    isSuccess: query.isSuccess,
+    isFetching: query.isFetching,
+    refetch: query.refetch,
+    hasMoreVisits: query.hasNextPage,
+    loadMoreVisits: query.fetchNextPage,
+    isLoadingMoreVisits: query.isFetchingNextPage,
+  };
 }
 
 export function useTasks(params: TaskListParams, enabled = true) {

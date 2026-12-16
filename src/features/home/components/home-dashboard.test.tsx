@@ -359,6 +359,44 @@ describe("홈 대시보드", () => {
     server.events.removeListener("request:start", record);
   });
 
+  it("캘린더는 그날 방문을 20건씩 받고 더 보기로 나머지를 이어 받는다", async () => {
+    const user = userEvent.setup();
+    const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const visits = Array.from({ length: 25 }, (_, i) => ({
+      scheduleItemId: 9100 + i,
+      coordinationId: 9600 + i,
+      scheduledStartAt: `${today}T09:00:00+09:00`,
+      propertyAddress: `달력 시험 매물 ${i + 1}`,
+      customerName: `달력 고객 ${i + 1}`,
+    }));
+    setMockWorkState({ todayVisits: visits });
+    const requested: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/home/calendar") requested.push(url.search);
+    };
+    server.events.on("request:start", record);
+    try {
+      renderOffice(<HomeDashboard />, { role: "OWNER" });
+      const calendar = await screen.findByRole("region", { name: "캘린더" });
+      const more = await within(calendar).findByRole("button", {
+        name: "방문 더 보기 (20/25건)",
+      });
+      const visitLinks = () =>
+        within(calendar)
+          .getAllByRole("link")
+          .filter((link) => /^\/coordinations\/96\d\d$/.test(link.getAttribute("href") ?? ""));
+      expect(visitLinks()).toHaveLength(20);
+      await user.click(more);
+      await waitFor(() => expect(visitLinks()).toHaveLength(25));
+      expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
+      expect(requested).toContain(`?date=${today}&visitLimit=20`);
+      expect(requested).toContain(`?date=${today}&visitLimit=20&visitOffset=20`);
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
+  });
+
   it("방문과 업무가 없으면 빈 안내를 보여준다", async () => {
     setMockWorkState({ tasks: [], todayVisits: [], followupTasks: [], calendarDays: [] });
     renderOffice(<HomeDashboard />, { role: "OWNER" });

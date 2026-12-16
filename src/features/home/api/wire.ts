@@ -26,6 +26,8 @@ export const HomeCalendarWireSchema = z.object({
       status: z.string(),
     }),
   ),
+  /** 그날 방문 전체 건수. visits는 visitLimit만큼 잘려 올 수 있다. 이전 서버에는 없다. */
+  visitTotal: z.number().int().nonnegative().optional(),
   tasks: z.array(
     z.object({
       taskId: z.number(),

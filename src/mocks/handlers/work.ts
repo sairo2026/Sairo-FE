@@ -303,8 +303,22 @@ export const workHandlers = [
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
       return mockErrors.validation([{ field: "date", message: "날짜를 입력해 주세요." }]);
 
+    // 실제 서버처럼 visitLimit(1~100)과 visitOffset(0 이상, visitLimit과 함께)으로 그날 방문을 나눠 준다.
+    const params = new URL(request.url).searchParams;
+    const limitParam = params.get("visitLimit");
+    const offsetParam = params.get("visitOffset");
+    const limit = limitParam === null ? null : Number(limitParam);
+    const offset = offsetParam === null ? 0 : Number(offsetParam);
+    if (
+      (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100)) ||
+      (offsetParam !== null && (limit === null || !Number.isInteger(offset) || offset < 0))
+    ) {
+      return mockErrors.validation([
+        { field: "visitLimit", message: "visitLimit는 1~100, visitOffset은 0 이상이어야 합니다." },
+      ]);
+    }
     const monthDays = state.calendarDays.filter((day) => day.date.slice(0, 7) === date.slice(0, 7));
-    const visits = (state.calendarVisits ?? state.todayVisits).flatMap((visit) => {
+    const dayVisits = (state.calendarVisits ?? state.todayVisits).flatMap((visit) => {
       const start = Date.parse(visit.scheduledStartAt);
       if (new Date(start + 9 * 3_600_000).toISOString().slice(0, 10) !== date) return [];
       return [
@@ -331,7 +345,8 @@ export const workHandlers = [
         sourceType,
         sourceId: sourceId ?? null,
       }));
-    return HttpResponse.json({ date, monthDays, visits, tasks });
+    const visits = limit === null ? dayVisits : dayVisits.slice(offset, offset + limit);
+    return HttpResponse.json({ date, monthDays, visits, visitTotal: dayVisits.length, tasks });
   }),
   http.get("/api/home", ({ request }) => {
     const tasks = visibleTasks().filter((task) => task.status === "TODO");

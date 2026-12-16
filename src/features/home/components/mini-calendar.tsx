@@ -101,7 +101,13 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
       .filter((task) => task.dueDate === selectedDate)
       .map((task) => ({ ...task, dueTime: null }));
   const selectedCounts = byDay.get(selectedDate);
-  const hiddenVisits = Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length);
+  // 서버가 그날 전체 건수를 주면 캘린더 안에서 이어 받고, 주지 않는 이전 서버에서만 날짜 수와 비교한다.
+  const visitTotal = remote?.visitTotal;
+  const moreVisits = visitTotal === undefined ? 0 : Math.max(0, visitTotal - selectedVisits.length);
+  const hiddenVisits =
+    visitTotal === undefined
+      ? Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length)
+      : 0;
   const hiddenTasks = Math.max(0, (selectedCounts?.taskCount ?? 0) - selectedTasks.length);
   const showDetailsLoadError = calendar.isError && !legacy;
 
@@ -278,10 +284,22 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
               );
             })}
           </ul>
-        ) : !hiddenVisits && !hiddenTasks && !showDetailsLoadError ? (
+        ) : !hiddenVisits && !hiddenTasks && !moreVisits && !showDetailsLoadError ? (
           <p className="mt-2 text-caption text-ink-2">
             {calendar.isFetching ? "일정을 불러오는 중입니다." : "아직 등록된 일정이 없습니다."}
           </p>
+        ) : null}
+        {moreVisits && calendar.hasMoreVisits ? (
+          <button
+            type="button"
+            className="mt-2 text-caption font-semibold text-primary clickable-link"
+            disabled={calendar.isLoadingMoreVisits}
+            onClick={() => void calendar.loadMoreVisits()}
+          >
+            {calendar.isLoadingMoreVisits
+              ? "방문을 더 불러오는 중입니다."
+              : `방문 더 보기 (${selectedVisits.length.toLocaleString("ko-KR")}/${(visitTotal ?? 0).toLocaleString("ko-KR")}건)`}
+          </button>
         ) : null}
         {hiddenVisits || hiddenTasks ? (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-caption">
