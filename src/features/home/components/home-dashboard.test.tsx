@@ -332,6 +332,32 @@ describe("홈 대시보드", () => {
     expect(await screen.findByRole("dialog")).not.toBeNull();
   });
 
+  it("오늘 방문은 20건만 그리고 전체 건수와 캘린더로 가는 길을 보여준다", async () => {
+    const visits = Array.from({ length: 25 }, (_, i) => ({
+      scheduleItemId: 9000 + i,
+      coordinationId: 9500 + i,
+      scheduledStartAt: "2026-11-10T14:00:00+09:00",
+      propertyAddress: `상한 시험 매물 ${i + 1}`,
+      customerName: `상한 고객 ${i + 1}`,
+    }));
+    setMockWorkState({ todayVisits: visits });
+    const requested: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/home") requested.push(url.search);
+    });
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "오늘 방문 목록 25건" })).not.toBeNull();
+    const work = screen.getByRole("region", { name: "오늘 업무 리스트" });
+    expect(within(work).getAllByText(/^상한 시험 매물 \d+$/)).toHaveLength(20);
+    expect(within(work).queryByText("상한 시험 매물 21")).toBeNull();
+    const more = within(work).getByRole("link", { name: "오늘 방문 전체 25건은 캘린더에서 보기" });
+    expect(more.getAttribute("href")).toBe("#home-calendar");
+    expect(document.getElementById("home-calendar")).not.toBeNull();
+    expect(requested).toContain("?todayVisitLimit=20");
+    server.events.removeAllListeners();
+  });
+
   it("방문과 업무가 없으면 빈 안내를 보여준다", async () => {
     setMockWorkState({ tasks: [], todayVisits: [], followupTasks: [], calendarDays: [] });
     renderOffice(<HomeDashboard />, { role: "OWNER" });

@@ -17,8 +17,13 @@ export type TaskListParams = {
 
 export type NotificationListParams = { unreadOnly: boolean; page: number; size: number };
 
+/** 홈에 그리는 오늘 방문 수. 나머지는 같은 화면의 캘린더가 그날 전체를 보여준다. */
+export const HOME_TODAY_VISIT_LIMIT = 20;
+
 export function getHomeSummary() {
-  return apiFetch("/api/home", { schema: HomeSummaryWireSchema });
+  return apiFetch(withQuery("/api/home", { todayVisitLimit: HOME_TODAY_VISIT_LIMIT }), {
+    schema: HomeSummaryWireSchema,
+  });
 }
 
 export function getHomeCalendar(date: string) {

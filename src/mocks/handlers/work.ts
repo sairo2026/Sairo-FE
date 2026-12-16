@@ -333,11 +333,21 @@ export const workHandlers = [
       }));
     return HttpResponse.json({ date, monthDays, visits, tasks });
   }),
-  http.get("/api/home", () => {
+  http.get("/api/home", ({ request }) => {
     const tasks = visibleTasks().filter((task) => task.status === "TODO");
     const deputy = state.callerRole === "DEPUTY";
+    // 실제 서버처럼 todayVisitLimit(1~100)만큼 앞쪽 방문만 주고, 전체 건수는 따로 준다.
+    const limitParam = new URL(request.url).searchParams.get("todayVisitLimit");
+    const limit = limitParam === null ? null : Number(limitParam);
+    if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+      return HttpResponse.json(
+        { code: "INVALID_REQUEST", message: "todayVisitLimit는 1~100이어야 합니다." },
+        { status: 400 },
+      );
+    }
     return HttpResponse.json({
-      todayScheduledVisits: state.todayVisits,
+      todayScheduledVisits: limit === null ? state.todayVisits : state.todayVisits.slice(0, limit),
+      todayScheduledVisitCount: state.todayVisits.length,
       openFollowupTasks: deputy ? [] : state.followupTasks,
       activeCoordinationCount: state.statusCounts
         .filter(
