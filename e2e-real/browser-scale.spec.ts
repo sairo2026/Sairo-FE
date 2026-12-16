@@ -1,6 +1,7 @@
 import type { Locator, Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { ensureWorld, loginAs } from "./support/journey-world";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
 
 /**
@@ -300,6 +301,10 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
 }) => {
   const world = await ensureWorld(browser, request);
   const { context, page } = await loginAs(browser, world.a.owner.email);
+  // 격리 BE에서 재위탁 동의 기능이 켜져 있으면 동의 전 업로드는 화면에서 막힌다(실제 사용자와 같다).
+  await ensureSubprocessingConsent(page, browser, request, `SCALE-${Date.now()}`, (step, status) =>
+    console.log(`SAIRO-EVIDENCE scale import consent ${step} HTTP ${status}`),
+  );
   // 미리보기 GET이 몇 번 나갔는지 센다. 1보다 크면 시간 초과 뒤 재시도가 있었다는 뜻이다.
   let previewRequests = 0;
   const countPreview = (req: Request) => {
