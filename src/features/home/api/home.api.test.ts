@@ -31,20 +31,23 @@ describe("홈 API 요청 경로", () => {
     vi.mocked(apiFetch).mockResolvedValue({});
     await getHomeCalendar("2026-12-17");
     await getHomeCalendar("2026-12-17", 0);
-    await getHomeCalendar("2026-12-17", 20);
-    await getHomeCalendar("2026-12-17", 40);
+    await getHomeCalendar("2026-12-17", 19, 21);
+    await getHomeCalendar("2026-12-17", 39, 21);
 
     expect(HOME_CALENDAR_VISIT_PAGE).toBe(20);
     expect(requestedPaths()).toEqual([
       "/api/home/calendar?date=2026-12-17&visitLimit=20",
       "/api/home/calendar?date=2026-12-17&visitLimit=20",
-      "/api/home/calendar?date=2026-12-17&visitLimit=20&visitOffset=20",
-      "/api/home/calendar?date=2026-12-17&visitLimit=20&visitOffset=40",
+      "/api/home/calendar?date=2026-12-17&visitLimit=21&visitOffset=19",
+      "/api/home/calendar?date=2026-12-17&visitLimit=21&visitOffset=39",
     ]);
-    // 서버는 visitLimit 없는 visitOffset을 0이어도 400으로 거절한다.
+    // 서버는 visitLimit 없는 visitOffset을 0이어도 400으로 거절하고, visitLimit은 1~100만 받는다.
     for (const path of requestedPaths()) {
       const params = new URL(path, "http://localhost").searchParams;
-      if (params.has("visitOffset")) expect(params.get("visitLimit")).toBe("20");
+      const limit = Number(params.get("visitLimit"));
+      expect(limit).toBeGreaterThanOrEqual(1);
+      expect(limit).toBeLessThanOrEqual(100);
+      if (params.has("visitOffset")) expect(Number(params.get("visitOffset"))).toBeGreaterThan(0);
     }
   });
 });

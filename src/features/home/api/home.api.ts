@@ -31,11 +31,19 @@ export function getHomeSummary() {
 /** 캘린더가 한 번에 받는 그날 방문 수. 더 보기를 누를 때마다 이만큼 더 받는다. */
 export const HOME_CALENDAR_VISIT_PAGE = 20;
 
-export function getHomeCalendar(date: string, visitOffset = 0) {
+/**
+ * 그날 캘린더. visitOffset은 visitLimit과 함께만 보낸다(서버는 visitLimit 없는 visitOffset을 400으로
+ * 거절한다). 첫 쪽에는 visitOffset을 붙이지 않는다.
+ */
+export function getHomeCalendar(
+  date: string,
+  visitOffset = 0,
+  visitLimit: number = HOME_CALENDAR_VISIT_PAGE,
+) {
   return apiFetch(
     withQuery("/api/home/calendar", {
       date,
-      visitLimit: HOME_CALENDAR_VISIT_PAGE,
+      visitLimit,
       visitOffset: visitOffset > 0 ? visitOffset : undefined,
     }),
     { schema: HomeCalendarWireSchema },

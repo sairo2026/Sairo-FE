@@ -27,7 +27,12 @@ type HomeBody = {
   unreadNotificationCount: number;
 };
 type CalendarBody = {
-  visits: Array<{ scheduleItemId: number; scheduledStartAt: string; status: string }>;
+  visits: Array<{
+    scheduleItemId: number;
+    scheduledStartAt: string;
+    status: string;
+    propertyName: string | null;
+  }>;
   visitTotal?: number;
 };
 type NotificationBody = { totalElements: number };
@@ -70,9 +75,22 @@ function byContractOrder(a: { scheduledStartAt: string; scheduleItemId: number }
   );
 }
 
-async function get<T>(page: Page, path: string) {
-  const result = await pageApi<T>(page, "GET", path);
-  return result;
+/**
+ * 시험이 직접 확인하는 조회. 페이지가 아니라 같은 쿠키를 쓰는 별도 요청 컨텍스트로 보내
+ * 화면이 보내는 요청 기록(page.on("request"))에 섞이지 않게 한다.
+ */
+async function get<T>(page: Page, path: string): Promise<{ status: number; body: T }> {
+  const response = await page
+    .context()
+    .request.get(new URL(path, page.url()).toString(), { failOnStatusCode: false });
+  const text = await response.text();
+  let body = {} as T;
+  try {
+    body = JSON.parse(text) as T;
+  } catch {
+    // 본문이 JSON이 아닌 오류 응답은 상태 코드로만 판단한다.
+  }
+  return { status: response.status(), body };
 }
 
 /** 오늘 같은 사무소의 합성 방문 23건(시각 겹침 포함)과 결과가 기록된 방문 1건을 넣는다. */
@@ -149,6 +167,17 @@ function cleanupVisits() {
   seeded.scheduledIds = [];
   seeded.noShowId = 0;
   seeded.candidateIds = [];
+  if (seeded.propertyIds.length) {
+    try {
+      sqlExec(`DELETE FROM property WHERE id IN (${seeded.propertyIds.join(",")});`);
+    } catch (error) {
+      // 매물에 다른 자료가 붙어 지우지 못해도 방문 단언과는 무관하다. 남은 사실만 기록한다.
+      evidence("property-cleanup-skipped", {
+        ids: seeded.propertyIds,
+        error: String(error).slice(0, 200),
+      });
+    }
+  }
   seeded.propertyIds = [];
 }
 
@@ -243,46 +272,85 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
     }
 
     // 화면: 홈 건수 카드는 전체 건수, 목록은 20건, 캘린더는 더 보기로 끝까지 이어 받는다.
+    const homeRequests: string[] = [];
     const calendarRequests: string[] = [];
     const record = (request: Request) => {
       const url = new URL(request.url());
+      if (url.pathname === "/api/home") homeRequests.push(url.search);
       if (url.pathname === "/api/home/calendar") calendarRequests.push(url.search);
     };
+    const calendarResponse = (offset: number | null) =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/home/calendar" &&
+          url.searchParams.get("date") === day &&
+          url.searchParams.get("visitOffset") === (offset === null ? null : String(offset)) &&
+          response.status() === 200
+        );
+      });
     page.on("request", record);
-    await page.goto("/home");
-    await expect(page.getByRole("link", { name: `오늘 방문 목록 ${homeTotal}건` })).toBeVisible();
-    await expect(
-      page.getByRole("link", {
-        name: `오늘 방문 전체 ${homeTotal.toLocaleString("ko-KR")}건은 캘린더에서 보기`,
-      }),
-    ).toBeVisible();
-    const calendar = page.getByRole("region", { name: "캘린더" });
-    const visitLinks = calendar.locator('li a[href^="/coordinations/"]');
-    await expect(visitLinks).toHaveCount(PAGE);
-    while (true) {
-      const more = calendar.getByRole("button", { name: /^방문 더 보기/ });
-      if (!(await more.isVisible())) break;
-      const shown = await visitLinks.count();
-      await expect(more).toHaveAccessibleName(
-        `방문 더 보기 (${shown.toLocaleString("ko-KR")}/${calendarTotal.toLocaleString("ko-KR")}건)`,
+    try {
+      const firstPage = calendarResponse(null);
+      await page.goto("/home");
+      await firstPage;
+      await expect(page.getByRole("link", { name: `오늘 방문 목록 ${homeTotal}건` })).toBeVisible();
+      await expect(
+        page.getByRole("link", {
+          name: `오늘 방문 전체 ${homeTotal.toLocaleString("ko-KR")}건은 캘린더에서 보기`,
+        }),
+      ).toBeVisible();
+      const work = page.getByRole("region", { name: "오늘 업무 리스트" });
+      await expect(work.locator('li a[href^="/coordinations/"]')).toHaveCount(PAGE);
+      expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
+
+      const calendar = page.getByRole("region", { name: "캘린더" });
+      const visitLinks = calendar.locator('li a[href^="/coordinations/"]');
+      await expect(visitLinks).toHaveCount(PAGE);
+      const pageCount = Math.ceil(calendarTotal / PAGE);
+      for (let shown = PAGE; shown < calendarTotal; shown += PAGE) {
+        const more = calendar.getByRole("button", {
+          name: `방문 더 보기 (${shown.toLocaleString("ko-KR")}/${calendarTotal.toLocaleString("ko-KR")}건)`,
+        });
+        await expect(more).toBeEnabled();
+        // 다음 쪽은 앞 쪽 마지막 방문 1건을 겹쳐 받는다.
+        const next = calendarResponse(shown - 1);
+        await more.click();
+        await next;
+        await expect(visitLinks).toHaveCount(Math.min(shown + PAGE, calendarTotal));
+      }
+      await expect(calendar.getByRole("button", { name: /^방문 더 보기/ })).toHaveCount(0);
+      await expect(calendar.getByText(/빠진 방문이 있을 수 있습니다/)).toHaveCount(0);
+      // 화면의 방문 순서와 이름이 실제 BE의 그날 전체 목록과 같다.
+      const expectedNames = calendarAll.body.visits.map(
+        (visit) => visit.propertyName?.trim() || "상세에서 방문 대상 확인",
       );
-      await more.click();
-      await expect(visitLinks).toHaveCount(Math.min(shown + PAGE, calendarTotal));
+      const shownTexts = await visitLinks.allInnerTexts();
+      expect(shownTexts).toHaveLength(expectedNames.length);
+      expectedNames.forEach((name, index) =>
+        expect(shownTexts[index], `캘린더 ${index + 1}번째 방문`).toContain(name),
+      );
+      expect(calendarRequests).toHaveLength(pageCount);
+    } finally {
+      page.off("request", record);
     }
-    await expect(visitLinks).toHaveCount(calendarTotal);
-    page.off("request", record);
-    for (const search of calendarRequests) {
+    calendarRequests.forEach((search, index) => {
       const params = new URLSearchParams(search);
-      expect(params.get("visitLimit"), search).toBe(String(PAGE));
-      if (params.has("visitOffset"))
-        expect(Number(params.get("visitOffset")), search).toBeGreaterThan(0);
-    }
+      if (index === 0) {
+        expect(params.get("visitLimit"), search).toBe(String(PAGE));
+        expect(params.has("visitOffset"), search).toBe(false);
+      } else {
+        expect(params.get("visitLimit"), search).toBe(String(PAGE + 1));
+        expect(params.get("visitOffset"), search).toBe(String(index * PAGE - 1));
+      }
+    });
     evidence("visits", {
       day,
       homeTotal,
       calendarTotal,
       calendarPages: pages.map((p) => p.length),
       calendarRequests,
+      homeRequests,
     });
   } finally {
     cleanupVisits();
@@ -329,7 +397,8 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
     ).toBe(400);
 
     // 화면: 고객 목록 같은 다른 사무소 화면에서 헤더는 /api/home을 부르지 않는다.
-    // 시험이 직접 부르는 API(pageApi)도 같은 페이지 요청으로 잡히므로, 화면을 열고 그릴 때만 기록한다.
+    // 시험의 직접 조회는 별도 요청 컨텍스트로 보내 섞이지 않지만, 읽음 처리(pageApi)는 페이지에서 보내므로
+    // 화면을 열고 그리는 동안만 기록한다.
     const homeCalls: string[] = [];
     const notificationCalls: string[] = [];
     const record = (request: Request) => {
@@ -347,7 +416,9 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
           }),
         ).toBeVisible();
         // 화면이 늦게 보내는 요청까지 잡도록 네트워크가 잠잠해질 때까지 기다린다.
-        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+        await page
+          .waitForLoadState("networkidle", { timeout: 15_000 })
+          .catch(() => evidence("networkidle-timeout", { url: page.url() }));
       } finally {
         page.off("request", record);
       }

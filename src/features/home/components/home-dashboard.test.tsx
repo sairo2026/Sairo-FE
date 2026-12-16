@@ -395,7 +395,7 @@ describe("홈 대시보드", () => {
       );
       expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
       expect(requested).toContain(`?date=${today}&visitLimit=20`);
-      expect(requested).toContain(`?date=${today}&visitLimit=20&visitOffset=20`);
+      expect(requested).toContain(`?date=${today}&visitLimit=21&visitOffset=19`);
     } finally {
       server.events.removeListener("request:start", record);
     }
@@ -466,6 +466,75 @@ describe("홈 대시보드", () => {
     expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
   });
 
+  it("전체 건수가 같아도 앞쪽 방문이 취소되고 뒤에 생기면 겹쳐 받은 방문으로 알아채 다시 받는다", async () => {
+    const user = userEvent.setup();
+    const today = seoulTodayKey();
+    const visit = (i: number) => ({
+      scheduleItemId: 9800 + i,
+      coordinationId: 9700 + i,
+      scheduledStartAt: `${today}T${String(8 + Math.floor(i / 4)).padStart(2, "0")}:00:00+09:00`,
+      propertyAddress: `밀림 시험 매물 ${i}`,
+      customerName: `밀림 고객 ${i}`,
+    });
+    setMockWorkState({ todayVisits: Array.from({ length: 25 }, (_, i) => visit(i)) });
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    const more = await within(calendar).findByRole("button", { name: "방문 더 보기 (20/25건)" });
+    // 첫 쪽을 받은 뒤 맨 앞 방문이 취소되고 맨 뒤에 하나가 생긴다. 전체는 그대로 25건이다.
+    setMockWorkState({ todayVisits: Array.from({ length: 25 }, (_, i) => visit(i + 1)) });
+    await user.click(more);
+    const expected = Array.from({ length: 25 }, (_, i) => `/coordinations/${9701 + i}`);
+    await waitFor(() => expect(calendarVisitHrefs(calendar)).toEqual(expected));
+    expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
+    expect(within(calendar).queryByText(/빠진 방문이 있을 수 있습니다/)).toBeNull();
+  });
+
+  it("쪽이 계속 맞지 않으면 빠졌을 수 있다고 알리고 처음부터 다시 불러오게 한다", async () => {
+    const user = userEvent.setup();
+    const firstPages: string[] = [];
+    server.use(
+      http.get("/api/home/calendar", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const date = params.get("date") ?? "";
+        const offset = params.get("visitOffset");
+        if (offset === null) firstPages.push(date);
+        const row = (id: number) => ({
+          scheduleItemId: id,
+          coordinationId: 9700 + (id % 100),
+          scheduledStartAt: `${date}T10:00:00+09:00`,
+          scheduledEndAt: `${date}T10:30:00+09:00`,
+          propertyName: `불일치 매물 ${id}`,
+          status: "SCHEDULED",
+        });
+        // 다음 쪽의 겹친 첫 방문이 늘 앞 쪽 마지막 방문과 달라 계속 어긋난다.
+        const visits =
+          offset === null
+            ? Array.from({ length: 20 }, (_, i) => row(9900 + i))
+            : Array.from({ length: 6 }, (_, i) => row(9950 + i));
+        return HttpResponse.json({
+          date,
+          monthDays: [{ date, visitCount: 25, taskCount: 0 }],
+          visits,
+          visitTotal: 25,
+          tasks: [],
+        });
+      }),
+    );
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    await user.click(
+      await within(calendar).findByRole("button", { name: "방문 더 보기 (20/25건)" }),
+    );
+    const reload = await within(calendar).findByRole("button", { name: "처음부터 다시 불러오기" });
+    expect(within(calendar).getByText(/빠진 방문이 있을 수 있습니다/)).not.toBeNull();
+    expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
+    const before = firstPages.length;
+    // 자동으로 다시 받는 횟수는 상한이 있어 끝없이 요청하지 않는다.
+    expect(before).toBeLessThanOrEqual(3);
+    await user.click(reload);
+    await waitFor(() => expect(firstPages.length).toBeGreaterThan(before));
+  });
+
   it("다시 받는 중에는 방문 더 보기를 막아 낡은 첫 쪽 뒤로 이어 받지 않는다", async () => {
     const user = userEvent.setup();
     const today = seoulTodayKey();
@@ -507,7 +576,7 @@ describe("홈 대시보드", () => {
     await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
     await user.click(button);
     await waitFor(() => expect(calendarVisitHrefs(calendar)).toEqual(expected));
-    expect(offsets).toEqual(["20"]);
+    expect(offsets).toEqual(["19"]);
   });
 
   it("다음 쪽만 404여도 이전 서버로 보지 않고 그 쪽을 다시 요청한다", async () => {
@@ -551,7 +620,7 @@ describe("홈 대시보드", () => {
     expect(within(calendar).getByRole("button", { name: "다음 달" })).not.toBeNull();
     expect(calendarVisitHrefs(calendar)).toHaveLength(20);
     await user.click(within(calendar).getByRole("button", { name: "다시 시도" }));
-    await waitFor(() => expect(offsets).toEqual(["20", "20"]));
+    await waitFor(() => expect(offsets).toEqual(["19", "19"]));
     expect(today).toBe(seoulTodayKey());
   });
 

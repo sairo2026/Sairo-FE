@@ -7,7 +7,13 @@ import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { apiFetch } from "@/shared/api/client";
-import { getHomeCalendar, getHomeSummary, listNotifications, listTasks } from "../api/home.api";
+import {
+  HOME_CALENDAR_VISIT_PAGE,
+  getHomeCalendar,
+  getHomeSummary,
+  listNotifications,
+  listTasks,
+} from "../api/home.api";
 import type { NotificationListParams, TaskListParams } from "../api/home.api";
 
 export const homeKeys = {
@@ -29,15 +35,30 @@ export function useHomeSummary() {
 const MAX_CALENDAR_RESYNC = 2;
 
 /**
+ * 다음 쪽을 받을 때 앞 쪽의 마지막 방문 1건을 겹쳐 받는다. 그 방문이 그대로면 두 쪽 사이에 빠진 방문이
+ * 없고, 달라졌으면(앞쪽에서 방문이 생기거나 취소되어 밀림) 첫 쪽부터 다시 받는다.
+ */
+async function getCalendarPage(date: string, offset: number) {
+  if (offset === 0) return { ...(await getHomeCalendar(date)), anchorId: undefined };
+  const page = await getHomeCalendar(date, offset - 1, HOME_CALENDAR_VISIT_PAGE + 1);
+  return {
+    ...page,
+    anchorId: page.visits[0]?.scheduleItemId ?? null,
+    visits: page.visits.slice(1),
+  };
+}
+
+/**
  * 선택한 날의 캘린더. 방문은 앞쪽 일부만 받고 더 보기로 이어 받는다. data는 받은 쪽을 합친 하루치다.
  * 전체 건수(visitTotal)를 주지 않는 이전 서버는 방문 전체를 한 번에 주므로 다음 쪽이 없다.
- * 쪽을 받는 사이 그날 방문이 바뀌어 같은 방문이 두 번 오거나 전체 건수가 달라지면 첫 쪽부터 다시 받는다.
- * 건수가 같은 채로 앞쪽이 바뀌는 경우는 offset 방식의 알려진 한계로 남는다.
+ * 쪽을 받는 사이 그날 방문이 바뀌어 겹쳐 받은 방문이 달라지거나, 같은 방문이 두 번 오거나, 전체 건수가
+ * 달라지면 첫 쪽부터 다시 받는다. 그래도 맞지 않으면 incomplete로 알려 사용자가 다시 불러오게 한다.
+ * 첫 쪽 자체가 받은 뒤 낡는 것(그 사이 생긴 방문)은 다른 목록 화면과 같은 한계로 남는다.
  */
 export function useHomeCalendar(date: string, available = true) {
   const query = useInfiniteQuery({
     queryKey: homeKeys.calendar(date),
-    queryFn: ({ pageParam }) => getHomeCalendar(date, pageParam),
+    queryFn: ({ pageParam }) => getCalendarPage(date, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((sum, page) => sum + page.visits.length, 0);
@@ -52,22 +73,25 @@ export function useHomeCalendar(date: string, available = true) {
   const last = pages?.[pages.length - 1];
   const seen = new Set<number>();
   const visits: NonNullable<typeof first>["visits"] = [];
-  let duplicated = false;
+  let drifted = false;
   for (const page of pages ?? []) {
+    if (page !== first && page.anchorId !== visits.at(-1)?.scheduleItemId) drifted = true;
+    if (page.visitTotal !== first?.visitTotal) drifted = true;
     for (const visit of page.visits) {
-      if (seen.has(visit.scheduleItemId)) duplicated = true;
+      if (seen.has(visit.scheduleItemId)) drifted = true;
       else {
         seen.add(visit.scheduleItemId);
         visits.push(visit);
       }
     }
   }
-  const drifted = duplicated || (pages ?? []).some((page) => page.visitTotal !== first?.visitTotal);
   const data = first && last ? { ...first, visits, visitTotal: last.visitTotal } : undefined;
 
   const { isFetching, refetch, fetchNextPage } = query;
   const resyncs = useRef(0);
   useEffect(() => {
+    // 같은 날을 함께 구독하는 비활성 관찰자는 다시 받지 않는다.
+    if (!available) return;
     if (!drifted) {
       resyncs.current = 0;
       return;
@@ -75,8 +99,8 @@ export function useHomeCalendar(date: string, available = true) {
     if (isFetching || resyncs.current >= MAX_CALENDAR_RESYNC) return;
     resyncs.current += 1;
     // 무한 쿼리의 refetch는 첫 쪽부터 차례로 다시 받으며 다음 쪽 위치도 새 응답으로 다시 계산한다.
-    void refetch();
-  }, [drifted, isFetching, refetch]);
+    void refetch({ cancelRefetch: false });
+  }, [available, drifted, isFetching, refetch]);
 
   return {
     data,
@@ -85,6 +109,12 @@ export function useHomeCalendar(date: string, available = true) {
     isSuccess: query.isSuccess,
     isFetching,
     refetch,
+    /** 쪽이 맞지 않아 목록에 빠진 방문이 있을 수 있다. 다시 불러오기를 보여 준다. */
+    incomplete: drifted && !isFetching,
+    reload: () => {
+      resyncs.current = 0;
+      return refetch();
+    },
     hasMoreVisits: query.hasNextPage && !drifted,
     // 진행 중인 다시 받기를 취소하지 않는다. 취소하면 바뀐 첫 쪽 대신 낡은 쪽 뒤로 이어 받는다.
     loadMoreVisits: () => fetchNextPage({ cancelRefetch: false }),

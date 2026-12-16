@@ -307,6 +307,18 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
               : `방문 더 보기 (${selectedVisits.length.toLocaleString("ko-KR")}/${(visitTotal ?? 0).toLocaleString("ko-KR")}건)`}
           </button>
         ) : null}
+        {calendar.incomplete ? (
+          <p role="status" className="mt-2 text-caption text-ink-2">
+            불러오는 사이 일정이 바뀌어 빠진 방문이 있을 수 있습니다.{" "}
+            <button
+              type="button"
+              className="font-semibold text-primary clickable-link"
+              onClick={() => void calendar.reload()}
+            >
+              처음부터 다시 불러오기
+            </button>
+          </p>
+        ) : null}
         {hiddenVisits || hiddenTasks ? (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-caption">
             {hiddenVisits ? (
