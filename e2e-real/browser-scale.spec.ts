@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
@@ -280,4 +280,108 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
   } finally {
     await context.close();
   }
+});
+
+const IMPORT_ROWS = 10_000;
+const IMPORT_SAMPLES = 3;
+
+/** 대규모 사무소 A의 기존 고객 이름과 겹치는 1만 행 CSV. 중복 후보 조회가 실제로 일어나게 한다. */
+function importCsv(sample: number): Buffer {
+  const lines = Array.from({ length: IMPORT_ROWS }, (_, i) => {
+    const existing = ((i * 7919) % ROWS) + 1;
+    return `S${sample}-${i},규모고객 ${existing},010-${5000 + sample}-${String(i).padStart(4, "0")}`;
+  });
+  return Buffer.from(["고객번호,고객명,연락처", ...lines].join("\r\n"), "utf-8");
+}
+
+test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽이 실제 행을 보여주는 시간", async ({
+  browser,
+  request,
+}) => {
+  const world = await ensureWorld(browser, request);
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  // 미리보기 GET이 몇 번 나갔는지 센다. 1보다 크면 시간 초과 뒤 재시도가 있었다는 뜻이다.
+  let previewRequests = 0;
+  const countPreview = (req: Request) => {
+    if (
+      req.method() === "GET" &&
+      /\/api\/import-batches\/\d+\/preview$/.test(new URL(req.url()).pathname)
+    )
+      previewRequests += 1;
+  };
+  page.on("request", countPreview);
+  const firstMs: number[] = [];
+  const lastMs: number[] = [];
+  const firstRequests: number[] = [];
+  const lastRequests: number[] = [];
+  try {
+    // 표본마다 새 배치를 올린다. 같은 배치의 미리보기는 서버가 결과를 재사용하므로 첫 계산(cold)을 매번 잰다.
+    for (let sample = 1; sample <= IMPORT_SAMPLES; sample++) {
+      await page.goto("/import");
+      await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+      await page.locator("#import-file").setInputFiles({
+        name: `scale-import-${sample}.csv`,
+        mimeType: "text/csv",
+        buffer: importCsv(sample),
+      });
+      const uploaded = page.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches",
+        { timeout: 180_000 },
+      );
+      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      const upload = await uploaded;
+      expect(upload.status()).toBeLessThan(300);
+      const { batchId } = (await upload.json()) as { batchId: number };
+      await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`), { timeout: 60_000 });
+      await page.getByLabel("원본 시스템 이름").fill(`scale-import-${sample}`);
+
+      previewRequests = 0;
+      const mapped = page.waitForResponse(
+        (r) =>
+          r.request().method() === "PUT" &&
+          new URL(r.url()).pathname === `/api/import-batches/${batchId}/mapping`,
+        { timeout: 60_000 },
+      );
+      const firstStarted = Date.now();
+      await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+      expect((await mapped).status()).toBe(200);
+      await expect(page.getByRole("cell", { name: "2행", exact: true })).toBeVisible({
+        timeout: 120_000,
+      });
+      firstMs.push(Date.now() - firstStarted);
+      firstRequests.push(previewRequests);
+
+      const pages = page
+        .getByRole("navigation", { name: "미리보기 행 페이지 이동" })
+        .getByRole("button", { name: /^\d+쪽$/ });
+      const last = pages.last();
+      const lastName = (await last.getAttribute("aria-label")) ?? (await last.innerText());
+      expect(Number(lastName.replace(/\D/g, ""))).toBeGreaterThan(1);
+      previewRequests = 0;
+      const lastStarted = Date.now();
+      await last.click();
+      await expect(
+        page.getByRole("cell", { name: `${IMPORT_ROWS + 1}행`, exact: true }),
+      ).toBeVisible({
+        timeout: 120_000,
+      });
+      lastMs.push(Date.now() - lastStarted);
+      lastRequests.push(previewRequests);
+    }
+  } finally {
+    page.off("request", countPreview);
+    await context.close();
+  }
+  // 한 사용자·대규모 사무소(혼합 부하 아님)에서 매핑 확정 클릭부터 첫 행이 보일 때까지, 마지막 쪽 클릭부터 마지막 행까지.
+  evidence("CSV 1만 행 미리보기 첫 쪽(매핑 확정부터)", {
+    runsMs: firstMs,
+    maxMs: Math.max(...firstMs),
+    previewRequests: firstRequests,
+  });
+  evidence("CSV 1만 행 미리보기 마지막 쪽", {
+    runsMs: lastMs,
+    maxMs: Math.max(...lastMs),
+    previewRequests: lastRequests,
+  });
 });
