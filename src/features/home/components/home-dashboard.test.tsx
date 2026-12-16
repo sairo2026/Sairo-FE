@@ -466,6 +466,50 @@ describe("홈 대시보드", () => {
     expect(within(calendar).queryByRole("button", { name: /방문 더 보기/ })).toBeNull();
   });
 
+  it("다시 받는 중에는 방문 더 보기를 막아 낡은 첫 쪽 뒤로 이어 받지 않는다", async () => {
+    const user = userEvent.setup();
+    const today = seoulTodayKey();
+    const visits = Array.from({ length: 25 }, (_, i) => ({
+      scheduleItemId: 9600 + i,
+      coordinationId: 9700 + i,
+      scheduledStartAt: `${today}T13:00:00+09:00`,
+      propertyAddress: `잠금 시험 매물 ${i + 1}`,
+      customerName: `잠금 고객 ${i + 1}`,
+    }));
+    setMockWorkState({ todayVisits: visits });
+    const { queryClient } = renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const calendar = await screen.findByRole("region", { name: "캘린더" });
+    const more = await within(calendar).findByRole("button", { name: "방문 더 보기 (20/25건)" });
+
+    // 첫 쪽 다시 받기를 붙잡아 두고, 그 사이 맨 앞 방문이 취소된다.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const offsets: string[] = [];
+    server.use(
+      http.get("/api/home/calendar", async ({ request }) => {
+        const offset = new URL(request.url).searchParams.get("visitOffset");
+        if (offset === null) await gate;
+        else offsets.push(offset);
+        // 아무것도 돌려주지 않으면 기본 처리기가 현재 상태로 응답한다.
+      }),
+    );
+    setMockWorkState({ todayVisits: visits.slice(1) });
+    void queryClient.invalidateQueries({ queryKey: ["home"] });
+    await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(true));
+    await user.click(more);
+    expect(offsets, "다시 받는 중에는 다음 쪽을 요청하지 않는다").toEqual([]);
+
+    release();
+    const expected = Array.from({ length: 24 }, (_, i) => `/coordinations/${9701 + i}`);
+    const button = await within(calendar).findByRole("button", { name: "방문 더 보기 (20/24건)" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(calendarVisitHrefs(calendar)).toEqual(expected));
+    expect(offsets).toEqual(["20"]);
+  });
+
   it("다음 쪽만 404여도 이전 서버로 보지 않고 그 쪽을 다시 요청한다", async () => {
     const user = userEvent.setup();
     const today = seoulTodayKey();
