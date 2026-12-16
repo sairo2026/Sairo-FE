@@ -285,6 +285,9 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
 
 const IMPORT_ROWS = 10_000;
 const IMPORT_SAMPLES = 3;
+/** 업로드 전 검사(권한·동의·개방 여부)가 파일 전송을 막을 때 화면에 뜨는 안내. */
+const UPLOAD_BLOCKED =
+  /파일은 전송되지 않았습니다|권한을 확인하지 못했습니다|자료 가져오기를 받지 않습니다/;
 
 /** 대규모 사무소 A의 기존 고객 이름과 겹치는 1만 행 CSV. 중복 후보 조회가 실제로 일어나게 한다. */
 function importCsv(sample: number): Buffer {
@@ -301,10 +304,6 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
 }) => {
   const world = await ensureWorld(browser, request);
   const { context, page } = await loginAs(browser, world.a.owner.email);
-  // 격리 BE에서 재위탁 동의 기능이 켜져 있으면 동의 전 업로드는 화면에서 막힌다(실제 사용자와 같다).
-  await ensureSubprocessingConsent(page, browser, request, `SCALE-${Date.now()}`, (step, status) =>
-    console.log(`SAIRO-EVIDENCE scale import consent ${step} HTTP ${status}`),
-  );
   // 미리보기 GET이 몇 번 나갔는지 센다. 1보다 크면 시간 초과 뒤 재시도가 있었다는 뜻이다.
   let previewRequests = 0;
   const countPreview = (req: Request) => {
@@ -335,6 +334,14 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
   const firstRequests: number[] = [];
   const lastRequests: number[] = [];
   try {
+    // 격리 BE에서 재위탁 동의 기능이 켜져 있으면 동의 전 업로드는 화면에서 막힌다(실제 사용자와 같다).
+    await ensureSubprocessingConsent(
+      page,
+      browser,
+      request,
+      `SCALE-${Date.now()}`,
+      (step, status) => console.log(`SAIRO-EVIDENCE scale import consent ${step} HTTP ${status}`),
+    );
     // 표본마다 새 배치를 올린다. 서버가 같은 배치의 미리보기 결과를 재사용할 수 있으므로 첫 계산(cold)을 매번 잰다.
     for (let sample = 1; sample <= IMPORT_SAMPLES; sample++) {
       await page.goto("/import");
@@ -353,8 +360,21 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
       uploadFailure = "";
       const uploadStarted = Date.now();
       await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
-      const upload = await uploaded.catch(async (error: unknown) => {
-        const alerts = await page.getByRole("alert").allInnerTexts();
+      // 업로드 전 검사가 파일 전송을 막으면 화면 안내가 바로 뜬다. 그때는 180초를 기다리지 않고 곧바로 실패한다.
+      const blocked = page
+        .getByRole("alert")
+        .filter({ hasText: UPLOAD_BLOCKED })
+        .first()
+        .waitFor({ timeout: 180_000 })
+        .then(() => "blocked" as const);
+      uploaded.catch(() => undefined);
+      blocked.catch(() => undefined);
+      const diagnose = async () => {
+        // 진단 실패가 원래 오류를 가리지 않게 한다.
+        const alerts = await page
+          .getByRole("alert")
+          .allInnerTexts()
+          .catch(() => ["(화면 안내를 읽지 못함)"]);
         evidence("CSV 업로드 무응답 진단", {
           sample,
           requestSent: uploadSentAt > 0,
@@ -363,8 +383,16 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
           networkFailure: uploadFailure || null,
           alerts: alerts.map((text) => text.slice(0, 160)),
         });
+      };
+      const outcome = await Promise.race([uploaded, blocked]).catch(async (error: unknown) => {
+        await diagnose();
         throw error;
       });
+      if (outcome === "blocked") {
+        await diagnose();
+        throw new Error("업로드 전 검사가 파일 전송을 막았다(화면 안내는 진단 증거 참고)");
+      }
+      const upload = outcome;
       uploadMs.push(Date.now() - uploadStarted);
       expect(upload.status()).toBeLessThan(300);
       const { batchId } = (await upload.json()) as { batchId: number };
