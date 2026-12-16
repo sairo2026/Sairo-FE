@@ -104,13 +104,17 @@ export function confirmImportMapping(request: {
   });
 }
 
+export const PREVIEW_TIMEOUT_MS = 30_000;
+
 export function fetchImportPreview(request: { batchId: number } & PageParams) {
   return apiFetch(
     withQuery(`/api/import-batches/${request.batchId}/preview`, {
       page: request.page,
       size: request.size,
     }),
-    { schema: PreviewWireSchema },
+    // 대량 반입 중에는 서버가 미리보기를 10초 가까이 계산한다. 기본 10초에서 끊고 다시 보내면
+    // 같은 계산을 반복시키므로 미리보기만 30초까지 기다린다.
+    { schema: PreviewWireSchema, timeoutMs: PREVIEW_TIMEOUT_MS },
   );
 }
 
