@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -88,8 +88,31 @@ describe("사무소 상단 동작", () => {
 
   it("읽지 않은 알림이 없으면 건수 없이 알림 열기만 알린다", async () => {
     setMockWorkState({ notifications: [] });
+    let answered = false;
+    const done = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname === "/api/notifications") answered = true;
+    };
+    server.events.on("response:mocked", done);
+    try {
+      renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
+      // 응답 전에도 보이는 이름이므로 건수 요청이 실제로 끝난 뒤에 확인한다.
+      await waitFor(() => expect(answered).toBe(true));
+      expect(await screen.findByRole("button", { name: "알림 열기" })).toBeTruthy();
+    } finally {
+      server.events.removeListener("response:mocked", done);
+    }
+  });
+
+  it("읽지 않은 알림이 한 쪽(25건)보다 많아도 전체 건수를 알린다", async () => {
+    setMockWorkState({
+      notifications: Array.from({ length: 30 }, (_, i) =>
+        buildMockNotification({ notificationId: 9200 + i, message: `많은 알림 ${i + 1}` }),
+      ),
+    });
     renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
-    expect(await screen.findByRole("button", { name: "알림 열기" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "알림 열기, 읽지 않은 알림 30건" }),
+    ).toBeTruthy();
   });
 
   it("종을 누르면 알림 패널이 열리고 알림 내용과 전체 알림함 링크를 보여준다", async () => {

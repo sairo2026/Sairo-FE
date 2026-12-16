@@ -66,7 +66,8 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
   );
   const todayDate = dateKey(monthPrefix(today.year, today.month), today.date);
   const initial = useHomeCalendar(todayDate);
-  const legacy = isApiStatus(initial.error, 404);
+  // 받은 쪽이 없는 첫 요청의 404만 이전 서버로 본다. 다음 쪽의 404는 그 쪽만의 실패다.
+  const legacy = isApiStatus(initial.error, 404) && !initial.data;
   const view =
     selection && (!legacy || (selection.year === today.year && selection.month === today.month))
       ? selection
@@ -142,7 +143,8 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
         <p className="text-body font-semibold text-ink">
           {view.year}년 {view.month}월
         </p>
-        {!legacy && initial.isSuccess ? (
+        {/* 다음 쪽만 실패해도 받은 쪽이 있으면 달 이동은 그대로 둔다. */}
+        {!legacy && initial.data ? (
           <div className="flex gap-1">
             <Button variant="ghost" size="sm" aria-label="이전 달" onClick={() => changeMonth(-1)}>
               ‹
@@ -228,7 +230,9 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
             <button
               type="button"
               className="font-semibold text-primary clickable-link"
-              onClick={() => void calendar.refetch()}
+              onClick={() =>
+                void (calendar.loadMoreFailed ? calendar.loadMoreVisits() : calendar.refetch())
+              }
             >
               다시 시도
             </button>
@@ -293,8 +297,10 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
           <button
             type="button"
             className="mt-2 text-caption font-semibold text-primary clickable-link"
-            disabled={calendar.isLoadingMoreVisits}
-            onClick={() => void calendar.loadMoreVisits()}
+            disabled={calendar.isFetching}
+            onClick={() => {
+              if (!calendar.isFetching) void calendar.loadMoreVisits();
+            }}
           >
             {calendar.isLoadingMoreVisits
               ? "방문을 더 불러오는 중입니다."

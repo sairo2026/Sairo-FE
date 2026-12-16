@@ -329,6 +329,7 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
     ).toBe(400);
 
     // 화면: 고객 목록 같은 다른 사무소 화면에서 헤더는 /api/home을 부르지 않는다.
+    // 시험이 직접 부르는 API(pageApi)도 같은 페이지 요청으로 잡히므로, 화면을 열고 그릴 때만 기록한다.
     const homeCalls: string[] = [];
     const notificationCalls: string[] = [];
     const record = (request: Request) => {
@@ -336,10 +337,23 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
       if (url.pathname === "/api/home") homeCalls.push(url.search);
       if (url.pathname === "/api/notifications") notificationCalls.push(url.search);
     };
-    page.on("request", record);
-    await page.goto("/customers");
-    const bell = page.getByRole("button", { name: `알림 열기, 읽지 않은 알림 ${before.list}건` });
-    await expect(bell).toBeVisible();
+    async function renderWhileRecording(open: () => Promise<unknown>, unread: number) {
+      page.on("request", record);
+      try {
+        await open();
+        await expect(
+          page.getByRole("button", {
+            name: unread > 0 ? `알림 열기, 읽지 않은 알림 ${unread}건` : "알림 열기",
+          }),
+        ).toBeVisible();
+        // 화면이 늦게 보내는 요청까지 잡도록 네트워크가 잠잠해질 때까지 기다린다.
+        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+      } finally {
+        page.off("request", record);
+      }
+    }
+
+    await renderWhileRecording(() => page.goto("/customers"), before.list);
     expect(homeCalls, "헤더가 홈 요약을 부르지 않는다").toEqual([]);
     expect(notificationCalls).toContain("?unreadOnly=true&page=0&size=25");
 
@@ -349,14 +363,8 @@ test("헤더 알림 수는 홈 요약 없이 size=25 건수로 받고 홈 요약
     const after = await counts();
     expect(after.home).toBe(before.home - 1);
     expect(after.list).toBe(after.home);
-    await page.reload();
-    await expect(
-      page.getByRole("button", {
-        name: after.list > 0 ? `알림 열기, 읽지 않은 알림 ${after.list}건` : "알림 열기",
-      }),
-    ).toBeVisible();
+    await renderWhileRecording(() => page.reload(), after.list);
     expect(homeCalls, "다시 불러와도 헤더는 홈 요약을 부르지 않는다").toEqual([]);
-    page.off("request", record);
     evidence("notifications", { before, after, notificationCalls });
   } finally {
     if (seeded.notificationIds.length) {
