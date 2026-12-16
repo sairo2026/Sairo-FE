@@ -342,10 +342,11 @@ describe("홈 대시보드", () => {
     }));
     setMockWorkState({ todayVisits: visits });
     const requested: string[] = [];
-    server.events.on("request:start", ({ request }) => {
+    const record = ({ request }: { request: Request }) => {
       const url = new URL(request.url);
       if (url.pathname === "/api/home") requested.push(url.search);
-    });
+    };
+    server.events.on("request:start", record);
     renderOffice(<HomeDashboard />, { role: "OWNER" });
     expect(await screen.findByRole("link", { name: "오늘 방문 목록 25건" })).not.toBeNull();
     const work = screen.getByRole("region", { name: "오늘 업무 리스트" });
@@ -355,7 +356,7 @@ describe("홈 대시보드", () => {
     expect(more.getAttribute("href")).toBe("#home-calendar");
     expect(document.getElementById("home-calendar")).not.toBeNull();
     expect(requested).toContain("?todayVisitLimit=20");
-    server.events.removeAllListeners();
+    server.events.removeListener("request:start", record);
   });
 
   it("방문과 업무가 없으면 빈 안내를 보여준다", async () => {

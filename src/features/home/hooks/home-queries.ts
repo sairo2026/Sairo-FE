@@ -47,6 +47,15 @@ export function useNotifications(params: NotificationListParams) {
   });
 }
 
+/**
+ * 사무소 화면 상단 알림 종의 읽지 않은 알림 수. 홈 요약 전체를 부르지 않도록 알림 목록을 1건만 받아
+ * 전체 건수를 쓴다. homeKeys.all 아래에 있어 알림을 읽으면 홈 요약과 함께 다시 불러온다.
+ */
+export function useUnreadNotificationCount() {
+  const query = useNotifications({ unreadOnly: true, page: 0, size: 1 });
+  return query.data?.totalElements ?? 0;
+}
+
 export function useMyMembership() {
   return useQuery({
     queryKey: homeKeys.myMembership,

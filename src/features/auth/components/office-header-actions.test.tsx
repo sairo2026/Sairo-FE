@@ -40,6 +40,23 @@ describe("사무소 상단 동작", () => {
     ).toBeTruthy();
   });
 
+  it("알림 수는 홈 요약을 부르지 않고 읽지 않은 알림 목록 1건 요청으로 얻는다", async () => {
+    const paths: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      paths.push(url.pathname + url.search);
+    };
+    server.events.on("request:start", record);
+    try {
+      renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
+      await screen.findByRole("button", { name: "알림 열기, 읽지 않은 알림 1건" });
+      expect(paths.filter((path) => path.startsWith("/api/home"))).toEqual([]);
+      expect(paths).toContain("/api/notifications?unreadOnly=true&page=0&size=1");
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
+  });
+
   it("읽지 않은 알림이 없으면 건수 없이 알림 열기만 알린다", async () => {
     setMockWorkState({ notifications: [] });
     renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
