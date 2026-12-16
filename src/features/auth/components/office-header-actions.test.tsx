@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
-import { resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
+import { buildMockNotification, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { AUTH_ROUTES } from "../model/routes";
@@ -51,10 +51,39 @@ describe("사무소 상단 동작", () => {
       renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
       await screen.findByRole("button", { name: "알림 열기, 읽지 않은 알림 1건" });
       expect(paths.filter((path) => path.startsWith("/api/home"))).toEqual([]);
-      expect(paths).toContain("/api/notifications?unreadOnly=true&page=0&size=1");
+      expect(paths).toContain("/api/notifications?unreadOnly=true&page=0&size=25");
     } finally {
       server.events.removeListener("request:start", record);
     }
+  });
+
+  it("종의 건수는 홈 요약의 읽지 않은 알림 수와 같고 알림을 읽으면 줄어든다", async () => {
+    const user = userEvent.setup();
+    setMockWorkState({
+      notifications: [
+        buildMockNotification({ notificationId: 9101, message: "첫 번째 안 읽은 알림" }),
+        buildMockNotification({ notificationId: 9102, message: "두 번째 안 읽은 알림" }),
+        buildMockNotification({ notificationId: 9103, message: "세 번째 안 읽은 알림" }),
+        buildMockNotification({ notificationId: 9104, message: "읽은 알림", read: true }),
+      ],
+    });
+    renderOffice(<OfficeHeaderActions />, { role: "OWNER" });
+    const homeUnread = async () => {
+      const response = await fetch(new URL("/api/home", window.location.href));
+      return ((await response.json()) as { unreadNotificationCount: number })
+        .unreadNotificationCount;
+    };
+    expect(await homeUnread()).toBe(3);
+    const bell = await screen.findByRole("button", { name: "알림 열기, 읽지 않은 알림 3건" });
+    await user.click(bell);
+    const panel = await screen.findByRole("dialog", { name: "알림" });
+    // jsdom은 페이지 이동을 지원하지 않으므로 링크의 기본 이동만 막고 읽음 처리는 그대로 둔다.
+    panel.addEventListener("click", (event) => event.preventDefault());
+    await user.click(within(panel).getByText("첫 번째 안 읽은 알림"));
+    expect(
+      await screen.findByRole("button", { name: "알림 열기, 읽지 않은 알림 2건" }),
+    ).toBeTruthy();
+    expect(await homeUnread()).toBe(2);
   });
 
   it("읽지 않은 알림이 없으면 건수 없이 알림 열기만 알린다", async () => {

@@ -5,6 +5,7 @@ import {
   TaskUpdateResponseSchema,
 } from "@/lib/api/contracts/work.schema";
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
+import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
 
@@ -15,7 +16,8 @@ export type TaskListParams = {
   size: number;
 };
 
-export type NotificationListParams = { unreadOnly: boolean; page: number; size: number };
+/** size는 서버가 받는 25·50·100만 쓴다. 다른 값은 400이 된다. */
+export type NotificationListParams = { unreadOnly: boolean; page: number; size: PageSize };
 
 /** 홈에 그리는 오늘 방문 수. 나머지는 같은 화면의 캘린더가 그날 전체를 보여준다. */
 export const HOME_TODAY_VISIT_LIMIT = 20;

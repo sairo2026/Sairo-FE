@@ -6,6 +6,7 @@ import type {
   NotificationListResponse,
   TaskListResponse,
 } from "@/lib/api/contracts/work.schema";
+import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockPropertyState } from "./property";
 
@@ -473,6 +474,13 @@ export const workHandlers = [
 
   http.get("/api/notifications", ({ request }) => {
     const url = new URL(request.url);
+    // 실제 서버(PageQuery)처럼 쪽 크기는 25·50·100만 받는다.
+    const size = url.searchParams.get("size");
+    if (size !== null && !isPageSize(Number(size))) {
+      return mockErrors.validation([
+        { field: "size", message: "size는 25, 50, 100 중 하나입니다." },
+      ]);
+    }
     const unreadOnly = url.searchParams.get("unreadOnly") === "true";
     const rows = state.notifications.filter((item) => (unreadOnly ? !item.read : true));
     return HttpResponse.json(paged(rows, url));

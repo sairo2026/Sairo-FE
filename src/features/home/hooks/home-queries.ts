@@ -76,11 +76,12 @@ export function useNotifications(params: NotificationListParams) {
 }
 
 /**
- * 사무소 화면 상단 알림 종의 읽지 않은 알림 수. 홈 요약 전체를 부르지 않도록 알림 목록을 1건만 받아
- * 전체 건수를 쓴다. homeKeys.all 아래에 있어 알림을 읽으면 홈 요약과 함께 다시 불러온다.
+ * 사무소 화면 상단 알림 종의 읽지 않은 알림 수. 홈 요약 전체를 부르지 않도록 읽지 않은 알림 목록의
+ * 전체 건수를 쓴다. 서버는 쪽 크기로 25·50·100만 받으므로 가장 작은 25로 묻는다.
+ * homeKeys.all 아래에 있어 알림을 읽으면 홈 요약과 함께 다시 불러온다.
  */
 export function useUnreadNotificationCount() {
-  const query = useNotifications({ unreadOnly: true, page: 0, size: 1 });
+  const query = useNotifications({ unreadOnly: true, page: 0, size: 25 });
   return query.data?.totalElements ?? 0;
 }
 
