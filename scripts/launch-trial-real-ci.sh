@@ -327,6 +327,8 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
     e2e-real/property-slice.spec.ts || status=$?
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
+  # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
+  run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
