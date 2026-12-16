@@ -27,7 +27,11 @@ import {
   removeCandidate,
   saveSchedule,
 } from "../api/visit.api";
-import { useAssistantCustomer, useCoordinationDetail, visitKeys } from "../hooks/visit-queries";
+import {
+  invalidateVisitSchedule,
+  useAssistantCustomer,
+  useCoordinationDetail,
+} from "../hooks/visit-queries";
 import { useVisitRequests } from "../hooks/request-queries";
 import {
   CONFLICT_TYPE_LABEL,
@@ -109,7 +113,7 @@ const SCHEDULE_WAITING_COPY =
 
 function useRefresh() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
+  return () => invalidateVisitSchedule(queryClient);
 }
 
 function SectionTitle({ id, children }: { id?: string; children: string }) {
