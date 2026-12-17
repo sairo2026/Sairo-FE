@@ -1,5 +1,6 @@
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join, resolve } = require("node:path");
+const { createHash } = require("node:crypto");
 
 const [workspace, phase] = process.argv.slice(2);
 if (!workspace || !["before", "after"].includes(phase)) {
@@ -47,24 +48,34 @@ async function inspect(profile, name, device) {
     const manifestResponse = await context.request.get(manifestUrl.href);
     if (!manifestResponse.ok()) throw new Error(`매니페스트 HTTP ${manifestResponse.status()}`);
     const { start_url: startUrl, scope, display } = await manifestResponse.json();
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller?.scriptURL === location.origin + "/sairo-pwa.js",
+      null,
+      { timeout: 15_000 },
+    );
     const browserCache = await page.evaluate(async () => ({
       workerCount: (await navigator.serviceWorker.getRegistrations()).length,
+      controller: new URL(navigator.serviceWorker.controller.scriptURL).pathname,
       cacheCount: (await caches.keys()).length,
     }));
-    let reconnect = null;
-    if (phase === "after") {
-      await context.setOffline(true);
-      try {
-        await waitForPage(page, "/install");
-        reconnect = { offlinePage: true };
-      } catch (error) {
-        const code = String(error).match(/net::[A-Z_]+/)?.[0] ?? "navigation-failed";
-        reconnect = { offlinePage: false, error: code };
-      } finally {
-        await context.setOffline(false);
-      }
-      reconnect.onlineStatus = (await waitForPage(page, "/install"))?.status();
-      if (reconnect.onlineStatus !== 200) throw new Error(`${name} 온라인 복귀 실패`);
+    const workerResponse = await context.request.get(origin + browserCache.controller);
+    if (!workerResponse.ok()) throw new Error(`PWA 스크립트 HTTP ${workerResponse.status()}`);
+    browserCache.workerSha256 = createHash("sha256").update(await workerResponse.body()).digest("hex");
+    const reconnect = {};
+    await context.setOffline(true);
+    try {
+      const offline = await waitForPage(page, "/install");
+      reconnect.offlineStatus = offline?.status();
+      reconnect.offlinePage = await page.getByRole("heading", { name: "네트워크 연결을 확인해 주세요" }).isVisible();
+    } catch (error) {
+      reconnect.error = String(error).match(/net::[A-Z_]+/)?.[0] ?? "navigation-failed";
+    } finally {
+      await context.setOffline(false);
+    }
+    reconnect.onlineStatus = (await waitForPage(page, "/install"))?.status();
+    if (reconnect.onlineStatus !== 200) throw new Error(`${name} 온라인 복귀 실패`);
+    if (reconnect.offlineStatus !== 503 || !reconnect.offlinePage) {
+      throw new Error(`${name} PWA 네트워크 안내 미확인 (${JSON.stringify(reconnect)})`);
     }
     if (errors.length) throw new Error(`${name} 브라우저 실행 오류 ${errors.length}건`);
     return { name, pages, manifest: { startUrl, scope, display }, browserCache, reconnect };
@@ -91,6 +102,7 @@ async function inspect(profile, name, device) {
     const previous = prior?.results.find((item) => item.name === name);
     if (previous && existsSync(join(out, profile))) {
       const warm = await inspect(profile, `warm-${name}`, device);
+      warm.workerChanged = warm.browserCache.workerSha256 !== previous.browserCache.workerSha256;
       warm.assetChanges = Object.fromEntries(
         Object.entries(warm.pages).map(([path, page]) => {
           const oldAssets = previous.pages[path].assets;
