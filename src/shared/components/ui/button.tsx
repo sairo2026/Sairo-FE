@@ -92,8 +92,9 @@ export function Button({
 }: ButtonProps) {
   const isBlocked = Boolean(disabled) || isLoading;
   const isWorkSize = size === "action" || size === "form";
-  // 첫 클릭부터 잠금 시간이 지나야 다시 받는다. 처리가 잠금 시간보다 빨리 끝나도 같은 더블 클릭의
-  // 두 번째 입력이 요청을 다시 보내지 않도록, 로딩이 끝났다고 잠금을 일찍 풀지 않는다.
+  // 같은 더블 클릭(또는 세 번 클릭)의 두 번째 이후 입력은 운영체제 더블 클릭 간격(보통 500ms)과
+  // 상관없이 받지 않는다(event.detail > 1). 키보드 입력처럼 detail이 0인 입력을 위해 첫 클릭부터
+  // 잠금 시간이 지나야 다시 받는 시간 잠금도 함께 둔다. 처리가 빨리 끝나도 두 잠금은 일찍 풀리지 않는다.
   const lockedUntil = useRef(0);
   return (
     <button
@@ -109,7 +110,7 @@ export function Button({
         }
         const now = Date.now();
         if (guardDoubleClick && onClick) {
-          if (now < lockedUntil.current) {
+          if (event.detail > 1 || now < lockedUntil.current) {
             event.preventDefault();
             return;
           }

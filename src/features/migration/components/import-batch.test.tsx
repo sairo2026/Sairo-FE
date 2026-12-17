@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -316,6 +316,32 @@ describe("시트 선택 다시 들어오기", () => {
     ).not.toBeNull();
     expect(original).toEqual({ suggestion: 1, put: 1 });
   }, 40_000);
+
+  it("매핑 저장이 빨리 끝나도 같은 더블 클릭의 두 번째 입력이 350ms 뒤에 와서 PUT을 다시 보내지 않는다", async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        seen.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    const firstClickAt = Date.now();
+    fireEvent.click(confirm, { detail: 1 });
+    await screen.findByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.");
+    // 첫 저장과 버전 갱신이 끝난 뒤, Windows 기본 더블 클릭 간격(500ms) 안·시간 잠금(300ms) 뒤에
+    // 같은 제스처의 두 번째 입력이 도착한 경우다.
+    const now = vi.spyOn(Date, "now").mockReturnValue(firstClickAt + 350);
+    const again = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await waitFor(() => expect(again.getAttribute("aria-busy")).toBeNull());
+    fireEvent.click(again, { detail: 2 });
+    now.mockRestore();
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    expect(seen).toEqual(["1"]);
+  });
 
   it("매핑 확정에 상세 버전을 If-Match로 보낸다", async () => {
     const seen: Array<string | null> = [];

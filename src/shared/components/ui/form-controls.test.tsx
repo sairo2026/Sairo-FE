@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,47 @@ describe("Button", () => {
     expect(button.getAttribute("aria-busy")).toBeNull();
     act(() => button.click());
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("처리가 빨리 끝나고 잠금 시간이 지나도 같은 더블 클릭의 두 번째 입력(detail 2)은 무시한다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        매핑 저장
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "매핑 저장" });
+    fireEvent.click(button, { detail: 1 });
+    // Windows 기본 더블 클릭 간격(500ms) 안, 시간 잠금(300ms) 뒤에 오는 두 번째 입력이다.
+    now.mockReturnValue(1_350);
+    fireEvent.click(button, { detail: 2 });
+    fireEvent.click(button, { detail: 3 });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    // 따로 다시 누른 클릭은 받는다.
+    now.mockReturnValue(2_000);
+    fireEvent.click(button, { detail: 1 });
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("키보드 입력(detail 0)은 시간 잠금으로 막고 잠금 시간이 지나면 다시 받는다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        재발급
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "재발급" });
+    fireEvent.click(button, { detail: 0 });
+    now.mockReturnValue(1_100);
+    fireEvent.click(button, { detail: 0 });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_301);
+    fireEvent.click(button, { detail: 0 });
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 
   it("잠금 시간이 지나면 다시 누를 수 있다", async () => {
