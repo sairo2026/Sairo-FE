@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: 전환 전 기준값 또는 전환 전후 확인
+        description: 전환 전 기준값, 프로필 재사용 예행 또는 실제 전환 확인
         type: choice
         default: before
         options:
           - before
+          - rehearsal
           - cutover
         required: true
 
@@ -53,6 +54,10 @@ jobs:
               exit 1
             fi
           fi
+
+      - name: 변경 없는 운영에서 예열·신규 프로필 검증 예행
+        if: inputs.phase == 'rehearsal'
+        run: node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" after
 
       - name: 승인된 PR의 운영 배포 성공 후 프로필 재사용
         if: inputs.phase == 'cutover'
