@@ -1,47 +1,99 @@
-name: Visual capture
+name: 운영 공개 화면 브라우저 검증
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "e2e/visual/**"
-      - ".github/workflows/visual-capture.yml"
+    inputs:
+      phase:
+        description: 전환 전 기준값 또는 전환 전후 확인
+        type: choice
+        default: before
+        options:
+          - before
+          - cutover
+        required: true
+
+permissions:
+  contents: read
+  deployments: read
+  pull-requests: read
 
 jobs:
-  capture:
+  public-browser:
+    if: github.ref_name == 'ops/fe875-public-browser-20261218'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-
+    timeout-minutes: 35
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 검증 도구 체크아웃
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Node.js 준비
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: 격리 브라우저 준비
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
 
-      - name: Install browser
-        run: npx playwright install --with-deps chromium
-
-      - name: Build with mock API
-        run: npm run build
+      - name: 현재 운영에서 두 브라우저 프로필 예열
         env:
-          NEXT_PUBLIC_API_MOCKING: enabled
+          GH_TOKEN: ${{ github.token }}
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" before
+          if [[ "$PHASE" == "cutover" ]]; then
+            state=$(gh pr view 875 --repo "$GITHUB_REPOSITORY" --json state --jq '.state')
+            if [[ "$state" != "OPEN" ]]; then
+              echo "병합 전에 두 프로필이 예열돼야 합니다."
+              exit 1
+            fi
+          fi
 
-      - name: Capture screens
-        run: npx playwright test e2e/visual/capture.spec.ts --project=desktop --retries=0
+      - name: 승인된 PR의 운영 배포 성공 후 프로필 재사용
+        if: inputs.phase == 'cutover'
         env:
-          VISUAL_CAPTURE: "1"
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_FE: edc940f65e5ab607def33dbf6a3bae70ed5ff909
+        run: |
+          set -euo pipefail
+          evidence="scripts/release/fe875-public-browser"
+          for attempt in $(seq 1 90); do
+            if ! pr=$(gh pr view 875 --repo "$GITHUB_REPOSITORY" --json headRefOid,state,mergeCommit); then
+              sleep 15
+              continue
+            fi
+            head=$(jq -r '.headRefOid' <<<"$pr")
+            if [[ "$head" != "$EXPECTED_FE" ]]; then
+              echo "검증 대상 FE SHA 변경"
+              exit 1
+            fi
+            merge=$(jq -r '.mergeCommit.oid // empty' <<<"$pr")
+            if [[ $(jq -r '.state' <<<"$pr") == "MERGED" && -n "$merge" ]]; then
+              if deployment=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$merge&environment=Production" --jq '.[0].id // empty') &&
+                [[ -n "$deployment" ]] &&
+                status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --jq '.[0] | {state, environment_url}') &&
+                [[ $(jq -r '.state' <<<"$status") == "success" ]]; then
+                jq -n --arg fe "$head" --arg merge "$merge" --arg deployment "$deployment" --argjson status "$status" \
+                  '{fe: $fe, merge: $merge, github_deployment: $deployment, status: $status}' > "$evidence/cutover-deployment.json"
+                node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" after
+                exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo "지정한 PR의 Vercel Production 성공 미확인"
+          exit 1
 
-      - name: Upload captures
+      - name: 공개 화면 검증 증빙
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: visual-captures
-          path: visual-captures
-          retention-days: 7
+          name: operation-public-browser
+          path: scripts/release/fe875-public-browser/*.json
+          if-no-files-found: warn
+          retention-days: 5

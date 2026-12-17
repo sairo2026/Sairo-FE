@@ -1,0 +1,112 @@
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+
+const [workspace, phase] = process.argv.slice(2);
+if (!workspace || !["before", "after"].includes(phase)) {
+  throw new Error("FE 작업 경로와 before 또는 after를 지정하세요.");
+}
+const { chromium, devices } = require(join(resolve(workspace), "node_modules/playwright"));
+const origin = "https://app.sairo.agency";
+const out = join(__dirname, "fe875-public-browser");
+mkdirSync(out, { recursive: true });
+
+const waitForPage = (page, path) =>
+  page.goto(origin + path, { timeout: 25_000, waitUntil: "domcontentloaded" });
+
+async function inspect(profile, name, device) {
+  const context = await chromium.launchPersistentContext(join(out, profile), {
+    ...device,
+    locale: "ko-KR",
+    serviceWorkers: "allow",
+  });
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    const errors = [];
+    page.on("pageerror", () => errors.push("브라우저 실행 오류"));
+    const pages = {};
+    for (const path of ["/", "/login", "/install"]) {
+      const response = await waitForPage(page, path);
+      if (response?.status() !== 200) throw new Error(`${name} ${path} HTTP ${response?.status()}`);
+      await page.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 });
+      const assets = await page.evaluate(() =>
+        Array.from(
+          new Set(
+            Array.from(document.querySelectorAll("script[src],link[href]"), (node) =>
+              new URL(node.src || node.href, location.href),
+            )
+              .filter((url) => url.origin === location.origin && url.pathname.startsWith("/_next/static/"))
+              .map((url) => url.pathname),
+          ),
+        ).sort(),
+      );
+      pages[path] = { status: response.status(), assets };
+    }
+    const manifestLink = await page.locator('link[rel="manifest"]').getAttribute("href");
+    const manifestUrl = new URL(manifestLink, origin);
+    if (manifestUrl.origin !== origin) throw new Error("다른 출처의 매니페스트입니다.");
+    const manifestResponse = await context.request.get(manifestUrl.href);
+    if (!manifestResponse.ok()) throw new Error(`매니페스트 HTTP ${manifestResponse.status()}`);
+    const { start_url: startUrl, scope, display } = await manifestResponse.json();
+    const browserCache = await page.evaluate(async () => ({
+      workerCount: (await navigator.serviceWorker.getRegistrations()).length,
+      cacheCount: (await caches.keys()).length,
+    }));
+    let reconnect = null;
+    if (phase === "after") {
+      await context.setOffline(true);
+      try {
+        await waitForPage(page, "/install");
+        reconnect = { offlinePage: true };
+      } catch (error) {
+        const code = String(error).match(/net::[A-Z_]+/)?.[0] ?? "navigation-failed";
+        reconnect = { offlinePage: false, error: code };
+      } finally {
+        await context.setOffline(false);
+      }
+      reconnect.onlineStatus = (await waitForPage(page, "/install"))?.status();
+      if (reconnect.onlineStatus !== 200) throw new Error(`${name} 온라인 복귀 실패`);
+    }
+    if (errors.length) throw new Error(`${name} 브라우저 실행 오류 ${errors.length}건`);
+    return { name, pages, manifest: { startUrl, scope, display }, browserCache, reconnect };
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const results = [];
+  const priorFile = join(out, "before.json");
+  const prior = phase === "after" && existsSync(priorFile)
+    ? JSON.parse(readFileSync(priorFile, "utf8"))
+    : null;
+  for (const [name, device] of [
+    ["desktop", devices["Desktop Chrome"]],
+    ["mobile", devices["Pixel 7"]],
+  ]) {
+    const profile = `warm-${name}`;
+    if (phase === "before") {
+      results.push(await inspect(profile, name, device));
+      continue;
+    }
+    const previous = prior?.results.find((item) => item.name === name);
+    if (previous && existsSync(join(out, profile))) {
+      const warm = await inspect(profile, `warm-${name}`, device);
+      warm.assetChanges = Object.fromEntries(
+        Object.entries(warm.pages).map(([path, page]) => {
+          const oldAssets = previous.pages[path].assets;
+          return [path, {
+            added: page.assets.filter((asset) => !oldAssets.includes(asset)),
+            removed: oldAssets.filter((asset) => !page.assets.includes(asset)),
+          }];
+        }),
+      );
+      results.push(warm);
+    }
+    results.push(await inspect(`fresh-${name}`, `fresh-${name}`, device));
+  }
+  writeFileSync(join(out, `${phase}.json`), JSON.stringify({ phase, results }, null, 2) + "\n");
+  console.log(`공개 브라우저 ${phase} ${results.length}개 화면 환경 기록 완료`);
+})().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
