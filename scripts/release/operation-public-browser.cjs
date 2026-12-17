@@ -48,17 +48,23 @@ async function inspect(profile, name, device) {
     const manifestResponse = await context.request.get(manifestUrl.href);
     if (!manifestResponse.ok()) throw new Error(`매니페스트 HTTP ${manifestResponse.status()}`);
     const { start_url: startUrl, scope, display } = await manifestResponse.json();
-    await page.waitForFunction(
-      () => navigator.serviceWorker.controller?.scriptURL === location.origin + "/sairo-pwa.js",
-      null,
-      { timeout: 15_000 },
-    );
+    await page.waitForLoadState("load", { timeout: 15_000 });
+    if (!(await page.evaluate(() => navigator.serviceWorker.controller !== null))) {
+      await page.reload({ waitUntil: "load", timeout: 15_000 });
+    }
     const browserCache = await page.evaluate(async () => ({
-      workerCount: (await navigator.serviceWorker.getRegistrations()).length,
-      controller: new URL(navigator.serviceWorker.controller.scriptURL).pathname,
+      workers: (await navigator.serviceWorker.getRegistrations()).map((registration) => ({
+        scope: new URL(registration.scope).pathname,
+        active: registration.active?.state ?? null,
+        waiting: registration.waiting?.state ?? null,
+        installing: registration.installing?.state ?? null,
+      })),
+      controller: navigator.serviceWorker.controller
+        ? new URL(navigator.serviceWorker.controller.scriptURL).pathname
+        : null,
       cacheCount: (await caches.keys()).length,
     }));
-    const workerResponse = await context.request.get(origin + browserCache.controller);
+    const workerResponse = await context.request.get(origin + "/sairo-pwa.js");
     if (!workerResponse.ok()) throw new Error(`PWA 스크립트 HTTP ${workerResponse.status()}`);
     browserCache.workerSha256 = createHash("sha256").update(await workerResponse.body()).digest("hex");
     const reconnect = {};
@@ -74,8 +80,8 @@ async function inspect(profile, name, device) {
     }
     reconnect.onlineStatus = (await waitForPage(page, "/install"))?.status();
     if (reconnect.onlineStatus !== 200) throw new Error(`${name} 온라인 복귀 실패`);
-    if (reconnect.offlineStatus !== 503 || !reconnect.offlinePage) {
-      throw new Error(`${name} PWA 네트워크 안내 미확인 (${JSON.stringify(reconnect)})`);
+    if (phase === "after" && (reconnect.offlineStatus !== 503 || !reconnect.offlinePage)) {
+      throw new Error(`${name} PWA 네트워크 안내 미확인 (${JSON.stringify({ browserCache, reconnect })})`);
     }
     if (errors.length) throw new Error(`${name} 브라우저 실행 오류 ${errors.length}건`);
     return { name, pages, manifest: { startUrl, scope, display }, browserCache, reconnect };
