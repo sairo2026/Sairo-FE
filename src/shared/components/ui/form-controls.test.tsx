@@ -111,6 +111,26 @@ describe("Button", () => {
     expect(onClick).toHaveBeenCalledTimes(2);
   });
 
+  it("한 번만 처리할 버튼은 Enter·Space 자동 반복 keydown의 기본 동작을 막고 첫 keydown은 그대로 둔다", () => {
+    const onKeyDown = vi.fn();
+    render(
+      <>
+        <Button guardDoubleClick onKeyDown={onKeyDown}>
+          저장
+        </Button>
+        <Button>다음</Button>
+      </>,
+    );
+    const guarded = screen.getByRole("button", { name: "저장" });
+    expect(fireEvent.keyDown(guarded, { key: "Enter" })).toBe(true);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(guarded, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(guarded, { key: " ", repeat: true })).toBe(false);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    const plain = screen.getByRole("button", { name: "다음" });
+    expect(fireEvent.keyDown(plain, { key: "Enter", repeat: true })).toBe(true);
+  });
+
   it("잠금 시간이 지나면 다시 누를 수 있다", async () => {
     const onClick = vi.fn();
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);

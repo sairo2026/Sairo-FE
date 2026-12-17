@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ImportMappingSuggestionResponse } from "@/lib/api/contracts/migration.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -10,6 +10,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { TextField } from "@/shared/components/ui/text-field";
 import { confirmImportMapping } from "../api/migration.api";
+import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
 import { migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
@@ -20,6 +21,14 @@ type Props = {
   version: number;
   isLocked: boolean;
 };
+
+/** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
+function mappingKey(request: { batchId: number; body: ImportMappingConfirmRequest }): string {
+  const mappings = request.body.mappings
+    .map((item) => `${item.sourceColumn}\u0000${item.targetField}`)
+    .sort();
+  return JSON.stringify([request.batchId, request.body.sourceSystem, mappings]);
+}
 
 function initialSelection(data: ImportMappingSuggestionResponse): Record<string, string> {
   const selection: Record<string, string> = {};
@@ -63,10 +72,17 @@ function MappingForm({
   const [errors, setErrors] = useState<{ sourceSystem?: string; mapping?: string }>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  // 매핑 저장은 서버가 CSV를 다시 읽고 매핑 버전을 새로 만드는 무거운 요청이다. 입력 방식(더블 클릭,
+  // Enter 자동 반복, 터치)이나 간격과 상관없이 같은 저장이 두 번 나가지 않도록 시간이 아니라 상태로 막는다.
+  // 요청 중에는 다시 보내지 않고, 저장에 성공한 같은 내용은 서버 버전이 그대로인 동안 다시 보내지 않는다.
+  // 실패하면 기억하지 않으므로 사용자가 다시 시도할 수 있다.
+  const inFlight = useRef(false);
+  const lastSaved = useRef<{ key: string; version: number } | null>(null);
 
   const mutation = useMutation({
     mutationFn: confirmImportMapping,
-    onSuccess: async () => {
+    onSuccess: async (saved, request) => {
+      lastSaved.current = { key: mappingKey(request), version: saved.version };
       setError(undefined);
       setMessage(IMPORT_COPY.mappingSaved);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
@@ -76,6 +92,9 @@ function MappingForm({
       setMessage(undefined);
       setError(describeMigrationError(caught, "매핑을 저장하지 못했습니다."));
     },
+    onSettled: () => {
+      inFlight.current = false;
+    },
   });
 
   function submit() {
@@ -84,7 +103,8 @@ function MappingForm({
     setError(undefined);
     setMessage(undefined);
     if (problems.sourceSystem || problems.mapping) return;
-    mutation.mutate({
+    if (inFlight.current) return;
+    const request = {
       batchId,
       version,
       body: {
@@ -93,7 +113,14 @@ function MappingForm({
           .filter(([, targetField]) => targetField !== UNMAPPED)
           .map(([sourceColumn, targetField]) => ({ sourceColumn, targetField })),
       },
-    });
+    };
+    const saved = lastSaved.current;
+    if (saved && saved.key === mappingKey(request) && saved.version === version) {
+      setMessage(IMPORT_COPY.mappingSaved);
+      return;
+    }
+    inFlight.current = true;
+    mutation.mutate(request);
   }
 
   const confidenceByColumn = new Map(

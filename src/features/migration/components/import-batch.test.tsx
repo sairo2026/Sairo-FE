@@ -343,6 +343,134 @@ describe("시트 선택 다시 들어오기", () => {
     expect(seen).toEqual(["1"]);
   });
 
+  it("저장에 성공한 같은 매핑은 키보드(detail 0)로 시간 잠금 뒤에 다시 눌러도 다시 보내지 않는다", async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        seen.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    const firstAt = Date.now();
+    fireEvent.click(confirm, { detail: 0 });
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    // Enter 자동 반복처럼 시간 잠금(300ms)이 지난 뒤 들어온 detail 0 입력이다.
+    const now = vi.spyOn(Date, "now").mockReturnValue(firstAt + 350);
+    const again = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await waitFor(() => expect(again.getAttribute("aria-busy")).toBeNull());
+    fireEvent.click(again, { detail: 0 });
+    now.mockRestore();
+    expect(screen.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(seen).toEqual(["1"]);
+    // 다시 보내지 않아도 화면은 멈추지 않고 저장된 매핑의 미리보기 단계에 그대로 있다.
+    expect(screen.getByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.")).not.toBeNull();
+    const execute = screen.getByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    expect(execute.getAttribute("aria-busy")).toBeNull();
+    expect(again.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("다른 탭에서 같은 배치를 바꿔 서버 버전이 달라지면 같은 내용도 새 버전으로 다시 저장한다", async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        seen.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const view = openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await user.click(confirm);
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    await waitFor(() => expect(seen).toEqual(["1"]));
+    // 저장 응답의 버전은 2다. 다른 탭이 같은 배치를 바꿔 서버 버전이 3이 된 뒤 화면이 상세를 다시 받는다.
+    const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
+    if (!batch) throw new Error("배치 302가 없다");
+    expect(batch.detail.version).toBe(2);
+    batch.detail.version = 3;
+    await act(() => view.queryClient.invalidateQueries({ queryKey: migrationKeys.batch(302) }));
+    const again = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    await waitFor(() => expect(again.getAttribute("aria-busy")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(again);
+    await waitFor(() => expect(seen).toEqual(["1", "3"]));
+  });
+
+  it("저장 뒤 입력을 바꾸면 새 버전으로 다시 저장한다", async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        seen.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    await user.click(await screen.findByRole("button", { name: "매핑 확정하고 미리보기" }));
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    await user.type(screen.getByLabelText(/원본 시스템 이름/), "-B");
+    const again = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    await waitFor(() => expect(again.getAttribute("aria-busy")).toBeNull());
+    // 버튼의 이중 클릭 시간 잠금(300ms)과 겹치지 않는 별도의 클릭이다.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(again);
+    await waitFor(() => expect(seen).toEqual(["1", "2"]));
+  });
+
+  it("저장이 실패하면 같은 내용으로 다시 시도할 수 있다", async () => {
+    let calls = 0;
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", () => {
+        calls += 1;
+        if (calls === 1) return mockErrors.versionConflict(1);
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await user.click(confirm);
+    await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/);
+    await waitFor(() => expect(confirm.getAttribute("aria-busy")).toBeNull());
+    // 버튼의 이중 클릭 시간 잠금(300ms)과 겹치지 않는 별도의 다시 시도다.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(confirm);
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    expect(calls).toBe(2);
+  });
+
+  it("화면이 다시 그려지기 전에 시간 잠금 뒤의 키보드 입력이 또 와도 요청 중에는 보내지 않는다", async () => {
+    let puts = 0;
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", () => {
+        puts += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    act(() => {
+      fireEvent.click(confirm, { detail: 0 });
+      now.mockReturnValue(10_400);
+      fireEvent.click(confirm, { detail: 0 });
+    });
+    now.mockRestore();
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    expect(puts).toBe(1);
+  });
+
   it("매핑 확정에 상세 버전을 If-Match로 보낸다", async () => {
     const seen: Array<string | null> = [];
     server.use(

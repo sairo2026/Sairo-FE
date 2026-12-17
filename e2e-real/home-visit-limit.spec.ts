@@ -323,13 +323,6 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
         expect(homeTexts[index], `홈 ${index + 1}번째 방문`).toContain(visit.customerName);
       });
       expect(homeRequests).toContain(`?todayVisitLimit=${PAGE}`);
-      // 화면이 보낸 모든 /api/home 요청에 상한이 있어야 한다. 세션 확인은 1, 홈 요약은 20이다.
-      // 상한 없는 홈 요청이 함께 나가는 회귀를 잡는다.
-      const allowedHomeQueries = new Set(["?todayVisitLimit=1", `?todayVisitLimit=${PAGE}`]);
-      expect(
-        homeRequests.filter((query) => !allowedHomeQueries.has(query)),
-        "상한 없는 홈 요청",
-      ).toEqual([]);
 
       const calendar = page.getByRole("region", { name: "캘린더" });
       const visitLinks = calendar.locator('li a[href^="/coordinations/"]');
@@ -367,6 +360,13 @@ test("홈 오늘 방문 20건 상한과 캘린더 20건씩 받기가 실서버�
     } finally {
       page.off("request", record);
     }
+    // 홈 진입부터 캘린더 마지막 쪽까지 화면이 보낸 모든 /api/home 요청에 상한이 있어야 한다.
+    // 세션 확인은 1, 홈 요약은 20이다. 상한 없는 홈 요청이 함께 나가는 회귀를 잡는다.
+    const allowedHomeQueries = new Set(["?todayVisitLimit=1", `?todayVisitLimit=${PAGE}`]);
+    expect(
+      homeRequests.filter((query) => !allowedHomeQueries.has(query)),
+      "상한 없는 홈 요청",
+    ).toEqual([]);
     calendarRequests.forEach((search, index) => {
       const params = new URLSearchParams(search);
       if (index === 0) {

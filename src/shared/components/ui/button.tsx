@@ -88,6 +88,7 @@ export function Button({
   className,
   children,
   onClick,
+  onKeyDown,
   ...rest
 }: ButtonProps) {
   const isBlocked = Boolean(disabled) || isLoading;
@@ -103,6 +104,14 @@ export function Button({
       disabled={disabled}
       aria-disabled={isBlocked || undefined}
       aria-busy={isLoading || undefined}
+      onKeyDown={(event) => {
+        // Enter를 누른 채 두면 브라우저가 반복 keydown마다 클릭을 만든다. 한 번만 처리할 버튼은 반복을 받지 않는다.
+        if (guardDoubleClick && event.repeat && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          return;
+        }
+        onKeyDown?.(event);
+      }}
       onClick={(event) => {
         if (isBlocked) {
           event.preventDefault();
