@@ -222,6 +222,7 @@ function PreviewBody({
         )}
         confirmLabel="실행"
         isPending={mutation.isPending}
+        guardConfirm
         onConfirm={() => mutation.mutate(batchId)}
         onCancel={() => setIsConfirming(false)}
       />

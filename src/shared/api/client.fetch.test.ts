@@ -479,6 +479,50 @@ describe("재시도와 시간 초과", () => {
     expect(error.kind).toBe("timeout");
   });
 
+  it("onTimeout: false이면 시간 초과 뒤에는 다시 보내지 않고, 503과 연결 실패는 그대로 다시 보낸다", async () => {
+    let slowCalls = 0;
+    let flakyCalls = 0;
+    server.use(
+      http.get("/api/slow-once", async () => {
+        slowCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return HttpResponse.json({});
+      }),
+      http.get("/api/flaky-slow-read", () => {
+        flakyCalls += 1;
+        if (flakyCalls === 1) return mockErrors.maintenance();
+        if (flakyCalls === 2) return HttpResponse.error();
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const error = (await catchError(
+      apiFetch("/api/slow-once", { timeoutMs: 20, retry: { ...FAST_RETRY, onTimeout: false } }),
+    )) as ApiNetworkError;
+    expect(error).toBeInstanceOf(ApiNetworkError);
+    expect(error.kind).toBe("timeout");
+    // 서버에 닿은 요청이 끝나기를 기다린 뒤 센다.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(slowCalls).toBe(1);
+    await expect(
+      apiFetch("/api/flaky-slow-read", { retry: { ...FAST_RETRY, onTimeout: false } }),
+    ).resolves.toEqual({ ok: true });
+    expect(flakyCalls).toBe(3);
+  });
+
+  it("onTimeout을 정하지 않은 조회는 시간 초과 뒤에도 다시 보낸다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/slow-retry", async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return HttpResponse.json({});
+      }),
+    );
+    await catchError(apiFetch("/api/slow-retry", { timeoutMs: 20, retry: FAST_RETRY }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(calls).toBe(3);
+  });
+
   it("호출자가 취소하면 재시도하지 않고 취소 오류로 던진다", async () => {
     let calls = 0;
     server.use(

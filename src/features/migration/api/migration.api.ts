@@ -85,9 +85,17 @@ export function selectImportSheet(request: {
   });
 }
 
+/**
+ * 대량 반입의 느린 조회(매핑 제안·미리보기)는 시간 초과 뒤 다시 보내지 않는다. 서버가 계산을 끝내지 못한
+ * 채 같은 요청이 겹쳐 부하를 늘리지 않게 한다. 502·503·504와 연결 실패만 짧게 다시 보내고,
+ * 429는 다시 보내지 않고 기다리라는 안내를 보인다.
+ */
+export const SLOW_IMPORT_READ_RETRY = { onTimeout: false } as const;
+
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
     schema: ImportMappingSuggestionResponseSchema,
+    retry: SLOW_IMPORT_READ_RETRY,
   });
 }
 
@@ -114,7 +122,7 @@ export function fetchImportPreview(request: { batchId: number } & PageParams) {
     }),
     // 대량 반입 중에는 서버가 미리보기를 10초 가까이 계산한다. 기본 10초에서 끊고 다시 보내면
     // 같은 계산을 반복시키므로 미리보기만 30초까지 기다린다.
-    { schema: PreviewWireSchema, timeoutMs: PREVIEW_TIMEOUT_MS },
+    { schema: PreviewWireSchema, timeoutMs: PREVIEW_TIMEOUT_MS, retry: SLOW_IMPORT_READ_RETRY },
   );
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -248,6 +248,45 @@ describe("시트 선택 다시 들어오기", () => {
     expect((select as HTMLSelectElement).value).toBe("고객");
   });
 
+  it("매핑 확정 중에는 버튼이 로딩·비활성이고 빠르게 두 번 눌러도 PUT은 한 번, 미리보기를 기다리는 동안 로딩 안내를 보인다", async () => {
+    let puts = 0;
+    let releasePut = () => {};
+    const putGate = new Promise<void>((resolve) => {
+      releasePut = resolve;
+    });
+    let releasePreview = () => {};
+    const previewGate = new Promise<void>((resolve) => {
+      releasePreview = resolve;
+    });
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", async () => {
+        puts += 1;
+        await putGate;
+      }),
+      http.get("/api/import-batches/:batchId/preview", async () => {
+        await previewGate;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    // 화면이 다시 그려지기 전(로딩 표시 전)에 두 번 눌린 경우다.
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(confirm.getAttribute("aria-busy")).toBe("true"));
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    await user.click(confirm);
+    expect(puts).toBe(1);
+    releasePut();
+    expect(await screen.findByText("미리보기를 불러오는 중입니다.")).not.toBeNull();
+    releasePreview();
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    expect(puts).toBe(1);
+  });
+
   it("매핑 확정에 상세 버전을 If-Match로 보낸다", async () => {
     const seen: Array<string | null> = [];
     server.use(
@@ -335,6 +374,37 @@ describe("미리보기와 실행", () => {
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(migrationState.remainingThisMonth).toBe(2);
   }, 15000);
+
+  it("실행 확인을 빠르게 두 번 눌러도 실행 요청은 한 번이고 처리 중에는 로딩으로 막힌다", async () => {
+    let executes = 0;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/import-batches/:batchId/execute", async () => {
+        executes += 1;
+        await gate;
+      }),
+    );
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    const confirm = screen.getByRole("button", { name: "실행" });
+    // 화면이 다시 그려지기 전(로딩 표시 전)에 두 번 눌린 경우다.
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(confirm.getAttribute("aria-busy")).toBe("true"));
+    await user.click(confirm);
+    expect(executes).toBe(1);
+    release();
+    await screen.findByRole("progressbar", { name: "이전 진행률" });
+    expect(executes).toBe(1);
+  });
 
   it("미리보기가 중복 제외 건수와 행별 중복 판정을 보여준다", async () => {
     const user = userEvent.setup();

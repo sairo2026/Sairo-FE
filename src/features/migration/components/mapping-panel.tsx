@@ -188,7 +188,12 @@ function MappingForm({
         </p>
       ) : null}
       <div>
-        <Button isLoading={mutation.isPending} disabled={isLocked} onClick={submit}>
+        <Button
+          isLoading={mutation.isPending}
+          disabled={isLocked}
+          guardDoubleClick
+          onClick={submit}
+        >
           매핑 확정하고 미리보기
         </Button>
       </div>

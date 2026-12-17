@@ -86,7 +86,15 @@ export function withQuery(path: string, params: Record<string, QueryValue>): str
   return `${path}${path.includes("?") ? "&" : "?"}${query}`;
 }
 
-export type RetryOptions = { attempts?: number; baseDelayMs?: number };
+export type RetryOptions = {
+  attempts?: number;
+  baseDelayMs?: number;
+  /**
+   * false면 클라이언트 시간 초과 뒤에는 다시 보내지 않는다. 서버가 아직 계산 중일 수 있는 느린 조회에서
+   * 같은 계산을 겹쳐 시키지 않기 위해서다. 502·503·504와 연결 실패는 그대로 다시 보낸다.
+   */
+  onTimeout?: boolean;
+};
 
 export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> & {
   body?: unknown;
@@ -264,8 +272,11 @@ async function sendOnce<T>(
   return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
 }
 
-function isRetryable(error: unknown): boolean {
-  if (error instanceof ApiNetworkError) return error.kind !== "aborted";
+function isRetryable(error: unknown, retry: RetryOptions): boolean {
+  if (error instanceof ApiNetworkError) {
+    if (error.kind === "timeout" && retry.onTimeout === false) return false;
+    return error.kind !== "aborted";
+  }
   return error instanceof ApiError && RETRYABLE_STATUSES.has(error.status);
 }
 
@@ -290,7 +301,7 @@ export async function apiFetch<T = unknown>(
       data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
     } catch (error) {
-      if (retry === null || attempt >= retry.attempts || !isRetryable(error)) throw error;
+      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) throw error;
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }
