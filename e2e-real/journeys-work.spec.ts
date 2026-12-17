@@ -319,9 +319,10 @@ test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
-      const csv = `고객번호,고객명,연락처
-J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)}
-J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
+      const memo = `다른탭매핑확인${RUN}`;
+      const csv = `고객번호,고객명,연락처,이관참고
+J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)},${memo}
+J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
 `;
       await page.goto("/import");
       await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
@@ -339,11 +340,20 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
+      const mappingColumnName = "이관참고 열에 연결할 사이로 항목";
+      await page.getByLabel(mappingColumnName).selectOption("");
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
       console.log("SAIRO-EVIDENCE tabular import mapping accepted");
       await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
+      const normalized = page
+        .getByRole("table", { name: "미리보기 행" })
+        .getByRole("row", { name: /2행/ })
+        .getByRole("cell")
+        .nth(2);
+      await expect(normalized).toBeVisible();
+      await expect(normalized).not.toContainText(memo);
       await page.getByRole("button", { name: "이전 실행" }).click();
       const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
       const batchPath = `/api/import-batches/${batchId}`;
@@ -364,6 +374,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       try {
         await secondTab.goto(`/import/${batchId}`);
         await secondTab.getByLabel("원본 시스템 이름").fill(`journey-${RUN}-tab`);
+        await secondTab.getByLabel(mappingColumnName).selectOption("customerMemo");
         const mapping = secondTab.getByRole("button", { name: "매핑 확정하고 미리보기" });
         let saves = 0;
         secondTab.on("request", (request) => {
@@ -393,6 +404,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       expect(conflict.status()).toBe(409);
       expect(await readQuota()).toBe(quotaBefore);
 
+      await expect(normalized).toContainText(memo);
       await page.getByRole("button", { name: "이전 실행" }).click();
       const executed = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
@@ -413,14 +425,24 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         counts: { total: 2, succeeded: 2 },
       });
       for (const name of IMPORT_NAMES) {
-        const found = await pageApi<{ items: { name: string }[] }>(
+        const found = await pageApi<{ items: { name: string; customerId: number }[] }>(
           page,
           "POST",
           "/api/customers/slice",
           { criteria: { keyword: name }, page: 0, size: 25 },
         );
         expect(found.status).toBe(200);
-        expect(found.body.items.map((item) => item.name)).toContain(name);
+        const imported = found.body.items.find((item) => item.name === name);
+        if (!imported) throw new Error("이전한 고객이 검색 결과에 없습니다.");
+        if (name === IMPORT_NAMES[0]) {
+          const customer = await pageApi<{ memo?: string }>(
+            page,
+            "GET",
+            `/api/customers/${imported.customerId}`,
+          );
+          expect(customer.status).toBe(200);
+          expect(customer.body.memo).toBe(memo);
+        }
       }
       await page.goto("/customers");
       await expect(page.getByText(IMPORT_NAMES[0]).first()).toBeVisible();

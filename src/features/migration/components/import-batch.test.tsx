@@ -524,7 +524,11 @@ describe("시트 선택 다시 들어오기", () => {
     );
     await act(() => view.queryClient.invalidateQueries({ queryKey: migrationKeys.batch(302) }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "실행" })).toBeNull());
-    await screen.findByRole("button", { name: "이전 실행" });
+    const latestExecute = await screen.findByRole("button", { name: "이전 실행" });
+    expect(screen.getByText("행 수", { exact: true }).parentElement?.textContent).toBe("행 수10");
+    await user.click(latestExecute);
+    const latestConfirm = screen.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
+    expect(latestConfirm.textContent).toContain("8개");
     expect(executes).toEqual([]);
     expect(migrationState.remainingThisMonth).toBe(3);
   });
