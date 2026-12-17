@@ -92,9 +92,16 @@ export function selectImportSheet(request: {
  */
 export const SLOW_IMPORT_READ_RETRY = { onTimeout: false } as const;
 
+/**
+ * 대량 반입의 매핑 제안·매핑 저장·미리보기는 서버가 15초 안에 답하면 성공으로 본다(SD-088).
+ * 공용 10초 제한으로 끊지 않도록 전송 여유를 두고 30초까지 기다린다.
+ */
+export const IMPORT_SLOW_TIMEOUT_MS = 30_000;
+
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
     schema: ImportMappingSuggestionResponseSchema,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
     retry: SLOW_IMPORT_READ_RETRY,
   });
 }
@@ -109,10 +116,11 @@ export function confirmImportMapping(request: {
     headers: { "If-Match": String(request.version) },
     body: request.body,
     schema: ImportMappingConfirmResponseSchema,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
   });
 }
 
-export const PREVIEW_TIMEOUT_MS = 30_000;
+export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;
 
 export function fetchImportPreview(request: { batchId: number } & PageParams) {
   return apiFetch(

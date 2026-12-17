@@ -287,6 +287,36 @@ describe("시트 선택 다시 들어오기", () => {
     expect(puts).toBe(1);
   });
 
+  it("매핑 제안과 매핑 저장이 공용 10초를 넘겨 15초 안에 답하면 끊지 않고 미리보기로 넘어간다", async () => {
+    // SD-088: 대량 반입은 서버 응답 15초까지 성공으로 본다. 실제 시간으로 10초를 넘겨 확인한다.
+    const SLOW_MS = 10_500;
+    const original = { suggestion: 0, put: 0 };
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", async () => {
+        original.suggestion += 1;
+        await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+        return undefined;
+      }),
+      http.put("/api/import-batches/:batchId/mapping", async () => {
+        original.put += 1;
+        await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    const source = await screen.findByLabelText(/원본 시스템 이름/, undefined, { timeout: 15_000 });
+    await waitFor(() => expect(source.hasAttribute("disabled")).toBe(false), { timeout: 15_000 });
+    await user.type(source, "양셀-2026");
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    expect(
+      await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.", undefined, {
+        timeout: 15_000,
+      }),
+    ).not.toBeNull();
+    expect(original).toEqual({ suggestion: 1, put: 1 });
+  }, 40_000);
+
   it("매핑 확정에 상세 버전을 If-Match로 보낸다", async () => {
     const seen: Array<string | null> = [];
     server.use(

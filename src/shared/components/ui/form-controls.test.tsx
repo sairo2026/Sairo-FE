@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,54 @@ describe("Button", () => {
     );
     await userEvent.dblClick(screen.getByRole("button", { name: "재발급" }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("처리가 잠금 시간보다 빨리 끝나도 같은 더블 클릭의 두 번째 입력은 무시한다", async () => {
+    const onClick = vi.fn();
+    function Harness() {
+      const [isLoading, setIsLoading] = useState(false);
+      return (
+        <>
+          <Button
+            guardDoubleClick
+            isLoading={isLoading}
+            onClick={() => {
+              onClick();
+              setIsLoading(true);
+            }}
+          >
+            저장
+          </Button>
+          <button type="button" onClick={() => setIsLoading(false)}>
+            처리 완료
+          </button>
+        </>
+      );
+    }
+    render(<Harness />);
+    const button = screen.getByRole("button", { name: "저장" });
+    act(() => button.click());
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    act(() => screen.getByRole("button", { name: "처리 완료" }).click());
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    act(() => button.click());
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("잠금 시간이 지나면 다시 누를 수 있다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        재발급
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "재발급" });
+    act(() => button.click());
+    now.mockReturnValue(1_301);
+    act(() => button.click());
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 
   it("비활성 상태에서는 클릭되지 않는다", async () => {

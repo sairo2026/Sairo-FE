@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@/shared/api/client";
 import {
+  IMPORT_SLOW_TIMEOUT_MS,
   PREVIEW_TIMEOUT_MS,
   SLOW_IMPORT_READ_RETRY,
   fetchImportPreview,
+  confirmImportMapping,
   fetchMappingSuggestion,
 } from "./migration.api";
 
@@ -40,5 +42,32 @@ describe("fetchMappingSuggestion", () => {
     const [path, options] = vi.mocked(apiFetch).mock.calls[0] ?? [];
     expect(path).toBe("/api/import-batches/7/mapping-suggestion");
     expect(options?.retry).toEqual({ onTimeout: false });
+  });
+
+  it("매핑 제안은 SD-088 기준(15초)보다 먼저 끊지 않는다", async () => {
+    vi.mocked(apiFetch).mockClear();
+    vi.mocked(apiFetch).mockResolvedValue({});
+
+    await fetchMappingSuggestion(7);
+
+    const [, options] = vi.mocked(apiFetch).mock.calls[0] ?? [];
+    expect(IMPORT_SLOW_TIMEOUT_MS).toBe(30_000);
+    expect(options?.timeoutMs).toBe(IMPORT_SLOW_TIMEOUT_MS);
+  });
+});
+
+describe("confirmImportMapping", () => {
+  it("매핑 저장은 SD-088 기준(15초)보다 먼저 끊지 않고 저장 요청은 다시 보내지 않는다", async () => {
+    vi.mocked(apiFetch).mockClear();
+    vi.mocked(apiFetch).mockResolvedValue({});
+
+    await confirmImportMapping({ batchId: 7, version: 3, body: {} as never });
+
+    const [path, options] = vi.mocked(apiFetch).mock.calls[0] ?? [];
+    expect(path).toBe("/api/import-batches/7/mapping");
+    expect(options).toMatchObject({ method: "PUT", timeoutMs: IMPORT_SLOW_TIMEOUT_MS });
+    expect(options?.headers).toEqual({ "If-Match": "3" });
+    // 변경 요청은 apiFetch가 다시 보내지 않으므로 retry를 따로 두지 않는다.
+    expect(options).not.toHaveProperty("retry");
   });
 });

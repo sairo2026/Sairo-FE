@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/shared/lib/cn";
@@ -92,14 +92,9 @@ export function Button({
 }: ButtonProps) {
   const isBlocked = Boolean(disabled) || isLoading;
   const isWorkSize = size === "action" || size === "form";
+  // 첫 클릭부터 잠금 시간이 지나야 다시 받는다. 처리가 잠금 시간보다 빨리 끝나도 같은 더블 클릭의
+  // 두 번째 입력이 요청을 다시 보내지 않도록, 로딩이 끝났다고 잠금을 일찍 풀지 않는다.
   const lockedUntil = useRef(0);
-  // 처리가 끝나 다시 눌러도 되는 상태가 되면 잠금을 푼다.
-  useEffect(() => {
-    if (!isLoading) return;
-    return () => {
-      lockedUntil.current = 0;
-    };
-  }, [isLoading]);
   return (
     <button
       {...rest}
