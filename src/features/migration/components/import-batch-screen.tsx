@@ -119,7 +119,9 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       {isEditable ? (
         <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
       ) : null}
-      {hasMapping ? <PreviewPanel batchId={batch.batchId} isLocked={isInputLocked} /> : null}
+      {hasMapping ? (
+        <PreviewPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+      ) : null}
       {!isEditable ? (
         <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
       ) : null}

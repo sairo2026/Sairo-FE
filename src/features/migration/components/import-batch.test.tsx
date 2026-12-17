@@ -43,6 +43,13 @@ async function fillSourceSystem(user: ReturnType<typeof userEvent.setup>) {
   await user.type(source, "양셀-2026");
 }
 
+async function toPreviewWithUser(user: ReturnType<typeof userEvent.setup>) {
+  openBatch(302);
+  await fillSourceSystem(user);
+  await user.click(await screen.findByRole("button", { name: "매핑 확정하고 미리보기" }));
+  await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+}
+
 function closeCustomerIntake() {
   server.use(
     http.get("/api/public/launch-availability", () =>
@@ -364,7 +371,10 @@ describe("시트 선택 다시 들어오기", () => {
     await waitFor(() => expect(again.getAttribute("aria-busy")).toBeNull());
     fireEvent.click(again, { detail: 0 });
     now.mockRestore();
-    expect(screen.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).not.toBeNull();
+    // 서버 버전을 확인한 뒤(그대로) 다시 보내지 않고 저장 안내만 다시 보인다.
+    expect(
+      await screen.findByText("매핑을 저장했습니다. 미리보기를 확인해 주세요."),
+    ).not.toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(seen).toEqual(["1"]);
     // 다시 보내지 않아도 화면은 멈추지 않고 저장된 매핑의 미리보기 단계에 그대로 있다.
@@ -401,6 +411,87 @@ describe("시트 선택 다시 들어오기", () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
     await user.click(again);
     await waitFor(() => expect(seen).toEqual(["1", "3"]));
+  });
+
+  it("다른 탭이 매핑을 바꾼 뒤 이 탭에서 같은 내용을 다시 확정하면 서버 버전을 확인해 충돌을 알리고 미리보기를 다시 받는다", async () => {
+    const puts: Array<string | null> = [];
+    let batchGets = 0;
+    let previewGets = 0;
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        puts.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+      http.get("/api/import-batches/:batchId", () => {
+        batchGets += 1;
+        return undefined;
+      }),
+      http.get("/api/import-batches/:batchId/preview", () => {
+        previewGets += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const confirm = await screen.findByRole("button", { name: "매핑 확정하고 미리보기" });
+    await user.click(confirm);
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    await waitFor(() => expect(puts).toEqual(["1"]));
+    // 다른 탭이 매핑을 바꿔 서버 버전이 3이 됐다. 이 탭은 그 사실을 아직 모른다(버전 2를 보고 있다).
+    const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
+    if (!batch) throw new Error("배치 302가 없다");
+    expect(batch.detail.version).toBe(2);
+    batch.detail.version = 3;
+    const gets = { batch: batchGets, preview: previewGets };
+    await waitFor(() => expect(confirm.getAttribute("aria-busy")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(confirm);
+    expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
+    // 저장 성공으로 안내하지 않고, 이 탭이 본 버전(2)으로 보내 서버가 충돌을 알렸다.
+    expect(screen.queryByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeNull();
+    expect(puts).toEqual(["1", "2"]);
+    await waitFor(() => expect(batchGets).toBeGreaterThan(gets.batch));
+    await waitFor(() => expect(previewGets).toBeGreaterThan(gets.preview));
+  });
+
+  it("이전 실행은 확인한 미리보기의 배치 버전을 If-Match로 보내고, 그 사이 바뀌었으면 충돌을 알리고 미리보기를 다시 받는다", async () => {
+    const executes: Array<string | null> = [];
+    let previewGets = 0;
+    server.use(
+      http.post("/api/import-batches/:batchId/execute", ({ request }) => {
+        executes.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+      http.get("/api/import-batches/:batchId/preview", () => {
+        previewGets += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    await toPreviewWithUser(user);
+    const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
+    if (!batch) throw new Error("배치 302가 없다");
+    expect(batch.detail.version).toBe(2);
+    // 다른 탭이 매핑을 바꿔 서버 버전이 3이 됐다.
+    batch.detail.version = 3;
+    const before = previewGets;
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
+    expect(executes).toEqual(["2"]);
+    expect(migrationState.remainingThisMonth).toBe(3);
+    await waitFor(() => expect(previewGets).toBeGreaterThan(before));
+    // 최신 상세(버전 3)를 받은 뒤 다시 확인하고 실행하면 그 버전으로 보낸다.
+    const again = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(again.hasAttribute("disabled")).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await user.click(again);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    await screen.findByRole("progressbar", { name: "이전 진행률" });
+    expect(executes).toEqual(["2", "3"]);
   });
 
   it("저장 뒤 입력을 바꾸면 새 버전으로 다시 저장한다", async () => {

@@ -134,9 +134,14 @@ export function fetchImportPreview(request: { batchId: number } & PageParams) {
   );
 }
 
-export function executeImport(batchId: number) {
-  return apiFetch(`/api/import-batches/${batchId}/execute`, {
+/**
+ * 사용자가 확인한 미리보기의 배치 버전을 If-Match로 보낸다. 그 사이 다른 탭·사용자가 매핑을 바꿨으면
+ * 서버가 충돌(409)로 거절해, 화면에서 본 것과 다른 매핑으로 이전이 실행되지 않는다.
+ */
+export function executeImport(request: { batchId: number; version: number }) {
+  return apiFetch(`/api/import-batches/${request.batchId}/execute`, {
     method: "POST",
+    headers: { "If-Match": String(request.version) },
     schema: ImportExecuteResponseSchema,
   });
 }

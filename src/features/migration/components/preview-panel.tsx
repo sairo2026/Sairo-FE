@@ -10,6 +10,7 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
+import { ApiError } from "@/shared/api/api-error";
 import { executeImport } from "../api/migration.api";
 import type { ImportPreview, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
@@ -18,7 +19,7 @@ import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
 
-type Props = { batchId: number; isLocked: boolean };
+type Props = { batchId: number; version: number; isLocked: boolean };
 
 function isErrorRow(row: PreviewRow): boolean {
   return (row.warnings ?? []).some((warning) => warning.severity === "ERROR");
@@ -68,7 +69,9 @@ function Summary({ summary }: { summary: ImportPreview["summary"] }) {
 
 function PreviewBody({
   batchId,
+  version,
   isLocked,
+  isRefreshing,
   data,
   page,
   size,
@@ -77,6 +80,8 @@ function PreviewBody({
   onPageChange,
   onSizeChange,
 }: Props & {
+  /** 미리보기를 다시 받는 중이면 화면의 미리보기가 서버 매핑과 다를 수 있어 실행을 잠시 막는다. */
+  isRefreshing: boolean;
   data: ImportPreview;
   page: number;
   size: PageSize;
@@ -98,9 +103,14 @@ function PreviewBody({
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setIsConfirming(false);
       setError(describeMigrationError(caught, "이전을 시작하지 못했습니다."));
+      // 다른 탭·사용자가 매핑을 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 다시 확인받는다.
+      if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.previewAll(batchId) });
+      }
     },
   });
 
@@ -205,7 +215,7 @@ function PreviewBody({
       {hasNothingToImport ? <FormAlert>{IMPORT_COPY.nothingToImport}</FormAlert> : null}
       <div>
         <Button
-          disabled={isLocked || isQuotaOut || hasNothingToImport}
+          disabled={isLocked || isRefreshing || isQuotaOut || hasNothingToImport}
           isLoading={mutation.isPending}
           onClick={() => setIsConfirming(true)}
         >
@@ -213,7 +223,7 @@ function PreviewBody({
         </Button>
       </div>
       <ConfirmDialog
-        isOpen={isConfirming && !isLocked}
+        isOpen={isConfirming && !isLocked && !isRefreshing}
         title="이전을 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,
@@ -223,14 +233,14 @@ function PreviewBody({
         confirmLabel="실행"
         isPending={mutation.isPending}
         guardConfirm
-        onConfirm={() => mutation.mutate(batchId)}
+        onConfirm={() => mutation.mutate({ batchId, version })}
         onCancel={() => setIsConfirming(false)}
       />
     </div>
   );
 }
 
-export function PreviewPanel({ batchId, isLocked }: Props) {
+export function PreviewPanel({ batchId, version, isLocked }: Props) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -241,7 +251,9 @@ export function PreviewPanel({ batchId, isLocked }: Props) {
         {(data) => (
           <PreviewBody
             batchId={batchId}
+            version={version}
             isLocked={isLocked}
+            isRefreshing={query.isFetching}
             data={data}
             page={page}
             size={size}

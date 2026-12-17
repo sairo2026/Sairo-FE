@@ -9,7 +9,8 @@ import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { TextField } from "@/shared/components/ui/text-field";
-import { confirmImportMapping } from "../api/migration.api";
+import { ApiError } from "@/shared/api/api-error";
+import { confirmImportMapping, fetchImportBatch } from "../api/migration.api";
 import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
 import { migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
@@ -78,6 +79,7 @@ function MappingForm({
   // 실패하면 기억하지 않으므로 사용자가 다시 시도할 수 있다.
   const inFlight = useRef(false);
   const lastSaved = useRef<{ key: string; version: number } | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
 
   const mutation = useMutation({
     mutationFn: confirmImportMapping,
@@ -88,16 +90,21 @@ function MappingForm({
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
       await queryClient.invalidateQueries({ queryKey: migrationKeys.previewAll(batchId) });
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setMessage(undefined);
       setError(describeMigrationError(caught, "매핑을 저장하지 못했습니다."));
+      // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
+      if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.previewAll(batchId) });
+      }
     },
     onSettled: () => {
       inFlight.current = false;
     },
   });
 
-  function submit() {
+  async function submit() {
     const problems = validateMapping(data, selection, sourceSystem);
     setErrors(problems);
     setError(undefined);
@@ -114,12 +121,31 @@ function MappingForm({
           .map(([sourceColumn, targetField]) => ({ sourceColumn, targetField })),
       },
     };
+    inFlight.current = true;
     const saved = lastSaved.current;
     if (saved && saved.key === mappingKey(request) && saved.version === version) {
-      setMessage(IMPORT_COPY.mappingSaved);
-      return;
+      // 이 화면이 저장한 내용 그대로다. 다른 탭·사용자가 그 뒤에 바꾸지 않았는지 서버 버전을 확인한다.
+      // 그대로면 다시 저장하지 않는다. 바뀌었으면 화면이 본 버전으로 보내 서버가 충돌을 알리게 한다.
+      setIsChecking(true);
+      try {
+        const current = await queryClient.fetchQuery({
+          queryKey: migrationKeys.batch(batchId),
+          queryFn: () => fetchImportBatch(batchId),
+          staleTime: 0,
+        });
+        if (current.version === saved.version) {
+          setMessage(IMPORT_COPY.mappingSaved);
+          inFlight.current = false;
+          return;
+        }
+      } catch (caught) {
+        setError(describeMigrationError(caught, "매핑 상태를 확인하지 못했습니다."));
+        inFlight.current = false;
+        return;
+      } finally {
+        setIsChecking(false);
+      }
     }
-    inFlight.current = true;
     mutation.mutate(request);
   }
 
@@ -216,7 +242,7 @@ function MappingForm({
       ) : null}
       <div>
         <Button
-          isLoading={mutation.isPending}
+          isLoading={mutation.isPending || isChecking}
           disabled={isLocked}
           guardDoubleClick
           onClick={submit}
