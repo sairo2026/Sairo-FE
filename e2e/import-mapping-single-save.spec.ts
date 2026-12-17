@@ -57,11 +57,20 @@ test("저장이 끝난 뒤 Enter를 누른 채 두어도 같은 저장은 다시
   await confirm.click();
   await expectPreview(page);
   await expect(confirm).not.toHaveAttribute("aria-busy", "true");
+  // 첫 Enter는 별도 입력이다. 클릭 직후의 300ms 잠금이 풀린 다음 자동 반복을 시험한다.
+  await page.waitForTimeout(350);
   const batchGetsBefore = seen.batchGets.length;
 
   await confirm.focus();
+  const versionCheck = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      BATCH_PATH.test(new URL(response.url()).pathname) &&
+      response.ok(),
+  );
   // 같은 키를 떼지 않고 다시 누르면 브라우저는 자동 반복(repeat) 입력으로 보낸다.
   await page.keyboard.down("Enter");
+  await versionCheck;
   await page.waitForTimeout(350);
   await page.keyboard.down("Enter");
   await page.waitForTimeout(350);
@@ -72,7 +81,7 @@ test("저장이 끝난 뒤 Enter를 누른 채 두어도 같은 저장은 다시
 
   // 같은 내용은 서버 버전을 확인만 하고 다시 저장하지 않는다. 미리보기 단계는 그대로다.
   expect(seen.puts).toEqual(["1"]);
-  expect(seen.batchGets.length).toBeGreaterThan(batchGetsBefore);
+  expect(seen.batchGets).toHaveLength(batchGetsBefore + 1);
   await expectPreview(page);
   await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
 });

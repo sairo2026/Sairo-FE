@@ -18,6 +18,7 @@ import {
   ImportRowSchema,
   PreviewWireSchema,
 } from "./wire";
+import { ApiError } from "@/shared/api/api-error";
 
 export type PageParams = { page: number; size: number };
 
@@ -69,7 +70,10 @@ export async function uploadImportFile(
 }
 
 export function fetchImportBatch(batchId: number) {
-  return apiFetch(`/api/import-batches/${batchId}`, { schema: BatchDetailWireSchema });
+  return apiFetch(`/api/import-batches/${batchId}`, {
+    schema: BatchDetailWireSchema,
+    cache: "no-store",
+  });
 }
 
 export function selectImportSheet(request: {
@@ -101,9 +105,24 @@ export const IMPORT_SLOW_TIMEOUT_MS = 30_000;
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
     schema: ImportMappingSuggestionResponseSchema,
+    cache: "no-store",
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
     retry: SLOW_IMPORT_READ_RETRY,
   });
+}
+
+export async function fetchVersionedMappingSuggestion(batchId: number) {
+  const { version } = await fetchImportBatch(batchId);
+  const suggestion = await fetchMappingSuggestion(batchId);
+  const current = await fetchImportBatch(batchId);
+  if (version !== current.version) {
+    throw new ApiError(409, {
+      code: "VERSION_CONFLICT",
+      message: "매핑을 불러오는 동안 배치가 변경되었습니다.",
+      currentVersion: current.version,
+    });
+  }
+  return { suggestion, batch: current };
 }
 
 export function confirmImportMapping(request: {
@@ -130,7 +149,12 @@ export function fetchImportPreview(request: { batchId: number } & PageParams) {
     }),
     // 대량 반입 중에는 서버가 미리보기를 10초 가까이 계산한다. 기본 10초에서 끊고 다시 보내면
     // 같은 계산을 반복시키므로 미리보기만 30초까지 기다린다.
-    { schema: PreviewWireSchema, timeoutMs: PREVIEW_TIMEOUT_MS, retry: SLOW_IMPORT_READ_RETRY },
+    {
+      schema: PreviewWireSchema,
+      cache: "no-store",
+      timeoutMs: PREVIEW_TIMEOUT_MS,
+      retry: SLOW_IMPORT_READ_RETRY,
+    },
   );
 }
 

@@ -346,9 +346,60 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
       await page.getByRole("button", { name: "이전 실행" }).click();
       const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
-      const executed = responseFor(page, "POST", `/api/import-batches/${batchId}/execute`);
+      const batchPath = `/api/import-batches/${batchId}`;
+      const staleVersion = ((await (await mapped).json()) as { version: number }).version;
+      const readQuota = async () => {
+        const quota = await pageApi<{ remainingThisMonth: number }>(
+          page,
+          "GET",
+          "/api/import-batches",
+        );
+        expect(quota.status).toBe(200);
+        expect(quota.body.remainingThisMonth).toBeGreaterThan(0);
+        return quota.body.remainingThisMonth;
+      };
+      const quotaBefore = await readQuota();
+      const secondTab = await context.newPage();
+      let latestVersion: number;
+      try {
+        await secondTab.goto(`/import/${batchId}`);
+        await secondTab.getByLabel("원본 시스템 이름").fill(`journey-${RUN}-tab`);
+        const mapping = secondTab.getByRole("button", { name: "매핑 확정하고 미리보기" });
+        let saves = 0;
+        secondTab.on("request", (request) => {
+          if (
+            request.method() === "PUT" &&
+            new URL(request.url()).pathname === `${batchPath}/mapping`
+          ) {
+            saves += 1;
+          }
+        });
+        const saved = responseFor(secondTab, "PUT", `${batchPath}/mapping`);
+        await mapping.dblclick();
+        const current = await saved;
+        expect(current.status()).toBe(200);
+        latestVersion = ((await current.json()) as { version: number }).version;
+        expect(latestVersion).toBeGreaterThan(staleVersion);
+        await expect(secondTab.getByRole("button", { name: "이전 실행" })).toBeEnabled();
+        expect(saves).toBe(1);
+      } finally {
+        await secondTab.close();
+      }
+
+      const staleExecution = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
-      expect((await executed).status()).toBeLessThan(300);
+      const conflict = await staleExecution;
+      expect(conflict.request().headers()["if-match"]).toBe(String(staleVersion));
+      expect(conflict.status()).toBe(409);
+      expect(await readQuota()).toBe(quotaBefore);
+
+      await page.getByRole("button", { name: "이전 실행" }).click();
+      const executed = responseFor(page, "POST", `${batchPath}/execute`);
+      await confirm.getByRole("button", { name: "실행", exact: true }).click();
+      const execution = await executed;
+      expect(execution.request().headers()["if-match"]).toBe(String(latestVersion));
+      expect(execution.status()).toBeLessThan(300);
+      console.log("SAIRO-EVIDENCE import single save, two-tab version conflict and quota passed");
       await expect(page.getByText(/전체 2건 중 성공 2건, 실패 0건/)).toBeVisible({
         timeout: 30_000,
       });
