@@ -17,6 +17,7 @@ permissions:
   contents: read
   deployments: read
   pull-requests: read
+  statuses: read
 
 jobs:
   public-browser:
@@ -59,7 +60,7 @@ jobs:
         if: inputs.phase == 'rehearsal'
         run: node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" after
 
-      - name: 승인된 PR의 운영 배포 성공 후 프로필 재사용
+      - name: 병합 SHA의 운영 배포와 실제 도메인 연결 확인 후 프로필 재사용
         if: inputs.phase == 'cutover'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -82,16 +83,26 @@ jobs:
               if deployment=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$merge&environment=Production" --jq '.[0].id // empty') &&
                 [[ -n "$deployment" ]] &&
                 status=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$deployment/statuses" --jq '.[0] | {state, environment_url}') &&
-                [[ $(jq -r '.state' <<<"$status") == "success" ]]; then
-                jq -n --arg fe "$head" --arg merge "$merge" --arg deployment "$deployment" --argjson status "$status" \
-                  '{fe: $fe, merge: $merge, github_deployment: $deployment, status: $status}' > "$evidence/cutover-deployment.json"
-                node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" after
-                exit 0
+                [[ $(jq -r '.state' <<<"$status") == "success" ]] &&
+                readback=$(gh api "repos/$GITHUB_REPOSITORY/commits/$merge/statuses?per_page=100" \
+                  --jq '[.[] | select(.context == "sairo/production-domain-readback")][0] // empty') &&
+                [[ -n "$readback" && $(jq -r '.state' <<<"$readback") == "success" ]]; then
+                deployment_url=$(jq -r '.environment_url // empty' <<<"$status")
+                readback_url=$(jq -r '.target_url // empty' <<<"$readback")
+                if [[ -n "$deployment_url" && "$readback_url" == "$deployment_url" ]]; then
+                  jq -n --arg fe "$head" --arg merge "$merge" --arg deployment "$deployment" \
+                    --argjson status "$status" --argjson readback "$readback" \
+                    '{fe: $fe, merge: $merge, github_deployment: $deployment, status: $status,
+                      domain_readback: ($readback | {id, description, target_url, created_at})}' \
+                    > "$evidence/cutover-deployment.json"
+                  node scripts/release/operation-public-browser.cjs "$GITHUB_WORKSPACE" after
+                  exit 0
+                fi
               fi
             fi
             sleep 15
           done
-          echo "지정한 PR의 Vercel Production 성공 미확인"
+          echo "지정한 PR의 Vercel Production 또는 운영 도메인 연결 증빙 미확인"
           exit 1
 
       - name: 공개 화면 검증 증빙

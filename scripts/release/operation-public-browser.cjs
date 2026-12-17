@@ -11,8 +11,14 @@ const origin = "https://app.sairo.agency";
 const out = join(__dirname, "fe875-public-browser");
 mkdirSync(out, { recursive: true });
 
-const waitForPage = (page, path) =>
-  page.goto(origin + path, { timeout: 25_000, waitUntil: "domcontentloaded" });
+async function waitForPage(page, path) {
+  const response = await page.goto(origin + path, { timeout: 25_000, waitUntil: "domcontentloaded" });
+  const finalUrl = new URL(page.url());
+  if (finalUrl.origin !== origin || finalUrl.pathname !== path) {
+    throw new Error(`운영 도메인의 요청 경로에 도달하지 못했습니다 (${path}).`);
+  }
+  return response;
+}
 
 async function inspect(profile, name, device) {
   const context = await chromium.launchPersistentContext(join(out, profile), {
@@ -66,12 +72,13 @@ async function inspect(profile, name, device) {
     }));
     const workerResponse = await context.request.get(origin + "/sairo-pwa.js");
     if (!workerResponse.ok()) throw new Error(`PWA 스크립트 HTTP ${workerResponse.status()}`);
-    browserCache.workerSha256 = createHash("sha256").update(await workerResponse.body()).digest("hex");
+    browserCache.servedWorkerSha256 = createHash("sha256").update(await workerResponse.body()).digest("hex");
     const reconnect = {};
     await context.setOffline(true);
     try {
       const offline = await waitForPage(page, "/install");
       reconnect.offlineStatus = offline?.status();
+      reconnect.serviceWorkerResponse = offline?.fromServiceWorker() === true;
       reconnect.offlinePage = await page.getByRole("heading", { name: "네트워크 연결을 확인해 주세요" }).isVisible();
     } catch (error) {
       reconnect.error = String(error).match(/net::[A-Z_]+/)?.[0] ?? "navigation-failed";
@@ -80,7 +87,10 @@ async function inspect(profile, name, device) {
     }
     reconnect.onlineStatus = (await waitForPage(page, "/install"))?.status();
     if (reconnect.onlineStatus !== 200) throw new Error(`${name} 온라인 복귀 실패`);
-    if (phase === "after" && (reconnect.offlineStatus !== 503 || !reconnect.offlinePage)) {
+    if (phase === "after" && (
+      reconnect.offlineStatus !== 503 || !reconnect.offlinePage || !reconnect.serviceWorkerResponse ||
+      browserCache.controller !== "/sairo-pwa.js"
+    )) {
       throw new Error(`${name} PWA 네트워크 안내 미확인 (${JSON.stringify({ browserCache, reconnect })})`);
     }
     if (errors.length) throw new Error(`${name} 브라우저 실행 오류 ${errors.length}건`);
@@ -106,20 +116,21 @@ async function inspect(profile, name, device) {
       continue;
     }
     const previous = prior?.results.find((item) => item.name === name);
-    if (previous && existsSync(join(out, profile))) {
-      const warm = await inspect(profile, `warm-${name}`, device);
-      warm.workerChanged = warm.browserCache.workerSha256 !== previous.browserCache.workerSha256;
-      warm.assetChanges = Object.fromEntries(
-        Object.entries(warm.pages).map(([path, page]) => {
-          const oldAssets = previous.pages[path].assets;
-          return [path, {
-            added: page.assets.filter((asset) => !oldAssets.includes(asset)),
-            removed: oldAssets.filter((asset) => !page.assets.includes(asset)),
-          }];
-        }),
-      );
-      results.push(warm);
+    if (prior?.phase !== "before" || !previous || !existsSync(join(out, profile))) {
+      throw new Error(`${name}의 운영 전환 전 프로필 또는 기준 증빙이 없습니다.`);
     }
+    const warm = await inspect(profile, `warm-${name}`, device);
+    warm.servedWorkerChanged = warm.browserCache.servedWorkerSha256 !== previous.browserCache.servedWorkerSha256;
+    warm.assetChanges = Object.fromEntries(
+      Object.entries(warm.pages).map(([path, page]) => {
+        const oldAssets = previous.pages[path].assets;
+        return [path, {
+          added: page.assets.filter((asset) => !oldAssets.includes(asset)),
+          removed: oldAssets.filter((asset) => !page.assets.includes(asset)),
+        }];
+      }),
+    );
+    results.push(warm);
     results.push(await inspect(`fresh-${name}`, `fresh-${name}`, device));
   }
   writeFileSync(join(out, `${phase}.json`), JSON.stringify({ phase, results }, null, 2) + "\n");
