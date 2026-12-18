@@ -42,6 +42,12 @@ import { clockOffsetMs } from "./support/env";
     )
     source = replace_once(
         source,
+        'const CUSTOMER_EMAIL = `e2e-customer-${Date.now().toString(36)}@example.com`;',
+        'const CUSTOMER_EMAIL = `e2e-customer-${Date.now().toString(36)}@example.invalid`;',
+        "로컬 수신함에서만 사용하는 합성 주소",
+    )
+    source = replace_once(
+        source,
         'test.describe.configure({ mode: "serial" });',
         '''test.describe.configure({ mode: "serial" });
 test.beforeAll(async ({ browser }) => {
@@ -141,14 +147,55 @@ test.beforeAll(async ({ browser }) => {
   await expect(approver.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();''',
         "승인자 선택 HTTP 결과",
     )
+    source = replace_once(
+        source,
+        'test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page }) => {',
+        'test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page, request }) => {',
+        "확정 고객의 격리 수신 코드",
+    )
     return replace_once(
         source,
         '''  await page.goto(competingCoordinationUrl);
   await expect(page.getByText("시간 마감").first()).toBeVisible();
 });''',
-        '''  await page.goto(competingCoordinationUrl);
+        r'''  await page.goto(competingCoordinationUrl);
   await expect(page.getByText("시간 마감").first()).toBeVisible();
   console.log("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed");
+  const coordinationId = new URL(coordinationUrl, page.url()).pathname.split("/").at(-1);
+  expect(coordinationId).toMatch(/^\d+$/);
+  const portalPath = `/api/public/customer-visit-links/portal/requests/${coordinationId}/confirmed`;
+  const customer = await openPublicPage(browser);
+  try {
+    const denied = await customer.context.request.get(new URL(portalPath, page.url()).toString());
+    expect(denied.status()).toBe(404);
+    expect((await denied.json()).code).toBe("PUBLIC_LINK_NOT_FOUND");
+
+    await customer.page.goto(customerLink);
+    await customer.page.getByRole("button", { name: "인증번호 받기" }).click();
+    const mail = await capturedMessage(request, "mail", CUSTOMER_EMAIL, {
+      match: /SAIRO visit verification code/,
+    });
+    const code = mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
+    if (!code) throw new Error("격리 수신함에 합성 고객 인증번호가 없습니다.");
+    await customer.page.getByLabel("인증번호").fill(code);
+    await customer.page.getByRole("button", { name: "내 방문 요청 확인하기" }).click();
+    await customer.page.getByRole("link", { name: "내 방문 요청 모아보기" }).click();
+    const requestCard = customer.page.getByRole("listitem").filter({ hasText: `방문 요청 #${coordinationId}` });
+    const confirmed = customer.page.waitForResponse((response) =>
+      response.request().method() === "GET" && new URL(response.url()).pathname === portalPath
+    );
+    await requestCard.getByRole("link", { name: "확정 일정 확인" }).click();
+    const viewed = await confirmed;
+    expect(viewed.status()).toBe(200);
+    expect(viewed.headers()["cache-control"]).toContain("no-store");
+    await expect(customer.page.getByRole("heading", { name: "확정 방문 일정" })).toBeVisible();
+    await expect(customer.page.getByRole("list", { name: "확정된 방문 목록" })).toContainText(
+      "서울특별시 종로구 시험로 1",
+    );
+    console.log("SAIRO-EVIDENCE L04 confirmed customer portal rejects missing session and serves verified schedule");
+  } finally {
+    await customer.context.close();
+  }
 });''',
         "선택·경쟁 신청의 최종 운영 상태",
     )
@@ -180,7 +227,8 @@ def main():
 .stats.expected == 9 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0
   and has_marker("SAIRO-EVIDENCE L04 synthetic OWNER and AGENT in same office")
   and has_marker("SAIRO-EVIDENCE L04 customer submission ")
-  and has_marker("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed")'''
+  and has_marker("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed")
+  and has_marker("SAIRO-EVIDENCE L04 confirmed customer portal rejects missing session and serves verified schedule")'''
     source = replace_once(
         source,
         '# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다',
@@ -189,7 +237,7 @@ def main():
         '  run_browser_specs e2e-real/l04-visit-positive.spec.ts --grep '
         + shlex.quote(grep) + ' || status=$?\n'
         '  if ((status == 0)) && ! jq -e ' + shlex.quote(verify) + ' "$private_dir/playwright.json" >/dev/null; then\n'
-        '    echo "L04 양성 9건과 회원 역할·고지 버전·방문 확정의 실행 증거가 필요합니다." >&2\n'
+        '    echo "L04 9건과 회원 역할·고지 버전·방문 확정·고객 포털의 실행 증거가 필요합니다." >&2\n'
         '    status=1\n'
         '  fi\n'
         'fi\n\n# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다',
