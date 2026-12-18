@@ -3,8 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useId, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
-import { listCustomers } from "@/features/customer/api/customer.api";
-import { listProperties } from "@/features/property/api/property.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
+import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -61,14 +61,10 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   const me = useMyMembership();
   const customers = useQuery({
     queryKey: homeKeys.taskCustomers,
-    queryFn: () => listCustomers({ page: 0, size: 100 }),
+    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
     enabled: !isDeputy,
   });
-  const properties = useQuery({
-    queryKey: homeKeys.taskProperties,
-    queryFn: () => listProperties({ page: 0, size: 100 }),
-    enabled: !isDeputy,
-  });
+  const properties = usePropertySlice({ page: 0, size: 100 }, !isDeputy);
   const isEdit = task !== null;
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>

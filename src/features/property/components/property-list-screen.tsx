@@ -9,6 +9,11 @@ import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge, DDayTag, TradeTypeTag } from "@/shared/components/ui/badge";
 import type { TradeType } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
+import {
+  BoundedCountAction,
+  exactTotalCount,
+  SEARCH_COUNT_LIMIT,
+} from "@/shared/components/ui/bounded-count";
 import { DataTable } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -22,8 +27,12 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
-import type { PropertyListParams } from "../api/property.api";
-import { usePropertyCategories, usePropertyList } from "../hooks/property-queries";
+import type { PropertyCountParams } from "../api/property.api";
+import {
+  usePropertyCategories,
+  usePropertyCount,
+  usePropertySlice,
+} from "../hooks/property-queries";
 import { daysUntil, formatOfferPrice, joinNames } from "../model/format";
 import {
   AREA_TYPES,
@@ -128,7 +137,7 @@ function hasActiveFilter(filters: Filters): boolean {
   return JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
 }
 
-function toParams(filters: Filters, page: number, size: number): PropertyListParams {
+function toCountCriteria(filters: Filters): PropertyCountParams {
   const hasArea = filters.areaMin.trim() !== "" || filters.areaMax.trim() !== "";
   return {
     keyword: filters.keyword.trim() === "" ? undefined : filters.keyword.trim(),
@@ -150,9 +159,6 @@ function toParams(filters: Filters, page: number, size: number): PropertyListPar
         }
       : {}),
     archived: filters.archived && !filters.availableOnly ? true : undefined,
-    sort: filters.sort || undefined,
-    page: page - 1,
-    size,
   };
 }
 
@@ -161,13 +167,23 @@ export function PropertyListScreen() {
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
+  const [showCount, setShowCount] = useState(false);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  const query = usePropertyList(toParams(applied, page, size));
+  const countCriteria = toCountCriteria(applied);
+  const query = usePropertySlice({
+    ...countCriteria,
+    sort: applied.sort || undefined,
+    page: page - 1,
+    size,
+  });
+  // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
+  const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
+  const count = usePropertyCount(countCriteria, showCount);
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -176,6 +192,7 @@ export function PropertyListScreen() {
   function applyNow(next: Filters) {
     setFilterError(undefined);
     setSelectedIds(new Set());
+    setShowCount(false);
     setApplied(next);
     setPage(1);
   }
@@ -572,7 +589,19 @@ export function PropertyListScreen() {
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={query.data?.totalElements ?? 0}
+        totalCount={exactTotalCount(boundedCount, count, showCount)}
+        hasNext={query.data?.hasNext ?? false}
+        countAction={
+          query.data ? (
+            <BoundedCountAction
+              bounded={boundedCount}
+              exact={count}
+              exactRequested={showCount}
+              unit="건"
+              onRequestExact={() => setShowCount(true)}
+            />
+          ) : null
+        }
         page={page}
         pageSize={size}
         onPageChange={(next) => {

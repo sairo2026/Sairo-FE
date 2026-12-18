@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ApproverSelectionResponse } from "@/lib/api/contracts/visit.schema";
@@ -109,7 +110,7 @@ export function ApproverRequestList({
   readOnly,
   noticeVersion,
 }: {
-  base: string;
+  base: ApproverAccess;
   data: ApproverCompare;
   kind: "NEW" | "CHANGE";
   readOnly: boolean;

@@ -1,10 +1,10 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { listProperties } from "@/features/property/api/property.api";
+import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -55,16 +55,10 @@ function FormBody({
   const [propertyKeyword, setPropertyKeyword] = useState("");
   const [pickedLabel, setPickedLabel] = useState("");
   const propertyTerm = propertyKeyword.trim();
-  const properties = useQuery({
-    queryKey: [...contractKeys.propertyOptions, propertyTerm],
-    queryFn: () =>
-      listProperties({
-        keyword: propertyTerm === "" ? undefined : propertyTerm,
-        page: 0,
-        size: 100,
-      }),
-    enabled: propertyId === null && contract === null,
-  });
+  const properties = usePropertySlice(
+    { keyword: propertyTerm || undefined, page: 0, size: 100 },
+    propertyId === null && contract === null,
+  );
   const [values, setValues] = useState<ContractFormValues>(() =>
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
@@ -164,12 +158,11 @@ function FormBody({
       label: pickedLabel || `매물 ${pickedProperty}`,
     });
   }
-  const propertyTotal = properties.data?.totalElements ?? 0;
   const propertyHint =
     propertyTerm !== "" && properties.data && propertyOptions.length === 0
       ? "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요."
-      : propertyTotal > propertyOptions.length
-        ? `매물이 ${propertyTotal}건이라 앞의 ${properties.data?.items.length ?? 0}건만 보입니다. 이름이나 주소로 찾아 주세요.`
+      : properties.data?.hasNext
+        ? `매물이 더 있습니다. 앞의 ${properties.data.items.length}건을 표시합니다. 이름이나 주소로 찾아 주세요.`
         : undefined;
 
   return (

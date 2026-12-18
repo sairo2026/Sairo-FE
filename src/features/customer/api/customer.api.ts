@@ -29,12 +29,15 @@ import type {
   PropertyInterestCreateRequest,
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
-import {
-  PropertyCategoryListResponseSchema,
-  PropertyListResponseSchema,
-} from "@/lib/api/contracts/property.schema";
+import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
+import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
+import {
+  CustomerCountWireSchema,
+  CustomerDetailWireSchema,
+  CustomerSliceWireSchema,
+  CustomerUpdateWireSchema,
+} from "./wire";
 
 export type CustomerListParams = {
   role?: string;
@@ -45,21 +48,60 @@ export type CustomerListParams = {
   size: number;
 };
 
+export type CustomerCountParams = Pick<CustomerListParams, "role" | "keyword" | "archived">;
+
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
 export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
+  if (params.keyword) {
+    const { page, size, ...criteria } = params;
+    return apiFetch("/api/customers/search", {
+      method: "POST",
+      body: { criteria, page, size },
+      cache: "no-store",
+      retry: false,
+      schema: CustomerListResponseSchema,
+      signal,
+    });
+  }
   return apiFetch(withQuery("/api/customers", { ...params }), {
     schema: CustomerListResponseSchema,
     signal,
   });
 }
 
+export function listCustomerSlice(
+  { page, size, ...criteria }: CustomerListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/customers/slice", {
+    method: "POST",
+    body: { criteria, page, size },
+    cache: "no-store",
+    schema: CustomerSliceWireSchema,
+    signal,
+  });
+}
+
+export function countCustomers(params: CustomerCountParams, signal?: AbortSignal, limit?: number) {
+  return apiFetch("/api/customers/count", {
+    method: "POST",
+    body: limit === undefined ? { criteria: params } : { criteria: params, limit },
+    cache: "no-store",
+    schema: CustomerCountWireSchema,
+    signal,
+  });
+}
+
 export function findDuplicateCustomers(name: string, phone: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/customers/duplicate-candidates", { name, phone }), {
+  return apiFetch("/api/customers/duplicate-candidates", {
+    method: "POST",
+    body: { name, phone },
     schema: DuplicateCustomerCheckResponseSchema,
     cache: "no-store",
+    retry: false,
     signal,
   });
 }
@@ -220,10 +262,7 @@ export function fetchCandidateProperties(conditionId: number) {
 }
 
 export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { keyword, page: 0, size: 25 }), {
-    schema: PropertyListResponseSchema,
-    signal,
-  });
+  return listPropertySlice({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {

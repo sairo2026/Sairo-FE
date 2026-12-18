@@ -182,7 +182,15 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
 test("여정 22 참여 요청 알림이 대표 알림함과 API에 나오고 읽음 처리된다", async ({ browser }) => {
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
-    const listed = responseFor(page, "GET", "/api/notifications");
+    // 헤더도 읽지 않은 알림 수를 /api/notifications?unreadOnly=true로 받으므로 알림함 목록 요청만 기다린다.
+    const listed = page.waitForResponse((r: Response) => {
+      const url = new URL(r.url());
+      return (
+        r.request().method() === "GET" &&
+        url.pathname === "/api/notifications" &&
+        url.searchParams.get("unreadOnly") !== "true"
+      );
+    });
     await page.goto("/notifications");
     const listResponse = await listed;
     expect(listResponse.status()).toBe(200);

@@ -39,10 +39,14 @@ export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
     "고객 이메일 인증번호를 현재 보내지 않습니다. 이메일 인증 없이 이번 방문 가능 시간을 제출할 수 있습니다.",
 };
 
-export function useLaunchAvailability({ retryOnMount = true }: { retryOnMount?: boolean } = {}) {
+export function useLaunchAvailability({
+  enabled = true,
+  retryOnMount = true,
+}: { enabled?: boolean; retryOnMount?: boolean } = {}) {
   return useQuery({
     queryKey: LAUNCH_AVAILABILITY_QUERY_KEY,
     queryFn: ({ signal }) => fetchLaunchAvailability(signal),
+    enabled,
     retry: false,
     retryOnMount,
   });
@@ -88,6 +92,40 @@ export function LaunchAvailability({
   if (!availability.isError && availability.data?.[feature]) return <>{children}</>;
 
   return (
+    <LaunchUnavailable
+      feature={feature}
+      failed={availability.isError}
+      back={back}
+      withinMain={withinMain}
+      details={unavailableDetails}
+      retry={
+        availability.isError ? (
+          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
+            다시 확인
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function LaunchUnavailable({
+  feature,
+  failed,
+  back,
+  withinMain,
+  details,
+  retry,
+}: {
+  feature: LaunchFeature;
+  failed: boolean;
+  back: { href: string; label: string };
+  withinMain?: boolean;
+  details?: ReactNode;
+  retry?: ReactNode;
+}) {
+  const Area = withinMain ? "section" : "main";
+  return (
     <Area
       className="mx-auto my-8 flex w-full max-w-xl flex-col gap-4 rounded-card-flat border border-line bg-white p-6"
       aria-labelledby="launch-availability-title"
@@ -96,20 +134,16 @@ export function LaunchAvailability({
         서비스 이용 안내
       </h1>
       <FormNotice>
-        {availability.isError
+        {failed
           ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
-      {unavailableDetails}
+      {details}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">
           {back.label}
         </Link>
-        {availability.isError ? (
-          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
-            다시 확인
-          </Button>
-        ) : null}
+        {retry}
       </div>
     </Area>
   );

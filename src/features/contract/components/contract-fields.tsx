@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { listCustomers } from "@/features/customer/api/customer.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { Button } from "@/shared/components/ui/button";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -53,7 +53,7 @@ function CustomerLinkSelect({
   const requestTerm = term === settledTerm ? term : "";
   const found = useQuery({
     queryKey: [...contractKeys.customerOptions, "search", requestTerm],
-    queryFn: ({ signal }) => listCustomers({ keyword: requestTerm, page: 0, size: 25 }, signal),
+    queryFn: ({ signal }) => listCustomerSlice({ keyword: requestTerm, page: 0, size: 25 }, signal),
     enabled: requestTerm !== "",
   });
   const searching = term !== "" && (requestTerm === "" || found.isFetching);
@@ -209,7 +209,7 @@ export function ContractFields({
   const members = useAssignableMembers();
   const customers = useQuery({
     queryKey: contractKeys.customerOptions,
-    queryFn: () => listCustomers({ page: 0, size: 100 }),
+    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
   });
   const customerOptions = (customers.data?.items ?? []).map((item) => ({
     value: String(item.customerId),

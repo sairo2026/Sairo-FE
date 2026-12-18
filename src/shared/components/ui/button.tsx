@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/shared/lib/cn";
@@ -88,18 +88,15 @@ export function Button({
   className,
   children,
   onClick,
+  onKeyDown,
   ...rest
 }: ButtonProps) {
   const isBlocked = Boolean(disabled) || isLoading;
   const isWorkSize = size === "action" || size === "form";
+  // 같은 더블 클릭(또는 세 번 클릭)의 두 번째 이후 입력은 운영체제 더블 클릭 간격(보통 500ms)과
+  // 상관없이 받지 않는다(event.detail > 1). 키보드 입력처럼 detail이 0인 입력을 위해 첫 클릭부터
+  // 잠금 시간이 지나야 다시 받는 시간 잠금도 함께 둔다. 처리가 빨리 끝나도 두 잠금은 일찍 풀리지 않는다.
   const lockedUntil = useRef(0);
-  // 처리가 끝나 다시 눌러도 되는 상태가 되면 잠금을 푼다.
-  useEffect(() => {
-    if (!isLoading) return;
-    return () => {
-      lockedUntil.current = 0;
-    };
-  }, [isLoading]);
   return (
     <button
       {...rest}
@@ -107,6 +104,14 @@ export function Button({
       disabled={disabled}
       aria-disabled={isBlocked || undefined}
       aria-busy={isLoading || undefined}
+      onKeyDown={(event) => {
+        // Enter를 누른 채 두면 브라우저가 반복 keydown마다 클릭을 만든다. 한 번만 처리할 버튼은 반복을 받지 않는다.
+        if (guardDoubleClick && event.repeat && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          return;
+        }
+        onKeyDown?.(event);
+      }}
       onClick={(event) => {
         if (isBlocked) {
           event.preventDefault();
@@ -114,7 +119,7 @@ export function Button({
         }
         const now = Date.now();
         if (guardDoubleClick && onClick) {
-          if (now < lockedUntil.current) {
+          if (event.detail > 1 || now < lockedUntil.current) {
             event.preventDefault();
             return;
           }

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { listCustomers } from "@/features/customer/api/customer.api";
+import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -133,7 +133,8 @@ export function CustomerNamePicker({
   const [keyword, setKeyword] = useState("");
   const search = useQuery({
     queryKey: ["property", "party-search", keyword],
-    queryFn: ({ signal }) => listCustomers({ keyword, page: 0, size: NAME_SEARCH_SIZE }, signal),
+    queryFn: ({ signal }) =>
+      listCustomerSlice({ keyword, page: 0, size: NAME_SEARCH_SIZE }, signal),
     enabled: keyword !== "",
   });
   const hint =

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "@/shared/api/client";
 import { NotificationPanel } from "@/features/home/components/notification-panel";
-import { useHomeSummary } from "@/features/home/hooks/home-queries";
+import { useUnreadNotificationCount } from "@/features/home/hooks/home-queries";
 import { Button } from "@/shared/components/ui/button";
 import { logout } from "../api/auth-context.api";
 import { AUTH_ROUTES } from "../model/routes";
@@ -24,8 +24,8 @@ function isSessionGone(error: unknown): boolean {
 export function OfficeHeaderActions() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const summary = useHomeSummary();
-  const unreadCount = summary.data?.unreadNotificationCount ?? 0;
+  // 모든 사무소 화면에 있는 헤더라 홈 요약 전체가 아니라 읽지 않은 알림 수만 묻는다.
+  const unreadCount = useUnreadNotificationCount();
   const [panelOpen, setPanelOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();

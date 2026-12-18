@@ -30,4 +30,15 @@ describe("뒤로 가기로 되살아난 화면", () => {
     firePageShow(false);
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["/signup", 1],
+    ["/home", 0],
+  ])("앱 탐색 기록의 %s 경로에서 필요한 최신 상태를 확인한다", (pathname, expectedReloads) => {
+    const reload = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, pathname, reload });
+    render(<ReloadOnPageRestore />);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(reload).toHaveBeenCalledTimes(expectedReloads);
+  });
 });

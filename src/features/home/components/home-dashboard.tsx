@@ -171,8 +171,12 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
   const needsCard = useNeedsCardNotice(isOwner);
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
+  // 캘린더에서 다른 날을 보고 있어도 "오늘 방문 전체" 링크는 오늘 일정을 보여 주도록 캘린더를 새로 연다.
+  const [calendarKey, setCalendarKey] = useState(0);
   const overdue = summary.openTasks.filter((task) => task.overdue);
   const upcoming = summary.openTasks.filter((task) => !task.overdue);
+  // 서버는 오늘 방문을 앞쪽 일부만 보낼 수 있다. 건수 카드는 잘리지 않은 전체 건수를 쓴다.
+  const todayVisitTotal = summary.todayScheduledVisitCount ?? summary.todayScheduledVisits.length;
   const counts = new Map(summary.coordinationStatusCounts.map((item) => [item.status, item.count]));
 
   return (
@@ -193,7 +197,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           href="/coordinations"
           title="오늘 방문 목록"
           icon="visit"
-          value={summary.todayScheduledVisits.length}
+          value={todayVisitTotal}
           label="건"
         />
         <StatCard
@@ -309,6 +313,15 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
                 ))}
               </ul>
             )}
+            {todayVisitTotal > summary.todayScheduledVisits.length ? (
+              <a
+                href="#home-calendar"
+                onClick={() => setCalendarKey((key) => key + 1)}
+                className="self-start text-caption font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                오늘 방문 전체 {todayVisitTotal.toLocaleString("ko-KR")}건은 캘린더에서 보기
+              </a>
+            ) : null}
           </div>
           <div className="flex flex-col gap-3">
             {overdue.length > 0 || upcoming.length > 0 ? <TaskColumnHeader /> : null}
@@ -410,6 +423,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
               캘린더
             </h2>
             <MiniCalendar
+              key={calendarKey}
               days={summary.calendarDays}
               visits={summary.todayScheduledVisits}
               tasks={summary.openTasks}

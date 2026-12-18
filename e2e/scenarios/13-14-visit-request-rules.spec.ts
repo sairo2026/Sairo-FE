@@ -53,8 +53,11 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
       const selected = await callMockApi(
         page,
         "POST",
-        "/api/public/approver-property-links/NzAwMToxNzYyNzM2NDAwMDAw.approver-token-primary-0001/visit-requests/9001/select",
-        { comparedRequestIds: [9001, 9002], acknowledgedNoticeVersion: "2026-11" },
+        "/api/public/approver-property-links/access/visit-requests/9001/select",
+        {
+          token: "NzAwMToxNzYyNzM2NDAwMDAw.approver-token-primary-0001",
+          payload: { comparedRequestIds: [9001, 9002], acknowledgedNoticeVersion: "2026-11" },
+        },
         { "If-Match": "1" },
       );
       expect(selected.status).toBe(200);
@@ -69,8 +72,11 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
       const again = await callMockApi(
         page,
         "POST",
-        "/api/public/approver-property-links/NzAwMToxNzYyNzM2NDAwMDAw.approver-token-primary-0001/visit-requests/9002/select",
-        { comparedRequestIds: [9002], acknowledgedNoticeVersion: "2026-11" },
+        "/api/public/approver-property-links/access/visit-requests/9002/select",
+        {
+          token: "NzAwMToxNzYyNzM2NDAwMDAw.approver-token-primary-0001",
+          payload: { comparedRequestIds: [9002], acknowledgedNoticeVersion: "2026-11" },
+        },
         { "If-Match": "1" },
       );
       expect(again.status).toBe(409);
@@ -168,22 +174,25 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
       const changed = await callMockApi(
         page,
         "PUT",
-        `/api/public/approver-property-links/${APPROVER_TOKEN}/conditions`,
+        "/api/public/approver-property-links/access/conditions",
         {
-          appliesFrom: "2026-11-10T00:00:00+09:00",
-          appliesUntil: "2026-12-31T23:59:59+09:00",
-          windows: [
-            {
-              windowType: "WEEKDAY",
-              weekday: 3,
-              windowDate: null,
-              startsTime: "10:00",
-              endsTime: "12:00",
-              isException: false,
-            },
-          ],
-          impactAcknowledged: false,
-          acknowledgedNoticeVersion: NOTICE_VERSION,
+          token: APPROVER_TOKEN,
+          payload: {
+            appliesFrom: "2026-11-10T00:00:00+09:00",
+            appliesUntil: "2026-12-31T23:59:59+09:00",
+            windows: [
+              {
+                windowType: "WEEKDAY",
+                weekday: 3,
+                windowDate: null,
+                startsTime: "10:00",
+                endsTime: "12:00",
+                isException: false,
+              },
+            ],
+            impactAcknowledged: false,
+            acknowledgedNoticeVersion: NOTICE_VERSION,
+          },
         },
       );
       expect(changed.status).toBe(200);

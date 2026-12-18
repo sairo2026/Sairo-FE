@@ -47,6 +47,16 @@ on:
         required: false
         default: false
         type: boolean
+      browser_scale:
+        description: "격리 BE의 사무소 A에 고객·매물을 대량으로 넣고 실제 브라우저의 목록·검색·필터·깊은 페이지 표시 시간을 잰다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
+      browser_scale_rows:
+        description: "browser_scale에서 고객·매물 각각 넣을 건수."
+        required: false
+        default: "200000"
+        type: string
       enterprise_lead_notice:
         description: "격리 BE에서 합성 도입 문의의 고지 확인과 동일 접수 결과 재확인을 검증한다. be_ref 지정이 필요하다."
         required: false
@@ -60,7 +70,7 @@ jobs:
   launch-trial-real:
     if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.browser_scale && 70 || 30 }}
     defaults:
       run:
         working-directory: frontend
@@ -73,6 +83,8 @@ jobs:
       E2E_PRIVACY_CONSENT: ${{ inputs.privacy_consent_flags && '1' || '0' }}
       E2E_PRIVACY_RESTRICTION: ${{ inputs.privacy_restriction_policy && '1' || '0' }}
       E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
+      E2E_BROWSER_SCALE: ${{ inputs.browser_scale && '1' || '0' }}
+      E2E_BROWSER_SCALE_ROWS: ${{ inputs.browser_scale_rows || '200000' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
 
@@ -98,6 +110,12 @@ jobs:
           if [[ "$E2E_ENTERPRISE_LEAD_NOTICE" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "enterprise_lead_notice requires an explicit be_ref." >&2
             exit 1
+          fi
+          if [[ "$E2E_BROWSER_SCALE" == 1 ]]; then
+            [[ -n "$INPUT_BE_REF" ]] || { echo "browser_scale requires an explicit be_ref." >&2; exit 1; }
+            # 마지막 쪽·상한 안내 단언이 의미 있도록 3만 건 이상, 러너 용량을 넘지 않도록 300만 건 이하만 받는다.
+            [[ "$E2E_BROWSER_SCALE_ROWS" =~ ^[0-9]{5,7}$ ]] && (( E2E_BROWSER_SCALE_ROWS >= 30000 && E2E_BROWSER_SCALE_ROWS <= 3000000 )) \
+              || { echo "browser_scale_rows must be between 30000 and 3000000." >&2; exit 1; }
           fi
           if [[ "$E2E_VERIFY_PUBLIC_ENTRY" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "verify_public_entry requires an explicit be_ref." >&2

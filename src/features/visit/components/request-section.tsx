@@ -12,7 +12,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createChangeRequest, createVisitRequest, withdrawVisitRequest } from "../api/request.api";
 import type { RequestListItem } from "../api/request.api";
 import { requestKeys, useChangeSlots, useVisitRequests } from "../hooks/request-queries";
-import { visitKeys } from "../hooks/visit-queries";
+import { invalidateVisitSchedule } from "../hooks/visit-queries";
 import { ITEM_RESULT_LABEL, labelOf } from "../model/labels";
 import { describeRequestQuota, describeVisitError, violatedRuleCodes } from "../model/messages";
 import {
@@ -47,7 +47,7 @@ const SUBMITTABLE = ["FINAL_CONFIRMATION_REQUIRED", "APPLYING"];
 
 function useRefreshAll() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
+  return () => invalidateVisitSchedule(queryClient);
 }
 
 export function RequestFailure({ error }: { error: unknown }) {

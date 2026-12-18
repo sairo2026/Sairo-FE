@@ -6,6 +6,7 @@ import type {
   NotificationListResponse,
   TaskListResponse,
 } from "@/lib/api/contracts/work.schema";
+import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
 import { getMockPropertyState } from "./property";
 
@@ -297,14 +298,44 @@ function monthProblem(yearMonth: string | readonly string[] | undefined) {
 
 const SENSITIVE = /\d{6}-?[1-4]\d{6}/;
 
+/** 서버처럼 숫자 매개변수는 숫자만 받는다. 빈 문자열이나 소수는 NaN이 되어 400으로 간다. */
+function wholeNumber(value: string): number {
+  return /^-?\d+$/.test(value) ? Number(value) : Number.NaN;
+}
+
+/** 서버의 방문 정렬 계약: 예정 시작 시각, 일정 항목 id 순. */
+function byVisitOrder(
+  a: { scheduledStartAt: string; scheduleItemId: number },
+  b: { scheduledStartAt: string; scheduleItemId: number },
+) {
+  return (
+    Date.parse(a.scheduledStartAt) - Date.parse(b.scheduledStartAt) ||
+    a.scheduleItemId - b.scheduleItemId
+  );
+}
+
 export const workHandlers = [
   http.get("/api/home/calendar", ({ request }) => {
     const date = new URL(request.url).searchParams.get("date") ?? "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
       return mockErrors.validation([{ field: "date", message: "날짜를 입력해 주세요." }]);
 
+    // 실제 서버처럼 visitLimit(1~100)과 visitOffset(0 이상, visitLimit과 함께)으로 그날 방문을 나눠 준다.
+    const params = new URL(request.url).searchParams;
+    const limitParam = params.get("visitLimit");
+    const offsetParam = params.get("visitOffset");
+    const limit = limitParam === null ? null : wholeNumber(limitParam);
+    const offset = offsetParam === null ? 0 : wholeNumber(offsetParam);
+    if (
+      (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100)) ||
+      (offsetParam !== null && (limit === null || !Number.isInteger(offset) || offset < 0))
+    ) {
+      return mockErrors.validation([
+        { field: "visitLimit", message: "visitLimit는 1~100, visitOffset은 0 이상이어야 합니다." },
+      ]);
+    }
     const monthDays = state.calendarDays.filter((day) => day.date.slice(0, 7) === date.slice(0, 7));
-    const visits = (state.calendarVisits ?? state.todayVisits).flatMap((visit) => {
+    const dayVisits = (state.calendarVisits ?? state.todayVisits).flatMap((visit) => {
       const start = Date.parse(visit.scheduledStartAt);
       if (new Date(start + 9 * 3_600_000).toISOString().slice(0, 10) !== date) return [];
       return [
@@ -331,13 +362,28 @@ export const workHandlers = [
         sourceType,
         sourceId: sourceId ?? null,
       }));
-    return HttpResponse.json({ date, monthDays, visits, tasks });
+    dayVisits.sort(byVisitOrder);
+    const visits = limit === null ? dayVisits : dayVisits.slice(offset, offset + limit);
+    return HttpResponse.json({ date, monthDays, visits, visitTotal: dayVisits.length, tasks });
   }),
-  http.get("/api/home", () => {
+  http.get("/api/home", ({ request }) => {
     const tasks = visibleTasks().filter((task) => task.status === "TODO");
     const deputy = state.callerRole === "DEPUTY";
+    // 실제 서버처럼 todayVisitLimit(1~100)만큼 앞쪽 방문만 주고, 전체 건수는 따로 준다.
+    const limitParam = new URL(request.url).searchParams.get("todayVisitLimit");
+    const limit = limitParam === null ? null : wholeNumber(limitParam);
+    if (limit !== null && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+      return HttpResponse.json(
+        { code: "INVALID_REQUEST", message: "todayVisitLimit는 1~100이어야 합니다." },
+        { status: 400 },
+      );
+    }
     return HttpResponse.json({
-      todayScheduledVisits: state.todayVisits,
+      todayScheduledVisits:
+        limit === null
+          ? [...state.todayVisits].sort(byVisitOrder)
+          : [...state.todayVisits].sort(byVisitOrder).slice(0, limit),
+      todayScheduledVisitCount: state.todayVisits.length,
       openFollowupTasks: deputy ? [] : state.followupTasks,
       activeCoordinationCount: state.statusCounts
         .filter(
@@ -448,6 +494,13 @@ export const workHandlers = [
 
   http.get("/api/notifications", ({ request }) => {
     const url = new URL(request.url);
+    // 실제 서버(PageQuery)처럼 쪽 크기는 25·50·100만 받는다.
+    const size = url.searchParams.get("size");
+    if (size !== null && !isPageSize(Number(size))) {
+      return mockErrors.validation([
+        { field: "size", message: "size는 25, 50, 100 중 하나입니다." },
+      ]);
+    }
     const unreadOnly = url.searchParams.get("unreadOnly") === "true";
     const rows = state.notifications.filter((item) => (unreadOnly ? !item.read : true));
     return HttpResponse.json(paged(rows, url));

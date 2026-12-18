@@ -1,6 +1,8 @@
+import { expectCountBody } from "./support/count";
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
 import { pageApi } from "./support/flows";
@@ -15,6 +17,7 @@ test.use({ actionTimeout: 45_000, navigationTimeout: 60_000 });
 const RUN = Date.now().toString(36).slice(-5);
 const PROPERTY_NAME = `여정계약매물${RUN}`;
 const CUSTOMER_NAME = `여정격리고객${RUN}`;
+const CONTRACT_PARTY = "여정매도인";
 const IMPORT_NAMES = [`여정이전고객가${RUN}`, `여정이전고객나${RUN}`] as const;
 const PDF_BYTES = Buffer.from(
   `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n% journey ${RUN}\n`,
@@ -93,7 +96,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await expect(page).toHaveURL(new RegExp(`/contracts/${ids.contract}/edit$`));
     const yesterday = seoulParts(-86_400_000).date;
     await page.getByLabel("체결일", { exact: true }).fill(yesterday);
-    await page.getByLabel("매도·임대인 1 이름").fill("여정매도인");
+    await page.getByLabel("매도·임대인 1 이름").fill(CONTRACT_PARTY);
     await page.getByLabel("매수·임차인 1 이름").fill("여정매수인");
     await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
     await page.getByLabel("잔금 예정일", { exact: true }).fill(seoulParts(30 * 86_400_000).date);
@@ -260,16 +263,66 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
   });
 });
 
-test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser }) => {
+test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser, request }) => {
   test.setTimeout(300_000);
-  const { context, page } = await loginAs(browser, world.a.owner.email);
+  // Leave office A's consent history untouched for the subsequent privacy journey.
+  const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
+    const consentPath = "/api/offices/current/subprocessing-consent";
+    const readConsent = () =>
+      pageApi<{
+        enabled: boolean;
+        open: boolean;
+        restricted: boolean;
+        canManage: boolean;
+        current?: { noticeVersion: string; providerListVersion: string };
+        copy: { version: string };
+        purposes: { requirement: string; purposeCode: string }[];
+      }>(page, "GET", consentPath);
+    let consent = await readConsent();
+    expect(consent.status).toBe(200);
+    if (consent.body.enabled) {
+      if (!consent.body.open) {
+        await publishConsentDocuments(
+          browser,
+          request,
+          {
+            version: `IMPORT-${RUN}`,
+            noticeFirstLine: "CSV 격리 검증용 처리위탁 안내",
+            providerFirstLine: "CSV 격리 검증용 수탁사 목록",
+          },
+          (step, status) => console.log(`SAIRO-EVIDENCE CSV consent ${step} HTTP ${status}`),
+        );
+        consent = await readConsent();
+      }
+      expect(consent.status).toBe(200);
+      expect(consent.body.open).toBe(true);
+      expect(consent.body.canManage).toBe(true);
+      const { current, copy, purposes } = consent.body;
+      if (!current) throw new Error("The isolated consent documents are not active");
+      const purposeCodes = purposes
+        .filter((purpose) => purpose.requirement === "REQUIRED")
+        .map((purpose) => purpose.purposeCode);
+      expect(purposeCodes.length).toBeGreaterThan(0);
+      expect(
+        (
+          await pageApi(page, "POST", consentPath, {
+            noticeVersion: current.noticeVersion,
+            providerListVersion: current.providerListVersion,
+            copyVersion: copy.version,
+            purposeCodes,
+          })
+        ).status,
+      ).toBe(200);
+      expect((await readConsent()).body.restricted).toBe(false);
+    }
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
-      const csv = `고객번호,고객명,연락처
-J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)}
-J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
+      const memo = `다른탭매핑확인${RUN}`;
+      const csv = `고객번호,고객명,연락처,이관참고
+J-${RUN}-1,${IMPORT_NAMES[0]},010-${digits.slice(0, 4)}-${digits.slice(4)},${memo}
+J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
 `;
       await page.goto("/import");
       await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
@@ -278,22 +331,87 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         mimeType: "text/csv",
         buffer: Buffer.from(csv, "utf-8"),
       });
-      const created = responseFor(page, "POST", "/api/import-batches");
-      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
-      const upload = await created;
+      const [upload] = await Promise.all([
+        responseFor(page, "POST", "/api/import-batches"),
+        page.getByRole("button", { name: "올리고 매핑하러 가기" }).click(),
+      ]);
       expect(upload.status()).toBeLessThan(300);
+      console.log("SAIRO-EVIDENCE tabular import POST accepted");
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
+      const mappingColumnName = "이관참고 열에 연결할 사이로 항목";
+      await page.getByLabel(mappingColumnName).selectOption("");
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
+      console.log("SAIRO-EVIDENCE tabular import mapping accepted");
       await expect(page.getByText("매핑을 저장했습니다. 미리보기를 확인해 주세요.")).toBeVisible();
+      const normalized = page
+        .getByRole("table", { name: "미리보기 행" })
+        .getByRole("row", { name: /2행/ })
+        .getByRole("cell")
+        .nth(2);
+      await expect(normalized).toBeVisible();
+      await expect(normalized).not.toContainText(memo);
       await page.getByRole("button", { name: "이전 실행" }).click();
       const confirm = page.getByRole("dialog", { name: "이전을 실행하시겠습니까?" });
-      const executed = responseFor(page, "POST", `/api/import-batches/${batchId}/execute`);
+      const batchPath = `/api/import-batches/${batchId}`;
+      const staleVersion = ((await (await mapped).json()) as { version: number }).version;
+      const readQuota = async () => {
+        const quota = await pageApi<{ remainingThisMonth: number }>(
+          page,
+          "GET",
+          "/api/import-batches",
+        );
+        expect(quota.status).toBe(200);
+        expect(quota.body.remainingThisMonth).toBeGreaterThan(0);
+        return quota.body.remainingThisMonth;
+      };
+      const quotaBefore = await readQuota();
+      const secondTab = await context.newPage();
+      let latestVersion: number;
+      try {
+        await secondTab.goto(`/import/${batchId}`);
+        await secondTab.getByLabel("원본 시스템 이름").fill(`journey-${RUN}-tab`);
+        await secondTab.getByLabel(mappingColumnName).selectOption("customerMemo");
+        const mapping = secondTab.getByRole("button", { name: "매핑 확정하고 미리보기" });
+        let saves = 0;
+        secondTab.on("request", (request) => {
+          if (
+            request.method() === "PUT" &&
+            new URL(request.url()).pathname === `${batchPath}/mapping`
+          ) {
+            saves += 1;
+          }
+        });
+        const saved = responseFor(secondTab, "PUT", `${batchPath}/mapping`);
+        await mapping.dblclick();
+        const current = await saved;
+        expect(current.status()).toBe(200);
+        latestVersion = ((await current.json()) as { version: number }).version;
+        expect(latestVersion).toBeGreaterThan(staleVersion);
+        await expect(secondTab.getByRole("button", { name: "이전 실행" })).toBeEnabled();
+        expect(saves).toBe(1);
+      } finally {
+        await secondTab.close();
+      }
+
+      const staleExecution = responseFor(page, "POST", `${batchPath}/execute`);
       await confirm.getByRole("button", { name: "실행", exact: true }).click();
-      expect((await executed).status()).toBeLessThan(300);
+      const conflict = await staleExecution;
+      expect(conflict.request().headers()["if-match"]).toBe(String(staleVersion));
+      expect(conflict.status()).toBe(409);
+      expect(await readQuota()).toBe(quotaBefore);
+
+      await expect(normalized).toContainText(memo);
+      await page.getByRole("button", { name: "이전 실행" }).click();
+      const executed = responseFor(page, "POST", `${batchPath}/execute`);
+      await confirm.getByRole("button", { name: "실행", exact: true }).click();
+      const execution = await executed;
+      expect(execution.request().headers()["if-match"]).toBe(String(latestVersion));
+      expect(execution.status()).toBeLessThan(300);
+      console.log("SAIRO-EVIDENCE import single save, two-tab version conflict and quota passed");
       await expect(page.getByText(/전체 2건 중 성공 2건, 실패 0건/)).toBeVisible({
         timeout: 30_000,
       });
@@ -307,12 +425,24 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
         counts: { total: 2, succeeded: 2 },
       });
       for (const name of IMPORT_NAMES) {
-        const found = await pageApi<{ items: { name: string }[] }>(
+        const found = await pageApi<{ items: { name: string; customerId: number }[] }>(
           page,
-          "GET",
-          `/api/customers?keyword=${encodeURIComponent(name)}`,
+          "POST",
+          "/api/customers/slice",
+          { criteria: { keyword: name }, page: 0, size: 25 },
         );
-        expect(found.body.items.map((item) => item.name)).toContain(name);
+        expect(found.status).toBe(200);
+        const imported = found.body.items.find((item) => item.name === name);
+        if (!imported) throw new Error("이전한 고객이 검색 결과에 없습니다.");
+        if (name === IMPORT_NAMES[0]) {
+          const customer = await pageApi<{ memo?: string }>(
+            page,
+            "GET",
+            `/api/customers/${imported.customerId}`,
+          );
+          expect(customer.status).toBe(200);
+          expect(customer.body.memo).toBe(memo);
+        }
       }
       await page.goto("/customers");
       await expect(page.getByText(IMPORT_NAMES[0]).first()).toBeVisible();
@@ -335,7 +465,7 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       const link = page.getByRole("link", { name: "파일 내려받기" });
       await expect(link).toHaveAttribute(
         "href",
-        new RegExp(`exports/${world.a.officeId}/${exportId}-.+\\.zip`),
+        new RegExp(`exports/${world.b.officeId}/${exportId}-.+\\.zip`),
       );
       const status = await pageApi<{ status: string; downloadUrl: string }>(
         page,
@@ -345,14 +475,26 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
       expect(status.body.status).toBe("COMPLETED");
       await captureEvidence(page, "j29-export-completed.png");
       console.log(`J29 exportId=${exportId} downloadHost=${new URL(status.body.downloadUrl).host}`);
-      const ownerB = await loginAs(browser, world.b.owner.email);
+      const otherOffice = await loginAs(browser, world.a.owner.email);
       try {
-        expect((await pageApi(ownerB.page, "GET", `/api/exports/${exportId}`)).status).toBe(404);
-        expect((await pageApi(ownerB.page, "GET", `/api/import-batches/${batchId}`)).status).toBe(
+        expect((await pageApi(otherOffice.page, "GET", `/api/exports/${exportId}`)).status).toBe(
           404,
         );
+        expect(
+          (await pageApi(otherOffice.page, "GET", `/api/import-batches/${batchId}`)).status,
+        ).toBe(404);
+        for (const name of IMPORT_NAMES) {
+          const found = await pageApi<{ items: unknown[] }>(
+            otherOffice.page,
+            "POST",
+            "/api/customers/slice",
+            { criteria: { keyword: name }, page: 0, size: 25 },
+          );
+          expect(found.status).toBe(200);
+          expect(found.body.items).toHaveLength(0);
+        }
       } finally {
-        await ownerB.context.close();
+        await otherOffice.context.close();
       }
     });
   } finally {
@@ -445,11 +587,43 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
   browser,
 }) => {
   test.setTimeout(300_000);
+  type Row = { customerId?: number; propertyId?: number; name?: string };
+  type ListBody = { items: Row[]; totalElements?: number; hasNext?: boolean };
+  const rowId = (list: string, row: Row) =>
+    list === "/api/customers" ? row.customerId : row.propertyId;
+  // 숫자 앞까지의 접두어는 항상 A 이름의 일부라, 숫자(전화번호 일치) 없이 A 자료와 일치하는 검색어가 된다.
+  const nonDigitPrefix = (keyword: string) => keyword.match(/^\D+/)?.[0] ?? keyword;
+  // 결과가 한 페이지에 모두 들어왔는지까지 확인해야 뒤쪽 페이지에 숨은 행 없이 판정할 수 있다.
+  async function readAll(
+    target: Page,
+    list: string,
+    path: "get" | "search" | "slice",
+    keyword: string,
+  ): Promise<Row[]> {
+    const result =
+      path === "get"
+        ? await pageApi<ListBody>(
+            target,
+            "GET",
+            `${list}?keyword=${encodeURIComponent(keyword)}&page=0&size=100`,
+          )
+        : await pageApi<ListBody>(target, "POST", `${list}/${path}`, {
+            criteria: { keyword },
+            page: 0,
+            size: 100,
+          });
+    expect(result.status, `${list} ${path} ${keyword}`).toBe(200);
+    const { items, totalElements, hasNext } = result.body;
+    const more = totalElements === undefined ? hasNext : totalElements > items.length;
+    expect(more, `${list} ${path} ${keyword} 결과가 한 페이지를 넘음`).toBe(false);
+    return items;
+  }
   const owner = await loginAs(browser, world.a.owner.email);
   try {
     await owner.page.goto("/customers/new");
     await owner.page.getByLabel(/^이름/).fill(CUSTOMER_NAME);
-    await owner.page.getByLabel("연락처", { exact: true }).fill("01077776666");
+    // 번호에 3을 넣어, B의 숫자 한 자리(3) 검색이 이 고객을 끌어오면 ID 단언에 바로 걸리게 한다.
+    await owner.page.getByLabel("연락처", { exact: true }).fill("01077736666");
     await owner.page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
     await owner.page.getByLabel(/^수집 경로/).fill("전화 문의");
     await owner.page.getByLabel(/^처리 근거/).selectOption("CONSENT");
@@ -470,6 +644,69 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await owner.page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(owner.page).toHaveURL(/\/coordinations\/\d+$/);
     ids.coordination = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+
+    // 대조군: B에서 쓸 같은 검색어(원래 이름과 숫자 앞 접두어)로 A 사무소는 모든 경로에서 자기 자료를 찾는다.
+    const controls = [
+      ["/api/customers", CUSTOMER_NAME, ids.customer],
+      ["/api/properties", PROPERTY_NAME, ids.property],
+    ] as const;
+    for (const [list, keyword, id] of controls) {
+      for (const query of new Set([keyword, nonDigitPrefix(keyword)])) {
+        for (const path of ["get", "search", "slice"] as const) {
+          const rows = await readAll(owner.page, list, path, query);
+          const returned = rows.map((row) => rowId(list, row));
+          const line = `J33 office A control ${list} ${path} ${query} -> ${rows.length} rows target=${id} found=${returned.includes(id)}`;
+          console.log(`SAIRO-EVIDENCE ${line}`);
+          test.info().annotations.push({ type: "J33 evidence", description: line });
+          expect(
+            rows.map((row) => rowId(list, row)),
+            `A ${list} ${path} ${query}`,
+          ).toContain(id);
+        }
+        for (const limit of [undefined, 10_000]) {
+          const counted = await pageApi<{ totalElements: number }>(
+            owner.page,
+            "POST",
+            `${list}/count`,
+            limit === undefined
+              ? { criteria: { keyword: query } }
+              : { criteria: { keyword: query }, limit },
+          );
+          const line = `J33 office A control ${list}/count ${limit ?? "exact"} ${query} -> HTTP ${counted.status} totalElements=${counted.body.totalElements}`;
+          console.log(`SAIRO-EVIDENCE ${line}`);
+          test.info().annotations.push({ type: "J33 evidence", description: line });
+          expect(counted.status).toBe(200);
+          expect(counted.body.totalElements, `A ${list}/count ${query}`).toBeGreaterThan(0);
+        }
+      }
+    }
+
+    // 계약 당사자 검색: 화면은 이름을 주소(query)에 넣지 않고 POST 본문으로 보내고, A는 자기 계약을 찾는다.
+    // 대상 계약은 앞선 여정에서 취소(CANCELLED)로 바뀌므로 상태 조건이 없는 전체 탭에서 찾는다.
+    await owner.page.goto("/contracts?tab=all");
+    const contractSearch = owner.page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/contracts/search",
+      { timeout: 30_000 },
+    );
+    await owner.page.getByRole("searchbox", { name: "당사자 이름" }).fill(CONTRACT_PARTY);
+    await owner.page.getByRole("searchbox", { name: "당사자 이름" }).press("Enter");
+    const searched = await contractSearch;
+    expect(searched.status()).toBe(200);
+    expect(new URL(searched.url()).search).toBe("");
+    const searchBody = searched.request().postDataJSON() as {
+      criteria: Record<string, unknown>;
+    };
+    expect(searchBody).toMatchObject({ criteria: { partyName: CONTRACT_PARTY } });
+    expect(searchBody.criteria).not.toHaveProperty("contractStatus");
+    const found = ((await searched.json()) as { items: { contractId: number }[] }).items.map(
+      (item) => item.contractId,
+    );
+    const contractLine = `J33 office A control /api/contracts/search partyName -> ${found.length} rows target=${ids.contract} found=${found.includes(ids.contract)}`;
+    console.log(`SAIRO-EVIDENCE ${contractLine}`);
+    test.info().annotations.push({ type: "J33 evidence", description: contractLine });
+    expect(found).toContain(ids.contract);
   } finally {
     await owner.context.close();
   }
@@ -502,19 +739,87 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     for (const path of ["/properties", "/customers", "/contracts", "/coordinations"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME, ...IMPORT_NAMES]) {
+      for (const secret of [PROPERTY_NAME, CUSTOMER_NAME]) {
         await expect(page.getByText(secret)).toHaveCount(0);
       }
     }
-    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME, IMPORT_NAMES[0]]) {
+    // 고객 검색어의 숫자는 전화번호 일치에도 쓰인다(숫자 한 자리면 그 숫자를 포함한 번호).
+    // 그래서 A 자료 이름의 숫자를 뺀 검색어는 B에서 반드시 0건이어야 하고,
+    // 원래 검색어로 나온 행은 A 자료가 아니라 B가 직접 열 수 있는 B 자기 자료여야 한다.
+    const secretIds: Record<string, number | undefined> = {
+      "/api/customers": ids.customer,
+      "/api/properties": ids.property,
+    };
+    // A 사무소에서만 만든 이름. B도 같은 RUN으로 자기 자료(시험 29의 반입 고객)를 만들므로 RUN만으로는 가리지 않는다.
+    const aOnlyNames = [PROPERTY_NAME, CUSTOMER_NAME];
+    async function expectOnlyOwnRows(list: string, keyword: string, rows: Row[]) {
+      // 통과·실패와 관계없이 증거를 먼저 남긴 뒤 단언한다. 이름·연락처는 남기지 않는다.
+      const evidence: { id: number | undefined; detail: number }[] = [];
+      for (const row of rows) {
+        const id = rowId(list, row);
+        const detail = await pageApi(page, "GET", `${list}/${id}`);
+        evidence.push({ id, detail: detail.status });
+      }
+      const line = `J33 office B search ${list} ${keyword} -> ${rows.length} rows ${JSON.stringify(evidence)}`;
+      console.log(`SAIRO-EVIDENCE ${line}`);
+      test.info().annotations.push({ type: "J33 evidence", description: line });
+
+      expect(
+        evidence.map((item) => item.id),
+        `${list} ${keyword} A 자료`,
+      ).not.toContain(secretIds[list]);
+      for (const row of rows) {
+        for (const secret of aOnlyNames) {
+          expect(row.name ?? "", `${list} ${keyword} A 이름`).not.toContain(secret);
+        }
+      }
+      for (const item of evidence) {
+        expect(item.detail, `${list}/${item.id} B 자기 자료`).toBe(200);
+      }
+    }
+    for (const keyword of [PROPERTY_NAME, CUSTOMER_NAME]) {
+      const prefix = nonDigitPrefix(keyword);
       for (const list of ["/api/properties", "/api/customers"]) {
-        const found = await pageApi<{ items: unknown[]; totalElements: number }>(
-          page,
-          "GET",
-          `${list}?keyword=${encodeURIComponent(keyword)}`,
-        );
-        expect(found.status).toBe(200);
-        expect(found.body.items, `${list} ${keyword}`).toHaveLength(0);
+        for (const path of ["get", "search", "slice"] as const) {
+          // 숫자가 없어 전화번호 일치가 생기지 않는 A 이름 접두어는 B에서 반드시 0건이다.
+          const prefixRows = await readAll(page, list, path, prefix);
+          const prefixLine = `J33 office B prefix ${list} ${path} ${prefix} -> ${prefixRows.length} rows`;
+          console.log(`SAIRO-EVIDENCE ${prefixLine}`);
+          test.info().annotations.push({ type: "J33 evidence", description: prefixLine });
+          expect(prefixRows, `${list} ${path} ${prefix}`).toHaveLength(0);
+          if (list === "/api/properties") {
+            // 매물 검색에는 전화번호 일치가 없으므로 원래 이름도 0건이어야 한다.
+            expect(
+              await readAll(page, list, path, keyword),
+              `${list} ${path} ${keyword}`,
+            ).toHaveLength(0);
+            continue;
+          }
+          // 고객 검색어의 숫자는 전화번호 일치에도 쓰인다. 실행마다 바뀌는 접미사와 무관하게
+          // 숫자 한 자리 검색어를 항상 재현하고, 나온 행이 모두 B 자기 자료인지 확인한다.
+          for (const probe of new Set([keyword, `${prefix}3`])) {
+            await expectOnlyOwnRows(
+              list,
+              `${path} ${probe}`,
+              await readAll(page, list, path, probe),
+            );
+          }
+        }
+        for (const limit of [undefined, 10_000]) {
+          const counted = await pageApi<{ totalElements: number; capped: boolean }>(
+            page,
+            "POST",
+            `${list}/count`,
+            limit === undefined
+              ? { criteria: { keyword: prefix } }
+              : { criteria: { keyword: prefix }, limit },
+          );
+          const countLine = `J33 office B prefix ${list}/count ${limit ?? "exact"} ${prefix} -> HTTP ${counted.status} totalElements=${counted.body.totalElements} capped=${counted.body.capped}`;
+          console.log(`SAIRO-EVIDENCE ${countLine}`);
+          test.info().annotations.push({ type: "J33 evidence", description: countLine });
+          expect(counted.status, `${list}/count ${limit ?? "exact"}`).toBe(200);
+          expectCountBody(counted.body, 0, false);
+        }
       }
     }
     const contracts = await pageApi<{ items: { contractId: number }[] }>(
@@ -523,7 +828,91 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
       "/api/contracts",
     );
     expect(contracts.body.items.some((c) => c.contractId === ids.contract)).toBe(false);
+    // 본문 검색도 같은 사무소 범위다. A 계약의 당사자 이름으로 찾아도 A 계약은 나오지 않고, 나온 계약은 B가 열 수 있다.
+    for (const criteria of [{}, { partyName: CONTRACT_PARTY }]) {
+      const searched = await pageApi<{ items: { contractId: number }[]; totalElements: number }>(
+        page,
+        "POST",
+        "/api/contracts/search",
+        { criteria, page: 0, size: 100 },
+      );
+      expect(searched.status).toBe(200);
+      expect(searched.body.totalElements).toBeLessThanOrEqual(searched.body.items.length);
+      const rows = [];
+      for (const item of searched.body.items) {
+        const detail = await pageApi(page, "GET", `/api/contracts/${item.contractId}`);
+        rows.push({ id: item.contractId, detail: detail.status });
+      }
+      const line = `J33 office B /api/contracts/search ${"partyName" in criteria ? "partyName" : "all"} -> ${rows.length} rows ${JSON.stringify(rows)}`;
+      console.log(`SAIRO-EVIDENCE ${line}`);
+      test.info().annotations.push({ type: "J33 evidence", description: line });
+      expect(rows.map((row) => row.id)).not.toContain(ids.contract);
+      expect(rows.every((row) => row.detail === 200)).toBe(true);
+    }
     console.log(`J33 ids=${JSON.stringify(ids)}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test("같은 사무소 고객을 병합하고 남은 고객에서 이전 상담을 확인한다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  const name = `병합 여정 고객 ${RUN}`;
+  const consultation = `병합 전 고객의 후속 상담 ${RUN}`;
+
+  async function registerCustomer(phone: string) {
+    await page.goto("/customers/new");
+    await page.getByLabel(/^이름/).fill(name);
+    await page.getByLabel("연락처", { exact: true }).fill(phone);
+    await page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await page.getByLabel(/^수집 경로/).fill("전화 문의");
+    await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
+    await page.getByLabel(/^수집 목적/).fill("매물 상담");
+    await page.getByLabel(/^보유 기한/).fill(seoulParts(30 * 86_400_000).date);
+    const created = responseFor(page, "POST", "/api/customers");
+    await page.getByRole("button", { name: "등록", exact: true }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const { customerId } = (await response.json()) as { customerId: number };
+    await expect(page).toHaveURL(new RegExp(`/customers/${customerId}$`));
+    return customerId;
+  }
+
+  try {
+    const primary = await registerCustomer("01077001171");
+    const secondary = await registerCustomer("01077001172");
+    const { date, time } = seoulParts(-60_000);
+    const recorded = await pageApi(page, "POST", `/api/customers/${secondary}/consultations`, {
+      occurredAt: `${date}T${time}:00+09:00`,
+      content: consultation,
+      consultationType: "FOLLOWUP",
+    });
+    expect(recorded.status).toBe(201);
+
+    await page.goto(`/customers/merge?primary=${primary}&merged=${secondary}`);
+    await expect(page.getByRole("heading", { name: "고객 병합" })).toBeVisible();
+    const merge = page.getByRole("button", { name: "고객 A로 병합하기" });
+    await expect(merge).toBeDisabled();
+    await page.getByRole("radio", { name: "연락처 고객 A 값 선택" }).click();
+    await page.getByLabel(/충돌 정리 메모/).fill("격리 시험 자료의 동일 고객임을 확인했습니다.");
+    await page.getByRole("checkbox", { name: /되돌릴 수 없다는 점을 확인했습니다/ }).click();
+    const merged = responseFor(page, "POST", "/api/customers/merge");
+    await merge.click();
+    const mergeResponse = await merged;
+    expect(mergeResponse.status()).toBe(200);
+    expect(await mergeResponse.json()).toMatchObject({
+      primaryCustomerId: primary,
+      mergedCustomerId: secondary,
+    });
+    await expect(page).toHaveURL(new RegExp(`/customers/${primary}$`));
+    await page.getByRole("tab", { name: "상담 이력" }).click();
+    await expect(page.getByText(consultation, { exact: true })).toBeVisible();
+
+    await page.goto(`/customers/${secondary}`);
+    const retainedCustomer = page.getByRole("link", { name: "남은 고객으로 이동" });
+    await expect(retainedCustomer).toHaveAttribute("href", `/customers/${primary}`);
+    await retainedCustomer.click();
+    await expect(page).toHaveURL(new RegExp(`/customers/${primary}$`));
   } finally {
     await context.close();
   }
