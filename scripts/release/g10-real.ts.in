@@ -1,0 +1,229 @@
+import { writeFileSync } from "node:fs";
+import { chromium, devices, type Browser, type BrowserContextOptions, type Response } from "@playwright/test";
+import { clockOffsetMs, FRONT_ORIGIN } from "./support/env";
+import { pageApi } from "./support/flows";
+import { createAudit, openMeter, summarize } from "./g10-browser.cjs";
+
+const G10_SAMPLES = 20;
+const RUN = "G10";
+const SEEDED_VISITS = 23;
+const DAY_MS = 86_400_000;
+const businessDay = (offset = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" })
+  .format(new Date(Date.now() + clockOffsetMs() + offset * DAY_MS));
+const G10_PROFILE = [
+  { name: "desktop", device: "Desktop Chrome" },
+  { name: "tablet-portrait", device: "iPad (gen 11)" },
+  {
+    name: "mobile-throttled",
+    device: "Pixel 7",
+    throttle: { cpu: 4, latencyMs: 150, downloadBytesPerSecond: 200_000, uploadBytesPerSecond: 93_750 },
+  },
+] as const;
+
+function listScreen(kind: "customers" | "properties", label: string, row: string, stem: string) {
+  const path = `/${kind}`;
+  return {
+    path,
+    readyLimitMs: 1_000,
+    requiredApi: [`/api/${kind}/slice`, `/api/${kind}/count`].map((path) => ({ method: "POST", path })),
+    async ready(page: Page, initialApi: Map<string, Response>) {
+      await expect(page.locator(row).first()).toBeVisible();
+      const count = await initialApi.get(`POST /api/${kind}/count`)!.json();
+      expect(count.capped ?? false).toBe(false);
+      expect(count.totalElements).toBeGreaterThanOrEqual(ROWS);
+      await expect(page.getByText(`총 ${count.totalElements.toLocaleString("ko-KR")}건`, { exact: true }).first()).toBeVisible();
+    },
+    async interact(page: Page) {
+      const field = page.getByLabel(label);
+      const keyword = `${stem} ${ROWS}`;
+      await field.fill(keyword);
+      const findResponse = (operation: string) => page.waitForResponse((item) =>
+        new URL(item.url()).pathname === `/api/${kind}/${operation}` &&
+        item.request().method() === "POST" && item.request().postDataJSON()?.criteria?.keyword === keyword,
+      );
+      const responses = Promise.all([findResponse("slice"), findResponse("count")]);
+      await field.press("Enter");
+      const [slice, count] = await responses;
+      for (const response of [slice, count]) {
+        expect(response.ok()).toBeTruthy();
+        expect(await response.finished()).toBeNull();
+      }
+      const exact = await count.json();
+      expect(exact.totalElements).toBe(1);
+      expect(exact.capped ?? false).toBe(false);
+      await expect(page.getByRole("link", { name: keyword, exact: true }).first()).toBeVisible();
+      await expect(page.getByText("총 1건", { exact: true }).first()).toBeVisible();
+    },
+  };
+}
+
+const G10_SCREENS = [
+  listScreen("customers", "고객 검색", CUSTOMER_ROW, "규모고객"),
+  listScreen("properties", "매물 검색", PROPERTY_ROW, "규모매물"),
+  {
+    path: "/home",
+    readyLimitMs: 2_000,
+    requiredApi: ["/api/home", "/api/home/calendar"].map((path) => ({ method: "GET", path })),
+    async ready(page: Page, initialApi: Map<string, Response>) {
+      const home = await initialApi.get("GET /api/home")!.json();
+      const calendar = await initialApi.get("GET /api/home/calendar")!.json();
+      expect(home.todayScheduledVisits).toHaveLength(20);
+      expect(home.todayScheduledVisitCount).toBeGreaterThanOrEqual(SEEDED_VISITS);
+      expect(calendar.date).toBe(businessDay());
+      expect(calendar.visits).toHaveLength(20);
+      expect(calendar.visitTotal).toBeGreaterThanOrEqual(SEEDED_VISITS + 1);
+      await expect(page.getByRole("link", { name: `오늘 방문 목록 ${home.todayScheduledVisitCount}건` })).toBeVisible();
+      const selected = page.locator('section[aria-labelledby="calendar-selected-date"]');
+      await expect(selected.getByRole("link", { name: /상한검증매물 G10-/ }).first()).toBeVisible();
+      await expect(selected.getByText("G10 오늘 업무", { exact: true })).toBeVisible();
+    },
+    async interact(page: Page) {
+      const grid = page.getByRole("grid", { name: "이번 달 일정" });
+      const date = otherBusinessDay();
+      const otherDay = grid.locator(`button[data-day="${Number(date.slice(-2))}"]`);
+      const response = page.waitForResponse((item) => {
+        const url = new URL(item.url());
+        return item.request().method() === "GET" && url.pathname === "/api/home/calendar" && url.searchParams.get("date") === date;
+      });
+      await otherDay.click();
+      const loaded = await response;
+      expect(loaded.ok()).toBeTruthy();
+      expect((await loaded.json()).date).toBe(date);
+      await expect(otherDay.locator("..")).toHaveAttribute("aria-selected", "true");
+      const selected = page.locator('section[aria-labelledby="calendar-selected-date"]');
+      await expect(selected.getByText("G10 선택일 업무", { exact: true })).toBeVisible();
+      await expect(selected.getByText("G10 오늘 업무", { exact: true })).toHaveCount(0);
+    },
+  },
+];
+
+function otherBusinessDay() {
+  return businessDay(1).slice(0, 7) === businessDay().slice(0, 7) ? businessDay(1) : businessDay(-1);
+}
+
+async function seedHome(page: Page, officeId: number) {
+  const customerId = Number(sqlValue(`SELECT id FROM customer WHERE office_id = ${officeId} AND name = '규모고객 12345'`));
+  const propertyId = Number(sqlValue(`SELECT id FROM property WHERE office_id = ${officeId} AND name = '규모매물 12345'`));
+  const ownerId = Number(sqlValue(`SELECT id FROM office_membership WHERE office_id = ${officeId} AND role = 'OWNER' AND status = 'APPROVED' LIMIT 1`));
+  if (![customerId, propertyId, ownerId].every((id) => Number.isSafeInteger(id) && id > 0)) {
+    throw new Error("실제 홈 벤치마크용 합성 고객·매물·담당자가 없습니다.");
+  }
+  const create = await pageApi(page, "POST", "/api/visit-coordinations", {
+    customerId,
+    candidatePropertyIds: [propertyId],
+    managerMembershipId: null,
+    periodStartDate: businessDay(),
+    periodEndDate: businessDay(7),
+  });
+  expect([200, 201]).toContain(create.status);
+  seedVisits(officeId, businessDay());
+  for (const [title, dueDate] of [["G10 오늘 업무", businessDay()], ["G10 선택일 업무", otherBusinessDay()]]) {
+    const task = await pageApi(page, "POST", "/api/tasks", { title, dueDate, assigneeMembershipId: ownerId });
+    expect([200, 201]).toContain(task.status);
+  }
+}
+
+async function newMeasurementContext(browser: Browser, options: BrowserContextOptions) {
+  const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+  // 사업 날짜만 맞춘다. PerformanceObserver와 실제 브라우저 타이머는 동작을 유지한다.
+  const offset = clockOffsetMs();
+  if (offset) await context.clock.setFixedTime(new Date(Date.now() + offset));
+  return context;
+}
+
+test("G10 대량 합성 업무의 화면 응답과 실제 상호작용 지표", async ({ browser, request }) => {
+  test.setTimeout(4_200_000);
+  const output = process.env.SAIRO_G10_OUTPUT;
+  if (!output || ![200_000, 500_000, 1_000_000].includes(ROWS)) {
+    throw new Error("G10 증빙 경로와 승인 합성 행 수가 필요합니다.");
+  }
+  const world = await ensureWorld(browser, request);
+  const seedMs = seed(world.a.officeId);
+  const login = await loginAs(browser, world.a.owner.email);
+  const storageState = await (async () => {
+    try {
+      await seedHome(login.page, world.a.officeId);
+      return { cookies: (await login.context.storageState()).cookies, origins: [] };
+    } finally {
+      await login.context.close();
+    }
+  })();
+  // 브라우저 라우팅으로 HTTP 캐시를 끄지 않고, 외부 요청은 로컬 폐쇄 포트로만 보낸다.
+  const measuredBrowser = await chromium.launch({
+    proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1,[::1]" },
+    args: ["--disable-background-networking"],
+  });
+  const audit = createAudit(process.cwd());
+  const suites = [];
+  const issues: string[] = [];
+  try {
+    for (const profile of G10_PROFILE) {
+      const { defaultBrowserType, ...device } = devices[profile.device];
+      for (const scenario of G10_SCREENS) {
+        for (const mode of ["fresh", "warm"] as const) {
+          const samples = [];
+          const contextOptions = { ...device, storageState, locale: "ko-KR", timezoneId: "Asia/Seoul" };
+          const warm = mode === "warm" ? await newMeasurementContext(measuredBrowser, contextOptions) : null;
+          try {
+            const warmMeter = warm && await openMeter(warm, process.cwd(), profile);
+            if (warmMeter) {
+              await warmMeter.sample({ origin: FRONT_ORIGIN, ...scenario, interact: undefined });
+            }
+            for (let index = 0; index < G10_SAMPLES; index++) {
+              const fresh = !warm ? await newMeasurementContext(measuredBrowser, contextOptions) : null;
+              try {
+                const meter = warmMeter ?? await openMeter(fresh!, process.cwd(), profile);
+                samples.push(await meter.sample({ origin: FRONT_ORIGIN, ...scenario }));
+              } catch {
+                issues.push(`${profile.name} ${scenario.path} ${mode}: 실제 화면 또는 응답 누락 (${index + 1})`);
+              } finally {
+                await fresh?.close();
+              }
+            }
+            const summary = summarize(samples, scenario.readyLimitMs, G10_SAMPLES);
+            suites.push({ profile, path: scenario.path, mode, samples, summary });
+            if (!summary.complete || summary.readyP95 === null || summary.readyP95 > scenario.readyLimitMs ||
+                Object.values(summary.vitals).some(({ p75, limit }) => p75 === null || p75 > limit) ||
+                samples.some((sample) => sample.appErrors.length || sample.responseErrors.length ||
+                  sample.duplicateApiRequests || sample.apiRequests.some((item) => item.state !== "completed" || item.status === null || item.status >= 400))) {
+              issues.push(`${profile.name} ${scenario.path} ${mode}: 표본 또는 성능 기준 미충족`);
+            }
+          } finally {
+            await warm?.close();
+          }
+        }
+        const context = await newMeasurementContext(measuredBrowser, { ...device, storageState, locale: "ko-KR", timezoneId: "Asia/Seoul" });
+        try {
+          const meter = await openMeter(context, process.cwd(), profile);
+          const sample = await meter.sample({ origin: FRONT_ORIGIN, ...scenario, audit });
+          const accessibility = sample.accessibility as Awaited<ReturnType<typeof audit>> | undefined;
+          suites.push({ profile, path: scenario.path, audit: accessibility });
+          if (!accessibility || accessibility.violations.length ||
+              accessibility.documentWidth > accessibility.viewportWidth + 1) {
+            issues.push(`${profile.name} ${scenario.path}: 접근성 규칙 또는 가로 화면 너비 위반`);
+          }
+        } catch {
+          issues.push(`${profile.name} ${scenario.path}: 접근성 확인 실패`);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  } finally {
+    await measuredBrowser.close();
+    writeFileSync(output, JSON.stringify({
+      fe: process.env.APPROVED_FE_SHA,
+      be: process.env.LAUNCH_BE_REF,
+      toolsSha: process.env.GITHUB_SHA,
+      run: process.env.GITHUB_RUN_ID,
+      browser: measuredBrowser.version(),
+      sampleFloor: G10_SAMPLES,
+      rowsEach: ROWS,
+      seedMs,
+      suites,
+      issues,
+    }, null, 2));
+  }
+  evidence("G10", { suites: suites.length, issues: issues.length, rowsEachThousands: ROWS / 1_000 });
+  expect(issues).toEqual([]);
+});

@@ -12,11 +12,20 @@ on:
           - rehearsal
           - cutover
           - visit-positive
+          - g10-real
         required: true
       be_ref:
-        description: visit-positive에 사용할 확정 BE 실행 SHA
+        description: 격리 검증에 사용할 확정 BE 실행 SHA
         type: string
         required: false
+      g10_rows:
+        description: G10 합성 사무소의 고객과 매물 각각의 크기
+        type: choice
+        default: "200000"
+        options:
+          - "200000"
+          - "500000"
+          - "1000000"
 
 permissions:
   contents: read
@@ -26,7 +35,7 @@ permissions:
 
 jobs:
   public-browser:
-    if: github.ref_name == 'ops/fe875-public-browser-20261218' && inputs.phase != 'visit-positive'
+    if: github.ref_name == 'ops/fe875-public-browser-20261218' && inputs.phase != 'visit-positive' && inputs.phase != 'g10-real'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -120,9 +129,9 @@ jobs:
           retention-days: 5
 
   visit-positive:
-    if: github.ref_name == 'ops/fe875-public-browser-20261218' && inputs.phase == 'visit-positive'
+    if: github.ref_name == 'ops/fe875-public-browser-20261218' && (inputs.phase == 'visit-positive' || inputs.phase == 'g10-real')
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.phase == 'g10-real' && 90 || 35 }}
     permissions:
       contents: read
     env:
@@ -183,6 +192,26 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: 무과금 합성 사무소에서 정상 방문 제출·비교·확정
+        if: inputs.phase == 'visit-positive'
         run: |
           python3 "$GITHUB_WORKSPACE/ops-tools/scripts/release/prepare-l04-visit-positive.py" "$PWD" "$APPROVED_FE_SHA"
           bash scripts/l04-visit-positive-ci.sh
+
+      - name: 확정 조합의 합성 자료 업무 화면 성능·접근성
+        if: inputs.phase == 'g10-real'
+        env:
+          E2E_BROWSER_SCALE: "1"
+          E2E_BROWSER_SCALE_ROWS: ${{ inputs.g10_rows }}
+          SAIRO_G10_OUTPUT: ${{ runner.temp }}/sairo-g10.json
+        run: |
+          python3 "$GITHUB_WORKSPACE/ops-tools/scripts/release/prepare-g10-real.py" "$PWD" "$APPROVED_FE_SHA"
+          bash scripts/g10-browser-ci.sh
+
+      - name: G10 수치·판정 증빙
+        if: always() && inputs.phase == 'g10-real'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4746cd9
+        with:
+          name: g10-real-${{ inputs.g10_rows }}
+          path: ${{ runner.temp }}/sairo-g10.json
+          if-no-files-found: error
+          retention-days: 5
