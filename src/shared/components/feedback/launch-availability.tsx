@@ -88,6 +88,40 @@ export function LaunchAvailability({
   if (!availability.isError && availability.data?.[feature]) return <>{children}</>;
 
   return (
+    <LaunchUnavailable
+      feature={feature}
+      failed={availability.isError}
+      back={back}
+      withinMain={withinMain}
+      details={unavailableDetails}
+      retry={
+        availability.isError ? (
+          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
+            다시 확인
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function LaunchUnavailable({
+  feature,
+  failed,
+  back,
+  withinMain,
+  details,
+  retry,
+}: {
+  feature: LaunchFeature;
+  failed: boolean;
+  back: { href: string; label: string };
+  withinMain?: boolean;
+  details?: ReactNode;
+  retry?: ReactNode;
+}) {
+  const Area = withinMain ? "section" : "main";
+  return (
     <Area
       className="mx-auto my-8 flex w-full max-w-xl flex-col gap-4 rounded-card-flat border border-line bg-white p-6"
       aria-labelledby="launch-availability-title"
@@ -96,20 +130,16 @@ export function LaunchAvailability({
         서비스 이용 안내
       </h1>
       <FormNotice>
-        {availability.isError
+        {failed
           ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
-      {unavailableDetails}
+      {details}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">
           {back.label}
         </Link>
-        {availability.isError ? (
-          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
-            다시 확인
-          </Button>
-        ) : null}
+        {retry}
       </div>
     </Area>
   );

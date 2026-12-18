@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiFetch } from "./client";
 
-const LaunchAvailabilitySchema = z.object({
+export const LaunchAvailabilitySchema = z.object({
   memberSignup: z.boolean(),
   officeAdmission: z.boolean(),
   customerIntake: z.boolean(),

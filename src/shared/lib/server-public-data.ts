@@ -8,6 +8,7 @@ import type { PublicLaunchOffer, PublicPricingResponse } from "@/lib/api/contrac
 import { PublicCompanyInfoResponseSchema } from "@/lib/api/contracts/public-site.schema";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { ZodType } from "zod";
+import { LaunchAvailabilitySchema } from "@/shared/api/launch-availability";
 
 import { effectiveLegalVersion, type LegalDocument } from "@/shared/legal/registry";
 
@@ -45,6 +46,10 @@ export function loadPublicPricing(): Promise<PublicPricingResponse | undefined> 
 
 export const loadPublicLaunchOffer = cache((): Promise<PublicLaunchOffer | undefined> =>
   loadPublicJson("/api/public/launch-offer", PublicLaunchOfferResponseSchema, true),
+);
+
+export const loadPublicLaunchAvailability = cache(() =>
+  loadPublicJson("/api/public/launch-availability", LaunchAvailabilitySchema, true),
 );
 
 const loadCurrentSignupTerms = cache(() =>
