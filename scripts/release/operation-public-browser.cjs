@@ -20,6 +20,59 @@ async function waitForPage(page, path) {
   return response;
 }
 
+async function publicJson(context, path) {
+  const response = await context.request.get(origin + path, { maxRedirects: 0 });
+  if (!response.ok()) throw new Error(`운영 공개 API ${path} HTTP ${response.status()}`);
+  const body = await response.json();
+  return body.data ?? body;
+}
+
+async function inspectSignup(context, page) {
+  const availability = await publicJson(context, "/api/public/launch-availability");
+  const email = page.getByText("이메일로 회원가입하기", { exact: true });
+  if (typeof availability.memberSignup !== "boolean") throw new Error("가입 가능 여부 응답이 없습니다.");
+  if (availability.memberSignup) {
+    await email.waitFor({ state: "visible", timeout: 15_000 });
+  } else {
+    await page.getByText("신규 회원가입을 아직 받지 않습니다. 기존 회원은 로그인할 수 있습니다.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await email.waitFor({ state: "hidden", timeout: 15_000 });
+  }
+  return { memberSignup: availability.memberSignup, emailEntry: await email.isVisible() };
+}
+
+async function inspectPricing(context, page) {
+  const offer = await publicJson(context, "/api/public/launch-offer");
+  const catalog = page.getByRole("list", { name: "정액 요금제" });
+  if (typeof offer.published !== "boolean" || typeof offer.purchaseEnabled !== "boolean" || !Array.isArray(offer.plans)) {
+    throw new Error("공개 요금제 응답 형식이 다릅니다.");
+  }
+  const plans = [];
+  if (offer.published) {
+    await catalog.waitFor({ state: "visible", timeout: 15_000 });
+    for (const plan of offer.plans) {
+      const heading = page.getByRole("heading", { name: plan.displayName, exact: true });
+      const card = catalog.getByRole("listitem").filter({ has: heading });
+      const amount = new Intl.NumberFormat("ko-KR").format(plan.monthlyAmountWon);
+      await card.getByText(`월 ${amount}원`, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+      await card.getByText(`전체 사용자 ${plan.memberLimit}명까지`, { exact: true }).waitFor({ state: "visible" });
+      await card.getByText(plan.vatIncluded ? "부가세 포함" : "부가세 별도", { exact: true }).waitFor({ state: "visible" });
+      plans.push({ code: plan.planCode, monthlyAmountWon: plan.monthlyAmountWon, memberLimit: plan.memberLimit });
+    }
+    if (plans.length === 0) throw new Error("게시된 가격표에 요금제가 없습니다.");
+    if (!offer.purchaseEnabled) {
+      const notice = offer.launchPaidPromotion?.applicationOpen && offer.launchPaidPromotion.status === "OPEN"
+        ? "정상 요금제 단독 구매는 아직 열리지 않았습니다. 지금은 아래 출시 프로모션으로 시작할 수 있습니다."
+        : "신규 요금제 구매를 준비 중입니다.";
+      await page.getByText(notice, { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    }
+  } else {
+    await page.getByText("새 요금제 안내", { exact: true }).waitFor({ state: "visible", timeout: 15_000 });
+    await catalog.waitFor({ state: "hidden", timeout: 15_000 });
+  }
+  return { published: offer.published, purchaseEnabled: offer.purchaseEnabled, plans };
+}
+
 async function inspect(profile, name, device) {
   const context = await chromium.launchPersistentContext(join(out, profile), {
     ...device,
@@ -31,7 +84,7 @@ async function inspect(profile, name, device) {
     const errors = [];
     page.on("pageerror", () => errors.push("브라우저 실행 오류"));
     const pages = {};
-    for (const path of ["/", "/login", "/install"]) {
+    for (const path of ["/", "/login", "/signup", "/pricing", "/install"]) {
       const response = await waitForPage(page, path);
       if (response?.status() !== 200) throw new Error(`${name} ${path} HTTP ${response?.status()}`);
       await page.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 });
@@ -47,6 +100,8 @@ async function inspect(profile, name, device) {
         ).sort(),
       );
       pages[path] = { status: response.status(), assets };
+      if (path === "/signup") pages[path].publicState = await inspectSignup(context, page);
+      if (path === "/pricing") pages[path].publicState = await inspectPricing(context, page);
     }
     const manifestLink = await page.locator('link[rel="manifest"]').getAttribute("href");
     const manifestUrl = new URL(manifestLink, origin);
