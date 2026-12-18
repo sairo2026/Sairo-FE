@@ -8,11 +8,27 @@ import { useEffect } from "react";
  */
 export function ReloadOnPageRestore() {
   useEffect(() => {
+    let reloading = false;
+    function reload() {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    }
     function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) window.location.reload();
+      if (event.persisted) reload();
+    }
+    function onHistoryRestore(event: PopStateEvent) {
+      if (window.location.pathname !== "/signup") return;
+      // App Router가 저장한 가입 가능 화면을 복원하기 전에 최신 설정을 다시 확인한다.
+      event.stopImmediatePropagation();
+      reload();
     }
     window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onHistoryRestore, true);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onHistoryRestore, true);
+    };
   }, []);
   return null;
 }

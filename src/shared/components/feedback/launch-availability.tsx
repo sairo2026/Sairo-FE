@@ -39,10 +39,14 @@ export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
     "고객 이메일 인증번호를 현재 보내지 않습니다. 이메일 인증 없이 이번 방문 가능 시간을 제출할 수 있습니다.",
 };
 
-export function useLaunchAvailability({ retryOnMount = true }: { retryOnMount?: boolean } = {}) {
+export function useLaunchAvailability({
+  enabled = true,
+  retryOnMount = true,
+}: { enabled?: boolean; retryOnMount?: boolean } = {}) {
   return useQuery({
     queryKey: LAUNCH_AVAILABILITY_QUERY_KEY,
     queryFn: ({ signal }) => fetchLaunchAvailability(signal),
+    enabled,
     retry: false,
     retryOnMount,
   });

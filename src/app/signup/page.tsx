@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import {
   LaunchAvailability,
   LaunchUnavailable,
@@ -25,16 +25,19 @@ export const metadata: Metadata = {
 
 const back = { href: "/login", label: "기존 계정으로 로그인" };
 
-async function SignupGate({ children }: { children: ReactNode }) {
+async function SignupGate() {
   const availability = await loadPublicLaunchAvailability();
-  if (availability?.memberSignup) return children;
+  const pricing = (
+    <LaunchOnboardingPricing officeAdmission={availability?.officeAdmission ?? false} />
+  );
+  if (availability?.memberSignup) return <AuthEntry mode="signup" pricingDetails={pricing} />;
 
   return (
     <LaunchUnavailable
       feature="memberSignup"
       failed={!availability}
       back={back}
-      details={<LaunchOnboardingPricing />}
+      details={pricing}
       retry={
         !availability ? (
           <form method="get" action="/signup">
@@ -49,7 +52,6 @@ async function SignupGate({ children }: { children: ReactNode }) {
 }
 
 export default function SignupPage() {
-  const entry = <AuthEntry mode="signup" pricingDetails={<LaunchOnboardingPricing />} />;
   return (
     <>
       <SignedInRedirect />
@@ -59,7 +61,7 @@ export default function SignupPage() {
           back={back}
           unavailableDetails={<LaunchOnboardingPricing />}
         >
-          {entry}
+          <AuthEntry mode="signup" pricingDetails={<LaunchOnboardingPricing />} />
         </LaunchAvailability>
       ) : (
         <Suspense
@@ -69,7 +71,7 @@ export default function SignupPage() {
             </main>
           }
         >
-          <SignupGate>{entry}</SignupGate>
+          <SignupGate />
         </Suspense>
       )}
     </>

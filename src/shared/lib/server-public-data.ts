@@ -19,12 +19,13 @@ const TIMEOUT_MS = 3_000;
 async function loadPublicJson<T>(
   path: string,
   schema: ZodType<T>,
-  noStore = false,
+  { noStore = false, redirect }: { noStore?: boolean; redirect?: RequestRedirect } = {},
 ): Promise<T | undefined> {
   try {
     const response = await fetch(`${API_TARGET}${path}`, {
       headers: { Accept: "application/json" },
       ...(noStore ? { cache: "no-store" as const } : { next: { revalidate: REVALIDATE_SECONDS } }),
+      redirect,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) return undefined;
@@ -45,15 +46,18 @@ export function loadPublicPricing(): Promise<PublicPricingResponse | undefined> 
 }
 
 export const loadPublicLaunchOffer = cache((): Promise<PublicLaunchOffer | undefined> =>
-  loadPublicJson("/api/public/launch-offer", PublicLaunchOfferResponseSchema, true),
+  loadPublicJson("/api/public/launch-offer", PublicLaunchOfferResponseSchema, { noStore: true }),
 );
 
 export const loadPublicLaunchAvailability = cache(() =>
-  loadPublicJson("/api/public/launch-availability", LaunchAvailabilitySchema, true),
+  loadPublicJson("/api/public/launch-availability", LaunchAvailabilitySchema, {
+    noStore: true,
+    redirect: "error",
+  }),
 );
 
 const loadCurrentSignupTerms = cache(() =>
-  loadPublicJson("/api/terms?context=SIGNUP", TermsCatalogResponseSchema, true),
+  loadPublicJson("/api/terms?context=SIGNUP", TermsCatalogResponseSchema, { noStore: true }),
 );
 
 export async function confirmedPublicLegalVersion(document: LegalDocument, asOf: number) {
