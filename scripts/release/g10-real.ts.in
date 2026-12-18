@@ -134,6 +134,10 @@ async function newMeasurementContext(browser: Browser, options: BrowserContextOp
 test("G10 대량 합성 업무의 화면 응답과 실제 상호작용 지표", async ({ browser, request }) => {
   test.setTimeout(4_200_000);
   const output = process.env.SAIRO_G10_OUTPUT;
+  const verifiedSchema = process.env.SAIRO_G10_VERIFIED_SCHEMA;
+  if (verifiedSchema !== "116") {
+    throw new Error("G10 격리 DB의 Flyway V116 이력과 색인 검증이 필요합니다.");
+  }
   if (!output || ![200_000, 500_000, 1_000_000].includes(ROWS)) {
     throw new Error("G10 증빙 경로와 승인 합성 행 수가 필요합니다.");
   }
@@ -216,6 +220,7 @@ test("G10 대량 합성 업무의 화면 응답과 실제 상호작용 지표", 
       be: process.env.LAUNCH_BE_REF,
       toolsSha: process.env.GITHUB_SHA,
       run: process.env.GITHUB_RUN_ID,
+      verifiedSchema,
       browser: measuredBrowser.version(),
       sampleFloor: G10_SAMPLES,
       rowsEach: ROWS,

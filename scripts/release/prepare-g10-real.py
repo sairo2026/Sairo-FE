@@ -40,7 +40,23 @@ def main():
     new = "run_browser_specs e2e-real/g10-browser.spec.ts || status=$?"
     if original_runner.count(old) != 1:
         raise ValueError("승인 FE의 대량 시험 실행 위치를 확인하세요.")
-    (frontend / "scripts/g10-browser-ci.sh").write_text(original_runner.replace(old, new, 1), encoding="utf-8")
+    schema_anchor = "echo 'Disposable DB has Flyway V53 and the synthetic launch catalog.'"
+    if original_runner.count(schema_anchor) != 1:
+        raise ValueError("승인 FE의 격리 DB 확인 위치를 확인하세요.")
+    # BE의 배포 SQL로 실제 시험 DB의 V116 이력과 두 색인 정의를 함께 확인한다.
+    schema_guard = r'''
+v116_verifier="$backend_path/deploy/db-runtime/verify-v116.sql"
+if [[ ! -s "$v116_verifier" ]] || ! schema_result=$(docker exec -i "$E2E_DB_CONTAINER" \
+  psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$E2E_DB_NAME" \
+  < "$v116_verifier") || [[ "$schema_result" != t ]]; then
+  echo 'G10 격리 DB의 Flyway V116 이력 및 고객·업무 색인을 확인하지 못했습니다.' >&2
+  exit 1
+fi
+export SAIRO_G10_VERIFIED_SCHEMA=116
+echo 'G10 격리 DB의 Flyway V116 이력 및 고객·업무 색인 검증 통과.'
+'''
+    runner = original_runner.replace(schema_anchor, schema_anchor + "\n" + schema_guard, 1)
+    (frontend / "scripts/g10-browser-ci.sh").write_text(runner.replace(old, new, 1), encoding="utf-8")
 
 
 if __name__ == "__main__":
