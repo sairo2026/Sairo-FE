@@ -78,7 +78,7 @@ jobs:
         if: inputs.phase == 'cutover'
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_FE: edc940f65e5ab607def33dbf6a3bae70ed5ff909
+          EXPECTED_FE: d351eacacbb04ee0f843e3f264a725a26a06155d
         run: |
           set -euo pipefail
           evidence="scripts/release/fe875-public-browser"
@@ -135,7 +135,7 @@ jobs:
     permissions:
       contents: read
     env:
-      APPROVED_FE_SHA: edc940f65e5ab607def33dbf6a3bae70ed5ff909
+      APPROVED_FE_SHA: d351eacacbb04ee0f843e3f264a725a26a06155d
       LAUNCH_BE_REF: ${{ inputs.be_ref }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
