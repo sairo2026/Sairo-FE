@@ -4,14 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: 전환 전 기준값, 프로필 재사용 예행 또는 실제 전환 확인
+        description: 운영 공개 화면 확인 또는 확정 조합 격리 방문 검증
         type: choice
         default: before
         options:
           - before
           - rehearsal
           - cutover
+          - visit-positive
         required: true
+      be_ref:
+        description: visit-positive에 사용할 확정 BE 실행 SHA
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ permissions:
 
 jobs:
   public-browser:
-    if: github.ref_name == 'ops/fe875-public-browser-20261218'
+    if: github.ref_name == 'ops/fe875-public-browser-20261218' && inputs.phase != 'visit-positive'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -113,3 +118,71 @@ jobs:
           path: scripts/release/fe875-public-browser/*.json
           if-no-files-found: warn
           retention-days: 5
+
+  visit-positive:
+    if: github.ref_name == 'ops/fe875-public-browser-20261218' && inputs.phase == 'visit-positive'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      APPROVED_FE_SHA: edc940f65e5ab607def33dbf6a3bae70ed5ff909
+      LAUNCH_BE_REF: ${{ inputs.be_ref }}
+      API_PROXY_TARGET: http://127.0.0.1:8080
+      NEXT_PUBLIC_API_MOCKING: disabled
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: BE 실행 SHA 확인
+        working-directory: .
+        run: |
+          [[ "$LAUNCH_BE_REF" =~ ^[a-f0-9]{40}$ ]] || { echo '승인된 전체 BE 실행 SHA가 필요합니다.' >&2; exit 1; }
+
+      - name: 격리 방문 검증 도구 체크아웃
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: ops-tools
+          persist-credentials: false
+
+      - name: 승인 FE 소스 고정
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.APPROVED_FE_SHA }}
+          path: frontend
+          persist-credentials: false
+
+      - name: 승인 BE 실행 소스 고정
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: sairo2026/Sairo-BE
+          ref: ${{ env.LAUNCH_BE_REF }}
+          path: backend
+          persist-credentials: false
+
+      - name: JDK 21 준비
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: "21.0.13.1+2"
+          cache: gradle
+          cache-dependency-path: backend/*.gradle
+
+      - name: Node.js 준비
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 고정 FE 프로덕션 번들과 격리 Chromium 준비
+        run: |
+          npm ci
+          npm run build
+          npm run check:bundle
+          npx playwright install --with-deps chromium
+
+      - name: 무과금 합성 사무소에서 정상 방문 제출·비교·확정
+        run: |
+          python3 "$GITHUB_WORKSPACE/ops-tools/scripts/release/prepare-l04-visit-positive.py" "$PWD" "$APPROVED_FE_SHA"
+          bash scripts/l04-visit-positive-ci.sh

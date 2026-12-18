@@ -1,0 +1,203 @@
+import argparse
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+
+CASES = (
+    "매물을 등록하고 목록과 상세에서 확인한다",
+    "고객을 등록하고 희망조건을 저장한 뒤 목록에서 확인한다",
+    "매물에 출입승인을 등록하고 승인자 링크를 발급한다",
+    "조율을 만든다",
+    "고객 링크를 발급하고 고객이 공개 링크에서 가능한 시간을 제출한다",
+    "승인자가 링크에서 방문 조건을 등록한다",
+    "중개사가 일정을 구성하고 방문을 신청한다",
+    "서로 다른 중개사와 고객의 신청이 같은 매물 승인 대기에 함께 남는다",
+    "승인자가 신청을 비교해 선택하면 조율이 확정된다",
+)
+
+
+def replace_once(source, old, new, label):
+    if source.count(old) != 1:
+        raise ValueError(f"승인 FE의 {label} 위치가 다릅니다.")
+    return source.replace(old, new, 1)
+
+
+def make_spec(source):
+    for case in CASES:
+        if source.count(f'test("{case}"') != 1:
+            raise ValueError(f"승인 FE에 원래 방문 여정이 없습니다: {case}")
+    source = '''import { readFileSync } from "node:fs";
+import type { Member } from "./support/flows";
+import type { JourneyWorld } from "./support/journey-world";
+import { loginAs } from "./support/journey-world";
+import { clockOffsetMs } from "./support/env";
+''' + source
+    source = replace_once(
+        source,
+        'const owner = newMember("실API대표");\nconst competingBroker = newMember("실API경쟁중개사");',
+        'let owner: Member;\nlet competingBroker: Member;\nlet l04OfficeName: string;',
+        "합성 시험 사무소",
+    )
+    source = replace_once(
+        source,
+        'test.describe.configure({ mode: "serial" });',
+        '''test.describe.configure({ mode: "serial" });
+test.beforeAll(async ({ browser }) => {
+  const world = JSON.parse(readFileSync(requireEnv("E2E_JOURNEY_WORLD"), "utf8")) as JourneyWorld;
+  if (!world.a?.owner || !world.agent || !world.a.officeId) {
+    throw new Error("무과금 실제 BE 시험이 만든 합성 사무소가 필요합니다.");
+  }
+  owner = world.a.owner;
+  competingBroker = world.agent;
+  l04OfficeName = world.a.officeName;
+  for (const [member, role] of [[owner, "OWNER"], [competingBroker, "AGENT"]] as const) {
+    const opened = await loginAs(browser, member.email);
+    try {
+      const auth = await pageApi<{ officeId: number; role: string }>(opened.page, "GET", "/api/auth/context");
+      expect(auth.status).toBe(200);
+      expect(auth.body.officeId).toBe(world.a.officeId);
+      expect(auth.body.role).toBe(role);
+    } finally {
+      await opened.context.close();
+    }
+  }
+  console.log("SAIRO-EVIDENCE L04 synthetic OWNER and AGENT in same office");
+});''',
+        "직렬 방문 시험 준비",
+    )
+    source = replace_once(
+        source,
+        "const moment = new Date(Date.now() + offsetDays * 86_400_000);",
+        "const moment = new Date(Date.now() + clockOffsetMs() + offsetDays * 86_400_000);",
+        "격리 브라우저와 서버의 서울 날짜",
+    )
+    source = replace_once(
+        source,
+        '  await customerPage.goto(customerLink);\n  await customerPage.getByRole("button", { name: seoulDateChipName(2) }).click();',
+        '''  const noticeRead = customerPage.waitForResponse((response) =>
+    response.request().method() === "POST" &&
+    new URL(response.url()).pathname === "/api/public/customer-visit-links/access/read"
+  );
+  await customerPage.goto(customerLink);
+  const observedNotice = await noticeRead;
+  expect(observedNotice.status()).toBe(200);
+  const notice = await observedNotice.json();
+  const noticeVersion = (notice.data ?? notice).privacyNotice?.noticeVersion;
+  expect(typeof noticeVersion).toBe("string");
+  expect(noticeVersion).not.toBe("");
+  await customerPage.getByRole("button", { name: seoulDateChipName(2) }).click();''',
+        "비회원 공개 링크 고지",
+    )
+    source = replace_once(
+        source,
+        '''  await customerPage.getByRole("button", { name: "가능한 시간 제출" }).click();
+  await expect(customerPage.getByText("가능한 시간을 제출했습니다.")).toBeVisible({
+    timeout: 20_000,
+  });
+  await customerContext.close();''',
+        '''  const submission = customerPage.waitForResponse((response) =>
+    response.request().method() === "POST" &&
+    new URL(response.url()).pathname === "/api/public/customer-visit-links/access/available-times"
+  );
+  await customerPage.getByRole("button", { name: "가능한 시간 제출" }).click();
+  const submitted = await submission;
+  expect(submitted.ok()).toBeTruthy();
+  const payload = submitted.request().postDataJSON()?.payload;
+  expect(payload?.acknowledgedNoticeVersion).toBe(noticeVersion);
+  await expect(customerPage.getByText("가능한 시간을 제출했습니다.")).toBeVisible({
+    timeout: 20_000,
+  });
+  console.log(`SAIRO-EVIDENCE L04 customer submission ${JSON.stringify({ status: submitted.status(), noticeVersion })}`);
+  await customerContext.close();''',
+        "비회원 가능 시간 제출 및 고지 버전",
+    )
+    source = replace_once(
+        source,
+        '  await expect(approver.getByText(/실API공인중개사사무소/).first()).toBeVisible();',
+        '  await expect(approver.getByText(l04OfficeName).first()).toBeVisible();',
+        "시험 사무소의 승인자 화면",
+    )
+    source = replace_once(
+        source,
+        '''  await approver
+    .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })''',
+        r'''  const selection = approver.waitForResponse((response) => {
+    const path = new URL(response.url()).pathname;
+    return response.request().method() === "POST" &&
+      /^\/api\/public\/approver-property-links\/access\/visit-requests\/\d+\/select$/.test(path);
+  });
+  await approver
+    .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })''',
+        "승인자 링크의 선택 요청",
+    )
+    source = replace_once(
+        source,
+        '''  await expect(approver.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
+  await expect(approver.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();''',
+        '''  expect((await selection).ok()).toBeTruthy();
+  await expect(approver.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
+  await expect(approver.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();''',
+        "승인자 선택 HTTP 결과",
+    )
+    return replace_once(
+        source,
+        '''  await page.goto(competingCoordinationUrl);
+  await expect(page.getByText("시간 마감").first()).toBeVisible();
+});''',
+        '''  await page.goto(competingCoordinationUrl);
+  await expect(page.getByText("시간 마감").first()).toBeVisible();
+  console.log("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed");
+});''',
+        "선택·경쟁 신청의 최종 운영 상태",
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("frontend", type=Path)
+    parser.add_argument("fe_sha")
+    options = parser.parse_args()
+    root = options.frontend.resolve()
+    actual_sha = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", options.fe_sha) or options.fe_sha != actual_sha:
+        parser.error("지정한 FE 전체 SHA와 실제 체크아웃을 대조해야 합니다.")
+
+    spec = root / "e2e-real" / "core-flow.spec.ts"
+    test_file = root / "e2e-real" / "l04-visit-positive.spec.ts"
+    test_file.write_text(make_spec(spec.read_text(encoding="utf-8")), encoding="utf-8")
+    source = (root / "scripts" / "launch-trial-real-ci.sh").read_text(encoding="utf-8")
+    grep = "|".join(CASES)
+    source = replace_once(
+        source,
+        'export E2E_RUNTIME_DIR="$private_dir/fixtures"',
+        'export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"\nexport E2E_RUNTIME_DIR="$private_dir/fixtures"',
+        "무과금 사무소 준비 파일",
+    )
+    verify = '''def has_marker($prefix):
+  any(.. | objects | .stdout[]?.text? | strings; startswith($prefix));
+.stats.expected == 9 and .stats.unexpected == 0 and .stats.flaky == 0 and .stats.skipped == 0
+  and has_marker("SAIRO-EVIDENCE L04 synthetic OWNER and AGENT in same office")
+  and has_marker("SAIRO-EVIDENCE L04 customer submission ")
+  and has_marker("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed")'''
+    source = replace_once(
+        source,
+        '# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다',
+        'if ((status == 0)); then\n'
+        '  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo "무과금 사무소 준비 결과가 없습니다." >&2; exit 1; }\n'
+        '  run_browser_specs e2e-real/l04-visit-positive.spec.ts --grep '
+        + shlex.quote(grep) + ' || status=$?\n'
+        '  if ((status == 0)) && ! jq -e ' + shlex.quote(verify) + ' "$private_dir/playwright.json" >/dev/null; then\n'
+        '    echo "L04 양성 9건과 회원 역할·고지 버전·방문 확정의 실행 증거가 필요합니다." >&2\n'
+        '    status=1\n'
+        '  fi\n'
+        'fi\n\n# DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다',
+        "정상 방문 시험 이후 기존 무과금 원장 검사",
+    )
+    (root / "scripts" / "l04-visit-positive-ci.sh").write_text(source, encoding="utf-8")
+    print(f"FE {actual_sha}: 기존 core-flow에서 무과금 L04 양성 {len(CASES)}개 시나리오 준비")
+
+
+if __name__ == "__main__":
+    main()
