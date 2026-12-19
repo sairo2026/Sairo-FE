@@ -193,6 +193,36 @@ function firstRowCheckbox(): HTMLElement {
   return box;
 }
 
+describe("매물 목록 서버 되돌림", () => {
+  it("끝에 있는 동안 서버가 되돌아가 cursor 필드 없는 응답이 오면 처음 쪽으로 돌아가고 안내한다", async () => {
+    let legacy = false;
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const body = (await request.json()) as SliceBody;
+        bodies.push(body);
+        if (legacy) {
+          return HttpResponse.json({
+            items: manyRows(60).slice(0, 25),
+            page: 0,
+            size: 25,
+            hasNext: true,
+          });
+        }
+        return mockSliceResponse(manyRows(60), body);
+      }),
+    );
+    const user = await renderList();
+    await screen.findByRole("link", { name: /매물01번/ });
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByRole("link", { name: /매물60번/ });
+    legacy = true;
+    await user.click(screen.getByRole("button", { name: "이전" }));
+    expect(await screen.findByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /매물01번/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1쪽" })).toBeTruthy();
+  });
+});
+
 describe("매물 목록 선택 상태와 구 서버", () => {
   it("끝으로·처음으로 이동하면 선택한 항목을 비운다", async () => {
     useSlice();

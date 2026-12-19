@@ -143,17 +143,24 @@ export class SliceNavigationController {
       this.set({ ...this.snapshot, supportsCursor: observation.contract });
     }
     if (observation.version !== this.snapshot.version) return;
+    const { position } = this.snapshot;
+    // 구 서버로 되돌아가 edge·cursor가 무시되면 첫 쪽이 끝·cursor 위치처럼 보이므로 처음으로 돌아간다.
+    // 같은 위치를 다시 조회한 응답(창 포커스 복귀·무효화)에도 적용해야 해서 한 번만 처리하는 확인보다 앞에 둔다.
+    if (
+      observation.contract === false &&
+      (position.kind === "last" || position.kind === "cursor")
+    ) {
+      this.handledVersion = observation.version;
+      this.set({ ...this.reset(), notice: SLICE_RESET_NOTICE });
+      return;
+    }
     if (this.handledVersion === observation.version) return;
     this.handledVersion = observation.version;
-    const { position } = this.snapshot;
     const movedAway =
       position.kind === "cursor" ||
       (position.kind === "page" && position.page > 0) ||
       (position.kind === "last" && observation.hasPrevious === true);
-    // 구 서버로 되돌아가 edge·cursor가 무시되면 첫 쪽이 끝·cursor 위치처럼 보이므로 처음으로 돌아간다.
-    const legacyAfterCursor =
-      observation.contract === false && (position.kind === "last" || position.kind === "cursor");
-    const emptyAfterMove = (observation.itemCount === 0 && movedAway) || legacyAfterCursor;
+    const emptyAfterMove = observation.itemCount === 0 && movedAway;
     const rejected = observation.cursorRejected === true && position.kind === "cursor";
     if (emptyAfterMove || rejected) {
       this.set({ ...this.reset(), notice: SLICE_RESET_NOTICE });

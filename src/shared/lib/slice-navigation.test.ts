@@ -182,6 +182,23 @@ describe("SliceNavigationController 조건 변경", () => {
     }
   });
 
+  it("정상 응답을 이미 확인한 끝·cursor 위치를 다시 조회해 구 서버 응답이 와도 처음 쪽으로 돌아간다", () => {
+    const nav = make(25);
+    nav.last();
+    const version = nav.getSnapshot().version;
+    nav.observe({ version, itemCount: 25, hasPrevious: true, contract: true });
+    expect(nav.getSnapshot().position).toEqual({ kind: "last" });
+    // 창 포커스 복귀 같은 재조회가 같은 이동에 대해 구 서버 응답을 받는다.
+    nav.observe({ version, itemCount: 25, contract: false });
+    expect(nav.getSnapshot().position).toEqual({ kind: "page", page: 0 });
+    expect(nav.getSnapshot().notice).toBe(SLICE_RESET_NOTICE);
+    expect(nav.getSnapshot().supportsCursor).toBe(false);
+    // 복귀한 처음 쪽에서 같은 응답이 반복돼도 다시 돌아가지 않는다.
+    const afterReset = nav.getSnapshot();
+    nav.observe({ version: afterReset.version, itemCount: 25, contract: false });
+    expect(nav.getSnapshot()).toBe(afterReset);
+  });
+
   it("쪽 번호 위치에서 계약 필드가 없는 응답이 와도 돌아가지 않는다", () => {
     const nav = make(25);
     nav.goToPage(3);
