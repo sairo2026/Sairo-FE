@@ -4,6 +4,7 @@ import { initialSliceNav } from "./slice-navigation";
 import {
   hasCursorContract,
   isCursorRejected,
+  sliceApproximate,
   sliceChangePage,
   slicePaging,
   sliceTotalCount,
@@ -84,6 +85,19 @@ describe("slicePaging", () => {
     expect(slicePaging(slice(deep), undefined, undefined, 25).onFirst).toBeDefined();
   });
 
+  it("총 건수를 모르고 쪽 번호로 2쪽 이후에 있으면 처음 단추가 나오고, 총 건수를 알면 번호 단추가 대신한다", () => {
+    const shallow = {
+      ...initialSliceNav("k", 25),
+      position: { kind: "page", page: 3 } as const,
+      label: { kind: "number", n: 4 } as const,
+    };
+    expect(slicePaging(slice(shallow), { hasPrevious: true }, undefined, 25).onFirst).toBeDefined();
+    expect(slicePaging(slice(shallow), { hasPrevious: true }, 426, 25).onFirst).toBeUndefined();
+    expect(
+      slicePaging(slice(initialSliceNav("k", 25)), { hasPrevious: false }, undefined, 25).onFirst,
+    ).toBeUndefined();
+  });
+
   it("총 건수가 작아 마지막 쪽 번호로 갈 수 있으면 끝으로 단추를 두지 않는다", () => {
     const paging = slicePaging(slice(initialSliceNav("k", 25)), undefined, 426, 25);
     expect(paging.onLast).toBeUndefined();
@@ -146,5 +160,29 @@ describe("hasCursorContract", () => {
     expect(hasCursorContract({ hasPrevious: false })).toBe(true);
     expect(hasCursorContract({ nextCursor: null })).toBe(true);
     expect(hasCursorContract({ prevCursor: "p" })).toBe(true);
+  });
+});
+
+describe("sliceApproximate", () => {
+  it("cursor로 이동해 번호가 있는 쪽만 대략의 위치이고, 끝 표시·쪽 번호 이동은 아니다", () => {
+    const base = initialSliceNav("k", 25);
+    expect(sliceApproximate(base)).toBe(false);
+    expect(
+      sliceApproximate({
+        ...base,
+        position: { kind: "cursor", cursor: "c" },
+        label: { kind: "number", n: 401 },
+      }),
+    ).toBe(true);
+    expect(
+      sliceApproximate({
+        ...base,
+        position: { kind: "cursor", cursor: "c" },
+        label: { kind: "end", back: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      sliceApproximate({ ...base, position: { kind: "last" }, label: { kind: "end", back: 0 } }),
+    ).toBe(false);
   });
 });

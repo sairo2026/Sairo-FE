@@ -155,6 +155,23 @@ describe("SliceNavigationController 조건 변경", () => {
     expect(nav.getSnapshot().supportsCursor).toBe(true);
   });
 
+  it("계약 필드가 없는 응답이 오면 이미 확인했던 cursor 지원을 내린다(서버 되돌림)", () => {
+    const nav = make();
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: true });
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: false });
+    expect(nav.getSnapshot().supportsCursor).toBe(false);
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: true });
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+  });
+
+  it("오류 응답처럼 계약 여부를 알 수 없는 관찰은 cursor 지원 여부를 바꾸지 않는다", () => {
+    const nav = make();
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: true });
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1 });
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+  });
+
   it("계약 필드가 없는 응답만 받았으면 cursor를 지원하는 것으로 보지 않는다", () => {
     const nav = make();
     nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: false });

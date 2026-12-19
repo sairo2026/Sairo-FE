@@ -186,19 +186,26 @@ describe("매물 목록 cursor 이동", () => {
   });
 });
 
+/** 머리글 선택 상자 다음, 첫 행의 선택 상자 */
+function firstRowCheckbox(): HTMLElement {
+  const box = screen.getAllByRole("checkbox")[1];
+  if (!box) throw new Error("행 선택 상자를 찾지 못했습니다.");
+  return box;
+}
+
 describe("매물 목록 선택 상태와 구 서버", () => {
   it("끝으로·처음으로 이동하면 선택한 항목을 비운다", async () => {
     useSlice();
     const user = await renderList();
     await screen.findByRole("link", { name: /매물01번/ });
-    await user.click(screen.getAllByRole("checkbox")[1]);
-    expect((screen.getAllByRole("checkbox")[1] as HTMLInputElement).checked).toBe(true);
+    await user.click(firstRowCheckbox());
+    expect((firstRowCheckbox() as HTMLInputElement).checked).toBe(true);
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     await screen.findByRole("link", { name: /매물60번/ });
     expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(
       true,
     );
-    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(firstRowCheckbox());
     await user.click(screen.getByRole("button", { name: "처음" }));
     await screen.findByRole("link", { name: /매물01번/ });
     expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(

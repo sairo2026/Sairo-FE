@@ -28,6 +28,7 @@ import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
   hasCursorContract,
   isCursorRejected,
+  sliceApproximate,
   sliceChangePage,
   sliceNumber,
   slicePaging,
@@ -274,7 +275,7 @@ export function CustomerListScreen() {
       <SliceNotice
         message={slice.nav.notice}
         onDismiss={slice.dismissNotice}
-        approximate={slice.nav.position.kind === "cursor" || slice.nav.position.kind === "last"}
+        approximate={sliceApproximate(slice.nav)}
       />
       <DataTable
         caption="고객 목록"
@@ -286,7 +287,12 @@ export function CustomerListScreen() {
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <BoundedCountAction bounded={boundedCount} job={exactCount} unit="명" />
+            <BoundedCountAction
+              bounded={boundedCount}
+              job={exactCount}
+              unit="명"
+              totalHidden={slice.nav.label.kind === "end"}
+            />
           ) : null
         }
         page={sliceNumber(slice.nav)}

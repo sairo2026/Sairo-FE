@@ -210,13 +210,74 @@ describe("고객 목록 cursor 이동", () => {
     expect(screen.getByText("끝쪽고객")).toBeTruthy();
   });
 
-  it("1만 건 이후 위치(끝)에서는 쪽 번호가 대략의 위치라고 안내한다", async () => {
+  it("끝 표시 위치에는 쪽 번호가 없으므로 대략의 위치 안내를 보이지 않는다", async () => {
     useSlice((body) => (body.edge === "LAST" ? END_PAGE : FIRST_PAGE));
     const user = await renderList();
     await screen.findByText("첫쪽고객");
-    expect(screen.queryByText(/쪽 번호는 대략의 위치/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "끝으로" }));
-    expect(await screen.findByText(/1만 건 이후의 쪽 번호는 대략의 위치/)).toBeTruthy();
+    await screen.findByText("끝쪽고객");
+    expect(screen.queryByText(/쪽 번호는 대략의 위치/)).toBeNull();
+  });
+
+  it("끝으로 이동하면 총 건수와 함께 센 시점 안내도 숨기고, 처음으로 돌아오면 다시 보인다", async () => {
+    useSlice((body) => (body.edge === "LAST" ? END_PAGE : FIRST_PAGE));
+    server.use(
+      http.post("/api/customers/count-jobs", () =>
+        HttpResponse.json(
+          {
+            jobId: "job-1",
+            status: "SUCCEEDED",
+            totalElements: 12_345,
+            countedAt: "2026-12-15T20:31:07+09:00",
+            elapsedMs: 900,
+          },
+          { status: 202 },
+        ),
+      ),
+    );
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("총 12,345건")).toBeTruthy();
+    expect(screen.getByText(/센 시점의 건수라/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByText("끝쪽고객");
+    expect(screen.queryByText(/^총 /)).toBeNull();
+    expect(screen.queryByText(/센 시점의 건수라/)).toBeNull();
+    expect(screen.queryByText("20:31 기준")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "처음" }));
+    expect(await screen.findByText("총 12,345건")).toBeTruthy();
+    expect(screen.getByText(/센 시점의 건수라/)).toBeTruthy();
+  });
+
+  it("총 건수를 모르는 상태에서 2쪽 이후에 있으면 처음 단추로 첫 쪽에 돌아간다", async () => {
+    useSlice((body) =>
+      body.page === 1
+        ? { ...FIRST_PAGE, page: 1, items: [row(2, "둘째쪽고객")], hasPrevious: true }
+        : FIRST_PAGE,
+    );
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    expect(screen.queryByRole("button", { name: "처음" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await screen.findByText("둘째쪽고객");
+    await user.click(screen.getByRole("button", { name: "처음" }));
+    expect(await screen.findByText("첫쪽고객")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "처음" })).toBeNull();
+  });
+
+  it("서버를 되돌려 cursor 필드가 없는 응답이 오면 열려 있던 화면에서도 끝으로 단추가 사라진다", async () => {
+    let legacy = false;
+    useSlice(() =>
+      legacy ? { items: [row(1, "구서버고객")], page: 0, size: 25, hasNext: true } : FIRST_PAGE,
+    );
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    expect(screen.getByRole("button", { name: "끝으로" })).toBeTruthy();
+    legacy = true;
+    await user.selectOptions(screen.getByLabelText("페이지당"), "50");
+    await screen.findByText("구서버고객");
+    expect(screen.queryByRole("button", { name: "끝으로" })).toBeNull();
   });
 
   it("구 서버 응답(cursor 필드 없음)에는 끝으로 단추를 보이지 않고 쪽 번호로만 이동한다", async () => {

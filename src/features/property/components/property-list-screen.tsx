@@ -33,6 +33,7 @@ import {
   hasCursorContract,
   isCursorRejected,
   sliceChangePage,
+  sliceApproximate,
   sliceNumber,
   slicePaging,
   sliceTotalCount,
@@ -640,7 +641,7 @@ export function PropertyListScreen() {
       <SliceNotice
         message={slice.nav.notice}
         onDismiss={slice.dismissNotice}
-        approximate={slice.nav.position.kind === "cursor" || slice.nav.position.kind === "last"}
+        approximate={sliceApproximate(slice.nav)}
       />
       <DataTable
         caption="매물 목록"
@@ -652,7 +653,12 @@ export function PropertyListScreen() {
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <BoundedCountAction bounded={boundedCount} job={exactCount} unit="건" />
+            <BoundedCountAction
+              bounded={boundedCount}
+              job={exactCount}
+              unit="건"
+              totalHidden={slice.nav.label.kind === "end"}
+            />
           ) : null
         }
         page={sliceNumber(slice.nav)}

@@ -73,9 +73,12 @@ export function BoundedCountAction({
   bounded,
   job,
   unit,
+  totalHidden = false,
 }: {
   bounded: CountQuery;
   job: ExactCountJob;
+  /** 목록이 총 건수를 숨긴 상태(끝으로 이동한 뒤)에서는 센 시점 안내가 가리킬 건수가 없어 숨긴다. */
+  totalHidden?: boolean;
   unit: "명" | "건";
 }) {
   if (bounded.isError && !bounded.data) {
@@ -147,8 +150,12 @@ export function BoundedCountAction({
     case "succeeded":
       return (
         <>
-          {view.countedAt ? <p>{formatSeoulTime(view.countedAt)} 기준</p> : null}
-          <p>{EXACT_COUNT_SNAPSHOT_NOTICE}</p>
+          {totalHidden ? null : (
+            <>
+              {view.countedAt ? <p>{formatSeoulTime(view.countedAt)} 기준</p> : null}
+              <p>{EXACT_COUNT_SNAPSHOT_NOTICE}</p>
+            </>
+          )}
           {requestButton("정확한 건수 다시 세기")}
           {view.reused && view.countedAt ? (
             <p role="status">

@@ -41,12 +41,16 @@ export function slicePaging(
     total !== undefined && !atEnd && (Math.ceil(total / size) - 1) * size < OFFSET_DEPTH_LIMIT;
   const hasPrevious = data?.hasPrevious ?? (sliceNumber(nav) > 1 && !atEnd);
   // 끝·cursor 위치에서 요청이 실패해 응답이 없어도 처음 쪽으로 돌아갈 수 있어야 한다.
-  const canGoFirst = nav.position.kind === "last" || nav.position.kind === "cursor";
+  // 총 건수를 몰라 1번 쪽 단추가 없는 쪽 번호 위치(2쪽 이후)에서도 처음으로 돌아갈 수 있어야 한다.
+  const canGoFirst =
+    nav.position.kind === "last" ||
+    nav.position.kind === "cursor" ||
+    (nav.position.kind === "page" && nav.position.page > 0 && total === undefined);
   return {
     hasPrevious,
     currentLabel: nav.label.kind === "end" ? endLabel(nav.label.back) : undefined,
     onFirst: canGoFirst ? slice.first : undefined,
-    // 구 서버는 edge를 무시하고 첫 쪽을 돌려주므로, cursor 계약 필드가 담긴 응답을 받은 뒤에만 보인다.
+    // 구 서버는 edge를 무시하고 첫 쪽을 돌려주므로, 가장 최근 응답에 cursor 계약 필드가 있을 때만 보인다.
     onLast: nav.supportsCursor && !lastPageReachable ? slice.last : undefined,
     reachable: (page) => (page - 1) * size < OFFSET_DEPTH_LIMIT,
   };
@@ -90,4 +94,9 @@ export function hasCursorContract(data: {
   return (
     data.nextCursor !== undefined || data.prevCursor !== undefined || data.hasPrevious !== undefined
   );
+}
+
+/** 쪽 번호가 대략의 값인 위치인지. cursor로 이동해 번호가 있는 쪽만 해당하고, 끝 표시 쪽에는 번호가 없다. */
+export function sliceApproximate(nav: SliceNavSnapshot): boolean {
+  return nav.position.kind === "cursor" && nav.label.kind === "number";
 }

@@ -19,7 +19,7 @@ export type SliceNavSnapshot = {
   notice?: string;
   /** 이동할 때마다 늘어난다. 응답 관찰을 이동과 짝지을 때 쓴다. */
   version: number;
-  /** cursor 계약 필드(nextCursor·prevCursor·hasPrevious)가 담긴 응답을 한 번이라도 받았는지. 구 서버에는 끝으로 이동을 보이지 않는다. */
+  /** 가장 최근 응답에 cursor 계약 필드(nextCursor·prevCursor·hasPrevious)가 있었는지. 없으면 끝으로 이동을 보이지 않는다. */
   supportsCursor: boolean;
 };
 
@@ -135,8 +135,12 @@ export class SliceNavigationController {
    * 같은 이동에 대한 응답은 한 번만 처리하며, 처음 쪽이 비어 있는 경우는 일반 빈 목록이라 돌아가지 않는다.
    */
   observe(observation: SliceObservation) {
-    if (observation.contract === true && !this.snapshot.supportsCursor) {
-      this.set({ ...this.snapshot, supportsCursor: true });
+    // 계약 필드가 담긴 응답이면 올리고, 하나도 없는 응답이면 내린다(서버를 되돌린 뒤 열려 있던 화면 방어).
+    if (
+      observation.contract !== undefined &&
+      observation.contract !== this.snapshot.supportsCursor
+    ) {
+      this.set({ ...this.snapshot, supportsCursor: observation.contract });
     }
     if (observation.version !== this.snapshot.version) return;
     if (this.handledVersion === observation.version) return;
