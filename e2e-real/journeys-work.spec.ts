@@ -677,6 +677,12 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
           test.info().annotations.push({ type: "J33 evidence", description: line });
           expect(counted.status).toBe(200);
           expect(counted.body.totalElements, `A ${list}/count ${query}`).toBeGreaterThan(0);
+          // 상한 규칙: 1만 건 이하면 정확한 값(capped=false), 넘으면 적용된 상한(capped=true)이다.
+          const capped = (counted.body as { capped?: boolean }).capped ?? false;
+          expect(
+            capped === false || counted.body.totalElements >= 10_000,
+            `A ${list}/count capped`,
+          ).toBe(true);
         }
       }
     }
