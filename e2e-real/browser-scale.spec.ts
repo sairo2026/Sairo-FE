@@ -3,6 +3,7 @@ import { expect, test } from "./support/test";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
+import { proveAccessBeyondLimit, requestExactCount, stats } from "./support/capped-count";
 
 /**
  * 대규모 사무소의 실제 브라우저 표시 시간.
@@ -152,7 +153,8 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
   });
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
-    // 검색·필터가 없는 전체 건수는 상한 없이 정확하게 보여준다.
+    // 고객은 필터가 없어도 건수 계산에 상한(1만)이 있다. 화면은 "10,000명 이상"을 보여주고,
+    // 정확한 건수는 사용자가 요청하는 작업(count-jobs)으로 센다.
     await measure(
       page,
       "고객 목록 진입(첫 행)",
@@ -161,27 +163,47 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
     );
     await measure(
       page,
-      "고객 목록 진입(정확한 전체 건수)",
+      "고객 목록 진입(상한 안내)",
       () => page.goto("/customers"),
-      () => page.getByText(/^총 \d{1,3}(,\d{3})+건$/),
+      () => page.getByText("10,000명 이상"),
     );
-    const customerTotal = await page
-      .getByText(/^총 \d{1,3}(,\d{3})+건$/)
-      .first()
-      .innerText();
-    expect(Number(customerTotal.replace(/\D/g, ""))).toBeGreaterThanOrEqual(ROWS);
+    // 작업 접수·조회 지연과 완료 시간. 규모 존재는 작업 결과(totalElements)로 증명한다(상한 없이 센 값).
+    const customerExact = await requestExactCount(page, "customers");
+    expect(customerExact.totalElements).toBeGreaterThanOrEqual(ROWS);
+    evidence("고객 정확한 건수 작업", {
+      totalThousands: Math.round(customerExact.totalElements / 1_000),
+      acceptMs: customerExact.acceptMs,
+      poll: stats(customerExact.pollMs),
+      completeMs: customerExact.completeMs,
+      reused: customerExact.reused,
+    });
+    const customerTotal = customerExact.totalElements;
     await measure(
       page,
       "매물 목록 진입(첫 행)",
       () => page.goto("/properties"),
       () => page.locator(PROPERTY_ROW),
     );
+    // 매물은 검색·필터가 없고 보관 상태가 아니면 상한 없이 정확한 건수를 바로 보여준다(정확 경로). 통과 여부를 증거로 남긴다.
     await measure(
       page,
       "매물 목록 진입(정확한 전체 건수)",
       () => page.goto("/properties"),
       () => page.getByText(/^총 \d{1,3}(,\d{3})+건$/),
     );
+    const propertyTotal = Number(
+      (
+        await page
+          .getByText(/^총 \d{1,3}(,\d{3})+건$/)
+          .first()
+          .innerText()
+      ).replace(/\D/g, ""),
+    );
+    expect(propertyTotal).toBeGreaterThanOrEqual(ROWS);
+    evidence("매물 정확 경로", {
+      exactPath: true,
+      totalThousands: Math.round(propertyTotal / 1_000),
+    });
 
     // 좁은 검색과 넓은 검색. 넓은 검색은 목록을 먼저 보여주고 건수는 상한(1만) 안내로 끝난다.
     for (const [name, path, label, keyword, row] of [
@@ -207,22 +229,15 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
     const wide = await search(page, "/customers", "고객 검색", "규모고객");
     await expect(page.getByText("10,000명 이상")).toBeVisible({ timeout: 60_000 });
     evidence("고객 넓은 검색 상한 건수 안내", { ms: Date.now() - wide });
-    const exactStarted = Date.now();
-    await page.getByRole("button", { name: "정확한 건수 보기" }).click();
-    const exactShown = await Promise.race([
-      page
-        .getByText(/^총 \d{1,3}(,\d{3})+건$/)
-        .first()
-        .waitFor({ timeout: 120_000 })
-        .then(() => "exact"),
-      page
-        .getByRole("status")
-        .filter({ hasText: /정확한 건수 계산|건수 계산 요청/ })
-        .first()
-        .waitFor({ timeout: 120_000 })
-        .then(() => "limited"),
-    ]);
-    evidence("고객 넓은 검색 정확한 건수", { result: exactShown, ms: Date.now() - exactStarted });
+    // 넓은 검색의 정확한 건수는 작업(count-jobs)으로 센다. 모든 행이 일치하므로 규모 이상이어야 한다.
+    const wideExact = await requestExactCount(page, "customers");
+    expect(wideExact.totalElements).toBeGreaterThanOrEqual(ROWS);
+    evidence("고객 넓은 검색 정확한 건수 작업", {
+      acceptMs: wideExact.acceptMs,
+      poll: stats(wideExact.pollMs),
+      completeMs: wideExact.completeMs,
+      reused: wideExact.reused,
+    });
 
     // 역할 필터(기타: 소유·점유·수요 관계가 없는 고객)와 가장 깊은 페이지.
     const otherRuns: number[] = [];
@@ -242,32 +257,32 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
       maxMs: Math.max(...otherRuns),
     });
 
+    // 끝으로: 정렬의 끝에서 쪽 크기만큼을 한 번에 보여준다(쪽 번호는 1만 건 너머로 갈 수 없다).
     for (const [name, path, row] of [
-      ["고객 마지막 페이지", "/customers", CUSTOMER_ROW],
-      ["매물 마지막 페이지", "/properties", PROPERTY_ROW],
+      ["고객 끝으로", "/customers", CUSTOMER_ROW],
+      ["매물 끝으로", "/properties", PROPERTY_ROW],
     ] as const) {
       const runsMs: number[] = [];
+      const base = path === "/customers" ? "customers" : "properties";
       for (let i = 0; i <= REPEATS; i++) {
         await page.goto(path);
         await expect(page.locator(row).first()).toBeVisible({ timeout: 60_000 });
-        // 쪽 수는 전체 건수가 도착한 뒤에 정해지므로, 건수를 본 다음 마지막 쪽을 고른다.
-        await expect(page.getByText(/^총 \d{1,3}(,\d{3})+건$/).first()).toBeVisible({
-          timeout: 60_000,
-        });
-        const pages = page.getByRole("navigation", { name: /페이지 이동/ }).getByRole("button", {
-          name: /^\d+쪽$/,
-        });
-        const last = pages.last();
-        const lastName = (await last.getAttribute("aria-label")) ?? "";
-        expect(Number(lastName.replace(/\D/g, ""))).toBeGreaterThan(1_000);
-        const listed = nextList(page, path === "/customers" ? "customers" : "properties");
+        const toEnd = page.getByRole("button", { name: "끝으로" });
+        await expect(toEnd).toBeVisible({ timeout: 60_000 });
+        const listed = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === `/api/${base}/slice` &&
+            response.request().postData()?.includes('"edge":"LAST"') === true &&
+            response.status() === 200,
+          { timeout: 60_000 },
+        );
         const started = Date.now();
-        await last.click();
+        await toEnd.click();
         await listed;
         await expect(
           page
             .getByRole("navigation", { name: /페이지 이동/ })
-            .getByRole("button", { name: lastName }),
+            .getByRole("button", { name: "끝 (현재 쪽)" }),
         ).toHaveAttribute("aria-current", "page");
         await expect(page.locator(row).first()).toBeVisible({ timeout: 60_000 });
         if (i > 0) runsMs.push(Date.now() - started);
@@ -276,6 +291,23 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
         runsMs,
         medianMs: [...runsMs].sort((a, b) => a - b)[2],
         maxMs: Math.max(...runsMs),
+      });
+    }
+
+    // 1만 건 너머 접근 증명(쪽 번호 한도 직전부터 cursor로 앞·뒤 이동, 끝으로와 작업 결과 건수의 정합)과 깊은 offset 지연.
+    for (const [name, kind, total] of [
+      ["고객", "customers", customerTotal],
+      ["매물", "properties", propertyTotal],
+    ] as const) {
+      const proof = await proveAccessBeyondLimit(page, kind, total);
+      evidence(`${name} 1만 건 너머 접근`, {
+        pagesChecked: proof.pagesChecked,
+        deepOffset399: proof.deepOffsetMs,
+        cursorForward: proof.cursorForwardMs,
+        cursorBackward: proof.cursorBackwardMs,
+        offsetLastMs: proof.offsetLastMs,
+        edgeLastMs: proof.edgeLastMs,
+        lastPageItems: proof.lastPageItems,
       });
     }
   } finally {
