@@ -22,6 +22,8 @@ import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-fie
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
+import { countCustomers } from "../api/customer.api";
 import { useCustomerCount, useCustomerList } from "../hooks/customer-queries";
 import {
   CUSTOMER_ROLES,
@@ -49,7 +51,6 @@ export function CustomerListScreen() {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [selected, setSelected] = useState<number[]>([]);
-  const [showCount, setShowCount] = useState(false);
 
   const filters = {
     role: roleFilter || undefined,
@@ -65,7 +66,11 @@ export function CustomerListScreen() {
 
   // 검색·필터 결과는 1만 명까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = useCustomerCount(filters, true, SEARCH_COUNT_LIMIT);
-  const count = useCustomerCount(filters, showCount);
+  const exactCount = useExactCountJob({
+    kind: "customers",
+    criteria: filters,
+    fallback: (criteria, signal) => countCustomers(criteria, signal),
+  });
 
   function toggleSelected(customerId: number) {
     setSelected((current) => {
@@ -181,7 +186,6 @@ export function CustomerListScreen() {
             onValueChange={setDraftKeyword}
             onSearch={() => {
               setKeyword(draftKeyword);
-              setShowCount(false);
               setPage(1);
             }}
           />
@@ -198,7 +202,6 @@ export function CustomerListScreen() {
           ]}
           onValueChange={(value) => {
             setRoleFilter(value);
-            setShowCount(false);
             setPage(1);
           }}
         />
@@ -219,7 +222,6 @@ export function CustomerListScreen() {
             checked={archived}
             onCheckedChange={(value) => {
               setArchived(value);
-              setShowCount(false);
               setSelected([]);
               setPage(1);
             }}
@@ -248,17 +250,11 @@ export function CustomerListScreen() {
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
-        totalCount={exactTotalCount(boundedCount, count, showCount)}
+        totalCount={exactTotalCount(boundedCount, exactCount)}
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <BoundedCountAction
-              bounded={boundedCount}
-              exact={count}
-              exactRequested={showCount}
-              unit="명"
-              onRequestExact={() => setShowCount(true)}
-            />
+            <BoundedCountAction bounded={boundedCount} job={exactCount} unit="명" />
           ) : null
         }
         page={page}

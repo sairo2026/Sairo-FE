@@ -27,6 +27,8 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
+import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
+import { countProperties } from "../api/property.api";
 import type { PropertyCountParams } from "../api/property.api";
 import {
   usePropertyCategories,
@@ -167,7 +169,6 @@ export function PropertyListScreen() {
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
-  const [showCount, setShowCount] = useState(false);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
@@ -183,7 +184,11 @@ export function PropertyListScreen() {
   });
   // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
-  const count = usePropertyCount(countCriteria, showCount);
+  const exactCount = useExactCountJob({
+    kind: "properties",
+    criteria: countCriteria,
+    fallback: (criteria, signal) => countProperties(criteria, signal),
+  });
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -192,7 +197,6 @@ export function PropertyListScreen() {
   function applyNow(next: Filters) {
     setFilterError(undefined);
     setSelectedIds(new Set());
-    setShowCount(false);
     setApplied(next);
     setPage(1);
   }
@@ -589,17 +593,11 @@ export function PropertyListScreen() {
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={exactTotalCount(boundedCount, count, showCount)}
+        totalCount={exactTotalCount(boundedCount, exactCount)}
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
-            <BoundedCountAction
-              bounded={boundedCount}
-              exact={count}
-              exactRequested={showCount}
-              unit="건"
-              onRequestExact={() => setShowCount(true)}
-            />
+            <BoundedCountAction bounded={boundedCount} job={exactCount} unit="건" />
           ) : null
         }
         page={page}

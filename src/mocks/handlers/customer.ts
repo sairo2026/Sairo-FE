@@ -5,6 +5,7 @@ import type {
 } from "@/lib/api/contracts/customer.schema";
 import type { CustomerDetail as CustomerDetailResponse } from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
+import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { mockSearchUrl } from "../search-request";
 import { getMockPropertyState, setMockPropertyState } from "./property";
@@ -218,6 +219,7 @@ let state = initialState();
 export function resetMockCustomerState(): void {
   state = initialState();
   resetMockIdempotency();
+  resetMockCountJobs();
 }
 
 export function getMockCustomerState(): CustomerMockState {
@@ -357,14 +359,20 @@ export const customerHandlers = [
     }
     const url = await mockSearchUrl(request);
     const total = filteredCustomers(url).length;
-    // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
-    const filtered = [...url.searchParams.keys()].some((key) => key !== "page" && key !== "size");
-    const capped = limit !== undefined && filtered && total > limit;
+    // 서버처럼 상한을 보내지 않아도 1만 건까지만 세고, 넘으면 상한과 capped를 돌려준다(고객은 조건이 없어도 같다).
+    const appliedLimit = limit ?? 10_000;
+    const capped = total > appliedLimit;
     return HttpResponse.json({
-      totalElements: capped ? limit : total,
+      totalElements: capped ? appliedLimit : total,
       capped,
+      cappedAt: appliedLimit,
       countedAt: new Date().toISOString(),
     });
+  }),
+
+  ...mockCountJobHandlers("customers", async (request) => {
+    const url = await mockSearchUrl(request);
+    return filteredCustomers(url).length;
   }),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {

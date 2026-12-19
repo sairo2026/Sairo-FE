@@ -12,7 +12,6 @@ import {
   searchPropertiesByKeyword,
 } from "../api/customer.api";
 import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
-import { EXACT_COUNT_RETRY_OPTIONS } from "@/shared/components/ui/bounded-count";
 
 export const customerKeys = {
   all: ["customer"] as const,
@@ -34,14 +33,12 @@ export function useCustomerList(params: CustomerListParams) {
   });
 }
 
-/** limit을 주면 그 수까지만 센다. 없으면 정확한 전체 건수를 센다. */
+/** limit을 주면 그 수까지만 센다. 정확한 건수는 useExactCountJob으로 따로 요청한다. */
 export function useCustomerCount(params: CustomerCountParams, enabled: boolean, limit?: number) {
   return useQuery({
     queryKey: customerKeys.count(params, limit),
     queryFn: ({ signal }) => countCustomers(params, signal, limit),
     enabled,
-    // 상한 없는 정확한 건수만 서버 혼잡(429) 때 짧게 다시 요청한다.
-    ...(limit === undefined ? EXACT_COUNT_RETRY_OPTIONS : {}),
   });
 }
 

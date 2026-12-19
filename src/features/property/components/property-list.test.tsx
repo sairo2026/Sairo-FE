@@ -99,22 +99,39 @@ describe("매물 목록", () => {
 
   it("상한을 넘는 검색 결과는 1만 건 이상으로 보여주고 요청할 때만 정확히 센다", async () => {
     const limits: Array<number | undefined> = [];
+    const jobRequests: unknown[] = [];
     server.use(
       http.post("/api/properties/count", async ({ request }) => {
         const { limit } = (await request.json()) as { limit?: number };
         limits.push(limit);
-        return limit === undefined
-          ? HttpResponse.json({ totalElements: 23_456 })
-          : HttpResponse.json({ totalElements: limit, capped: true });
+        return HttpResponse.json({ totalElements: limit, capped: true, cappedAt: limit });
       }),
+      http.post("/api/properties/count-jobs", async ({ request }) => {
+        jobRequests.push(await request.json());
+        return HttpResponse.json(
+          { jobId: "job-p1", status: "RUNNING", elapsedMs: 0, pollAfterMs: 500 },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/properties/count-jobs/job-p1", () =>
+        HttpResponse.json({
+          jobId: "job-p1",
+          status: "SUCCEEDED",
+          totalElements: 23_456,
+          countedAt: "2026-12-15T20:31:07+09:00",
+          elapsedMs: 900,
+        }),
+      ),
     );
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     expect(await screen.findByText("10,000건 이상")).toBeTruthy();
     expect(limits).toEqual([10_000]);
+    expect(jobRequests).toEqual([]);
     await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
-    expect(await screen.findByText("총 23,456건")).toBeTruthy();
-    expect(limits).toEqual([10_000, undefined]);
+    expect(await screen.findByText("총 23,456건", {}, { timeout: 4_000 })).toBeTruthy();
+    expect(limits).toEqual([10_000]);
+    expect(jobRequests).toEqual([{ criteria: {} }]);
   });
 
   it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {

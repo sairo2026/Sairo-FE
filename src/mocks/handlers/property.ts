@@ -6,6 +6,7 @@ import type {
   PropertyListResponse,
 } from "@/lib/api/contracts/property.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -181,6 +182,7 @@ let state = initialState();
 export function resetMockPropertyState(): void {
   state = initialState();
   resetMockIdempotency();
+  resetMockCountJobs();
 }
 
 export function getMockPropertyState(): PropertyMockState {
@@ -369,12 +371,20 @@ export const propertyHandlers = [
     if (!Array.isArray(filtered)) return filtered;
     // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
     const hasCriteria = Object.values(criteria ?? {}).some((value) => value !== undefined);
-    const capped = limit !== undefined && hasCriteria && filtered.length > limit;
+    const appliedLimit = limit ?? 10_000;
+    const capped = hasCriteria && filtered.length > appliedLimit;
     return HttpResponse.json({
-      totalElements: capped ? limit : filtered.length,
+      totalElements: capped ? appliedLimit : filtered.length,
       capped,
+      cappedAt: appliedLimit,
       countedAt: new Date().toISOString(),
     });
+  }),
+
+  ...mockCountJobHandlers("properties", async (request) => {
+    const { criteria } = (await request.json()) as PropertyListBody;
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    return Array.isArray(filtered) ? filtered.length : 0;
   }),
 
   http.post("/api/properties/duplicate-check", async ({ request }) => {
