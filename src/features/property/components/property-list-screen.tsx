@@ -30,6 +30,7 @@ import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
+  hasCursorContract,
   isCursorRejected,
   sliceChangePage,
   sliceNumber,
@@ -173,6 +174,29 @@ function toCountCriteria(filters: Filters): PropertyCountParams {
   };
 }
 
+/** 처음·끝으로 이동할 때 선택한 항목을 비운다. 단추가 보이는 조건(구 서버 방어 등)은 그대로 둔다. */
+function pagingWithSelectionReset(
+  paging: ReturnType<typeof slicePaging>,
+  clearSelection: () => void,
+): ReturnType<typeof slicePaging> {
+  const { onFirst, onLast } = paging;
+  return {
+    ...paging,
+    onFirst: onFirst
+      ? () => {
+          clearSelection();
+          onFirst();
+        }
+      : undefined,
+    onLast: onLast
+      ? () => {
+          clearSelection();
+          onLast();
+        }
+      : undefined,
+  };
+}
+
 export function PropertyListScreen() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
@@ -201,7 +225,11 @@ export function PropertyListScreen() {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
     } else if (queryData && !query.isPlaceholderData) {
-      observe({ itemCount: queryData.items.length, hasPrevious: queryData.hasPrevious });
+      observe({
+        itemCount: queryData.items.length,
+        hasPrevious: queryData.hasPrevious,
+        contract: hasCursorContract(queryData),
+      });
     }
   }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
   // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
@@ -609,7 +637,11 @@ export function PropertyListScreen() {
         </div>
       </div>
       {filterError ? <FormAlert>{filterError}</FormAlert> : null}
-      <SliceNotice message={slice.nav.notice} onDismiss={slice.dismissNotice} />
+      <SliceNotice
+        message={slice.nav.notice}
+        onDismiss={slice.dismissNotice}
+        approximate={slice.nav.position.kind === "cursor" || slice.nav.position.kind === "last"}
+      />
       <DataTable
         caption="매물 목록"
         columns={columns}
@@ -629,11 +661,14 @@ export function PropertyListScreen() {
           setSelectedIds(new Set());
           sliceChangePage(slice, queryData, target);
         }}
-        paging={slicePaging(
-          slice,
-          queryData,
-          sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
-          size,
+        paging={pagingWithSelectionReset(
+          slicePaging(
+            slice,
+            queryData,
+            sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
+            size,
+          ),
+          () => setSelectedIds(new Set()),
         )}
         selection={
           canSelect

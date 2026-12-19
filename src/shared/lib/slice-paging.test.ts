@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
 import { initialSliceNav } from "./slice-navigation";
-import { isCursorRejected, sliceChangePage, slicePaging, sliceTotalCount } from "./slice-paging";
+import {
+  hasCursorContract,
+  isCursorRejected,
+  sliceChangePage,
+  slicePaging,
+  sliceTotalCount,
+} from "./slice-paging";
 
 function invalid(field: string) {
   return new ApiError(400, {
@@ -35,7 +41,7 @@ describe("isCursorRejected", () => {
 describe("slicePaging", () => {
   const noop = () => undefined;
   const slice = (nav: ReturnType<typeof initialSliceNav>) => ({
-    nav,
+    nav: { ...nav, supportsCursor: nav.supportsCursor || nav.key !== "legacy" },
     first: noop,
     last: noop,
   });
@@ -50,6 +56,32 @@ describe("slicePaging", () => {
     expect(paging.onLast).toBeDefined();
     expect(paging.onFirst).toBeUndefined();
     expect(paging.hasPrevious).toBe(false);
+  });
+
+  it("cursor 계약 필드를 받기 전(구 서버)에는 끝으로 단추를 두지 않는다", () => {
+    const legacy = initialSliceNav("legacy", 25);
+    const paging = slicePaging(
+      { nav: legacy, first: noop, last: noop },
+      { hasPrevious: undefined },
+      undefined,
+      25,
+    );
+    expect(paging.onLast).toBeUndefined();
+  });
+
+  it("끝·cursor 위치에서는 응답이 없어도 처음 단추로 돌아갈 수 있다", () => {
+    const atEnd = {
+      ...initialSliceNav("k", 25),
+      position: { kind: "last" } as const,
+      label: { kind: "end", back: 0 } as const,
+    };
+    expect(slicePaging(slice(atEnd), undefined, undefined, 25).onFirst).toBeDefined();
+    const deep = {
+      ...initialSliceNav("k", 25),
+      position: { kind: "cursor", cursor: "c" } as const,
+      label: { kind: "number", n: 401 } as const,
+    };
+    expect(slicePaging(slice(deep), undefined, undefined, 25).onFirst).toBeDefined();
   });
 
   it("총 건수가 작아 마지막 쪽 번호로 갈 수 있으면 끝으로 단추를 두지 않는다", () => {
@@ -88,5 +120,31 @@ describe("sliceChangePage", () => {
     sliceChangePage(mover, data, 4);
     sliceChangePage(mover, data, 1);
     expect(calls).toEqual(["next:N", "prev:P", "go:1"]);
+  });
+});
+
+describe("sliceChangePage 끝 표시 쪽", () => {
+  it("현재 쪽(끝) 단추를 눌러도 이동하지 않고, 앞뒤 단추는 cursor로 이동한다", () => {
+    const calls: string[] = [];
+    const mover = {
+      nav: { ...initialSliceNav("k", 25), label: { kind: "end", back: 1 } as const },
+      next: (c?: string | null) => calls.push(`next:${c}`),
+      previous: (c?: string | null) => calls.push(`prev:${c}`),
+      goToPage: (n: number) => (calls.push(`go:${n}`), true),
+    };
+    const data = { nextCursor: "N", prevCursor: "P" };
+    sliceChangePage(mover, data, 1); // 현재 쪽 단추
+    sliceChangePage(mover, data, 2); // 다음
+    sliceChangePage(mover, data, 0); // 이전
+    expect(calls).toEqual(["next:N", "prev:P"]);
+  });
+});
+
+describe("hasCursorContract", () => {
+  it("cursor 계약 필드가 하나라도 있으면 참이고 모두 없으면 거짓이다", () => {
+    expect(hasCursorContract({})).toBe(false);
+    expect(hasCursorContract({ hasPrevious: false })).toBe(true);
+    expect(hasCursorContract({ nextCursor: null })).toBe(true);
+    expect(hasCursorContract({ prevCursor: "p" })).toBe(true);
   });
 });

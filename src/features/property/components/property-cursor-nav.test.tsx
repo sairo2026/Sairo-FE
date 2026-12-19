@@ -82,7 +82,7 @@ describe("매물 목록 cursor 이동", () => {
     expect(screen.getByRole("link", { name: /매물36번/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /매물35번/ })).toBeNull();
     expect(bodies.at(-1)).toEqual({ criteria: {}, size: 25, edge: "LAST" });
-    expect(screen.getByRole("button", { name: "끝 쪽" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "끝 (현재 쪽)" })).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "이전" }));
     expect(await screen.findByRole("link", { name: /매물35번/ })).toBeTruthy();
@@ -112,10 +112,11 @@ describe("매물 목록 cursor 이동", () => {
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     await screen.findByRole("link", { name: /매물60번/ });
     await user.type(screen.getByRole("searchbox"), "매물");
+    const before = bodies.length;
     await user.click(screen.getByRole("button", { name: "검색" }));
     await waitFor(() => expect(bodies.at(-1)?.criteria).toEqual({ keyword: "매물" }));
-    expect(bodies.at(-1)?.cursor).toBeUndefined();
-    expect(bodies.at(-1)?.edge).toBeUndefined();
+    // 필터를 바꾼 뒤의 모든 요청에서 옛 cursor·edge가 빠져 있다.
+    expect(bodies.slice(before).every((body) => !body.cursor && !body.edge)).toBe(true);
     expect(bodies.at(-1)?.page).toBe(0);
     expect(await screen.findByRole("link", { name: /매물01번/ })).toBeTruthy();
   });
@@ -182,5 +183,39 @@ describe("매물 목록 cursor 이동", () => {
       await screen.findByText(/매물 목록을 불러오지 못했습니다|입력값을 확인해 주세요/),
     ).toBeTruthy();
     expect(screen.queryByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).toBeNull();
+  });
+});
+
+describe("매물 목록 선택 상태와 구 서버", () => {
+  it("끝으로·처음으로 이동하면 선택한 항목을 비운다", async () => {
+    useSlice();
+    const user = await renderList();
+    await screen.findByRole("link", { name: /매물01번/ });
+    await user.click(screen.getAllByRole("checkbox")[1]);
+    expect((screen.getAllByRole("checkbox")[1] as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByRole("link", { name: /매물60번/ });
+    expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(
+      true,
+    );
+    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getByRole("button", { name: "처음" }));
+    await screen.findByRole("link", { name: /매물01번/ });
+    expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(
+      true,
+    );
+  });
+
+  it("구 서버 응답(cursor 필드 없음)에는 끝으로 단추를 보이지 않는다", async () => {
+    const rows = manyRows(60).slice(0, 25);
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        bodies.push((await request.json()) as SliceBody);
+        return HttpResponse.json({ items: rows, page: 0, size: 25, hasNext: true });
+      }),
+    );
+    await renderList();
+    await screen.findByRole("link", { name: /매물01번/ });
+    expect(screen.queryByRole("button", { name: "끝으로" })).toBeNull();
   });
 });

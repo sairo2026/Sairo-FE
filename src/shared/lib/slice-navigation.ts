@@ -19,23 +19,33 @@ export type SliceNavSnapshot = {
   notice?: string;
   /** 이동할 때마다 늘어난다. 응답 관찰을 이동과 짝지을 때 쓴다. */
   version: number;
+  /** cursor 계약 필드(nextCursor·prevCursor·hasPrevious)가 담긴 응답을 한 번이라도 받았는지. 구 서버에는 끝으로 이동을 보이지 않는다. */
+  supportsCursor: boolean;
 };
 
 export type SliceObservation = {
   version: number;
   itemCount: number;
   hasPrevious?: boolean;
+  /** 응답에 cursor 계약 필드가 있었는지 */
+  contract?: boolean;
   /** cursor 오류(400, fieldErrors의 cursor)로 요청이 거절됨 */
   cursorRejected?: boolean;
 };
 
-export function initialSliceNav(key: string, size: number, version = 0): SliceNavSnapshot {
+export function initialSliceNav(
+  key: string,
+  size: number,
+  version = 0,
+  supportsCursor = false,
+): SliceNavSnapshot {
   return {
     key,
     size,
     position: { kind: "page", page: 0 },
     label: { kind: "number", n: 1 },
     version,
+    supportsCursor,
   };
 }
 
@@ -64,11 +74,11 @@ export class SliceNavigationController {
   /** 조건이 바뀌었으면 cursor를 버리고 처음 쪽으로 돌아간다(안내 없음: 사용자가 직접 바꾼 것이다). */
   configure(key: string, size: number) {
     if (key === this.snapshot.key && size === this.snapshot.size) return;
-    this.set(initialSliceNav(key, size, this.snapshot.version + 1));
+    this.set(initialSliceNav(key, size, this.snapshot.version + 1, this.snapshot.supportsCursor));
   }
 
   first() {
-    this.set(initialSliceNav(this.snapshot.key, this.snapshot.size, this.snapshot.version + 1));
+    this.set(this.reset());
   }
 
   /** 쪽 번호로 이동한다. 너무 깊어 쪽 번호로는 갈 수 없으면 false. */
@@ -91,8 +101,11 @@ export class SliceNavigationController {
     if (!nextCursor) return;
     if (label.kind === "number") {
       this.move({ kind: "cursor", cursor: nextCursor }, { kind: "number", n: label.n + 1 });
-    } else if (label.back > 0) {
-      this.move({ kind: "cursor", cursor: nextCursor }, { kind: "end", back: label.back - 1 });
+    } else {
+      this.move(
+        { kind: "cursor", cursor: nextCursor },
+        { kind: "end", back: Math.max(0, label.back - 1) },
+      );
     }
   }
 
@@ -122,6 +135,9 @@ export class SliceNavigationController {
    * 같은 이동에 대한 응답은 한 번만 처리하며, 처음 쪽이 비어 있는 경우는 일반 빈 목록이라 돌아가지 않는다.
    */
   observe(observation: SliceObservation) {
+    if (observation.contract === true && !this.snapshot.supportsCursor) {
+      this.set({ ...this.snapshot, supportsCursor: true });
+    }
     if (observation.version !== this.snapshot.version) return;
     if (this.handledVersion === observation.version) return;
     this.handledVersion = observation.version;
@@ -133,16 +149,18 @@ export class SliceNavigationController {
     const emptyAfterMove = observation.itemCount === 0 && movedAway;
     const rejected = observation.cursorRejected === true && position.kind === "cursor";
     if (emptyAfterMove || rejected) {
-      this.set({
-        ...initialSliceNav(this.snapshot.key, this.snapshot.size, this.snapshot.version + 1),
-        notice: SLICE_RESET_NOTICE,
-      });
+      this.set({ ...this.reset(), notice: SLICE_RESET_NOTICE });
     }
   }
 
   dismissNotice() {
     if (this.snapshot.notice === undefined) return;
     this.set({ ...this.snapshot, notice: undefined });
+  }
+
+  private reset(): SliceNavSnapshot {
+    const { key, size, version, supportsCursor } = this.snapshot;
+    return initialSliceNav(key, size, version + 1, supportsCursor);
   }
 
   private move(position: SlicePosition, label: SliceLabel) {

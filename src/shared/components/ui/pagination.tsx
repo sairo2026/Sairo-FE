@@ -85,7 +85,7 @@ export function Pagination({
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-1.5">
       {onFirst ? (
-        <button type="button" className={stepClass} disabled={previousDisabled} onClick={onFirst}>
+        <button type="button" className={stepClass} onClick={onFirst}>
           처음
         </button>
       ) : null}
@@ -108,10 +108,14 @@ export function Pagination({
               <button
                 type="button"
                 aria-label={
-                  item === page && currentLabel !== undefined ? `${currentLabel} 쪽` : `${item}쪽`
+                  item === page && currentLabel !== undefined
+                    ? `${currentLabel} (현재 쪽)`
+                    : `${item}쪽`
                 }
                 aria-current={item === page ? "page" : undefined}
-                onClick={() => onPageChange(item)}
+                onClick={() => {
+                  if (item !== page) onPageChange(item);
+                }}
                 className={cn(
                   "inline-flex h-9 min-w-9 items-center justify-center rounded-control px-2 text-caption tabular-nums",
                   item === page

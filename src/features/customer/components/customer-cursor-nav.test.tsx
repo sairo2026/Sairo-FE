@@ -114,7 +114,7 @@ describe("고객 목록 cursor 이동", () => {
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     expect(await screen.findByText("끝쪽고객")).toBeTruthy();
     expect(bodies.at(-1)).toEqual({ criteria: {}, size: 25, edge: "LAST" });
-    expect(screen.getByRole("button", { name: "끝 쪽" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "끝 (현재 쪽)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "처음" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "끝으로" }) as HTMLButtonElement).disabled).toBe(
       true,
@@ -136,7 +136,7 @@ describe("고객 목록 cursor 이동", () => {
     await user.click(screen.getByRole("button", { name: "이전" }));
     expect(await screen.findByText("앞쪽고객")).toBeTruthy();
     expect(bodies.at(-1)).toEqual({ criteria: {}, size: 25, cursor: "P-END" });
-    expect(screen.getByRole("button", { name: "끝에서 1쪽 앞 쪽" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "끝에서 1쪽 앞 (현재 쪽)" })).toBeTruthy();
   });
 
   it("처음을 누르면 cursor 없이 첫 쪽으로 돌아간다", async () => {
@@ -145,8 +145,11 @@ describe("고객 목록 cursor 이동", () => {
     await screen.findByText("첫쪽고객");
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     await screen.findByText("끝쪽고객");
+    const before = bodies.length;
     await user.click(screen.getByRole("button", { name: "처음" }));
     expect(await screen.findByText("첫쪽고객")).toBeTruthy();
+    // 처음으로 돌아간 뒤 보낸 요청에는 cursor·edge가 하나도 없다.
+    expect(bodies.slice(before).every((body) => !body.cursor && !body.edge)).toBe(true);
     // 첫 쪽은 이미 받아 둔 결과를 쓰므로 새 요청이 없을 수 있다. 어떤 경우에도 cursor·edge를 다시 보내지 않는다.
     expect(screen.queryByText("끝쪽고객")).toBeNull();
     expect(screen.queryByRole("button", { name: "처음" })).toBeNull();
@@ -160,9 +163,12 @@ describe("고객 목록 cursor 이동", () => {
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     await screen.findByText("끝쪽고객");
     await user.type(screen.getByRole("searchbox", { name: "고객 검색" }), "김");
+    const before = bodies.length;
     await user.click(screen.getByRole("button", { name: "검색" }));
     await waitFor(() => expect(bodies.at(-1)?.criteria).toEqual({ keyword: "김" }));
     expect(bodies.at(-1)).toEqual({ criteria: { keyword: "김" }, size: 25, page: 0 });
+    // 검색어를 바꾼 뒤의 모든 요청에서 옛 cursor·edge가 빠져 있다.
+    expect(bodies.slice(before).every((body) => !body.cursor && !body.edge)).toBe(true);
     expect(await screen.findByText("첫쪽고객")).toBeTruthy();
   });
 
@@ -172,13 +178,96 @@ describe("고객 목록 cursor 이동", () => {
     await screen.findByText("첫쪽고객");
     await user.click(screen.getByRole("button", { name: "끝으로" }));
     await screen.findByText("끝쪽고객");
+    const before = bodies.length;
     await user.selectOptions(screen.getByLabelText("페이지당"), "50");
     await waitFor(() => expect(bodies.at(-1)?.size).toBe(50));
+    expect(bodies.slice(before).every((body) => !body.cursor && !body.edge)).toBe(true);
     expect(bodies.at(-1)).toEqual({ criteria: {}, size: 50, page: 0 });
+  });
+
+  it("정렬을 바꾸면 이전 cursor를 보내지 않고 처음 쪽부터 다시 본다", async () => {
+    useSlice((body) => (body.edge === "LAST" ? END_PAGE : FIRST_PAGE));
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByText("끝쪽고객");
+    const before = bodies.length;
+    await user.selectOptions(screen.getByLabelText("정렬"), "createdAt,asc");
+    await waitFor(() => expect(bodies.length).toBeGreaterThan(before));
+    expect(bodies.slice(before).every((body) => !body.cursor && !body.edge)).toBe(true);
+    expect(bodies.at(-1)?.criteria).toHaveProperty("sort");
+  });
+
+  it("끝 표시 쪽을 다시 눌러도 이동하지 않는다", async () => {
+    useSlice((body) => (body.edge === "LAST" ? END_PAGE : FIRST_PAGE));
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByText("끝쪽고객");
+    const before = bodies.length;
+    await user.click(screen.getByRole("button", { name: "끝 (현재 쪽)" }));
+    expect(bodies).toHaveLength(before);
+    expect(screen.getByText("끝쪽고객")).toBeTruthy();
+  });
+
+  it("1만 건 이후 위치(끝)에서는 쪽 번호가 대략의 위치라고 안내한다", async () => {
+    useSlice((body) => (body.edge === "LAST" ? END_PAGE : FIRST_PAGE));
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    expect(screen.queryByText(/쪽 번호는 대략의 위치/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    expect(await screen.findByText(/1만 건 이후의 쪽 번호는 대략의 위치/)).toBeTruthy();
+  });
+
+  it("구 서버 응답(cursor 필드 없음)에는 끝으로 단추를 보이지 않고 쪽 번호로만 이동한다", async () => {
+    useSlice(() => ({ items: [row(1, "구서버고객")], page: 0, size: 25, hasNext: true }));
+    const user = await renderList();
+    await screen.findByText("구서버고객");
+    expect(screen.queryByRole("button", { name: "끝으로" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await waitFor(() => expect(bodies.at(-1)).toEqual({ criteria: {}, size: 25, page: 1 }));
   });
 });
 
 describe("고객 목록 빈 쪽·오류 복귀", () => {
+  it("끝 요청이 실패해도 처음 단추로 돌아갈 수 있다", async () => {
+    useSlice((body) => (body.edge ? mockErrors.server() : FIRST_PAGE));
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await waitFor(() => expect(bodies.some((body) => body.edge === "LAST")).toBe(true));
+    const first = await screen.findByRole("button", { name: "처음" });
+    await user.click(first);
+    expect(await screen.findByText("첫쪽고객")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "처음" })).toBeNull();
+  });
+
+  it("cursor 위치에서 빈 쪽이 오면 처음 쪽으로 돌아가고 안내한다", async () => {
+    useSlice((body) => {
+      if (body.edge === "LAST") return END_PAGE;
+      if (body.cursor === "P-END") {
+        return {
+          items: [],
+          page: 0,
+          size: 25,
+          hasNext: false,
+          nextCursor: null,
+          prevCursor: null,
+          hasPrevious: true,
+        };
+      }
+      return FIRST_PAGE;
+    });
+    const user = await renderList();
+    await screen.findByText("첫쪽고객");
+    await user.click(screen.getByRole("button", { name: "끝으로" }));
+    await screen.findByText("끝쪽고객");
+    await user.click(screen.getByRole("button", { name: "이전" }));
+    expect(await screen.findByText("목록이 바뀌어 처음 쪽으로 돌아갑니다.")).toBeTruthy();
+    expect(await screen.findByText("첫쪽고객")).toBeTruthy();
+    expect(bodies.filter((body) => body.cursor === "P-END")).toHaveLength(1);
+  });
+
   it("이동한 쪽이 비어 있으면 cursor 없는 요청으로 처음 쪽에 돌아가고 안내한다", async () => {
     useSlice((body) =>
       body.edge === "LAST"

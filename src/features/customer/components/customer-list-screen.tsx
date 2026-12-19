@@ -26,6 +26,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
+  hasCursorContract,
   isCursorRejected,
   sliceChangePage,
   sliceNumber,
@@ -82,7 +83,11 @@ export function CustomerListScreen() {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
     } else if (queryData && !query.isPlaceholderData) {
-      observe({ itemCount: queryData.items.length, hasPrevious: queryData.hasPrevious });
+      observe({
+        itemCount: queryData.items.length,
+        hasPrevious: queryData.hasPrevious,
+        contract: hasCursorContract(queryData),
+      });
     }
   }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
 
@@ -266,7 +271,11 @@ export function CustomerListScreen() {
           </div>
         ) : null}
       </div>
-      <SliceNotice message={slice.nav.notice} onDismiss={slice.dismissNotice} />
+      <SliceNotice
+        message={slice.nav.notice}
+        onDismiss={slice.dismissNotice}
+        approximate={slice.nav.position.kind === "cursor" || slice.nav.position.kind === "last"}
+      />
       <DataTable
         caption="고객 목록"
         columns={columns}

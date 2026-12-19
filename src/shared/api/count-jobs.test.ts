@@ -18,8 +18,10 @@ describe("CountJobSchema 서버 계약", () => {
     expect(job.elapsedMs).toBe(120);
   });
 
-  it("QUEUED가 오지 않아도, 와도 읽을 수 있다", () => {
-    expect(CountJobSchema.parse({ jobId: 7, status: "QUEUED" }).jobId).toBe("7");
+  it("QUEUED 상태가 와도 읽을 수 있다", () => {
+    const job = CountJobSchema.parse({ jobId: 7, status: "QUEUED" });
+    expect(job.status).toBe("QUEUED");
+    expect(job.jobId).toBe("7");
   });
 
   it("만료된 작업의 경과 시간 0과 값 없는 건수를 오류 없이 읽는다", () => {

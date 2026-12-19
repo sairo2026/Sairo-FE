@@ -81,12 +81,15 @@ describe("SliceNavigationController 이동", () => {
     expect(nav.getSnapshot().label).toEqual({ kind: "end", back: 1 });
   });
 
-  it("끝에서는 더 뒤로 이동하지 않는다", () => {
+  it("끝에서 cursor가 없으면 더 뒤로 이동하지 않고, 있으면 끝 표시를 유지한 채 이어서 이동한다", () => {
     const nav = make();
     nav.last();
     const before = nav.getSnapshot();
-    nav.next("n");
+    nav.next(undefined);
     expect(nav.getSnapshot()).toBe(before);
+    nav.next("n");
+    expect(nav.getSnapshot().position).toEqual({ kind: "cursor", cursor: "n" });
+    expect(nav.getSnapshot().label).toEqual({ kind: "end", back: 0 });
   });
 
   it("끝에서 prevCursor가 없으면 이전으로 이동하지 않는다", () => {
@@ -95,6 +98,35 @@ describe("SliceNavigationController 이동", () => {
     const before = nav.getSnapshot();
     nav.previous(null);
     expect(nav.getSnapshot()).toBe(before);
+  });
+});
+
+describe("SliceNavigationController 쪽 크기별 쪽 번호 한도", () => {
+  it.each([
+    [25, 400, 401],
+    [50, 200, 201],
+    [100, 100, 101],
+  ])(
+    "쪽 크기 %i건은 %i쪽까지 쪽 번호로, %i쪽부터는 cursor로만 이동한다",
+    (size, reachable, deep) => {
+      const nav = make(size);
+      expect((reachable - 1) * size).toBeLessThan(OFFSET_DEPTH_LIMIT);
+      expect((deep - 1) * size).toBeGreaterThanOrEqual(OFFSET_DEPTH_LIMIT);
+      expect(nav.goToPage(reachable)).toBe(true);
+      expect(nav.getSnapshot().position).toEqual({ kind: "page", page: reachable - 1 });
+      expect(nav.goToPage(deep)).toBe(false);
+      nav.next("c");
+      expect(nav.getSnapshot().position).toEqual({ kind: "cursor", cursor: "c" });
+      expect(nav.getSnapshot().label).toEqual({ kind: "number", n: deep });
+    },
+  );
+
+  it("연속으로 다음을 눌러도 같은 응답의 cursor를 한 번만 쓴다", () => {
+    const nav = make(25);
+    nav.goToPage(400);
+    nav.next("c401");
+    nav.next(undefined);
+    expect(nav.getSnapshot().position).toEqual({ kind: "cursor", cursor: "c401" });
   });
 });
 
@@ -110,6 +142,23 @@ describe("SliceNavigationController 조건 변경", () => {
     nav.goToPage(3);
     nav.configure("filtered", 50);
     expect(nav.getSnapshot().position).toEqual({ kind: "page", page: 0 });
+  });
+
+  it("조건이 바뀌어도 cursor 계약을 확인한 사실은 유지한다", () => {
+    const nav = make();
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: true });
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+    nav.configure("filtered", 25);
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+    nav.last();
+    nav.first();
+    expect(nav.getSnapshot().supportsCursor).toBe(true);
+  });
+
+  it("계약 필드가 없는 응답만 받았으면 cursor를 지원하는 것으로 보지 않는다", () => {
+    const nav = make();
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: false });
+    expect(nav.getSnapshot().supportsCursor).toBe(false);
   });
 
   it("같은 조건으로 configure해도 이동 상태를 유지한다", () => {

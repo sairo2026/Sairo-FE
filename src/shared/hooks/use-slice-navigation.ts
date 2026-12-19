@@ -34,7 +34,7 @@ export function useSliceNavigation(key: string, size: number): SliceNavigation {
   const nav =
     snapshot.key === key && snapshot.size === size
       ? snapshot
-      : initialSliceNav(key, size, snapshot.version + 1);
+      : initialSliceNav(key, size, snapshot.version + 1, snapshot.supportsCursor);
 
   return useMemo(
     () => ({

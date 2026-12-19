@@ -40,11 +40,14 @@ export function slicePaging(
   const lastPageReachable =
     total !== undefined && !atEnd && (Math.ceil(total / size) - 1) * size < OFFSET_DEPTH_LIMIT;
   const hasPrevious = data?.hasPrevious ?? (sliceNumber(nav) > 1 && !atEnd);
+  // 끝·cursor 위치에서 요청이 실패해 응답이 없어도 처음 쪽으로 돌아갈 수 있어야 한다.
+  const canGoFirst = nav.position.kind === "last" || nav.position.kind === "cursor";
   return {
     hasPrevious,
     currentLabel: nav.label.kind === "end" ? endLabel(nav.label.back) : undefined,
-    onFirst: hasPrevious && (atEnd || nav.position.kind === "cursor") ? slice.first : undefined,
-    onLast: lastPageReachable ? undefined : slice.last,
+    onFirst: canGoFirst ? slice.first : undefined,
+    // 구 서버는 edge를 무시하고 첫 쪽을 돌려주므로, cursor 계약 필드가 담긴 응답을 받은 뒤에만 보인다.
+    onLast: nav.supportsCursor && !lastPageReachable ? slice.last : undefined,
     reachable: (page) => (page - 1) * size < OFFSET_DEPTH_LIMIT,
   };
 }
@@ -68,11 +71,23 @@ export function sliceChangePage(
 ) {
   const current = sliceNumber(slice.nav);
   if (slice.nav.label.kind === "end") {
-    if (target === current + 1) slice.next(data?.nextCursor);
-    else slice.previous(data?.prevCursor);
+    // 끝 표시 쪽은 번호가 없어 앞뒤 단추(번호 ±1)만 이동한다. 현재 쪽을 다시 누르면 아무 일도 하지 않는다.
+    if (target > current) slice.next(data?.nextCursor);
+    else if (target < current) slice.previous(data?.prevCursor);
     return;
   }
   if (target === current + 1) slice.next(data?.nextCursor);
   else if (target === current - 1) slice.previous(data?.prevCursor);
   else slice.goToPage(target);
+}
+
+/** 응답에 cursor 계약 필드(nextCursor·prevCursor·hasPrevious)가 하나라도 담겨 있는지. 구 서버 응답은 아니다. */
+export function hasCursorContract(data: {
+  nextCursor?: string | null;
+  prevCursor?: string | null;
+  hasPrevious?: boolean;
+}): boolean {
+  return (
+    data.nextCursor !== undefined || data.prevCursor !== undefined || data.hasPrevious !== undefined
+  );
 }
