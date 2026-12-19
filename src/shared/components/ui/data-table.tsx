@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { Checkbox } from "./select-field";
 import { formatCount } from "@/shared/lib/format";
 import { Pagination } from "./pagination";
+import type { PaginationProps } from "./pagination";
 import { TableScroll } from "./table-scroll";
 
 export const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -48,6 +49,11 @@ export type DataTableProps<Row> = {
   getRowId: (row: Row) => string;
   totalCount?: number;
   hasNext?: boolean;
+  /** cursor로 이동하는 목록의 이전·처음·끝 이동과 현재 위치 표시. 없으면 쪽 번호로만 이동한다. */
+  paging?: Pick<
+    PaginationProps,
+    "hasPrevious" | "currentLabel" | "onFirst" | "onLast" | "reachable"
+  >;
   countAction?: ReactNode;
   page: number;
   pageSize: PageSize;
@@ -88,6 +94,7 @@ export function DataTable<Row>({
   getRowId,
   totalCount,
   hasNext,
+  paging,
   countAction,
   page,
   pageSize,
@@ -310,6 +317,7 @@ export function DataTable<Row>({
             page={page}
             pageCount={pageCount}
             hasNext={hasNext}
+            {...paging}
             onPageChange={onPageChange}
           />
         </div>

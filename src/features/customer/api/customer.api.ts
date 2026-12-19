@@ -32,6 +32,7 @@ import type {
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
 import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { buildSliceBody } from "@/shared/api/slice";
 import {
   CustomerCountWireSchema,
   CustomerDetailWireSchema,
@@ -46,6 +47,10 @@ export type CustomerListParams = {
   sort?: string;
   page: number;
   size: number;
+  /** 이전 응답의 nextCursor·prevCursor. 있으면 page 대신 이어서 이동한다(slice 전용). */
+  cursor?: string;
+  /** "LAST"면 정렬의 끝에서 size건을 받는다(slice 전용). */
+  edge?: "LAST";
 };
 
 export type CustomerCountParams = Pick<CustomerListParams, "role" | "keyword" | "archived">;
@@ -54,7 +59,10 @@ function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
+export function listCustomers(
+  params: Omit<CustomerListParams, "cursor" | "edge">,
+  signal?: AbortSignal,
+) {
   if (params.keyword) {
     const { page, size, ...criteria } = params;
     return apiFetch("/api/customers/search", {
@@ -73,12 +81,12 @@ export function listCustomers(params: CustomerListParams, signal?: AbortSignal) 
 }
 
 export function listCustomerSlice(
-  { page, size, ...criteria }: CustomerListParams,
+  { page, size, cursor, edge, ...criteria }: CustomerListParams,
   signal?: AbortSignal,
 ) {
   return apiFetch("/api/customers/slice", {
     method: "POST",
-    body: { criteria, page, size },
+    body: buildSliceBody(criteria, size, { page, cursor, edge }),
     cache: "no-store",
     schema: CustomerSliceWireSchema,
     signal,

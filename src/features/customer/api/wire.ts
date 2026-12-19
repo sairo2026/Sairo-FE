@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SliceMoveFieldsSchema } from "@/shared/api/slice";
 import {
   CustomerDetailResponseSchema,
   CustomerListResponseSchema,
@@ -7,7 +8,7 @@ import {
 
 export const CustomerSliceWireSchema = CustomerListResponseSchema.omit({
   totalElements: true,
-}).extend({ hasNext: z.boolean() });
+}).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
 
 export const CustomerCountWireSchema = z.object({
   totalElements: z.number().int().nonnegative(),

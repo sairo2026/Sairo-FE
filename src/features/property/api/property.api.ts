@@ -31,6 +31,7 @@ import type {
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
 import { apiFetch } from "@/shared/api/client";
+import { buildSliceBody, SliceMoveFieldsSchema } from "@/shared/api/slice";
 import { z } from "zod";
 
 export type PropertyListParams = {
@@ -52,19 +53,26 @@ export type PropertyListParams = {
   sort?: string;
   page: number;
   size: number;
+  /** 이전 응답의 nextCursor·prevCursor. 있으면 page 대신 이어서 이동한다(slice 전용). */
+  cursor?: string;
+  /** "LAST"면 정렬의 끝에서 size건을 받는다(slice 전용). */
+  edge?: "LAST";
 };
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export type PropertyCountParams = Omit<PropertyListParams, "page" | "size" | "sort">;
+export type PropertyCountParams = Omit<
+  PropertyListParams,
+  "page" | "size" | "sort" | "cursor" | "edge"
+>;
 
 const PropertySliceSchema = PropertyListResponseSchema.pick({
   items: true,
   page: true,
   size: true,
-}).extend({ hasNext: z.boolean() });
+}).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
 const PropertyCountSchema = z.object({
   totalElements: z.number().int().nonnegative(),
   // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.
@@ -76,12 +84,12 @@ const PropertyCountSchema = z.object({
 });
 
 export function listPropertySlice(
-  { page, size, ...criteria }: PropertyListParams,
+  { page, size, cursor, edge, ...criteria }: PropertyListParams,
   signal?: AbortSignal,
 ) {
   return apiFetch("/api/properties/slice", {
     method: "POST",
-    body: { criteria, page, size },
+    body: buildSliceBody(criteria, size, { page, cursor, edge }),
     cache: "no-store",
     schema: PropertySliceSchema,
     signal,

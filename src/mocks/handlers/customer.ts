@@ -8,6 +8,7 @@ import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 import { mockSearchUrl } from "../search-request";
+import { mockSliceResponse } from "../slice-cursor";
 import { getMockPropertyState, setMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -343,10 +344,11 @@ export const customerHandlers = [
 
   http.post("/api/customers/slice", async ({ request }) => {
     const url = await mockSearchUrl(request);
-    const { totalElements, ...slice } = paged(filteredCustomers(url).map(toListItem), url);
-    return HttpResponse.json({
-      ...slice,
-      hasNext: (slice.page + 1) * slice.size < totalElements,
+    return mockSliceResponse(filteredCustomers(url).map(toListItem), {
+      page: url.searchParams.has("page") ? Number(url.searchParams.get("page")) : undefined,
+      size: Number(url.searchParams.get("size") ?? 25),
+      cursor: url.searchParams.get("cursor") ?? undefined,
+      edge: url.searchParams.get("edge") ?? undefined,
     });
   }),
 

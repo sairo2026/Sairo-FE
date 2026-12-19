@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -28,6 +28,15 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
+import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
+import {
+  isCursorRejected,
+  sliceChangePage,
+  sliceNumber,
+  slicePaging,
+  sliceTotalCount,
+} from "@/shared/lib/slice-paging";
+import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { countProperties } from "../api/property.api";
 import type { PropertyCountParams } from "../api/property.api";
 import {
@@ -167,7 +176,6 @@ function toCountCriteria(filters: Filters): PropertyCountParams {
 export function PropertyListScreen() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
@@ -176,12 +184,26 @@ export function PropertyListScreen() {
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
   const countCriteria = toCountCriteria(applied);
+  // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
+  const slice = useSliceNavigation(JSON.stringify([countCriteria, applied.sort]), size);
+  const { position } = slice.nav;
   const query = usePropertySlice({
     ...countCriteria,
     sort: applied.sort || undefined,
-    page: page - 1,
+    page: position.kind === "page" ? position.page : 0,
     size,
+    cursor: position.kind === "cursor" ? position.cursor : undefined,
+    edge: position.kind === "last" ? "LAST" : undefined,
   });
+  const queryData = query.data;
+  const observe = slice.observe;
+  useEffect(() => {
+    if (query.isError) {
+      observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
+    } else if (queryData && !query.isPlaceholderData) {
+      observe({ itemCount: queryData.items.length, hasPrevious: queryData.hasPrevious });
+    }
+  }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
   // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
   const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
   const exactCount = useExactCountJob({
@@ -198,7 +220,7 @@ export function PropertyListScreen() {
     setFilterError(undefined);
     setSelectedIds(new Set());
     setApplied(next);
-    setPage(1);
+    slice.first();
   }
 
   function search() {
@@ -587,25 +609,32 @@ export function PropertyListScreen() {
         </div>
       </div>
       {filterError ? <FormAlert>{filterError}</FormAlert> : null}
+      <SliceNotice message={slice.nav.notice} onDismiss={slice.dismissNotice} />
       <DataTable
         caption="매물 목록"
         columns={columns}
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={exactTotalCount(boundedCount, exactCount)}
+        totalCount={sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount))}
         hasNext={query.data?.hasNext ?? false}
         countAction={
           query.data ? (
             <BoundedCountAction bounded={boundedCount} job={exactCount} unit="건" />
           ) : null
         }
-        page={page}
+        page={sliceNumber(slice.nav)}
         pageSize={size}
-        onPageChange={(next) => {
+        onPageChange={(target) => {
           setSelectedIds(new Set());
-          setPage(next);
+          sliceChangePage(slice, queryData, target);
         }}
+        paging={slicePaging(
+          slice,
+          queryData,
+          sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
+          size,
+        )}
         selection={
           canSelect
             ? {
@@ -619,7 +648,6 @@ export function PropertyListScreen() {
         onPageSizeChange={(next) => {
           setSelectedIds(new Set());
           setSize(next);
-          setPage(1);
         }}
         isLoading={query.isPending}
         errorMessage={

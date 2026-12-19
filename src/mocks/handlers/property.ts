@@ -7,6 +7,7 @@ import type {
 } from "@/lib/api/contracts/property.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
+import { mockSliceResponse } from "../slice-cursor";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -202,6 +203,11 @@ function paged<T>(items: T[], page: number, size: number) {
   };
 }
 
+/** 시험에서 목록 응답 모양의 행을 만들 때 쓴다. */
+export function mockPropertyListItems(): PropertyListResponse["items"] {
+  return state.properties.map(toListItem);
+}
+
 function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items"][number] {
   return {
     activeOfferSummary: detail.offers
@@ -336,6 +342,8 @@ type PropertyListBody = {
   criteria: Record<string, string | number | boolean>;
   page?: number;
   size?: number;
+  cursor?: string;
+  edge?: string;
 };
 
 function propertySearchParams(criteria: PropertyListBody["criteria"]) {
@@ -353,11 +361,10 @@ export const propertyHandlers = [
   }),
 
   http.post("/api/properties/slice", async ({ request }) => {
-    const { criteria, page = 0, size = 25 } = (await request.json()) as PropertyListBody;
+    const { criteria, page, size = 25, cursor, edge } = (await request.json()) as PropertyListBody;
     const filtered = matchingProperties(propertySearchParams(criteria));
     if (!Array.isArray(filtered)) return filtered;
-    const { items, totalElements } = paged(filtered.map(toListItem), page, size);
-    return HttpResponse.json({ items, page, size, hasNext: (page + 1) * size < totalElements });
+    return mockSliceResponse(filtered.map(toListItem), { page, size, cursor, edge });
   }),
 
   http.post("/api/properties/count", async ({ request }) => {
