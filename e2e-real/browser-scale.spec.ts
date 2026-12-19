@@ -174,7 +174,7 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
       totalThousands: Math.round(customerExact.totalElements / 1_000),
       acceptMs: customerExact.acceptMs,
       poll: stats(customerExact.pollMs),
-      completeMs: customerExact.completeMs,
+      completeSec: customerExact.completeSec,
       reused: customerExact.reused,
     });
     const customerTotal = customerExact.totalElements;
@@ -230,12 +230,12 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
     await expect(page.getByText("10,000명 이상")).toBeVisible({ timeout: 60_000 });
     evidence("고객 넓은 검색 상한 건수 안내", { ms: Date.now() - wide });
     // 넓은 검색의 정확한 건수는 작업(count-jobs)으로 센다. 모든 행이 일치하므로 규모 이상이어야 한다.
-    const wideExact = await requestExactCount(page, "customers");
+    const wideExact = await requestExactCount(page, "customers", 120_000);
     expect(wideExact.totalElements).toBeGreaterThanOrEqual(ROWS);
     evidence("고객 넓은 검색 정확한 건수 작업", {
       acceptMs: wideExact.acceptMs,
       poll: stats(wideExact.pollMs),
-      completeMs: wideExact.completeMs,
+      completeSec: wideExact.completeSec,
       reused: wideExact.reused,
     });
 
@@ -305,8 +305,9 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
         deepOffset399: proof.deepOffsetMs,
         cursorForward: proof.cursorForwardMs,
         cursorBackward: proof.cursorBackwardMs,
-        offsetLastMs: proof.offsetLastMs,
-        edgeLastMs: proof.edgeLastMs,
+        deepOffset399FirstMs: proof.deepOffsetFirstMs,
+        offsetLast: proof.offsetLastMs,
+        edgeLast: proof.edgeLastMs,
         lastPageItems: proof.lastPageItems,
       });
     }
