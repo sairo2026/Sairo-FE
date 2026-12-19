@@ -27,6 +27,10 @@ def main():
         raise ValueError("승인 FE의 합성 대량 데이터 생성 위치를 확인하세요.")
     # 기존 실제 규모 시험과 동일한 시드 함수와 시험 환경 확인을 사용한다.
     seed = starter.split(seed_boundary, 1)[0]
+    # 규모 사전 증명(정확한 건수 작업·1만 건 너머 접근)은 승인 FE의 같은 지원 모듈을 쓴다. 시드 구간의 import가 있어야 한다.
+    capped_import = 'import { proveAccessBeyondLimit, requestExactCount, stats } from "./support/capped-count";'
+    if seed.count(capped_import) != 1 or not (frontend / "e2e-real/support/capped-count.ts").is_file():
+        raise ValueError("승인 FE에 건수 상한·cursor 접근 증명 지원 모듈이 없습니다.")
     home = (frontend / "e2e-real/home-visit-limit.spec.ts").read_text(encoding="utf-8")
     home_fixture = section(home, "const seeded = {", "\nfunction evidence(")
     home_fixture += section(home, "function ids(", "\nfunction byContractOrder(")
