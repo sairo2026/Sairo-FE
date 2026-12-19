@@ -51,6 +51,10 @@ export function exactTotalCount(
   return undefined;
 }
 
+/** 정확한 건수와 쪽 번호는 센 시점의 값이다. 센 뒤의 등록·삭제는 반영되지 않아 마지막 쪽이 어긋날 수 있다. */
+export const EXACT_COUNT_SNAPSHOT_NOTICE =
+  "센 시점의 건수라 그 뒤 등록·삭제는 반영되지 않았을 수 있고, 쪽 번호와 마지막 쪽이 달라질 수 있습니다.";
+
 function ElapsedSeconds({ elapsedMs, receivedAt }: { elapsedMs: number; receivedAt: number }) {
   const [now, setNow] = useState(() => new Date().getTime());
   useEffect(() => {
@@ -144,6 +148,7 @@ export function BoundedCountAction({
       return (
         <>
           {view.countedAt ? <p>{formatSeoulTime(view.countedAt)} 기준</p> : null}
+          <p>{EXACT_COUNT_SNAPSHOT_NOTICE}</p>
           {requestButton("정확한 건수 다시 세기")}
           {view.reused && view.countedAt ? (
             <p role="status">

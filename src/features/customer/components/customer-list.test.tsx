@@ -118,6 +118,9 @@ describe("고객 목록", () => {
     expect(await screen.findByText("총 12,345건", {}, { timeout: 4_000 })).toBeTruthy();
     // 서버가 잠시 다시 쓴 정확한 건수일 수 있어 센 시각을 함께 보여주고, 상한 안내는 감춘다.
     expect(screen.getByText("20:31 기준")).toBeTruthy();
+    expect(
+      screen.getByText(/센 시점의 건수라 그 뒤 등록·삭제는 반영되지 않았을 수 있고/),
+    ).toBeTruthy();
     expect(screen.queryByText("10,000명 이상")).toBeNull();
     expect(screen.getByRole("button", { name: "정확한 건수 다시 세기" })).toBeTruthy();
     expect(jobRequests).toEqual([{ role: "OWNER" }]);
