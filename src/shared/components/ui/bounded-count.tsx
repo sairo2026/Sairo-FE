@@ -157,7 +157,7 @@ export function BoundedCountAction({
             </>
           )}
           {requestButton("정확한 건수 다시 세기")}
-          {view.reused && view.countedAt ? (
+          {!totalHidden && view.reused && view.countedAt ? (
             <p role="status">
               {`최근에 센 결과라 ${formatSeoulTime(view.countedAt)} 기준 건수를 그대로 보여줍니다. 잠시 뒤 다시 누르면 새로 셉니다.`}
             </p>

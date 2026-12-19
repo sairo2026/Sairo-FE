@@ -165,6 +165,31 @@ describe("SliceNavigationController 조건 변경", () => {
     expect(nav.getSnapshot().supportsCursor).toBe(true);
   });
 
+  it("끝·cursor 위치에서 계약 필드가 없는 응답이 오면 처음 쪽으로 돌아가고 안내한다(서버 되돌림)", () => {
+    for (const move of [
+      (nav: SliceNavigationController) => nav.last(),
+      (nav: SliceNavigationController) => {
+        nav.goToPage(400);
+        nav.next("c401");
+      },
+    ]) {
+      const nav = make(25);
+      move(nav);
+      nav.observe({ version: nav.getSnapshot().version, itemCount: 25, contract: false });
+      expect(nav.getSnapshot().position).toEqual({ kind: "page", page: 0 });
+      expect(nav.getSnapshot().notice).toBe(SLICE_RESET_NOTICE);
+      expect(nav.getSnapshot().supportsCursor).toBe(false);
+    }
+  });
+
+  it("쪽 번호 위치에서 계약 필드가 없는 응답이 와도 돌아가지 않는다", () => {
+    const nav = make(25);
+    nav.goToPage(3);
+    nav.observe({ version: nav.getSnapshot().version, itemCount: 25, contract: false });
+    expect(nav.getSnapshot().position).toEqual({ kind: "page", page: 2 });
+    expect(nav.getSnapshot().notice).toBeUndefined();
+  });
+
   it("오류 응답처럼 계약 여부를 알 수 없는 관찰은 cursor 지원 여부를 바꾸지 않는다", () => {
     const nav = make();
     nav.observe({ version: nav.getSnapshot().version, itemCount: 1, contract: true });

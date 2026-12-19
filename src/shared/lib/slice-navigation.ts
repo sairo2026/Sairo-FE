@@ -150,7 +150,10 @@ export class SliceNavigationController {
       position.kind === "cursor" ||
       (position.kind === "page" && position.page > 0) ||
       (position.kind === "last" && observation.hasPrevious === true);
-    const emptyAfterMove = observation.itemCount === 0 && movedAway;
+    // 구 서버로 되돌아가 edge·cursor가 무시되면 첫 쪽이 끝·cursor 위치처럼 보이므로 처음으로 돌아간다.
+    const legacyAfterCursor =
+      observation.contract === false && (position.kind === "last" || position.kind === "cursor");
+    const emptyAfterMove = (observation.itemCount === 0 && movedAway) || legacyAfterCursor;
     const rejected = observation.cursorRejected === true && position.kind === "cursor";
     if (emptyAfterMove || rejected) {
       this.set({ ...this.reset(), notice: SLICE_RESET_NOTICE });
