@@ -300,16 +300,7 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
       ["매물", "properties", propertyTotal],
     ] as const) {
       const proof = await proveAccessBeyondLimit(page, kind, total);
-      evidence(`${name} 1만 건 너머 접근`, {
-        pagesChecked: proof.pagesChecked,
-        deepOffset399: proof.deepOffsetMs,
-        cursorForward: proof.cursorForwardMs,
-        cursorBackward: proof.cursorBackwardMs,
-        deepOffset399FirstMs: proof.deepOffsetFirstMs,
-        offsetLast: proof.offsetLastMs,
-        edgeLast: proof.edgeLastMs,
-        lastPageItems: proof.lastPageItems,
-      });
+      evidence(`${name} 1만 건 너머 접근`, { ...proof });
     }
   } finally {
     await context.close();

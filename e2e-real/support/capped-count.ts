@@ -96,6 +96,22 @@ export async function requestExactCount(
   }
 }
 
+/** 항목 번호 배열 비교. 실패 시 번호 자체는 내보내지 않고 길이·불일치 개수·첫 불일치 위치만 알린다. */
+function expectSameIds(actual: string[], expected: string[], label: string) {
+  let mismatches = Math.abs(actual.length - expected.length);
+  let first = -1;
+  for (let i = 0; i < Math.min(actual.length, expected.length); i += 1) {
+    if (actual[i] !== expected[i]) {
+      mismatches += 1;
+      if (first < 0) first = i;
+    }
+  }
+  expect(
+    mismatches,
+    `${label}: 길이 ${actual.length}/${expected.length}, 불일치 ${mismatches}건, 첫 불일치 위치 ${first}`,
+  ).toBe(0);
+}
+
 type SliceItem = { customerId?: number; propertyId?: number };
 type SliceBody = {
   items: SliceItem[];
@@ -111,20 +127,20 @@ async function postSlice(page: Page, kind: ListKind, body: Record<string, unknow
   const started = Date.now();
   const result = await pageApi<SliceBody>(page, "POST", `/api/${kind}/slice`, body);
   const ms = Date.now() - started;
-  expect(result.status, `${kind}/slice ${JSON.stringify({ ...body, criteria: undefined })}`).toBe(
-    200,
-  );
+  // 실패 메시지에는 요청 종류(위치 방식)와 상태만 담는다. cursor·edge 값(행 번호·시각 포함)은 내보내지 않는다.
+  const mode = body.cursor !== undefined ? "cursor" : body.edge !== undefined ? "edge" : "page";
+  expect(result.status, `${kind}/slice ${mode} 응답 상태`).toBe(200);
   return { ms, data: result.body, ids: result.body.items.map(idOf) };
 }
 
 export type BeyondLimitEvidence = {
-  /** 깊은 offset(page=399) 지연. 첫 값(데우기)은 firstMs로 따로 남기고 통계에서 뺀다 */
-  deepOffsetFirstMs: number;
-  deepOffsetMs: ReturnType<typeof stats>;
-  cursorForwardMs: ReturnType<typeof stats>;
-  cursorBackwardMs: ReturnType<typeof stats>;
-  offsetLastMs: ReturnType<typeof stats>;
-  edgeLastMs: ReturnType<typeof stats>;
+  /** 깊은 offset(page=399) 지연. 첫 값(데우기)은 따로 남기고 통계에서 뺀다. 지연은 모두 ms이며 기록일 뿐 판정 증거가 아니다. */
+  deepOffset399FirstMs: number;
+  deepOffset399: ReturnType<typeof stats>;
+  cursorForward: ReturnType<typeof stats>;
+  cursorBackward: ReturnType<typeof stats>;
+  offsetLast: ReturnType<typeof stats>;
+  edgeLast: ReturnType<typeof stats>;
   pagesChecked: number;
   lastPageItems: number;
 };
@@ -172,9 +188,7 @@ export async function proveAccessBeyondLimit(
     const offset = await postSlice(page, kind, { criteria, size, page: 400 + step });
     forwardMs.push(next.ms);
     expect(next.data.items.length, `cursor 앞으로 ${step + 1}쪽 항목 수`).toBe(size);
-    expect(next.ids, `cursor 앞으로 ${step + 1}쪽은 같은 위치 offset 응답과 같아야 한다`).toEqual(
-      offset.ids,
-    );
+    expectSameIds(next.ids, offset.ids, `cursor 앞으로 ${step + 1}쪽과 같은 위치 offset 응답`);
     expect(
       next.ids.every((id) => !seen.has(id)),
       `cursor 이동 중 ${step + 1}쪽에 앞서 본 항목이 다시 나왔다`,
@@ -196,11 +210,11 @@ export async function proveAccessBeyondLimit(
     expect(prev).toBeTruthy();
     const back = await postSlice(page, kind, { criteria, size, cursor: prev });
     backwardMs.push(back.ms);
-    expect(back.ids, `cursor 뒤로 이동 ${step}쪽은 앞서 본 쪽과 같아야 한다`).toEqual(
-      forward[step - 1],
-    );
-    expect(back.ids, `cursor 뒤로 이동 ${step}쪽은 offset 응답과 같아야 한다`).toEqual(
-      offsetPages[step - 1],
+    expectSameIds(back.ids, forward[step - 1] ?? [], `cursor 뒤로 이동 ${step}쪽과 앞서 본 쪽`);
+    expectSameIds(
+      back.ids,
+      offsetPages[step - 1] ?? [],
+      `cursor 뒤로 이동 ${step}쪽과 offset 응답`,
     );
   }
 
@@ -227,13 +241,14 @@ export async function proveAccessBeyondLimit(
   ).toBe(0);
   expect(edge.data.items.length, "끝으로는 끝에서 size건을 준다").toBe(size);
   expect(edge.data.hasNext).toBe(false);
-  expect(edge.data.nextCursor ?? null).toBeNull();
+  expect(Boolean(edge.data.nextCursor), "끝으로 응답에 다음 cursor가 없어야 한다").toBe(false);
   expect(edge.data.hasPrevious).toBe(true);
   expect(edge.data.prevCursor).toBeTruthy();
-  expect(
+  expectSameIds(
     edge.ids.slice(edge.ids.length - lastOffset.ids.length),
-    "마지막 쪽 항목이 끝으로 응답의 끝과 같아야 한다",
-  ).toEqual(lastOffset.ids);
+    lastOffset.ids,
+    "끝으로 응답의 끝과 마지막 쪽",
+  );
   // 끝에서 한 쪽 거슬러 올라가도 끝 쪽 항목과 겹치지 않고 size건이 온다.
   const beforeEdge = await postSlice(page, kind, {
     criteria,
@@ -247,12 +262,12 @@ export async function proveAccessBeyondLimit(
   ).toBe(true);
 
   return {
-    deepOffsetFirstMs,
-    deepOffsetMs: stats(deepMs),
-    cursorForwardMs: stats(forwardMs),
-    cursorBackwardMs: stats(backwardMs),
-    offsetLastMs: stats(lastOffsetMs),
-    edgeLastMs: stats(edgeMs),
+    deepOffset399FirstMs: deepOffsetFirstMs,
+    deepOffset399: stats(deepMs),
+    cursorForward: stats(forwardMs),
+    cursorBackward: stats(backwardMs),
+    offsetLast: stats(lastOffsetMs),
+    edgeLast: stats(edgeMs),
     pagesChecked: forward.length,
     lastPageItems: lastOffset.ids.length,
   };
