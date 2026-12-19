@@ -50,6 +50,18 @@ describe("apiFetch 성공 응답", () => {
     expect(requestId).toMatch(/^[\w-]{8,}$/);
   });
 
+  it("모든 요청에 빌드 식별 헤더(8자리 16진수 또는 dev)를 붙인다", async () => {
+    let build: string | null = null;
+    server.use(
+      http.get("/api/ping", ({ request }) => {
+        build = request.headers.get("X-Sairo-Client-Build");
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await apiFetch("/api/ping");
+    expect(build).toMatch(/^([0-9a-f]{8}|dev)$/);
+  });
+
   it("204는 undefined를 돌려준다", async () => {
     server.use(http.post("/api/empty", () => new HttpResponse(null, { status: 204 })));
     await expect(apiFetch("/api/empty", { method: "POST" })).resolves.toBeUndefined();

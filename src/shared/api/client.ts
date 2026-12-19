@@ -2,6 +2,7 @@ import { sendFormUpload, type UploadProgress } from "./form-upload";
 import { API_ERROR_CODES, ApiErrorBodySchema } from "@/lib/api/contracts/errors";
 import type { ZodType } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
+import { CLIENT_BUILD, CLIENT_BUILD_HEADER } from "./client-build";
 import type { ApiErrorInput, FieldErrorItem } from "./api-error";
 import { emitApiAuthEvent, getSessionRecoveryHandler, getStepUpHandler } from "./auth-events";
 
@@ -47,7 +48,7 @@ export async function ensureCsrfToken(): Promise<string | null> {
   if (existing !== null || typeof document === "undefined") return existing;
   csrfPriming ??= fetch(CSRF_PRIMING_PATH, {
     credentials: "include",
-    headers: { [REQUEST_ID_HEADER]: createRequestId() },
+    headers: { [REQUEST_ID_HEADER]: createRequestId(), [CLIENT_BUILD_HEADER]: CLIENT_BUILD },
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   })
     .then(
@@ -201,6 +202,7 @@ async function sendOnce<T>(
       ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
       ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       [REQUEST_ID_HEADER]: requestId,
+      [CLIENT_BUILD_HEADER]: CLIENT_BUILD,
       ...headers,
     };
     if (

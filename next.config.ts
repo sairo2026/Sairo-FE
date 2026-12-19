@@ -53,9 +53,15 @@ const SENSITIVE_LINK_PATHS = [
   "/settings/contact/verify-email",
 ];
 
+// 서버가 구 번들과 신 번들을 구분해 세도록 빌드 해시 앞 8자를 클라이언트 요청 헤더에 싣는다. 비밀이 아니다(공개 저장소의 커밋 해시).
+const CLIENT_BUILD = (process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? "")
+  .slice(0, 8)
+  .toLowerCase();
+
 const nextConfig: NextConfig = {
   // 기존 Vercel 설정을 읽고 배포 환경과 형식을 확인한 공개 키만 클라이언트 빌드에 넣는다.
   env: {
+    NEXT_PUBLIC_SAIRO_CLIENT_BUILD: /^[0-9a-f]{8}$/.test(CLIENT_BUILD) ? CLIENT_BUILD : "dev",
     NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY: TOSS_CLIENT_KEY,
     NEXT_PUBLIC_SAIRO_TOSS_LIVE: IS_TOSS_LIVE_ALLOWED ? "enabled" : "disabled",
   },
