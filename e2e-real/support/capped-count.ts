@@ -121,9 +121,14 @@ type SliceBody = {
   hasPrevious?: boolean;
 };
 
-const idOf = (item: SliceItem) => String(item.customerId ?? item.propertyId);
+/** 항목 번호. 고객·매물 번호가 모두 없으면 비교가 비어 통과하는 일이 없도록 실패시킨다. */
+function idOf(item: SliceItem): string {
+  const id = item.customerId ?? item.propertyId;
+  if (id === undefined || id === null) throw new Error("slice 항목에 customerId·propertyId가 없다");
+  return String(id);
+}
 
-async function postSlice(page: Page, kind: ListKind, body: Record<string, unknown>) {
+export async function postSlice(page: Page, kind: ListKind, body: Record<string, unknown>) {
   const started = Date.now();
   const result = await pageApi<SliceBody>(page, "POST", `/api/${kind}/slice`, body);
   const ms = Date.now() - started;
@@ -155,12 +160,20 @@ export async function proveAccessBeyondLimit(
   page: Page,
   kind: ListKind,
   total: number,
-  options: { size?: number; pages?: number; repeats?: number } = {},
+  options: {
+    size?: number;
+    pages?: number;
+    repeats?: number;
+    /** 정렬("키,방향"). 없으면 기본 정렬(최근 수정순). cursor는 정렬에 묶이므로 정렬마다 따로 증명한다. */
+    sort?: string;
+    /** 앞으로 이동하며 모은 항목 번호를 정렬 순서대로 넘긴다(page=399 쪽부터). 호출자가 정렬 계약을 따로 대조할 때 쓴다. */
+    onOrderedIds?: (ids: string[]) => void;
+  } = {},
 ): Promise<BeyondLimitEvidence> {
   const size = options.size ?? 25;
   const pages = options.pages ?? 8;
   const repeats = options.repeats ?? 5;
-  const criteria = {};
+  const criteria = options.sort ? { sort: options.sort } : {};
   expect(total, "정확한 건수가 쪽 번호 한도(1만)를 넘어야 증명할 수 있다").toBeGreaterThan(
     10_000 + size * pages,
   );
@@ -202,6 +215,8 @@ export async function proveAccessBeyondLimit(
     if (!next.data.hasNext) break;
     cursor = next.data.nextCursor as string;
   }
+
+  options.onOrderedIds?.([...boundary.ids, ...forward.flat()]);
 
   // 뒤로 이동: prevCursor로 거슬러 올라가며 앞서 본 쪽이자 같은 위치 offset 응답과 같은 항목을 받는다.
   const backwardMs: number[] = [];
@@ -271,4 +286,95 @@ export async function proveAccessBeyondLimit(
     pagesChecked: forward.length,
     lastPageItems: lastOffset.ids.length,
   };
+}
+
+/**
+ * 처음부터 끝까지 전부 훑는다: 첫 쪽에서 cursor로 끝까지 앞으로, 끝으로(edge=LAST)에서 prevCursor로 처음 쪽까지 뒤로 이동한다.
+ * 모든 항목이 중복·누락 없이 total건이고, 뒤로 이동한 순서가 앞으로 이동한 순서의 정확한 역순이며,
+ * 양 끝에서 이동 표지(hasNext·hasPrevious·cursor)가 맞는지 확인한다. 항목 번호는 내보내지 않고 건수·시간만 돌려준다.
+ */
+export async function traverseWholeList(
+  page: Page,
+  kind: ListKind,
+  total: number,
+  options: { size?: number; sort?: string } = {},
+) {
+  const size = options.size ?? 100;
+  const criteria = options.sort ? { sort: options.sort } : {};
+  const forward: string[] = [];
+  const forwardMs: number[] = [];
+  let step = await postSlice(page, kind, { criteria, size, page: 0 });
+  forwardMs.push(step.ms);
+  expect(step.data.hasPrevious ?? false, "첫 쪽에는 이전 쪽이 없다").toBe(false);
+  expect(Boolean(step.data.prevCursor), "첫 쪽에는 이전 cursor가 없다").toBe(false);
+  forward.push(...step.ids);
+  const maxPages = Math.ceil(total / size) + 5;
+  let guard = 0;
+  while (step.data.hasNext) {
+    expect(step.data.nextCursor, "다음 쪽이 있으면 nextCursor가 있어야 한다").toBeTruthy();
+    guard += 1;
+    expect(guard, "앞으로 이동이 예상 쪽 수를 넘어 끝나지 않는다").toBeLessThanOrEqual(maxPages);
+    step = await postSlice(page, kind, { criteria, size, cursor: step.data.nextCursor });
+    forwardMs.push(step.ms);
+    forward.push(...step.ids);
+  }
+  expect(step.data.nextCursor ?? null, "끝 쪽에는 다음 cursor가 없다").toBeNull();
+  expect(forward.length, "앞으로 훑은 항목 수가 정확한 건수와 같아야 한다").toBe(total);
+  expect(new Set(forward).size, "앞으로 훑는 중 같은 항목이 두 번 나왔다").toBe(forward.length);
+
+  const backward: string[] = [];
+  const backwardMs: number[] = [];
+  let back = await postSlice(page, kind, { criteria, size, edge: "LAST" });
+  backwardMs.push(back.ms);
+  backward.unshift(...back.ids);
+  guard = 0;
+  while (back.data.hasPrevious) {
+    expect(back.data.prevCursor, "이전 쪽이 있으면 prevCursor가 있어야 한다").toBeTruthy();
+    guard += 1;
+    expect(guard, "뒤로 이동이 예상 쪽 수를 넘어 끝나지 않는다").toBeLessThanOrEqual(maxPages);
+    back = await postSlice(page, kind, { criteria, size, cursor: back.data.prevCursor });
+    backwardMs.push(back.ms);
+    backward.unshift(...back.ids);
+  }
+  expect(Boolean(back.data.prevCursor), "처음 쪽에 도달하면 이전 cursor가 없다").toBe(false);
+  expect(backward.length, "뒤로 훑은 항목 수가 정확한 건수와 같아야 한다").toBe(total);
+  expectSameIds(backward, forward, "뒤로 훑은 순서와 앞으로 훑은 순서");
+  return {
+    items: forward.length,
+    pages: forwardMs.length,
+    forward: stats(forwardMs),
+    backward: stats(backwardMs),
+  };
+}
+
+type ErrorBody = { code?: string; fieldErrors?: Array<{ field?: string }> };
+
+/** 잘못된 이동 요청의 오류 형태: 400 INVALID_REQUEST와 문제가 된 필드. 정상 흐름에서는 보내지 않는 요청이다. */
+export async function probeSliceErrors(page: Page, kind: ListKind, validCursor: string) {
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ["cursor 형식 오류", { criteria: {}, size: 25, cursor: "not-a-cursor" }, "cursor"],
+    ["cursor 길이 초과(641자)", { criteria: {}, size: 25, cursor: "a".repeat(641) }, "cursor"],
+    ["cursor와 page", { criteria: {}, size: 25, page: 1, cursor: validCursor }, "cursor"],
+    ["cursor와 edge", { criteria: {}, size: 25, edge: "LAST", cursor: validCursor }, "cursor"],
+    [
+      "정렬이 다른 cursor",
+      { criteria: { sort: "name,asc" }, size: 25, cursor: validCursor },
+      "cursor",
+    ],
+    ["edge 값 오류", { criteria: {}, size: 25, edge: "FIRST" }, "edge"],
+    ["edge와 page", { criteria: {}, size: 25, edge: "LAST", page: 1 }, "edge"],
+    ["쪽 크기 오류", { criteria: {}, size: 30, page: 0 }, "size"],
+  ];
+  const seen: string[] = [];
+  for (const [label, body, field] of cases) {
+    const result = await pageApi<ErrorBody>(page, "POST", `/api/${kind}/slice`, body);
+    expect(result.status, `${kind} ${label}: 응답 상태`).toBe(400);
+    expect(result.body.code, `${kind} ${label}: 오류 코드`).toBe("INVALID_REQUEST");
+    expect(
+      result.body.fieldErrors?.map((item) => item.field),
+      `${kind} ${label}: 오류 필드`,
+    ).toContain(field);
+    seen.push(label);
+  }
+  return seen.length;
 }
