@@ -3,6 +3,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { pageApi } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
@@ -260,10 +261,14 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
   });
 });
 
-test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser }) => {
+test("여정 29 CSV 자료 이전을 실행하고 고객 표 내보내기를 만든다", async ({ browser, request }) => {
   test.setTimeout(300_000);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
+    // 격리 BE에서 필수 재위탁 동의가 켜져 있으면 FE는 동의 전 업로드를 막는다. 실제 동의 API로 먼저 동의한다.
+    await ensureSubprocessingConsent(page, browser, request, `IMPORT-${RUN}`, (step, status) =>
+      console.log(`SAIRO-EVIDENCE CSV consent ${step} HTTP ${status}`),
+    );
     let batchId = 0;
     await test.step("CSV를 올리고 매핑·미리보기·실행으로 고객 2명을 만든다", async () => {
       const digits = String(Date.now()).slice(-8);
@@ -360,8 +365,14 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)}
   }
 });
 
-test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 실패를 검수한다", async ({ browser }) => {
+test("자료 이전을 재처리해 마지막 실패 쪽이 사라져도 남은 실패를 검수한다", async ({
+  browser,
+  request,
+}) => {
   const { context, page } = await loginAs(browser, world.a.owner.email);
+  await ensureSubprocessingConsent(page, browser, request, `IMPORT-${RUN}`, (step, status) =>
+    console.log(`SAIRO-EVIDENCE retry consent ${step} HTTP ${status}`),
+  );
   try {
     const source = `retry-${RUN}`;
     const fixedName = `재처리검수${RUN}-26`;
