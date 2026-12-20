@@ -26,6 +26,8 @@ const SYNTHETIC_EMAIL = "sample@example.com";
 
 type Entry = { id: string; file: string; status: "captured" | "skipped"; reason?: string };
 const manifest: Entry[] = [];
+// 이번 장에서 실제로 저장한 파일 이름(한 장 번호에 이미지가 둘 이상일 수 있다).
+let savedFiles: string[] = [];
 let world: JourneyWorld;
 let activePage: Page | undefined;
 
@@ -74,6 +76,7 @@ async function snap(page: Page, id: string, slug: string, fullPage = true) {
   const file = `${id}_${slug}.png`;
   const path = join(evidenceDir(), file);
   mkdirSync(dirname(path), { recursive: true });
+  savedFiles.push(file);
   if (fullPage) {
     // 화면 높이를 문서 높이에 맞춰 왼쪽 메뉴·"아래로 스크롤" 안내 같은 화면 고정 요소가 잘려 보이지 않게 한다.
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -90,9 +93,14 @@ async function snap(page: Page, id: string, slug: string, fullPage = true) {
 /** 한 장 촬영. 실패하면 사유(한 줄)만 남기고 계속한다. */
 async function shot(id: string, slug: string, run: () => Promise<void>) {
   const file = `${id}_${slug}.png`;
+  savedFiles = [];
   try {
     await run();
-    manifest.push({ id, file, status: "captured" });
+    manifest.push({
+      id,
+      file: savedFiles.length > 0 ? savedFiles.join(", ") : file,
+      status: "captured",
+    });
     console.log(`SAIRO-EVIDENCE MANUAL-SCREENSHOT ${id} captured`);
   } catch (caught) {
     const reason = (caught instanceof Error ? caught.message : String(caught))
