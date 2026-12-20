@@ -112,6 +112,24 @@ async function openMeter(context, workspace, profile) {
       page.on("response", observeResponse);
       page.on("requestfinished", settleRequest);
       page.on("requestfailed", settleRequest);
+      // 표본 실패 진단: 같은 출처 /api 응답 상태와 실패한 요청만 가려서 남긴다(본문·쿼리·헤더는 저장하지 않는다).
+      const trace = [];
+      const safeApiPath = (pathname) => pathname.replace(/\/\d+(?=\/|$)/g, "/:id").slice(0, 120);
+      function remember(entry) { trace.push(entry); if (trace.length > 40) trace.shift(); }
+      function traceResponse(response) {
+        const url = new URL(response.url());
+        if (url.origin === origin && url.pathname.startsWith("/api/")) {
+          remember({ kind: "response", method: response.request().method(), path: safeApiPath(url.pathname), status: response.status() });
+        }
+      }
+      function traceFailure(request) {
+        const url = new URL(request.url());
+        if (url.origin === origin) {
+          remember({ kind: "failed", method: request.method(), path: safeApiPath(url.pathname), error: String(request.failure()?.errorText ?? "").slice(0, 80) });
+        }
+      }
+      page.on("response", traceResponse);
+      page.on("requestfailed", traceFailure);
       let apiTimer;
       let settleTimer;
       try {
@@ -156,7 +174,24 @@ async function openMeter(context, workspace, profile) {
           path, readyMs, interactionMs, vitals, accessibility,
           appErrors: [...appErrors], responseErrors, apiRequests, duplicateApiRequests,
         };
+      } catch (error) {
+        // 실패 원인을 알 수 있게 현재 경로·남은 필수 API·API 응답 상태·화면 경고·스크린샷을 오류에 붙인다.
+        try {
+          const diagnostics = {
+            path: safeApiPath(new URL(page.url()).pathname),
+            pendingRequiredApi: [...pendingApi],
+            observedApi: trace.slice(),
+            appErrorCount: appErrors.length,
+          };
+          diagnostics.alerts = (await page.getByRole("alert").allInnerTexts()).slice(0, 3)
+            .map((text) => text.replace(/\s+/g, " ").slice(0, 120));
+          error.sampleDiagnostics = diagnostics;
+          error.sampleScreenshot = await page.screenshot({ timeout: 10_000 }).catch(() => null);
+        } catch { /* 진단 수집 실패는 원래 오류를 가리지 않는다. */ }
+        throw error;
       } finally {
+        page.off("response", traceResponse);
+        page.off("requestfailed", traceFailure);
         clearTimeout(apiTimer);
         clearTimeout(settleTimer);
         page.off("request", observeRequest);

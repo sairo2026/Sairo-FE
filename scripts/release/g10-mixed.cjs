@@ -308,7 +308,18 @@ async function main() {
               const sample = await meter.sample({ origin: data.frontendOrigin, ...scenario });
               suite.samples.push({ startEpochMs, endEpochMs: Date.now(), ...sample });
             } catch (error) {
-              suite.rejected.push({ index, startEpochMs, endEpochMs: Date.now(), message: safeText(error?.message, data, 160) });
+              const rejected = { index, startEpochMs, endEpochMs: Date.now(), message: safeText(error?.message, data, 160) };
+              // 처음 몇 건만 진단(경로·API 상태·화면 경고)을 남기고, 스크린샷은 첫 실패 한 장만 쓴다.
+              if (error?.sampleDiagnostics && (evidence.sampleFailureDiagnostics = (evidence.sampleFailureDiagnostics ?? 0) + 1) <= 6) {
+                rejected.diagnostics = error.sampleDiagnostics;
+              }
+              if (error?.sampleScreenshot && !evidence.sampleFailureScreenshot) {
+                try {
+                  writeFileSync(resolve(directory, "sample-failure.png"), error.sampleScreenshot, { flag: "wx", mode: 0o600 });
+                  evidence.sampleFailureScreenshot = "sample-failure.png";
+                } catch { /* 기록 실패는 표본 판정에 영향이 없다. */ }
+              }
+              suite.rejected.push(rejected);
             } finally {
               await fresh?.close();
             }
