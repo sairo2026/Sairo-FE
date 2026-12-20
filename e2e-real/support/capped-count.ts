@@ -62,6 +62,8 @@ export async function requestExactCount(
   const read = async (response: Response) => {
     const url = new URL(response.url());
     const method = response.request().method();
+    // 응답 본문까지 다 받은 뒤에야 응답 시간(responseEnd)이 채워진다.
+    await response.finished();
     if (method === "POST" && url.pathname === jobs) {
       acceptMs = responseMs(response);
       accepted = (await response.json().catch(() => undefined)) as JobBody | undefined;

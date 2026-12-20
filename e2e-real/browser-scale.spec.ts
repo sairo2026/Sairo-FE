@@ -20,6 +20,8 @@ test.use({ actionTimeout: 60_000, navigationTimeout: 90_000 });
 
 const ROWS = Number(process.env.E2E_BROWSER_SCALE_ROWS ?? "200000");
 const REPEATS = 5;
+// 좁은 검색어: 실제로 존재하는 번호여야 한다. 20만 건 이상이면 기존과 같은 199999, 그보다 작은 점검 규모에서는 마지막 번호 직전 값.
+const NARROW = ROWS >= 199_999 ? "199999" : String(ROWS - 1);
 const CUSTOMER_ROW = "main a[href^='/customers/']:has-text('규모고객')";
 const PROPERTY_ROW = "main a[href^='/properties/']:has-text('규모매물')";
 
@@ -207,19 +209,18 @@ test("대규모 사무소에서 목록·검색·필터·깊은 페이지가 실�
 
     // 좁은 검색과 넓은 검색. 넓은 검색은 목록을 먼저 보여주고 건수는 상한(1만) 안내로 끝난다.
     for (const [name, path, label, keyword, row] of [
-      ["고객 좁은 검색", "/customers", "고객 검색", "규모고객 199999", CUSTOMER_ROW],
+      ["고객 좁은 검색", "/customers", "고객 검색", `규모고객 ${NARROW}`, CUSTOMER_ROW],
       ["고객 넓은 검색", "/customers", "고객 검색", "규모고객", CUSTOMER_ROW],
-      ["매물 좁은 검색", "/properties", "매물 검색", "규모매물 199999", PROPERTY_ROW],
+      ["매물 좁은 검색", "/properties", "매물 검색", `규모매물 ${NARROW}`, PROPERTY_ROW],
       ["매물 넓은 검색", "/properties", "매물 검색", "규모매물", PROPERTY_ROW],
     ] as const) {
       const runsMs: number[] = [];
       for (let i = 0; i <= REPEATS; i++) {
         const started = await search(page, path, label, keyword);
         // 검색 결과 행: 좁은 검색은 그 이름이 정확히 보여야 한다.
-        const target =
-          keyword.endsWith(" 199999") && ROWS >= 199_999
-            ? page.locator(`${row}:has-text('${keyword}')`)
-            : page.locator(row);
+        const target = keyword.endsWith(` ${NARROW}`)
+          ? page.locator(`${row}:has-text('${keyword}')`)
+          : page.locator(row);
         await expect(target.first()).toBeVisible({ timeout: 60_000 });
         if (i > 0) runsMs.push(Date.now() - started);
       }
