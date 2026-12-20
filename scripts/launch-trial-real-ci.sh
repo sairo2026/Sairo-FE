@@ -26,9 +26,15 @@ export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
 # 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
-  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
+  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
+  || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
+fi
+# 매뉴얼 스크린샷은 합성 자료만 담으며 워크플로가 산출물로 올릴 수 있게 작업 폴더 아래에 둔다(비밀·실데이터 없음).
+if [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/manual-screenshots"
+  mkdir -p "$E2E_EVIDENCE_DIR"
 fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
@@ -344,6 +350,10 @@ if ((status == 0)) && [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
   run_browser_specs e2e-real/enterprise-lead-notice.spec.ts || status=$?
 fi
 # 대량 자료는 다른 시험의 건수 단언을 흔들지 않도록 맨 마지막에 넣고 잰다.
+if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/manual-screenshots.spec.ts || status=$?
+fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
     || { echo 'browser_scale_rows must be at least 30000.' >&2; exit 1; }
