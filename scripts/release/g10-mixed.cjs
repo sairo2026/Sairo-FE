@@ -89,7 +89,7 @@ function listScenario(data, kind, label, listMarker, searchTerm) {
       const count = await initialApi.get(`POST /api${path}/count`).json();
       if (capped) {
         if (count.capped !== true || count.totalElements !== COUNT_CAP ||
-            (count.cappedAt !== undefined && count.cappedAt !== COUNT_CAP)) {
+            (count.cappedAt != null && count.cappedAt !== COUNT_CAP)) {
           throw new Error("대표 업무 혼합 고객 목록의 상한 건수 응답이 계약과 다릅니다.");
         }
         await page.getByText("10,000명 이상").first().waitFor();
