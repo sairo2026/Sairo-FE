@@ -42,7 +42,9 @@ const LIMIT_REASONS: Record<string, CountJobLimitReason> = {
 
 export function limitReasonOf(error: ApiError): CountJobLimitReason | undefined {
   const reason = error.reason;
-  return reason === undefined ? undefined : LIMIT_REASONS[reason];
+  return reason !== undefined && Object.hasOwn(LIMIT_REASONS, reason)
+    ? LIMIT_REASONS[reason]
+    : undefined;
 }
 
 export type ExactCountFallbackResult = {
@@ -221,7 +223,7 @@ export class ExactCountJobController {
     if (isStatus(error, 429)) {
       const retryAfter = error.retryAfterSeconds ?? DEFAULT_RETRY_SECONDS;
       const reason = limitReasonOf(error);
-      // 간격·한도 제한은 기다려도 곧 풀리지 않으므로 자동으로 다시 요청하지 않는다. 점유와 사유를 모르는 429만 자동 재시도한다.
+      // 간격·한도 제한은 서버가 알려 준 시간이 지나야 풀리므로(한도는 최대 1시간) 화면이 자동으로 다시 요청하지 않고 사용자가 다시 요청하게 한다. 점유와 사유를 모르는 429만 자동 재시도한다.
       const retryable = reason === undefined || reason === "busy";
       if (
         retryable &&

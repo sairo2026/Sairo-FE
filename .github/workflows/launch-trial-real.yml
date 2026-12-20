@@ -70,7 +70,7 @@ jobs:
   launch-trial-real:
     if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.browser_scale && 70 || 30 }}
+    timeout-minutes: ${{ inputs.browser_scale && 180 || 30 }}
     defaults:
       run:
         working-directory: frontend

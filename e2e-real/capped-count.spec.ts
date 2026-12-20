@@ -230,7 +230,11 @@ test("이동 중 항목이 삭제되어 빈 쪽이 오면 hasPrevious만 남고 
       ),
     );
     expect(Number.isSafeInteger(owner) && owner > 0, "사무소 소유자").toBe(true);
-    const tag = `삭제시험${randomUUID().slice(0, 8)}`;
+    // 숫자만으로 된 짧은 검색어는 서버가 따로 처리하므로, 숫자가 섞이지 않게 영문자만으로 고유 표지를 만든다.
+    const tag = `삭제시험${randomUUID()
+      .replace(/[^a-f]/g, "")
+      .slice(0, 8)
+      .padEnd(8, "x")}`;
     const COUNT = 60;
     sqlExec(`
       INSERT INTO customer (office_id, is_corporation, name, managing_membership_id, phone,
