@@ -31,6 +31,24 @@ function evidence(name: string, detail: Record<string, unknown>) {
   test.info().annotations.push({ type: "browser scale", description: line });
 }
 
+const SEED_CHUNK = 20_000;
+
+// 구간(1~SEED_CHUNK, ...)마다 따로 실행하고 단계 전체와 가장 오래 걸린 구간의 시간을 남긴다.
+function seedStage(stage: string, run: (from: number, to: number) => unknown) {
+  const started = Date.now();
+  let slowest = 0;
+  for (let from = 1; from <= ROWS; from += SEED_CHUNK) {
+    const chunkStarted = Date.now();
+    run(from, Math.min(from + SEED_CHUNK - 1, ROWS));
+    slowest = Math.max(slowest, Date.now() - chunkStarted);
+  }
+  evidence("seed-stage", {
+    stage,
+    seconds: Math.round((Date.now() - started) / 1_000),
+    slowestChunkSeconds: Math.round(slowest / 1_000),
+  });
+}
+
 function seed(officeId: number) {
   const owner = Number(
     sqlValue(
@@ -39,48 +57,64 @@ function seed(officeId: number) {
   );
   if (!Number.isSafeInteger(owner) || owner <= 0) throw new Error("Missing office owner");
   const started = Date.now();
-  sqlExec(`
-    INSERT INTO customer (office_id, is_corporation, name, managing_membership_id, phone,
-        data_source, data_purpose, retention_until, created_at, updated_at)
-    SELECT ${officeId}, g % 25 = 0, '규모고객 ' || g, ${owner},
-        '000-' || lpad(((g / 10000) % 10000)::text, 4, '0') || '-' || lpad((g % 10000)::text, 4, '0'),
-        'PERF', 'PERF', current_date + 1825,
-        now() - ((g::bigint * 7919) % 730) * interval '1 day',
-        now() - ((g::bigint * 7919) % 730) * interval '1 day'
-    FROM generate_series(1, ${ROWS}) g;
-    INSERT INTO property (office_id, category_id, name, address, address_detail, exclusive_area_sqm,
-        supply_area_sqm, occupancy_status, managing_membership_id, registration_stage,
-        created_at, updated_at)
-    SELECT ${officeId},
-        (SELECT (array_agg(c.id ORDER BY c.id))[1 + (g % count(*))::int]
-           FROM property_category c WHERE c.office_id IS NULL),
-        '규모매물 ' || g, '가상시 가상구 가상로 ' || ((g + 1) / 2) || '번지',
-        ((g % 2) + 1) || '0' || ((g % 9) + 1) || '호',
-        20 + ((g * 37) % 130), (20 + ((g * 37) % 130)) * 1.2,
-        CASE g % 4 WHEN 0 THEN 'VACANT' WHEN 1 THEN 'OWNER_OCCUPIED'
-            WHEN 2 THEN 'TENANT_OCCUPIED' ELSE 'UNKNOWN' END,
-        ${owner}, 'ACTIVE',
-        now() - ((g::bigint * 7919) % 730) * interval '1 day',
-        now() - ((g::bigint * 7919) % 730) * interval '1 day'
-    FROM generate_series(1, ${ROWS}) g;
-    CREATE TEMP TABLE scale_c AS
-      SELECT id, row_number() OVER (ORDER BY id) AS rn FROM customer
-      WHERE office_id = ${officeId} AND data_source = 'PERF';
-    CREATE TEMP TABLE scale_p AS
-      SELECT id, row_number() OVER (ORDER BY id) AS rn FROM property
-      WHERE office_id = ${officeId} AND name LIKE '규모매물 %';
-    INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
-    SELECT ${officeId}, p.id, c.id, 'OWNER', current_date - 365
-    FROM scale_p p JOIN scale_c c ON c.rn = p.rn WHERE p.rn % 2 = 0;
-    INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
-    SELECT ${officeId}, p.id, c.id, 'OCCUPANT', current_date - 100
-    FROM scale_p p JOIN scale_c c ON c.rn = p.rn WHERE p.rn % 5 = 1;
-    INSERT INTO customer_demand_condition (customer_id, deal_type, price_min, price_max,
-        deposit_min, deposit_max, rent_min, rent_max)
-    SELECT c.id, CASE (c.rn / 3) % 3 WHEN 0 THEN 'SALE' WHEN 1 THEN 'JEONSE' ELSE 'MONTHLY' END,
-        100000000, 900000000, 10000000, 300000000, 300000, 900000
-    FROM scale_c c WHERE c.rn % 3 = 0;
-  `);
+  const customerRank = `(SELECT id, row_number() OVER (ORDER BY id) AS rn FROM customer
+      WHERE office_id = ${officeId} AND data_source = 'PERF')`;
+  const propertyRank = `(SELECT id, row_number() OVER (ORDER BY id) AS rn FROM property
+      WHERE office_id = ${officeId} AND name LIKE '규모매물 %')`;
+  // 한 문장·한 트랜잭션으로 넣으면 새 BE 스키마의 행 단위 트리거(요약·검색 투영·관계 표시)가 20만 건에서
+  // 아주 느려질 수 있어(BE X에서 6,475초 관측) 구간마다 따로 커밋하고 단계별 시간을 남긴다.
+  seedStage("customers", (from, to) =>
+    sqlExec(`
+      INSERT INTO customer (office_id, is_corporation, name, managing_membership_id, phone,
+          data_source, data_purpose, retention_until, created_at, updated_at)
+      SELECT ${officeId}, g % 25 = 0, '규모고객 ' || g, ${owner},
+          '000-' || lpad(((g / 10000) % 10000)::text, 4, '0') || '-' || lpad((g % 10000)::text, 4, '0'),
+          'PERF', 'PERF', current_date + 1825,
+          now() - ((g::bigint * 7919) % 730) * interval '1 day',
+          now() - ((g::bigint * 7919) % 730) * interval '1 day'
+      FROM generate_series(${from}, ${to}) g`),
+  );
+  seedStage("properties", (from, to) =>
+    sqlExec(`
+      INSERT INTO property (office_id, category_id, name, address, address_detail, exclusive_area_sqm,
+          supply_area_sqm, occupancy_status, managing_membership_id, registration_stage,
+          created_at, updated_at)
+      SELECT ${officeId},
+          (SELECT (array_agg(c.id ORDER BY c.id))[1 + (g % count(*))::int]
+             FROM property_category c WHERE c.office_id IS NULL),
+          '규모매물 ' || g, '가상시 가상구 가상로 ' || ((g + 1) / 2) || '번지',
+          ((g % 2) + 1) || '0' || ((g % 9) + 1) || '호',
+          20 + ((g * 37) % 130), (20 + ((g * 37) % 130)) * 1.2,
+          CASE g % 4 WHEN 0 THEN 'VACANT' WHEN 1 THEN 'OWNER_OCCUPIED'
+              WHEN 2 THEN 'TENANT_OCCUPIED' ELSE 'UNKNOWN' END,
+          ${owner}, 'ACTIVE',
+          now() - ((g::bigint * 7919) % 730) * interval '1 day',
+          now() - ((g::bigint * 7919) % 730) * interval '1 day'
+      FROM generate_series(${from}, ${to}) g`),
+  );
+  seedStage("owners", (from, to) =>
+    sqlExec(`
+      INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
+      SELECT ${officeId}, p.id, c.id, 'OWNER', current_date - 365
+      FROM ${propertyRank} p JOIN ${customerRank} c ON c.rn = p.rn
+      WHERE p.rn BETWEEN ${from} AND ${to} AND p.rn % 2 = 0`),
+  );
+  seedStage("occupants", (from, to) =>
+    sqlExec(`
+      INSERT INTO property_owner_occupant (office_id, property_id, customer_id, role, start_date)
+      SELECT ${officeId}, p.id, c.id, 'OCCUPANT', current_date - 100
+      FROM ${propertyRank} p JOIN ${customerRank} c ON c.rn = p.rn
+      WHERE p.rn BETWEEN ${from} AND ${to} AND p.rn % 5 = 1`),
+  );
+  seedStage("demands", (from, to) =>
+    sqlExec(`
+      INSERT INTO customer_demand_condition (customer_id, deal_type, price_min, price_max,
+          deposit_min, deposit_max, rent_min, rent_max)
+      SELECT c.id, CASE (c.rn / 3) % 3 WHEN 0 THEN 'SALE' WHEN 1 THEN 'JEONSE' ELSE 'MONTHLY' END,
+          100000000, 900000000, 10000000, 300000000, 300000, 900000
+      FROM ${customerRank} c WHERE c.rn BETWEEN ${from} AND ${to} AND c.rn % 3 = 0`),
+  );
+  const analyzed = Date.now();
   for (const table of [
     "customer",
     "property",
@@ -89,6 +123,7 @@ function seed(officeId: number) {
   ]) {
     sqlExec(`VACUUM ANALYZE ${table}`);
   }
+  evidence("seed-stage", { stage: "vacuum", seconds: Math.round((Date.now() - analyzed) / 1_000) });
   return Date.now() - started;
 }
 
