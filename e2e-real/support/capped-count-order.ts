@@ -2,7 +2,8 @@ import { expect } from "./test";
 import { sqlRows } from "./tenancy-db";
 import type { ListKind } from "./capped-count";
 
-type TimeRow = { id: number; t: string };
+// 열 별칭은 sqlRows가 바깥에서 쓰는 서브쿼리 별칭(t)과 겹치지 않게 ts로 둔다(겹치면 행이 아니라 값만 모인다).
+type TimeRow = { id: number; ts: string };
 
 /**
  * 시간 정렬(createdAt·updatedAt)의 계약 대조: cursor와 쪽 번호 응답이 같은 순서를 공유하는 오류를 잡기 위해
@@ -22,9 +23,9 @@ export function expectTimeOrdered(
     return id;
   });
   const rows = sqlRows<TimeRow>(
-    `SELECT id, to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS t FROM ${table} WHERE id IN (${ids.join(",")})`,
+    `SELECT id, to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS ts FROM ${table} WHERE id IN (${ids.join(",")})`,
   );
-  const byId = new Map(rows.map((row) => [String(row.id), row.t]));
+  const byId = new Map(rows.map((row) => [String(row.id), row.ts]));
   expect(byId.size, `${label}: DB에서 찾은 항목 수`).toBe(new Set(ids).size);
   let ties = 0;
   let broken = 0;
