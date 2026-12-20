@@ -86,16 +86,23 @@ function listScenario(data, kind, label, listMarker, searchTerm) {
     limit: 1000,
     requiredApi: ["slice", "count"].map((suffix) => ({ method: "POST", path: `/api${path}/${suffix}` })),
     async ready(page, initialApi) {
-      const count = await initialApi.get(`POST /api${path}/count`).json();
+      const countResponse = initialApi.get(`POST /api${path}/count`);
+      const count = await countResponse.json();
+      // 단언·임계값은 그대로 두고, 불일치 때 원인을 알 수 있게 첫 화면이 보낸 건수 요청 본문(조건)과 응답 숫자·기대값을 오류에 담는다.
+      const observed = () => {
+        let body = null;
+        try { body = JSON.stringify(countResponse.request().postDataJSON()).slice(0, 240); } catch { /* 본문 없음 */ }
+        return ` [관측: body=${body} capped=${count.capped} totalElements=${count.totalElements} cappedAt=${count.cappedAt ?? null} 기대 rowsEach=${data.rowsEach}]`;
+      };
       if (capped) {
         if (count.capped !== true || count.totalElements !== COUNT_CAP ||
             (count.cappedAt != null && count.cappedAt !== COUNT_CAP)) {
-          throw new Error("대표 업무 혼합 고객 목록의 상한 건수 응답이 계약과 다릅니다.");
+          throw new Error("대표 업무 혼합 고객 목록의 상한 건수 응답이 계약과 다릅니다." + observed());
         }
         await page.getByText("10,000명 이상").first().waitFor();
       } else {
         if (count.capped || !Number.isSafeInteger(count.totalElements) || count.totalElements < data.rowsEach) {
-          throw new Error("대표 업무 혼합 목록의 정확 건수가 없습니다.");
+          throw new Error("대표 업무 혼합 목록의 정확 건수가 없습니다." + observed());
         }
         await page.getByText(`총 ${count.totalElements.toLocaleString("ko-KR")}건`, { exact: true }).first().waitFor();
       }
