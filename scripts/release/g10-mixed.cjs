@@ -23,6 +23,8 @@ function loadContract(file, workspace) {
       !loopback(data.frontendOrigin) || !loopback(data.backendOrigin) || data.frontendOrigin === data.backendOrigin ||
       !Number.isSafeInteger(data.officeId) || data.officeId < 1 || !["OWNER", "AGENT"].includes(data.role) ||
       ![200_000, 500_000, 1_000_000].includes(data.rowsEach) || !Number.isInteger(data.clockOffsetMs ?? 0) ||
+      // 매물 '필터 없음·미보관' 정확 건수는 prepare가 DB에서 직접 센 값이며 상한(1만)을 넘고 시드 행 수 이하여야 한다.
+      !Number.isSafeInteger(data.propertyExactCount) || data.propertyExactCount <= COUNT_CAP || data.propertyExactCount > data.rowsEach ||
       typeof data.email !== "string" || !data.email.includes("@") ||
       typeof data.password !== "string" || data.password.length < 8 ||
       markers.some((item) => typeof item !== "string" || !item || item.length > 100) ||
@@ -92,7 +94,7 @@ function listScenario(data, kind, label, listMarker, searchTerm) {
       const observed = () => {
         let body = null;
         try { body = JSON.stringify(countResponse.request().postDataJSON()).slice(0, 240); } catch { /* 본문 없음 */ }
-        return ` [관측: body=${body} capped=${count.capped} totalElements=${count.totalElements} cappedAt=${count.cappedAt ?? null} 기대 rowsEach=${data.rowsEach}]`;
+        return ` [관측: body=${body} capped=${count.capped} totalElements=${count.totalElements} cappedAt=${count.cappedAt ?? null} 기대 propertyExactCount=${data.propertyExactCount} rowsEach=${data.rowsEach}]`;
       };
       if (capped) {
         if (count.capped !== true || count.totalElements !== COUNT_CAP ||
@@ -101,8 +103,9 @@ function listScenario(data, kind, label, listMarker, searchTerm) {
         }
         await page.getByText("10,000명 이상").first().waitFor();
       } else {
-        if (count.capped || !Number.isSafeInteger(count.totalElements) || count.totalElements < data.rowsEach) {
-          throw new Error("대표 업무 혼합 목록의 정확 건수가 없습니다." + observed());
+        // 기대값: 시드 행 수가 아니라 prepare가 DB에서 직접 센 미보관 정확 건수와 같아야 한다(보관·삭제 행은 건수에 들지 않는다).
+        if (count.capped !== false || count.totalElements !== data.propertyExactCount || count.totalElements <= COUNT_CAP) {
+          throw new Error("대표 업무 혼합 목록의 정확 건수가 계약과 다릅니다." + observed());
         }
         await page.getByText(`총 ${count.totalElements.toLocaleString("ko-KR")}건`, { exact: true }).first().waitFor();
       }
