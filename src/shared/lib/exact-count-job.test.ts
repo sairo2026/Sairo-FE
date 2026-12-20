@@ -23,6 +23,16 @@ function apiError(status: number, retryAfterSeconds?: number) {
   });
 }
 
+function limitError(reason: string | undefined, retryAfterSeconds: number) {
+  return new ApiError(429, {
+    code: "RATE_LIMITED",
+    message: "오류",
+    traceId: "t",
+    retryAfterSeconds,
+    ...(reason === undefined ? {} : { reason }),
+  });
+}
+
 function makeApi(overrides: Partial<ExactCountJobApi> = {}) {
   const api = {
     start: vi.fn(async () => job({ status: "RUNNING" })),
@@ -204,6 +214,87 @@ describe("ExactCountJobController", () => {
     controller.request();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(view(controller)).toEqual({ phase: "busy", retryAfterSeconds: 5 });
+  });
+
+  it("점유(COUNT_JOB_BUSY)는 5초 대기로 자동 재요청을 하고 그래도 거절되면 busy로 남는다", async () => {
+    const api = makeApi({
+      start: vi.fn(async () => {
+        throw limitError("COUNT_JOB_BUSY", 5);
+      }),
+    });
+    const controller = makeController(api);
+    controller.request();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(api.start).toHaveBeenCalledTimes(1 + RATE_LIMIT_AUTO_RETRIES);
+    expect(view(controller)).toEqual({ phase: "busy", retryAfterSeconds: 5, reason: "busy" });
+  });
+
+  it.each([
+    ["COUNT_JOB_INTERVAL", "interval", 3],
+    ["COUNT_JOB_BUDGET", "budget", 3],
+  ] as const)(
+    "%s는 대기 시간이 짧아도 자동으로 다시 요청하지 않는다",
+    async (code, reason, seconds) => {
+      const api = makeApi({
+        start: vi.fn(async () => {
+          throw limitError(code, seconds);
+        }),
+      });
+      const controller = makeController(api);
+      controller.request();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.start).toHaveBeenCalledTimes(1);
+      expect(view(controller)).toEqual({ phase: "busy", retryAfterSeconds: seconds, reason });
+    },
+  );
+
+  it("알 수 없는 사유는 reason 없이 중립 busy가 되고, 짧은 대기는 기존처럼 자동 재요청한다", async () => {
+    const api = makeApi({
+      start: vi.fn(async () => {
+        throw limitError("SOMETHING_NEW", 2);
+      }),
+    });
+    const controller = makeController(api);
+    controller.request();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(api.start).toHaveBeenCalledTimes(1 + RATE_LIMIT_AUTO_RETRIES);
+    expect(view(controller)).toEqual({ phase: "busy", retryAfterSeconds: 2 });
+  });
+
+  it("상태 조회가 429를 받으면 실패로 세지 않고 알려 준 시간만큼 기다렸다가 다시 확인한다", async () => {
+    let polls = 0;
+    const api = makeApi({
+      poll: vi.fn(async () => {
+        polls += 1;
+        if (polls <= MAX_STATUS_FAILURES + 2) throw limitError(undefined, 7);
+        return job({ status: "SUCCEEDED", totalElements: 20_000 });
+      }),
+    });
+    const controller = makeController(api);
+    controller.request();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view(controller).phase).toBe("active");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(api.poll).toHaveBeenCalledTimes(1);
+    // 429를 받아도 확인 실패(연속 3회)로 멈추지 않는다.
+    await vi.advanceTimersByTimeAsync(7_000 * (MAX_STATUS_FAILURES + 2));
+    expect(view(controller)).toMatchObject({ phase: "succeeded", totalElements: 20_000 });
+  });
+
+  it("상태 조회 429가 너무 오래 이어지면 멈추고 사용자가 다시 확인하게 한다", async () => {
+    let polls = 0;
+    const api = makeApi({
+      poll: vi.fn(async () => {
+        polls += 1;
+        throw limitError(undefined, 1);
+      }),
+    });
+    const controller = makeController(api);
+    controller.request();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(view(controller)).toEqual({ phase: "failed", reason: "status" });
+    expect(polls).toBe(10);
   });
 
   it.each([404, 405])("요청이 %i이면 기존 동기 건수 조회로 이어간다", async (status) => {

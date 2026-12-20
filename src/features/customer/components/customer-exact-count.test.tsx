@@ -199,6 +199,7 @@ describe("고객 목록의 정확한 건수 작업", () => {
             code: "RATE_LIMITED",
             message: "요청이 많습니다.",
             traceId: "t",
+            reason: "COUNT_JOB_BUSY",
             retryAfterSeconds: 60,
           },
           { status: 429 },
@@ -212,6 +213,80 @@ describe("고객 목록의 정확한 건수 작업", () => {
     expect(requests).toBe(1);
     expect(screen.getByRole("button", { name: "정확한 건수 보기" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "김수요" }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["COUNT_JOB_INTERVAL", 45, "잠시 후 다시 요청해 주세요(45초)."],
+    [
+      "COUNT_JOB_BUDGET",
+      1_800,
+      "정확한 건수 요청 한도에 도달했습니다. 30분 뒤 다시 시도해 주세요.",
+    ],
+    [
+      "COUNT_JOB_BUDGET",
+      1_801,
+      "정확한 건수 요청 한도에 도달했습니다. 31분 뒤 다시 시도해 주세요.",
+    ],
+  ])(
+    "%s로 거절되면(%i초) 자동으로 다시 하지 않고 사유에 맞는 안내를 한다",
+    async (reason, seconds, text) => {
+      let requests = 0;
+      server.use(
+        http.post("/api/customers/count-jobs", () => {
+          requests += 1;
+          return HttpResponse.json(
+            {
+              code: "RATE_LIMITED",
+              message: "요청이 많습니다.",
+              traceId: "t",
+              reason,
+              retryAfterSeconds: seconds,
+            },
+            { status: 429 },
+          );
+        }),
+      );
+      await renderAndRequest();
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.queryByText(/다른 건수를 계산하고 있습니다/)).toBeNull();
+      expect(requests).toBe(1);
+    },
+  );
+
+  it("사유를 알 수 없는 거절(서버 밖 제한 포함)은 점유라고 단정하지 않는 중립 안내를 한다", async () => {
+    server.use(
+      http.post("/api/customers/count-jobs", () =>
+        HttpResponse.json(
+          {
+            code: "RATE_LIMITED",
+            message: "요청이 많습니다.",
+            traceId: "t",
+            reason: "SOMETHING_NEW",
+            retryAfterSeconds: 90,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    await renderAndRequest();
+    expect(
+      await screen.findByText(
+        "요청이 많아 지금은 계산할 수 없습니다. 1분 30초 뒤 다시 눌러 주세요.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/다른 건수를 계산하고 있습니다/)).toBeNull();
+  });
+
+  it("본문 없이 헤더 Retry-After만 있는 429도 중립 안내와 그 시간을 보여준다", async () => {
+    server.use(
+      http.post("/api/customers/count-jobs", () =>
+        HttpResponse.text("", { status: 429, headers: { "Retry-After": "120" } }),
+      ),
+    );
+    await renderAndRequest();
+    expect(
+      await screen.findByText("요청이 많아 지금은 계산할 수 없습니다. 2분 뒤 다시 눌러 주세요."),
+    ).toBeTruthy();
   });
 
   it("정확한 건수 작업이 없는 서버(404)는 기존 동기 건수 조회로 이어간다", async () => {

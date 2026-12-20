@@ -25,7 +25,25 @@ export type ExactCountView =
   | { phase: "failed"; reason: "job" | "request" | "status" }
   | { phase: "canceled" }
   | { phase: "expired" }
-  | { phase: "busy"; retryAfterSeconds: number };
+  /**
+   * 접수(POST)가 429로 거절됨. reason은 서버가 알려 준 사유이며 없으면(프록시 등 서버 밖 429·알 수 없는 사유) 중립 안내를 한다.
+   * busy: 다른 조건의 계산이 자리를 차지함, interval: 직전 실행 뒤 재접수 간격, budget: 시간당 접수 한도.
+   */
+  | { phase: "busy"; retryAfterSeconds: number; reason?: CountJobLimitReason };
+
+/** 서버가 알려 주는 count-jobs 429 사유. 그 밖의 값은 알 수 없는 사유로 보고 reason 없이 중립 안내를 한다. */
+export type CountJobLimitReason = "busy" | "interval" | "budget";
+
+const LIMIT_REASONS: Record<string, CountJobLimitReason> = {
+  COUNT_JOB_BUSY: "busy",
+  COUNT_JOB_INTERVAL: "interval",
+  COUNT_JOB_BUDGET: "budget",
+};
+
+export function limitReasonOf(error: ApiError): CountJobLimitReason | undefined {
+  const reason = error.reason;
+  return reason === undefined ? undefined : LIMIT_REASONS[reason];
+}
 
 export type ExactCountFallbackResult = {
   totalElements: number;
@@ -53,6 +71,10 @@ export const DEFAULT_RETRY_SECONDS = 5;
 /** 상태 조회가 연달아 이만큼 실패하면 멈추고 사용자가 다시 확인하게 한다. */
 export const MAX_STATUS_FAILURES = 3;
 const STATUS_RETRY_DELAY_MS = 2_000;
+/** 상태 조회가 429(서버 밖 제한 포함)를 받으면 실패로 세지 않고 알려 준 시간만큼 기다린다. 이만큼 연달아 받으면 멈춘다. */
+const MAX_POLL_RATE_LIMITS = 10;
+const MIN_POLL_RATE_LIMIT_MS = 2_000;
+const MAX_POLL_RATE_LIMIT_MS = 30_000;
 const MIN_POLL_MS = 500;
 const MAX_POLL_MS = 10_000;
 
@@ -97,6 +119,7 @@ export class ExactCountJobController {
   private jobId: string | undefined;
   private statusFailures = 0;
   private rateLimitRetries = 0;
+  private pollRateLimits = 0;
   private pausedWhileHidden = false;
 
   constructor(
@@ -144,6 +167,7 @@ export class ExactCountJobController {
     this.stop(false);
     this.rateLimitRetries = 0;
     this.statusFailures = 0;
+    this.pollRateLimits = 0;
     void this.begin(this.generation);
   }
 
@@ -151,6 +175,7 @@ export class ExactCountJobController {
   recheck() {
     if (this.jobId === undefined) return;
     this.statusFailures = 0;
+    this.pollRateLimits = 0;
     this.setView({ phase: "requesting" });
     void this.poll(this.generation);
   }
@@ -195,7 +220,14 @@ export class ExactCountJobController {
     }
     if (isStatus(error, 429)) {
       const retryAfter = error.retryAfterSeconds ?? DEFAULT_RETRY_SECONDS;
-      if (retryAfter <= AUTO_RETRY_MAX_SECONDS && this.rateLimitRetries < RATE_LIMIT_AUTO_RETRIES) {
+      const reason = limitReasonOf(error);
+      // 간격·한도 제한은 기다려도 곧 풀리지 않으므로 자동으로 다시 요청하지 않는다. 점유와 사유를 모르는 429만 자동 재시도한다.
+      const retryable = reason === undefined || reason === "busy";
+      if (
+        retryable &&
+        retryAfter <= AUTO_RETRY_MAX_SECONDS &&
+        this.rateLimitRetries < RATE_LIMIT_AUTO_RETRIES
+      ) {
         this.rateLimitRetries += 1;
         this.timer = setTimeout(() => {
           this.timer = undefined;
@@ -203,7 +235,11 @@ export class ExactCountJobController {
         }, retryAfter * 1_000);
         return;
       }
-      this.setView({ phase: "busy", retryAfterSeconds: retryAfter });
+      this.setView(
+        reason === undefined
+          ? { phase: "busy", retryAfterSeconds: retryAfter }
+          : { phase: "busy", retryAfterSeconds: retryAfter, reason },
+      );
       return;
     }
     this.setView({ phase: "failed", reason: "request" });
@@ -298,12 +334,26 @@ export class ExactCountJobController {
       const job = await this.api.poll(jobId, controller.signal);
       if (controller.signal.aborted || generation !== this.generation) return;
       this.statusFailures = 0;
+      this.pollRateLimits = 0;
       this.apply(job, generation, false);
     } catch (error) {
       if (controller.signal.aborted || generation !== this.generation) return;
       if (isStatus(error, 404)) {
         this.jobId = undefined;
         this.setView({ phase: "expired" });
+        return;
+      }
+      if (isStatus(error, 429)) {
+        this.pollRateLimits += 1;
+        if (this.pollRateLimits >= MAX_POLL_RATE_LIMITS) {
+          this.setView({ phase: "failed", reason: "status" });
+          return;
+        }
+        const waitMs = (error.retryAfterSeconds ?? 0) * 1_000;
+        this.schedulePoll(
+          Math.min(MAX_POLL_RATE_LIMIT_MS, Math.max(MIN_POLL_RATE_LIMIT_MS, waitMs)),
+          generation,
+        );
         return;
       }
       this.statusFailures += 1;

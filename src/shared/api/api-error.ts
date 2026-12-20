@@ -29,6 +29,10 @@ export class ApiError extends Error {
     return this.details.retryAfterSeconds;
   }
 
+  get reason(): string | undefined {
+    return this.details.reason;
+  }
+
   get actionUrl(): string | undefined {
     return this.details.actionUrl ?? undefined;
   }

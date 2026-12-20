@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { DEFAULT_COUNT_CAP, resolveCap } from "@/shared/lib/capped-count";
+import { formatWait } from "@/shared/lib/error-copy";
 import { formatCount, formatSeoulTime } from "@/shared/lib/format";
 import { Button } from "./button";
 
@@ -54,6 +55,20 @@ export function exactTotalCount(
 /** 정확한 건수와 쪽 번호는 센 시점의 값이다. 센 뒤의 등록·삭제는 반영되지 않아 마지막 쪽이 어긋날 수 있다. */
 export const EXACT_COUNT_SNAPSHOT_NOTICE =
   "센 시점의 건수라 그 뒤 등록·삭제는 반영되지 않았을 수 있고, 쪽 번호와 마지막 쪽이 달라질 수 있습니다.";
+
+/** 접수가 거절됐을 때 사유별 안내. 사유를 모르면(서버 밖 제한 포함) 어느 쪽이라고 단정하지 않는다. */
+function limitMessage(reason: "busy" | "interval" | "budget" | undefined, seconds: number): string {
+  switch (reason) {
+    case "busy":
+      return `다른 건수를 계산하고 있습니다. ${formatCount(seconds)}초 뒤 다시 눌러 주세요.`;
+    case "interval":
+      return `잠시 후 다시 요청해 주세요(${formatWait(seconds)}).`;
+    case "budget":
+      return `정확한 건수 요청 한도에 도달했습니다. ${formatCount(Math.max(1, Math.ceil(seconds / 60)))}분 뒤 다시 시도해 주세요.`;
+    default:
+      return `요청이 많아 지금은 계산할 수 없습니다. ${formatWait(seconds)} 뒤 다시 눌러 주세요.`;
+  }
+}
 
 function ElapsedSeconds({ elapsedMs, receivedAt }: { elapsedMs: number; receivedAt: number }) {
   const [now, setNow] = useState(() => new Date().getTime());
@@ -216,9 +231,7 @@ export function BoundedCountAction({
       return (
         <>
           {capLabel}
-          <p role="status">
-            {`다른 건수를 계산하고 있습니다. ${formatCount(view.retryAfterSeconds)}초 뒤 다시 눌러 주세요.`}
-          </p>
+          <p role="status">{limitMessage(view.reason, view.retryAfterSeconds)}</p>
           {requestButton("정확한 건수 보기")}
         </>
       );

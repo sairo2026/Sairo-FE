@@ -78,6 +78,7 @@ describe("매물 목록의 정확한 건수 작업", () => {
             code: "RATE_LIMITED",
             message: "요청이 많습니다.",
             traceId: "t",
+            reason: "COUNT_JOB_BUSY",
             retryAfterSeconds: 30,
           },
           { status: 429 },
