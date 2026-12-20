@@ -163,15 +163,68 @@ function homeScenario(data) {
   };
 }
 
-async function login(browser, data) {
-  const context = await browser.newContext({ locale: "ko-KR", serviceWorkers: "block" });
+// 진단 문구에는 이메일·비밀번호를 남기지 않고 길이를 줄인다.
+function safeText(value, data, limit = 200) {
+  return String(value ?? "").replaceAll(data.password, "[secret]")
+    .replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]").replace(/\s+/g, " ").slice(0, limit);
+}
+
+// 경로의 숫자 구간은 가린다(합성 번호라도 진단에는 모양만 필요하다).
+function safePath(pathname) {
+  return pathname.replace(/\/\d+(?=\/|$)/g, "/:id").slice(0, 120);
+}
+
+// 로그인 실패 진단: 현재 경로(쿼리 제외), 화면 경고 문구, 최근 API 응답 상태, 인증 확인 상태와 일치 여부, 쿠키 이름 수, 소요 시간.
+async function describeLoginFailure(page, context, responses, startedAt, error, data, directory) {
+  const diagnostics = { message: safeText(error?.message, data, 300), elapsedMs: Date.now() - startedAt };
+  try { diagnostics.path = safePath(new URL(page.url()).pathname); } catch { diagnostics.path = null; }
   try {
-    const page = await context.newPage();
+    diagnostics.alerts = (await page.getByRole("alert").allInnerTexts())
+      .slice(0, 3).map((text) => safeText(text, data, 120));
+  } catch { diagnostics.alerts = null; }
+  diagnostics.recentApi = responses.slice(-12);
+  diagnostics.auth = {};
+  for (const [name, origin] of [["frontend", data.frontendOrigin], ["backend", data.backendOrigin]]) {
+    try {
+      const response = await context.request.get(origin + "/api/auth/context", { maxRedirects: 0, timeout: 10_000 });
+      const entry = { status: response.status() };
+      if (response.ok()) {
+        const auth = await response.json();
+        entry.accessCondition = safeText(auth.accessCondition, data, 40);
+        entry.officeMatches = auth.officeId === data.officeId;
+        entry.roleMatches = auth.role === data.role;
+      }
+      diagnostics.auth[name] = entry;
+    } catch (cause) { diagnostics.auth[name] = { error: safeText(cause?.message, data, 120) }; }
+  }
+  try { diagnostics.cookieCount = (await context.cookies()).length; } catch { diagnostics.cookieCount = null; }
+  try {
+    writeFileSync(resolve(directory, "login-failure.png"), await page.screenshot({ timeout: 10_000 }), { flag: "wx", mode: 0o600 });
+    diagnostics.screenshot = "login-failure.png";
+  } catch { diagnostics.screenshot = null; }
+  return diagnostics;
+}
+
+async function login(browser, data, directory, diagnostics) {
+  const context = await browser.newContext({ locale: "ko-KR", serviceWorkers: "block" });
+  const responses = [];
+  const startedAt = Date.now();
+  let page;
+  try {
+    page = await context.newPage();
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/")) responses.push({ path: safePath(url.pathname), status: response.status() });
+      if (responses.length > 40) responses.shift();
+    });
     await page.goto(data.frontendOrigin + "/login/email");
     await page.getByLabel(/^이메일/).fill(data.email);
     await page.getByLabel(/^비밀번호/).fill(data.password);
     await page.getByRole("button", { name: "로그인하기", exact: true }).click();
-    await page.waitForURL(data.frontendOrigin + "/home");
+    // 도착 화면은 계정 상태(활성·결제 등)에 따라 /home 또는 /billing이다. 느린 로그인에서 화면이 먼저 포기해도
+    // 서버가 세션을 만들었을 수 있어, 아래 인증 확인(사무소·역할 일치)이 합격의 기준이다. 이 단계는 표본이 아니다.
+    await page.waitForURL((url) => url.origin === data.frontendOrigin &&
+      ["/home", "/billing"].includes(url.pathname), { timeout: 120_000 }).catch(() => undefined);
     for (const origin of [data.frontendOrigin, data.backendOrigin]) {
       const response = await context.request.get(origin + "/api/auth/context", { maxRedirects: 0 });
       if (!response.ok()) throw new Error("합성 계정 로그인 확인에 실패했습니다.");
@@ -181,6 +234,9 @@ async function login(browser, data) {
       }
     }
     return { cookies: (await context.storageState()).cookies, origins: [] };
+  } catch (error) {
+    if (page) diagnostics.login = await describeLoginFailure(page, context, responses, startedAt, error, data, directory);
+    throw error;
   } finally {
     await context.close();
   }
@@ -212,7 +268,7 @@ async function main() {
     stage: "login", suites: [], issues: [],
   };
   try {
-    const storageState = await login(browser, data);
+    const storageState = await login(browser, data, directory, evidence);
     record(directory, "ready.json", {
       frontendSha: data.frontendSha, backendExecutionSha: data.backendExecutionSha, buildId,
       readyAtEpochMs: Date.now(), browserPrincipalCount: 1,
@@ -251,8 +307,8 @@ async function main() {
               const meter = warmMeter ?? await openMeter(fresh, workspace, profile);
               const sample = await meter.sample({ origin: data.frontendOrigin, ...scenario });
               suite.samples.push({ startEpochMs, endEpochMs: Date.now(), ...sample });
-            } catch {
-              suite.rejected.push({ index, startEpochMs, endEpochMs: Date.now() });
+            } catch (error) {
+              suite.rejected.push({ index, startEpochMs, endEpochMs: Date.now(), message: safeText(error?.message, data, 160) });
             } finally {
               await fresh?.close();
             }
@@ -275,8 +331,9 @@ async function main() {
       }
     }
     evidence.stage = "complete";
-  } catch {
+  } catch (error) {
     evidence.issues.push(`격리 실행 단계 실패: ${evidence.stage}`);
+    evidence.failureMessage = safeText(error?.message, data, 300);
   } finally {
     evidence.finishedAtEpochMs = Date.now();
     await browser.close();
