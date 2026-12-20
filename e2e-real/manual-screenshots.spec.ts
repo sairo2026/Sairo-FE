@@ -13,8 +13,8 @@ import { openPublicPage } from "./support/flows";
 test.skip(process.env.E2E_MANUAL_SCREENSHOTS !== "1", "E2E_MANUAL_SCREENSHOTS=1 이 필요하다");
 test.describe.configure({ mode: "serial", timeout: 1_200_000 });
 test.use({
-  actionTimeout: 30_000,
-  navigationTimeout: 60_000,
+  actionTimeout: 60_000,
+  navigationTimeout: 90_000,
   viewport: { width: 1280, height: 900 },
 });
 
@@ -25,6 +25,7 @@ const SYNTHETIC_EMAIL = "sample@example.com";
 type Entry = { id: string; file: string; status: "captured" | "skipped"; reason?: string };
 const manifest: Entry[] = [];
 let world: JourneyWorld;
+let activePage: Page | undefined;
 
 function evidenceDir(): string {
   const dir = process.env.E2E_EVIDENCE_DIR;
@@ -32,37 +33,37 @@ function evidenceDir(): string {
   return dir;
 }
 
-/** 화면에 보이는 이메일·전화번호 모양의 값을 합성 값으로 바꾼다(입력칸 값 포함). */
+/**
+ * 화면에 보이는 시험 계정의 이메일(e2e+숫자@example.com)과 합성 사무소 구성원의 전화번호만 합성 값으로 바꾼다.
+ * 제품 화면의 안내 예시 문구(010-1234-5678 등)는 그대로 둔다.
+ */
 async function maskIdentifiers(page: Page) {
+  const phones = [world.a.owner.phone, world.deputy.phone, world.agent?.phone].filter(
+    (phone): phone is string => Boolean(phone),
+  );
   await page.evaluate(
-    ({ email, phoneKeep }) => {
-      const emailPattern = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-      const phonePattern = /\b01\d[- ]?\d{3,4}[- ]?\d{4}\b/g;
-      const clean = (text: string) =>
-        text
-          .replace(emailPattern, email)
-          .replace(phonePattern, (found) =>
-            found.replace(/\D/g, "").startsWith(phoneKeep) ? found : "010-0000-0000",
-          );
+    ({ email, listed }) => {
+      const emailPattern = /e2e\+\d+@example\.com/g;
+      const clean = (text: string) => {
+        let next = text.replace(emailPattern, email);
+        for (const phone of listed) next = next.split(phone).join("010-0000-0000");
+        return next;
+      };
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = node.textContent ?? "";
-        if (emailPattern.test(text) || phonePattern.test(text)) node.textContent = clean(text);
-        emailPattern.lastIndex = 0;
-        phonePattern.lastIndex = 0;
+        const next = clean(text);
+        if (next !== text) node.textContent = next;
       }
       for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
         "input, textarea",
       )) {
         if (field.type === "password") continue;
-        const value = field.value;
-        if (value && (/@/.test(value) || /\d{3,4}[- ]?\d{4}/.test(value))) {
-          const next = clean(value);
-          if (next !== value) field.value = next;
-        }
+        const next = clean(field.value);
+        if (next !== field.value) field.value = next;
       }
     },
-    { email: SYNTHETIC_EMAIL, phoneKeep: "0100000" },
+    { email: SYNTHETIC_EMAIL, listed: phones },
   );
 }
 
@@ -71,7 +72,16 @@ async function snap(page: Page, id: string, slug: string, fullPage = true) {
   const file = `${id}_${slug}.png`;
   const path = join(evidenceDir(), file);
   mkdirSync(dirname(path), { recursive: true });
-  await page.screenshot({ path, fullPage });
+  if (fullPage) {
+    // 화면 높이를 문서 높이에 맞춰 왼쪽 메뉴·"아래로 스크롤" 안내 같은 화면 고정 요소가 잘려 보이지 않게 한다.
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: 1280, height: Math.min(Math.max(height, 800), 3200) });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path });
+    await page.setViewportSize({ width: 1280, height: 900 });
+  } else {
+    await page.screenshot({ path });
+  }
   return file;
 }
 
@@ -87,19 +97,36 @@ async function shot(id: string, slug: string, run: () => Promise<void>) {
       .split("\n")[0]
       ?.replace(/https?:\/\/\S+/g, "[url]")
       .slice(0, 160);
-    manifest.push({ id, file, status: "skipped", reason });
+    let where = "";
+    if (activePage) {
+      try {
+        where = ` @${new URL(activePage.url()).pathname.replace(/\/\d+(?=\/|$)/g, "/:id")}`;
+        const alerts = (await activePage.getByRole("alert").allInnerTexts())
+          .slice(0, 2)
+          .join(" | ");
+        if (alerts) where += ` alert=${alerts.replace(/\s+/g, " ").slice(0, 100)}`;
+        await maskIdentifiers(activePage);
+        await activePage.screenshot({ path: join(evidenceDir(), `FAILED_${id}.png`) });
+      } catch {
+        /* 진단 수집 실패는 촬영 결과에 영향이 없다. */
+      }
+    }
+    manifest.push({ id, file, status: "skipped", reason: `${reason}${where}` });
     console.log(`SAIRO-EVIDENCE MANUAL-SCREENSHOT ${id} skipped`);
   }
 }
 
 function responseFor(page: Page, method: string, path: RegExp | string) {
-  return page.waitForResponse((r: Response) => {
-    const url = new URL(r.url());
-    return (
-      r.request().method() === method &&
-      (typeof path === "string" ? url.pathname === path : path.test(url.pathname))
-    );
-  });
+  return page.waitForResponse(
+    (r: Response) => {
+      const url = new URL(r.url());
+      return (
+        r.request().method() === method &&
+        (typeof path === "string" ? url.pathname === path : path.test(url.pathname))
+      );
+    },
+    { timeout: 120_000 },
+  );
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -131,6 +158,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
   });
 
   const { context, page } = await loginAs(browser, world.a.owner.email);
+  activePage = page;
   const ids = { customer: 0, property: 0, contract: 0 };
   try {
     // 데이터 이전: 시작 화면·열 구성표(고객·매물)·매핑·미리보기(오류 포함)·결과·실패 줄 수정
