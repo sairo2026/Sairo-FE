@@ -654,135 +654,154 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
     { name: "매물 목록", path: "/properties", ready: PROPERTY_ROW },
     { name: "자료 이전", path: "/import", ready: "main" },
   ];
-  for (const screen of screens) {
-    const lcps: number[] = [];
-    const clss: number[] = [];
-    const inps: number[] = [];
-    const jsKb: number[] = [];
-    for (let run = 0; run < 3; run += 1) {
-      const { context, page } = await loginAs(browser, world.a.owner.email);
-      try {
-        await context.addInitScript(() => {
-          const w = window as unknown as {
-            __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
-          };
-          w.__vitals = { lcp: 0, cls: 0, inp: 0, shifts: [] };
-          const watch = (
-            type: string,
-            handle: (entry: PerformanceEntry & Record<string, number | boolean>) => void,
-            extra: object = {},
-          ) => {
-            try {
-              new PerformanceObserver((list) => {
-                for (const entry of list.getEntries()) handle(entry as never);
-              }).observe({ type, buffered: true, ...extra } as PerformanceObserverInit);
-            } catch {
-              // 지원하지 않는 항목이면 그 지표는 0으로 남는다.
-            }
-          };
-          watch("largest-contentful-paint", (entry) => {
-            w.__vitals.lcp = entry.startTime as number;
-          });
-          watch("layout-shift", (entry) => {
-            if (entry.hadRecentInput) return;
-            w.__vitals.cls += entry.value as number;
-            if ((entry.value as number) >= 0.02) {
-              const sources =
-                (entry as unknown as { sources?: Array<{ node?: Element | null }> }).sources ?? [];
-              const names = sources.map((source) => {
-                const node = source.node;
-                if (!node) return "?";
-                const label = (node.getAttribute("aria-label") ?? node.id ?? "").slice(0, 24);
-                return `${node.tagName.toLowerCase()}${label ? `#${label}` : ""}`;
-              });
-              w.__vitals.shifts.push(
-                `${(entry.value as number).toFixed(3)}:${names.slice(0, 4).join("|")}`,
-              );
-            }
-          });
-          watch(
-            "event",
-            (entry) => {
-              if (entry.interactionId)
-                w.__vitals.inp = Math.max(w.__vitals.inp, entry.duration as number);
-            },
-            { durationThreshold: 16 },
-          );
-        });
-        let scriptBytes = 0;
-        const sized: Array<Promise<void>> = [];
-        const scripts: Array<{
-          file: string;
-          kb: number;
-          rawKb: number;
-          encoding: string;
-          markers: string[];
-        }> = [];
-        const MARKERS: Array<[string, string]> = [
-          ["pdf-lib", "PDFDocument"],
-          ["약관본문", "개인정보처리방침"],
-          ["msw", "setupWorker"],
-          ["react-dom", "react-dom.production"],
-          ["zod", "ZodError"],
-          ["tanstack", "QueryClient"],
-        ];
-        page.on("response", (response) => {
-          if (response.request().resourceType() !== "script") return;
-          sized.push(
-            (async () => {
-              const sizes = await response.request().sizes();
-              scriptBytes += sizes.responseBodySize;
-              const buffer = await response.body().catch(() => Buffer.alloc(0));
-              const body = buffer.toString("utf8");
-              scripts.push({
-                file: new URL(response.url()).pathname.split("/").pop() ?? "",
-                kb: Math.round(sizes.responseBodySize / 1_024),
-                rawKb: Math.round(buffer.length / 1_024),
-                encoding: (await response.allHeaders())["content-encoding"] ?? "none",
-                markers: MARKERS.filter(([, needle]) => body.includes(needle)).map(
-                  ([name]) => name,
-                ),
-              });
-            })().catch(() => undefined),
-          );
-        });
-        await page.goto(screen.path);
-        await expect(page.locator(screen.ready).first()).toBeVisible({ timeout: 60_000 });
-        await page.waitForTimeout(1_000);
-        if (screen.interact) await screen.interact(page);
-        await Promise.all(sized);
-        const vitals = await page.evaluate(
-          () =>
-            (
-              window as unknown as {
-                __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
+  // 기본 조건과 느린 모바일 조건(느린 4G: 하향 1.6Mbps·지연 150ms, CPU 4배 감속)을 모두 잰다.
+  const profiles = [
+    { name: "기본", slow: false },
+    { name: "느린 4G·CPU 4배", slow: true },
+  ];
+  for (const profile of profiles)
+    for (const screen of screens) {
+      const lcps: number[] = [];
+      const clss: number[] = [];
+      const inps: number[] = [];
+      const jsKb: number[] = [];
+      for (let run = 0; run < 3; run += 1) {
+        const { context, page } = await loginAs(browser, world.a.owner.email);
+        try {
+          await context.addInitScript(() => {
+            const w = window as unknown as {
+              __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
+            };
+            w.__vitals = { lcp: 0, cls: 0, inp: 0, shifts: [] };
+            const watch = (
+              type: string,
+              handle: (entry: PerformanceEntry & Record<string, number | boolean>) => void,
+              extra: object = {},
+            ) => {
+              try {
+                new PerformanceObserver((list) => {
+                  for (const entry of list.getEntries()) handle(entry as never);
+                }).observe({ type, buffered: true, ...extra } as PerformanceObserverInit);
+              } catch {
+                // 지원하지 않는 항목이면 그 지표는 0으로 남는다.
               }
-            ).__vitals,
-        );
-        lcps.push(Math.round(vitals.lcp));
-        clss.push(Math.round(vitals.cls * 1_000) / 1_000);
-        inps.push(Math.round(vitals.inp));
-        jsKb.push(Math.round(scriptBytes / 1_024));
-        if (run === 0) {
-          evidence("웹 바이탈 상세", {
-            screen: screen.name,
-            scriptCount: scripts.length,
-            topScripts: scripts.sort((a, b) => b.kb - a.kb).slice(0, 8),
-            shifts: vitals.shifts,
+            };
+            watch("largest-contentful-paint", (entry) => {
+              w.__vitals.lcp = entry.startTime as number;
+            });
+            watch("layout-shift", (entry) => {
+              if (entry.hadRecentInput) return;
+              w.__vitals.cls += entry.value as number;
+              if ((entry.value as number) >= 0.02) {
+                const sources =
+                  (entry as unknown as { sources?: Array<{ node?: Element | null }> }).sources ??
+                  [];
+                const names = sources.map((source) => {
+                  const node = source.node;
+                  if (!node) return "?";
+                  const label = (node.getAttribute("aria-label") ?? node.id ?? "").slice(0, 24);
+                  return `${node.tagName.toLowerCase()}${label ? `#${label}` : ""}`;
+                });
+                w.__vitals.shifts.push(
+                  `${(entry.value as number).toFixed(3)}:${names.slice(0, 4).join("|")}`,
+                );
+              }
+            });
+            watch(
+              "event",
+              (entry) => {
+                if (entry.interactionId)
+                  w.__vitals.inp = Math.max(w.__vitals.inp, entry.duration as number);
+              },
+              { durationThreshold: 16 },
+            );
           });
+          if (profile.slow) {
+            const cdp = await context.newCDPSession(page);
+            await cdp.send("Network.enable");
+            await cdp.send("Network.emulateNetworkConditions", {
+              offline: false,
+              latency: 150,
+              downloadThroughput: (1.6 * 1_024 * 1_024) / 8,
+              uploadThroughput: (750 * 1_024) / 8,
+            });
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+          }
+          let scriptBytes = 0;
+          const sized: Array<Promise<void>> = [];
+          const scripts: Array<{
+            file: string;
+            kb: number;
+            rawKb: number;
+            encoding: string;
+            markers: string[];
+          }> = [];
+          const MARKERS: Array<[string, string]> = [
+            ["pdf-lib", "PDFDocument"],
+            ["약관본문", "개인정보처리방침"],
+            ["msw", "setupWorker"],
+            ["react-dom", "react-dom.production"],
+            ["zod", "ZodError"],
+            ["tanstack", "QueryClient"],
+          ];
+          page.on("response", (response) => {
+            if (response.request().resourceType() !== "script") return;
+            sized.push(
+              (async () => {
+                const sizes = await response.request().sizes();
+                scriptBytes += sizes.responseBodySize;
+                const buffer = await response.body().catch(() => Buffer.alloc(0));
+                const body = buffer.toString("utf8");
+                scripts.push({
+                  file: new URL(response.url()).pathname.split("/").pop() ?? "",
+                  kb: Math.round(sizes.responseBodySize / 1_024),
+                  rawKb: Math.round(buffer.length / 1_024),
+                  encoding: (await response.allHeaders())["content-encoding"] ?? "none",
+                  markers: MARKERS.filter(([, needle]) => body.includes(needle)).map(
+                    ([name]) => name,
+                  ),
+                });
+              })().catch(() => undefined),
+            );
+          });
+          await page.goto(screen.path);
+          await expect(page.locator(screen.ready).first()).toBeVisible({ timeout: 60_000 });
+          await page.waitForTimeout(1_000);
+          if (screen.interact) await screen.interact(page);
+          await Promise.all(sized);
+          const vitals = await page.evaluate(
+            () =>
+              (
+                window as unknown as {
+                  __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
+                }
+              ).__vitals,
+          );
+          lcps.push(Math.round(vitals.lcp));
+          clss.push(Math.round(vitals.cls * 1_000) / 1_000);
+          inps.push(Math.round(vitals.inp));
+          jsKb.push(Math.round(scriptBytes / 1_024));
+          if (run === 0 && !profile.slow) {
+            evidence("웹 바이탈 상세", {
+              screen: screen.name,
+              scriptCount: scripts.length,
+              topScripts: scripts.sort((a, b) => b.kb - a.kb).slice(0, 8),
+              shifts: vitals.shifts,
+            });
+          }
+        } finally {
+          await context.close();
         }
-      } finally {
-        await context.close();
       }
+      evidence("웹 바이탈", {
+        profile: profile.name,
+        screen: screen.name,
+        lcpMs: lcps,
+        lcpP75Ms: percentile(lcps, 75),
+        cls: clss,
+        inpMs: inps,
+        scriptTransferKb: jsKb,
+        note: "캐시 없는 새 컨텍스트, 러너와 서버가 같은 기계, INP는 상호작용 이벤트 지속시간 근사. 운영 성능 근거 아님.",
+      });
     }
-    evidence("웹 바이탈", {
-      screen: screen.name,
-      lcpMs: lcps,
-      lcpP75Ms: percentile(lcps, 75),
-      cls: clss,
-      inpMs: inps,
-      scriptTransferKb: jsKb,
-      note: "캐시 없는 새 컨텍스트, 러너와 서버가 같은 기계, INP는 상호작용 이벤트 지속시간 근사. 운영 성능 근거 아님.",
-    });
-  }
 });
