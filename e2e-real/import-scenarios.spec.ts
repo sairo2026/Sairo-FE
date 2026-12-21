@@ -1447,5 +1447,119 @@ test("구글 시트 내보내기 모양의 합성 파일로 자료 이전 전 �
     await ctx3.context.close();
   }
 
+  // ───────── 사무소 4: 1만 행씩 5묶음(총 5만 행)을 이어서 이전하는 동안 같은 사무소 다른 화면의 업무가 막히지 않는지
+  const o4 = await newOffice(browser, request, "이전D");
+  const ctx4 = await loginAs(browser, o4.owner.email);
+  try {
+    await ensureSubprocessingConsent(ctx4.page, browser, request, `IMPSF-${RUN}`, (step, status) =>
+      say(`consent ${step} HTTP ${status}`),
+    );
+    const page = ctx4.page;
+    await guarded("S19-fifty-thousand-in-five-batches", async () => {
+      const batchRows = 10_000;
+      const batches = 5;
+      const other = await loginAs(browser, o4.owner.email);
+      try {
+        const latencies: number[] = [];
+        const propLatencies: number[] = [];
+        let nonOk = 0;
+        const perBatch: Json[] = [];
+        for (let b = 0; b < batches; b++) {
+          const header = "고객번호,고객명,연락처";
+          const lines = Array.from({ length: batchRows }, (_, i) =>
+            [
+              `D${RUN}-${b}-${i}`,
+              `${TAG}묶음${b}-${String(i).padStart(5, "0")}`,
+              `010-${String(8000 + b)}-${String(i).padStart(4, "0")}`,
+            ].join(","),
+          );
+          const file = {
+            name: `묶음_${b + 1}.csv`,
+            mimeType: "text/csv",
+            buffer: Buffer.from([header, ...lines].join("\r\n"), "utf-8"),
+          };
+          const up = await upload(page, "CUSTOMER", file);
+          if (!up.ok) {
+            perBatch.push({ batch: b + 1, error: `업로드 거절 ${up.reason}` });
+            break;
+          }
+          await confirmPreview(page, `${TAG}-S19-${b}`);
+          await page.getByRole("button", { name: "이전 실행" }).click();
+          const executed = responseFor(page, "POST", `/api/import-batches/${up.batchId}/execute`);
+          await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+          const started = Date.now();
+          await executed;
+          const done = page.getByText(/전체 \d+건 중 성공 \d+건, 실패 \d+건, 제외 \d+건/);
+          // 앞 묶음이 이미 들어간 뒤에는 그 자료를 검색해 본다(이전이 도는 동안에도 검색·목록이 응답해야 한다).
+          const keyword = b === 0 ? `${TAG}묶음` : `${TAG}묶음0-0000`;
+          for (let i = 0; i < 60 && !(await done.isVisible().catch(() => false)); i++) {
+            const t0 = Date.now();
+            const found = await pageApi(other.page, "POST", "/api/customers/slice", {
+              criteria: { keyword },
+              page: 0,
+              size: 25,
+            });
+            latencies.push(Date.now() - t0);
+            if (found.status !== 200) nonOk += 1;
+            const t1 = Date.now();
+            const props = await pageApi(other.page, "POST", "/api/properties/slice", {
+              criteria: {},
+              page: 0,
+              size: 25,
+            });
+            propLatencies.push(Date.now() - t1);
+            if (props.status !== 200) nonOk += 1;
+            await page.waitForTimeout(2_000);
+          }
+          await expect(done).toBeVisible({ timeout: 900_000 });
+          const detail = await pageApi<{ status: string; counts?: Counts }>(
+            page,
+            "GET",
+            `/api/import-batches/${up.batchId}`,
+          );
+          const counts = detail.body.counts;
+          const sum = counts
+            ? counts.succeeded + counts.failed + counts.skippedDuplicate + counts.unprocessed
+            : -1;
+          perBatch.push({
+            batch: b + 1,
+            status: detail.body.status,
+            counts,
+            sumMatches: Boolean(counts && sum === counts.total),
+            executeToDoneSeconds: Math.round((Date.now() - started) / 1000),
+          });
+        }
+        const sorted = [...latencies].sort((a, c) => a - c);
+        const sortedProps = [...propLatencies].sort((a, c) => a - c);
+        const pct = (arr: number[], q: number) =>
+          arr.length === 0
+            ? null
+            : (arr[Math.min(arr.length - 1, Math.floor(arr.length * q))] ?? null);
+        const allSucceeded = perBatch.every(
+          (item) => (item as { sumMatches?: boolean }).sumMatches === true,
+        );
+        record(
+          "S19-fifty-thousand-in-five-batches",
+          allSucceeded && nonOk === 0 ? "OBSERVED" : "MISMATCH",
+          {
+            batches: perBatch,
+            parallelCustomerSearchCalls: sorted.length,
+            parallelCustomerSearchP50Ms: pct(sorted, 0.5),
+            parallelCustomerSearchP95Ms: pct(sorted, 0.95),
+            parallelCustomerSearchMaxMs: sorted.at(-1) ?? null,
+            parallelPropertySliceP95Ms: pct(sortedProps, 0.95),
+            parallelPropertySliceMaxMs: sortedProps.at(-1) ?? null,
+            parallelNonOkResponses: nonOk,
+          },
+        );
+        await shoot(page, "S19-result");
+      } finally {
+        await other.context.close();
+      }
+    });
+  } finally {
+    await ctx4.context.close();
+  }
+
   finish();
 });
