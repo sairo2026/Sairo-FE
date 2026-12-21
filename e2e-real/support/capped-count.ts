@@ -303,10 +303,21 @@ export async function traverseWholeList(
 ) {
   const size = options.size ?? 100;
   const criteria = options.sort ? { sort: options.sort } : {};
+  const startedAt = Date.now();
+  // 진행 기록(항목 번호 없음): 500쪽마다 종류·방향·쪽 수·경과 초·마지막 응답 ms. 시간 초과 때 선형 이탈·정지 지점을 보기 위한 것이다.
+  const progress = (direction: string, pages: number, ms: number) => {
+    if (pages === 1 || pages % 500 === 0) {
+      const elapsed = Math.round((Date.now() - startedAt) / 1_000);
+      console.log(
+        `SAIRO-EVIDENCE 훑기 진행 ${kind} ${direction} ${pages}쪽 경과 ${elapsed}초 마지막 응답 ${ms}ms`,
+      );
+    }
+  };
   const forward: string[] = [];
   const forwardMs: number[] = [];
   let step = await postSlice(page, kind, { criteria, size, page: 0 });
   forwardMs.push(step.ms);
+  progress("앞으로", forwardMs.length, step.ms);
   expect(step.data.hasPrevious ?? false, "첫 쪽에는 이전 쪽이 없다").toBe(false);
   expect(Boolean(step.data.prevCursor), "첫 쪽에는 이전 cursor가 없다").toBe(false);
   forward.push(...step.ids);
@@ -319,6 +330,7 @@ export async function traverseWholeList(
     step = await postSlice(page, kind, { criteria, size, cursor: step.data.nextCursor });
     forwardMs.push(step.ms);
     forward.push(...step.ids);
+    progress("앞으로", forwardMs.length, step.ms);
   }
   expect(step.data.nextCursor ?? null, "끝 쪽에는 다음 cursor가 없다").toBeNull();
   expect(forward.length, "앞으로 훑은 항목 수가 정확한 건수와 같아야 한다").toBe(total);
@@ -329,6 +341,7 @@ export async function traverseWholeList(
   let back = await postSlice(page, kind, { criteria, size, edge: "LAST" });
   backwardMs.push(back.ms);
   backward.unshift(...back.ids);
+  progress("뒤로", backwardMs.length, back.ms);
   guard = 0;
   while (back.data.hasPrevious) {
     expect(back.data.prevCursor, "이전 쪽이 있으면 prevCursor가 있어야 한다").toBeTruthy();
@@ -337,6 +350,7 @@ export async function traverseWholeList(
     back = await postSlice(page, kind, { criteria, size, cursor: back.data.prevCursor });
     backwardMs.push(back.ms);
     backward.unshift(...back.ids);
+    progress("뒤로", backwardMs.length, back.ms);
   }
   expect(Boolean(back.data.prevCursor), "처음 쪽에 도달하면 이전 cursor가 없다").toBe(false);
   expect(backward.length, "뒤로 훑은 항목 수가 정확한 건수와 같아야 한다").toBe(total);

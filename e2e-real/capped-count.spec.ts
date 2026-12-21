@@ -137,8 +137,8 @@ test("처음에서 끝까지(앞으로)와 끝에서 처음까지(뒤로) 모든
   browser,
   request,
 }) => {
-  // 쪽 수가 행 수에 비례한다(100만 행 = 종류당 1만 쪽×2방향). 50만 행에 맞춘 30분은 100만 행에서 모자라 60분으로 늘린다(단언 불변).
-  test.setTimeout(3_600_000);
+  // 쪽 수가 행 수에 비례한다(100만 행 = 종류당 1만 쪽×2방향). 100만 행 산술(매물 쪽당 p50 수십~170ms×2만 쪽 + 고객)로 100분을 둔다(단언 불변).
+  test.setTimeout(6_000_000);
   await withOwner(browser, request, async (page, officeId) => {
     expectScaleSeeded(officeId);
     for (const kind of KINDS) {
