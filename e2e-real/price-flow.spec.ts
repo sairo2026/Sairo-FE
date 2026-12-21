@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { loginViaUi, pageApi, PASSWORD } from "./support/flows";
 import { approveRegistration, registerOffice } from "./support/office-setup";
+import { prepareOperator } from "./support/operator-setup";
 import { capture, say, writeManifest, type ScreenEntry } from "./support/walk-evidence";
 
 /**
@@ -92,6 +93,8 @@ test("삼성 가격 흐름: 신청→카드→동의→첫 결제와 모든 가�
   let ownerEmail = "";
   try {
     await guarded("P01-register-approve", async () => {
+      // 기준 시험을 돌리지 않는 구성이라 심사 담당 운영자를 먼저 만든다.
+      await prepareOperator(browser, request, "reviewer", ["심사담당", "운영담당"]);
       const office = await registerOffice(page, request, "가격대표", officeName);
       ownerEmail = office.owner.email;
       await approveRegistration(browser, office.registrationId);

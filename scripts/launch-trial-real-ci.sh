@@ -188,8 +188,12 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
     # 삼성 가격 흐름 시험: 출시 유료 프로모션(첫 결제 50% 할인·이후 3개월 무료) 신청 경로를 이 일회용 CI BE에서만 연다.
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
-    # 운영 설정(application-prod.yml)과 같게 옛 구형 요금 구매 경로는 닫는다.
+    # 운영 설정(application-prod.yml)과 같게 옛 구형 요금 구매 경로는 닫는다. 출시 무료 프로모션·무료 체험 이용권·정액 견적 수락은
+    # 출시 유료 프로모션과 배타(승인 직후 사무소가 OTHER_BENEFIT로 막힘)이므로 이 시험 스택에서는 닫는다(BE 확인 12/21).
     export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
+    export SAIRO_BILLING_LAUNCH_PROMOTION_ENABLED=false
+    export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=false
+    export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=false
   fi
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
     export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
@@ -342,7 +346,12 @@ run_browser_specs() {
 }
 
 status=0
-run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+  # 가격 흐름 시험은 출시 무료 프로모션·체험 이용권을 닫은 별도 구성이라 무료 체험 시나리오(기준 시험)는 돌리지 않는다.
+  echo 'Price flow mode: the launch trial baseline is not run in this configuration.'
+else
+  run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+fi
 baseline_status=$status
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-signup.spec.ts e2e-real/public-pages.spec.ts \
@@ -426,7 +435,7 @@ sql -c "
   );
 " || true
 if ((status != 0)); then exit "$status"; fi
-if [[ "$wall_clock_fixture" == 1 ]]; then
+if [[ "$wall_clock_fixture" == 1 || "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
   expected_entitlements='= 0'
 else
   expected_entitlements='> 0'
@@ -443,6 +452,9 @@ if [[ "${E2E_ONBOARDING_WALK:-0}" == 1 || "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
   no_invoice_clause="true AND"
   no_attempt_clause="true AND"
 fi
+# 기준 시험이 만드는 운영자 표시 이름 변경 감사 1건은 가격 흐름 모드에서 기대하지 않는다.
+audit_expected=1
+if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then audit_expected=0; fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
@@ -452,4 +464,4 @@ fi
   (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE') =
     $expected_withdrawal_fixtures AND
   $no_attempt_clause
-  (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
+  (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = $audit_expected;")" == t ]]
