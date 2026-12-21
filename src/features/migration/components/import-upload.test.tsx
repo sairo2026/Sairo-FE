@@ -514,6 +514,7 @@ describe("파일 준비 안내", () => {
       screen.getByText(/집주인·세입자, 임장, 상담 기록을 따로 옮기는 기능은 없습니다/),
     ).not.toBeNull();
     expect(screen.getByText(/PDF, 사진, 수기 장부는 이 화면에서 읽지 못합니다/)).not.toBeNull();
+    expect(screen.getByText(/전화번호 열은 엑셀에서 텍스트 서식으로 저장하면/)).not.toBeNull();
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });
