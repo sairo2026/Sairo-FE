@@ -30,6 +30,15 @@ function digits(length: number): string {
   return `${Date.now()}${Math.floor(Math.random() * 1_000_000)}`.slice(-length);
 }
 
+function flush() {
+  writeManifest("onboarding-walk-manifest.json", {
+    run: RUN,
+    note: "결제 활성화 단계는 격리 스택의 구 결제 경로(카드 등록 스텁→동의→지금 결제)를 쓴다. 출시 유료 프로모션(29,500원) 경로가 아니다.",
+    screens,
+    problems,
+  });
+}
+
 async function guarded(id: string, body: () => Promise<void>) {
   try {
     await body();
@@ -37,6 +46,8 @@ async function guarded(id: string, body: () => Promise<void>) {
     const message = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
     problems.push({ id, message: message.slice(0, 220) });
     say("walk", `${id} ERROR ${message.slice(0, 200)}`);
+  } finally {
+    flush();
   }
 }
 
@@ -286,10 +297,6 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
         role: "심사 담당 운영자",
         subdir: "ops",
       });
-      await page
-        .getByRole("button", { name: "승인", exact: true })
-        .click({ trial: true })
-        .catch(() => undefined);
       const approveEnabled = await page
         .getByRole("button", { name: "승인", exact: true })
         .isEnabled()
@@ -408,6 +415,24 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
         role: "대표",
         subdir: "customer",
       });
+      // 결제 전(승인 직후) 상태를 먼저 찍는다. 삼성 방문 때 고객이 처음 보는 화면이다.
+      for (const [id, path, title] of [
+        ["C15a", "/billing", "승인 직후 구독·결제(결제 전)"],
+        ["C15b", "/billing/plans", "승인 직후 요금제 안내(결제 전)"],
+        ["C15c", "/home", "승인 직후 업무 화면 이동 안내"],
+      ] as const) {
+        await guarded(`W04-${id}`, async () => {
+          await page.goto(path);
+          await settle(page);
+          await capture(page, screens, {
+            id,
+            title,
+            role: "대표",
+            subdir: "customer",
+            note: "결제 전 상태",
+          });
+        });
+      }
       await activateSubscription(page);
       await page.goto("/home");
       await settle(page);
