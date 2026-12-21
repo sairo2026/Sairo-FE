@@ -53,7 +53,8 @@ describe("이용약관과 개인정보처리방침의 사실 정정", () => {
     }
     const catalog = findCatalogLegalDocument("TOS", "1.1");
     expect(catalog && displayedEffectiveDate(catalog)).toBe("2026년 12월 1일");
-    expect(findLegalDocument("privacy")?.version).toBe("1.1.3");
+    expect(findLegalDocument("privacy")?.version).toBe("1.2");
+    expect(findPreviousLegalDocument("privacy", "1.1.3")?.effectiveDate).toBe("2026년 12월 13일");
   });
   it("정정본 1.1.1 원문 해시를 고정한다(BE 약관 카탈로그 등록 값과 맞춰야 한다)", () => {
     const previous = findPreviousLegalDocument("privacy", "1.1.1");

@@ -172,10 +172,10 @@ describe("약관 문서 목록", () => {
     render(<LegalMarkdown blocks={prepareLegalBlocks(privacy.body, { 버전: "1.0" })} />);
     const outsourcing = screen
       .getAllByRole("table")
-      .find((table) => within(table).queryByText("Amazon Web Services"));
+      .find((table) => within(table).queryAllByText(/Amazon Web Services Korea LLC/).length > 0);
     if (!outsourcing) throw new Error("수탁사 표가 없습니다");
-    // 정정본 1.1.1과 1.1.2는 이메일 발송 업체 Resend 행을 고정 값으로 싣는다. 값이 없는 문자 발송 행은 게시하지 않는다.
-    expect(within(outsourcing).getAllByRole("row")).toHaveLength(6);
+    // 1.2는 서버·이메일(Amazon SES)·Vercel·Cloudflare·결제·Resend 잔존 행을 고정 값으로 싣는다. 값이 없는 문자 발송 행은 게시하지 않는다.
+    expect(within(outsourcing).getAllByRole("row")).toHaveLength(7);
     expect(within(outsourcing).getByText(/Plus Five Five, Inc\./)).toBeTruthy();
     expect(within(outsourcing).queryByText(/문자 발송 업체/)).toBeNull();
     // BE가 값을 내려주지 않으면 값이 비어 있는 "이메일 발송 업체" 행은 숨겨 Resend 행과 함께 보이지 않는다.

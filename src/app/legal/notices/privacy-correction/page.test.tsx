@@ -19,7 +19,7 @@ describe("처리방침 정정 안내", () => {
 
   it("정정 사유와 변경 전후 비교, 이전 판 링크를 로그인 없이 보여준다", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const publication = Date.parse(findLegalDocument("privacy")?.publishedAt ?? "");
+    const publication = Date.parse(findLegalDocument("privacy")?.previous?.publishedAt ?? "");
     vi.setSystemTime(publication - 1);
     render(await Page());
     expect(screen.queryByRole("region", { name: "정정본 1.1.3 변경 전후" })).toBeNull();
@@ -46,7 +46,7 @@ describe("처리방침 정정 안내", () => {
 
   it("1.1.3 공개부터 정정 범위와 버전 지정 링크를 보여준다", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse(findLegalDocument("privacy")?.publishedAt ?? ""));
+    vi.setSystemTime(Date.parse(findLegalDocument("privacy")?.previous?.publishedAt ?? ""));
     render(await Page());
     expect(screen.getByRole("region", { name: "정정본 1.1.3 변경 전후" })).toBeTruthy();
     expect(screen.getByText(/조회 가능 기간은 최근 31일입니다/)).toBeTruthy();
