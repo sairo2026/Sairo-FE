@@ -5,6 +5,7 @@ import { PNG_BYTES } from "./support/files";
 import { capturedMessage } from "./support/messages";
 import { activateSubscription, addMember, approveRegistration } from "./support/office-setup";
 import { adminSession, storedOperatorLogin } from "./support/ops";
+import { prepareOperator } from "./support/operator-setup";
 import { capture, say, writeManifest, type ScreenEntry } from "./support/walk-evidence";
 
 /**
@@ -383,6 +384,11 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
       const op = session.page;
       await op.goto(`/ops/registrations/${secondId}`);
       await settle(op);
+      // 상세가 늘 불러진 뒤에야 처리 버튼이 나타난다. 먼저 기다린다.
+      await op
+        .getByRole("button", { name: "반려", exact: true })
+        .waitFor({ timeout: 30_000 })
+        .catch(() => undefined);
       for (const name of ["보완 요청", "반려"]) {
         const button = op.getByRole("button", { name, exact: true });
         if (await button.count()) {
@@ -498,6 +504,7 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
   });
 
   // ───────── 5. OPS 콘솔 전수 순회(사무소 관리자 계정)
+  const deniedRoutes: { id: string; path: string; title: string }[] = [];
   await guarded("W06-ops-sweep", async () => {
     const session = await adminSession(browser);
     try {
@@ -529,6 +536,8 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
             .first()
             .textContent()
             .catch(() => null);
+          if ((errorText ?? "").includes("운영 역할이 아닙니다"))
+            deniedRoutes.push({ id, ...route });
           say(
             "walk",
             `${id} ${route.path} h1/alert=${(errorText ?? "").replace(/\s+/g, " ").slice(0, 60)} controls=${row.controls?.length ?? 0}`,
@@ -551,6 +560,40 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
           });
         }
       });
+    } finally {
+      await session.context.close();
+    }
+  });
+
+  // ───────── 6. 보안 관리자에게 권한이 없어 가려진 화면을 업무 역할 계정(심사·운영·결제담당)으로 다시 찍는다
+  await guarded("W07-ops-role-sweep", async () => {
+    if (deniedRoutes.length === 0) return;
+    await prepareOperator(browser, request, "opsall", ["심사담당", "운영담당", "결제담당"]);
+    const session = await storedOperatorLogin(browser, "opsall");
+    try {
+      const page = session.page;
+      for (const route of deniedRoutes) {
+        await guarded(`W07-${route.id}`, async () => {
+          const response = await page.goto(route.path);
+          await settle(page);
+          const row = await capture(page, screens, {
+            id: `${route.id}r`,
+            title: route.title,
+            role: "업무 역할 운영자(심사·운영·결제담당)",
+            subdir: "ops",
+            note: `HTTP ${response?.status() ?? "?"}`,
+          });
+          const errorText = await page
+            .locator("main [role=alert], main h1")
+            .first()
+            .textContent()
+            .catch(() => null);
+          say(
+            "walk",
+            `${route.id}r ${route.path} h1/alert=${(errorText ?? "").replace(/\s+/g, " ").slice(0, 60)} controls=${row.controls?.length ?? 0}`,
+          );
+        });
+      }
     } finally {
       await session.context.close();
     }
