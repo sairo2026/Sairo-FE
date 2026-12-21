@@ -711,7 +711,13 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
         });
         let scriptBytes = 0;
         const sized: Array<Promise<void>> = [];
-        const scripts: Array<{ file: string; kb: number; markers: string[] }> = [];
+        const scripts: Array<{
+          file: string;
+          kb: number;
+          rawKb: number;
+          encoding: string;
+          markers: string[];
+        }> = [];
         const MARKERS: Array<[string, string]> = [
           ["pdf-lib", "PDFDocument"],
           ["약관본문", "개인정보처리방침"],
@@ -726,10 +732,13 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
             (async () => {
               const sizes = await response.request().sizes();
               scriptBytes += sizes.responseBodySize;
-              const body = await response.text().catch(() => "");
+              const buffer = await response.body().catch(() => Buffer.alloc(0));
+              const body = buffer.toString("utf8");
               scripts.push({
                 file: new URL(response.url()).pathname.split("/").pop() ?? "",
                 kb: Math.round(sizes.responseBodySize / 1_024),
+                rawKb: Math.round(buffer.length / 1_024),
+                encoding: (await response.allHeaders())["content-encoding"] ?? "none",
                 markers: MARKERS.filter(([, needle]) => body.includes(needle)).map(
                   ([name]) => name,
                 ),
