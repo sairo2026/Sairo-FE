@@ -6,6 +6,7 @@ import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing"
 import { REFUND_BODY } from "./documents/refund";
 import { SUBSCRIPTION_TERMS_BODY } from "./documents/subscription-terms";
 import { PRIVACY_BODY_1_0 } from "./documents/previous/privacy-1-0";
+import { PROCESSING_OUTSOURCING_BODY_1_0 } from "./documents/previous/processing-outsourcing-1-0";
 import { PRIVACY_BODY_1_1 } from "./documents/previous/privacy-1-1";
 import { PRIVACY_BODY_1_1_1 } from "./documents/previous/privacy-1-1-1";
 import { REFUND_BODY_1_0 } from "./documents/previous/refund-1-0";
@@ -65,10 +66,10 @@ export function displayedEffectiveDate(document: LegalDocument): string | undefi
 }
 
 /**
- * 개인정보처리방침 1.2의 게시 시각(게시한 시각부터 시행, 소급 없음)이다. 서버에 1.2를 등록하는 시각과 같은 값으로 맞춘다.
+ * 개인정보처리방침 1.2와 처리위탁 안내·수탁사 목록 1.1의 게시 시각(게시한 시각부터 시행, 소급 없음)이다. 서버에 1.2를 등록하는 시각과 같은 값으로 맞춘다.
  * 이 값이 서버 등록보다 앞서면 공개 화면이 서버 카탈로그보다 먼저 1.2를 보이므로 배포 직전에 확정 시각으로 바꾼다.
  */
-export const PRIVACY_1_2_PUBLISHED_AT = "2026-12-22T10:00:00+09:00";
+export const LEGAL_1_2_PUBLISHED_AT = "2026-12-22T10:00:00+09:00";
 
 export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
   {
@@ -95,8 +96,8 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
     version: "1.2",
     body: PRIVACY_BODY_1_2,
-    publishedAt: PRIVACY_1_2_PUBLISHED_AT,
-    effectiveAt: PRIVACY_1_2_PUBLISHED_AT,
+    publishedAt: LEGAL_1_2_PUBLISHED_AT,
+    effectiveAt: LEGAL_1_2_PUBLISHED_AT,
     effectiveDate: "2026년 12월 22일",
     previous: {
       version: "1.1.3",
@@ -154,8 +155,16 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "processing-outsourcing",
     title: "개인정보 처리위탁 안내",
     summary: "사무소가 입력한 정보의 처리위탁 조건과 수탁사 목록입니다.",
-    version: LEGAL_DOCUMENT_VERSION,
+    version: "1.1",
     body: PROCESSING_OUTSOURCING_BODY,
+    publishedAt: LEGAL_1_2_PUBLISHED_AT,
+    effectiveAt: LEGAL_1_2_PUBLISHED_AT,
+    effectiveDate: "2026년 12월 22일",
+    previous: {
+      version: "1.0",
+      body: PROCESSING_OUTSOURCING_BODY_1_0,
+      effectiveDate: "2026년 11월 10일",
+    },
     policyKind: "PROCESSING_OUTSOURCING",
   },
   {

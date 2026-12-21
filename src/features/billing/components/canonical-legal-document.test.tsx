@@ -160,12 +160,22 @@ describe("공개 약관의 열람 버전", () => {
     const refund = await open("refund-policy");
     expect(refund.props.previousVersion).toBeUndefined();
     expect(refund.props.upcomingDate).toBeUndefined();
-    for (const slug of ["marketing", "processing-outsourcing"] as const) {
-      const single = await open(slug);
-      const exact = await open(slug, "1.0");
-      expect(single.props.previousVersion).toBeUndefined();
-      expect(exact.props.previousVersion).toBeUndefined();
-    }
+    const single = await open("marketing");
+    const exact = await open("marketing", "1.0");
+    expect(single.props.previousVersion).toBeUndefined();
+    expect(exact.props.previousVersion).toBeUndefined();
+  });
+
+  it("처리위탁 안내는 1.1 게시 전에는 1.0을, 게시부터는 1.1을 기본으로 열고 1.0을 보존한다", async () => {
+    const publication = Date.parse(findLegalDocument("processing-outsourcing")?.publishedAt ?? "");
+    vi.setSystemTime(publication - 1);
+    expect((await open("processing-outsourcing")).props.previousVersion).toBe("1.0");
+    await expect(open("processing-outsourcing", "1.1")).rejects.toThrow(
+      "NEXT_HTTP_ERROR_FALLBACK;404",
+    );
+    vi.setSystemTime(publication);
+    expect((await open("processing-outsourcing")).props.previousVersion).toBeUndefined();
+    expect((await open("processing-outsourcing", "1.0")).props.previousVersion).toBe("1.0");
   });
 
   it.each([
