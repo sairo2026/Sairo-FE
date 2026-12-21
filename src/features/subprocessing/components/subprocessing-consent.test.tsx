@@ -411,6 +411,14 @@ describe("재위탁 동의 화면: 기능이 꺼졌거나 시행 대기 중인 �
     },
   );
 
+  it("구성원(대표 아님)의 홈에는 기능 꺼짐·시행 대기 배너를 띄우지 않는다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "AGENT" });
+    setMockSubprocessing({ enabled: false, open: false, restrictionActive: true });
+    const view = renderOffice(<SubprocessingBanner />, { role: "AGENT" });
+    await waitFor(() => expect(isStatusSettled(view.queryClient)).toBe(true));
+    expect(view.container.textContent).toBe("");
+  });
+
   it("대표 홈 배너도 동의 링크 없이 같은 안내만 보인다", async () => {
     setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
     setMockSubprocessing({ enabled: false, open: false, restrictionActive: true });

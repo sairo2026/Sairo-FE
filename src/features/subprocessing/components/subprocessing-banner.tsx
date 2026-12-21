@@ -20,9 +20,11 @@ export function SubprocessingBanner() {
   const status = query.data;
   if (status === undefined) return null;
 
-  // 기능이 꺼져 있거나 시행 대기 중인데 서버가 제한 중이라고 알리면 구성원 모두에게 같은 안내만 보인다(동의 버튼 없음).
+  // 기능이 꺼져 있거나 시행 대기 중인데 서버가 제한 중이라고 알리면(출시 직후 모든 사무소가 해당) 홈 배너는 대표에게만 보인다.
+  // 구성원이 제한된 저장을 시도하면 기존 403 안내가 뜨고, 동의 화면에서는 구성원도 같은 안내를 볼 수 있다. 동의 버튼은 없다.
   const notOpen = notOpenState(status);
   if (notOpen !== null) {
+    if (!status.canManage) return null;
     return (
       <section aria-label="재위탁 동의 안내">
         <NotOpenNotice state={notOpen} status={status} />
