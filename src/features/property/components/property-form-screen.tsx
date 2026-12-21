@@ -1103,7 +1103,7 @@ export function PropertyForm(props: FormProps) {
             </Section>
             <Section
               title="소유자·점유자"
-              description="고객 관리에 등록된 사람을 검색해 연결합니다."
+              description={PROPERTY_ENTRY_COPY.partyHelp}
               hidden={isOptionalHidden}
             >
               <div className={FORM_GRID_CLASS}>

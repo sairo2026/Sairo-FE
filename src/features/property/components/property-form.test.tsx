@@ -111,6 +111,15 @@ describe("매물 등록", () => {
     expect(prohibition.closest("details")).toBe(details);
   });
 
+  it("소유자·점유자 연결 영역에 등록하지 않은 사람의 정보를 입력하기 전 확인할 안내를 보여준다", () => {
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    expect(
+      screen.getByText(
+        "소유자와 점유자는 고객 정보에서 골라 연결합니다. 고객으로 등록하지 않은 사람의 정보는 입력하기 전에 등록 경로와 처리 근거를 확인해 주세요.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("사진을 고르기 전 안내를 보여주고 키보드로 초점을 맞춘 파일 입력과 연결한다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
