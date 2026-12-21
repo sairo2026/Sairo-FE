@@ -74,6 +74,12 @@ on:
         default: false
         type: boolean
 
+      import_only:
+        description: "import_scenarios와 함께 쓴다. 쉼표로 구분한 시나리오 ID 앞부분만 실행한다(예: S17,S05b). 비우면 전부 실행."
+        required: false
+        default: ""
+        type: string
+
       onboarding_walk:
         description: "격리 BE에서 합성 대표 가입·사무소 등록·운영자 심사 승인·직원 초대와 OPS 콘솔 화면 순회를 따라가며 화면을 촬영해 산출물로 올린다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
         required: false
@@ -103,6 +109,7 @@ jobs:
       E2E_BROWSER_SCALE: ${{ inputs.browser_scale && '1' || '0' }}
       E2E_MANUAL_SCREENSHOTS: ${{ inputs.manual_screenshots && '1' || '0' }}
       E2E_IMPORT_SCENARIOS: ${{ inputs.import_scenarios && '1' || '0' }}
+      E2E_IMPORT_ONLY: ${{ inputs.import_only }}
       E2E_ONBOARDING_WALK: ${{ inputs.onboarding_walk && '1' || '0' }}
       E2E_BROWSER_SCALE_ROWS: ${{ inputs.browser_scale_rows || '200000' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
