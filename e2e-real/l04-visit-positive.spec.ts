@@ -662,7 +662,7 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
     .click();
   expect((await selection).ok()).toBeTruthy();
   await expect(approver.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
-  await expect(approver.getByText(/다른 신청 1건은 시간 마감되었습니다/)).toBeVisible();
+  await expect(approver.getByText(/다른 신청 1건은 ‘마감된 신청’으로 표시됩니다/)).toBeVisible();
   await context.close();
   await loginViaUi(page, owner.email, /\/(home|billing)$/);
   await page.goto(coordinationUrl);
