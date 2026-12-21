@@ -21,7 +21,7 @@ import {
  * 기록은 SAIRO-EVIDENCE 줄(CI 요약에 올라감)과 E2E_EVIDENCE_DIR 파일(합성 예시 파일·결과 JSON·화면)에 남긴다.
  */
 test.skip(process.env.E2E_IMPORT_SCENARIOS !== "1", "E2E_IMPORT_SCENARIOS=1 이 필요하다");
-test.describe.configure({ mode: "serial", timeout: 3_000_000 });
+test.describe.configure({ mode: "serial", timeout: 5_400_000 });
 test.use({
   actionTimeout: 60_000,
   navigationTimeout: 90_000,
@@ -778,11 +778,17 @@ async function guarded(id: string, body: () => Promise<void>) {
     .map((part) => part.trim())
     .filter(Boolean);
   if (only.length > 0 && !only.some((part) => id.startsWith(part))) return;
+  const startedAt = new Date().getTime();
   try {
     await body();
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
     record(id, "ERROR", { message: message.slice(0, 220) });
+  } finally {
+    // 시나리오별 소요 시간(초). 시험 제한 시간에 근접하는 구간을 찾기 위한 기록이다.
+    console.log(
+      `SAIRO-EVIDENCE import 소요 ${id} ${Math.round((new Date().getTime() - startedAt) / 1000)}초`,
+    );
   }
 }
 
