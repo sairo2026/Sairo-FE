@@ -81,7 +81,7 @@ export function updateWorld(patch: Partial<JourneyWorld>): JourneyWorld {
   return next;
 }
 
-async function createOffice(
+export async function createOffice(
   browser: Browser,
   request: APIRequestContext,
   label: string,

@@ -36,6 +36,11 @@ if [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/manual-screenshots"
   mkdir -p "$E2E_EVIDENCE_DIR"
 fi
+# 구글 시트 내보내기 모양의 합성 파일 이전 시험: 합성 예시 파일·결과 JSON·화면을 산출물로 올릴 수 있게 작업 폴더 아래에 둔다(합성 자료만).
+if [[ "${E2E_IMPORT_SCENARIOS:-0}" == 1 ]]; then
+  export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/import-scenarios"
+  mkdir -p "$E2E_EVIDENCE_DIR"
+fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
@@ -353,6 +358,9 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/manual-screenshots.spec.ts || status=$?
+fi
+if ((baseline_status == 0)) && [[ "${E2E_IMPORT_SCENARIOS:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/import-scenarios.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
