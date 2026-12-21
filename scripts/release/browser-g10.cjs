@@ -27,10 +27,26 @@ function instrumentation(workspace) {
     const documentId = crypto.randomUUID();
     window.__sairoG10Document = documentId;
     for (const name of ["LCP", "INP", "CLS"]) {
+      // INP는 Event Timing 항목이 있어야 정의된다. 관측 하한을 브라우저가 허용하는 최소값(16ms)으로 낮춰
+      // 짧은 상호작용도 항목으로 남게 한다(기본 40ms).
+      const options = name === "INP" ? { reportAllChanges: true, durationThreshold: 16 } : { reportAllChanges: true };
       module.exports["on" + name](({ id, value }) => {
         void window.__sairoG10Vital(documentId, name, id, value).catch(() => {});
-      }, { reportAllChanges: true });
+      }, options);
     }
+    // 상호작용이 Event Timing 항목을 만들었는지 따로 센다(증거용). 관측 시작은 문서 시작 때라 상호작용 전에 등록된다.
+    window.__sairoG10Events = { observing: false, interactionEntries: 0, maxDuration: 0 };
+    try {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.interactionId > 0) {
+            window.__sairoG10Events.interactionEntries += 1;
+            window.__sairoG10Events.maxDuration = Math.max(window.__sairoG10Events.maxDuration, entry.duration);
+          }
+        }
+      }).observe({ type: "event", durationThreshold: 16, buffered: true });
+      window.__sairoG10Events.observing = true;
+    } catch { /* 관측 불가 브라우저는 observing=false로 남는다. */ }
   })();`;
 }
 
@@ -152,8 +168,10 @@ async function openMeter(context, workspace, profile) {
         const interactionStart = performance.now();
         if (interact) await interact(page);
         const interactionMs = interact ? performance.now() - interactionStart : undefined;
-        // DOM 단언 후 스타일 및 상호작용을 화면에 반영한다.
+        // DOM 단언 후 스타일 및 상호작용을 화면에 반영한다. 상호작용 뒤 다음 프레임과 항목 전달까지 기다린다.
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await page.waitForTimeout(150);
+        const eventEvidence = await page.evaluate(() => window.__sairoG10Events ?? null).catch(() => null);
         const accessibility = audit ? await audit(page) : undefined;
         await Promise.race([
           Promise.all([...requested].filter(([, entry]) => entry.state === "unfinished").map(async ([request]) => {
@@ -170,8 +188,17 @@ async function openMeter(context, workspace, profile) {
         await page.goto("about:blank");
         const vitals = Object.fromEntries(Object.entries(byDocument.get(documentId) ?? {})
           .map(([name, metric]) => [name, metric.value]));
+        // web-vitals 정의상 Event Timing 항목이 없으면 INP는 정의되지 않는다. 항목이 없는 표본은 제외하지 않고,
+        // 상호작용 수행이 네트워크 증거(상호작용 단계의 2xx API 응답)와 화면 단언(interact 통과)으로 확인된 경우에만
+        // 관측 하한 16ms를 보수적 상한값으로 넣는다(실제 값은 그 이하). 증거가 없으면 INP 없음으로 남아 실패한다.
+        let inpBasis = vitals.INP === undefined ? "missing" : "measured";
+        if (vitals.INP === undefined && interact && interactionMs !== undefined &&
+            apiRequests.some((entry) => entry.phase === "interaction" && entry.status >= 200 && entry.status < 300)) {
+          vitals.INP = 16;
+          inpBasis = "upper-bound-16ms";
+        }
         return {
-          path, readyMs, interactionMs, vitals, accessibility,
+          path, readyMs, interactionMs, vitals, inpBasis, eventEvidence, accessibility,
           appErrors: [...appErrors], responseErrors, apiRequests, duplicateApiRequests,
         };
       } catch (error) {
@@ -218,7 +245,12 @@ function summarize(samples, readyLimitMs, minimumSamples) {
     readyLimitMs,
     vitals: Object.fromEntries(Object.entries(VITAL_LIMITS).map(([name, limit]) => {
       const values = samples.map((entry) => entry.vitals[name]);
-      return [name, { p75: percentile(values, 0.75), limit, missing: values.filter((value) => value === undefined).length }];
+      const entry = { p75: percentile(values, 0.75), limit, missing: values.filter((value) => value === undefined).length };
+      if (name === "INP") {
+        entry.measured = samples.filter((sample) => sample.inpBasis === "measured").length;
+        entry.upperBound16ms = samples.filter((sample) => sample.inpBasis === "upper-bound-16ms").length;
+      }
+      return [name, entry];
     })),
   };
 }

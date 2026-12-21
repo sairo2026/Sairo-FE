@@ -113,6 +113,8 @@ function listScenario(data, kind, label, listMarker, searchTerm) {
     },
     async interact(page) {
       const search = page.getByLabel(label);
+      // 실제 포인터 입력(누름·뗌·클릭)으로 입력칸에 초점을 주어 Event Timing 항목을 남긴다. 이후 입력·Enter는 기존과 같다.
+      await search.click();
       await search.fill(searchTerm);
       const find = (suffix) => page.waitForResponse((response) =>
         new URL(response.url()).pathname === `/api${path}/${suffix}` &&
