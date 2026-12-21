@@ -11,6 +11,12 @@ import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { IntakeDetailScreen } from "./intake-detail";
 
+// 모의 접수 41번은 시험 시각 기준(접수 3일 전, 결과 기한 7일 뒤)으로 만들어진다. 내부 목표 날짜도 고정 날짜가 아니라
+// 시험 시각 기준 내일(서울)로 써서 날짜가 지나도 접수~결과 기한 사이에 든다.
+const INTERNAL_DUE_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+  new Date(Date.now() + 86_400_000),
+);
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/guest-privacy-intakes/41",
@@ -241,7 +247,9 @@ describe("전환과 종결 실행", () => {
     await loaded(41);
     await pickConvert(user);
     await fillConvert(user);
-    fireEvent.change(screen.getByLabelText("내부 목표 날짜"), { target: { value: "2026-12-17" } });
+    fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+      target: { value: INTERNAL_DUE_DATE },
+    });
     await user.click(submitButton("권리 요청으로 전환"));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
     await screen.findAllByText(/권리 요청 번호는/);
@@ -251,7 +259,7 @@ describe("전환과 종결 실행", () => {
         action: "CONVERT",
         legalBasis: "검토 중, 개인정보 보호법",
         requestScope: "방문 조건 열람",
-        internalDueAt: "2026-12-17T18:00:00+09:00",
+        internalDueAt: `${INTERNAL_DUE_DATE}T18:00:00+09:00`,
         closeReason: null,
       },
     ]);
