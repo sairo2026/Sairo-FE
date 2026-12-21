@@ -70,10 +70,39 @@ async function shoot(page: Page, name: string) {
 const mainAlert = (page: Page) => page.locator("main").getByRole("alert").first();
 
 function responseFor(page: Page, method: string, path: string): Promise<Response> {
-  return page.waitForResponse(
+  const pending = page.waitForResponse(
     (r) => r.request().method() === method && new URL(r.url()).pathname === path,
     { timeout: 180_000 },
   );
+  // 응답을 기다리기 전에 클릭이 먼저 실패하면 이 약속이 나중에 혼자 거절돼 시험 전체를 끝낸다(첫 실행에서 실제로 일어남).
+  // 거절을 흡수하는 가지를 하나 달아 두고, 호출한 쪽이 기다릴 때는 원래 약속의 거절이 그대로 전달된다.
+  pending.catch(() => undefined);
+  return pending;
+}
+
+/** 시트를 바꾼 뒤 매핑 목록이 새로 그려질 때까지 기다리고, 충돌 안내가 뜨면 화면의 '최신 매핑 불러오기'를 눌러 복구한다. */
+let sheetConflictSeen = 0;
+async function readyMapping(page: Page): Promise<void> {
+  const select = page.locator("select[aria-label$='열에 연결할 사이로 항목']").first();
+  const refresh = page.getByRole("button", { name: "최신 매핑 불러오기" });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await Promise.race([
+      select.waitFor({ timeout: 60_000 }),
+      refresh.waitFor({ timeout: 60_000 }),
+    ]).catch(() => undefined);
+    await page.waitForTimeout(1_500);
+    if (await refresh.isVisible().catch(() => false)) {
+      sheetConflictSeen += 1;
+      await refresh.click();
+      await page.waitForLoadState("networkidle").catch(() => undefined);
+      continue;
+    }
+    break;
+  }
+  await page
+    .getByText(/행을 이전 대상으로 읽었습니다/)
+    .waitFor({ timeout: 60_000 })
+    .catch(() => undefined);
 }
 
 /** 화면의 버튼·탭·링크 이름과 위에서부터의 위치(px)를 표로 남긴다(매뉴얼 대조용). */
@@ -210,16 +239,18 @@ async function selectSheet(page: Page, sheetName: string) {
   const response = await done;
   expect(response.status()).toBeLessThan(300);
   await page.waitForLoadState("networkidle").catch(() => undefined);
+  await readyMapping(page);
 }
 
 async function confirmPreview(page: Page, source: string) {
+  await readyMapping(page);
   await page.getByLabel("원본 시스템 이름").fill(source);
   const saved = responseFor(
     page,
     "PUT",
     `/api/import-batches/${page.url().split("/").at(-1)}/mapping`,
   );
-  await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+  await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click({ timeout: 30_000 });
   const response = await saved;
   if (response.status() >= 300) {
     const alert = (
@@ -636,6 +667,8 @@ async function runImport(
     await shoot(page, `${run.id}-upload-blocked`);
     return null;
   }
+  sheetConflictSeen = 0;
+  await readyMapping(page);
   await dumpControls(page, `${run.id} 매핑 화면`);
   if (run.sheet && up.selected !== run.sheet) await selectSheet(page, run.sheet);
   const mapping = await readMappings(page);
@@ -663,6 +696,7 @@ async function runImport(
     preview,
     expectedSourceRows: run.expectedSourceRows,
     previewRowsMatchSource: preview["행 수"] === run.expectedSourceRows,
+    mappingConflictBannerSeen: sheetConflictSeen,
     note: run.note,
   };
   if (!run.execute) {
@@ -729,6 +763,9 @@ test("구글 시트 내보내기 모양의 합성 파일로 자료 이전 전 �
     );
     const page = ctx1.page;
     await page.goto("/import");
+    await expect(page.getByLabel("이전할 자료").locator("option").first()).toBeAttached({
+      timeout: 30_000,
+    });
     const targets = await page.getByLabel("이전할 자료").locator("option").allTextContents();
     record("S00-targets", "OBSERVED", { options: targets });
     await dumpControls(page, "S00 데이터 이전 시작 화면");
