@@ -38,6 +38,8 @@ if [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
 fi
 export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
+# L04는 운영 기본값(비회원 선택 동의 기능 꺼짐)으로 검증한다. 격리 BE의 local 기본값(켜짐)은 정보주체 키 없이 403을 돌려 이메일 인증 버튼을 숨긴다.
+export SAIRO_PRIVACY_GUEST_CONSENT_ENABLED=false
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
 export POSTGRES_PASSWORD POSTGRES_USER=sairo_local POSTGRES_DB="$E2E_DB_NAME"
