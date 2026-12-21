@@ -442,7 +442,10 @@ describe("출시 유료 프로모션 카드", () => {
     const heading = await screen.findByRole("heading", { name: "구독 현황" });
     const withdrawnCard = heading.closest("section");
     if (!withdrawnCard) throw new Error("구독 현황 카드를 찾지 못했습니다");
-    await waitFor(() => expect(screen.queryByText(/무료 기간은 .+까지이며/)).toBeNull());
+    // 조회가 끝난 뒤에도 안내가 없어야 하므로 기본 문구가 보이고 요청이 정리될 시간을 둔다.
+    await screen.findByText("다음 결제 정보가 없습니다.");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByText(/무료 기간은 .+까지이며/)).toBeNull();
     expect(within(withdrawnCard).queryByText(/프로 · 전체 사용자 최대 3명/)).toBeNull();
   });
 
