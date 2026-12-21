@@ -1,0 +1,46 @@
+name: Time travel unit tests (one-off)
+
+# 단위 시험이 시각에 묶인 가정(하드코딩 날짜·Date.now 기반 모의 서버 제약)을 갖는지 보기 위한 일회성 점검이다.
+# libfaketime으로 시계를 앞당겨 vitest만 실행한다. 제품 코드·시험은 바꾸지 않고, 결과는 보고용이다.
+on:
+  push:
+    branches:
+      - test/time-travel-20261221
+
+permissions:
+  contents: read
+
+jobs:
+  vitest-at:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        at:
+          - "2026-12-21 17:00:00"
+          - "2026-12-23 12:00:00"
+          - "2027-01-05 00:00:00"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install libfaketime
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq faketime
+
+      - name: Confirm the faked clock reaches Node
+        run: |
+          faketime -f "@${{ matrix.at }}" node -e 'console.log("faked now (UTC):", new Date().toISOString())'
+
+      - name: Run vitest at the faked time
+        run: |
+          faketime -f "@${{ matrix.at }}" node node_modules/vitest/vitest.mjs run
