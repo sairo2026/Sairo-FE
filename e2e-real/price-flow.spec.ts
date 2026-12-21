@@ -148,7 +148,35 @@ test("삼성 가격 흐름: 신청→카드→동의→첫 결제와 모든 가�
         subdir: "customer",
       });
       await record(page, "요금제 선택 전", "/billing 프로모션 카드");
+      // 선택 직후의 서버 응답과 화면을 성공 여부와 관계없이 남긴다(요금제별 신청 조건 조회).
+      const offerResponse = page
+        .waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname.startsWith("/api/subscriptions/launch-paid-promotion") &&
+            r.request().method() === "GET" &&
+            r.url().includes("PRO"),
+          { timeout: 30_000 },
+        )
+        .then(async (r) => ({ url: r.url(), status: r.status(), body: await r.text() }))
+        .catch((error: unknown) => ({ url: "", status: 0, body: String(error).slice(0, 200) }));
       await group.getByRole("radio", { name: /프로/ }).click();
+      const offerResult = await offerResponse;
+      apis.offerAfterSelectPro = {
+        status: offerResult.status,
+        body: offerResult.body.slice(0, 6000),
+        url: offerResult.url.replace(/token=[^&]*/g, "token=***"),
+      };
+      say(
+        "price",
+        `P06 선택 직후 offer HTTP ${offerResult.status} ${offerResult.body.slice(0, 500)}`,
+      );
+      await settle(page);
+      await capture(page, screens, {
+        id: "P06b0",
+        title: "프로 선택 직후",
+        role: "대표",
+        subdir: "customer",
+      });
       await expect(page.getByText("신청 확정 문구")).toBeVisible({ timeout: 30_000 });
       await settle(page);
       await capture(page, screens, {
