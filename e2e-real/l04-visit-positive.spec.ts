@@ -676,18 +676,24 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
   expect(coordinationId).toMatch(/^\d+$/);
   const portalPath = `/api/public/customer-visit-links/portal/requests/${coordinationId}/confirmed`;
   const customer = await openPublicPage(browser);
+  // 진단 계측: 멈춘 동작이 시험 제한 시간까지 무한 대기하지 않고 어느 단계인지 보이도록 동작 대기를 30초로 제한한다.
+  customer.page.setDefaultTimeout(30_000);
+  let portalStep = "denied-without-session";
   try {
     const denied = await customer.context.request.get(new URL(portalPath, page.url()).toString());
     expect(denied.status()).toBe(404);
     expect((await denied.json()).code).toBe("PUBLIC_LINK_NOT_FOUND");
 
+    portalStep = "open-customer-link";
     await customer.page.goto(customerLink);
     // 인증번호는 이전 발급 뒤 61초가 지나야 다시 받을 수 있고, 수신함의 '최근 메일'은 이전(사용한) 번호일 수 있으므로
     // 10번째 시험과 같이 간격을 지키고 이전 메일 본문을 제외한 새 메일만 읽는다.
     const retryAfterMs = customerPortalCodeSentAt + 61_000 - Date.now();
     if (retryAfterMs > 0) await customer.page.waitForTimeout(retryAfterMs);
+    portalStep = "send-code-click";
     await customer.page.getByRole("button", { name: "인증번호 받기" }).click();
     customerPortalCodeSentAt = Date.now();
+    portalStep = "read-code-mail";
     const mail = await capturedMessage(request, "mail", CUSTOMER_EMAIL, {
       match: /SAIRO visit verification code/,
       excludeBody: customerPortalPreviousMailBody,
@@ -695,14 +701,20 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
     customerPortalPreviousMailBody = mail.body;
     const code = mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
     if (!code) throw new Error("격리 수신함에 합성 고객 인증번호가 없습니다.");
+    portalStep = "enter-code";
     await customer.page.getByLabel("인증번호").fill(code);
+    portalStep = "verify-click";
     await customer.page.getByRole("button", { name: "내 방문 요청 확인하기" }).click();
+    portalStep = "portal-link-click";
     await customer.page.getByRole("link", { name: "내 방문 요청 모아보기" }).click();
+    portalStep = "find-request-card";
     const requestCard = customer.page.getByRole("listitem").filter({ hasText: `방문 요청 #${coordinationId}` });
     const confirmed = customer.page.waitForResponse((response) =>
       response.request().method() === "GET" && new URL(response.url()).pathname === portalPath
     );
+    portalStep = "confirmed-link-click";
     await requestCard.getByRole("link", { name: "확정 일정 확인" }).click();
+    portalStep = "confirmed-response";
     const viewed = await confirmed;
     expect(viewed.status()).toBe(200);
     expect(viewed.headers()["cache-control"]).toContain("no-store");
@@ -711,6 +723,19 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
       "서울특별시 종로구 시험로 1",
     );
     console.log("SAIRO-EVIDENCE L04 confirmed customer portal rejects missing session and serves verified schedule");
+  } catch (error) {
+    // 진단 계측: 합성 데이터만 남기고 원래 오류를 그대로 다시 던진다.
+    try {
+      const alerts = (await customer.page.getByRole("alert").allInnerTexts()).slice(0, 3)
+        .map((text) => text.replace(/\s+/g, " ").slice(0, 120));
+      const text = (await customer.page.locator("main").first().innerText({ timeout: 5_000 }))
+        .replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]").replace(/\s+/g, " ").slice(0, 300);
+      console.log("SAIRO-EVIDENCE L04 portal-failure " + JSON.stringify({
+        step: portalStep, path: "/" + new URL(customer.page.url()).pathname.split("/")[1],
+        alerts, text, hasCodeMail: customerPortalPreviousMailBody !== "",
+      }));
+    } catch { /* 진단 수집 실패는 원래 오류를 가리지 않는다. */ }
+    throw error;
   } finally {
     await customer.context.close();
   }
