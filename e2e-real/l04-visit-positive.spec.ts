@@ -646,6 +646,8 @@ test("서로 다른 중개사와 고객의 신청이 같은 매물 승인 대기
 });
 
 test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page, request }) => {
+  // 이 시나리오는 끝에서 고객 포털 인증번호를 다시 받는다(10번째 시험과 같은 절차이므로 같은 제한 시간을 쓴다).
+  test.setTimeout(240_000);
   const { context, page: approver } = await openPublicPage(browser);
   await approver.goto(approverLink);
   await approver.getByRole("tab", { name: "신청 비교·선택" }).click();
@@ -680,10 +682,17 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
     expect((await denied.json()).code).toBe("PUBLIC_LINK_NOT_FOUND");
 
     await customer.page.goto(customerLink);
+    // 인증번호는 이전 발급 뒤 61초가 지나야 다시 받을 수 있고, 수신함의 '최근 메일'은 이전(사용한) 번호일 수 있으므로
+    // 10번째 시험과 같이 간격을 지키고 이전 메일 본문을 제외한 새 메일만 읽는다.
+    const retryAfterMs = customerPortalCodeSentAt + 61_000 - Date.now();
+    if (retryAfterMs > 0) await customer.page.waitForTimeout(retryAfterMs);
     await customer.page.getByRole("button", { name: "인증번호 받기" }).click();
+    customerPortalCodeSentAt = Date.now();
     const mail = await capturedMessage(request, "mail", CUSTOMER_EMAIL, {
       match: /SAIRO visit verification code/,
+      excludeBody: customerPortalPreviousMailBody,
     });
+    customerPortalPreviousMailBody = mail.body;
     const code = mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
     if (!code) throw new Error("격리 수신함에 합성 고객 인증번호가 없습니다.");
     await customer.page.getByLabel("인증번호").fill(code);
