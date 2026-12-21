@@ -74,6 +74,12 @@ on:
         default: false
         type: boolean
 
+      onboarding_walk:
+        description: "격리 BE에서 합성 대표 가입·사무소 등록·운영자 심사 승인·직원 초대와 OPS 콘솔 화면 순회를 따라가며 화면을 촬영해 산출물로 올린다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
+        required: false
+        default: false
+        type: boolean
+
 permissions:
   contents: read
 
@@ -81,7 +87,7 @@ jobs:
   launch-trial-real:
     if: "github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository"
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.browser_scale && 180 || inputs.import_scenarios && 100 || 30 }}
+    timeout-minutes: ${{ inputs.browser_scale && 180 || inputs.import_scenarios && 100 || inputs.onboarding_walk && 100 || 30 }}
     defaults:
       run:
         working-directory: frontend
@@ -97,6 +103,7 @@ jobs:
       E2E_BROWSER_SCALE: ${{ inputs.browser_scale && '1' || '0' }}
       E2E_MANUAL_SCREENSHOTS: ${{ inputs.manual_screenshots && '1' || '0' }}
       E2E_IMPORT_SCENARIOS: ${{ inputs.import_scenarios && '1' || '0' }}
+      E2E_ONBOARDING_WALK: ${{ inputs.onboarding_walk && '1' || '0' }}
       E2E_BROWSER_SCALE_ROWS: ${{ inputs.browser_scale_rows || '200000' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
@@ -129,6 +136,10 @@ jobs:
             # 마지막 쪽·상한 안내 단언이 의미 있도록 3만 건 이상, 러너 용량을 넘지 않도록 300만 건 이하만 받는다.
             [[ "$E2E_BROWSER_SCALE_ROWS" =~ ^[0-9]{5,7}$ ]] && (( E2E_BROWSER_SCALE_ROWS >= 30000 && E2E_BROWSER_SCALE_ROWS <= 3000000 )) \
               || { echo "browser_scale_rows must be between 30000 and 3000000." >&2; exit 1; }
+          fi
+          if [[ "$E2E_ONBOARDING_WALK" == 1 && -z "$INPUT_BE_REF" ]]; then
+            echo "onboarding_walk requires an explicit be_ref." >&2
+            exit 1
           fi
           if [[ "$E2E_IMPORT_SCENARIOS" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "import_scenarios requires an explicit be_ref." >&2
@@ -204,5 +215,15 @@ jobs:
         with:
           name: import-scenarios
           path: import-scenarios
+          if-no-files-found: warn
+          retention-days: 7
+
+      # 합성 가입·승인·OPS 순회 화면과 manifest만 올린다(고객용 customer/ 와 내부용 ops/ 폴더를 분리, 실제 고객 자료·비밀 없음).
+      - name: Upload synthetic onboarding walk screens
+        if: always() && inputs.onboarding_walk
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onboarding-walk
+          path: onboarding-walk
           if-no-files-found: warn
           retention-days: 7
