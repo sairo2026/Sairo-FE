@@ -382,7 +382,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
       expect.arrayContaining(["LINK_EXTEND", "RETURN", "CONSENT_SCREEN"]),
     );
 
-    // 홈 배너: 제한 사실, 시행일, 허용 업무, 동의 화면 링크.
+    // 홈 배너: 제한 사실, 허용 업무, 동의 화면 링크(시행일·이행 기간 문장은 없다).
     await page.goto("/home");
     const banner = page.getByRole("region", { name: "재위탁 동의가 필요합니다" });
     await expect(banner.getByText(HEADLINE)).toBeVisible();
@@ -393,7 +393,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
       "/privacy/subprocessing",
     );
 
-    // 동의 화면: 같은 안내와 이행 기간 종료일, 동의 버튼.
+    // 동의 화면: 같은 안내와 동의 버튼(이행 기간·시행일 문장은 없다).
     await page.goto("/privacy/subprocessing");
     await readStatus(page, "재위탁 동의 화면 조회(제한 중 허용)");
     await expect(page.getByText(HEADLINE)).toBeVisible();

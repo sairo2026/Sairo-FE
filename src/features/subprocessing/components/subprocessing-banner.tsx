@@ -32,7 +32,7 @@ export function SubprocessingBanner() {
   if (!status.enabled) return null;
 
   if (role !== "OWNER") {
-    // 대표가 아닌 구성원에게는 제한 사유·날짜·허용 업무를 보이지 않고 "대표가 동의해야 합니다"만 알린다.
+    // 동의가 가능한 상태에서 대표가 아닌 구성원에게는 제한 사유·허용 업무를 보이지 않고 "대표가 동의해야 합니다"만 알린다.
     if (!isRestricted(status)) return null;
     return (
       <section
