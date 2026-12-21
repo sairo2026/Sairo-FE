@@ -566,6 +566,7 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
   });
 
   // ───────── 6. 보안 관리자에게 권한이 없어 가려진 화면을 업무 역할 계정(심사·운영·결제담당)으로 다시 찍는다
+  const stillDenied: typeof deniedRoutes = [];
   await guarded("W07-ops-role-sweep", async () => {
     if (deniedRoutes.length === 0) return;
     await prepareOperator(browser, request, "opsall", ["심사담당", "운영담당", "결제담당"]);
@@ -588,9 +589,44 @@ test("합성 가입부터 운영자 승인·고객 화면까지 따라가며 화
             .first()
             .textContent()
             .catch(() => null);
+          if ((errorText ?? "").includes("운영 역할이 아닙니다")) stillDenied.push(route);
           say(
             "walk",
             `${route.id}r ${route.path} h1/alert=${(errorText ?? "").replace(/\s+/g, " ").slice(0, 60)} controls=${row.controls?.length ?? 0}`,
+          );
+        });
+      }
+    } finally {
+      await session.context.close();
+    }
+  });
+
+  // ───────── 7. 업무 역할 계정에도 가려진 화면(고객지원·개인정보·이전 담당 전용)을 해당 역할 계정으로 다시 찍는다
+  await guarded("W08-support-role-sweep", async () => {
+    if (stillDenied.length === 0) return;
+    await prepareOperator(browser, request, "supall", ["고객지원", "개인정보담당", "이전담당"]);
+    const session = await storedOperatorLogin(browser, "supall");
+    try {
+      const page = session.page;
+      for (const route of stillDenied) {
+        await guarded(`W08-${route.id}`, async () => {
+          const response = await page.goto(route.path);
+          await settle(page);
+          const row = await capture(page, screens, {
+            id: `${route.id}s`,
+            title: route.title,
+            role: "지원 역할 운영자(고객지원·개인정보·이전담당)",
+            subdir: "ops",
+            note: `HTTP ${response?.status() ?? "?"}`,
+          });
+          const errorText = await page
+            .locator("main [role=alert], main h1")
+            .first()
+            .textContent()
+            .catch(() => null);
+          say(
+            "walk",
+            `${route.id}s ${route.path} h1/alert=${(errorText ?? "").replace(/\s+/g, " ").slice(0, 60)} controls=${row.controls?.length ?? 0}`,
           );
         });
       }
