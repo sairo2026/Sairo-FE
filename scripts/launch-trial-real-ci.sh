@@ -188,6 +188,8 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
     # 삼성 가격 흐름 시험: 출시 유료 프로모션(첫 결제 50% 할인·이후 3개월 무료) 신청 경로를 이 일회용 CI BE에서만 연다.
     export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
+    # 운영 설정(application-prod.yml)과 같게 옛 구형 요금 구매 경로는 닫는다.
+    export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
   fi
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
     export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
