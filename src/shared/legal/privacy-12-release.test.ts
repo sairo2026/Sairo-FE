@@ -26,6 +26,13 @@ it("처리방침 1.2 본문은 DOCS 확정본과 바이트가 같다(SHA-256 고
   expect(PRIVACY_BODY_1_2).not.toContain("[청구서 확인 후 확정]");
 });
 
+it("처리위탁 안내 1.1·수탁사 목록 1.1 합본은 DOCS 확정본과 바이트가 같다(SHA-256 고정)", () => {
+  expect(Buffer.byteLength(PROCESSING_OUTSOURCING_BODY, "utf8")).toBe(16_161);
+  expect(sha256(PROCESSING_OUTSOURCING_BODY)).toBe(
+    "4b7ef495ddd97e7bac449befd22838c269afdadeaa8f73294b8c2c2afe864f83",
+  );
+});
+
 it("처리위탁 안내 1.1·수탁사 목록 1.1 합본은 비지원 서식과 미확정 표기를 담지 않는다", () => {
   expect(PROCESSING_OUTSOURCING_BODY).not.toContain("**");
   expect(PROCESSING_OUTSOURCING_BODY).not.toContain("\r");

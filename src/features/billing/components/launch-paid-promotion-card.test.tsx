@@ -433,6 +433,17 @@ describe("출시 유료 프로모션 카드", () => {
       within(again).getByText(/동의가 없으면 예정된 자동결제는 진행되지 않습니다/),
     ).not.toBeNull();
     expect(within(again).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
+    // 철회된 계약은 정원·요금제와 전환 동의 안내에 쓰지 않는다.
+    cleanup();
+    const contract = billingState.paidPromotion.contract;
+    if (!contract) throw new Error("시험 계약이 없다");
+    setMockPaidPromotion({ contract: { ...contract, withdrawnAt: new Date().toISOString() } });
+    show();
+    const heading = await screen.findByRole("heading", { name: "구독 현황" });
+    const withdrawnCard = heading.closest("section");
+    if (!withdrawnCard) throw new Error("구독 현황 카드를 찾지 못했습니다");
+    await waitFor(() => expect(screen.queryByText(/무료 기간은 .+까지이며/)).toBeNull());
+    expect(within(withdrawnCard).queryByText(/프로 · 전체 사용자 최대 3명/)).toBeNull();
   });
 
   it("첫 결제 전액 환불로 종료된 계약은 정상 요금 전환 동의를 요구하지 않고 종료 안내만 보인다", async () => {

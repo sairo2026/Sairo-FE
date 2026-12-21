@@ -459,9 +459,11 @@ function StatusBody({
             : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
-      <MutedNote>
-        결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
-      </MutedNote>
+      {subscription.nextChargeAt || !normalPaymentNotice ? (
+        <MutedNote>
+          결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
+        </MutedNote>
+      ) : null}
       {isReady || subscription.cancellationEffectiveAt ? null : (
         <>
           <ReadinessList subscription={subscription} consentPath={consentPath} />
@@ -911,7 +913,11 @@ function SubscriptionView({
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
   // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
-  const promotionPlan = paidPromotion.data?.contract ?? null;
+  // 철회된 계약은 정원·요금제 표시에 쓰지 않는다.
+  const promotionPlan =
+    paidPromotion.data?.contract && !paidPromotion.data.contract.withdrawnAt
+      ? paidPromotion.data.contract
+      : null;
   const seatPlanName =
     rate?.contractId && rate.memberLimit > 0
       ? (rate.planName ?? (rate.planCode ? PLAN_LABEL[rate.planCode] : undefined) ?? null)
@@ -924,9 +930,11 @@ function SubscriptionView({
   const schedule = paidPromotion.data?.schedule ?? null;
   const normalPaymentNotice =
     promotionPlan &&
+    (paidPromotion.data?.state === "PAID_PERIOD" || paidPromotion.data?.state === "FREE_PERIOD") &&
     schedule?.confirmed &&
     schedule.renewalConsentRecorded !== true &&
-    schedule.renewalConsentOpensAt
+    schedule.renewalConsentOpensAt &&
+    new Date(schedule.renewalConsentOpensAt).getTime() > new Date().getTime()
       ? `무료 기간은 ${formatSeoulDate(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${formatSeoulDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
       : null;
   const consentPath: "legacy" | "conversion-card" | "none" =

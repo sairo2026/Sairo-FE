@@ -38,7 +38,8 @@ export function UserSeatCapacity() {
   const data = query.data;
   if (!data) return null;
   if (data.contractStatus === "LEGACY") {
-    const contract = promotion.data?.contract ?? null;
+    const found = promotion.data?.contract;
+    const contract = found && !found.withdrawnAt && found.memberLimit > 0 ? found : null;
     return (
       <Card title="서비스 이용 인원" tone="flat">
         <p className="text-body">현재 이용 중인 사용자 {data.occupiedSeats}명</p>
