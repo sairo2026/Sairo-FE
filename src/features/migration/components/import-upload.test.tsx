@@ -518,6 +518,7 @@ describe("파일 준비 안내", () => {
     expect(
       screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
     ).not.toBeNull();
+    expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });
