@@ -515,6 +515,9 @@ describe("파일 준비 안내", () => {
     ).not.toBeNull();
     expect(screen.getByText(/PDF, 사진, 수기 장부는 이 화면에서 읽지 못합니다/)).not.toBeNull();
     expect(screen.getByText(/전화번호 열은 엑셀에서 텍스트 서식으로 저장하면/)).not.toBeNull();
+    expect(
+      screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
+    ).not.toBeNull();
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });
