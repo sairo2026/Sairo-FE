@@ -177,6 +177,13 @@ test.beforeAll(async ({ browser }) => {
   // 진단 계측: 멈춘 동작이 시험 제한 시간까지 무한 대기하지 않고 어느 단계인지 보이도록 동작 대기를 30초로 제한한다.
   customer.page.setDefaultTimeout(30_000);
   let portalStep = "denied-without-session";
+  const portalApi: string[] = [];
+  customer.page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith("/api/public/") || url.pathname === "/api/auth/context") {
+      portalApi.push(`${response.request().method()} ${url.pathname.replace(/\/[A-Za-z0-9_-]{20,}/g, "/:token")} ${response.status()}`);
+    }
+  });
   try {
     const denied = await customer.context.request.get(new URL(portalPath, page.url()).toString());
     expect(denied.status()).toBe(404);
@@ -228,9 +235,12 @@ test.beforeAll(async ({ browser }) => {
         .map((text) => text.replace(/\s+/g, " ").slice(0, 120));
       const text = (await customer.page.locator("main").first().innerText({ timeout: 5_000 }))
         .replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]").replace(/\s+/g, " ").slice(0, 300);
+      const panel = (await customer.page.locator("div.rounded-control").filter({ hasText: "내 방문 요청 확인" })
+        .first().innerText({ timeout: 5_000 }).catch(() => "(panel not found)"))
+        .replace(/[\w.+-]+@[\w.-]+\.\w+/g, "[email]").replace(/\s+/g, " ").slice(0, 400);
       console.log("SAIRO-EVIDENCE L04 portal-failure " + JSON.stringify({
         step: portalStep, path: "/" + new URL(customer.page.url()).pathname.split("/")[1],
-        alerts, text, hasCodeMail: customerPortalPreviousMailBody !== "",
+        alerts, text, panel, api: portalApi.slice(-20), hasCodeMail: customerPortalPreviousMailBody !== "",
       }));
     } catch { /* 진단 수집 실패는 원래 오류를 가리지 않는다. */ }
     throw error;
