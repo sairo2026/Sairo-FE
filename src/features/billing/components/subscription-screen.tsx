@@ -907,6 +907,11 @@ function SubscriptionView({
         : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
+  // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
+  const seatPlanName =
+    rate?.contractId && rate.memberLimit > 0
+      ? (rate.planName ?? (rate.planCode ? PLAN_LABEL[rate.planCode] : undefined) ?? null)
+      : null;
   const consentPath: "legacy" | "conversion-card" | "none" =
     visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
@@ -919,9 +924,18 @@ function SubscriptionView({
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />
           <span className="text-body text-ink-2">
-            {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 과금 인원{" "}
-            {subscription.memberCount}명
-            {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+            {seatPlanName ? (
+              // 정액 계약이 있으면 사용자가 신청한 요금제와 정원으로 표시한다. 구 가격 버전·과금 인원 표현은 쓰지 않는다.
+              <>
+                {seatPlanName} · 전체 사용자 최대 {rate?.memberLimit}명
+              </>
+            ) : (
+              <>
+                {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 과금 인원{" "}
+                {subscription.memberCount}명
+                {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+              </>
+            )}
           </span>
         </div>
         <StatusBody

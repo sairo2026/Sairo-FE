@@ -60,6 +60,30 @@ describe("고객 상세", () => {
     expect(screen.getByText(/소유 · 국민대 앞 아파트/)).not.toBeNull();
   });
 
+  it("보관 기한이 30일 이내로 다가오면 파기 예정 안내를 보이고 멀면 보이지 않는다", async () => {
+    const soon = new Date(new Date().getTime() + 10 * 86_400_000).toISOString().slice(0, 10);
+    setMockCustomerState({
+      customers: [buildMockCustomer({ customerId: 301, name: "김수요", retentionUntil: soon })],
+    });
+    const { unmount } = renderOffice(<CustomerDetailScreen customerId={301} />, {
+      role: "AGENT",
+    });
+    await screen.findByRole("heading", { name: "김수요" });
+    expect(screen.getByText(/보관 기한 만료로 .+에 파기될 예정입니다/)).not.toBeNull();
+    expect(
+      screen.getByText(/계속 보관해야 하는 이유가 있다면 기한을 연장해 주세요/),
+    ).not.toBeNull();
+    unmount();
+    setMockCustomerState({
+      customers: [
+        buildMockCustomer({ customerId: 301, name: "김수요", retentionUntil: "2099-11-10" }),
+      ],
+    });
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await screen.findByRole("heading", { name: "김수요" });
+    expect(screen.queryByText(/보관 기한 만료로/)).toBeNull();
+  });
+
   it("연락처와 보조 연락처에 전화 연결을 붙이고 번호는 새로 늘어놓지 않는다", async () => {
     setMockCustomerState({
       customers: [
