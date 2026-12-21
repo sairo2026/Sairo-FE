@@ -177,7 +177,7 @@ test("삼성 가격 흐름: 신청→카드→동의→첫 결제와 모든 가�
         role: "대표",
         subdir: "customer",
       });
-      await expect(page.getByText("신청 확정 문구")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("신청 확정 문구", { exact: true })).toBeVisible({ timeout: 30_000 });
       await settle(page);
       await capture(page, screens, {
         id: "P06b",
