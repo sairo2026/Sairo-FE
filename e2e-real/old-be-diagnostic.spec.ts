@@ -169,6 +169,48 @@ test("구 BE 앞에서 소유 고객 검색이 실패해도 매물 등록이 되
   }
 });
 
+test("구 BE 앞에서 고객·매물 목록 화면의 동작을 기록한다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  const trace = watch(page);
+  try {
+    for (const path of ["/customers", "/properties"]) {
+      trace.seen.length = 0;
+      await page.goto(path);
+      await page.waitForTimeout(12_000);
+      const headings = (await page.getByRole("heading").allInnerTexts()).map((text) =>
+        text.replace(/\s+/g, " ").slice(0, 80),
+      );
+      const alerts = (await page.getByRole("alert").allInnerTexts()).map((text) =>
+        text.replace(/\s+/g, " ").slice(0, 160),
+      );
+      const status = (await page.getByRole("status").allInnerTexts()).map((text) =>
+        text.replace(/\s+/g, " ").slice(0, 80),
+      );
+      const rows = await page.locator(`main a[href^='${path}/']`).count();
+      const main = (
+        await page
+          .locator("main")
+          .first()
+          .innerText()
+          .catch(() => "")
+      ).replace(/\s+/g, " ");
+      const totals = main.match(/총 [0-9,]+[건명]|[0-9,]+[건명] 이상/g) ?? [];
+      evidence(`list ${path}`, {
+        api: trace.seen.filter((entry) => entry.path !== "/api/notifications").slice(0, 14),
+        headings: headings.slice(0, 4),
+        alerts: alerts.slice(0, 3),
+        statusTexts: status.slice(0, 3),
+        rowLinks: rows,
+        totalTexts: totals.slice(0, 3),
+        mainText: main.slice(0, 200),
+        requestFailed: trace.failed,
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("구 BE 앞에서 잘못된 공개 링크 화면의 동작을 기록한다", async ({ browser }) => {
   const { context, page } = await openPublicPage(browser);
   const trace = watch(page);
