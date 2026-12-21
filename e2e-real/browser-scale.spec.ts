@@ -518,3 +518,103 @@ test("대규모 사무소에서 1만 행 CSV 미리보기 첫 쪽·마지막 쪽
     previewRequests: lastRequests,
   });
 });
+
+// 동시 사용자 단계(쉼표 목록, 예: "1,5,10,20,50,100"). 비어 있으면 이 시험은 건너뛴다(기존 시험은 그대로 실행된다).
+const CONCURRENCY = (process.env.E2E_BROWSER_CONCURRENCY ?? "")
+  .split(",")
+  .map((value) => Number(value.trim()))
+  .filter((value) => Number.isInteger(value) && value > 0 && value <= 200);
+const CONCURRENCY_SECONDS = Number(process.env.E2E_BROWSER_CONCURRENCY_SECONDS ?? "15");
+
+test("동시 사용자 단계별로 목록·검색 요청의 응답 시간과 오류를 남긴다", async ({
+  browser,
+  request,
+}) => {
+  test.skip(CONCURRENCY.length === 0, "E2E_BROWSER_CONCURRENCY 단계가 지정되지 않았다");
+  const world = await ensureWorld(browser, request);
+  const { context } = await loginAs(browser, world.a.owner.email);
+  try {
+    const xsrf = (await context.cookies()).find((cookie) => cookie.name === "XSRF-TOKEN")?.value;
+    const headers = {
+      "Content-Type": "application/json",
+      ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+    };
+    // 사용자 한 명의 화면 동작을 흉내 낸다: 고객 목록, 고객 좁은 검색, 매물 목록, 매물 좁은 검색, 고객 끝으로.
+    const calls: Array<{ name: string; path: string; body: unknown }> = [
+      {
+        name: "고객 목록",
+        path: "/api/customers/slice",
+        body: { criteria: {}, size: 25, page: 0 },
+      },
+      {
+        name: "고객 좁은 검색",
+        path: "/api/customers/slice",
+        body: { criteria: { keyword: NARROW }, size: 25, page: 0 },
+      },
+      {
+        name: "매물 목록",
+        path: "/api/properties/slice",
+        body: { criteria: {}, size: 25, page: 0 },
+      },
+      {
+        name: "매물 좁은 검색",
+        path: "/api/properties/slice",
+        body: { criteria: { keyword: NARROW }, size: 25, page: 0 },
+      },
+      {
+        name: "고객 끝으로",
+        path: "/api/customers/slice",
+        body: { criteria: {}, size: 25, edge: "LAST" },
+      },
+    ];
+    for (const users of CONCURRENCY) {
+      const byName = new Map<string, number[]>();
+      const statuses = new Map<number, number>();
+      let failures = 0;
+      const deadline = Date.now() + CONCURRENCY_SECONDS * 1_000;
+      const worker = async (index: number) => {
+        let turn = index;
+        while (Date.now() < deadline) {
+          const call = calls[turn++ % calls.length];
+          if (!call) break;
+          const started = Date.now();
+          try {
+            const response = await context.request.post(call.path, {
+              headers,
+              data: call.body,
+              timeout: 60_000,
+            });
+            const elapsed = Date.now() - started;
+            statuses.set(response.status(), (statuses.get(response.status()) ?? 0) + 1);
+            if (response.status() === 200) {
+              const list = byName.get(call.name) ?? [];
+              list.push(elapsed);
+              byName.set(call.name, list);
+            }
+          } catch {
+            failures += 1;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: users }, (_, index) => worker(index)));
+      const all = [...byName.values()].flat();
+      evidence("동시 사용자", {
+        users,
+        seconds: CONCURRENCY_SECONDS,
+        okRequests: all.length,
+        statuses: Object.fromEntries(statuses),
+        transportFailures: failures,
+        all: stats(all),
+        byCall: Object.fromEntries([...byName].map(([name, values]) => [name, stats(values)])),
+        note: "한 사용자 세션을 여러 동시 호출자가 공유한다. 러너·서버가 같은 기계라 운영 성능 근거가 아니라 기능 근거다.",
+      });
+      // 기능 단언: 성공 응답이 있어야 하고 전송 실패·5xx가 없어야 한다(응답 시간은 기준 판정 없이 증거로만 남긴다).
+      expect(all.length, `동시 ${users}명 성공 응답`).toBeGreaterThan(0);
+      expect(failures, `동시 ${users}명 전송 실패`).toBe(0);
+      const serverErrors = [...statuses].filter(([status]) => status >= 500);
+      expect(serverErrors, `동시 ${users}명 5xx`).toEqual([]);
+    }
+  } finally {
+    await context.close();
+  }
+});
