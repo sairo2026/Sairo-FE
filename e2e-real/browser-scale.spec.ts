@@ -663,8 +663,10 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
       const { context, page } = await loginAs(browser, world.a.owner.email);
       try {
         await context.addInitScript(() => {
-          const w = window as unknown as { __vitals: { lcp: number; cls: number; inp: number } };
-          w.__vitals = { lcp: 0, cls: 0, inp: 0 };
+          const w = window as unknown as {
+            __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
+          };
+          w.__vitals = { lcp: 0, cls: 0, inp: 0, shifts: [] };
           const watch = (
             type: string,
             handle: (entry: PerformanceEntry & Record<string, number | boolean>) => void,
@@ -682,7 +684,21 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
             w.__vitals.lcp = entry.startTime as number;
           });
           watch("layout-shift", (entry) => {
-            if (!entry.hadRecentInput) w.__vitals.cls += entry.value as number;
+            if (entry.hadRecentInput) return;
+            w.__vitals.cls += entry.value as number;
+            if ((entry.value as number) >= 0.02) {
+              const sources =
+                (entry as unknown as { sources?: Array<{ node?: Element | null }> }).sources ?? [];
+              const names = sources.map((source) => {
+                const node = source.node;
+                if (!node) return "?";
+                const label = (node.getAttribute("aria-label") ?? node.id ?? "").slice(0, 24);
+                return `${node.tagName.toLowerCase()}${label ? `#${label}` : ""}`;
+              });
+              w.__vitals.shifts.push(
+                `${(entry.value as number).toFixed(3)}:${names.slice(0, 4).join("|")}`,
+              );
+            }
           });
           watch(
             "event",
@@ -695,16 +711,30 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
         });
         let scriptBytes = 0;
         const sized: Array<Promise<void>> = [];
+        const scripts: Array<{ file: string; kb: number; markers: string[] }> = [];
+        const MARKERS: Array<[string, string]> = [
+          ["pdf-lib", "PDFDocument"],
+          ["약관본문", "개인정보처리방침"],
+          ["msw", "setupWorker"],
+          ["react-dom", "react-dom.production"],
+          ["zod", "ZodError"],
+          ["tanstack", "QueryClient"],
+        ];
         page.on("response", (response) => {
           if (response.request().resourceType() !== "script") return;
           sized.push(
-            response
-              .request()
-              .sizes()
-              .then((sizes) => {
-                scriptBytes += sizes.responseBodySize;
-              })
-              .catch(() => undefined),
+            (async () => {
+              const sizes = await response.request().sizes();
+              scriptBytes += sizes.responseBodySize;
+              const body = await response.text().catch(() => "");
+              scripts.push({
+                file: new URL(response.url()).pathname.split("/").pop() ?? "",
+                kb: Math.round(sizes.responseBodySize / 1_024),
+                markers: MARKERS.filter(([, needle]) => body.includes(needle)).map(
+                  ([name]) => name,
+                ),
+              });
+            })().catch(() => undefined),
           );
         });
         await page.goto(screen.path);
@@ -714,12 +744,24 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
         await Promise.all(sized);
         const vitals = await page.evaluate(
           () =>
-            (window as unknown as { __vitals: { lcp: number; cls: number; inp: number } }).__vitals,
+            (
+              window as unknown as {
+                __vitals: { lcp: number; cls: number; inp: number; shifts: string[] };
+              }
+            ).__vitals,
         );
         lcps.push(Math.round(vitals.lcp));
         clss.push(Math.round(vitals.cls * 1_000) / 1_000);
         inps.push(Math.round(vitals.inp));
         jsKb.push(Math.round(scriptBytes / 1_024));
+        if (run === 0) {
+          evidence("웹 바이탈 상세", {
+            screen: screen.name,
+            scriptCount: scripts.length,
+            topScripts: scripts.sort((a, b) => b.kb - a.kb).slice(0, 8),
+            shifts: vitals.shifts,
+          });
+        }
       } finally {
         await context.close();
       }
