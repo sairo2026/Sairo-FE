@@ -208,12 +208,18 @@ async function upload(
     const shown = ((await alert.textContent().catch(() => "")) ?? "").trim();
     return { ok: false, reason: `HTTP ${response.status()} ${shown || body.slice(0, 160)}` };
   }
-  const body = (await response.json()) as {
+  type UploadBody = {
     batchId: number;
     sheets?: { name: string; rowCount: number }[];
     selectedSheetName?: string;
     rowCount?: number | null;
   };
+  // 20MB 가까운 업로드는 브라우저 검사기 캐시에서 응답 본문이 밀려날 수 있다. 상태 코드는 이미 확인했으므로
+  // 본문을 못 읽으면 화면이 이동한 주소의 배치 번호로 대신한다(시험 도구의 한계이며 서버 응답 판정은 그대로다).
+  const body: UploadBody = await response.json().catch(async (): Promise<UploadBody> => {
+    await page.waitForURL(/\/import\/\d+$/, { timeout: 60_000 });
+    return { batchId: Number(page.url().split("/").at(-1)) };
+  });
   await expect(page).toHaveURL(new RegExp(`/import/${body.batchId}$`), { timeout: 60_000 });
   return {
     ok: true,
