@@ -738,7 +738,8 @@ test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다"
           }> = [];
           const MARKERS: Array<[string, string]> = [
             ["pdf-lib", "PDFDocument"],
-            ["약관본문", "개인정보처리방침"],
+            ["처리방침본문", "시행 버전 {버전} / 시행일 {시행일}"],
+            ["이용약관본문", "이 약관은 사이로(SAIRO) 대표"],
             ["msw", "setupWorker"],
             ["react-dom", "react-dom.production"],
             ["zod", "ZodError"],
