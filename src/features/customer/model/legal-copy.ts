@@ -12,3 +12,13 @@ export const CUSTOMER_COLLECTION_COPY = {
   destroyNotice: (date: string) =>
     `다음 고객 정보가 보관 기한 만료로 ${date}에 파기될 예정입니다. 계속 보관해야 하는 이유가 있다면 기한을 연장해 주세요.`,
 } as const;
+
+/** 보관 기한이 이 일수 이내로 다가오거나 이미 지났으면 고객 상세에 파기 예정 안내를 보인다. DOCS 확정 전 임시 기준이다. */
+export const DESTROY_NOTICE_LEAD_DAYS = 30;
+
+/** retentionUntil은 서울 기준 날짜(YYYY-MM-DD)다. 그 날 0시(서울)와 지금의 차가 안내 기준 이내이면 참이다. */
+export function isDestroyNoticeDue(retentionUntil: string, nowMs: number): boolean {
+  const end = Date.parse(`${retentionUntil}T00:00:00+09:00`);
+  if (Number.isNaN(end)) return false;
+  return end - nowMs <= DESTROY_NOTICE_LEAD_DAYS * 86_400_000;
+}
