@@ -147,9 +147,9 @@ jobs:
           fi
           if [[ "$E2E_BROWSER_SCALE" == 1 ]]; then
             [[ -n "$INPUT_BE_REF" ]] || { echo "browser_scale requires an explicit be_ref." >&2; exit 1; }
-            # 마지막 쪽·상한 안내 단언이 의미 있도록 3만 건 이상, 러너 용량을 넘지 않도록 300만 건 이하만 받는다.
-            [[ "$E2E_BROWSER_SCALE_ROWS" =~ ^[0-9]{5,7}$ ]] && (( E2E_BROWSER_SCALE_ROWS >= 30000 && E2E_BROWSER_SCALE_ROWS <= 3000000 )) \
-              || { echo "browser_scale_rows must be between 30000 and 3000000." >&2; exit 1; }
+            # 정확 건수 상한(1만) 안내 단언이 의미 있도록 2만 건 이상(제한 도입 규모 2만·5만 시험), 러너 용량을 넘지 않도록 300만 건 이하만 받는다.
+            [[ "$E2E_BROWSER_SCALE_ROWS" =~ ^[0-9]{5,7}$ ]] && (( E2E_BROWSER_SCALE_ROWS >= 20000 && E2E_BROWSER_SCALE_ROWS <= 3000000 )) \
+              || { echo "browser_scale_rows must be between 20000 and 3000000." >&2; exit 1; }
           fi
           if [[ "$E2E_PRICE_FLOW" == 1 && -z "$INPUT_BE_REF" ]]; then
             echo "price_flow requires an explicit be_ref." >&2

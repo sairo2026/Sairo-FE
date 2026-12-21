@@ -393,8 +393,8 @@ if ((baseline_status == 0)) && [[ "${E2E_ONBOARDING_WALK:-0}" == 1 ]]; then
   run_browser_specs e2e-real/onboarding-walk.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
-  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
-    || { echo 'browser_scale_rows must be at least 30000.' >&2; exit 1; }
+  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 20000)) \
+    || { echo 'browser_scale_rows must be at least 20000.' >&2; exit 1; }
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/browser-scale.spec.ts || status=$?
   # 1만 건 너머 접근(정렬 6종·전체 훑기·오류 형태·구 번들 GET·이동 중 삭제)은 위 시험이 넣은 자료를 읽어 확인한다.
