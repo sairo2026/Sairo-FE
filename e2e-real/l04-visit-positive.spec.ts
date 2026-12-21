@@ -668,7 +668,7 @@ test("승인자가 신청을 비교해 선택하면 조율이 확정된다", asy
   await page.goto(coordinationUrl);
   await expect(page.getByText("확정 완료").first()).toBeVisible();
   await page.goto(competingCoordinationUrl);
-  await expect(page.getByText("시간 마감").first()).toBeVisible();
+  await expect(page.getByText("마감된 신청").first()).toBeVisible();
   console.log("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed");
   const coordinationId = new URL(coordinationUrl, page.url()).pathname.split("/").at(-1);
   expect(coordinationId).toMatch(/^\d+$/);
