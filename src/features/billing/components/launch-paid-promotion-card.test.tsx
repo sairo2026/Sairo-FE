@@ -406,10 +406,25 @@ describe("출시 유료 프로모션 카드", () => {
     cleanup();
     // 첫 결제가 40일 전에 승인된 사무소로 바꾼다(할인 1개월이 지나 무료 기간).
     setMockPaidPromotion({ paidAtMs: Date.now() - 40 * DAY_MS });
-    billingState.subscription = { ...billingState.subscription, status: "ACTIVE" };
+    billingState.subscription = {
+      ...billingState.subscription,
+      status: "ACTIVE",
+      nextChargeAt: null,
+      nextChargeAmount: null,
+    };
     show();
     const again = await promotionCard();
     expect(await within(again).findByText("무료 종료일")).not.toBeNull();
+    // 구독 현황 머리줄은 프로모션 계약의 요금제와 정원을 보이고, 다음 결제일이 없으면 서버 날짜로 전환 동의 시점을 알린다.
+    const statusCard = screen.getByRole("heading", { name: "구독 현황" }).closest("section");
+    if (!statusCard) throw new Error("구독 현황 카드를 찾지 못했습니다");
+    expect(within(statusCard).getByText(/프로 · 전체 사용자 최대 3명/)).not.toBeNull();
+    expect(screen.queryByText("다음 결제 정보가 없습니다.")).toBeNull();
+    expect(
+      screen.getByText(/무료 기간은 .+까지이며, 정상 요금은 .+부터 전환 동의가 필요합니다/),
+    ).not.toBeNull();
+    // 좌석 약정이 없어도(LEGACY) 프로모션 정원을 서비스 이용 인원 카드에 보인다.
+    expect(screen.queryByText("정액제 사용자 정원 계약은 아직 적용되지 않았습니다.")).toBeNull();
     expect(within(again).getByText("정상 요금 결제 재개 예정일")).not.toBeNull();
     expect(within(again).getAllByText("무료 기간").length).toBeGreaterThan(0);
     expect(within(again).getByLabelText("확정 일정")).not.toBeNull();

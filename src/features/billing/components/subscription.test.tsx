@@ -270,7 +270,7 @@ describe("구독 현황", () => {
     );
     show();
     expect(await screen.findByText("무료 이용 중")).not.toBeNull();
-    expect(screen.getByText(/과금 인원/)).not.toBeNull();
+    expect(screen.getByText(/현재 이용 인원/)).not.toBeNull();
     expect(screen.queryByText(/가격 버전/)).toBeNull();
   });
 
@@ -311,7 +311,7 @@ describe("구독 현황", () => {
   it("정액 계약이 없으면 기존 구독 머리줄(요금제·과금 인원·가격 버전)을 그대로 보인다", async () => {
     show();
     expect(await screen.findByText("무료 이용 중")).not.toBeNull();
-    expect(screen.getByText(/과금 인원/)).not.toBeNull();
+    expect(screen.getByText(/현재 이용 인원/)).not.toBeNull();
     expect(screen.getByText(/가격 버전/)).not.toBeNull();
     expect(screen.queryByText(/전체 사용자 최대/)).toBeNull();
   });
