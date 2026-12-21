@@ -3,7 +3,12 @@ import { expect, test } from "./support/test";
 import { ensureWorld, loginAs } from "./support/journey-world";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { dbConfigured, sqlExec, sqlValue } from "./support/tenancy-db";
-import { proveAccessBeyondLimit, requestExactCount, stats } from "./support/capped-count";
+import {
+  percentile,
+  proveAccessBeyondLimit,
+  requestExactCount,
+  stats,
+} from "./support/capped-count";
 
 /**
  * 대규모 사무소의 실제 브라우저 표시 시간.
@@ -616,5 +621,117 @@ test("동시 사용자 단계별로 목록·검색 요청의 응답 시간과 �
     }
   } finally {
     await context.close();
+  }
+});
+
+/**
+ * 핵심 화면의 웹 바이탈(LCP·CLS·INP)과 처음 불러온 JS 전송 크기를 잰다. 대규모 사무소에서 새로 열 때(캐시 없는 새 컨텍스트)의 값이며
+ * 러너와 서버가 같은 기계라 운영 성능 근거가 아니다. 증거 줄만 남기고, 화면이 떠 있는지(제목 보임)만 단언한다.
+ * INP는 PerformanceObserver 'event' 항목 중 상호작용(interactionId)이 있는 것의 최대 지속시간으로 근사한다.
+ */
+test("핵심 화면의 LCP·CLS·INP와 JS 전송 크기를 증거로 남긴다", async ({ browser, request }) => {
+  const world = await ensureWorld(browser, request);
+  const screens: Array<{
+    name: string;
+    path: string;
+    ready: string;
+    interact?: (page: Page) => Promise<void>;
+  }> = [
+    { name: "홈", path: "/home", ready: "main" },
+    {
+      name: "고객 목록",
+      path: "/customers",
+      ready: CUSTOMER_ROW,
+      interact: async (page) => {
+        const field = page.getByLabel("고객 검색");
+        if (await field.count()) {
+          await field.fill(NARROW);
+          await field.press("Enter");
+          await page.waitForTimeout(1_500);
+        }
+      },
+    },
+    { name: "매물 목록", path: "/properties", ready: PROPERTY_ROW },
+    { name: "자료 이전", path: "/import", ready: "main" },
+  ];
+  for (const screen of screens) {
+    const lcps: number[] = [];
+    const clss: number[] = [];
+    const inps: number[] = [];
+    const jsKb: number[] = [];
+    for (let run = 0; run < 3; run += 1) {
+      const { context, page } = await loginAs(browser, world.a.owner.email);
+      try {
+        await context.addInitScript(() => {
+          const w = window as unknown as { __vitals: { lcp: number; cls: number; inp: number } };
+          w.__vitals = { lcp: 0, cls: 0, inp: 0 };
+          const watch = (
+            type: string,
+            handle: (entry: PerformanceEntry & Record<string, number | boolean>) => void,
+            extra: object = {},
+          ) => {
+            try {
+              new PerformanceObserver((list) => {
+                for (const entry of list.getEntries()) handle(entry as never);
+              }).observe({ type, buffered: true, ...extra } as PerformanceObserverInit);
+            } catch {
+              // 지원하지 않는 항목이면 그 지표는 0으로 남는다.
+            }
+          };
+          watch("largest-contentful-paint", (entry) => {
+            w.__vitals.lcp = entry.startTime as number;
+          });
+          watch("layout-shift", (entry) => {
+            if (!entry.hadRecentInput) w.__vitals.cls += entry.value as number;
+          });
+          watch(
+            "event",
+            (entry) => {
+              if (entry.interactionId)
+                w.__vitals.inp = Math.max(w.__vitals.inp, entry.duration as number);
+            },
+            { durationThreshold: 16 },
+          );
+        });
+        let scriptBytes = 0;
+        const sized: Array<Promise<void>> = [];
+        page.on("response", (response) => {
+          if (response.request().resourceType() !== "script") return;
+          sized.push(
+            response
+              .request()
+              .sizes()
+              .then((sizes) => {
+                scriptBytes += sizes.responseBodySize;
+              })
+              .catch(() => undefined),
+          );
+        });
+        await page.goto(screen.path);
+        await expect(page.locator(screen.ready).first()).toBeVisible({ timeout: 60_000 });
+        await page.waitForTimeout(1_000);
+        if (screen.interact) await screen.interact(page);
+        await Promise.all(sized);
+        const vitals = await page.evaluate(
+          () =>
+            (window as unknown as { __vitals: { lcp: number; cls: number; inp: number } }).__vitals,
+        );
+        lcps.push(Math.round(vitals.lcp));
+        clss.push(Math.round(vitals.cls * 1_000) / 1_000);
+        inps.push(Math.round(vitals.inp));
+        jsKb.push(Math.round(scriptBytes / 1_024));
+      } finally {
+        await context.close();
+      }
+    }
+    evidence("웹 바이탈", {
+      screen: screen.name,
+      lcpMs: lcps,
+      lcpP75Ms: percentile(lcps, 75),
+      cls: clss,
+      inpMs: inps,
+      scriptTransferKb: jsKb,
+      note: "캐시 없는 새 컨텍스트, 러너와 서버가 같은 기계, INP는 상호작용 이벤트 지속시간 근사. 운영 성능 근거 아님.",
+    });
   }
 });
