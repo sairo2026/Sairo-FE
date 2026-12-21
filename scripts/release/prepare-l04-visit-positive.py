@@ -200,11 +200,13 @@ test.beforeAll(async ({ browser }) => {
     customerPortalCodeSentAt = Date.now();
     portalStep = "read-code-mail";
     const mail = await capturedMessage(request, "mail", CUSTOMER_EMAIL, {
-      match: /SAIRO visit verification code/,
+      // 현행 BE 메일 본문은 한국어('…이메일 인증번호입니다.\n인증번호 123456')다. 동의 시험(privacy-consent.spec)과 같이 6자리 숫자 메일을 찾고 한국어·영어 본문을 모두 읽는다.
+      match: /\d{6}/,
       excludeBody: customerPortalPreviousMailBody,
     });
     customerPortalPreviousMailBody = mail.body;
-    const code = mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
+    const code =
+      mail.body.match(/인증번호\s*(\d{6})/)?.[1] ?? mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
     if (!code) throw new Error("격리 수신함에 합성 고객 인증번호가 없습니다.");
     portalStep = "enter-code";
     await customer.page.getByLabel("인증번호").fill(code);
