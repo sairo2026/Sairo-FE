@@ -77,6 +77,11 @@ const nextConfig: NextConfig = {
       ...(IS_DEMO_MODE ? {} : { "@/mocks/demo": "./src/mocks/demo-disabled.tsx" }),
     },
   },
+  experimental: {
+    // 자료 이전 업로드는 20MB까지 받는다. 프록시가 요청 본문을 버퍼링하는 기본 한도(10MB)를 넘으면 BE가 잘린 본문을 받아
+    // 500으로 끝나므로(실서버 시험 9MB 성공·11MB 이상 500) 20MB와 멀티파트 여유를 합친 값으로 올린다.
+    proxyClientMaxBodySize: "24mb",
+  },
   async rewrites() {
     const api = { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` };
     // 모의 API 작업자 스크립트는 모의 빌드에서만 쓴다. 운영에서는 public 파일이 그대로 열리지 않게 먼저 존재하지 않는 경로로 돌린다.

@@ -180,9 +180,13 @@ describe("내 정보 요청하기", () => {
     await user.click(within(dialog).getByRole("button", { name: "요청 접수" }));
     expect(
       await within(dialog).findByText(
-        "요청을 접수했습니다. 2026-11-10 09:00에 접수되었고 2026-11-20까지 결과를 알려 드립니다. 접수 번호는 따로 드리지 않습니다.",
+        "요청을 접수했습니다. 접수 일시와 요청 종류를 이 화면에서 확인해 주세요. 접수일부터 3일 안에 본인 확인을 거쳐 사무소에 전달하고, 결과는 입력하신 연락 수단으로 안내합니다.",
       ),
     ).not.toBeNull();
+    expect(within(dialog).getByText("2026-11-10 09:00")).not.toBeNull();
+    expect(within(dialog).getByText("삭제")).not.toBeNull();
+    expect(within(dialog).getByText("2026-11-20")).not.toBeNull();
+    expect(within(dialog).queryByText(/접수 번호는 따로/)).toBeNull();
     expect(within(dialog).getByText(/re\*\*\*@example.com\(이메일\)/)).not.toBeNull();
     expect(supportInquiryState.guestIntakeCount).toBe(1);
   });

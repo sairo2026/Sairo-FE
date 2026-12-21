@@ -190,11 +190,33 @@ function RequestForm({
     return (
       <div className="flex flex-col gap-4">
         <FormNotice>
-          {(receiptCode ? COPY.receivedWithCode : COPY.received)(
-            formatSeoulDateTime(done.receivedAt),
-            formatSeoulDate(done.resultDueAt),
-          )}
+          {receiptCode
+            ? COPY.receivedWithCode(
+                formatSeoulDateTime(done.receivedAt),
+                formatSeoulDate(done.resultDueAt),
+              )
+            : COPY.received}
         </FormNotice>
+        {receiptCode ? null : (
+          <dl className="flex flex-col gap-1 text-caption text-ink-2">
+            <div className="flex gap-2">
+              <dt className="font-semibold">{COPY.receivedAtLabel}</dt>
+              <dd>{formatSeoulDateTime(done.receivedAt)}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-semibold">{COPY.requestTypeLabel}</dt>
+              <dd>
+                {[...BASE_REQUEST_TYPES, CONSENT_WITHDRAWAL_TYPE].find(
+                  (type) => type.value === requestType,
+                )?.label ?? requestType}
+              </dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="font-semibold">{COPY.resultTargetLabel}</dt>
+              <dd>{formatSeoulDate(done.resultDueAt)}</dd>
+            </div>
+          </dl>
+        )}
         {receiptCode ? <ReceiptCode code={receiptCode} /> : null}
         {receiptCode && done.receiptExpiresAt ? (
           <p className="text-caption text-ink-2">
