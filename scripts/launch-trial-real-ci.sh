@@ -46,6 +46,10 @@ if [[ "${E2E_ONBOARDING_WALK:-0}" == 1 ]]; then
   export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/onboarding-walk"
   mkdir -p "$E2E_EVIDENCE_DIR"
 fi
+if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+  export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/price-flow"
+  mkdir -p "$E2E_EVIDENCE_DIR"
+fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
 E2E_FIXTURE_TOKEN=$(openssl rand -hex 32)
@@ -181,6 +185,10 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BILLING_FLAT_RATE_QUOTE_ACCEPTANCE_ENABLED=true
   export SAIRO_BILLING_LAUNCH_TRIAL_ENTITLEMENT_ENABLED=true
   export SAIRO_BILLING_LAUNCH_PROMOTION_SERVICE_AVAILABLE_AT='2026-12-07T01:00:00Z'
+  if [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+    # 삼성 가격 흐름 시험: 출시 유료 프로모션(첫 결제 50% 할인·이후 3개월 무료) 신청 경로를 이 일회용 CI BE에서만 연다.
+    export SAIRO_BILLING_LAUNCH_PAID_PROMOTION_ENABLED=true
+  fi
   if [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
     export SAIRO_SUPPORT_ENTERPRISE_LEAD_INTAKE_ENABLED=true SAIRO_SUPPORT_LEAD_NOTIFY_EMAIL=''
   fi
@@ -366,6 +374,9 @@ if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
 fi
 if ((baseline_status == 0)) && [[ "${E2E_IMPORT_SCENARIOS:-0}" == 1 ]]; then
   run_browser_specs e2e-real/import-scenarios.spec.ts || status=$?
+fi
+if ((baseline_status == 0)) && [[ "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+  run_browser_specs e2e-real/price-flow.spec.ts || status=$?
 fi
 if ((baseline_status == 0)) && [[ "${E2E_ONBOARDING_WALK:-0}" == 1 ]]; then
   run_browser_specs e2e-real/onboarding-walk.spec.ts || status=$?
