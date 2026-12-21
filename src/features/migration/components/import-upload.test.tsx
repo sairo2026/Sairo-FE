@@ -509,6 +509,7 @@ describe("파일 준비 안내", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("이전 순서와 파일 준비")).not.toBeNull();
     expect(screen.getByText("결과 확인과 실패한 줄 고치기")).not.toBeNull();
+    expect(screen.getByText(/계약은 이전 대상이 아니니 계약 시트는 올리지 마세요/)).not.toBeNull();
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });
