@@ -641,6 +641,8 @@ type Run = {
   execute: boolean;
   /** 업로드·열 연결 화면까지만 보고 미리보기는 하지 않는다(대용량 한도 경계용). */
   stopAfterUpload?: boolean;
+  /** 필수 항목이 연결되지 않은 자료(계약 시트 등): 매핑 확정을 눌러 보고 막히는 방식만 기록한다. */
+  probeConfirm?: boolean;
   expectedSourceRows: number;
   note?: string;
 };
@@ -673,6 +675,49 @@ async function runImport(
   if (run.sheet && up.selected !== run.sheet) await selectSheet(page, run.sheet);
   const mapping = await readMappings(page);
   await shoot(page, `${run.id}-mapping`);
+  if (run.probeConfirm) {
+    await page.getByLabel("원본 시스템 이름").fill(`${TAG}-${run.id}`);
+    const confirm = page.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    const enabled = await confirm.isEnabled();
+    const pending = responseFor(
+      page,
+      "PUT",
+      `/api/import-batches/${page.url().split("/").at(-1)}/mapping`,
+    );
+    pending.catch(() => undefined);
+    await confirm.click({ timeout: 10_000 }).catch(() => undefined);
+    const sent = await Promise.race([
+      pending.then((response) => response.status()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    ]).catch(() => null);
+    const shown = (
+      (await mainAlert(page)
+        .textContent({ timeout: 3_000 })
+        .catch(() => "")) ?? ""
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    const hints = (
+      await page
+        .locator("main [role=alert], main .text-status-danger, main [aria-invalid=true]")
+        .allTextContents()
+        .catch(() => [] as string[])
+    )
+      .map((t) => t.replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    await shoot(page, `${run.id}-confirm-probe`);
+    record(run.id, "OBSERVED", {
+      file: run.fileName,
+      mapping,
+      confirmButtonEnabled: enabled,
+      mappingRequestStatus: sent,
+      alert: shown,
+      hints,
+      note: run.note,
+    });
+    return { batchId: up.batchId };
+  }
   if (run.stopAfterUpload) {
     record(run.id, "OBSERVED", {
       file: run.fileName,
@@ -721,6 +766,12 @@ async function runImport(
 }
 
 async function guarded(id: string, body: () => Promise<void>) {
+  // 일부 시나리오만 다시 돌릴 때 쓰는 선택 변수(쉼표로 구분한 시나리오 ID 앞부분). 비어 있으면 모두 실행한다.
+  const only = (process.env.E2E_IMPORT_ONLY ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (only.length > 0 && !only.some((part) => id.startsWith(part))) return;
   try {
     await body();
   } catch (error) {
@@ -824,6 +875,7 @@ test("구글 시트 내보내기 모양의 합성 파일로 자료 이전 전 �
         buffer: workbook,
         sheet: "계약",
         execute: false,
+        probeConfirm: true,
         expectedSourceRows: dataRowCount(xl.contracts),
         note: "계약 시트는 이전 대상이 아니다(미지원). 고객으로 잘못 올렸을 때의 화면 반응",
       });
@@ -893,6 +945,7 @@ test("구글 시트 내보내기 모양의 합성 파일로 자료 이전 전 �
         mimeType: "text/csv",
         buffer: buildCsv(xl.contracts),
         execute: false,
+        probeConfirm: true,
         expectedSourceRows: dataRowCount(xl.contracts),
         note: "계약 시트의 CSV는 이전 대상이 아니다(미지원)",
       });
@@ -1207,6 +1260,27 @@ test("구글 시트 내보내기 모양의 합성 파일로 자료 이전 전 �
         note: "20MB(20,971,520바이트) 직전 크기. bytes 필드 참조",
       });
     });
+    // Next 프록시의 본문 복제 기본 한도(10MB) 가설 확인: 한도 아래·위·20MB 직전을 같은 방식으로 올려 본다.
+    for (const [label, rows] of [
+      ["9mb", 3_850],
+      ["11mb", 4_600],
+      ["15mb", 6_200],
+    ] as const) {
+      await guarded(`S17-size-boundary-${label}`, async () => {
+        const big = rowsCsv(rows, 4, 2_400);
+        await runImport(page, {
+          id: `S17-size-boundary-${label}`,
+          target: "CUSTOMER",
+          fileName: `경계_${label}.csv`,
+          mimeType: "text/csv",
+          buffer: big,
+          execute: false,
+          stopAfterUpload: true,
+          expectedSourceRows: rows,
+          note: `업로드 가능 여부만 본다(${big.length}바이트). 프록시 본문 한도 가설 확인`,
+        });
+      });
+    }
     await guarded("S17-size-over-20mb", async () => {
       const big = rowsCsv(9_000, 4, 2_400);
       await runImport(page, {

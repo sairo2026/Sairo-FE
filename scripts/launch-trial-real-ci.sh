@@ -433,13 +433,21 @@ expected_withdrawal_fixtures=0
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   expected_withdrawal_fixtures=1
 fi
+# 도입 순회·가격 흐름 모드는 고객 화면을 보려고 격리 결제 스텁으로 결제를 일부러 만든다. 이 두 모드에서만
+# '송장·결제 시도 0건' 두 항목을 빼고, 다른 모든 모드와 나머지 불변 항목은 그대로 지킨다.
+no_invoice_clause="NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND"
+no_attempt_clause="NOT EXISTS (SELECT FROM billing_charge_attempt) AND"
+if [[ "${E2E_ONBOARDING_WALK:-0}" == 1 || "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+  no_invoice_clause="true AND"
+  no_attempt_clause="true AND"
+fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
-  NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND
+  $no_invoice_clause
   (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE' AND invoice_kind = 'ONE_TIME') =
     $expected_withdrawal_fixtures AND
   (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE') =
     $expected_withdrawal_fixtures AND
-  NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+  $no_attempt_clause
   (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]
