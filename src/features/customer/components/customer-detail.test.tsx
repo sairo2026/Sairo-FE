@@ -69,10 +69,10 @@ describe("고객 상세", () => {
       role: "AGENT",
     });
     await screen.findByRole("heading", { name: "김수요" });
-    expect(screen.getByText(/보관 기한 만료로 .+에 파기될 예정입니다/)).not.toBeNull();
     expect(
-      screen.getByText(/계속 보관해야 하는 이유가 있다면 기한을 연장해 주세요/),
+      screen.getByText(/보관 기한이 .+입니다\. 기한이 지나면 사무소에서 삭제하거나/),
     ).not.toBeNull();
+    expect(screen.queryByText(/파기될 예정/)).toBeNull();
     unmount();
     setMockCustomerState({
       customers: [
@@ -81,7 +81,21 @@ describe("고객 상세", () => {
     });
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
     await screen.findByRole("heading", { name: "김수요" });
-    expect(screen.queryByText(/보관 기한 만료로/)).toBeNull();
+    expect(screen.queryByText(/보관 기한이 .+입니다|보관 기한\(.+\)이 지났습니다/)).toBeNull();
+  });
+
+  it("보관 기한이 지났으면 지났다고 알리고 자동 삭제를 단정하지 않는다", async () => {
+    setMockCustomerState({
+      customers: [
+        buildMockCustomer({ customerId: 302, name: "박만료", retentionUntil: "2020-01-01" }),
+      ],
+    });
+    renderOffice(<CustomerDetailScreen customerId={302} />, { role: "AGENT" });
+    await screen.findByRole("heading", { name: "박만료" });
+    expect(
+      screen.getByText(/보관 기한\(.+\)이 지났습니다\. 사무소에서 삭제하거나 기한을 연장해 주세요/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/자동|파기될 예정/)).toBeNull();
   });
 
   it("연락처와 보조 연락처에 전화 연결을 붙이고 번호는 새로 늘어놓지 않는다", async () => {
