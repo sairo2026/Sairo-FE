@@ -448,7 +448,7 @@ fi
 # '송장·결제 시도 0건' 두 항목을 빼고, 다른 모든 모드와 나머지 불변 항목은 그대로 지킨다.
 no_invoice_clause="NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND"
 no_attempt_clause="NOT EXISTS (SELECT FROM billing_charge_attempt) AND"
-if [[ "${E2E_ONBOARDING_WALK:-0}" == 1 || "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
+if [[ "${E2E_IMPORT_SCENARIOS:-0}" == 1 || "${E2E_ONBOARDING_WALK:-0}" == 1 || "${E2E_PRICE_FLOW:-0}" == 1 ]]; then
   no_invoice_clause="true AND"
   no_attempt_clause="true AND"
 fi
