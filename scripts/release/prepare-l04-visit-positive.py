@@ -270,7 +270,9 @@ def main():
     source = replace_once(
         source,
         'export E2E_RUNTIME_DIR="$private_dir/fixtures"',
-        'export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"\nexport E2E_RUNTIME_DIR="$private_dir/fixtures"',
+        'export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"\nexport E2E_RUNTIME_DIR="$private_dir/fixtures"\n'
+        '# L04는 운영 기본값(비회원 선택 동의 기능 꺼짐)으로 검증한다. 격리 BE의 local 기본값(켜짐)은 정보주체 키 없이 403을 돌려 이메일 인증 버튼을 숨긴다.\n'
+        'export SAIRO_PRIVACY_GUEST_CONSENT_ENABLED=false',
         "무과금 사무소 준비 파일",
     )
     verify = '''def has_marker($prefix):
