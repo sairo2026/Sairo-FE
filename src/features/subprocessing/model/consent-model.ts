@@ -24,6 +24,19 @@ export function isFeatureVisible(
   return status !== undefined && status.enabled;
 }
 
+/**
+ * 동의를 받을 수 없는 상태 가운데 사용자에게 알려야 하는 것. open·restricted 값으로만 가르고 날짜는 쓰지 않는다.
+ * FEATURE_OFF는 기능이 꺼져 있고 서버가 제한 중이라고 알린 경우, AWAITING_EFFECTIVE는 기능은 켜졌으나 아직 열리지 않아 제한 중인 경우다.
+ * 서버가 제한 중이라고 알리지 않으면 null이다(기능이 꺼진 사무소에는 아무 화면도 보이지 않는다).
+ */
+export type NotOpenState = "FEATURE_OFF" | "AWAITING_EFFECTIVE";
+
+export function notOpenState(status: SubprocessingStatus | undefined): NotOpenState | null {
+  if (status === undefined || !status.restricted) return null;
+  if (!status.enabled) return "FEATURE_OFF";
+  return status.open ? null : "AWAITING_EFFECTIVE";
+}
+
 export type ConsentSelection = Readonly<Record<string, boolean>>;
 
 /** 선택 항목을 체크할 수 있는지. 필수가 이미 효력 있거나 이번에 같이 체크했을 때만 가능하다. */

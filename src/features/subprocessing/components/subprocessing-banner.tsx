@@ -3,11 +3,10 @@
 import { ButtonLink } from "@/shared/components/ui/button";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useSubprocessingStatus } from "../hooks/subprocessing-queries";
-import { useSeoulToday } from "../hooks/use-seoul-today";
-import { consentNeed, isRequiredWithdrawn } from "../model/consent-model";
+import { consentNeed, isRequiredWithdrawn, notOpenState } from "../model/consent-model";
 import { SUBPROCESSING_COPY as COPY, SUBPROCESSING_PATH } from "../model/copy";
 import { isRestricted } from "../model/restriction";
-import { GraceNotice } from "./grace-notice";
+import { NotOpenNotice } from "./not-open-notice";
 import { RestrictionNotice } from "./restriction-notice";
 
 /**
@@ -18,9 +17,19 @@ import { RestrictionNotice } from "./restriction-notice";
 export function SubprocessingBanner() {
   const { role } = useOfficeAccess();
   const query = useSubprocessingStatus(true);
-  const today = useSeoulToday();
   const status = query.data;
-  if (status === undefined || !status.enabled) return null;
+  if (status === undefined) return null;
+
+  // 기능이 꺼져 있거나 시행 대기 중인데 서버가 제한 중이라고 알리면 구성원 모두에게 같은 안내만 보인다(동의 버튼 없음).
+  const notOpen = notOpenState(status);
+  if (notOpen !== null) {
+    return (
+      <section aria-label="재위탁 동의 안내">
+        <NotOpenNotice state={notOpen} status={status} />
+      </section>
+    );
+  }
+  if (!status.enabled) return null;
 
   if (role !== "OWNER") {
     // 대표가 아닌 구성원에게는 제한 사유·날짜·허용 업무를 보이지 않고 "대표가 동의해야 합니다"만 알린다.
@@ -56,7 +65,6 @@ export function SubprocessingBanner() {
         </h2>
         <p className="text-caption text-ink-2">{body}</p>
       </div>
-      {need === "REQUIRED" ? <GraceNotice status={status} today={today} /> : null}
       <RestrictionNotice status={status} />
       <div>
         <ButtonLink href={SUBPROCESSING_PATH} variant="outlined" size="sm">

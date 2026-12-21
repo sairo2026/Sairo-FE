@@ -52,11 +52,11 @@ describe("서버 문서 본문의 표", () => {
     } as unknown as SubprocessingStatus;
     render(<SubprocessingDocuments status={status} />);
     const table = screen.getByRole("table");
-    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
-      "수탁자",
-      "업무",
-      "국가",
-    ]);
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["수탁자", "업무", "국가"]);
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByText("Amazon Web Services Korea LLC")).not.toBeNull();
     expect(screen.queryByText(/\|/)).toBeNull();

@@ -299,7 +299,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     await expectNoRestrictionWording(page);
     await page.goto("/privacy/subprocessing");
     await expect(page.getByRole("heading", { name: "재위탁 동의", exact: true })).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectNoRestrictionWording(page);
 
     // 제한 전에 만든 고객·매물·방문 조율·고객 링크는 제한 중 허용 업무(링크 재발급 등)를 확인하는 데 쓴다.
@@ -386,9 +386,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     await page.goto("/home");
     const banner = page.getByRole("region", { name: "재위탁 동의가 필요합니다" });
     await expect(banner.getByText(HEADLINE)).toBeVisible();
-    await expect(
-      banner.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`),
-    ).toBeVisible();
+    await expect(banner.getByText(/시행일|이행 기간/)).toHaveCount(0);
     await expectAllowedList(page);
     await expect(banner.getByRole("link", { name: "동의 화면으로" })).toHaveAttribute(
       "href",
@@ -399,8 +397,7 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     await page.goto("/privacy/subprocessing");
     await readStatus(page, "재위탁 동의 화면 조회(제한 중 허용)");
     await expect(page.getByText(HEADLINE)).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
-    await expect(page.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectAllowedList(page);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toBeVisible();
 
@@ -753,7 +750,7 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
 
     await page.goto("/privacy/subprocessing");
     await expect(page.getByText(HEADLINE)).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectAllowedList(page);
 
     await fillCustomerForm(page, `제한철회고객${RUN}`, world.a.owner.name, phoneOf(`${RUN}6`));

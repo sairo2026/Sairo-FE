@@ -3,7 +3,6 @@ import {
   DEFAULT_ALLOWED_TASKS,
   SERVER_ALLOWED_TASK_CODES,
   allowedTaskLabels,
-  describeRestrictionDates,
   isRestricted,
 } from "./restriction";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
@@ -76,12 +75,5 @@ describe("제한 여부와 날짜 문장", () => {
     expect(isRestricted({ ...BASE, restricted: false })).toBe(false);
     expect(isRestricted({ ...BASE, enabled: false })).toBe(false);
     expect(isRestricted(undefined)).toBe(false);
-  });
-
-  it("시행일은 서버 값이 있을 때만 쓴다", () => {
-    expect(describeRestrictionDates({ ...BASE, effectiveOn: "2026-12-10" })).toEqual([
-      "신규 승인 사무소 제한 시행일은 2026-12-10입니다.",
-    ]);
-    expect(describeRestrictionDates({ ...BASE, effectiveOn: null })).toEqual([]);
   });
 });

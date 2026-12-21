@@ -400,10 +400,8 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
     );
     await expect(page.getByText("내부 확정", { exact: true })).toBeVisible();
     await expect(page.getByText(`문구 버전 ${before.body.copy.version}`)).toBeVisible();
-    await expect(page.getByText("이행 기간은 2099-12-31까지입니다.")).toBeVisible();
-    await expect(
-      page.getByText("이행 기간이 끝난 뒤의 방침은 아직 정해지지 않았습니다."),
-    ).toBeVisible();
+    // 이행 기간·방침 설정값 문장은 화면에 쓰지 않는다.
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expect(
       page.getByText(
         "고객 이메일 인증번호 발송은 필수·선택 동의가 모두 효력이 있어야 사용할 수 있습니다.",

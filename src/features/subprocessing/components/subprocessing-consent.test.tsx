@@ -275,7 +275,7 @@ describe("재위탁 동의 화면: 대표", () => {
 });
 
 describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () => {
-  it("restricted=true면 제한 사실·서버 시행일·이행 기간·허용 업무를 보이고 동의 버튼도 있다", async () => {
+  it("restricted=true면 제한 사실·허용 업무를 보이고 동의 버튼도 있으며 시행일·이행 기간 문장은 쓰지 않는다", async () => {
     setMockSubprocessing({
       restrictionActive: true,
       effectiveOn: "2026-12-10",
@@ -285,8 +285,7 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
     });
     renderScreen();
     expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
-    expect(screen.getByText("신규 승인 사무소 제한 시행일은 2026-12-10입니다.")).not.toBeNull();
-    expect(screen.getByText("이행 기간은 2027-03-31까지입니다.")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/시행일|이행 기간/);
     expect(screen.getByText(ALLOWED_TASKS_TITLE)).not.toBeNull();
     for (const task of DEFAULT_ALLOWED_TASKS) expect(screen.getByText(task)).not.toBeNull();
     expect(screen.getByRole("button", { name: "선택한 항목에 동의" })).not.toBeNull();
@@ -341,7 +340,7 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
   it.each(["AGENT", "DEPUTY"] as const)(
     "restricted=true여도 %s는 대표가 동의해야 합니다만 보고 제한 사유·날짜·허용 업무와 동의 수단은 보지 못한다",
     async (role) => {
-      setMockSubprocessing({ restrictionActive: true, effectiveOn: "2026-12-10" });
+      setMockSubprocessing({ restrictionActive: true });
       renderScreen(role);
       expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
       expect(screen.getAllByText("대표가 동의해야 합니다")).toHaveLength(1);
@@ -355,34 +354,71 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
   );
 });
 
-describe("재위탁 동의 화면: 이행 기간", () => {
-  it("종료 7일 전과 1일 전에 강조 안내를 보인다", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-24T03:00:00Z"));
-    setMockSubprocessing({ graceEndsOn: "2026-12-31", graceActive: true });
-    renderScreen();
-    const notice = await screen.findByText(/이행 기간이 7일 뒤\(2026-12-31\) 끝납니다/);
-    expect(notice.closest("[data-grace-level]")?.getAttribute("data-grace-level")).toBe("soon");
-  });
-
-  it("종료 하루 전은 내일 끝난다고 안내한다", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-30T15:30:00Z"));
-    setMockSubprocessing({ graceEndsOn: "2026-12-31", graceActive: true });
-    renderScreen();
-    // 서울 기준 12/31 00:30이므로 종료 당일이다.
-    expect(await screen.findByText(/이행 기간이 오늘\(2026-12-31\) 끝납니다/)).not.toBeNull();
-  });
-
-  it("방침이 정해지지 않았으면 제한한다고 쓰지 않는다", async () => {
+describe("재위탁 동의 화면: 이행 기간 문장은 쓰지 않는다", () => {
+  it("서버가 종료일을 내려 줘도 이행 기간·방침 설정값 문장을 보이지 않는다", async () => {
     setMockSubprocessing({
-      graceEndsOn: "2026-01-01",
-      graceActive: false,
+      graceEndsOn: "2026-12-31",
+      graceActive: true,
       postGracePolicy: "UNDECIDED",
     });
     renderScreen();
-    expect(await screen.findByText(/방침은 아직 정해지지 않았습니다/)).not.toBeNull();
-    expect(document.body.textContent).not.toContain("제한됩니다");
+    expect(await screen.findByText("동의 상태")).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/이행 기간|방침은 아직|방침 설정값/);
+  });
+});
+
+describe("재위탁 동의 화면: 기능이 꺼졌거나 시행 대기 중인 제한", () => {
+  it("기능 꺼짐(enabled=false)이고 제한 중이면 열리지 않았다는 안내만 보이고 동의 수단은 없다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing({ enabled: false, open: false, restrictionActive: true });
+    renderOffice(<SubprocessingConsentScreen />, { role: "OWNER" });
+    expect(
+      await screen.findByText("아직 열리지 않은 기능이라 고객정보 저장이 제한됩니다."),
+    ).not.toBeNull();
+    expect(screen.getByText(ALLOWED_TASKS_TITLE)).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText("동의하기")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/이행 기간|시행일/);
+  });
+
+  it("기능 꺼짐이어도 제한 중이 아니면 없는 화면과 같다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing({ enabled: false, restrictionActive: false });
+    renderOffice(<SubprocessingConsentScreen />, { role: "OWNER" });
+    expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+  });
+
+  it("시행 대기(enabled=true, open=false)이고 제한 중이면 대기 안내만 보이고 동의 버튼은 없다", async () => {
+    setMockSubprocessing({ open: false, restrictionActive: true });
+    renderScreen();
+    expect(
+      await screen.findByText("재위탁 동의는 시행 대기 중이라 고객정보 저장이 제한됩니다."),
+    ).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it.each(["AGENT", "DEPUTY"] as const)(
+    "%s도 시행 대기·기능 꺼짐 안내를 같이 보고 동의 수단은 보지 못한다",
+    async (role) => {
+      setMockSubprocessing({ open: false, restrictionActive: true });
+      renderScreen(role);
+      expect(
+        await screen.findByText("재위탁 동의는 시행 대기 중이라 고객정보 저장이 제한됩니다."),
+      ).not.toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+    },
+  );
+
+  it("대표 홈 배너도 동의 링크 없이 같은 안내만 보인다", async () => {
+    setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
+    setMockSubprocessing({ enabled: false, open: false, restrictionActive: true });
+    renderOffice(<SubprocessingBanner />, { role: "OWNER" });
+    expect(
+      await screen.findByText("아직 열리지 않은 기능이라 고객정보 저장이 제한됩니다."),
+    ).not.toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 
@@ -487,7 +523,7 @@ describe("대표 홈 배너", () => {
     actAs("OWNER");
     renderOffice(<SubprocessingBanner />, { role: "OWNER" });
     expect(await screen.findByText(RESTRICTION_HEADLINE)).not.toBeNull();
-    expect(screen.getByText("신규 승인 사무소 제한 시행일은 2026-12-10입니다.")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("시행일");
     expect(screen.getByText("자료 내보내기")).not.toBeNull();
     expect(screen.getByRole("link", { name: "동의 화면으로" }).getAttribute("href")).toBe(
       "/privacy/subprocessing",
@@ -510,7 +546,7 @@ describe("대표 홈 배너", () => {
   it.each(["AGENT", "DEPUTY"] as const)(
     "restricted=true여도 %s 배너는 대표가 동의해야 합니다만 보이고 링크는 없다",
     async (role) => {
-      setMockSubprocessing({ restrictionActive: true, effectiveOn: "2026-12-10" });
+      setMockSubprocessing({ restrictionActive: true });
       actAs(role);
       const view = renderOffice(<SubprocessingBanner />, { role });
       expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
