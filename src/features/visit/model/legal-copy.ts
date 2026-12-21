@@ -125,10 +125,14 @@ export const GUEST_RIGHTS_REQUEST_COPY = {
   inputGuide:
     "결과를 받을 이메일 또는 전화번호를 입력해 주세요. 주민등록번호, 계좌번호, 카드번호는 입력하지 말아 주세요. 본인 확인을 위해 입력하신 연락처로 회신드릴 수 있습니다.",
   agentGuide: "대리인이 요청하시면 위임을 확인할 수 있는 서류를 따로 요청드립니다.",
-  received: (receivedAt: string, targetDate: string) =>
-    `요청을 접수했습니다. ${receivedAt}에 접수되었고 ${targetDate}까지 결과를 알려 드립니다. 접수 번호는 따로 드리지 않습니다.`,
+  /** 접수 확인 코드를 발급하지 않는 경우의 접수 완료 문안(DOCS 확정). 접수 일시와 요청 종류는 문장 아래 항목으로 보여 준다. */
+  received:
+    "요청을 접수했습니다. 접수 일시와 요청 종류를 이 화면에서 확인해 주세요. 접수일부터 3일 안에 본인 확인을 거쳐 사무소에 전달하고, 결과는 입력하신 연락 수단으로 안내합니다.",
+  receivedAtLabel: "접수 일시",
+  requestTypeLabel: "요청 종류",
+  resultTargetLabel: "결과 통보 목표 일자",
   receivedWithCode: (receivedAt: string, targetDate: string) =>
-    `요청을 접수했습니다. ${receivedAt}에 접수되었고 ${targetDate}까지 결과를 알려 드립니다.`,
+    `요청을 접수했습니다. ${receivedAt}에 접수되었고 ${targetDate}까지 결과를 알려 드립니다. 아래 접수 확인 코드로 처리 상태를 확인할 수 있습니다.`,
   errors: {
     contact: "연락처 형식이 올바르지 않습니다. 다시 확인해 주세요.",
     rateLimited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
@@ -148,7 +152,7 @@ export const LINK_ISSUE_COPY = [
 export const GUEST_CONSENT_COPY = {
   title: "선택 동의",
   optionalNotice:
-    "아래 항목은 선택입니다. 동의하지 않아도 방문 가능 시간을 제출하는 등 방문 일정 응답을 할 수 있습니다.",
+    "아래 항목은 선택입니다. 동의하지 않거나 철회하셔도 방문 가능한 시간 입력과 제출, 이 링크의 나머지 기능은 그대로 사용할 수 있습니다.",
   stateLabel: {
     NOT_CONSENTED: "동의하지 않음",
     CONSENTED: "동의함",

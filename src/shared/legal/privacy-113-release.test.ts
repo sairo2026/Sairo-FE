@@ -12,8 +12,9 @@ afterEach(() => vi.useRealTimers());
 
 it("공개 직전까지 1.1.2를 유지하고 공개부터 같은 정정본 원문을 제공한다", async () => {
   const privacy = findLegalDocument("privacy");
-  if (!privacy?.publishedAt) throw new Error("Privacy publication time is missing");
-  const publication = Date.parse(privacy.publishedAt);
+  // 1.1.3은 1.2 게시 이후 이전 판이다. 1.1.3의 게시 시각은 이전 판 기록에 있다.
+  if (!privacy?.previous?.publishedAt) throw new Error("Privacy 1.1.3 publication time is missing");
+  const publication = Date.parse(privacy.previous.publishedAt);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(publication - 1);
   expect((await source("1.1.3")).status).toBe(404);

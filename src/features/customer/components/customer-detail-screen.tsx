@@ -35,7 +35,11 @@ import {
   labelOf,
 } from "../model/labels";
 import { describeCustomerError } from "../model/messages";
-import { CUSTOMER_COLLECTION_COPY, isDestroyNoticeDue } from "../model/legal-copy";
+import {
+  CUSTOMER_COLLECTION_COPY,
+  isDestroyNoticeDue,
+  isRetentionExpired,
+} from "../model/legal-copy";
 import { ConsultationPanel } from "./consultation-panel";
 import { DemandPanel } from "./demand-panel";
 import { RelationsPanel } from "./relations-panel";
@@ -125,7 +129,13 @@ function BasicInfo({ customer }: { customer: CustomerDetail }) {
         />
         {isDestroyNoticeDue(customer.retentionUntil, nowMs) ? (
           <FormNotice>
-            {CUSTOMER_COLLECTION_COPY.destroyNotice(formatSeoulDate(customer.retentionUntil))}
+            {isRetentionExpired(customer.retentionUntil, nowMs)
+              ? CUSTOMER_COLLECTION_COPY.retentionExpiredNotice(
+                  formatSeoulDate(customer.retentionUntil),
+                )
+              : CUSTOMER_COLLECTION_COPY.retentionDueNotice(
+                  formatSeoulDate(customer.retentionUntil),
+                )}
           </FormNotice>
         ) : null}
       </section>

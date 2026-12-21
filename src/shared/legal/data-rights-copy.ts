@@ -39,7 +39,8 @@ export const PRIVACY_RIGHTS_COPY = {
 } as const;
 
 export const SUPPORT_INQUIRY_COPY = {
-  attachment: "첨부 파일에 주민등록번호, 전체 계좌번호, 카드번호가 보이지 않게 가려서 올려 주세요.",
+  attachment:
+    "개인정보는 꼭 필요한 경우에만 첨부해 주세요. 첨부 파일에 주민등록번호, 전체 계좌번호, 카드번호가 보이지 않게 가려서 올려 주세요.",
   received:
     "문의가 접수되었습니다. 영업일 기준으로 순서대로 답변드립니다. 답변이 등록되면 이메일로 알려 드립니다.",
   outsourcingOwner:

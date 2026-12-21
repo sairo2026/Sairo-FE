@@ -8,19 +8,17 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { isUnavailableError, useSubprocessingStatus } from "../hooks/subprocessing-queries";
-import { useSeoulToday } from "../hooks/use-seoul-today";
 import { SUBPROCESSING_COPY as COPY } from "../model/copy";
-import { GraceNotice } from "./grace-notice";
+import { notOpenState } from "../model/consent-model";
+import { NotOpenNotice } from "./not-open-notice";
 import { SubprocessingConsentForm } from "./subprocessing-consent-form";
 import { SubprocessingDocuments } from "./subprocessing-documents";
 import { SubprocessingHistory } from "./subprocessing-history";
 import { SubprocessingStatusCard } from "./subprocessing-status-card";
 
 function OwnerBody({ status }: { status: SubprocessingStatus }) {
-  const today = useSeoulToday();
   return (
     <>
-      <GraceNotice status={status} today={today} />
       <SubprocessingStatusCard status={status} />
       <SubprocessingDocuments status={status} />
       <SubprocessingConsentForm status={status} />
@@ -38,7 +36,11 @@ export function SubprocessingConsentScreen() {
   const query = useSubprocessingStatus(true, { isFresh: true });
   const status = query.data;
   if (query.isPending) return <PageSkeleton />;
-  if ((status !== undefined && !status.enabled) || isUnavailableError(query.error)) {
+  const notOpen = notOpenState(status);
+  if (
+    (status !== undefined && !status.enabled && notOpen === null) ||
+    isUnavailableError(query.error)
+  ) {
     return <ErrorScreen kind="not-found" />;
   }
   if (status === undefined) {
@@ -53,7 +55,9 @@ export function SubprocessingConsentScreen() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={COPY.title} description={COPY.description} />
-      {status.canManage ? (
+      {notOpen !== null && status ? (
+        <NotOpenNotice state={notOpen} status={status} />
+      ) : status.canManage ? (
         <OwnerBody status={status} />
       ) : (
         <Card>

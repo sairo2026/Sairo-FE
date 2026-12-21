@@ -10,6 +10,7 @@ import { INDEXABLE_ROBOTS, publicPageSocialMetadata } from "@/shared/lib/site-me
 
 import {
   findLegalDocument,
+  findPreviousLegalDocument,
   isPublishedLegalVersion,
   legalRequestTime,
   legalVersionEffectiveLabel,
@@ -28,9 +29,12 @@ export const metadata: Metadata = {
 export default async function Page() {
   await connection();
   const privacy = findLegalDocument("privacy");
+  // 1.1.3은 1.2 게시 뒤에도 이전 판으로 남아 있으므로 현재 판이 아니어도 정정 범위를 보여준다.
+  const record =
+    privacy?.version === "1.1.3" ? privacy : findPreviousLegalDocument("privacy", "1.1.3");
   const current =
-    privacy?.version === "1.1.3" && isPublishedLegalVersion(privacy, "1.1.3", legalRequestTime())
-      ? privacy
+    privacy && record && isPublishedLegalVersion(privacy, "1.1.3", legalRequestTime())
+      ? record
       : undefined;
   const blocks = prepareLegalBlocks(PRIVACY_CORRECTION_NOTICE_BODY, {}, false);
   return (

@@ -84,11 +84,3 @@ export const RESTRICTION_HEADLINE = "새 개인정보 저장과 새 방문 링�
 export const RESTRICTION_REASON =
   "필수 재위탁 동의가 없어 제한되었습니다. 필수 동의가 기록되면 제한이 풀립니다.";
 export const ALLOWED_TASKS_TITLE = "제한 중에도 쓸 수 있는 업무";
-
-/**
- * 제한 안내에 덧붙이는 서버 날짜 문장. 이 사무소가 왜 제한됐는지는 FE가 알 수 없으므로 시행일 사실만 적는다.
- * 이행 기간 종료일은 이행 기간 안내가 따로 보여 준다.
- */
-export function describeRestrictionDates(status: SubprocessingStatus): string[] {
-  return status.effectiveOn ? [`신규 승인 사무소 제한 시행일은 ${status.effectiveOn}입니다.`] : [];
-}

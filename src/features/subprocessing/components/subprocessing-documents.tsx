@@ -2,6 +2,7 @@ import { Card } from "@/shared/components/ui/card";
 import { formatSeoulDate } from "@/shared/lib/format";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { SUBPROCESSING_COPY as COPY } from "../model/copy";
+import { splitDocumentTables } from "../model/document-tables";
 
 type DocumentBodyProps = {
   title: string;
@@ -10,7 +11,7 @@ type DocumentBodyProps = {
   body: string;
 };
 
-/** 서버가 게시한 문서 본문을 줄바꿈만 살려 그대로 보여 준다. 본문을 해석하거나 덧붙이지 않는다. */
+/** 서버가 게시한 문서 본문을 줄바꿈만 살려 그대로 보여 준다. 본문 글자는 바꾸지 않고 `|` 표만 표로 그린다(수탁사 요약 표). */
 function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) {
   return (
     <div className="flex flex-col gap-2">
@@ -25,7 +26,42 @@ function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) 
         tabIndex={0}
         className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-control border border-line px-4 py-3 text-caption text-ink focus-visible:outline-2 focus-visible:outline-primary"
       >
-        {body}
+        {splitDocumentTables(body).map((segment, index) =>
+          segment.kind === "text" ? (
+            <p key={index} className="whitespace-pre-wrap break-words">
+              {segment.text}
+            </p>
+          ) : (
+            <div key={index} className="my-2 overflow-x-auto">
+              <table className="min-w-max border-collapse text-left">
+                <thead>
+                  <tr>
+                    {segment.header.map((cell, column) => (
+                      <th
+                        key={column}
+                        scope="col"
+                        className="border border-line bg-primary-soft px-2 py-1 font-semibold"
+                      >
+                        {cell}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {segment.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.map((cell, column) => (
+                        <td key={column} className="border border-line px-2 py-1 align-top">
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ),
+        )}
       </div>
     </div>
   );

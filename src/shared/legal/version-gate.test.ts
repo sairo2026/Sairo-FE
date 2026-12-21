@@ -29,8 +29,8 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/policies/terms/1.1")).toBe("pass");
   });
 
-  it("처리방침은 정정본 1.1.3 및 이전 판의 주소를 보존한다", () => {
-    for (const version of ["1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"]) {
+  it("처리방침은 현재 1.2와 정정본 1.1.3 및 이전 판의 주소를 보존한다", () => {
+    for (const version of ["1.2", "1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"]) {
       expect(gate(`/legal/privacy?version=${version}`)).toBe("pass");
       expect(gate(`/legal/policies/PRIVACY/${version}`)).toBe("pass");
     }
@@ -38,8 +38,10 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/previous/privacy/1.0")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.1.1")).toBe("pass");
     expect(gate("/legal/previous/privacy/1.1.2")).toBe("pass");
-    expect(gate("/legal/previous/privacy/1.1.3")).toBe("to-legal-index");
-    expect(gate("/legal/privacy?version=1.2")).toBe("not-found");
+    expect(gate("/legal/previous/privacy/1.1.3")).toBe("pass");
+    // 현재 판은 이전 판 주소로 열리지 않고 약관 목록으로 돌아간다.
+    expect(gate("/legal/previous/privacy/1.2")).toBe("to-legal-index");
+    expect(gate("/legal/privacy?version=1.3")).toBe("not-found");
   });
 
   it("버전을 지정하지 않은 약관 주소와 약관 외 주소는 판정하지 않는다", () => {

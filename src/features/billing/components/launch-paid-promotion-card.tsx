@@ -513,6 +513,10 @@ function ConsentStep({
             ? "이전 결제 동의가 철회되어 다음 정상 요금 결제 전에 다시 동의가 필요합니다. 동의만으로는 결제되지 않습니다."
             : "아래 결제 조건에 동의를 기록합니다. 동의만으로는 결제되지 않고, 다음 단계에서 첫 결제를 직접 승인해야 결제됩니다."}
       </p>
+      <p className="text-caption text-ink-2">
+        동의는 마지막으로 등록한 카드를 기준으로 인정됩니다. 동의한 뒤 카드를 바꾸면 다시 동의해
+        주세요.
+      </p>
       <Statement label="동의할 문구" text={terms.statement} />
       {kind === "renewal" ? <PurchasePolicyLinks termsVersion={terms.termsVersion} /> : null}
       {consent.error ? (

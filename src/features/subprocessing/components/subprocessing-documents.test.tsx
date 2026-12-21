@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
+import { splitDocumentTables } from "../model/document-tables";
+import { SubprocessingDocuments } from "./subprocessing-documents";
+
+afterEach(cleanup);
+
+const TABLE_BODY = [
+  "수탁사 요약",
+  "",
+  "| 수탁자 | 업무 | 국가 |",
+  "| --- | --- | --- |",
+  "| Amazon Web Services Korea LLC | 서버 | 대한민국 |",
+  "| Vercel | 웹 화면 | 확인 중 |",
+  "",
+  "표 아래 문장",
+].join("\n");
+
+describe("서버 문서 본문의 표", () => {
+  it("표 줄만 표로 나누고 나머지 글자는 그대로 둔다", () => {
+    const segments = splitDocumentTables(TABLE_BODY);
+    expect(segments.map((segment) => segment.kind)).toEqual(["text", "table", "text"]);
+    const table = segments[1];
+    if (table?.kind !== "table") throw new Error("표가 아닙니다");
+    expect(table.header).toEqual(["수탁자", "업무", "국가"]);
+    expect(table.rows).toEqual([
+      ["Amazon Web Services Korea LLC", "서버", "대한민국"],
+      ["Vercel", "웹 화면", "확인 중"],
+    ]);
+    const text = segments[0];
+    if (text?.kind !== "text") throw new Error("글이 아닙니다");
+    expect(text.text).toBe("수탁사 요약\n");
+  });
+
+  it("구분 줄이 없는 `|` 줄은 표로 만들지 않고 글자 그대로 둔다", () => {
+    const body = "| 가 | 나 |\n설명";
+    expect(splitDocumentTables(body)).toEqual([{ kind: "text", text: body }]);
+  });
+
+  it("동의 화면이 수탁사 요약을 HTML 표로 그리고 `|` 문자를 보이지 않는다", () => {
+    const status = {
+      current: {
+        noticeVersion: "1.1",
+        noticeEffectiveAt: null,
+        noticeBody: TABLE_BODY,
+        providerListVersion: "1.1",
+        providerListEffectiveAt: null,
+        providerListBody: "목록 본문",
+      },
+    } as unknown as SubprocessingStatus;
+    render(<SubprocessingDocuments status={status} />);
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((cell) => cell.textContent),
+    ).toEqual(["수탁자", "업무", "국가"]);
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByText("Amazon Web Services Korea LLC")).not.toBeNull();
+    expect(screen.queryByText(/\|/)).toBeNull();
+    expect(screen.getByText("표 아래 문장")).not.toBeNull();
+  });
+});

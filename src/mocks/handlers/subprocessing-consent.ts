@@ -129,12 +129,13 @@ function buildStatus() {
   });
   return {
     enabled: state.enabled,
-    open: state.open,
+    open: state.enabled && state.open,
     customerEmailGateEnforced: state.customerEmailGateEnforced,
     graceEndsOn: state.graceEndsOn,
     graceActive: state.graceActive,
     postGracePolicy: state.postGracePolicy,
-    restricted: usable && state.restrictionActive && !requiredEffective,
+    // 기능이 꺼졌거나 아직 열리지 않은 상태에서도 서버는 제한 중(restricted=true)이라고 알린다.
+    restricted: state.restrictionActive && !requiredEffective,
     effectiveOn: state.effectiveOn,
     canManage: owner,
     current: state.open
