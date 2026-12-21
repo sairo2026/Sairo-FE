@@ -116,6 +116,59 @@ test("구 BE 앞에서 매물 등록 화면의 동작을 기록한다", async ({
   }
 });
 
+test("구 BE 앞에서 소유 고객 검색이 실패해도 매물 등록이 되는지 기록한다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.a.owner.email);
+  const trace = watch(page);
+  try {
+    await page.goto("/properties/new");
+    await page.getByLabel(/^매물명/).fill(`진단매물B${RUN}`);
+    await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
+    await page.getByLabel("매물 주소").fill(`서울특별시 종로구 진단로 ${Date.now() % 900}`);
+    await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+    const search = page.getByPlaceholder("이름으로 검색").first();
+    const visible = await search.isVisible().catch(() => false);
+    let searchInfo: Record<string, unknown> = { fieldVisible: visible };
+    if (visible) {
+      await search.fill("진단");
+      const before = trace.seen.length;
+      await page.getByRole("button", { name: "검색", exact: true }).first().click();
+      await page.waitForTimeout(4_000);
+      const alerts = (await page.getByRole("alert").allInnerTexts()).map((text) =>
+        text.replace(/\s+/g, " ").slice(0, 120),
+      );
+      searchInfo = {
+        fieldVisible: true,
+        api: trace.seen.slice(before),
+        alerts: alerts.slice(0, 3),
+      };
+    }
+    const posted = page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/properties",
+        { timeout: 30_000 },
+      )
+      .then((response) => response.status())
+      .catch(() => "no-response");
+    await page.getByRole("button", { name: "활성 등록" }).click();
+    const status = await posted;
+    await page.waitForTimeout(3_000);
+    const alerts = (await page.getByRole("alert").allInnerTexts()).map((text) =>
+      text.replace(/\s+/g, " ").slice(0, 120),
+    );
+    evidence("property-create-after-owner-search", {
+      ownerSearch: searchInfo,
+      postStatus: status,
+      path: route(page.url()),
+      alerts: alerts.slice(0, 3),
+      requestFailed: trace.failed,
+    });
+  } finally {
+    await context.close();
+  }
+});
+
 test("구 BE 앞에서 잘못된 공개 링크 화면의 동작을 기록한다", async ({ browser }) => {
   const { context, page } = await openPublicPage(browser);
   const trace = watch(page);
