@@ -174,7 +174,7 @@ jobs:
           npm run check:bundle
 
       - name: Run isolated real BE browser journey
-        run: bash scripts/launch-trial-real-ci.sh
+        run: bash scripts/l04-visit-positive-ci.sh
 
       # 합성 격리 스택에서 촬영한 매뉴얼 화면만 올린다(실제 고객 자료·비밀 없음). 촬영 목록과 못 찍은 사유는 manifest.json에 있다.
       - name: Upload synthetic manual screenshots
