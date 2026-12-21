@@ -150,8 +150,17 @@ test.beforeAll(async ({ browser }) => {
     source = replace_once(
         source,
         'test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page }) => {',
-        'test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page, request }) => {',
+        'test("승인자가 신청을 비교해 선택하면 조율이 확정된다", async ({ browser, page, request }) => {\n'
+        '  // 이 시나리오는 끝에서 고객 포털 인증번호를 다시 받는다(10번째 시험과 같은 절차이므로 같은 제한 시간을 쓴다).\n'
+        '  test.setTimeout(240_000);',
         "확정 고객의 격리 수신 코드",
+    )
+    # 현행 제품 문구(#698의 '마감된 신청')에 맞춘다. 건수 1과 마감 안내 존재 단언 강도는 같다.
+    source = replace_once(
+        source,
+        "/다른 신청 1건은 시간 마감되었습니다/",
+        "/다른 신청 1건은 ‘마감된 신청’으로 표시됩니다/",
+        "승인자 확정 안내의 현행 문구",
     )
     return replace_once(
         source,
@@ -159,7 +168,7 @@ test.beforeAll(async ({ browser }) => {
   await expect(page.getByText("시간 마감").first()).toBeVisible();
 });''',
         r'''  await page.goto(competingCoordinationUrl);
-  await expect(page.getByText("시간 마감").first()).toBeVisible();
+  await expect(page.getByText("마감된 신청").first()).toBeVisible();
   console.log("SAIRO-EVIDENCE L04 approver selected one request; selected confirmed, competing closed");
   const coordinationId = new URL(coordinationUrl, page.url()).pathname.split("/").at(-1);
   expect(coordinationId).toMatch(/^\d+$/);
@@ -171,10 +180,17 @@ test.beforeAll(async ({ browser }) => {
     expect((await denied.json()).code).toBe("PUBLIC_LINK_NOT_FOUND");
 
     await customer.page.goto(customerLink);
+    // 인증번호는 이전 발급 뒤 61초가 지나야 다시 받을 수 있고, 수신함의 '최근 메일'은 이전(사용한) 번호일 수 있으므로
+    // 10번째 시험과 같이 간격을 지키고 이전 메일 본문을 제외한 새 메일만 읽는다.
+    const retryAfterMs = customerPortalCodeSentAt + 61_000 - Date.now();
+    if (retryAfterMs > 0) await customer.page.waitForTimeout(retryAfterMs);
     await customer.page.getByRole("button", { name: "인증번호 받기" }).click();
+    customerPortalCodeSentAt = Date.now();
     const mail = await capturedMessage(request, "mail", CUSTOMER_EMAIL, {
       match: /SAIRO visit verification code/,
+      excludeBody: customerPortalPreviousMailBody,
     });
+    customerPortalPreviousMailBody = mail.body;
     const code = mail.body.match(/verification code:\s*(\d{6})/i)?.[1];
     if (!code) throw new Error("격리 수신함에 합성 고객 인증번호가 없습니다.");
     await customer.page.getByLabel("인증번호").fill(code);
