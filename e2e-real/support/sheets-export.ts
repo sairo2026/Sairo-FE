@@ -48,7 +48,7 @@ function columnName(index: number): string {
 
 /** 1899-12-30 기준 엑셀 일련번호 */
 function excelSerial(isoDate: string): number {
-  const [y, m, d] = isoDate.split("-").map(Number);
+  const [y = 1970, m = 1, d = 1] = isoDate.split("-").map(Number);
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86_400_000);
 }
 
