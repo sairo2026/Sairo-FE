@@ -594,7 +594,11 @@ describe("보조원 고지와 감독", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
     expect(await screen.findByText(/필수 고지 대상 중 기록되지 않은 대상/)).not.toBeNull();
-    expect(screen.getByText(/감독 확인은 대표와 이 조율의 담당 소속공인중개사만/)).not.toBeNull();
+    expect(
+      screen.getByText(
+        /감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원\(소속공인중개사\)만/,
+      ),
+    ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "고지 기록 추가" }));
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
     expect(await screen.findByText("고지 대상 이름을 입력해 주세요.")).not.toBeNull();

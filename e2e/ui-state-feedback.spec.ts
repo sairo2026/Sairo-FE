@@ -41,7 +41,6 @@ test("보낸 구성원 초대를 취소하면 해당 초대는 수락할 수 있
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/members/requests");
   await page.getByLabel("초대할 이메일").fill("ui-invite-state@example.com");
-  await page.getByLabel("역할", { exact: true }).selectOption("AGENT");
   await page.getByRole("button", { name: "초대 보내기", exact: true }).click();
   const sent = page.getByText(/초대를 보냈습니다.*수락할 수 있습니다/);
   await expect(sent).toBeVisible();
