@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AuthContextResponseSchema } from "./common.schema";
-import { MembershipStatusResponseSchema } from "./office.schema";
+import {
+  MembershipApproveResponseSchema,
+  MembershipRoleUpdateResponseSchema,
+  MembershipStatusResponseSchema,
+} from "./office.schema";
 
 const baseContext = {
   accessCondition: "ACTIVE",
@@ -40,5 +44,19 @@ describe("서버 역할 값 해석", () => {
       version: 1,
     });
     expect(parsed.role).toBe("AGENT");
+  });
+
+  it("승인·역할 변경 응답이 모르는 역할 값을 내려도 대표가 아닌 직원으로 읽는다", () => {
+    const shared = {
+      membershipId: 1,
+      status: "APPROVED",
+      officeId: 7,
+      createdAt: "2026-12-22T00:00:00+09:00",
+      updatedAt: "2026-12-22T00:00:00+09:00",
+      version: 2,
+      role: "MEMBER",
+    };
+    expect(MembershipApproveResponseSchema.parse(shared).role).toBe("AGENT");
+    expect(MembershipRoleUpdateResponseSchema.parse(shared).role).toBe("AGENT");
   });
 });
