@@ -354,6 +354,20 @@ describe("증빙 업로드", () => {
     expect(screen.getByText("파일은 한 장당 4MB 이하여야 합니다.")).not.toBeNull();
   });
 
+  it("파일 한 장은 4MB 이하여도 선택한 파일의 합이 4MB를 넘으면 사유를 표시하고 그 파일을 받지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png", 2_500_000));
+    expect(screen.queryByText(/선택한 파일을 모두 합해 4MB/)).toBeNull();
+    await user.upload(
+      screen.getByLabelText("중개사무소 사업자등록증"),
+      pngFile("b.png", 1_500_001),
+    );
+    expect(screen.getByText(/선택한 파일을 모두 합해 4MB 이하여야 합니다/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    expect(screen.getAllByText("파일을 선택해 주세요.").length).toBeGreaterThan(0);
+  });
+
   it("모두 선택해 등록하면 종류와 파일을 짝지어 보내고 심사 상태로 이동한다", async () => {
     const sent: unknown[] = [];
     const baseFetch = globalThis.fetch;
