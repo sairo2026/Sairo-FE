@@ -41,7 +41,8 @@ export const IMPORT_COPY = {
   guideColumnNote:
     "열 이름이 달라도 다음 단계에서 직접 연결할 수 있습니다. 연결하지 않은 열은 이전되지 않습니다.",
   guidePickTarget: "이전할 자료를 선택하면 필요한 열과 샘플 파일을 보여 줍니다.",
-  tooLarge: "파일 크기는 20MB를 넘을 수 없습니다.",
+  tooLarge:
+    "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
   uploaded: "파일을 올렸습니다. 매핑을 확인해 주세요.",
   historyTitle: "이전 이력",
   historyEmpty: "아직 올린 이전 파일이 없습니다.",
@@ -95,7 +96,8 @@ export const IMPORT_COPY = {
 export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   ENCRYPTED_FILE_REJECTED: "암호가 걸린 파일은 올릴 수 없습니다. 암호를 풀고 다시 올려 주세요.",
   UNSUPPORTED_FILE_TYPE: "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.",
-  FILE_TOO_LARGE: "파일 크기는 20MB를 넘을 수 없습니다.",
+  FILE_TOO_LARGE:
+    "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
   IMPORT_LIMIT_EXCEEDED:
     "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
   IMPORT_QUOTA_EXCEEDED:

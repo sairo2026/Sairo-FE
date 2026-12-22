@@ -73,7 +73,7 @@ describe("사무소 등록 검증", () => {
 });
 
 describe("증빙 검증", () => {
-  it("이미지와 PDF만 10MB 이하로 받는다", () => {
+  it("이미지와 PDF만 4MB 이하로 받는다", () => {
     expect(validateEvidenceFile(new File(["a"], "a.pdf", { type: "application/pdf" }))).toBeNull();
     expect(validateEvidenceFile(new File(["a"], "a.jpg", { type: "" }))).toBeNull();
     expect(validateEvidenceFile(new File(["a"], "a.txt", { type: "text/plain" }))).toContain(

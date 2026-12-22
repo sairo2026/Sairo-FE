@@ -1,9 +1,9 @@
 import { RETURN_COPY } from "@/features/billing/model/legal-copy";
+import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { EXPORT_COPY } from "@/features/migration/model/support-copy";
 import {
   EXPORT_TABLES,
   IMPORT_ACCEPTED_EXTENSIONS,
-  IMPORT_MAX_FILE_BYTES,
   IMPORT_MONTHLY_LIMIT,
 } from "@/features/migration/model/labels";
 import { IMPORT_COPY } from "@/features/migration/model/messages";
@@ -48,7 +48,7 @@ export const HELP_COPY = {
   backToAccount: "내 계정으로",
 } as const;
 
-const IMPORT_MAX_MB = IMPORT_MAX_FILE_BYTES / (1024 * 1024);
+const IMPORT_MAX_MB = UPLOAD_MAX_LABEL;
 const IMPORT_EXTENSIONS = IMPORT_ACCEPTED_EXTENSIONS.map((extension) =>
   extension.slice(1).toUpperCase(),
 ).join(", ");
@@ -100,7 +100,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     summary:
       "쓰던 엑셀·CSV 파일에 있는 고객과 매물 자료를 사이로로 옮깁니다. 사무소 대표만 할 수 있습니다.",
     steps: [
-      `데이터 관리의 '데이터 이전'에서 이전할 자료(고객 또는 매물)를 고르고 파일을 올립니다. 파일은 ${IMPORT_EXTENSIONS} 형식이며 최대 ${IMPORT_MAX_MB}MB입니다.`,
+      `데이터 관리의 '데이터 이전'에서 이전할 자료(고객 또는 매물)를 고르고 파일을 올립니다. 파일은 ${IMPORT_EXTENSIONS} 형식이며 최대 ${IMPORT_MAX_MB}입니다.`,
       "파일의 열을 사이로 항목에 연결합니다. (필수) 표시 항목은 꼭 연결해야 합니다.",
       `미리보기에서 어떤 줄이 새로 만들어지고 어떤 줄이 오류인지 먼저 확인합니다. ${IMPORT_COPY.previewIntro}`,
       `대표가 확인하고 이전을 실행합니다. 직접 실행은 한 달에 ${IMPORT_MONTHLY_LIMIT}회까지입니다.`,

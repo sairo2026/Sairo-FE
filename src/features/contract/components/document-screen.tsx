@@ -4,6 +4,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -23,7 +24,7 @@ import {
   uploadDocumentRevision,
 } from "../api/contract-extra.api";
 import { contractKeys, useRevisions } from "../hooks/contract-queries";
-import { toDocumentForm, validateDocumentForm, DOCUMENT_MAX_BYTES } from "../model/document";
+import { toDocumentForm, validateDocumentForm } from "../model/document";
 import type { DocumentFormValues } from "../model/document";
 import { DOCUMENT_TYPE_LABEL, RETENTION_NOTE, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
@@ -135,7 +136,7 @@ function UploadDialog({
         )}
         <FileField
           id="document-file"
-          label={`파일 (PDF, JPG, PNG, ${DOCUMENT_MAX_BYTES / 1024 / 1024}MB 이하)`}
+          label={`파일 (PDF, JPG, PNG, ${UPLOAD_MAX_LABEL} 이하)`}
           accept="application/pdf,image/jpeg,image/png"
           file={file}
           error={errors.file}
