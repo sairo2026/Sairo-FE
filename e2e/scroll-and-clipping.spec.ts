@@ -9,8 +9,9 @@ const SHORT_VIEWPORT_HEIGHT = 320;
 for (const [route, tableCount, name = /가로 스크롤$/] of [
   ["/account/withdrawal", 1],
   ["/billing/refunds", 1, "환불 기준 가로 스크롤"],
-  ["/legal/privacy", 4],
-  ["/legal/processing-outsourcing", 1],
+  // 1.2 게시(2026-12-22 00:00 KST) 뒤의 시행 본문 표 개수다: 처리방침 1.2는 5개, 처리위탁·수탁사 목록 1.1은 3개.
+  ["/legal/privacy", 5],
+  ["/legal/processing-outsourcing", 3],
   ["/legal/refund-policy", 1],
   ["/ops/integrations/1/contract-copies", 1],
   ["/signup/email", 1],
