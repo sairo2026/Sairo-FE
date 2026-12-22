@@ -100,7 +100,7 @@ describe("데이터 내보내기", () => {
     expect(screen.getByLabelText("방문")).not.toBeNull();
     expect(screen.queryByLabelText("계약")).toBeNull();
     expect(screen.queryByText(/전체 자료와 첨부 \(대표 전용/)).toBeNull();
-    expect(screen.queryByText("소속공인중개사에게 허용할 표")).toBeNull();
+    expect(screen.queryByText(/에게 허용할 표/)).toBeNull();
   });
 
   it("허용된 표가 없으면 안내하고 만들기를 막는다", async () => {

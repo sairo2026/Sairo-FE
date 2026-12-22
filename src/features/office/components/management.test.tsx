@@ -860,6 +860,8 @@ describe("참여 요청과 초대 관리", () => {
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     const approve = await screen.findByRole("button", { name: "초대대상 승인" });
     expect(approve.hasAttribute("disabled")).toBe(true);
+    // 수락 전 초대의 역할은 임시 값이므로 자격 구분을 단정하지 않는다.
+    expect(screen.getByText("수락 후 확인")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 재발송" }));
     expect(await screen.findByText(/초대를 다시 보냈습니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 취소" }));

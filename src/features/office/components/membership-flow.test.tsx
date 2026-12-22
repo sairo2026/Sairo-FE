@@ -217,6 +217,29 @@ describe("참여 요청", () => {
     expect(screen.getByText("직무교육 이수 확인에 체크해 주세요.")).not.toBeNull();
   });
 
+  it("자격증이 없다고 답하면 번호 없이 DEPUTY로 요청을 보낸다", async () => {
+    let sent: Record<string, unknown> = {};
+    server.use(
+      http.post("/api/offices/:officeId/memberships", async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return errorResponse(409, "PENDING_MEMBERSHIP_EXISTS", "이미 있음");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MembershipRequestForm officeId={5} />);
+    await user.click(screen.getByRole("radio", { name: "없음" }));
+    await user.click(screen.getByLabelText(/^고용신고를 확인했습니다/));
+    await user.click(screen.getByLabelText(/^직무교육을 이수했습니다/));
+    await user.click(screen.getByRole("button", { name: "참여 요청" }));
+    await screen.findByRole("alert");
+    expect(sent).toEqual({
+      role: "DEPUTY",
+      employmentReportConfirmed: true,
+      trainingConfirmed: true,
+    });
+    expect(sent).not.toHaveProperty("qualificationNumber");
+  });
+
   it("입력을 마치면 요청을 보내고 승인 대기 화면으로 이동한다", async () => {
     let sent: Record<string, unknown> = {};
     server.use(
@@ -422,6 +445,28 @@ describe("승인 대기와 초대 수락", () => {
     expect(
       await screen.findByText("참여 요청을 철회했습니다.", { selector: "p[role=status]" }),
     ).not.toBeNull();
+  });
+
+  it("초대 수락은 역할을 보내지 않고 자격번호 유무만 보내 서버가 정하게 한다", async () => {
+    setMockOfficeState({ myMembership: membership({ requestSource: "INVITE" }) });
+    let sent: Record<string, unknown> = {};
+    server.use(
+      http.post("/api/memberships/:id/accept-invitation", async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return errorResponse(409, "INVALID_TRANSITION", "만료");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MembershipStatusScreen />);
+    const form = await screen.findByRole("form", { name: "초대 수락" });
+    await user.click(within(form).getByRole("radio", { name: "없음" }));
+    await user.click(within(form).getByLabelText(/^고용신고를 확인했습니다/));
+    await user.click(within(form).getByLabelText(/^직무교육을 이수했습니다/));
+    await user.click(within(form).getByRole("button", { name: "초대 수락" }));
+    await screen.findByRole("alert");
+    expect(sent).toEqual({ employmentReportConfirmed: true, trainingConfirmed: true });
+    expect(sent).not.toHaveProperty("role");
+    expect(sent).not.toHaveProperty("qualificationNumber");
   });
 
   it("기한이 지난 초대를 서버가 거부하면 상태 변경 안내를 보여준다", async () => {

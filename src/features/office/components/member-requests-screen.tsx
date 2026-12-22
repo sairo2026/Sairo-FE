@@ -243,7 +243,11 @@ function PendingTable({
           {
             key: "qualificationType",
             header: "자격 구분",
-            render: (row) => labelOf(QUALIFICATION_LABEL, row.role),
+            // 초대 응답의 역할은 수락 전 임시 값이라, 수락하기 전에는 자격 구분을 단정하지 않는다.
+            render: (row) =>
+              row.requestSource === "INVITE" && !row.invitationAcceptedAt
+                ? "수락 후 확인"
+                : labelOf(QUALIFICATION_LABEL, row.role),
           },
           {
             key: "source",

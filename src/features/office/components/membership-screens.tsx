@@ -390,7 +390,13 @@ function LicenseQuestion({
       <p id={labelId} className={FIELD_LABEL_CLASS}>
         공인중개사 자격증을 가지고 계신가요?
       </p>
-      <div role="radiogroup" aria-labelledby={labelId} className="flex gap-3">
+      <div
+        role="radiogroup"
+        aria-labelledby={labelId}
+        aria-required="true"
+        aria-invalid={error ? true : undefined}
+        className="flex gap-3"
+      >
         {LICENSE_CHOICES.map((choice) => (
           <SelectableCard
             key={choice.role}
