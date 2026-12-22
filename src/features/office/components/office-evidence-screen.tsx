@@ -214,7 +214,7 @@ export function OfficeEvidenceScreen({
         }}
       >
         <div className="flex flex-col gap-2">
-          <MutedNote>PDF, JPG, PNG 파일을 한 장당 최대 10MB까지 올릴 수 있습니다.</MutedNote>
+          <MutedNote>PDF, JPG, PNG 파일을 한 장당 최대 4MB까지 올릴 수 있습니다.</MutedNote>
           <div className="text-caption text-ink-2">
             <p>{EVIDENCE_NOTICE_COPY.masking}</p>
             <details className="mt-2">

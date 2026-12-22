@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import type {
   OpsSupportInquiryDetailResponseSchema,
   OpsSupportInquiryListResponseSchema,
@@ -42,7 +43,7 @@ export const SCAN_LABELS: Record<string, string> = {
 };
 
 export const ATTACHMENT_LIMIT = 5;
-export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
+export const ATTACHMENT_MAX_BYTES = UPLOAD_MAX_BYTES;
 const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
 
@@ -58,7 +59,7 @@ export function validateAttachmentFile(file: File): string | null {
   const typeOk = file.type === "" || ALLOWED_TYPES.includes(file.type);
   const extensionOk = ALLOWED_EXTENSIONS.some((extension) => name.endsWith(extension));
   if (!typeOk || !extensionOk) return "PDF, JPG, PNG 파일만 올릴 수 있습니다.";
-  if (file.size > ATTACHMENT_MAX_BYTES) return "파일당 20MB 이하만 올릴 수 있습니다.";
+  if (file.size > ATTACHMENT_MAX_BYTES) return "파일당 4MB 이하만 올릴 수 있습니다.";
   if (file.size === 0) return "빈 파일은 올릴 수 없습니다.";
   return null;
 }

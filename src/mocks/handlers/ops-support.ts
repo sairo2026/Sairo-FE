@@ -324,7 +324,7 @@ function inquirySummary(item: MockInquiry) {
 }
 
 const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 4_000_000;
 
 const inquiryHandlers: RequestHandler[] = [
   http.get("/api/ops/support-inquiries", ({ request }) => {
@@ -537,7 +537,7 @@ const inquiryHandlers: RequestHandler[] = [
     }
     if (size > MAX_BYTES) {
       return mockErrors.validation([
-        { field: "file", code: "OUT_OF_RANGE", message: "파일 용량이 20MB를 넘습니다." },
+        { field: "file", code: "OUT_OF_RANGE", message: "파일 용량이 4MB를 넘습니다." },
       ]);
     }
     if (item.attachments.filter((attachment) => attachment.byOperator).length >= 5) {

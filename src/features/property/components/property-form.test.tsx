@@ -318,9 +318,9 @@ describe("매물 등록", () => {
       await screen.findByText("JPG, PNG, WebP 형식의 사진만 올릴 수 있습니다."),
     ).not.toBeNull();
     const big = new File(["x"], "큰사진.jpg", { type: "image/jpeg" });
-    Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await user.upload(input, big);
-    expect(await screen.findByText("사진은 한 장에 10MB 이하여야 합니다.")).not.toBeNull();
+    expect(await screen.findByText("사진은 한 장에 4MB 이하여야 합니다.")).not.toBeNull();
     await user.upload(input, new File(["x"], "거실.jpg", { type: "image/jpeg" }));
     expect(await screen.findByText(/1번째 · 거실.jpg/)).not.toBeNull();
     await user.type(screen.getByLabelText("사진 설명"), "거실");

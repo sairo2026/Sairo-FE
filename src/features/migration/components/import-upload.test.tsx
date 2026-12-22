@@ -146,14 +146,18 @@ describe("데이터 이전 업로드 화면", () => {
     ).not.toBeNull();
   });
 
-  it("20MB를 넘는 파일은 올리기 전에 막는다", async () => {
+  it("4MB를 넘는 파일은 올리기 전에 막는다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     const big = new File(["a"], "big.xlsx");
-    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await choose(user, big);
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    expect(await screen.findByText("파일 크기는 20MB를 넘을 수 없습니다.")).not.toBeNull();
+    expect(
+      await screen.findByText(
+        "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+      ),
+    ).not.toBeNull();
   });
 
   it("올리면 매핑 화면으로 이동한다", async () => {
@@ -414,7 +418,11 @@ describe("데이터 이전 업로드 화면", () => {
 
   it.each([
     [400, "ENCRYPTED_FILE_REJECTED", "암호가 걸린 파일은 올릴 수 없습니다"],
-    [413, "FILE_TOO_LARGE", "파일 크기는 20MB를 넘을 수 없습니다."],
+    [
+      413,
+      "FILE_TOO_LARGE",
+      "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+    ],
     [400, "IMPORT_LIMIT_EXCEEDED", "시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요"],
     [400, "UNSUPPORTED_FILE_TYPE", "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다"],
   ])("서버가 %i %s로 거절하면 원인별 문구를 보여준다", async (status, code, text) => {

@@ -57,7 +57,7 @@ export const SUPPORT_COPY = {
   attachmentsEmpty: "첨부한 파일이 없습니다.",
   attachmentAdd: "파일 첨부",
   attachmentType: "PDF, JPG, PNG 파일만 첨부할 수 있습니다.",
-  attachmentTooLarge: "파일은 한 개당 20MB를 넘을 수 없습니다.",
+  attachmentTooLarge: "파일은 한 개당 4MB를 넘을 수 없습니다.",
   attachmentLimit: "첨부는 문의 하나에 10개까지 가능합니다.",
   attachmentDone: "파일을 올렸습니다. 검사가 끝나면 내려받을 수 있습니다.",
   download: "내려받기",
@@ -102,7 +102,7 @@ export const PRIVACY_COPY = {
 
 export const SUPPORT_ERROR_BY_CODE: Record<string, string> = {
   ATTACHMENT_TYPE_NOT_ALLOWED: "PDF, JPG, PNG 파일만 첨부할 수 있습니다.",
-  ATTACHMENT_TOO_LARGE: "파일은 한 개당 20MB를 넘을 수 없습니다.",
+  ATTACHMENT_TOO_LARGE: "파일은 한 개당 4MB를 넘을 수 없습니다.",
   ATTACHMENT_LIMIT_EXCEEDED: "첨부는 문의 하나에 10개까지 가능합니다.",
   ATTACHMENT_NOT_READY: "검사가 끝나면 내려받을 수 있습니다. 잠시 뒤에 다시 시도해 주세요.",
   ATTACHMENT_REJECTED: "보안 검사에서 차단된 파일입니다. 다른 파일을 올려 주세요.",

@@ -344,14 +344,14 @@ describe("증빙 업로드", () => {
     expect(screen.getByText("파일 형식은 PDF, JPG, PNG만 올릴 수 있습니다.")).not.toBeNull();
   });
 
-  it("10MB를 넘는 파일은 사유를 표시한다", async () => {
+  it("4MB를 넘는 파일은 사유를 표시한다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
     await user.upload(
       screen.getByLabelText("중개사무소 사업자등록증"),
-      pngFile("big.png", 10 * 1024 * 1024 + 1),
+      pngFile("big.png", 4_000_001),
     );
-    expect(screen.getByText("파일은 한 장당 10MB 이하여야 합니다.")).not.toBeNull();
+    expect(screen.getByText("파일은 한 장당 4MB 이하여야 합니다.")).not.toBeNull();
   });
 
   it("모두 선택해 등록하면 종류와 파일을 짝지어 보내고 심사 상태로 이동한다", async () => {

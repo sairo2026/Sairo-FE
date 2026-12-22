@@ -184,7 +184,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       <ImportGuide targetType={targetType} />
       <FileField
         id="import-file"
-        label="파일 (XLS, XLSX, CSV · 최대 20MB)"
+        label="파일 (XLS, XLSX, CSV · 최대 4MB)"
         hint={<span role="status">{IMPORT_COPY.quota(remaining, IMPORT_MONTHLY_LIMIT)}</span>}
         accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
         file={file}

@@ -255,7 +255,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   APPROVER_APPROVAL_ALREADY_LINKED: "이 출입승인은 이미 다른 승인자 프로필에 연결되어 있습니다.",
 
   // 413
-  FILE_TOO_LARGE: "파일이 너무 큽니다. 20MB 이하의 파일로 올려 주세요.",
+  FILE_TOO_LARGE: "파일이 너무 큽니다. 4MB 이하의 파일로 올려 주세요.",
 
   // 422
   CANDIDATE_NOT_ALLOWED:
@@ -274,7 +274,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   ATTACHMENT_TYPE_NOT_ALLOWED:
     "PDF, JPG, PNG 파일만 첨부할 수 있습니다. 파일 형식을 확인해 주세요.",
   ATTACHMENT_TOO_LARGE:
-    "첨부 파일은 파일당 20MB 이하여야 합니다. 파일 크기를 줄여 다시 올려 주세요.",
+    "첨부 파일은 파일당 4MB 이하여야 합니다. 파일 크기를 줄여 다시 올려 주세요.",
   ATTACHMENT_LIMIT_EXCEEDED:
     "첨부 파일은 문의당 10개까지 올릴 수 있습니다. 개수를 줄여 다시 올려 주세요.",
   PREFERRED_BROKER_LIMIT_EXCEEDED:
