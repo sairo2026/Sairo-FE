@@ -171,7 +171,7 @@ export const MembershipStatusResponseSchema = z.object({
   membershipId: z.number(),
   officeId: z.number(),
   officeName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
@@ -384,7 +384,7 @@ export const OfficeMembershipListResponseSchema = z.object({
       membershipId: z.number(),
       userId: z.number().nullable(),
       displayName: z.string(),
-      role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+      role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
       status: z.enum(["APPROVED", "PENDING", "SUSPENDED"]),
       approvedAt: z.iso.datetime({ offset: true }).nullable().optional(),
       requestSource: z
@@ -582,7 +582,7 @@ export const MembershipDetailResponseSchema = z.object({
   officeId: z.number(),
   userId: z.number(),
   displayName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
