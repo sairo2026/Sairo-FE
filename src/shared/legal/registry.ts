@@ -66,10 +66,10 @@ export function displayedEffectiveDate(document: LegalDocument): string | undefi
 }
 
 /**
- * 개인정보처리방침 1.2와 처리위탁 안내·수탁사 목록 1.1의 게시 시각(게시한 시각부터 시행, 소급 없음)이다. 서버에 1.2를 등록하는 시각과 같은 값으로 맞춘다.
- * 이 값이 서버 등록보다 앞서면 공개 화면이 서버 카탈로그보다 먼저 1.2를 보이므로 배포 직전에 확정 시각으로 바꾼다.
+ * 개인정보처리방침 1.2와 처리위탁 안내·수탁사 목록 1.1의 게시 시각(게시한 시각부터 시행, 소급 없음)이다.
+ * 서버(OPS)에 1.2를 등록하는 공지·시행 시각과 같은 값(2026-12-22T00:00+09:00)으로 맞춘다. 서버는 과거 시각 등록을 허용한다.
  */
-export const LEGAL_1_2_PUBLISHED_AT = "2026-12-22T10:00:00+09:00";
+export const LEGAL_1_2_PUBLISHED_AT = "2026-12-22T00:00:00+09:00";
 
 export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
   {

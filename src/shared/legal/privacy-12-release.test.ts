@@ -40,6 +40,16 @@ it("처리위탁 안내 1.1·수탁사 목록 1.1 합본은 비지원 서식과 
   expect(PROCESSING_OUTSOURCING_BODY).toContain("수탁사 목록");
 });
 
+it("1.2 게시 시각은 서버 등록값(2026-12-22 00:00 KST)과 같고 시행일 표시도 같은 날이다", () => {
+  const privacy = findLegalDocument("privacy");
+  const outsourcing = findLegalDocument("processing-outsourcing");
+  for (const document of [privacy, outsourcing]) {
+    expect(Date.parse(document?.publishedAt ?? "")).toBe(Date.parse("2026-12-21T15:00:00Z"));
+    expect(document?.effectiveAt).toBe(document?.publishedAt);
+    expect(document?.effectiveDate).toBe("2026년 12월 22일");
+  }
+});
+
 it("게시 시각 전에는 1.2를 열지 않고 1.1.3을 시행 본문으로 두며 게시부터 1.2를 원문으로 제공한다", async () => {
   const privacy = findLegalDocument("privacy");
   if (!privacy?.publishedAt) throw new Error("Privacy 1.2 publication time is missing");
