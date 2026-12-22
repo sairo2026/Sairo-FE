@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GET } from "@/app/legal/source/[termsCode]/[version]/route";
 import { PRIVACY_BODY_1_2 } from "./documents/privacy-1-2";
 import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing";
-import { findLegalDocument, legalVersionPeriods } from "./registry";
+import { canonicalLegalVersion, findLegalDocument, legalVersionPeriods } from "./registry";
 
 const source = (termsCode: string, version: string) =>
   GET(new Request(`http://localhost/legal/source/${termsCode}/${version}`), {
@@ -66,7 +66,28 @@ it("게시 시각 전에는 1.2를 열지 않고 1.1.3을 시행 본문으로 �
   expect(response.status).toBe(200);
   expect(sha256(await response.text())).toBe(sha256(PRIVACY_BODY_1_2));
   expect(legalVersionPeriods(privacy, publication)[0]).toMatchObject({
-    version: "1.2",
+    version: "1.2.1",
     isCurrent: true,
   });
+});
+
+it("서버 카탈로그 표기 1.2.1은 1.2와 같은 원문 바이트를 제공하고 구 1.2 주소도 같은 본문을 연다", async () => {
+  const privacy = findLegalDocument("privacy");
+  if (!privacy?.publishedAt) throw new Error("Privacy publication time is missing");
+  const publication = Date.parse(privacy.publishedAt);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(publication - 1);
+  expect((await source("PRIVACY", "1.2.1")).status).toBe(404);
+  vi.setSystemTime(publication);
+  for (const version of ["1.2.1", "1.2"]) {
+    const response = await source("PRIVACY", version);
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(sha256(text)).toBe("d5f06c1463334e7c619e17b6ca2f90f45dc70b6e86bf65318186599031f4b7fb");
+    expect(text).toBe(PRIVACY_BODY_1_2);
+  }
+  expect(privacy.version).toBe("1.2.1");
+  expect(canonicalLegalVersion("privacy", "1.2")).toBe("1.2.1");
+  expect(canonicalLegalVersion("privacy", "1.1.3")).toBe("1.1.3");
+  expect(canonicalLegalVersion("terms", "1.2")).toBe("1.2");
 });

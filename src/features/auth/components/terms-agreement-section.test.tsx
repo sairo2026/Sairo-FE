@@ -221,6 +221,24 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
   });
 });
 
+describe("운영 약관 카탈로그 버전과 가입 가능 여부", () => {
+  const catalog = (privacyVersion: string): TermsCatalogItem[] =>
+    ITEMS.map((item) => {
+      if (item.termsCode === "TOS") return { ...item, version: "1.1" };
+      if (item.termsCode === "PRIVACY") return { ...item, version: privacyVersion };
+      return item;
+    });
+  const ready = (items: TermsCatalogItem[]) => areRequiredTermsAgreed(items, { TOS: true }, true);
+
+  it("처리방침 고지 버전이 1.1.3·1.2.1이거나 예전 표기 1.2여도 가입을 막지 않는다", () => {
+    for (const version of ["1.1.3", "1.2.1", "1.2"]) expect(ready(catalog(version))).toBe(true);
+  });
+
+  it("FE가 모르는 처리방침 고지 버전을 서버가 내리면 가입을 막는다", () => {
+    expect(ready(catalog("1.2.2"))).toBe(false);
+  });
+});
+
 describe("체크박스와 입력 라벨의 필수·선택 표시", () => {
   it("requirement를 주면 필수는 별표와 (필수), 선택은 (선택)을 붙인다", () => {
     render(

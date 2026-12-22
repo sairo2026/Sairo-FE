@@ -79,6 +79,9 @@ describe("공개 약관의 열람 버전", () => {
     // 1.2 게시부터는 1.2가 기본 본문이고 1.1.3과 1.1.2는 이전 판으로 남는다.
     vi.setSystemTime(Date.parse(findLegalDocument("privacy")?.publishedAt ?? ""));
     expect((await open("privacy")).props.previousVersion).toBeUndefined();
+    // 서버 카탈로그 표기는 1.2.1이고 예전에 안내한 1.2 주소도 같은 현재 본문을 연다.
+    expect((await open("privacy", "1.2.1")).props.previousVersion).toBeUndefined();
+    expect((await open("privacy", "1.2")).props.previousVersion).toBeUndefined();
     expect((await open("privacy", "1.1.3")).props.previousVersion).toBe("1.1.3");
     expect((await open("privacy", "1.1.2")).props.previousVersion).toBe("1.1.2");
   });

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import {
+  canonicalLegalVersion,
   effectiveLegalVersion,
   findLegalDocument,
   isPublishedLegalVersion,
@@ -28,7 +29,10 @@ export async function CanonicalLegalDocument({
   if (!document) notFound();
   const asOf = legalRequestTime();
   const effectiveVersion = await confirmedPublicLegalVersion(document, asOf);
-  const selected = version ?? effectiveVersion;
+  const selected =
+    typeof version === "string"
+      ? canonicalLegalVersion(slug, version)
+      : (version ?? effectiveVersion);
   if (typeof selected !== "string" || !isPublishedLegalVersion(document, selected, asOf))
     notFound();
   return (

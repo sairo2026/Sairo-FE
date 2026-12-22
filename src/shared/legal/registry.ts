@@ -71,6 +71,21 @@ export function displayedEffectiveDate(document: LegalDocument): string | undefi
  */
 export const LEGAL_1_2_PUBLISHED_AT = "2026-12-22T00:00:00+09:00";
 
+/**
+ * 서버 약관 카탈로그에 올리는 개인정보처리방침 판 표기를 1.2에서 1.2.1로 맞췄다(본문은 같다).
+ * 이미 안내한 1.2 주소(?version=1.2, /legal/source/PRIVACY/1.2, 정책 경로)는 같은 본문을 계속 연다.
+ */
+const LEGAL_VERSION_ALIASES: Readonly<
+  Partial<Record<LegalDocumentSlug, Readonly<Record<string, string>>>>
+> = {
+  privacy: { "1.2": "1.2.1" },
+};
+
+/** 예전 표기로 부른 버전을 현재 표기로 바꾼다. 별칭이 아니면 그대로 돌려준다. */
+export function canonicalLegalVersion(slug: LegalDocumentSlug, version: string): string {
+  return LEGAL_VERSION_ALIASES[slug]?.[version] ?? version;
+}
+
 export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
   {
     slug: "terms",
@@ -94,7 +109,7 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "privacy",
     title: "개인정보처리방침",
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
-    version: "1.2",
+    version: "1.2.1",
     body: PRIVACY_BODY_1_2,
     publishedAt: LEGAL_1_2_PUBLISHED_AT,
     effectiveAt: LEGAL_1_2_PUBLISHED_AT,
@@ -200,9 +215,10 @@ export function findCatalogLegalDocument(
   version: string,
 ): LegalDocument | undefined {
   const current = findLegalDocumentByTermsCode(termsCode);
-  return current?.version === version
+  const canonical = current ? canonicalLegalVersion(current.slug, version) : version;
+  return current?.version === canonical
     ? current
-    : current && findPreviousLegalDocument(current.slug, version);
+    : current && findPreviousLegalDocument(current.slug, canonical);
 }
 
 const POLICY_KIND_ALIASES: Readonly<Record<string, LegalDocumentSlug>> = {
@@ -304,10 +320,11 @@ export function isPublishedLegalVersion(
   version: string,
   asOf = legalRequestTime(),
 ): boolean {
+  const canonical = canonicalLegalVersion(document.slug, version);
   const record =
-    version === document.version
+    canonical === document.version
       ? document
-      : legalPreviousVersions(document).find((item) => item.version === version);
+      : legalPreviousVersions(document).find((item) => item.version === canonical);
   return Boolean(record && (!record.publishedAt || asOf >= Date.parse(record.publishedAt)));
 }
 
