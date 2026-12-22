@@ -58,7 +58,7 @@ export function PublicPricingScreen({
         descriptionSize="caption"
         description={
           offer
-            ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
+            ? "대표와 직원을 포함한 전체 사용자 수를 기준으로 합니다."
             : "사무소 전체 사용자 수를 기준으로 한 월 정액 요금제입니다."
         }
       />

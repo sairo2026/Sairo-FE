@@ -123,6 +123,8 @@ export type MembershipRole = "AGENT" | "DEPUTY";
 
 export const QUALIFICATION_NUMBER_MAX_LENGTH = 30;
 
+export const LICENSE_CHOICE_REQUIRED = "공인중개사 자격증 보유 여부를 선택해 주세요.";
+
 export type QualificationValues = {
   role: MembershipRole;
   qualificationNumber: string;
@@ -165,15 +167,11 @@ export function qualificationBody(values: QualificationValues) {
   };
 }
 
-export function validateInvite(values: {
-  email: string;
-  role: string;
-}): FieldErrors<"email" | "role"> {
-  const errors: FieldErrors<"email" | "role"> = {};
+export function validateInvite(values: { email: string }): FieldErrors<"email"> {
+  const errors: FieldErrors<"email"> = {};
   if (!EMAIL_PATTERN.test(values.email.trim())) {
     errors.email = "이메일 주소를 올바르게 입력해 주세요.";
   }
-  if (values.role !== "AGENT" && values.role !== "DEPUTY") errors.role = "역할을 선택해 주세요.";
   return errors;
 }
 

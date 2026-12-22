@@ -307,7 +307,8 @@ export function AssistantNoticePanel({
             )}
             {!canConfirm ? (
               <p className="text-caption text-ink-2">
-                감독 확인은 대표와 이 조율의 담당 소속공인중개사만 할 수 있습니다.
+                감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원(소속공인중개사)만 할 수
+                있습니다.
               </p>
             ) : null}
             {isAdding ? (

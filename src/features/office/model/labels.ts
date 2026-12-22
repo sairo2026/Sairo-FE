@@ -50,10 +50,17 @@ export const TRANSFER_STATUS_LABEL = {
   EXPIRED: "만료됨",
 } as const;
 
+/** 사용자에게 보이는 사무소 역할은 대표와 직원 둘뿐이다. 자격 구분은 QUALIFICATION_LABEL로 보조 표시한다. */
 export const ROLE_LABEL = {
   OWNER: "대표",
-  AGENT: "소속공인중개사",
-  DEPUTY: "중개보조원",
+  AGENT: "직원",
+  DEPUTY: "직원",
+} as const;
+
+/** 직원의 공인중개사 자격 구분. 법률·책임 규칙과 연결되므로 기존 용어를 병기한다. */
+export const QUALIFICATION_LABEL = {
+  AGENT: "자격번호 있음(소속공인중개사)",
+  DEPUTY: "자격번호 없음(중개보조원)",
 } as const;
 
 export const REQUEST_SOURCE_LABEL = {

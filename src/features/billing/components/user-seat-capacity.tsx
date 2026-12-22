@@ -73,7 +73,7 @@ export function UserSeatCapacity() {
         ]}
       />
       <p className="mt-4 text-caption text-ink-2">
-        대표, 소속공인중개사와 중개보조원을 포함해 사무소에서 이용하는 전체 사용자 수를 셉니다.
+        대표와 직원을 포함해 사무소에서 이용하는 전체 사용자 수를 셉니다.
       </p>
       {seatsRequireAdjustment(data) ? (
         <p className="mt-3 text-caption text-ink-2">

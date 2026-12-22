@@ -411,7 +411,8 @@ export type OfficeMembershipListResponse = z.infer<typeof OfficeMembershipListRe
 
 export const MembershipInviteRequestSchema = z.object({
   email: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  // 생략하면 서버가 초대를 받은 사람이 수락할 때 자격증 번호 유무로 직원의 자격 구분을 정한다.
+  role: z.enum(["AGENT", "DEPUTY"]).optional(),
 });
 export type MembershipInviteRequest = z.infer<typeof MembershipInviteRequestSchema>;
 

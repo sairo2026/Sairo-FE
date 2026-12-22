@@ -143,12 +143,11 @@ describe("참여 입력 검증", () => {
     ).toMatchObject({ qualificationNumber: "A1" });
   });
 
-  it("초대는 이메일 형식과 역할을 검사한다", () => {
-    expect(validateInvite({ email: "a", role: "" })).toEqual({
+  it("초대는 이메일 형식만 검사한다", () => {
+    expect(validateInvite({ email: "a" })).toEqual({
       email: "이메일 주소를 올바르게 입력해 주세요.",
-      role: "역할을 선택해 주세요.",
     });
-    expect(validateInvite({ email: "a@b.co", role: "AGENT" })).toEqual({});
+    expect(validateInvite({ email: "a@b.co" })).toEqual({});
   });
 
   it("사유는 비어 있거나 500자를 넘으면 안 된다", () => {

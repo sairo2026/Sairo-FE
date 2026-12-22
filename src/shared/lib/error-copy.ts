@@ -81,7 +81,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   ARCHIVE_GRANT_INVALID:
     "보관 자료 열람 권한이 만료되었거나 종료되어 진행할 수 없습니다. 고객지원에 문의해 주세요.",
   DEPUTY_VISIT_LOCKED:
-    "중개보조원 인원이 허용 범위를 넘어 방문 업무를 만들거나 확정할 수 없습니다. 인원 구성을 바로잡은 뒤 다시 시도해 주세요.",
+    "자격번호가 없는 직원(중개보조원) 인원이 허용 범위를 넘어 방문 업무를 만들거나 확정할 수 없습니다. 인원 구성을 바로잡은 뒤 다시 시도해 주세요.",
   REVIEW_CHECKLIST_INCOMPLETE: "필수 확인 항목을 모두 확인한 뒤 승인할 수 있습니다.",
   SELF_APPROVAL_FORBIDDEN:
     "본인이 요청했거나 수혜하는 건은 직접 승인할 수 없습니다. 다른 담당자에게 승인을 요청해 주세요.",
@@ -122,7 +122,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "사무소의 유일한 대표라서 처리할 수 없습니다. 다른 구성원에게 대표를 넘긴 뒤 진행해 주세요.",
   LAST_LOGIN_METHOD: "마지막 남은 로그인 방식은 해제할 수 없습니다.",
   DEPUTY_QUOTA_EXCEEDED:
-    "중개보조원 인원이 허용 범위를 넘어 승인할 수 없습니다. 인원 구성을 확인해 주세요.",
+    "자격번호가 없는 직원(중개보조원)은 개업·소속공인중개사 수의 5배까지 합류할 수 있어, 지금은 더 승인할 수 없습니다. 인원 구성을 확인해 주세요.",
   TRANSFER_IN_PROGRESS: "이미 진행 중인 대표 이전이 있습니다. 진행 상태를 확인해 주세요.",
   TRANSFER_PRECONDITION_FAILED:
     "대표 이전에 필요한 조건이 맞지 않습니다. 조건을 확인한 뒤 다시 시도해 주세요.",

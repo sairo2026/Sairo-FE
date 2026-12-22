@@ -60,8 +60,8 @@ export function ReceivedGrantsScreen() {
       <div className="flex flex-col gap-6">
         <PageHeader title="허용받은 매물" />
         <EmptyState
-          title="이 화면은 중개보조원에게 제공되지 않습니다."
-          description="허용받은 매물은 승인된 대표와 소속공인중개사가 봅니다."
+          title="이 화면은 자격번호가 없는 직원(중개보조원)에게 제공되지 않습니다."
+          description="허용받은 매물은 승인된 대표와 자격번호가 있는 직원(소속공인중개사)가 봅니다."
         />
       </div>
     );

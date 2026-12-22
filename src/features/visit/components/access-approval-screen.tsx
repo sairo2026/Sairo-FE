@@ -446,7 +446,9 @@ function ApprovalBody({ propertyId, propertyName }: { propertyId: number; proper
         }
       />
       {!canManageLinks ? (
-        <FormNotice>승인자 링크는 승인된 대표와 소속공인중개사만 발급할 수 있습니다.</FormNotice>
+        <FormNotice>
+          승인자 링크는 승인된 대표와 자격번호가 있는 직원(소속공인중개사)만 발급할 수 있습니다.
+        </FormNotice>
       ) : (
         <FormNotice>
           승인자 조건은 승인자가 링크로 직접 등록합니다. 링크는 발급할 때 한 번만 확인할 수
