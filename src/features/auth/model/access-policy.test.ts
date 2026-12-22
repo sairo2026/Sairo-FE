@@ -357,6 +357,28 @@ describe("사무소 신청과 소속 화면 접근", () => {
     expect(decideAccess(context("ACTIVE", { role: "OWNER" }), "/office").kind).toBe("allow");
   });
 
+  it("BE가 대표 전용으로 정한 구독·결제, 사무소 정보, 자료 이전은 두 직원 모두 주소로도 열 수 없다", () => {
+    const ownerOnly = [
+      "/billing",
+      "/billing/card",
+      "/billing/subscription",
+      "/office",
+      "/office/change-requests",
+      "/import",
+      "/import/batches/1",
+    ];
+    for (const role of ["AGENT", "DEPUTY"] as const) {
+      for (const path of ownerOnly) {
+        expect(decideAccess(context("ACTIVE", { role }), path).kind, `${role} ${path}`).not.toBe(
+          "allow",
+        );
+      }
+    }
+    for (const path of ownerOnly) {
+      expect(decideAccess(context("ACTIVE", { role: "OWNER" }), path).kind, path).toBe("allow");
+    }
+  });
+
   it("재동의가 필요하면 구성원 화면은 재동의로 보낸다", () => {
     expect(decideAccess(context("ACTIVE", { reconsentRequired: true }), "/members")).toEqual({
       kind: "redirect",

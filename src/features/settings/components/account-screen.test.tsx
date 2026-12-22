@@ -177,12 +177,12 @@ describe("내 정보와 연락처", () => {
 });
 
 describe("소속 사무소", () => {
-  it("소속공인중개사는 사무소 이름과 역할을 보고 나갈 수 있다", async () => {
+  it("직원은 사무소 이름과 역할을 보고 나갈 수 있다", async () => {
     seedMe();
     const user = userEvent.setup();
     open("AGENT");
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
-    expect(screen.getByText("소속공인중개사", { selector: "dd" })).not.toBeNull();
+    expect(screen.getByText("직원", { selector: "dd" })).not.toBeNull();
     expect(screen.getByText("이용 중")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "사무소 나가기" }));
     expect(screen.getByText(/계정은 그대로 유지됩니다/)).not.toBeNull();

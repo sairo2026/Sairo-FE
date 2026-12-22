@@ -26,6 +26,7 @@ import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
+  QUALIFICATION_LABEL,
   REQUEST_SOURCE_LABEL,
   ROLE_LABEL,
   labelOf,
@@ -152,6 +153,9 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         <DetailList
           items={[
             { label: "역할", value: labelOf(ROLE_LABEL, detail.role) },
+            ...(detail.role === "OWNER"
+              ? []
+              : [{ label: "자격 구분", value: labelOf(QUALIFICATION_LABEL, detail.role) }]),
             {
               label: "접근 상태",
               value: (
@@ -256,11 +260,11 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       >
         <div className="flex flex-col gap-4">
           <SelectField
-            label="새 역할"
+            label="새 자격 구분"
             value={role}
             options={[
-              { value: "AGENT", label: ROLE_LABEL.AGENT },
-              { value: "DEPUTY", label: ROLE_LABEL.DEPUTY },
+              { value: "AGENT", label: QUALIFICATION_LABEL.AGENT },
+              { value: "DEPUTY", label: QUALIFICATION_LABEL.DEPUTY },
             ]}
             onValueChange={(next) => setRole(next === "DEPUTY" ? "DEPUTY" : "AGENT")}
           />

@@ -293,7 +293,9 @@ describe("업무 목록과 업무 팝업", () => {
     const dialog = await openCreate(user);
     expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).disabled).toBe(true);
     expect(
-      within(dialog).getByText("중개보조원은 본인 업무만 만들고 고칠 수 있습니다."),
+      within(dialog).getByText(
+        "자격번호가 없는 직원(중개보조원)은 본인 업무만 만들고 고칠 수 있습니다.",
+      ),
     ).not.toBeNull();
   });
 

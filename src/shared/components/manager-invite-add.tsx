@@ -70,7 +70,7 @@ export function ManagerInviteAdd({
       setError(undefined);
       setIsOpen(false);
       setNotice(
-        "초대를 보냈습니다. 초대받은 분이 수락하고 대표가 승인하면 담당 공인중개사로 지정할 수 있습니다.",
+        "초대를 보냈습니다. 초대받은 분이 공인중개사 자격증 번호를 입력해 수락하고 대표가 승인하면 담당 공인중개사로 지정할 수 있습니다.",
       );
     },
     onError: (caught) => setError(describeInviteError(caught)),

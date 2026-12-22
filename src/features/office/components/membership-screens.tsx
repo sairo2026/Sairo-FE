@@ -35,6 +35,7 @@ import { ENTITY_TYPE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
   formatBusinessNumber,
+  LICENSE_CHOICE_REQUIRED,
   qualificationBody,
   QUALIFICATION_NUMBER_MAX_LENGTH,
   validateQualification,
@@ -367,27 +368,36 @@ function SearchResults({
   );
 }
 
-const ROLE_CHOICES: Array<{ role: MembershipRole; label: string }> = [
-  { role: "AGENT", label: "소속공인중개사" },
-  { role: "DEPUTY", label: "중개보조원" },
+const LICENSE_CHOICES: Array<{ role: MembershipRole; label: string }> = [
+  { role: "AGENT", label: "있음" },
+  { role: "DEPUTY", label: "없음" },
 ];
 
-function RoleSelect({
+/** 가입자가 고르는 것은 역할이 아니라 자격증 보유 여부 하나다. 사무소에서의 역할은 대표와 직원 둘뿐이다. */
+function LicenseQuestion({
   labelId,
   role,
+  error,
   onSelect,
 }: {
   labelId: string;
-  role: MembershipRole;
+  role: MembershipRole | null;
+  error?: string;
   onSelect: (role: MembershipRole) => void;
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <p id={labelId} className={FIELD_LABEL_CLASS}>
-        역할 선택
+        공인중개사 자격증을 가지고 계신가요?
       </p>
-      <div role="radiogroup" aria-labelledby={labelId} className="flex gap-3">
-        {ROLE_CHOICES.map((choice) => (
+      <div
+        role="radiogroup"
+        aria-labelledby={labelId}
+        aria-required="true"
+        aria-invalid={error ? true : undefined}
+        className="flex gap-3"
+      >
+        {LICENSE_CHOICES.map((choice) => (
           <SelectableCard
             key={choice.role}
             selectionRole="radio"
@@ -400,6 +410,8 @@ function RoleSelect({
           </SelectableCard>
         ))}
       </div>
+      {error ? <FormAlert>{error}</FormAlert> : null}
+      <MutedNote>{MEMBERSHIP_NOTICE_COPY.licenseGuide}</MutedNote>
     </div>
   );
 }
@@ -412,7 +424,7 @@ function QualificationFields({
   errors,
   onChange,
 }: {
-  role: MembershipRole;
+  role: MembershipRole | null;
   qualificationNumber: string;
   employmentReportConfirmed: boolean;
   trainingConfirmed: boolean;
@@ -423,6 +435,7 @@ function QualificationFields({
     trainingConfirmed?: boolean;
   }) => void;
 }) {
+  if (role === null) return null;
   return (
     <div className="flex flex-col gap-4">
       {role === "AGENT" ? (
@@ -473,7 +486,8 @@ export function MembershipRequestForm({
     () => parseSelectedOffice(storedOffice, officeId),
     [storedOffice, officeId],
   );
-  const [role, setRole] = useState<MembershipRole>("AGENT");
+  const [role, setRole] = useState<MembershipRole | null>(null);
+  const [licenseError, setLicenseError] = useState<string>();
   const [qualificationNumber, setQualificationNumber] = useState("");
   const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
   const [trainingConfirmed, setTrainingConfirmed] = useState(false);
@@ -483,11 +497,11 @@ export function MembershipRequestForm({
   const [completeError, setCompleteError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (selected: MembershipRole) =>
       createMembership(officeId, {
-        role,
+        role: selected,
         ...qualificationBody({
-          role,
+          role: selected,
           qualificationNumber,
           employmentReportConfirmed,
           trainingConfirmed,
@@ -524,11 +538,15 @@ export function MembershipRequestForm({
 
   function submit() {
     setFormError(undefined);
+    if (role === null) {
+      setLicenseError(LICENSE_CHOICE_REQUIRED);
+      return;
+    }
     const values = { role, qualificationNumber, employmentReportConfirmed, trainingConfirmed };
     const problems = validateQualification(values);
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
-    mutation.mutate();
+    mutation.mutate(role);
   }
 
   return (
@@ -563,11 +581,13 @@ export function MembershipRequestForm({
             />
           </>
         ) : null}
-        <RoleSelect
+        <LicenseQuestion
           labelId="membership-role-label"
           role={role}
+          error={licenseError}
           onSelect={(next) => {
             setRole(next);
+            setLicenseError(undefined);
             setErrors({});
           }}
         />
@@ -865,9 +885,8 @@ function ReapplicationForm({
   onCancel: () => void;
   onDone: () => void;
 }) {
-  const [role, setRole] = useState<MembershipRole>(
-    membership.role === "DEPUTY" ? "DEPUTY" : "AGENT",
-  );
+  const [role, setRole] = useState<MembershipRole | null>(null);
+  const [licenseError, setLicenseError] = useState<string>();
   const [qualificationNumber, setQualificationNumber] = useState("");
   const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
   const [trainingConfirmed, setTrainingConfirmed] = useState(false);
@@ -875,11 +894,11 @@ function ReapplicationForm({
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (selected: MembershipRole) =>
       startMembershipReapplication(membership.membershipId, {
-        role,
+        role: selected,
         ...qualificationBody({
-          role,
+          role: selected,
           qualificationNumber,
           employmentReportConfirmed,
           trainingConfirmed,
@@ -899,6 +918,10 @@ function ReapplicationForm({
 
   function submit() {
     setFormError(undefined);
+    if (role === null) {
+      setLicenseError(LICENSE_CHOICE_REQUIRED);
+      return;
+    }
     const problems = validateQualification({
       role,
       qualificationNumber,
@@ -907,7 +930,7 @@ function ReapplicationForm({
     });
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
-    mutation.mutate();
+    mutation.mutate(role);
   }
 
   return (
@@ -921,12 +944,16 @@ function ReapplicationForm({
       }}
     >
       <p className="text-body font-semibold text-ink">재신청</p>
-      <MutedNote>재신청하려면 역할과 자격, 교육, 고용신고 확인을 다시 입력해야 합니다.</MutedNote>
-      <RoleSelect
+      <MutedNote>
+        재신청하려면 자격증 보유 여부와 교육, 고용신고 확인을 다시 입력해야 합니다.
+      </MutedNote>
+      <LicenseQuestion
         labelId="reapply-role-label"
         role={role}
+        error={licenseError}
         onSelect={(next) => {
           setRole(next);
+          setLicenseError(undefined);
           setErrors({});
         }}
       />
@@ -966,7 +993,9 @@ function InvitationAcceptForm({
   membership: MembershipStatus;
   onDone: () => void;
 }) {
-  const role: MembershipRole = membership.role === "DEPUTY" ? "DEPUTY" : "AGENT";
+  // 초대 응답의 역할은 수락 전 임시 값이라 기본값으로 쓰지 않고, 수락하는 사람이 직접 답한다.
+  const [role, setRole] = useState<MembershipRole | null>(null);
+  const [licenseError, setLicenseError] = useState<string>();
   const [qualificationNumber, setQualificationNumber] = useState("");
   const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
   const [trainingConfirmed, setTrainingConfirmed] = useState(false);
@@ -974,11 +1003,11 @@ function InvitationAcceptForm({
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (selected: MembershipRole) =>
       acceptInvitation(
         membership.membershipId,
         qualificationBody({
-          role,
+          role: selected,
           qualificationNumber,
           employmentReportConfirmed,
           trainingConfirmed,
@@ -998,6 +1027,10 @@ function InvitationAcceptForm({
 
   function submit() {
     setFormError(undefined);
+    if (role === null) {
+      setLicenseError(LICENSE_CHOICE_REQUIRED);
+      return;
+    }
     const problems = validateQualification({
       role,
       qualificationNumber,
@@ -1006,7 +1039,7 @@ function InvitationAcceptForm({
     });
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
-    mutation.mutate();
+    mutation.mutate(role);
   }
 
   return (
@@ -1022,6 +1055,16 @@ function InvitationAcceptForm({
       <p className="text-body font-semibold text-ink">초대 수락</p>
       <MutedNote>초대로 들어와도 자격, 교육, 고용신고 확인은 다시 입력해야 합니다.</MutedNote>
       <MutedNote>{ROSTER_NOTICE_COPY.acceptDisclosure}</MutedNote>
+      <LicenseQuestion
+        labelId="accept-role-label"
+        role={role}
+        error={licenseError}
+        onSelect={(next) => {
+          setRole(next);
+          setLicenseError(undefined);
+          setErrors({});
+        }}
+      />
       <QualificationFields
         role={role}
         qualificationNumber={qualificationNumber}
