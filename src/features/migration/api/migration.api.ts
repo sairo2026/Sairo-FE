@@ -18,6 +18,7 @@ import {
   ImportRowSchema,
   PreviewWireSchema,
 } from "./wire";
+import { ApiError } from "@/shared/api/api-error";
 
 export type PageParams = { page: number; size: number };
 
@@ -69,7 +70,10 @@ export async function uploadImportFile(
 }
 
 export function fetchImportBatch(batchId: number) {
-  return apiFetch(`/api/import-batches/${batchId}`, { schema: BatchDetailWireSchema });
+  return apiFetch(`/api/import-batches/${batchId}`, {
+    schema: BatchDetailWireSchema,
+    cache: "no-store",
+  });
 }
 
 export function selectImportSheet(request: {
@@ -85,10 +89,40 @@ export function selectImportSheet(request: {
   });
 }
 
+/**
+ * 대량 반입의 느린 조회(매핑 제안·미리보기)는 시간 초과 뒤 다시 보내지 않는다. 서버가 계산을 끝내지 못한
+ * 채 같은 요청이 겹쳐 부하를 늘리지 않게 한다. 502·503·504와 연결 실패만 짧게 다시 보내고,
+ * 429는 다시 보내지 않고 기다리라는 안내를 보인다.
+ */
+export const SLOW_IMPORT_READ_RETRY = { onTimeout: false } as const;
+
+/**
+ * 대량 반입의 매핑 제안·매핑 저장·미리보기는 서버가 15초 안에 답하면 성공으로 본다(SD-088).
+ * 공용 10초 제한으로 끊지 않도록 전송 여유를 두고 30초까지 기다린다.
+ */
+export const IMPORT_SLOW_TIMEOUT_MS = 30_000;
+
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
     schema: ImportMappingSuggestionResponseSchema,
+    cache: "no-store",
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: SLOW_IMPORT_READ_RETRY,
   });
+}
+
+export async function fetchVersionedMappingSuggestion(batchId: number) {
+  const { version } = await fetchImportBatch(batchId);
+  const suggestion = await fetchMappingSuggestion(batchId);
+  const current = await fetchImportBatch(batchId);
+  if (version !== current.version) {
+    throw new ApiError(409, {
+      code: "VERSION_CONFLICT",
+      message: "매핑을 불러오는 동안 배치가 변경되었습니다.",
+      currentVersion: current.version,
+    });
+  }
+  return { suggestion, batch: current };
 }
 
 export function confirmImportMapping(request: {
@@ -101,8 +135,11 @@ export function confirmImportMapping(request: {
     headers: { "If-Match": String(request.version) },
     body: request.body,
     schema: ImportMappingConfirmResponseSchema,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
   });
 }
+
+export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;
 
 export function fetchImportPreview(request: { batchId: number } & PageParams) {
   return apiFetch(
@@ -110,13 +147,25 @@ export function fetchImportPreview(request: { batchId: number } & PageParams) {
       page: request.page,
       size: request.size,
     }),
-    { schema: PreviewWireSchema },
+    // 대량 반입 중에는 서버가 미리보기를 10초 가까이 계산한다. 기본 10초에서 끊고 다시 보내면
+    // 같은 계산을 반복시키므로 미리보기만 30초까지 기다린다.
+    {
+      schema: PreviewWireSchema,
+      cache: "no-store",
+      timeoutMs: PREVIEW_TIMEOUT_MS,
+      retry: SLOW_IMPORT_READ_RETRY,
+    },
   );
 }
 
-export function executeImport(batchId: number) {
-  return apiFetch(`/api/import-batches/${batchId}/execute`, {
+/**
+ * 사용자가 확인한 미리보기의 배치 버전을 If-Match로 보낸다. 그 사이 다른 탭·사용자가 매핑을 바꿨으면
+ * 서버가 충돌(409)로 거절해, 화면에서 본 것과 다른 매핑으로 이전이 실행되지 않는다.
+ */
+export function executeImport(request: { batchId: number; version: number }) {
+  return apiFetch(`/api/import-batches/${request.batchId}/execute`, {
     method: "POST",
+    headers: { "If-Match": String(request.version) },
     schema: ImportExecuteResponseSchema,
   });
 }

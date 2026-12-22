@@ -45,7 +45,12 @@ export function NotificationPanel({ onClose, onNavigate }: NotificationPanelProp
   const query = useNotifications({ unreadOnly: false, page: 0, size: 25 });
   const read = useMutation({
     mutationFn: (notificationId: number) => markNotificationRead(notificationId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: homeKeys.all }),
+    // 알림 목록·건수와 홈 요약(읽지 않은 알림 수)만 다시 받는다. 펼쳐 둔 캘린더 쪽까지 다시 받지 않는다.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["home", "notifications"] }),
+        queryClient.invalidateQueries({ queryKey: homeKeys.summary }),
+      ]),
   });
 
   useEffect(() => {

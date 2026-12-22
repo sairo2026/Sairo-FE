@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { http, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
+import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { MOCK_COMPANY_INFO } from "@/mocks/handlers/billing";
@@ -95,7 +96,7 @@ describe("선택 동의 화면", () => {
     const section = await screen.findByRole("region", { name: "선택 동의" });
     expect(
       within(section).getByText(
-        /동의하지 않아도 방문 가능 시간을 제출하는 등 방문 일정 응답을 할 수 있습니다/,
+        /동의하지 않거나 철회하셔도 방문 가능한 시간 입력과 제출, 이 링크의 나머지 기능은 그대로 사용할 수 있습니다/,
       ),
     ).not.toBeNull();
     const checkbox = within(section).getByRole("checkbox") as HTMLInputElement;
@@ -539,7 +540,7 @@ describe("내 정보 요청하기", () => {
     await user.click(await screen.findByRole("button", { name: "내 정보 요청하기" }));
     const dialog = screen.getByRole("dialog");
     await fillAndSubmit(user, dialog);
-    expect(await within(dialog).findByText(/접수 번호는 따로 드리지 않습니다/)).not.toBeNull();
+    expect(await within(dialog).findByText(/접수일부터 3일 안에 본인 확인을 거쳐/)).not.toBeNull();
     expect(within(dialog).queryByLabelText("접수 확인 코드")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "코드 복사" })).toBeNull();
   });

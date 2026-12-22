@@ -23,11 +23,18 @@ export E2E_DB_CONTAINER=sairo-launch-postgres E2E_DB_NAME=sairo_launch_e2e
 export E2E_REDIS_CONTAINER=sairo-launch-redis E2E_REDIS_DB=0
 export E2E_BOOTSTRAP_INVITATION_FILE="$private_dir/invitation.txt"
 export E2E_OPERATOR_STATE="$private_dir/operator.json"
-# 개인정보 동의 시험은 launch-trial이 만든 격리 사무소(journey world)를 이어 쓴다.
+# 개인정보 동의 시험과 대규모 성능 측정은 launch-trial이 만든 0원 격리 사무소(journey world)를 이어 쓴다.
+# 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
-  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 ]]; then
+  || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
+  || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
+fi
+# 매뉴얼 스크린샷은 합성 자료만 담으며 워크플로가 산출물로 올릴 수 있게 작업 폴더 아래에 둔다(비밀·실데이터 없음).
+if [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  export E2E_EVIDENCE_DIR="$GITHUB_WORKSPACE/manual-screenshots"
+  mkdir -p "$E2E_EVIDENCE_DIR"
 fi
 export E2E_RUNTIME_DIR="$private_dir/fixtures"
 export E2E_FIXTURE_TOKEN
@@ -153,6 +160,10 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
   export SAIRO_BOOTSTRAP_OPERATOR_EMAIL=bootstrap@launch-e2e.example.invalid
   export SAIRO_BOOTSTRAP_OPERATOR_INVITATION_FILE="$E2E_BOOTSTRAP_INVITATION_FILE"
   export SAIRO_BILLING_CHARGING_STARTED=false
+  if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_ENABLED=true
+    export SAIRO_BILLING_WITHDRAWAL_ORIGINALS_SYNTHETIC_SCHEDULES=true
+  fi
   if [[ "$wall_clock_fixture" == 1 ]]; then
     export SAIRO_BILLING_LEGACY_PURCHASE_ENABLED=false
   fi
@@ -170,6 +181,7 @@ mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -na
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_GRACE_ENDS_ON=2099-12-31
     export SAIRO_PRIVACY_SUBPROCESSING_CONSENT_POST_GRACE_POLICY=UNDECIDED
     export SAIRO_PRIVACY_GUEST_CONSENT_ENABLED=true
+    export SAIRO_PRIVACY_GUEST_FOLLOWUP_ENABLED=true
     export SAIRO_PRIVACY_GUEST_CONSENT_CUSTOMER_EMAIL_GATE=true
     export SAIRO_PRIVACY_GUEST_CONSENT_SUBJECT_HMAC_SECRET="$guest_consent_subject_key"
   fi
@@ -311,16 +323,21 @@ run_browser_specs() {
 
 status=0
 run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
-if ((status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
+baseline_status=$status
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
   run_browser_specs e2e-real/journeys-signup.spec.ts e2e-real/public-pages.spec.ts \
     e2e-real/mobile-public-link-error.spec.ts || status=$?
 fi
-if ((status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts || status=$?
+  run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
+    e2e-real/property-slice.spec.ts || status=$?
+  run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
+  # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
+  run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
-if ((status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
+if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/privacy-consent.spec.ts || status=$?
 fi
@@ -332,6 +349,21 @@ fi
 if ((status == 0)) && [[ "${E2E_ENTERPRISE_LEAD_NOTICE:-0}" == 1 ]]; then
   run_browser_specs e2e-real/enterprise-lead-notice.spec.ts || status=$?
 fi
+# 대량 자료는 다른 시험의 건수 단언을 흔들지 않도록 맨 마지막에 넣고 잰다.
+if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/manual-screenshots.spec.ts || status=$?
+fi
+if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
+  [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
+    || { echo 'browser_scale_rows must be at least 30000.' >&2; exit 1; }
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/browser-scale.spec.ts || status=$?
+  # 1만 건 너머 접근(정렬 6종·전체 훑기·오류 형태·구 번들 GET·이동 중 삭제)은 위 시험이 넣은 자료를 읽어 확인한다.
+  if ((status == 0)); then
+    run_browser_specs e2e-real/capped-count.spec.ts || status=$?
+  fi
+fi
 
 # DB 규칙이 상태를 이유로 거절한 409의 이유 문장만 낸다(서버가 남기는 reason= 뒤 문장, 개인정보 없음).
 grep -Eo 'reason=[^]]{1,200}' "$private_dir/backend.log" | sort | uniq -c | head -n 8 \
@@ -342,19 +374,45 @@ sql -c "
     'entitlements', (SELECT count(*) FROM billing_launch_trial_entitlement),
     'zeroWonPeriods', (SELECT count(*) FROM promotion_period WHERE charged_amount = 0),
     'chargedWon', (SELECT coalesce(sum(charged_amount), 0) FROM promotion_period),
-    'invoices', (SELECT count(*) FROM billing_invoice),
+    'invoices', (SELECT count(*) FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
+    'syntheticWithdrawalInvoices', (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE'),
     'chargeAttempts', (SELECT count(*) FROM billing_charge_attempt),
     'operatorSelfNameAudits', (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED')
   );
 "
+# 무과금 보증이 깨졌을 때 원인을 찾도록 청구서·결제 시도·구독의 종류·상태·시각만 낸다(개인정보·결제 키·PG 식별자 없음).
+sql -c "
+  SELECT json_build_object(
+    'invoices', (SELECT json_agg(json_build_object('office', office_id, 'kind', invoice_kind,
+        'subscription', subscription_id, 'amount', amount, 'periodEnd', billing_period_end,
+        'createdAt', to_jsonb(i)->>'created_at') ORDER BY id)
+      FROM billing_invoice i WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE'),
+    'attempts', (SELECT json_agg(json_build_object('invoice', invoice_id, 'no', attempt_no,
+        'at', attempted_at, 'result', to_jsonb(a)->>'result', 'category', failure_category) ORDER BY id)
+      FROM billing_charge_attempt a),
+    'subscriptions', (SELECT json_agg(json_build_object('office', office_id, 'status', status,
+        'trialEndsAt', trial_ends_at, 'periodEnd', current_period_end,
+        'firstBillingAt', to_jsonb(s)->>'first_billing_scheduled_at',
+        'createdAt', to_jsonb(s)->>'created_at') ORDER BY id) FROM subscription s)
+  );
+" || true
 if ((status != 0)); then exit "$status"; fi
 if [[ "$wall_clock_fixture" == 1 ]]; then
   expected_entitlements='= 0'
 else
   expected_entitlements='> 0'
 fi
+expected_withdrawal_fixtures=0
+if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
+  expected_withdrawal_fixtures=1
+fi
 [[ "$(sql -c "SELECT (SELECT count(*) FROM billing_launch_trial_entitlement) $expected_entitlements AND
   (SELECT count(*) FROM billing_launch_trial_entitlement) =
     (SELECT count(*) FROM promotion_period WHERE charged_amount = 0) AND
-  NOT EXISTS (SELECT FROM billing_invoice) AND NOT EXISTS (SELECT FROM billing_charge_attempt) AND
+  NOT EXISTS (SELECT FROM billing_invoice WHERE price_version <> 'WITHDRAWAL-BROWSER-FIXTURE') AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE' AND invoice_kind = 'ONE_TIME') =
+    $expected_withdrawal_fixtures AND
+  (SELECT count(*) FROM billing_invoice WHERE price_version = 'WITHDRAWAL-BROWSER-FIXTURE') =
+    $expected_withdrawal_fixtures AND
+  NOT EXISTS (SELECT FROM billing_charge_attempt) AND
   (SELECT count(*) FROM ops_audit_log WHERE action_type = 'OPERATOR_DISPLAY_NAME_CHANGED') = 1;")" == t ]]

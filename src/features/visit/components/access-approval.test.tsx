@@ -110,6 +110,37 @@ describe("출입승인 화면", () => {
     expect(screen.getByRole("button", { name: "링크 폐기" })).not.toBeNull();
   });
 
+  it("재발급할 수 없는 상태로 거절되면 안내 후 최신 상태를 받아 재발급 버튼을 감춘다", async () => {
+    let statusReads = 0;
+    const path = "/api/properties/501/access-approvals/7001/approver-property-link";
+    server.use(
+      http.get(path, () => {
+        statusReads += 1;
+        return HttpResponse.json({
+          hasActiveLink: statusReads === 1,
+          linkId: statusReads === 1 ? 41 : null,
+          reissueAllowed: statusReads === 1,
+          approvalRole: "PRIMARY",
+        });
+      }),
+      http.post(`${path}/reissue`, () =>
+        errorResponse(409, "INVALID_TRANSITION", "진행 중인 방문이 없습니다."),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "링크 재발급" }));
+    const confirmation = await screen.findByRole("dialog", {
+      name: "승인자 링크를 재발급하시겠습니까?",
+    });
+    await user.click(within(confirmation).getByRole("button", { name: "재발급" }));
+
+    expect(await screen.findByText(/링크 상태가 바뀌었습니다/)).not.toBeNull();
+    await waitFor(() => expect(statusReads).toBe(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "링크 재발급" })).toBeNull());
+    expect(screen.queryByLabelText("발급된 링크")).toBeNull();
+  });
+
   it("다른 탭에서 승인자 링크가 바뀌면 서버 상태를 다시 가져온다", async () => {
     let statusReads = 0;
     const reissueIds: Array<string | null> = [];

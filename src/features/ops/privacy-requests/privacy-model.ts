@@ -15,14 +15,51 @@ export const ReturnGrantListSchema = OpsReturnGrantListResponseSchema;
 export const ArchiveGrantListSchema = OpsArchiveGrantListResponseSchema;
 
 export const RequesterNoticeSchema = z.object({
-  action: z.enum(["LATE_REQUESTER", "DUE_REQUESTER"]),
+  action: z.enum(["LATE_REQUESTER", "DUE_REQUESTER", "RESULT_DUE_REQUESTER"]),
   scheduledAt: z.iso.datetime({ offset: true }),
+  resultDueAt: z.iso.datetime({ offset: true }).nullish(),
   channel: z.enum(["EMAIL", "PHONE"]).nullish(),
   notifiedAt: z.iso.datetime({ offset: true }).nullish(),
   recordedAt: z.iso.datetime({ offset: true }).nullish(),
+  noticeOutcome: z.enum(["PROGRESS", "EXTENSION"]).nullish(),
+  noticeKind: z.enum(["GENERAL", "PROGRESS", "PROGRESS_LATE"]).nullish(),
+  delayReason: z
+    .enum(["OFFICE_REVIEW", "RECORD_COLLECTION", "IDENTITY_VERIFICATION", "OTHER_DOCUMENTED"])
+    .nullish(),
+  extendedDueAt: z.iso.datetime({ offset: true }).nullish(),
 });
 export const RequesterNoticeListSchema = z.array(RequesterNoticeSchema);
 export type RequesterNotice = z.infer<typeof RequesterNoticeSchema>;
+
+export const RequesterNoticeQueueSchema = PrivacyListSchema.pick({
+  page: true,
+  size: true,
+  totalElements: true,
+}).extend({
+  items: z.array(
+    RequesterNoticeSchema.pick({ action: true, scheduledAt: true, resultDueAt: true }).extend({
+      requestId: z.number().int().positive(),
+      verifiedChannel: z.enum(["EMAIL", "PHONE"]),
+    }),
+  ),
+});
+
+export const REQUESTER_NOTICE_ACTION_LABELS = {
+  LATE_REQUESTER: "처리 지연 안내",
+  DUE_REQUESTER: "처리 기한 안내",
+  RESULT_DUE_REQUESTER: "결과 제공 기한 진행 안내",
+};
+export const REQUESTER_NOTICE_CHANNEL_LABELS = { EMAIL: "이메일", PHONE: "전화" };
+export const REQUESTER_NOTICE_OUTCOME_LABELS = {
+  PROGRESS: "처리 진행 안내",
+  EXTENSION: "결과 제공 기한 연장 안내",
+};
+export const REQUESTER_NOTICE_REASON_LABELS = {
+  OFFICE_REVIEW: "담당 사무소 검토",
+  RECORD_COLLECTION: "관련 기록 확인",
+  IDENTITY_VERIFICATION: "본인 확인",
+  OTHER_DOCUMENTED: "기록된 다른 사유",
+};
 
 export const REQUEST_TYPE_LABELS: Record<string, string> = {
   ACCESS: "열람",

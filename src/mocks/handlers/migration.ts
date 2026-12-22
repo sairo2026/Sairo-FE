@@ -458,11 +458,16 @@ export const migrationHandlers = [
     return HttpResponse.json(body);
   }),
 
-  http.post("/api/import-batches/:batchId/execute", ({ params }) => {
+  http.post("/api/import-batches/:batchId/execute", ({ params, request }) => {
     const blocked = denied();
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
     if (!batch) return mockErrors.notFound();
+    // BE 계약: If-Match는 보내면 검사한다(ImportBatchController execute).
+    const ifMatch = request.headers.get("If-Match");
+    if (ifMatch !== null && Number(ifMatch) !== batch.detail.version) {
+      return mockErrors.versionConflict(batch.detail.version);
+    }
     if (isManaged(batch)) {
       return errorResponse(409, "IMPORT_MANAGED_BY_SUPPORT", "지원 신청 중입니다.");
     }

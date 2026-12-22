@@ -19,10 +19,12 @@ import {
   representativeRefusal,
   useCanRepresentativeDecide,
 } from "../model/representative";
-import type { OpsRefundDetailResponse } from "@/lib/api/contracts/ops.schema";
 import { useRefundActions, useRefundDetail } from "./billing-api";
 import { BillingNav } from "./billing-nav";
+import { LegalWithdrawalCard } from "./legal-withdrawal";
+import { useLegalWithdrawal } from "./legal-withdrawal-api";
 import { RefundManualResolveDialog, RefundReopenDialog } from "./refund-recovery-dialogs";
+import type { OpsRefundDetail } from "./refund-wire";
 import {
   BILLING_PRIVACY_NOTICE,
   REFUND_EVENT_TYPE_LABELS,
@@ -152,7 +154,7 @@ function ApproveDialog({
   );
 }
 
-function RecordCard({ detail }: { detail: OpsRefundDetailResponse }) {
+function RecordCard({ detail }: { detail: OpsRefundDetail }) {
   return (
     <Card title="환불 사건">
       <OpsDetailList
@@ -212,11 +214,14 @@ function RecordCard({ detail }: { detail: OpsRefundDetailResponse }) {
   );
 }
 
-function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
+function RefundBody({ detail }: { detail: OpsRefundDetail }) {
   const session = useOpsSession();
   const actions = useRefundActions(detail.refundId);
+  const isLegalWithdrawal = detail.reasonCode === "LEGAL_WITHDRAWAL";
+  const legalWithdrawal = useLegalWithdrawal(detail.refundId, isLegalWithdrawal);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirmedEvidence, setConfirmedEvidence] = useState<{ id: number; operatorId: number }>();
 
   const isPolicy = detail.reasonCode === "POLICY_COMPENSATION";
   const reviewedBySelf = isPolicy && detail.reviewedByOperatorId === session.operatorId;
@@ -226,6 +231,24 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
   const soleDecision = reviewedBySelf && canSoleDecide;
   const isSelfExecution = reviewedBySelf && !canSoleDecide;
   const isReviewable = REFUND_REVIEWABLE.includes(detail.status);
+  const legalEvidence = legalWithdrawal.data?.evidence;
+  const confirmedEvidenceId =
+    confirmedEvidence?.operatorId === session.operatorId ? confirmedEvidence.id : undefined;
+  const legalReviewerCanDecide =
+    legalWithdrawal.isSuccess &&
+    REFUND_REVIEWABLE.includes(legalWithdrawal.data.refundStatus) &&
+    legalEvidence !== null &&
+    legalEvidence !== undefined &&
+    confirmedEvidenceId === legalEvidence.id &&
+    legalEvidence.operatorId !== session.operatorId;
+  const canApprove =
+    isReviewable &&
+    (!isLegalWithdrawal ||
+      (legalReviewerCanDecide && legalEvidence.determination.decision !== "NOT_APPLICABLE"));
+  const canReject =
+    isReviewable &&
+    (!isLegalWithdrawal ||
+      (legalReviewerCanDecide && legalEvidence.determination.decision === "NOT_APPLICABLE"));
 
   async function execute() {
     setNotice(null);
@@ -250,6 +273,19 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
   return (
     <>
       <RecordCard detail={detail} />
+      {isLegalWithdrawal ? (
+        <QueryGate query={legalWithdrawal} loadingLabel="법정 청약철회 내역을 불러오는 중입니다.">
+          {(data) => (
+            <LegalWithdrawalCard
+              key={`${session.operatorId}:${data.refundId}`}
+              data={data}
+              operatorId={session.operatorId}
+              confirmedEvidenceId={confirmedEvidenceId}
+              onConfirmed={(id) => setConfirmedEvidence({ id, operatorId: session.operatorId })}
+            />
+          )}
+        </QueryGate>
+      ) : null}
       <Card title="처리">
         <div className="flex flex-col gap-3">
           {notice ? (
@@ -264,9 +300,15 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
           ) : null}
           {isReviewable ? (
             <>
-              {detail.reasonEventId === null ? (
+              {!isLegalWithdrawal && detail.reasonEventId === null ? (
                 <p role="note" className="text-caption text-ink-2">
                   사건 ID가 비어 있습니다. 승인할 때 확인한 사건 ID를 채워 주세요.
+                </p>
+              ) : null}
+              {isLegalWithdrawal ? (
+                <p role="note" className="text-caption text-ink-2">
+                  담당자가 근거를 기록한 뒤 다른 결제 운영자가 판정을 검토합니다. 검토할 때 최근 5분
+                  이내의 운영자 재인증이 필요합니다.
                 </p>
               ) : null}
               {isPolicy ? (
@@ -277,8 +319,10 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
                 </p>
               ) : null}
               <div className="flex gap-3">
-                <Button onClick={() => setDialog("approve")}>승인</Button>
-                <Button variant="ghost" onClick={() => setDialog("reject")}>
+                <Button disabled={!canApprove} onClick={() => setDialog("approve")}>
+                  승인
+                </Button>
+                <Button variant="ghost" disabled={!canReject} onClick={() => setDialog("reject")}>
                   거절
                 </Button>
               </div>
@@ -373,8 +417,8 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
       </Card>
       <ApproveDialog
         key={`approve-${dialog === "approve"}`}
-        isOpen={dialog === "approve"}
-        needsEventId={detail.reasonEventId === null}
+        isOpen={dialog === "approve" && canApprove}
+        needsEventId={!isLegalWithdrawal && detail.reasonEventId === null}
         allowsAmount={AMOUNT_REASONS.includes(detail.reasonCode)}
         onSubmit={async (input) => {
           await actions.review.mutateAsync({
@@ -388,7 +432,7 @@ function RefundBody({ detail }: { detail: OpsRefundDetailResponse }) {
         onClose={() => setDialog(null)}
       />
       <OpsReasonDialog
-        isOpen={dialog === "reject"}
+        isOpen={dialog === "reject" && canReject}
         title="환불 검토 거절"
         reasonLabel="거절 사유"
         description="거절하면 환불이 진행되지 않습니다. 거절 사유는 감사 로그에 남습니다."

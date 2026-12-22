@@ -22,7 +22,7 @@ test("가격표가 선택되기 전에도 현재 구독 정보와 카드 등록 
   });
 
   await page.goto("/billing");
-  await expect(page.getByText(/과금 인원/)).toBeVisible();
+  await expect(page.getByText(/현재 이용 인원/)).toBeVisible();
   await expect(page.getByText(/가격 버전/)).toHaveCount(0);
 
   await page.goto("/billing/card");

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CustomerListResponse } from "@/lib/api/contracts/customer.schema";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -9,15 +9,33 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { Badge } from "@/shared/components/ui/badge";
 import { CallLink } from "@/shared/components/ui/call-link";
 import { CreateLink } from "@/shared/components/ui/create-link";
+import {
+  BoundedCountAction,
+  exactTotalCount,
+  SEARCH_COUNT_LIMIT,
+} from "@/shared/components/ui/bounded-count";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { Checkbox, SelectField, Toggle } from "@/shared/components/ui/select-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { useCustomerList } from "../hooks/customer-queries";
+import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
+import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
+import {
+  hasCursorContract,
+  isCursorRejected,
+  sliceApproximate,
+  sliceChangePage,
+  sliceNumber,
+  slicePaging,
+  sliceTotalCount,
+} from "@/shared/lib/slice-paging";
+import { countCustomers } from "../api/customer.api";
+import { useCustomerCount, useCustomerList } from "../hooks/customer-queries";
 import {
   CUSTOMER_ROLES,
   CUSTOMER_ROLE_LABEL,
@@ -41,17 +59,45 @@ export function CustomerListScreen() {
   const [roleFilter, setRoleFilter] = useState("");
   const [archived, setArchived] = useState(false);
   const [sort, setSort] = useState("");
-  const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [selected, setSelected] = useState<number[]>([]);
 
-  const query = useCustomerList({
+  const filters = {
     role: roleFilter || undefined,
-    keyword: keyword.trim() === "" ? undefined : keyword.trim(),
+    keyword: keyword.trim() || undefined,
     archived: archived ? true : undefined,
+  };
+  // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
+  const slice = useSliceNavigation(JSON.stringify([filters, sort]), size);
+  const { position } = slice.nav;
+  const query = useCustomerList({
+    ...filters,
     sort: sort || undefined,
-    page: page - 1,
+    page: position.kind === "page" ? position.page : 0,
     size,
+    cursor: position.kind === "cursor" ? position.cursor : undefined,
+    edge: position.kind === "last" ? "LAST" : undefined,
+  });
+  const queryData = query.data;
+  const observe = slice.observe;
+  useEffect(() => {
+    if (query.isError) {
+      observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
+    } else if (queryData && !query.isPlaceholderData) {
+      observe({
+        itemCount: queryData.items.length,
+        hasPrevious: queryData.hasPrevious,
+        contract: hasCursorContract(queryData),
+      });
+    }
+  }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
+
+  // 검색·필터 결과는 1만 명까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
+  const boundedCount = useCustomerCount(filters, true, SEARCH_COUNT_LIMIT);
+  const exactCount = useExactCountJob({
+    kind: "customers",
+    criteria: filters,
+    fallback: (criteria, signal) => countCustomers(criteria, signal),
   });
 
   function toggleSelected(customerId: number) {
@@ -168,7 +214,7 @@ export function CustomerListScreen() {
             onValueChange={setDraftKeyword}
             onSearch={() => {
               setKeyword(draftKeyword);
-              setPage(1);
+              slice.first();
             }}
           />
         </div>
@@ -184,7 +230,7 @@ export function CustomerListScreen() {
           ]}
           onValueChange={(value) => {
             setRoleFilter(value);
-            setPage(1);
+            slice.first();
           }}
         />
         <SelectField
@@ -194,7 +240,7 @@ export function CustomerListScreen() {
           options={LIST_SORT_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
           onValueChange={(value) => {
             setSort(value);
-            setPage(1);
+            slice.first();
           }}
         />
         <div className="flex items-center gap-5 text-body font-semibold text-ink-2">
@@ -205,7 +251,7 @@ export function CustomerListScreen() {
             onCheckedChange={(value) => {
               setArchived(value);
               setSelected([]);
-              setPage(1);
+              slice.first();
             }}
           />
         </div>
@@ -226,20 +272,39 @@ export function CustomerListScreen() {
           </div>
         ) : null}
       </div>
+      <SliceNotice
+        message={slice.nav.notice}
+        onDismiss={slice.dismissNotice}
+        approximate={sliceApproximate(slice.nav)}
+      />
       <DataTable
         caption="고객 목록"
         columns={columns}
         rows={query.data?.items ?? []}
         getRowId={(row) => String(row.customerId)}
         getRowHref={(row) => `/customers/${row.customerId}`}
-        totalCount={query.data?.totalElements ?? 0}
-        page={page}
+        totalCount={sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount))}
+        hasNext={query.data?.hasNext ?? false}
+        countAction={
+          query.data ? (
+            <BoundedCountAction
+              bounded={boundedCount}
+              job={exactCount}
+              unit="명"
+              totalHidden={slice.nav.label.kind === "end"}
+            />
+          ) : null
+        }
+        page={sliceNumber(slice.nav)}
         pageSize={size}
-        onPageChange={setPage}
-        onPageSizeChange={(next) => {
-          setSize(next);
-          setPage(1);
-        }}
+        onPageChange={(target) => sliceChangePage(slice, queryData, target)}
+        paging={slicePaging(
+          slice,
+          queryData,
+          sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
+          size,
+        )}
+        onPageSizeChange={setSize}
         isLoading={query.isPending}
         errorMessage={
           query.isError

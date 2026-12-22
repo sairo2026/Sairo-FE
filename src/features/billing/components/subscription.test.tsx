@@ -270,8 +270,50 @@ describe("구독 현황", () => {
     );
     show();
     expect(await screen.findByText("무료 이용 중")).not.toBeNull();
-    expect(screen.getByText(/과금 인원/)).not.toBeNull();
+    expect(screen.getByText(/현재 이용 인원/)).not.toBeNull();
     expect(screen.queryByText(/가격 버전/)).toBeNull();
+  });
+
+  it("정액 계약이 확정되면 구 가격 버전·과금 인원 대신 요금제와 정원을 표시한다", async () => {
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        HttpResponse.json({
+          enabled: true,
+          state: "FREE_PERIOD",
+          contractId: "6f6a0f0e-4b1c-4a64-9d55-5d1f0d2a7c11",
+          priceRevision: 3,
+          planCode: "PRO",
+          planName: "프로",
+          memberLimit: 3,
+          monthlyAmountWon: 59000,
+          vatAmountWon: 5364,
+          vatIncluded: true,
+          termsVersion: null,
+          chargeNotBefore: null,
+          cardReady: false,
+          statement: null,
+          statementHash: null,
+          statementVersion: "FLAT_RATE_PAID_CONVERSION_V1",
+          consentedAt: null,
+          firstPaymentAvailable: false,
+          firstPaymentRequiresExplicitAction: true,
+          checkItems: [],
+        }),
+      ),
+    );
+    show();
+    expect(await screen.findByText("무료 이용 중")).not.toBeNull();
+    expect(await screen.findByText(/프로 · 전체 사용자 최대 3명/)).not.toBeNull();
+    expect(screen.queryByText(/과금 인원/)).toBeNull();
+    expect(screen.queryByText(/가격 버전/)).toBeNull();
+  });
+
+  it("정액 계약이 없으면 기존 구독 머리줄(요금제·과금 인원·가격 버전)을 그대로 보인다", async () => {
+    show();
+    expect(await screen.findByText("무료 이용 중")).not.toBeNull();
+    expect(screen.getByText(/현재 이용 인원/)).not.toBeNull();
+    expect(screen.getByText(/가격 버전/)).not.toBeNull();
+    expect(screen.queryByText(/전체 사용자 최대/)).toBeNull();
   });
 
   it("권한이 없으면(403) 권한 없음 화면을 보여준다", async () => {

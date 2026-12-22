@@ -29,6 +29,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners("request:start");
   server.resetHandlers();
   resetMockContractState();
   navigation.search = "";
@@ -138,6 +139,18 @@ describe("계약 목록", () => {
         ),
       ],
     });
+    const listUrls: string[] = [];
+    const searchBodies: unknown[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/contracts") listUrls.push(url.search);
+      if (url.pathname === "/api/contracts/search") {
+        void request
+          .clone()
+          .json()
+          .then((body) => searchBodies.push(body));
+      }
+    });
     const user = userEvent.setup();
     renderOffice(<ContractListScreen />, { role: "OWNER" });
     await screen.findAllByRole("link", { name: /서울특별시/ });
@@ -147,6 +160,11 @@ describe("계약 목록", () => {
       expect(screen.getAllByRole("link", { name: /서울특별시/ })).toHaveLength(1),
     );
     expect(screen.getByRole("link", { name: "서울특별시 종로구 1" })).not.toBeNull();
+    // 당사자 이름은 개인정보라 주소(query)에 넣지 않고 검색 요청 본문으로만 보낸다.
+    await waitFor(() => expect(searchBodies).not.toHaveLength(0));
+    expect(searchBodies.at(-1)).toMatchObject({ criteria: { partyName: "특별한" }, page: 0 });
+    expect(listUrls.some((search) => search.includes("partyName"))).toBe(false);
+    expect(listUrls.some((search) => decodeURIComponent(search).includes("특별한"))).toBe(false);
   });
 
   it("계약 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {

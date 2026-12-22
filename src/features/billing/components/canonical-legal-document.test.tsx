@@ -67,12 +67,19 @@ describe("공개 약관의 열람 버전", () => {
   });
 
   it("정정본 1.1.3은 실제 공개 시점부터 기본 본문이 되고 1.1.2를 보존한다", async () => {
-    const publication = Date.parse(findLegalDocument("privacy")?.publishedAt ?? "");
+    const publication = Date.parse(findLegalDocument("privacy")?.previous?.publishedAt ?? "");
     vi.setSystemTime(publication - 1);
     expect((await open("privacy")).props.previousVersion).toBe("1.1.2");
     await expect(open("privacy", "1.1.3")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
     vi.setSystemTime(publication);
+    // 1.2는 아직 게시 전이므로 1.1.3이 시행 본문이고 1.2는 열리지 않는다.
+    expect((await open("privacy")).props.previousVersion).toBe("1.1.3");
+    await expect(open("privacy", "1.2")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+    expect((await open("privacy", "1.1.2")).props.previousVersion).toBe("1.1.2");
+    // 1.2 게시부터는 1.2가 기본 본문이고 1.1.3과 1.1.2는 이전 판으로 남는다.
+    vi.setSystemTime(Date.parse(findLegalDocument("privacy")?.publishedAt ?? ""));
     expect((await open("privacy")).props.previousVersion).toBeUndefined();
+    expect((await open("privacy", "1.1.3")).props.previousVersion).toBe("1.1.3");
     expect((await open("privacy", "1.1.2")).props.previousVersion).toBe("1.1.2");
   });
 
@@ -153,12 +160,22 @@ describe("공개 약관의 열람 버전", () => {
     const refund = await open("refund-policy");
     expect(refund.props.previousVersion).toBeUndefined();
     expect(refund.props.upcomingDate).toBeUndefined();
-    for (const slug of ["marketing", "processing-outsourcing"] as const) {
-      const single = await open(slug);
-      const exact = await open(slug, "1.0");
-      expect(single.props.previousVersion).toBeUndefined();
-      expect(exact.props.previousVersion).toBeUndefined();
-    }
+    const single = await open("marketing");
+    const exact = await open("marketing", "1.0");
+    expect(single.props.previousVersion).toBeUndefined();
+    expect(exact.props.previousVersion).toBeUndefined();
+  });
+
+  it("처리위탁 안내는 1.1 게시 전에는 1.0을, 게시부터는 1.1을 기본으로 열고 1.0을 보존한다", async () => {
+    const publication = Date.parse(findLegalDocument("processing-outsourcing")?.publishedAt ?? "");
+    vi.setSystemTime(publication - 1);
+    expect((await open("processing-outsourcing")).props.previousVersion).toBe("1.0");
+    await expect(open("processing-outsourcing", "1.1")).rejects.toThrow(
+      "NEXT_HTTP_ERROR_FALLBACK;404",
+    );
+    vi.setSystemTime(publication);
+    expect((await open("processing-outsourcing")).props.previousVersion).toBeUndefined();
+    expect((await open("processing-outsourcing", "1.0")).props.previousVersion).toBe("1.0");
   });
 
   it.each([

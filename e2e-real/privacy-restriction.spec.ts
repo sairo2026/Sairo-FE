@@ -299,7 +299,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     await expectNoRestrictionWording(page);
     await page.goto("/privacy/subprocessing");
     await expect(page.getByRole("heading", { name: "재위탁 동의", exact: true })).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectNoRestrictionWording(page);
 
     // 제한 전에 만든 고객·매물·방문 조율·고객 링크는 제한 중 허용 업무(링크 재발급 등)를 확인하는 데 쓴다.
@@ -382,25 +382,22 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
       expect.arrayContaining(["LINK_EXTEND", "RETURN", "CONSENT_SCREEN"]),
     );
 
-    // 홈 배너: 제한 사실, 시행일, 허용 업무, 동의 화면 링크.
+    // 홈 배너: 제한 사실, 허용 업무, 동의 화면 링크(시행일·이행 기간 문장은 없다).
     await page.goto("/home");
     const banner = page.getByRole("region", { name: "재위탁 동의가 필요합니다" });
     await expect(banner.getByText(HEADLINE)).toBeVisible();
-    await expect(
-      banner.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`),
-    ).toBeVisible();
+    await expect(banner.getByText(/시행일|이행 기간/)).toHaveCount(0);
     await expectAllowedList(page);
     await expect(banner.getByRole("link", { name: "동의 화면으로" })).toHaveAttribute(
       "href",
       "/privacy/subprocessing",
     );
 
-    // 동의 화면: 같은 안내와 이행 기간 종료일, 동의 버튼.
+    // 동의 화면: 같은 안내와 동의 버튼(이행 기간·시행일 문장은 없다).
     await page.goto("/privacy/subprocessing");
     await readStatus(page, "재위탁 동의 화면 조회(제한 중 허용)");
     await expect(page.getByText(HEADLINE)).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
-    await expect(page.getByText(`신규 승인 사무소 제한 시행일은 ${FAR_DATE}입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectAllowedList(page);
     await expect(page.getByRole("button", { name: "선택한 항목에 동의" })).toBeVisible();
 
@@ -432,11 +429,21 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     expect(blockedIssue.body.code).toBe("SUBPROCESSING_CONSENT_REQUIRED");
     await page.goto(approverManagePath);
     await page.getByRole("button", { name: "링크 재발급", exact: true }).click();
+    const reissueRequests: string[] = [];
+    page.on("request", (sent) => {
+      if (
+        sent.method() === "POST" &&
+        /\/approver-property-link\/reissue$/.test(new URL(sent.url()).pathname)
+      ) {
+        reissueRequests.push(sent.url());
+      }
+    });
     const replace = observe(page, "POST", /\/approver-property-link\/reissue$/);
+    // 확인 버튼을 연달아 눌러도 재발급 요청은 한 번만 나간다.
     await page
       .getByRole("dialog", { name: "승인자 링크를 재발급하시겠습니까?" })
       .getByRole("button", { name: "재발급" })
-      .click();
+      .dblclick();
     const replacement = await replace;
     expect(new URL(replacement.url()).searchParams.get("expectedLinkId")).toBe(
       String(linkStatus.body.linkId),
@@ -448,6 +455,8 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     const displayed = await issued.getByLabel("발급된 링크").inputValue();
     expect(displayed === newLink.publicUrl).toBe(true);
     await issued.getByRole("button", { name: "닫기" }).first().click();
+    // 화면이 보낸 재발급 요청은 한 번뿐이다(아래 409 확인은 시험이 직접 보내는 요청이라 따로 센다).
+    expect(reissueRequests).toHaveLength(1);
     const old = await pageApi(
       page,
       "GET",
@@ -461,7 +470,98 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
     );
     expect(stale.status).toBe(409);
     expect(stale.body.code).toBe("VERSION_CONFLICT");
+    // 시험이 보낸 409 확인 1건만 더해졌고, 화면의 늦은 중복 요청은 없다.
+    expect(reissueRequests).toHaveLength(2);
     evidence("기존 승인자 링크 교체 및 폐기", replacement.status());
+
+    // 재발급 요청 주소에는 링크 ID만 있고 토큰은 없다. 새 토큰은 브라우저 저장소에 남지 않는다.
+    const newToken = new URL(newLink.publicUrl).pathname.split("/").at(-1) ?? "";
+    expect(newToken).not.toBe("");
+    expect(newToken).not.toBe(approverToken);
+    expect(
+      reissueRequests.every((sent) => !sent.includes(newToken) && !sent.includes(approverToken)),
+    ).toBe(true);
+    const staffStorage = await page.evaluate(() =>
+      JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
+    );
+    expect(staffStorage.includes(newToken) || staffStorage.includes(approverToken)).toBe(false);
+
+    // 새 링크로는 승인자 화면에 들어가고, 이전 링크는 열 수 없다는 안내만 보인다.
+    const approverContext = await browser.newContext();
+    try {
+      const approverPage = await approverContext.newPage();
+      for (const [token, expected] of [
+        [newToken, 200],
+        [approverToken, 404],
+      ] as const) {
+        const read = approverPage.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname ===
+              "/api/public/approver-property-links/access/conditions/read",
+          { timeout: 25_000 },
+        );
+        const document = await approverPage.goto(`/approver/${token}`);
+        expect(document?.headers()["referrer-policy"]).toBe("no-referrer");
+        expect(document?.headers()["cache-control"]).toContain("no-store");
+        const response = await read;
+        expect(response.status()).toBe(expected);
+        expect(new URL(response.url()).search).toBe("");
+        expect(response.request().postDataJSON()).toEqual({ token });
+        if (expected === 404) {
+          await expect(
+            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+          ).toBeVisible();
+        } else {
+          await expect(
+            approverPage.getByRole("heading", { name: "링크를 열 수 없습니다" }),
+          ).toHaveCount(0);
+        }
+        const approverStorage = await approverPage.evaluate(() =>
+          JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
+        );
+        expect(approverStorage.includes(token)).toBe(false);
+        evidence(
+          `승인자 공개 링크 진입(${expected === 200 ? "새 링크" : "이전 링크"})`,
+          response.status(),
+        );
+      }
+    } finally {
+      await approverContext.close();
+    }
+
+    // 다른 사무소는 이 승인의 링크를 재발급할 수 없고, 현재 링크도 바뀌지 않는다.
+    const other = await loginAs(browser, world.b.owner.email);
+    try {
+      const foreign = await pageApi<{ code: string }>(
+        other.page,
+        "POST",
+        `${approverLinkPath}/reissue?expectedLinkId=${newLink.linkId}`,
+      );
+      evidence("다른 사무소 승인자 링크 재발급", foreign.status);
+      expect(foreign.status).toBe(404);
+    } finally {
+      await other.context.close();
+    }
+    const unchanged = await pageApi<{ linkId: number; hasActiveLink: boolean }>(
+      page,
+      "GET",
+      approverLinkPath,
+    );
+    expect(unchanged.body).toMatchObject({ linkId: newLink.linkId, hasActiveLink: true });
+
+    // 현재 링크가 없으면 재발급은 상태 오류(INVALID_TRANSITION)로 거절된다.
+    const revoked = await pageApi(page, "DELETE", approverLinkPath);
+    evidence("승인자 링크 폐기(제한 중 허용)", revoked.status);
+    expect(revoked.status).toBeLessThan(300);
+    const noLink = await pageApi<{ code: string }>(
+      page,
+      "POST",
+      `${approverLinkPath}/reissue?expectedLinkId=${newLink.linkId}`,
+    );
+    evidence("링크 없는 승인자 링크 재발급", noLink.status);
+    expect(noLink.status).toBe(409);
+    expect(noLink.body.code).toBe("INVALID_TRANSITION");
 
     const beforeDraft = await pageApi<{ sellerLandlordParties: { partyId: number }[] }>(
       page,
@@ -650,7 +750,7 @@ test("기존 사무소도 필수 동의를 철회하면 이행 기간 중이라�
 
     await page.goto("/privacy/subprocessing");
     await expect(page.getByText(HEADLINE)).toBeVisible();
-    await expect(page.getByText(`이행 기간은 ${FAR_DATE}까지입니다.`)).toBeVisible();
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expectAllowedList(page);
 
     await fillCustomerForm(page, `제한철회고객${RUN}`, world.a.owner.name, phoneOf(`${RUN}6`));

@@ -127,6 +127,26 @@ describe("방문 결과 기록", () => {
     expect(await screen.findByRole("link", { name: "승인자 링크" })).not.toBeNull();
   });
 
+  it("결과를 저장하면 홈 요약과 캘린더를 낡은 것으로 표시해 홈으로 돌아오면 다시 받게 한다", async () => {
+    prepare();
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "OWNER",
+    });
+    const unread = ["home", "notifications", "unread-count"];
+    queryClient.setQueryData(["home", "summary"], { todayScheduledVisits: [] });
+    queryClient.setQueryData(["home", "calendar", "2026-12-17"], { pages: [], pageParams: [] });
+    queryClient.setQueryData(unread, 0);
+    await user.click(await screen.findByRole("button", { name: "결과 기록" }));
+    fillCompleted();
+    await user.click(screen.getByRole("button", { name: "결과 저장" }));
+    await screen.findByRole("button", { name: "결과 정정" });
+    expect(queryClient.getQueryState(["home", "summary"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["home", "calendar", "2026-12-17"])?.isInvalidated).toBe(true);
+    // 알림 건수는 방문과 무관하므로 다시 받지 않는다.
+    expect(queryClient.getQueryState(unread)?.isInvalidated).toBe(false);
+  });
+
   it("허용받은 사무소 매물의 완료 방문은 다른 사무소의 승인자 링크를 제공하지 않는다", async () => {
     prepare({
       scheduleItems: [

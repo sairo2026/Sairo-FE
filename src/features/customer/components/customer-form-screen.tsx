@@ -485,6 +485,12 @@ function CustomerFormFields(props: FormProps) {
             </div>
           </Section>
 
+          {isEdit ? null : (
+            <p className="text-caption text-ink-2">
+              {CUSTOMER_COLLECTION_COPY.subjectNoticeResponsibility}
+            </p>
+          )}
+
           <div className="flex flex-wrap gap-4">
             <Link
               href={detail ? `/customers/${detail.customerId}` : "/customers"}

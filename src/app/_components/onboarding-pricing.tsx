@@ -6,7 +6,13 @@ import { usePublicLaunchOffer } from "@/features/billing/hooks/billing-queries";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
 
-export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boolean }) {
+export function LaunchOnboardingPricing({
+  officeAdmission,
+  showPlans = false,
+}: {
+  officeAdmission?: boolean;
+  showPlans?: boolean;
+}) {
   const query = usePublicLaunchOffer();
   const offer = query.isSuccess && query.data?.published ? query.data : null;
   const hasPlans = offer && (offer.plans.length > 0 || offer.businessMaxAvailableForInquiry);
@@ -38,7 +44,9 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
                 : "새 월 요금제는 공개되는 대로 요금 안내에서 확인할 수 있습니다."}
           </p>
         ) : null}
-        {!(showPlans && hasPlans) ? <LaunchPromotionPreview /> : null}
+        {!(showPlans && hasPlans) ? (
+          <LaunchPromotionPreview officeAdmission={officeAdmission} />
+        ) : null}
         <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
           요금 자세히 보기
         </TextLink>

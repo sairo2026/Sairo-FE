@@ -5,6 +5,7 @@ import {
   TaskUpdateResponseSchema,
 } from "@/lib/api/contracts/work.schema";
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
+import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
 
@@ -15,14 +16,38 @@ export type TaskListParams = {
   size: number;
 };
 
-export type NotificationListParams = { unreadOnly: boolean; page: number; size: number };
+/** size는 서버가 받는 25·50·100만 쓴다. 다른 값은 400이 된다. */
+export type NotificationListParams = { unreadOnly: boolean; page: number; size: PageSize };
+
+/** 홈에 그리는 오늘 방문 수. 나머지는 같은 화면의 캘린더가 그날 전체를 보여준다. */
+export const HOME_TODAY_VISIT_LIMIT = 20;
 
 export function getHomeSummary() {
-  return apiFetch("/api/home", { schema: HomeSummaryWireSchema });
+  return apiFetch(withQuery("/api/home", { todayVisitLimit: HOME_TODAY_VISIT_LIMIT }), {
+    schema: HomeSummaryWireSchema,
+  });
 }
 
-export function getHomeCalendar(date: string) {
-  return apiFetch(withQuery("/api/home/calendar", { date }), { schema: HomeCalendarWireSchema });
+/** 캘린더가 한 번에 받는 그날 방문 수. 더 보기를 누를 때마다 이만큼 더 받는다. */
+export const HOME_CALENDAR_VISIT_PAGE = 20;
+
+/**
+ * 그날 캘린더. visitOffset은 visitLimit과 함께만 보낸다(서버는 visitLimit 없는 visitOffset을 400으로
+ * 거절한다). 첫 쪽에는 visitOffset을 붙이지 않는다.
+ */
+export function getHomeCalendar(
+  date: string,
+  visitOffset = 0,
+  visitLimit: number = HOME_CALENDAR_VISIT_PAGE,
+) {
+  return apiFetch(
+    withQuery("/api/home/calendar", {
+      date,
+      visitLimit,
+      visitOffset: visitOffset > 0 ? visitOffset : undefined,
+    }),
+    { schema: HomeCalendarWireSchema },
+  );
 }
 
 export function listTasks(params: TaskListParams) {

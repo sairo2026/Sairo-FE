@@ -20,12 +20,32 @@ describe("결제 환경별 Next 빌드 설정", () => {
     vi.stubEnv("NEXT_PUBLIC_VERCEL_ENV", undefined);
     vi.stubEnv("NEXT_PUBLIC_API_MOCKING", mocking);
     vi.stubEnv("NEXT_PUBLIC_TOSS_CLIENT_KEY", value);
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", undefined);
+    vi.stubEnv("GITHUB_SHA", undefined);
 
     const { default: nextConfig } = await import("../../../next.config");
 
     expect(nextConfig.env).toEqual({
+      NEXT_PUBLIC_SAIRO_CLIENT_BUILD: "dev",
       NEXT_PUBLIC_SAIRO_TOSS_CLIENT_KEY: key,
       NEXT_PUBLIC_SAIRO_TOSS_LIVE: live,
     });
   });
+
+  it.each([
+    ["0123ABCDEF99887766554433221100aabbccdd", "0123abcd"],
+    ["not-a-sha-value", "dev"],
+    ["", "dev"],
+  ])(
+    "빌드 식별 헤더 값은 커밋 해시 앞 8자(소문자 16진수)만 쓰고 아니면 dev다(%s)",
+    async (sha, expected) => {
+      vi.resetModules();
+      vi.stubEnv("VERCEL_GIT_COMMIT_SHA", sha);
+      vi.stubEnv("GITHUB_SHA", undefined);
+
+      const { default: nextConfig } = await import("../../../next.config");
+
+      expect(nextConfig.env?.NEXT_PUBLIC_SAIRO_CLIENT_BUILD).toBe(expected);
+    },
+  );
 });

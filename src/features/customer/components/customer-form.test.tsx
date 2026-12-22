@@ -69,6 +69,11 @@ describe("고객 등록", () => {
         /업무 메모에 건강, 종교, 정치 성향 같은 민감한 정보와 전체 계좌번호를 입력하지 말아 주세요/,
       ),
     ).not.toBeNull();
+    expect(
+      screen.getByText(
+        "고객 정보를 등록하면 그 고객에게 수집 사실, 이용 목적, 보관 기간을 알릴 책임은 사무소에 있습니다.",
+      ),
+    ).not.toBeNull();
     expect(screen.getByLabelText(/수집 경로/)).not.toBeNull();
   });
 
@@ -168,7 +173,7 @@ describe("고객 등록", () => {
         { status: 201 },
       ),
     );
-    server.use(http.get("/api/customers/duplicate-candidates", check));
+    server.use(http.post("/api/customers/duplicate-candidates", check));
     server.use(http.post("/api/customers", create));
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
     await fillRequired(user);
@@ -189,8 +194,11 @@ describe("고객 등록", () => {
     const checkedNames: (string | null)[] = [];
     const releaseCheck = Promise.withResolvers<void>();
     server.use(
-      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
-        checkedNames.push(new URL(request.url).searchParams.get("name"));
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { name, phone } = (await request.json()) as { name: string; phone: string };
+        checkedNames.push(name);
+        expect(phone).toBe("010-9999-8888");
         await releaseCheck.promise;
         return HttpResponse.json({ items: [] });
       }),
@@ -221,7 +229,7 @@ describe("고객 등록", () => {
     const allowOldReply = Promise.withResolvers<void>();
     const create = vi.fn(() => HttpResponse.json({}, { status: 500 }));
     server.use(
-      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
         lookupStarted.resolve(request.signal);
         await allowOldReply.promise;
         return HttpResponse.json({ items: [] });

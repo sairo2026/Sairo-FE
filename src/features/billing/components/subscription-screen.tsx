@@ -167,10 +167,13 @@ function StatusBody({
   promotionFirstPayment = false,
   promotionEligible = false,
   renewalConsentMissed = false,
+  normalPaymentNotice = null,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  /** 다음 결제일이 없는 무료 기간에 서버 날짜로 만든 정상 요금 전환 동의 안내. */
+  normalPaymentNotice?: string | null;
   /** 출시 유료 프로모션을 신청할 수 있으면 정상가 결제 전에 프로모션 안내를 먼저 보게 한다. */
   promotionEligible?: boolean;
   freeUseActive: boolean;
@@ -453,12 +456,14 @@ function StatusBody({
         <p className="text-body text-ink">
           {subscription.nextChargeAt
             ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`
-            : "다음 결제 정보가 없습니다."}
+            : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
-      <MutedNote>
-        결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
-      </MutedNote>
+      {subscription.nextChargeAt || !normalPaymentNotice ? (
+        <MutedNote>
+          결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
+        </MutedNote>
+      ) : null}
       {isReady || subscription.cancellationEffectiveAt ? null : (
         <>
           <ReadinessList subscription={subscription} consentPath={consentPath} />
@@ -907,6 +912,31 @@ function SubscriptionView({
         : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
+  // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
+  // 철회된 계약은 정원·요금제 표시에 쓰지 않는다.
+  const promotionPlan =
+    paidPromotion.data?.contract && !paidPromotion.data.contract.withdrawnAt
+      ? paidPromotion.data.contract
+      : null;
+  const seatPlanName =
+    rate?.contractId && rate.memberLimit > 0
+      ? (rate.planName ?? (rate.planCode ? PLAN_LABEL[rate.planCode] : undefined) ?? null)
+      : (promotionPlan?.planName ?? null);
+  const seatPlanLimit =
+    rate?.contractId && rate.memberLimit > 0
+      ? rate.memberLimit
+      : (promotionPlan?.memberLimit ?? null);
+  // 월 이용료 없이 무료 기간을 지나는 중에는 다음 결제일이 없다. 서버가 준 날짜만으로 정상 요금 전환 동의 시점을 알린다.
+  const schedule = paidPromotion.data?.schedule ?? null;
+  const normalPaymentNotice =
+    promotionPlan &&
+    (paidPromotion.data?.state === "PAID_PERIOD" || paidPromotion.data?.state === "FREE_PERIOD") &&
+    schedule?.confirmed &&
+    schedule.renewalConsentRecorded !== true &&
+    schedule.renewalConsentOpensAt &&
+    new Date(schedule.renewalConsentOpensAt).getTime() > new Date().getTime()
+      ? `무료 기간은 ${formatSeoulDate(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${formatSeoulDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
+      : null;
   const consentPath: "legacy" | "conversion-card" | "none" =
     visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
@@ -919,9 +949,18 @@ function SubscriptionView({
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />
           <span className="text-body text-ink-2">
-            {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 과금 인원{" "}
-            {subscription.memberCount}명
-            {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+            {seatPlanName ? (
+              // 정액 계약이 있으면 사용자가 신청한 요금제와 정원으로 표시한다. 구 가격 버전·과금 인원 표현은 쓰지 않는다.
+              <>
+                {seatPlanName} · 전체 사용자 최대 {seatPlanLimit}명
+              </>
+            ) : (
+              <>
+                {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 현재 이용 인원{" "}
+                {subscription.memberCount}명
+                {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+              </>
+            )}
           </span>
         </div>
         <StatusBody
@@ -934,6 +973,7 @@ function SubscriptionView({
           promotionFirstPayment={promotionFirstPayment}
           promotionEligible={promotionEligible}
           renewalConsentMissed={renewalConsentMissed}
+          normalPaymentNotice={normalPaymentNotice}
         />
         <div className="mt-5">
           <SubscriptionActions

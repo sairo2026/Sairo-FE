@@ -26,6 +26,7 @@ const DOC_VERSION = `E${RUN}`;
 const NOTICE_FIRST_LINE = `재위탁 시험용 처리위탁 안내 ${RUN}`;
 const PROVIDER_FIRST_LINE = `재위탁 시험용 수탁사 목록 ${RUN}`;
 const OFFICE_CONSENT_PATH = "/api/offices/current/subprocessing-consent";
+const CUSTOMER_LINK_ACCESS = "/api/public/customer-visit-links/access";
 
 async function verifyConvertedDeadline(
   browser: Browser,
@@ -41,6 +42,14 @@ async function verifyConvertedDeadline(
      and office_id = ${world.a.officeId} and status = 'RECEIVED'`,
   );
   if (!intake) throw new Error("Missing isolated public intake");
+  expect(Number.isSafeInteger(intake.id) && intake.id > 0).toBe(true);
+  const day = 86_400_000;
+  const receivedAtSeconds = Math.floor((Date.now() + clockOffsetMs() - 11 * day) / 1_000);
+  sqlExec(`
+    UPDATE legal_guest_privacy_intake
+    SET received_at = to_timestamp(${receivedAtSeconds})
+    WHERE id = ${intake.id} AND office_id = ${world.a.officeId} AND status = 'RECEIVED'
+  `);
   await prepareOperator(browser, request, "privacy-deadline", ["개인정보담당"]);
   const operator = await storedOperatorLogin(browser, "privacy-deadline");
   try {
@@ -74,7 +83,6 @@ async function verifyConvertedDeadline(
     expect(converted.status()).toBe(200);
     expect(converted.request().postDataJSON()).not.toHaveProperty("legalDueAt");
     const { privacyRequestId } = (await converted.json()) as { privacyRequestId: number };
-    const latest = Date.now() + clockOffsetMs();
     const formal = await pageApi<{ legalDueAt: string; internalDueAt: string }>(
       page,
       "GET",
@@ -91,10 +99,118 @@ async function verifyConvertedDeadline(
     const due = Date.parse(status.body.resultDueAt);
     expect(due).toBe(Date.parse(formal.body.legalDueAt));
     expect(due).toBe(Date.parse(formal.body.internalDueAt));
-    const sevenDays = 7 * 86_400_000;
-    expect(due).toBeGreaterThanOrEqual(earliest + sevenDays - 1_000);
-    expect(due).toBeLessThanOrEqual(latest + sevenDays + 1_000);
-    console.log("SAIRO-EVIDENCE converted inquiry operator and guest outcome deadlines match");
+    expect(due).toBe(receivedAtSeconds * 1_000 + 10 * day);
+    expect(due).toBeLessThan(earliest + 7 * day);
+    expect(due).toBeLessThan(earliest);
+    console.log(
+      "SAIRO-EVIDENCE earlier received plus ten day deadline matches operator and guest views",
+    );
+
+    // Exercise the operator UI against a due scheduler row in this disposable database.
+    // The fixture does not send a message or mark a communication as completed.
+    expect(Number.isSafeInteger(privacyRequestId) && privacyRequestId > 0).toBe(true);
+    const scheduled = Math.floor((due - 60_000) / 1000);
+    const resultDueAt = Math.floor(due / 1000);
+    sqlExec(`
+        INSERT INTO guest_privacy_followup
+          (intake_id, privacy_request_id, office_id, action, scheduled_at, result_due_at, recorded_at, notified_owner_count)
+        SELECT id, privacy_request_id, office_id, 'RESULT_DUE_REQUESTER',
+          to_timestamp(${scheduled}), to_timestamp(${resultDueAt}), now(), 0
+        FROM legal_guest_privacy_intake
+        WHERE id = ${intake.id} AND privacy_request_id = ${privacyRequestId}
+          AND office_id = ${world.a.officeId} AND status = 'CONVERTED'
+        ON CONFLICT DO NOTHING
+      `);
+    const queuePath = "/api/ops/privacy-requests/requester-notice-queue";
+    const response = page.waitForResponse(
+      (result) =>
+        result.request().method() === "GET" && new URL(result.url()).pathname === queuePath,
+    );
+    await page.goto("/ops/privacy-requests/requester-notices");
+    const pending = await response;
+    console.log(`SAIRO-EVIDENCE requester notice queue HTTP ${pending.status()}`);
+    expect(pending.status()).toBe(200);
+    expect(pending.headers()["cache-control"]).toContain("no-store");
+    const body = (await pending.json()) as {
+      items: { requestId: number; action: string; verifiedChannel: string; resultDueAt: string }[];
+    };
+    const queued = body.items.find(
+      (item) => item.requestId === privacyRequestId && item.action === "RESULT_DUE_REQUESTER",
+    );
+    expect(queued).toBeDefined();
+    expect(Object.keys(queued ?? {}).sort()).toEqual([
+      "action",
+      "requestId",
+      "resultDueAt",
+      "scheduledAt",
+      "verifiedChannel",
+    ]);
+    expect(Date.parse(queued?.resultDueAt ?? "")).toBe(due);
+    const link = page.getByRole("link", { name: `개인정보 요청 ${privacyRequestId} 상세` });
+    await expect(link).toBeVisible();
+    await expect(link.locator("xpath=ancestor::tr")).toContainText("결과 제공 기한 진행 안내");
+    await link.click();
+    await expect(page.getByText("안내 기록 대기")).toBeVisible();
+    await page.getByRole("button", { name: "결과 제공 기한 진행 안내 기록" }).click();
+    const noticeDialog = page.getByRole("dialog", { name: "결과 제공 기한 진행 안내 기록" });
+    await expect(noticeDialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeVisible();
+    await expect(noticeDialog.getByLabel(/연장 기한/)).toHaveCount(0);
+    const recordPath = `/api/ops/privacy-requests/${privacyRequestId}/requester-notices/RESULT_DUE_REQUESTER`;
+    const noticeTime = new Date(Math.floor((earliest - 50_000) / 1000) * 1000);
+    const channel = queued?.verifiedChannel;
+    expect(channel).toBe("EMAIL");
+    const rejected = await pageApi(page, "POST", recordPath, {
+      channel,
+      verifiedChannel: true,
+      notifiedAt: noticeTime.toISOString(),
+      noticeOutcome: "EXTENSION",
+      delayReason: "RECORD_COLLECTION",
+      extendedDueAt: new Date(earliest + day).toISOString(),
+    });
+    expect(rejected.status).toBe(400);
+    await noticeDialog.getByLabel("실제 안내 방법").selectOption("EMAIL");
+    await noticeDialog.getByLabel("처리 지연 사유").selectOption("RECORD_COLLECTION");
+    const seoulTime = new Date(noticeTime.getTime() + 9 * 3_600_000).toISOString().slice(0, 19);
+    await noticeDialog.getByLabel(/실제 안내 시각/).fill(seoulTime);
+    await noticeDialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }).check();
+    const recorded = page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === recordPath,
+      { timeout: 25_000 },
+    );
+    await noticeDialog.getByRole("button", { name: "안내 이력 저장" }).click();
+    const saved = await recorded;
+    expect(saved.status()).toBe(200);
+    expect(saved.request().postDataJSON()).not.toHaveProperty("extendedDueAt");
+    expect(await saved.json()).toMatchObject({
+      noticeOutcome: "PROGRESS",
+      noticeKind: "PROGRESS_LATE",
+      extensionEligible: false,
+      extendedDueAt: null,
+    });
+    await expect(page.getByText("기존 기한이 지난 뒤 안내")).toBeVisible();
+    await expect(page.getByText("진행 안내 기록됨 · 결과 제공 별도 확인")).toBeVisible();
+    const current = await pageApi<{ resultDueAt: string }>(
+      publicPage,
+      "POST",
+      "/api/public/privacy-intakes/status",
+      { receiptCode },
+    );
+    expect(current.status).toBe(200);
+    expect(Date.parse(current.body.resultDueAt)).toBe(due);
+    console.log(
+      "SAIRO-EVIDENCE requester notice queue 200 no-store, extension rejected 400, late progress recorded, original deadline unchanged",
+    );
+
+    await prepareOperator(browser, request, "notice-queue-denied", ["결제담당"]);
+    const other = await storedOperatorLogin(browser, "notice-queue-denied");
+    try {
+      await other.page.goto("/ops/privacy-requests/requester-notices");
+      await expect(other.page.getByText("이 화면을 볼 수 있는 운영 역할이 아닙니다")).toBeVisible();
+      expect((await pageApi(other.page, "GET", queuePath)).status).toBe(403);
+      console.log("SAIRO-EVIDENCE requester notice queue denies billing-only operator HTTP 403");
+    } finally {
+      await other.context.close();
+    }
   } finally {
     await operator.context.close();
   }
@@ -193,6 +309,12 @@ async function clickAndExpect(
   }
   evidence(step, response.status());
   expect(response.status(), step).toBe(expectedStatus);
+  const url = new URL(response.url());
+  if (url.pathname.startsWith(`${CUSTOMER_LINK_ACCESS}/`)) {
+    expect(url.search).toBe("");
+    const body = response.request().postDataJSON() as { token?: unknown };
+    expect(typeof body.token).toBe("string");
+  }
   return response;
 }
 
@@ -278,10 +400,8 @@ test("재위탁 동의: 대표가 문서를 보고 필수 → 선택 동의, 이
     );
     await expect(page.getByText("내부 확정", { exact: true })).toBeVisible();
     await expect(page.getByText(`문구 버전 ${before.body.copy.version}`)).toBeVisible();
-    await expect(page.getByText("이행 기간은 2099-12-31까지입니다.")).toBeVisible();
-    await expect(
-      page.getByText("이행 기간이 끝난 뒤의 방침은 아직 정해지지 않았습니다."),
-    ).toBeVisible();
+    // 이행 기간·방침 설정값 문장은 화면에 쓰지 않는다.
+    await expect(page.getByText(/이행 기간|시행일/)).toHaveCount(0);
     await expect(
       page.getByText(
         "고객 이메일 인증번호 발송은 필수·선택 동의가 모두 효력이 있어야 사용할 수 있습니다.",
@@ -500,23 +620,32 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);
     coordinationPath = new URL(page.url()).pathname;
     await page.getByRole("button", { name: "고객 링크 발급" }).click();
-    linkPath = new URL(await page.getByLabel("발급된 링크").inputValue()).pathname;
+    const link = new URL(await page.getByLabel("발급된 링크").inputValue());
+    linkPath = link.pathname + link.hash;
   } finally {
     await owner.context.close();
   }
   const coordinationId = Number(coordinationPath.split("/").at(-1));
-  const tokenOf = (path: string) => path.split("/").at(-1) ?? "";
-  const consentsPath = (path: string) =>
-    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/consents`;
-  const portalPath = (path: string) =>
-    `/api/public/customer-visit-links/${encodeURIComponent(tokenOf(path))}/portal`;
+  const tokenOf = (path: string) => {
+    const url = new URL(path, "https://example.test");
+    return url.hash.slice(1) || url.pathname.split("/").at(-1) || "";
+  };
+  const consentsPath = `${CUSTOMER_LINK_ACCESS}/consents`;
+  const portalPath = `${CUSTOMER_LINK_ACCESS}/portal`;
+  const guestBody = (path: string, payload?: object) =>
+    payload ? { token: tokenOf(path), payload } : { token: tokenOf(path) };
 
   const { context, page } = await openPublicPage(browser);
   try {
     // 2) 사무소의 재위탁 동의가 없으면(앞 시험에서 모두 철회됨) 서버가 인증번호 발송을 거절한다.
     await page.goto(linkPath);
     await expect(page.getByRole("heading", { name: "선택 동의", exact: true })).toBeVisible();
-    const status = await pageApi<GuestStatus>(page, "GET", consentsPath(linkPath));
+    const status = await pageApi<GuestStatus>(
+      page,
+      "POST",
+      `${consentsPath}/read`,
+      guestBody(linkPath),
+    );
     evidence("비회원 동의 상태 조회", status.status);
     expect(status.status).toBe(200);
     expect(status.body.enabled).toBe(true);
@@ -531,8 +660,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const noOfficeConsent = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("사무소 재위탁 동의 없음 인증번호 요청", noOfficeConsent.status);
     expect(noOfficeConsent.status).toBe(403);
@@ -551,8 +680,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const noGuestConsent = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("고객 선택 동의 없음 인증번호 요청", noGuestConsent.status);
     expect(noGuestConsent.status).toBe(403);
@@ -581,7 +710,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      consentsPath,
       "비회원 이메일 인증 동의 기록",
       200,
     );
@@ -592,7 +721,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => sendCode.click(),
       "POST",
-      `${portalPath(linkPath)}/otp`,
+      `${portalPath}/otp`,
       "비회원 인증번호 요청(동의 후)",
       200,
     );
@@ -606,7 +735,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "내 방문 요청 확인하기" }).click(),
       "POST",
-      `${portalPath(linkPath)}/verify`,
+      `${portalPath}/verify`,
       "비회원 인증번호 확인",
       200,
     );
@@ -617,7 +746,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => page.getByRole("button", { name: "동의 철회", exact: true }).click(),
       "POST",
-      `${consentsPath(linkPath)}/withdrawals`,
+      `${consentsPath}/withdrawals`,
       "비회원 이메일 인증 동의 철회",
       200,
     );
@@ -628,8 +757,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const afterWithdrawal = await pageApi<{ code: string }>(
       page,
       "POST",
-      `${portalPath(linkPath)}/otp`,
-      {},
+      `${portalPath}/otp`,
+      guestBody(linkPath, {}),
     );
     evidence("비회원 철회 뒤 인증번호 요청", afterWithdrawal.status);
     expect(afterWithdrawal.status).toBe(403);
@@ -638,8 +767,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     const again = await pageApi<{ changed: boolean }>(
       page,
       "POST",
-      `${consentsPath(linkPath)}/withdrawals`,
-      { purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"] },
+      `${consentsPath}/withdrawals`,
+      guestBody(linkPath, { purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"] }),
     );
     evidence("비회원 이중 철회", again.status);
     expect(again.status).toBe(200);
@@ -651,7 +780,7 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       page,
       () => agree.click(),
       "POST",
-      consentsPath(linkPath),
+      consentsPath,
       "비회원 이메일 인증 재동의 기록",
       200,
     );
@@ -721,7 +850,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       await staff.page.goto(coordinationPath);
       await staff.page.getByRole("button", { name: "링크 재발급" }).click();
       await staff.page.getByRole("button", { name: "재발급", exact: true }).click();
-      reissuedPath = new URL(await staff.page.getByLabel("발급된 링크").inputValue()).pathname;
+      const reissued = new URL(await staff.page.getByLabel("발급된 링크").inputValue());
+      reissuedPath = reissued.pathname + reissued.hash;
     } finally {
       await staff.context.close();
     }
@@ -732,7 +862,12 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       await expect(
         revoked.page.getByRole("heading", { name: "링크를 열 수 없습니다" }),
       ).toBeVisible();
-      const revokedStatus = await pageApi(revoked.page, "GET", consentsPath(linkPath));
+      const revokedStatus = await pageApi(
+        revoked.page,
+        "POST",
+        `${consentsPath}/read`,
+        guestBody(linkPath),
+      );
       evidence("폐기 링크 동의 상태 조회", revokedStatus.status);
       expect(revokedStatus.status).toBe(404);
       // 관찰 기록: 서버는 폐기 링크의 권리 요청도 받지만 화면이 접수 경로를 여는지 확인한다.
@@ -741,7 +876,12 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
         .count();
       console.log(`SAIRO-EVIDENCE 동의 폐기 링크 화면 내 정보 요청하기 표시 ${rightsOffered}건`);
       const noticeVersion = (
-        await pageApi<GuestStatus>(revoked.page, "GET", consentsPath(reissuedPath))
+        await pageApi<GuestStatus>(
+          revoked.page,
+          "POST",
+          `${consentsPath}/read`,
+          guestBody(reissuedPath),
+        )
       ).body.noticeVersion;
       const revokedIntake = await pageApi<{ receiptCode?: string }>(
         revoked.page,
@@ -780,20 +920,21 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
       ).toBeVisible();
       const expiredStatus = await pageApi<GuestStatus>(
         expired.page,
-        "GET",
-        consentsPath(reissuedPath),
+        "POST",
+        `${consentsPath}/read`,
+        guestBody(reissuedPath),
       );
       evidence("만료 링크 동의 상태 조회", expiredStatus.status);
       expect(expiredStatus.status).toBe(200);
       const expiredRecord = await pageApi<{ code: string }>(
         expired.page,
         "POST",
-        consentsPath(reissuedPath),
-        {
+        consentsPath,
+        guestBody(reissuedPath, {
           noticeVersion: expiredStatus.body.noticeVersion,
           copyVersion: emailPurpose.copy.version,
           purposeCodes: ["CUSTOMER_EMAIL_VERIFICATION"],
-        },
+        }),
       );
       evidence("만료 링크 동의 기록 시도", expiredRecord.status);
       expect(expiredRecord.status).toBe(404);

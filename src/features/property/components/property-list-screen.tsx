@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -9,6 +9,11 @@ import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge, DDayTag, TradeTypeTag } from "@/shared/components/ui/badge";
 import type { TradeType } from "@/shared/components/ui/badge";
 import { CreateLink } from "@/shared/components/ui/create-link";
+import {
+  BoundedCountAction,
+  exactTotalCount,
+  SEARCH_COUNT_LIMIT,
+} from "@/shared/components/ui/bounded-count";
 import { DataTable } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -22,8 +27,25 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
-import type { PropertyListParams } from "../api/property.api";
-import { usePropertyCategories, usePropertyList } from "../hooks/property-queries";
+import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
+import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
+import {
+  hasCursorContract,
+  isCursorRejected,
+  sliceChangePage,
+  sliceApproximate,
+  sliceNumber,
+  slicePaging,
+  sliceTotalCount,
+} from "@/shared/lib/slice-paging";
+import { SliceNotice } from "@/shared/components/ui/slice-notice";
+import { countProperties } from "../api/property.api";
+import type { PropertyCountParams } from "../api/property.api";
+import {
+  usePropertyCategories,
+  usePropertyCount,
+  usePropertySlice,
+} from "../hooks/property-queries";
 import { daysUntil, formatOfferPrice, joinNames } from "../model/format";
 import {
   AREA_TYPES,
@@ -128,7 +150,7 @@ function hasActiveFilter(filters: Filters): boolean {
   return JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
 }
 
-function toParams(filters: Filters, page: number, size: number): PropertyListParams {
+function toCountCriteria(filters: Filters): PropertyCountParams {
   const hasArea = filters.areaMin.trim() !== "" || filters.areaMax.trim() !== "";
   return {
     keyword: filters.keyword.trim() === "" ? undefined : filters.keyword.trim(),
@@ -150,16 +172,35 @@ function toParams(filters: Filters, page: number, size: number): PropertyListPar
         }
       : {}),
     archived: filters.archived && !filters.availableOnly ? true : undefined,
-    sort: filters.sort || undefined,
-    page: page - 1,
-    size,
+  };
+}
+
+/** 처음·끝으로 이동할 때 선택한 항목을 비운다. 단추가 보이는 조건(구 서버 방어 등)은 그대로 둔다. */
+function pagingWithSelectionReset(
+  paging: ReturnType<typeof slicePaging>,
+  clearSelection: () => void,
+): ReturnType<typeof slicePaging> {
+  const { onFirst, onLast } = paging;
+  return {
+    ...paging,
+    onFirst: onFirst
+      ? () => {
+          clearSelection();
+          onFirst();
+        }
+      : undefined,
+    onLast: onLast
+      ? () => {
+          clearSelection();
+          onLast();
+        }
+      : undefined,
   };
 }
 
 export function PropertyListScreen() {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
-  const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [filterError, setFilterError] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
@@ -167,7 +208,38 @@ export function PropertyListScreen() {
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
-  const query = usePropertyList(toParams(applied, page, size));
+  const countCriteria = toCountCriteria(applied);
+  // 정렬·필터·검색어·보관 여부·쪽 크기가 바뀌면 이전 cursor를 버리고 처음 쪽으로 돌아간다.
+  const slice = useSliceNavigation(JSON.stringify([countCriteria, applied.sort]), size);
+  const { position } = slice.nav;
+  const query = usePropertySlice({
+    ...countCriteria,
+    sort: applied.sort || undefined,
+    page: position.kind === "page" ? position.page : 0,
+    size,
+    cursor: position.kind === "cursor" ? position.cursor : undefined,
+    edge: position.kind === "last" ? "LAST" : undefined,
+  });
+  const queryData = query.data;
+  const observe = slice.observe;
+  useEffect(() => {
+    if (query.isError) {
+      observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
+    } else if (queryData && !query.isPlaceholderData) {
+      observe({
+        itemCount: queryData.items.length,
+        hasPrevious: queryData.hasPrevious,
+        contract: hasCursorContract(queryData),
+      });
+    }
+  }, [queryData, query.isError, query.error, query.isPlaceholderData, observe]);
+  // 검색·필터 결과는 1만 건까지만 세어 목록과 함께 보여주고, 정확한 건수는 사용자가 요청할 때만 센다.
+  const boundedCount = usePropertyCount(countCriteria, true, SEARCH_COUNT_LIMIT);
+  const exactCount = useExactCountJob({
+    kind: "properties",
+    criteria: countCriteria,
+    fallback: (criteria, signal) => countProperties(criteria, signal),
+  });
 
   function update<K extends keyof Filters>(key: K, value: Filters[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -177,7 +249,7 @@ export function PropertyListScreen() {
     setFilterError(undefined);
     setSelectedIds(new Set());
     setApplied(next);
-    setPage(1);
+    slice.first();
   }
 
   function search() {
@@ -566,19 +638,44 @@ export function PropertyListScreen() {
         </div>
       </div>
       {filterError ? <FormAlert>{filterError}</FormAlert> : null}
+      <SliceNotice
+        message={slice.nav.notice}
+        onDismiss={slice.dismissNotice}
+        approximate={sliceApproximate(slice.nav)}
+      />
       <DataTable
         caption="매물 목록"
         columns={columns}
         rows={rows}
         getRowId={(row) => String(row.propertyId)}
         getRowHref={(row) => `/properties/${row.propertyId}`}
-        totalCount={query.data?.totalElements ?? 0}
-        page={page}
+        totalCount={sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount))}
+        hasNext={query.data?.hasNext ?? false}
+        countAction={
+          query.data ? (
+            <BoundedCountAction
+              bounded={boundedCount}
+              job={exactCount}
+              unit="건"
+              totalHidden={slice.nav.label.kind === "end"}
+            />
+          ) : null
+        }
+        page={sliceNumber(slice.nav)}
         pageSize={size}
-        onPageChange={(next) => {
+        onPageChange={(target) => {
           setSelectedIds(new Set());
-          setPage(next);
+          sliceChangePage(slice, queryData, target);
         }}
+        paging={pagingWithSelectionReset(
+          slicePaging(
+            slice,
+            queryData,
+            sliceTotalCount(slice.nav, exactTotalCount(boundedCount, exactCount)),
+            size,
+          ),
+          () => setSelectedIds(new Set()),
+        )}
         selection={
           canSelect
             ? {
@@ -592,7 +689,6 @@ export function PropertyListScreen() {
         onPageSizeChange={(next) => {
           setSelectedIds(new Set());
           setSize(next);
-          setPage(1);
         }}
         isLoading={query.isPending}
         errorMessage={

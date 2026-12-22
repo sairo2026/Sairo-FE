@@ -23,6 +23,7 @@ vi.mock("next/navigation", () => ({
 let stopServer: () => void;
 
 beforeAll(() => {
+  vi.stubEnv("NEXT_PUBLIC_API_MOCKING", "enabled");
   stopServer = startMockServer();
 });
 
@@ -33,7 +34,10 @@ afterEach(() => {
   navigation.pathname = "/signup";
 });
 
-afterAll(() => stopServer());
+afterAll(() => {
+  stopServer();
+  vi.unstubAllEnvs();
+});
 
 it("가입 접수가 닫히면 기존 로그인과 출시 혜택 예정 안내를 제공한다", async () => {
   setMockAuthContext(null);

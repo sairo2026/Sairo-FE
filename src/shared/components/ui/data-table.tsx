@@ -8,6 +8,7 @@ import { Button } from "./button";
 import { Checkbox } from "./select-field";
 import { formatCount } from "@/shared/lib/format";
 import { Pagination } from "./pagination";
+import type { PaginationProps } from "./pagination";
 import { TableScroll } from "./table-scroll";
 
 export const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -46,7 +47,14 @@ export type DataTableProps<Row> = {
   /** 서버가 현재 페이지와 정렬 기준으로 잘라서 준 행이다. */
   rows: Row[];
   getRowId: (row: Row) => string;
-  totalCount: number;
+  totalCount?: number;
+  hasNext?: boolean;
+  /** cursor로 이동하는 목록의 이전·처음·끝 이동과 현재 위치 표시. 없으면 쪽 번호로만 이동한다. */
+  paging?: Pick<
+    PaginationProps,
+    "hasPrevious" | "currentLabel" | "onFirst" | "onLast" | "reachable"
+  >;
+  countAction?: ReactNode;
   page: number;
   pageSize: PageSize;
   onPageChange: (page: number) => void;
@@ -85,6 +93,9 @@ export function DataTable<Row>({
   rows,
   getRowId,
   totalCount,
+  hasNext,
+  paging,
+  countAction,
   page,
   pageSize,
   onPageChange,
@@ -99,7 +110,8 @@ export function DataTable<Row>({
   getRowHref,
   selection,
 }: DataTableProps<Row>) {
-  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize));
+  const pageCount =
+    totalCount === undefined ? undefined : Math.max(1, Math.ceil(totalCount / pageSize));
   const holderRef = useRef<HTMLDivElement>(null);
   const [heldHeight, setHeldHeight] = useState(0);
 
@@ -275,7 +287,16 @@ export function DataTable<Row>({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-2">
-        <p>총 {formatCount(totalCount)}건</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {totalCount === undefined ? (
+            isLoading ? null : (
+              <p>현재 화면 {formatCount(rows.length)}건</p>
+            )
+          ) : (
+            <p>총 {formatCount(totalCount)}건</p>
+          )}
+          {countAction}
+        </div>
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
             페이지당
@@ -295,6 +316,8 @@ export function DataTable<Row>({
             label={`${caption} 페이지 이동`}
             page={page}
             pageCount={pageCount}
+            hasNext={hasNext}
+            {...paging}
             onPageChange={onPageChange}
           />
         </div>

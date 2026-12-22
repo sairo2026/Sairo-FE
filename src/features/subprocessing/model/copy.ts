@@ -17,6 +17,11 @@ export const SUBPROCESSING_COPY = {
   documentsEmpty: "지금 동의 기준이 되는 문서가 게시되지 않았습니다.",
   notOpen: "지금은 동의를 받을 수 없는 상태입니다. 동의 버튼은 받을 수 있게 되면 활성화됩니다.",
   ownerOnly: "대표가 동의해야 합니다",
+  featureOffHeadline: "아직 열리지 않은 기능이라 고객정보 저장이 제한됩니다.",
+  featureOffBody: "재위탁 동의는 아직 받지 않습니다. 열리면 대표가 이 화면에서 동의할 수 있습니다.",
+  awaitingHeadline: "재위탁 동의는 시행 대기 중이라 고객정보 저장이 제한됩니다.",
+  awaitingBody:
+    "시행되면 대표가 이 화면에서 동의할 수 있습니다. 그때까지 동의 버튼은 보이지 않습니다.",
   consentCard: "동의하기",
   consentIntro:
     "위 문서를 확인한 뒤 동의할 항목을 직접 선택해 주세요. 아무 항목도 미리 선택되어 있지 않습니다.",

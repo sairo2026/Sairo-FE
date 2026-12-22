@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useHomeCalendar } from "../hooks/home-queries";
 import { isApiStatus } from "@/shared/lib/api-messages";
 import { Button } from "@/shared/components/ui/button";
@@ -66,7 +66,8 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
   );
   const todayDate = dateKey(monthPrefix(today.year, today.month), today.date);
   const initial = useHomeCalendar(todayDate);
-  const legacy = isApiStatus(initial.error, 404);
+  // 받은 쪽이 없는 첫 요청의 404만 이전 서버로 본다. 다음 쪽의 404는 그 쪽만의 실패다.
+  const legacy = isApiStatus(initial.error, 404) && !initial.data;
   const view =
     selection && (!legacy || (selection.year === today.year && selection.month === today.month))
       ? selection
@@ -101,7 +102,25 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
       .filter((task) => task.dueDate === selectedDate)
       .map((task) => ({ ...task, dueTime: null }));
   const selectedCounts = byDay.get(selectedDate);
-  const hiddenVisits = Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length);
+  // 서버가 그날 전체 건수를 주면 캘린더 안에서 이어 받고, 주지 않는 이전 서버에서만 날짜 수와 비교한다.
+  const visitTotal = remote?.visitTotal;
+  const moreVisits = visitTotal === undefined ? 0 : Math.max(0, visitTotal - selectedVisits.length);
+  // 더 보기에 있던 초점을 받은 뒤 되돌린다. 마지막 쪽이라 버튼이 사라지면 새로 붙은 첫 방문으로 옮긴다.
+  const listRef = useRef<HTMLUListElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const focusAfterMore = useRef<number | null>(null);
+  const isFetchingCalendar = calendar.isFetching;
+  useEffect(() => {
+    const from = focusAfterMore.current;
+    if (from === null || isFetchingCalendar) return;
+    focusAfterMore.current = null;
+    if (moreRef.current) moreRef.current.focus();
+    else listRef.current?.querySelectorAll<HTMLElement>("li > a")[from]?.focus();
+  }, [isFetchingCalendar, selectedVisits.length]);
+  const hiddenVisits =
+    visitTotal === undefined
+      ? Math.max(0, (selectedCounts?.visitCount ?? 0) - selectedVisits.length)
+      : 0;
   const hiddenTasks = Math.max(0, (selectedCounts?.taskCount ?? 0) - selectedTasks.length);
   const showDetailsLoadError = calendar.isError && !legacy;
 
@@ -136,7 +155,8 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
         <p className="text-body font-semibold text-ink">
           {view.year}년 {view.month}월
         </p>
-        {!legacy && initial.isSuccess ? (
+        {/* 다음 쪽만 실패해도 받은 쪽이 있으면 달 이동은 그대로 둔다. */}
+        {!legacy && initial.data ? (
           <div className="flex gap-1">
             <Button variant="ghost" size="sm" aria-label="이전 달" onClick={() => changeMonth(-1)}>
               ‹
@@ -222,14 +242,16 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
             <button
               type="button"
               className="font-semibold text-primary clickable-link"
-              onClick={() => void calendar.refetch()}
+              onClick={() =>
+                void (calendar.loadMoreFailed ? calendar.loadMoreVisits() : calendar.refetch())
+              }
             >
               다시 시도
             </button>
           </p>
         ) : null}
         {selectedVisits.length || selectedTasks.length ? (
-          <ul className="mt-2 divide-y divide-line">
+          <ul ref={listRef} className="mt-2 divide-y divide-line">
             {selectedVisits.map((visit) => (
               <li key={visit.scheduleItemId}>
                 <Link
@@ -278,9 +300,40 @@ export function MiniCalendar({ days, visits, tasks, onOpenTask }: CalendarProps)
               );
             })}
           </ul>
-        ) : !hiddenVisits && !hiddenTasks && !showDetailsLoadError ? (
+        ) : !hiddenVisits && !hiddenTasks && !moreVisits && !showDetailsLoadError ? (
           <p className="mt-2 text-caption text-ink-2">
             {calendar.isFetching ? "일정을 불러오는 중입니다." : "아직 등록된 일정이 없습니다."}
+          </p>
+        ) : null}
+        {moreVisits && calendar.hasMoreVisits ? (
+          <button
+            ref={moreRef}
+            type="button"
+            className="mt-2 text-caption font-semibold text-primary clickable-link"
+            disabled={calendar.isFetching}
+            onClick={(event) => {
+              if (calendar.isFetching) return;
+              if (document.activeElement === event.currentTarget) {
+                focusAfterMore.current = selectedVisits.length;
+              }
+              void calendar.loadMoreVisits();
+            }}
+          >
+            {calendar.isLoadingMoreVisits
+              ? "방문을 더 불러오는 중입니다."
+              : `방문 더 보기 (${selectedVisits.length.toLocaleString("ko-KR")}/${(visitTotal ?? 0).toLocaleString("ko-KR")}건)`}
+          </button>
+        ) : null}
+        {calendar.incomplete ? (
+          <p role="status" className="mt-2 text-caption text-ink-2">
+            불러오는 사이 일정이 바뀌어 빠진 방문이 있을 수 있습니다.{" "}
+            <button
+              type="button"
+              className="font-semibold text-primary clickable-link"
+              onClick={() => void calendar.reload()}
+            >
+              처음부터 다시 불러오기
+            </button>
           </p>
         ) : null}
         {hiddenVisits || hiddenTasks ? (

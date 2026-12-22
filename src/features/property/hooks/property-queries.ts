@@ -2,27 +2,40 @@
 
 import { useQuery } from "@tanstack/react-query";
 import {
+  countProperties,
   fetchProperty,
   listCategories,
   listFieldDefinitions,
   listOffers,
-  listProperties,
+  listPropertySlice,
 } from "../api/property.api";
-import type { PropertyListParams } from "../api/property.api";
+import type { PropertyCountParams, PropertyListParams } from "../api/property.api";
 
 export const propertyKeys = {
   all: ["property"] as const,
-  list: (params: PropertyListParams) => ["property", "list", params] as const,
+  slice: (params: PropertyListParams) => ["property", "slice", params] as const,
+  count: (params: PropertyCountParams, limit?: number) =>
+    ["property", "count", params, limit ?? "exact"] as const,
   detail: (propertyId: number) => ["property", "detail", propertyId] as const,
   offers: (propertyId: number) => ["property", "offers", propertyId] as const,
   categories: ["property", "categories"] as const,
   fields: (categoryId: number) => ["property", "fields", categoryId] as const,
 };
 
-export function usePropertyList(params: PropertyListParams) {
+export function usePropertySlice(params: PropertyListParams, enabled = true) {
   return useQuery({
-    queryKey: propertyKeys.list(params),
-    queryFn: ({ signal }) => listProperties(params, signal),
+    queryKey: propertyKeys.slice(params),
+    queryFn: ({ signal }) => listPropertySlice(params, signal),
+    enabled,
+  });
+}
+
+/** limit을 주면 그 수까지만 센다. 정확한 건수는 useExactCountJob으로 따로 요청한다. */
+export function usePropertyCount(params: PropertyCountParams, enabled: boolean, limit?: number) {
+  return useQuery({
+    queryKey: propertyKeys.count(params, limit),
+    queryFn: ({ signal }) => countProperties(params, signal, limit),
+    enabled,
   });
 }
 
