@@ -12,6 +12,10 @@ import { isContactNumber } from "@/shared/lib/format";
 import { EVIDENCE_NOTICE_COPY } from "./legal-copy";
 
 export const EVIDENCE_MAX_BYTES = UPLOAD_MAX_BYTES;
+/** 증빙은 한 요청에 모든 파일을 함께 보내므로 파일 한 장이 아니라 합계가 운영 요청 본문 한도를 넘지 않아야 한다. */
+export const EVIDENCE_TOTAL_MAX_BYTES = UPLOAD_MAX_BYTES;
+export const EVIDENCE_TOTAL_ERROR =
+  "선택한 파일을 모두 합해 4MB 이하여야 합니다. 파일 크기를 줄여 다시 선택해 주세요.";
 const EVIDENCE_MIME_PATTERN = /^(image\/(png|jpe?g)|application\/pdf)$/i;
 const EVIDENCE_EXTENSION_PATTERN = /\.(png|jpe?g|pdf)$/i;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -93,6 +97,13 @@ export function validateEvidenceFile(file: File): string | null {
   if (file.size > EVIDENCE_MAX_BYTES) return "파일은 한 장당 4MB 이하여야 합니다.";
   if (file.size === 0) return "비어 있는 파일입니다.";
   return null;
+}
+
+export function evidenceTotalProblem(
+  files: Partial<Record<EvidenceType, File | undefined>>,
+): string | null {
+  const total = Object.values(files).reduce((sum, file) => sum + (file?.size ?? 0), 0);
+  return total > EVIDENCE_TOTAL_MAX_BYTES ? EVIDENCE_TOTAL_ERROR : null;
 }
 
 export function requiredEvidenceTypes(entityType: EntityType) {

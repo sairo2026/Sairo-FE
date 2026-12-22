@@ -9,6 +9,7 @@ import {
   qualificationBody,
   requiredEvidenceTypes,
   validateChangeRequest,
+  evidenceTotalProblem,
   validateEvidenceFile,
   validateInvite,
   validateLookup,
@@ -80,6 +81,26 @@ describe("증빙 검증", () => {
       "PDF, JPG, PNG만",
     );
     expect(validateEvidenceFile(new File([], "a.png", { type: "image/png" }))).toContain("비어");
+  });
+
+  it("한 요청에 함께 보내는 증빙은 합계도 4MB 이하여야 한다", () => {
+    const sized = (name: string, size: number) =>
+      new File([new Uint8Array(size)], name, { type: "application/pdf" });
+    expect(
+      evidenceTotalProblem({
+        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_000),
+      }),
+    ).toBeNull();
+    expect(
+      evidenceTotalProblem({
+        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_001),
+      }),
+    ).toContain("모두 합해 4MB");
+    expect(evidenceTotalProblem({})).toBeNull();
   });
 
   it("법인은 두 종류를 더 요구한다", () => {

@@ -13,7 +13,12 @@ import { useRefreshOfficeState } from "../hooks/office-queries";
 import { ENTITY_TYPE_LABEL } from "../model/labels";
 import type { EvidenceType } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
-import { missingEvidence, requiredEvidenceTypes, validateEvidenceFile } from "../model/validation";
+import {
+  evidenceTotalProblem,
+  missingEvidence,
+  requiredEvidenceTypes,
+  validateEvidenceFile,
+} from "../model/validation";
 import type { EntityType } from "../model/validation";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { EVIDENCE_NOTICE_COPY } from "../model/legal-copy";
@@ -179,6 +184,12 @@ export function OfficeEvidenceScreen({
       setFiles((current) => ({ ...current, [type]: undefined }));
       return;
     }
+    const totalProblem = evidenceTotalProblem({ ...files, [type]: file });
+    if (totalProblem) {
+      setErrors((current) => ({ ...current, [type]: totalProblem }));
+      setFiles((current) => ({ ...current, [type]: undefined }));
+      return;
+    }
     setErrors((current) => ({ ...current, [type]: undefined }));
     setFiles((current) => ({ ...current, [type]: file }));
   }
@@ -191,6 +202,11 @@ export function OfficeEvidenceScreen({
       const next: Partial<Record<EvidenceType, string>> = { ...errors };
       for (const type of missing) next[type] = "파일을 선택해 주세요.";
       setErrors(next);
+      return;
+    }
+    const totalProblem = evidenceTotalProblem(files);
+    if (totalProblem) {
+      setFormError(totalProblem);
       return;
     }
     const form = new FormData();
@@ -214,7 +230,9 @@ export function OfficeEvidenceScreen({
         }}
       >
         <div className="flex flex-col gap-2">
-          <MutedNote>PDF, JPG, PNG 파일을 한 장당 최대 4MB까지 올릴 수 있습니다.</MutedNote>
+          <MutedNote>
+            PDF, JPG, PNG 파일을 한 장당 최대 4MB, 모두 합해 4MB까지 올릴 수 있습니다.
+          </MutedNote>
           <div className="text-caption text-ink-2">
             <p>{EVIDENCE_NOTICE_COPY.masking}</p>
             <details className="mt-2">
