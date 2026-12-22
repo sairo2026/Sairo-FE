@@ -10,7 +10,7 @@ import type { Metadata } from "next";
 import { AuthEntry } from "@/features/auth/components/auth-entry";
 import { SignedInRedirect } from "@/features/auth/components/signed-in-redirect";
 import { INDEXABLE_ROBOTS, publicPageSocialMetadata } from "@/shared/lib/site-metadata";
-import { LaunchOnboardingPricing } from "@/app/_components/onboarding-pricing";
+import { LaunchOnboardingPricing, SignupPricingNote } from "@/app/_components/onboarding-pricing";
 
 export const metadata: Metadata = {
   title: "회원가입",
@@ -30,7 +30,8 @@ async function SignupGate() {
   const pricing = (
     <LaunchOnboardingPricing officeAdmission={availability?.officeAdmission ?? false} />
   );
-  if (availability?.memberSignup) return <AuthEntry mode="signup" pricingDetails={pricing} />;
+  if (availability?.memberSignup)
+    return <AuthEntry mode="signup" pricingDetails={<SignupPricingNote />} />;
 
   return (
     <LaunchUnavailable
@@ -61,7 +62,7 @@ export default function SignupPage() {
           back={back}
           unavailableDetails={<LaunchOnboardingPricing />}
         >
-          <AuthEntry mode="signup" pricingDetails={<LaunchOnboardingPricing />} />
+          <AuthEntry mode="signup" pricingDetails={<SignupPricingNote />} />
         </LaunchAvailability>
       ) : (
         <Suspense
