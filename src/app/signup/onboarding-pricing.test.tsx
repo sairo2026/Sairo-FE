@@ -109,16 +109,25 @@ it("신규 접수 상태를 조회하지 못해도 오류 안내를 유지하고
 it.each([
   [SignupEmailPage, "기본 가입 정보 입력"],
   [SignupKakaoPage, "카카오 회원가입"],
-])("가입 폼 %s에서 사무소 요금 상세를 열 수 있다", async (Page, title) => {
+])("가입 폼 %s에는 요금 상세 대신 요금 안내 링크 한 줄만 둔다", async (Page, title) => {
   renderWithQuery(<Page />);
 
   expect(await screen.findByRole("heading", { name: title })).not.toBeNull();
-  expect(
-    screen.getByRole("link", { name: "사무소 요금과 출시 혜택 보기" }).getAttribute("href"),
-  ).toBe("/pricing");
+  expect(screen.getByRole("link", { name: "요금 안내" }).getAttribute("href")).toBe("/pricing");
+  expect(screen.queryByText(/출시 혜택|3개월 무료|첫 결제/)).toBeNull();
 });
 
-it("사무소 선택에서 서버가 공개한 요금과 전체 이용 인원을 확인할 수 있다", async () => {
+it("가입 첫 화면에는 요금제와 프로모션 상세를 싣지 않는다", async () => {
+  setMockAuthContext(null);
+  renderWithQuery(<SignupPage />);
+
+  expect(await screen.findByRole("link", { name: "이메일로 회원가입하기" })).not.toBeNull();
+  expect(screen.getByRole("link", { name: "요금 안내" }).getAttribute("href")).toBe("/pricing");
+  expect(screen.queryByText("사무소 요금과 출시 혜택")).toBeNull();
+  expect(screen.queryByText(/출시 프로모션|3개월 무료|월 요금과 요금제별/)).toBeNull();
+});
+
+it("사무소 선택 화면은 요금제 목록 대신 요금 안내 링크만 보인다", async () => {
   navigation.pathname = "/office/start";
   setMockAuthContext(accessContext());
   server.use(
@@ -144,25 +153,23 @@ it("사무소 선택에서 서버가 공개한 요금과 전체 이용 인원을
   );
   renderWithQuery(<OfficeStartPage />);
 
-  const user = userEvent.setup();
-  await user.click(await screen.findByText("월 요금과 요금제별 이용 인원 보기"));
-  expect(screen.getByRole("heading", { name: "시험용 정액제" })).not.toBeNull();
-  expect(screen.getByText("전체 사용자 4명까지")).not.toBeNull();
-  expect(screen.getByText("월 43,210원")).not.toBeNull();
-  expect(screen.getByText(/대표, 소속공인중개사, 중개보조원/)).not.toBeNull();
+  expect(await screen.findByRole("link", { name: "요금 안내" })).not.toBeNull();
+  expect(screen.queryByText("월 요금과 요금제별 이용 인원 보기")).toBeNull();
+  expect(screen.queryByText(/시험용 정액제|43,210원/)).toBeNull();
   expect(screen.getByRole("button", { name: "다음" })).toHaveProperty("disabled", true);
   expect(screen.queryByRole("button", { name: /구매|결제/ })).toBeNull();
 });
 
-it("요금제 요청이 실패하면 조건을 단정하지 않고 사무소 등록 선택을 유지한다", async () => {
+it("요금제 요청이 실패해도 사무소 등록 선택을 유지한다", async () => {
   navigation.pathname = "/office/start";
   setMockAuthContext(accessContext());
   server.use(http.get("/api/public/launch-offer", () => HttpResponse.json({}, { status: 500 })));
   renderWithQuery(<OfficeStartPage />);
 
-  expect(await screen.findByText(/요금제를 불러오지 못했습니다/)).not.toBeNull();
-  expect(screen.getByText("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.")).not.toBeNull();
+  expect(await screen.findByRole("radio", { name: /새 사무소 생성/ })).toHaveProperty(
+    "disabled",
+    false,
+  );
+  expect(screen.queryByText(/요금제를 불러오지 못했습니다/)).toBeNull();
   expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
-  expect(screen.getByRole("radio", { name: /새 사무소 생성/ })).toHaveProperty("disabled", false);
-  expect(screen.queryByText("월 요금과 요금제별 이용 인원 보기")).toBeNull();
 });
