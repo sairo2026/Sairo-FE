@@ -171,7 +171,7 @@ export const MembershipStatusResponseSchema = z.object({
   membershipId: z.number(),
   officeId: z.number(),
   officeName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
@@ -222,7 +222,7 @@ export type MembershipInvitationAcceptResponse = z.infer<
 export const MembershipApproveResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -233,7 +233,7 @@ export type MembershipApproveResponse = z.infer<typeof MembershipApproveResponse
 export const MembershipCancelResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -256,7 +256,7 @@ export type MembershipReapplicationStartResponse = z.infer<
 export const MembershipReinstateResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -272,7 +272,7 @@ export type MembershipDecisionRequest = z.infer<typeof MembershipDecisionRequest
 export const MembershipRejectResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -285,7 +285,7 @@ export type MembershipRoleUpdateRequest = z.infer<typeof MembershipRoleUpdateReq
 
 export const MembershipRoleUpdateResponseSchema = z.object({
   membershipId: z.number(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -296,7 +296,7 @@ export type MembershipRoleUpdateResponse = z.infer<typeof MembershipRoleUpdateRe
 export const MembershipSuspendResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -384,7 +384,7 @@ export const OfficeMembershipListResponseSchema = z.object({
       membershipId: z.number(),
       userId: z.number().nullable(),
       displayName: z.string(),
-      role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+      role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
       status: z.enum(["APPROVED", "PENDING", "SUSPENDED"]),
       approvedAt: z.iso.datetime({ offset: true }).nullable().optional(),
       requestSource: z
@@ -418,7 +418,7 @@ export type MembershipInviteRequest = z.infer<typeof MembershipInviteRequestSche
 export const MembershipInvitationResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -481,7 +481,7 @@ export type MembershipCreateRequest = z.infer<typeof MembershipCreateRequestSche
 export const MembershipCreateResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -582,7 +582,7 @@ export const MembershipDetailResponseSchema = z.object({
   officeId: z.number(),
   userId: z.number(),
   displayName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
@@ -614,7 +614,7 @@ export type MembershipDetailResponse = z.infer<typeof MembershipDetailResponseSc
 export const MembershipInvitationCancelResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
