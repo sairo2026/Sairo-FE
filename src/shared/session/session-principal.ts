@@ -61,6 +61,16 @@ export function rememberSessionPrincipal(
   }
 }
 
+/** 이 브라우저가 마지막으로 기억한 주체를 읽기만 한다(기억 값은 바꾸지 않는다). 없거나 저장소가 막혀 있으면 null이다. */
+export function readRememberedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return parsePrincipal(window.localStorage.getItem(storageKey(scope)));
+  } catch {
+    return null;
+  }
+}
+
 /** 로그아웃하면 기억한 주체를 지운다. */
 export function forgetSessionPrincipal(scope: SessionScope): void {
   if (typeof window === "undefined") return;

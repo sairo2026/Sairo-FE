@@ -16,7 +16,10 @@ import {
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
-import { markSessionChangeAnnounced } from "@/shared/session/session-principal";
+import {
+  markSessionChangeAnnounced,
+  readRememberedSessionPrincipal,
+} from "@/shared/session/session-principal";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
@@ -82,14 +85,18 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
         if (wasSignedIn) {
           if (pathnameRef.current !== loginRoute) {
             // 다시 로그인한 뒤 이 화면으로 돌아올 수 있게 경로만 탭 안에 잠시 둔다(운영 콘솔 제외).
-            if (!isOps) saveReturnPath(pathnameRef.current);
+            if (!isOps) {
+              saveReturnPath(pathnameRef.current, readRememberedSessionPrincipal("member"));
+            }
             updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
             setHasStepUpNotice(false);
             finishStepUp(stepUpRequestRef.current, false);
           }
           queryClient.clear();
         } else if (pathnameRef.current !== loginRoute) {
-          if (!isOps) saveReturnPath(pathnameRef.current);
+          if (!isOps) {
+            saveReturnPath(pathnameRef.current, readRememberedSessionPrincipal("member"));
+          }
           router.replace(loginRoute);
         }
         return;

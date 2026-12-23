@@ -9,6 +9,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { OfficeLayout } from "@/shared/layouts/layouts";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
+import { fetchMe } from "../api/account.api";
 import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
@@ -41,6 +42,17 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const accessData = query.data;
   const isAllowed = decision?.kind === "allow";
   const hasJudgedReturn = useRef(false);
+  const isMounted = useRef(false);
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   useEffect(() => {
     if (hasJudgedReturn.current || !accessData || decision === null) return;
     hasJudgedReturn.current = true;
@@ -48,13 +60,24 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     if (
       saved === null ||
       !isAllowed ||
-      saved === pathname ||
+      saved.path === pathname ||
       pathname !== landingPathFor(accessData) ||
-      decideAccess(accessData, saved).kind !== "allow"
+      decideAccess(accessData, saved.path).kind !== "allow"
     ) {
       return;
     }
-    router.replace(saved);
+    // 세션이 끝난 계정과 지금 로그인한 계정이 같을 때만 돌아간다. 확인하지 못하면 기본 화면에 머문다.
+    const landing = pathname;
+    const officeId = accessData.officeId ?? null;
+    fetchMe()
+      .then((me) => {
+        if (!isMounted.current || pathnameRef.current !== landing) return;
+        if (me.userId !== saved.principal.userId || officeId !== saved.principal.officeId) return;
+        router.replace(saved.path);
+      })
+      .catch(() => {
+        // 내 정보를 읽지 못하면 같은 계정인지 알 수 없으므로 복귀하지 않는다.
+      });
   }, [accessData, decision, isAllowed, pathname, router]);
 
   if (isReconnecting(query)) return <ReconnectingScreen onRetry={() => void query.refetch()} />;
