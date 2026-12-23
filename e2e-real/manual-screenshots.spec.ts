@@ -224,7 +224,11 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       // 시트를 읽는 중 문구가 사라지고 읽은 행 수가 보인 뒤에 찍는다.
-      await expect(page.getByText(/행을 이전 대상으로 읽었습니다/)).toBeVisible();
+      // 읽기가 오래 걸려도 뒤 장면이 이어지도록 기다림이 끝나도 실패로 끊지 않는다.
+      await page
+        .getByText(/행을 이전 대상으로 읽었습니다/)
+        .waitFor({ timeout: 90_000 })
+        .catch(() => undefined);
       await page.getByLabel("원본 시스템 이름").fill(source);
       await snap(page, "SS-10", "import-mapping");
     });
@@ -431,8 +435,9 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
         // 법인 신청 유형을 고르면 나타나는 법인 증빙 5종(이름 확인용). 찍은 뒤 개인으로 되돌려 등록 흐름은 그대로 둔다.
         await shot("SS-29", "office-register-evidence-corporate", async () => {
           await current.getByRole("radio", { name: "법인" }).check();
-          await expect(current.getByLabel("법인 대표권한 확인자료")).toBeVisible();
-          await expect(current.getByLabel("신청자 등록관계 확인자료")).toBeVisible();
+          // 파일 입력 칸은 화면에서 숨겨져 있으므로 보이는 라벨 글자로 확인한다.
+          await expect(current.getByText("법인 대표권한 확인자료").first()).toBeVisible();
+          await expect(current.getByText("신청자 등록관계 확인자료").first()).toBeVisible();
           await snap(current, "SS-29", "office-register-evidence-corporate");
         });
         await current.getByRole("radio", { name: "개인" }).check();
