@@ -449,7 +449,19 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       },
       onRegisterForm: async (current) => {
         await once("SS-28", "office-register-form", async () => {
-          await snap(current, "SS-28", "office-register-form");
+          // 두 번호는 시간과 난수로 만든 합성값이지만 우연히 실제 번호와 같을 수 있다. 촬영하는 동안만 고정 가짜값으로 바꾸고 원래 값으로 되돌린다.
+          const business = current.getByLabel("중개사무소 사업자등록번호");
+          const license = current.getByLabel("개설등록번호");
+          const originalBusiness = await business.inputValue();
+          const originalLicense = await license.inputValue();
+          await business.fill("0000000000");
+          await license.fill("00000-0000-00000");
+          try {
+            await snap(current, "SS-28", "office-register-form");
+          } finally {
+            await business.fill(originalBusiness);
+            await license.fill(originalLicense);
+          }
         });
       },
       onOfficeInfo: async (current) => {
