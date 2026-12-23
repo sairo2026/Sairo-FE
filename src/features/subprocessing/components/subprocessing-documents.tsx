@@ -14,6 +14,9 @@ type DocumentBodyProps = {
 
 /** 서버가 게시한 문서 본문을 줄바꿈만 살려 보여 준다. `{버전}`·`{시행일}` 자리만 제목 아래 줄과 같은 값으로 채우고 `|` 표는 표로 그린다(수탁사 요약 표). */
 function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) {
+  // 날짜를 읽지 못해 "-"가 나오면 본문에는 날짜를 지어내지 않고 "시행일 미정"으로 쓴다.
+  const formattedDate = effectiveAt ? formatSeoulDate(effectiveAt) : null;
+  const effectiveDate = formattedDate && formattedDate !== "-" ? formattedDate : null;
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-body font-semibold text-ink">{title}</h3>
@@ -30,7 +33,7 @@ function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) 
         {splitDocumentTables(
           fillDocumentPlaceholders(body, {
             version,
-            effectiveDate: effectiveAt ? formatSeoulDate(effectiveAt) : null,
+            effectiveDate,
           }),
         ).map((segment, index) =>
           segment.kind === "text" ? (
