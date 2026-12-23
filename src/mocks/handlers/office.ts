@@ -634,7 +634,7 @@ export const officeHandlers = [
       return mockErrors.versionConflict(state.detail.version);
     }
     if (state.detail.role === "DEPUTY" && body.role === "AGENT") {
-      const number = (body.qualificationNumber ?? "").trim();
+      const number = (body.qualificationNumber ?? "").trim(); // 서버는 NFC 정규화를 하지 않는다
       const fieldErrors: { field: string; code: string; message: string }[] = [];
       if (body.ownerConfirmed !== true) {
         fieldErrors.push({ field: "ownerConfirmed", code: "REQUIRED", message: "required" });
@@ -643,9 +643,7 @@ export const officeHandlers = [
         fieldErrors.push({ field: "qualificationNumber", code: "REQUIRED", message: "required" });
       } else if (number.length > 30) {
         fieldErrors.push({ field: "qualificationNumber", code: "TOO_LONG", message: "too long" });
-      } else if (
-        !/^[\p{Script=Hangul}A-Za-z0-9][\p{Script=Hangul}A-Za-z0-9\-./ ]*$/u.test(number)
-      ) {
+      } else if (!/^[0-9A-Za-z가-힣][0-9A-Za-z가-힣\-./ ]*$/.test(number)) {
         fieldErrors.push({
           field: "qualificationNumber",
           code: "INVALID_VALUE",

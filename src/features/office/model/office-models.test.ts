@@ -14,6 +14,7 @@ import {
   validateInvite,
   validateLookup,
   validateQualification,
+  normalizeQualificationNumber,
   validateQualificationNumber,
   validateReason,
   validateRegistration,
@@ -131,6 +132,11 @@ describe("참여 입력 검증", () => {
     expect(validateQualificationNumber("서울-2024.1/가 2")).toBeUndefined();
     expect(validateQualificationNumber("A1")).toBeUndefined();
     expect(validateQualificationNumber("")).toBe("자격증 번호를 입력해 주세요.");
+    // 완성형 한글만 허용한다(자모·한자는 서버가 거절). 분해형 입력은 NFC로 합쳐 통과시킨다.
+    expect(validateQualificationNumber("ㄱㄴ12")).toContain("형식이 올바르지 않습니다");
+    expect(validateQualificationNumber("漢字12")).toContain("형식이 올바르지 않습니다");
+    expect(validateQualificationNumber("서울".normalize("NFD"))).toBeUndefined();
+    expect(normalizeQualificationNumber(` ${"서울".normalize("NFD")} `)).toBe("서울");
     for (const bad of ["-12", ".12", "/12", "12_34", "12#", "12(3)"]) {
       const problem = validateQualificationNumber(bad);
       expect(problem).toContain("형식이 올바르지 않습니다");
