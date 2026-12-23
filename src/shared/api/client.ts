@@ -113,17 +113,29 @@ export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> 
   skipStepUp?: boolean;
 };
 
+/** 503 대기 시간이 비정상적으로 길면 화면이 오래 잠기므로 상한을 둔다. 양수가 아니면 없는 값으로 본다. */
+const MAX_UNAVAILABLE_WAIT_SECONDS = 60;
+
+function sanitizeRetryAfter(status: number, value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
+  return status === 503 ? Math.min(value, MAX_UNAVAILABLE_WAIT_SECONDS) : value;
+}
+
 function buildErrorInput(status: number, parsed: unknown, response: Response): ApiErrorInput {
   const result = ApiErrorBodySchema.safeParse(parsed);
   const retryAfterHeader = Number(response.headers.get("Retry-After"));
-  const retryAfterFallback =
-    status === 429 && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
-      ? retryAfterHeader
-      : undefined;
+  const retryAfterFallback = sanitizeRetryAfter(
+    status,
+    status === 429 || status === 503 ? retryAfterHeader : undefined,
+  );
+  // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
+  const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
     return {
       ...result.data,
-      retryAfterSeconds: result.data.retryAfterSeconds ?? retryAfterFallback,
+      traceId: result.data.traceId?.trim() || headerTraceId,
+      retryAfterSeconds:
+        sanitizeRetryAfter(status, result.data.retryAfterSeconds) ?? retryAfterFallback,
     };
   }
   const record = typeof parsed === "object" && parsed !== null ? parsed : {};
@@ -132,6 +144,7 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   return {
     code: code ?? API_ERROR_CODES.unknown,
     message: message ?? "요청을 처리하지 못했습니다.",
+    traceId: headerTraceId,
     retryAfterSeconds: retryAfterFallback,
   };
 }
@@ -270,7 +283,18 @@ async function sendOnce<T>(
   }
 
   if (response.status === 204) return undefined;
-  const text = await response.text();
+  // 응답 본문을 읽다가 끊기거나 시간이 지나는 경우도 오류로 알려, 서버가 처리했는지 알 수 없는 상태를 숨기지 않는다.
+  // 변경 요청은 서버가 이미 응답을 시작한 뒤라 처리되었을 가능성이 있어 "연결하지 못함"이 아니라 결과 미확정(timeout)으로 알린다.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    const networkError = toNetworkError(error, requestId, signal);
+    const readOnly = RETRYABLE_METHODS.has((options.method ?? "GET").toUpperCase());
+    throw readOnly || networkError.kind === "aborted"
+      ? networkError
+      : new ApiNetworkError("timeout", requestId);
+  }
   return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
 }
 

@@ -370,7 +370,7 @@ describe("개인정보 요청 큐", () => {
       http.get("/api/ops/privacy-requests", () => (fail ? mockErrors.server() : undefined)),
     );
     renderQueue();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "501" })).toBeTruthy();
@@ -809,7 +809,7 @@ describe("반환·보관 권한", () => {
     let fail = true;
     server.use(http.get("/api/ops/return-grants", () => (fail ? mockErrors.server() : undefined)));
     renderGrants();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("table", { name: "반환권한 현황" })).toBeTruthy();

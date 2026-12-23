@@ -35,6 +35,8 @@ export const ApiErrorBodySchema = z.object({
   actionUrl: z.string().nullable().optional(),
   fieldErrors: z.array(FieldErrorSchema).optional(),
   retryAfterSeconds: z.number().optional(),
+  /** 서버가 다시 보내면 풀릴 수 있다고 알려 준 경우 true, 같은 요청은 소용없다고 알려 준 경우 false. 필드가 없으면 알 수 없다. */
+  retryable: z.boolean().optional().catch(undefined),
   /** 429에서만: 제한이 걸린 사유(예: COUNT_JOB_BUSY). 알 수 없는 값이 와도 본문 전체가 거절되지 않도록 문자열로만 받는다. */
   reason: z.string().optional().catch(undefined),
   quotaScope: QuotaScopeSchema.optional(),

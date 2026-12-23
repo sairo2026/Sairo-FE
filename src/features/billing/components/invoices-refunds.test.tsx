@@ -67,7 +67,7 @@ describe("결제 내역", () => {
     server.use(http.get("/api/billing/invoices", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<InvoicesScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "2026-09-26 ~ 2026-10-26" })).not.toBeNull();
@@ -413,7 +413,7 @@ describe("환불 신청 내역", () => {
   it("조회가 실패하면 오류와 다시 시도 버튼을 보여준다", async () => {
     server.use(http.get("/api/refund-requests", () => mockErrors.server()));
     renderOffice(<RefundsScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 

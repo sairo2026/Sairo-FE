@@ -192,7 +192,9 @@ describe("공급자 계약서 사본 화면", () => {
 
     server.use(http.get("/api/ops/integrations/:id/contract-copies", () => mockErrors.server()));
     await queryClient.invalidateQueries();
-    expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+    // 이미 불러온 목록은 재조회 실패에도 유지되고 안내와 다시 불러오기만 더해진다.
+    expect(await screen.findByRole("button", { name: "다시 불러오기" })).toBeTruthy();
+    expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).toBeTruthy();
     expect(screen.getByLabelText(/^버전 이름/)).toHaveProperty("value", "작성 중");
 
     server.use(http.get("/api/ops/integrations/:id/contract-copies", () => mockErrors.forbidden()));

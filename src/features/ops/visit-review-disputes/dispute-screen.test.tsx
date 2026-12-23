@@ -137,7 +137,7 @@ describe("평가 이의 목록", () => {
       http.get("/api/ops/visit-review-disputes", () => mockErrors.server(), { once: true }),
     );
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /다시 시도/ }));
     expect(await screen.findByRole("button", { name: "이의 8201 상세 보기" })).toBeTruthy();
   });

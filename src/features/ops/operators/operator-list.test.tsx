@@ -107,7 +107,7 @@ describe("운영자 목록", () => {
     let fail = true;
     server.use(http.get("/api/ops/operators", () => (fail ? mockErrors.server() : undefined)));
     renderList();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     await loaded();
@@ -268,7 +268,9 @@ describe("본인 표시 이름 변경", () => {
     const dialog = await openDisplayName(user);
     await user.type(dialog.getByRole("textbox", { name: "표시 이름" }), "김사이 운영");
     await user.click(dialog.getByRole("button", { name: "저장" }));
-    expect((await dialog.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await dialog.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(screen.queryByText("표시 이름을 변경했습니다.")).toBeNull();
     expect(rowOf("운영 김사이")).toBeTruthy();
   });

@@ -127,7 +127,7 @@ describe("기업 도입 문의 목록", () => {
     const user = userEvent.setup();
     server.use(http.get("/api/ops/enterprise-leads", () => mockErrors.server(), { once: true }));
     renderList();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /다시 시도/ }));
     expect(await screen.findByText("(주)샘플부동산")).toBeTruthy();
   });
