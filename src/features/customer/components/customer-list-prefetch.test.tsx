@@ -8,6 +8,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { OfficeAccessGate } from "@/features/auth/components/office-access-gate";
 import { AuthEventsProvider } from "@/features/auth/components/auth-events-provider";
 import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
+import { rememberSessionPrincipal } from "@/shared/session/session-principal";
 import { createQueryClient } from "@/shared/api/query-client";
 import { customerKeys, prefetchInitialCustomerList } from "../hooks/customer-queries";
 import { CustomerListScreen } from "./customer-list-screen";
@@ -26,6 +27,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   for (const fn of cleanups.splice(0)) fn();
+  window.localStorage.clear();
   server.resetHandlers();
   resetMockAuthState();
   navigation.replace.mockClear();
@@ -48,6 +50,11 @@ function setup(authResponse: () => Response | Promise<Response>) {
 
 const cleanups: Array<() => void> = [];
 
+/** 이 브라우저가 기억한 주체. 모의 내 정보(userId 7)·접근 상태(officeId 12)와 같다. */
+function remember(principal = { userId: 7, officeId: 12 }) {
+  rememberSessionPrincipal("member", principal);
+}
+
 function renderGate(prefetch?: typeof prefetchInitialCustomerList) {
   const queryClient = createQueryClient();
   const view = render(
@@ -68,6 +75,7 @@ describe("고객 목록 미리 읽기", () => {
     const gate = new Promise<void>((resolve) => {
       releaseAuth = resolve;
     });
+    remember();
     const { listBodies } = setup(async () => {
       await gate;
       return HttpResponse.json(MOCK_ACTIVE_CONTEXT);
@@ -99,6 +107,7 @@ describe("고객 목록 미리 읽기", () => {
   });
 
   it("미리 읽기와 화면이 쓰는 첫 목록 키·본문이 같다", async () => {
+    remember();
     const { listBodies } = setup(() => HttpResponse.json(MOCK_ACTIVE_CONTEXT));
     const { queryClient } = renderGate(prefetchInitialCustomerList);
     await waitFor(() => expect(listBodies).toHaveLength(1));
@@ -112,7 +121,63 @@ describe("고객 목록 미리 읽기", () => {
     expect(listBodies).toHaveLength(1);
   });
 
+  it("기억한 로그인 주체가 없으면 미리 읽지 않고 접근 상태 확인 뒤에 일반 조회를 보낸다", async () => {
+    let releaseAuth: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseAuth = resolve;
+    });
+    const { listBodies } = setup(async () => {
+      await gate;
+      return HttpResponse.json(MOCK_ACTIVE_CONTEXT);
+    });
+    renderGate(prefetchInitialCustomerList);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(listBodies).toHaveLength(0);
+    releaseAuth();
+    expect(await screen.findByRole("heading", { name: "고객 관리" })).toBeTruthy();
+    await waitFor(() => expect(listBodies).toHaveLength(1));
+  });
+
+  it.each([
+    ["사무소가 다른", { userId: 7, officeId: 99 }],
+    ["사용자가 다른", { userId: 8, officeId: 12 }],
+  ])(
+    "기억한 주체와 %s 접근 결과면 미리 읽은 목록을 버리고 일반 조회를 다시 보낸다",
+    async (_name, principal) => {
+      remember(principal);
+      const { listBodies } = setup(() => HttpResponse.json(MOCK_ACTIVE_CONTEXT));
+      const { queryClient } = renderGate(prefetchInitialCustomerList);
+      expect(await screen.findByRole("heading", { name: "고객 관리" })).toBeTruthy();
+      // 사전 조회 1회 + 화면이 연 일반 조회 1회. 사전 조회 결과는 캐시 데이터로 남지 않았다.
+      await waitFor(() => expect(listBodies).toHaveLength(2));
+      const slice = queryClient
+        .getQueryCache()
+        .findAll({ queryKey: customerKeys.all })
+        .filter((query) => query.queryKey[1] === "slice");
+      expect(slice).toHaveLength(1);
+      expect(slice[0]?.state.status).toBe("success");
+    },
+  );
+
+  it("접근이 허용된 뒤 미리 읽은 목록이 401이면 결과를 버리고 인증 처리를 포함한 일반 조회로 다시 읽는다", async () => {
+    remember();
+    const events: unknown[] = [];
+    const unsubscribe = subscribeApiAuthEvents((event) => events.push(event));
+    const { listBodies } = setup(() => HttpResponse.json(MOCK_ACTIVE_CONTEXT));
+    server.use(
+      http.post("/api/customers/slice", () =>
+        HttpResponse.json({ code: "UNAUTHENTICATED", message: "x" }, { status: 401 }),
+      ),
+    );
+    renderGate(prefetchInitialCustomerList);
+    await waitFor(() => expect(listBodies).toHaveLength(2));
+    // 화면이 연 일반 조회는 전역 세션 처리를 건드린다(사전 조회는 건드리지 않았다).
+    await waitFor(() => expect(events.length).toBeGreaterThan(0));
+    unsubscribe();
+  });
+
   it("접근 상태가 로그인 필요(401)면 목록 결과를 쓰지 않고 로그인으로 보내며 세션 만료 처리를 띄우지 않는다", async () => {
+    remember();
     const { listBodies } = setup(() =>
       HttpResponse.json({ code: "UNAUTHENTICATED", message: "x" }, { status: 401 }),
     );
@@ -134,6 +199,7 @@ describe("고객 목록 미리 읽기", () => {
 
   it("접근 판정이 허용이 아니면 미리 읽은 목록을 화면에 그리지 않는다", async () => {
     navigation.pathname = "/customers";
+    remember();
     setup(() =>
       HttpResponse.json({
         ...MOCK_ACTIVE_CONTEXT,

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import { startGuardedPrefetch } from "@/features/auth/model/guarded-prefetch";
 import {
   countCustomers,
   fetchCandidateProperties,
@@ -32,13 +33,14 @@ export const INITIAL_CUSTOMER_LIST_PARAMS: CustomerListParams = { page: 0, size:
 
 /**
  * 접근 상태 확인 응답을 기다리는 동안 첫 목록을 먼저 요청해 두 요청이 직렬로 쌓이지 않게 한다.
- * 화면은 접근 판정이 허용일 때만 그려지므로 이 응답은 허용되지 않은 사용자에게 보이지 않고,
- * 거절·오류 응답은 전역 세션 처리 없이 캐시에만 남아 화면이 열릴 때 다시 요청된다.
+ * 응답은 접근 판정이 허용이고 기억한 로그인 주체(사용자·사무소)와 같을 때만 캐시에 남는다(startGuardedPrefetch).
+ * 그 밖에는 버려지고 화면이 열릴 때 인증 처리를 포함한 일반 조회가 새로 나간다.
  */
 export function prefetchInitialCustomerList(queryClient: QueryClient): void {
-  void queryClient.prefetchQuery({
+  startGuardedPrefetch(queryClient, {
     queryKey: customerKeys.list(INITIAL_CUSTOMER_LIST_PARAMS),
-    queryFn: ({ signal }) =>
+    pathname: "/customers",
+    fetcher: (signal) =>
       listCustomerSlice(INITIAL_CUSTOMER_LIST_PARAMS, signal, {
         skipAuthEvents: true,
         skipStepUp: true,
