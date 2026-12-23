@@ -48,6 +48,9 @@ describe("모의 API: 자격 구분 변경", () => {
     const after = getMockOfficeState().quota;
     expect(after.qualifiedCount).toBe(before.qualifiedCount + 1);
     expect(after.deputyCount).toBe(before.deputyCount - 1);
+    // 자격번호 있는 직원이 늘면 한도(5배)도 함께 늘어난다.
+    expect(after.deputyLimit).toBe(after.qualifiedCount * 5);
+    expect(after.exceeded).toBe(false);
   });
 
   it("승격 검증에 실패하면 상세와 집계는 그대로다", async () => {
@@ -77,11 +80,29 @@ describe("모의 API: 자격 구분 변경", () => {
     const after = getMockOfficeState().quota;
     expect(after.qualifiedCount).toBe(before.qualifiedCount - 1);
     expect(after.deputyCount).toBe(before.deputyCount + 1);
+    // 자격번호 있는 직원이 줄면 한도(5배)도 함께 줄어든다.
+    expect(after.deputyLimit).toBe(after.qualifiedCount * 5);
+    expect(after.exceeded).toBe(false);
   });
 
-  it("강등하면 자격번호 없는 직원이 한도를 넘는 경우 DEPUTY_QUOTA_EXCEEDED로 거절한다", async () => {
+  it("강등 후의 새 한도와 정확히 같으면 허용하고 한도 안으로 집계한다", async () => {
     setMockOfficeState({
-      quota: { qualifiedCount: 2, deputyCount: 10, deputyLimit: 10, exceeded: false },
+      quota: { qualifiedCount: 2, deputyCount: 4, deputyLimit: 10, exceeded: false },
+    });
+    const response = await patchRole({ role: "DEPUTY" });
+    expect(response.status).toBe(200);
+    expect(getMockOfficeState().quota).toEqual({
+      qualifiedCount: 1,
+      deputyCount: 5,
+      deputyLimit: 5,
+      exceeded: false,
+    });
+  });
+
+  it("강등 후의 새 한도(자격번호 있는 직원 수의 5배)를 넘으면 DEPUTY_QUOTA_EXCEEDED로 거절한다", async () => {
+    // 현재 한도(10) 안이지만, 강등하면 한도가 5로 줄어 자격번호 없는 직원 6명이 넘는다.
+    setMockOfficeState({
+      quota: { qualifiedCount: 2, deputyCount: 5, deputyLimit: 10, exceeded: false },
     });
     const response = await patchRole({ role: "DEPUTY" });
     expect(response.status).toBe(409);

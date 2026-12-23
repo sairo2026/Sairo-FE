@@ -654,9 +654,13 @@ export const officeHandlers = [
     }
     const isPromotion = state.detail.role === "DEPUTY" && body.role === "AGENT";
     const isDemotion = state.detail.role === "AGENT" && body.role === "DEPUTY";
-    // 강등으로 자격번호 없는 직원이 한도(개업·소속공인중개사 수의 5배)를 넘으면 서버처럼 거절한다.
-    if (isDemotion && state.quota.deputyCount + 1 > state.quota.deputyLimit) {
-      return errorResponse(409, "DEPUTY_QUOTA_EXCEEDED", "중개보조원 한도를 초과합니다.");
+    // 한도는 자격번호 있는 직원 수의 5배다. 강등하면 자격번호 있는 직원이 줄어 한도도 함께 줄어드므로
+    // '강등 후의 새 한도'로 판정해 넘으면 서버처럼 거절한다.
+    if (isDemotion) {
+      const nextLimit = (state.quota.qualifiedCount - 1) * 5;
+      if (state.quota.deputyCount + 1 > nextLimit) {
+        return errorResponse(409, "DEPUTY_QUOTA_EXCEEDED", "중개보조원 한도를 초과합니다.");
+      }
     }
     const promotedNumber = isPromotion ? (body.qualificationNumber ?? "").trim() : null;
     state.detail = {
@@ -669,10 +673,14 @@ export const officeHandlers = [
     };
     if (isPromotion || isDemotion) {
       const delta = isPromotion ? -1 : 1;
+      const qualifiedCount = state.quota.qualifiedCount - delta;
+      const deputyCount = state.quota.deputyCount + delta;
+      const deputyLimit = qualifiedCount * 5;
       state.quota = {
-        ...state.quota,
-        qualifiedCount: state.quota.qualifiedCount - delta,
-        deputyCount: state.quota.deputyCount + delta,
+        qualifiedCount,
+        deputyCount,
+        deputyLimit,
+        exceeded: deputyCount > deputyLimit,
       };
     }
     return HttpResponse.json({
