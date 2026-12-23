@@ -15,6 +15,7 @@ import { getStepUpHandler } from "@/shared/api/auth-events";
 import { isWithinServerWait } from "@/shared/api/error-kind";
 import { opsKeys, opsPath } from "../api/ops-api";
 import { grantState } from "./raw-access-model";
+import type { RawAccessDetail } from "./raw-access-model";
 
 const SCOPE = "raw-access";
 const BASE = "/api/ops/raw-access-requests";
@@ -31,17 +32,29 @@ export function useRawAccessList(params: {
   });
 }
 
+/**
+ * 활성 원문 열람 상세의 폴링 간격(ms). 서버가 기다리라고 한 동안은 보내지 않되,
+ * 대기가 끝나면 폴링이 이어지도록 남은 시간 뒤로 예약한다. 폴링 대상이 아니면 false.
+ */
+export function rawAccessPollInterval(
+  state: { data: RawAccessDetail | undefined; error: unknown; errorUpdatedAt: number },
+  now: number,
+): number | false {
+  const { data } = state;
+  if (data?.requestType !== "RAW_VIEW" || grantState(data, now) !== "ACTIVE") return false;
+  if (state.error instanceof ApiError && isWithinServerWait(state, now)) {
+    const until = state.errorUpdatedAt + (state.error.retryAfterSeconds ?? 0) * 1000;
+    return Math.max(until - now, 1_000);
+  }
+  return 30_000;
+}
+
 export function useRawAccessDetail(requestId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "detail", requestId),
     queryFn: () => apiFetch(`${BASE}/${requestId}`, { schema: RawAccessDetailResponseSchema }),
     refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
-    refetchInterval: (query) =>
-      !isWithinServerWait(query.state) &&
-      query.state.data?.requestType === "RAW_VIEW" &&
-      grantState(query.state.data, Date.now()) === "ACTIVE"
-        ? 30_000
-        : false,
+    refetchInterval: (query) => rawAccessPollInterval(query.state, new Date().getTime()),
   });
 }
 
