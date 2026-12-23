@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { errorInstanceId, type ErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
+import { useCountdown } from "./wait-button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
@@ -153,21 +153,22 @@ export type ErrorScreenProps = {
 
 /** 정해진 초가 지나기 전에는 다시 시도 버튼을 막고 남은 시간을 알린다. */
 function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => void }) {
-  const [remaining, setRemaining] = useState(seconds);
-  useEffect(() => {
-    const timer = setInterval(() => setRemaining((value) => Math.max(0, value - 1)), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const remaining = useCountdown(seconds);
   return (
     <>
       {remaining > 0 ? (
-        <p className="w-full text-caption font-semibold text-primary" aria-live="polite">
+        <p className="w-full text-caption font-semibold text-primary">
           {remaining}초 뒤에 다시 시도할 수 있습니다.
         </p>
       ) : null}
-      <Button variant="submit" disabled={remaining > 0} onClick={onRetry}>
+      <Button variant="submit" isSoftDisabled={remaining > 0} onClick={onRetry}>
         다시 시도
       </Button>
+      {seconds > 0 ? (
+        <span role="status" className="sr-only">
+          {remaining > 0 ? "다시 시도 버튼이 잠시 잠겨 있습니다." : "이제 다시 시도할 수 있습니다."}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -209,8 +210,13 @@ export function ErrorScreen({
   const officeAccess = useOptionalOfficeAccess();
   const copy = resolveErrorCopy(kind, audience, officeAccess?.role === "OWNER");
   const links = AUDIENCE_LINKS[audience];
+  // 호출부가 대기 시간을 직접 넘기면(여러 조회 중 다시 보낼 조회의 최대값 등) 화면 종류와 상관없이 따른다.
   const waitSeconds =
-    kind === "rate-limited" || kind === "unavailable" ? (retryAfterSeconds ?? 0) : 0;
+    retryAfterProp !== undefined
+      ? retryAfterProp
+      : kind === "rate-limited" || kind === "unavailable"
+        ? (retryAfterSeconds ?? 0)
+        : 0;
 
   return (
     <section

@@ -4,7 +4,7 @@ import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
-import { isRetryEligible, toErrorScreenKind } from "@/shared/api/error-kind";
+import { errorInstanceId, isRetryEligible, toErrorScreenKind } from "@/shared/api/error-kind";
 import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
@@ -149,6 +149,7 @@ export function ApproverWorkspace({
     };
     return (
       <ErrorScreen
+        key={failures.map((item) => errorInstanceId(item.error)).join(":")}
         kind={toErrorScreenKind(hardError)}
         error={hardError}
         retryable={eligible.length > 0}

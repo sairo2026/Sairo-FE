@@ -130,6 +130,11 @@ export function parseRetryAfter(value: string | null, now: number = new Date().g
   return Number.isNaN(at) ? undefined : Math.ceil((at - now) / 1000);
 }
 
+/** 본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따른다(서버가 정한 시각보다 일찍 다시 보내지 않는다). */
+function longerWait(a: number | undefined, b: number | undefined): number | undefined {
+  return a !== undefined && b !== undefined ? Math.max(a, b) : (a ?? b);
+}
+
 function buildErrorInput(status: number, parsed: unknown, response: Response): ApiErrorInput {
   const result = ApiErrorBodySchema.safeParse(parsed);
   const retryAfterFallback = sanitizeRetryAfter(
@@ -141,15 +146,13 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
   const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
-    // 본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따른다(서버가 정한 시각보다 일찍 다시 보내지 않는다).
-    const bodyWait = sanitizeRetryAfter(status, result.data.retryAfterSeconds);
     return {
       ...result.data,
       traceId: result.data.traceId?.trim() || headerTraceId,
-      retryAfterSeconds:
-        bodyWait !== undefined && retryAfterFallback !== undefined
-          ? Math.max(bodyWait, retryAfterFallback)
-          : (bodyWait ?? retryAfterFallback),
+      retryAfterSeconds: longerWait(
+        sanitizeRetryAfter(status, result.data.retryAfterSeconds),
+        retryAfterFallback,
+      ),
     };
   }
   const record = typeof parsed === "object" && parsed !== null ? parsed : {};
@@ -162,13 +165,15 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
     // 본문 전체가 계약과 맞지 않아도 형식이 맞는 재시도 정보는 버리지 않는다.
     retryable:
       "retryable" in record && typeof record.retryable === "boolean" ? record.retryable : undefined,
-    retryAfterSeconds:
+    retryAfterSeconds: longerWait(
       sanitizeRetryAfter(
         status,
         "retryAfterSeconds" in record && typeof record.retryAfterSeconds === "number"
           ? record.retryAfterSeconds
           : undefined,
-      ) ?? retryAfterFallback,
+      ),
+      retryAfterFallback,
+    ),
   };
 }
 

@@ -571,6 +571,18 @@ describe("재시도와 시간 초과", () => {
     );
     const both = (await catchError(apiFetch("/api/both", { retry: false }))) as ApiError;
     expect(both.retryAfterSeconds).toBe(30);
+    server.use(
+      http.get("/api/partial-both", () =>
+        HttpResponse.json(
+          { message: "x", code: 5, retryAfterSeconds: 5 },
+          { status: 503, headers: { "Retry-After": "30" } },
+        ),
+      ),
+    );
+    const partialBoth = (await catchError(
+      apiFetch("/api/partial-both", { retry: false }),
+    )) as ApiError;
+    expect(partialBoth.retryAfterSeconds).toBe(30);
     const partial = (await catchError(apiFetch("/api/partial", { retry: false }))) as ApiError;
     expect(partial.retryable).toBe(false);
     expect(partial.retryAfterSeconds).toBe(20);
