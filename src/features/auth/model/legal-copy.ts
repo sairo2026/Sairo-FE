@@ -28,7 +28,13 @@ export const PRIVACY_NOTICE_COPY = {
 export const PHONE_VERIFICATION_NOTICE =
   "입력한 휴대폰 번호는 계정 소유 확인과 계정 복구에만 사용합니다. 인증번호는 문자로 보내며 5분 안에 입력해 주세요.";
 
-export const PHONE_UNVERIFIED_NOTICE = "휴대폰 번호는 문자 인증 없이 저장됩니다.";
+/** 휴대폰 변경 화면 등 문자 인증을 끈 곳의 기본 안내다(DOCS 일관성 문구). 번호의 사용 목적도 함께 알린다. */
+export const PHONE_UNVERIFIED_NOTICE =
+  "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.";
+
+/** 카카오 가입은 카카오 계정으로 본인을 확인하므로 이메일 가입 문구와 확인 수단만 다르다. */
+export const KAKAO_SIGNUP_PHONE_UNVERIFIED_NOTICE =
+  "카카오 계정 확인으로 가입하며 휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.";
 
 /** 가입 동의 화면 문구 확정본(DOCS)이다. 문자 인증을 끈 이메일 가입에서 휴대폰 번호의 사용 목적까지 함께 알린다. */
 export const EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE =

@@ -112,7 +112,11 @@ describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입", () 
     renderWithQuery(<KakaoSignupForm />);
     await screen.findByRole("heading", { name: "카카오 회원가입" });
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-    expect(screen.getByText(/카카오 계정 확인으로 가입하며/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "카카오 계정 확인으로 가입하며 휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/이메일로 본인을 확인하며/)).toBeNull();
     expect(screen.getByText("인증하지 않으며 로그인에는 쓰이지 않습니다.")).toBeTruthy();
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
@@ -140,7 +144,11 @@ describe("휴대폰 번호를 인증 없이 저장할 때 휴대폰 변경", () 
     );
     renderWithQuery(<ContactChangeScreen />);
     await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
-    expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/이메일로 본인을 확인하며/)).toBeNull();
     await user.type(screen.getByLabelText(/^새 휴대폰 번호/), "01099990000");
     await user.click(screen.getByRole("button", { name: "휴대폰 번호 변경" }));
