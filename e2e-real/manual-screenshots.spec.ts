@@ -10,6 +10,7 @@ import {
   openPublicPage,
   signupViaUi,
 } from "./support/flows";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { activateSubscription, approveRegistration, registerOffice } from "./support/office-setup";
 
 /**
@@ -157,7 +158,7 @@ test.afterAll(() => {
   );
 });
 
-test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async ({ browser }) => {
+test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async ({ browser, request }) => {
   // 로그인 전 화면
   await shot("SS-01", "login", async () => {
     const opened = await openPublicPage(browser);
@@ -175,6 +176,10 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
   const ids = { customer: 0, property: 0, contract: 0 };
   try {
     // 데이터 이전: 시작 화면·열 구성표(고객·매물)·매핑·미리보기(오류 포함)·결과·실패 줄 수정
+    // 격리 BE에서 재위탁 동의 기능이 켜져 있으면 동의 전 업로드는 화면에서 막힌다. 실제 사용자와 같이 먼저 동의한다.
+    await ensureSubprocessingConsent(page, browser, request, `MANUAL-${RUN}`, (step, status) =>
+      console.log(`SAIRO-EVIDENCE manual consent ${step} HTTP ${status}`),
+    );
     await shot("SS-07", "import-start", async () => {
       await page.goto("/import");
       await expect(page.getByLabel("이전할 자료")).toBeVisible();
@@ -287,7 +292,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       expect(draftResponse.status()).toBe(201);
       ids.contract = ((await draftResponse.json()) as { contractId: number }).contractId;
       await page.getByRole("link", { name: "초안 수정" }).click();
-      const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+      const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
       const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
       await page.getByLabel("체결일", { exact: true }).fill(day);
       await page.getByLabel("매도·임대인 1 이름").fill("예시매도인");
