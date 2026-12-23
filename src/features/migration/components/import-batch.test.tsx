@@ -12,6 +12,7 @@ import {
   resetMigrationState,
 } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
+import { formatSeoulDateTime } from "@/shared/lib/format";
 import { renderOffice } from "@/shared/testing/office-render";
 import { migrationKeys } from "../hooks/migration-queries";
 import { ImportBatchScreen } from "./import-batch-screen";
@@ -977,6 +978,7 @@ describe("실행 결과", () => {
       );
       openBatch(306);
       await screen.findByRole("progressbar", { name: "이전 진행률" });
+      const openedAt = new Date().getTime();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(9 * 60_000);
       });
@@ -998,6 +1000,9 @@ describe("실행 결과", () => {
       });
       // 화면을 본 시간이 10분을 넘으면 알린다. 복귀 시각으로 덮어썼다면 아직 1분 31초라 알리지 못한다.
       expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+      // 표시된 마지막 변화 시각도 처음 화면을 연 시각 그대로다(복귀 시각이 아니다).
+      const shown = screen.getByText(/진행 건수가 마지막으로 바뀐 것을 확인한 시각은/).textContent;
+      expect(shown).toContain(formatSeoulDateTime(new Date(openedAt).toISOString()));
     } finally {
       Reflect.deleteProperty(document, "visibilityState");
       vi.useRealTimers();
@@ -1045,6 +1050,37 @@ describe("실행 결과", () => {
     expect(
       await screen.findByText(/실패한 줄 다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
     ).not.toBeNull();
+  });
+
+  it("취소 요청을 보낸 순간부터 응답을 기다리는 동안 같은 요청을 다시 보내지 못하게 막는다", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let submissions = 0;
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", async () => {
+        submissions += 1;
+        await gate;
+        return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await waitFor(() => expect(submissions).toBe(1));
+    // 응답이 오기 전에 이미 캐시에 대기 중 잠금이 있어, 화면이 교체돼도 같은 요청이 새로 나가지 않는다.
+    expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+      action: "이전 취소",
+      phase: "pending",
+    });
+    release?.();
+    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
+    expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+      phase: "uncertain",
+    });
+    expect(submissions).toBe(1);
   });
 
   it("취소 요청이 실패하면 완료 기록을 유지하고 자동으로 다시 취소하지 않는다", async () => {

@@ -116,7 +116,9 @@ function PreviewBody({
       version: number;
       lockStateKey: string;
     }) => executeImport({ batchId, version }),
+    onMutate: (variables) => executeLock.markPending("이전 실행", variables.lockStateKey),
     onSuccess: async () => {
+      executeLock.clear();
       setConfirmedPreview(null);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
@@ -125,6 +127,7 @@ function PreviewBody({
       setConfirmedPreview(null);
       const uncertain = isOutcomeUncertain(caught);
       if (uncertain) executeLock.markUncertain("이전 실행", variables.lockStateKey);
+      else executeLock.clear();
       onExecutionError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("이전 실행")
@@ -143,8 +146,10 @@ function PreviewBody({
   const isQuotaOut = remaining !== undefined && remaining <= 0;
   const newCount = previewNewCount(data.summary);
   const hasNothingToImport = newCount <= 0;
+  // 이 화면에서 방금 보낸 요청의 대기 중 잠금은 확인 창의 처리 중 표시가 맡고, 그 밖의 잠금(이전 화면의 요청·결과 미확정)만 실행을 막는다.
+  const isHeldByEarlierRequest = executeLock.isHeld && !mutation.isPending;
   const canExecute =
-    !isLocked && !isRefreshing && !isQuotaOut && !hasNothingToImport && !executeLock.isHeld;
+    !isLocked && !isRefreshing && !isQuotaOut && !hasNothingToImport && !isHeldByEarlierRequest;
   if (
     confirmedPreview &&
     (!canExecute ||
@@ -293,6 +298,17 @@ const previewStateKey = (version: number) => `preview|${version}`;
 export function PreviewPanel({ batchId, version, isLocked }: Props) {
   // 실행 요청의 결과를 모르는 채 같은 미리보기에서 다시 실행하지 못하게 막는다(조회 실패로 화면이 교체돼도 유지).
   const executeLock = useUncertainLock(batchId, previewStateKey(version));
+  const queryClient = useQueryClient();
+  const [isRechecking, setIsRechecking] = useState(false);
+  async function recheck() {
+    setIsRechecking(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+      await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+    } finally {
+      setIsRechecking(false);
+    }
+  }
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const [onlyErrors, setOnlyErrors] = useState(false);
@@ -302,9 +318,20 @@ export function PreviewPanel({ batchId, version, isLocked }: Props) {
     <Card title="미리보기">
       {executionError ? <FormAlert>{executionError}</FormAlert> : null}
       {executeLock.isHeld && executeLock.action ? (
-        <FormNotice>
-          {IMPORT_COPY.outcomeHeld(executeLock.action, executeLock.secondsLeft)}
-        </FormNotice>
+        <div className="flex flex-wrap items-center gap-3">
+          <FormNotice>
+            {IMPORT_COPY.outcomeHeld(executeLock.action, executeLock.secondsLeft)}
+          </FormNotice>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={isRechecking}
+            disabled={isRechecking}
+            onClick={() => void recheck()}
+          >
+            상태 다시 확인
+          </Button>
+        </div>
       ) : null}
       <QueryGate query={query} loadingLabel="미리보기를 불러오는 중입니다.">
         {(snapshot) =>

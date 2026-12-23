@@ -66,8 +66,12 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
         return;
       }
       if (hiddenAt !== null) {
-        const hiddenFor = at - hiddenAt;
-        setSeen((previous) => ({ ...previous, hiddenMs: previous.hiddenMs + hiddenFor }));
+        const hiddenStart = hiddenAt;
+        // 마지막 변화 시각 이후와 겹치는 숨김 시간만 공제한다(숨긴 사이 진행 건수가 바뀌었다면 그 이전은 세지 않는다).
+        setSeen((previous) => ({
+          ...previous,
+          hiddenMs: previous.hiddenMs + Math.max(0, at - Math.max(hiddenStart, previous.at)),
+        }));
       }
       hiddenAt = null;
       setClock(at);
@@ -137,7 +141,9 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
 
   const cancelMutation = useMutation({
     mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => cancelImport(batchId),
+    onMutate: (variables) => lock.markPending("이전 취소", variables.stateKey),
     onSuccess: async () => {
+      lock.clear();
       setIsCancelling(false);
       setError(undefined);
       await refresh();
@@ -147,6 +153,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
       setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
       if (uncertain) lock.markUncertain("이전 취소", variables.stateKey);
+      else lock.clear();
       setError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("이전 취소")
@@ -158,7 +165,9 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
 
   const retryMutation = useMutation({
     mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => retryFailedImport(batchId),
+    onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
     onSuccess: async () => {
+      lock.clear();
       setError(undefined);
       setMessage(IMPORT_COPY.retryDone);
       await refresh();
@@ -168,6 +177,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
       setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
       if (uncertain) lock.markUncertain("실패한 줄 다시 처리", variables.stateKey);
+      else lock.clear();
       setError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("실패한 줄 다시 처리")
