@@ -264,7 +264,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
         </div>
         {isDeputy ? (
           <FormNotice>
-            자격번호가 없는 직원(중개보조원)은 본인 업무만 만들고 고칠 수 있습니다.
+            자격번호가 없는 직원은 본인 업무만 만들고 고칠 수 있습니다.
           </FormNotice>
         ) : (
           <SelectField

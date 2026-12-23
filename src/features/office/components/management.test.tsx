@@ -411,14 +411,14 @@ describe("구성원 목록", () => {
     });
     renderOffice(<MembersScreen />, { role: "OWNER" });
     const banner = await screen.findByRole("alert");
-    expect(banner.textContent).toContain("자격번호가 없는 직원(중개보조원) 7명 / 한도 5명");
+    expect(banner.textContent).toContain("자격번호가 없는 직원 7명 / 한도 5명");
     expect(banner.textContent).toContain("신규 방문 업무와 확정이 제한");
   });
 
   it("한도 안이면 현재 인원과 한도를 안내한다", async () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
     expect(
-      await screen.findByText(/자격번호가 없는 직원\(중개보조원\) 1명 \/ 한도 10명/),
+      await screen.findByText(/자격번호가 없는 직원 1명 \/ 한도 10명/),
     ).not.toBeNull();
   });
 
@@ -984,7 +984,7 @@ describe("대표 이전", () => {
     });
     renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
     expect(
-      await screen.findByText(/넘길 수 있는 자격번호가 있는 직원\(소속공인중개사\)이 없습니다/),
+      await screen.findByText(/넘길 수 있는 자격번호가 있는 직원이 없습니다/),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "대표 이전 신청" }).hasAttribute("disabled")).toBe(
       true,

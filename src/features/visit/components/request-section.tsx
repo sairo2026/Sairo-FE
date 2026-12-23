@@ -181,7 +181,7 @@ function CandidateRequests({
     blocked =
       "이미 확정된 방문입니다. 시각을 바꾸려면 아래 확정 방문 변경과 재승인에서 변경 신청을 내 주세요.";
   } else if (role === "DEPUTY")
-    blocked = "자격번호가 없는 직원(중개보조원)은 방문 신청을 낼 수 없습니다.";
+    blocked = "자격번호가 없는 직원은 방문 신청을 낼 수 없습니다.";
   else if (candidate.crossOffice && state !== "ACTIVE") {
     blocked = "허용이 회수되었거나 만료되어 신청할 수 없습니다. 허용한 사무소에 문의해 주세요.";
   } else if (!SUBMITTABLE.includes(detail.status)) {

@@ -162,7 +162,7 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
           }}
         >
           <MutedNote>
-            승인된 자격번호가 있는 직원(소속공인중개사) 중에서만 고를 수 있습니다. 시작하기 전에
+            승인된 자격번호가 있는 직원 중에서만 고를 수 있습니다. 시작하기 전에
             본인 확인을 한 번 더 합니다.
           </MutedNote>
           {candidates.length === 0 ? (
@@ -170,7 +170,7 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
               role="status"
               className="rounded-control bg-surface px-4 py-3 text-caption text-ink-2"
             >
-              넘길 수 있는 자격번호가 있는 직원(소속공인중개사)이 없습니다. 먼저 직원을 초대해
+              넘길 수 있는 자격번호가 있는 직원이 없습니다. 먼저 직원을 초대해
               승인해 주세요.
             </p>
           ) : (
@@ -267,7 +267,7 @@ export function OwnerTransferScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="대표 이전"
-        description="자격번호가 있는 다른 직원(소속공인중개사)에게 대표 권한을 넘깁니다."
+        description="자격번호가 있는 다른 직원에게 대표 권한을 넘깁니다."
         actions={
           <Link
             href="/members"

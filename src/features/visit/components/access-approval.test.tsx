@@ -277,7 +277,7 @@ describe("출입승인 화면", () => {
     renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "DEPUTY" });
     expect(
       await screen.findByText(
-        /승인자 링크는 승인된 대표와 자격번호가 있는 직원\(소속공인중개사\)만/,
+        /승인자 링크는 승인된 대표와 자격번호가 있는 직원만/,
       ),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "링크 발급" })).toBeNull();
