@@ -331,7 +331,7 @@ describe("구독 현황", () => {
   it("요청 제한(429)이면 대기 안내를 보여준다", async () => {
     server.use(http.get("/api/subscriptions/current", () => mockErrors.rateLimited(30)));
     show();
-    expect(await screen.findByText(/30초 뒤에 다시 시도할 수 있습니다/)).not.toBeNull();
+    expect(await screen.findByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
   });
 
   it("무료 이용 중에는 종료 예정과 결제 준비 상태를 보여주고 청구가 아님을 구분한다", async () => {

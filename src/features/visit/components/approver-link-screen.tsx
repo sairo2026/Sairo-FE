@@ -154,6 +154,7 @@ export function ApproverWorkspace({
         error={hardError}
         retryable={eligible.length > 0}
         retryAfterSeconds={waitSeconds}
+        waitErrors={eligible.map((item) => item.error)}
         onRetry={retry}
       />
     );

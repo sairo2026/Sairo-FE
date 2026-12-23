@@ -319,7 +319,8 @@ describe("TokenResourceView", () => {
       ),
     );
     await waitFor(() =>
-      expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
+      // 느린 실행 환경에서는 첫 화면이 그려지기 전에 1초가 지나 29초가 될 수 있다.
+      expect(screen.getByText(/^(29|30)초 뒤에 다시 시도할 수 있습니다\.$/)).not.toBeNull(),
     );
   });
 });

@@ -67,6 +67,52 @@ describe("WaitButton 카운트다운 안정성", () => {
   });
 });
 
+describe("여러 조회의 대기 합산", () => {
+  it("20초 간격으로 온 두 오류는 나중 오류 기준(관측 시각 + 대기)의 종료 시각까지 기다린다", () => {
+    vi.useFakeTimers();
+    const first = waitError(30);
+    const second = waitError(30);
+    const wait = (errors: ApiError[]) => (
+      <WaitButton
+        waitSeconds={30}
+        error={errors}
+        busy={false}
+        label="다시 불러오기"
+        busyLabel="불러오는 중"
+        onClick={() => {}}
+      />
+    );
+    const { rerender } = render(wait([first]));
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    expect(button.textContent).toContain("(10초)");
+
+    // 20초 뒤 다른 조회가 새 30초 대기를 받는다 → 첫 오류의 남은 10초가 아니라 두 번째 기준 30초
+    rerender(wait([first, second]));
+    expect(screen.getByRole("button", { name: /다시 불러오기/ })).toBe(button);
+    expect(button.textContent).toContain("(30초)");
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(button.textContent).toContain("(20초)");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("재진입 시 스크린리더 시작 안내는 처음 대기가 아니라 남은 시간을 말한다", () => {
+    vi.useFakeTimers();
+    const error = waitError(300);
+    const first = render(renderButton(error, 300));
+    act(() => {
+      vi.advanceTimersByTime(200_000);
+    });
+    first.unmount();
+    render(renderButton(error, 300));
+    expect(screen.getByRole("status").textContent).toBe("약 2분 뒤에 다시 시도할 수 있습니다.");
+  });
+});
+
 describe("서버 대기 지시 준수(가짜 타이머)", () => {
   it("기본 재조회 옵션은 대기가 끝난 뒤에만 재연결·재진입 재조회를 허용한다", async () => {
     vi.useFakeTimers();
