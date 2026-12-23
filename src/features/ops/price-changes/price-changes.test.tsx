@@ -129,7 +129,7 @@ describe("결정 현황", () => {
       http.get("/api/ops/price-change-notices", () => (fail ? mockErrors.server() : undefined)),
     );
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("예시공인중개사사무소 (42)")).toBeTruthy();

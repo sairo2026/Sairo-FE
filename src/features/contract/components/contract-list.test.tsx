@@ -202,7 +202,9 @@ describe("계약 목록", () => {
     server.use(http.get("/api/contracts", () => mockErrors.server()));
     renderOffice(<ContractListScreen />, { role: "OWNER" });
     expect(
-      await screen.findByText("일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      await screen.findByText(
+        "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
+      ),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });

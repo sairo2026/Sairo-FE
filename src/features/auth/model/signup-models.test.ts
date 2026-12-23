@@ -131,7 +131,7 @@ describe("오류 문구", () => {
 
   it("서버 오류와 연결 실패를 구분한다", () => {
     expect(describeAuthError(new ApiError(503, { code: "X", message: "m" }), "기본")).toContain(
-      "일시적인 오류",
+      "서비스가 일시적으로 응답하지 못하고 있습니다",
     );
     expect(describeAuthError(new ApiNetworkError("offline"), "기본")).toContain("인터넷 연결");
     expect(describeAuthError(new ApiNetworkError("timeout"), "기본")).toContain(

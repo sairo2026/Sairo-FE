@@ -1,9 +1,25 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { useOnlineStatus } from "@/shared/hooks/use-online-status";
 import { Button } from "@/shared/components/ui/button";
 
-/** 서버가 재시작하는 동안 자동으로 다시 연결을 시도하고 있음을 알린다. 연결되면 이 화면은 저절로 사라진다. */
+/** 이 시간이 지나도 연결되지 않으면 고객지원 안내를 함께 보여 준다. */
+const SUPPORT_HINT_AFTER_MS = 60_000;
+
+/**
+ * 서버와 연결되지 않아 자동으로 다시 시도하고 있음을 알린다. 연결되면 이 화면은 저절로 사라진다.
+ * 이 기기의 인터넷이 끊긴 경우와 그렇지 않은 경우를 나누되, 서버 점검이나 재시작이라고 단정하지 않는다.
+ */
 export function ReconnectingScreen({ onRetry }: { onRetry: () => void }) {
+  const online = useOnlineStatus();
+  const [showSupport, setShowSupport] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setShowSupport(true), SUPPORT_HINT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <section
       role="status"
@@ -14,10 +30,23 @@ export function ReconnectingScreen({ onRetry }: { onRetry: () => void }) {
       <h1 id="reconnecting-title" className="text-h1 font-bold text-ink">
         서비스에 다시 연결하는 중입니다
       </h1>
-      <p className="text-body text-ink-2">
-        서비스가 다시 시작되고 있습니다. 잠시만 기다려 주세요. 연결되면 자동으로 이어서 보여
-        드립니다.
-      </p>
+      {online ? (
+        <p className="text-body text-ink-2">
+          서버와 연결되지 않았습니다. 원인은 아직 확인되지 않았습니다. 자동으로 다시 시도하고
+          있으며, 연결되면 이어서 보여 드립니다.
+        </p>
+      ) : (
+        <p className="text-body text-ink-2">
+          이 컴퓨터의 인터넷 연결이 끊긴 것으로 보입니다. 와이파이나 유선 연결을 확인해 주세요.
+          연결되면 자동으로 이어서 보여 드립니다.
+        </p>
+      )}
+      {showSupport ? (
+        <p className="text-caption text-ink-2">
+          1분 넘게 연결되지 않고 있습니다. 이 기기의 인터넷 연결을 확인하고, 그래도 계속되면 잠시 뒤
+          다시 접속하거나 고객지원에 문의해 주세요.
+        </p>
+      ) : null}
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         <Button variant="submit" onClick={onRetry}>
           지금 다시 시도

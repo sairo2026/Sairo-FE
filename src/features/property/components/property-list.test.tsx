@@ -158,7 +158,7 @@ describe("매물 목록", () => {
     server.use(http.post("/api/properties/slice", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();

@@ -238,7 +238,7 @@ describe("카드 등록", () => {
     );
     await user.click(screen.getByRole("button", { name: "카드 등록" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
   });
 
@@ -330,7 +330,9 @@ describe("카드 등록", () => {
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "해제" }),
     );
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("조회 실패(500)와 권한 없음(403)을 구분해 보여준다", async () => {
@@ -872,7 +874,7 @@ describe("구독 구매 동의", () => {
     renderOffice(<ConsentScreen />, { role: "OWNER" });
     for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "동의하고 확인 완료" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(screen.getAllByRole<HTMLInputElement>("checkbox").every((box) => box.checked)).toBe(
       true,
     );
@@ -904,7 +906,7 @@ describe("구독 구매 동의", () => {
       fireEvent.click(save);
       fireEvent.click(save);
     });
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(received).toHaveLength(1);
     expect(received[0]?.key).toBeTruthy();
 

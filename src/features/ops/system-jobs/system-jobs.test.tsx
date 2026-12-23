@@ -477,7 +477,7 @@ describe("시스템 작업 화면", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "실행 105 재실행" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "재실행" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
   });
 
   it("재실행 요청이 400이면 입력 확인 문구를 보인다", async () => {
