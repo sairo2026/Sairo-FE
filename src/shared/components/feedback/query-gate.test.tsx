@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiNetworkError } from "@/shared/api/api-error";
+import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { createQueryClient } from "@/shared/api/query-client";
 import { QueryGate } from "./query-gate";
 
@@ -56,10 +56,46 @@ describe("QueryGate", () => {
     expect((screen.getByLabelText("입력") as HTMLInputElement).value).toBe("작성 중인 내용");
     expect(screen.getByText(/서버와 연결하지 못해/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeTruthy();
+    expect(screen.getByText(/이 화면의 입력은 유지됩니다/)).toBeTruthy();
+  });
+});
+
+describe("QueryGate 비일시 오류", () => {
+  it("이미 불러온 뒤 권한이 회수되면(403) 이전 내용을 계속 보이지 않고 오류 화면으로 바꾼다", async () => {
+    const client = createQueryClient();
+    let calls = 0;
+    function Forbidden() {
+      const query = useQuery({
+        queryKey: ["gate-403"],
+        queryFn: async () => {
+          calls += 1;
+          if (calls > 1) throw new ApiError(403, { code: "FORBIDDEN", message: "x" });
+          return "회수 전 개인 정보";
+        },
+      });
+      return (
+        <QueryGate query={query} loadingLabel="불러오는 중">
+          {(data) => <p>{data}</p>}
+        </QueryGate>
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Forbidden />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("회수 전 개인 정보");
+    await client.refetchQueries({ queryKey: ["gate-403"] });
+    await waitFor(() => expect(screen.queryByText("회수 전 개인 정보")).toBeNull());
+    expect(screen.getByRole("heading", { name: "접근 권한이 없습니다" })).toBeTruthy();
   });
 });
 
 describe("조회 기본 설정", () => {
+  it("연결이 돌아오면 자동으로 다시 불러오도록 켜 둔다", () => {
+    expect(createQueryClient().getDefaultOptions().queries?.refetchOnReconnect).toBe(true);
+  });
+
   it("오프라인이어도 요청을 멈춰 두지 않고 바로 보낸다", () => {
     const defaults = createQueryClient().getDefaultOptions();
     expect(defaults.queries?.networkMode).toBe("always");

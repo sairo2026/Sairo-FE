@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useOnlineStatus } from "@/shared/hooks/use-online-status";
 import { Button } from "@/shared/components/ui/button";
@@ -34,7 +33,7 @@ export function ReconnectingScreen({ onRetry }: { onRetry: () => void }) {
       {online ? (
         <p className="text-body text-ink-2">
           서버와 연결되지 않았습니다. 원인은 아직 확인되지 않았습니다. 자동으로 다시 시도하고
-          있으며, 연결되면 이어서 보여 드립니다. 이미 저장한 내용은 영향을 받지 않습니다.
+          있으며, 연결되면 이어서 보여 드립니다.
         </p>
       ) : (
         <p className="text-body text-ink-2">
@@ -44,10 +43,8 @@ export function ReconnectingScreen({ onRetry }: { onRetry: () => void }) {
       )}
       {showSupport ? (
         <p className="text-caption text-ink-2">
-          계속 연결되지 않으면 고객지원에 문의해 주세요.{" "}
-          <Link href="/support" className="font-semibold text-primary underline clickable-link">
-            고객지원 문의하기
-          </Link>
+          1분 넘게 연결되지 않고 있습니다. 이 기기의 인터넷 연결을 확인하고, 그래도 계속되면 잠시 뒤
+          다시 접속하거나 고객지원에 문의해 주세요.
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap justify-center gap-2">

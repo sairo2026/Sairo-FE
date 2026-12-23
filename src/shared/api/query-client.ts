@@ -37,6 +37,8 @@ export function createQueryClient(): QueryClient {
         retry: false,
         staleTime: 30_000,
         refetchOnWindowFocus: false,
+        // networkMode를 always로 두면 TanStack이 재연결 시 자동 재조회 기본값을 끄므로 명시해서 유지한다.
+        refetchOnReconnect: true,
         networkMode: "always",
       },
       mutations: { retry: false, networkMode: "always" },

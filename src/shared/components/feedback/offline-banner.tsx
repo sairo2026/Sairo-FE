@@ -28,23 +28,27 @@ export function OfflineBanner() {
     return () => clearTimeout(timer);
   }, [recovered]);
 
-  if (online && !recovered) return null;
+  const visible = !online || recovered;
 
+  // 알림 영역은 항상 두고 안의 내용만 바꿔야 스크린리더가 변경을 읽어 준다. 화면 위에 겹치지 않고 문서 흐름 맨 위에 둔다.
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed inset-x-0 top-0 z-[60] border-b border-line bg-white px-4 py-3 text-center text-caption text-ink shadow-sm"
-    >
-      {online ? (
-        <p>연결이 돌아왔습니다. 화면의 내용은 필요한 때 자동으로 다시 불러옵니다.</p>
-      ) : (
-        <p>
-          <strong className="font-semibold">인터넷 연결이 끊긴 것으로 보입니다.</strong> 연결을
-          확인해 주세요. 입력 중인 내용은 이 창을 새로 고치거나 닫기 전까지 화면에 남아 있으며,
-          저장되지 않은 내용은 연결이 돌아온 뒤 다시 저장해 주세요.
-        </p>
-      )}
+    <div role="status" aria-live="polite" data-testid="offline-banner">
+      {visible ? (
+        <div className="border-b border-line bg-white px-4 py-3 text-center text-caption text-ink">
+          {online ? (
+            <p>
+              연결이 돌아왔습니다. 저장하려던 내용이 있었다면 저장되었는지 확인해 주세요. 화면은
+              필요한 때 자동으로 다시 불러옵니다.
+            </p>
+          ) : (
+            <p>
+              <strong className="font-semibold">인터넷 연결이 끊긴 것으로 보입니다.</strong> 연결을
+              확인해 주세요. 연결이 끊긴 동안에는 저장되지 않을 수 있으니, 저장하지 못한 내용은
+              연결이 돌아온 뒤 다시 저장해 주세요.
+            </p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
