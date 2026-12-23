@@ -6,18 +6,30 @@ export type SignupDraft = { name: string; email: string; phone: string };
 
 const EMPTY: SignupDraft = { name: "", email: "", phone: "" };
 
+/**
+ * 가입 중 입력은 이 기기의 브라우저에 잠시만 둔다. 공용 PC에 이름·이메일·휴대폰 번호가 남지 않도록
+ * 저장 시각을 함께 두고 이 시간이 지나면 읽지 않고 지운다. 저장 시각이 없는 이전 형식도 만료로 본다.
+ */
+export const SIGNUP_DRAFT_TTL_MS = 2 * 60 * 60 * 1000;
+
+function isExpired(record: Record<string, unknown>, now: number): boolean {
+  const savedAt = record.savedAt;
+  return typeof savedAt !== "number" || now - savedAt > SIGNUP_DRAFT_TTL_MS || savedAt > now;
+}
+
+function removeStoredDraft(): void {
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    return;
+  }
+}
+
 export function loadSignupDraft(): SignupDraft {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) return EMPTY;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return EMPTY;
-    const record = parsed as Record<string, unknown>;
-    return {
-      name: typeof record.name === "string" ? record.name : "",
-      email: typeof record.email === "string" ? record.email : "",
-      phone: typeof record.phone === "string" ? record.phone : "",
-    };
+    return parseDraft(raw);
   } catch {
     return EMPTY;
   }
@@ -25,7 +37,7 @@ export function loadSignupDraft(): SignupDraft {
 
 export function saveSignupDraft(draft: SignupDraft): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(draft));
+    window.localStorage.setItem(KEY, JSON.stringify({ ...draft, savedAt: new Date().getTime() }));
   } catch {
     return;
   }
@@ -77,6 +89,10 @@ function parseDraft(raw: string): SignupDraft {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return EMPTY;
     const record = parsed as Record<string, unknown>;
+    if (isExpired(record, new Date().getTime())) {
+      removeStoredDraft();
+      return EMPTY;
+    }
     return {
       name: typeof record.name === "string" ? record.name : "",
       email: typeof record.email === "string" ? record.email : "",

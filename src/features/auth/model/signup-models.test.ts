@@ -9,6 +9,7 @@ import {
   loadPendingContactEmail,
   loadSignupDraft,
   saveSignupDraft,
+  SIGNUP_DRAFT_TTL_MS,
 } from "./signup-draft";
 import { areRequiredTermsAgreed, visibleTerms } from "../components/terms-agreement-section";
 import type { TermsCatalogItem } from "../components/terms-agreement-section";
@@ -183,6 +184,21 @@ describe("가입 입력 보관", () => {
     expect(loadSignupDraft()).toEqual({ name: "김중개", email: "a@b.co", phone: "010-1234-5678" });
     clearSignupDraft();
     expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+  });
+
+  it("보관 시간이 지났거나 저장 시각이 없는 가입 입력은 읽지 않고 지운다", () => {
+    const stored = { name: "김중개", email: "a@b.co", phone: "010-1234-5678" };
+    const old = new Date().getTime() - SIGNUP_DRAFT_TTL_MS - 1000;
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify({ ...stored, savedAt: old }));
+    expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify(stored));
+    expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+    const fresh = new Date().getTime() - 60_000;
+    window.localStorage.setItem(
+      "sairo.signup.draft",
+      JSON.stringify({ ...stored, savedAt: fresh }),
+    );
+    expect(loadSignupDraft()).toEqual(stored);
   });
 
   it("깨진 보관값은 비어 있는 것으로 본다", () => {
