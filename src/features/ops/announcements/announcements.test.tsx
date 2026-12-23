@@ -102,7 +102,7 @@ describe("목록", () => {
     const user = userEvent.setup();
     server.use(http.get("/api/ops/announcements", () => mockErrors.server(), { once: true }));
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("정기 점검 안내")).toBeTruthy();
   });

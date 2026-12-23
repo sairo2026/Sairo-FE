@@ -127,7 +127,7 @@ describe("동의 내역", () => {
     seedMe();
     server.use(http.get("/api/me/terms-agreements", () => mockErrors.server()));
     open();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 

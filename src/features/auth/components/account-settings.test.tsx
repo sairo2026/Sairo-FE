@@ -319,7 +319,9 @@ describe("이메일·휴대폰 변경", () => {
     await user.click(screen.getByRole("button", { name: "확인" }));
     await screen.findByText("인증이 완료되었습니다.");
     await user.click(screen.getByRole("button", { name: "휴대폰 번호 변경" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("불러오지 못하면 오류 화면을 보여준다", async () => {

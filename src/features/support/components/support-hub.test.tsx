@@ -94,7 +94,7 @@ describe("서비스 이용 화면", () => {
   it("문의 이력 조회가 실패하면 다시 시도할 수 있다", async () => {
     server.use(http.get("/api/support-inquiries/me", () => mockErrors.server()));
     renderOffice(<SupportHubScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 
