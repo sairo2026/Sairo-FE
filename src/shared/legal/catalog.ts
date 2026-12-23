@@ -22,15 +22,23 @@ export const LEGAL_TERMS_CATALOG: Readonly<Record<string, LegalCatalogEntry>> = 
   MARKETING: { title: "이메일 공지·혜택 안내 수신 동의", versions: ["1.0"] },
 };
 
+/**
+ * 서버가 주는 termsCode는 임의 문자열이므로 'constructor'·'toString'·'__proto__' 같은 상속 키가 등록된 코드로 읽히지 않게
+ * 객체가 직접 가진 키만 인정한다.
+ */
+function entryOf(termsCode: string): LegalCatalogEntry | undefined {
+  return Object.hasOwn(LEGAL_TERMS_CATALOG, termsCode) ? LEGAL_TERMS_CATALOG[termsCode] : undefined;
+}
+
 export function legalCatalogTitle(termsCode: string): string | undefined {
-  return LEGAL_TERMS_CATALOG[termsCode]?.title;
+  return entryOf(termsCode)?.title;
 }
 
 export function isKnownLegalTermsCode(termsCode: string): boolean {
-  return LEGAL_TERMS_CATALOG[termsCode] !== undefined;
+  return entryOf(termsCode) !== undefined;
 }
 
 /** 서버 약관 카탈로그가 알린 버전의 본문을 이 앱이 가지고 있는가. */
 export function hasLegalCatalogVersion(termsCode: string, version: string): boolean {
-  return LEGAL_TERMS_CATALOG[termsCode]?.versions.includes(version) ?? false;
+  return entryOf(termsCode)?.versions.includes(version) ?? false;
 }

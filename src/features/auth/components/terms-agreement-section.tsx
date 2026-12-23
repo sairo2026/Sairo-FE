@@ -125,14 +125,22 @@ export function TermsAgreementSection({
   hasLoginEmail?: boolean;
 }) {
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
+  const [loadingCode, setLoadingCode] = useState<string | null>(null);
+  const [failedItem, setFailedItem] = useState<TermsCatalogItem | null>(null);
 
   function openFullText(item: TermsCatalogItem) {
     if (!hasLegalCatalogVersion(item.termsCode, item.version)) return;
-    // 본문은 전문 보기를 열 때 처음 불러온다.
-    void import("@/shared/legal/registry").then(({ findCatalogLegalDocument }) => {
-      const document = findCatalogLegalDocument(item.termsCode, item.version);
-      if (document) setOpenDocument(document);
-    });
+    setFailedItem(null);
+    setLoadingCode(item.termsCode);
+    // 본문은 전문 보기를 열 때 처음 불러온다. 불러오지 못하면 다시 시도하거나 원문 링크로 볼 수 있게 안내한다.
+    import("@/shared/legal/registry")
+      .then(({ findCatalogLegalDocument }) => {
+        const document = findCatalogLegalDocument(item.termsCode, item.version);
+        if (document) setOpenDocument(document);
+        else setFailedItem(item);
+      })
+      .catch(() => setFailedItem(item))
+      .finally(() => setLoadingCode(null));
   }
 
   const visibleItems = visibleTerms(items, hasLoginEmail);
@@ -232,6 +240,35 @@ export function TermsAgreementSection({
         <p role="alert" className="text-caption text-danger">
           {error}
         </p>
+      ) : null}
+      {loadingCode !== null ? (
+        <p role="status" className="text-caption text-ink-2">
+          {SIGNUP_TERMS_COPY.fullTextLoading}
+        </p>
+      ) : null}
+      {failedItem ? (
+        <div role="alert" className="flex flex-col gap-1 text-caption text-danger">
+          <p>{SIGNUP_TERMS_COPY.fullTextLoadFailed}</p>
+          <div className="flex gap-4">
+            <button
+              type="button"
+              className="font-semibold text-primary hover:underline"
+              onClick={() => openFullText(failedItem)}
+            >
+              {SIGNUP_TERMS_COPY.fullTextRetry}
+            </button>
+            {failedItem.documentUrl ? (
+              <a
+                href={failedItem.documentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-primary hover:underline"
+              >
+                {SIGNUP_TERMS_COPY.fullTextOriginalLink}
+              </a>
+            ) : null}
+          </div>
+        </div>
       ) : null}
       {openDocument ? (
         <LegalDocumentModal

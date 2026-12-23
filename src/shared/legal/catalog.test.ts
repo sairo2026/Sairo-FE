@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { LEGAL_TERMS_CATALOG, hasLegalCatalogVersion } from "./catalog";
+import {
+  LEGAL_TERMS_CATALOG,
+  hasLegalCatalogVersion,
+  isKnownLegalTermsCode,
+  legalCatalogTitle,
+} from "./catalog";
 import { LEGAL_DOCUMENTS, findCatalogLegalDocument, legalPreviousVersions } from "./registry";
 
 describe("약관 본문 없는 목록(catalog)", () => {
@@ -27,4 +32,14 @@ describe("약관 본문 없는 목록(catalog)", () => {
     }
     expect(hasLegalCatalogVersion("UNKNOWN", "1.0")).toBe(false);
   });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"])(
+    "서버가 준 코드가 객체의 상속 키(%s)여도 등록된 약관으로 읽지 않고 오류 없이 답한다",
+    (code) => {
+      expect(isKnownLegalTermsCode(code)).toBe(false);
+      expect(legalCatalogTitle(code)).toBeUndefined();
+      expect(() => hasLegalCatalogVersion(code, "1.0")).not.toThrow();
+      expect(hasLegalCatalogVersion(code, "1.0")).toBe(false);
+    },
+  );
 });
