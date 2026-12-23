@@ -21,6 +21,7 @@ import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-di
 import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import { useSessionPrincipalSync } from "../hooks/use-session-principal-sync";
+import { safeNextPath } from "../model/landing";
 import { AUTH_ROUTES } from "../model/routes";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { StepUpDialog } from "./step-up-dialog";
@@ -30,7 +31,21 @@ function isOpsPath(pathname: string): boolean {
 }
 
 type StepUpRequest = { resolve: (isSuccess: boolean) => void; operatorId?: number };
-type SessionExpiry = { scope: SessionScope; destination: string | null };
+type SessionExpiry = {
+  scope: SessionScope;
+  destination: string | null;
+  /** 만료 때 보고 있던 회원 화면 경로. 다시 로그인한 뒤 돌아오는 데 쓴다. 쿼리는 담지 않는다. */
+  returnTo?: string | null;
+};
+
+/**
+ * 로그인하면 돌아올 화면을 붙인 로그인 주소. 주소의 쿼리·해시에는 일회용 값이 있을 수 있어 경로만 쓰고,
+ * 로그인·가입 화면 자신이나 검증을 통과하지 못하는 경로는 붙이지 않는다. 운영 콘솔 로그인은 복귀 경로를 받지 않는다.
+ */
+function loginUrlWithReturn(loginRoute: string, returnTo: string | null | undefined): string {
+  const safe = returnTo ? safeNextPath(returnTo) : null;
+  return safe ? `${loginRoute}?next=${encodeURIComponent(safe)}` : loginRoute;
+}
 
 /**
  * API client가 알리는 세션 만료, 재동의 필요, 재인증 필요를 한곳에서 받아 처리한다.
@@ -80,13 +95,17 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
         if (wasSignedIn) {
           if (pathnameRef.current !== loginRoute) {
-            updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
+            updateSessionExpiry({
+              scope: isOps ? "operator" : "member",
+              destination: null,
+              returnTo: isOps ? null : pathnameRef.current,
+            });
             setHasStepUpNotice(false);
             finishStepUp(stepUpRequestRef.current, false);
           }
           queryClient.clear();
         } else if (pathnameRef.current !== loginRoute) {
-          router.replace(loginRoute);
+          router.replace(loginUrlWithReturn(loginRoute, isOps ? null : pathnameRef.current));
         }
         return;
       }
@@ -205,7 +224,9 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       return;
     }
     updateSessionExpiry({ scope: expiry.scope, destination });
-    router.replace(destination);
+    router.replace(
+      expiry.scope === "operator" ? destination : loginUrlWithReturn(destination, expiry.returnTo),
+    );
   }, [router, updateSessionExpiry]);
 
   const hidePreviousScreen = sessionExpiry !== null && sessionExpiry.destination !== pathname;

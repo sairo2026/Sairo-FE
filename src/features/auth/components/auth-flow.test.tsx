@@ -742,7 +742,8 @@ describe("AuthEventsProvider", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
-    expect(navigation.replace).toHaveBeenCalledWith("/login");
+    // 다시 로그인하면 보던 화면으로 돌아올 수 있도록 경로(쿼리 제외)를 함께 넘긴다.
+    expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fproperties");
     expect(screen.queryByText("화면")).toBeNull();
     expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
 
@@ -835,8 +836,22 @@ describe("AuthEventsProvider", () => {
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fproperties"),
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("복귀 경로에는 쿼리와 해시를 싣지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    window.history.replaceState(null, "", "/customers/12?token=secret-one-time#frag");
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await userEvent.click(await screen.findByRole("button", { name: "로그인하기" }));
+    expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fcustomers%2F12");
+    window.history.replaceState(null, "", "/");
   });
 
   it("403 RECONSENT_REQUIRED를 받으면 재동의 화면으로 보낸다", async () => {
