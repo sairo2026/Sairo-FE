@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { LaunchAvailability } from "./launch-availability";
+import { LAUNCH_AVAILABILITY_QUERY_KEY, LaunchAvailability } from "./launch-availability";
 
 let stop: () => void;
 const availability = {
@@ -54,6 +54,27 @@ describe("신규 서비스 이용 가능 범위", () => {
     expect(screen.getByRole("link", { name: "기존 계정으로 로그인" }).getAttribute("href")).toBe(
       "/login",
     );
+  });
+
+  it("이용 가능을 확인한 뒤 재확인이 일시 오류로 끝나도 작성 중인 화면을 유지한다", async () => {
+    server.use(http.get("/api/public/launch-availability", () => HttpResponse.json(availability)));
+    const { queryClient } = renderOffice(
+      <LaunchAvailability feature="memberSignup" back={{ href: "/login", label: "로그인" }}>
+        <input aria-label="작성 중" />
+      </LaunchAvailability>,
+    );
+    const input = (await screen.findByLabelText("작성 중")) as HTMLInputElement;
+    await userEvent.type(input, "입력 내용");
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ code: "SERVICE_UNAVAILABLE", message: "x" }, { status: 503 }),
+      ),
+    );
+    await queryClient.refetchQueries({ queryKey: LAUNCH_AVAILABILITY_QUERY_KEY });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(LAUNCH_AVAILABILITY_QUERY_KEY)?.status).toBe("error"),
+    );
+    expect((screen.getByLabelText("작성 중") as HTMLInputElement).value).toBe("입력 내용");
   });
 
   it("업무 영역 안에서 접수를 막을 때 main을 중첩하지 않는다", async () => {

@@ -99,7 +99,7 @@ function InviteForm({
         <MutedNote>
           사이로에 가입한 이메일만 초대할 수 있습니다. 초대는 발송 후 7일 안에 수락해야 하며
           취소하거나 다시 보낼 수 있습니다. 초대받은 분은 수락할 때 공인중개사 자격증 보유 여부를
-          답하고, 수락하면 사무소 대표가 그 분의 이름과 역할, 자격 확인 상태를 볼 수 있습니다.
+          답하고, 수락하면 사무소 대표가 그 분의 이름과 역할, 자격번호 입력 여부를 볼 수 있습니다.
         </MutedNote>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField

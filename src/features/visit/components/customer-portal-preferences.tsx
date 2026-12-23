@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isWithinServerWait } from "@/shared/api/error-kind";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
@@ -228,7 +229,7 @@ export function CustomerPortalPreferences() {
     queryFn: ({ signal }) => fetchCustomerPreference(signal),
     retry: false,
     gcTime: 0,
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
   });
   const current = preference.isError ? undefined : preference.data;
 
