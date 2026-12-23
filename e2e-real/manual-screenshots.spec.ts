@@ -10,6 +10,7 @@ import {
   openPublicPage,
   signupViaUi,
 } from "./support/flows";
+import { PNG_BYTES } from "./support/files";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
 import { activateSubscription, approveRegistration, registerOffice } from "./support/office-setup";
 
@@ -204,6 +205,8 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       `EX-003,예시고객003,${SYNTHETIC_PHONE(3)},`,
       `EX-004,예시고객004,${SYNTHETIC_PHONE(4)},형식오류`,
       `EX-005,예시고객005,${SYNTHETIC_PHONE(5)},형식오류`,
+      // 전화번호 앞 0이 빠진 합성 값(엑셀·시트가 앞 0을 지운 경우). 사이로는 앞 0을 임의로 되살리지 않고 오류로 안내한다.
+      `EX-006,예시고객006,${SYNTHETIC_PHONE(6).replace(/^0/, "")},`,
     ];
     let batchId = 0;
     await shot("SS-10", "import-mapping", async () => {
@@ -292,7 +295,8 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       expect(draftResponse.status()).toBe(201);
       ids.contract = ((await draftResponse.json()) as { contractId: number }).contractId;
       await page.getByRole("link", { name: "초안 수정" }).click();
-      const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+      // 격리 스택의 기준일은 실제 날짜가 아니라 2026-12-07 부근으로 고정되어 있다. 그보다 앞선 날짜를 쓴다.
+      const day = "2026-12-01";
       const due = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
       await page.getByLabel("체결일", { exact: true }).fill(day);
       await page.getByLabel("매도·임대인 1 이름").fill("예시매도인");
@@ -363,7 +367,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
  * 그 변경이 배포되기 전에는 결제 전 대표가 /members로 가면 /access로 되돌려지므로, 기본은 결제를 먼저 끝낸 뒤
  * 승인 대기 목록(SS-33)을 찍는다. #883 배포 뒤 결제 전 승인 순서로 찍으려면 true로 바꾼다.
  */
-const OWNER_REVIEWS_BEFORE_PAYMENT = false;
+const OWNER_REVIEWS_BEFORE_PAYMENT = true;
 const SHOT_OFFICE_NAME = "시험 사무소";
 
 test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬영한다", async ({
@@ -422,6 +426,26 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
         await once("SS-29", "office-register-evidence", async () => {
           await snap(current, "SS-29", "office-register-evidence");
         });
+        // 법인 신청 유형을 고르면 나타나는 법인 증빙 5종(이름 확인용). 찍은 뒤 개인으로 되돌려 등록 흐름은 그대로 둔다.
+        await shot("SS-29", "office-register-evidence-corporate", async () => {
+          await current.getByRole("radio", { name: "법인" }).check();
+          // 파일 입력 칸은 화면에서 숨겨져 있으므로 보이는 라벨 글자로 확인한다.
+          await expect(current.getByText("법인 대표권한 확인자료").first()).toBeVisible();
+          await expect(current.getByText("신청자 등록관계 확인자료").first()).toBeVisible();
+          await snap(current, "SS-29", "office-register-evidence-corporate");
+        });
+        await current.getByRole("radio", { name: "개인" }).check();
+        for (const type of [
+          "BROKERAGE_LICENSE",
+          "BUSINESS_CERTIFICATE",
+          "REPRESENTATIVE_QUALIFICATION",
+        ]) {
+          await current.locator(`input[data-evidence-type="${type}"]`).setInputFiles({
+            name: `${type.toLowerCase()}.png`,
+            mimeType: "image/png",
+            buffer: PNG_BYTES,
+          });
+        }
       },
       onReview: async (current) => {
         await once("SS-30", "office-review", async () => {

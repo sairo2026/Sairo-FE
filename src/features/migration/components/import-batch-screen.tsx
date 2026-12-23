@@ -111,7 +111,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           <p className="text-caption text-ink-2">
             {batch.rowCount !== null && batch.rowCount !== undefined
               ? `${batch.rowCount}행을 이전 대상으로 읽었습니다.`
-              : "시트를 읽는 중입니다."}
+              : "행 수는 매핑을 확정한 뒤 미리보기에서 확인합니다."}
           </p>
         </Card>
       ) : null}

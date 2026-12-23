@@ -87,6 +87,20 @@ describe("매핑 검토", () => {
     expect(screen.getByText("연결되지 않은 열은 이전되지 않습니다.")).not.toBeNull();
   });
 
+  it("행 수를 아직 모를 때에는 읽는 중이라고 하지 않고 확인 방법을 알려 준다", async () => {
+    migrationState.batches.push(
+      buildMockBatch({ batchId: 305, targetType: "CUSTOMER", rowCount: null }),
+    );
+    openBatch(305);
+    await screen.findByText("행 수는 매핑을 확정한 뒤 미리보기에서 확인합니다.");
+    expect(screen.queryByText("시트를 읽는 중입니다.")).toBeNull();
+  });
+
+  it("행 수를 알면 이전 대상 행 수를 보여준다", async () => {
+    openBatch(302);
+    await screen.findByText("60행을 이전 대상으로 읽었습니다.");
+  });
+
   it("원본 시스템 이름이 없으면 저장하지 않는다", async () => {
     const user = userEvent.setup();
     openBatch(302);

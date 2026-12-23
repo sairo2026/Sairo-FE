@@ -182,11 +182,14 @@ function PreviewBody({
           {
             key: "source",
             header: "원본값",
+            // 확인 칸의 긴 안내 문구가 값 칸을 한 글자씩 세로로 접지 않도록 최소 폭을 둔다.
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.sourceValues} />,
           },
           {
             key: "normalized",
             header: "바뀔 값",
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.normalizedValues} isTargetField />,
           },
           {
@@ -205,6 +208,8 @@ function PreviewBody({
           {
             key: "warnings",
             header: "확인",
+            // 값 칸에 최소 폭을 준 만큼 확인 칸도 한 글자씩 접히지 않게 하고, 좁은 화면은 표의 가로 스크롤에 맡긴다.
+            widthClass: "min-w-[12rem]",
             render: (row) =>
               (row.warnings ?? []).length === 0 ? (
                 "문제 없음"
