@@ -24,6 +24,7 @@ import {
   resetConfirmedSessionPrincipalsForTest,
 } from "@/shared/session/session-principal";
 import * as AuthContextApi from "../api/auth-context.api";
+import { authContextQueryKey } from "../hooks/use-auth-context";
 import { saveReturnPath } from "../model/return-path";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
@@ -256,6 +257,35 @@ describe("OfficeAccessGate", () => {
         unmount();
       }
     });
+  });
+
+  it("확인한 접근 상태가 있으면 재확인이 일시적으로 실패해도 화면을 그대로 둔다", async () => {
+    const { queryClient } = renderWithQuery(
+      <OfficeAccessGate>
+        <input aria-label="작성 중" />
+      </OfficeAccessGate>,
+    );
+    const input = (await screen.findByLabelText("작성 중")) as HTMLInputElement;
+    await userEvent.type(input, "입력 내용");
+    server.use(http.get("/api/auth/context", () => mockErrors.server()));
+    await queryClient.refetchQueries({ queryKey: authContextQueryKey });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(authContextQueryKey)?.status).toBe("error"),
+    );
+    expect((screen.getByLabelText("작성 중") as HTMLInputElement).value).toBe("입력 내용");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("재확인이 403으로 실패하면 기존 화면을 막는다", async () => {
+    const { queryClient } = renderWithQuery(
+      <OfficeAccessGate>
+        <input aria-label="작성 중" />
+      </OfficeAccessGate>,
+    );
+    await screen.findByLabelText("작성 중");
+    server.use(http.get("/api/auth/context", () => mockErrors.forbidden()));
+    await queryClient.refetchQueries({ queryKey: authContextQueryKey });
+    await waitFor(() => expect(screen.queryByLabelText("작성 중")).toBeNull());
   });
 
   it("미납이 길어진 상태는 읽기 전용으로 알린다", async () => {

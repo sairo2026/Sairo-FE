@@ -177,7 +177,8 @@ export function WithdrawalScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error instanceof ApiError ? query.error.traceId : undefined}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );

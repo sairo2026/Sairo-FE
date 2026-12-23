@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { OfficeLayout } from "@/shared/layouts/layouts";
@@ -28,8 +28,13 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const query = useAuthContext();
 
   const isUnauthenticated = query.error instanceof ApiError && query.error.status === 401;
+  // 이미 확인한 접근 상태가 있으면 재확인이 일시적으로 실패해도 화면(작성 중인 입력 포함)을 바꾸지 않는다.
+  // 권한 회수(401/403)처럼 판정이 달라질 수 있는 오류는 그대로 막는다.
+  const keepsLastState =
+    query.isError && query.data !== undefined && isTemporaryFailure(query.error);
+  const blocksOnError = query.isError && !isUnauthenticated && !keepsLastState;
   const decision =
-    query.isPending || (query.isError && !isUnauthenticated)
+    query.isPending || blocksOnError
       ? null
       : decideAccess(isUnauthenticated ? null : (query.data ?? null), pathname);
   const redirectTarget = decision?.kind === "redirect" ? decision.to : null;
@@ -86,14 +91,11 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
 
   if (isReconnecting(query)) return <ReconnectingScreen onRetry={() => void query.refetch()} />;
   if (query.isPending) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
-  if (query.isError && !isUnauthenticated) {
+  if (blocksOnError) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error instanceof ApiError ? query.error.traceId : undefined}
-        retryAfterSeconds={
-          query.error instanceof ApiError ? query.error.retryAfterSeconds : undefined
-        }
+        error={query.error}
         onRetry={() => void query.refetch()}
       />
     );

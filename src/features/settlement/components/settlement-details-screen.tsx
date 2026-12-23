@@ -56,7 +56,8 @@ function DetailsBody({ yearMonth, metric }: { yearMonth: string; metric: string 
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        retryAfterSeconds={query.error.retryAfterSeconds}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );
