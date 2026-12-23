@@ -257,7 +257,7 @@ describe("구독 현황", () => {
     server.use(http.get("/api/subscriptions/current", () => mockErrors.server()));
     const user = userEvent.setup();
     show();
-    expect(await screen.findByText(/일시적인 문제로 요청을 처리하지 못했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("무료 이용 중")).not.toBeNull();
@@ -595,7 +595,12 @@ describe("구독 현황", () => {
     const user = userEvent.setup();
     show();
     await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
-    const refetch = await screen.findByRole("button", { name: /^다시 시도$/ });
+    // 이미 불러온 구독 화면은 다시 불러오기에 실패해도 유지되고 안내만 더해진다. 그동안에도 재결제는 잠겨 있어야 한다.
+    const refetch = await screen.findByRole("button", { name: "다시 불러오기" });
+    expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "지금 재결제" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     subscriptionReadFailed = false;
     await user.click(refetch);
     const retry = await screen.findByRole("button", { name: "지금 재결제" });

@@ -6,7 +6,8 @@ export type ErrorScreenKind =
   | "not-found"
   | "rate-limited"
   | "server"
-  | "maintenance"
+  | "unavailable"
+  | "rejected"
   | "network"
   | "timeout";
 
@@ -18,7 +19,10 @@ export function toErrorScreenKind(error: unknown): ErrorScreenKind {
     if (error.status === 403) return "forbidden";
     if (error.status === 404) return "not-found";
     if (error.status === 429) return "rate-limited";
-    if (error.status === 503) return "maintenance";
+    // 503은 점검이라고 단정하지 않는다. 서버가 잠시 응답하지 못한다는 사실만 알려 준다.
+    if (error.status === 503) return "unavailable";
+    // 입력이나 현재 상태 때문에 거절된 요청은 같은 요청을 다시 보내도 결과가 같다. 408은 다시 보내면 풀릴 수 있다.
+    if (error.status >= 400 && error.status < 500 && error.status !== 408) return "rejected";
   }
   return "server";
 }

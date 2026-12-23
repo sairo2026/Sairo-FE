@@ -112,7 +112,9 @@ describe("사무소 검색", () => {
     renderOffice(<OfficeSearchScreen />);
     await user.type(screen.getByLabelText("사업자등록번호"), "1234567890");
     await user.click(screen.getByRole("button", { name: "검색" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 
@@ -368,7 +370,9 @@ describe("승인 대기와 초대 수락", () => {
     renderOffice(<MembershipStatusScreen />);
     await user.click(await screen.findByRole("button", { name: "요청 철회" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "철회" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("기한이 지난 요청은 만료 안내와 새로 시작 버튼을 보여준다", async () => {

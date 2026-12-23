@@ -1,6 +1,7 @@
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import type { NetworkErrorKind } from "@/shared/api/api-error";
 import type { FieldError } from "@/lib/api/contracts/errors";
+import { isSupportReference } from "./error-reference";
 
 /**
  * 서버 오류 응답을 사용자 화면 문구로 바꾸는 단일 사전이다.
@@ -13,13 +14,18 @@ export const GENERIC_ERROR_COPY = "요청을 처리하지 못했습니다. 잠�
 export const NETWORK_ERROR_COPY: Record<NetworkErrorKind, string> = {
   timeout:
     "요청이 오래 걸리고 있습니다. 같은 요청이 이미 처리되었을 수 있으니 목록을 확인한 뒤 다시 시도해 주세요.",
-  offline: "인터넷 연결을 확인해 주세요.",
-  network: "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+  offline:
+    "인터넷 연결이 끊긴 것으로 보입니다. 연결을 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
+  network:
+    "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
   aborted: "요청이 취소되었습니다.",
 };
 
 export const RATE_LIMITED_COPY = "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.";
-export const SERVER_ERROR_COPY = "일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요.";
+export const SERVER_ERROR_COPY =
+  "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.";
+export const SERVICE_UNAVAILABLE_COPY =
+  "서비스가 일시적으로 응답하지 못하고 있습니다. 원인은 아직 확인되지 않았습니다.";
 
 export function formatWait(totalSeconds: number): string {
   const seconds = Math.max(0, Math.ceil(totalSeconds));
@@ -368,6 +374,21 @@ function describeRateLimit(retryAfterSeconds: number | undefined, lead: string):
     : `${lead} 잠시 뒤에 다시 시도해 주세요.`;
 }
 
+function describeServerError(error: ApiError): string {
+  if (error.status !== 503) return SERVER_ERROR_COPY;
+  const wait = error.retryAfterSeconds
+    ? ` ${formatWait(error.retryAfterSeconds)} 뒤에 다시 시도해 주세요.`
+    : " 잠시 뒤에 다시 시도해 주세요.";
+  return `${SERVICE_UNAVAILABLE_COPY}${wait} 저장하던 내용이 있었다면 저장되었는지 확인해 주세요.`;
+}
+
+/** 서버가 알려 준 추적 번호가 있으면 문의할 때 쓰도록 문구 끝에 붙인다. */
+function withReference(message: string, error: ApiError): string {
+  return isSupportReference(error.traceId)
+    ? `${message} (오류 참조번호: ${error.traceId})`
+    : message;
+}
+
 /**
  * 오류를 화면 문구로 바꾼다. 서버 `message`는 읽지 않는다.
  * 순서는 연결 오류, 서버 오류(5xx), 요청 제한, 호출부가 준 맥락별 문구, 공통 사전, 대체 문구다.
@@ -385,7 +406,7 @@ export function describeApiError(
     if (error.code === "SMS_UNAVAILABLE" || error.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
       return overrides[error.code] ?? ERROR_CODE_COPY[error.code] ?? SERVER_ERROR_COPY;
     }
-    return SERVER_ERROR_COPY;
+    return withReference(describeServerError(error), error);
   }
   if (error.code === "RATE_LIMITED") {
     return describeRateLimit(error.retryAfterSeconds, "요청이 너무 많습니다.");

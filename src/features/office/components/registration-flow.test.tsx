@@ -181,7 +181,9 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("조회 서버가 응답하지 못하면 정보를 직접 입력해 이어 갈 수 있다", async () => {

@@ -37,6 +37,9 @@ const CustomerPortalSendSchema = z.object({
   accepted: z.boolean(),
   maskedEmail: z.string(),
   expiresInSeconds: z.number(),
+  // 서버가 주는 때만 쓴다. 숫자를 FE가 정하지 않는다.
+  resendAvailableInSeconds: z.number().optional(),
+  remainingSendsThisHour: z.number().optional(),
 });
 
 const CustomerPortalVerifySchema = z.object({
