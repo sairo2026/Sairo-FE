@@ -30,8 +30,16 @@ export const TRANSIENT_RETRY_OPTIONS = {
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false },
-      mutations: { retry: false },
+      // 기본값(online)이면 브라우저가 오프라인일 때 요청을 아예 보내지 않고 멈춰 둔다. 그러면 화면이 끝없이 로딩만 하고
+      // 오류 안내도 뜨지 않으며, 연결이 돌아온 뒤 사용자가 잊은 저장 요청이 자동으로 나갈 수 있다.
+      // always로 두면 요청을 바로 보내 시간 안에 연결 실패로 알려 주고, 사용자가 확인한 뒤 다시 시도하게 한다.
+      queries: {
+        retry: false,
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+        networkMode: "always",
+      },
+      mutations: { retry: false, networkMode: "always" },
     },
   });
 }

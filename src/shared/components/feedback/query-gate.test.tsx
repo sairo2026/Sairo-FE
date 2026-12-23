@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import { ApiNetworkError } from "@/shared/api/api-error";
+import { createQueryClient } from "@/shared/api/query-client";
+import { QueryGate } from "./query-gate";
+
+afterEach(cleanup);
+
+function Harness({ results }: { results: Array<"ok" | "fail"> }) {
+  const calls = useRef(0);
+  const query = useQuery({
+    queryKey: ["gate-test"],
+    queryFn: async () => {
+      const next = results[Math.min(calls.current, results.length - 1)];
+      calls.current += 1;
+      if (next === "fail") throw new ApiNetworkError("network", "req-1");
+      return "서버에서 받은 내용";
+    },
+  });
+  return (
+    <QueryGate query={query} loadingLabel="불러오는 중">
+      {(data) => <input aria-label="입력" defaultValue={data} />}
+    </QueryGate>
+  );
+}
+
+describe("QueryGate", () => {
+  it("처음부터 실패하면 오류 화면을 보여 준다", async () => {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Harness results={["fail"]} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /다시 시도/ })).toBeTruthy());
+    expect(screen.queryByLabelText("입력")).toBeNull();
+  });
+
+  it("이미 불러온 뒤 다시 불러오다 실패하면 화면과 입력을 지키고 안내만 더한다", async () => {
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness results={["ok", "fail"]} />
+      </QueryClientProvider>,
+    );
+    const input = (await screen.findByLabelText("입력")) as HTMLInputElement;
+    await userEvent.clear(input);
+    await userEvent.type(input, "작성 중인 내용");
+
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+
+    await waitFor(() => expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).toBeTruthy());
+    expect((screen.getByLabelText("입력") as HTMLInputElement).value).toBe("작성 중인 내용");
+    expect(screen.getByText(/서버와 연결하지 못해/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeTruthy();
+  });
+});
+
+describe("조회 기본 설정", () => {
+  it("오프라인이어도 요청을 멈춰 두지 않고 바로 보낸다", () => {
+    const defaults = createQueryClient().getDefaultOptions();
+    expect(defaults.queries?.networkMode).toBe("always");
+    expect(defaults.mutations?.networkMode).toBe("always");
+  });
+});

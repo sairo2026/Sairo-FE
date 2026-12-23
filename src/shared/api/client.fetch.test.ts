@@ -477,6 +477,25 @@ describe("재시도와 시간 초과", () => {
     expect(toErrorScreenKind(error)).toBe("network");
   });
 
+  it("응답 본문을 읽다 연결이 끊기면 연결 오류로 던진다", async () => {
+    server.use(
+      http.post("/api/body-cut", () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("network error"));
+          },
+        });
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const error = await catchError(apiFetch("/api/body-cut", { method: "POST", body: {} }));
+    expect(error).toBeInstanceOf(ApiNetworkError);
+    expect(toErrorScreenKind(error)).toBe("network");
+  });
+
   it("시간이 지나면 시간 초과 오류로 던진다", async () => {
     server.use(
       http.get("/api/slow", async () => {

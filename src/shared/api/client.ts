@@ -270,7 +270,13 @@ async function sendOnce<T>(
   }
 
   if (response.status === 204) return undefined;
-  const text = await response.text();
+  // 응답 본문을 읽다가 연결이 끊기거나 시간이 지나는 경우도 연결 오류로 알려, 서버가 처리했는지 알 수 없는 상태를 숨기지 않는다.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    throw toNetworkError(error, requestId, signal);
+  }
   return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
 }
 
