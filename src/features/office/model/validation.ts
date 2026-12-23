@@ -123,6 +123,32 @@ export type MembershipRole = "AGENT" | "DEPUTY";
 
 export const QUALIFICATION_NUMBER_MAX_LENGTH = 30;
 
+/** 한글(완성형 가-힣)·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있다. 서버 규칙과 같다(자모·한자는 불가). */
+const QUALIFICATION_NUMBER_PATTERN = /^[0-9A-Za-z가-힣][0-9A-Za-z가-힣\-./ ]*$/;
+
+/**
+ * 서버는 NFC 정규화를 하지 않으므로 분해형 한글(macOS 등에서 자모로 나열된 입력)을 보내기 전에 NFC로 합치고 앞뒤 공백을 지운다.
+ * 길이는 UTF-16 기준(JS와 서버가 같다).
+ */
+export function normalizeQualificationNumber(value: string): string {
+  return value.normalize("NFC").trim();
+}
+
+export const QUALIFICATION_NUMBER_HINT = `한글(완성형)·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있습니다. 최대 ${QUALIFICATION_NUMBER_MAX_LENGTH}자`;
+
+/** 자격증 번호 한 칸의 공통 검사. 가입 신청·초대 수락·자격 구분 변경(승격)이 같이 쓴다. */
+export function validateQualificationNumber(value: string): string | undefined {
+  const number = normalizeQualificationNumber(value);
+  if (number === "") return "자격증 번호를 입력해 주세요.";
+  if (number.length > QUALIFICATION_NUMBER_MAX_LENGTH) {
+    return `자격증 번호는 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`;
+  }
+  if (!QUALIFICATION_NUMBER_PATTERN.test(number)) {
+    return `자격증 번호 형식이 올바르지 않습니다. ${QUALIFICATION_NUMBER_HINT}.`;
+  }
+  return undefined;
+}
+
 export const LICENSE_CHOICE_REQUIRED = "공인중개사 자격증 보유 여부를 선택해 주세요.";
 
 export type QualificationValues = {
@@ -140,12 +166,8 @@ export function validateQualification(
 ): FieldErrors<QualificationField> {
   const errors: FieldErrors<QualificationField> = {};
   if (values.role === "AGENT") {
-    const number = values.qualificationNumber.trim();
-    if (number === "") {
-      errors.qualificationNumber = "자격증 번호를 입력해 주세요.";
-    } else if (number.length > QUALIFICATION_NUMBER_MAX_LENGTH) {
-      errors.qualificationNumber = `자격증 번호는 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`;
-    }
+    const problem = validateQualificationNumber(values.qualificationNumber);
+    if (problem) errors.qualificationNumber = problem;
   }
   if (!values.employmentReportConfirmed) {
     errors.employmentReportConfirmed = "고용신고 확인에 체크해 주세요.";
@@ -161,7 +183,9 @@ export function validateQualification(
 
 export function qualificationBody(values: QualificationValues) {
   return {
-    ...(values.role === "AGENT" ? { qualificationNumber: values.qualificationNumber.trim() } : {}),
+    ...(values.role === "AGENT"
+      ? { qualificationNumber: normalizeQualificationNumber(values.qualificationNumber) }
+      : {}),
     employmentReportConfirmed: values.employmentReportConfirmed,
     trainingConfirmed: values.trainingConfirmed,
   };
