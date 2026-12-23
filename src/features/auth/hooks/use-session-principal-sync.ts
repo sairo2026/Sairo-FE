@@ -1,6 +1,7 @@
 "use client";
 
 import type { Query, QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/shared/api/client";
 import { useEffect, useRef } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
@@ -118,6 +119,19 @@ export function useSessionPrincipalSync(
         const scope = scopeOf(event.query);
         if (scope) invalidateTabPrincipal(scope);
         return;
+      }
+      if (event.type === "updated") {
+        // 접근 상태 조회가 401로 끝나 오류 상태로 캐시에 남는 경로(전역 만료 처리를 건너뛴다)에서도 이전 주체를 쓰지 않는다.
+        const scope = scopeOf(event.query);
+        if (
+          scope &&
+          event.query.state.status === "error" &&
+          event.query.state.error instanceof ApiError &&
+          event.query.state.error.status === 401
+        ) {
+          invalidateTabPrincipal(scope);
+          return;
+        }
       }
       if (event.type === "added" || event.type === "updated") check(event.query);
     });

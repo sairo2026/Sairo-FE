@@ -72,8 +72,17 @@ export function confirmSessionPrincipalInTab(
   confirmedInTab[scope] = principal;
 }
 
+// 이 탭이 확인한 주체를 무효화한 횟수. 주체 확인 요청을 보낸 뒤 이 값이 바뀌었다면 세션이 바뀐 것이므로 응답을 쓰지 않는다.
+const tabPrincipalEpoch: Record<SessionScope, number> = { member: 0, operator: 0 };
+
+/** 이 탭이 확인한 주체의 무효화 횟수를 읽는다. 비동기 확인을 시작할 때 읽어 두고 응답 도착 때 비교한다. */
+export function readTabPrincipalEpoch(scope: SessionScope): number {
+  return tabPrincipalEpoch[scope];
+}
+
 /** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
 export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
+  tabPrincipalEpoch[scope] += 1;
   delete confirmedInTab[scope];
 }
 

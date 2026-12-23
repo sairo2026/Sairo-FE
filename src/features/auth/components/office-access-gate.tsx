@@ -19,6 +19,7 @@ import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 
 /** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
 export function OfficeAccessGate({ children }: { children: ReactNode }) {
@@ -69,9 +70,12 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     // 세션이 끝난 계정과 지금 로그인한 계정이 같을 때만 돌아간다. 확인하지 못하면 기본 화면에 머문다.
     const landing = pathname;
     const officeId = accessData.officeId ?? null;
+    // 확인하는 사이 로그아웃·다른 탭의 로그인으로 세션이 바뀌었다면 늦게 온 응답으로 이동하지 않는다.
+    const epoch = readTabPrincipalEpoch("member");
     fetchMe()
       .then((me) => {
         if (!isMounted.current || pathnameRef.current !== landing) return;
+        if (readTabPrincipalEpoch("member") !== epoch) return;
         if (me.userId !== saved.principal.userId || officeId !== saved.principal.officeId) return;
         router.replace(saved.path);
       })

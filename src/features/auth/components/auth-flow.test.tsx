@@ -14,10 +14,12 @@ import { resetMockOfficeState } from "@/mocks/handlers/office";
 import { resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
 import { getStepUpHandler } from "@/shared/api/auth-events";
-import { apiFetch } from "@/shared/api/client";
+import { ApiError, apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
 import {
   confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  readConfirmedSessionPrincipal,
   rememberSessionPrincipal,
   resetConfirmedSessionPrincipalsForTest,
 } from "@/shared/session/session-principal";
@@ -170,6 +172,30 @@ describe("OfficeAccessGate", () => {
       await screen.findByText(/업무 화면/);
       await waitFor(() => expect(me.calls).toBe(1));
       await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("복귀 직전 내 정보를 확인하는 사이 세션이 바뀌었다면 늦게 온 응답으로 이동하지 않는다", async () => {
+      navigation.pathname = "/home";
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started = false;
+      server.use(
+        http.get("/api/me", async () => {
+          started = true;
+          await held;
+          return HttpResponse.json({ ...MOCK_ME });
+        }),
+      );
+      saveReturnPath("/customers/12", SAME);
+      renderGate();
+      await waitFor(() => expect(started).toBe(true));
+      // 다른 탭의 로그인·로그아웃으로 이 탭이 확인한 주체가 무효화된다.
+      forgetConfirmedSessionPrincipalInTab("member");
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
       expect(navigation.replace).not.toHaveBeenCalled();
     });
 
@@ -1033,6 +1059,23 @@ describe("AuthEventsProvider", () => {
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
     await screen.findByRole("button", { name: "로그인하기" });
     expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
+  it("접근 상태 조회가 401로 끝나 오류 상태로 남아도 이 탭이 확인한 이전 주체를 쓰지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => HttpResponse.json({ userId: 7, id: 7 })));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    expect(readConfirmedSessionPrincipal("member")).toEqual({ userId: 7, officeId: 12 });
+    await queryClient
+      .fetchQuery({
+        queryKey: ["auth", "context"],
+        queryFn: () => Promise.reject(new ApiError(401, { code: "UNAUTHENTICATED", message: "x" })),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toBeNull());
   });
 
   it("세션이 끝난 주체를 알 수 없으면 복귀 경로를 저장하지 않는다", async () => {
