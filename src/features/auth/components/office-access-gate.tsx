@@ -1,7 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -17,11 +19,25 @@ import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
 
-/** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
-export function OfficeAccessGate({ children }: { children: ReactNode }) {
+/**
+ * 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다.
+ * prefetch를 주면 접근 상태 확인과 같은 시점에 화면의 첫 조회를 미리 보낸다(응답은 판정이 허용일 때만 화면에 쓰인다).
+ */
+export function OfficeAccessGate({
+  children,
+  prefetch,
+}: {
+  children: ReactNode;
+  prefetch?: (queryClient: QueryClient) => void;
+}) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const query = useAuthContext();
+  const prefetchRef = useRef(prefetch);
+  useEffect(() => {
+    prefetchRef.current?.(queryClient);
+  }, [queryClient]);
 
   const isUnauthenticated = query.error instanceof ApiError && query.error.status === 401;
   const decision =
@@ -66,12 +82,14 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
 export function OfficeAccessShell({
   children,
   activeKey,
+  prefetch,
 }: {
   children: ReactNode;
   activeKey?: string;
+  prefetch?: (queryClient: QueryClient) => void;
 }) {
   return (
-    <OfficeAccessGate>
+    <OfficeAccessGate prefetch={prefetch}>
       <OfficeShellFrame activeKey={activeKey}>{children}</OfficeShellFrame>
     </OfficeAccessGate>
   );

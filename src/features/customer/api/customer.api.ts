@@ -83,6 +83,8 @@ export function listCustomers(
 export function listCustomerSlice(
   { page, size, cursor, edge, ...criteria }: CustomerListParams,
   signal?: AbortSignal,
+  /** 접근 상태 확인보다 먼저 보내는 미리 읽기는 세션 만료·재동의·재인증 전역 처리를 건드리지 않는다. */
+  options: { skipAuthEvents?: boolean; skipStepUp?: boolean } = {},
 ) {
   return apiFetch("/api/customers/slice", {
     method: "POST",
@@ -90,6 +92,7 @@ export function listCustomerSlice(
     cache: "no-store",
     schema: CustomerSliceWireSchema,
     signal,
+    ...options,
   });
 }
 
