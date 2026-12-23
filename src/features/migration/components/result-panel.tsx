@@ -39,8 +39,8 @@ function SkippedReasons({ counts }: { counts: NonNullable<ImportBatchDetail["cou
   );
 }
 
-/** 진행 건수가 이 시간 동안 바뀌지 않으면 멈춘 것일 수 있다고 알린다. */
-export const STALLED_AFTER_MS = 5 * 60_000;
+/** 진행 건수가 이 시간 동안 바뀌지 않으면 멈춘 것일 수 있다고 알린다. 큰 묶음을 한 번에 처리하는 구간을 고려해 넉넉히 잡는다. */
+export const STALLED_AFTER_MS = 10 * 60_000;
 const STALL_CHECK_MS = 30_000;
 
 function Progress({ batch }: { batch: ImportBatchDetail }) {
@@ -54,7 +54,18 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
   if (seen.done !== done) setSeen({ done, at: new Date().getTime() });
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date().getTime()), STALL_CHECK_MS);
-    return () => window.clearInterval(timer);
+    // 탭이 백그라운드에 있는 동안은 조회가 멈춰 있으므로, 돌아온 시점부터 다시 센다.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const at = new Date().getTime();
+      setClock(at);
+      setSeen((previous) => ({ ...previous, at }));
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
   const isStalled = clock - seen.at >= STALLED_AFTER_MS;
   return (
@@ -72,7 +83,12 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
       <p className="text-caption text-ink-2" role="status">
         {IMPORT_COPY.progress(done, total)} ({percent}%)
       </p>
-      {isStalled ? <FormNotice>{IMPORT_COPY.stalled}</FormNotice> : null}
+      {isStalled ? (
+        <FormNotice>
+          {IMPORT_COPY.stalled} 마지막으로 진행 건수가 바뀐 시각은{" "}
+          {formatSeoulDateTime(new Date(seen.at).toISOString())}입니다.
+        </FormNotice>
+      ) : null}
     </div>
   );
 }
@@ -83,6 +99,21 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
+  // 처리 결과를 모르는 채 상태를 다시 읽는 동안에는 같은 요청을 다시 보내지 못하게 하고,
+  // 다시 읽은 결과 화면 상태가 바뀌었다면 "확인하지 못했습니다" 안내는 더 이상 보이지 않게 한다.
+  const [isRechecking, setIsRechecking] = useState(false);
+  const [uncertainAt, setUncertainAt] = useState<string | null>(null);
+  const stateKey = `${batch.status}|${JSON.stringify(batch.counts ?? null)}`;
+
+  async function recheck() {
+    setUncertainAt(stateKey);
+    setIsRechecking(true);
+    try {
+      await refresh();
+    } finally {
+      setIsRechecking(false);
+    }
+  }
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batch.batchId) });
@@ -99,13 +130,14 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     },
     onError: async (caught) => {
       setIsCancelling(false);
+      setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
       setError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("이전 취소")
           : describeMigrationError(caught, "이전을 취소하지 못했습니다."),
       );
-      if (uncertain) await refresh();
+      if (uncertain) await recheck();
     },
   });
 
@@ -118,13 +150,14 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     },
     onError: async (caught) => {
       setMessage(undefined);
+      setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
       setError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("실패한 줄 다시 처리")
           : describeMigrationError(caught, "실패한 줄을 다시 처리하지 못했습니다."),
       );
-      if (uncertain) await refresh();
+      if (uncertain) await recheck();
     },
   });
 
@@ -142,6 +175,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   }, [isCompleted, isWindowOpen]);
 
   const canCancel = isCompleted && isWindowOpen;
+  const visibleError = uncertainAt !== null && uncertainAt !== stateKey ? undefined : error;
   const createdLink = CREATED_LIST_LINK[batch.targetType];
 
   return (
@@ -198,7 +232,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             ) : null}
           </section>
         ) : null}
-        {error ? <FormAlert>{error}</FormAlert> : null}
+        {visibleError ? <FormAlert>{visibleError}</FormAlert> : null}
         {message ? (
           <p role="status" className="text-caption font-semibold text-primary">
             {message}
@@ -212,7 +246,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             {counts && (counts.failed > 0 || (isFailed && counts.unprocessed > 0)) ? (
               <Button
                 variant="outlined"
-                disabled={isInputLocked}
+                disabled={isInputLocked || isRechecking}
                 isLoading={retryMutation.isPending}
                 onClick={() => retryMutation.mutate(batch.batchId)}
               >
@@ -222,7 +256,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             {isCompleted ? (
               <Button
                 variant="ghost"
-                disabled={isLocked || !canCancel}
+                disabled={isLocked || !canCancel || isRechecking}
                 onClick={() => setIsCancelling(true)}
               >
                 이전 취소

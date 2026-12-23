@@ -944,10 +944,16 @@ describe("실행 결과", () => {
       openBatch(305);
       await screen.findByRole("progressbar", { name: "이전 진행률" });
       expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      // 정상적으로 오래 걸리는 구간에서는 아직 알리지 않는다.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5 * 60_000 + 31_000);
       });
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+      });
       expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+      expect(screen.getByText(/마지막으로 진행 건수가 바뀐 시각은/)).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -1012,7 +1018,36 @@ describe("실행 결과", () => {
     await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(screen.queryByText("55건을 취소했습니다.")).toBeNull();
-    await waitFor(() => expect(submissions).toBe(1));
+    expect(submissions).toBe(1);
+    // 상태를 다시 읽은 뒤에도 같은 요청이 다시 나가지 않는다.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(submissions).toBe(1);
+  });
+
+  it("취소 응답을 잃었어도 다시 읽은 상태가 취소됨이면 확인하지 못했다는 안내를 거둔다", async () => {
+    const cancelled = buildMockBatch({
+      batchId: 301,
+      status: "CANCELLED",
+      counts: { total: 60, succeeded: 0, failed: 0, skippedDuplicate: 0, unprocessed: 0 },
+      cancelSummary: { cancelledCount: 55, notCancelled: [] },
+    });
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", () => {
+        // 서버는 취소를 끝냈지만 응답이 오지 않은 상황.
+        server.use(
+          http.get("/api/import-batches/:batchId", () => HttpResponse.json(cancelled.detail)),
+        );
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    expect(await screen.findByText("55건을 취소했습니다.")).not.toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/)).toBeNull(),
+    );
   });
 
   it("취소할 수 없으면 사유 문구를 보여준다", async () => {
