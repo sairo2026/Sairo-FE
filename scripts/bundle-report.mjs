@@ -71,9 +71,8 @@ export async function routeChunks(nextDir, route) {
   }
   if (!hasRouteInfo) return null;
   const build = await readJson(path.join(nextDir, "build-manifest.json"));
-  for (const key of ["rootMainFiles", "polyfillFiles"]) {
-    for (const file of build?.[key] ?? []) if (file.endsWith(".js")) chunks.add(file);
-  }
+  // polyfillFiles는 noModule로만 내려가 모듈을 지원하는 브라우저는 받지 않으므로 첫 로드 합계에서 뺀다.
+  for (const file of build?.rootMainFiles ?? []) if (file.endsWith(".js")) chunks.add(file);
   return [...chunks];
 }
 

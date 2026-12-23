@@ -28,6 +28,25 @@ describe("번들 크기 보고", () => {
     ).toEqual(["static/chunks/a.js", "static/chunks/b-1.js"]);
   });
 
+  it("noModule 폴리필은 경로별 첫 로드 합계에 넣지 않는다", async () => {
+    const dir = await nextDir({
+      "static/chunks/main.js": "a".repeat(2000),
+      "static/chunks/signup.js": "b".repeat(3000),
+      "static/chunks/polyfills.js": "c".repeat(9000),
+      "build-manifest.json": JSON.stringify({
+        rootMainFiles: ["static/chunks/main.js"],
+        polyfillFiles: ["static/chunks/polyfills.js"],
+      }),
+      "server/app/signup/page_client-reference-manifest.js":
+        'globalThis.x={"entryJSFiles":{"p":["static/chunks/signup.js"]}}',
+    });
+    const files = await routeChunks(dir, "/signup");
+    expect(files).toEqual(
+      expect.arrayContaining(["static/chunks/main.js", "static/chunks/signup.js"]),
+    );
+    expect(files).not.toContain("static/chunks/polyfills.js");
+  });
+
   it("전체 합계와 경로별 첫 로드를 표로 만든다", async () => {
     const dir = await nextDir({
       "static/chunks/main.js": "a".repeat(2000),
