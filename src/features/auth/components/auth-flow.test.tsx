@@ -1078,6 +1078,30 @@ describe("AuthEventsProvider", () => {
     await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toBeNull());
   });
 
+  it("401 뒤 같은 접근 상태로 회복하면 이 탭의 주체를 다시 확인한다", async () => {
+    navigation.pathname = "/customers/12";
+    // 내 정보 응답은 모의 서버의 기본 응답을 쓴다(계약 스키마를 모두 채운 값).
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).not.toBeNull());
+    const confirmed = readConfirmedSessionPrincipal("member");
+    await queryClient
+      .fetchQuery({
+        queryKey: ["auth", "context"],
+        queryFn: () => Promise.reject(new ApiError(401, { code: "UNAUTHENTICATED", message: "x" })),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toBeNull());
+    // 같은 값으로 성공해도 확인 기록이 남아 있으면 주체를 다시 읽지 않아 비어 있게 된다.
+    await queryClient.fetchQuery({
+      queryKey: ["auth", "context"],
+      queryFn: () => Promise.resolve(MOCK_ACTIVE_CONTEXT),
+      staleTime: 0,
+    });
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toEqual(confirmed));
+  });
+
   it("세션이 끝난 주체를 알 수 없으면 복귀 경로를 저장하지 않는다", async () => {
     navigation.pathname = "/customers/12";
     server.use(http.get("/api/me", () => new Promise<never>(() => {})));

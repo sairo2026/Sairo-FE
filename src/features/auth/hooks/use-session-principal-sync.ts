@@ -130,6 +130,8 @@ export function useSessionPrincipalSync(
           event.query.state.error.status === 401
         ) {
           invalidateTabPrincipal(scope);
+          // 같은 값으로 회복해도 다음 성공에서 주체를 다시 읽도록 이전 확인 기록을 지운다.
+          checked.delete(event.query);
           return;
         }
       }
