@@ -1,21 +1,25 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { OfficeLayout } from "@/shared/layouts/layouts";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
+import { fetchMe } from "../api/account.api";
 import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace } from "../model/access-notice";
+import { landingPathFor } from "../model/landing";
+import { consumeReturnPath } from "../model/return-path";
 import { decideAccess, isOfficeRole } from "../model/access-policy";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 
 /** 접근 상태 판정 결과대로 화면을 보여주거나 안내 화면으로 보낸다. */
 export function OfficeAccessGate({ children }: { children: ReactNode }) {
@@ -24,8 +28,13 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const query = useAuthContext();
 
   const isUnauthenticated = query.error instanceof ApiError && query.error.status === 401;
+  // 이미 확인한 접근 상태가 있으면 재확인이 일시적으로 실패해도 화면(작성 중인 입력 포함)을 바꾸지 않는다.
+  // 권한 회수(401/403)처럼 판정이 달라질 수 있는 오류는 그대로 막는다.
+  const keepsLastState =
+    query.isError && query.data !== undefined && isTemporaryFailure(query.error);
+  const blocksOnError = query.isError && !isUnauthenticated && !keepsLastState;
   const decision =
-    query.isPending || (query.isError && !isUnauthenticated)
+    query.isPending || blocksOnError
       ? null
       : decideAccess(isUnauthenticated ? null : (query.data ?? null), pathname);
   const redirectTarget = decision?.kind === "redirect" ? decision.to : null;
@@ -34,16 +43,59 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     if (redirectTarget !== null) router.replace(redirectTarget);
   }, [redirectTarget, router]);
 
+  // 세션이 끝나 다시 로그인한 직후라면, 로그인 뒤 처음 열린 화면(기본 이동 화면)에서 한 번만 보던 화면으로 돌아간다.
+  // 접근 판정이 정상 진입(allow)일 때만 쓰고, 그 밖에는 저장된 경로를 버린다. 확인한 접근 상태가 없는 동안은 건드리지 않는다.
+  const accessData = query.data;
+  const isAllowed = decision?.kind === "allow";
+  const hasJudgedReturn = useRef(false);
+  const isMounted = useRef(false);
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    if (hasJudgedReturn.current || !accessData || decision === null) return;
+    hasJudgedReturn.current = true;
+    const saved = consumeReturnPath();
+    if (
+      saved === null ||
+      !isAllowed ||
+      saved.path === pathname ||
+      pathname !== landingPathFor(accessData) ||
+      decideAccess(accessData, saved.path).kind !== "allow"
+    ) {
+      return;
+    }
+    // 세션이 끝난 계정과 지금 로그인한 계정이 같을 때만 돌아간다. 확인하지 못하면 기본 화면에 머문다.
+    const landing = pathname;
+    const officeId = accessData.officeId ?? null;
+    // 확인하는 사이 로그아웃·다른 탭의 로그인으로 세션이 바뀌었다면 늦게 온 응답으로 이동하지 않는다.
+    const epoch = readTabPrincipalEpoch("member");
+    fetchMe()
+      .then((me) => {
+        if (!isMounted.current || pathnameRef.current !== landing) return;
+        if (readTabPrincipalEpoch("member") !== epoch) return;
+        if (me.userId !== saved.principal.userId || officeId !== saved.principal.officeId) return;
+        router.replace(saved.path);
+      })
+      .catch(() => {
+        // 내 정보를 읽지 못하면 같은 계정인지 알 수 없으므로 복귀하지 않는다.
+      });
+  }, [accessData, decision, isAllowed, pathname, router]);
+
   if (isReconnecting(query)) return <ReconnectingScreen onRetry={() => void query.refetch()} />;
   if (query.isPending) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
-  if (query.isError && !isUnauthenticated) {
+  if (blocksOnError) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error instanceof ApiError ? query.error.traceId : undefined}
-        retryAfterSeconds={
-          query.error instanceof ApiError ? query.error.retryAfterSeconds : undefined
-        }
+        error={query.error}
         onRetry={() => void query.refetch()}
       />
     );
