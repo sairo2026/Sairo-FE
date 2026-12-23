@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
 import { createQueryClient } from "@/shared/api/query-client";
 import { rawAccessPollInterval } from "@/features/ops/raw-access/raw-access-api";
-import { WaitButton } from "./wait-button";
+import { errorObservedAt, noteErrorObservedAt } from "@/shared/api/error-kind";
+import { WaitButton, waitEndsAt } from "./wait-button";
 
 afterEach(() => {
   cleanup();
@@ -132,6 +133,22 @@ describe("여러 조회의 대기 합산", () => {
     });
     expect(button.textContent).toContain("(20초)");
     expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("조회가 오류를 받은 시각을 알려 주면 화면이 늦게 그려도 그 시각부터 센다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    const first = waitError(60);
+    const second = waitError(10);
+    const start = new Date("2026-12-24T00:00:00Z").getTime();
+    // 첫 조회는 0초, 둘째 조회는 8초에 실패했고 화면은 모두 끝난 8초에 처음 그려진다.
+    noteErrorObservedAt(first, start);
+    noteErrorObservedAt(second, start + 8000);
+    vi.setSystemTime(new Date("2026-12-24T00:00:08Z"));
+    expect(waitEndsAt([first, second], 60, new Date().getTime())).toBe(start + 60_000);
+    // 이미 더 이른 시각이 기록돼 있으면 늦은 시각으로 덮어쓰지 않는다.
+    noteErrorObservedAt(first, start + 30_000);
+    expect(errorObservedAt(first)).toBe(start);
   });
 
   it("재진입 시 스크린리더 시작 안내는 처음 대기가 아니라 남은 시간을 말한다", () => {

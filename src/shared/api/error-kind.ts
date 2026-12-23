@@ -63,6 +63,17 @@ export function errorObservedAt(error: unknown): number {
   return at;
 }
 
+/**
+ * 조회가 오류를 받은 실제 시각(예: query.state.errorUpdatedAt)을 알면 그 시각을 처음 본 시각으로 기록한다.
+ * 여러 조회가 끝날 때까지 스켈레톤을 보인 화면이 오류를 처음 그리는 시각으로 서버 대기를 늘리지 않게 한다.
+ * 이미 기록된 시각이 더 이르면 바꾸지 않는다.
+ */
+export function noteErrorObservedAt(error: unknown, at: number): void {
+  if (typeof error !== "object" || error === null || !(at > 0)) return;
+  const known = errorObservedTimes.get(error);
+  if (known === undefined || at < known) errorObservedTimes.set(error, at);
+}
+
 /** 다시 시도해도 되는 오류인지. 서버가 retryable을 주면 그 값을, 없으면 상태로 판단한다(취소·4xx 거절 제외). */
 export function isRetryEligible(error: unknown): boolean {
   if (error instanceof ApiError && error.retryable !== undefined) return error.retryable;

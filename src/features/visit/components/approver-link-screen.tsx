@@ -4,7 +4,12 @@ import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
-import { errorInstanceId, isRetryEligible, toErrorScreenKind } from "@/shared/api/error-kind";
+import {
+  errorInstanceId,
+  isRetryEligible,
+  noteErrorObservedAt,
+  toErrorScreenKind,
+} from "@/shared/api/error-kind";
 import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
@@ -138,6 +143,8 @@ export function ApproverWorkspace({
   if (hardError) {
     // 서버가 다시 보내도 소용없다고 한 조회는 다시 보내지 않고, 다시 보내도 되는 조회만 다시 읽는다.
     const eligible = failures.filter((item) => isRetryEligible(item.error));
+    // 대기는 각 조회가 오류를 받은 시각부터 센다(여러 조회가 끝날 때까지 스켈레톤을 보였어도 그만큼 늘리지 않는다).
+    for (const item of eligible) noteErrorObservedAt(item.error, item.query.errorUpdatedAt);
     const waitSeconds = Math.max(
       0,
       ...eligible.map((item) =>
