@@ -71,6 +71,12 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     expect(verifiedEmail.hasAttribute("required")).toBe(false);
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
     expect(screen.getByText(/이메일로 본인을 확인하며/)).not.toBeNull();
+    // 문자 인증이 꺼진 가입은 번호를 어디에 쓰는지도 함께 알린다.
+    expect(
+      screen.getByText(
+        "이메일로 본인을 확인하며 휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).not.toBeNull();
     await user.type(screen.getByLabelText(/^이름/), "김중개");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
