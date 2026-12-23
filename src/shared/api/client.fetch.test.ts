@@ -7,7 +7,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
 import { setStepUpHandler, subscribeApiAuthEvents } from "./auth-events";
 import type { ApiAuthEvent } from "./auth-events";
-import { apiFetch, createRequestId, parseRetryAfter, withQuery } from "./client";
+import { apiFetch, createRequestId, parseRetryAfter, resetApiCooldowns, withQuery } from "./client";
 import { toErrorScreenKind } from "./error-kind";
 
 let stopServer: () => void;
@@ -449,6 +449,26 @@ describe("재시도와 시간 초과", () => {
     );
     await catchError(apiFetch("/api/wait", { retry: FAST_RETRY }));
     expect(calls).toBe(1);
+  });
+
+  it("서버가 기다리라고 한 조회는 대기가 끝나기 전에 자동 재조회가 나가도 서버로 보내지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/cool", () => {
+        calls += 1;
+        return HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 120 },
+          { status: 503 },
+        );
+      }),
+    );
+    const first = (await catchError(apiFetch("/api/cool"))) as ApiError;
+    const second = (await catchError(apiFetch("/api/cool"))) as ApiError;
+    expect(calls).toBe(1);
+    expect(second).toBe(first);
+    resetApiCooldowns();
+    await catchError(apiFetch("/api/cool"));
+    expect(calls).toBe(2);
   });
 
   it("Retry-After가 HTTP 날짜 형식이어도 남은 초로 읽는다", () => {

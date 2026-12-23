@@ -157,7 +157,7 @@ function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => voi
   return (
     <>
       {remaining > 0 ? (
-        <p className="w-full text-caption font-semibold text-primary">
+        <p className="w-full text-caption font-semibold text-primary" aria-hidden="true">
           {remaining}초 뒤에 다시 시도할 수 있습니다.
         </p>
       ) : null}
@@ -211,12 +211,8 @@ export function ErrorScreen({
   const copy = resolveErrorCopy(kind, audience, officeAccess?.role === "OWNER");
   const links = AUDIENCE_LINKS[audience];
   // 호출부가 대기 시간을 직접 넘기면(여러 조회 중 다시 보낼 조회의 최대값 등) 화면 종류와 상관없이 따른다.
-  const waitSeconds =
-    retryAfterProp !== undefined
-      ? retryAfterProp
-      : kind === "rate-limited" || kind === "unavailable"
-        ? (retryAfterSeconds ?? 0)
-        : 0;
+  // 502·504처럼 화면 종류가 달라도 서버가 대기 시간을 알려 줬다면 그 시간만큼 기다린 뒤 다시 시도하게 한다.
+  const waitSeconds = retryAfterProp !== undefined ? retryAfterProp : (retryAfterSeconds ?? 0);
 
   return (
     <section

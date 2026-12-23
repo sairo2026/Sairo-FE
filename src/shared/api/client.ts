@@ -344,11 +344,37 @@ function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+/**
+ * 서버가 429·503으로 '이 시각까지 기다려 달라'고 한 조회(GET)는 그 시각 전까지 같은 경로로 다시 보내지 않는다.
+ * 창 다시 활성화·네트워크 재연결·화면 재진입 같은 자동 재조회가 서버의 대기 지시를 우회하지 못하게 한다.
+ * 같은 오류 객체를 돌려주므로 화면의 카운트다운도 처음부터 다시 세지 않는다. 메모리에만 두며 대기가 끝나면 지운다.
+ */
+const cooldowns = new Map<string, { until: number; error: ApiError }>();
+
+/** 시험에서 대기 기록을 비운다. */
+export function resetApiCooldowns(): void {
+  cooldowns.clear();
+}
+
+function activeCooldown(key: string): ApiError | null {
+  const entry = cooldowns.get(key);
+  if (!entry) return null;
+  if (new Date().getTime() >= entry.until) {
+    cooldowns.delete(key);
+    return null;
+  }
+  return entry.error;
+}
+
 export async function apiFetch<T = unknown>(
   path: string,
   options: ApiFetchOptions<T> = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
+  if (method === "GET") {
+    const blocked = activeCooldown(path);
+    if (blocked) throw blocked;
+  }
   const retry =
     options.retry === false || !RETRYABLE_METHODS.has(method)
       ? null
@@ -361,7 +387,20 @@ export async function apiFetch<T = unknown>(
       data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
     } catch (error) {
-      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) throw error;
+      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) {
+        if (
+          method === "GET" &&
+          error instanceof ApiError &&
+          (error.status === 429 || error.status === 503) &&
+          (error.retryAfterSeconds ?? 0) > 0
+        ) {
+          cooldowns.set(path, {
+            until: new Date().getTime() + (error.retryAfterSeconds ?? 0) * 1000,
+            error,
+          });
+        }
+        throw error;
+      }
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }
