@@ -34,6 +34,11 @@ jobs:
       - name: Verify mock API is excluded from the production bundle
         run: npm run check:bundle
 
+      - name: Report bundle size
+        # 크기 기록은 참고용이라 실패해도 병합을 막지 않는다.
+        continue-on-error: true
+        run: node scripts/bundle-report.mjs
+
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 75

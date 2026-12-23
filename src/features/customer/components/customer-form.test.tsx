@@ -156,6 +156,23 @@ describe("고객 등록", () => {
     expect(navigation.push).toHaveBeenCalledWith(`/customers/${created?.customerId}`);
   });
 
+  it("입력 중에는 떠나기 전에 확인을 요구하고 저장에 성공한 뒤에는 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    expect(leave()).toBe(false);
+    await fillRequired(user);
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(leave()).toBe(false);
+  });
+
   it("중복 후보 확인과 등록이 진행 중이면 다음 제출을 무시한다", async () => {
     const user = userEvent.setup();
     const check = vi.fn(() => HttpResponse.json({ items: [] }));
