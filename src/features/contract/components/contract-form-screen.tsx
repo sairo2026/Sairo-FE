@@ -64,8 +64,10 @@ function FormBody({
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
   const [version, setVersion] = useState(contract?.version ?? 0);
-  const { markSaved } = useUnsavedChangesGuard(values);
-  const submitted = useRef(values);
+  // 저장에 쓰이는 매물(선택한 값)도 입력 상태이므로 값 입력과 함께 비교한다.
+  const formState = { values, pickedProperty };
+  const { markSaved } = useUnsavedChangesGuard(formState);
+  const submitted = useRef(formState);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
@@ -85,10 +87,11 @@ function FormBody({
 
   const saveDraft = useMutation({
     mutationFn: async () => {
-      submitted.current = values;
+      submitted.current = formState;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
+        markSaved(submitted.current);
         return saved.contractId;
       }
       if (targetPropertyId === null) throw new Error("매물을 선택해 주세요.");
@@ -101,10 +104,12 @@ function FormBody({
 
   const sign = useMutation({
     mutationFn: async () => {
-      submitted.current = values;
+      submitted.current = formState;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
+        // 초안은 이미 서버에 저장됐다. 이어지는 체결이 실패해도 저장된 값에는 이탈 경고를 띄우지 않는다.
+        markSaved(submitted.current);
         try {
           const signed = await signDraft(contract.contractId, saved.version);
           return signed.contractId;
