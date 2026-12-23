@@ -9,14 +9,14 @@ import {
   isKnownLegalTermsCode,
   legalCatalogTitle,
 } from "@/shared/legal/catalog";
+import type { LegalDocumentModal as LegalDocumentModalType } from "@/shared/legal/legal-document-view";
 import type { LegalDocument } from "@/shared/legal/registry";
 import { COLLECTION_TABLE_COPY, PRIVACY_NOTICE_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
 import { breakSentences } from "@/shared/lib/sentences";
 
 // 약관 전문 보기 창은 열 때만 불러온다. 본문(registry)과 마크다운 렌더러가 가입 화면의 첫 번들에 들어가지 않게 한다.
 // next/dynamic 대신 직접 불러와 두 묶음(본문·보기 창) 중 어느 쪽이 실패해도 같은 실패 안내(다시 불러오기·원문 링크)를 보인다.
-type LegalDocumentModalComponent =
-  typeof import("@/shared/legal/legal-document-view").LegalDocumentModal;
+type LegalDocumentModalComponent = typeof LegalDocumentModalType;
 
 export type TermsCatalogItem = TermsCatalogResponse["items"][number];
 export type TermsSelection = Record<string, boolean>;
