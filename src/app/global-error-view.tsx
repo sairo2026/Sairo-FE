@@ -1,18 +1,13 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { isChunkLoadError } from "@/shared/lib/chunk-load-error";
+import { CHUNK_COPY, isChunkLoadError } from "@/shared/lib/chunk-load-error";
 
 /**
  * 루트 레이아웃 자체가 실패했을 때 쓰는 최후의 화면이다. 전역 스타일이 없는 상태이므로 인라인 스타일만 쓴다.
  * 서버가 알려 준 digest는 숫자일 때만 오류 참조번호로 보인다.
  */
 const COPY = {
-  chunk: {
-    title: "새 버전으로 바뀌어 화면을 불러오지 못했습니다",
-    description:
-      "사이로가 업데이트되어 이전 화면 파일을 찾을 수 없습니다. 새로고침하면 최신 화면이 열립니다. 입력하던 내용은 저장되지 않았을 수 있으니 새로고침 전에 확인해 주세요.",
-  },
   generic: {
     title: "화면을 표시하지 못했습니다",
     description:
@@ -64,16 +59,18 @@ export function referenceFromDigest(digest: unknown): string | null {
 }
 
 export function GlobalErrorView({ error, onReload }: { error: unknown; onReload: () => void }) {
-  const copy = isChunkLoadError(error) ? COPY.chunk : COPY.generic;
+  const copy = isChunkLoadError(error) ? CHUNK_COPY : COPY.generic;
   const reference = referenceFromDigest(
     typeof error === "object" && error !== null && "digest" in error ? error.digest : undefined,
   );
   return (
-    <main role="alert" style={wrap}>
-      <h1 style={{ margin: 0, fontSize: 24 }}>{copy.title}</h1>
-      <p style={{ margin: 0, maxWidth: 420, lineHeight: 1.6, wordBreak: "keep-all" }}>
-        {copy.description}
-      </p>
+    <main style={wrap}>
+      <div role="alert" style={{ display: "contents" }}>
+        <h1 style={{ margin: 0, fontSize: 24 }}>{copy.title}</h1>
+        <p style={{ margin: 0, maxWidth: 420, lineHeight: 1.6, wordBreak: "keep-all" }}>
+          {copy.description}
+        </p>
+      </div>
       {reference ? <p style={{ margin: 0, fontSize: 14 }}>오류 참조번호: {reference}</p> : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
         <button type="button" style={primaryButton} onClick={onReload}>
