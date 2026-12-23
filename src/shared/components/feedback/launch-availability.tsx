@@ -9,7 +9,7 @@ import {
   type LaunchAvailabilityState,
 } from "@/shared/api/launch-availability";
 import { ApiError } from "@/shared/api/api-error";
-import { errorInstanceId, isTemporaryFailure, isWithinServerWait } from "@/shared/api/error-kind";
+import { isTemporaryFailure, isWithinServerWait } from "@/shared/api/error-kind";
 import { ErrorReference } from "./error-reference";
 import { FormNotice } from "./form-frame";
 import { WaitButton } from "./wait-button";
@@ -118,9 +118,9 @@ export function LaunchAvailability({
         availability.isError &&
         !(availability.error instanceof ApiError && availability.error.retryable === false) ? (
           <WaitButton
-            key={`${waitSecondsOf(availability.error)}:${errorInstanceId(availability.error)}`}
             variant="ghost"
             waitSeconds={waitSecondsOf(availability.error)}
+            error={availability.error}
             busy={availability.isFetching}
             label="다시 확인"
             busyLabel="확인하는 중"

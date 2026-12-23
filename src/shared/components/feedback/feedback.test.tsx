@@ -313,6 +313,9 @@ describe("TokenResourceView", () => {
   });
 
   it("429는 대기 시간을 알리고 그 밖의 오류는 오류 화면으로 보여준다", async () => {
+    // 실행 속도와 무관하게 남은 시간이 정확히 30초로 나오도록 시계만 고정한다(타이머는 그대로 둔다).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
     renderView("abcdEFGH12345678", () =>
       Promise.reject(
         new ApiError(429, { code: "RATE_LIMITED", message: "많음", retryAfterSeconds: 30 }),

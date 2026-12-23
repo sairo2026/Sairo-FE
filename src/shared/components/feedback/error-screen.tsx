@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { errorInstanceId, type ErrorScreenKind } from "@/shared/api/error-kind";
+import type { ErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
-import { useCountdown } from "./wait-button";
+import { describeWait, useCountdownState } from "./wait-button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
@@ -145,6 +145,8 @@ export type ErrorScreenProps = {
   traceId?: string;
   /** 429·503에서 다시 시도할 수 있을 때까지의 초. */
   retryAfterSeconds?: number;
+  /** 대기 시간을 합산할 여러 조회의 오류. 주면 각 오류의 (처음 본 시각 + Retry-After) 중 가장 늦은 시각까지 기다린다. */
+  waitErrors?: readonly unknown[];
   /** 서버가 같은 요청을 다시 보내도 소용없다고 알려 준 경우 false. 없으면 알 수 없음. */
   retryable?: boolean;
   onRetry?: () => void;
@@ -152,8 +154,16 @@ export type ErrorScreenProps = {
 };
 
 /** 정해진 초가 지나기 전에는 다시 시도 버튼을 막고 남은 시간을 알린다. */
-function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => void }) {
-  const remaining = useCountdown(seconds);
+function RetryAction({
+  seconds,
+  error,
+  onRetry,
+}: {
+  seconds: number;
+  error?: unknown;
+  onRetry: () => void;
+}) {
+  const { remaining, initial } = useCountdownState(seconds, error);
   return (
     <>
       {remaining > 0 ? (
@@ -166,7 +176,9 @@ function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => voi
       </Button>
       {seconds > 0 ? (
         <span role="status" className="sr-only">
-          {remaining > 0 ? "다시 시도 버튼이 잠시 잠겨 있습니다." : "이제 다시 시도할 수 있습니다."}
+          {remaining > 0
+            ? `다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 ${describeWait(initial)}입니다.`
+            : "이제 다시 시도할 수 있습니다."}
         </span>
       ) : null}
     </>
@@ -199,6 +211,7 @@ export function ErrorScreen({
   traceId: traceIdProp,
   retryAfterSeconds: retryAfterProp,
   retryable: retryableProp,
+  waitErrors,
   onRetry,
   actions,
 }: ErrorScreenProps) {
@@ -227,11 +240,7 @@ export function ErrorScreen({
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
-          <RetryAction
-            key={`${waitSeconds}:${errorInstanceId(error)}`}
-            seconds={waitSeconds}
-            onRetry={onRetry}
-          />
+          <RetryAction seconds={waitSeconds} error={waitErrors ?? error} onRetry={onRetry} />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
           <Link
