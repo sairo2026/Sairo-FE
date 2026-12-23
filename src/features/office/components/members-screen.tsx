@@ -61,13 +61,13 @@ export function QuotaBanner() {
       }
     >
       <p>
-        자격번호가 없는 직원(중개보조원) {quota.deputyCount}명 / 한도 {quota.deputyLimit}명
-        (개업·소속공인중개사 {quota.qualifiedCount}명의 5배)
+        자격번호가 없는 직원 {quota.deputyCount}명 / 한도 {quota.deputyLimit}명 (개업·소속공인중개사{" "}
+        {quota.qualifiedCount}명의 5배)
       </p>
       {quota.exceeded ? (
         <p className="mt-1 font-semibold">
-          한도를 넘었습니다. 시정하기 전까지 자격번호가 없는 직원(중개보조원) 모두의 신규 방문
-          업무와 확정이 제한됩니다. 고용명부를 확인해 주세요.
+          한도를 넘었습니다. 시정하기 전까지 자격번호가 없는 직원 모두의 신규 방문 업무와 확정이
+          제한됩니다. 고용명부를 확인해 주세요.
         </p>
       ) : null}
     </div>
@@ -331,9 +331,7 @@ function RosterEndDialog({ row, onClose }: { row: RosterRow | null; onClose: () 
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: officeKeys.roster });
       if (result.warning === "DEPUTY_QUOTA_EXCEEDED") {
-        setWarning(
-          "저장했습니다. 자격번호가 없는 직원(중개보조원) 한도를 넘어 신규 방문 업무가 제한됩니다.",
-        );
+        setWarning("저장했습니다. 자격번호가 없는 직원 한도를 넘어 신규 방문 업무가 제한됩니다.");
         return;
       }
       onClose();

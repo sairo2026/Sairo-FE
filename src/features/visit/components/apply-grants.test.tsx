@@ -92,7 +92,7 @@ describe("신청 허용 관리", () => {
     setMockVisitState({ callerRole: "DEPUTY" });
     renderScreen("DEPUTY");
     expect(
-      await screen.findByText("이 화면은 자격번호가 없는 직원(중개보조원)에게 제공되지 않습니다."),
+      await screen.findByText("이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."),
     ).not.toBeNull();
   });
 
