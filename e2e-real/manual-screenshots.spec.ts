@@ -455,7 +455,15 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       onOfficeInfo: async (current) => {
         await shot("SS-28", "office-register-info", async () => {
           await expect(current.getByLabel("사무소명")).toHaveValue(SHOT_OFFICE_NAME);
-          await snap(current, "SS-28", "office-register-info");
+          // 하이픈 없는 번호는 화면 마스킹이 잡지 못한다. 촬영하는 동안만 합성 번호로 바꾸고 원래 값으로 되돌린다.
+          const contact = current.getByLabel("사무소 대표 연락처");
+          const original = await contact.inputValue();
+          await contact.fill("01000000000");
+          try {
+            await snap(current, "SS-28", "office-register-info");
+          } finally {
+            await contact.fill(original);
+          }
         });
       },
       onEvidence: async (current) => {
