@@ -46,6 +46,16 @@ export function isDifferentPrincipal(previous: SessionPrincipal, next: SessionPr
   );
 }
 
+/** 이 브라우저가 마지막으로 기억한 주체를 읽기만 한다. 저장소가 막혀 있거나 값이 없으면 null이다. */
+export function readRememberedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return parsePrincipal(window.localStorage.getItem(storageKey(scope)));
+  } catch {
+    return null;
+  }
+}
+
 /** 이번 주체를 기억하고 그 전에 이 브라우저가 기억하던 주체를 돌려준다. 저장소가 막혀 있으면 null이다. */
 export function rememberSessionPrincipal(
   scope: SessionScope,

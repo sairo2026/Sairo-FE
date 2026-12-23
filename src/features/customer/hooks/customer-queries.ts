@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
+import { startGuardedPrefetch, takeGuardedPrefetch } from "@/features/auth/model/guarded-prefetch";
 import {
   countCustomers,
   fetchCandidateProperties,
@@ -26,10 +28,38 @@ export const customerKeys = {
   categories: ["customer", "property-categories"] as const,
 };
 
+/** 고객 목록 화면이 처음 여는 목록(필터·정렬·검색 없음, 첫 쪽, 25건). 화면과 미리 읽기가 같은 키를 쓰게 한 곳에 둔다. */
+export const INITIAL_CUSTOMER_LIST_PARAMS: CustomerListParams = { page: 0, size: 25 };
+
+/**
+ * 접근 상태 확인 응답을 기다리는 동안 첫 목록을 먼저 요청해 두 요청이 직렬로 쌓이지 않게 한다.
+ * 응답은 접근 판정이 허용이고 기억한 로그인 주체(사용자·사무소)와 같을 때만 화면 조회가 넘겨받는다(startGuardedPrefetch).
+ * 그 밖에는 버려지고 화면의 조회가 인증 처리를 포함한 일반 요청으로 새로 읽는다.
+ */
+export function prefetchInitialCustomerList(queryClient: QueryClient): void {
+  startGuardedPrefetch(queryClient, {
+    queryKey: customerKeys.list(INITIAL_CUSTOMER_LIST_PARAMS),
+    pathname: "/customers",
+    fetcher: (signal) =>
+      listCustomerSlice(INITIAL_CUSTOMER_LIST_PARAMS, signal, {
+        skipAuthEvents: true,
+        skipStepUp: true,
+      }),
+  });
+}
+
 export function useCustomerList(params: CustomerListParams) {
   return useQuery({
     queryKey: customerKeys.list(params),
-    queryFn: ({ signal }) => listCustomerSlice(params, signal),
+    queryFn: async ({ signal, queryKey }) => {
+      // 접근 상태와 함께 미리 보낸 첫 목록이 검증을 통과하면 그 요청에 합류하고, 아니면 일반 조회(인증 처리 포함)로 읽는다.
+      const early = takeGuardedPrefetch<Awaited<ReturnType<typeof listCustomerSlice>>>(queryKey);
+      if (early !== undefined) {
+        const value = await early;
+        if (value !== null) return value;
+      }
+      return listCustomerSlice(params, signal);
+    },
   });
 }
 
