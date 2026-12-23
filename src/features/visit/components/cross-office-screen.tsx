@@ -128,8 +128,8 @@ export function CrossOfficeScreen({ propertyId }: { propertyId: number }) {
   if (role === "DEPUTY") {
     return (
       <EmptyState
-        title="이 화면은 자격번호가 없는 직원(중개보조원)에게 제공되지 않습니다."
-        description="다른 사무소 신청 현황은 승인된 대표와 자격번호가 있는 직원(소속공인중개사)가 봅니다."
+        title="이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."
+        description="다른 사무소 신청 현황은 승인된 대표와 자격번호가 있는 직원이 봅니다."
       />
     );
   }

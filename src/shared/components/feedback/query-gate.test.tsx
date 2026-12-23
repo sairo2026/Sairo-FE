@@ -10,14 +10,20 @@ import { QueryGate } from "./query-gate";
 
 afterEach(cleanup);
 
-function Harness({ results }: { results: Array<"ok" | "fail"> }) {
+function Harness({
+  results,
+  failure = () => new ApiNetworkError("network", "req-1"),
+}: {
+  results: Array<"ok" | "fail">;
+  failure?: () => unknown;
+}) {
   const calls = useRef(0);
   const query = useQuery({
     queryKey: ["gate-test"],
     queryFn: async () => {
       const next = results[Math.min(calls.current, results.length - 1)];
       calls.current += 1;
-      if (next === "fail") throw new ApiNetworkError("network", "req-1");
+      if (next === "fail") throw failure();
       return "서버에서 받은 내용";
     },
   });
@@ -29,6 +35,56 @@ function Harness({ results }: { results: Array<"ok" | "fail"> }) {
 }
 
 describe("QueryGate", () => {
+  async function failAfterLoad(failure: () => unknown) {
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness results={["ok", "fail"]} failure={failure} />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("입력");
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    await waitFor(() => expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).toBeTruthy());
+  }
+
+  it("서버가 다시 보내도 소용없다고 알린 일시 오류에서는 다시 불러오기를 보이지 않는다", async () => {
+    await failAfterLoad(
+      () => new ApiError(503, { code: "SERVICE_UNAVAILABLE", message: "x", retryable: false }),
+    );
+    expect(screen.queryByRole("button", { name: /다시 불러오기/ })).toBeNull();
+  });
+
+  it("같은 대기 시간을 연달아 받아도 새 실패마다 카운트다운을 처음부터 다시 센다", async () => {
+    const wait = () =>
+      new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 1 });
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness results={["ok", "fail", "fail"]} failure={wait} />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("입력");
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    const first = await screen.findByRole("button", { name: /다시 불러오기/ });
+    await waitFor(() => expect(first.getAttribute("aria-disabled")).toBeNull(), { timeout: 3000 });
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    // 두 번째 실패도 같은 대기 시간(1초)이므로 다시 잠겨 있어야 한다.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /다시 불러오기/ }).getAttribute("aria-disabled"),
+      ).toBe("true"),
+    );
+  });
+
+  it("서버가 기다릴 시간을 알린 429는 그 시간이 지나기 전에는 다시 불러오기를 막는다", async () => {
+    await failAfterLoad(
+      () => new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 30 }),
+    );
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).toBeTruthy();
+  });
+
   it("처음부터 실패하면 오류 화면을 보여 준다", async () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -92,8 +148,22 @@ describe("QueryGate 비일시 오류", () => {
 });
 
 describe("조회 기본 설정", () => {
-  it("연결이 돌아오면 자동으로 다시 불러오도록 켜 둔다", () => {
-    expect(createQueryClient().getDefaultOptions().queries?.refetchOnReconnect).toBe(true);
+  it("연결이 돌아오면 자동으로 다시 불러오되 서버가 기다리라고 한 시간 안에는 보내지 않는다", () => {
+    const queries = createQueryClient().getDefaultOptions().queries;
+    const reconnect = queries?.refetchOnReconnect;
+    const mount = queries?.refetchOnMount;
+    if (typeof reconnect !== "function" || typeof mount !== "function") {
+      throw new Error("재조회 기본 설정은 조회 상태를 보는 함수여야 한다.");
+    }
+    const waiting = new ApiError(503, { code: "X", message: "m", retryAfterSeconds: 600 });
+    const at = (error: unknown, errorUpdatedAt: number) =>
+      ({ state: { error, errorUpdatedAt } }) as never;
+    const now = new Date().getTime();
+    expect(reconnect(at(null, 0))).toBe(true);
+    expect(reconnect(at(new ApiError(503, { code: "X", message: "m" }), now))).toBe(true);
+    expect(reconnect(at(waiting, now))).toBe(false);
+    expect(mount(at(waiting, now))).toBe(false);
+    expect(reconnect(at(waiting, now - 601_000))).toBe(true);
   });
 
   it("오프라인이어도 요청을 멈춰 두지 않고 바로 보낸다", () => {

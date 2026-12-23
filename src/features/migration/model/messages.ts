@@ -1,3 +1,4 @@
+import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { describeApiError } from "@/shared/lib/error-copy";
 import { ImportUploadAccessError } from "../api/migration.api";
 
@@ -11,6 +12,7 @@ const UPLOAD_ACCESS_MESSAGE = {
 
 export const IMPORT_COPY = {
   uploadTitle: "데이터 이전",
+  intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
   uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
   quota: (remaining: number, limit: number) =>
     `이번 달 직접 실행 ${remaining}회 남음 (월 ${limit}회)`,
@@ -36,7 +38,7 @@ export const IMPORT_COPY = {
     "숫자로 저장된 010 번호는 앞자리 0이 없어져 오류 행으로 표시될 수 있습니다.",
     "첫 줄은 열 이름이어야 하고 둘째 줄부터 자료로 읽습니다. 시트 하나에 최대 1만 줄, 100열까지 올릴 수 있습니다.",
     "CSV는 UTF-8과 엑셀 기본 한글 형식(EUC-KR) 모두 읽습니다. 엑셀 파일은 수식이 아니라 저장된 값만 읽습니다.",
-    "이전은 새로 만들거나 이미 이전한 자료와 연결하는 것만 하며 기존 자료를 덮어쓰지 않습니다. 같은 파일을 다시 올려도 이미 이전된 줄은 중복으로 건너뜁니다.",
+    "이전은 새로 만들거나 이미 이전한 자료와 연결하는 것만 하며 기존 자료를 덮어쓰지 않습니다. 이전을 실행한 뒤 같은 파일을 통째로 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니, 실패한 줄은 결과 화면에서 고쳐 다시 처리해 주세요.",
   ],
   guideColumnNote:
     "열 이름이 달라도 다음 단계에서 직접 연결할 수 있습니다. 연결하지 않은 열은 이전되지 않습니다.",
@@ -62,7 +64,7 @@ export const IMPORT_COPY = {
   noTargetFields: "이 종류는 아직 연결할 수 있는 항목이 없습니다. 고객 또는 매물을 선택해 주세요.",
   previewIntro: "이 단계에서는 아무 데이터도 만들어지지 않습니다.",
   errorRowNotice:
-    "오류가 있는 행은 실행할 때 이전되지 않고 실패 건수로 남습니다. 원본 파일을 고쳐 새로 올리거나 실행 후 실패한 줄만 다시 처리할 수 있습니다.",
+    "오류가 있는 행은 실행할 때 이전되지 않고 실패 건수로 남습니다. 실행 전에는 원본 파일을 고쳐 새로 올릴 수 있고, 실행 후에는 결과 화면에서 실패한 줄만 고쳐 다시 처리합니다.",
   executeConfirm: (newCount: number, errors: number, skipped: number) =>
     `${newCount}개 행을 새로 이전합니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
@@ -80,17 +82,26 @@ export const IMPORT_COPY = {
   resultHeadline: (total: number, succeeded: number, failed: number, skipped: number) =>
     `전체 ${total}건 중 성공 ${succeeded}건, 실패 ${failed}건, 제외 ${skipped}건입니다.`,
   failedGuide:
-    "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일에서 고치려면 실패한 줄을 내려받아 고친 뒤 같은 원본 시스템 이름으로 새로 올려 주세요. 이미 이전된 줄은 자동으로 제외됩니다.",
+    "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니 올리지 마세요.",
   readyToRetry: "고친 값을 저장했습니다. 위의 '실패한 줄만 다시 처리'를 누르면 이 줄이 이전됩니다.",
   correctionNothing: "바꾼 값이 없습니다. 값을 고친 뒤 저장해 주세요.",
   fixInFile:
-    "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 파일에서 고친 뒤 새로 올리거나 잠시 뒤 다시 처리해 주세요.",
+    "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
   noRowsInTab: {
     SUCCEEDED: "성공한 줄이 없습니다.",
     FAILED: "실패한 줄이 없습니다. 모든 줄이 처리됐습니다.",
     SKIPPED: "제외한 줄이 없습니다.",
   },
   retryDone: "실패한 줄을 다시 처리하고 있습니다. 이번 달 실행 횟수는 더 사용하지 않습니다.",
+  /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
+  outcomeUnconfirmed: (action: string) =>
+    `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 이전 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,
+  /** 결과를 모르는 요청을 막아 두는 동안의 안내. 시간이 지나면 다시 요청할 수 있게 푼다. */
+  outcomeHeld: (action: string, seconds: number) =>
+    `${action} 요청의 처리 결과가 확인될 때까지 같은 요청을 다시 보내지 않습니다. 상태가 바뀌면 바로 풀리고, 바뀌지 않으면 약 ${seconds}초 뒤에 다시 요청할 수 있습니다.`,
+  /** 진행 중인 채 오래 변하지 않을 때. 원인을 단정하지 않는다. */
+  stalled:
+    "한동안 진행 상황이 바뀌지 않고 있습니다. 서버가 작업을 이어가지 못했을 수 있습니다. 잠시 뒤 상태를 다시 확인해 주세요. 계속되면 고객지원에 문의해 주세요.",
 } as const;
 
 export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
@@ -116,6 +127,13 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   PAYMENT_VERIFYING:
     "직전 결제 결과를 확인하고 있습니다. 확인이 끝날 때까지 다시 결제할 수 없습니다.",
 };
+
+/** 요청이 서버에 닿았는지·처리됐는지 알 수 없는 오류인지. 서버가 거절한 4xx는 해당하지 않는다. */
+export function isOutcomeUncertain(error: unknown): boolean {
+  if (error instanceof ApiNetworkError) return error.kind !== "aborted";
+  if (error instanceof ApiContractError) return true;
+  return error instanceof ApiError && (error.status === 408 || error.status >= 500);
+}
 
 export function describeMigrationError(error: unknown, fallback: string): string {
   if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];

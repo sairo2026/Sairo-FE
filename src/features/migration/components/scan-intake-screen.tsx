@@ -1122,7 +1122,9 @@ function ScanReview({
               </label>
             </div>
           ) : null}
-          {intake.notice ? <p className="mt-3 text-caption text-ink-2">{intake.notice}</p> : null}
+          {intake.notice && !intake.isPending ? (
+            <p className="mt-3 text-caption text-ink-2">{intake.notice}</p>
+          ) : null}
           {batches.data && batches.data.remainingThisMonth <= 0 ? (
             <p className="mt-3 text-caption text-ink-2">이번 달 가져오기 가능 횟수가 없습니다.</p>
           ) : null}

@@ -12,6 +12,8 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   /** 처리 중에는 중복 제출을 막고 aria-busy를 알린다. */
   isLoading?: boolean;
+  /** 누를 수 없게 막되 키보드 초점은 받게 한다(disabled 속성 없이 aria-disabled만 둔다). */
+  isSoftDisabled?: boolean;
   size?: ButtonSize;
   fullWidth?: boolean;
   /** 안내 화면의 긴 단일 버튼. 폭 230을 쓴다. */
@@ -79,6 +81,7 @@ export function ButtonLink({
 export function Button({
   variant = "submit",
   isLoading = false,
+  isSoftDisabled = false,
   size = "md",
   fullWidth = false,
   isWide = false,
@@ -91,7 +94,7 @@ export function Button({
   onKeyDown,
   ...rest
 }: ButtonProps) {
-  const isBlocked = Boolean(disabled) || isLoading;
+  const isBlocked = Boolean(disabled) || isLoading || isSoftDisabled;
   const isWorkSize = size === "action" || size === "form";
   // 같은 더블 클릭(또는 세 번 클릭)의 두 번째 이후 입력은 운영체제 더블 클릭 간격(보통 500ms)과
   // 상관없이 받지 않는다(event.detail > 1). 키보드 입력처럼 detail이 0인 입력을 위해 첫 클릭부터
@@ -135,6 +138,7 @@ export function Button({
         !disabled && variantClass[variant],
         !disabled && (isWorkSize ? "font-semibold" : variantWeight[variant]),
         isLoading && "cursor-progress opacity-80",
+        isSoftDisabled && "cursor-not-allowed opacity-60",
         disabled &&
           (isWorkSize
             ? "cursor-not-allowed bg-status-neutral-bg font-semibold text-ink-3"

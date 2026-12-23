@@ -61,6 +61,42 @@ export function rememberSessionPrincipal(
   }
 }
 
+// 이 탭이 세션 조회로 직접 확인한 주체. 브라우저 전체가 공유하는 저장소와 달리 다른 탭의 로그인에 영향을 받지 않는다.
+const confirmedInTab: Partial<Record<SessionScope, SessionPrincipal>> = {};
+
+/** 이 탭이 세션 조회로 확인한 주체를 기억한다. */
+export function confirmSessionPrincipalInTab(
+  scope: SessionScope,
+  principal: SessionPrincipal,
+): void {
+  confirmedInTab[scope] = principal;
+}
+
+// 이 탭이 확인한 주체를 무효화한 횟수. 주체 확인 요청을 보낸 뒤 이 값이 바뀌었다면 세션이 바뀐 것이므로 응답을 쓰지 않는다.
+const tabPrincipalEpoch: Record<SessionScope, number> = { member: 0, operator: 0 };
+
+/** 이 탭이 확인한 주체의 무효화 횟수를 읽는다. 비동기 확인을 시작할 때 읽어 두고 응답 도착 때 비교한다. */
+export function readTabPrincipalEpoch(scope: SessionScope): number {
+  return tabPrincipalEpoch[scope];
+}
+
+/** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
+export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
+  tabPrincipalEpoch[scope] += 1;
+  delete confirmedInTab[scope];
+}
+
+/** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
+export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  return confirmedInTab[scope] ?? null;
+}
+
+/** 시험에서 탭 상태를 비운다. */
+export function resetConfirmedSessionPrincipalsForTest(): void {
+  delete confirmedInTab.member;
+  delete confirmedInTab.operator;
+}
+
 /** 로그아웃하면 기억한 주체를 지운다. */
 export function forgetSessionPrincipal(scope: SessionScope): void {
   if (typeof window === "undefined") return;

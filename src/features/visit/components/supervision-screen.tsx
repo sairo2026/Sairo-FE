@@ -27,8 +27,8 @@ export function SupervisionScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error.traceId}
-        retryAfterSeconds={query.error.retryAfterSeconds}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );
@@ -37,7 +37,7 @@ export function SupervisionScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="보조원 고지 감독 이력"
-        description="자격번호가 없는 직원(중개보조원)이 기록한 신분 고지와 감독 확인 현황을 모아 봅니다."
+        description="자격번호가 없는 직원이 기록한 신분 고지와 감독 확인 현황을 모아 봅니다."
       />
       <DataTable
         caption="보조원 고지 감독 이력"
