@@ -8,7 +8,6 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -236,8 +235,8 @@ export function ApproverReviewPanel({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        traceId={error instanceof ApiError ? error.traceId : undefined}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
+
         onRetry={() => void query.refetch()}
       />
     );

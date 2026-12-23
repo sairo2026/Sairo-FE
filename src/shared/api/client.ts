@@ -121,12 +121,22 @@ function sanitizeRetryAfter(status: number, value: number | undefined): number |
   return status === 503 ? Math.min(value, MAX_UNAVAILABLE_WAIT_SECONDS) : value;
 }
 
+/** Retry-After는 초 단위 숫자이거나 HTTP 날짜 형식이다. 해석하지 못하면 없는 값으로 본다. */
+export function parseRetryAfter(value: string | null, now: number = new Date().getTime()) {
+  if (value === null || value.trim() === "") return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return seconds;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.ceil((at - now) / 1000);
+}
+
 function buildErrorInput(status: number, parsed: unknown, response: Response): ApiErrorInput {
   const result = ApiErrorBodySchema.safeParse(parsed);
-  const retryAfterHeader = Number(response.headers.get("Retry-After"));
   const retryAfterFallback = sanitizeRetryAfter(
     status,
-    status === 429 || status === 503 ? retryAfterHeader : undefined,
+    status === 429 || status === 503
+      ? parseRetryAfter(response.headers.get("Retry-After"))
+      : undefined,
   );
   // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
   const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
@@ -303,7 +313,13 @@ function isRetryable(error: unknown, retry: RetryOptions): boolean {
     if (error.kind === "timeout" && retry.onTimeout === false) return false;
     return error.kind !== "aborted";
   }
-  return error instanceof ApiError && RETRYABLE_STATUSES.has(error.status);
+  // 서버가 다시 보내도 소용없다고 했거나 기다릴 시간을 알려 줬다면 짧은 간격으로 자동 재전송하지 않는다.
+  return (
+    error instanceof ApiError &&
+    RETRYABLE_STATUSES.has(error.status) &&
+    error.retryable !== false &&
+    !(error.retryAfterSeconds !== undefined && error.retryAfterSeconds > 0)
+  );
 }
 
 function wait(milliseconds: number): Promise<void> {

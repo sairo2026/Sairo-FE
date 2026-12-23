@@ -93,7 +93,8 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(meQuery.error)}
-        traceId={meQuery.error instanceof ApiError ? meQuery.error.traceId : undefined}
+        error={meQuery.error}
+
         onRetry={() => void meQuery.refetch()}
       />
     );
@@ -103,7 +104,8 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(termsQuery.error)}
-        traceId={termsQuery.error instanceof ApiError ? termsQuery.error.traceId : undefined}
+        error={termsQuery.error}
+
         onRetry={() => void termsQuery.refetch()}
       />
     );

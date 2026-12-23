@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "./api-error";
 import { isTransientGatewayError } from "./error-kind";
 
 /** 서버 재시작을 넘길 수 있도록 대기 간격(ms)을 늘려 가며 합계 약 90초까지 다시 시도한다. */
@@ -23,7 +24,11 @@ export function transientRetryDelay(
 
 export const TRANSIENT_RETRY_OPTIONS = {
   retry: shouldRetryTransient,
-  retryDelay: (failureCount: number) => transientRetryDelay(failureCount),
+  // 서버가 Retry-After로 기다릴 시간을 알려 줬다면 그보다 일찍 다시 보내지 않는다.
+  retryDelay: (failureCount: number, error: unknown) => {
+    const asked = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+    return Math.max(transientRetryDelay(failureCount), asked);
+  },
 } as const;
 
 /** 일반 조회 재시도는 API client가 맡으므로 쿼리 단계의 재시도는 끈다. */

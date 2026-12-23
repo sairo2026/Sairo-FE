@@ -10,14 +10,20 @@ import { QueryGate } from "./query-gate";
 
 afterEach(cleanup);
 
-function Harness({ results }: { results: Array<"ok" | "fail"> }) {
+function Harness({
+  results,
+  failure = () => new ApiNetworkError("network", "req-1"),
+}: {
+  results: Array<"ok" | "fail">;
+  failure?: () => unknown;
+}) {
   const calls = useRef(0);
   const query = useQuery({
     queryKey: ["gate-test"],
     queryFn: async () => {
       const next = results[Math.min(calls.current, results.length - 1)];
       calls.current += 1;
-      if (next === "fail") throw new ApiNetworkError("network", "req-1");
+      if (next === "fail") throw failure();
       return "서버에서 받은 내용";
     },
   });
@@ -29,6 +35,33 @@ function Harness({ results }: { results: Array<"ok" | "fail"> }) {
 }
 
 describe("QueryGate", () => {
+  async function failAfterLoad(failure: () => unknown) {
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness results={["ok", "fail"]} failure={failure} />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("입력");
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    await waitFor(() => expect(screen.getByText(/최신 내용을 불러오지 못했습니다/)).toBeTruthy());
+  }
+
+  it("서버가 다시 보내도 소용없다고 알린 일시 오류에서는 다시 불러오기를 보이지 않는다", async () => {
+    await failAfterLoad(
+      () => new ApiError(503, { code: "SERVICE_UNAVAILABLE", message: "x", retryable: false }),
+    );
+    expect(screen.queryByRole("button", { name: /다시 불러오기/ })).toBeNull();
+  });
+
+  it("서버가 기다릴 시간을 알린 429는 그 시간이 지나기 전에는 다시 불러오기를 막는다", async () => {
+    await failAfterLoad(
+      () => new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 30 }),
+    );
+    const button = screen.getByRole("button", { name: /30초 뒤 다시 불러오기/ });
+    expect(button.hasAttribute("disabled")).toBe(true);
+  });
+
   it("처음부터 실패하면 오류 화면을 보여 준다", async () => {
     render(
       <QueryClientProvider client={createQueryClient()}>

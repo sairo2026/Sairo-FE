@@ -242,7 +242,8 @@ export function SettlementScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(list.error)}
-        retryAfterSeconds={list.error.retryAfterSeconds}
+        error={list.error}
+
         onRetry={() => void list.refetch()}
       />
     );

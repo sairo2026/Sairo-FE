@@ -140,14 +140,7 @@ export function ApproverWorkspace({
       void requests.refetch();
       void confirmed.refetch();
     };
-    return (
-      <ErrorScreen
-        kind={toErrorScreenKind(hardError)}
-        traceId={hardError instanceof ApiError ? hardError.traceId : undefined}
-        retryAfterSeconds={hardError instanceof ApiError ? hardError.retryAfterSeconds : undefined}
-        onRetry={retry}
-      />
-    );
+    return <ErrorScreen kind={toErrorScreenKind(hardError)} error={hardError} onRetry={retry} />;
   }
 
   const retentionDays =

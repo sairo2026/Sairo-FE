@@ -8,9 +8,11 @@ import {
   fetchLaunchAvailability,
   type LaunchAvailabilityState,
 } from "@/shared/api/launch-availability";
+import { ApiError } from "@/shared/api/api-error";
+import { ErrorReference } from "./error-reference";
 import { FormNotice } from "./form-frame";
+import { WaitButton } from "./wait-button";
 import { PageSkeleton } from "./skeleton";
-import { Button } from "../ui/button";
 
 type LaunchFeature = keyof LaunchAvailabilityState;
 
@@ -95,23 +97,39 @@ export function LaunchAvailability({
     <LaunchUnavailable
       feature={feature}
       failed={availability.isError}
+      error={availability.error}
       back={back}
       withinMain={withinMain}
       details={unavailableDetails}
       retry={
-        availability.isError ? (
-          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
-            다시 확인
-          </Button>
+        availability.isError &&
+        !(availability.error instanceof ApiError && availability.error.retryable === false) ? (
+          <WaitButton
+            key={waitSecondsOf(availability.error)}
+            variant="ghost"
+            waitSeconds={waitSecondsOf(availability.error)}
+            busy={availability.isFetching}
+            label="다시 확인"
+            busyLabel="확인하는 중"
+            onClick={() => void availability.refetch()}
+          />
         ) : undefined
       }
     />
   );
 }
 
+/** 서버가 429·503에서 알려 준 대기 시간(초). 없으면 0. */
+function waitSecondsOf(error: unknown): number {
+  return error instanceof ApiError && (error.status === 429 || error.status === 503)
+    ? (error.retryAfterSeconds ?? 0)
+    : 0;
+}
+
 export function LaunchUnavailable({
   feature,
   failed,
+  error,
   back,
   withinMain,
   details,
@@ -119,6 +137,8 @@ export function LaunchUnavailable({
 }: {
   feature: LaunchFeature;
   failed: boolean;
+  /** 확인에 실패한 이유. 있으면 문의에 쓸 오류 참조번호를 보인다. */
+  error?: unknown;
   back: { href: string; label: string };
   withinMain?: boolean;
   details?: ReactNode;
@@ -138,6 +158,7 @@ export function LaunchUnavailable({
           ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
+      {failed && error instanceof ApiError ? <ErrorReference traceId={error.traceId} /> : null}
       {details}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">

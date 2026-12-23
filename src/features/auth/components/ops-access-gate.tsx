@@ -54,7 +54,7 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error instanceof ApiError ? query.error.traceId : undefined}
+        error={query.error}
         onRetry={() => void query.refetch()}
       />
     );
