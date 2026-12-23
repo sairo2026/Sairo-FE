@@ -2,11 +2,11 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { errorInstanceId, isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
-import { Button } from "@/shared/components/ui/button";
 import { ErrorScreen } from "./error-screen";
 import { PageSkeleton } from "./skeleton";
+import { WaitButton } from "./wait-button";
 
 export type QueryGateProps<T> = {
   query: UseQueryResult<T, unknown>;
@@ -49,15 +49,6 @@ export function QueryGate<T>({ query, loadingLabel, children }: QueryGateProps<T
   );
 }
 
-/** 잠시 뒤 다시 하면 풀릴 수 있는 실패인지 본다. 취소는 사용자의 선택이라 제외한다. */
-function isTemporaryFailure(error: unknown): boolean {
-  if (error instanceof ApiNetworkError) return error.kind !== "aborted";
-  return (
-    error instanceof ApiError &&
-    (error.status === 408 || error.status === 429 || error.status >= 500)
-  );
-}
-
 /** 화면에 이미 있는 내용을 최신으로 바꾸지 못했을 때의 안내. 원인을 알 수 없으면 단정하지 않는다. */
 function RefreshFailedNotice({
   error,
@@ -68,6 +59,7 @@ function RefreshFailedNotice({
   refreshing: boolean;
   onRetry: () => void;
 }) {
+  const waitSeconds = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
   const cause =
     error instanceof ApiNetworkError
       ? "서버와 연결하지 못해"
@@ -83,9 +75,16 @@ function RefreshFailedNotice({
         {cause ? `${cause} ` : ""}최신 내용을 불러오지 못했습니다. 지금 보이는 내용은 마지막으로
         불러온 것이며, 이 화면의 입력은 유지됩니다.
       </p>
-      <Button size="sm" variant="outlined" disabled={refreshing} onClick={onRetry}>
-        {refreshing ? "불러오는 중" : "다시 불러오기"}
-      </Button>
+      {error instanceof ApiError && error.retryable === false ? null : (
+        <WaitButton
+          key={`${waitSeconds}:${errorInstanceId(error)}`}
+          waitSeconds={waitSeconds}
+          busy={refreshing}
+          label="다시 불러오기"
+          busyLabel="불러오는 중"
+          onClick={onRetry}
+        />
+      )}
     </div>
   );
 }
