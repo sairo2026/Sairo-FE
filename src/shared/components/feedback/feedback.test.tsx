@@ -45,7 +45,8 @@ const KINDS: ErrorScreenKind[] = [
   "not-found",
   "rate-limited",
   "server",
-  "maintenance",
+  "unavailable",
+  "rejected",
   "network",
   "timeout",
 ];
@@ -72,10 +73,58 @@ describe("ErrorScreen", () => {
     expect(screen.getByRole("link", { name: "홈으로" }).getAttribute("href")).toBe("/home");
   });
 
-  it("추적 번호를 문의 번호로 보여준다", () => {
+  it("추적 번호를 오류 참조번호로 보여주고 복사할 수 있다", async () => {
     const reference = "00000000-0000-4000-8000-000000000001";
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<ErrorScreen kind="server" traceId={reference} />);
-    expect(screen.getByText(`문의 번호: ${reference}`)).not.toBeNull();
+    expect(screen.getByText(`오류 참조번호: ${reference}`)).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "복사" }));
+    expect(writeText).toHaveBeenCalledWith(reference);
+    expect(await screen.findByText("복사했습니다.")).not.toBeNull();
+  });
+
+  it("클립보드를 쓸 수 없으면 복사하지 못했다고 알린다", async () => {
+    const reference = "00000000-0000-4000-8000-000000000001";
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      configurable: true,
+    });
+    render(<ErrorScreen kind="server" traceId={reference} />);
+    await userEvent.click(screen.getByRole("button", { name: "복사" }));
+    expect(await screen.findByText(/복사하지 못했습니다/)).not.toBeNull();
+  });
+
+  it("서버 오류 객체에서 참조번호를 읽고, 같은 요청이 소용없다고 알리면 다시 시도를 숨긴다", () => {
+    const error = new ApiError(409, {
+      code: "VERSION_CONFLICT",
+      message: "x",
+      traceId: "00000000-0000-4000-8000-000000000002",
+      retryable: false,
+    });
+    render(<ErrorScreen kind="server" error={error} onRetry={vi.fn()} />);
+    expect(screen.getByText(/오류 참조번호: 00000000-0000-4000-8000-000000000002/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  it("503은 점검이라고 단정하지 않고 Retry-After만큼 기다린 뒤 다시 시도할 수 있다", () => {
+    const error = new ApiError(503, {
+      code: "SERVICE_UNAVAILABLE",
+      message: "x",
+      retryAfterSeconds: 5,
+    });
+    render(<ErrorScreen kind="unavailable" error={error} onRetry={vi.fn()} />);
+    expect(screen.queryByText(/점검/)).toBeNull();
+    expect(screen.getByText("5초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("link", { name: "고객지원 문의" }).getAttribute("href")).toBe(
+      "/support",
+    );
+  });
+
+  it("입력이나 상태 때문에 거절된 요청에는 다시 시도를 보이지 않는다", () => {
+    render(<ErrorScreen kind="rejected" onRetry={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
   it("추적 번호 자리에 진단 문구가 들어와도 화면에 표시하지 않는다", () => {

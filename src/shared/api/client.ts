@@ -117,12 +117,15 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   const result = ApiErrorBodySchema.safeParse(parsed);
   const retryAfterHeader = Number(response.headers.get("Retry-After"));
   const retryAfterFallback =
-    status === 429 && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+    (status === 429 || status === 503) && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
       ? retryAfterHeader
       : undefined;
+  // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
+  const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
     return {
       ...result.data,
+      traceId: result.data.traceId || headerTraceId,
       retryAfterSeconds: result.data.retryAfterSeconds ?? retryAfterFallback,
     };
   }
@@ -132,6 +135,7 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   return {
     code: code ?? API_ERROR_CODES.unknown,
     message: message ?? "요청을 처리하지 못했습니다.",
+    traceId: headerTraceId,
     retryAfterSeconds: retryAfterFallback,
   };
 }
