@@ -42,7 +42,14 @@ export function useCountdownState(
   }
   const { endAt } = current;
   useEffect(() => {
-    if (endAt <= new Date().getTime()) return;
+    if (endAt <= new Date().getTime()) {
+      // 렌더 뒤 effect가 실행되기 전에 대기가 끝났다면(탭 정지 등) 바로 0초로 갱신해 버튼 잠금을 푼다.
+      const expired = setTimeout(() => {
+        const now = new Date().getTime();
+        setState((prev) => (prev.endAt === endAt && prev.now < endAt ? { ...prev, now } : prev));
+      }, 0);
+      return () => clearTimeout(expired);
+    }
     const timer = setInterval(() => {
       const now = new Date().getTime();
       setState((prev) => (prev.endAt === endAt ? { ...prev, now } : prev));

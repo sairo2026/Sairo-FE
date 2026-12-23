@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
 import { createQueryClient } from "@/shared/api/query-client";
@@ -56,6 +57,39 @@ describe("WaitButton 카운트다운 안정성", () => {
     first.unmount();
     render(renderButton(error, 10));
     expect(screen.getByRole("button", { name: /다시 불러오기/ }).textContent).toContain("(6초)");
+  });
+
+  it("렌더 뒤 effect가 실행되기 전에 대기가 끝나도 버튼 잠금이 풀린다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    const error = waitError(10);
+    // 오류를 처음 본 시각을 고정해 둔 뒤, 대기 종료 직전(0.5초 남음) 화면을 연다.
+    const first = render(renderButton(error, 10));
+    first.unmount();
+    vi.setSystemTime(new Date("2026-12-24T00:00:09.500Z"));
+    const reopened = render(renderButton(error, 10));
+    expect(screen.getByRole("button", { name: /다시 불러오기/ }).textContent).toContain("(1초)");
+    reopened.unmount();
+    // 탭 정지처럼 렌더와 effect 사이에 시간이 흘러 대기가 끝나는 경우를 흉내 낸다(effect는 act가 끝날 때 실행된다).
+    vi.setSystemTime(new Date("2026-12-24T00:00:09.900Z"));
+    // 같은 커밋에서 레이아웃 effect(먼저 실행)가 시계를 넘기고, 버튼의 일반 effect가 그 뒤에 실행된다.
+    function Stall() {
+      useLayoutEffect(() => {
+        vi.setSystemTime(new Date("2026-12-24T00:00:10.100Z"));
+      }, []);
+      return null;
+    }
+    render(
+      <>
+        {renderButton(error, 10)}
+        <Stall />
+      </>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(10);
+    });
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    expect(button.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("초 단위 표시는 보조 기술에서 숨기고 시작 안내에는 예상 시간을 담는다(긴 대기는 분 단위)", () => {
