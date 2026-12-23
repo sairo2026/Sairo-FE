@@ -419,6 +419,15 @@ export function SignupEmailFlow({
                 hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다. 링크를 연 화면에서 이어서 가입해 주세요. 새로고침하면 다시 인증해야 하며, 인증 후 10분 안에 가입을 마쳐 주세요."
                 required={!verifiedEmailPlaceholder}
               />
+              {emailTicket ? (
+                <p className="text-caption text-ink-2">
+                  새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요.
+                </p>
+              ) : emailRequestAccepted ? (
+                <p className="text-caption text-ink-2">
+                  링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
+                </p>
+              ) : null}
             </div>
             <PhoneVerificationField
               verificationRequired={phoneRequired}
