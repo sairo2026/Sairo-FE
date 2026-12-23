@@ -429,6 +429,93 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
   });
 
+  it("초기 도입 모드를 알 수 없으면 승인 사무소 안내를 하지 않고 접수 준비 중으로 둔다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: { ...paid, applicationOpen: false, applicationEnabled: false },
+          limitedIntroduction: { active: true, mode: "SOMETHING_NEW" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("접수 준비 중")).not.toBeNull();
+    expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
+  it("초기 도입 상태면 일반 접수 준비 중이라고 하지 않고 승인된 사무소만 이용한다고 알린다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: { ...paid, applicationOpen: false, applicationEnabled: false },
+          limitedIntroduction: { active: true, mode: "APPROVED_OFFICES_ONLY" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("초기 도입 사무소 대상")).not.toBeNull();
+    expect(within(promotion).queryByText("접수 준비 중")).toBeNull();
+    expect(within(promotion).queryByText("신청 가능")).toBeNull();
+    expect(promotion.textContent).toContain("초기 도입 사무소를 대상으로 승인 후 이용");
+    expect(screen.getByText("일반 신규 구매는 아직 열리지 않았습니다.")).not.toBeNull();
+    expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
+  });
+
+  it("초기 도입 상태여도 일반 신청이 열려 있으면 신청 가능으로 보인다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: paid,
+          limitedIntroduction: { active: true, mode: "APPROVED_OFFICES_ONLY" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("신청 가능")).not.toBeNull();
+    expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
+  it("승인된 6개 금액은 공급가액과 부가세를 나누어 보이고 그 밖의 금액은 부가세 포함만 보인다", async () => {
+    serveOffer({
+      ...paid,
+      plans: [
+        {
+          planCode: "PRO",
+          displayName: "프로",
+          monthlyAmountWon: 59000,
+          firstPaymentAmountWon: 29500,
+          discountAmountWon: 29500,
+          freeMonths: 2,
+          freeBenefitAmountWon: 118000,
+        },
+        {
+          planCode: "PERSONAL",
+          displayName: "시험",
+          monthlyAmountWon: 61000,
+          firstPaymentAmountWon: 36600,
+          discountAmountWon: 24400,
+          freeMonths: 2,
+          freeBenefitAmountWon: 122000,
+        },
+      ],
+    });
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    const plans = within(promotion).getByRole("list", { name: "출시 프로모션 요금제별 금액" });
+    expect(plans.textContent).toContain("공급가액 26,818원 + 부가세 2,682원");
+    expect(plans.textContent).toContain("공급가액 53,636원 + 부가세 5,364원");
+    expect(plans.textContent).not.toContain("36,600원 (");
+  });
+
   it("정원이 찼으면 금액과 혜택 약속 없이 마감만 알린다", async () => {
     serveOffer({ ...paid, status: "FULL", applicationOpen: false, remainingCapacity: 0 });
     renderPublic(<PublicPricingScreen />);

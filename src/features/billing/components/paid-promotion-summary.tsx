@@ -2,6 +2,7 @@ import type { PublicLaunchPaidPromotion } from "@/lib/api/contracts/billing.sche
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import { formatKrw } from "@/shared/lib/format";
+import { vatBreakdownText } from "../model/vat-breakdown";
 
 const longDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 
@@ -19,12 +20,16 @@ export function promotionLastDay(exclusiveEnd: string | null | undefined): strin
   return Number.isFinite(ms) ? longDate.format(new Date(ms - 1)) : "";
 }
 
-function statusBadge(promotion: PublicLaunchPaidPromotion): { tone: BadgeTone; label: string } {
+function statusBadge(
+  promotion: PublicLaunchPaidPromotion,
+  limitedIntroduction: boolean,
+): { tone: BadgeTone; label: string } {
   if (promotion.status === "FULL") return { tone: "gray", label: "정원 마감" };
   if (promotion.status === "SCHEDULED") return { tone: "amber", label: "신청 예정" };
   // 정책은 진행 중이어도 서버가 접수를 열지 않았으면 신청할 수 있는 것처럼 보이지 않는다.
-  return promotion.applicationOpen
-    ? { tone: "blue", label: "신청 가능" }
+  if (promotion.applicationOpen) return { tone: "blue", label: "신청 가능" };
+  return limitedIntroduction
+    ? { tone: "amber", label: "초기 도입 사무소 대상" }
     : { tone: "amber", label: "접수 준비 중" };
 }
 
@@ -35,9 +40,12 @@ function headline(promotion: PublicLaunchPaidPromotion): string {
     : discount;
 }
 
-function nextStep(promotion: PublicLaunchPaidPromotion): string {
+function nextStep(promotion: PublicLaunchPaidPromotion, limitedIntroduction: boolean): string {
   if (promotion.status === "SCHEDULED") {
     return "신청 기간이 시작되면 사무소 인증을 마친 대표가 구독·결제 화면에서 신청할 수 있습니다.";
+  }
+  if (!promotion.applicationOpen && limitedIntroduction) {
+    return "지금은 초기 도입 사무소를 대상으로 승인 후 이용할 수 있습니다. 승인된 사무소의 대표가 구독·결제 화면에서 신청하며, 일반 신청은 열리면 이 화면에서 안내합니다.";
   }
   if (!promotion.applicationOpen) {
     return "신청 접수를 준비하고 있습니다. 접수가 열리면 구독·결제 화면에서 신청할 수 있습니다.";
@@ -49,8 +57,14 @@ function nextStep(promotion: PublicLaunchPaidPromotion): string {
  * 공개 화면의 출시 유료 프로모션 요약. 금액·할인율·개월·기간은 모두 서버 응답에서 꺼내 보이고 화면이 숫자를 만들지 않는다.
  * 정원이 찼으면 혜택을 약속하는 금액과 문장을 숨긴다.
  */
-export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPaidPromotion }) {
-  const badge = statusBadge(promotion);
+export function PaidPromotionSummary({
+  promotion,
+  limitedIntroduction = false,
+}: {
+  promotion: PublicLaunchPaidPromotion;
+  limitedIntroduction?: boolean;
+}) {
+  const badge = statusBadge(promotion, limitedIntroduction);
   const title = promotion.title?.trim() || "사이로 출시 프로모션";
   const description = promotion.description?.trim() || null;
   const full = promotion.status === "FULL" || promotion.remainingCapacity === 0;
@@ -80,6 +94,11 @@ export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPai
                   <p className="mt-1 text-body font-bold text-ink">
                     첫 달 {formatKrw(plan.firstPaymentAmountWon)}
                   </p>
+                  {vatBreakdownText(plan.firstPaymentAmountWon) ? (
+                    <p className="text-caption text-ink-2">
+                      {vatBreakdownText(plan.firstPaymentAmountWon)}
+                    </p>
+                  ) : null}
                   <p className="text-caption text-ink-2">
                     정상 월 {formatKrw(plan.monthlyAmountWon)}에서{" "}
                     {formatKrw(plan.discountAmountWon)} 할인
@@ -91,6 +110,9 @@ export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPai
                   ) : null}
                   <p className="text-caption text-ink-2">
                     그다음 달부터 월 {formatKrw(plan.monthlyAmountWon)}
+                    {vatBreakdownText(plan.monthlyAmountWon)
+                      ? ` (${vatBreakdownText(plan.monthlyAmountWon)})`
+                      : ""}
                   </p>
                 </li>
               ))}
@@ -125,7 +147,7 @@ export function PaidPromotionSummary({ promotion }: { promotion: PublicLaunchPai
       </dl>
       {full ? null : (
         <>
-          <p className="text-caption text-ink-2">{nextStep(promotion)}</p>
+          <p className="text-caption text-ink-2">{nextStep(promotion, limitedIntroduction)}</p>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
             <li>
               첫 결제는 대표가 구독 화면에서 금액을 확인하고 직접 승인해야 진행됩니다. 신청이나

@@ -20,11 +20,14 @@ export function LaunchPromotionPreview({
   officeAdmission,
   policy,
   paidPromotion,
+  limitedIntroduction = false,
 }: {
   officeAdmission?: boolean;
   policy?: NonNullable<PublicLaunchOffer["plannedGeneralPromotion"]>;
   /** 공개 요금 응답에 실린 출시 유료 프로모션. 없으면 공개 정책 요약에 실린 값을 쓴다. */
   paidPromotion?: PublicLaunchPaidPromotion | null;
+  /** 전체 개방 전 승인된 사무소만 이용하는 초기 도입 상태. 일반 신청이 닫혀 있을 때 안내 문구를 바꾼다. */
+  limitedIntroduction?: boolean;
 }) {
   // The enclosing availability gate owns retries when this notice is mounted in its error state.
   const availability = useLaunchAvailability({
@@ -50,7 +53,7 @@ export function LaunchPromotionPreview({
         aria-label="출시 프로모션 안내"
         className="rounded-card-flat bg-status-progress-bg px-5 py-4"
       >
-        <PaidPromotionSummary promotion={paid} />
+        <PaidPromotionSummary promotion={paid} limitedIntroduction={limitedIntroduction} />
       </section>
     );
   }
