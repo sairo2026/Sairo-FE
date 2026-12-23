@@ -361,8 +361,9 @@ function PendingTable({
 }
 
 export function MemberRequestsScreen() {
-  const { role } = useOfficeAccess();
+  const { role, context } = useOfficeAccess();
   const launch = useLaunchAvailability();
+  const beforePayment = context.accessCondition === "VERIFIED_UNPAID";
   const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
   const [sentInvitation, setSentInvitation] = useState<SentInvitation | null>(null);
 
@@ -389,6 +390,13 @@ export function MemberRequestsScreen() {
         가입 신청은 요청 후 30일, 초대는 발송 후 7일까지 유효하며 재발송하면 만료일이 7일로 다시
         계산됩니다. 초대는 대상자가 수락하기 전에는 승인할 수 없습니다.
       </MutedNote>
+      {beforePayment ? (
+        <MutedNote>
+          결제 전에는 승인 인원이 제한되지 않지만, 요금제를 고를 때 대표를 포함한 승인 인원이 요금제
+          인원(개인 1명, 프로 3명, 비즈니스 5명) 이하여야 합니다. 승인한 인원에 맞는 요금제를 선택해
+          주세요. 결제 전에는 직원도 업무 화면을 사용할 수 없습니다.
+        </MutedNote>
+      ) : null}
       <UserSeatCapacity />
       {admissionsOpen ? (
         <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />

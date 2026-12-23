@@ -96,6 +96,28 @@ describe("접근 상태별 허용 범위", () => {
     expect(decideAccess(context(condition), "/properties")).toEqual(NOTICE);
   });
 
+  it("결제 전 대표에게는 구성원 화면 하나만 열고 업무 데이터 화면은 계속 닫는다", () => {
+    const owner = context("VERIFIED_UNPAID", { role: "OWNER" });
+    expect(decideAccess(owner, "/members").kind).toBe("allow");
+    expect(decideAccess(owner, "/members/requests").kind).toBe("allow");
+    for (const path of ["/office", "/import", "/customers", "/properties", "/contracts", "/home"]) {
+      expect(decideAccess(owner, path)).toEqual(NOTICE);
+    }
+  });
+
+  it("결제 전 직원은 구성원 화면을 열 수 없다", () => {
+    expect(decideAccess(context("VERIFIED_UNPAID", { role: "AGENT" }), "/members")).toEqual(NOTICE);
+    expect(decideAccess(context("VERIFIED_UNPAID", { role: "DEPUTY" }), "/members")).toEqual(
+      NOTICE,
+    );
+  });
+
+  it("결제 전이 아닌 다른 제한 상태에서는 구성원 화면을 열지 않는다", () => {
+    for (const condition of ["PRE_VERIFICATION", "OFFICE_UNDER_REVIEW", "AUTH_REVOKED"] as const) {
+      expect(decideAccess(context(condition, { role: "OWNER" }), "/members")).toEqual(NOTICE);
+    }
+  });
+
   it("사무소 인증 신청 화면은 작성 중과 심사 중에만 열린다", () => {
     const path = "/office/verification";
     expect(decideAccess(context("PRE_VERIFICATION", { role: null }), path).kind).toBe("allow");
@@ -269,7 +291,9 @@ describe("접근 안내 문구", () => {
     const owner = describeAccess(context("VERIFIED_UNPAID", { role: "OWNER" }));
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     expect(owner?.actions.map((action) => action.href)).toContain("/billing");
+    expect(owner?.actions.map((action) => action.href)).toContain("/members");
     expect(agent?.actions.map((action) => action.href)).not.toContain("/billing");
+    expect(agent?.actions.map((action) => action.href)).not.toContain("/members");
     expect(agent?.description).toContain("대표가 사무소 이용을 시작하면");
   });
 
