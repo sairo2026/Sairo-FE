@@ -208,9 +208,8 @@ export function PriceNoticesScreen() {
       ) : query.isError ? (
         <ErrorScreen
           kind={toErrorScreenKind(query.error)}
-          retryAfterSeconds={
-            query.error instanceof ApiError ? query.error.retryAfterSeconds : undefined
-          }
+          error={query.error}
+
           onRetry={() => void query.refetch()}
         />
       ) : query.data.items.length === 0 ? (

@@ -7,7 +7,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
 import { setStepUpHandler, subscribeApiAuthEvents } from "./auth-events";
 import type { ApiAuthEvent } from "./auth-events";
-import { apiFetch, createRequestId, withQuery } from "./client";
+import { apiFetch, createRequestId, parseRetryAfter, withQuery } from "./client";
 import { toErrorScreenKind } from "./error-kind";
 
 let stopServer: () => void;
@@ -422,6 +422,44 @@ describe("재시도와 시간 초과", () => {
     expect(calls).toBe(3);
   });
 
+  it("서버가 retryable=false를 주면 조회라도 503을 자동으로 다시 보내지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/no-retry", () => {
+        calls += 1;
+        return HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryable: false },
+          { status: 503 },
+        );
+      }),
+    );
+    await catchError(apiFetch("/api/no-retry", { retry: FAST_RETRY }));
+    expect(calls).toBe(1);
+  });
+
+  it("서버가 기다릴 시간(Retry-After)을 알려 주면 짧은 간격으로 자동 재전송하지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/wait", () => {
+        calls += 1;
+        return HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x" },
+          { status: 503, headers: { "Retry-After": "5" } },
+        );
+      }),
+    );
+    await catchError(apiFetch("/api/wait", { retry: FAST_RETRY }));
+    expect(calls).toBe(1);
+  });
+
+  it("Retry-After가 HTTP 날짜 형식이어도 남은 초로 읽는다", () => {
+    const now = Date.parse("Wed, 21 Oct 2026 07:28:00 GMT");
+    expect(parseRetryAfter("Wed, 21 Oct 2026 07:28:30 GMT", now)).toBe(30);
+    expect(parseRetryAfter("12", now)).toBe(12);
+    expect(parseRetryAfter("soon", now)).toBeUndefined();
+    expect(parseRetryAfter(null, now)).toBeUndefined();
+  });
+
   it("재시도 횟수를 넘으면 마지막 오류를 던진다", async () => {
     let calls = 0;
     server.use(
@@ -489,7 +527,7 @@ describe("재시도와 시간 초과", () => {
     expect(error.retryable).toBeUndefined();
   });
 
-  it("503 대기 시간은 60초로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
+  it("503 대기 시간은 5분으로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
     server.use(
       http.get("/api/long", () =>
         HttpResponse.json(
@@ -506,15 +544,49 @@ describe("재시도와 시간 초과", () => {
       http.get("/api/negative", () =>
         HttpResponse.json(
           { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: -5 },
-          { status: 503, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } },
+          { status: 503, headers: { "Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT" } },
         ),
       ),
     );
     const read = async (path: string) =>
       ((await catchError(apiFetch(path, { retry: false }))) as ApiError).retryAfterSeconds;
-    expect(await read("/api/long")).toBe(60);
-    expect(await read("/api/header-long")).toBe(60);
+    expect(await read("/api/long")).toBe(300);
+    expect(await read("/api/header-long")).toBe(300);
     expect(await read("/api/negative")).toBeUndefined();
+  });
+
+  it("본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따르고, 본문 전체가 어긋나도 형식이 맞는 재시도 정보는 남긴다", async () => {
+    server.use(
+      http.get("/api/both", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 5 },
+          { status: 503, headers: { "Retry-After": "30" } },
+        ),
+      ),
+      http.get("/api/partial", () =>
+        HttpResponse.json(
+          { message: "x", retryable: false, retryAfterSeconds: 20, code: 5 },
+          { status: 503 },
+        ),
+      ),
+    );
+    const both = (await catchError(apiFetch("/api/both", { retry: false }))) as ApiError;
+    expect(both.retryAfterSeconds).toBe(30);
+    server.use(
+      http.get("/api/partial-both", () =>
+        HttpResponse.json(
+          { message: "x", code: 5, retryAfterSeconds: 5 },
+          { status: 503, headers: { "Retry-After": "30" } },
+        ),
+      ),
+    );
+    const partialBoth = (await catchError(
+      apiFetch("/api/partial-both", { retry: false }),
+    )) as ApiError;
+    expect(partialBoth.retryAfterSeconds).toBe(30);
+    const partial = (await catchError(apiFetch("/api/partial", { retry: false }))) as ApiError;
+    expect(partial.retryable).toBe(false);
+    expect(partial.retryAfterSeconds).toBe(20);
   });
 
   it("서버가 retryable을 주면 읽고, 형식이 맞지 않으면 알 수 없음으로 둔다", async () => {
@@ -682,7 +754,8 @@ describe("withQuery와 오류 화면 분류", () => {
     for (const status of [400, 402, 409, 410, 413, 422]) {
       expect(toErrorScreenKind(make(status))).toBe("rejected");
     }
-    expect(toErrorScreenKind(make(408))).toBe("server");
+    // 408은 서버가 응답을 기다리다 끊은 요청이라 처리 여부를 알 수 없다(시간 초과 안내).
+    expect(toErrorScreenKind(make(408))).toBe("timeout");
     for (const status of [500, 502, 504]) expect(toErrorScreenKind(make(status))).toBe("server");
     expect(toErrorScreenKind(new Error("x"))).toBe("server");
   });

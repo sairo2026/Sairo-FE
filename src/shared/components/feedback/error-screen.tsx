@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { ErrorScreenKind } from "@/shared/api/error-kind";
+import { errorInstanceId, type ErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
+import { useCountdown } from "./wait-button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
@@ -54,8 +54,9 @@ export const ERROR_SCREEN_COPY: Record<ErrorScreenKind, ScreenCopy> = {
     isAlert: true,
   },
   network: {
-    title: "네트워크 연결을 확인해 주세요",
-    description: "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+    title: "서버에 연결하지 못했습니다",
+    description:
+      "인터넷 연결이나 서버 상태 때문일 수 있습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요. 저장하던 내용이 있었다면 저장되었는지 확인해 주세요.",
     isAlert: true,
   },
   timeout: {
@@ -152,21 +153,22 @@ export type ErrorScreenProps = {
 
 /** 정해진 초가 지나기 전에는 다시 시도 버튼을 막고 남은 시간을 알린다. */
 function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => void }) {
-  const [remaining, setRemaining] = useState(seconds);
-  useEffect(() => {
-    const timer = setInterval(() => setRemaining((value) => Math.max(0, value - 1)), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const remaining = useCountdown(seconds);
   return (
     <>
       {remaining > 0 ? (
-        <p className="w-full text-caption font-semibold text-primary" aria-live="polite">
+        <p className="w-full text-caption font-semibold text-primary" aria-hidden="true">
           {remaining}초 뒤에 다시 시도할 수 있습니다.
         </p>
       ) : null}
-      <Button variant="submit" disabled={remaining > 0} onClick={onRetry}>
+      <Button variant="submit" isSoftDisabled={remaining > 0} onClick={onRetry}>
         다시 시도
       </Button>
+      {seconds > 0 ? (
+        <span role="status" className="sr-only">
+          {remaining > 0 ? "다시 시도 버튼이 잠시 잠겨 있습니다." : "이제 다시 시도할 수 있습니다."}
+        </span>
+      ) : null}
     </>
   );
 }
@@ -208,8 +210,9 @@ export function ErrorScreen({
   const officeAccess = useOptionalOfficeAccess();
   const copy = resolveErrorCopy(kind, audience, officeAccess?.role === "OWNER");
   const links = AUDIENCE_LINKS[audience];
-  const waitSeconds =
-    kind === "rate-limited" || kind === "unavailable" ? (retryAfterSeconds ?? 0) : 0;
+  // 호출부가 대기 시간을 직접 넘기면(여러 조회 중 다시 보낼 조회의 최대값 등) 화면 종류와 상관없이 따른다.
+  // 502·504처럼 화면 종류가 달라도 서버가 대기 시간을 알려 줬다면 그 시간만큼 기다린 뒤 다시 시도하게 한다.
+  const waitSeconds = retryAfterProp !== undefined ? retryAfterProp : (retryAfterSeconds ?? 0);
 
   return (
     <section
@@ -224,7 +227,11 @@ export function ErrorScreen({
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
-          <RetryAction key={waitSeconds} seconds={waitSeconds} onRetry={onRetry} />
+          <RetryAction
+            key={`${waitSeconds}:${errorInstanceId(error)}`}
+            seconds={waitSeconds}
+            onRetry={onRetry}
+          />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
           <Link

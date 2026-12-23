@@ -31,7 +31,11 @@ export function ExistingAccountNotice({
   if (query.isPending) return <PageSkeleton label="기존 계정을 확인하는 중입니다." />;
   if (query.isError) {
     return (
-      <ErrorScreen kind={toErrorScreenKind(query.error)} onRetry={() => void query.refetch()} />
+      <ErrorScreen
+        kind={toErrorScreenKind(query.error)}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
 

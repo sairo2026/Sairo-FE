@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { GuestConsentPurposeCode, GuestConsentStatus } from "@/lib/api/contracts/visit.schema";
+import { isWithinServerWait } from "@/shared/api/error-kind";
 import { fetchGuestConsents } from "../api/guest-privacy.api";
 import { useGuestLinkScope } from "./guest-link-scope";
 
@@ -22,7 +23,7 @@ export function useGuestConsentStatus(token: string | null | undefined, enabled 
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
   });
   return { data: query.data, isError: query.isError, refetch: query.refetch, queryKey };
 }
