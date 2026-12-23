@@ -11,6 +11,7 @@ const UPLOAD_ACCESS_MESSAGE = {
 
 export const IMPORT_COPY = {
   uploadTitle: "데이터 이전",
+  intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
   uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
   quota: (remaining: number, limit: number) =>
     `이번 달 직접 실행 ${remaining}회 남음 (월 ${limit}회)`,

@@ -57,6 +57,8 @@ export function useCustomerIntake() {
   const allowed = !availability.isError && availability.data?.customerIntake === true;
   return {
     allowed,
+    /** 서버 확인이 끝나기 전. 이 동안의 안내 문구는 확인이 끝나면 사라지거나 바뀌어 아래 내용을 밀어낸다. */
+    isPending: availability.isPending,
     notice: availability.isPending
       ? "자료 입력 가능 범위를 확인하고 있습니다."
       : availability.isError

@@ -96,7 +96,8 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         }
       />
       <DataMigrationUploadNotice />
-      {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
+      {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
+      {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (
         <FormNotice>{IMPORT_COPY.managedBySupport}</FormNotice>
       ) : null}
