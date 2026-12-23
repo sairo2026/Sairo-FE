@@ -7,9 +7,16 @@ const TRANSIENT_RETRY_DELAYS_MS = [
   1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000,
 ];
 
+const MAX_AUTO_RETRY_WAIT_MS = 15_000;
+
 /** 접근 상태 확인처럼 화면을 열기 전에 꼭 필요한 조회에만 쓴다. 일시적인 서버 오류만 다시 시도한다. */
 export function shouldRetryTransient(failureCount: number, error: unknown): boolean {
-  return failureCount < TRANSIENT_RETRY_DELAYS_MS.length && isTransientGatewayError(error);
+  if (failureCount >= TRANSIENT_RETRY_DELAYS_MS.length || !isTransientGatewayError(error)) {
+    return false;
+  }
+  // 서버가 긴 대기를 지정하면(최대 간격보다 길면) 몇 분씩 화면을 붙잡지 않고 대기 시간이 보이는 오류 화면으로 넘긴다.
+  const asked = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
+  return asked * 1000 <= MAX_AUTO_RETRY_WAIT_MS;
 }
 
 /** 동시에 열린 화면이 같은 순간에 몰리지 않도록 대기 시간의 75~100%에서 무작위로 고른다. */

@@ -153,7 +153,7 @@ export function ApproverWorkspace({
         kind={toErrorScreenKind(hardError)}
         error={hardError}
         retryable={eligible.length > 0}
-        retryAfterSeconds={waitSeconds > 0 ? waitSeconds : undefined}
+        retryAfterSeconds={waitSeconds}
         onRetry={retry}
       />
     );

@@ -32,6 +32,14 @@ describe("transient retry policy", () => {
     expect(shouldRetryTransient(0, apiError(500))).toBe(false);
   });
 
+  it("서버가 긴 대기를 지정한 일시 오류는 자동으로 다시 시도하지 않고 짧으면 다시 시도한다", () => {
+    const wait = (seconds: number) =>
+      new ApiError(503, { code: "X", message: "m", retryAfterSeconds: seconds });
+    expect(shouldRetryTransient(0, wait(5))).toBe(true);
+    expect(shouldRetryTransient(0, wait(15))).toBe(true);
+    expect(shouldRetryTransient(0, wait(300))).toBe(false);
+  });
+
   it("대기 시간 합계는 약 90초를 넘지 않고 무작위로 흩어진다", () => {
     let maxTotal = 0;
     let minTotal = 0;
