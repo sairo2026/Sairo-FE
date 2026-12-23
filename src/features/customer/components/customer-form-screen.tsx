@@ -7,6 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -196,6 +197,7 @@ function CustomerFormFields(props: FormProps) {
   const [values, setValues] = useState<CustomerFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_CUSTOMER_FORM,
   );
+  useUnsavedChangesGuard(values);
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);

@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -394,6 +395,7 @@ export function PropertyForm(props: FormProps) {
   const [fieldRaw, setFieldRaw] = useState<FieldValueMap>({});
   const [fieldErrors, setFieldErrors] = useState<Record<number, string | undefined>>({});
   const [queued, setQueued] = useState<QueuedPhoto[]>([]);
+  useUnsavedChangesGuard({ values, fieldRaw, photos: queued.length });
   const [photoError, setPhotoError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [notice, setNotice] = useState<string | undefined>(

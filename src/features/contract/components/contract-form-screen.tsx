@@ -7,6 +7,7 @@ import { useState } from "react";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
@@ -63,6 +64,7 @@ function FormBody({
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
   const [version, setVersion] = useState(contract?.version ?? 0);
+  useUnsavedChangesGuard(values);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
