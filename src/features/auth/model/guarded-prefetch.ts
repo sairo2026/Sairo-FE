@@ -1,4 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { TRANSIENT_RETRY_OPTIONS } from "@/shared/api/query-client";
 import { readRememberedSessionPrincipal } from "@/shared/session/session-principal";
 import type { SessionPrincipal } from "@/shared/session/session-principal";
@@ -54,7 +55,7 @@ function isStillSamePrincipal(entry: Entry): boolean {
   const current = readRememberedSessionPrincipal("member");
   if (current === null || current.userId !== entry.principal.userId) return false;
   if (current.officeId !== entry.principal.officeId) return false;
-  const context = entry.queryClient.getQueryData(authContextQueryKey);
+  const context = entry.queryClient.getQueryData<AuthContextResponse>(authContextQueryKey);
   return context !== undefined && context.officeId === entry.principal.officeId;
 }
 
