@@ -416,7 +416,7 @@ export function SignupEmailFlow({
                         : EMAIL_REQUEST_RECEIPT
                       : undefined
                 }
-                hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다."
+                hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다. 링크를 연 화면에서 이어서 가입해 주세요. 새로고침하면 다시 인증해야 하며, 인증 후 10분 안에 가입을 마쳐 주세요."
                 required={!verifiedEmailPlaceholder}
               />
             </div>

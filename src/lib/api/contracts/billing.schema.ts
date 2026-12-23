@@ -531,6 +531,11 @@ export const PublicLaunchOfferResponseSchema = z.object({
   businessMaxAvailableForInquiry: z.boolean(),
   quoteAcceptanceEnabled: z.boolean(),
   purchaseEnabled: z.boolean(),
+  /** 전체 개방 전, 승인된 사무소만 가입 후 결제까지 가는 초기 도입 상태. 서버가 주지 않으면 없는 것으로 본다. */
+  limitedIntroduction: z
+    .object({ active: z.boolean(), mode: z.string().nullable().optional() })
+    .nullish()
+    .catch(undefined),
   plannedGeneralPromotion: z
     .object({
       joinedFrom: z.iso.date(),

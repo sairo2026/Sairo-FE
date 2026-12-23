@@ -49,6 +49,7 @@ import {
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
 import { describePaymentResult } from "../model/messages";
+import { amountWithVatText } from "../model/vat-breakdown";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
@@ -205,7 +206,7 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
     { label: "요금제", value: `${terms.planName} · 전체 사용자 최대 ${terms.memberLimit}명` },
     {
       label: "첫 결제 금액",
-      value: `${formatKrw(terms.firstPaymentAmountWon)} (부가세 ${formatKrw(terms.firstPaymentVatAmountWon)} 포함)`,
+      value: amountWithVatText(terms.firstPaymentAmountWon, terms.firstPaymentVatAmountWon),
       emphasis: true,
     },
     {
@@ -219,7 +220,7 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
     },
     {
       label: "무료 기간 뒤 정상 요금",
-      value: `월 ${formatKrw(terms.monthlyAmountWon)} (부가세 ${formatKrw(terms.vatAmountWon)} 포함)`,
+      value: `월 ${amountWithVatText(terms.monthlyAmountWon, terms.vatAmountWon)}`,
     },
   ];
 }
@@ -682,8 +683,8 @@ function FirstPaymentStep({
           </p>
           <p>
             {card ? `${card}로 ` : ""}
-            {formatKrw(contract.firstPaymentAmountWon)}(부가세{" "}
-            {formatKrw(contract.firstPaymentVatAmountWon)} 포함)을 지금 결제합니다.
+            {amountWithVatText(contract.firstPaymentAmountWon, contract.firstPaymentVatAmountWon)}을
+            지금 결제합니다.
           </p>
           <p className="text-caption text-ink-2">
             {contract.freeMonths > 0
