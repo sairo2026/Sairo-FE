@@ -38,7 +38,8 @@ test("업무 중 회원 세션이 만료되면 로그인 전에 사무소 화면
   await expect(page.getByLabel("할 일 제목")).toHaveCount(0);
 
   await expired.getByRole("button", { name: "로그인하기" }).click();
-  await expect(page).toHaveURL(/\/login$/);
+  // 다시 로그인하면 보던 화면으로 돌아오도록 경로만 넘긴다(쿼리·해시 제외).
+  await expect(page).toHaveURL(/\/login\?next=%2Fhome$/);
   await expect(expired).toHaveCount(0);
   await expect(workspace).toHaveCount(0);
 });
