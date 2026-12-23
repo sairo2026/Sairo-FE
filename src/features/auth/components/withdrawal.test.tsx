@@ -159,6 +159,32 @@ describe("회원 탈퇴 화면", () => {
     ).toBe("/login");
   });
 
+  it("탈퇴를 확인한 뒤 보내기 전에 로그인한 계정이 바뀌면 탈퇴 요청을 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      // 화면을 열 때는 계정 1, 탈퇴 직전 확인에서는 계정 2로 바뀌어 있다.
+      http.get("/api/me", () => {
+        reads += 1;
+        return HttpResponse.json({ userId: reads === 1 ? 1 : 2 });
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(1));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "로그인한 계정이 바뀌어 탈퇴 요청을 보내지 않았습니다",
+    );
+    expect(deletes).toBe(0);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
   it("보내기 전에 이미 로그인이 끝나 있으면 탈퇴 요청을 보내지 않고 탈퇴 완료로 표시하지 않는다", async () => {
     const user = userEvent.setup();
     let deletes = 0;

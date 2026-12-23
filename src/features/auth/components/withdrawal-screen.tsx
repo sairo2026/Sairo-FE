@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { WithdrawalPreviewResponse } from "@/lib/api/contracts/auth.schema";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -15,7 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import { fetchWithdrawalPreview, probeSession, withdrawAccount } from "../api/account.api";
+import { fetchWithdrawalPreview, probeSessionAccount, withdrawAccount } from "../api/account.api";
 import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-copy";
 import {
   getWithdrawalLock,
@@ -34,6 +34,14 @@ class SessionEndedBeforeError extends Error {
   constructor() {
     super("session ended before withdrawal");
     this.name = "SessionEndedBeforeError";
+  }
+}
+
+/** 탈퇴를 확인한 뒤 보내기 전에 로그인한 계정이 바뀌었다. 아무것도 보내지 않는다. */
+class AccountChangedError extends Error {
+  constructor() {
+    super("account changed before withdrawal");
+    this.name = "AccountChangedError";
   }
 }
 
@@ -128,12 +136,36 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const lock = useWithdrawalLock();
   const isUnconfirmed = lock === "unconfirmed";
   const setLock = setWithdrawalLock;
+  // 이 화면을 열었을 때 로그인해 있던 계정. 확인 뒤 다른 계정으로 바뀌면 탈퇴 요청을 보내지 않는다.
+  const openedAccountRef = useRef<string | number>(undefined);
+  useEffect(() => {
+    let isActive = true;
+    void probeSessionAccount().then((probe) => {
+      if (isActive && openedAccountRef.current === undefined) {
+        openedAccountRef.current = probe.accountId;
+      }
+    });
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const mutation = useMutation({
     mutationFn: async (previousLock: WithdrawalLock) => {
       // 요청을 시작하는 순간 잠금을 건다. 화면이 바뀌어도 새 화면이 같은 요청을 다시 보내지 못한다.
       setLock("pending");
-      const probe = await probeSession();
+      const { state: probe, accountId } = await probeSessionAccount();
+      const openedAccount = openedAccountRef.current;
+      if (
+        probe === "active" &&
+        openedAccount !== undefined &&
+        accountId !== undefined &&
+        accountId !== openedAccount
+      ) {
+        // 다른 계정의 세션으로 DELETE가 나가지 않게 한다. 앞선 요청의 미확정 상태는 그대로 둔다.
+        setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
+        throw new AccountChangedError();
+      }
       if (probe === "ended") {
         if (previousLock === "unconfirmed") {
           // 앞선 요청의 결과를 모르는데 로그인이 끝나 있다. 탈퇴인지 세션 만료인지 가를 수 없어 성공이라고 하지 않는다.
@@ -167,6 +199,10 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       router.replace("/login?notice=withdrawn");
     },
     onError: (caught) => {
+      if (caught instanceof AccountChangedError) {
+        setError(WITHDRAWAL_COPY.errors.accountChanged);
+        return;
+      }
       if (caught instanceof SessionEndedBeforeError) {
         setLock(false);
         setIsSessionEnded(true);

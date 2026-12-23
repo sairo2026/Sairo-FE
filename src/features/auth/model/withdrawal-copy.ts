@@ -35,6 +35,9 @@ export const WITHDRAWAL_COPY = {
     sessionEnded:
       "로그인 상태가 끝나 탈퇴를 진행하지 않았습니다. 다시 로그인한 뒤 탈퇴해 주세요. 아직 아무것도 변경되지 않았습니다.",
     sessionEndedLogin: "로그인 화면으로 가기",
+    // 탈퇴 확인 뒤 보내기 전에 로그인한 계정이 바뀐 경우. 아무것도 보내지 않았다.
+    accountChanged:
+      "로그인한 계정이 바뀌어 탈퇴 요청을 보내지 않았습니다. 화면을 새로 열어 계정을 확인한 뒤 다시 진행해 주세요.",
     confirmRequired: "탈퇴 안내를 확인해 주세요.",
   },
   kakaoLoginNotice:

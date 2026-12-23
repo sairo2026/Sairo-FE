@@ -240,11 +240,25 @@ export type SessionProbe = "active" | "ended" | "unknown";
  * 연결 실패·5xx·추가 인증 요구·코드 없는 401은 어느 쪽의 증거도 아니므로 확인하지 못한 것(unknown)으로 둔다.
  */
 export async function probeSession(): Promise<SessionProbe> {
+  return (await probeSessionAccount()).state;
+}
+
+export type SessionAccountProbe = { state: SessionProbe; accountId?: string | number };
+
+/** probeSession과 같지만 세션이 살아 있으면 지금 로그인한 계정의 ID도 함께 돌려준다(응답에 없으면 생략). */
+export async function probeSessionAccount(): Promise<SessionAccountProbe> {
   try {
-    await apiFetch("/api/me", { skipAuthEvents: true, retry: false });
-    return "active";
+    const me = await apiFetch<unknown>("/api/me", { skipAuthEvents: true, retry: false });
+    const id =
+      typeof me === "object" && me !== null && "userId" in me
+        ? (me as { userId: unknown }).userId
+        : undefined;
+    return {
+      state: "active",
+      accountId: typeof id === "string" || typeof id === "number" ? id : undefined,
+    };
   } catch (error) {
-    return error instanceof ApiError && error.isSessionExpired ? "ended" : "unknown";
+    return { state: error instanceof ApiError && error.isSessionExpired ? "ended" : "unknown" };
   }
 }
 
