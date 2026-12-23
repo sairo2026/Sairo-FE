@@ -257,7 +257,7 @@ describe("알림 수신 설정", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("switch", { name: /방문 일정/ }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
   });
 
   it("공지·혜택 수신을 끄면 처리 시각과 14일 이내 통지 안내를 보여준다", async () => {
@@ -423,7 +423,7 @@ describe("로그인 이력과 계정 메뉴", () => {
     server.use(http.get("/api/me/login-history", () => mockErrors.server()));
     open();
     expect(await screen.findByDisplayValue("카카오 사용자")).not.toBeNull();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 

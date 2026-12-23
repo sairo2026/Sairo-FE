@@ -246,7 +246,7 @@ describe("임대 만기 알림 카드", () => {
     await user.click(await screen.findByRole("button", { name: "알림 기간 변경" }));
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
     expect(screen.getByRole("button", { name: "저장" })).not.toBeNull();
   });
@@ -273,7 +273,7 @@ describe("임대 만기 알림 카드", () => {
     const user = userEvent.setup();
     renderOffice(<ExpiryNoticeCard />, { role: "OWNER" });
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("만기 90일 전")).not.toBeNull();

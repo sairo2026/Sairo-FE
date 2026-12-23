@@ -947,7 +947,7 @@ describe("실행 결과", () => {
     openBatch(301);
     await user.click(await screen.findByRole("button", { name: "이전 취소" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(screen.queryByText("55건을 취소했습니다.")).toBeNull();
     expect(submissions).toBe(1);

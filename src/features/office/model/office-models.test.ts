@@ -189,7 +189,9 @@ describe("오류 문구", () => {
     expect(
       describeOfficeError(apiError(429, "RATE_LIMITED", { retryAfterSeconds: 60 }), "x"),
     ).toContain("1분");
-    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain("일시적인 오류");
+    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(describeOfficeError(apiError(400, "WHATEVER"), "기본")).toBe("기본");
     expect(describeOfficeError(new Error("x"), "기본")).toBe("기본");
   });

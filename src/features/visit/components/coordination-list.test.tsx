@@ -166,7 +166,7 @@ describe("방문 조율 목록", () => {
     server.use(http.get("/api/visit-coordinations", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<CoordinationListScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("김수요")).not.toBeNull();

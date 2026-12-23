@@ -155,7 +155,7 @@ describe("대사 결과 목록", () => {
       http.get("/api/ops/billing/reconciliation", () => (fail ? mockErrors.server() : undefined)),
     );
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     expect(screen.queryByRole("list", { name: "현재 페이지 대사 결과 건수" })).toBeNull();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
