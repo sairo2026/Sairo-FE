@@ -313,14 +313,16 @@ describe("TokenResourceView", () => {
   });
 
   it("429는 대기 시간을 알리고 그 밖의 오류는 오류 화면으로 보여준다", async () => {
+    // 실행 속도와 무관하게 남은 시간이 정확히 30초로 나오도록 시계만 고정한다(타이머는 그대로 둔다).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
     renderView("abcdEFGH12345678", () =>
       Promise.reject(
         new ApiError(429, { code: "RATE_LIMITED", message: "많음", retryAfterSeconds: 30 }),
       ),
     );
     await waitFor(() =>
-      // 느린 실행 환경에서는 첫 화면이 그려지기 전에 1초가 지나 29초가 될 수 있다.
-      expect(screen.getByText(/^(29|30)초 뒤에 다시 시도할 수 있습니다\.$/)).not.toBeNull(),
+      expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
     );
   });
 });
