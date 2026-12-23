@@ -13,8 +13,10 @@ const CHUNK_ERROR_PATTERNS: readonly RegExp[] = [
 
 export function isChunkLoadError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
-  const name = "name" in error ? String(error.name) : "";
+  // 판별에만 쓰고 화면에는 내지 않는다(오류 본문 비노출 원칙).
+  const { name, message } = error as { name?: unknown; message?: unknown };
   if (name === "ChunkLoadError") return true;
-  const message = "message" in error ? String(error.message) : "";
-  return CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(message));
+  return (
+    typeof message === "string" && CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(message))
+  );
 }
