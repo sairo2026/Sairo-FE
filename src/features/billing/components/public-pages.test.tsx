@@ -429,6 +429,23 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
   });
 
+  it("초기 도입 모드를 알 수 없으면 승인 사무소 안내를 하지 않고 접수 준비 중으로 둔다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: { ...paid, applicationOpen: false, applicationEnabled: false },
+          limitedIntroduction: { active: true, mode: "SOMETHING_NEW" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("접수 준비 중")).not.toBeNull();
+    expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
   it("초기 도입 상태면 일반 접수 준비 중이라고 하지 않고 승인된 사무소만 이용한다고 알린다", async () => {
     server.use(
       http.get("/api/public/launch-offer", () =>

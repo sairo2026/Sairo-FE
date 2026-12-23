@@ -5,6 +5,14 @@ import { formatKrw } from "@/shared/lib/format";
 import { vatBreakdownText } from "../model/vat-breakdown";
 import { LaunchPromotionPreview } from "./launch-promotion-preview";
 
+/** 승인된 사무소만 이용하는 초기 도입 상태. 모드가 알려진 값일 때만 그 안내를 한다. */
+function approvedOfficesOnly(offer: PublicLaunchOffer) {
+  return (
+    offer.limitedIntroduction?.active === true &&
+    offer.limitedIntroduction.mode === "APPROVED_OFFICES_ONLY"
+  );
+}
+
 export function LaunchOfferCatalog({
   offer,
   compact = false,
@@ -59,7 +67,7 @@ export function LaunchOfferCatalog({
           {/* 정상가 게시와 실제 결제 가능 여부는 다르다. 접수가 열린 프로모션이 있을 때만 그 경로로 시작할 수 있다고 알린다. */}
           {offer.launchPaidPromotion?.applicationOpen && offer.launchPaidPromotion.status === "OPEN"
             ? "정상 요금제 단독 구매는 아직 열리지 않았습니다. 지금은 아래 출시 프로모션으로 시작할 수 있습니다."
-            : offer.limitedIntroduction?.active
+            : approvedOfficesOnly(offer)
               ? "일반 신규 구매는 아직 열리지 않았습니다."
               : "신규 요금제 구매를 준비 중입니다."}
         </p>
@@ -67,7 +75,7 @@ export function LaunchOfferCatalog({
       {/* 서버의 옛 일반 무료(가입일 기준 개월) 필드는 대표 최종 정책(2026-12-06)으로 대체돼 공개 화면에 약속하지 않는다. 출시 유료 프로모션은 응답에 실렸을 때만 보인다. */}
       <LaunchPromotionPreview
         paidPromotion={offer.launchPaidPromotion ?? null}
-        limitedIntroduction={offer.limitedIntroduction?.active === true}
+        limitedIntroduction={approvedOfficesOnly(offer)}
       />
     </div>
   );
