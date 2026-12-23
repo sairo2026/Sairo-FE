@@ -22,7 +22,8 @@ export function useGuestConsentStatus(token: string | null | undefined, enabled 
     retry: false,
     staleTime: 0,
     gcTime: 0,
-    refetchOnMount: "always",
+    // 서버가 기다리라고 한 시간(Retry-After) 안에는 화면에 다시 들어와도 같은 조회를 보내지 않는다.
+    refetchOnMount: (query) => !isWithinServerWait(query.state) && "always",
     refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
   });
   return { data: query.data, isError: query.isError, refetch: query.refetch, queryKey };

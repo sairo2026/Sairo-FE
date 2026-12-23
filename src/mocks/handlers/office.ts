@@ -652,7 +652,29 @@ export const officeHandlers = [
       }
       if (fieldErrors.length > 0) return mockErrors.validation(fieldErrors);
     }
-    state.detail = { ...state.detail, role: body.role, version: state.detail.version + 1 };
+    const isPromotion = state.detail.role === "DEPUTY" && body.role === "AGENT";
+    const isDemotion = state.detail.role === "AGENT" && body.role === "DEPUTY";
+    // 강등으로 자격번호 없는 직원이 한도(개업·소속공인중개사 수의 5배)를 넘으면 서버처럼 거절한다.
+    if (isDemotion && state.quota.deputyCount + 1 > state.quota.deputyLimit) {
+      return errorResponse(409, "DEPUTY_QUOTA_EXCEEDED", "중개보조원 한도를 초과합니다.");
+    }
+    const promotedNumber = isPromotion ? (body.qualificationNumber ?? "").trim() : null;
+    state.detail = {
+      ...state.detail,
+      role: body.role,
+      // 승격하면 입력한 자격번호가 저장되어 재조회 때 보인다. 강등하면 서버처럼 비워 둔다.
+      ...(isPromotion ? { qualificationNumber: promotedNumber } : {}),
+      ...(isDemotion ? { qualificationNumber: null } : {}),
+      version: state.detail.version + 1,
+    };
+    if (isPromotion || isDemotion) {
+      const delta = isPromotion ? -1 : 1;
+      state.quota = {
+        ...state.quota,
+        qualifiedCount: state.quota.qualifiedCount - delta,
+        deputyCount: state.quota.deputyCount + delta,
+      };
+    }
     return HttpResponse.json({
       membershipId: Number(params.membershipId),
       role: body.role,
