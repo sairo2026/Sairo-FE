@@ -128,7 +128,9 @@ describe("ErrorScreen", () => {
     );
     expect(screen.queryByText(/점검/)).toBeNull();
     expect(screen.getByText("5초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "다시 시도" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "다시 시도" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     expect(screen.getByRole("link", { name: "고객지원 문의" }).getAttribute("href")).toBe(
       "/support",
     );

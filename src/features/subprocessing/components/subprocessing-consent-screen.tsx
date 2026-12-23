@@ -1,6 +1,5 @@
 "use client";
 
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -47,7 +46,8 @@ export function SubprocessingConsentScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error instanceof ApiError ? query.error.traceId : undefined}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );

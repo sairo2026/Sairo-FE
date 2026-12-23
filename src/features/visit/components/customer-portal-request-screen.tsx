@@ -40,7 +40,11 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
       );
     }
     return (
-      <ErrorScreen kind={toErrorScreenKind(request.error)} onRetry={() => void request.refetch()} />
+      <ErrorScreen
+        kind={toErrorScreenKind(request.error)}
+        error={request.error}
+        onRetry={() => void request.refetch()}
+      />
     );
   }
 

@@ -254,8 +254,8 @@ export function ApproverAccountScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(failure)}
-        traceId={failure instanceof ApiError ? failure.traceId : undefined}
-        retryAfterSeconds={failure instanceof ApiError ? failure.retryAfterSeconds : undefined}
+        error={failure}
+
         onRetry={() => void query.refetch()}
       />
     );

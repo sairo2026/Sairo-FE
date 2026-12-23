@@ -55,7 +55,8 @@ export function ContactChangeScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(meQuery.error)}
-        traceId={meQuery.error instanceof ApiError ? meQuery.error.traceId : undefined}
+        error={meQuery.error}
+
         onRetry={() => void meQuery.refetch()}
       />
     );
