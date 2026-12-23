@@ -124,6 +124,11 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
     expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
+    expect(
+      screen.getByText(
+        "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
+      ),
+    ).not.toBeNull();
     expect(screen.getByRole("button", { name: "재발송" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -260,6 +265,9 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText("이메일 인증을 확인하는 중입니다.")).not.toBeNull();
     await screen.findByText("기본 가입 정보 입력");
     expect(screen.getByText("인증이 완료되었습니다.")).not.toBeNull();
+    expect(
+      screen.getByText("새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요."),
+    ).not.toBeNull();
     expect(window.location.search).toBe("");
   });
 
