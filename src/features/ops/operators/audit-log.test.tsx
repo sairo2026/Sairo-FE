@@ -181,7 +181,7 @@ describe("감사 이력", () => {
     let fail = true;
     server.use(http.get("/api/ops/audit-log", () => (fail ? mockErrors.server() : undefined)));
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     await loaded();

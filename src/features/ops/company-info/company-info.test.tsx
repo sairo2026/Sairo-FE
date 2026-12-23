@@ -449,7 +449,7 @@ describe("수탁 정보", () => {
   it("연동 조회가 실패하면 표 안에서 오류와 다시 시도를 보인다", async () => {
     server.use(http.get("/api/ops/integrations", () => mockErrors.server()));
     await loaded();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
   });
 });
 
@@ -495,7 +495,7 @@ describe("요금과 환불 안내", () => {
     const user = userEvent.setup();
     server.use(http.get("/api/ops/policy-documents", () => mockErrors.server(), { once: true }));
     await loaded();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "환불 정책 다시 시도" }));
     expect(await screen.findByText(/해지를 신청하면/)).toBeTruthy();
   });
