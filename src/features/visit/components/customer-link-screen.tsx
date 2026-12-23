@@ -204,6 +204,8 @@ function CustomerPortalPanel({
   const [code, setCode] = useState("");
   const [continuedWithout, setContinuedWithout] = useState(false);
   const resend = useCountdown();
+  // 재발송을 누르거나 재발송이 실패해도 이미 받은 번호를 입력할 수 있도록 마지막 발송 결과를 따로 둔다.
+  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendCustomerPortalCode>> | null>(null);
   const consent = useGuestConsentStatus(token);
   const scope = useGuestLinkScope();
   const portalKey = ["customer-visit-portal", scope] as const;
@@ -228,6 +230,7 @@ function CustomerPortalPanel({
     mutationFn: () => sendCustomerPortalCode(token),
     // 다시 받을 수 있는 시간은 서버가 준 값만 쓴다. 없으면 대기를 걸지 않는다.
     onSuccess: (result) => {
+      setSent(result);
       if (result.resendAvailableInSeconds) resend.start(result.resendAvailableInSeconds);
     },
     onError: (caught) => {
@@ -408,17 +411,17 @@ function CustomerPortalPanel({
           >
             {resend.remaining > 0
               ? EMAIL_CODE_COPY.resendWaiting(resend.remaining)
-              : send.data
+              : sent
                 ? EMAIL_CODE_COPY.resend
                 : EMAIL_CODE_COPY.send}
           </Button>
-          {send.data ? (
+          {sent ? (
             <>
               <p className="text-caption text-ink-2">
-                {send.data.maskedEmail}로 보낸 6자리 인증번호를 입력해 주세요.{" "}
-                {EMAIL_CODE_COPY.validFor(send.data.expiresInSeconds)}
-                {send.data.remainingSendsThisHour !== undefined
-                  ? ` ${EMAIL_CODE_COPY.remainingSends(send.data.remainingSendsThisHour)}`
+                {sent.maskedEmail}로 보낸 6자리 인증번호를 입력해 주세요.{" "}
+                {EMAIL_CODE_COPY.validFor(sent.expiresInSeconds)}
+                {sent.remainingSendsThisHour !== undefined
+                  ? ` ${EMAIL_CODE_COPY.remainingSends(sent.remainingSendsThisHour)}`
                   : ""}
               </p>
               <label htmlFor="customer-portal-code" className="text-caption font-medium text-ink">

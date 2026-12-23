@@ -370,9 +370,48 @@ describe("verified customer request view", () => {
       const user = userEvent.setup();
       renderLink();
       await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
-      expect(await screen.findByText(/이번 시간에는 4번 더 받을 수 있습니다/)).not.toBeNull();
+      expect(await screen.findByText(/1시간 안에 4번 더 받을 수 있습니다/)).not.toBeNull();
       const waiting = screen.getByRole("button", { name: /초 뒤 다시 받기/ });
       expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("재발송이 실패해도 이미 받은 번호를 입력할 수 있다", async () => {
+      let calls = 0;
+      useEmailCodeHandlers({
+        otp: () => {
+          calls += 1;
+          return calls === 1
+            ? HttpResponse.json({
+                accepted: true,
+                maskedEmail: "p***@example.test",
+                expiresInSeconds: 300,
+              })
+            : mockErrors.rateLimited(30);
+        },
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByLabelText("인증번호")).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: "인증번호 다시 받기" }));
+      expect(await screen.findByText(/30초 뒤에 다시 시도해 주세요/)).not.toBeNull();
+      expect(screen.getByLabelText("인증번호")).not.toBeNull();
+      expect(screen.getByRole("button", { name: /초 뒤 다시 받기/ })).not.toBeNull();
+    });
+
+    it("90초 유효시간은 1분으로 내림해 실제보다 길게 말하지 않는다", async () => {
+      useEmailCodeHandlers({
+        otp: () =>
+          HttpResponse.json({
+            accepted: true,
+            maskedEmail: "p***@example.test",
+            expiresInSeconds: 90,
+          }),
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/인증번호는 1분 동안 사용할 수 있습니다/)).not.toBeNull();
     });
 
     it("발송 횟수 제한이면 서버가 준 대기 시간을 알리고 버튼을 잠근다", async () => {

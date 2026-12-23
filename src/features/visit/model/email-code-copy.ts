@@ -11,7 +11,7 @@ export const EMAIL_CODE_COPY = {
   resendWaiting: (seconds: number) => `${String(seconds)}초 뒤 다시 받기`,
   validFor: (expiresInSeconds: number) =>
     `인증번호는 ${formatMinutes(expiresInSeconds)} 동안 사용할 수 있습니다.`,
-  remainingSends: (count: number) => `이번 시간에는 ${String(count)}번 더 받을 수 있습니다.`,
+  remainingSends: (count: number) => `1시간 안에 ${String(count)}번 더 받을 수 있습니다.`,
   invalid:
     "번호가 다르거나 이미 사용·폐기되었을 수 있습니다. 번호를 다시 확인하거나 새 번호를 받아 주세요.",
   expired: "인증번호의 유효시간이 지났습니다. 새 번호를 받아 주세요.",
@@ -22,9 +22,10 @@ export const EMAIL_CODE_COPY = {
   verifyGeneric: "인증번호를 확인하지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.",
 } as const;
 
+/** 유효시간은 실제보다 길게 말하지 않도록 내림한다. 대기 시간(formatWait)은 올림한다. */
 function formatMinutes(seconds: number): string {
-  if (seconds < 60) return `${String(Math.max(1, Math.round(seconds)))}초`;
-  return `${String(Math.ceil(seconds / 60))}분`;
+  if (seconds < 60) return `${String(Math.max(1, Math.floor(seconds)))}초`;
+  return `${String(Math.floor(seconds / 60))}분`;
 }
 
 function formatWait(seconds: number): string {
