@@ -61,14 +61,26 @@ export function rememberSessionPrincipal(
   }
 }
 
-/** 이 브라우저가 마지막으로 기억한 주체를 읽기만 한다(기억 값은 바꾸지 않는다). 없거나 저장소가 막혀 있으면 null이다. */
-export function readRememberedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return parsePrincipal(window.localStorage.getItem(storageKey(scope)));
-  } catch {
-    return null;
-  }
+// 이 탭이 세션 조회로 직접 확인한 주체. 브라우저 전체가 공유하는 저장소와 달리 다른 탭의 로그인에 영향을 받지 않는다.
+const confirmedInTab: Partial<Record<SessionScope, SessionPrincipal>> = {};
+
+/** 이 탭이 세션 조회로 확인한 주체를 기억한다. */
+export function confirmSessionPrincipalInTab(
+  scope: SessionScope,
+  principal: SessionPrincipal,
+): void {
+  confirmedInTab[scope] = principal;
+}
+
+/** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
+export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
+  return confirmedInTab[scope] ?? null;
+}
+
+/** 시험에서 탭 상태를 비운다. */
+export function resetConfirmedSessionPrincipalsForTest(): void {
+  delete confirmedInTab.member;
+  delete confirmedInTab.operator;
 }
 
 /** 로그아웃하면 기억한 주체를 지운다. */

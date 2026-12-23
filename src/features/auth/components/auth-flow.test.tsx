@@ -16,7 +16,11 @@ import { server, startMockServer } from "@/mocks/server";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 import { apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
-import { rememberSessionPrincipal } from "@/shared/session/session-principal";
+import {
+  confirmSessionPrincipalInTab,
+  rememberSessionPrincipal,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import * as AuthContextApi from "../api/auth-context.api";
 import { saveReturnPath } from "../model/return-path";
 import { AccessNoticeScreen } from "./access-notice-screen";
@@ -51,6 +55,7 @@ beforeEach(() => {
   navigation.pathname = "/properties";
   window.sessionStorage.clear();
   window.localStorage.clear();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterEach(() => {
@@ -970,7 +975,7 @@ describe("AuthEventsProvider", () => {
 
   it("세션 만료 때 보던 회원 화면의 경로만 복귀용으로 저장한다(쿼리·링크 토큰 경로 제외)", async () => {
     navigation.pathname = "/customers/12";
-    rememberSessionPrincipal("member", { userId: 7, officeId: 12 });
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
     const { queryClient } = renderProvider();
     queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
     window.history.replaceState(null, "", "/customers/12?token=secret-one-time#frag");
@@ -987,8 +992,36 @@ describe("AuthEventsProvider", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("다른 탭이 브라우저 저장소의 주체를 바꿔도 이 탭이 확인한 주체로만 저장한다", async () => {
+    navigation.pathname = "/customers/12";
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    // 다른 탭이 새 계정으로 로그인해 공유 저장소에 새 주체를 기록한 상황이다.
+    rememberSessionPrincipal("member", { userId: 99, officeId: 40 });
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    const saved = JSON.parse(window.sessionStorage.getItem("sairo.login.return") ?? "{}");
+    expect(saved).toMatchObject({ path: "/customers/12", userId: 7, officeId: 12 });
+  });
+
+  it("이 탭이 확인한 주체가 없으면 다른 탭이 기록한 저장소 값이 있어도 저장하지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    rememberSessionPrincipal("member", { userId: 99, officeId: 40 });
+    // 이 탭의 내 정보 조회가 끝나지 않는 상황을 만들어 확인값이 생기지 않게 한다.
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
   it("세션이 끝난 주체를 알 수 없으면 복귀 경로를 저장하지 않는다", async () => {
     navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
     const { queryClient } = renderProvider();
     queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
@@ -999,7 +1032,7 @@ describe("AuthEventsProvider", () => {
 
   it("경로에 링크 토큰이 든 공개 링크는 복귀 경로로 저장하지 않는다", async () => {
     navigation.pathname = "/visit-responses/one-time-token";
-    rememberSessionPrincipal("member", { userId: 7, officeId: 12 });
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });

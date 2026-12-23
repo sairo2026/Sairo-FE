@@ -7,6 +7,7 @@ import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import { announceDetectedSignIn } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import {
+  confirmSessionPrincipalInTab,
   consumeSessionChangeAnnounced,
   isDifferentPrincipal,
   rememberSessionPrincipal,
@@ -64,6 +65,7 @@ export function useSessionPrincipalSync(
     let isActive = true;
 
     function apply(scope: SessionScope, principal: SessionPrincipal) {
+      confirmSessionPrincipalInTab(scope, principal);
       const isAnnounced = consumeSessionChangeAnnounced(scope);
       const previousInBrowser = rememberSessionPrincipal(scope, principal);
       const previousInTab = inTab.current[scope];
