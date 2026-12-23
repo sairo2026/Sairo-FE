@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { WithdrawalPreviewResponse } from "@/lib/api/contracts/auth.schema";
-import { ApiError } from "@/shared/api/client";
+import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
@@ -15,7 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import { fetchWithdrawalPreview, isSessionEnded, withdrawAccount } from "../api/account.api";
+import { fetchWithdrawalPreview, probeSession, withdrawAccount } from "../api/account.api";
 import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-copy";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
@@ -112,12 +112,17 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const mutation = useMutation({
     mutationFn: async (previousOutcomeUnknown: boolean) => {
       // 앞선 시도의 결과를 모르는 채 다시 누른 경우, 이미 탈퇴됐다면 두 번째 요청이 401로 끝나 "변경되지 않았습니다"로 잘못 읽힌다. 먼저 상태를 본다.
-      if (previousOutcomeUnknown && (await isSessionEnded())) return;
+      if (previousOutcomeUnknown) {
+        const probe = await probeSession();
+        if (probe === "ended") return;
+        // 상태를 확인하지 못하면 이미 처리됐을 수 있는 요청을 다시 보내지 않고 확인하지 못했다는 안내를 유지한다.
+        if (probe === "unknown") throw new ApiNetworkError("network");
+      }
       try {
         await withdrawAccount();
       } catch (caught) {
         // 응답을 받지 못했다면 세션이 이미 끝났는지(401) 확인해 탈퇴가 처리된 경우를 성공으로 본다.
-        if (!isDefiniteRejection(caught) && (await isSessionEnded())) return;
+        if (!isDefiniteRejection(caught) && (await probeSession()) === "ended") return;
         throw caught;
       }
     },

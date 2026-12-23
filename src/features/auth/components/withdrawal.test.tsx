@@ -192,6 +192,51 @@ describe("회원 탈퇴 화면", () => {
     expect(deletes).toBe(1);
   });
 
+  it("처리 여부를 모르는 채 다시 눌렀는데 세션 확인도 실패하면 삭제 요청을 다시 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    expect(deletes).toBe(1);
+    // 확인 요청마저 서버 오류로 실패: 처리됐는지 알 수 없으므로 삭제 요청을 다시 보내면 안 된다.
+    server.use(http.get("/api/me", () => mockErrors.server()));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "탈퇴가 처리되었는지 확인하지 못했습니다",
+      ),
+    );
+    expect(deletes).toBe(1);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("처리 여부를 모르는 채 다시 눌렀을 때 세션이 살아 있으면 삭제 요청을 다시 보낸다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return deletes === 1 ? HttpResponse.error() : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    // 세션이 살아 있으면(확인 요청 200) 첫 요청은 반영되지 않은 것이다.
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+    expect(deletes).toBe(2);
+  });
+
   it("서버가 요청을 거절한 것이 확인되면(4xx) 변경 없음 문구를 보여주고 로그인 확인은 안내하지 않는다", async () => {
     const user = userEvent.setup();
     server.use(http.delete("/api/me", () => errorResponse(409, "CONFLICT", "충돌")));

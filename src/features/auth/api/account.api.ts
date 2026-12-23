@@ -231,16 +231,19 @@ export function fetchWithdrawalPreview() {
   return apiFetch("/api/me/withdrawal-preview", { schema: WithdrawalPreviewResponseSchema });
 }
 
+export type SessionProbe = "active" | "ended" | "unknown";
+
 /**
- * 탈퇴 요청의 응답을 받지 못했을 때 세션이 이미 끝났는지 본다. 로그인 필요(401 UNAUTHENTICATED)면 탈퇴가 처리된 것으로 본다.
- * 추가 인증 요구나 코드 없는 401은 탈퇴 완료의 증거가 아니므로 확인하지 못한 것으로 둔다.
+ * 탈퇴 요청의 응답을 받지 못했을 때 세션 상태를 본다. 조회가 성공하면 세션이 살아 있다(active),
+ * 로그인 필요(401 UNAUTHENTICATED)면 탈퇴가 처리된 것으로 본다(ended).
+ * 연결 실패·5xx·추가 인증 요구·코드 없는 401은 어느 쪽의 증거도 아니므로 확인하지 못한 것(unknown)으로 둔다.
  */
-export async function isSessionEnded(): Promise<boolean> {
+export async function probeSession(): Promise<SessionProbe> {
   try {
     await apiFetch("/api/me", { skipAuthEvents: true, retry: false });
-    return false;
+    return "active";
   } catch (error) {
-    return error instanceof ApiError && error.isSessionExpired;
+    return error instanceof ApiError && error.isSessionExpired ? "ended" : "unknown";
   }
 }
 
