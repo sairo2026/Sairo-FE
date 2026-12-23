@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { PNG_BYTES } from "./files";
 import {
-  forceCheck,
+  answerLicenseQuestion,
   loginViaUi,
   newMember,
   openPublicPage,
@@ -9,6 +9,7 @@ import {
   PASSWORD,
   signupViaUi,
   type Member,
+  type SignupSteps,
 } from "./flows";
 import { storedOperatorLogin } from "./ops";
 
@@ -16,6 +17,21 @@ export type ReadyOffice = {
   owner: Member;
   officeName: string;
   registrationId: string;
+  /** 숫자 10자리. 다른 가입자가 사업자등록번호로 이 사무소를 찾을 때 쓴다. */
+  businessNumber: string;
+};
+
+/** 매뉴얼 촬영처럼 등록 도중 화면을 확인해야 할 때 쓰는 선택 훅. 시험 흐름에는 영향이 없다. */
+export type RegisterSteps = {
+  signup?: SignupSteps;
+  /** 가입 직후 사무소 생성/참여 선택 화면(/office/start). */
+  onStart?: (page: Page) => Promise<void>;
+  /** 사무소 등록 첫 화면(사업자등록번호·등록관청·개설등록번호)을 채운 뒤 다음으로 넘어가기 전. */
+  onRegisterForm?: (page: Page) => Promise<void>;
+  /** 증빙 3종을 올린 뒤 등록하기 전. */
+  onEvidence?: (page: Page) => Promise<void>;
+  /** 심사 진행 중 화면(/office/review). */
+  onReview?: (page: Page) => Promise<void>;
 };
 
 function uniqueDigits(length: number): string {
@@ -29,15 +45,19 @@ export async function registerOffice(
   label: string,
   officeName: string,
   licenseNumber = `11110-2026-${uniqueDigits(5)}`,
+  steps: RegisterSteps = {},
 ): Promise<ReadyOffice> {
   const owner = newMember(label);
-  await signupViaUi(page, request, owner);
+  const businessNumber = uniqueDigits(10);
+  await signupViaUi(page, request, owner, steps.signup);
+  await steps.onStart?.(page);
   await page.getByRole("radio", { name: /새 사무소 생성/ }).click();
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page).toHaveURL(/\/office\/register/);
-  await page.getByLabel("중개사무소 사업자등록번호").fill(uniqueDigits(10));
+  await page.getByLabel("중개사무소 사업자등록번호").fill(businessNumber);
   await page.getByLabel("등록관청").fill("서울특별시 종로구");
   await page.getByLabel("개설등록번호").fill(licenseNumber);
+  await steps.onRegisterForm?.(page);
   await page.getByRole("button", { name: "다음" }).click();
   await page.getByLabel("사무소명").fill(officeName);
   await page.getByLabel("사무소 대표자명").fill(owner.name);
@@ -58,9 +78,11 @@ export async function registerOffice(
       buffer: PNG_BYTES,
     });
   }
+  await steps.onEvidence?.(page);
   await page.getByRole("button", { name: "등록", exact: true }).click();
   await expect(page).toHaveURL(/\/office\/review/);
-  return { owner, officeName, registrationId };
+  await steps.onReview?.(page);
+  return { owner, officeName, registrationId, businessNumber };
 }
 
 /** The stored reviewer operator approves the registration through the ops console. */
@@ -170,7 +192,10 @@ export async function readyOffice(
 
 export type StaffRole = "AGENT" | "DEPUTY";
 
-/** Owner invites a new member with the given role, the member accepts and the owner approves. */
+/**
+ * Owner invites a new member by email (no role choice), the member answers the license question
+ * (AGENT = has a license number, DEPUTY = does not), accepts and the owner approves.
+ */
 export async function addMember(
   ownerPage: Page,
   browser: Browser,
@@ -183,19 +208,12 @@ export async function addMember(
   await signupViaUi(page, request, member);
   await ownerPage.goto("/members/requests");
   await ownerPage.getByLabel("초대할 이메일").fill(member.email);
-  await ownerPage.getByLabel("역할", { exact: true }).selectOption(role);
   await ownerPage.getByRole("button", { name: "초대 보내기" }).click();
   await expect(ownerPage.getByText(/초대를 보냈습니다/)).toBeVisible();
   await page.goto("/office/membership");
   const acceptance = page.getByRole("form", { name: "초대 수락" });
   await expect(acceptance).toBeVisible();
-  const license = acceptance.getByLabel("자격증 번호");
-  if (await license.count()) await license.fill(`E2E-${role}-${Date.now().toString().slice(-6)}`);
-  const training = role === "AGENT" ? "필요한 교육을 이수했습니다" : "직무교육을 이수했습니다";
-  for (const name of ["고용신고를 확인했습니다", training]) {
-    const box = acceptance.getByLabel(name);
-    if (await box.count()) await forceCheck(box);
-  }
+  await answerLicenseQuestion(acceptance, role, `E2E-${role}-${Date.now().toString().slice(-6)}`);
   await acceptance.getByRole("button", { name: "초대 수락" }).click();
   await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
   await ownerPage.reload();

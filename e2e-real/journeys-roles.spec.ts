@@ -302,14 +302,14 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
     await member.page.goto("/contracts");
     await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
 
-    await test.step("대표가 역할을 중개보조원으로 바꾼다", async () => {
+    await test.step("대표가 자격 구분을 자격번호 없음(중개보조원)으로 바꾼다", async () => {
       await owner.page.goto("/members");
       await owner.page.getByRole("link", { name: `${agent.name} 상세` }).click();
       await expect(owner.page).toHaveURL(/\/members\/\d+$/);
       agentMembershipId = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
       await owner.page.getByRole("button", { name: "역할 변경" }).click();
       const dialog = owner.page.getByRole("dialog", { name: "역할 변경" });
-      await dialog.getByLabel("새 역할").selectOption({ label: "중개보조원" });
+      await dialog.getByLabel("새 자격 구분").selectOption({ label: "자격번호 없음(중개보조원)" });
       const changed = settled(owner.page, "PATCH", `/api/memberships/${agentMembershipId}/role`);
       await dialog.getByRole("button", { name: "변경", exact: true }).click();
       await passStepUpIfAsked(owner.page);
@@ -398,7 +398,6 @@ test("여정 34 한 사용자는 두 사무소에 동시에 소속될 수 없고
   try {
     await ownerB.page.goto("/members/requests");
     await ownerB.page.getByLabel("초대할 이메일").fill(world.deputy.email);
-    await ownerB.page.getByLabel("역할", { exact: true }).selectOption("DEPUTY");
     const invited = responseFor(ownerB.page, "POST", "/api/offices/current/memberships/invite");
     await ownerB.page.getByRole("button", { name: "초대 보내기" }).click();
     const response = await invited;
