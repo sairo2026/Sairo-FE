@@ -382,6 +382,7 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     ["SS-26", "signup-email-requested"],
     ["SS-27", "office-start"],
     ["SS-28", "office-register-form"],
+    ["SS-28", "office-register-info"],
     ["SS-29", "office-register-evidence"],
     ["SS-30", "office-review"],
     ["SS-31", "access-before-payment"],
@@ -397,17 +398,46 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await shot(id, slug, run);
   };
   try {
+    // SS-26: 운영 BE는 휴대폰 문자 인증이 꺼져 있다(가입 설정 응답 phoneVerificationRequired=false).
+    // 시험 스택은 문자 인증이 켜져 있어 운영과 다르게 보이므로, 이 장만 가입 설정 응답 값을 운영과 같게 바꿔 찍는다.
+    // 화면은 실제 FE 그대로이고 서버 응답의 이 값 하나만 바꾼다. 가입은 이 화면에서 끝내지 않는다.
+    await once("SS-26", "signup-email-requested", async () => {
+      const shotContext = await openPublicPage(browser);
+      try {
+        const shotPage = shotContext.page;
+        activePage = shotPage;
+        await shotPage.route(/\/api\/terms\?/, async (route) => {
+          const response = await route.fetch();
+          const body = (await response.json()) as Record<string, unknown>;
+          await route.fulfill({
+            response,
+            json: { ...body, phoneVerificationRequired: false },
+          });
+        });
+        const preview = newMember("시험대표");
+        await shotPage.goto("/signup");
+        await shotPage.getByRole("link", { name: "이메일로 회원가입하기" }).click();
+        await shotPage.getByLabel(/^이름/).fill(preview.name);
+        await shotPage.getByLabel(/^이메일 인증/).fill(preview.email);
+        await expect(shotPage.getByLabel(/^휴대폰 번호/)).toBeVisible();
+        await expect(shotPage.getByRole("button", { name: "인증번호 받기" })).toHaveCount(0);
+        await shotPage.getByRole("button", { name: "인증 링크 받기" }).click();
+        await expect(shotPage.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
+        await expect(
+          shotPage.getByText("이메일로 본인을 확인하며 휴대폰 번호는 인증 없이 저장됩니다."),
+        ).toBeVisible();
+        await snap(shotPage, "SS-26", "signup-email-requested");
+      } finally {
+        await shotContext.context.close();
+        activePage = page;
+      }
+    });
     const office = await registerOffice(page, request, "시험대표", SHOT_OFFICE_NAME, undefined, {
       signup: {
         onSignupPage: async (current) => {
           await once("SS-25", "signup", async () => {
             await expect(current.getByRole("link", { name: "요금 안내" })).toHaveCount(1);
             await snap(current, "SS-25", "signup");
-          });
-        },
-        onEmailRequested: async (current) => {
-          await once("SS-26", "signup-email-requested", async () => {
-            await snap(current, "SS-26", "signup-email-requested");
           });
         },
       },
@@ -420,6 +450,12 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       onRegisterForm: async (current) => {
         await once("SS-28", "office-register-form", async () => {
           await snap(current, "SS-28", "office-register-form");
+        });
+      },
+      onOfficeInfo: async (current) => {
+        await shot("SS-28", "office-register-info", async () => {
+          await expect(current.getByLabel("사무소명")).toHaveValue(SHOT_OFFICE_NAME);
+          await snap(current, "SS-28", "office-register-info");
         });
       },
       onEvidence: async (current) => {

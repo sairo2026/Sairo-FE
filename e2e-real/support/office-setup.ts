@@ -28,6 +28,8 @@ export type RegisterSteps = {
   onStart?: (page: Page) => Promise<void>;
   /** 사무소 등록 첫 화면(사업자등록번호·등록관청·개설등록번호)을 채운 뒤 다음으로 넘어가기 전. */
   onRegisterForm?: (page: Page) => Promise<void>;
+  /** 사무소명·대표자명·연락처·주소·신청자의 등록관계를 채운 뒤 증빙 단계로 넘어가기 전. */
+  onOfficeInfo?: (page: Page) => Promise<void>;
   /** 증빙 3종을 올린 뒤 등록하기 전. */
   onEvidence?: (page: Page) => Promise<void>;
   /** 심사 진행 중 화면(/office/review). */
@@ -64,6 +66,7 @@ export async function registerOffice(
   await page.getByLabel("사무소 대표 연락처").fill(owner.phone.replaceAll("-", ""));
   await page.getByLabel("중개사무소 주소").fill("서울특별시 종로구 시험로 9");
   await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
+  await steps.onOfficeInfo?.(page);
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=\d+/);
   const registrationId = new URL(page.url()).searchParams.get("registrationId") ?? "";
