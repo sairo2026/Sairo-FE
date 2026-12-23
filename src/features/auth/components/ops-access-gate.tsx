@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
@@ -13,7 +13,7 @@ import { OpsSessionProvider } from "@/features/ops/model/ops-session";
 import { toOpsRoles } from "@/features/ops/model/roles";
 import { opsKeys } from "@/features/ops/api/ops-api";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
-import { isReconnecting, useOperatorMe } from "../hooks/use-auth-context";
+import { isReconnecting, operatorQueryKey, useOperatorMe } from "../hooks/use-auth-context";
 import { decideOpsAccess } from "../model/access-policy";
 
 /** 운영 콘솔(/ops)은 사무소 세션과 분리돼 있어 운영자 확인에 성공한 경우에만 연다. */
@@ -22,10 +22,6 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const query = useOperatorMe();
   const { refetch } = query;
-  const stateRef = useRef({ error: query.error, errorUpdatedAt: query.errorUpdatedAt });
-  useEffect(() => {
-    stateRef.current = { error: query.error, errorUpdatedAt: query.errorUpdatedAt };
-  }, [query.error, query.errorUpdatedAt]);
 
   const isUnauthenticated = query.error instanceof ApiError && query.error.status === 401;
   const isForbidden = query.error instanceof ApiError && query.error.status === 403;
@@ -37,7 +33,8 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
     // 설치형 창은 다시 활성화되어도 문서의 visibilityState가 바뀌지 않을 수 있다.
     const verifySession = () => {
       // 서버가 기다리라고 한 시간 안에는 창을 다시 켜도 확인 요청을 보내지 않는다.
-      if (isWithinServerWait(stateRef.current)) return;
+      const current = queryClient.getQueryState(operatorQueryKey);
+      if (current && isWithinServerWait(current)) return;
       if (document.visibilityState === "visible") void refetch({ cancelRefetch: false });
     };
     window.addEventListener("focus", verifySession);
@@ -46,7 +43,7 @@ export function OpsAccessGate({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", verifySession);
       window.removeEventListener("visibilitychange", verifySession);
     };
-  }, [refetch]);
+  }, [refetch, queryClient]);
 
   useEffect(() => {
     if (to === null) return;

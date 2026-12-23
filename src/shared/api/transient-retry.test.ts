@@ -23,6 +23,26 @@ describe("isTransientGatewayError", () => {
   });
 });
 
+describe("502·504 Retry-After 헤더", () => {
+  it.each([502, 503, 504])("%s의 Retry-After 헤더 대기 시간을 읽는다", async (status) => {
+    const { apiFetch } = await import("./client");
+    const original = globalThis.fetch;
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ code: "X", message: "m" }), {
+          status,
+          headers: { "Content-Type": "application/json", "Retry-After": "7" },
+        }),
+      )) as typeof fetch;
+    try {
+      const error = await apiFetch("/api/x", { retry: false }).catch((e: unknown) => e);
+      expect((error as ApiError).retryAfterSeconds).toBe(7);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
 describe("isWithinServerWait", () => {
   const wait = new ApiError(503, { code: "X", message: "m", retryAfterSeconds: 120 });
   it("서버가 지정한 대기 시간 안에서만 참이다", () => {

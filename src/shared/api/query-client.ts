@@ -53,6 +53,8 @@ export function createQueryClient(): QueryClient {
         // 서버가 기다리라고 한 조회는 그 시간 안에는 재연결·화면 재진입으로 다시 보내지 않는다.
         refetchOnReconnect: (query) => !isWithinServerWait(query.state),
         refetchOnMount: (query) => !isWithinServerWait(query.state),
+        // 데이터 없이 실패한 조회는 화면에 다시 들어올 때 retryOnMount로 다시 보낸다. 이것도 같은 대기를 따른다.
+        retryOnMount: (query) => !isWithinServerWait(query.state),
         networkMode: "always",
       },
       mutations: { retry: false, networkMode: "always" },

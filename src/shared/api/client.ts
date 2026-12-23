@@ -139,7 +139,7 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   const result = ApiErrorBodySchema.safeParse(parsed);
   const retryAfterFallback = sanitizeRetryAfter(
     status,
-    status === 429 || status === 503
+    status === 429 || status === 502 || status === 503 || status === 504
       ? parseRetryAfter(response.headers.get("Retry-After"))
       : undefined,
   );

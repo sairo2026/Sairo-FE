@@ -9,7 +9,7 @@ import {
   type LaunchAvailabilityState,
 } from "@/shared/api/launch-availability";
 import { ApiError } from "@/shared/api/api-error";
-import { errorInstanceId, isTemporaryFailure } from "@/shared/api/error-kind";
+import { errorInstanceId, isTemporaryFailure, isWithinServerWait } from "@/shared/api/error-kind";
 import { ErrorReference } from "./error-reference";
 import { FormNotice } from "./form-frame";
 import { WaitButton } from "./wait-button";
@@ -51,7 +51,8 @@ export function useLaunchAvailability({
     queryFn: ({ signal }) => fetchLaunchAvailability(signal),
     enabled,
     retry: false,
-    retryOnMount,
+    // 서버가 기다리라고 한 시간 안에는 화면에 다시 들어와도 확인 요청을 보내지 않는다.
+    retryOnMount: (query) => retryOnMount && !isWithinServerWait(query.state),
   });
 }
 
@@ -129,11 +130,9 @@ export function LaunchAvailability({
   );
 }
 
-/** 서버가 429·503에서 알려 준 대기 시간(초). 없으면 0. */
+/** 서버가 알려 준 대기 시간(초). 상태와 관계없이 값이 있으면 따른다. 없으면 0. */
 function waitSecondsOf(error: unknown): number {
-  return error instanceof ApiError && (error.status === 429 || error.status === 503)
-    ? (error.retryAfterSeconds ?? 0)
-    : 0;
+  return error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
 }
 
 export function LaunchUnavailable({

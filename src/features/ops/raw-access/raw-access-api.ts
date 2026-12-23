@@ -12,6 +12,7 @@ import {
 import type { RawAccessRequestCreateRequest } from "@/lib/api/contracts/ops.schema";
 import { ApiError, apiFetch } from "@/shared/api/client";
 import { getStepUpHandler } from "@/shared/api/auth-events";
+import { isWithinServerWait } from "@/shared/api/error-kind";
 import { opsKeys, opsPath } from "../api/ops-api";
 import { grantState } from "./raw-access-model";
 
@@ -34,9 +35,11 @@ export function useRawAccessDetail(requestId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "detail", requestId),
     queryFn: () => apiFetch(`${BASE}/${requestId}`, { schema: RawAccessDetailResponseSchema }),
-    refetchOnWindowFocus: "always",
-    refetchInterval: ({ state: { data } }) =>
-      data?.requestType === "RAW_VIEW" && grantState(data, Date.now()) === "ACTIVE"
+    refetchOnWindowFocus: (query) => !isWithinServerWait(query.state) && "always",
+    refetchInterval: (query) =>
+      !isWithinServerWait(query.state) &&
+      query.state.data?.requestType === "RAW_VIEW" &&
+      grantState(query.state.data, Date.now()) === "ACTIVE"
         ? 30_000
         : false,
   });
