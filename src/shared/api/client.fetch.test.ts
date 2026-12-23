@@ -471,6 +471,30 @@ describe("재시도와 시간 초과", () => {
     expect(calls).toBe(2);
   });
 
+  it("세션이 끝나는 401이나 인증 요청 성공이면 이전 대기 기록을 새 세션에 적용하지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/cool2", () => {
+        calls += 1;
+        return HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 120 },
+          { status: 503 },
+        );
+      }),
+      http.get("/api/other", () =>
+        HttpResponse.json({ code: "UNAUTHENTICATED", message: "x" }, { status: 401 }),
+      ),
+      http.post("/api/auth/login", () => HttpResponse.json({})),
+    );
+    await catchError(apiFetch("/api/cool2"));
+    await catchError(apiFetch("/api/other"));
+    await catchError(apiFetch("/api/cool2"));
+    expect(calls).toBe(2);
+    await apiFetch("/api/auth/login", { method: "POST" });
+    await catchError(apiFetch("/api/cool2"));
+    expect(calls).toBe(3);
+  });
+
   it("Retry-After가 HTTP 날짜 형식이어도 남은 초로 읽는다", () => {
     const now = Date.parse("Wed, 21 Oct 2026 07:28:00 GMT");
     expect(parseRetryAfter("Wed, 21 Oct 2026 07:28:30 GMT", now)).toBe(30);

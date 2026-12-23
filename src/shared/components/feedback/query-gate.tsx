@@ -59,10 +59,7 @@ function RefreshFailedNotice({
   refreshing: boolean;
   onRetry: () => void;
 }) {
-  const waitSeconds =
-    error instanceof ApiError && (error.status === 429 || error.status === 503)
-      ? (error.retryAfterSeconds ?? 0)
-      : 0;
+  const waitSeconds = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
   const cause =
     error instanceof ApiNetworkError
       ? "서버와 연결하지 못해"

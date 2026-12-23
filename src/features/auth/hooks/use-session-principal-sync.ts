@@ -4,6 +4,7 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
+import { resetApiCooldowns } from "@/shared/api/client";
 import { announceDetectedSignIn } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import {
@@ -68,6 +69,13 @@ export function useSessionPrincipalSync(
       const previousInBrowser = rememberSessionPrincipal(scope, principal);
       const previousInTab = inTab.current[scope];
       inTab.current[scope] = principal;
+      // 주체가 바뀌었으면 이전 세션이 받은 서버 대기 지시가 새 세션의 조회를 막지 않게 한다.
+      if (
+        (previousInBrowser && isDifferentPrincipal(previousInBrowser, principal)) ||
+        (previousInTab && isDifferentPrincipal(previousInTab, principal))
+      ) {
+        resetApiCooldowns();
+      }
       if (isAnnounced) return;
       if (previousInBrowser && isDifferentPrincipal(previousInBrowser, principal)) {
         announceDetectedSignIn(scope);

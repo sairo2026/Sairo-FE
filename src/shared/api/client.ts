@@ -371,10 +371,6 @@ export async function apiFetch<T = unknown>(
   options: ApiFetchOptions<T> = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
-  if (method === "GET") {
-    const blocked = activeCooldown(path);
-    if (blocked) throw blocked;
-  }
   const retry =
     options.retry === false || !RETRYABLE_METHODS.has(method)
       ? null
@@ -383,6 +379,11 @@ export async function apiFetch<T = unknown>(
 
   let data: unknown;
   for (let attempt = 0; ; attempt += 1) {
+    // 재시도 대기 중에 같은 경로가 서버의 대기 지시를 받았다면 그 시각 전에는 보내지 않는다.
+    if (method === "GET") {
+      const blocked = activeCooldown(path);
+      if (blocked) throw blocked;
+    }
     try {
       data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
@@ -399,11 +400,16 @@ export async function apiFetch<T = unknown>(
             error,
           });
         }
+        // 세션이 끝났거나 바뀌는 신호면 이전 세션에 내려진 대기 지시를 새 세션에 적용하지 않는다.
+        if (error instanceof ApiError && error.status === 401) cooldowns.clear();
         throw error;
       }
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }
+
+  // 로그인·로그아웃·재인증 같은 인증 요청이 성공하면 세션이 바뀐 것이므로 이전 대기 기록을 지운다.
+  if (method !== "GET" && path.includes("/auth/")) cooldowns.clear();
 
   if (options.schema) {
     const result = options.schema.safeParse(data);
