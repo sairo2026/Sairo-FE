@@ -838,6 +838,32 @@ describe("미리보기와 실행", () => {
     expect(await screen.findByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).not.toBeNull();
   });
 
+  it("실행 응답을 받지 못하면 결과를 알 수 없다고 알리고 서버 상태를 다시 읽는다", async () => {
+    let batchReads = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId", ({ params }) => {
+        batchReads += 1;
+        return HttpResponse.json(
+          migrationState.batches.find((item) => item.detail.batchId === Number(params.batchId))
+            ?.detail,
+        );
+      }),
+      http.post("/api/import-batches/:batchId/execute", () => HttpResponse.error()),
+    );
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    const readsBefore = batchReads;
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    expect(
+      await screen.findByText(/이전 실행 요청의 처리 결과를 확인하지 못했습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/시작하지 못했습니다/)).toBeNull();
+    await waitFor(() => expect(batchReads).toBeGreaterThan(readsBefore));
+  });
+
   it("지원에 연결돼 거절되면 연결 안내를 보여준다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>
@@ -904,6 +930,29 @@ describe("실행 결과", () => {
     );
   });
 
+  it("실행 중 진행 건수가 오래 바뀌지 않으면 멈췄을 수 있다고 알린다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const executing = buildMockBatch({
+        batchId: 305,
+        status: "EXECUTING",
+        counts: { total: 100, succeeded: 30, failed: 0, skippedDuplicate: 0, unprocessed: 70 },
+      });
+      server.use(
+        http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
+      );
+      openBatch(305);
+      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000 + 31_000);
+      });
+      expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20000);
+
   it("실행 중 진행률은 중복 제외 건수까지 처리로 센다", async () => {
     const executing = buildMockBatch({
       batchId: 304,
@@ -935,6 +984,18 @@ describe("실행 결과", () => {
     expect(screen.getByText(/고객 9001: 외부 연결이 생긴 항목/)).not.toBeNull();
   });
 
+  it("실패한 줄 다시 처리의 응답을 받지 못하면 결과를 알 수 없다고 알리고 상태를 다시 읽는다", async () => {
+    server.use(http.post("/api/import-batches/:batchId/retry-failed", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    openBatch(301);
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    expect(
+      await screen.findByText(/실패한 줄 다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
+    ).not.toBeNull();
+  });
+
   it("취소 요청이 실패하면 완료 기록을 유지하고 자동으로 다시 취소하지 않는다", async () => {
     let submissions = 0;
     server.use(
@@ -947,10 +1008,11 @@ describe("실행 결과", () => {
     openBatch(301);
     await user.click(await screen.findByRole("button", { name: "이전 취소" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    // 서버 오류로 끝나면 취소가 처리됐는지 알 수 없으므로 "취소하지 못했다"고 단정하지 않고 결과 미확정으로 알린다.
+    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(screen.queryByText("55건을 취소했습니다.")).toBeNull();
-    expect(submissions).toBe(1);
+    await waitFor(() => expect(submissions).toBe(1));
   });
 
   it("취소할 수 없으면 사유 문구를 보여준다", async () => {

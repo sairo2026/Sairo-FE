@@ -16,7 +16,7 @@ import type { ImportPreview, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { migrationKeys, useImportBatches, useImportPreview } from "../hooks/migration-queries";
 import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
 import { previewNewCount } from "../model/preview-counts";
 
 type Props = { batchId: number; version: number; isLocked: boolean };
@@ -110,10 +110,17 @@ function PreviewBody({
     },
     onError: async (caught) => {
       setConfirmedPreview(null);
-      onExecutionError(describeMigrationError(caught, "이전을 시작하지 못했습니다."));
+      const uncertain = isOutcomeUncertain(caught);
+      onExecutionError(
+        uncertain
+          ? IMPORT_COPY.outcomeUnconfirmed("이전 실행")
+          : describeMigrationError(caught, "이전을 시작하지 못했습니다."),
+      );
       // 다른 탭·사용자가 매핑을 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 다시 확인받는다.
-      if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
+      // 응답을 받지 못했다면 서버가 이미 실행을 시작했을 수 있어 상태를 다시 읽고, 진행 중이면 조회가 이어받는다.
+      if (uncertain || (caught instanceof ApiError && caught.code === "VERSION_CONFLICT")) {
         await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       }
     },
   });

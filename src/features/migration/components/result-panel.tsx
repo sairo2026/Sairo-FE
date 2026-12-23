@@ -13,7 +13,7 @@ import type { ImportBatchDetail } from "../api/wire";
 import { migrationKeys } from "../hooks/migration-queries";
 import { RowResults } from "./row-results";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
 
 type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
 
@@ -39,11 +39,24 @@ function SkippedReasons({ counts }: { counts: NonNullable<ImportBatchDetail["cou
   );
 }
 
+/** 진행 건수가 이 시간 동안 바뀌지 않으면 멈춘 것일 수 있다고 알린다. */
+export const STALLED_AFTER_MS = 5 * 60_000;
+const STALL_CHECK_MS = 30_000;
+
 function Progress({ batch }: { batch: ImportBatchDetail }) {
   const counts = batch.counts;
   const total = counts?.total ?? 0;
   const done = counts ? counts.succeeded + counts.failed + counts.skippedDuplicate : 0;
   const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+  // 건수가 마지막으로 바뀐 시각을 기억해 두고, 가끔 시계를 갱신해 오래 멈췄는지 본다.
+  const [seen, setSeen] = useState(() => ({ done, at: new Date().getTime() }));
+  const [clock, setClock] = useState(() => new Date().getTime());
+  if (seen.done !== done) setSeen({ done, at: new Date().getTime() });
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date().getTime()), STALL_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  const isStalled = clock - seen.at >= STALLED_AFTER_MS;
   return (
     <div className="flex flex-col gap-2">
       <div
@@ -59,6 +72,7 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
       <p className="text-caption text-ink-2" role="status">
         {IMPORT_COPY.progress(done, total)} ({percent}%)
       </p>
+      {isStalled ? <FormNotice>{IMPORT_COPY.stalled}</FormNotice> : null}
     </div>
   );
 }
@@ -83,9 +97,15 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
       setError(undefined);
       await refresh();
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setIsCancelling(false);
-      setError(describeMigrationError(caught, "이전을 취소하지 못했습니다."));
+      const uncertain = isOutcomeUncertain(caught);
+      setError(
+        uncertain
+          ? IMPORT_COPY.outcomeUnconfirmed("이전 취소")
+          : describeMigrationError(caught, "이전을 취소하지 못했습니다."),
+      );
+      if (uncertain) await refresh();
     },
   });
 
@@ -96,9 +116,15 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
       setMessage(IMPORT_COPY.retryDone);
       await refresh();
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setMessage(undefined);
-      setError(describeMigrationError(caught, "실패한 줄을 다시 처리하지 못했습니다."));
+      const uncertain = isOutcomeUncertain(caught);
+      setError(
+        uncertain
+          ? IMPORT_COPY.outcomeUnconfirmed("실패한 줄 다시 처리")
+          : describeMigrationError(caught, "실패한 줄을 다시 처리하지 못했습니다."),
+      );
+      if (uncertain) await refresh();
     },
   });
 
