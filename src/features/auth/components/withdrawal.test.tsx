@@ -143,7 +143,7 @@ describe("회원 탈퇴 화면", () => {
       http.get("/api/me", () =>
         deleted
           ? errorResponse(401, "UNAUTHENTICATED", "로그인 필요")
-          : HttpResponse.json({ id: 1 }),
+          : HttpResponse.json({ userId: 1 }),
       ),
     );
     renderWithQuery(<WithdrawalScreen />);
@@ -243,26 +243,78 @@ describe("회원 탈퇴 화면", () => {
     expect(deletes).toBe(1);
   });
 
-  it("보내기 직전 세션을 확인하지 못한 채 응답을 잃고 로그인이 끝났다면 탈퇴 완료로 단정하지 않는다", async () => {
+  it("계정을 확인하지 못하면(조회 실패) 되돌릴 수 없는 탈퇴 요청을 보내지 않는다", async () => {
     const user = userEvent.setup();
     let deletes = 0;
     server.use(
       http.delete("/api/me", () => {
         deletes += 1;
-        return HttpResponse.error();
+        return new HttpResponse(null, { status: 204 });
       }),
-      // 직전 확인은 서버 오류(확인 불가), 요청 뒤 확인은 로그인 필요.
-      http.get("/api/me", () =>
-        deletes === 0 ? mockErrors.server() : errorResponse(401, "UNAUTHENTICATED", "로그인 필요"),
-      ),
+      // 화면을 열 때도, 탈퇴 직전 확인에서도 계정 조회가 실패한다. 이전에는 이 경우에도 삭제를 보냈다.
+      http.get("/api/me", () => mockErrors.server()),
     );
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "탈퇴가 처리되었는지 확인하지 못했습니다",
+      "계정을 확인하지 못했거나 바뀌어 탈퇴 요청을 보내지 않았습니다",
     );
+    expect(deletes).toBe(0);
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("화면을 열 때 계정 확인이 실패했어도 이후 확인에 성공하면 그 계정을 기준으로 다시 눌러 진행할 수 있다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    let reads = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      // 첫 조회(화면 열 때)는 실패, 이후는 계정 1.
+      http.get("/api/me", () => {
+        reads += 1;
+        return reads === 1 ? mockErrors.server() : HttpResponse.json({ userId: 1 });
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    // 첫 시도는 기준 계정을 알 수 없어 보내지 않고 지금 계정을 기준으로 삼아 둔다.
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "계정을 확인하지 못했거나 바뀌어",
+    );
+    expect(deletes).toBe(0);
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(deletes).toBe(1));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+  });
+
+  it("탈퇴 직전 확인에서 계정 ID를 읽지 못하면 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      // 화면을 열 때는 계정 1, 탈퇴 직전에는 응답에 계정 ID가 없다.
+      http.get("/api/me", () => {
+        reads += 1;
+        return HttpResponse.json(reads === 1 ? { userId: 1 } : {});
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(1));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "계정을 확인하지 못했거나 바뀌어",
+    );
+    expect(deletes).toBe(0);
   });
 
   it("결과를 모르는 상태에서 화면이 오류 화면으로 바뀌었다 돌아와도 다시 누르면 삭제 전에 세션부터 확인한다", async () => {
@@ -277,7 +329,7 @@ describe("회원 탈퇴 화면", () => {
       }),
       http.get("/api/me", () => {
         probes += 1;
-        return HttpResponse.json({ id: 1 });
+        return HttpResponse.json({ userId: 1 });
       }),
       http.get("/api/me/withdrawal-preview", () =>
         previewFails ? mockErrors.server() : HttpResponse.json(MOCK_WITHDRAWAL_PREVIEW),
@@ -330,7 +382,7 @@ describe("회원 탈퇴 화면", () => {
           ? HttpResponse.error()
           : errorResponse(401, "UNAUTHENTICATED", "로그인 필요");
       }),
-      http.get("/api/me", () => HttpResponse.json({ id: 1 })),
+      http.get("/api/me", () => HttpResponse.json({ userId: 1 })),
     );
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
@@ -356,7 +408,7 @@ describe("회원 탈퇴 화면", () => {
           ? HttpResponse.error()
           : errorResponse(409, "LAST_OWNER", "마지막 대표");
       }),
-      http.get("/api/me", () => HttpResponse.json({ id: 1 })),
+      http.get("/api/me", () => HttpResponse.json({ userId: 1 })),
     );
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
@@ -388,9 +440,18 @@ describe("회원 탈퇴 화면", () => {
 
   it("연결이 끊겼고 확인 요청이 추가 인증 요구(401)이면 탈퇴 완료로 보지 않는다", async () => {
     const user = userEvent.setup();
+    let deleted = false;
     server.use(
-      http.delete("/api/me", () => HttpResponse.error()),
-      http.get("/api/me", () => errorResponse(401, "STEP_UP_REQUIRED", "재인증")),
+      http.delete("/api/me", () => {
+        deleted = true;
+        return HttpResponse.error();
+      }),
+      // 계정 확인은 통과하고, 연결이 끊긴 뒤의 확인 요청만 추가 인증 요구(401)가 된다.
+      http.get("/api/me", () =>
+        deleted
+          ? errorResponse(401, "STEP_UP_REQUIRED", "재인증")
+          : HttpResponse.json({ userId: 1 }),
+      ),
     );
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));

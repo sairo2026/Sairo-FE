@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { WithdrawalPreviewResponse } from "@/lib/api/contracts/auth.schema";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -34,6 +34,14 @@ class SessionEndedBeforeError extends Error {
   constructor() {
     super("session ended before withdrawal");
     this.name = "SessionEndedBeforeError";
+  }
+}
+
+/** 계정을 확인하지 못했다(조회 실패·지연). 아무것도 보내지 않는다. */
+class AccountUnverifiedError extends Error {
+  constructor() {
+    super("account-unverified");
+    this.name = "AccountUnverifiedError";
   }
 }
 
@@ -137,18 +145,26 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const isUnconfirmed = lock === "unconfirmed";
   const setLock = setWithdrawalLock;
   // 이 화면을 열었을 때 로그인해 있던 계정. 확인 뒤 다른 계정으로 바뀌면 탈퇴 요청을 보내지 않는다.
+  // 확인하지 못했다면(undefined) 탈퇴 요청을 보내지 않는다(되돌릴 수 없는 요청이라 확인된 경우에만 보낸다).
   const openedAccountRef = useRef<string | number>(undefined);
+  const [isAccountChecked, setIsAccountChecked] = useState(false);
+  const isMountedRef = useRef(true);
   useEffect(() => {
-    let isActive = true;
-    void probeSessionAccount().then((probe) => {
-      if (isActive && openedAccountRef.current === undefined) {
-        openedAccountRef.current = probe.accountId;
-      }
-    });
+    isMountedRef.current = true;
     return () => {
-      isActive = false;
+      isMountedRef.current = false;
     };
   }, []);
+  const captureOpenedAccount = useCallback(async () => {
+    const probe = await probeSessionAccount();
+    if (probe.state === "active" && probe.accountId !== undefined) {
+      if (openedAccountRef.current === undefined) openedAccountRef.current = probe.accountId;
+    }
+    if (isMountedRef.current) setIsAccountChecked(true);
+  }, []);
+  useEffect(() => {
+    void captureOpenedAccount();
+  }, [captureOpenedAccount]);
 
   const mutation = useMutation({
     mutationFn: async (previousLock: WithdrawalLock) => {
@@ -156,15 +172,23 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       setLock("pending");
       const { state: probe, accountId } = await probeSessionAccount();
       const openedAccount = openedAccountRef.current;
-      if (
-        probe === "active" &&
-        openedAccount !== undefined &&
-        accountId !== undefined &&
-        accountId !== openedAccount
-      ) {
-        // 다른 계정의 세션으로 DELETE가 나가지 않게 한다. 앞선 요청의 미확정 상태는 그대로 둔다.
-        setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
-        throw new AccountChangedError();
+      if (probe === "active") {
+        if (openedAccount === undefined) {
+          // 화면을 열 때의 계정을 알 수 없다. 지금 확인한 계정을 기준으로 삼아 두고 이번에는 보내지 않는다.
+          if (accountId !== undefined) openedAccountRef.current = accountId;
+          setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
+          throw new AccountUnverifiedError();
+        }
+        if (accountId === undefined) {
+          // 지금 계정을 확인하지 못했다. 확인된 경우에만 보낸다.
+          setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
+          throw new AccountUnverifiedError();
+        }
+        if (accountId !== openedAccount) {
+          // 다른 계정의 세션으로 DELETE가 나가지 않게 한다. 앞선 요청의 미확정 상태는 그대로 둔다.
+          setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
+          throw new AccountChangedError();
+        }
       }
       if (probe === "ended") {
         if (previousLock === "unconfirmed") {
@@ -180,6 +204,11 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       if (probe === "unknown" && previousLock === "unconfirmed") {
         setLock("unconfirmed");
         throw new ApiNetworkError("network");
+      }
+      // 계정을 확인하지 못했으면(연결 실패·지연 등) 되돌릴 수 없는 탈퇴 요청을 보내지 않는다.
+      if (probe === "unknown") {
+        setLock(false);
+        throw new AccountUnverifiedError();
       }
       try {
         await withdrawAccount();
@@ -201,6 +230,10 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
     onError: (caught) => {
       if (caught instanceof AccountChangedError) {
         setError(WITHDRAWAL_COPY.errors.accountChanged);
+        return;
+      }
+      if (caught instanceof AccountUnverifiedError) {
+        setError(WITHDRAWAL_COPY.errors.accountUnverified);
         return;
       }
       if (caught instanceof SessionEndedBeforeError) {
@@ -225,7 +258,9 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
     },
   });
 
+  // 진입 시 계정 확인이 끝나기 전에는 누를 수 없게 로딩으로 둔다.
   const isInFlight = lock === "pending" || mutation.isPending;
+  const isWaitingAccount = !isAccountChecked;
 
   function submit() {
     if (!isConfirmed) {
@@ -233,7 +268,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       return;
     }
     // 이미 보낸 요청(다른 화면에서 시작한 것 포함)의 결과를 기다리는 중에는 다시 보내지 않는다.
-    if (isInFlight) return;
+    if (isInFlight || isWaitingAccount) return;
     setError(undefined);
     setIsSessionEnded(false);
     mutation.mutate(lock);
@@ -289,7 +324,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
               </Link>
             ) : null}
             <div className="flex gap-3">
-              <Button isLoading={isInFlight} onClick={submit}>
+              <Button isLoading={isInFlight || isWaitingAccount} onClick={submit}>
                 {WITHDRAWAL_COPY.submit}
               </Button>
               <Button variant="cancel" onClick={() => router.back()}>
