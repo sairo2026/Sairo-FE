@@ -477,6 +477,49 @@ describe("재시도와 시간 초과", () => {
     expect(toErrorScreenKind(error)).toBe("network");
   });
 
+  it("응답 본문을 읽다 연결이 끊기면 연결 오류로 던진다", async () => {
+    server.use(
+      http.post("/api/body-cut", () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("network error"));
+          },
+        });
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const error = (await catchError(
+      apiFetch("/api/body-cut", { method: "POST", body: {} }),
+    )) as ApiNetworkError;
+    expect(error).toBeInstanceOf(ApiNetworkError);
+    // 변경 요청은 서버가 처리했을 수 있어 "연결하지 못함"이 아니라 결과 미확정으로 알린다.
+    expect(error.kind).toBe("timeout");
+    expect(toErrorScreenKind(error)).toBe("timeout");
+  });
+
+  it("조회 요청의 본문 읽기 중 끊김은 연결 오류로 알린다", async () => {
+    server.use(
+      http.get("/api/body-cut-get", () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("network error"));
+          },
+        });
+        return new HttpResponse(body, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const error = (await catchError(
+      apiFetch("/api/body-cut-get", { retry: false }),
+    )) as ApiNetworkError;
+    expect(error.kind).toBe("network");
+  });
+
   it("시간이 지나면 시간 초과 오류로 던진다", async () => {
     server.use(
       http.get("/api/slow", async () => {

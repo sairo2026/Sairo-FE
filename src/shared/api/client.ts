@@ -270,7 +270,18 @@ async function sendOnce<T>(
   }
 
   if (response.status === 204) return undefined;
-  const text = await response.text();
+  // 응답 본문을 읽다가 끊기거나 시간이 지나는 경우도 오류로 알려, 서버가 처리했는지 알 수 없는 상태를 숨기지 않는다.
+  // 변경 요청은 서버가 이미 응답을 시작한 뒤라 처리되었을 가능성이 있어 "연결하지 못함"이 아니라 결과 미확정(timeout)으로 알린다.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    const networkError = toNetworkError(error, requestId, signal);
+    const readOnly = RETRYABLE_METHODS.has((options.method ?? "GET").toUpperCase());
+    throw readOnly || networkError.kind === "aborted"
+      ? networkError
+      : new ApiNetworkError("timeout", requestId);
+  }
   return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
 }
 
