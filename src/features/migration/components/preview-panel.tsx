@@ -117,11 +117,12 @@ function PreviewBody({
       lockStateKey: string;
     }) => executeImport({ batchId, version }),
     onMutate: (variables) => executeLock.markPending("이전 실행", variables.lockStateKey),
-    onSuccess: async () => {
-      executeLock.clear();
+    onSuccess: async (_result, variables) => {
       setConfirmedPreview(null);
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      await executeLock.settle("이전 실행", variables.lockStateKey, async () => {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      });
     },
     onError: async (caught, variables) => {
       setConfirmedPreview(null);

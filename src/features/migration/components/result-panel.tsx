@@ -142,11 +142,10 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const cancelMutation = useMutation({
     mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => cancelImport(batchId),
     onMutate: (variables) => lock.markPending("이전 취소", variables.stateKey),
-    onSuccess: async () => {
-      lock.clear();
+    onSuccess: async (_result, variables) => {
       setIsCancelling(false);
       setError(undefined);
-      await refresh();
+      await lock.settle("이전 취소", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
       setIsCancelling(false);
@@ -166,11 +165,10 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const retryMutation = useMutation({
     mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => retryFailedImport(batchId),
     onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
-    onSuccess: async () => {
-      lock.clear();
+    onSuccess: async (_result, variables) => {
       setError(undefined);
       setMessage(IMPORT_COPY.retryDone);
-      await refresh();
+      await lock.settle("실패한 줄 다시 처리", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
       setMessage(undefined);

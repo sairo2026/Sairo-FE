@@ -1083,6 +1083,59 @@ describe("실행 결과", () => {
     expect(submissions).toBe(1);
   });
 
+  it("취소가 성공해도 최신 상태 조회가 끝나기 전과 실패했을 때는 같은 요청을 다시 보내지 못한다", async () => {
+    let cancels = 0;
+    let releaseDetail: (() => void) | undefined;
+    const holdDetail = new Promise<void>((resolve) => {
+      releaseDetail = resolve;
+    });
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", () => {
+        cancels += 1;
+        // 취소는 성공했지만 그 뒤 최신 상태 조회가 한동안 늦다가 실패하는 상황.
+        server.use(
+          http.get("/api/import-batches/:batchId", async () => {
+            await holdDetail;
+            return mockErrors.server();
+          }),
+        );
+        return HttpResponse.json({
+          batchId: 301,
+          officeId: 12,
+          status: "CANCELLED",
+          cancelledCount: 55,
+          notCancelled: [],
+          rowCount: null,
+          executedAt: null,
+          cancellableUntil: null,
+          cancelledAt: "2026-12-24T00:00:00+09:00",
+          createdAt: "2026-12-24T00:00:00+09:00",
+          updatedAt: "2026-12-24T00:00:00+09:00",
+          version: 9,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await waitFor(() => expect(cancels).toBe(1));
+    // 성공 응답을 받았어도 최신 상태를 읽어 확인하는 동안은 계속 막는다.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+        phase: "confirming",
+      }),
+    );
+    releaseDetail?.();
+    // 재조회가 실패하면 결과 미확정으로 이어지고 "상태 다시 확인"으로만 풀 수 있다.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+        phase: "uncertain",
+      }),
+    );
+    expect(cancels).toBe(1);
+  });
+
   it("취소 요청이 실패하면 완료 기록을 유지하고 자동으로 다시 취소하지 않는다", async () => {
     let submissions = 0;
     server.use(
