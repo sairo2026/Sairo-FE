@@ -162,8 +162,8 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
           }}
         >
           <MutedNote>
-            승인된 자격번호가 있는 직원 중에서만 고를 수 있습니다. 시작하기 전에 본인 확인을 한 번
-            더 합니다.
+            승인된 직원 중 자격번호를 입력한 직원만 고를 수 있습니다. 시작하기 전에 본인 확인을 한
+            번 더 합니다.
           </MutedNote>
           {candidates.length === 0 ? (
             <p
