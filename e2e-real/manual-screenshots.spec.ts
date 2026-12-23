@@ -3,10 +3,18 @@ import { dirname, join } from "node:path";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
-import { openPublicPage } from "./support/flows";
+import {
+  answerLicenseQuestion,
+  loginViaUi,
+  newMember,
+  openPublicPage,
+  signupViaUi,
+} from "./support/flows";
+import { activateSubscription, approveRegistration, registerOffice } from "./support/office-setup";
 
 /**
- * 현장 내부 매뉴얼 부록 A(스크린샷 촬영 목록 SS-01~SS-24)를 합성 격리 스택에서 촬영한다.
+ * 현장 내부 매뉴얼 부록 A(스크린샷 촬영 목록 SS-01~SS-36)를 합성 격리 스택에서 촬영한다.
+ * SS-01~SS-24는 기존 합성 사무소, SS-25~SS-36은 이 시험이 새로 만드는 '시험 사무소'(신규 대표 가입·직원 합류)에서 찍는다.
  * 합성 계정·합성 자료만 쓰고 실제 고객 값은 없다. 이메일·전화번호처럼 보이는 값은 촬영 직전에 합성 값으로 바꾼다.
  * 한 장이 실패해도 나머지를 계속 찍고, 찍은 것·못 찍은 것(사유)을 manifest.json과 SAIRO-EVIDENCE 줄에 남긴다.
  */
@@ -26,6 +34,8 @@ type Entry = { id: string; file: string; status: "captured" | "skipped"; reason?
 const manifest: Entry[] = [];
 let world: JourneyWorld;
 let activePage: Page | undefined;
+/** 촬영 직전 가려야 하는 추가 합성 전화번호(신규 가입 대표·직원). */
+const extraPhones: string[] = [];
 
 function evidenceDir(): string {
   const dir = process.env.E2E_EVIDENCE_DIR;
@@ -38,9 +48,12 @@ function evidenceDir(): string {
  * 제품 화면의 안내 예시 문구(010-1234-5678 등)는 그대로 둔다.
  */
 async function maskIdentifiers(page: Page) {
-  const phones = [world.a.owner.phone, world.deputy.phone, world.agent?.phone].filter(
-    (phone): phone is string => Boolean(phone),
-  );
+  const phones = [
+    world.a.owner.phone,
+    world.deputy.phone,
+    world.agent?.phone,
+    ...extraPhones,
+  ].filter((phone): phone is string => Boolean(phone));
   await page.evaluate(
     ({ email, listed }) => {
       const emailPattern = /e2e\+\d+@example\.com/g;
@@ -336,6 +349,162 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       });
     }
   } finally {
+    await context.close();
+  }
+});
+
+/**
+ * 결제 전(구독 '결제 전') 대표가 /members에서 직원 참여 요청을 승인할 수 있는지는 FE 접근 판정(#883)에 달려 있다.
+ * 그 변경이 배포되기 전에는 결제 전 대표가 /members로 가면 /access로 되돌려지므로, 기본은 결제를 먼저 끝낸 뒤
+ * 승인 대기 목록(SS-33)을 찍는다. #883 배포 뒤 결제 전 승인 순서로 찍으려면 true로 바꾼다.
+ */
+const OWNER_REVIEWS_BEFORE_PAYMENT = false;
+const SHOT_OFFICE_NAME = "시험 사무소";
+
+test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬영한다", async ({
+  browser,
+  request,
+}) => {
+  const { context, page } = await openPublicPage(browser);
+  activePage = page;
+  let staffContext: Awaited<ReturnType<typeof openPublicPage>> | undefined;
+  const ids = [
+    ["SS-25", "signup"],
+    ["SS-26", "signup-email-requested"],
+    ["SS-27", "office-start"],
+    ["SS-28", "office-register-form"],
+    ["SS-29", "office-register-evidence"],
+    ["SS-30", "office-review"],
+    ["SS-31", "access-before-payment"],
+    ["SS-32", "membership-request-no-license"],
+    ["SS-33", "members-pending-list"],
+    ["SS-34", "staff-customers-forbidden"],
+    ["SS-35", "billing-before-payment"],
+    ["SS-36", "staff-home"],
+  ] as const;
+  const attempted = new Set<string>();
+  const once = async (id: string, slug: string, run: () => Promise<void>) => {
+    attempted.add(id);
+    await shot(id, slug, run);
+  };
+  try {
+    const office = await registerOffice(page, request, "시험대표", SHOT_OFFICE_NAME, undefined, {
+      signup: {
+        onSignupPage: async (current) => {
+          await once("SS-25", "signup", async () => {
+            await expect(current.getByRole("link", { name: "요금 안내" })).toHaveCount(1);
+            await snap(current, "SS-25", "signup");
+          });
+        },
+        onEmailRequested: async (current) => {
+          await once("SS-26", "signup-email-requested", async () => {
+            await snap(current, "SS-26", "signup-email-requested");
+          });
+        },
+      },
+      onStart: async (current) => {
+        await once("SS-27", "office-start", async () => {
+          await expect(current.getByRole("radio", { name: /새 사무소 생성/ })).toBeVisible();
+          await snap(current, "SS-27", "office-start");
+        });
+      },
+      onRegisterForm: async (current) => {
+        await once("SS-28", "office-register-form", async () => {
+          await snap(current, "SS-28", "office-register-form");
+        });
+      },
+      onEvidence: async (current) => {
+        await once("SS-29", "office-register-evidence", async () => {
+          await snap(current, "SS-29", "office-register-evidence");
+        });
+      },
+      onReview: async (current) => {
+        await once("SS-30", "office-review", async () => {
+          await expect(current).toHaveURL(/\/office\/review/);
+          await snap(current, "SS-30", "office-review");
+        });
+      },
+    });
+    extraPhones.push(office.owner.phone);
+
+    await approveRegistration(browser, office.registrationId);
+    await page.context().clearCookies();
+    await loginViaUi(page, office.owner.email, /\/(home|billing|access)$/);
+
+    await once("SS-31", "access-before-payment", async () => {
+      await page.goto("/access");
+      await expect(page.getByRole("heading", { name: "사무소 인증을 완료했습니다" })).toBeVisible();
+      await snap(page, "SS-31", "access-before-payment");
+    });
+    await once("SS-35", "billing-before-payment", async () => {
+      await page.goto("/billing");
+      await expect(page.locator("main").first()).toBeVisible();
+      await snap(page, "SS-35", "billing-before-payment");
+    });
+    if (!OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
+
+    // 신규 가입한 직원: 자격증 '없음'으로 참여를 요청한다.
+    const staff = newMember("시험직원");
+    extraPhones.push(staff.phone);
+    staffContext = await openPublicPage(browser);
+    const staffPage = staffContext.page;
+    await signupViaUi(staffPage, request, staff);
+    await staffPage.goto("/office/join");
+    await staffPage.getByLabel("사업자등록번호", { exact: true }).fill(office.businessNumber);
+    await staffPage.getByRole("button", { name: "검색" }).click();
+    await staffPage.getByRole("button", { name: `${SHOT_OFFICE_NAME} 참여 신청` }).click();
+    await expect(staffPage).toHaveURL(/\/office\/join\/\d+$/);
+    await once("SS-32", "membership-request-no-license", async () => {
+      activePage = staffPage;
+      await answerLicenseQuestion(staffPage, "DEPUTY");
+      await expect(staffPage.getByRole("radio", { name: "없음", exact: true })).toBeVisible();
+      await snap(staffPage, "SS-32", "membership-request-no-license");
+    });
+    await staffPage.getByRole("button", { name: "참여 요청", exact: true }).click();
+    await expect(staffPage.getByRole("dialog")).toBeVisible();
+    await staffPage.getByRole("button", { name: "확인", exact: true }).click();
+
+    // 대표: 승인 대기 목록(역할 '직원' + 자격 구분 열)을 찍고 승인한다.
+    activePage = page;
+    await once("SS-33", "members-pending-list", async () => {
+      await page.goto("/members/requests");
+      await expect(page.getByRole("button", { name: `${staff.name} 승인` })).toBeVisible();
+      await snap(page, "SS-33", "members-pending-list");
+    });
+    await page.getByRole("button", { name: `${staff.name} 승인` }).click();
+    await expect(page.getByText("참여를 승인했습니다.")).toBeVisible();
+    if (OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
+
+    // 자격번호 없는 직원: 고객 화면은 권한 없음, 홈은 허용 메뉴만 보인다.
+    activePage = staffPage;
+    await once("SS-34", "staff-customers-forbidden", async () => {
+      await staffPage.goto("/customers");
+      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toBeVisible();
+      await snap(staffPage, "SS-34", "staff-customers-forbidden");
+    });
+    await once("SS-36", "staff-home", async () => {
+      await staffPage.goto("/home");
+      await expect(staffPage.locator("main").first()).toBeVisible();
+      await snap(staffPage, "SS-36", "staff-home");
+    });
+  } catch (caught) {
+    // 앞 단계가 실패하면 아직 시도하지 않은 장은 사유와 함께 건너뛴 것으로 남긴다.
+    const reason = (caught instanceof Error ? caught.message : String(caught))
+      .split("\n")[0]
+      ?.replace(/https?:\/\/\S+/g, "[url]")
+      .slice(0, 160);
+    for (const [id, slug] of ids) {
+      if (attempted.has(id)) continue;
+      manifest.push({
+        id,
+        file: `${id}_${slug}.png`,
+        status: "skipped",
+        reason: `선행 단계 실패: ${reason}`,
+      });
+    }
+    console.log("SAIRO-EVIDENCE MANUAL-SCREENSHOT SS-25..36 aborted");
+  } finally {
+    await staffContext?.context.close();
     await context.close();
   }
 });

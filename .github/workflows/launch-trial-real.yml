@@ -63,7 +63,7 @@ on:
         default: false
         type: boolean
       manual_screenshots:
-        description: "격리 BE의 합성 사무소에서 현장 매뉴얼 화면(SS-01~SS-24)을 촬영해 산출물로 올린다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
+        description: "격리 BE의 합성 사무소에서 현장 매뉴얼 화면(SS-01~SS-36)을 촬영해 산출물로 올린다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
         required: false
         default: false
         type: boolean
