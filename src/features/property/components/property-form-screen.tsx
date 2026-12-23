@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -413,6 +414,10 @@ export function PropertyForm(props: FormProps) {
   const canInviteManager = role === "OWNER" && !isReadOnly && admissionsOpen;
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
+  // 소유자·점유자 선택도 저장되는 입력이므로 바뀌면 경고 대상에 포함한다.
+  const guardSnapshot = { values, fieldRaw, photos: queued.length, owner, occupant };
+  const { markSaved } = useUnsavedChangesGuard(guardSnapshot);
+  const submittedSnapshot = useRef(guardSnapshot);
   const pendingActivate = useRef(false);
   const submissionInProgress = useRef(false);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
@@ -494,6 +499,7 @@ export function PropertyForm(props: FormProps) {
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
     mutationFn: async (input: { activate: boolean; overrideReason: string }) => {
+      submittedSnapshot.current = guardSnapshot;
       const writes = changedFieldWrites();
       const submitValues = { ...values, duplicateOverrideReason: input.overrideReason };
       if (detail) {
@@ -556,6 +562,8 @@ export function PropertyForm(props: FormProps) {
       return { propertyId: created.propertyId, partial: false };
     },
     onSuccess: async (result) => {
+      // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+      markSaved(submittedSnapshot.current);
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       router.push(`/properties/${result.propertyId}`);
     },

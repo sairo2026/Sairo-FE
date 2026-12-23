@@ -257,6 +257,21 @@ describe("계약 등록", () => {
     expect(await screen.findByText("매물을 선택해 주세요.")).not.toBeNull();
   });
 
+  it("매물 선택만 바꿔도 떠나기 전에 확인을 요구한다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const picker = (await screen.findByLabelText(/매물 선택/)) as HTMLSelectElement;
+    await waitFor(() => expect(picker.options.length).toBeGreaterThan(1));
+    expect(leave()).toBe(false);
+    await user.selectOptions(picker, picker.options[1]?.value ?? "");
+    expect(leave()).toBe(true);
+  });
+
   it("중개보조원은 접근 권한 화면을 본다", async () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "DEPUTY" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
@@ -314,6 +329,26 @@ describe("계약 초안 수정", () => {
     await user.click(await screen.findByRole("button", { name: "삭제" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/contracts"));
     expect(getMockContractState().contracts).toHaveLength(0);
+  });
+
+  it("초안은 저장됐지만 체결이 실패하면 저장된 값에는 떠나기 전 확인을 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    setMockContractState({ contracts: [draft()] });
+    server.use(http.post("/api/contracts/9300/sign", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<ContractDraftEditScreen contractId={9300} />, { role: "OWNER" });
+    await screen.findByDisplayValue("박임대");
+    await user.clear(screen.getByLabelText("업무 메모"));
+    await user.type(screen.getByLabelText("업무 메모"), "고친 메모");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "체결 등록" }));
+    expect(await screen.findByText(/초안은 저장했습니다/)).not.toBeNull();
+    expect(getMockContractState().contracts[0]?.detail.memo).toBe("고친 메모");
+    expect(leave()).toBe(false);
   });
 
   it("다른 사용자가 먼저 고쳤으면 버전 충돌 안내를 보여준다", async () => {
