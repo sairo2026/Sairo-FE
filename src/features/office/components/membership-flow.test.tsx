@@ -182,6 +182,21 @@ describe("참여 요청", () => {
     expect(address.readOnly).toBe(true);
   });
 
+  it("자격번호가 없는 직원의 사용 범위를 실제 화면 접근 범위대로만 안내한다", () => {
+    window.sessionStorage.setItem(
+      "sairo.office.join-target",
+      JSON.stringify({ officeId: 5, name: "땡땡사무소", address: "서울특별시 성북구 정릉로 77" }),
+    );
+    renderOffice(<MembershipRequestForm officeId={5} />);
+    expect(
+      screen.getByText(
+        /홈\(오늘 할 일\)과 방문 조율, 알림만 사용할 수 있고 고객·매물·계약 화면은 사용할 수 없습니다/,
+      ),
+    ).not.toBeNull();
+    // 직원이 실제로 열 수 없는 고객 조회를 쓸 수 있다고 안내하지 않는다.
+    expect(screen.queryByText(/배정된 고객의 조회/)).toBeNull();
+  });
+
   it("자격증 보유 여부를 고르지 않으면 요청을 보내지 않는다", async () => {
     let called = false;
     server.use(
