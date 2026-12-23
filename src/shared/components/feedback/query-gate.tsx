@@ -2,7 +2,7 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
+import { errorInstanceId, isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { ErrorScreen } from "./error-screen";
 import { PageSkeleton } from "./skeleton";
@@ -80,7 +80,7 @@ function RefreshFailedNotice({
       </p>
       {error instanceof ApiError && error.retryable === false ? null : (
         <WaitButton
-          key={waitSeconds}
+          key={`${waitSeconds}:${errorInstanceId(error)}`}
           waitSeconds={waitSeconds}
           busy={refreshing}
           label="다시 불러오기"

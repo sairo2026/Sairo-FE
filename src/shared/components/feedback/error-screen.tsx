@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { ErrorScreenKind } from "@/shared/api/error-kind";
+import { errorInstanceId, type ErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
@@ -225,7 +225,11 @@ export function ErrorScreen({
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
-          <RetryAction key={waitSeconds} seconds={waitSeconds} onRetry={onRetry} />
+          <RetryAction
+            key={`${waitSeconds}:${errorInstanceId(error)}`}
+            seconds={waitSeconds}
+            onRetry={onRetry}
+          />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
           <Link

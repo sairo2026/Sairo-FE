@@ -113,8 +113,8 @@ export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> 
   skipStepUp?: boolean;
 };
 
-/** 503 대기 시간이 비정상적으로 길면 화면이 오래 잠기므로 상한을 둔다. 양수가 아니면 없는 값으로 본다. */
-const MAX_UNAVAILABLE_WAIT_SECONDS = 60;
+/** 503 대기 시간이 비정상적으로 길면 화면이 오래 잠기므로 상한(5분)을 둔다. 양수가 아니면 없는 값으로 본다. */
+const MAX_UNAVAILABLE_WAIT_SECONDS = 300;
 
 function sanitizeRetryAfter(status: number, value: number | undefined): number | undefined {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
@@ -141,11 +141,15 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
   const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
+    // 본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따른다(서버가 정한 시각보다 일찍 다시 보내지 않는다).
+    const bodyWait = sanitizeRetryAfter(status, result.data.retryAfterSeconds);
     return {
       ...result.data,
       traceId: result.data.traceId?.trim() || headerTraceId,
       retryAfterSeconds:
-        sanitizeRetryAfter(status, result.data.retryAfterSeconds) ?? retryAfterFallback,
+        bodyWait !== undefined && retryAfterFallback !== undefined
+          ? Math.max(bodyWait, retryAfterFallback)
+          : (bodyWait ?? retryAfterFallback),
     };
   }
   const record = typeof parsed === "object" && parsed !== null ? parsed : {};
@@ -155,7 +159,16 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
     code: code ?? API_ERROR_CODES.unknown,
     message: message ?? "요청을 처리하지 못했습니다.",
     traceId: headerTraceId,
-    retryAfterSeconds: retryAfterFallback,
+    // 본문 전체가 계약과 맞지 않아도 형식이 맞는 재시도 정보는 버리지 않는다.
+    retryable:
+      "retryable" in record && typeof record.retryable === "boolean" ? record.retryable : undefined,
+    retryAfterSeconds:
+      sanitizeRetryAfter(
+        status,
+        "retryAfterSeconds" in record && typeof record.retryAfterSeconds === "number"
+          ? record.retryAfterSeconds
+          : undefined,
+      ) ?? retryAfterFallback,
   };
 }
 

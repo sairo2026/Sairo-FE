@@ -29,6 +29,30 @@ export function toErrorScreenKind(error: unknown): ErrorScreenKind {
   return "server";
 }
 
+const errorIds = new WeakMap<object, number>();
+let lastErrorId = 0;
+
+/**
+ * 오류 객체마다 다른 번호를 준다. 같은 대기 시간(예: Retry-After 30)을 연달아 받아도 새 실패마다
+ * 카운트다운을 처음부터 다시 세도록 컴포넌트 key에 쓴다.
+ */
+export function errorInstanceId(error: unknown): number {
+  if (typeof error !== "object" || error === null) return 0;
+  let id = errorIds.get(error);
+  if (id === undefined) {
+    lastErrorId += 1;
+    id = lastErrorId;
+    errorIds.set(error, id);
+  }
+  return id;
+}
+
+/** 다시 시도해도 되는 오류인지. 서버가 retryable을 주면 그 값을, 없으면 상태로 판단한다(취소·4xx 거절 제외). */
+export function isRetryEligible(error: unknown): boolean {
+  if (error instanceof ApiError && error.retryable !== undefined) return error.retryable;
+  return isTemporaryFailure(error);
+}
+
 const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
 
 /**

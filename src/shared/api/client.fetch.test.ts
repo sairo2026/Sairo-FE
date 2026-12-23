@@ -526,7 +526,7 @@ describe("재시도와 시간 초과", () => {
     expect(error.retryable).toBeUndefined();
   });
 
-  it("503 대기 시간은 60초로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
+  it("503 대기 시간은 5분으로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
     server.use(
       http.get("/api/long", () =>
         HttpResponse.json(
@@ -549,9 +549,31 @@ describe("재시도와 시간 초과", () => {
     );
     const read = async (path: string) =>
       ((await catchError(apiFetch(path, { retry: false }))) as ApiError).retryAfterSeconds;
-    expect(await read("/api/long")).toBe(60);
-    expect(await read("/api/header-long")).toBe(60);
+    expect(await read("/api/long")).toBe(300);
+    expect(await read("/api/header-long")).toBe(300);
     expect(await read("/api/negative")).toBeUndefined();
+  });
+
+  it("본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따르고, 본문 전체가 어긋나도 형식이 맞는 재시도 정보는 남긴다", async () => {
+    server.use(
+      http.get("/api/both", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 5 },
+          { status: 503, headers: { "Retry-After": "30" } },
+        ),
+      ),
+      http.get("/api/partial", () =>
+        HttpResponse.json(
+          { message: "x", retryable: false, retryAfterSeconds: 20, code: 5 },
+          { status: 503 },
+        ),
+      ),
+    );
+    const both = (await catchError(apiFetch("/api/both", { retry: false }))) as ApiError;
+    expect(both.retryAfterSeconds).toBe(30);
+    const partial = (await catchError(apiFetch("/api/partial", { retry: false }))) as ApiError;
+    expect(partial.retryable).toBe(false);
+    expect(partial.retryAfterSeconds).toBe(20);
   });
 
   it("서버가 retryable을 주면 읽고, 형식이 맞지 않으면 알 수 없음으로 둔다", async () => {

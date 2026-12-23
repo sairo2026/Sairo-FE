@@ -4,7 +4,7 @@ import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { isRetryEligible, toErrorScreenKind } from "@/shared/api/error-kind";
 import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
@@ -129,18 +129,33 @@ export function ApproverWorkspace({
   const noticeVersion =
     conditions.data?.privacyNotice.noticeVersion ?? requests.data?.privacyNotice.noticeVersion;
 
-  const hardError = [
-    noConditionYet ? null : conditions.error,
-    readOnly ? null : requests.error,
-    confirmed.error,
-  ].find((error) => error !== null && error !== undefined);
+  const failures = [
+    { error: noConditionYet ? null : conditions.error, query: conditions },
+    { error: readOnly ? null : requests.error, query: requests },
+    { error: confirmed.error, query: confirmed },
+  ].filter((item) => item.error !== null && item.error !== undefined);
+  const hardError = failures[0]?.error;
   if (hardError) {
+    // 서버가 다시 보내도 소용없다고 한 조회는 다시 보내지 않고, 다시 보내도 되는 조회만 다시 읽는다.
+    const eligible = failures.filter((item) => isRetryEligible(item.error));
+    const waitSeconds = Math.max(
+      0,
+      ...eligible.map((item) =>
+        item.error instanceof ApiError ? (item.error.retryAfterSeconds ?? 0) : 0,
+      ),
+    );
     const retry = () => {
-      void conditions.refetch();
-      void requests.refetch();
-      void confirmed.refetch();
+      for (const item of eligible) void item.query.refetch();
     };
-    return <ErrorScreen kind={toErrorScreenKind(hardError)} error={hardError} onRetry={retry} />;
+    return (
+      <ErrorScreen
+        kind={toErrorScreenKind(hardError)}
+        error={hardError}
+        retryable={eligible.length > 0}
+        retryAfterSeconds={waitSeconds > 0 ? waitSeconds : undefined}
+        onRetry={retry}
+      />
+    );
   }
 
   const retentionDays =

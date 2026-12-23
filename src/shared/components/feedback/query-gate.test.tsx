@@ -54,12 +54,35 @@ describe("QueryGate", () => {
     expect(screen.queryByRole("button", { name: /다시 불러오기/ })).toBeNull();
   });
 
+  it("같은 대기 시간을 연달아 받아도 새 실패마다 카운트다운을 처음부터 다시 센다", async () => {
+    const wait = () =>
+      new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 1 });
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <Harness results={["ok", "fail", "fail"]} failure={wait} />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText("입력");
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    const first = await screen.findByRole("button", { name: /다시 불러오기/ });
+    await waitFor(() => expect(first.getAttribute("aria-disabled")).toBeNull(), { timeout: 3000 });
+    await client.refetchQueries({ queryKey: ["gate-test"] });
+    // 두 번째 실패도 같은 대기 시간(1초)이므로 다시 잠겨 있어야 한다.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /다시 불러오기/ }).getAttribute("aria-disabled"),
+      ).toBe("true"),
+    );
+  });
+
   it("서버가 기다릴 시간을 알린 429는 그 시간이 지나기 전에는 다시 불러오기를 막는다", async () => {
     await failAfterLoad(
       () => new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 30 }),
     );
-    const button = screen.getByRole("button", { name: /30초 뒤 다시 불러오기/ });
-    expect(button.hasAttribute("disabled")).toBe(true);
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).toBeTruthy();
   });
 
   it("처음부터 실패하면 오류 화면을 보여 준다", async () => {

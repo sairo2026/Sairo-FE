@@ -9,6 +9,7 @@ import {
   type LaunchAvailabilityState,
 } from "@/shared/api/launch-availability";
 import { ApiError } from "@/shared/api/api-error";
+import { errorInstanceId, isTemporaryFailure } from "@/shared/api/error-kind";
 import { ErrorReference } from "./error-reference";
 import { FormNotice } from "./form-frame";
 import { WaitButton } from "./wait-button";
@@ -92,6 +93,15 @@ export function LaunchAvailability({
     );
   }
   if (!availability.isError && availability.data?.[feature]) return <>{children}</>;
+  // 이미 이용 가능을 확인한 뒤 다시 확인하다 일시 오류가 났다면 화면(작성 중인 입력 포함)을 유지한다.
+  // 저장 가능 여부는 서버가 요청마다 다시 판정한다.
+  if (
+    availability.isError &&
+    availability.data?.[feature] &&
+    isTemporaryFailure(availability.error)
+  ) {
+    return <>{children}</>;
+  }
 
   return (
     <LaunchUnavailable
@@ -105,7 +115,7 @@ export function LaunchAvailability({
         availability.isError &&
         !(availability.error instanceof ApiError && availability.error.retryable === false) ? (
           <WaitButton
-            key={waitSecondsOf(availability.error)}
+            key={`${waitSecondsOf(availability.error)}:${errorInstanceId(availability.error)}`}
             variant="ghost"
             waitSeconds={waitSecondsOf(availability.error)}
             busy={availability.isFetching}
@@ -155,7 +165,9 @@ export function LaunchUnavailable({
       </h1>
       <FormNotice>
         {failed
-          ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
+          ? error instanceof ApiError && error.retryable === false
+            ? "이용 가능 범위를 확인하지 못했습니다. 계속되면 오류 참조번호와 함께 문의해 주세요."
+            : "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
       {failed && error instanceof ApiError ? <ErrorReference traceId={error.traceId} /> : null}
