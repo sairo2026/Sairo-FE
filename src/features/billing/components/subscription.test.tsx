@@ -256,7 +256,7 @@ describe("구독 현황", () => {
     server.use(http.get("/api/subscriptions/current", () => mockErrors.server()));
     const user = userEvent.setup();
     show();
-    expect(await screen.findByText(/일시적인 문제로 요청을 처리하지 못했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("무료 이용 중")).not.toBeNull();

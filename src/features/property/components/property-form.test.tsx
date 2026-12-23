@@ -384,7 +384,7 @@ describe("매물 수정", () => {
     await user.clear(name);
     await user.type(name, "이름 바꾼 아파트");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(ifMatch).toBe("1");
   });
 
