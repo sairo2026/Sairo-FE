@@ -82,6 +82,9 @@ async function expectRequestCountStays(
 /** 서버가 알려 준 대기가 없는 연결 실패·5xx 때 자동으로 다시 보낸다면 나가는 가장 늦은 간격(0.3초·0.6초)보다 길게 본다. */
 const NO_RETRY_WINDOW_MS = 2500;
 
+/** 서버가 알려 준 대기(Retry-After)가 끝난 뒤에도 자동으로 다시 보내지 않는지 보려고 그 대기보다 1.5초 더 오래 본다. */
+const retryAfterWindowMs = (seconds: number): number => seconds * 1000 + 1500;
+
 /** 보유 기한은 오늘 이후여야 하므로 실행일 기준 3년 뒤(서울 날짜)로 채운다. */
 function retentionDate(): string {
   const at = new Date(new Date().getTime() + 3 * 365 * 24 * 60 * 60 * 1000);
@@ -101,7 +104,8 @@ async function openCustomerForm(page: Page): Promise<void> {
 }
 
 // 화면 문구(src/shared/lib/error-copy.ts)의 핵심 구절. 서버 message가 아니라 코드·상태로 정해지는 문구다.
-const SERVER_ERROR = /일시적인 오류가 발생했습니다/;
+const SERVER_ERROR = /서버에서 요청을 처리하지 못했습니다/;
+const SERVICE_UNAVAILABLE = /서비스가 일시적으로 응답하지 못하고 있습니다/;
 const NETWORK_ERROR = /서버에 연결하지 못했습니다|인터넷 연결을 확인해 주세요/;
 const FORBIDDEN_ERROR = /이 작업을 할 권한이 없습니다/;
 
@@ -171,33 +175,34 @@ test.describe("저장 중 장애와 복구", () => {
       page.getByRole("alert").filter({ hasText: /요청이 너무 많습니다.*3초 뒤에 다시 시도/ }),
     ).toBeVisible();
     await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
-    await expectRequestCountStays(page, "POST /api/customers", 1, NO_RETRY_WINDOW_MS);
+    await expectRequestCountStays(page, "POST /api/customers", 1, retryAfterWindowMs(3));
   });
 
-  test("응답이 늦는 동안 저장 버튼을 연달아 눌러도 요청은 한 번만 나간다", async ({ page }) => {
+  test("응답이 늦는 동안 저장 버튼이 잠기고, 폼 제출을 다시 시도해도 요청은 한 번만 나간다", async ({
+    page,
+  }) => {
     await injectFaults(page, [
       { method: "POST", path: "/api/customers", steps: [{ kind: "hold" }] },
     ]);
     await useMockOfficeRole(page, "OWNER");
     await openCustomerForm(page);
     const save = SAVE(page);
-    // 후속 클릭이 실제로 버튼에 전달됐는지 세기 위해 캡처 단계에서 클릭 수를 센다.
-    await save.evaluate((button) => {
-      const holder = window as unknown as { __saveClicks: number };
-      holder.__saveClicks = 0;
-      button.addEventListener("click", () => (holder.__saveClicks += 1), true);
-    });
     await save.click();
-    // 첫 요청이 서버 응답을 기다리는 동안(붙들려 있는 상태)에만 후속 클릭을 보낸다.
+    // 첫 요청이 서버 응답을 기다리는 동안(붙들려 있는 상태)에만 추가 제출을 시도한다.
     await expect.poll(() => requestCount(page, "POST /api/customers")).toBe(1);
     await expect(save).toHaveAttribute("aria-busy", "true");
-    await save.click({ force: true });
-    await save.click({ force: true });
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __saveClicks: number }).__saveClicks))
-      .toBe(3);
-    // 후속 클릭 3번이 모두 전달된 뒤에도 요청은 한 번이고, 응답을 풀어 주기 전에는 화면이 그대로다.
-    expect(await requestCount(page, "POST /api/customers")).toBe(1);
+    // 저장 중에는 입력 묶음(fieldset)이 비활성이라 브라우저가 버튼 클릭을 전달하지 않는다. 사용자가 누를 수 있는 길이 막혀 있음을 확인한다.
+    await expect(save).toBeDisabled();
+    // 클릭이 막혀도 제출 이벤트 자체는 다른 경로(스크립트·보조 기술 등)로 전달될 수 있으므로, 화면의 중복 제출 방지가 요청을 막는지 직접 확인한다.
+    await page.evaluate(() => {
+      const form = document.querySelector("form");
+      if (!form) throw new Error("form not found");
+      form.requestSubmit();
+      form.requestSubmit();
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    // 추가 제출이 모두 전달된 뒤에도 요청은 한 번이고, 응답을 풀어 주기 전에는 화면이 그대로다.
+    await expectRequestCountStays(page, "POST /api/customers", 1, 1000);
     await expect(page).toHaveURL(/\/customers\/new$/);
     await page.evaluate(() =>
       (window as unknown as { __releaseFault: () => void }).__releaseFault(),
@@ -248,7 +253,7 @@ test.describe("저장 중 장애와 복구", () => {
               kind: "status",
               status,
               body: { code: "SERVICE_UNAVAILABLE", message: "x" },
-              headers: { "Retry-After": "5" },
+              headers: { "Retry-After": "2" },
             },
           ],
         },
@@ -256,10 +261,14 @@ test.describe("저장 중 장애와 복구", () => {
       await useMockOfficeRole(page, "OWNER");
       await openCustomerForm(page);
       await SAVE(page).click();
-      await expect(page.getByRole("alert").filter({ hasText: SERVER_ERROR })).toBeVisible();
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: status === 503 ? SERVICE_UNAVAILABLE : SERVER_ERROR }),
+      ).toBeVisible();
       await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
-      // 서버가 대기 시간(Retry-After 5초)을 알렸으므로 그 전에는 저장 요청을 다시 보내지 않는다.
-      await expectRequestCountStays(page, "POST /api/customers", 1, NO_RETRY_WINDOW_MS);
+      // 서버가 대기 시간(Retry-After 2초)을 알렸으므로, 그 시간이 지난 뒤에도 저장 요청을 자동으로 다시 보내지 않는다.
+      await expectRequestCountStays(page, "POST /api/customers", 1, retryAfterWindowMs(2));
     });
   }
 });
