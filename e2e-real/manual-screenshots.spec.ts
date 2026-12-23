@@ -363,7 +363,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
  * 그 변경이 배포되기 전에는 결제 전 대표가 /members로 가면 /access로 되돌려지므로, 기본은 결제를 먼저 끝낸 뒤
  * 승인 대기 목록(SS-33)을 찍는다. #883 배포 뒤 결제 전 승인 순서로 찍으려면 true로 바꾼다.
  */
-const OWNER_REVIEWS_BEFORE_PAYMENT = false;
+const OWNER_REVIEWS_BEFORE_PAYMENT = true;
 const SHOT_OFFICE_NAME = "시험 사무소";
 
 test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬영한다", async ({
