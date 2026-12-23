@@ -258,13 +258,13 @@ describe("회원 탈퇴 화면", () => {
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "계정을 확인하지 못했거나 바뀌어 탈퇴 요청을 보내지 않았습니다",
+      "화면을 열 때 계정을 확인하지 못해 탈퇴 요청을 보내지 않았습니다",
     );
     expect(deletes).toBe(0);
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("화면을 열 때 계정 확인이 실패했어도 이후 확인에 성공하면 그 계정을 기준으로 다시 눌러 진행할 수 있다", async () => {
+  it("화면을 열 때 계정 확인이 실패하면 같은 화면에서는 계속 막고, 화면을 다시 열면 진행할 수 있다", async () => {
     const user = userEvent.setup();
     let deletes = 0;
     let reads = 0;
@@ -282,11 +282,19 @@ describe("회원 탈퇴 화면", () => {
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
-    // 첫 시도는 기준 계정을 알 수 없어 보내지 않고 지금 계정을 기준으로 삼아 둔다.
+    // 기준 계정을 알 수 없으면 지금 확인한 계정을 새 기준으로 삼지 않고 이 화면에서는 계속 보내지 않는다.
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "계정을 확인하지 못했거나 바뀌어",
+      "화면을 닫고 다시 열어 계정을 확인해 주세요",
     );
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     expect(deletes).toBe(0);
+    // 화면을 다시 열면 진입 시 확인이 성공해 정상 진행된다.
+    cleanup();
+    const readsBeforeReopen = reads;
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBeforeReopen));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     await waitFor(() => expect(deletes).toBe(1));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalled());

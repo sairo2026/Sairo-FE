@@ -39,7 +39,7 @@ class SessionEndedBeforeError extends Error {
 
 /** 계정을 확인하지 못했다(조회 실패·지연). 아무것도 보내지 않는다. */
 class AccountUnverifiedError extends Error {
-  constructor() {
+  constructor(readonly isOpenedAccountUnknown = false) {
     super("account-unverified");
     this.name = "AccountUnverifiedError";
   }
@@ -174,10 +174,9 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       const openedAccount = openedAccountRef.current;
       if (probe === "active") {
         if (openedAccount === undefined) {
-          // 화면을 열 때의 계정을 알 수 없다. 지금 확인한 계정을 기준으로 삼아 두고 이번에는 보내지 않는다.
-          if (accountId !== undefined) openedAccountRef.current = accountId;
+          // 화면을 열 때의 계정을 알 수 없다. 기준을 새로 채택하지 않고 이 화면에서는 계속 보내지 않는다(다시 열면 진입 시 확인).
           setLock(previousLock === "unconfirmed" ? "unconfirmed" : false);
-          throw new AccountUnverifiedError();
+          throw new AccountUnverifiedError(true);
         }
         if (accountId === undefined) {
           // 지금 계정을 확인하지 못했다. 확인된 경우에만 보낸다.
@@ -208,7 +207,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       // 계정을 확인하지 못했으면(연결 실패·지연 등) 되돌릴 수 없는 탈퇴 요청을 보내지 않는다.
       if (probe === "unknown") {
         setLock(false);
-        throw new AccountUnverifiedError();
+        throw new AccountUnverifiedError(openedAccount === undefined);
       }
       try {
         await withdrawAccount();
@@ -233,7 +232,11 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         return;
       }
       if (caught instanceof AccountUnverifiedError) {
-        setError(WITHDRAWAL_COPY.errors.accountUnverified);
+        setError(
+          caught.isOpenedAccountUnknown
+            ? WITHDRAWAL_COPY.errors.accountUnverifiedReopen
+            : WITHDRAWAL_COPY.errors.accountUnverified,
+        );
         return;
       }
       if (caught instanceof SessionEndedBeforeError) {
