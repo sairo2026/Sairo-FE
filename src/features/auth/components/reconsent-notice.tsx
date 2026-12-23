@@ -13,7 +13,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { RequirementMark } from "@/shared/components/ui/requirement-mark";
 import { formatSeoulDate } from "@/shared/lib/format";
-import { findLegalDocumentByTermsCode } from "@/shared/legal/registry";
+import { legalCatalogTitle } from "@/shared/legal/catalog";
 import { fetchTermsReconsent, logout, recordTermsAgreement } from "../api/auth-context.api";
 import { authContextQueryKey } from "../hooks/use-auth-context";
 import { RECONSENT_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
@@ -114,7 +114,7 @@ export function ReconsentNotice() {
               className="rounded-control bg-surface p-4"
             >
               <p className="text-body font-semibold text-ink">
-                {findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.termsCode}{" "}
+                {legalCatalogTitle(item.termsCode) ?? item.termsCode}{" "}
                 <RequirementMark requirement={item.required ? "required" : "optional"} />
               </p>
               <p className="mt-1 text-caption text-ink-2">
@@ -135,7 +135,7 @@ export function ReconsentNotice() {
                   />
                   {item.termsCode === MARKETING_TERMS_CODE
                     ? SIGNUP_TERMS_COPY.marketingLabel
-                    : `${findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.termsCode}에 동의합니다.`}{" "}
+                    : `${legalCatalogTitle(item.termsCode) ?? item.termsCode}에 동의합니다.`}{" "}
                   (선택)
                 </label>
               ) : null}

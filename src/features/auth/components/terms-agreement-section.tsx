@@ -4,11 +4,21 @@ import { useState } from "react";
 import type { TermsCatalogResponse } from "@/lib/api/contracts/auth.schema";
 import { Checkbox, TermsItem } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
-import { findLegalDocumentByTermsCode, findCatalogLegalDocument } from "@/shared/legal/registry";
+import dynamic from "next/dynamic";
+import {
+  hasLegalCatalogVersion,
+  isKnownLegalTermsCode,
+  legalCatalogTitle,
+} from "@/shared/legal/catalog";
 import type { LegalDocument } from "@/shared/legal/registry";
 import { COLLECTION_TABLE_COPY, PRIVACY_NOTICE_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
 import { breakSentences } from "@/shared/lib/sentences";
+
+// 약관 전문 보기 창은 열 때만 불러온다. 본문(registry)과 마크다운 렌더러가 가입 화면의 첫 번들에 들어가지 않게 한다.
+const LegalDocumentModal = dynamic(
+  () => import("@/shared/legal/legal-document-view").then((module) => module.LegalDocumentModal),
+  { ssr: false },
+);
 
 export type TermsCatalogItem = TermsCatalogResponse["items"][number];
 export type TermsSelection = Record<string, boolean>;
@@ -61,8 +71,7 @@ export function hasBlockingTermsVersionMismatch(
 
 function isLocalVersionUnavailable(item: TermsCatalogItem): boolean {
   return (
-    findLegalDocumentByTermsCode(item.termsCode) !== undefined &&
-    findCatalogLegalDocument(item.termsCode, item.version) === undefined
+    isKnownLegalTermsCode(item.termsCode) && !hasLegalCatalogVersion(item.termsCode, item.version)
   );
 }
 
@@ -89,7 +98,7 @@ function labelFor(item: TermsCatalogItem): string {
 }
 
 function fullTextName(item: TermsCatalogItem): string {
-  return findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.title;
+  return legalCatalogTitle(item.termsCode) ?? item.title;
 }
 
 function ChangedBadge() {
@@ -118,8 +127,12 @@ export function TermsAgreementSection({
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
 
   function openFullText(item: TermsCatalogItem) {
-    const document = findCatalogLegalDocument(item.termsCode, item.version);
-    if (document) setOpenDocument(document);
+    if (!hasLegalCatalogVersion(item.termsCode, item.version)) return;
+    // 본문은 전문 보기를 열 때 처음 불러온다.
+    void import("@/shared/legal/registry").then(({ findCatalogLegalDocument }) => {
+      const document = findCatalogLegalDocument(item.termsCode, item.version);
+      if (document) setOpenDocument(document);
+    });
   }
 
   const visibleItems = visibleTerms(items, hasLoginEmail);
@@ -158,7 +171,7 @@ export function TermsAgreementSection({
           />
         ) : null}
         {visibleItems.map((item) => {
-          const hasBody = findCatalogLegalDocument(item.termsCode, item.version) !== undefined;
+          const hasBody = hasLegalCatalogVersion(item.termsCode, item.version);
           const versionUnavailable = isLocalVersionUnavailable(item);
           const isChanged = changedCodes.includes(item.termsCode) && !selection[item.termsCode];
           if (!isAgreementItem(item)) {
