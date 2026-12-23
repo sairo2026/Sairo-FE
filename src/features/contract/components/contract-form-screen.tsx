@@ -3,10 +3,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
@@ -63,6 +64,10 @@ function FormBody({
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
   const [version, setVersion] = useState(contract?.version ?? 0);
+  // 저장에 쓰이는 매물(선택한 값)도 입력 상태이므로 값 입력과 함께 비교한다.
+  const formState = { values, pickedProperty };
+  const { markSaved } = useUnsavedChangesGuard(formState);
+  const submitted = useRef(formState);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
@@ -74,15 +79,19 @@ function FormBody({
   }
 
   async function finish(contractId: number) {
+    // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+    markSaved(submitted.current);
     await queryClient.invalidateQueries({ queryKey: contractKeys.all });
     router.push(`/contracts/${contractId}`);
   }
 
   const saveDraft = useMutation({
     mutationFn: async () => {
+      submitted.current = formState;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
+        markSaved(submitted.current);
         return saved.contractId;
       }
       if (targetPropertyId === null) throw new Error("매물을 선택해 주세요.");
@@ -95,9 +104,12 @@ function FormBody({
 
   const sign = useMutation({
     mutationFn: async () => {
+      submitted.current = formState;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
+        // 초안은 이미 서버에 저장됐다. 이어지는 체결이 실패해도 저장된 값에는 이탈 경고를 띄우지 않는다.
+        markSaved(submitted.current);
         try {
           const signed = await signDraft(contract.contractId, saved.version);
           return signed.contractId;
