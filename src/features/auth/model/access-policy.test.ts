@@ -410,3 +410,20 @@ describe("사무소 신청과 소속 화면 접근", () => {
     });
   });
 });
+
+describe("자격번호가 없는 직원(DEPUTY)의 사용 범위", () => {
+  // 직원 참여 요청 화면의 안내문(MEMBERSHIP_NOTICE_COPY.licenseGuide)이 말하는 범위와 실제 접근 규칙이 같아야 한다.
+  const deputy = (path: string) => decideAccess(context("ACTIVE", { role: "DEPUTY" }), path).kind;
+
+  it("홈·방문 조율·알림·구성원 목록은 열 수 있다", () => {
+    for (const path of ["/home", "/coordinations", "/notifications", "/members"]) {
+      expect(deputy(path), path).toBe("allow");
+    }
+  });
+
+  it("고객·매물·계약 화면은 열 수 없다", () => {
+    for (const path of ["/customers", "/properties", "/contracts"]) {
+      expect(deputy(path), path).toBe("forbidden");
+    }
+  });
+});
