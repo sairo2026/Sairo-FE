@@ -39,6 +39,16 @@ jobs:
         continue-on-error: true
         run: node scripts/bundle-report.mjs
 
+      - name: Report chunk composition
+        # 가장 큰 청크에 무엇이 들어 있는지 참고용으로 남긴다. 위 빌드 산출물은 이미 다 쓴 뒤라 다시 분석 빌드를 해도
+        # 다른 단계에 영향이 없고, 실패하거나 오래 걸려도 병합을 막지 않는다. 결과는 이 실행의 요약에만 남는다.
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          npx next analyze --output --snapshot ci
+          npx next analyze export --snapshot ci > "$RUNNER_TEMP/analyze.jsonl"
+          node scripts/chunk-composition.mjs "$RUNNER_TEMP/analyze.jsonl"
+
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
