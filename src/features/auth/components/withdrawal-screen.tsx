@@ -21,11 +21,13 @@ import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const previewQueryKey = ["auth", "withdrawal-preview"] as const;
 /**
- * 탈퇴 요청의 결과를 모를 때의 잠금. 화면이 오류 화면 등으로 교체돼도 이어지도록 탭 메모리(쿼리 캐시)에 둔다.
- * "verified"는 그 시도를 보내기 직전에 세션이 살아 있음을 확인했다는 뜻이다(개인정보를 담지 않는다).
+ * 탈퇴 요청의 진행·미확정 잠금. 화면이 오류 화면 등으로 교체돼도 이어지도록 탭 메모리(쿼리 캐시)에 둔다(개인정보를 담지 않는다).
+ * "pending"은 요청을 보내고 응답과 확인 조회를 기다리는 중, "unconfirmed"는 응답을 받지 못해 처리 여부를 모르는 상태다.
+ * 탈퇴 완료는 서버의 명시적 성공 응답을 받았을 때만 표시한다. 탈퇴 상태를 묻는 API가 없어 응답 유실 뒤의 로그인 종료는
+ * 탈퇴와 일반 세션 만료를 구분할 수 없으므로 성공으로 보지 않는다.
  */
 const uncertainKey = ["auth", "withdrawal-uncertain"] as const;
-type UncertainLock = false | "verified" | "unverified";
+type WithdrawalLock = false | "pending" | "unconfirmed";
 
 /** 탈퇴를 보내기 전에 이미 세션이 끝나 있었다. 탈퇴가 처리된 것이 아니다. */
 class SessionEndedBeforeError extends Error {
@@ -123,7 +125,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const [isSessionEnded, setIsSessionEnded] = useState(false);
   const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
   // 결과 미확정 잠금은 화면이 바뀌어도 남아 있어야 하므로 쿼리 캐시에서 읽는다.
-  const lock = useQuery<UncertainLock>({
+  const lock = useQuery<WithdrawalLock>({
     queryKey: uncertainKey,
     queryFn: () => false,
     enabled: false,
@@ -131,33 +133,34 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
     staleTime: Infinity,
     gcTime: Infinity,
   }).data;
-  const isUnconfirmed = lock !== false;
-  const setLock = (next: UncertainLock) => queryClient.setQueryData(uncertainKey, next);
+  const isUnconfirmed = lock === "unconfirmed";
+  const setLock = (next: WithdrawalLock) => queryClient.setQueryData(uncertainKey, next);
 
   const mutation = useMutation({
-    mutationFn: async (previousLock: UncertainLock) => {
-      // 세션이 살아 있는지 먼저 본다. 이 확인이 있어야 아래에서 "로그인이 끝났다"를 탈퇴 처리의 증거로 읽을 수 있다.
+    mutationFn: async (previousLock: WithdrawalLock) => {
+      // 요청을 시작하는 순간 잠금을 건다. 화면이 바뀌어도 새 화면이 같은 요청을 다시 보내지 못한다.
+      setLock("pending");
       const probe = await probeSession();
       if (probe === "ended") {
-        // 앞선 시도를 보내기 직전에 세션이 살아 있었다면 그 요청이 탈퇴를 끝낸 것이다.
-        if (previousLock === "verified") return;
-        // 앞선 시도의 직전 상태를 모르면 세션 만료인지 탈퇴인지 가를 수 없어 성공이라고 하지 않는다.
-        if (previousLock === "unverified") throw new ApiNetworkError("network");
+        if (previousLock === "unconfirmed") {
+          // 앞선 요청의 결과를 모르는데 로그인이 끝나 있다. 탈퇴인지 세션 만료인지 가를 수 없어 성공이라고 하지 않는다.
+          setLock("unconfirmed");
+          throw new ApiNetworkError("network");
+        }
+        // 보내기 전부터 로그인이 끝나 있었다. 아무것도 보내지 않았다.
+        setLock(false);
         throw new SessionEndedBeforeError();
       }
       // 앞선 시도의 결과를 모르는데 상태도 확인하지 못하면 이미 처리됐을 수 있는 요청을 다시 보내지 않는다.
-      if (probe === "unknown" && previousLock !== false) throw new ApiNetworkError("network");
-      const verified = probe === "active";
+      if (probe === "unknown" && previousLock === "unconfirmed") {
+        setLock("unconfirmed");
+        throw new ApiNetworkError("network");
+      }
       try {
         await withdrawAccount();
       } catch (caught) {
-        // 응답을 받지 못했다면 세션이 끝났는지(401) 확인한다. 보내기 직전에 세션이 살아 있었음을 확인했을 때만 탈퇴 처리로 본다.
-        if (!isDefiniteRejection(caught)) {
-          if ((await probeSession()) === "ended" && verified) return;
-          setLock(verified ? "verified" : "unverified");
-        } else {
-          setLock(false);
-        }
+        // 응답을 받지 못했다면 처리 여부를 모른다. 확인 조회에서 로그인이 끝나 있어도 탈퇴로 단정하지 않는다.
+        setLock(isDefiniteRejection(caught) ? false : "unconfirmed");
         throw caught;
       }
     },
@@ -184,11 +187,15 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
     },
   });
 
+  const isInFlight = lock === "pending" || mutation.isPending;
+
   function submit() {
     if (!isConfirmed) {
       setError(WITHDRAWAL_COPY.errors.confirmRequired);
       return;
     }
+    // 이미 보낸 요청(다른 화면에서 시작한 것 포함)의 결과를 기다리는 중에는 다시 보내지 않는다.
+    if (isInFlight) return;
     setError(undefined);
     setIsSessionEnded(false);
     mutation.mutate(lock);
@@ -239,7 +246,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
               </Link>
             ) : null}
             <div className="flex gap-3">
-              <Button isLoading={mutation.isPending} onClick={submit}>
+              <Button isLoading={isInFlight} onClick={submit}>
                 {WITHDRAWAL_COPY.submit}
               </Button>
               <Button variant="cancel" onClick={() => router.back()}>

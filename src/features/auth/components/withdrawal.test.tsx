@@ -129,7 +129,7 @@ describe("회원 탈퇴 화면", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("서버 오류로 응답을 못 받았고 세션이 이미 끝났으면 탈퇴된 것으로 처리한다", async () => {
+  it("서버 오류로 응답을 못 받고 세션이 끝나 있어도 탈퇴 완료로 단정하지 않고 미확정으로 안내한다", async () => {
     const user = userEvent.setup();
     let deleted = false;
     server.use(
@@ -147,7 +147,14 @@ describe("회원 탈퇴 화면", () => {
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+    // 탈퇴 상태를 묻는 API가 없어 응답 유실 뒤의 로그인 종료는 탈퇴인지 일반 세션 만료인지 가를 수 없다.
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "탈퇴가 처리되었는지 확인하지 못했습니다",
+    );
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("link", { name: "로그인 화면에서 확인하기" }).getAttribute("href"),
+    ).toBe("/login");
   });
 
   it("보내기 전에 이미 로그인이 끝나 있으면 탈퇴 요청을 보내지 않고 탈퇴 완료로 표시하지 않는다", async () => {
@@ -169,6 +176,43 @@ describe("회원 탈퇴 화면", () => {
     );
     expect(deletes).toBe(0);
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("탈퇴 응답을 기다리는 사이 화면이 오류 화면으로 바뀌었다 돌아와도 같은 요청을 다시 보내지 않고 성공 응답이면 완료한다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let previewFails = false;
+    server.use(
+      http.delete("/api/me", async () => {
+        deletes += 1;
+        await gate;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get("/api/me/withdrawal-preview", () =>
+        previewFails ? mockErrors.server() : HttpResponse.json(MOCK_WITHDRAWAL_PREVIEW),
+      ),
+    );
+    const { queryClient } = renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(deletes).toBe(1));
+    previewFails = true;
+    await queryClient.refetchQueries({ queryKey: ["auth", "withdrawal-preview"] });
+    const retry = await screen.findByRole("button", { name: /다시 시도/ });
+    previewFails = false;
+    await user.click(retry);
+    await screen.findByRole("heading", { name: "회원 탈퇴" });
+    // 새로 뜬 화면에서 다시 눌러도 응답을 기다리는 요청이 있으므로 새 요청을 보내지 않는다.
+    await user.click(screen.getByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect(deletes).toBe(1);
+    release();
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+    expect(deletes).toBe(1);
   });
 
   it("보내기 직전 세션을 확인하지 못한 채 응답을 잃고 로그인이 끝났다면 탈퇴 완료로 단정하지 않는다", async () => {
@@ -263,7 +307,7 @@ describe("회원 탈퇴 화면", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("처리 여부를 모르는 채 다시 누르면 삭제 요청을 보내기 전에 세션 종료부터 확인한다", async () => {
+  it("처리 여부를 모르는 채 다시 눌렀을 때 로그인이 끝나 있으면 삭제를 다시 보내지 않고 완료로 단정하지 않는다", async () => {
     const user = userEvent.setup();
     let deletes = 0;
     server.use(
@@ -280,7 +324,11 @@ describe("회원 탈퇴 화면", () => {
     // 그 사이 서버에서는 탈퇴가 끝나 세션이 사라진 상황.
     server.use(http.get("/api/me", () => errorResponse(401, "UNAUTHENTICATED", "로그인 필요")));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+    // 로그인이 끝나 있어도 탈퇴인지 일반 세션 만료인지 가를 수 없으므로 완료로 단정하지 않고 삭제도 다시 보내지 않는다.
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("확인하지 못했습니다"),
+    );
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(deletes).toBe(1);
   });
 
