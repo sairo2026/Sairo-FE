@@ -31,8 +31,9 @@ export function OfflineBanner() {
   const visible = !online || recovered;
 
   // 알림 영역은 항상 두고 안의 내용만 바꿔야 스크린리더가 변경을 읽어 준다. 화면 위에 겹치지 않고 문서 흐름 맨 위에 둔다.
+  // role="status"는 쓰지 않는다. 모든 화면에 빈 status가 생겨 다른 안내(status)를 찾는 화면·시험과 겹치므로 aria-live만 둔다.
   return (
-    <div role="status" aria-live="polite" data-testid="offline-banner">
+    <div aria-live="polite" data-testid="offline-banner">
       {visible ? (
         <div className="border-b border-line bg-white px-4 py-3 text-center text-caption text-ink">
           {online ? (

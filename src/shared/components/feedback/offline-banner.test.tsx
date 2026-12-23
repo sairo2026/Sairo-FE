@@ -27,9 +27,11 @@ describe("OfflineBanner", () => {
     render(<OfflineBanner />);
     setOnline(false);
     setOnline(false);
-    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getAllByTestId("offline-banner")).toHaveLength(1);
     expect(screen.getByText(/인터넷 연결이 끊긴 것으로 보입니다/)).toBeTruthy();
     expect(screen.queryByText(/서버/)).toBeNull();
+    // 다른 화면 안내(status)와 겹치지 않도록 빈 status를 만들지 않는다.
+    expect(screen.queryByRole("status")).toBeNull();
     // 입력이 화면에 남는다고 단정하지 않는다.
     expect(screen.queryByText(/화면에 남아/)).toBeNull();
   });
@@ -39,14 +41,14 @@ describe("OfflineBanner", () => {
     render(<OfflineBanner />);
     setOnline(false);
     setOnline(true);
-    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getAllByTestId("offline-banner")).toHaveLength(1);
     expect(screen.getByText(/연결이 돌아왔습니다/)).toBeTruthy();
-    const region = screen.getByRole("status");
+    const region = screen.getByTestId("offline-banner");
     act(() => {
       vi.advanceTimersByTime(5_100);
     });
     // 알림 영역은 그대로 두고 내용만 사라진다(스크린리더가 변경을 읽을 수 있게).
-    expect(screen.getByRole("status")).toBe(region);
+    expect(screen.getByTestId("offline-banner")).toBe(region);
     expect(region.textContent).toBe("");
   });
 
@@ -57,7 +59,8 @@ describe("OfflineBanner", () => {
       setOnline(true);
     }
     setOnline(false);
-    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getAllByTestId("offline-banner")).toHaveLength(1);
+    expect(screen.getAllByText(/인터넷 연결이 끊긴 것으로 보입니다/)).toHaveLength(1);
   });
 });
 
