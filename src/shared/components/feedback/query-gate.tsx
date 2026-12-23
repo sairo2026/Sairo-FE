@@ -3,7 +3,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
-import { ApiNetworkError } from "@/shared/api/api-error";
+import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { ErrorScreen } from "./error-screen";
 import { PageSkeleton } from "./skeleton";
