@@ -182,11 +182,14 @@ function PreviewBody({
           {
             key: "source",
             header: "원본값",
+            // 확인 칸의 긴 안내 문구가 값 칸을 한 글자씩 세로로 접지 않도록 최소 폭을 둔다.
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.sourceValues} />,
           },
           {
             key: "normalized",
             header: "바뀔 값",
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.normalizedValues} isTargetField />,
           },
           {

@@ -224,11 +224,6 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       // 시트를 읽는 중 문구가 사라지고 읽은 행 수가 보인 뒤에 찍는다.
-      // 읽기가 오래 걸려도 뒤 장면이 이어지도록 기다림이 끝나도 실패로 끊지 않는다.
-      await page
-        .getByText(/행을 이전 대상으로 읽었습니다/)
-        .waitFor({ timeout: 90_000 })
-        .catch(() => undefined);
       await page.getByLabel("원본 시스템 이름").fill(source);
       await snap(page, "SS-10", "import-mapping");
     });
