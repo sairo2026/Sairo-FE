@@ -305,7 +305,7 @@ describe("증빙 업로드", () => {
       screen.getByText(/가리지 않은 파일은 자동으로 가려지거나 거절될 수 있습니다/),
     ).not.toBeNull();
     expect(
-      screen.getByText(/30일을 보관 기준으로 하며, 담당자가 삭제 절차를 진행합니다/),
+      screen.getByText(/사무소 확인을 위해 보관하며, 현재는 자동으로 삭제되지 않습니다/),
     ).not.toBeNull();
   });
 
