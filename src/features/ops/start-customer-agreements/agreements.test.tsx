@@ -130,7 +130,7 @@ describe("합의 목록과 이벤트 현황", () => {
       ),
     );
     renderScreen();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("가온공인중개사사무소 (43)")).toBeTruthy();

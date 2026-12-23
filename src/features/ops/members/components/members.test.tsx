@@ -402,7 +402,7 @@ describe("긴급 접근 중단", () => {
     server.use(
       http.post(
         "/api/ops/members/:userId/emergency-suspend",
-        () => errorResponse(500, "INTERNAL_ERROR", "일시적인 오류가 발생했습니다."),
+        () => errorResponse(500, "INTERNAL_ERROR", "서버에서 요청을 처리하지 못했습니다."),
         { once: true },
       ),
     );
@@ -412,7 +412,9 @@ describe("긴급 접근 중단", () => {
     fillReview(dialog);
     const confirm = within(dialog).getByRole("button", { name: "접근 중단 실행" });
     await userEvent.click(confirm);
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "접근 중단 실행" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

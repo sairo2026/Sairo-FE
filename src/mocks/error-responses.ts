@@ -46,5 +46,6 @@ export const mockErrors = {
   validation: (fieldErrors: NonNullable<ApiErrorBody["fieldErrors"]>) =>
     errorResponse(400, "INVALID_REQUEST", "입력값을 확인해 주세요.", { fieldErrors }),
   server: () => errorResponse(500, "INTERNAL_ERROR", "일시적인 오류가 발생했습니다."),
-  maintenance: () => errorResponse(503, "SERVICE_UNAVAILABLE", "서비스 점검 중입니다."),
+  maintenance: () =>
+    errorResponse(503, "SERVICE_UNAVAILABLE", "서비스가 일시적으로 응답하지 못하고 있습니다."),
 };
