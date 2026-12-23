@@ -17,17 +17,17 @@ import { Checkbox } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
 import { fetchWithdrawalPreview, probeSession, withdrawAccount } from "../api/account.api";
 import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-copy";
+import {
+  getWithdrawalLock,
+  setWithdrawalLock,
+  useWithdrawalLock,
+  type WithdrawalLock,
+} from "../model/withdrawal-lock";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const previewQueryKey = ["auth", "withdrawal-preview"] as const;
-/**
- * 탈퇴 요청의 진행·미확정 잠금. 화면이 오류 화면 등으로 교체돼도 이어지도록 탭 메모리(쿼리 캐시)에 둔다(개인정보를 담지 않는다).
- * "pending"은 요청을 보내고 응답과 확인 조회를 기다리는 중, "unconfirmed"는 응답을 받지 못해 처리 여부를 모르는 상태다.
- * 탈퇴 완료는 서버의 명시적 성공 응답을 받았을 때만 표시한다. 탈퇴 상태를 묻는 API가 없어 응답 유실 뒤의 로그인 종료는
- * 탈퇴와 일반 세션 만료를 구분할 수 없으므로 성공으로 보지 않는다.
- */
-const uncertainKey = ["auth", "withdrawal-uncertain"] as const;
-type WithdrawalLock = false | "pending" | "unconfirmed";
+// 탈퇴 요청의 진행·미확정 잠금은 ../model/withdrawal-lock.ts의 탭 메모리에 둔다(다시 로그인해 쿼리 캐시가 비워져도 남는다).
+// 탈퇴 상태를 묻는 API가 없어 응답 유실 뒤의 로그인 종료는 탈퇴와 일반 세션 만료를 구분할 수 없으므로 성공으로 보지 않는다.
 
 /** 탈퇴를 보내기 전에 이미 세션이 끝나 있었다. 탈퇴가 처리된 것이 아니다. */
 class SessionEndedBeforeError extends Error {
@@ -124,17 +124,10 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const [error, setError] = useState<string>();
   const [isSessionEnded, setIsSessionEnded] = useState(false);
   const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
-  // 결과 미확정 잠금은 화면이 바뀌어도 남아 있어야 하므로 쿼리 캐시에서 읽는다.
-  const lock = useQuery<WithdrawalLock>({
-    queryKey: uncertainKey,
-    queryFn: () => false,
-    enabled: false,
-    initialData: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  }).data;
+  // 결과 미확정 잠금은 화면이 바뀌거나 다시 로그인해도 남아 있어야 하므로 탭 메모리 저장소에서 읽는다.
+  const lock = useWithdrawalLock();
   const isUnconfirmed = lock === "unconfirmed";
-  const setLock = (next: WithdrawalLock) => queryClient.setQueryData(uncertainKey, next);
+  const setLock = setWithdrawalLock;
 
   const mutation = useMutation({
     mutationFn: async (previousLock: WithdrawalLock) => {
@@ -180,13 +173,13 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         setError(WITHDRAWAL_COPY.errors.sessionEnded);
         return;
       }
+      // 잠금은 mutationFn이 정한다(응답을 못 받았거나 앞선 요청의 결과를 모르는 시도는 남기고 4xx 거절은 푼다).
+      // 마지막 대표 거절도 재요청에 대한 답일 뿐이라 앞선 요청이 미확정이었다면 그 상태를 지우지 않는다.
       if (isLastOwnerError(caught)) {
-        setLock(false);
         setIsBlockedByOwner(true);
         return;
       }
-      // 잠금은 mutationFn이 정한다(응답을 못 받았거나 앞선 요청의 결과를 모르는 시도는 남기고 4xx 거절은 푼다).
-      const isStillUnconfirmed = queryClient.getQueryData(uncertainKey) === "unconfirmed";
+      const isStillUnconfirmed = getWithdrawalLock() === "unconfirmed";
       const isStepUp = caught instanceof ApiError && caught.code === "STEP_UP_REQUIRED";
       setError(
         isStillUnconfirmed && !isStepUp
@@ -228,7 +221,12 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         <RetainedItemsTable items={preview.retainedItems} />
       </Card>
       {preview.isLastOwner || isBlockedByOwner ? (
-        <LastOwnerRestriction />
+        <>
+          {isUnconfirmed ? (
+            <FormAlert>{WITHDRAWAL_COPY.errors.unconfirmedBeforeLastOwner}</FormAlert>
+          ) : null}
+          <LastOwnerRestriction />
+        </>
       ) : (
         <Card>
           <div className="flex flex-col gap-4">

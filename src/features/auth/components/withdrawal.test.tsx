@@ -14,6 +14,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderWithQuery } from "./test-utils";
 import { WithdrawalScreen } from "./withdrawal-screen";
 import { describeRetentionPeriod } from "../model/withdrawal-copy";
+import { getWithdrawalLock, resetWithdrawalLock } from "../model/withdrawal-lock";
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn(), back: vi.fn() }));
 
@@ -30,6 +31,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  resetWithdrawalLock();
   server.resetHandlers();
   resetMockAccountState();
   navigation.replace.mockClear();
@@ -304,7 +306,7 @@ describe("회원 탈퇴 화면", () => {
       }),
       http.get("/api/me", () => HttpResponse.json({ id: 1 })),
     );
-    const { queryClient } = renderWithQuery(<WithdrawalScreen />);
+    renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
@@ -314,8 +316,48 @@ describe("회원 탈퇴 화면", () => {
     expect(alert.textContent).toContain("탈퇴가 처리되었는지 확인하지 못했습니다");
     expect(alert.textContent).not.toContain("아무것도 변경되지 않았습니다");
     expect(alert.textContent).not.toContain("다시 로그인해 보시면");
-    expect(queryClient.getQueryData(["auth", "withdrawal-uncertain"])).toBe("unconfirmed");
+    expect(getWithdrawalLock()).toBe("unconfirmed");
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("앞선 요청의 결과를 모르는 채 보낸 재요청이 마지막 대표 제한으로 거절돼도 미확정을 유지하고 알린다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return deletes === 1
+          ? HttpResponse.error()
+          : errorResponse(409, "LAST_OWNER", "마지막 대표");
+      }),
+      http.get("/api/me", () => HttpResponse.json({ id: 1 })),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(deletes).toBe(2));
+    expect(
+      await screen.findByText(/앞서 보낸 탈퇴 요청이 처리되었는지는 확인하지 못했습니다/),
+    ).not.toBeNull();
+    expect(screen.getByText(/유일한 대표라서 바로 탈퇴할 수 없습니다/)).not.toBeNull();
+    expect(getWithdrawalLock()).toBe("unconfirmed");
+  });
+
+  it("미확정 잠금은 같은 탭에서 쿼리 캐시가 비워지고 다시 로그인한 뒤 탈퇴 화면에 들어와도 남아 있다", async () => {
+    const user = userEvent.setup();
+    server.use(http.delete("/api/me", () => HttpResponse.error()));
+    const first = renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    // 이메일 로그인 성공 처리는 쿼리 캐시를 비운다.
+    first.queryClient.clear();
+    cleanup();
+    renderWithQuery(<WithdrawalScreen />);
+    expect(await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/)).not.toBeNull();
+    expect(getWithdrawalLock()).toBe("unconfirmed");
   });
 
   it("연결이 끊겼고 확인 요청이 추가 인증 요구(401)이면 탈퇴 완료로 보지 않는다", async () => {
