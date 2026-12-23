@@ -13,7 +13,7 @@ export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export const LoginResponseSchema = z.object({
   accessCondition: z.string(),
   officeId: z.number().nullable(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).nullable(),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT").nullable(),
   pendingRegistrationId: z.number().nullable(),
   pendingMembershipId: z.number().nullable(),
   unresolvedRejection: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -84,7 +84,7 @@ export type SignupEmailRequest = z.infer<typeof SignupEmailRequestSchema>;
 export const SignupEmailResponseSchema = z.object({
   accessCondition: z.string(),
   officeId: z.number().nullable(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).nullable(),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT").nullable(),
   pendingRegistrationId: z.number().nullable(),
   pendingMembershipId: z.number().nullable(),
   unresolvedRejection: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -107,7 +107,10 @@ export type EmailVerificationSendResponse = z.infer<typeof EmailVerificationSend
 export const EmailVerifyRequestSchema = z.object({ token: z.string() });
 export type EmailVerifyRequest = z.infer<typeof EmailVerifyRequestSchema>;
 
-export const EmailVerifyResponseSchema = z.object({ verifiedEmailTicket: z.string() });
+export const EmailVerifyResponseSchema = z.object({
+  verifiedEmailTicket: z.string(),
+  existingAccountFound: z.boolean().optional(),
+});
 export type EmailVerifyResponse = z.infer<typeof EmailVerifyResponseSchema>;
 
 export const SignupKakaoRequestSchema = z.object({
@@ -122,7 +125,7 @@ export type SignupKakaoRequest = z.infer<typeof SignupKakaoRequestSchema>;
 export const SignupKakaoResponseSchema = z.object({
   accessCondition: z.string(),
   officeId: z.number().nullable(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).nullable(),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT").nullable(),
   pendingRegistrationId: z.number().nullable(),
   pendingMembershipId: z.number().nullable(),
   unresolvedRejection: z.record(z.string(), z.unknown()).nullable().optional(),

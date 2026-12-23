@@ -1,8 +1,32 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { config, proxy } from "./proxy";
+import { MEMBER_SESSION_COOKIE } from "@/shared/lib/coming-soon-gate";
 
 afterEach(() => vi.unstubAllEnvs());
+
+it("운영 카드 실패 콜백에 캐시를 금지하고 허용된 오류 코드만 기록한다", () => {
+  vi.stubEnv("VERCEL_ENV", "production");
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    for (const code of ["UNAUTHORIZED_KEY", "외부 전달 문자열"]) {
+      const url = new URL("https://app.sairo.agency/billing/card/result");
+      url.searchParams.set("code", code);
+      url.searchParams.set("message", "수집 금지");
+      url.searchParams.set("authKey", "수집 금지");
+      const request = new NextRequest(url, {
+        headers: { cookie: `${MEMBER_SESSION_COOKIE}=test-value` },
+      });
+      expect(proxy(request).headers.get("Cache-Control")).toBe("no-store");
+    }
+    expect(log.mock.calls).toEqual([
+      ["billing_card_auth_callback_failure", "UNAUTHORIZED_KEY"],
+      ["billing_card_auth_callback_failure", "UNCLASSIFIED"],
+    ]);
+  } finally {
+    log.mockRestore();
+  }
+});
 
 describe("출시 준비 프록시", () => {
   it("운영 서비스 경로를 안내 페이지로 연결한다", () => {

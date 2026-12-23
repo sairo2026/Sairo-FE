@@ -268,9 +268,6 @@ export const accountHandlers = [
 
   http.post("/api/auth/signup/email/verification", async ({ request }) => {
     const body = (await request.json()) as { email?: string };
-    if (body.email === "registered@example.com") {
-      return errorResponse(409, "EMAIL_ALREADY_REGISTERED", "이미 가입된 이메일입니다.");
-    }
     if (body.email === "limited@example.com") return mockErrors.rateLimited(120);
     return HttpResponse.json({ accepted: true, resendAfterSeconds: 60 }, { status: 202 });
   }),
@@ -385,10 +382,13 @@ export const accountHandlers = [
     return HttpResponse.json(NEW_ACCOUNT_CONTEXT, { status: 201 });
   }),
 
-  http.get("/api/auth/recovery-options", ({ request }) => {
-    const url = new URL(request.url);
-    const hasPhone = url.searchParams.has("verifiedPhoneTicket");
-    const hasEmail = url.searchParams.has("verifiedEmailTicket");
+  http.post("/api/auth/recovery-options", async ({ request }) => {
+    const body = (await request.json()) as {
+      verifiedEmailTicket?: string;
+      verifiedPhoneTicket?: string;
+    };
+    const hasPhone = Boolean(body.verifiedPhoneTicket);
+    const hasEmail = Boolean(body.verifiedEmailTicket);
     if (hasPhone === hasEmail) {
       return errorResponse(
         400,

@@ -5,7 +5,10 @@ import type {
 } from "@/lib/api/contracts/customer.schema";
 import type { CustomerDetail as CustomerDetailResponse } from "@/features/customer/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
+import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
+import { mockSearchUrl } from "../search-request";
+import { mockSliceResponse } from "../slice-cursor";
 import { getMockPropertyState, setMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -217,6 +220,7 @@ let state = initialState();
 export function resetMockCustomerState(): void {
   state = initialState();
   resetMockIdempotency();
+  resetMockCountJobs();
 }
 
 export function getMockCustomerState(): CustomerMockState {
@@ -297,41 +301,89 @@ function hasSensitive(body: Record<string, unknown>): boolean {
   return Object.values(body).some((value) => typeof value === "string" && SENSITIVE.test(value));
 }
 
+function filteredCustomers(url: URL) {
+  const role = url.searchParams.get("role");
+  const keyword = url.searchParams.get("keyword");
+  const archived = url.searchParams.get("archived") === "true";
+  return state.customers.filter((item) => {
+    if (item.status === "MERGED") return false;
+    if (Boolean(item.deletedAt) !== archived) return false;
+    if (role && !item.roles.includes(role)) return false;
+    if (keyword && !`${item.name}${item.phone ?? ""}`.includes(keyword)) return false;
+    return true;
+  });
+}
+
+function duplicateCustomerResponse(name: string | null, phone: string | null) {
+  if (!name || !phone) {
+    return mockErrors.validation([{ field: "name", message: "이름과 연락처가 필요합니다." }]);
+  }
+  const items = state.customers
+    .filter((item) => item.status !== "MERGED" && item.name === name && item.phone === phone)
+    .map((item) => ({
+      customerId: item.customerId,
+      name: item.name,
+      isCorporation: item.isCorporation,
+      phone: item.phone ?? null,
+      roles: item.roles,
+      deletedAt: item.deletedAt ?? null,
+      managingMembershipId: item.managingMembershipId,
+    }));
+  return HttpResponse.json({ items });
+}
+
 export const customerHandlers = [
   http.get("/api/customers", ({ request }) => {
     const url = new URL(request.url);
-    const role = url.searchParams.get("role");
-    const keyword = url.searchParams.get("keyword");
-    const archived = url.searchParams.get("archived") === "true";
-    const filtered = state.customers.filter((item) => {
-      if (item.status === "MERGED") return false;
-      if (Boolean(item.deletedAt) !== archived) return false;
-      if (role && !item.roles.includes(role)) return false;
-      if (keyword && !`${item.name}${item.phone ?? ""}`.includes(keyword)) return false;
-      return true;
+    return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
+  }),
+  http.post("/api/customers/search", async ({ request }) => {
+    const url = await mockSearchUrl(request);
+    return HttpResponse.json(paged(filteredCustomers(url).map(toListItem), url));
+  }),
+
+  http.post("/api/customers/slice", async ({ request }) => {
+    const url = await mockSearchUrl(request);
+    return mockSliceResponse(filteredCustomers(url).map(toListItem), {
+      page: url.searchParams.has("page") ? Number(url.searchParams.get("page")) : undefined,
+      size: Number(url.searchParams.get("size") ?? 25),
+      cursor: url.searchParams.get("cursor") ?? undefined,
+      edge: url.searchParams.get("edge") ?? undefined,
     });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
+  }),
+
+  http.post("/api/customers/count", async ({ request }) => {
+    const { limit } = (await request.clone().json()) as { limit?: number };
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+      return mockErrors.validation([
+        { field: "limit", message: "건수 상한은 1부터 10,000까지입니다." },
+      ]);
+    }
+    const url = await mockSearchUrl(request);
+    const total = filteredCustomers(url).length;
+    // 서버처럼 상한을 보내지 않아도 1만 건까지만 세고, 넘으면 상한과 capped를 돌려준다(고객은 조건이 없어도 같다).
+    const appliedLimit = limit ?? 10_000;
+    const capped = total > appliedLimit;
+    return HttpResponse.json({
+      totalElements: capped ? appliedLimit : total,
+      capped,
+      cappedAt: appliedLimit,
+      countedAt: new Date().toISOString(),
+    });
+  }),
+
+  ...mockCountJobHandlers("customers", async (request) => {
+    const url = await mockSearchUrl(request);
+    return filteredCustomers(url).length;
   }),
 
   http.get("/api/customers/duplicate-candidates", ({ request }) => {
-    const url = new URL(request.url);
-    const name = url.searchParams.get("name");
-    const phone = url.searchParams.get("phone");
-    if (!name || !phone) {
-      return mockErrors.validation([{ field: "name", message: "이름과 연락처가 필요합니다." }]);
-    }
-    const items = state.customers
-      .filter((item) => item.status !== "MERGED" && item.name === name && item.phone === phone)
-      .map((item) => ({
-        customerId: item.customerId,
-        name: item.name,
-        isCorporation: item.isCorporation,
-        phone: item.phone ?? null,
-        roles: item.roles,
-        deletedAt: item.deletedAt ?? null,
-        managingMembershipId: item.managingMembershipId,
-      }));
-    return HttpResponse.json({ items });
+    const { searchParams } = new URL(request.url);
+    return duplicateCustomerResponse(searchParams.get("name"), searchParams.get("phone"));
+  }),
+  http.post("/api/customers/duplicate-candidates", async ({ request }) => {
+    const { name, phone } = (await request.json()) as { name: string; phone: string };
+    return duplicateCustomerResponse(name, phone);
   }),
 
   http.post("/api/customers/merge", async ({ request }) => {

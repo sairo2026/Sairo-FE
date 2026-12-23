@@ -64,6 +64,21 @@ describe("사무소 생성/참여 선택", () => {
     expect(navigation.push).toHaveBeenCalledWith("/office/join");
   });
 
+  it("자진 종료 뒤에는 기존 사무소 참여를 이어갈 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeStartScreen />, {
+      context: {
+        accessCondition: "REMOVED",
+        removalReason: "RESIGNED",
+        officeId: null,
+        role: null,
+      },
+    });
+    expect(screen.queryByRole("radio", { name: /새 사무소 생성/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(navigation.push).toHaveBeenCalledWith("/office/join");
+  });
+
   it("취소하면 접근 안내로 돌아간다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeStartScreen />);
@@ -166,7 +181,9 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("조회 서버가 응답하지 못하면 정보를 직접 입력해 이어 갈 수 있다", async () => {
@@ -290,7 +307,7 @@ describe("증빙 업로드", () => {
       screen.getByText(/가리지 않은 파일은 자동으로 가려지거나 거절될 수 있습니다/),
     ).not.toBeNull();
     expect(
-      screen.getByText(/확인 결과가 나온 뒤 최대 30일 동안 보관하고 삭제합니다/),
+      screen.getByText(/사무소 확인을 위해 보관하며, 현재는 자동으로 삭제되지 않습니다/),
     ).not.toBeNull();
   });
 
@@ -329,14 +346,28 @@ describe("증빙 업로드", () => {
     expect(screen.getByText("파일 형식은 PDF, JPG, PNG만 올릴 수 있습니다.")).not.toBeNull();
   });
 
-  it("10MB를 넘는 파일은 사유를 표시한다", async () => {
+  it("4MB를 넘는 파일은 사유를 표시한다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
     await user.upload(
       screen.getByLabelText("중개사무소 사업자등록증"),
-      pngFile("big.png", 10 * 1024 * 1024 + 1),
+      pngFile("big.png", 4_000_001),
     );
-    expect(screen.getByText("파일은 한 장당 10MB 이하여야 합니다.")).not.toBeNull();
+    expect(screen.getByText("파일은 한 장당 4MB 이하여야 합니다.")).not.toBeNull();
+  });
+
+  it("파일 한 장은 4MB 이하여도 선택한 파일의 합이 4MB를 넘으면 사유를 표시하고 그 파일을 받지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png", 2_500_000));
+    expect(screen.queryByText(/선택한 파일을 모두 합해 4MB/)).toBeNull();
+    await user.upload(
+      screen.getByLabelText("중개사무소 사업자등록증"),
+      pngFile("b.png", 1_500_001),
+    );
+    expect(screen.getByText(/선택한 파일을 모두 합해 4MB 이하여야 합니다/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    expect(screen.getAllByText("파일을 선택해 주세요.").length).toBeGreaterThan(0);
   });
 
   it("모두 선택해 등록하면 종류와 파일을 짝지어 보내고 심사 상태로 이동한다", async () => {

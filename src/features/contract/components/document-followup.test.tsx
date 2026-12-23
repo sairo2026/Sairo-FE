@@ -121,7 +121,7 @@ describe("서류 첨부", () => {
     ).not.toBeNull();
   });
 
-  it("허용되지 않는 형식과 20MB 초과 파일은 사유를 보여준다", async () => {
+  it("허용되지 않는 형식과 4MB 초과 파일은 사유를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<DocumentScreen contractId={9101} />, { role: "OWNER" });
     const dialog = await openUpload(user);
@@ -133,9 +133,9 @@ describe("서류 첨부", () => {
     expect(
       await within(dialog).findByText("PDF, JPG, PNG 파일만 올릴 수 있습니다."),
     ).not.toBeNull();
-    fireEvent.change(input, { target: { files: [pdf("큰파일.pdf", 21 * 1024 * 1024)] } });
+    fireEvent.change(input, { target: { files: [pdf("큰파일.pdf", 5 * 1024 * 1024)] } });
     await user.click(within(dialog).getByRole("button", { name: "올리기" }));
-    expect(await within(dialog).findByText("파일은 한 개에 20MB 이하여야 합니다.")).not.toBeNull();
+    expect(await within(dialog).findByText("파일은 한 개에 4MB 이하여야 합니다.")).not.toBeNull();
   });
 
   it("거래계약서를 올리면 문서 버전과 연결된 계약 버전이 표시된다", async () => {

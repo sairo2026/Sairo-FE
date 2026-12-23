@@ -25,6 +25,8 @@ export function MockProvider({ children }: { children: ReactNode }) {
       // browser.ts가 저장된 역할을 읽은 뒤, 모의 서버를 켜기 전에 시연 데이터를 채운다.
       if (loadDemo !== null) (await loadDemo()).applyDemoSeed();
       return worker.start({
+        // 모의 응답 로그에도 공개 링크 토큰이 포함된 요청 본문을 남기지 않는다.
+        quiet: true,
         onUnhandledRequest(request, print) {
           if (!new URL(request.url).pathname.startsWith("/api/")) return;
           if (loadDemo !== null) print.error();

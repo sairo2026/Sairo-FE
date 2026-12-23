@@ -253,6 +253,7 @@ function ExportPanel({ grantId, kind }: { grantId: number; kind: GrantKind }) {
   const [exportId, setExportId] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const create = useMutation({
+    retry: false,
     mutationFn: () =>
       kind === "return" ? createReturnExport(grantId) : createArchiveExport(grantId),
     onSuccess: (result) => {
@@ -266,23 +267,29 @@ function ExportPanel({ grantId, kind }: { grantId: number; kind: GrantKind }) {
       kind === "return"
         ? billingKeys.returnExport(grantId, exportId)
         : billingKeys.archiveExport(grantId, exportId),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       kind === "return"
-        ? fetchReturnExport(grantId, exportId ?? 0)
-        : fetchArchiveExport(grantId, exportId ?? 0),
+        ? fetchReturnExport(grantId, exportId ?? 0, signal)
+        : fetchArchiveExport(grantId, exportId ?? 0, signal),
     enabled: exportId !== null,
+    gcTime: 0,
     refetchInterval: (query) => {
       const state = query.state.data?.status;
       return state === "COMPLETED" || state === "FAILED" || query.state.error ? false : 3000;
     },
   });
 
-  const result: ExportResult | undefined = status.data;
+  const result: ExportResult | undefined = status.isError ? undefined : status.data;
+  const statusError = status.error instanceof ApiError ? status.error : undefined;
+  const fileExpired = statusError?.code === "EXPORT_EXPIRED";
+  const authRequired = statusError?.status === 401 || statusError?.status === 403;
+  const canCreate = exportId === null || fileExpired || result?.status === "FAILED";
+
   return (
     <div className="flex flex-col gap-3">
       <Button
         isLoading={create.isPending}
-        disabled={exportId !== null && result?.status !== "FAILED"}
+        disabled={!canCreate || status.isFetching}
         onClick={() => create.mutate()}
       >
         자료 내보내기
@@ -291,22 +298,54 @@ function ExportPanel({ grantId, kind }: { grantId: number; kind: GrantKind }) {
       {exportId !== null && !result && !status.isError ? (
         <MutedNote>내보내기를 준비하고 있습니다.</MutedNote>
       ) : null}
-      {status.isError ? <FormAlert>{describeGrantError(status.error)}</FormAlert> : null}
+      {status.isError ? (
+        <>
+          <FormAlert>
+            {describeBillingError(status.error, "내보내기 상태를 확인하지 못했습니다.")}
+          </FormAlert>
+          {authRequired ? <SupportLine /> : null}
+          {!authRequired && !fileExpired ? (
+            <Button isLoading={status.isFetching} onClick={() => void status.refetch()}>
+              상태 다시 확인
+            </Button>
+          ) : null}
+        </>
+      ) : null}
       {result && result.status !== "COMPLETED" && result.status !== "FAILED" ? (
         <MutedNote>내보내기를 만들고 있습니다. 잠시만 기다려 주세요.</MutedNote>
       ) : null}
       {result?.status === "FAILED" ? (
         <FormAlert>내보내기에 실패했습니다. 다시 요청해 주세요.</FormAlert>
       ) : null}
-      {result?.status === "COMPLETED" && result.downloadUrl ? (
+      {result?.status === "COMPLETED" ? (
         <div className="flex flex-col gap-1">
-          <FormNotice>내보내기가 완료됐습니다. 다운로드 주소는 10분 동안 유효합니다.</FormNotice>
-          <a
-            href={result.downloadUrl}
-            className="text-body font-semibold text-primary underline clickable-link"
-          >
-            내려받기
-          </a>
+          {result.downloadUrl ? (
+            <>
+              <FormNotice>
+                내보내기가 완료됐습니다.
+                {result.expiresAt
+                  ? ` 다운로드 주소 만료 시각은 ${formatSeoulDateTime(result.expiresAt)}입니다.`
+                  : null}
+              </FormNotice>
+              <a
+                href={result.downloadUrl}
+                rel="noreferrer"
+                onClick={(event) => {
+                  if (!result.expiresAt || Date.parse(result.expiresAt) > Date.now()) return;
+                  event.preventDefault();
+                  void status.refetch({ cancelRefetch: false });
+                }}
+                className="text-body font-semibold text-primary underline clickable-link"
+              >
+                내려받기
+              </a>
+            </>
+          ) : (
+            <FormAlert>내보내기는 완료됐습니다. 다운로드 주소를 다시 받아 주세요.</FormAlert>
+          )}
+          <Button isLoading={status.isFetching} onClick={() => void status.refetch()}>
+            다운로드 주소 다시 받기
+          </Button>
         </div>
       ) : null}
     </div>

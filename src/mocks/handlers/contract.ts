@@ -400,74 +400,102 @@ function forbiddenForDeputy() {
   return state.callerRole === "DEPUTY" ? mockErrors.forbidden() : null;
 }
 
+type ContractSearch = {
+  contractStatus?: string | null;
+  propertyAddress?: string | null;
+  partyName?: string | null;
+  includeExcluded?: boolean;
+  leaseEndWithinDays?: string | number | null;
+  page?: number;
+  size?: number;
+};
+
+function contractListResponse(search: ContractSearch) {
+  const status = search.contractStatus;
+  const address = search.propertyAddress;
+  const party = search.partyName;
+  const includeExcluded = search.includeExcluded === true;
+  const within = search.leaseEndWithinDays;
+  const today = todayKst();
+  const rows = state.contracts
+    .filter(({ detail }) => (includeExcluded ? true : !detail.duplicateExcluded))
+    .filter(({ detail }) => (status ? detail.contractStatus === status : true))
+    .filter(({ propertyAddress }) => (address ? propertyAddress.includes(address) : true))
+    .filter(({ detail }) =>
+      party
+        ? [...detail.sellerLandlordParties, ...detail.buyerTenantParties].some((item) =>
+            item.name.includes(party),
+          )
+        : true,
+    )
+    .filter(({ detail }) => {
+      if (!within) return true;
+      if (detail.contractStatus !== "SIGNED" || detail.dealType === "SALE" || !detail.leaseEndDate)
+        return false;
+      const limit = new Date(Date.parse(today) + Number(within) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      return detail.leaseEndDate >= today && detail.leaseEndDate <= limit;
+    });
+  const size = Number(search.size ?? 25);
+  const page = Number(search.page ?? 0);
+  const items = rows.slice(page * size, page * size + size).map((item) => {
+    const { detail } = item;
+    return {
+      contractId: detail.contractId,
+      propertyAddress: item.propertyAddress,
+      dealType: detail.dealType,
+      contractStatus: detail.contractStatus,
+      leasePeriodStatus: detail.leasePeriodStatus ?? null,
+      settlementStatus: detail.settlementStatus,
+      signedDate: detail.signedDate ?? null,
+      sellerLandlordName: detail.sellerLandlordParties[0]?.name ?? null,
+      sellerLandlordPartyCount: detail.sellerLandlordParties.length,
+      buyerTenantName: detail.buyerTenantParties[0]?.name ?? null,
+      buyerTenantPartyCount: detail.buyerTenantParties.length,
+      excluded: detail.duplicateExcluded,
+      leaseEndDate: detail.leaseEndDate ?? null,
+      managingMembershipId: item.managingMembershipId,
+      managingMemberName: item.managingMemberName,
+      missingDocumentTypes:
+        detail.contractStatus === "DRAFT"
+          ? []
+          : ["SALES_CONTRACT", "DISCLOSURE_STATEMENT"].filter(
+              (type) => !detail.documents.some((document) => document.documentType === type),
+            ),
+      officeId: 12,
+      createdAt: detail.createdAt,
+      updatedAt: detail.updatedAt,
+      version: detail.version,
+    };
+  });
+  return HttpResponse.json({ items, page, size, totalElements: rows.length });
+}
+
 export const contractHandlers = [
   http.get("/api/contracts", ({ request }) => {
     const denied = forbiddenForDeputy();
     if (denied) return denied;
     const url = new URL(request.url);
-    const status = url.searchParams.get("contractStatus");
-    const address = url.searchParams.get("propertyAddress");
-    const party = url.searchParams.get("partyName");
-    const includeExcluded = url.searchParams.get("includeExcluded") === "true";
-    const within = url.searchParams.get("leaseEndWithinDays");
-    const today = todayKst();
-    const rows = state.contracts
-      .filter(({ detail }) => (includeExcluded ? true : !detail.duplicateExcluded))
-      .filter(({ detail }) => (status ? detail.contractStatus === status : true))
-      .filter(({ propertyAddress }) => (address ? propertyAddress.includes(address) : true))
-      .filter(({ detail }) =>
-        party
-          ? [...detail.sellerLandlordParties, ...detail.buyerTenantParties].some((item) =>
-              item.name.includes(party),
-            )
-          : true,
-      )
-      .filter(({ detail }) => {
-        if (!within) return true;
-        if (
-          detail.contractStatus !== "SIGNED" ||
-          detail.dealType === "SALE" ||
-          !detail.leaseEndDate
-        )
-          return false;
-        const limit = new Date(Date.parse(today) + Number(within) * 86_400_000)
-          .toISOString()
-          .slice(0, 10);
-        return detail.leaseEndDate >= today && detail.leaseEndDate <= limit;
-      });
-    const size = Number(url.searchParams.get("size") ?? 25);
-    const page = Number(url.searchParams.get("page") ?? 0);
-    const items = rows.slice(page * size, page * size + size).map((item) => {
-      const { detail } = item;
-      return {
-        contractId: detail.contractId,
-        propertyAddress: item.propertyAddress,
-        dealType: detail.dealType,
-        contractStatus: detail.contractStatus,
-        leasePeriodStatus: detail.leasePeriodStatus ?? null,
-        settlementStatus: detail.settlementStatus,
-        signedDate: detail.signedDate ?? null,
-        sellerLandlordName: detail.sellerLandlordParties[0]?.name ?? null,
-        sellerLandlordPartyCount: detail.sellerLandlordParties.length,
-        buyerTenantName: detail.buyerTenantParties[0]?.name ?? null,
-        buyerTenantPartyCount: detail.buyerTenantParties.length,
-        excluded: detail.duplicateExcluded,
-        leaseEndDate: detail.leaseEndDate ?? null,
-        managingMembershipId: item.managingMembershipId,
-        managingMemberName: item.managingMemberName,
-        missingDocumentTypes:
-          detail.contractStatus === "DRAFT"
-            ? []
-            : ["SALES_CONTRACT", "DISCLOSURE_STATEMENT"].filter(
-                (type) => !detail.documents.some((document) => document.documentType === type),
-              ),
-        officeId: 12,
-        createdAt: detail.createdAt,
-        updatedAt: detail.updatedAt,
-        version: detail.version,
-      };
+    return contractListResponse({
+      contractStatus: url.searchParams.get("contractStatus"),
+      propertyAddress: url.searchParams.get("propertyAddress"),
+      partyName: url.searchParams.get("partyName"),
+      includeExcluded: url.searchParams.get("includeExcluded") === "true",
+      leaseEndWithinDays: url.searchParams.get("leaseEndWithinDays"),
+      page: Number(url.searchParams.get("page") ?? 0),
+      size: Number(url.searchParams.get("size") ?? 25),
     });
-    return HttpResponse.json({ items, page, size, totalElements: rows.length });
+  }),
+  http.post("/api/contracts/search", async ({ request }) => {
+    const denied = forbiddenForDeputy();
+    if (denied) return denied;
+    const body = (await request.json()) as {
+      criteria: Omit<ContractSearch, "page" | "size">;
+      page?: number;
+      size?: number;
+    };
+    return contractListResponse({ ...body.criteria, page: body.page, size: body.size });
   }),
 
   http.post("/api/properties/:propertyId/contracts/drafts", async ({ params, request }) => {

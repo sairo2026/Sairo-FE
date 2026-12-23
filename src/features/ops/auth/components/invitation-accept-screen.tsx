@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { Button } from "@/shared/components/ui/button";
 import { RAW_ACCESS_PLEDGE_COPY } from "@/shared/legal/notice-copy";
@@ -89,19 +89,20 @@ type Props = {
   navigate?: (url: string) => void;
 };
 
-export function InvitationAcceptScreen({
-  token,
-  errorCode,
-  errorState,
-  navigate = defaultNavigate,
-}: Props) {
+export function InvitationAcceptScreen(props: Props) {
+  return <InvitationPreview key={props.token} {...props} />;
+}
+
+function InvitationPreview({ token, errorCode, errorState, navigate = defaultNavigate }: Props) {
+  const scope = useId();
   const [startError, setStartError] = useState<unknown>(null);
   const preview = useQuery({
-    queryKey: ["ops", "invitation-preview", token],
+    queryKey: ["ops", "invitation-preview", scope],
     queryFn: ({ signal }) => previewInvitation(token ?? "", signal),
     enabled: Boolean(token),
     retry: false,
     staleTime: 0,
+    gcTime: 0,
   });
   const start = useMutation({
     mutationFn: () => startInvitationKakao(token ?? ""),

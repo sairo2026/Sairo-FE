@@ -28,11 +28,9 @@ test("고객이 가능 시간을 모두 취소하면 제출 완료 대신 취소
   await page.getByRole("button", { name: "제출한 시간 모두 취소", exact: true }).click();
   await expect(page.getByText("제출한 시간을 모두 취소했습니다.", { exact: true })).toBeVisible();
   await expect(submitted).toHaveCount(0);
-  const saved = await callMockApi(
-    page,
-    "GET",
-    "/api/public/customer-visit-links/customer-token-0000001",
-  );
+  const saved = await callMockApi(page, "POST", "/api/public/customer-visit-links/access/read", {
+    token: "customer-token-0000001",
+  });
   expect(saved.status).toBe(200);
   expect(saved.body).toMatchObject({ submittedTimeSlots: [] });
 });
@@ -43,7 +41,6 @@ test("보낸 구성원 초대를 취소하면 해당 초대는 수락할 수 있
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/members/requests");
   await page.getByLabel("초대할 이메일").fill("ui-invite-state@example.com");
-  await page.getByLabel("역할", { exact: true }).selectOption("AGENT");
   await page.getByRole("button", { name: "초대 보내기", exact: true }).click();
   const sent = page.getByText(/초대를 보냈습니다.*수락할 수 있습니다/);
   await expect(sent).toBeVisible();

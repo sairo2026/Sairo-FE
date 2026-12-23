@@ -91,6 +91,20 @@ describe("사무소 정보", () => {
     expect(screen.queryByRole("button", { name: "정보 변경 신청" })).toBeNull();
   });
 
+  it("서버가 등록번호를 숨겨 null로 주면 화면이 깨지지 않고 대표만 볼 수 있다고 알린다", async () => {
+    setMockOfficeState({
+      office: {
+        ...getMockOfficeState().office,
+        realEstateLicenseNumber: null,
+        businessRegistrationNumber: null,
+      },
+    });
+    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
+    expect(screen.getAllByText("대표만 볼 수 있습니다.")).toHaveLength(2);
+    expect(screen.queryByText("문제가 발생했습니다")).toBeNull();
+  });
+
   it("대표 연락처를 바꾸면 버전을 함께 보내 바로 반영한다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
@@ -327,9 +341,7 @@ describe("구성원 목록", () => {
   it("대표는 자격과 확인 여부와 과금 대상을 본다", async () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
     expect(
-      await screen.findByText(
-        /구성원의 자격, 고용 신고, 교육 이수 확인의 책임은 사무소에 있습니다/,
-      ),
+      await screen.findByText(/직원의 자격, 고용 신고, 교육 이수 확인의 책임은 사무소에 있습니다/),
     ).not.toBeNull();
     expect(await screen.findByText("이중개")).not.toBeNull();
     expect(screen.getByText("자격-2")).not.toBeNull();
@@ -399,13 +411,13 @@ describe("구성원 목록", () => {
     });
     renderOffice(<MembersScreen />, { role: "OWNER" });
     const banner = await screen.findByRole("alert");
-    expect(banner.textContent).toContain("중개보조원 7명 / 한도 5명");
+    expect(banner.textContent).toContain("자격번호가 없는 직원 7명 / 한도 5명");
     expect(banner.textContent).toContain("신규 방문 업무와 확정이 제한");
   });
 
   it("한도 안이면 현재 인원과 한도를 안내한다", async () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/중개보조원 1명 \/ 한도 10명/)).not.toBeNull();
+    expect(await screen.findByText(/자격번호가 없는 직원 1명 \/ 한도 10명/)).not.toBeNull();
   });
 
   it("접근 정지 탭에서 정지된 구성원을 따로 본다", async () => {
@@ -563,10 +575,143 @@ describe("구성원 상세", () => {
     expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
       true,
     );
-    await user.selectOptions(within(dialog).getByLabelText("새 역할"), "DEPUTY");
+    await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
     await user.click(within(dialog).getByRole("button", { name: "변경" }));
     expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
     expect(calls).toBe(2);
+  });
+
+  describe("자격 구분 승격", () => {
+    function seedDeputy() {
+      setMockOfficeState({ detail: { ...getMockOfficeState().detail, role: "DEPUTY" } });
+    }
+
+    async function openPromotion(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: "역할 변경" }));
+      const dialog = screen.getByRole("dialog");
+      await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "AGENT");
+      return dialog;
+    }
+
+    it("승격할 때만 자격증 번호와 대표 확인을 받고 확인 전에는 변경할 수 없다", async () => {
+      seedDeputy();
+      const user = userEvent.setup();
+      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+      const dialog = await openPromotion(user);
+      expect(within(dialog).getByLabelText(/자격증 번호/)).not.toBeNull();
+      expect(
+        within(dialog).getByText(/사이로는 자격증 번호가 진짜인지 확인하지 않습니다/),
+      ).not.toBeNull();
+      const confirm = within(dialog).getByRole("checkbox", {
+        name: /대표가 자격증을 확인했습니다/,
+      });
+      expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
+        true,
+      );
+      await user.click(confirm);
+      expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
+        false,
+      );
+    });
+
+    it("승격 요청에는 다듬은 자격증 번호와 대표 확인을 함께 보낸다", async () => {
+      seedDeputy();
+      let sent: unknown;
+      server.use(
+        http.patch("/api/memberships/:id/role", async ({ request }) => {
+          sent = await request.json();
+          return HttpResponse.json({
+            membershipId: 2,
+            role: "AGENT",
+            officeId: 12,
+            createdAt: "2026-11-10T09:00:00+09:00",
+            updatedAt: "2026-11-10T09:00:00+09:00",
+            version: 6,
+          });
+        }),
+      );
+      setStepUpHandler(async () => true);
+      const user = userEvent.setup();
+      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+      const dialog = await openPromotion(user);
+      await user.type(within(dialog).getByLabelText(/자격증 번호/), "  서울-2024.1  ");
+      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
+      await user.click(within(dialog).getByRole("button", { name: "변경" }));
+      expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
+      expect(sent).toEqual({
+        role: "AGENT",
+        qualificationNumber: "서울-2024.1",
+        ownerConfirmed: true,
+      });
+    });
+
+    it("번호 형식이 틀리면 요청 없이 입력 칸에 안내한다", async () => {
+      seedDeputy();
+      let calls = 0;
+      server.use(
+        http.patch("/api/memberships/:id/role", () => {
+          calls += 1;
+          return HttpResponse.json({});
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+      const dialog = await openPromotion(user);
+      await user.type(within(dialog).getByLabelText(/자격증 번호/), "-12#");
+      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
+      await user.click(within(dialog).getByRole("button", { name: "변경" }));
+      expect(within(dialog).getByText(/형식이 올바르지 않습니다/)).not.toBeNull();
+      expect(calls).toBe(0);
+    });
+
+    it("서버의 필드 오류는 입력 칸별 안내로 보여주고 대화상자를 유지한다", async () => {
+      seedDeputy();
+      server.use(
+        http.patch("/api/memberships/:id/role", () =>
+          mockErrors.validation([
+            { field: "qualificationNumber", code: "INVALID_VALUE", message: "원문" },
+          ]),
+        ),
+      );
+      setStepUpHandler(async () => true);
+      const user = userEvent.setup();
+      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+      const dialog = await openPromotion(user);
+      await user.type(within(dialog).getByLabelText(/자격증 번호/), "12345");
+      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
+      await user.click(within(dialog).getByRole("button", { name: "변경" }));
+      expect(await within(dialog).findByText(/형식이 올바르지 않습니다/)).not.toBeNull();
+      expect(screen.queryByText("원문")).toBeNull();
+      expect(screen.getByRole("dialog")).not.toBeNull();
+    });
+
+    it("강등과 이미 소속공인중개사인 대상에는 입력 칸을 보이지 않고 두 값을 보내지 않는다", async () => {
+      let sent: unknown;
+      server.use(
+        http.patch("/api/memberships/:id/role", async ({ request }) => {
+          sent = await request.json();
+          return HttpResponse.json({
+            membershipId: 2,
+            role: "DEPUTY",
+            officeId: 12,
+            createdAt: "2026-11-10T09:00:00+09:00",
+            updatedAt: "2026-11-10T09:00:00+09:00",
+            version: 6,
+          });
+        }),
+      );
+      setStepUpHandler(async () => true);
+      const user = userEvent.setup();
+      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+      await user.click(await screen.findByRole("button", { name: "역할 변경" }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).queryByLabelText(/자격증 번호/)).toBeNull();
+      await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
+      expect(within(dialog).queryByLabelText(/자격증 번호/)).toBeNull();
+      await user.click(within(dialog).getByRole("button", { name: "변경" }));
+      expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
+      expect(sent).toEqual({ role: "DEPUTY" });
+    });
   });
 
   it("중개보조원 한도를 넘는 강등은 한도 초과 안내를 보여준다", async () => {
@@ -580,9 +725,9 @@ describe("구성원 상세", () => {
     renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "역할 변경" }));
     const dialog = screen.getByRole("dialog");
-    await user.selectOptions(within(dialog).getByLabelText("새 역할"), "DEPUTY");
+    await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
     await user.click(within(dialog).getByRole("button", { name: "변경" }));
-    expect(await screen.findByText(/중개보조원 수가 허용 한도를 넘습니다/)).not.toBeNull();
+    expect(await screen.findByText(/그 인원이 허용 한도를 넘습니다/)).not.toBeNull();
     expect(screen.queryByText("원문")).toBeNull();
   });
 
@@ -673,19 +818,33 @@ describe("참여 요청과 초대 관리", () => {
     ).not.toBeNull();
   });
 
-  it("초대는 이메일과 역할을 검증한다", async () => {
+  it("결제 전에는 승인 인원이 요금제 인원 이하여야 한다는 안내를 보이고 결제 후에는 보이지 않는다", async () => {
+    const before = renderOffice(<MemberRequestsScreen />, {
+      role: "OWNER",
+      context: { accessCondition: "VERIFIED_UNPAID" },
+    });
+    expect(screen.getByText(/결제 전에는 승인 인원이 제한되지 않지만/)).not.toBeNull();
+    expect(screen.getByText(/개인 1명, 프로 3명, 비즈니스 5명/)).not.toBeNull();
+    await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
+    before.unmount();
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    expect(screen.queryByText(/결제 전에는 승인 인원이 제한되지 않지만/)).toBeNull();
+    await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
+  });
+
+  it("초대는 이메일만 검증하고 역할 선택은 받지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "초대 보내기" }));
     expect(screen.getByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
-    expect(screen.getByText("역할을 선택해 주세요.")).not.toBeNull();
+    expect(screen.queryByLabelText("직원의 공인중개사 자격 구분")).toBeNull();
+    expect(screen.queryByText(/자격 구분을 선택해 주세요/)).toBeNull();
   });
 
   it("초대를 보내면 만료 시각을 안내하고 대기 목록에 나타난다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("초대할 이메일"), "new@example.com");
-    await user.selectOptions(screen.getByLabelText("역할"), "AGENT");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect(await screen.findByText(/초대를 보냈습니다\. 2026-11-17 09:00까지/)).not.toBeNull();
     expect(await screen.findByText("초대받은분")).not.toBeNull();
@@ -705,7 +864,6 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("초대할 이메일"), "new@example.com");
-    await user.selectOptions(screen.getByLabelText("역할"), "AGENT");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     const sent = /초대를 보냈습니다.*수락할 수 있습니다/;
     expect(await screen.findByText(sent)).not.toBeNull();
@@ -802,7 +960,6 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("초대할 이메일"), "unknown@example.com");
-    await user.selectOptions(screen.getByLabelText("역할"), "DEPUTY");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect((await screen.findByRole("alert")).textContent).toContain("먼저 사이로에 가입한 뒤");
   });
@@ -811,7 +968,6 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("초대할 이메일"), "member@example.com");
-    await user.selectOptions(screen.getByLabelText("역할"), "DEPUTY");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect((await screen.findByRole("alert")).textContent).toContain("이미 소속되어 있거나");
   });
@@ -832,7 +988,7 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "한도초과 승인" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("5배까지만 승인");
+    expect((await screen.findByRole("alert")).textContent).toContain("5배까지 합류할 수 있어");
   });
 
   it("거절은 사유를 요구하고 거절하면 목록에서 사라진다", async () => {
@@ -863,6 +1019,8 @@ describe("참여 요청과 초대 관리", () => {
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     const approve = await screen.findByRole("button", { name: "초대대상 승인" });
     expect(approve.hasAttribute("disabled")).toBe(true);
+    // 수락 전 초대의 역할은 임시 값이므로 자격 구분을 단정하지 않는다.
+    expect(screen.getByText("수락 후 확인")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 재발송" }));
     expect(await screen.findByText(/초대를 다시 보냈습니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 취소" }));
@@ -956,7 +1114,7 @@ describe("대표 이전", () => {
       members: [buildMockMember({ membershipId: 1, displayName: "김대표", role: "OWNER" })],
     });
     renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/넘길 수 있는 소속공인중개사가 없습니다/)).not.toBeNull();
+    expect(await screen.findByText(/넘길 수 있는 자격번호가 있는 직원이 없습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "대표 이전 신청" }).hasAttribute("disabled")).toBe(
       true,
     );

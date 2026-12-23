@@ -16,7 +16,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { recordItemResult } from "../api/follow.api";
 import { useConfirmationMessages, useResultHistory } from "../hooks/follow-queries";
-import { visitKeys } from "../hooks/visit-queries";
+import { invalidateVisitSchedule } from "../hooks/visit-queries";
 import {
   CANCEL_REASON_CODES,
   CANCEL_REASON_LABEL,
@@ -156,11 +156,11 @@ function ResultDialog({
             : null,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: visitKeys.all });
+      await invalidateVisitSchedule(queryClient);
       onRecorded();
     },
     onError: async () => {
-      if (cancelOnly) await queryClient.invalidateQueries({ queryKey: visitKeys.all });
+      if (cancelOnly) await invalidateVisitSchedule(queryClient);
     },
   });
 

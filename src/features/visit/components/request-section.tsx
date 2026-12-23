@@ -12,7 +12,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createChangeRequest, createVisitRequest, withdrawVisitRequest } from "../api/request.api";
 import type { RequestListItem } from "../api/request.api";
 import { requestKeys, useChangeSlots, useVisitRequests } from "../hooks/request-queries";
-import { visitKeys } from "../hooks/visit-queries";
+import { invalidateVisitSchedule } from "../hooks/visit-queries";
 import { ITEM_RESULT_LABEL, labelOf } from "../model/labels";
 import { describeRequestQuota, describeVisitError, violatedRuleCodes } from "../model/messages";
 import {
@@ -47,7 +47,7 @@ const SUBMITTABLE = ["FINAL_CONFIRMATION_REQUIRED", "APPLYING"];
 
 function useRefreshAll() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
+  return () => invalidateVisitSchedule(queryClient);
 }
 
 export function RequestFailure({ error }: { error: unknown }) {
@@ -180,7 +180,7 @@ function CandidateRequests({
   } else if (hasScheduledItem) {
     blocked =
       "이미 확정된 방문입니다. 시각을 바꾸려면 아래 확정 방문 변경과 재승인에서 변경 신청을 내 주세요.";
-  } else if (role === "DEPUTY") blocked = "중개보조원은 방문 신청을 낼 수 없습니다.";
+  } else if (role === "DEPUTY") blocked = "자격번호가 없는 직원은 방문 신청을 낼 수 없습니다.";
   else if (candidate.crossOffice && state !== "ACTIVE") {
     blocked = "허용이 회수되었거나 만료되어 신청할 수 없습니다. 허용한 사무소에 문의해 주세요.";
   } else if (!SUBMITTABLE.includes(detail.status)) {

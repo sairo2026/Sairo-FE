@@ -113,12 +113,20 @@ function PrivacyTable() {
           {
             key: "dueState",
             header: "기한 상태",
-            render: (row) =>
-              row.dueState === null ? (
-                "-"
-              ) : (
-                <OpsStatusBadge status={row.dueState} map={DUE_STATE} />
-              ),
+            render: (row) => (
+              <div className="flex flex-col items-start gap-1">
+                {row.dueState === null ? (
+                  "-"
+                ) : (
+                  <OpsStatusBadge status={row.dueState} map={DUE_STATE} />
+                )}
+                {row.dueFollowups?.length ? (
+                  <span className="font-semibold text-ink">
+                    후속 업무 {row.dueFollowups.length}건
+                  </span>
+                ) : null}
+              </div>
+            ),
           },
           { key: "assignee", header: "담당", render: (row) => row.assignedOperatorName ?? "-" },
         ]}
@@ -134,12 +142,20 @@ export function PrivacyQueueScreen() {
       description="개인정보 권리 요청을 기한 안에 처리합니다."
       roles={["PRIVACY"]}
       actions={
-        <Link
-          href="/ops/privacy-requests/grants"
-          className="text-body font-semibold text-primary underline clickable-link"
-        >
-          반환·보관 권한 현황
-        </Link>
+        <>
+          <Link
+            href="/ops/privacy-requests/requester-notices"
+            className="text-body font-semibold text-primary underline clickable-link"
+          >
+            요청자 안내 대기
+          </Link>
+          <Link
+            href="/ops/privacy-requests/grants"
+            className="text-body font-semibold text-primary underline clickable-link"
+          >
+            반환·보관 권한 현황
+          </Link>
+        </>
       }
     >
       <PrivacyTable />

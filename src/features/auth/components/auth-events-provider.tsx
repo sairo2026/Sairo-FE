@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import { ConsentRequiredDialog } from "@/features/subprocessing/components/consent-required-dialog";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import {
   setSessionRecoveryHandler,
@@ -14,11 +16,15 @@ import {
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
-import { markSessionChangeAnnounced } from "@/shared/session/session-principal";
+import {
+  markSessionChangeAnnounced,
+  readConfirmedSessionPrincipal,
+} from "@/shared/session/session-principal";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import { useSessionPrincipalSync } from "../hooks/use-session-principal-sync";
+import { saveReturnPath } from "../model/return-path";
 import { AUTH_ROUTES } from "../model/routes";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { StepUpDialog } from "./step-up-dialog";
@@ -42,6 +48,10 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   const sessionExpiryRef = useRef<SessionExpiry | null>(null);
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null);
   const [hasStepUpNotice, setHasStepUpNotice] = useState(false);
+  const [consentRequired, setConsentRequired] = useState<{
+    isOwner: boolean;
+    allowedTasks?: string[];
+  } | null>(null);
   const pendingStepUp = useRef<Promise<boolean> | null>(null);
   const stepUpRequestRef = useRef<StepUpRequest | null>(null);
   const pathnameRef = useRef(pathname);
@@ -74,12 +84,19 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
           queryClient.getQueryData(isOps ? operatorQueryKey : authContextQueryKey) !== undefined;
         if (wasSignedIn) {
           if (pathnameRef.current !== loginRoute) {
+            // 다시 로그인한 뒤 이 화면으로 돌아올 수 있게 경로만 탭 안에 잠시 둔다(운영 콘솔 제외).
+            if (!isOps) {
+              saveReturnPath(pathnameRef.current, readConfirmedSessionPrincipal("member"));
+            }
             updateSessionExpiry({ scope: isOps ? "operator" : "member", destination: null });
             setHasStepUpNotice(false);
             finishStepUp(stepUpRequestRef.current, false);
           }
           queryClient.clear();
         } else if (pathnameRef.current !== loginRoute) {
+          if (!isOps) {
+            saveReturnPath(pathnameRef.current, readConfirmedSessionPrincipal("member"));
+          }
           router.replace(loginRoute);
         }
         return;
@@ -90,13 +107,22 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
         return;
       }
+      if (event.type === "consent-required") {
+        // 재위탁 필수 동의가 없어 막힌 요청이다. 일반 권한 오류로 두지 않고 동의 안내를 띄운다.
+        const context = queryClient.getQueryData<AuthContextResponse>(authContextQueryKey);
+        setConsentRequired({
+          isOwner: context?.role === "OWNER",
+          allowedTasks: event.error.allowedTasks,
+        });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: authContextQueryKey });
       if (pathnameRef.current !== AUTH_ROUTES.reconsent) router.replace(AUTH_ROUTES.reconsent);
     });
   }, [finishStepUp, queryClient, router, updateSessionExpiry]);
 
-  // 같은 브라우저의 다른 탭에서 로그아웃하거나 다른 계정으로 로그인하면 이 탭에 남은 이전 계정의 조회 결과를 지우고
-  // 로그아웃이면 로그인 화면으로, 로그인이면 업무 첫 화면으로 보낸다. 회원 화면과 운영 콘솔은 세션이 따로라 각자의 알림만 따른다.
+  // 같은 브라우저의 다른 탭에서 로그인·로그아웃하거나 소속이 바뀌면 이전 조회 결과를 지운다.
+  // 로그아웃 시 로그인 화면으로 보내고, 나머지는 첫 화면에서 현재 서버 권한을 다시 확인한다.
   useEffect(() => {
     return subscribeSessionChanges((change) => {
       const isOps = isOpsPath(pathnameRef.current);
@@ -117,6 +143,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
       }
       finishStepUp(stepUpRequestRef.current, false);
       setHasStepUpNotice(false);
+      setConsentRequired(null);
       queryClient.clear();
       router.replace(destination);
     });
@@ -198,6 +225,13 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     <>
       {hidePreviousScreen ? null : children}
       {hidePreviousScreen ? <SessionExpiredDialog onConfirm={confirmSessionExpired} /> : null}
+      {!hidePreviousScreen && consentRequired ? (
+        <ConsentRequiredDialog
+          isOwner={consentRequired.isOwner}
+          allowedTasks={consentRequired.allowedTasks}
+          onClose={() => setConsentRequired(null)}
+        />
+      ) : null}
       {!hidePreviousScreen && hasStepUpNotice ? (
         <div
           role="status"

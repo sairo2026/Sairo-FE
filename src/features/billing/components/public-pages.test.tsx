@@ -429,6 +429,93 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(screen.getByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
   });
 
+  it("초기 도입 모드를 알 수 없으면 승인 사무소 안내를 하지 않고 접수 준비 중으로 둔다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: { ...paid, applicationOpen: false, applicationEnabled: false },
+          limitedIntroduction: { active: true, mode: "SOMETHING_NEW" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("접수 준비 중")).not.toBeNull();
+    expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
+  it("초기 도입 상태면 일반 접수 준비 중이라고 하지 않고 승인된 사무소만 이용한다고 알린다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: { ...paid, applicationOpen: false, applicationEnabled: false },
+          limitedIntroduction: { active: true, mode: "APPROVED_OFFICES_ONLY" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("초기 도입 사무소 대상")).not.toBeNull();
+    expect(within(promotion).queryByText("접수 준비 중")).toBeNull();
+    expect(within(promotion).queryByText("신청 가능")).toBeNull();
+    expect(promotion.textContent).toContain("초기 도입 사무소를 대상으로 승인 후 이용");
+    expect(screen.getByText("일반 신규 구매는 아직 열리지 않았습니다.")).not.toBeNull();
+    expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
+  });
+
+  it("초기 도입 상태여도 일반 신청이 열려 있으면 신청 가능으로 보인다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          plannedGeneralPromotion: null,
+          launchPaidPromotion: paid,
+          limitedIntroduction: { active: true, mode: "APPROVED_OFFICES_ONLY" },
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(within(promotion).getByText("신청 가능")).not.toBeNull();
+    expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
+  it("승인된 6개 금액은 공급가액과 부가세를 나누어 보이고 그 밖의 금액은 부가세 포함만 보인다", async () => {
+    serveOffer({
+      ...paid,
+      plans: [
+        {
+          planCode: "PRO",
+          displayName: "프로",
+          monthlyAmountWon: 59000,
+          firstPaymentAmountWon: 29500,
+          discountAmountWon: 29500,
+          freeMonths: 2,
+          freeBenefitAmountWon: 118000,
+        },
+        {
+          planCode: "PERSONAL",
+          displayName: "시험",
+          monthlyAmountWon: 61000,
+          firstPaymentAmountWon: 36600,
+          discountAmountWon: 24400,
+          freeMonths: 2,
+          freeBenefitAmountWon: 122000,
+        },
+      ],
+    });
+    renderPublic(<PublicPricingScreen />);
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    const plans = within(promotion).getByRole("list", { name: "출시 프로모션 요금제별 금액" });
+    expect(plans.textContent).toContain("공급가액 26,818원 + 부가세 2,682원");
+    expect(plans.textContent).toContain("공급가액 53,636원 + 부가세 5,364원");
+    expect(plans.textContent).not.toContain("36,600원 (");
+  });
+
   it("정원이 찼으면 금액과 혜택 약속 없이 마감만 알린다", async () => {
     serveOffer({ ...paid, status: "FULL", applicationOpen: false, remainingCapacity: 0 });
     renderPublic(<PublicPricingScreen />);
@@ -556,19 +643,63 @@ describe("약관과 환불정책 페이지", () => {
     expect(screen.getByText(/이메일로 공지·혜택 안내 받기/)).not.toBeNull();
   });
 
+  it("이용약관 1.2 시행 연기 중에는 현행 1.1만 현재 판으로 안내하고 이전 판의 시행일을 유지한다", () => {
+    const postponed =
+      "이용약관 1.2의 시행을 연기합니다. 시행 일정은 필요한 확인을 마친 뒤 다시 안내하며, 그때까지 현행 이용약관 1.1이 계속 적용됩니다.";
+    const asOf = Date.parse("2026-12-15T19:30:00+09:00");
+    const renderTerms = (previousVersion?: string) =>
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <LegalDocumentScreen
+            slug="terms"
+            previousVersion={previousVersion}
+            asOf={asOf}
+            activeVersion="1.1"
+          />
+        </QueryClientProvider>,
+      );
+
+    const current = renderTerms("1.1");
+    expect(current.container.textContent).toContain(
+      `이 문서는 현재 시행 중인 버전 1.1입니다. ${postponed}`,
+    );
+    expect(screen.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일")).not.toBeNull();
+    expect(screen.getByText("이 약관은 2026년 12월 1일부터 시행합니다.")).not.toBeNull();
+    expect(current.container.textContent).not.toMatch(/추후 안내할 날|시행 확인 대기|시행 예정/);
+    cleanup();
+
+    const old = renderTerms("1.0");
+    expect(old.container.textContent).toContain("이 문서는 시행 버전 1.0입니다.");
+    expect(old.container.textContent).not.toContain("현재 시행 중인 버전 1.0");
+    expect(screen.getByText("시행 버전 1.0 / 시행일 2026년 11월 10일")).not.toBeNull();
+    cleanup();
+
+    const revision = renderTerms();
+    expect(revision.container.textContent).toContain(postponed);
+    expect(screen.getByText("시행 버전 1.2 / 시행일 추후 안내할 날")).not.toBeNull();
+    expect(revision.container.textContent).not.toMatch(/2026년 12월 15일|시행 확인 대기/);
+  });
+
   it("이용약관 조항과 목차를 보여준다", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <LegalDocumentScreen slug="terms" />
+        <LegalDocumentScreen
+          slug="terms"
+          previousVersion="1.1"
+          activeVersion="1.1"
+          asOf={Date.parse("2026-12-13T12:00:00+09:00")}
+        />
       </QueryClientProvider>,
     );
-    expect(screen.getByRole("heading", { level: 1, name: "이용약관" })).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "이용약관 (시행 버전 1.1)" }),
+    ).not.toBeNull();
     expect(screen.getByRole("heading", { name: "제1조 (목적)" })).not.toBeNull();
     expect(screen.getByRole("heading", { name: "제23조 (준거법과 관할)" })).not.toBeNull();
-    const toc = screen.getByRole("navigation", { name: "이용약관 목차" });
+    const toc = screen.getByRole("navigation", { name: "이용약관 (시행 버전 1.1) 목차" });
     expect(within(toc).getAllByRole("link").length).toBeGreaterThanOrEqual(23);
-    expect(screen.getByText("시행 버전 1.1 / 시행일 2026년 12월 1일")).not.toBeNull();
-    const previous = screen.getByRole("link", { name: "다른 버전 1.0 보기" });
+    expect(screen.getByText(/버전 1\.1.*현재 시행 중.*지금 보는 문서/)).not.toBeNull();
+    const previous = screen.getByRole("link", { name: "버전 1.0" });
     expect(previous.getAttribute("href")).toBe("/legal/previous/terms/1.0");
   });
 

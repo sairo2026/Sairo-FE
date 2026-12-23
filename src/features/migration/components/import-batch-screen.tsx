@@ -47,7 +47,6 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
       queryClient.setQueryData(migrationKeys.sheets(batch.batchId), result);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batch.batchId) });
       await queryClient.invalidateQueries({ queryKey: migrationKeys.suggestion(batch.batchId) });
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.previewAll(batch.batchId) });
     },
     onError: (caught) => setError(describeMigrationError(caught, "시트를 바꾸지 못했습니다.")),
   });
@@ -97,7 +96,8 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         }
       />
       <DataMigrationUploadNotice />
-      {intake.notice ? <FormNotice>{intake.notice}</FormNotice> : null}
+      {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
+      {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (
         <FormNotice>{IMPORT_COPY.managedBySupport}</FormNotice>
       ) : null}
@@ -112,14 +112,16 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           <p className="text-caption text-ink-2">
             {batch.rowCount !== null && batch.rowCount !== undefined
               ? `${batch.rowCount}행을 이전 대상으로 읽었습니다.`
-              : "시트를 읽는 중입니다."}
+              : "행 수는 매핑을 확정한 뒤 미리보기에서 확인합니다."}
           </p>
         </Card>
       ) : null}
       {isEditable ? (
         <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
       ) : null}
-      {hasMapping ? <PreviewPanel batchId={batch.batchId} isLocked={isInputLocked} /> : null}
+      {hasMapping ? (
+        <PreviewPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+      ) : null}
       {!isEditable ? (
         <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
       ) : null}

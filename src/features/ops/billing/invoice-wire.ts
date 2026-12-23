@@ -3,6 +3,7 @@ import {
   OpsBillingInvoiceDetailResponseSchema,
   OpsBillingInvoiceListResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
+import { opsRefundReason } from "./refund-wire";
 
 /**
  * 일회성 청구서는 구독이 없어 구독 ID, 청구기간 시작, 동의 문안 버전, 구매 동의 사건 ID가 비어 있다.
@@ -27,5 +28,10 @@ export type OpsInvoiceList = z.infer<typeof OpsInvoiceListWireSchema>;
 export const OpsInvoiceDetailWireSchema = OpsBillingInvoiceDetailResponseSchema.extend({
   ...oneTimeNullable,
   billingPeriodStart: z.iso.datetime({ offset: true }).nullable(),
+  refunds: z.array(
+    OpsBillingInvoiceDetailResponseSchema.shape.refunds.element.extend({
+      reasonCode: opsRefundReason,
+    }),
+  ),
 });
 export type OpsInvoiceDetail = z.infer<typeof OpsInvoiceDetailWireSchema>;

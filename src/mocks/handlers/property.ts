@@ -6,6 +6,8 @@ import type {
   PropertyListResponse,
 } from "@/lib/api/contracts/property.schema";
 import { errorResponse, mockErrors } from "../error-responses";
+import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
+import { mockSliceResponse } from "../slice-cursor";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -181,6 +183,7 @@ let state = initialState();
 export function resetMockPropertyState(): void {
   state = initialState();
   resetMockIdempotency();
+  resetMockCountJobs();
 }
 
 export function getMockPropertyState(): PropertyMockState {
@@ -191,15 +194,18 @@ export function setMockPropertyState(partial: Partial<PropertyMockState>): void 
   state = { ...state, ...partial };
 }
 
-function paged<T>(items: T[], url: URL) {
-  const page = Number(url.searchParams.get("page") ?? 0);
-  const size = Number(url.searchParams.get("size") ?? 25);
+function paged<T>(items: T[], page: number, size: number) {
   return {
     items: items.slice(page * size, page * size + size),
     page,
     size,
     totalElements: items.length,
   };
+}
+
+/** 시험에서 목록 응답 모양의 행을 만들 때 쓴다. */
+export function mockPropertyListItems(): PropertyListResponse["items"] {
+  return state.properties.map(toListItem);
 }
 
 function toListItem(detail: PropertyDetailResponse): PropertyListResponse["items"][number] {
@@ -306,37 +312,90 @@ function categoryOf(id: number) {
   return state.categories.find((item) => item.categoryId === id);
 }
 
+function matchingProperties(params: URLSearchParams) {
+  const keyword = params.get("keyword");
+  const categoryId = params.get("categoryId");
+  const dealType = params.get("dealType");
+  const stage = params.get("registrationStage");
+  const manager = params.get("managingMembershipId");
+  const archived = params.get("archived") === "true";
+  const areaMin = params.get("areaMin");
+  const areaMax = params.get("areaMax");
+  if ((areaMin || areaMax) && !params.get("areaType")) {
+    return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
+  }
+  if ((params.get("priceMin") || params.get("priceMax")) && !dealType) {
+    return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
+  }
+  return state.properties.filter((item) => {
+    if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
+    if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
+    if (categoryId && String(item.categoryId) !== categoryId) return false;
+    if (stage && item.registrationStage !== stage) return false;
+    if (manager && String(item.managingMembershipId) !== manager) return false;
+    if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
+    return true;
+  });
+}
+
+type PropertyListBody = {
+  criteria: Record<string, string | number | boolean>;
+  page?: number;
+  size?: number;
+  cursor?: string;
+  edge?: string;
+};
+
+function propertySearchParams(criteria: PropertyListBody["criteria"]) {
+  return new URLSearchParams(Object.entries(criteria).map(([key, value]) => [key, String(value)]));
+}
+
 export const propertyHandlers = [
   http.get("/api/properties", ({ request }) => {
-    const url = new URL(request.url);
-    const keyword = url.searchParams.get("keyword");
-    const categoryId = url.searchParams.get("categoryId");
-    const dealType = url.searchParams.get("dealType");
-    const stage = url.searchParams.get("registrationStage");
-    const manager = url.searchParams.get("managingMembershipId");
-    const archived = url.searchParams.get("archived") === "true";
-    const areaMin = url.searchParams.get("areaMin");
-    const areaMax = url.searchParams.get("areaMax");
-    if ((areaMin || areaMax) && !url.searchParams.get("areaType")) {
-      return mockErrors.validation([{ field: "areaType", message: "면적 종류를 선택해 주세요." }]);
-    }
-    if ((url.searchParams.get("priceMin") || url.searchParams.get("priceMax")) && !dealType) {
-      return mockErrors.validation([{ field: "dealType", message: "거래유형을 선택해 주세요." }]);
-    }
-    const filtered = state.properties.filter((item) => {
-      if ((item.deletedAt !== null && item.deletedAt !== undefined) !== archived) return false;
-      if (keyword && !`${item.name}${item.address ?? ""}`.includes(keyword)) return false;
-      if (categoryId && String(item.categoryId) !== categoryId) return false;
-      if (stage && item.registrationStage !== stage) return false;
-      if (manager && String(item.managingMembershipId) !== manager) return false;
-      if (dealType && !item.offers.some((offer) => offer.dealType === dealType)) return false;
-      return true;
-    });
-    return HttpResponse.json(paged(filtered.map(toListItem), url));
+    const params = new URL(request.url).searchParams;
+    const filtered = matchingProperties(params);
+    if (!Array.isArray(filtered)) return filtered;
+    const page = Number(params.get("page") ?? 0);
+    const size = Number(params.get("size") ?? 25);
+    return HttpResponse.json(paged(filtered.map(toListItem), page, size));
   }),
 
-  http.get("/api/properties/duplicate-check", ({ request }) => {
-    const address = new URL(request.url).searchParams.get("address") ?? "";
+  http.post("/api/properties/slice", async ({ request }) => {
+    const { criteria, page, size = 25, cursor, edge } = (await request.json()) as PropertyListBody;
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    if (!Array.isArray(filtered)) return filtered;
+    return mockSliceResponse(filtered.map(toListItem), { page, size, cursor, edge });
+  }),
+
+  http.post("/api/properties/count", async ({ request }) => {
+    const { criteria, limit } = (await request.json()) as PropertyListBody & { limit?: number };
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+      return mockErrors.validation([
+        { field: "limit", message: "건수 상한은 1부터 10,000까지입니다." },
+      ]);
+    }
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    if (!Array.isArray(filtered)) return filtered;
+    // 서버처럼 검색어·필터가 없으면 상한을 보내도 정확한 전체 건수를 돌려준다.
+    const hasCriteria = Object.values(criteria ?? {}).some((value) => value !== undefined);
+    const appliedLimit = limit ?? 10_000;
+    const capped = hasCriteria && filtered.length > appliedLimit;
+    return HttpResponse.json({
+      totalElements: capped ? appliedLimit : filtered.length,
+      capped,
+      cappedAt: appliedLimit,
+      countedAt: new Date().toISOString(),
+    });
+  }),
+
+  ...mockCountJobHandlers("properties", async (request) => {
+    const { criteria } = (await request.json()) as PropertyListBody;
+    const filtered = matchingProperties(propertySearchParams(criteria));
+    return Array.isArray(filtered) ? filtered.length : 0;
+  }),
+
+  http.post("/api/properties/duplicate-check", async ({ request }) => {
+    const { address = "" } = (await request.json()) as { address?: string };
     const matches = state.properties
       .filter((item) => address !== "" && item.address === address)
       .map((item) => ({

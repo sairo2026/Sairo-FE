@@ -47,11 +47,12 @@ export const OCCUPANCY_LABEL: Record<OccupancyStatus, string> = {
   UNKNOWN: "미확인",
 };
 
-export const AREA_TYPES = ["EXCLUSIVE", "SUPPLY", "LAND", "GROSS_FLOOR"] as const;
+export const AREA_TYPES = ["EXCLUSIVE", "COMMON", "SUPPLY", "LAND", "GROSS_FLOOR"] as const;
 export type AreaType = (typeof AREA_TYPES)[number];
 
 export const AREA_TYPE_LABEL: Record<AreaType, string> = {
   EXCLUSIVE: "전용면적",
+  COMMON: "공용면적",
   SUPPLY: "공급면적",
   LAND: "대지면적",
   GROSS_FLOOR: "연면적",

@@ -6,7 +6,13 @@ import { usePublicLaunchOffer } from "@/features/billing/hooks/billing-queries";
 import { TextLink } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
 
-export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boolean }) {
+export function LaunchOnboardingPricing({
+  officeAdmission,
+  showPlans = false,
+}: {
+  officeAdmission?: boolean;
+  showPlans?: boolean;
+}) {
   const query = usePublicLaunchOffer();
   const offer = query.isSuccess && query.data?.published ? query.data : null;
   const hasPlans = offer && (offer.plans.length > 0 || offer.businessMaxAvailableForInquiry);
@@ -14,7 +20,7 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
   return (
     <Card
       title="사무소 요금과 출시 혜택"
-      description="요금제는 대표, 소속공인중개사, 중개보조원을 포함한 사무소 전체 사용자 수를 기준으로 합니다."
+      description="요금제는 대표와 직원을 포함한 사무소 전체 사용자 수를 기준으로 합니다."
       tone="panel"
       className="w-full break-keep text-left"
     >
@@ -38,7 +44,9 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
                 : "새 월 요금제는 공개되는 대로 요금 안내에서 확인할 수 있습니다."}
           </p>
         ) : null}
-        {!(showPlans && hasPlans) ? <LaunchPromotionPreview /> : null}
+        {!(showPlans && hasPlans) ? (
+          <LaunchPromotionPreview officeAdmission={officeAdmission} />
+        ) : null}
         <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
           요금 자세히 보기
         </TextLink>
@@ -47,25 +55,35 @@ export function LaunchOnboardingPricing({ showPlans = false }: { showPlans?: boo
   );
 }
 
+/** 가입 화면에는 요금·프로모션 상세를 싣지 않고 한 줄 링크만 둔다. 상세는 요금 페이지와 대표의 구독·결제 화면에서 본다. */
 export function SignupPricingNote() {
   return (
     <p className="mb-4 break-keep text-caption text-ink-2">
       가입 후 새 사무소를 등록하거나 기존 사무소에 참여할 수 있습니다.{" "}
       <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
-        사무소 요금과 출시 혜택 보기
+        요금 안내
       </TextLink>
     </p>
   );
 }
 
+/** 사무소 등록·시작 화면의 요금 안내. 요금제 목록과 프로모션 조건은 싣지 않고 요금 페이지로 연결한다. */
+export function OfficeSetupPricingNote() {
+  return (
+    <p className="break-keep text-caption text-ink-2">
+      요금과 출시 혜택은 사무소 등록 후 구독·결제 화면에서 확인하고 신청합니다.{" "}
+      <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
+        요금 안내
+      </TextLink>
+    </p>
+  );
+}
+
+/** 직원은 결제 주체가 아니므로 요금제와 프로모션을 안내하지 않는다. */
 export function OfficeJoinPricingNote() {
   return (
     <p className="break-keep text-caption text-ink-2">
-      대표가 승인하면 참여하는 사무소의 전체 이용 인원에 포함됩니다. 적용 요금제는 사무소 대표에게
-      확인해 주세요.{" "}
-      <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
-        요금 자세히 보기
-      </TextLink>
+      대표가 승인하면 사무소에 참여합니다. 구독과 결제는 사무소 대표가 관리합니다.
     </p>
   );
 }

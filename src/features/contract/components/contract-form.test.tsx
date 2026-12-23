@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -65,6 +65,44 @@ async function fillLease(user: User) {
 }
 
 describe("계약 등록", () => {
+  it("이전 고객 검색을 취소하고 요청 실패와 빈 결과를 구분한다", async () => {
+    const terms: string[] = [];
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.post("/api/customers/slice", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { criteria } = (await request.json()) as { criteria: { keyword: string } };
+        const term = criteria.keyword;
+        if (!term) return;
+        terms.push(term);
+        if (term === "먼저") {
+          firstSignal = request.signal;
+          await new Promise<void>((resolve) => {
+            if (request.signal.aborted) resolve();
+            else request.signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+        }
+        if (terms.length < 3) return mockErrors.server();
+        return HttpResponse.json({ page: 0, size: 25, hasNext: false, items: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
+    const label = "매도·임대인 1 고객 연결";
+    const field = await screen.findByLabelText(`${label} 검색`);
+    await user.type(field, "먼저");
+    await waitFor(() => expect(terms).toEqual(["먼저"]));
+    await user.clear(field);
+    await user.type(field, "나중");
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    expect(await screen.findByText("고객을 찾는 중 문제가 발생했습니다.")).toBeTruthy();
+    expect(terms).toEqual(["먼저", "나중"]);
+    expect(screen.queryByText("검색 결과 없음")).toBeNull();
+    await user.click(screen.getByRole("button", { name: `${label} 다시 검색` }));
+    expect(await screen.findByText("검색 결과 없음")).toBeTruthy();
+    expect(terms).toEqual(["먼저", "나중", "나중"]);
+  });
+
   it("매물 이름을 보여주고 거래유형에 따라 입력 항목이 바뀐다", async () => {
     const user = userEvent.setup();
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
@@ -219,6 +257,21 @@ describe("계약 등록", () => {
     expect(await screen.findByText("매물을 선택해 주세요.")).not.toBeNull();
   });
 
+  it("매물 선택만 바꿔도 떠나기 전에 확인을 요구한다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const picker = (await screen.findByLabelText(/매물 선택/)) as HTMLSelectElement;
+    await waitFor(() => expect(picker.options.length).toBeGreaterThan(1));
+    expect(leave()).toBe(false);
+    await user.selectOptions(picker, picker.options[1]?.value ?? "");
+    expect(leave()).toBe(true);
+  });
+
   it("중개보조원은 접근 권한 화면을 본다", async () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "DEPUTY" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
@@ -276,6 +329,26 @@ describe("계약 초안 수정", () => {
     await user.click(await screen.findByRole("button", { name: "삭제" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/contracts"));
     expect(getMockContractState().contracts).toHaveLength(0);
+  });
+
+  it("초안은 저장됐지만 체결이 실패하면 저장된 값에는 떠나기 전 확인을 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    setMockContractState({ contracts: [draft()] });
+    server.use(http.post("/api/contracts/9300/sign", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<ContractDraftEditScreen contractId={9300} />, { role: "OWNER" });
+    await screen.findByDisplayValue("박임대");
+    await user.clear(screen.getByLabelText("업무 메모"));
+    await user.type(screen.getByLabelText("업무 메모"), "고친 메모");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "체결 등록" }));
+    expect(await screen.findByText(/초안은 저장했습니다/)).not.toBeNull();
+    expect(getMockContractState().contracts[0]?.detail.memo).toBe("고친 메모");
+    expect(leave()).toBe(false);
   });
 
   it("다른 사용자가 먼저 고쳤으면 버전 충돌 안내를 보여준다", async () => {

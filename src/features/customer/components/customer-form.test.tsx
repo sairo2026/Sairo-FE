@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +12,10 @@ import {
   setMockCustomerState,
 } from "@/mocks/handlers/customer";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { createQueryClient } from "@/shared/api/query-client";
+import { ToastProvider } from "@/shared/components/ui/toast";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
 import { CustomerCreateScreen, CustomerEditScreen } from "./customer-form-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -63,6 +67,11 @@ describe("고객 등록", () => {
     expect(
       screen.getByText(
         /업무 메모에 건강, 종교, 정치 성향 같은 민감한 정보와 전체 계좌번호를 입력하지 말아 주세요/,
+      ),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(
+        "고객 정보를 등록하면 그 고객에게 수집 사실, 이용 목적, 보관 기간을 알릴 책임은 사무소에 있습니다.",
       ),
     ).not.toBeNull();
     expect(screen.getByLabelText(/수집 경로/)).not.toBeNull();
@@ -147,6 +156,23 @@ describe("고객 등록", () => {
     expect(navigation.push).toHaveBeenCalledWith(`/customers/${created?.customerId}`);
   });
 
+  it("입력 중에는 떠나기 전에 확인을 요구하고 저장에 성공한 뒤에는 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    expect(leave()).toBe(false);
+    await fillRequired(user);
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(leave()).toBe(false);
+  });
+
   it("중복 후보 확인과 등록이 진행 중이면 다음 제출을 무시한다", async () => {
     const user = userEvent.setup();
     const check = vi.fn(() => HttpResponse.json({ items: [] }));
@@ -164,7 +190,7 @@ describe("고객 등록", () => {
         { status: 201 },
       ),
     );
-    server.use(http.get("/api/customers/duplicate-candidates", check));
+    server.use(http.post("/api/customers/duplicate-candidates", check));
     server.use(http.post("/api/customers", create));
     renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
     await fillRequired(user);
@@ -185,8 +211,11 @@ describe("고객 등록", () => {
     const checkedNames: (string | null)[] = [];
     const releaseCheck = Promise.withResolvers<void>();
     server.use(
-      http.get("/api/customers/duplicate-candidates", async ({ request }) => {
-        checkedNames.push(new URL(request.url).searchParams.get("name"));
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const { name, phone } = (await request.json()) as { name: string; phone: string };
+        checkedNames.push(name);
+        expect(phone).toBe("010-9999-8888");
         await releaseCheck.promise;
         return HttpResponse.json({ items: [] });
       }),
@@ -210,6 +239,53 @@ describe("고객 등록", () => {
     expect(getMockCustomerState().customers[0]?.name).toBe("확인할 고객");
   });
 
+  it("사무소를 바꾸면 중복 확인을 중단하고 이전 입력으로 등록하지 않는다", async () => {
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    const lookupStarted = Promise.withResolvers<AbortSignal>();
+    const allowOldReply = Promise.withResolvers<void>();
+    const create = vi.fn(() => HttpResponse.json({}, { status: 500 }));
+    server.use(
+      http.post("/api/customers/duplicate-candidates", async ({ request }) => {
+        lookupStarted.resolve(request.signal);
+        await allowOldReply.promise;
+        return HttpResponse.json({ items: [] });
+      }),
+      http.post("/api/customers", create),
+    );
+    function officeForm(officeId: number) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <OfficeAccessProvider
+            value={{
+              role: "AGENT",
+              isReadOnly: false,
+              context: accessContext({ officeId, accessCondition: "ACTIVE", role: "AGENT" }),
+            }}
+          >
+            <ToastProvider>
+              <CustomerCreateScreen />
+            </ToastProvider>
+          </OfficeAccessProvider>
+        </QueryClientProvider>
+      );
+    }
+    const view = render(officeForm(12));
+    await fillRequired(user, "이전 사무소 시험 고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    const requestSignal = await lookupStarted.promise;
+    try {
+      view.rerender(officeForm(13));
+      expect(requestSignal.aborted).toBe(true);
+      expect(screen.getByLabelText<HTMLInputElement>(/^이름/).value).toBe("");
+    } finally {
+      await act(async () => allowOldReply.resolve());
+    }
+    expect(create).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
   it("등록 실패 뒤 같은 입력으로 다시 제출할 수 있다", async () => {
     const user = userEvent.setup();
     server.use(
@@ -229,7 +305,9 @@ describe("고객 등록", () => {
 
     await user.click(button);
     expect(
-      await screen.findByText("일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      await screen.findByText(
+        "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
+      ),
     ).not.toBeNull();
     await user.click(button);
 

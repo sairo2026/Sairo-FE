@@ -1,9 +1,15 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import {
+  errorInstanceId,
+  isRetryEligible,
+  noteErrorObservedAt,
+  toErrorScreenKind,
+} from "@/shared/api/error-kind";
 import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
@@ -12,11 +18,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
-import {
-  approverBase,
-  previewApproverConditions,
-  saveApproverConditions,
-} from "../api/approver.api";
+import { previewApproverConditions, saveApproverConditions } from "../api/approver.api";
 import {
   useApproverConditions,
   useApproverConfirmed,
@@ -80,7 +82,11 @@ function isLinkError(error: unknown): boolean {
 
 export function ApproverLinkScreen({ token }: { token: string | undefined }) {
   const normalized = normalizeLinkToken(token);
-  const base = approverBase({ kind: "link", token: normalized ?? "" });
+  return <ApproverLinkWorkspace key={normalized ?? "invalid"} token={normalized} />;
+}
+
+function ApproverLinkWorkspace({ token: normalized }: { token: string | null }) {
+  const base = { token: normalized ?? "", scope: useId() };
   return (
     <ApproverWorkspace
       base={base}
@@ -98,7 +104,7 @@ export function ApproverWorkspace({
   linkToken,
   approvalId,
 }: {
-  base: string;
+  base: ApproverAccess;
   mode: "link" | "portal";
   enabled: boolean;
   linkToken?: string;
@@ -128,22 +134,34 @@ export function ApproverWorkspace({
   const noticeVersion =
     conditions.data?.privacyNotice.noticeVersion ?? requests.data?.privacyNotice.noticeVersion;
 
-  const hardError = [
-    noConditionYet ? null : conditions.error,
-    readOnly ? null : requests.error,
-    confirmed.error,
-  ].find((error) => error !== null && error !== undefined);
+  const failures = [
+    { error: noConditionYet ? null : conditions.error, query: conditions },
+    { error: readOnly ? null : requests.error, query: requests },
+    { error: confirmed.error, query: confirmed },
+  ].filter((item) => item.error !== null && item.error !== undefined);
+  const hardError = failures[0]?.error;
   if (hardError) {
+    // 서버가 다시 보내도 소용없다고 한 조회는 다시 보내지 않고, 다시 보내도 되는 조회만 다시 읽는다.
+    const eligible = failures.filter((item) => isRetryEligible(item.error));
+    // 대기는 각 조회가 오류를 받은 시각부터 센다(여러 조회가 끝날 때까지 스켈레톤을 보였어도 그만큼 늘리지 않는다).
+    for (const item of eligible) noteErrorObservedAt(item.error, item.query.errorUpdatedAt);
+    const waitSeconds = Math.max(
+      0,
+      ...eligible.map((item) =>
+        item.error instanceof ApiError ? (item.error.retryAfterSeconds ?? 0) : 0,
+      ),
+    );
     const retry = () => {
-      void conditions.refetch();
-      void requests.refetch();
-      void confirmed.refetch();
+      for (const item of eligible) void item.query.refetch();
     };
     return (
       <ErrorScreen
+        key={failures.map((item) => errorInstanceId(item.error)).join(":")}
         kind={toErrorScreenKind(hardError)}
-        traceId={hardError instanceof ApiError ? hardError.traceId : undefined}
-        retryAfterSeconds={hardError instanceof ApiError ? hardError.retryAfterSeconds : undefined}
+        error={hardError}
+        retryable={eligible.length > 0}
+        retryAfterSeconds={waitSeconds}
+        waitErrors={eligible.map((item) => item.error)}
         onRetry={retry}
       />
     );
@@ -189,16 +207,17 @@ export function ApproverWorkspace({
       {mode === "link" ? (
         <FormNotice>
           {APPROVER_ACCOUNT_NOTICE}{" "}
-          <Link
+          <a
             href={
               linkToken
-                ? `/approver/account/login?token=${encodeURIComponent(linkToken)}`
+                ? `/approver/account/login#${encodeURIComponent(linkToken)}`
                 : "/approver/account/login"
             }
+            referrerPolicy="no-referrer"
             className="font-semibold text-primary underline clickable-link"
           >
             번호 인증 계정 만들기·로그인
-          </Link>
+          </a>
         </FormNotice>
       ) : (
         <Link

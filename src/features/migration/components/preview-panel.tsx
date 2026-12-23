@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -10,15 +10,17 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
+import { ApiError } from "@/shared/api/api-error";
 import { executeImport } from "../api/migration.api";
 import type { ImportPreview, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { migrationKeys, useImportBatches, useImportPreview } from "../hooks/migration-queries";
 import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
+import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { previewNewCount } from "../model/preview-counts";
 
-type Props = { batchId: number; isLocked: boolean };
+type Props = { batchId: number; version: number; isLocked: boolean };
 
 function isErrorRow(row: PreviewRow): boolean {
   return (row.warnings ?? []).some((warning) => warning.severity === "ERROR");
@@ -68,36 +70,76 @@ function Summary({ summary }: { summary: ImportPreview["summary"] }) {
 
 function PreviewBody({
   batchId,
+  version,
   isLocked,
+  isRefreshing,
   data,
   page,
   size,
+  onlyErrors,
+  onOnlyErrorsChange,
   onPageChange,
   onSizeChange,
+  onExecutionError,
+  executeLock,
+  lockStateKey,
 }: Props & {
+  executeLock: ReturnType<typeof useUncertainLock>;
+  /** 실행 요청을 보내는 순간의 잠금 표식. 응답을 기다리는 사이 바뀔 수 있는 값을 쓰지 않으려고 요청 변수에 실어 보낸다. */
+  lockStateKey: string;
+  /** 미리보기를 다시 받는 중이면 화면의 미리보기가 서버 매핑과 다를 수 있어 실행을 잠시 막는다. */
+  isRefreshing: boolean;
   data: ImportPreview;
   page: number;
   size: PageSize;
+  onlyErrors: boolean;
+  onOnlyErrorsChange: (checked: boolean) => void;
   onPageChange: (page: number) => void;
   onSizeChange: (size: PageSize) => void;
+  onExecutionError: (error: string | undefined) => void;
 }) {
   const queryClient = useQueryClient();
   const batches = useImportBatches();
   const remaining = batches.data?.remainingThisMonth;
-  const [onlyErrors, setOnlyErrors] = useState(false);
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [error, setError] = useState<string>();
-
+  const [confirmedPreview, setConfirmedPreview] = useState<{
+    version: number;
+    page: number;
+    size: PageSize;
+    data: ImportPreview;
+  } | null>(null);
   const mutation = useMutation({
-    mutationFn: executeImport,
-    onSuccess: async () => {
-      setIsConfirming(false);
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+    mutationFn: ({
+      batchId,
+      version,
+    }: {
+      batchId: number;
+      version: number;
+      lockStateKey: string;
+    }) => executeImport({ batchId, version }),
+    onMutate: (variables) => executeLock.markPending("이전 실행", variables.lockStateKey),
+    onSuccess: async (_result, variables) => {
+      setConfirmedPreview(null);
+      await executeLock.settle("이전 실행", variables.lockStateKey, async () => {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      });
     },
-    onError: (caught) => {
-      setIsConfirming(false);
-      setError(describeMigrationError(caught, "이전을 시작하지 못했습니다."));
+    onError: async (caught, variables) => {
+      setConfirmedPreview(null);
+      const uncertain = isOutcomeUncertain(caught);
+      if (uncertain) executeLock.markUncertain("이전 실행", variables.lockStateKey);
+      else executeLock.clear();
+      onExecutionError(
+        uncertain
+          ? IMPORT_COPY.outcomeUnconfirmed("이전 실행")
+          : describeMigrationError(caught, "이전을 시작하지 못했습니다."),
+      );
+      // 다른 탭·사용자가 매핑을 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 다시 확인받는다.
+      // 응답을 받지 못했다면 서버가 이미 실행을 시작했을 수 있어 상태를 다시 읽고, 진행 중이면 조회가 이어받는다.
+      if (uncertain || (caught instanceof ApiError && caught.code === "VERSION_CONFLICT")) {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      }
     },
   });
 
@@ -105,6 +147,20 @@ function PreviewBody({
   const isQuotaOut = remaining !== undefined && remaining <= 0;
   const newCount = previewNewCount(data.summary);
   const hasNothingToImport = newCount <= 0;
+  // 이 화면에서 방금 보낸 요청의 대기 중 잠금은 확인 창의 처리 중 표시가 맡고, 그 밖의 잠금(이전 화면의 요청·결과 미확정)만 실행을 막는다.
+  const isHeldByEarlierRequest = executeLock.isHeld && !mutation.isPending;
+  const canExecute =
+    !isLocked && !isRefreshing && !isQuotaOut && !hasNothingToImport && !isHeldByEarlierRequest;
+  if (
+    confirmedPreview &&
+    (!canExecute ||
+      confirmedPreview.version !== version ||
+      confirmedPreview.page !== page ||
+      confirmedPreview.size !== size ||
+      confirmedPreview.data !== data)
+  ) {
+    setConfirmedPreview(null);
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -137,7 +193,7 @@ function PreviewBody({
       <Checkbox
         label="오류 행만 보기 (현재 페이지)"
         checked={onlyErrors}
-        onCheckedChange={setOnlyErrors}
+        onCheckedChange={onOnlyErrorsChange}
       />
       <DataTable<PreviewRow>
         caption="미리보기 행"
@@ -148,17 +204,20 @@ function PreviewBody({
         pageSize={size}
         onPageChange={onPageChange}
         onPageSizeChange={onSizeChange}
-        emptyMessage="표시할 행이 없습니다."
+        emptyMessage={onlyErrors ? "이 페이지에 오류 행이 없습니다." : "표시할 행이 없습니다."}
         columns={[
           { key: "row", header: "행", render: (row) => `${row.sourceRowNumber}행` },
           {
             key: "source",
             header: "원본값",
+            // 확인 칸의 긴 안내 문구가 값 칸을 한 글자씩 세로로 접지 않도록 최소 폭을 둔다.
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.sourceValues} />,
           },
           {
             key: "normalized",
             header: "바뀔 값",
+            widthClass: "min-w-[14rem]",
             render: (row) => <ValueList values={row.normalizedValues} isTargetField />,
           },
           {
@@ -177,6 +236,8 @@ function PreviewBody({
           {
             key: "warnings",
             header: "확인",
+            // 값 칸에 최소 폭을 준 만큼 확인 칸도 한 글자씩 접히지 않게 하고, 좁은 화면은 표의 가로 스크롤에 맡긴다.
+            widthClass: "min-w-[12rem]",
             render: (row) =>
               (row.warnings ?? []).length === 0 ? (
                 "문제 없음"
@@ -197,20 +258,22 @@ function PreviewBody({
           },
         ]}
       />
-      {error ? <FormAlert>{error}</FormAlert> : null}
       {isQuotaOut ? <FormAlert>{IMPORT_COPY.quotaExhausted}</FormAlert> : null}
       {hasNothingToImport ? <FormAlert>{IMPORT_COPY.nothingToImport}</FormAlert> : null}
       <div>
         <Button
-          disabled={isLocked || isQuotaOut || hasNothingToImport}
+          disabled={!canExecute}
           isLoading={mutation.isPending}
-          onClick={() => setIsConfirming(true)}
+          onClick={() => {
+            onExecutionError(undefined);
+            setConfirmedPreview({ version, page, size, data });
+          }}
         >
           이전 실행
         </Button>
       </div>
       <ConfirmDialog
-        isOpen={isConfirming && !isLocked}
+        isOpen={confirmedPreview !== null && canExecute}
         title="이전을 실행하시겠습니까?"
         message={IMPORT_COPY.executeConfirm(
           newCount,
@@ -219,34 +282,91 @@ function PreviewBody({
         )}
         confirmLabel="실행"
         isPending={mutation.isPending}
-        onConfirm={() => mutation.mutate(batchId)}
-        onCancel={() => setIsConfirming(false)}
+        guardConfirm
+        onConfirm={() => {
+          if (confirmedPreview && canExecute) {
+            mutation.mutate({ batchId, version: confirmedPreview.version, lockStateKey });
+          }
+        }}
+        onCancel={() => setConfirmedPreview(null)}
       />
     </div>
   );
 }
 
-export function PreviewPanel({ batchId, isLocked }: Props) {
+const previewStateKey = (version: number) => `preview|${version}`;
+
+export function PreviewPanel({ batchId, version, isLocked }: Props) {
+  // 실행 요청의 결과를 모르는 채 같은 미리보기에서 다시 실행하지 못하게 막는다(조회 실패로 화면이 교체돼도 유지).
+  const executeLock = useUncertainLock(batchId, previewStateKey(version));
+  const queryClient = useQueryClient();
+  const [isRechecking, setIsRechecking] = useState(false);
+  async function recheck() {
+    setIsRechecking(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+      await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+    } finally {
+      setIsRechecking(false);
+    }
+  }
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
-  const query = useImportPreview(batchId, { page: page - 1, size }, true);
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const [executionError, setExecutionError] = useState<string>();
+  const query = useImportPreview(batchId, version, { page: page - 1, size });
   return (
     <Card title="미리보기">
+      {executionError ? <FormAlert>{executionError}</FormAlert> : null}
+      {executeLock.isHeld && executeLock.action ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FormNotice>
+            {IMPORT_COPY.outcomeHeld(executeLock.action, executeLock.secondsLeft)}
+          </FormNotice>
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={isRechecking}
+            disabled={isRechecking}
+            onClick={() => void recheck()}
+          >
+            상태 다시 확인
+          </Button>
+        </div>
+      ) : null}
       <QueryGate query={query} loadingLabel="미리보기를 불러오는 중입니다.">
-        {(data) => (
-          <PreviewBody
-            batchId={batchId}
-            isLocked={isLocked}
-            data={data}
-            page={page}
-            size={size}
-            onPageChange={setPage}
-            onSizeChange={(next) => {
-              setSize(next);
-              setPage(1);
-            }}
-          />
-        )}
+        {(snapshot) =>
+          snapshot ? (
+            <PreviewBody
+              batchId={batchId}
+              version={snapshot.version}
+              isLocked={isLocked}
+              isRefreshing={query.isFetching}
+              data={snapshot.preview}
+              page={page}
+              size={size}
+              onlyErrors={onlyErrors}
+              onOnlyErrorsChange={setOnlyErrors}
+              onPageChange={setPage}
+              onExecutionError={setExecutionError}
+              executeLock={executeLock}
+              lockStateKey={previewStateKey(version)}
+              onSizeChange={(next) => {
+                setSize(next);
+                setPage(1);
+              }}
+            />
+          ) : (
+            <div className="flex flex-col gap-5">
+              <FormAlert>매핑이 바뀌었습니다. 미리보기를 다시 불러와 주세요.</FormAlert>
+              <div>
+                <Button isLoading={query.isFetching} onClick={() => void query.refetch()}>
+                  미리보기 다시 불러오기
+                </Button>
+              </div>
+            </div>
+          )
+        }
       </QueryGate>
     </Card>
   );

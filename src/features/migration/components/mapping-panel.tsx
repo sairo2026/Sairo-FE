@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ImportMappingSuggestionResponse } from "@/lib/api/contracts/migration.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -9,8 +9,14 @@ import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { TextField } from "@/shared/components/ui/text-field";
-import { confirmImportMapping } from "../api/migration.api";
-import { migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
+import { ApiError } from "@/shared/api/api-error";
+import {
+  confirmImportMapping,
+  fetchImportBatch,
+  fetchVersionedMappingSuggestion,
+} from "../api/migration.api";
+import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+import { adoptNewerBatch, migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 
 const UNMAPPED = "";
@@ -20,6 +26,14 @@ type Props = {
   version: number;
   isLocked: boolean;
 };
+
+/** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
+function mappingKey(request: { batchId: number; body: ImportMappingConfirmRequest }): string {
+  const mappings = request.body.mappings
+    .map((item) => `${item.sourceColumn}\u0000${item.targetField}`)
+    .sort();
+  return JSON.stringify([request.batchId, request.body.sourceSystem, mappings]);
+}
 
 function initialSelection(data: ImportMappingSuggestionResponse): Record<string, string> {
   const selection: Record<string, string> = {};
@@ -55,45 +69,111 @@ function MappingForm({
   batchId,
   version,
   isLocked,
-  data,
-}: Props & { data: ImportMappingSuggestionResponse }) {
+  initial,
+}: Props & { initial: Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>> }) {
   const queryClient = useQueryClient();
-  const [selection, setSelection] = useState(() => initialSelection(data));
+  const [data, setData] = useState(initial.suggestion);
+  const [draftVersion, setDraftVersion] = useState(initial.batch.version);
+  const [selection, setSelection] = useState(() => initialSelection(initial.suggestion));
   const [sourceSystem, setSourceSystem] = useState("");
   const [errors, setErrors] = useState<{ sourceSystem?: string; mapping?: string }>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  // 매핑 저장은 서버가 CSV를 다시 읽고 매핑 버전을 새로 만드는 무거운 요청이다. 입력 방식(더블 클릭,
+  // Enter 자동 반복, 터치)이나 간격과 상관없이 같은 저장이 두 번 나가지 않도록 시간이 아니라 상태로 막는다.
+  // 요청 중에는 다시 보내지 않고, 저장에 성공한 같은 내용은 서버 버전이 그대로인 동안 다시 보내지 않는다.
+  // 실패하면 기억하지 않으므로 사용자가 다시 시도할 수 있다.
+  const inFlight = useRef(false);
+  const lastSaved = useRef<{ key: string; version: number } | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
+  const isStale = draftVersion < version;
 
   const mutation = useMutation({
     mutationFn: confirmImportMapping,
-    onSuccess: async () => {
+    onSuccess: async (saved, request) => {
+      lastSaved.current = { key: mappingKey(request), version: saved.version };
+      setDraftVersion(saved.version);
       setError(undefined);
       setMessage(IMPORT_COPY.mappingSaved);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
-      await queryClient.invalidateQueries({ queryKey: migrationKeys.previewAll(batchId) });
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setMessage(undefined);
       setError(describeMigrationError(caught, "매핑을 저장하지 못했습니다."));
+      // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
+      if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
+        await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
+      }
+    },
+    onSettled: () => {
+      inFlight.current = false;
     },
   });
 
-  function submit() {
+  async function reloadMapping() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setIsReloading(true);
+    setError(undefined);
+    setMessage(undefined);
+    try {
+      const latest = await fetchVersionedMappingSuggestion(batchId);
+      queryClient.setQueryData(migrationKeys.suggestion(batchId), latest);
+      adoptNewerBatch(queryClient, latest.batch);
+      setData(latest.suggestion);
+      setDraftVersion(latest.batch.version);
+      setSelection(initialSelection(latest.suggestion));
+      setSourceSystem("");
+      setErrors({});
+      lastSaved.current = null;
+    } catch (caught) {
+      setError(describeMigrationError(caught, "최신 매핑을 불러오지 못했습니다."));
+    } finally {
+      setIsReloading(false);
+      inFlight.current = false;
+    }
+  }
+
+  async function submit() {
+    if (isLocked || draftVersion !== version || inFlight.current) return;
     const problems = validateMapping(data, selection, sourceSystem);
     setErrors(problems);
     setError(undefined);
     setMessage(undefined);
     if (problems.sourceSystem || problems.mapping) return;
-    mutation.mutate({
+    const request = {
       batchId,
-      version,
+      version: draftVersion,
       body: {
         sourceSystem: sourceSystem.trim(),
         mappings: Object.entries(selection)
           .filter(([, targetField]) => targetField !== UNMAPPED)
           .map(([sourceColumn, targetField]) => ({ sourceColumn, targetField })),
       },
-    });
+    };
+    inFlight.current = true;
+    const saved = lastSaved.current;
+    if (saved && saved.key === mappingKey(request) && saved.version === draftVersion) {
+      // 이 화면이 저장한 내용 그대로다. 다른 탭·사용자가 그 뒤에 바꾸지 않았는지 서버 버전을 확인한다.
+      // 그대로면 다시 저장하지 않는다. 바뀌었으면 최신 매핑을 다시 확인받는다.
+      setIsChecking(true);
+      try {
+        const current = await fetchImportBatch(batchId);
+        if (current.version === saved.version) {
+          setMessage(IMPORT_COPY.mappingSaved);
+        } else {
+          adoptNewerBatch(queryClient, current);
+        }
+      } catch (caught) {
+        setError(describeMigrationError(caught, "매핑 상태를 확인하지 못했습니다."));
+      } finally {
+        inFlight.current = false;
+        setIsChecking(false);
+      }
+      return;
+    }
+    mutation.mutate(request);
   }
 
   const confidenceByColumn = new Map(
@@ -116,7 +196,7 @@ function MappingForm({
         error={errors.sourceSystem}
         hint={IMPORT_COPY.sourceSystemHint}
         maxLength={50}
-        disabled={isLocked}
+        disabled={isLocked || isReloading}
         required
       />
       <div className="overflow-x-auto rounded-control border border-line">
@@ -145,7 +225,7 @@ function MappingForm({
                     <select
                       aria-label={`${column.name} 열에 연결할 사이로 항목`}
                       value={value}
-                      disabled={isLocked}
+                      disabled={isLocked || isReloading}
                       onChange={(event) => {
                         const next = event.target.value;
                         setSelection((current) => ({ ...current, [column.name]: next }));
@@ -181,16 +261,38 @@ function MappingForm({
         </table>
       </div>
       {errors.mapping ? <FormAlert>{errors.mapping}</FormAlert> : null}
-      {error ? <FormAlert>{error}</FormAlert> : null}
-      {message ? (
+      {error || isStale ? (
+        <FormAlert>
+          {error ?? "다른 곳에서 먼저 바뀌었습니다. 최신 매핑을 불러와 열 연결을 확인해 주세요."}
+        </FormAlert>
+      ) : null}
+      {message && !isStale ? (
         <p role="status" className="text-caption font-semibold text-primary">
           {message}
         </p>
       ) : null}
       <div>
-        <Button isLoading={mutation.isPending} disabled={isLocked} onClick={submit}>
-          매핑 확정하고 미리보기
-        </Button>
+        {isStale ? (
+          <Button
+            key="reload"
+            isLoading={isReloading}
+            disabled={isLocked || mutation.isPending || isChecking}
+            guardDoubleClick
+            onClick={reloadMapping}
+          >
+            최신 매핑 불러오기
+          </Button>
+        ) : (
+          <Button
+            key="save"
+            isLoading={mutation.isPending || isChecking || isReloading}
+            disabled={isLocked || draftVersion !== version}
+            guardDoubleClick
+            onClick={submit}
+          >
+            매핑 확정하고 미리보기
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -205,8 +307,8 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
         {IMPORT_COPY.mappingRequiredHint}
       </p>
       <QueryGate query={query} loadingLabel="매핑 제안을 불러오는 중입니다.">
-        {(data) => (
-          <MappingForm batchId={batchId} version={version} isLocked={isLocked} data={data} />
+        {(initial) => (
+          <MappingForm batchId={batchId} version={version} isLocked={isLocked} initial={initial} />
         )}
       </QueryGate>
     </Card>

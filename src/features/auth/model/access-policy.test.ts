@@ -96,6 +96,28 @@ describe("접근 상태별 허용 범위", () => {
     expect(decideAccess(context(condition), "/properties")).toEqual(NOTICE);
   });
 
+  it("결제 전 대표에게는 구성원 화면 하나만 열고 업무 데이터 화면은 계속 닫는다", () => {
+    const owner = context("VERIFIED_UNPAID", { role: "OWNER" });
+    expect(decideAccess(owner, "/members").kind).toBe("allow");
+    expect(decideAccess(owner, "/members/requests").kind).toBe("allow");
+    for (const path of ["/office", "/import", "/customers", "/properties", "/contracts", "/home"]) {
+      expect(decideAccess(owner, path)).toEqual(NOTICE);
+    }
+  });
+
+  it("결제 전 직원은 구성원 화면을 열 수 없다", () => {
+    expect(decideAccess(context("VERIFIED_UNPAID", { role: "AGENT" }), "/members")).toEqual(NOTICE);
+    expect(decideAccess(context("VERIFIED_UNPAID", { role: "DEPUTY" }), "/members")).toEqual(
+      NOTICE,
+    );
+  });
+
+  it("결제 전이 아닌 다른 제한 상태에서는 구성원 화면을 열지 않는다", () => {
+    for (const condition of ["PRE_VERIFICATION", "OFFICE_UNDER_REVIEW", "AUTH_REVOKED"] as const) {
+      expect(decideAccess(context(condition, { role: "OWNER" }), "/members")).toEqual(NOTICE);
+    }
+  });
+
   it("사무소 인증 신청 화면은 작성 중과 심사 중에만 열린다", () => {
     const path = "/office/verification";
     expect(decideAccess(context("PRE_VERIFICATION", { role: null }), path).kind).toBe("allow");
@@ -134,6 +156,22 @@ describe("접근 상태별 허용 범위", () => {
     expect(decideAccess(context("PRE_VERIFICATION", { role: null }), "/billing")).toEqual(NOTICE);
     expect(decideAccess(context("RETURN_EXPIRED"), "/billing")).toEqual(NOTICE);
     expect(decideAccess(context("REMOVED"), "/billing")).toEqual(NOTICE);
+  });
+
+  it("자진 종료 계정에는 새 참여 경로만 열고 이전 업무는 막는다", () => {
+    const resigned = context("REMOVED", { officeId: null, role: null, removalReason: "RESIGNED" });
+    for (const path of ["/office/start", "/office/join", "/office/join/5", "/office/membership"]) {
+      expect(decideAccess(resigned, path).kind).toBe("allow");
+      expect(decideAccess({ ...resigned, removalReason: "REMOVED" }, path)).toEqual(NOTICE);
+      expect(decideAccess({ ...resigned, removalReason: "SUSPENDED" }, path)).toEqual(NOTICE);
+    }
+    for (const path of ["/office/register", "/office/verification", "/properties", "/billing"]) {
+      expect(decideAccess(resigned, path)).toEqual(NOTICE);
+    }
+    expect(describeAccess(resigned)?.actions).toContainEqual({
+      label: "다른 사무소에 참여하기",
+      href: "/office/join",
+    });
   });
 
   it("계정·지원·개인정보 화면은 어떤 접근 상태에서도 열린다", () => {
@@ -253,7 +291,9 @@ describe("접근 안내 문구", () => {
     const owner = describeAccess(context("VERIFIED_UNPAID", { role: "OWNER" }));
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     expect(owner?.actions.map((action) => action.href)).toContain("/billing");
+    expect(owner?.actions.map((action) => action.href)).toContain("/members");
     expect(agent?.actions.map((action) => action.href)).not.toContain("/billing");
+    expect(agent?.actions.map((action) => action.href)).not.toContain("/members");
     expect(agent?.description).toContain("대표가 사무소 이용을 시작하면");
   });
 
@@ -341,10 +381,49 @@ describe("사무소 신청과 소속 화면 접근", () => {
     expect(decideAccess(context("ACTIVE", { role: "OWNER" }), "/office").kind).toBe("allow");
   });
 
+  it("BE가 대표 전용으로 정한 구독·결제, 사무소 정보, 자료 이전은 두 직원 모두 주소로도 열 수 없다", () => {
+    const ownerOnly = [
+      "/billing",
+      "/billing/card",
+      "/billing/subscription",
+      "/office",
+      "/office/change-requests",
+      "/import",
+      "/import/batches/1",
+    ];
+    for (const role of ["AGENT", "DEPUTY"] as const) {
+      for (const path of ownerOnly) {
+        expect(decideAccess(context("ACTIVE", { role }), path).kind, `${role} ${path}`).not.toBe(
+          "allow",
+        );
+      }
+    }
+    for (const path of ownerOnly) {
+      expect(decideAccess(context("ACTIVE", { role: "OWNER" }), path).kind, path).toBe("allow");
+    }
+  });
+
   it("재동의가 필요하면 구성원 화면은 재동의로 보낸다", () => {
     expect(decideAccess(context("ACTIVE", { reconsentRequired: true }), "/members")).toEqual({
       kind: "redirect",
       to: "/reconsent",
     });
+  });
+});
+
+describe("자격번호가 없는 직원(DEPUTY)의 사용 범위", () => {
+  // 직원 참여 요청 화면의 안내문(MEMBERSHIP_NOTICE_COPY.licenseGuide)이 말하는 범위와 실제 접근 규칙이 같아야 한다.
+  const deputy = (path: string) => decideAccess(context("ACTIVE", { role: "DEPUTY" }), path).kind;
+
+  it("홈·방문 조율·알림·구성원 목록은 열 수 있다", () => {
+    for (const path of ["/home", "/coordinations", "/notifications", "/members"]) {
+      expect(deputy(path), path).toBe("allow");
+    }
+  });
+
+  it("고객·매물·계약 화면은 열 수 없다", () => {
+    for (const path of ["/customers", "/properties", "/contracts"]) {
+      expect(deputy(path), path).toBe("forbidden");
+    }
   });
 });

@@ -84,6 +84,29 @@ describe("이전 결과 줄별 구분", () => {
     expect(migrationState.remainingThisMonth).toBe(3);
   });
 
+  it("다시 처리해 마지막 실패 쪽이 사라져도 남은 실패 줄로 돌아갈 수 있다", async () => {
+    const batch = migrationState.batches[0];
+    if (!batch?.detail.counts) throw new Error("Missing import test fixture");
+    batch.failedRows = Array.from({ length: 26 }, (_, index) => index + 2);
+    batch.detail.counts = { ...batch.detail.counts, succeeded: 34, failed: 26 };
+    batch.fixes[27] = {
+      customerName: "고친 고객",
+      customerEmail: "fixed@example.com",
+      customerPhone: "010-1234-5678",
+    };
+
+    const user = userEvent.setup();
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "2쪽" }));
+    expect(await screen.findByText("파일 27행")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "실패한 줄만 다시 처리" }));
+
+    await user.click(await screen.findByRole("button", { name: "마지막 결과 쪽 보기" }));
+    expect(await screen.findByText("파일 2행")).not.toBeNull();
+    expect(screen.getByText("전체 60건 중 성공 35건, 실패 25건, 제외 0건입니다.")).not.toBeNull();
+    expect(screen.queryByText("파일 27행")).toBeNull();
+  });
+
   it("값을 바꾸지 않고 저장하면 서버에 보내지 않고 안내한다", async () => {
     const user = userEvent.setup();
     let called = false;

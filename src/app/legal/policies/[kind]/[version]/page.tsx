@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { LegalDocumentScreenServer } from "@/features/billing/components/legal-document-screen.server";
 import { PublicBusinessFooterServer } from "@/features/billing/components/public-business-footer.server";
 import { PublicSiteLayout } from "@/shared/layouts/layouts";
-import { findLegalDocumentByPolicyKind } from "@/shared/legal/registry";
+import { findLegalDocumentByPolicyKind, isPublishedLegalVersion } from "@/shared/legal/registry";
 
 export default async function Page({
   params,
@@ -16,7 +16,7 @@ export default async function Page({
   const previousVersion =
     document.version === version
       ? undefined
-      : document.previous?.version === version
+      : isPublishedLegalVersion(document, version)
         ? version
         : notFound();
   return (

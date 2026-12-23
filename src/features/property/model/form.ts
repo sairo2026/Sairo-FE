@@ -20,6 +20,7 @@ export type PropertyFormValues = {
   addressDetail: string;
   managingMembershipId: string;
   exclusiveAreaSqm: string;
+  commonAreaSqm: string;
   supplyAreaSqm: string;
   landAreaSqm: string;
   grossFloorAreaSqm: string;
@@ -49,6 +50,7 @@ export const EMPTY_PROPERTY_FORM: PropertyFormValues = {
   addressDetail: "",
   managingMembershipId: "",
   exclusiveAreaSqm: "",
+  commonAreaSqm: "",
   supplyAreaSqm: "",
   landAreaSqm: "",
   grossFloorAreaSqm: "",
@@ -97,6 +99,7 @@ export function formFromDetail(detail: PropertyDetailResponse): PropertyFormValu
     addressDetail: text(detail.addressDetail),
     managingMembershipId: numberText(detail.managingMembershipId),
     exclusiveAreaSqm: numberText(detail.exclusiveAreaSqm),
+    commonAreaSqm: numberText(detail.commonAreaSqm),
     supplyAreaSqm: numberText(detail.supplyAreaSqm),
     landAreaSqm: numberText(detail.landAreaSqm),
     grossFloorAreaSqm: numberText(detail.grossFloorAreaSqm),
@@ -118,7 +121,8 @@ export function formFromDetail(detail: PropertyDetailResponse): PropertyFormValu
 }
 
 function isPositiveDecimal(value: string): boolean {
-  return /^\d+(\.\d+)?$/.test(value) && Number(value) > 0;
+  const number = Number(value);
+  return /^\d+(\.\d+)?$/.test(value) && Number.isFinite(number) && number > 0;
 }
 
 function lengthError(label: string, value: string, max: number): string | undefined {
@@ -207,6 +211,7 @@ export function validatePropertyForm(
   errors.addressDetail = lengthError("상세 주소", values.addressDetail, DETAIL_MAX);
   const areaFields = [
     ["exclusiveAreaSqm", "전용면적"],
+    ["commonAreaSqm", "공용면적"],
     ["supplyAreaSqm", "공급면적"],
     ["landAreaSqm", "대지면적"],
     ["grossFloorAreaSqm", "연면적"],
@@ -216,6 +221,13 @@ export function validatePropertyForm(
     if (value !== "" && !isPositiveDecimal(value)) {
       errors[field] = `${topicParticle(label)} 0보다 큰 숫자로 입력해 주세요.`;
     }
+  }
+  const commonArea = values.commonAreaSqm.trim();
+  if (!errors.commonAreaSqm && Number(commonArea) >= 10_000_000_000) {
+    errors.commonAreaSqm = "공용면적은 9,999,999,999.99㎡ 이하로 입력해 주세요.";
+  }
+  if (!errors.commonAreaSqm && (commonArea.split(".")[1]?.length ?? 0) > 2) {
+    errors.commonAreaSqm = "공용면적은 소수 둘째 자리까지 입력해 주세요.";
   }
   const fee = values.maintenanceFeeAmount.trim();
   if (fee !== "" && !/^\d+$/.test(fee)) {
@@ -260,7 +272,10 @@ function nullable(value: string): string | null {
 
 function nullableNumber(value: string): number | null {
   const trimmed = value.trim();
-  return trimmed === "" ? null : Number(trimmed);
+  if (trimmed === "") return null;
+  const number = Number(trimmed);
+  if (!Number.isFinite(number)) throw new TypeError("Invalid property form number");
+  return number;
 }
 
 export function toCreateRequest(values: PropertyFormValues): PropertyCreateRequest {
@@ -271,6 +286,7 @@ export function toCreateRequest(values: PropertyFormValues): PropertyCreateReque
     addressDetail: nullable(values.addressDetail),
     managingMembershipId: nullableNumber(values.managingMembershipId),
     exclusiveAreaSqm: nullableNumber(values.exclusiveAreaSqm),
+    commonAreaSqm: nullableNumber(values.commonAreaSqm),
     supplyAreaSqm: nullableNumber(values.supplyAreaSqm),
     landAreaSqm: nullableNumber(values.landAreaSqm),
     grossFloorAreaSqm: nullableNumber(values.grossFloorAreaSqm),
@@ -290,10 +306,15 @@ export function toCreateRequest(values: PropertyFormValues): PropertyCreateReque
 export function toUpdateRequest(
   values: PropertyFormValues,
   activate: boolean,
+  previousCommonAreaSqm?: number | null,
 ): PropertyUpdateRequest {
-  const { categoryId: ignoredCategoryId, ...rest } = toCreateRequest(values);
+  const { categoryId: ignoredCategoryId, commonAreaSqm, ...rest } = toCreateRequest(values);
   void ignoredCategoryId;
-  const request: PropertyUpdateRequest = { ...rest, occupancyStatus: values.occupancyStatus };
+  const request: PropertyUpdateRequest = {
+    ...rest,
+    occupancyStatus: values.occupancyStatus,
+    ...(commonAreaSqm !== (previousCommonAreaSqm ?? null) ? { commonAreaSqm } : {}),
+  };
   return activate ? { ...request, registrationStage: "ACTIVE" } : request;
 }
 

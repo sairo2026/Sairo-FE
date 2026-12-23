@@ -477,10 +477,10 @@ describe("운영자 첨부 올리기", () => {
     return screen.getByLabelText("첨부 파일 선택") as HTMLInputElement;
   }
 
-  it("문의당 5개, 파일당 20MB, PDF·JPG·PNG 제한을 안내한다", async () => {
+  it("문의당 5개, 파일당 4MB, PDF·JPG·PNG 제한을 안내한다", async () => {
     renderDetail(502);
     await screen.findByText("심사팀에 재확인을 요청했습니다.");
-    expect(screen.getByText(/문의당 5개까지, 파일당 20MB 이하의 PDF, JPG, PNG만/)).toBeTruthy();
+    expect(screen.getByText(/문의당 5개까지, 파일당 4MB 이하의 PDF, JPG, PNG만/)).toBeTruthy();
   });
 
   it("허용하지 않는 형식은 파일 항목 오류로 안내하고 올리지 않는다", async () => {
@@ -494,14 +494,14 @@ describe("운영자 첨부 올리기", () => {
     expect(screen.getByText(/파일 항목 오류: PDF, JPG, PNG 파일만 올릴 수 있습니다/)).toBeTruthy();
   });
 
-  it("20MB를 넘는 파일은 파일 항목 오류로 안내한다", async () => {
+  it("4MB를 넘는 파일은 파일 항목 오류로 안내한다", async () => {
     const user = userEvent.setup();
     renderDetail(502);
     await screen.findByText("심사팀에 재확인을 요청했습니다.");
     const big = new File(["x"], "큰파일.pdf", { type: "application/pdf" });
-    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await user.upload(fileInput(), big);
-    expect(screen.getByText(/파일 항목 오류: 파일당 20MB 이하만 올릴 수 있습니다/)).toBeTruthy();
+    expect(screen.getByText(/파일 항목 오류: 파일당 4MB 이하만 올릴 수 있습니다/)).toBeTruthy();
   });
 
   it("파일을 고르지 않고 올리면 선택을 요청한다", async () => {
@@ -530,7 +530,7 @@ describe("운영자 첨부 올리기", () => {
     await user.click(screen.getByRole("button", { name: "첨부 올리기" }));
     expect(
       await screen.findByText(
-        /파일 항목 오류: 운영자 첨부는 문의당 5개, 파일 하나는 20MB가 한도입니다/,
+        /파일 항목 오류: 운영자 첨부는 문의당 5개, 파일 하나는 4MB가 한도입니다/,
       ),
     ).toBeTruthy();
   });

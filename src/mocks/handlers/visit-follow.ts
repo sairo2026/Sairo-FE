@@ -1,4 +1,5 @@
-import { http, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
+import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import type {
   AssistantNoticeListResponse,
   ConfirmationDeliveryListResponse,
@@ -747,6 +748,16 @@ export const visitFollowHandlers = [
 
   http.get("/api/public/customer-visit-links/:token/portal", () =>
     errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "본인 확인이 필요합니다."),
+  ),
+  http.get("/api/public/customer-visit-links/portal/preferences", () =>
+    errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "본인 확인이 필요합니다."),
+  ),
+  http.get("/api/public/customer-visit-links/:token/portal/preferences", () =>
+    errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "본인 확인이 필요합니다."),
+  ),
+  http.post(
+    "/api/public/customer-visit-links/:token/portal/logout",
+    () => new HttpResponse(null, { status: 204 }),
   ),
 
   http.get("/api/public/customer-visit-links/:token", ({ params }) => {

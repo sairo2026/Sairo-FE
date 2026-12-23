@@ -127,6 +127,26 @@ describe("방문 결과 기록", () => {
     expect(await screen.findByRole("link", { name: "승인자 링크" })).not.toBeNull();
   });
 
+  it("결과를 저장하면 홈 요약과 캘린더를 낡은 것으로 표시해 홈으로 돌아오면 다시 받게 한다", async () => {
+    prepare();
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "OWNER",
+    });
+    const unread = ["home", "notifications", "unread-count"];
+    queryClient.setQueryData(["home", "summary"], { todayScheduledVisits: [] });
+    queryClient.setQueryData(["home", "calendar", "2026-12-17"], { pages: [], pageParams: [] });
+    queryClient.setQueryData(unread, 0);
+    await user.click(await screen.findByRole("button", { name: "결과 기록" }));
+    fillCompleted();
+    await user.click(screen.getByRole("button", { name: "결과 저장" }));
+    await screen.findByRole("button", { name: "결과 정정" });
+    expect(queryClient.getQueryState(["home", "summary"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["home", "calendar", "2026-12-17"])?.isInvalidated).toBe(true);
+    // 알림 건수는 방문과 무관하므로 다시 받지 않는다.
+    expect(queryClient.getQueryState(unread)?.isInvalidated).toBe(false);
+  });
+
   it("허용받은 사무소 매물의 완료 방문은 다른 사무소의 승인자 링크를 제공하지 않는다", async () => {
     prepare({
       scheduleItems: [
@@ -574,7 +594,9 @@ describe("보조원 고지와 감독", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
     expect(await screen.findByText(/필수 고지 대상 중 기록되지 않은 대상/)).not.toBeNull();
-    expect(screen.getByText(/감독 확인은 대표와 이 조율의 담당 소속공인중개사만/)).not.toBeNull();
+    expect(
+      screen.getByText(/감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원만/),
+    ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "고지 기록 추가" }));
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
     expect(await screen.findByText("고지 대상 이름을 입력해 주세요.")).not.toBeNull();

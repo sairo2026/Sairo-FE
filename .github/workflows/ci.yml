@@ -34,6 +34,11 @@ jobs:
       - name: Verify mock API is excluded from the production bundle
         run: npm run check:bundle
 
+      - name: Report bundle size
+        # 크기 기록은 참고용이라 실패해도 병합을 막지 않는다.
+        continue-on-error: true
+        run: node scripts/bundle-report.mjs
+
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -101,6 +106,7 @@ jobs:
       - name: Run Firefox and WebKit smoke tests
         run: >-
           npx playwright test e2e/report-only-csp.spec.ts e2e/ops-refund-reprocess.spec.ts
+          e2e/billing-card-callback.spec.ts
           --project=firefox-smoke --project=webkit-smoke --project=mobile-webkit-smoke
         env:
           HOME: /root

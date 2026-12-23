@@ -28,6 +28,7 @@ import {
   CONFIRMATION_SOURCE_LABEL,
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
+  QUALIFICATION_LABEL,
   ROLE_LABEL,
   labelOf,
 } from "../model/labels";
@@ -60,13 +61,13 @@ export function QuotaBanner() {
       }
     >
       <p>
-        중개보조원 {quota.deputyCount}명 / 한도 {quota.deputyLimit}명 (개업공인중개사와
-        소속공인중개사 {quota.qualifiedCount}명의 5배)
+        자격번호가 없는 직원 {quota.deputyCount}명 / 한도 {quota.deputyLimit}명 (개업·소속공인중개사{" "}
+        {quota.qualifiedCount}명의 5배)
       </p>
       {quota.exceeded ? (
         <p className="mt-1 font-semibold">
-          한도를 넘었습니다. 시정하기 전까지 모든 중개보조원의 신규 방문 업무와 확정이 제한됩니다.
-          고용명부를 확인해 주세요.
+          한도를 넘었습니다. 시정하기 전까지 자격번호가 없는 직원 모두의 신규 방문 업무와 확정이
+          제한됩니다. 고용명부를 확인해 주세요.
         </p>
       ) : null}
     </div>
@@ -108,6 +109,12 @@ function MemberListTab({ status, isOwner }: { status?: "SUSPENDED"; isOwner: boo
         ),
     },
     { key: "role", header: "역할", render: (row: MemberRow) => labelOf(ROLE_LABEL, row.role) },
+    {
+      key: "qualificationType",
+      header: "자격 구분",
+      render: (row: MemberRow) =>
+        row.role === "OWNER" ? "-" : labelOf(QUALIFICATION_LABEL, row.role),
+    },
   ];
   const ownerColumns = [
     {
@@ -259,8 +266,8 @@ function RosterCreateDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () 
           value={legalQualification}
           placeholder="선택해 주세요"
           options={[
-            { value: "AGENT", label: ROLE_LABEL.AGENT },
-            { value: "DEPUTY", label: ROLE_LABEL.DEPUTY },
+            { value: "AGENT", label: QUALIFICATION_LABEL.AGENT },
+            { value: "DEPUTY", label: QUALIFICATION_LABEL.DEPUTY },
           ]}
           onValueChange={(next) => {
             setLegalQualification(next);
@@ -324,7 +331,7 @@ function RosterEndDialog({ row, onClose }: { row: RosterRow | null; onClose: () 
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: officeKeys.roster });
       if (result.warning === "DEPUTY_QUOTA_EXCEEDED") {
-        setWarning("저장했습니다. 중개보조원 한도를 넘어 신규 방문 업무가 제한됩니다.");
+        setWarning("저장했습니다. 자격번호가 없는 직원 한도를 넘어 신규 방문 업무가 제한됩니다.");
         return;
       }
       onClose();
@@ -413,7 +420,7 @@ function RosterTab() {
           {
             key: "qualification",
             header: "법적 신분",
-            render: (row) => labelOf(ROLE_LABEL, row.legalQualification),
+            render: (row) => labelOf(QUALIFICATION_LABEL, row.legalQualification),
           },
           {
             key: "start",

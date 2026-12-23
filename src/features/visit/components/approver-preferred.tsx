@@ -1,8 +1,8 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -15,7 +15,13 @@ import { approverKeys } from "../hooks/approver-queries";
 import { reviewKeys, usePreferredBrokers } from "../hooks/review-queries";
 import { describeVisitError } from "../model/messages";
 
-export function ApproverPreferredPanel({ base, readOnly }: { base: string; readOnly: boolean }) {
+export function ApproverPreferredPanel({
+  base,
+  readOnly,
+}: {
+  base: ApproverAccess;
+  readOnly: boolean;
+}) {
   const queryClient = useQueryClient();
   const query = usePreferredBrokers(base);
   const [error, setError] = useState<string>();
@@ -77,8 +83,8 @@ export function ApproverPreferredPanel({ base, readOnly }: { base: string; readO
     return (
       <ErrorScreen
         kind={toErrorScreenKind(failure)}
-        traceId={failure instanceof ApiError ? failure.traceId : undefined}
-        retryAfterSeconds={failure instanceof ApiError ? failure.retryAfterSeconds : undefined}
+        error={failure}
+
         onRetry={() => void query.refetch()}
       />
     );

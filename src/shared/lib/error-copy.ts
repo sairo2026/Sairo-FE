@@ -1,6 +1,7 @@
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import type { NetworkErrorKind } from "@/shared/api/api-error";
 import type { FieldError } from "@/lib/api/contracts/errors";
+import { isSupportReference } from "./error-reference";
 
 /**
  * 서버 오류 응답을 사용자 화면 문구로 바꾸는 단일 사전이다.
@@ -13,13 +14,18 @@ export const GENERIC_ERROR_COPY = "요청을 처리하지 못했습니다. 잠�
 export const NETWORK_ERROR_COPY: Record<NetworkErrorKind, string> = {
   timeout:
     "요청이 오래 걸리고 있습니다. 같은 요청이 이미 처리되었을 수 있으니 목록을 확인한 뒤 다시 시도해 주세요.",
-  offline: "인터넷 연결을 확인해 주세요.",
-  network: "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+  offline:
+    "인터넷 연결이 끊긴 것으로 보입니다. 연결을 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
+  network:
+    "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
   aborted: "요청이 취소되었습니다.",
 };
 
 export const RATE_LIMITED_COPY = "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.";
-export const SERVER_ERROR_COPY = "일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요.";
+export const SERVER_ERROR_COPY =
+  "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.";
+export const SERVICE_UNAVAILABLE_COPY =
+  "서비스가 일시적으로 응답하지 못하고 있습니다. 원인은 아직 확인되지 않았습니다.";
 
 export function formatWait(totalSeconds: number): string {
   const seconds = Math.max(0, Math.ceil(totalSeconds));
@@ -81,7 +87,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   ARCHIVE_GRANT_INVALID:
     "보관 자료 열람 권한이 만료되었거나 종료되어 진행할 수 없습니다. 고객지원에 문의해 주세요.",
   DEPUTY_VISIT_LOCKED:
-    "중개보조원 인원이 허용 범위를 넘어 방문 업무를 만들거나 확정할 수 없습니다. 인원 구성을 바로잡은 뒤 다시 시도해 주세요.",
+    "자격번호가 없는 직원 인원이 허용 범위를 넘어 방문 업무를 만들거나 확정할 수 없습니다. 인원 구성을 바로잡은 뒤 다시 시도해 주세요.",
   REVIEW_CHECKLIST_INCOMPLETE: "필수 확인 항목을 모두 확인한 뒤 승인할 수 있습니다.",
   SELF_APPROVAL_FORBIDDEN:
     "본인이 요청했거나 수혜하는 건은 직접 승인할 수 없습니다. 다른 담당자에게 승인을 요청해 주세요.",
@@ -122,7 +128,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "사무소의 유일한 대표라서 처리할 수 없습니다. 다른 구성원에게 대표를 넘긴 뒤 진행해 주세요.",
   LAST_LOGIN_METHOD: "마지막 남은 로그인 방식은 해제할 수 없습니다.",
   DEPUTY_QUOTA_EXCEEDED:
-    "중개보조원 인원이 허용 범위를 넘어 승인할 수 없습니다. 인원 구성을 확인해 주세요.",
+    "자격번호가 없는 직원은 개업·소속공인중개사 수의 5배까지 합류할 수 있어, 지금은 더 승인할 수 없습니다. 인원 구성을 확인해 주세요.",
   TRANSFER_IN_PROGRESS: "이미 진행 중인 대표 이전이 있습니다. 진행 상태를 확인해 주세요.",
   TRANSFER_PRECONDITION_FAILED:
     "대표 이전에 필요한 조건이 맞지 않습니다. 조건을 확인한 뒤 다시 시도해 주세요.",
@@ -255,7 +261,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   APPROVER_APPROVAL_ALREADY_LINKED: "이 출입승인은 이미 다른 승인자 프로필에 연결되어 있습니다.",
 
   // 413
-  FILE_TOO_LARGE: "파일이 너무 큽니다. 20MB 이하의 파일로 올려 주세요.",
+  FILE_TOO_LARGE: "파일이 너무 큽니다. 4MB 이하의 파일로 올려 주세요.",
 
   // 422
   CANDIDATE_NOT_ALLOWED:
@@ -274,7 +280,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   ATTACHMENT_TYPE_NOT_ALLOWED:
     "PDF, JPG, PNG 파일만 첨부할 수 있습니다. 파일 형식을 확인해 주세요.",
   ATTACHMENT_TOO_LARGE:
-    "첨부 파일은 파일당 20MB 이하여야 합니다. 파일 크기를 줄여 다시 올려 주세요.",
+    "첨부 파일은 파일당 4MB 이하여야 합니다. 파일 크기를 줄여 다시 올려 주세요.",
   ATTACHMENT_LIMIT_EXCEEDED:
     "첨부 파일은 문의당 10개까지 올릴 수 있습니다. 개수를 줄여 다시 올려 주세요.",
   PREFERRED_BROKER_LIMIT_EXCEEDED:
@@ -368,6 +374,21 @@ function describeRateLimit(retryAfterSeconds: number | undefined, lead: string):
     : `${lead} 잠시 뒤에 다시 시도해 주세요.`;
 }
 
+function describeServerError(error: ApiError): string {
+  if (error.status !== 503) return SERVER_ERROR_COPY;
+  const wait = error.retryAfterSeconds
+    ? ` ${formatWait(error.retryAfterSeconds)} 뒤에 다시 시도해 주세요.`
+    : " 잠시 뒤에 다시 시도해 주세요.";
+  return `${SERVICE_UNAVAILABLE_COPY}${wait} 저장하던 내용이 있었다면 저장되었는지 확인해 주세요.`;
+}
+
+/** 서버가 알려 준 추적 번호가 있으면 문의할 때 쓰도록 문구 끝에 붙인다. */
+function withReference(message: string, error: ApiError): string {
+  return isSupportReference(error.traceId)
+    ? `${message} (오류 참조번호: ${error.traceId})`
+    : message;
+}
+
 /**
  * 오류를 화면 문구로 바꾼다. 서버 `message`는 읽지 않는다.
  * 순서는 연결 오류, 서버 오류(5xx), 요청 제한, 호출부가 준 맥락별 문구, 공통 사전, 대체 문구다.
@@ -385,7 +406,7 @@ export function describeApiError(
     if (error.code === "SMS_UNAVAILABLE" || error.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
       return overrides[error.code] ?? ERROR_CODE_COPY[error.code] ?? SERVER_ERROR_COPY;
     }
-    return SERVER_ERROR_COPY;
+    return withReference(describeServerError(error), error);
   }
   if (error.code === "RATE_LIMITED") {
     return describeRateLimit(error.retryAfterSeconds, "요청이 너무 많습니다.");

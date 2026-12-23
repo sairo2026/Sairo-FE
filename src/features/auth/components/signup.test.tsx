@@ -11,7 +11,7 @@ import {
   setMockTermsVersion,
 } from "@/mocks/handlers/account";
 import { resetMockAuthState } from "@/mocks/handlers/auth";
-import { mockErrors } from "@/mocks/error-responses";
+import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
@@ -114,14 +114,21 @@ describe("이메일 가입 기본 정보", () => {
     expect(await screen.findByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
   });
 
-  it("인증 링크를 보내면 재발송 대기와 30분 1회 안내를 보여준다", async () => {
+  it("인증 링크 요청을 접수하면 메일함 확인과 재발송 대기를 안내한다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "new@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText(/인증 링크를 보냈습니다.*60초 뒤 재발송/)).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다.*60초 뒤 재발송/)).not.toBeNull();
+    expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
+    expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
+    expect(
+      screen.getByText(
+        "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
+      ),
+    ).not.toBeNull();
     expect(screen.getByRole("button", { name: "재발송" }).hasAttribute("disabled")).toBe(true);
   });
 
@@ -131,7 +138,7 @@ describe("이메일 가입 기본 정보", () => {
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "  new@example.com  ");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText(/인증 링크를 보냈습니다/)).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다/)).not.toBeNull();
     expect(screen.queryByText("이메일 주소를 올바르게 입력해 주세요.")).toBeNull();
   });
 
@@ -148,32 +155,96 @@ describe("이메일 가입 기본 정보", () => {
     ).not.toBeNull();
   });
 
-  it("이미 가입한 이메일이면 로그인과 비밀번호 찾기로 안내한다", async () => {
+  it("인증 전에는 등록된 이메일에도 같은 인증 링크 완료 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    expect(await screen.findByText("이미 가입된 이메일입니다.")).not.toBeNull();
-    expect(screen.getByRole("link", { name: "이메일로 로그인" })).not.toBeNull();
-    expect(screen.getByRole("link", { name: "비밀번호 찾기" })).not.toBeNull();
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/이미 가입된/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "비밀번호 찾기" })).toBeNull();
   });
 
-  it("이미 가입한 이메일의 복구 링크는 오류 문구와 같은 줄 오른쪽에 두고 좁은 폭에서만 줄바꿈한다", async () => {
+  it.each([
+    [409, "EMAIL_ALREADY_REGISTERED"],
+    [503, "EMAIL_DELIVERY_UNAVAILABLE"],
+  ])("구형 서버의 %s %s 사유가 있어도 같은 요청 안내를 보여준다", async (status, code) => {
+    server.use(
+      http.post("/api/auth/signup/email/verification", () =>
+        errorResponse(status, code, "내부 발송 사유"),
+      ),
+    );
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
     await user.type(screen.getByLabelText(/^이메일 인증/), "registered@example.com");
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
-    const message = await screen.findByText("이미 가입된 이메일입니다.");
-    const row = message.parentElement as HTMLElement;
-    const links = screen.getByRole("link", { name: "이메일로 로그인" })
-      .parentElement as HTMLElement;
-    expect(links.parentElement).toBe(row);
-    expect(row.className).toContain("flex-wrap");
-    expect(row.className).toContain("justify-between");
-    expect(row.className).toContain("gap-x-4");
-    expect(links.className).toContain("whitespace-nowrap");
+    expect(
+      await screen.findByText("인증 링크를 요청하지 못했습니다. 다시 시도해 주세요."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/내부 발송 사유/)).toBeNull();
+  });
+
+  it("응답이 늦어도 이전 이메일의 접수 상태와 대기 시간을 새 이메일에 적용하지 않는다", async () => {
+    let respond: (value: Response) => void = () => {};
+    const response = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
+    const requested = vi.fn();
+    server.use(
+      http.post("/api/auth/signup/email/verification", async () => {
+        requested();
+        return response;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow />);
+    await screen.findByText("기본 가입 정보 입력");
+    const email = screen.getByLabelText(/^이메일 인증/);
+    await user.type(email, "before@example.com");
+    await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
+    await waitFor(() => expect(requested).toHaveBeenCalledOnce());
+    await user.clear(email);
+    await user.type(email, "after@example.com");
+    respond(Response.json({ accepted: true, resendAfterSeconds: 60 }, { status: 202 }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "인증 링크 받기" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    expect(screen.queryByText(/인증 링크 요청을 접수했습니다/)).toBeNull();
+  });
+
+  it("주소 인증 뒤 기존 계정의 복구 수단을 POST 본문으로 확인한다", async () => {
+    const check = vi.fn();
+    server.use(
+      http.post("/api/auth/signup/email/verify", () =>
+        Response.json({ verifiedEmailTicket: "existing-email-proof", existingAccountFound: true }),
+      ),
+      http.post("/api/auth/recovery-options", async ({ request }) => {
+        check(new URL(request.url).search, await request.json());
+        return Response.json({
+          existingAccountFound: true,
+          availableLoginMethods: ["EMAIL"],
+          passwordResetAvailable: true,
+        });
+      }),
+    );
+    window.history.replaceState(null, "", `/signup/verify-email?token=${VALID_TOKEN}`);
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+
+    expect(await screen.findByText("이미 가입된 계정이 있습니다.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "이메일로 로그인" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "비밀번호 찾기" })).toBeTruthy();
+    expect(window.location.search).toBe("");
+    expect(check).toHaveBeenCalledExactlyOnceWith("", {
+      verifiedEmailTicket: "existing-email-proof",
+    });
+    await user.click(screen.getByRole("button", { name: "가입 화면으로 돌아가기" }));
+    expect(await screen.findByRole("button", { name: "인증 링크 받기" })).toBeTruthy();
   });
 
   it("링크 발송이 너무 잦으면 기다릴 시간을 알려준다", async () => {
@@ -194,6 +265,9 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText("이메일 인증을 확인하는 중입니다.")).not.toBeNull();
     await screen.findByText("기본 가입 정보 입력");
     expect(screen.getByText("인증이 완료되었습니다.")).not.toBeNull();
+    expect(
+      screen.getByText("새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요."),
+    ).not.toBeNull();
     expect(window.location.search).toBe("");
   });
 
@@ -408,7 +482,7 @@ describe("휴대폰 본인확인", () => {
     renderWithQuery(<Harness />);
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
-    expect(await screen.findByText(/일시적인 오류/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
   });
 });
 
@@ -523,7 +597,7 @@ describe("이메일 가입 완료", () => {
   });
 
   it("기존 계정 조회가 실패하면 오류 화면을 보여준다", async () => {
-    server.use(http.get("/api/auth/recovery-options", () => mockErrors.server()));
+    server.use(http.post("/api/auth/recovery-options", () => mockErrors.server()));
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
@@ -570,7 +644,9 @@ describe("이메일 가입 완료", () => {
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("입력하던 이름을 보관해 새 탭에서 이어 쓴다", async () => {

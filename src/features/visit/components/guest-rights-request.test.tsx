@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { renderWithQuery } from "@/features/auth/components/test-utils";
 import { errorResponse } from "@/mocks/error-responses";
 import { resetSupportInquiryState, supportInquiryState } from "@/mocks/handlers/support";
 import { server, startMockServer } from "@/mocks/server";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
+import { GuestIntakeStatusLookup } from "./guest-intake-status";
 import { LinkCommonNotices } from "./link-legal-notices";
 import { GuestRightsRequestButton, isContactValid } from "./guest-rights-request";
 
@@ -60,6 +61,54 @@ describe("연락처 형식 검사", () => {
 });
 
 describe("내 정보 요청하기", () => {
+  it.each([
+    ["LATE_REQUESTER", "CONVERTED", /처리가 지연되고 있습니다/],
+    ["DUE_REQUESTER", "CONVERTED", /처리 기한이 도래했습니다/],
+    ["DUE_REQUESTER", "CLOSED", null],
+  ])("서버 후속 안내를 상태에 맞춰 표시한다 (%s, %s)", async (followupCode, status, notice) => {
+    server.use(
+      http.post("/api/public/privacy-intakes/status", () =>
+        HttpResponse.json({
+          requestType: "ACCESS",
+          status,
+          verificationStatus: "VERIFIED",
+          officeName: CONTEXT.officeName,
+          receivedAt: "2026-12-12T09:00:00+09:00",
+          resultDueAt: "2026-12-22T09:00:00+09:00",
+          followupCode,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<GuestIntakeStatusLookup initialCode="SYNTHETIC-CODE" onBack={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "상태 확인" }));
+    expect(await screen.findByText(CONTEXT.officeName)).toBeTruthy();
+    if (notice) expect(screen.getByText(notice)).toBeTruthy();
+    else expect(screen.queryByText(/처리 기한이 도래했습니다/)).toBeNull();
+  });
+  it("서버가 발급한 확인 코드 사용 기한을 접수 결과에 표시한다", async () => {
+    server.use(
+      http.post("/api/public/privacy-intakes", () =>
+        HttpResponse.json(
+          {
+            receivedAt: "2026-12-12T09:00:00+09:00",
+            resultDueAt: "2026-12-22T09:00:00+09:00",
+            contactChannel: "EMAIL",
+            maskedContact: "t***@example.com",
+            receiptCode: "SYNTHETIC-CODE",
+            receiptExpiresAt: "2027-01-11T09:00:00+09:00",
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+    await user.type(within(dialog).getByRole("textbox", { name: /이메일/ }), "test@example.com");
+    await user.click(within(dialog).getByRole("button", { name: "요청 접수" }));
+    expect(await within(dialog).findByText("확인 코드 사용 기한 2027-01-11 09:00")).not.toBeNull();
+  });
+
   it("링크 하단 안내에서 대화상자를 열고 입력 안내와 사무소 연락처를 보여준다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<LinkCommonNotices audience="customer" rightsTarget={CUSTOMER} {...CONTEXT} />);
@@ -131,9 +180,13 @@ describe("내 정보 요청하기", () => {
     await user.click(within(dialog).getByRole("button", { name: "요청 접수" }));
     expect(
       await within(dialog).findByText(
-        "요청을 접수했습니다. 2026-11-10 09:00에 접수되었고 2026-11-20까지 결과를 알려 드립니다. 접수 번호는 따로 드리지 않습니다.",
+        "요청을 접수했습니다. 접수 일시와 요청 종류를 이 화면에서 확인해 주세요. 접수일부터 3일 안에 본인 확인을 거쳐 사무소에 전달하고, 결과는 입력하신 연락 수단으로 안내합니다.",
       ),
     ).not.toBeNull();
+    expect(within(dialog).getByText("2026-11-10 09:00")).not.toBeNull();
+    expect(within(dialog).getByText("삭제")).not.toBeNull();
+    expect(within(dialog).getByText("2026-11-20")).not.toBeNull();
+    expect(within(dialog).queryByText(/접수 번호는 따로/)).toBeNull();
     expect(within(dialog).getByText(/re\*\*\*@example.com\(이메일\)/)).not.toBeNull();
     expect(supportInquiryState.guestIntakeCount).toBe(1);
   });

@@ -16,7 +16,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   PERIOD_TOO_LONG: "방문 가능 기간은 오늘부터 30일 안으로 정해 주세요.",
   CUSTOMER_ARCHIVED: "보관된 고객은 선택할 수 없습니다. 고객을 복원한 뒤 다시 시도해 주세요.",
   DEPUTY_VISIT_LOCKED:
-    "중개보조원 인원 한도를 넘어 방문 업무가 잠겼습니다. 한도를 시정한 뒤 다시 시도해 주세요.",
+    "자격번호가 없는 직원 인원 한도를 넘어 방문 업무가 잠겼습니다. 한도를 시정한 뒤 다시 시도해 주세요.",
   INVALID_TRANSITION:
     "지금 상태에서는 처리할 수 없습니다. 화면을 새로 고쳐 현재 상태를 확인해 주세요.",
   SCHEDULE_CONFLICT:

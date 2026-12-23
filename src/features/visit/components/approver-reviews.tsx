@@ -1,5 +1,6 @@
 "use client";
 
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ApproverVisitReviewListResponse } from "@/lib/api/contracts/visit.schema";
@@ -7,7 +8,6 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -61,7 +61,7 @@ function ReviewCard({
   noticeVersion,
   readOnly,
 }: {
-  base: string;
+  base: ApproverAccess;
   item: ReviewItem;
   noticeVersion: string;
   readOnly: boolean;
@@ -221,7 +221,13 @@ function ReviewCard({
   );
 }
 
-export function ApproverReviewPanel({ base, readOnly }: { base: string; readOnly: boolean }) {
+export function ApproverReviewPanel({
+  base,
+  readOnly,
+}: {
+  base: ApproverAccess;
+  readOnly: boolean;
+}) {
   const query = useApproverReviews(base);
   if (query.isPending) return <PageSkeleton label="방문 평가를 불러오는 중입니다." />;
   if (query.isError) {
@@ -229,8 +235,8 @@ export function ApproverReviewPanel({ base, readOnly }: { base: string; readOnly
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        traceId={error instanceof ApiError ? error.traceId : undefined}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
+
         onRetry={() => void query.refetch()}
       />
     );

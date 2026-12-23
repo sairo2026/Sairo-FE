@@ -1,6 +1,8 @@
+import { sendFormUpload, type UploadProgress } from "./form-upload";
 import { API_ERROR_CODES, ApiErrorBodySchema } from "@/lib/api/contracts/errors";
 import type { ZodType } from "zod";
 import { ApiContractError, ApiError, ApiNetworkError } from "./api-error";
+import { CLIENT_BUILD, CLIENT_BUILD_HEADER } from "./client-build";
 import type { ApiErrorInput, FieldErrorItem } from "./api-error";
 import { emitApiAuthEvent, getSessionRecoveryHandler, getStepUpHandler } from "./auth-events";
 
@@ -46,7 +48,7 @@ export async function ensureCsrfToken(): Promise<string | null> {
   if (existing !== null || typeof document === "undefined") return existing;
   csrfPriming ??= fetch(CSRF_PRIMING_PATH, {
     credentials: "include",
-    headers: { [REQUEST_ID_HEADER]: createRequestId() },
+    headers: { [REQUEST_ID_HEADER]: createRequestId(), [CLIENT_BUILD_HEADER]: CLIENT_BUILD },
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   })
     .then(
@@ -85,12 +87,21 @@ export function withQuery(path: string, params: Record<string, QueryValue>): str
   return `${path}${path.includes("?") ? "&" : "?"}${query}`;
 }
 
-export type RetryOptions = { attempts?: number; baseDelayMs?: number };
+export type RetryOptions = {
+  attempts?: number;
+  baseDelayMs?: number;
+  /**
+   * false면 클라이언트 시간 초과 뒤에는 다시 보내지 않는다. 서버가 아직 계산 중일 수 있는 느린 조회에서
+   * 같은 계산을 겹쳐 시키지 않기 위해서다. 502·503·504와 연결 실패는 그대로 다시 보낸다.
+   */
+  onTimeout?: boolean;
+};
 
 export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> & {
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  onUploadProgress?: UploadProgress;
   /** 조회(GET, HEAD)에만 적용한다. 변경 요청은 중복 실행을 피하려고 다시 보내지 않는다. */
   retry?: false | RetryOptions;
   /** 성공 응답을 이 스키마로 검증한다. */
@@ -102,17 +113,46 @@ export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> 
   skipStepUp?: boolean;
 };
 
+/** 503 대기 시간이 비정상적으로 길면 화면이 오래 잠기므로 상한(5분)을 둔다. 양수가 아니면 없는 값으로 본다. */
+const MAX_UNAVAILABLE_WAIT_SECONDS = 300;
+
+function sanitizeRetryAfter(status: number, value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
+  return status === 503 ? Math.min(value, MAX_UNAVAILABLE_WAIT_SECONDS) : value;
+}
+
+/** Retry-After는 초 단위 숫자이거나 HTTP 날짜 형식이다. 해석하지 못하면 없는 값으로 본다. */
+export function parseRetryAfter(value: string | null, now: number = new Date().getTime()) {
+  if (value === null || value.trim() === "") return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return seconds;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.ceil((at - now) / 1000);
+}
+
+/** 본문과 헤더가 서로 다른 대기 시간을 주면 더 긴 쪽을 따른다(서버가 정한 시각보다 일찍 다시 보내지 않는다). */
+function longerWait(a: number | undefined, b: number | undefined): number | undefined {
+  return a !== undefined && b !== undefined ? Math.max(a, b) : (a ?? b);
+}
+
 function buildErrorInput(status: number, parsed: unknown, response: Response): ApiErrorInput {
   const result = ApiErrorBodySchema.safeParse(parsed);
-  const retryAfterHeader = Number(response.headers.get("Retry-After"));
-  const retryAfterFallback =
-    status === 429 && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
-      ? retryAfterHeader
-      : undefined;
+  const retryAfterFallback = sanitizeRetryAfter(
+    status,
+    status === 429 || status === 502 || status === 503 || status === 504
+      ? parseRetryAfter(response.headers.get("Retry-After"))
+      : undefined,
+  );
+  // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
+  const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
     return {
       ...result.data,
-      retryAfterSeconds: result.data.retryAfterSeconds ?? retryAfterFallback,
+      traceId: result.data.traceId?.trim() || headerTraceId,
+      retryAfterSeconds: longerWait(
+        sanitizeRetryAfter(status, result.data.retryAfterSeconds),
+        retryAfterFallback,
+      ),
     };
   }
   const record = typeof parsed === "object" && parsed !== null ? parsed : {};
@@ -121,7 +161,19 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   return {
     code: code ?? API_ERROR_CODES.unknown,
     message: message ?? "요청을 처리하지 못했습니다.",
-    retryAfterSeconds: retryAfterFallback,
+    traceId: headerTraceId,
+    // 본문 전체가 계약과 맞지 않아도 형식이 맞는 재시도 정보는 버리지 않는다.
+    retryable:
+      "retryable" in record && typeof record.retryable === "boolean" ? record.retryable : undefined,
+    retryAfterSeconds: longerWait(
+      sanitizeRetryAfter(
+        status,
+        "retryAfterSeconds" in record && typeof record.retryAfterSeconds === "number"
+          ? record.retryAfterSeconds
+          : undefined,
+      ),
+      retryAfterFallback,
+    ),
   };
 }
 
@@ -156,6 +208,7 @@ const CLIENT_ONLY_KEYS = new Set([
   "signal",
   "method",
   "timeoutMs",
+  "onUploadProgress",
   "retry",
   "schema",
   "idempotencyKey",
@@ -184,20 +237,38 @@ async function sendOnce<T>(
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
   let response: Response;
   try {
-    response = await fetch(path, {
-      ...toFetchInit(options),
-      method,
-      credentials: "include",
-      signal: combineSignals(timeoutMs ?? DEFAULT_TIMEOUT_MS, signal),
-      headers: {
-        ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
-        ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
-        ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-        [REQUEST_ID_HEADER]: requestId,
-        ...headers,
-      },
-      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-    });
+    const requestSignal = combineSignals(timeoutMs ?? DEFAULT_TIMEOUT_MS, signal);
+    const requestHeaders: HeadersInit = {
+      ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
+      ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
+      ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      [REQUEST_ID_HEADER]: requestId,
+      [CLIENT_BUILD_HEADER]: CLIENT_BUILD,
+      ...headers,
+    };
+    if (
+      method === "POST" &&
+      isFormData &&
+      options.onUploadProgress &&
+      typeof XMLHttpRequest !== "undefined"
+    ) {
+      response = await sendFormUpload(
+        path,
+        body,
+        new Headers(requestHeaders),
+        requestSignal,
+        options.onUploadProgress,
+      );
+    } else {
+      response = await fetch(path, {
+        ...toFetchInit(options),
+        method,
+        credentials: "include",
+        signal: requestSignal,
+        headers: requestHeaders,
+        body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+      });
+    }
   } catch (error) {
     throw toNetworkError(error, requestId, signal);
   }
@@ -233,18 +304,46 @@ async function sendOnce<T>(
       else if (error.isReconsentRequired) emitApiAuthEvent({ type: "reconsent-required", error });
       else if (error.isOfficeWriteRestricted)
         emitApiAuthEvent({ type: "office-restricted", error });
+      else if (error.isSubprocessingConsentRequired)
+        emitApiAuthEvent({ type: "consent-required", error });
     }
     throw error;
   }
 
   if (response.status === 204) return undefined;
-  const text = await response.text();
-  return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
+  // 응답 본문을 읽다가 끊기거나 시간이 지나는 경우도 오류로 알려, 서버가 처리했는지 알 수 없는 상태를 숨기지 않는다.
+  // 변경 요청은 서버가 이미 응답을 시작한 뒤라 처리되었을 가능성이 있어 "연결하지 못함"이 아니라 결과 미확정(timeout)으로 알린다.
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    const networkError = toNetworkError(error, requestId, signal);
+    const readOnly = RETRYABLE_METHODS.has((options.method ?? "GET").toUpperCase());
+    throw readOnly || networkError.kind === "aborted"
+      ? networkError
+      : new ApiNetworkError("timeout", requestId);
+  }
+  if (text.length === 0) return undefined;
+  // 성공 응답이 JSON이 아니면 서버가 처리했는지 알 수 없다. 계약 위반으로 알려 호출한 화면이 결과 미확정으로 다룰 수 있게 한다.
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiContractError(path, ["응답 본문을 해석하지 못했습니다."]);
+  }
 }
 
-function isRetryable(error: unknown): boolean {
-  if (error instanceof ApiNetworkError) return error.kind !== "aborted";
-  return error instanceof ApiError && RETRYABLE_STATUSES.has(error.status);
+function isRetryable(error: unknown, retry: RetryOptions): boolean {
+  if (error instanceof ApiNetworkError) {
+    if (error.kind === "timeout" && retry.onTimeout === false) return false;
+    return error.kind !== "aborted";
+  }
+  // 서버가 다시 보내도 소용없다고 했거나 기다릴 시간을 알려 줬다면 짧은 간격으로 자동 재전송하지 않는다.
+  return (
+    error instanceof ApiError &&
+    RETRYABLE_STATUSES.has(error.status) &&
+    error.retryable !== false &&
+    !(error.retryAfterSeconds !== undefined && error.retryAfterSeconds > 0)
+  );
 }
 
 function wait(milliseconds: number): Promise<void> {
@@ -268,7 +367,7 @@ export async function apiFetch<T = unknown>(
       data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
     } catch (error) {
-      if (retry === null || attempt >= retry.attempts || !isRetryable(error)) throw error;
+      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) throw error;
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }

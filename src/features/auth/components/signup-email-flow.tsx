@@ -52,6 +52,9 @@ import { announceSessionChange } from "@/shared/session/session-broadcast";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
 const termsQueryKey = ["auth", "terms", "SIGNUP"] as const;
+const EMAIL_REQUEST_RECEIPT =
+  "인증 링크 요청을 접수했습니다. 받은편지함과 스팸함을 확인해 주세요. 링크는 30분 동안 한 번만 사용할 수 있습니다.";
+const EMAIL_REQUEST_FAILURE = "인증 링크를 요청하지 못했습니다. 다시 시도해 주세요.";
 
 type Step = "info" | "password";
 type TokenState = "none" | "verifying" | "failed";
@@ -102,9 +105,8 @@ export function SignupEmailFlow({
   const [confirm, setConfirm] = useState("");
   const [tokenState, setTokenState] = useState<TokenState>(token ? "verifying" : "none");
   const [tokenMessage, setTokenMessage] = useState<string>();
-  const [emailLinkSent, setEmailLinkSent] = useState(false);
+  const [emailRequestAccepted, setEmailRequestAccepted] = useState(false);
   const [emailError, setEmailError] = useState<string>();
-  const [isEmailRegistered, setIsEmailRegistered] = useState(false);
   const [nameError, setNameError] = useState<string>();
   const [termsError, setTermsError] = useState<string>();
   const [passwordError, setPasswordError] = useState<string>();
@@ -115,6 +117,7 @@ export function SignupEmailFlow({
   const [conflictCode, setConflictCode] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const resend = useCountdown();
+  const emailInputVersion = useRef(0);
   const verifiedToken = useRef<string | null>(null);
 
   useEffect(() => {
@@ -123,10 +126,14 @@ export function SignupEmailFlow({
     window.history.replaceState(null, "", "/signup/verify-email");
     verifySignupEmail(token)
       .then((result) => {
+        if (verifiedToken.current !== token) return;
         setEmailTicket(result.verifiedEmailTicket);
+        setConflictCode(result.existingAccountFound ? "EMAIL_ALREADY_REGISTERED" : null);
+        if (result.existingAccountFound) clearSignupDraft();
         setTokenState("none");
       })
       .catch((error: unknown) => {
+        if (verifiedToken.current !== token) return;
         setTokenState("failed");
         setTokenMessage(
           describeAuthError(
@@ -141,21 +148,23 @@ export function SignupEmailFlow({
     if (name || email || phone) saveSignupDraft({ name, email, phone });
   }, [name, email, phone]);
 
-  const conflictTicket =
-    conflictCode === "EMAIL_ALREADY_REGISTERED"
-      ? { verifiedEmailTicket: emailTicket ?? undefined }
-      : conflictCode === "PHONE_ALREADY_REGISTERED"
-        ? { verifiedPhoneTicket: phoneTicket ?? undefined }
-        : null;
-  if (
-    conflictTicket !== null &&
-    (conflictTicket.verifiedEmailTicket || conflictTicket.verifiedPhoneTicket)
-  ) {
+  const emailConflict = conflictCode === "EMAIL_ALREADY_REGISTERED" ? emailTicket : null;
+  const phoneConflict = conflictCode === "PHONE_ALREADY_REGISTERED" ? phoneTicket : null;
+  const proof = emailConflict
+    ? { verifiedEmailTicket: emailConflict }
+    : phoneConflict
+      ? { verifiedPhoneTicket: phoneConflict }
+      : null;
+  if (proof) {
     return (
       <ExistingAccountNotice
-        {...conflictTicket}
+        proof={proof}
         onBack={() => {
           setConflictCode(null);
+          if (emailConflict) setEmailTicket(null);
+          if (phoneConflict) setPhoneTicket(null);
+          setPassword("");
+          setConfirm("");
           setStep("info");
         }}
       />
@@ -168,7 +177,8 @@ export function SignupEmailFlow({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(termsQuery.error)}
-        traceId={termsQuery.error instanceof ApiError ? termsQuery.error.traceId : undefined}
+        error={termsQuery.error}
+
         onRetry={() => void termsQuery.refetch()}
       />
     );
@@ -190,23 +200,33 @@ export function SignupEmailFlow({
   const titles = Object.fromEntries(terms.map((item) => [item.termsCode, item.title]));
 
   async function sendEmailLink() {
+    if (isBusy || resend.remaining > 0) return;
     if (!EMAIL_PATTERN.test(email.trim())) {
       setEmailError("이메일 주소를 올바르게 입력해 주세요.");
       return;
     }
     setIsBusy(true);
     setEmailError(undefined);
-    setIsEmailRegistered(false);
+    const version = emailInputVersion.current;
     try {
       const result = await sendSignupEmailVerification(email.trim());
-      setEmailLinkSent(true);
+      if (emailInputVersion.current !== version) return;
       resend.start(result.resendAfterSeconds);
+      setEmailRequestAccepted(result.accepted);
+      if (!result.accepted) setEmailError(EMAIL_REQUEST_FAILURE);
     } catch (error) {
+      if (emailInputVersion.current !== version) return;
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
       }
-      setIsEmailRegistered(error instanceof ApiError && error.code === "EMAIL_ALREADY_REGISTERED");
-      setEmailError(describeAuthError(error, "인증 링크를 보내지 못했습니다. 다시 시도해 주세요."));
+      const sensitiveDeliveryError =
+        error instanceof ApiError &&
+        (error.code === "EMAIL_ALREADY_REGISTERED" || error.code === "EMAIL_DELIVERY_UNAVAILABLE");
+      setEmailError(
+        sensitiveDeliveryError
+          ? EMAIL_REQUEST_FAILURE
+          : describeAuthError(error, EMAIL_REQUEST_FAILURE),
+      );
     } finally {
       setIsBusy(false);
     }
@@ -367,53 +387,48 @@ export function SignupEmailFlow({
                 value={email}
                 onValueChange={(next) => {
                   setEmail(next);
+                  if (next.trim() === email.trim()) return;
+                  emailInputVersion.current += 1;
                   setEmailError(undefined);
-                  setIsEmailRegistered(false);
                   if (emailTicket) setEmailTicket(null);
-                  setEmailLinkSent(false);
+                  setEmailRequestAccepted(false);
+                  resend.start(0);
                 }}
                 inputMode="email"
                 autoComplete="email"
                 placeholder={verifiedEmailPlaceholder ?? "email@email.com"}
-                actionLabel={emailTicket ? undefined : emailLinkSent ? "재발송" : "인증 링크 받기"}
+                actionLabel={
+                  emailTicket ? undefined : emailRequestAccepted ? "재발송" : "인증 링크 받기"
+                }
                 onAction={() => void sendEmailLink()}
                 isActionDisabled={isBusy || resend.remaining > 0}
                 timerText={
-                  emailLinkSent && !emailTicket && resend.remaining > 0
+                  emailRequestAccepted && !emailTicket && resend.remaining > 0
                     ? formatClock(resend.remaining)
                     : undefined
                 }
                 error={emailError}
-                errorAction={
-                  isEmailRegistered ? (
-                    <span className="flex flex-wrap items-center gap-4 whitespace-nowrap">
-                      <Link
-                        href="/login/email"
-                        className="font-semibold text-primary hover:underline"
-                      >
-                        이메일로 로그인
-                      </Link>
-                      <Link
-                        href="/password/forgot"
-                        className="font-semibold text-primary hover:underline"
-                      >
-                        비밀번호 찾기
-                      </Link>
-                    </span>
-                  ) : undefined
-                }
                 statusText={
                   emailTicket
                     ? "인증이 완료되었습니다."
-                    : emailLinkSent
+                    : emailRequestAccepted
                       ? resend.remaining > 0
-                        ? `인증 링크를 보냈습니다. 링크는 30분 동안 한 번만 사용할 수 있고, ${resend.remaining}초 뒤 재발송할 수 있습니다.`
-                        : "인증 링크를 보냈습니다. 메일의 링크를 열어 인증을 마쳐 주세요. 링크는 30분 동안 한 번만 사용할 수 있습니다."
+                        ? `${EMAIL_REQUEST_RECEIPT} ${resend.remaining}초 뒤 재발송할 수 있습니다.`
+                        : EMAIL_REQUEST_RECEIPT
                       : undefined
                 }
-                hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다."
+                hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다. 링크를 연 화면에서 이어서 가입해 주세요. 새로고침하면 다시 인증해야 하며, 인증 후 10분 안에 가입을 마쳐 주세요."
                 required={!verifiedEmailPlaceholder}
               />
+              {emailTicket ? (
+                <p className="text-caption text-ink-2">
+                  새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요.
+                </p>
+              ) : emailRequestAccepted ? (
+                <p className="text-caption text-ink-2">
+                  링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
+                </p>
+              ) : null}
             </div>
             <PhoneVerificationField
               verificationRequired={phoneRequired}

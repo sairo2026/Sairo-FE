@@ -40,16 +40,32 @@ describe("보안 응답 헤더 설정", () => {
     expect(enforced).not.toContain("script-src");
   });
 
-  it("토큰 링크 경로는 리퍼러를 보내지 않는 규칙이 전역 규칙 뒤에 와서 우선한다", async () => {
+  it.each([
+    "/visit-responses/:path*",
+    "/approver/:path*",
+    "/visit/portal/:path*",
+    "/privacy-requests/:path*",
+    "/billing/card/result",
+    "/ops/invitations/accept",
+    "/signup/verify-email",
+    "/password/reset",
+    "/unsubscribe",
+    "/settings/login-methods/verify-email",
+    "/settings/login-methods/kakao-callback",
+    "/auth/kakao/step-up/callback",
+    "/grant/verify",
+    "/settings/contact/verify-email",
+  ])("%s에 전역 규칙보다 우선하는 리퍼러·캐시 보호를 적용한다", async (source) => {
     const rules = (await nextConfig.headers?.()) ?? [];
     const globalIndex = rules.findIndex((rule) => rule.source === "/:path*");
-    const tokenIndex = rules.findIndex((rule) => rule.source === "/billing/card/result");
+    const tokenIndex = rules.findIndex((rule) => rule.source === source);
 
     expect(globalIndex).toBeGreaterThanOrEqual(0);
     expect(tokenIndex).toBeGreaterThan(globalIndex);
-    expect(rules[tokenIndex]?.headers.find((h) => h.key === "Referrer-Policy")?.value).toBe(
-      "no-referrer",
-    );
+    expect(rules[tokenIndex]?.headers).toEqual([
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "no-store" },
+    ]);
   });
 });
 

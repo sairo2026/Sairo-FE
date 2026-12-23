@@ -255,7 +255,7 @@ export function CoordinationCreateScreen({
             </FormNotice>
             {isDeputy ? (
               <FormNotice>
-                중개보조원은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.
+                자격번호가 없는 직원은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.
               </FormNotice>
             ) : (
               <SelectField

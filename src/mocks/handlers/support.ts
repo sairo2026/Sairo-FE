@@ -8,8 +8,17 @@ import type {
 } from "@/lib/api/contracts/support.schema";
 import { errorResponse, mockErrors } from "../error-responses";
 import { addMockPrivacyRequest, getMockOpsPrivacy } from "./ops-privacy";
+import { getMockGuestConsent, issueMockReceiptCode } from "./visit-guest-consent";
 
 const NOW = "2026-11-10T09:00:00+09:00";
+export const mockEnterpriseLeadNotice = {
+  noticeKey: "ENTERPRISE_LEAD_NOTICE",
+  version: "1",
+  status: "INTERNAL_CONFIRMED",
+  text: "도입 상담을 위해 사업장 정보와 담당자 연락처를 받습니다. 문의를 닫으면 보관 기준에 따라 파기합니다.",
+  sha256: "a".repeat(64),
+  intakeOpen: true,
+};
 
 /** 백엔드처럼 최초 문의 본문은 최상위 content·requestScope에 두고 messages에는 답글만 둔다. */
 export type MockInquiry = SupportInquiryResponse;
@@ -292,12 +301,18 @@ export const supportHandlers = [
     return HttpResponse.json(body);
   }),
 
+  http.get("/api/enterprise-leads/notice", () => HttpResponse.json(mockEnterpriseLeadNotice)),
+
   http.post("/api/enterprise-leads", async ({ request }) => {
-    const body = (await request.json()) as { privacyNoticeAcknowledged: boolean };
-    if (!body.privacyNoticeAcknowledged) {
-      return mockErrors.validation([
-        { field: "privacyNoticeAcknowledged", message: "확인이 필요합니다." },
-      ]);
+    const body = (await request.json()) as {
+      acknowledgedNoticeVersion?: string;
+      acknowledgedNoticeHash?: string;
+    };
+    if (
+      body.acknowledgedNoticeVersion !== mockEnterpriseLeadNotice.version ||
+      body.acknowledgedNoticeHash !== mockEnterpriseLeadNotice.sha256
+    ) {
+      return errorResponse(409, "NOTICE_VERSION_CHANGED", "안내가 바뀌었습니다.");
     }
     const leadId = supportInquiryState.nextLeadId;
     supportInquiryState.nextLeadId += 1;
@@ -457,6 +472,9 @@ type GuestIntakeBody = {
 
 function guestIntakeResponse(body: GuestIntakeBody, isLinkMissing: boolean) {
   if (isLinkMissing) return errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "링크 없음");
+  if (body.requestType === "CONSENT_WITHDRAWAL" && !getMockGuestConsent().enabled) {
+    return errorResponse(403, "FEATURE_NOT_OPEN", "현재 이용할 수 없는 기능입니다.");
+  }
   if (body.acknowledgedNoticeVersion !== supportInquiryState.guestNoticeVersion) {
     return errorResponse(409, "NOTICE_VERSION_CHANGED", "안내 버전 변경");
   }
@@ -474,12 +492,14 @@ function guestIntakeResponse(body: GuestIntakeBody, isLinkMissing: boolean) {
     return errorResponse(429, "RATE_LIMITED", "요청 제한", {}, { "Retry-After": "60" });
   }
   supportInquiryState.guestIntakeCount += 1;
+  const receiptCode = issueMockReceiptCode(body.requestType);
   return HttpResponse.json(
     {
       receivedAt: NOW,
       resultDueAt: "2026-11-20T09:00:00+09:00",
       contactChannel: body.contactChannel,
       maskedContact: body.contactChannel === "EMAIL" ? "re***@example.com" : "010-****-5678",
+      ...(receiptCode ? { receiptCode } : {}),
     },
     { status: 201 },
   );

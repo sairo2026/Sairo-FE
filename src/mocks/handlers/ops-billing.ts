@@ -887,6 +887,11 @@ function approvedCount(eventId: number): number {
 }
 
 export const opsBillingHandlers: RequestHandler[] = [
+  http.get("/api/ops/billing/internal-test-offices", () => {
+    const rejected = requireMockOps(["BILLING"]);
+    if (rejected) return rejected;
+    return HttpResponse.json([]);
+  }),
   http.get("/api/ops/promotions/campaigns", () => {
     const rejected = requireMockOps(["BILLING"]);
     if (rejected) return rejected;

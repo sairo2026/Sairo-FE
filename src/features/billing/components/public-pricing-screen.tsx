@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ApiError } from "@/shared/api/client";
 import { EnterpriseInquiryForm } from "@/features/support/components/enterprise-inquiry-form";
+import { EnterpriseQuoteLookup } from "@/features/support/components/enterprise-quote-lookup";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { Badge } from "@/shared/components/ui/badge";
@@ -57,7 +58,7 @@ export function PublicPricingScreen({
         descriptionSize="caption"
         description={
           offer
-            ? "대표와 중개보조원을 포함한 전체 사용자 수를 기준으로 합니다."
+            ? "대표와 직원을 포함한 전체 사용자 수를 기준으로 합니다."
             : "사무소 전체 사용자 수를 기준으로 한 월 정액 요금제입니다."
         }
       />
@@ -105,6 +106,7 @@ export function PublicPricingScreen({
 
       <div id="pricing-contact" className="flex scroll-mt-4 flex-col gap-4">
         {offer?.businessMaxAvailableForInquiry ? <EnterpriseInquiryForm /> : null}
+        <EnterpriseQuoteLookup />
         <CommerceNotice initialData={initialCompanyInfo} />
       </div>
 

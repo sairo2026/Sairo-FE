@@ -7,12 +7,21 @@ import { mockErrors } from "@/mocks/error-responses";
 import { resetMockCustomerState, setMockCustomerState } from "@/mocks/handlers/customer";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import type { CustomerListParams } from "../api/customer.api";
 import { CustomerListScreen } from "./customer-list-screen";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/customers",
 }));
+
+type SearchCriteria = Omit<CustomerListParams, "page" | "size">;
+
+async function readSearchCriteria(request: Request): Promise<SearchCriteria> {
+  expect(new URL(request.url).search).toBe("");
+  const body = (await request.json()) as { criteria: SearchCriteria };
+  return body.criteria;
+}
 
 let stopServer: () => void;
 
@@ -29,6 +38,29 @@ afterEach(() => {
 afterAll(() => stopServer());
 
 describe("고객 목록", () => {
+  it("고객 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
+    server.use(
+      http.post("/api/customers/slice", () =>
+        HttpResponse.json({ items: [], page: 0, size: 25, hasNext: false }),
+      ),
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: true,
+          officeAdmission: true,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect(
+      await screen.findByText(
+        "등록된 고객이 없습니다. 지금은 고객 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/고객 등록 버튼으로 첫 고객을 등록해 주세요/)).toBeNull();
+  });
+
   it("불러오는 동안 로딩을 보여주고 고객 행과 역할 배지를 표시한다", async () => {
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -41,9 +73,101 @@ describe("고객 목록", () => {
     expect(within(corporate).getByText("법인")).not.toBeNull();
   });
 
+  it("검색 결과 건수는 1만 명까지만 세고, 넘으면 정확한 건수를 작업으로 따로 요청할 때만 센다", async () => {
+    const countRequests: Array<{ criteria: SearchCriteria; limit?: number }> = [];
+    const jobRequests: SearchCriteria[] = [];
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        countRequests.push(body);
+        return body.criteria.role
+          ? HttpResponse.json({ totalElements: body.limit, capped: true, cappedAt: body.limit })
+          : HttpResponse.json({ totalElements: 2, capped: false });
+      }),
+      http.post("/api/customers/count-jobs", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria };
+        jobRequests.push(body.criteria);
+        return HttpResponse.json(
+          { jobId: "job-1", status: "RUNNING", elapsedMs: 0, pollAfterMs: 500 },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/customers/count-jobs/job-1", () =>
+        HttpResponse.json({
+          jobId: "job-1",
+          status: "SUCCEEDED",
+          totalElements: 12_345,
+          countedAt: "2026-12-15T20:31:07+09:00",
+          elapsedMs: 900,
+          pollAfterMs: 500,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect((await screen.findAllByRole("link", { name: "김수요" })).length).toBeGreaterThan(0);
+    expect(await screen.findByText("총 2건")).toBeTruthy();
+    expect(countRequests).toEqual([{ criteria: {}, limit: 10_000 }]);
+
+    await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
+    expect(await screen.findByText("10,000명 이상")).toBeTruthy();
+    expect(screen.queryByText(/^총 /)).toBeNull();
+    expect(countRequests.at(-1)).toEqual({ criteria: { role: "OWNER" }, limit: 10_000 });
+    await user.click(screen.getByRole("button", { name: "정확한 건수 보기" }));
+    expect(await screen.findByText("총 12,345건", {}, { timeout: 4_000 })).toBeTruthy();
+    // 서버가 잠시 다시 쓴 정확한 건수일 수 있어 센 시각을 함께 보여주고, 상한 안내는 감춘다.
+    expect(screen.getByText("20:31 기준")).toBeTruthy();
+    expect(
+      screen.getByText(/센 시점의 건수라 그 뒤 등록·삭제는 반영되지 않았을 수 있고/),
+    ).toBeTruthy();
+    expect(screen.queryByText("10,000명 이상")).toBeNull();
+    expect(screen.getByRole("button", { name: "정확한 건수 다시 세기" })).toBeTruthy();
+    expect(jobRequests).toEqual([{ role: "OWNER" }]);
+
+    // 조건을 바꾸면 정확한 건수는 사용자가 다시 요청할 때만 센다.
+    await user.click(screen.getByRole("switch", { name: "보관 고객 보기" }));
+    expect(await screen.findByText("10,000명 이상")).toBeTruthy();
+    expect(jobRequests).toHaveLength(1);
+  });
+
+  it("상한 경계: 상한 미만·상한과 같은 정확 건수·상한 초과·capped 없는 이전 응답을 구분한다", async () => {
+    const responses: Record<string, object> = {
+      OWNER: { totalElements: 9_999, capped: false },
+      OCCUPANT: { totalElements: 10_000, capped: false },
+      OTHER: { totalElements: 10_000, capped: true },
+      DEMAND: { totalElements: 10_000 },
+    };
+    server.use(
+      http.post("/api/customers/count", async ({ request }) => {
+        const body = (await request.json()) as { criteria: SearchCriteria; limit?: number };
+        const role = body.criteria.role;
+        return HttpResponse.json(
+          role && responses[role] ? responses[role] : { totalElements: 2, capped: false },
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect(await screen.findByText("총 2건")).toBeTruthy();
+    const roleSelect = screen.getByLabelText("역할");
+
+    for (const [role, text, capped] of [
+      ["OWNER", "총 9,999건", false],
+      ["OCCUPANT", "총 10,000건", false],
+      ["OTHER", "10,000명 이상", true],
+      ["DEMAND", "총 10,000건", false],
+    ] as const) {
+      await user.selectOptions(roleSelect, role);
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.queryByText("10,000명 이상") !== null).toBe(capped);
+      expect(screen.queryByRole("button", { name: "정확한 건수 보기" }) !== null).toBe(capped);
+    }
+  });
+
   it("연락처가 있는 행에만 전화 연결을 붙인다", async () => {
     server.use(
-      http.get("/api/customers", () =>
+      http.post("/api/customers/slice", () =>
         HttpResponse.json({
           items: [
             {
@@ -85,7 +209,7 @@ describe("고객 목록", () => {
           ],
           page: 0,
           size: 25,
-          totalElements: 3,
+          hasNext: false,
         }),
       ),
     );
@@ -99,29 +223,27 @@ describe("고객 목록", () => {
   });
 
   it("정렬을 고르면 정렬 기준을 서버에 보낸다", async () => {
-    const requests: string[] = [];
+    const requests: SearchCriteria[] = [];
     server.use(
-      http.get("/api/customers", ({ request }) => {
-        requests.push(new URL(request.url).search);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      http.post("/api/customers/slice", async ({ request }) => {
+        requests.push(await readSearchCriteria(request));
+        return HttpResponse.json({ items: [], page: 0, size: 25, hasNext: false });
       }),
     );
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     await screen.findByText(/등록된 고객이 없습니다/);
     await user.selectOptions(screen.getByLabelText("정렬"), "name,asc");
-    await waitFor(() =>
-      expect(requests.some((item) => item.includes("sort=name%2Casc"))).toBe(true),
-    );
+    await waitFor(() => expect(requests.some((item) => item.sort === "name,asc")).toBe(true));
   });
 
   it("정렬을 다시 선택하면 응답을 기다리던 목록 요청을 취소한다", async () => {
-    const emptyPage = { items: [], page: 0, size: 25, totalElements: 0 };
+    const emptyPage = { items: [], page: 0, size: 25, hasNext: false };
     const canceled = vi.fn();
     const requested = vi.fn();
     server.use(
-      http.get("/api/customers", async ({ request }) => {
-        if (new URL(request.url).searchParams.get("sort") === "name,asc") {
+      http.post("/api/customers/slice", async ({ request }) => {
+        if ((await readSearchCriteria(request)).sort === "name,asc") {
           requested();
           await new Promise<void>((resolve) =>
             request.signal.addEventListener(
@@ -155,52 +277,87 @@ describe("고객 목록", () => {
     expect(await screen.findByText(/등록된 고객이 없습니다/)).not.toBeNull();
   });
 
-  it("조회가 실패하면 목록 안에 오류와 다시 시도 버튼을 보여준다", async () => {
-    server.use(http.get("/api/customers", () => mockErrors.server()));
+  it("검색어를 요청 본문에만 담고 실패해도 기존 조회 주소에 넣지 않는다", async () => {
+    const get = vi.fn(({ request }: { request: Request }) => {
+      expect(new URL(request.url).searchParams.has("keyword")).toBe(false);
+      return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+    });
+    let searchFailures = 0;
+    const search = vi.fn(async ({ request }: { request: Request }) => {
+      expect(new URL(request.url).search).toBe("");
+      const body = (await request.json()) as {
+        criteria?: { keyword?: string };
+        page: number;
+        size: number;
+      };
+      if (!body.criteria?.keyword) {
+        return HttpResponse.json({ items: [], page: 0, size: 25, hasNext: false });
+      }
+      searchFailures += 1;
+      expect(body).toEqual({
+        criteria: { keyword: "시험 고객 연락처" },
+        page: 0,
+        size: 25,
+      });
+      return mockErrors.server();
+    });
+    server.use(http.get("/api/customers", get), http.post("/api/customers/slice", search));
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    await screen.findByText(/등록된 고객이 없습니다/);
+    await user.type(screen.getByRole("searchbox", { name: "고객 검색" }), "시험 고객 연락처");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    expect(searchFailures).toBe(1);
+  });
+
+  it("조회가 실패하면 목록 안에 오류와 다시 시도 버튼을 보여준다", async () => {
+    server.use(http.post("/api/customers/slice", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect((await screen.findAllByRole("link", { name: "김수요" })).length).toBeGreaterThan(0);
   });
 
   it("권한이 없으면 권한 없음 화면을 보여준다", async () => {
-    server.use(http.get("/api/customers", () => mockErrors.forbidden()));
+    server.use(http.post("/api/customers/slice", () => mockErrors.forbidden()));
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 
   it("요청이 많으면 대기 안내를 보여준다", async () => {
-    server.use(http.get("/api/customers", () => mockErrors.rateLimited(20)));
+    server.use(http.post("/api/customers/slice", () => mockErrors.rateLimited(20)));
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
   });
 
   it("역할 필터와 검색어와 보관 보기를 조회 조건으로 보낸다", async () => {
-    const requests: string[] = [];
+    const requests: SearchCriteria[] = [];
     server.use(
-      http.get("/api/customers", ({ request }) => {
-        requests.push(new URL(request.url).search);
-        return HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 });
+      http.post("/api/customers/slice", async ({ request }) => {
+        requests.push(await readSearchCriteria(request));
+        return HttpResponse.json({ items: [], page: 0, size: 25, hasNext: false });
       }),
     );
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
     await screen.findByText(/등록된 고객이 없습니다/);
     await user.selectOptions(screen.getByLabelText("역할"), "OWNER");
-    await waitFor(() => expect(requests.some((item) => item.includes("role=OWNER"))).toBe(true));
+    await waitFor(() => expect(requests.some((item) => item.role === "OWNER")).toBe(true));
     await user.type(screen.getByRole("searchbox"), "김");
     await user.click(screen.getByRole("button", { name: "검색" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("keyword="))).toBe(true));
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ keyword: "김", role: "OWNER" }));
     await user.click(screen.getByRole("switch", { name: "보관 고객 보기" }));
-    await waitFor(() => expect(requests.some((item) => item.includes("archived=true"))).toBe(true));
+    await waitFor(() => expect(requests.at(-1)).toMatchObject({ keyword: "김", archived: true }));
     expect(await screen.findByText("보관된 고객이 없습니다.")).not.toBeNull();
   });
 
   it("보관 고객 행에는 보관 배지를 표시한다", async () => {
     server.use(
-      http.get("/api/customers", () =>
+      http.post("/api/customers/slice", () =>
         HttpResponse.json({
           items: [
             {
@@ -218,7 +375,7 @@ describe("고객 목록", () => {
           ],
           page: 0,
           size: 25,
-          totalElements: 1,
+          hasNext: false,
         }),
       ),
     );

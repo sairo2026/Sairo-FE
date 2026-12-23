@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { UserSeatCapacity } from "./user-seat-capacity";
 import { LaunchPromotionStatus } from "./launch-promotion-status";
@@ -33,8 +33,11 @@ import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   cancelSubscription,
+  fetchInvoice,
+  fetchSubscription,
   listInvoices,
   requestFirstPayment,
   requestRetryPayment,
@@ -81,6 +84,10 @@ const IMMEDIATE_END_STATUSES = ["PRE_PAYMENT", "PAST_DUE_GRACE", "PAST_DUE_RESTR
 
 /** 결제 전 출시 프로모션 조회 상태. null이면 조회가 끝나 실제 청구액을 알 수 있다. */
 type PromotionCheck = "pending" | "error" | null;
+
+/** 응답이 유실된 결제 요청의 확인 대기 표시. baseline은 요청 직전의 최신 청구서다. */
+type PaymentBaseline = { invoiceId: number; status: string } | null;
+type PendingPayment = { invoiceId: number | null; baseline: PaymentBaseline };
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
 function cardText(subscription: SubscriptionCurrent): string | null {
@@ -165,10 +172,13 @@ function StatusBody({
   promotionFirstPayment = false,
   promotionEligible = false,
   renewalConsentMissed = false,
+  normalPaymentNotice = null,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
   promotion: CurrentPromotion;
+  /** 다음 결제일이 없는 무료 기간에 서버 날짜로 만든 정상 요금 전환 동의 안내. */
+  normalPaymentNotice?: string | null;
   /** 출시 유료 프로모션을 신청할 수 있으면 정상가 결제 전에 프로모션 안내를 먼저 보게 한다. */
   promotionEligible?: boolean;
   freeUseActive: boolean;
@@ -388,7 +398,7 @@ function StatusBody({
         />
         <p className="text-body text-ink">
           {status === "PAST_DUE_GRACE"
-            ? "이용료 결제에 실패했습니다. 유예 기간에는 지금처럼 이용하실 수 있습니다. 결제수단을 확인하거나 지금 다시 결제해 주세요."
+            ? "이용료가 미납 상태입니다. 유예 기간에는 지금처럼 이용하실 수 있습니다. 결제수단과 최근 결제 내역을 확인해 주세요."
             : "이용료가 납부되지 않아 새 업무 입력이 제한됐습니다. 자료 조회와 내보내기, 결제, 해지는 계속 가능합니다."}
         </p>
         {unusableCard ? (
@@ -451,12 +461,14 @@ function StatusBody({
         <p className="text-body text-ink">
           {subscription.nextChargeAt
             ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`
-            : "다음 결제 정보가 없습니다."}
+            : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
-      <MutedNote>
-        결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
-      </MutedNote>
+      {subscription.nextChargeAt || !normalPaymentNotice ? (
+        <MutedNote>
+          결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
+        </MutedNote>
+      ) : null}
       {isReady || subscription.cancellationEffectiveAt ? null : (
         <>
           <ReadinessList subscription={subscription} consentPath={consentPath} />
@@ -502,6 +514,14 @@ function SubscriptionActions({
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const { context } = useOfficeAccess();
+  const pendingPaymentKey = billingKeys.pendingPaymentCheck(context.officeId);
+  // 조회 실패로 화면이 교체돼도 같은 사무소의 결제 확인 상태를 탭 메모리에 유지한다.
+  const { data: pendingPayment } = useQuery<PendingPayment | null>({
+    queryKey: pendingPaymentKey,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
 
   const refresh = () =>
     Promise.all([
@@ -523,33 +543,99 @@ function SubscriptionActions({
     setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
   };
 
-  const firstPayment = useMutation({
-    mutationFn: requestFirstPayment,
+  const onPaymentError = async (
+    caught: unknown,
+    invoiceId: number | null,
+    baseline: PaymentBaseline,
+  ) => {
+    if (!isPaymentResultUnknown(caught)) return onError(caught);
+    setDialog(null);
+    setError(undefined);
+    setNotice(undefined);
+    // 기준은 요청을 보내는 순간(버튼을 누른 시점)의 최신 청구서다. 오류 콜백 시점의 값은 응답을 기다리는 사이 갱신됐을 수 있다.
+    queryClient.setQueryData<PendingPayment>(pendingPaymentKey, { invoiceId, baseline });
+    await refresh();
+  };
+  const currentBaseline = (): PaymentBaseline =>
+    subscription.latestInvoice
+      ? {
+          invoiceId: subscription.latestInvoice.invoiceId,
+          status: subscription.latestInvoice.status,
+        }
+      : null;
+
+  const firstPayment = useMutation<
+    PaymentAttempt,
+    unknown,
+    { confirmation?: FirstPaymentRequest; baseline: PaymentBaseline }
+  >({
+    mutationFn: ({ confirmation }) => requestFirstPayment(confirmation),
     onSuccess: onPaid,
-    onError: async (caught) => {
-      if (!isPaymentResultUnknown(caught)) return onError(caught);
-      setDialog(null);
-      setError(undefined);
-      setNotice(PAYMENT_RESULT_UNKNOWN_COPY);
-      await refresh();
-    },
+    onError: (caught, { baseline }) => onPaymentError(caught, null, baseline),
   });
-  const firstPaymentUncertain = firstPayment.isError && isPaymentResultUnknown(firstPayment.error);
-  const checkFirstPayment = useMutation({
-    mutationFn: () =>
-      Promise.all([
+  const retry = useMutation<
+    PaymentAttempt,
+    unknown,
+    { invoiceId: number | null; baseline: PaymentBaseline }
+  >({
+    mutationFn: () => requestRetryPayment(),
+    onSuccess: onPaid,
+    onError: (caught, { invoiceId, baseline }) => onPaymentError(caught, invoiceId, baseline),
+  });
+  const paymentOutcomeUncertain = Boolean(pendingPayment);
+  const checkPayment = useMutation({
+    mutationFn: async () => {
+      const invoiceId = pendingPayment?.invoiceId ?? null;
+      if (invoiceId === null) {
+        // 조회에 실패하면(오류가 던져져) 확인하지 못한 것으로 두고 확인 중 상태를 풀지 않는다. 캐시에 남은 예전 값으로 판정하지 않는다.
+        const [, fresh] = await Promise.all([
+          refresh(),
+          queryClient.fetchQuery({
+            queryKey: billingKeys.subscription,
+            queryFn: fetchSubscription,
+            staleTime: 0,
+          }),
+          queryClient.fetchQuery({
+            queryKey: billingKeys.invoices({ page: 0, size: 25 }),
+            queryFn: () => listInvoices({ page: 0, size: 25 }),
+            staleTime: 0,
+          }),
+        ]);
+        // 요청 전 최신 청구서와 다른 청구서가 결제 완료가 됐거나, 같은 청구서가 미결제에서 결제 완료로 바뀐 경우에만 이번 결제가 승인된 것으로 본다.
+        // 요청 전에도 이미 결제 완료였던 청구서는 이번 결제의 증거가 아니므로 확인 중 상태를 풀지 않는다.
+        const latest = fresh.latestInvoice;
+        const baseline = pendingPayment?.baseline ?? null;
+        const changedSinceRequest =
+          baseline === null ||
+          latest?.invoiceId !== baseline.invoiceId ||
+          baseline.status !== "PAID";
+        if (latest?.status === "PAID" && changedSinceRequest) {
+          setNotice("청구서에서 결제 완료를 확인했습니다.");
+          queryClient.setQueryData(pendingPaymentKey, null);
+        }
+        return;
+      }
+
+      const [, invoice] = await Promise.all([
         refresh(),
         queryClient.fetchQuery({
-          queryKey: billingKeys.invoices({ page: 0, size: 25 }),
-          queryFn: () => listInvoices({ page: 0, size: 25 }),
+          queryKey: billingKeys.invoice(invoiceId),
+          queryFn: () => fetchInvoice(invoiceId),
           staleTime: 0,
         }),
-      ]),
-  });
-  const retry = useMutation({
-    mutationFn: requestRetryPayment,
-    onSuccess: onPaid,
-    onError,
+      ]);
+      const current = queryClient.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+      if (
+        current?.status === "success" &&
+        current.data?.latestInvoice?.invoiceId === invoiceId &&
+        current.data.latestInvoice.status === "PAID" &&
+        invoice.invoiceId === invoiceId &&
+        invoice.status === "PAID"
+      ) {
+        setNotice("청구서에서 결제 완료를 확인했습니다.");
+        queryClient.setQueryData(pendingPaymentKey, null);
+      }
+    },
   });
   const { status } = subscription;
   const endsImmediately = IMMEDIATE_END_STATUSES.includes(status);
@@ -586,7 +672,7 @@ function SubscriptionActions({
     isReady &&
     !isPaying &&
     !verifying &&
-    !firstPaymentUncertain &&
+    !paymentOutcomeUncertain &&
     !promotionFirstPayment &&
     promotionCheck === null &&
     promotion?.conversionStatus !== "RECONCILIATION_REQUIRED" &&
@@ -611,6 +697,10 @@ function SubscriptionActions({
   return (
     <div className="flex flex-col gap-3">
       {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {paymentOutcomeUncertain ? <FormNotice>{PAYMENT_RESULT_UNKNOWN_COPY}</FormNotice> : null}
+      {checkPayment.isError ? (
+        <FormAlert>청구서 상태를 불러오지 못했습니다. 잠시 뒤에 다시 확인해 주세요.</FormAlert>
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
       {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
@@ -630,7 +720,7 @@ function SubscriptionActions({
           정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
         </MutedNote>
       ) : null}
-      {status === "PRE_PAYMENT" && firstPaymentUncertain ? (
+      {paymentOutcomeUncertain ? (
         <MutedNote>
           같은 결제를 다시 요청하기 전에 <TextLink href="/billing/invoices">결제 내역</TextLink>을
           확인해 주세요.
@@ -662,11 +752,11 @@ function SubscriptionActions({
             결제 조건 다시 확인
           </Button>
         ) : null}
-        {status === "PRE_PAYMENT" && firstPaymentUncertain && !verifying ? (
+        {paymentOutcomeUncertain && !verifying ? (
           <Button
             variant="outlined"
-            isLoading={checkFirstPayment.isPending}
-            onClick={() => checkFirstPayment.mutate()}
+            isLoading={checkPayment.isPending}
+            onClick={() => checkPayment.mutate()}
           >
             결제 결과 다시 확인
           </Button>
@@ -674,8 +764,16 @@ function SubscriptionActions({
         {canRetry ? (
           <Button
             isLoading={retry.isPending}
-            disabled={!subscription.canRetryPayment || isPaying || verifying}
-            onClick={() => retry.mutate()}
+            disabled={
+              !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
+            }
+            onClick={() => {
+              const invoice = subscription.latestInvoice;
+              retry.mutate({
+                invoiceId: invoice && invoice.status !== "PAID" ? invoice.invoiceId : null,
+                baseline: currentBaseline(),
+              });
+            }}
           >
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
           </Button>
@@ -730,7 +828,10 @@ function SubscriptionActions({
             setError("결제 조건이 바뀌었습니다. 최신 금액과 조건을 확인해 주세요.");
             return;
           }
-          firstPayment.mutate(flatRatePayment ?? undefined);
+          firstPayment.mutate({
+            confirmation: flatRatePayment ?? undefined,
+            baseline: currentBaseline(),
+          });
         }}
         onCancel={() => setDialog(null)}
       />
@@ -854,10 +955,37 @@ function SubscriptionView({
     (promotionCheck !== null
       ? null
       : subscription.status === "PRE_PAYMENT" && flatRatePayment !== undefined
-        ? (rate?.monthlyAmountWon ?? null)
+        ? rate?.contractId && rate.monthlyAmountWon > 0
+          ? rate.monthlyAmountWon
+          : null
         : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
+  // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
+  // 철회된 계약은 정원·요금제 표시에 쓰지 않는다.
+  const promotionPlan =
+    paidPromotion.data?.contract && !paidPromotion.data.contract.withdrawnAt
+      ? paidPromotion.data.contract
+      : null;
+  const seatPlanName =
+    rate?.contractId && rate.memberLimit > 0
+      ? (rate.planName ?? (rate.planCode ? PLAN_LABEL[rate.planCode] : undefined) ?? null)
+      : (promotionPlan?.planName ?? null);
+  const seatPlanLimit =
+    rate?.contractId && rate.memberLimit > 0
+      ? rate.memberLimit
+      : (promotionPlan?.memberLimit ?? null);
+  // 월 이용료 없이 무료 기간을 지나는 중에는 다음 결제일이 없다. 서버가 준 날짜만으로 정상 요금 전환 동의 시점을 알린다.
+  const schedule = paidPromotion.data?.schedule ?? null;
+  const normalPaymentNotice =
+    promotionPlan &&
+    (paidPromotion.data?.state === "PAID_PERIOD" || paidPromotion.data?.state === "FREE_PERIOD") &&
+    schedule?.confirmed &&
+    schedule.renewalConsentRecorded !== true &&
+    schedule.renewalConsentOpensAt &&
+    new Date(schedule.renewalConsentOpensAt).getTime() > new Date().getTime()
+      ? `무료 기간은 ${formatSeoulDate(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${formatSeoulDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
+      : null;
   const consentPath: "legacy" | "conversion-card" | "none" =
     visibleConversion !== null && visibleConversion.state !== "NOT_AVAILABLE"
       ? "conversion-card"
@@ -870,9 +998,18 @@ function SubscriptionView({
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />
           <span className="text-body text-ink-2">
-            {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 과금 인원{" "}
-            {subscription.memberCount}명
-            {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+            {seatPlanName ? (
+              // 정액 계약이 있으면 사용자가 신청한 요금제와 정원으로 표시한다. 구 가격 버전·과금 인원 표현은 쓰지 않는다.
+              <>
+                {seatPlanName} · 전체 사용자 최대 {seatPlanLimit}명
+              </>
+            ) : (
+              <>
+                {PLAN_LABEL[subscription.plan] ?? subscription.plan} · 현재 이용 인원{" "}
+                {subscription.memberCount}명
+                {subscription.priceVersion ? ` · 가격 버전 ${subscription.priceVersion}` : null}
+              </>
+            )}
           </span>
         </div>
         <StatusBody
@@ -885,6 +1022,7 @@ function SubscriptionView({
           promotionFirstPayment={promotionFirstPayment}
           promotionEligible={promotionEligible}
           renewalConsentMissed={renewalConsentMissed}
+          normalPaymentNotice={normalPaymentNotice}
         />
         <div className="mt-5">
           <SubscriptionActions

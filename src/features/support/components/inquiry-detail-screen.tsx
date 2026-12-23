@@ -143,7 +143,7 @@ function Attachments({ detail }: { detail: SupportInquiryResponse }) {
         )}
         <FileField
           id="inquiry-attachment"
-          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · 20MB · 최대 10개)`}
+          label={`${COPY.attachmentAdd} (PDF, JPG, PNG · 4MB · 최대 10개)`}
           accept={ATTACHMENT_EXTENSIONS.join(",")}
           disabled={mutation.isPending}
           file={null}

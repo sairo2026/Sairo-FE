@@ -125,8 +125,9 @@ export const OfficeDetailResponseSchema = z.object({
   name: z.string(),
   entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
   registrationAuthority: z.string(),
-  realEstateLicenseNumber: z.string(),
-  businessRegistrationNumber: z.string(),
+  // 중개보조원에게는 서버가 두 등록번호를 숨겨 null로 줄 수 있다. 화면은 값이 없으면 "대표만 볼 수 있습니다"로 안내한다.
+  realEstateLicenseNumber: z.string().nullable(),
+  businessRegistrationNumber: z.string().nullable(),
   representativeName: z.string(),
   representativePhone: z.string().nullable(),
   address: z.string(),
@@ -171,7 +172,7 @@ export const MembershipStatusResponseSchema = z.object({
   membershipId: z.number(),
   officeId: z.number(),
   officeName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
@@ -222,7 +223,7 @@ export type MembershipInvitationAcceptResponse = z.infer<
 export const MembershipApproveResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -233,7 +234,7 @@ export type MembershipApproveResponse = z.infer<typeof MembershipApproveResponse
 export const MembershipCancelResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -256,7 +257,7 @@ export type MembershipReapplicationStartResponse = z.infer<
 export const MembershipReinstateResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -272,7 +273,7 @@ export type MembershipDecisionRequest = z.infer<typeof MembershipDecisionRequest
 export const MembershipRejectResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -285,7 +286,7 @@ export type MembershipRoleUpdateRequest = z.infer<typeof MembershipRoleUpdateReq
 
 export const MembershipRoleUpdateResponseSchema = z.object({
   membershipId: z.number(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -296,7 +297,7 @@ export type MembershipRoleUpdateResponse = z.infer<typeof MembershipRoleUpdateRe
 export const MembershipSuspendResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -384,7 +385,7 @@ export const OfficeMembershipListResponseSchema = z.object({
       membershipId: z.number(),
       userId: z.number().nullable(),
       displayName: z.string(),
-      role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+      role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
       status: z.enum(["APPROVED", "PENDING", "SUSPENDED"]),
       approvedAt: z.iso.datetime({ offset: true }).nullable().optional(),
       requestSource: z
@@ -411,14 +412,15 @@ export type OfficeMembershipListResponse = z.infer<typeof OfficeMembershipListRe
 
 export const MembershipInviteRequestSchema = z.object({
   email: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  // 생략하면 서버가 초대를 받은 사람이 수락할 때 자격증 번호 유무로 직원의 자격 구분을 정한다.
+  role: z.enum(["AGENT", "DEPUTY"]).optional(),
 });
 export type MembershipInviteRequest = z.infer<typeof MembershipInviteRequestSchema>;
 
 export const MembershipInvitationResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -481,7 +483,7 @@ export type MembershipCreateRequest = z.infer<typeof MembershipCreateRequestSche
 export const MembershipCreateResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -582,7 +584,7 @@ export const MembershipDetailResponseSchema = z.object({
   officeId: z.number(),
   userId: z.number(),
   displayName: z.string(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT"),
   status: z.enum([
     "APPROVED",
     "PENDING",
@@ -614,7 +616,7 @@ export type MembershipDetailResponse = z.infer<typeof MembershipDetailResponseSc
 export const MembershipInvitationCancelResponseSchema = z.object({
   membershipId: z.number(),
   status: z.string(),
-  role: z.enum(["AGENT", "DEPUTY"]),
+  role: z.enum(["AGENT", "DEPUTY"]).catch("AGENT"),
   officeId: z.number(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),

@@ -16,6 +16,7 @@ import {
   xsrfHeaders,
 } from "./support/ops";
 import {
+  answerLicenseQuestion,
   forceCheck,
   loginViaUi,
   openPublicPage,
@@ -224,16 +225,13 @@ test("두 번째 중개사가 사무소 초대를 수락하고 대표가 승인�
     await loginViaUi(ownerPage, owner.email, /\/(home|billing)$/);
     await ownerPage.goto("/members/requests");
     await ownerPage.getByLabel("초대할 이메일").fill(competingBroker.email);
-    await ownerPage.getByLabel("역할", { exact: true }).selectOption("AGENT");
     await ownerPage.getByRole("button", { name: "초대 보내기" }).click();
     await expect(ownerPage.getByText(/초대를 보냈습니다/)).toBeVisible();
 
     await page.goto("/office/membership");
     const acceptance = page.getByRole("form", { name: "초대 수락" });
     await expect(acceptance).toBeVisible();
-    await acceptance.getByLabel("자격증 번호").fill("E2E-AGENT-1128");
-    await acceptance.getByLabel("고용신고를 확인했습니다").check();
-    await acceptance.getByLabel("필요한 교육을 이수했습니다").check();
+    await answerLicenseQuestion(acceptance, "AGENT", "E2E-AGENT-1128");
     await acceptance.getByRole("button", { name: "초대 수락" }).click();
     await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
 

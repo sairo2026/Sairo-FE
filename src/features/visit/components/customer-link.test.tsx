@@ -2,7 +2,8 @@
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { http, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
+import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -201,7 +202,22 @@ describe("verified customer request view", () => {
     await user.type(screen.getByLabelText("인증번호"), "123456");
     await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
     await screen.findByText(/저장한 기본 선호: 금/);
-    expect(client.getQueryData(["customer-visit-portal", MOCK_CUSTOMER_TOKEN])).toBeUndefined();
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey),
+      ),
+    ).not.toContain(MOCK_CUSTOMER_TOKEN);
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((query) => query.queryKey),
+      ),
+    ).not.toContain(secondToken);
     cleanup();
     renderWithClient(MOCK_CUSTOMER_TOKEN);
     await waitFor(() => expect(screen.queryByText(/저장한 기본 선호: 금/)).toBeNull());
@@ -295,9 +311,145 @@ describe("verified customer request view", () => {
     expect(submissions).toBe(0);
     verified = false;
     await portalClient.invalidateQueries({
-      queryKey: ["customer-visit-portal", MOCK_CUSTOMER_TOKEN],
+      queryKey: ["customer-visit-portal"],
     });
     await waitFor(() => expect(screen.queryByText(/2026-11-11 ~ 2026-11-20/)).toBeNull());
+  });
+
+  describe("이메일 인증번호 안내와 오류 구분", () => {
+    function useEmailCodeHandlers(handlers: { otp?: () => Response; verify?: () => Response }) {
+      server.use(
+        http.get("*/api/public/customer-visit-links/:token/portal", () =>
+          HttpResponse.json({ available: true, verified: false, items: [] }),
+        ),
+        http.post(
+          "*/api/public/customer-visit-links/:token/portal/otp",
+          handlers.otp ??
+            (() =>
+              HttpResponse.json({
+                accepted: true,
+                maskedEmail: "p***@example.test",
+                expiresInSeconds: 300,
+              })),
+        ),
+        http.post(
+          "*/api/public/customer-visit-links/:token/portal/verify",
+          handlers.verify ?? (() => errorResponse(422, "TOKEN_INVALID", "invalid code")),
+        ),
+      );
+    }
+
+    async function requestCodeAndSubmit(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      await user.type(await screen.findByLabelText("인증번호"), "123456");
+      await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
+    }
+
+    it("서버가 준 유효시간을 분으로 안내한다", async () => {
+      useEmailCodeHandlers({});
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/인증번호는 5분 동안 사용할 수 있습니다/)).not.toBeNull();
+      // 서버가 재발송 대기 값을 주지 않으면 숫자를 지어내지 않는다.
+      expect(screen.queryByText(/번 더 받을 수 있습니다/)).toBeNull();
+      expect(screen.getByRole("button", { name: "인증번호 다시 받기" })).not.toBeNull();
+    });
+
+    it("서버가 재발송 대기 시간과 남은 횟수를 주면 그 값만 보여 주고 버튼을 잠근다", async () => {
+      useEmailCodeHandlers({
+        otp: () =>
+          HttpResponse.json({
+            accepted: true,
+            maskedEmail: "p***@example.test",
+            expiresInSeconds: 300,
+            resendAvailableInSeconds: 60,
+            remainingSendsThisHour: 4,
+          }),
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/1시간 안에 4번 더 받을 수 있습니다/)).not.toBeNull();
+      const waiting = screen.getByRole("button", { name: /초 뒤 다시 받기/ });
+      expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("재발송이 실패해도 이미 받은 번호를 입력할 수 있다", async () => {
+      let calls = 0;
+      useEmailCodeHandlers({
+        otp: () => {
+          calls += 1;
+          return calls === 1
+            ? HttpResponse.json({
+                accepted: true,
+                maskedEmail: "p***@example.test",
+                expiresInSeconds: 300,
+              })
+            : mockErrors.rateLimited(30);
+        },
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByLabelText("인증번호")).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: "인증번호 다시 받기" }));
+      expect(await screen.findByText(/30초 뒤에 다시 시도해 주세요/)).not.toBeNull();
+      expect(screen.getByLabelText("인증번호")).not.toBeNull();
+      expect(screen.getByRole("button", { name: /초 뒤 다시 받기/ })).not.toBeNull();
+    });
+
+    it("90초 유효시간은 1분으로 내림해 실제보다 길게 말하지 않는다", async () => {
+      useEmailCodeHandlers({
+        otp: () =>
+          HttpResponse.json({
+            accepted: true,
+            maskedEmail: "p***@example.test",
+            expiresInSeconds: 90,
+          }),
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/인증번호는 1분 동안 사용할 수 있습니다/)).not.toBeNull();
+    });
+
+    it("발송 횟수 제한이면 서버가 준 대기 시간을 알리고 버튼을 잠근다", async () => {
+      useEmailCodeHandlers({ otp: () => mockErrors.rateLimited(30) });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/30초 뒤에 다시 시도해 주세요/)).not.toBeNull();
+      expect(
+        (screen.getByRole("button", { name: /초 뒤 다시 받기/ }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+
+    it("번호 불일치·이미 사용은 같은 한 문구로 안내한다", async () => {
+      useEmailCodeHandlers({});
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(
+        await screen.findByText(/번호가 다르거나 이미 사용·폐기되었을 수 있습니다/),
+      ).not.toBeNull();
+    });
+
+    it("유효시간이 지난 번호는 새 번호를 받으라고 안내한다", async () => {
+      useEmailCodeHandlers({ verify: () => errorResponse(422, "TOKEN_EXPIRED", "expired") });
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(await screen.findByText(/인증번호의 유효시간이 지났습니다/)).not.toBeNull();
+    });
+
+    it("확인 횟수 제한이면 대기 시간을 분 단위로 알린다", async () => {
+      useEmailCodeHandlers({ verify: () => mockErrors.rateLimited(120) });
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(await screen.findByText(/2분 뒤에 다시 시도해 주세요/)).not.toBeNull();
+    });
   });
 
   it("keeps the existing guest link flow when a customer has no saved email", async () => {

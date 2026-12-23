@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -33,6 +34,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
+import { PropertyAddressLookup } from "./property-address-lookup";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -402,6 +404,7 @@ export function PropertyForm(props: FormProps) {
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
+  const [isAddressLookupOpen, setIsAddressLookupOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const [scope, setScope] = useState<InputScope>("all");
@@ -411,6 +414,10 @@ export function PropertyForm(props: FormProps) {
   const canInviteManager = role === "OWNER" && !isReadOnly && admissionsOpen;
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
+  // 소유자·점유자 선택도 저장되는 입력이므로 바뀌면 경고 대상에 포함한다.
+  const guardSnapshot = { values, fieldRaw, photos: queued.length, owner, occupant };
+  const { markSaved } = useUnsavedChangesGuard(guardSnapshot);
+  const submittedSnapshot = useRef(guardSnapshot);
   const pendingActivate = useRef(false);
   const submissionInProgress = useRef(false);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
@@ -441,6 +448,11 @@ export function PropertyForm(props: FormProps) {
   function setField<K extends PropertyFormField>(key: K, value: PropertyFormValues[K]) {
     setValues((currentValues) => ({ ...currentValues, [key]: value }));
     setErrors((currentErrors) => ({ ...currentErrors, [key]: undefined }));
+  }
+
+  function updateAddress(value: string) {
+    setField("address", value);
+    setField("duplicateOverrideReason", "");
   }
 
   function validateAll(activate: boolean) {
@@ -487,12 +499,13 @@ export function PropertyForm(props: FormProps) {
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
     mutationFn: async (input: { activate: boolean; overrideReason: string }) => {
+      submittedSnapshot.current = guardSnapshot;
       const writes = changedFieldWrites();
       const submitValues = { ...values, duplicateOverrideReason: input.overrideReason };
       if (detail) {
         const updated = await updateProperty(
           detail.propertyId,
-          toUpdateRequest(submitValues, input.activate),
+          toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
           current?.version ?? detail.version,
         );
         let version = updated.version;
@@ -549,6 +562,8 @@ export function PropertyForm(props: FormProps) {
       return { propertyId: created.propertyId, partial: false };
     },
     onSuccess: async (result) => {
+      // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+      markSaved(submittedSnapshot.current);
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       router.push(`/properties/${result.propertyId}`);
     },
@@ -843,16 +858,24 @@ export function PropertyForm(props: FormProps) {
                 error={errors.name}
               />
               <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_220px]">
-                <TextField
-                  label="매물 주소"
-                  placeholder="도로명 또는 지번 주소"
-                  value={values.address}
-                  onValueChange={(value) => {
-                    setField("address", value);
-                    setField("duplicateOverrideReason", "");
-                  }}
-                  error={errors.address}
-                />
+                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                  <TextField
+                    label="매물 주소"
+                    placeholder="도로명 또는 지번 주소"
+                    value={values.address}
+                    onValueChange={updateAddress}
+                    error={errors.address}
+                  />
+                  <Button
+                    className="w-fit sm:mt-7"
+                    variant="outlined"
+                    aria-haspopup="dialog"
+                    disabled={isReadOnly || isBusy}
+                    onClick={() => setIsAddressLookupOpen(true)}
+                  >
+                    주소 검색
+                  </Button>
+                </div>
                 <TextField
                   label="상세 주소 (선택)"
                   placeholder="동·호수"
@@ -1005,6 +1028,15 @@ export function PropertyForm(props: FormProps) {
                   error={errors.exclusiveAreaSqm}
                 />
                 <TextField
+                  label="공용면적"
+                  unit="㎡"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={values.commonAreaSqm}
+                  onValueChange={(value) => setField("commonAreaSqm", value)}
+                  error={errors.commonAreaSqm}
+                />
+                <TextField
                   label="공급면적"
                   unit="㎡"
                   inputMode="decimal"
@@ -1079,7 +1111,7 @@ export function PropertyForm(props: FormProps) {
             </Section>
             <Section
               title="소유자·점유자"
-              description="고객 관리에 등록된 사람을 검색해 연결합니다."
+              description={PROPERTY_ENTRY_COPY.partyHelp}
               hidden={isOptionalHidden}
             >
               <div className={FORM_GRID_CLASS}>
@@ -1274,6 +1306,15 @@ export function PropertyForm(props: FormProps) {
           />
         ) : null}
       </form>
+      {isAddressLookupOpen ? (
+        <PropertyAddressLookup
+          onSelect={(address) => {
+            updateAddress(address);
+            setIsAddressLookupOpen(false);
+          }}
+          onClose={() => setIsAddressLookupOpen(false)}
+        />
+      ) : null}
     </OfficeFieldScope>
   );
 }

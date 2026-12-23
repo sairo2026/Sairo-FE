@@ -29,6 +29,15 @@ export class ApiError extends Error {
     return this.details.retryAfterSeconds;
   }
 
+  /** 서버가 알려 준 재시도 가능 여부. 필드가 없으면 undefined(알 수 없음)이며 가능하다고 단정하지 않는다. */
+  get retryable(): boolean | undefined {
+    return this.details.retryable;
+  }
+
+  get reason(): string | undefined {
+    return this.details.reason;
+  }
+
   get actionUrl(): string | undefined {
     return this.details.actionUrl ?? undefined;
   }
@@ -55,6 +64,20 @@ export class ApiError extends Error {
 
   get isOfficeWriteRestricted(): boolean {
     return this.status === 403 && this.code === API_ERROR_CODES.officeWriteRestricted;
+  }
+
+  /** 재위탁 필수 동의가 없어 고객 정보 신규 저장·수정이 제한된 오류. */
+  get isSubprocessingConsentRequired(): boolean {
+    return this.status === 403 && this.code === API_ERROR_CODES.subprocessingConsentRequired;
+  }
+
+  /** 제한 중에도 쓸 수 있는 업무 코드. 서버가 403 본문에 담아 준 경우에만 있다. */
+  get allowedTasks(): string[] | undefined {
+    return this.details.allowedTasks;
+  }
+
+  get restrictedKind(): string | undefined {
+    return this.details.restrictedKind;
   }
 
   get isReconsentRequired(): boolean {

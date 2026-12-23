@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,8 @@ import { GrantsScreen } from "./grants-screen";
 import { PrivacyDetailScreen } from "./privacy-detail";
 import { grantStatus, unavailableReason, validateProcess, validateTransfer } from "./privacy-model";
 import { PrivacyQueueScreen } from "./privacy-queue";
+import { RequesterNoticeQueueScreen } from "./requester-notice-queue";
+import { RequesterNotices } from "./requester-notices";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -57,7 +59,223 @@ function actionNames(): string[] {
     .map((option) => option.textContent ?? "");
 }
 
+describe("비회원 권리 요청 후속 안내 기록", () => {
+  const path = "/api/ops/privacy-requests/501/requester-notices";
+  const scheduled = {
+    action: "LATE_REQUESTER",
+    scheduledAt: "2020-01-01T00:00:00Z",
+    channel: null,
+    notifiedAt: null,
+    recordedAt: null,
+  };
+
+  it("이미 완료한 안내의 채널과 한국 시각을 명시한 뒤 서버에 기록한다", async () => {
+    let sent: unknown;
+    const recorded = {
+      ...scheduled,
+      channel: "EMAIL",
+      notifiedAt: "2020-01-01T01:23:45Z",
+      recordedAt: "2020-01-01T01:24:00Z",
+    };
+    server.use(
+      http.get(path, () => HttpResponse.json([sent ? recorded : scheduled])),
+      http.post(`${path}/LATE_REQUESTER`, async ({ request }) => {
+        expect(sent).toBeUndefined();
+        sent = await request.json();
+        return HttpResponse.json(recorded);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
+    await user.click(await screen.findByRole("button", { name: "처리 지연 안내 기록" }));
+    const dialog = within(screen.getByRole("dialog", { name: "처리 지연 안내 기록" }));
+    await user.selectOptions(dialog.getByLabelText("실제 안내 방법"), "EMAIL");
+    fireEvent.change(dialog.getByLabelText("실제 안내 시각 (한국시간)"), {
+      target: { value: "2020-01-01T10:23:45" },
+    });
+    const save = dialog.getByRole("button", { name: "안내 이력 저장" });
+    expect(save).toHaveProperty("disabled", true);
+    expect(sent).toBeUndefined();
+    await user.click(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
+    await user.click(save);
+    expect(await screen.findByText("안내 기록 완료")).toBeTruthy();
+    expect(sent).toEqual({
+      channel: "EMAIL",
+      notifiedAt: "2020-01-01T01:23:45.000Z",
+      verifiedChannel: true,
+    });
+    expect(screen.queryByRole("button", { name: "처리 지연 안내 기록" })).toBeNull();
+  });
+
+  it("권한이 없는 상태에서도 서버가 제공한 이력만 표시하고 저장 버튼을 숨긴다", async () => {
+    server.use(http.get(path, () => HttpResponse.json([scheduled])));
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord={false} />, ["PRIVACY"]);
+    expect(await screen.findByText("안내 기록 대기")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "처리 지연 안내 기록" })).toBeNull();
+  });
+
+  it("기한 뒤 진행 안내를 따로 기록하고 연장이나 결과 제공 완료로 처리하지 않는다", async () => {
+    const pending = {
+      ...scheduled,
+      action: "RESULT_DUE_REQUESTER",
+      resultDueAt: "2020-01-02T00:00:00Z",
+    };
+    let received: unknown;
+    const recorded = {
+      ...pending,
+      channel: "EMAIL",
+      notifiedAt: "2020-01-02T01:23:45Z",
+      recordedAt: "2020-01-02T02:00:00Z",
+      noticeOutcome: "PROGRESS",
+      noticeKind: "PROGRESS_LATE",
+      delayReason: "RECORD_COLLECTION",
+    };
+    server.use(
+      http.get(path, () => HttpResponse.json(received ? [pending, recorded] : [pending])),
+      http.post(`${path}/RESULT_DUE_REQUESTER`, async ({ request }) => {
+        received = await request.json();
+        return HttpResponse.json(recorded);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
+    await user.click(await screen.findByRole("button", { name: "결과 제공 기한 진행 안내 기록" }));
+    const dialog = within(screen.getByRole("dialog", { name: "결과 제공 기한 진행 안내 기록" }));
+    expect(dialog.queryByLabelText(/연장 기한/)).toBeNull();
+    expect(dialog.getByText(/결과 제공 기한은 그대로 유지/)).toBeTruthy();
+    await user.selectOptions(dialog.getByLabelText("처리 지연 사유"), "RECORD_COLLECTION");
+    await user.selectOptions(dialog.getByLabelText("실제 안내 방법"), "EMAIL");
+    fireEvent.change(dialog.getByLabelText("실제 안내 시각 (한국시간)"), {
+      target: { value: "2020-01-02T10:23:45" },
+    });
+    await user.click(dialog.getByRole("checkbox", { name: /승인된 방법으로 안내를 완료/ }));
+    await user.click(dialog.getByRole("button", { name: "안내 이력 저장" }));
+    expect(await screen.findByText("안내 기록 완료")).toBeTruthy();
+    expect(received).toEqual({
+      channel: "EMAIL",
+      notifiedAt: "2020-01-02T01:23:45.000Z",
+      verifiedChannel: true,
+      noticeOutcome: "PROGRESS",
+      delayReason: "RECORD_COLLECTION",
+    });
+    expect(screen.getByText("관련 기록 확인")).toBeTruthy();
+    expect(screen.getByText("기존 기한이 지난 뒤 안내")).toBeTruthy();
+    expect(screen.getByText("진행 안내 기록됨 · 결과 제공 별도 확인")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "결과 제공 기한 진행 안내 기록" })).toBeNull();
+  });
+
+  it("구형 서버에 경로가 없으면 기존 권리 요청 화면에 후속 안내 제어를 추가하지 않는다", async () => {
+    const seen = vi.fn();
+    server.use(
+      http.get(path, () => {
+        seen();
+        return HttpResponse.json({}, { status: 404 });
+      }),
+    );
+    renderOpsScreen(<RequesterNotices requestId={501} canRecord />, ["PRIVACY"]);
+    await waitFor(() => expect(seen).toHaveBeenCalledOnce());
+    expect(screen.queryByText("요청자 후속 안내")).toBeNull();
+  });
+});
+
+describe("요청자 안내 대기", () => {
+  const endpoint = "/api/ops/privacy-requests/requester-notice-queue";
+
+  it("서버가 준 처리 항목을 표시하고 실제 기록이 있는 요청 상세로 연결한다", async () => {
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        expect(new URL(request.url).searchParams.get("page")).toBe("0");
+        expect(new URL(request.url).searchParams.get("size")).toBe("25");
+        return HttpResponse.json({
+          ...emptyPage,
+          totalElements: 1,
+          items: [
+            {
+              requestId: 501,
+              action: "LATE_REQUESTER",
+              scheduledAt: "2026-12-09T09:15:00+09:00",
+              verifiedChannel: "EMAIL",
+              contactValue: "fixture-only@example.invalid",
+            },
+          ],
+        });
+      }),
+    );
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["PRIVACY"]);
+    const link = await screen.findByRole("link", { name: "개인정보 요청 501 상세" });
+    expect(link.getAttribute("href")).toBe("/ops/privacy-requests/501");
+    const row = within(closestRow(link));
+    expect(row.getByText("처리 지연 안내")).toBeTruthy();
+    expect(row.getByText("이메일")).toBeTruthy();
+    expect(row.queryByText("fixture-only@example.invalid")).toBeNull();
+    expect(screen.queryByRole("button", { name: "안내 이력 저장" })).toBeNull();
+  });
+
+  it("개인정보 운영 권한이 없으면 직접 진입해도 대기 업무를 조회하지 않는다", async () => {
+    const getQueue = vi.fn(() => HttpResponse.json(emptyPage));
+    server.use(http.get(endpoint, getQueue));
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["BILLING"]);
+    expect(await screen.findByText("이 화면을 볼 수 있는 운영 역할이 아닙니다")).toBeTruthy();
+    expect(getQueue).not.toHaveBeenCalled();
+  });
+
+  it("대기 업무 조회가 실패하면 빈 목록이나 0건으로 표시하지 않는다", async () => {
+    server.use(http.get(endpoint, () => mockErrors.server()));
+    renderOpsScreen(<RequesterNoticeQueueScreen />, ["PRIVACY"]);
+    expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(screen.queryByText("총 0건")).toBeNull();
+    expect(screen.queryByText("안내 수행을 확인할 요청이 없습니다.")).toBeNull();
+  });
+});
+
 describe("개인정보 요청 큐", () => {
+  it("서버가 준 후속 업무의 건수와 각 기한을 표시한다", async () => {
+    const detail = {
+      requestId: 501,
+      officeId: 41,
+      requestType: "ACCESS",
+      identityStatus: "VERIFIED",
+      status: "FORWARDED",
+      receivedAt: "2026-12-01T09:00:00+09:00",
+      legalBasis: "열람 요청",
+      requestScope: "검증 요청 범위",
+      legalDueAt: "2026-12-11T09:00:00+09:00",
+      internalDueAt: "2026-12-08T09:00:00+09:00",
+      dueState: "OVERDUE",
+      decisionReason: null,
+      completionEvidence: null,
+      assignedOperatorId: null,
+      assignedOperatorName: null,
+      completedAt: null,
+      events: [],
+      version: 2,
+      handlerType: "OFFICE",
+      dueFollowups: [
+        {
+          action: "REQUESTER_DELAY_NOTICE_AND_OFFICE_REMINDER",
+          dueAt: "2026-12-09T09:15:00+09:00",
+        },
+        { action: "REQUESTER_DEADLINE_NOTICE", dueAt: "2026-12-11T09:00:00+09:00" },
+      ],
+    };
+    server.use(
+      http.get("/api/ops/privacy-requests", () =>
+        HttpResponse.json({ items: [detail], page: 0, size: 25, totalElements: 1 }),
+      ),
+      http.get("/api/ops/privacy-requests/501", () => HttpResponse.json(detail)),
+    );
+    renderQueue();
+    expect(await screen.findByText("후속 업무 2건")).not.toBeNull();
+    cleanup();
+    await openDetail(501);
+    expect(await screen.findByText("기한이 도래한 후속 업무")).not.toBeNull();
+    expect(screen.getByText("요청자에게 지연 안내 및 사무소에 처리 요청")).not.toBeNull();
+    expect(screen.getByText("기한 2026-12-09 09:15").getAttribute("datetime")).toBe(
+      detail.dueFollowups[0]?.dueAt,
+    );
+    expect(screen.getByText("요청자에게 처리 기한 안내")).not.toBeNull();
+  });
+
   it("로딩 뒤 요청 목록을 보인다", async () => {
     renderQueue();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -152,7 +370,7 @@ describe("개인정보 요청 큐", () => {
       http.get("/api/ops/privacy-requests", () => (fail ? mockErrors.server() : undefined)),
     );
     renderQueue();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "501" })).toBeTruthy();
@@ -591,7 +809,7 @@ describe("반환·보관 권한", () => {
     let fail = true;
     server.use(http.get("/api/ops/return-grants", () => (fail ? mockErrors.server() : undefined)));
     renderGrants();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("table", { name: "반환권한 현황" })).toBeTruthy();

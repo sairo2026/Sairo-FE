@@ -625,11 +625,64 @@ export const officeHandlers = [
   }),
 
   http.patch("/api/memberships/:membershipId/role", async ({ request, params }) => {
-    const body = (await request.json()) as { role: "AGENT" | "DEPUTY" };
+    const body = (await request.json()) as {
+      role: "AGENT" | "DEPUTY";
+      qualificationNumber?: string;
+      ownerConfirmed?: boolean;
+    };
     if (request.headers.get("If-Match") !== String(state.detail.version)) {
       return mockErrors.versionConflict(state.detail.version);
     }
-    state.detail = { ...state.detail, role: body.role, version: state.detail.version + 1 };
+    if (state.detail.role === "DEPUTY" && body.role === "AGENT") {
+      const number = (body.qualificationNumber ?? "").trim(); // 서버는 NFC 정규화를 하지 않는다
+      const fieldErrors: { field: string; code: string; message: string }[] = [];
+      if (body.ownerConfirmed !== true) {
+        fieldErrors.push({ field: "ownerConfirmed", code: "REQUIRED", message: "required" });
+      }
+      if (number === "") {
+        fieldErrors.push({ field: "qualificationNumber", code: "REQUIRED", message: "required" });
+      } else if (number.length > 30) {
+        fieldErrors.push({ field: "qualificationNumber", code: "TOO_LONG", message: "too long" });
+      } else if (!/^[0-9A-Za-z가-힣][0-9A-Za-z가-힣\-./ ]*$/.test(number)) {
+        fieldErrors.push({
+          field: "qualificationNumber",
+          code: "INVALID_VALUE",
+          message: "invalid",
+        });
+      }
+      if (fieldErrors.length > 0) return mockErrors.validation(fieldErrors);
+    }
+    const isPromotion = state.detail.role === "DEPUTY" && body.role === "AGENT";
+    const isDemotion = state.detail.role === "AGENT" && body.role === "DEPUTY";
+    // 한도는 자격번호 있는 직원 수의 5배다. 강등하면 자격번호 있는 직원이 줄어 한도도 함께 줄어드므로
+    // '강등 후의 새 한도'로 판정해 넘으면 서버처럼 거절한다.
+    if (isDemotion) {
+      const nextLimit = (state.quota.qualifiedCount - 1) * 5;
+      if (state.quota.deputyCount + 1 > nextLimit) {
+        return errorResponse(409, "DEPUTY_QUOTA_EXCEEDED", "중개보조원 한도를 초과합니다.");
+      }
+    }
+    const promotedNumber = isPromotion ? (body.qualificationNumber ?? "").trim() : null;
+    state.detail = {
+      ...state.detail,
+      role: body.role,
+      // 승격하면 입력한 자격번호가 저장되어 재조회 때 보인다. 강등하면 서버처럼 비워 둔다.
+      ...(isPromotion ? { qualificationNumber: promotedNumber } : {}),
+      ...(isDemotion ? { qualificationNumber: null } : {}),
+      version: state.detail.version + 1,
+    };
+    if (isPromotion || isDemotion) {
+      const delta = isPromotion ? -1 : 1;
+      const qualifiedCount = state.quota.qualifiedCount - delta;
+      const deputyCount = state.quota.deputyCount + delta;
+      const deputyLimit = qualifiedCount * 5;
+      state.quota = {
+        qualifiedCount,
+        deputyCount,
+        deputyLimit,
+        exceeded: deputyCount > deputyLimit,
+      };
+    }
     return HttpResponse.json({
       membershipId: Number(params.membershipId),
       role: body.role,

@@ -93,15 +93,18 @@ describe("명세서에서 생성한 계약 스키마", () => {
     expect(parsed.role).toBe("AGENT");
   });
 
-  it("접근 상태 8조건 밖의 값과 알 수 없는 역할은 거절한다", () => {
+  it("접근 상태 8조건 밖의 값은 거절하고 알 수 없는 역할은 대표가 아닌 직원으로 읽는다", () => {
     const base = { reconsentRequired: false };
     expect(
       AuthContextResponseSchema.safeParse({ ...base, accessCondition: "WHATEVER" }).success,
     ).toBe(false);
-    expect(
-      AuthContextResponseSchema.safeParse({ ...base, accessCondition: "ACTIVE", role: "BOSS" })
-        .success,
-    ).toBe(false);
+    const unknownRole = AuthContextResponseSchema.safeParse({
+      ...base,
+      accessCondition: "ACTIVE",
+      role: "BOSS",
+    });
+    expect(unknownRole.success).toBe(true);
+    expect(unknownRole.data?.role).toBe("AGENT");
   });
 
   it("세션 응답과 로그인 요청과 재동의 응답과 운영자 응답을 검증한다", () => {

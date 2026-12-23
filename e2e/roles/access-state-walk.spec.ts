@@ -47,8 +47,14 @@ const NOTICE_STATES: readonly NoticeState[] = [
   {
     role: "OWNER_UNPAID",
     title: "사무소 인증을 완료했습니다",
-    links: ["구독·결제", "내 계정", "지원 문의"],
-    open: [...ACCOUNT_OPEN, ["/billing", "/billing"], ["/billing/plans", "/billing/plans"]],
+    links: ["구독·결제", "직원 참여 요청 확인", "내 계정", "지원 문의"],
+    open: [
+      ...ACCOUNT_OPEN,
+      ["/billing", "/billing"],
+      ["/billing/plans", "/billing/plans"],
+      // 결제 전 대표는 직원 참여 요청을 미리 승인할 수 있도록 구성원 화면만 열린다.
+      ["/members", "/members"],
+    ],
   },
   {
     role: "AGENT_UNPAID",

@@ -145,7 +145,9 @@ describe("허용받은 매물", () => {
 
   it("중개보조원에게는 화면을 보여주지 않는다", async () => {
     renderOffice(<ReceivedGrantsScreen />, { role: "DEPUTY" });
-    expect(await screen.findByText("이 화면은 중개보조원에게 제공되지 않습니다.")).not.toBeNull();
+    expect(
+      await screen.findByText("이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."),
+    ).not.toBeNull();
   });
 });
 
@@ -235,6 +237,8 @@ describe("다른 사무소 신청·확정 방문 현황", () => {
 
   it("중개보조원에게는 화면을 보여주지 않는다", async () => {
     renderOffice(<CrossOfficeScreen propertyId={501} />, { role: "DEPUTY" });
-    expect(await screen.findByText("이 화면은 중개보조원에게 제공되지 않습니다.")).not.toBeNull();
+    expect(
+      await screen.findByText("이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."),
+    ).not.toBeNull();
   });
 });

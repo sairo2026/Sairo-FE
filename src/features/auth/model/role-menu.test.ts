@@ -85,7 +85,7 @@ describe("이용 상태별 탭", () => {
     ],
     ["PAYMENT_OVERDUE", "AGENT", ["settlements", "members"]],
     ["PAYMENT_OVERDUE", "DEPUTY", ["members"]],
-    ["VERIFIED_UNPAID", "OWNER", ["verification", "billing"]],
+    ["VERIFIED_UNPAID", "OWNER", ["members", "verification", "billing"]],
     ["VERIFIED_UNPAID", "AGENT", []],
     ["VERIFIED_UNPAID", "DEPUTY", []],
     ["AUTH_REVOKED", "OWNER", ["verification", "billing"]],
@@ -95,9 +95,9 @@ describe("이용 상태별 탭", () => {
     expect(office?.tabs?.map((tab) => tab.key)).toEqual(expected);
   });
 
-  it("결제 전 대표의 사무소 관리는 열 수 있는 첫 탭으로 연다", () => {
+  it("결제 전 대표의 사무소 관리는 열 수 있는 첫 탭(구성원)으로 연다", () => {
     const office = menuFor("OWNER", "VERIFIED_UNPAID").find((item) => item.key === "office");
-    expect(office?.href).toBe("/billing/auth-suspension");
+    expect(office?.href).toBe("/members");
   });
 
   it("열 수 있는 탭이 없어도 역할에 맞는 부모 메뉴는 남긴다", () => {

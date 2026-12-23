@@ -40,6 +40,59 @@ async function fillBasics(user: ReturnType<typeof userEvent.setup>, name = "새 
 }
 
 describe("매물 등록", () => {
+  it("도로명과 지번 후보를 보여 주고 고른 기본 주소만 채운다", async () => {
+    const queries: unknown[] = [];
+    server.use(
+      http.post("/api/addresses/search", async ({ request }) => {
+        expect(new URL(request.url).search).toBe("");
+        queries.push(await request.json());
+        return HttpResponse.json({
+          available: true,
+          items: [
+            {
+              roadAddress: "세종특별자치시 한누리대로 1811",
+              jibunAddress: "세종특별자치시 반곡동 899",
+            },
+          ],
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const detail = screen.getByLabelText<HTMLInputElement>("상세 주소 (선택)");
+    await user.type(detail, "101동 202호");
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
+    const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
+    const query = within(dialog).getByRole("searchbox", { name: "찾을 도로명 또는 지번" });
+    await user.type(query, "한누리대로 1811{Enter}");
+    expect(await within(dialog).findByText("도로명 세종특별자치시 한누리대로 1811")).toBeTruthy();
+    await user.click(
+      within(dialog).getByRole("button", { name: "지번 주소 선택 세종특별자치시 반곡동 899" }),
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("매물 주소").value).toBe(
+      "세종특별자치시 반곡동 899",
+    );
+    expect(detail.value).toBe("101동 202호");
+    expect(queries).toEqual([{ query: "한누리대로 1811" }]);
+  });
+
+  it("검색을 이용할 수 없으면 입력한 주소를 그대로 보존한다", async () => {
+    server.use(
+      http.post("/api/addresses/search", () => HttpResponse.json({ available: false, items: [] })),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText<HTMLInputElement>("매물 주소");
+    await user.type(address, "직접 입력한 주소");
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
+    const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
+    await user.type(within(dialog).getByRole("searchbox"), "도로명{Enter}");
+    expect(await within(dialog).findByText(/매물 주소를 직접 입력해 주세요/)).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(address.value).toBe("직접 입력한 주소");
+    expect(screen.queryByRole("dialog", { name: "기본 주소 검색" })).toBeNull();
+  });
+
   it("책임 안내는 한 문장으로 표시하고 개인정보 입력 주의는 펼쳐서 확인한다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
@@ -56,6 +109,15 @@ describe("매물 등록", () => {
       "주민등록번호와 전체 계좌번호는 입력하지 말아 주세요. 필요한 만큼만 입력해 주세요.",
     );
     expect(prohibition.closest("details")).toBe(details);
+  });
+
+  it("소유자·점유자 연결 영역에 등록하지 않은 사람의 정보를 입력하기 전 확인할 안내를 보여준다", () => {
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    expect(
+      screen.getByText(
+        "소유자와 점유자는 고객 정보에서 골라 연결합니다. 고객으로 등록하지 않은 사람의 정보는 입력하기 전에 등록 경로와 처리 근거를 확인해 주세요.",
+      ),
+    ).toBeTruthy();
   });
 
   it("사진을 고르기 전 안내를 보여주고 키보드로 초점을 맞춘 파일 입력과 연결한다", async () => {
@@ -256,9 +318,9 @@ describe("매물 등록", () => {
       await screen.findByText("JPG, PNG, WebP 형식의 사진만 올릴 수 있습니다."),
     ).not.toBeNull();
     const big = new File(["x"], "큰사진.jpg", { type: "image/jpeg" });
-    Object.defineProperty(big, "size", { value: 11 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await user.upload(input, big);
-    expect(await screen.findByText("사진은 한 장에 10MB 이하여야 합니다.")).not.toBeNull();
+    expect(await screen.findByText("사진은 한 장에 4MB 이하여야 합니다.")).not.toBeNull();
     await user.upload(input, new File(["x"], "거실.jpg", { type: "image/jpeg" }));
     expect(await screen.findByText(/1번째 · 거실.jpg/)).not.toBeNull();
     await user.type(screen.getByLabelText("사진 설명"), "거실");
@@ -322,7 +384,7 @@ describe("매물 수정", () => {
     await user.clear(name);
     await user.type(name, "이름 바꾼 아파트");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(ifMatch).toBe("1");
   });
 

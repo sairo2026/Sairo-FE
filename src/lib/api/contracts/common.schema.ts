@@ -14,7 +14,7 @@ export const AuthContextResponseSchema = z.object({
   ]),
   officeId: z.number().nullable().optional(),
   officeName: z.string().nullable().optional(),
-  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).nullable().optional(),
+  role: z.enum(["OWNER", "AGENT", "DEPUTY"]).catch("AGENT").nullable().optional(),
   pendingRegistrationId: z.number().nullable().optional(),
   pendingMembershipId: z.number().nullable().optional(),
   unresolvedRejection: z.record(z.string(), z.unknown()).nullable().optional(),

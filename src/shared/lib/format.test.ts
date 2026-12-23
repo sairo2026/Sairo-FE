@@ -8,6 +8,7 @@ import {
   formatKrw,
   formatPhone,
   formatSeoulDate,
+  formatSeoulTime,
   formatSeoulDateTime,
   formatTimeSlot,
   isContactNumber,
@@ -120,5 +121,11 @@ describe("formatDDay", () => {
     expect(formatDDay(90)).toBe("D-90");
     expect(formatDDay(0)).toBe("D-0");
     expect(formatDDay(-1)).toBe("D+1");
+  });
+
+  it("건수를 센 시각은 서울 기준 24시간 HH:mm으로 보여준다", () => {
+    expect(formatSeoulTime("2026-12-15T20:31:07+09:00")).toBe("20:31");
+    expect(formatSeoulTime("2026-12-15T15:05:00Z")).toBe("00:05");
+    expect(formatSeoulTime("잘못된 값")).toBe("-");
   });
 });

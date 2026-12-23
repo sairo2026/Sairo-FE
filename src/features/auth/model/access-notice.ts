@@ -1,5 +1,6 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { canJoinAfterResigning } from "@/shared/session/office-membership";
 import { isOfficeRole } from "./access-policy";
 import { AUTH_ROUTES } from "./routes";
 
@@ -93,12 +94,16 @@ function describeRemoved(context: AuthContextResponse): AccessNotice {
     SUSPENDED: "사무소 접근이 정지되었습니다",
   } as const;
   const reason = context.removalReason ?? "REMOVED";
+  const canJoin = canJoinAfterResigning(context);
   return {
     title: titles[reason],
-    description:
-      "사무소 데이터는 더 이상 볼 수 없습니다. 본인 계정 관리와 소속 해제, 지원 문의는 계속 사용할 수 있습니다.",
+    description: canJoin
+      ? "이전 사무소 자료에 대한 접근이 종료됐습니다. 다른 사무소에 참여를 신청할 수 있습니다."
+      : "사무소 데이터는 더 이상 볼 수 없습니다. 본인 계정 관리와 소속 해제, 지원 문의는 계속 사용할 수 있습니다.",
     details: [],
-    actions: ACCOUNT_ACTIONS,
+    actions: canJoin
+      ? [{ label: "다른 사무소에 참여하기", href: "/office/join" }, ...ACCOUNT_ACTIONS]
+      : ACCOUNT_ACTIONS,
   };
 }
 
@@ -125,11 +130,16 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: isOwner ? "사무소 인증을 완료했습니다" : "대표의 이용 시작을 기다리고 있습니다",
         description: isOwner
-          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요."
+          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요. 직원의 참여 요청은 구성원 화면에서 미리 확인하고 승인할 수 있습니다."
           : "사무소 인증은 끝났습니다. 대표가 사무소 이용을 시작하면 업무 화면을 사용할 수 있습니다.",
         details: [],
         actions: [
-          ...(isOwner ? [{ label: "구독·결제", href: AUTH_ROUTES.billing }] : []),
+          ...(isOwner
+            ? [
+                { label: "구독·결제", href: AUTH_ROUTES.billing },
+                { label: "직원 참여 요청 확인", href: "/members" },
+              ]
+            : []),
           ...ACCOUNT_ACTIONS,
         ],
       };

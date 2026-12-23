@@ -31,7 +31,7 @@ const ADJUST_SCHEDULE = "고객이나 담당자의 일정을 조정하거나 다
 
 export const BROKER_REASON_COPY: Record<RevalidationReasonCode, ReasonCopy> = {
   DEPUTY_VISIT_LOCKED: {
-    reason: "중개보조원 인원 한도를 넘어 방문 업무가 잠겨 있습니다.",
+    reason: "자격번호가 없는 직원 인원 한도를 넘어 방문 업무가 잠겨 있습니다.",
     nextStep: "인원 구성을 바로잡은 뒤 다시 조율해 주세요.",
   },
   CONDITION_EXPIRED: {

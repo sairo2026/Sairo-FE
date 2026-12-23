@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,115 @@ describe("Button", () => {
     );
     await userEvent.dblClick(screen.getByRole("button", { name: "재발급" }));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("처리가 잠금 시간보다 빨리 끝나도 같은 더블 클릭의 두 번째 입력은 무시한다", async () => {
+    const onClick = vi.fn();
+    function Harness() {
+      const [isLoading, setIsLoading] = useState(false);
+      return (
+        <>
+          <Button
+            guardDoubleClick
+            isLoading={isLoading}
+            onClick={() => {
+              onClick();
+              setIsLoading(true);
+            }}
+          >
+            저장
+          </Button>
+          <button type="button" onClick={() => setIsLoading(false)}>
+            처리 완료
+          </button>
+        </>
+      );
+    }
+    render(<Harness />);
+    const button = screen.getByRole("button", { name: "저장" });
+    act(() => button.click());
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    act(() => screen.getByRole("button", { name: "처리 완료" }).click());
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    act(() => button.click());
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("처리가 빨리 끝나고 잠금 시간이 지나도 같은 더블 클릭의 두 번째 입력(detail 2)은 무시한다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        매핑 저장
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "매핑 저장" });
+    fireEvent.click(button, { detail: 1 });
+    // Windows 기본 더블 클릭 간격(500ms) 안, 시간 잠금(300ms) 뒤에 오는 두 번째 입력이다.
+    now.mockReturnValue(1_350);
+    fireEvent.click(button, { detail: 2 });
+    fireEvent.click(button, { detail: 3 });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    // 따로 다시 누른 클릭은 받는다.
+    now.mockReturnValue(2_000);
+    fireEvent.click(button, { detail: 1 });
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("키보드 입력(detail 0)은 시간 잠금으로 막고 잠금 시간이 지나면 다시 받는다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        재발급
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "재발급" });
+    fireEvent.click(button, { detail: 0 });
+    now.mockReturnValue(1_100);
+    fireEvent.click(button, { detail: 0 });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_301);
+    fireEvent.click(button, { detail: 0 });
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("한 번만 처리할 버튼은 Enter·Space 자동 반복 keydown의 기본 동작을 막고 첫 keydown은 그대로 둔다", () => {
+    const onKeyDown = vi.fn();
+    render(
+      <>
+        <Button guardDoubleClick onKeyDown={onKeyDown}>
+          저장
+        </Button>
+        <Button>다음</Button>
+      </>,
+    );
+    const guarded = screen.getByRole("button", { name: "저장" });
+    expect(fireEvent.keyDown(guarded, { key: "Enter" })).toBe(true);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(guarded, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(guarded, { key: " ", repeat: true })).toBe(false);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    const plain = screen.getByRole("button", { name: "다음" });
+    expect(fireEvent.keyDown(plain, { key: "Enter", repeat: true })).toBe(true);
+  });
+
+  it("잠금 시간이 지나면 다시 누를 수 있다", async () => {
+    const onClick = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    render(
+      <Button guardDoubleClick onClick={onClick}>
+        재발급
+      </Button>,
+    );
+    const button = screen.getByRole("button", { name: "재발급" });
+    act(() => button.click());
+    now.mockReturnValue(1_301);
+    act(() => button.click());
+    now.mockRestore();
+    expect(onClick).toHaveBeenCalledTimes(2);
   });
 
   it("비활성 상태에서는 클릭되지 않는다", async () => {

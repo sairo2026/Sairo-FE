@@ -3,6 +3,7 @@
 import type { SeatCapacity } from "../api/seat-plan.api";
 import { useSeatCapacity, useSeatPlanPreview } from "../hooks/billing-queries";
 import { PLAN_LABEL } from "../model/labels";
+import { useLaunchPaidPromotion } from "./launch-paid-promotion-card";
 import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { Card } from "@/shared/components/ui/card";
 import { formatKrw, formatSeoulDate } from "@/shared/lib/format";
@@ -17,6 +18,8 @@ export function seatsRequireAdjustment(capacity: SeatCapacity | undefined) {
 
 export function UserSeatCapacity() {
   const query = useSeatCapacity();
+  // 출시 유료 프로모션 계약은 좌석 약정과 별개로 서버가 정원을 정한다. 계약이 있으면 그 정원을 보인다.
+  const promotion = useLaunchPaidPromotion(null);
   if (query.isError) {
     if (isApiStatus(query.error, 404)) return null;
     return (
@@ -34,15 +37,24 @@ export function UserSeatCapacity() {
   }
   const data = query.data;
   if (!data) return null;
-  if (data.contractStatus === "LEGACY")
+  if (data.contractStatus === "LEGACY") {
+    const found = promotion.data?.contract;
+    const contract = found && !found.withdrawnAt && found.memberLimit > 0 ? found : null;
     return (
       <Card title="서비스 이용 인원" tone="flat">
         <p className="text-body">현재 이용 중인 사용자 {data.occupiedSeats}명</p>
-        <p className="mt-2 text-caption text-ink-2">
-          정액제 사용자 정원 계약은 아직 적용되지 않았습니다.
-        </p>
+        {contract ? (
+          <p className="mt-2 text-caption text-ink-2">
+            출시 프로모션 {contract.planName} · 전체 사용자 최대 {contract.memberLimit}명
+          </p>
+        ) : (
+          <p className="mt-2 text-caption text-ink-2">
+            정액제 사용자 정원 계약은 아직 적용되지 않았습니다.
+          </p>
+        )}
       </Card>
     );
+  }
   return (
     <Card title="서비스 사용자 정원" tone="flat">
       <DetailList
@@ -61,7 +73,7 @@ export function UserSeatCapacity() {
         ]}
       />
       <p className="mt-4 text-caption text-ink-2">
-        대표, 소속공인중개사와 중개보조원을 포함해 사무소에서 이용하는 전체 사용자 수를 셉니다.
+        대표와 직원을 포함해 사무소에서 이용하는 전체 사용자 수를 셉니다.
       </p>
       {seatsRequireAdjustment(data) ? (
         <p className="mt-3 text-caption text-ink-2">

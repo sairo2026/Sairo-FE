@@ -31,13 +31,36 @@ export const EnterpriseLeadStatusResponseSchema = z.object({
   quoteVersion: z.number().nullable().optional(),
   quoteAmount: z.number().nullable().optional(),
   quoteExpiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  quoteAcceptanceOpen: z.boolean().optional(),
+  quoteTermsHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullish(),
+  quoteTerms: z
+    .object({
+      officeCount: z.int().positive(),
+      seatCount: z.int().positive(),
+      taxAmount: z.int().nonnegative(),
+      deliveryDueAt: z.iso.date(),
+      paymentMethod: z.string().min(1),
+      serviceScope: z.string().min(1),
+      refundTerms: z.string().min(1),
+      copyVersion: z.literal("ENTERPRISE_QUOTE_ACCEPTANCE_V1"),
+      checkItems: z.array(z.object({ code: z.string().min(1), text: z.string().min(1) })),
+    })
+    .nullish(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
   version: z.number(),
 });
 export type EnterpriseLeadStatusResponse = z.infer<typeof EnterpriseLeadStatusResponseSchema>;
 
-export const EnterpriseLeadQuoteDecisionRequestSchema = z.object({});
+export const EnterpriseLeadQuoteDecisionRequestSchema = z.object({
+  acknowledgedQuoteVersion: z.int().positive(),
+  acknowledgedQuoteTermsHash: z.string().regex(/^[a-f0-9]{64}$/),
+  confirmed: z.boolean(),
+  refundTermsAcknowledged: z.boolean(),
+});
 export type EnterpriseLeadQuoteDecisionRequest = z.infer<
   typeof EnterpriseLeadQuoteDecisionRequestSchema
 >;

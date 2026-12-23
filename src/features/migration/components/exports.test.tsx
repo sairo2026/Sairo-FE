@@ -100,7 +100,7 @@ describe("데이터 내보내기", () => {
     expect(screen.getByLabelText("방문")).not.toBeNull();
     expect(screen.queryByLabelText("계약")).toBeNull();
     expect(screen.queryByText(/전체 자료와 첨부 \(대표 전용/)).toBeNull();
-    expect(screen.queryByText("소속공인중개사에게 허용할 표")).toBeNull();
+    expect(screen.queryByText(/에게 허용할 표/)).toBeNull();
   });
 
   it("허용된 표가 없으면 안내하고 만들기를 막는다", async () => {
@@ -267,7 +267,7 @@ describe("데이터 내보내기", () => {
     const user = userEvent.setup();
     renderOffice(<ExportsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "허용 목록 저장" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
   });
 
   it("읽기 전용 사무소에서도 대표는 내보내기를 만들 수 있다", async () => {

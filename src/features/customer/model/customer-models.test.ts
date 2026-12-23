@@ -8,6 +8,7 @@ import {
   toUpdateRequest,
   validateCustomerForm,
 } from "./form";
+import { isDestroyNoticeDue } from "./legal-copy";
 import {
   checkMergeReadiness,
   differingFields,
@@ -15,6 +16,20 @@ import {
   pickDefaultPrimary,
   toMergeRequest,
 } from "./merge";
+
+describe("파기 예정 안내 기준", () => {
+  const now = Date.parse("2027-01-01T00:00:00+09:00");
+  it("보관 기한이 30일 이내이거나 지났으면 안내한다", () => {
+    expect(isDestroyNoticeDue("2027-01-31", now)).toBe(true);
+    expect(isDestroyNoticeDue("2027-01-01", now)).toBe(true);
+    expect(isDestroyNoticeDue("2026-12-01", now)).toBe(true);
+  });
+  it("보관 기한이 30일보다 멀거나 날짜가 아니면 안내하지 않는다", () => {
+    expect(isDestroyNoticeDue("2027-02-01", now)).toBe(false);
+    expect(isDestroyNoticeDue("2029-11-10", now)).toBe(false);
+    expect(isDestroyNoticeDue("날짜아님", now)).toBe(false);
+  });
+});
 
 const valid = {
   ...EMPTY_CUSTOMER_FORM,

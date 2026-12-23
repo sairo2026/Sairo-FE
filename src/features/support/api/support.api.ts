@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   EnterpriseLeadCreateResponseSchema,
   EnterpriseLeadStatusResponseSchema,
@@ -15,12 +16,40 @@ import {
 } from "@/lib/api/contracts/support.schema";
 import type {
   EnterpriseLeadCreateRequest,
+  EnterpriseLeadQuoteDecisionRequest,
   PrivacyRequestCreateRequest,
   SupportInquiryCreateRequest,
 } from "@/lib/api/contracts/support.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
 
 const PUBLIC_REQUEST = { skipAuthEvents: true, skipStepUp: true } as const;
+
+const EnterpriseLeadNoticeSchema = z.object({
+  noticeKey: z.literal("ENTERPRISE_LEAD_NOTICE"),
+  version: z.string().min(1),
+  status: z.string(),
+  text: z.string().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  intakeOpen: z.boolean(),
+});
+
+// BE #693 replaces the acknowledgement field in the published legacy request schema.
+export type EnterpriseLeadNoticeRequest = Omit<
+  EnterpriseLeadCreateRequest,
+  "privacyNoticeAcknowledged"
+> & {
+  acknowledgedNoticeVersion: string;
+  acknowledgedNoticeHash: string;
+};
+
+export function fetchEnterpriseLeadNotice(signal?: AbortSignal) {
+  return apiFetch("/api/enterprise-leads/notice", {
+    schema: EnterpriseLeadNoticeSchema,
+    signal,
+    cache: "no-store",
+    ...PUBLIC_REQUEST,
+  });
+}
 
 export function listMyInquiries(params: { page: number; size: number }) {
   return apiFetch(withQuery("/api/support-inquiries/me", params), {
@@ -77,7 +106,7 @@ export function fetchPolicyDocuments() {
 }
 
 export function createEnterpriseLead(
-  request: EnterpriseLeadCreateRequest,
+  request: EnterpriseLeadNoticeRequest,
   idempotencyKey?: string,
 ) {
   return apiFetch("/api/enterprise-leads", {
@@ -94,6 +123,7 @@ export function fetchEnterpriseLead(request: { leadId: number; trackingKey: stri
   return apiFetch(`/api/enterprise-leads/${request.leadId}`, {
     headers: { "X-Tracking-Key": request.trackingKey },
     schema: EnterpriseLeadStatusResponseSchema,
+    cache: "no-store",
     ...PUBLIC_REQUEST,
   });
 }
@@ -102,10 +132,14 @@ export function acceptEnterpriseQuote(request: {
   leadId: number;
   quoteId: number;
   trackingKey: string;
+  decision: EnterpriseLeadQuoteDecisionRequest;
 }) {
   return apiFetch(`/api/enterprise-leads/${request.leadId}/quotes/${request.quoteId}/accept`, {
     method: "POST",
     headers: { "X-Tracking-Key": request.trackingKey },
+    body: request.decision,
+    retry: false,
+    cache: "no-store",
     schema: EnterpriseQuoteAcceptResponseSchema,
     ...PUBLIC_REQUEST,
   });

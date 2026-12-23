@@ -1,9 +1,11 @@
 import type { BadgeTone } from "@/shared/components/ui/badge";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 
 type Labeled = { label: string; tone: BadgeTone };
 
 export const IMPORT_MONTHLY_LIMIT = 5;
-export const IMPORT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const IMPORT_MAX_FILE_BYTES = UPLOAD_MAX_BYTES;
+export const IMPORT_UPLOAD_RECEIPT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const IMPORT_ACCEPTED_EXTENSIONS = [".xls", ".xlsx", ".csv"] as const;
 
 export const TARGET_TYPES: ReadonlyArray<{ value: string; label: string }> = [
@@ -102,6 +104,7 @@ export const TARGET_FIELD_LABEL: Record<string, string> = {
   exclusiveAreaSqm: "전용면적(㎡)",
   supplyAreaSqm: "공급면적(㎡)",
   landAreaSqm: "대지면적(㎡)",
+  commonAreaSqm: "공용면적(㎡)",
   grossFloorAreaSqm: "연면적(㎡)",
   moveInDate: "입주 가능일",
   moveInNegotiable: "입주일 협의 가능 여부",

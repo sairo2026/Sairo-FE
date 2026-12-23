@@ -27,7 +27,11 @@ import {
   removeCandidate,
   saveSchedule,
 } from "../api/visit.api";
-import { useAssistantCustomer, useCoordinationDetail, visitKeys } from "../hooks/visit-queries";
+import {
+  invalidateVisitSchedule,
+  useAssistantCustomer,
+  useCoordinationDetail,
+} from "../hooks/visit-queries";
 import { useVisitRequests } from "../hooks/request-queries";
 import {
   CONFLICT_TYPE_LABEL,
@@ -65,6 +69,7 @@ import {
   isListingClosed,
 } from "./listing-closed";
 import { LifecycleSection } from "./lifecycle-section";
+import { LinkDeliverySection } from "./link-delivery-section";
 import { CandidatePicker } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
 import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
@@ -108,7 +113,7 @@ const SCHEDULE_WAITING_COPY =
 
 function useRefresh() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
+  return () => invalidateVisitSchedule(queryClient);
 }
 
 function SectionTitle({ id, children }: { id?: string; children: string }) {
@@ -719,7 +724,7 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
       </summary>
       <section className="flex flex-col gap-3 px-6 pb-6" aria-labelledby="manager-title">
         <p className="text-caption text-ink-2">
-          담당 변경은 대표와 소속공인중개사만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
+          담당 변경은 대표와 자격번호가 있는 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
           변경되지 않습니다.
         </p>
         <SelectField
@@ -1065,6 +1070,7 @@ function DetailBody({ detail }: { detail: Detail }) {
           {isConfirmedView ? (
             <>
               <CoordinationNextSteps detail={detail} canRecordDelivery={!isReadOnly} />
+              <LinkDeliverySection detail={detail} isReadOnly={isReadOnly} />
               {resultPanels}
               {confirmationPanel}
               <section aria-labelledby="past-steps-title" className={SECTION_CARD}>
@@ -1085,6 +1091,7 @@ function DetailBody({ detail }: { detail: Detail }) {
                 detail={detail}
                 hasResultCard={hasResultSection(detail, exclusion)}
               />
+              <LinkDeliverySection detail={detail} isReadOnly={isReadOnly} />
               {resultPanels}
               {openStages.map((key) => (
                 <div key={key} id={`stage-${key}`} className={`${SECTION_CARD} scroll-mt-24`}>

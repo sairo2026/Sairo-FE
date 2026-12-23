@@ -181,6 +181,15 @@ export const OpsBillingInvoiceListResponseSchema = z.object({
 });
 export type OpsBillingInvoiceListResponse = z.infer<typeof OpsBillingInvoiceListResponseSchema>;
 
+export const OpsInternalTestOfficeSchema = z.object({
+  officeId: z.number().int().positive(),
+  internalTest: z.boolean(),
+  recordedAt: z.iso.datetime({ offset: true }),
+  reason: z.string(),
+});
+
+export const OpsInternalTestOfficeListSchema = z.array(OpsInternalTestOfficeSchema);
+
 export const OpsBillingReconciliationListResponseSchema = z.object({
   items: z.array(
     z.object({
@@ -1261,6 +1270,11 @@ export type OpsPrivacyIncidentCreateResponse = z.infer<
   typeof OpsPrivacyIncidentCreateResponseSchema
 >;
 
+const OpsPrivacyFollowupSchema = z.object({
+  action: z.string(),
+  dueAt: z.iso.datetime({ offset: true }),
+});
+
 export const OpsPrivacyRequestListResponseSchema = z.object({
   items: z.array(
     z.object({
@@ -1296,6 +1310,7 @@ export const OpsPrivacyRequestListResponseSchema = z.object({
       assignedOperatorId: z.number().nullable(),
       assignedOperatorName: z.string().nullable(),
       completedAt: z.string().nullable(),
+      dueFollowups: z.array(OpsPrivacyFollowupSchema).optional(),
     }),
   ),
   page: z.number(),
@@ -2518,6 +2533,7 @@ export const OpsPrivacyRequestDetailResponseSchema = z.object({
   ),
   version: z.number(),
   handlerType: z.enum(["SAIRO", "OFFICE"]),
+  dueFollowups: z.array(OpsPrivacyFollowupSchema).optional(),
 });
 export type OpsPrivacyRequestDetailResponse = z.infer<typeof OpsPrivacyRequestDetailResponseSchema>;
 

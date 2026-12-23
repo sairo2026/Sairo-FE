@@ -24,12 +24,12 @@ import { RefundGuide } from "./refund-guide";
 type Row = RefundRequestListResponse["items"][number];
 
 function reasonLabel(code: string) {
-  return REFUND_REASONS.find((item) => item.value === code)?.label ?? code;
+  return REFUND_REASONS.find((item) => item.value === code)?.label ?? "사유 확인 중";
 }
 
 function RefundStatusBadge({ status }: { status: string }) {
   const label = labelOf(REFUND_STATUS, status);
-  return <StatusBadge tone={label?.tone ?? "gray"} label={label?.label ?? status} />;
+  return <StatusBadge tone={label?.tone ?? "gray"} label={label?.label ?? "상태 확인 중"} />;
 }
 
 export function RefundsScreen({ invoiceId }: { invoiceId?: number }) {
@@ -126,7 +126,19 @@ function StatusNote({ refund }: { refund: RefundStatus }) {
         {COPY.refundCompleted}
       </p>
     );
-  return <MutedNote>접수일로부터 3영업일 안에 검토 결과를 알려 드립니다.</MutedNote>;
+  if (refund.status === "APPROVED" || refund.status === "PROCESSING") {
+    return (
+      <MutedNote>
+        검토가 끝나 승인되었고, 결제하신 카드의 취소를 진행합니다. 카드 취소가 확정되면 환불 완료로
+        바뀌며 카드사 반영에는 영업일 기준 며칠이 더 걸릴 수 있습니다.
+      </MutedNote>
+    );
+  }
+  return (
+    <MutedNote>
+      {refund.reasonCode === "LEGAL_WITHDRAWAL" ? COPY.refundLegalTiming : COPY.refundReviewTiming}
+    </MutedNote>
+  );
 }
 
 function RefundView({ refund }: { refund: RefundStatus }) {

@@ -283,7 +283,9 @@ describe("이메일 로그인", () => {
     await user.type(screen.getByLabelText("이메일 주소"), "agent@example.com");
     await user.type(screen.getByLabelText("비밀번호"), "mock-password-1");
     await user.click(screen.getByRole("button", { name: "로그인하기" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("회원가입과 비밀번호 찾기로 이동하는 링크가 있다", () => {
@@ -486,7 +488,9 @@ describe("광고성 수신 거부", () => {
     const user = userEvent.setup();
     render(<MarketingUnsubscribe token="valid-token-0000000000" />);
     await user.click(screen.getByRole("button", { name: "수신 거부" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(screen.getByRole("button", { name: "수신 거부" })).not.toBeNull();
   });
 

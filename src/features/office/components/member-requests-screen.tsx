@@ -17,7 +17,6 @@ import { Card } from "@/shared/components/ui/card";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
-import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import {
@@ -29,7 +28,7 @@ import {
 } from "../api/office.api";
 import type { OfficeMembershipListWire } from "../api/office.api";
 import { officeKeys, useMemberships } from "../hooks/office-queries";
-import { REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
+import { QUALIFICATION_LABEL, REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import {
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
@@ -57,16 +56,15 @@ function InviteForm({
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("");
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () => inviteMember({ email: email.trim(), role: role as "AGENT" | "DEPUTY" }),
+    // 직원의 자격 구분은 초대를 받은 사람이 수락할 때 자격증 번호 유무로 정해진다.
+    mutationFn: () => inviteMember({ email: email.trim() }),
     onSuccess: async (result) => {
       onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
       setEmail("");
-      setRole("");
       await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
     },
     onError: (caught) => {
@@ -82,7 +80,7 @@ function InviteForm({
   function submit() {
     onSentInvitationChange(null);
     setFormError(undefined);
-    const problems = validateInvite({ email, role });
+    const problems = validateInvite({ email });
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
     mutation.mutate();
@@ -100,8 +98,8 @@ function InviteForm({
       >
         <MutedNote>
           사이로에 가입한 이메일만 초대할 수 있습니다. 초대는 발송 후 7일 안에 수락해야 하며
-          취소하거나 다시 보낼 수 있습니다. 초대받은 분이 수락하면 사무소 대표가 그 분의 이름과
-          역할, 자격 확인 상태를 볼 수 있습니다.
+          취소하거나 다시 보낼 수 있습니다. 초대받은 분은 수락할 때 공인중개사 자격증 보유 여부를
+          답하고, 수락하면 사무소 대표가 그 분의 이름과 역할, 자격번호 입력 여부를 볼 수 있습니다.
         </MutedNote>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
@@ -114,20 +112,6 @@ function InviteForm({
             inputMode="email"
             placeholder="email@email.com"
             error={errors.email}
-          />
-          <SelectField
-            label="역할"
-            value={role}
-            placeholder="선택해 주세요"
-            options={[
-              { value: "AGENT", label: ROLE_LABEL.AGENT },
-              { value: "DEPUTY", label: ROLE_LABEL.DEPUTY },
-            ]}
-            onValueChange={(next) => {
-              setRole(next);
-              setErrors((current) => ({ ...current, role: undefined }));
-            }}
-            error={errors.role}
           />
         </div>
         {sentInvitation ? (
@@ -257,6 +241,15 @@ function PendingTable({
           { key: "name", header: "이름", render: (row) => row.displayName },
           { key: "role", header: "역할", render: (row) => labelOf(ROLE_LABEL, row.role) },
           {
+            key: "qualificationType",
+            header: "자격 구분",
+            // 초대 응답의 역할은 수락 전 임시 값이라, 수락하기 전에는 자격 구분을 단정하지 않는다.
+            render: (row) =>
+              row.requestSource === "INVITE" && !row.invitationAcceptedAt
+                ? "수락 후 확인"
+                : labelOf(QUALIFICATION_LABEL, row.role),
+          },
+          {
             key: "source",
             header: "경로",
             render: (row) => labelOf(REQUEST_SOURCE_LABEL, row.requestSource),
@@ -368,8 +361,9 @@ function PendingTable({
 }
 
 export function MemberRequestsScreen() {
-  const { role } = useOfficeAccess();
+  const { role, context } = useOfficeAccess();
   const launch = useLaunchAvailability();
+  const beforePayment = context.accessCondition === "VERIFIED_UNPAID";
   const admissionsOpen = !launch.isError && launch.data?.officeAdmission === true;
   const [sentInvitation, setSentInvitation] = useState<SentInvitation | null>(null);
 
@@ -396,6 +390,13 @@ export function MemberRequestsScreen() {
         가입 신청은 요청 후 30일, 초대는 발송 후 7일까지 유효하며 재발송하면 만료일이 7일로 다시
         계산됩니다. 초대는 대상자가 수락하기 전에는 승인할 수 없습니다.
       </MutedNote>
+      {beforePayment ? (
+        <MutedNote>
+          결제 전에는 승인 인원이 제한되지 않지만, 요금제를 고를 때 대표를 포함한 승인 인원이 요금제
+          인원(개인 1명, 프로 3명, 비즈니스 5명) 이하여야 합니다. 승인한 인원에 맞는 요금제를 선택해
+          주세요. 결제 전에는 직원도 업무 화면을 사용할 수 없습니다.
+        </MutedNote>
+      ) : null}
       <UserSeatCapacity />
       {admissionsOpen ? (
         <InviteForm sentInvitation={sentInvitation} onSentInvitationChange={setSentInvitation} />

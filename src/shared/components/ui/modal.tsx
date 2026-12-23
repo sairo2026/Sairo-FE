@@ -126,6 +126,8 @@ export type ConfirmDialogProps = {
   confirmLabel?: string;
   cancelLabel?: string;
   isPending?: boolean;
+  /** 확인 버튼의 아주 빠른 이중 클릭도 한 번으로 친다. 되돌리기 어려운 실행에 쓴다. */
+  guardConfirm?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -139,6 +141,7 @@ export function ConfirmDialog({
   confirmLabel = "확인",
   cancelLabel = "취소",
   isPending = false,
+  guardConfirm = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -159,7 +162,13 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </Button>
-          <Button variant="submit" size={buttonSize} isLoading={isPending} onClick={onConfirm}>
+          <Button
+            variant="submit"
+            size={buttonSize}
+            isLoading={isPending}
+            guardDoubleClick={guardConfirm}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
         </>

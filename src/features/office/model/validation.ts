@@ -1,4 +1,5 @@
 import { countCodePoints } from "@/shared/lib/format";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import { hasFinalConsonant, objectParticle, topicParticle } from "@/shared/lib/korean";
 
 export { hasFinalConsonant, objectParticle, topicParticle };
@@ -10,7 +11,11 @@ export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 import { isContactNumber } from "@/shared/lib/format";
 import { EVIDENCE_NOTICE_COPY } from "./legal-copy";
 
-export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+export const EVIDENCE_MAX_BYTES = UPLOAD_MAX_BYTES;
+/** 증빙은 한 요청에 모든 파일을 함께 보내므로 파일 한 장이 아니라 합계가 운영 요청 본문 한도를 넘지 않아야 한다. */
+export const EVIDENCE_TOTAL_MAX_BYTES = UPLOAD_MAX_BYTES;
+export const EVIDENCE_TOTAL_ERROR =
+  "선택한 파일을 모두 합해 4MB 이하여야 합니다. 파일 크기를 줄여 다시 선택해 주세요.";
 const EVIDENCE_MIME_PATTERN = /^(image\/(png|jpe?g)|application\/pdf)$/i;
 const EVIDENCE_EXTENSION_PATTERN = /\.(png|jpe?g|pdf)$/i;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -89,9 +94,16 @@ export function validateEvidenceFile(file: File): string | null {
   const typeOk =
     EVIDENCE_MIME_PATTERN.test(file.type) || EVIDENCE_EXTENSION_PATTERN.test(file.name);
   if (!typeOk) return EVIDENCE_NOTICE_COPY.errors.format;
-  if (file.size > EVIDENCE_MAX_BYTES) return "파일은 한 장당 10MB 이하여야 합니다.";
+  if (file.size > EVIDENCE_MAX_BYTES) return "파일은 한 장당 4MB 이하여야 합니다.";
   if (file.size === 0) return "비어 있는 파일입니다.";
   return null;
+}
+
+export function evidenceTotalProblem(
+  files: Partial<Record<EvidenceType, File | undefined>>,
+): string | null {
+  const total = Object.values(files).reduce((sum, file) => sum + (file?.size ?? 0), 0);
+  return total > EVIDENCE_TOTAL_MAX_BYTES ? EVIDENCE_TOTAL_ERROR : null;
 }
 
 export function requiredEvidenceTypes(entityType: EntityType) {
@@ -111,6 +123,34 @@ export type MembershipRole = "AGENT" | "DEPUTY";
 
 export const QUALIFICATION_NUMBER_MAX_LENGTH = 30;
 
+/** 한글(완성형 가-힣)·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있다. 서버 규칙과 같다(자모·한자는 불가). */
+const QUALIFICATION_NUMBER_PATTERN = /^[0-9A-Za-z가-힣][0-9A-Za-z가-힣\-./ ]*$/;
+
+/**
+ * 서버는 NFC 정규화를 하지 않으므로 분해형 한글(macOS 등에서 자모로 나열된 입력)을 보내기 전에 NFC로 합치고 앞뒤 공백을 지운다.
+ * 길이는 UTF-16 기준(JS와 서버가 같다).
+ */
+export function normalizeQualificationNumber(value: string): string {
+  return value.normalize("NFC").trim();
+}
+
+export const QUALIFICATION_NUMBER_HINT = `한글(완성형)·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있습니다. 최대 ${QUALIFICATION_NUMBER_MAX_LENGTH}자`;
+
+/** 자격증 번호 한 칸의 공통 검사. 가입 신청·초대 수락·자격 구분 변경(승격)이 같이 쓴다. */
+export function validateQualificationNumber(value: string): string | undefined {
+  const number = normalizeQualificationNumber(value);
+  if (number === "") return "자격증 번호를 입력해 주세요.";
+  if (number.length > QUALIFICATION_NUMBER_MAX_LENGTH) {
+    return `자격증 번호는 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`;
+  }
+  if (!QUALIFICATION_NUMBER_PATTERN.test(number)) {
+    return `자격증 번호 형식이 올바르지 않습니다. ${QUALIFICATION_NUMBER_HINT}.`;
+  }
+  return undefined;
+}
+
+export const LICENSE_CHOICE_REQUIRED = "공인중개사 자격증 보유 여부를 선택해 주세요.";
+
 export type QualificationValues = {
   role: MembershipRole;
   qualificationNumber: string;
@@ -126,12 +166,8 @@ export function validateQualification(
 ): FieldErrors<QualificationField> {
   const errors: FieldErrors<QualificationField> = {};
   if (values.role === "AGENT") {
-    const number = values.qualificationNumber.trim();
-    if (number === "") {
-      errors.qualificationNumber = "자격증 번호를 입력해 주세요.";
-    } else if (number.length > QUALIFICATION_NUMBER_MAX_LENGTH) {
-      errors.qualificationNumber = `자격증 번호는 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`;
-    }
+    const problem = validateQualificationNumber(values.qualificationNumber);
+    if (problem) errors.qualificationNumber = problem;
   }
   if (!values.employmentReportConfirmed) {
     errors.employmentReportConfirmed = "고용신고 확인에 체크해 주세요.";
@@ -147,21 +183,19 @@ export function validateQualification(
 
 export function qualificationBody(values: QualificationValues) {
   return {
-    ...(values.role === "AGENT" ? { qualificationNumber: values.qualificationNumber.trim() } : {}),
+    ...(values.role === "AGENT"
+      ? { qualificationNumber: normalizeQualificationNumber(values.qualificationNumber) }
+      : {}),
     employmentReportConfirmed: values.employmentReportConfirmed,
     trainingConfirmed: values.trainingConfirmed,
   };
 }
 
-export function validateInvite(values: {
-  email: string;
-  role: string;
-}): FieldErrors<"email" | "role"> {
-  const errors: FieldErrors<"email" | "role"> = {};
+export function validateInvite(values: { email: string }): FieldErrors<"email"> {
+  const errors: FieldErrors<"email"> = {};
   if (!EMAIL_PATTERN.test(values.email.trim())) {
     errors.email = "이메일 주소를 올바르게 입력해 주세요.";
   }
-  if (values.role !== "AGENT" && values.role !== "DEPUTY") errors.role = "역할을 선택해 주세요.";
   return errors;
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { approverAccessKey } from "../api/guest-link.api";
+import type { ApproverAccess } from "../api/guest-link.api";
 import { useQuery } from "@tanstack/react-query";
 import {
   fetchApproverProfile,
@@ -12,8 +14,10 @@ import {
 import type { ReviewScope } from "../api/review.api";
 
 export const reviewKeys = {
-  reviews: (base: string) => ["visit", "review", base, "reviews"] as const,
-  preferred: (base: string) => ["visit", "review", base, "preferred"] as const,
+  reviews: (base: ApproverAccess) =>
+    ["visit", "review", approverAccessKey(base), "reviews"] as const,
+  preferred: (base: ApproverAccess) =>
+    ["visit", "review", approverAccessKey(base), "preferred"] as const,
   trust: ["visit", "review", "trust"] as const,
   received: (scope: ReviewScope, page: number, size: number) =>
     ["visit", "review", "received", scope, page, size] as const,
@@ -22,21 +26,23 @@ export const reviewKeys = {
   profile: ["visit", "review", "profile"] as const,
 };
 
-export function useApproverReviews(base: string, enabled = true) {
+export function useApproverReviews(base: ApproverAccess, enabled = true) {
   return useQuery({
     queryKey: reviewKeys.reviews(base),
     queryFn: ({ signal }) => fetchApproverReviews(base, signal),
     enabled,
     retry: false,
+    gcTime: typeof base === "string" ? undefined : 0,
   });
 }
 
-export function usePreferredBrokers(base: string, enabled = true) {
+export function usePreferredBrokers(base: ApproverAccess, enabled = true) {
   return useQuery({
     queryKey: reviewKeys.preferred(base),
     queryFn: ({ signal }) => fetchPreferredBrokers(base, signal),
     enabled,
     retry: false,
+    gcTime: typeof base === "string" ? undefined : 0,
   });
 }
 

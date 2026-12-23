@@ -91,7 +91,9 @@ describe("신청 허용 관리", () => {
   it("중개보조원에게는 화면을 보여주지 않는다", async () => {
     setMockVisitState({ callerRole: "DEPUTY" });
     renderScreen("DEPUTY");
-    expect(await screen.findByText("이 화면은 중개보조원에게 제공되지 않습니다.")).not.toBeNull();
+    expect(
+      await screen.findByText("이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."),
+    ).not.toBeNull();
   });
 
   it("공동 승인자 출입승인에는 허용을 추가할 수 없다", async () => {
@@ -185,7 +187,9 @@ describe("신청 허용 관리", () => {
     await user.type(within(dialog).getByLabelText("지역"), "성북구");
     await user.click(within(dialog).getByRole("button", { name: "사무소 검색" }));
     expect(
-      await within(dialog).findByText(/사무소를 검색하지 못했습니다|일시적인 오류/),
+      await within(dialog).findByText(
+        /사무소를 검색하지 못했습니다|서버에서 요청을 처리하지 못했습니다/,
+      ),
     ).not.toBeNull();
   });
 

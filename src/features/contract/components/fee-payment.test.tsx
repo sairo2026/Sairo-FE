@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
@@ -63,6 +63,50 @@ async function fillAmounts(user: User, dialog: HTMLElement, total = "1000000") {
 }
 
 describe("중개보수·수납", () => {
+  it.each([
+    ["SEOUL", "서울특별시"],
+    ["BUSAN", "부산광역시"],
+    ["DAEGU", "대구광역시"],
+    ["GWANGJU", "광주광역시"],
+    ["JEONNAM_GWANGJU", "전남광주통합특별시"],
+    ["NEW_REGION", "적용 근거에서 확인해 주세요."],
+  ])("서버 지역 코드 %s와 중개보수 상한을 표시한다", async (jurisdiction, label) => {
+    const choices: string[] = [];
+    server.use(
+      http.get("/api/contracts/9101/fees/preview", ({ request }) => {
+        const assetKind = new URL(request.url).searchParams.get("assetKind") ?? "";
+        choices.push(assetKind);
+        return HttpResponse.json({
+          assetKind,
+          dealType: "MONTHLY",
+          calculationDate: "2026-12-01",
+          jurisdiction,
+          effectiveSince: "2021-12-30",
+          sourceUrl: "https://land.seoul.go.kr/land/broker/brokerageCommission.do",
+          transactionValueWon: 45_000_000,
+          maximumRatePermille: 5,
+          fixedCapWon: 200_000,
+          statutoryCapExcludingVatWon: 199_999,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<FeeScreen contractId={9101} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "법정 상한 확인" }));
+    const dialog = within(screen.getByRole("dialog", { name: "중개보수 법정 상한" }));
+    expect(choices).toEqual([]);
+    await user.selectOptions(dialog.getByLabelText("중개대상물 유형"), "HOUSING");
+    expect(await dialog.findByText("199,999원")).not.toBeNull();
+    expect(dialog.getByText("한쪽의 법정 상한(부가세 제외)")).not.toBeNull();
+    expect(dialog.getByText("45,000,000원")).not.toBeNull();
+    expect(dialog.getByText(label)).not.toBeNull();
+    expect(dialog.getByText("0.5%")).not.toBeNull();
+    expect(dialog.getByRole("link", { name: "적용 근거 보기" }).getAttribute("rel")).toBe(
+      "noreferrer",
+    );
+    expect(choices).toEqual(["HOUSING"]);
+  });
+
   it("지급의무자별 미수금과 초과수납을 따로 보여주고 상계하지 않는다", async () => {
     seedFees(
       buildMockFee({

@@ -2,6 +2,7 @@ import {
   findLegalDocument,
   findLegalDocumentByPolicyKind,
   findPreviousLegalDocument,
+  isPublishedLegalVersion,
 } from "./registry";
 import type { LegalDocument } from "./registry";
 
@@ -11,7 +12,7 @@ export type LegalVersionGate = "pass" | "not-found" | "to-legal-index";
 export const UNKNOWN_LEGAL_VERSION_PATH = "/legal/unknown-version";
 
 function isPublishedVersion(document: LegalDocument, version: string): boolean {
-  return version === document.version || version === document.previous?.version;
+  return isPublishedLegalVersion(document, version);
 }
 
 function decodeSegment(segment: string): string | null {
@@ -32,6 +33,11 @@ export function legalVersionGate(
 ): LegalVersionGate {
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] !== "legal") return "pass";
+
+  if (pathname === "/legal/notices/terms-1-2") {
+    const terms = findLegalDocument("terms");
+    return terms && isPublishedVersion(terms, "1.2") ? "pass" : "not-found";
+  }
 
   if (segments.length === 2) {
     const document = findLegalDocument(segments[1] ?? "");

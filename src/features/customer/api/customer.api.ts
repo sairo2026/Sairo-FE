@@ -29,12 +29,16 @@ import type {
   PropertyInterestCreateRequest,
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
-import {
-  PropertyCategoryListResponseSchema,
-  PropertyListResponseSchema,
-} from "@/lib/api/contracts/property.schema";
+import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
+import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { CustomerDetailWireSchema, CustomerUpdateWireSchema } from "./wire";
+import { buildSliceBody } from "@/shared/api/slice";
+import {
+  CustomerCountWireSchema,
+  CustomerDetailWireSchema,
+  CustomerSliceWireSchema,
+  CustomerUpdateWireSchema,
+} from "./wire";
 
 export type CustomerListParams = {
   role?: string;
@@ -43,30 +47,83 @@ export type CustomerListParams = {
   sort?: string;
   page: number;
   size: number;
+  /** 이전 응답의 nextCursor·prevCursor. 있으면 page 대신 이어서 이동한다(slice 전용). */
+  cursor?: string;
+  /** "LAST"면 정렬의 끝에서 size건을 받는다(slice 전용). */
+  edge?: "LAST";
 };
+
+export type CustomerCountParams = Pick<CustomerListParams, "role" | "keyword" | "archived">;
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listCustomers(params: CustomerListParams, signal?: AbortSignal) {
+export function listCustomers(
+  params: Omit<CustomerListParams, "cursor" | "edge">,
+  signal?: AbortSignal,
+) {
+  if (params.keyword) {
+    const { page, size, ...criteria } = params;
+    return apiFetch("/api/customers/search", {
+      method: "POST",
+      body: { criteria, page, size },
+      cache: "no-store",
+      retry: false,
+      schema: CustomerListResponseSchema,
+      signal,
+    });
+  }
   return apiFetch(withQuery("/api/customers", { ...params }), {
     schema: CustomerListResponseSchema,
     signal,
   });
 }
 
-export function findDuplicateCustomers(name: string, phone: string) {
-  return apiFetch(withQuery("/api/customers/duplicate-candidates", { name, phone }), {
-    schema: DuplicateCustomerCheckResponseSchema,
+export function listCustomerSlice(
+  { page, size, cursor, edge, ...criteria }: CustomerListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/customers/slice", {
+    method: "POST",
+    body: buildSliceBody(criteria, size, { page, cursor, edge }),
+    cache: "no-store",
+    schema: CustomerSliceWireSchema,
+    signal,
   });
 }
 
-export function createCustomer(request: CustomerCreateRequest, idempotencyKey?: string) {
+export function countCustomers(params: CustomerCountParams, signal?: AbortSignal, limit?: number) {
+  return apiFetch("/api/customers/count", {
+    method: "POST",
+    body: limit === undefined ? { criteria: params } : { criteria: params, limit },
+    cache: "no-store",
+    schema: CustomerCountWireSchema,
+    signal,
+  });
+}
+
+export function findDuplicateCustomers(name: string, phone: string, signal?: AbortSignal) {
+  return apiFetch("/api/customers/duplicate-candidates", {
+    method: "POST",
+    body: { name, phone },
+    schema: DuplicateCustomerCheckResponseSchema,
+    cache: "no-store",
+    retry: false,
+    signal,
+  });
+}
+
+export function createCustomer(
+  request: CustomerCreateRequest,
+  idempotencyKey?: string,
+  signal?: AbortSignal,
+) {
   return apiFetch("/api/customers", {
     method: "POST",
     body: request,
     idempotencyKey,
+    signal,
     schema: CustomerCreateResponseSchema,
   });
 }
@@ -79,11 +136,13 @@ export function updateCustomer(
   customerId: number,
   request: CustomerUpdateRequest,
   version: number,
+  signal?: AbortSignal,
 ) {
   return apiFetch(`/api/customers/${customerId}`, {
     method: "PATCH",
     body: request,
     headers: ifMatch(version),
+    signal,
     schema: CustomerUpdateWireSchema,
   });
 }
@@ -211,10 +270,7 @@ export function fetchCandidateProperties(conditionId: number) {
 }
 
 export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { keyword, page: 0, size: 25 }), {
-    schema: PropertyListResponseSchema,
-    signal,
-  });
+  return listPropertySlice({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {

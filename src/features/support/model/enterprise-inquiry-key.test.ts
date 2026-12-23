@@ -15,7 +15,8 @@ const body = {
   expectedSeats: 15,
   migrationNeeded: true,
   content: "도입을 문의합니다.",
-  privacyNoticeAcknowledged: true,
+  acknowledgedNoticeVersion: "1",
+  acknowledgedNoticeHash: "a".repeat(64),
 };
 
 beforeEach(() => {

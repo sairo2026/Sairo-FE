@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   OpsBillingReconciliationListResponseSchema,
   OpsBillingReconciliationResolveResponseSchema,
-  OpsRefundDetailResponseSchema,
+  OpsInternalTestOfficeListSchema,
+  OpsInternalTestOfficeSchema,
   OpsRefundExecuteResponseSchema,
   OpsRefundReprocessResponseSchema,
-  OpsRefundRequestListResponseSchema,
   OpsRefundReviewResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
 import type {
@@ -16,10 +16,40 @@ import type {
 } from "@/lib/api/contracts/ops.schema";
 import { apiFetch } from "@/shared/api/client";
 import { opsKeys, opsPath } from "../api/ops-api";
+import { OpsRefundDetailWireSchema, OpsRefundListWireSchema } from "./refund-wire";
 import type { OpsListParams } from "../api/ops-api";
 import { OpsInvoiceDetailWireSchema, OpsInvoiceListWireSchema } from "./invoice-wire";
 
 const SCOPE = "billing";
+const INTERNAL_TEST_OFFICES_PATH = "/api/ops/billing/internal-test-offices";
+const internalTestOfficesKey = opsKeys.scope(SCOPE, "internal-test-offices");
+
+export function useInternalTestOffices() {
+  return useQuery({
+    queryKey: internalTestOfficesKey,
+    queryFn: ({ signal }) =>
+      apiFetch(INTERNAL_TEST_OFFICES_PATH, { schema: OpsInternalTestOfficeListSchema, signal }),
+  });
+}
+
+export function useClassifyInternalTestOffice() {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ officeId, reason }: { officeId: number; reason: string }) =>
+      apiFetch(`${INTERNAL_TEST_OFFICES_PATH}/${officeId}/classify`, {
+        method: "POST",
+        body: { reason },
+        retry: false,
+        schema: OpsInternalTestOfficeSchema.refine(
+          (office) => office.officeId === officeId && office.internalTest,
+        ),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: internalTestOfficesKey });
+    },
+  });
+}
 
 export function useInvoiceList(params: OpsListParams) {
   return useQuery({
@@ -47,7 +77,7 @@ export function useRefundList(params: OpsListParams) {
     queryKey: opsKeys.scope(SCOPE, "refunds", params),
     queryFn: () =>
       apiFetch(opsPath("/api/ops/refund-requests", params), {
-        schema: OpsRefundRequestListResponseSchema,
+        schema: OpsRefundListWireSchema,
       }),
   });
 }
@@ -56,7 +86,7 @@ export function useRefundDetail(refundId: number) {
   return useQuery({
     queryKey: opsKeys.scope(SCOPE, "refund", refundId),
     queryFn: () =>
-      apiFetch(`/api/ops/refund-requests/${refundId}`, { schema: OpsRefundDetailResponseSchema }),
+      apiFetch(`/api/ops/refund-requests/${refundId}`, { schema: OpsRefundDetailWireSchema }),
   });
 }
 

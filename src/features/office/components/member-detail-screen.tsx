@@ -15,6 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
+import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import {
   reinstateMembership,
@@ -26,13 +27,23 @@ import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
+  QUALIFICATION_LABEL,
   REQUEST_SOURCE_LABEL,
   ROLE_LABEL,
   labelOf,
 } from "../model/labels";
-import { describeOfficeError, describeRoleChangeError } from "../model/messages";
-import { validateReason } from "../model/validation";
 import {
+  describeOfficeError,
+  describeRoleChangeError,
+  roleChangeFieldErrors,
+} from "../model/messages";
+import {
+  QUALIFICATION_NUMBER_HINT,
+  validateQualificationNumber,
+  validateReason,
+} from "../model/validation";
+import {
+  Checklist,
   DetailList,
   MutedNote,
   ReasonDialog,
@@ -56,6 +67,21 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   );
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [qualificationNumber, setQualificationNumber] = useState("");
+  const [ownerConfirmed, setOwnerConfirmed] = useState(false);
+  const [promotionErrors, setPromotionErrors] = useState<
+    Partial<Record<"qualificationNumber" | "ownerConfirmed", string>>
+  >({});
+
+  // 자격번호가 없는 직원을 있음으로 바꿀 때만 자격번호와 대표 확인을 받는다.
+  const isPromotion = detail.role === "DEPUTY" && role === "AGENT";
+
+  function closeRoleDialog() {
+    setDialog(null);
+    setQualificationNumber("");
+    setOwnerConfirmed(false);
+    setPromotionErrors({});
+  }
 
   const isOwnerTarget = detail.role === "OWNER";
   const isSuspended = detail.status === "SUSPENDED";
@@ -76,17 +102,43 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   }
 
   const roleMutation = useMutation({
-    mutationFn: () => updateMembershipRole(detail.membershipId, role, detail.version),
+    mutationFn: () =>
+      updateMembershipRole(
+        detail.membershipId,
+        role,
+        detail.version,
+        isPromotion ? { qualificationNumber, ownerConfirmed } : undefined,
+      ),
     onSuccess: async () => {
-      setDialog(null);
+      closeRoleDialog();
       setNotice("역할을 변경했습니다.");
       await refreshAll();
     },
     onError: (caught) => {
-      setDialog(null);
+      const fieldErrors = isPromotion ? roleChangeFieldErrors(caught) : {};
+      if (Object.keys(fieldErrors).length > 0) {
+        setPromotionErrors(fieldErrors);
+        return;
+      }
+      closeRoleDialog();
       setError(describeRoleChangeError(caught, "역할을 변경하지 못했습니다. 다시 시도해 주세요."));
     },
   });
+
+  function submitRoleChange() {
+    if (isPromotion) {
+      const problems: typeof promotionErrors = {};
+      const numberProblem = validateQualificationNumber(qualificationNumber);
+      if (numberProblem) problems.qualificationNumber = numberProblem;
+      if (!ownerConfirmed) problems.ownerConfirmed = "대표가 자격증을 확인했는지 체크해 주세요.";
+      if (Object.keys(problems).length > 0) {
+        setPromotionErrors(problems);
+        return;
+      }
+    }
+    setPromotionErrors({});
+    roleMutation.mutate();
+  }
 
   const suspendMutation = useMutation({
     mutationFn: (reason: string) => suspendMembership(detail.membershipId, reason),
@@ -152,6 +204,9 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         <DetailList
           items={[
             { label: "역할", value: labelOf(ROLE_LABEL, detail.role) },
+            ...(detail.role === "OWNER"
+              ? []
+              : [{ label: "자격 구분", value: labelOf(QUALIFICATION_LABEL, detail.role) }]),
             {
               label: "접근 상태",
               value: (
@@ -209,7 +264,13 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       {!isOwnerTarget && !isReadOnly ? (
         <div className="flex flex-wrap gap-3">
           {isApproved ? (
-            <Button variant="outlined" onClick={() => setDialog("role")}>
+            <Button
+              variant="outlined"
+              onClick={() => {
+                setRole(detail.role === "DEPUTY" ? "DEPUTY" : "AGENT");
+                setDialog("role");
+              }}
+            >
               역할 변경
             </Button>
           ) : null}
@@ -234,20 +295,16 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       <Modal
         isOpen={dialog === "role"}
         title="역할 변경"
-        onClose={() => setDialog(null)}
+        onClose={closeRoleDialog}
         footer={
           <>
-            <Button
-              variant="cancel"
-              disabled={roleMutation.isPending}
-              onClick={() => setDialog(null)}
-            >
+            <Button variant="cancel" disabled={roleMutation.isPending} onClick={closeRoleDialog}>
               취소
             </Button>
             <Button
               isLoading={roleMutation.isPending}
-              disabled={role === detail.role}
-              onClick={() => roleMutation.mutate()}
+              disabled={role === detail.role || (isPromotion && !ownerConfirmed)}
+              onClick={submitRoleChange}
             >
               변경
             </Button>
@@ -256,14 +313,47 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       >
         <div className="flex flex-col gap-4">
           <SelectField
-            label="새 역할"
+            label="새 자격 구분"
             value={role}
             options={[
-              { value: "AGENT", label: ROLE_LABEL.AGENT },
-              { value: "DEPUTY", label: ROLE_LABEL.DEPUTY },
+              { value: "AGENT", label: QUALIFICATION_LABEL.AGENT },
+              { value: "DEPUTY", label: QUALIFICATION_LABEL.DEPUTY },
             ]}
-            onValueChange={(next) => setRole(next === "DEPUTY" ? "DEPUTY" : "AGENT")}
+            onValueChange={(next) => {
+              setRole(next === "DEPUTY" ? "DEPUTY" : "AGENT");
+              setPromotionErrors({});
+            }}
           />
+          {isPromotion ? (
+            <>
+              <TextField
+                label="자격증 번호"
+                required
+                value={qualificationNumber}
+                onValueChange={(next) => {
+                  setQualificationNumber(next);
+                  setPromotionErrors((prev) => ({ ...prev, qualificationNumber: undefined }));
+                }}
+                error={promotionErrors.qualificationNumber}
+                hint={QUALIFICATION_NUMBER_HINT}
+              />
+              <Checklist
+                id="owner-confirmed"
+                label="대표가 자격증을 확인했습니다"
+                requirement="required"
+                checked={ownerConfirmed}
+                onChange={(value) => {
+                  setOwnerConfirmed(value);
+                  setPromotionErrors((prev) => ({ ...prev, ownerConfirmed: undefined }));
+                }}
+                error={promotionErrors.ownerConfirmed}
+              />
+              <MutedNote>
+                사이로는 자격증 번호가 진짜인지 확인하지 않습니다. 변경을 승인하는 대표가 자격증을
+                직접 확인했다고 체크해야 바꿀 수 있습니다.
+              </MutedNote>
+            </>
+          ) : null}
           <MutedNote>
             역할을 바꾸기 전에 본인 확인을 한 번 더 합니다. 변경에는 사유가 필요하지 않습니다.
           </MutedNote>

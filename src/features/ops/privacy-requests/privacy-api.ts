@@ -10,9 +10,12 @@ import {
   ArchiveGrantListSchema,
   PrivacyDetailSchema,
   PrivacyListSchema,
+  RequesterNoticeListSchema,
+  RequesterNoticeQueueSchema,
+  RequesterNoticeSchema,
   ReturnGrantListSchema,
 } from "./privacy-model";
-import type { ProcessAction } from "./privacy-model";
+import type { ProcessAction, RequesterNotice } from "./privacy-model";
 
 const SCOPE = "privacy";
 
@@ -34,6 +37,54 @@ export function usePrivacyDetail(requestId: number) {
     queryKey: opsKeys.scope(SCOPE, "detail", requestId),
     queryFn: () =>
       apiFetch(`/api/ops/privacy-requests/${requestId}`, { schema: PrivacyDetailSchema }),
+  });
+}
+
+export function useRequesterNotices(requestId: number) {
+  return useQuery({
+    queryKey: opsKeys.scope(SCOPE, "requester-notices", requestId),
+    queryFn: () =>
+      apiFetch(`/api/ops/privacy-requests/${requestId}/requester-notices`, {
+        schema: RequesterNoticeListSchema,
+        cache: "no-store",
+        retry: false,
+      }),
+    retry: false,
+  });
+}
+
+export function useRequesterNoticeQueue(params: { page: number; size: number }) {
+  return useQuery({
+    queryKey: opsKeys.scope(SCOPE, "requester-notice-queue", params),
+    queryFn: ({ signal }) =>
+      apiFetch(opsPath("/api/ops/privacy-requests/requester-notice-queue", params), {
+        cache: "no-store",
+        schema: RequesterNoticeQueueSchema,
+        signal,
+      }),
+  });
+}
+
+export function useRecordRequesterNotice(requestId: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      action,
+      ...notice
+    }: {
+      action: RequesterNotice["action"];
+      channel: NonNullable<RequesterNotice["channel"]>;
+      notifiedAt: string;
+      noticeOutcome?: "PROGRESS";
+      delayReason?: NonNullable<RequesterNotice["delayReason"]>;
+    }) =>
+      apiFetch(`/api/ops/privacy-requests/${requestId}/requester-notices/${action}`, {
+        method: "POST",
+        body: { ...notice, verifiedChannel: true },
+        schema: RequesterNoticeSchema,
+        retry: false,
+      }),
+    onSettled: () => client.invalidateQueries({ queryKey: opsKeys.scope(SCOPE) }),
   });
 }
 

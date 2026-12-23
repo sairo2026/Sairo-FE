@@ -29,8 +29,8 @@ export const SETTINGS_COPY = {
   officeAccess: "접근 상태",
   officeManage: "사무소 관리",
   roleOwner: "대표",
-  roleAgent: "소속공인중개사",
-  roleDeputy: "중개보조원",
+  roleAgent: "직원",
+  roleDeputy: "직원",
   leave: "사무소 나가기",
   leaveConfirmTitle: "사무소에서 나가시겠습니까?",
   leaveConfirm:

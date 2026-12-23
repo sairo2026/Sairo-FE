@@ -9,10 +9,13 @@ import {
   qualificationBody,
   requiredEvidenceTypes,
   validateChangeRequest,
+  evidenceTotalProblem,
   validateEvidenceFile,
   validateInvite,
   validateLookup,
   validateQualification,
+  normalizeQualificationNumber,
+  validateQualificationNumber,
   validateReason,
   validateRegistration,
   validateRoster,
@@ -73,13 +76,33 @@ describe("사무소 등록 검증", () => {
 });
 
 describe("증빙 검증", () => {
-  it("이미지와 PDF만 10MB 이하로 받는다", () => {
+  it("이미지와 PDF만 4MB 이하로 받는다", () => {
     expect(validateEvidenceFile(new File(["a"], "a.pdf", { type: "application/pdf" }))).toBeNull();
     expect(validateEvidenceFile(new File(["a"], "a.jpg", { type: "" }))).toBeNull();
     expect(validateEvidenceFile(new File(["a"], "a.txt", { type: "text/plain" }))).toContain(
       "PDF, JPG, PNG만",
     );
     expect(validateEvidenceFile(new File([], "a.png", { type: "image/png" }))).toContain("비어");
+  });
+
+  it("한 요청에 함께 보내는 증빙은 합계도 4MB 이하여야 한다", () => {
+    const sized = (name: string, size: number) =>
+      new File([new Uint8Array(size)], name, { type: "application/pdf" });
+    expect(
+      evidenceTotalProblem({
+        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_000),
+      }),
+    ).toBeNull();
+    expect(
+      evidenceTotalProblem({
+        BROKERAGE_LICENSE: sized("a.pdf", 1_500_000),
+        BUSINESS_CERTIFICATE: sized("b.pdf", 1_500_000),
+        REPRESENTATIVE_QUALIFICATION: sized("c.pdf", 1_000_001),
+      }),
+    ).toContain("모두 합해 4MB");
+    expect(evidenceTotalProblem({})).toBeNull();
   });
 
   it("법인은 두 종류를 더 요구한다", () => {
@@ -105,6 +128,22 @@ describe("참여 입력 검증", () => {
     });
   });
 
+  it("자격증 번호는 한글·영문·숫자로 시작하고 -, ., /, 공백만 쓸 수 있다", () => {
+    expect(validateQualificationNumber("서울-2024.1/가 2")).toBeUndefined();
+    expect(validateQualificationNumber("A1")).toBeUndefined();
+    expect(validateQualificationNumber("")).toBe("자격증 번호를 입력해 주세요.");
+    // 완성형 한글만 허용한다(자모·한자는 서버가 거절). 분해형 입력은 NFC로 합쳐 통과시킨다.
+    expect(validateQualificationNumber("ㄱㄴ12")).toContain("형식이 올바르지 않습니다");
+    expect(validateQualificationNumber("漢字12")).toContain("형식이 올바르지 않습니다");
+    expect(validateQualificationNumber("서울".normalize("NFD"))).toBeUndefined();
+    expect(normalizeQualificationNumber(` ${"서울".normalize("NFD")} `)).toBe("서울");
+    for (const bad of ["-12", ".12", "/12", "12_34", "12#", "12(3)"]) {
+      const problem = validateQualificationNumber(bad);
+      expect(problem).toContain("형식이 올바르지 않습니다");
+      expect(problem).toContain("최대 30자");
+    }
+  });
+
   it("중개보조원으로 역할을 바꾸면 이전 자격증 번호 입력을 사용하지 않는다", () => {
     const deputy = { ...base, role: "DEPUTY" as const, qualificationNumber: "1".repeat(51) };
     expect(validateQualification(deputy)).toEqual({});
@@ -122,12 +161,11 @@ describe("참여 입력 검증", () => {
     ).toMatchObject({ qualificationNumber: "A1" });
   });
 
-  it("초대는 이메일 형식과 역할을 검사한다", () => {
-    expect(validateInvite({ email: "a", role: "" })).toEqual({
+  it("초대는 이메일 형식만 검사한다", () => {
+    expect(validateInvite({ email: "a" })).toEqual({
       email: "이메일 주소를 올바르게 입력해 주세요.",
-      role: "역할을 선택해 주세요.",
     });
-    expect(validateInvite({ email: "a@b.co", role: "AGENT" })).toEqual({});
+    expect(validateInvite({ email: "a@b.co" })).toEqual({});
   });
 
   it("사유는 비어 있거나 500자를 넘으면 안 된다", () => {
@@ -169,7 +207,9 @@ describe("오류 문구", () => {
     expect(
       describeOfficeError(apiError(429, "RATE_LIMITED", { retryAfterSeconds: 60 }), "x"),
     ).toContain("1분");
-    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain("일시적인 오류");
+    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(describeOfficeError(apiError(400, "WHATEVER"), "기본")).toBe("기본");
     expect(describeOfficeError(new Error("x"), "기본")).toBe("기본");
   });

@@ -137,7 +137,7 @@ export const FAQ_COPY: { title: string; items: readonly FaqItem[] } = {
     {
       question: "누가 사용할 수 있나요?",
       answer:
-        "공인중개사무소가 사무소 단위로 사용합니다. 대표가 사무소 인증을 신청해 심사를 마치면 소속 공인중개사와 중개보조원이 구성원으로 참여합니다.",
+        "공인중개사무소가 사무소 단위로 사용합니다. 대표가 사무소 인증을 신청해 심사를 마치면 직원이 구성원으로 참여합니다.",
     },
     {
       question: "집주인이나 고객도 가입해야 하나요?",
@@ -152,7 +152,7 @@ export const FAQ_COPY: { title: string; items: readonly FaqItem[] } = {
     {
       question: "요금은 어떻게 정해지나요?",
       answer:
-        "사무소 단위 월 구독입니다. 대표와 중개보조원을 포함한 전체 이용 인원을 기준으로 요금제를 선택할 수 있습니다.",
+        "사무소 단위 월 구독입니다. 대표와 직원을 포함한 전체 이용 인원을 기준으로 요금제를 선택할 수 있습니다.",
       link: { label: "요금 안내 보기", href: "/pricing" },
     },
     {

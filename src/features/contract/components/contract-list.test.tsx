@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
@@ -29,6 +29,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners("request:start");
   server.resetHandlers();
   resetMockContractState();
   navigation.search = "";
@@ -138,6 +139,18 @@ describe("계약 목록", () => {
         ),
       ],
     });
+    const listUrls: string[] = [];
+    const searchBodies: unknown[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/contracts") listUrls.push(url.search);
+      if (url.pathname === "/api/contracts/search") {
+        void request
+          .clone()
+          .json()
+          .then((body) => searchBodies.push(body));
+      }
+    });
     const user = userEvent.setup();
     renderOffice(<ContractListScreen />, { role: "OWNER" });
     await screen.findAllByRole("link", { name: /서울특별시/ });
@@ -147,6 +160,32 @@ describe("계약 목록", () => {
       expect(screen.getAllByRole("link", { name: /서울특별시/ })).toHaveLength(1),
     );
     expect(screen.getByRole("link", { name: "서울특별시 종로구 1" })).not.toBeNull();
+    // 당사자 이름은 개인정보라 주소(query)에 넣지 않고 검색 요청 본문으로만 보낸다.
+    await waitFor(() => expect(searchBodies).not.toHaveLength(0));
+    expect(searchBodies.at(-1)).toMatchObject({ criteria: { partyName: "특별한" }, page: 0 });
+    expect(listUrls.some((search) => search.includes("partyName"))).toBe(false);
+    expect(listUrls.some((search) => decodeURIComponent(search).includes("특별한"))).toBe(false);
+  });
+
+  it("계약 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
+    setMockContractState({ contracts: [] });
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({
+          memberSignup: true,
+          officeAdmission: true,
+          customerIntake: false,
+          customerEmailVerification: false,
+        }),
+      ),
+    );
+    renderOffice(<ContractListScreen />, { role: "OWNER" });
+    expect(
+      await screen.findByText(
+        "표시할 계약이 없습니다. 지금은 계약 자료 등록이 열려 있지 않아 새로 등록할 수 없습니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/계약 등록 버튼으로 첫 계약을 등록해 주세요/)).toBeNull();
   });
 
   it("계약이 없으면 빈 안내를 보여준다", async () => {
@@ -163,7 +202,9 @@ describe("계약 목록", () => {
     server.use(http.get("/api/contracts", () => mockErrors.server()));
     renderOffice(<ContractListScreen />, { role: "OWNER" });
     expect(
-      await screen.findByText("일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      await screen.findByText(
+        "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
+      ),
     ).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });

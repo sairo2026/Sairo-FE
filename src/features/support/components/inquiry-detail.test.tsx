@@ -299,14 +299,14 @@ describe("첨부", () => {
     expect(sentForms).toHaveLength(0);
   });
 
-  it("20MB를 넘으면 올리기 전에 막는다", async () => {
+  it("4MB를 넘으면 올리기 전에 막는다", async () => {
     seed({});
     const user = userEvent.setup();
     open();
     const big = new File(["x"], "큰.pdf", { type: "application/pdf" });
-    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await user.upload(await screen.findByLabelText(/파일 첨부/), big);
-    expect(await screen.findByText("파일은 한 개당 20MB를 넘을 수 없습니다.")).not.toBeNull();
+    expect(await screen.findByText("파일은 한 개당 4MB를 넘을 수 없습니다.")).not.toBeNull();
   });
 
   it("열 개를 채웠으면 더 올릴 수 없다", async () => {

@@ -17,16 +17,24 @@ const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
 });
 
 export function LaunchPromotionPreview({
+  officeAdmission,
   policy,
   paidPromotion,
+  limitedIntroduction = false,
 }: {
+  officeAdmission?: boolean;
   policy?: NonNullable<PublicLaunchOffer["plannedGeneralPromotion"]>;
   /** 공개 요금 응답에 실린 출시 유료 프로모션. 없으면 공개 정책 요약에 실린 값을 쓴다. */
   paidPromotion?: PublicLaunchPaidPromotion | null;
+  /** 전체 개방 전 승인된 사무소만 이용하는 초기 도입 상태. 일반 신청이 닫혀 있을 때 안내 문구를 바꾼다. */
+  limitedIntroduction?: boolean;
 }) {
   // The enclosing availability gate owns retries when this notice is mounted in its error state.
-  const availability = useLaunchAvailability({ retryOnMount: false });
-  const admissionOpen = isOfficeAdmissionOpen(availability);
+  const availability = useLaunchAvailability({
+    enabled: officeAdmission === undefined,
+    retryOnMount: false,
+  });
+  const admissionOpen = officeAdmission ?? isOfficeAdmissionOpen(availability);
   // 진행 중이거나 예정인 정책만 문구와 정원을 보여 준다. 일시 중지·종료 상태의 숫자는 오해를 부른다.
   const summary = usePublicPromotionPolicy().data;
   const shown =
@@ -45,7 +53,7 @@ export function LaunchPromotionPreview({
         aria-label="출시 프로모션 안내"
         className="rounded-card-flat bg-status-progress-bg px-5 py-4"
       >
-        <PaidPromotionSummary promotion={paid} />
+        <PaidPromotionSummary promotion={paid} limitedIntroduction={limitedIntroduction} />
       </section>
     );
   }

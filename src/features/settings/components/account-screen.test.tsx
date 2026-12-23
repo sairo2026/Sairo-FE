@@ -177,19 +177,19 @@ describe("내 정보와 연락처", () => {
 });
 
 describe("소속 사무소", () => {
-  it("소속공인중개사는 사무소 이름과 역할을 보고 나갈 수 있다", async () => {
+  it("직원은 사무소 이름과 역할을 보고 나갈 수 있다", async () => {
     seedMe();
     const user = userEvent.setup();
     open("AGENT");
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
-    expect(screen.getByText("소속공인중개사", { selector: "dd" })).not.toBeNull();
+    expect(screen.getByText("직원", { selector: "dd" })).not.toBeNull();
     expect(screen.getByText("이용 중")).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "사무소 나가기" }));
     expect(screen.getByText(/계정은 그대로 유지됩니다/)).not.toBeNull();
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "사무소 나가기" }),
     );
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/home"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/office/start"));
     expect(settingsState.leaveCount).toBe(1);
   });
 
@@ -257,7 +257,7 @@ describe("알림 수신 설정", () => {
     const user = userEvent.setup();
     open();
     await user.click(await screen.findByRole("switch", { name: /방문 일정/ }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
   });
 
   it("공지·혜택 수신을 끄면 처리 시각과 14일 이내 통지 안내를 보여준다", async () => {
@@ -423,7 +423,7 @@ describe("로그인 이력과 계정 메뉴", () => {
     server.use(http.get("/api/me/login-history", () => mockErrors.server()));
     open();
     expect(await screen.findByDisplayValue("카카오 사용자")).not.toBeNull();
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 

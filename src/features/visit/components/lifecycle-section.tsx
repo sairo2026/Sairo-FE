@@ -19,7 +19,7 @@ import {
   recordAccessRevocation,
   rescheduleCoordination,
 } from "../api/follow.api";
-import { visitKeys } from "../hooks/visit-queries";
+import { invalidateVisitSchedule } from "../hooks/visit-queries";
 import { describeVisitError } from "../model/messages";
 import { toKstIso, todayKst, validatePeriod } from "../model/time";
 
@@ -29,7 +29,7 @@ const REASON_LIMIT = 500;
 
 function useRefreshAll() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: visitKeys.all });
+  return () => invalidateVisitSchedule(queryClient);
 }
 
 function RescheduleBlock({ detail, isReadOnly }: { detail: Detail; isReadOnly: boolean }) {

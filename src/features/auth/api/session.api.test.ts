@@ -12,6 +12,6 @@ describe("checkSession", () => {
 
     await checkSession();
 
-    expect(apiFetch).toHaveBeenCalledWith("/api/home");
+    expect(apiFetch).toHaveBeenCalledWith("/api/home?todayVisitLimit=1");
   });
 });

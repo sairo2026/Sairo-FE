@@ -242,8 +242,10 @@ describe("고객 방문 요청 모아보기", () => {
     ]);
     queryClient.setQueryData(
       ["customer-visit-preference", "linked-token"],
-      queryClient.getQueryData(["customer-visit-preference"]),
+      queryClient.getQueriesData({ queryKey: ["customer-visit-preference"] })[0]?.[1],
     );
+    const otherSessionKey = ["customer-visit-preference", "other-session"];
+    queryClient.setQueryData(otherSessionKey, { exists: true, sessionBinding: "other-session" });
     await user.click(screen.getByRole("button", { name: "저장한 선호 삭제" }));
     await user.click(screen.getByRole("button", { name: "삭제하기" }));
     expect(await screen.findByText("기본 선호를 삭제했습니다.")).not.toBeNull();
@@ -258,6 +260,10 @@ describe("고객 방문 요청 모아보기", () => {
         }
       ).exists,
     ).toBe(false);
+    expect(queryClient.getQueryData(otherSessionKey)).toEqual({
+      exists: true,
+      sessionBinding: "other-session",
+    });
   });
 
   it("인증 세션이나 저장 안내가 바뀌면 이전 선호 초안과 확인을 버린다", async () => {
@@ -272,7 +278,7 @@ describe("고객 방문 요청 모아보기", () => {
     );
     const user = userEvent.setup();
     const queryClient = renderIndex();
-    const preferenceKey = ["customer-visit-preference"];
+    const preferenceFilter = { queryKey: ["customer-visit-preference"] };
     const acknowledgment = () =>
       screen.getByRole("checkbox", {
         name: "기본 방문 선호 저장 안내를 확인했습니다. (필수)",
@@ -284,7 +290,7 @@ describe("고객 방문 요청 모아보기", () => {
     expect(monday().checked).toBe(true);
     expect(acknowledgment().checked).toBe(true);
 
-    queryClient.setQueryData(preferenceKey, (previous: Record<string, unknown>) => ({
+    queryClient.setQueriesData<Record<string, unknown>>(preferenceFilter, (previous) => ({
       ...previous,
       sessionBinding: "another-verified-session",
     }));
@@ -293,7 +299,7 @@ describe("고객 방문 요청 모아보기", () => {
 
     await user.click(monday());
     await user.click(acknowledgment());
-    queryClient.setQueryData(preferenceKey, (previous: Record<string, unknown>) => ({
+    queryClient.setQueriesData<Record<string, unknown>>(preferenceFilter, (previous) => ({
       ...previous,
       noticeVersion: "2.0",
       preferenceDisclosureText: "변경된 저장 안내입니다.",

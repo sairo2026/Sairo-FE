@@ -1,4 +1,5 @@
-export const DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
+export const DOCUMENT_MAX_BYTES = UPLOAD_MAX_BYTES;
 
 const DOCUMENT_MIME = ["application/pdf", "image/jpeg", "image/png"];
 const DOCUMENT_EXTENSION = /\.(pdf|jpe?g|png)$/i;
@@ -7,7 +8,7 @@ export function validateDocumentFile(file: File | null): string | undefined {
   if (file === null) return "올릴 파일을 선택해 주세요.";
   const typeOk = DOCUMENT_MIME.includes(file.type) || DOCUMENT_EXTENSION.test(file.name);
   if (!typeOk) return "PDF, JPG, PNG 파일만 올릴 수 있습니다.";
-  if (file.size > DOCUMENT_MAX_BYTES) return "파일은 한 개에 20MB 이하여야 합니다.";
+  if (file.size > DOCUMENT_MAX_BYTES) return "파일은 한 개에 4MB 이하여야 합니다.";
   return undefined;
 }
 

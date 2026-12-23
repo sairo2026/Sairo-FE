@@ -1,4 +1,11 @@
-import { GuestPrivacyIntakeResponseSchema } from "@/lib/api/contracts/visit.schema";
+import { guestLinkFetch } from "./guest-link.api";
+import {
+  GuestConsentChangeSchema,
+  GuestConsentStatusSchema,
+  GuestPrivacyIntakeResponseSchema,
+  GuestPrivacyIntakeStatusSchema,
+} from "@/lib/api/contracts/visit.schema";
+import type { GuestConsentPurposeCode } from "@/lib/api/contracts/visit.schema";
 import { apiFetch } from "@/shared/api/client";
 
 export type GuestRightsTarget =
@@ -37,5 +44,53 @@ export function submitGuestPrivacyIntake(request: {
     schema: GuestPrivacyIntakeResponseSchema,
     skipAuthEvents: true,
     skipStepUp: true,
+  });
+}
+
+/** 링크 토큰은 요청 본문에만 둔다. 로그인·CSRF 없이 호출하며 인증 이벤트와 단계 인증을 건드리지 않는다. */
+const GUEST = { retry: false, skipAuthEvents: true, skipStepUp: true } as const;
+
+export function fetchGuestConsents(token: string, signal?: AbortSignal) {
+  return guestLinkFetch("customer", token, "/consents", {
+    ...GUEST,
+    signal,
+    schema: GuestConsentStatusSchema,
+  });
+}
+
+export function recordGuestConsent(request: {
+  token: string;
+  noticeVersion: string;
+  copyVersion: string;
+  purposeCodes: GuestConsentPurposeCode[];
+}) {
+  const { token, ...body } = request;
+  return guestLinkFetch("customer", token, "/consents", {
+    ...GUEST,
+    method: "POST",
+    body,
+    schema: GuestConsentChangeSchema,
+  });
+}
+
+export function withdrawGuestConsents(request: {
+  token: string;
+  purposeCodes: GuestConsentPurposeCode[];
+}) {
+  return guestLinkFetch("customer", request.token, "/consents/withdrawals", {
+    ...GUEST,
+    method: "POST",
+    body: { purposeCodes: request.purposeCodes },
+    schema: GuestConsentChangeSchema,
+  });
+}
+
+/** 접수 확인 코드는 본문에만 담는다. 주소나 쿼리에 두지 않는다. */
+export function fetchGuestPrivacyIntakeStatus(receiptCode: string) {
+  return apiFetch("/api/public/privacy-intakes/status", {
+    ...GUEST,
+    method: "POST",
+    body: { receiptCode },
+    schema: GuestPrivacyIntakeStatusSchema,
   });
 }

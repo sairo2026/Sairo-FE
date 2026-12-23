@@ -324,7 +324,7 @@ function inquirySummary(item: MockInquiry) {
 }
 
 const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"];
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 4_000_000;
 
 const inquiryHandlers: RequestHandler[] = [
   http.get("/api/ops/support-inquiries", ({ request }) => {
@@ -537,7 +537,7 @@ const inquiryHandlers: RequestHandler[] = [
     }
     if (size > MAX_BYTES) {
       return mockErrors.validation([
-        { field: "file", code: "OUT_OF_RANGE", message: "파일 용량이 20MB를 넘습니다." },
+        { field: "file", code: "OUT_OF_RANGE", message: "파일 용량이 4MB를 넘습니다." },
       ]);
     }
     if (item.attachments.filter((attachment) => attachment.byOperator).length >= 5) {
@@ -1548,11 +1548,23 @@ const intakeHandlers: RequestHandler[] = [
     if (action === "CLOSE" && !CLOSE_REASONS.includes(text(body.closeReason))) {
       return mockErrors.validation([{ field: "closeReason", message: "종결 사유가 필요합니다." }]);
     }
-    const legalDue = Date.parse(text(body.legalDueAt));
-    const internalDue = Date.parse(text(body.internalDueAt));
-    if (!Number.isNaN(legalDue) && !Number.isNaN(internalDue) && legalDue < internalDue) {
+    const olderLegalDue = text(body.legalDueAt);
+    const received = Date.parse(intake.receivedAt);
+    const resultDue = Math.min(received + 10 * DAY, Date.now() + 7 * DAY);
+    const legalDue = olderLegalDue ? Date.parse(olderLegalDue) : resultDue;
+    const internalDue = text(body.internalDueAt) ? Date.parse(text(body.internalDueAt)) : legalDue;
+    if (
+      action === "CONVERT" &&
+      (!Number.isFinite(legalDue) ||
+        !Number.isFinite(internalDue) ||
+        internalDue < received ||
+        internalDue > legalDue)
+    ) {
       return mockErrors.validation([
-        { field: "legalDueAt", message: "법정 기한은 내부 기한 이후여야 합니다." },
+        {
+          field: olderLegalDue ? "legalDueAt" : "internalDueAt",
+          message: "기한 범위를 확인하세요.",
+        },
       ]);
     }
     if (intake.status === "CONVERTED" && action === "CONVERT") {
@@ -1572,12 +1584,8 @@ const intakeHandlers: RequestHandler[] = [
         officeId: intake.officeId,
         requestType: intake.requestType,
         receivedAt: intake.receivedAt,
-        legalDueAt: Number.isNaN(legalDue)
-          ? new Date(Date.now() + 10 * 86_400_000).toISOString()
-          : new Date(legalDue).toISOString(),
-        internalDueAt: Number.isNaN(internalDue)
-          ? new Date(Date.now() + 7 * 86_400_000).toISOString()
-          : new Date(internalDue).toISOString(),
+        legalDueAt: new Date(legalDue).toISOString(),
+        internalDueAt: new Date(internalDue).toISOString(),
         identityStatus: verification === "VERIFIED" ? "VERIFIED" : "PENDING",
         legalBasis: text(body.legalBasis),
         requestScope: text(body.requestScope),

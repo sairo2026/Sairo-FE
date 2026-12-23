@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
-import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
+import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/mocks/handlers/auth";
+import { buildMockBatch, migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { createQueryClient } from "@/shared/api/query-client";
+import { LAUNCH_AVAILABILITY_QUERY_KEY } from "@/shared/components/feedback/launch-availability";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import * as sessionBroadcast from "@/shared/session/session-broadcast";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
 import { ImportUploadScreen } from "./import-upload-screen";
+import { migrationKeys } from "../hooks/migration-queries";
 
 const push = vi.fn();
 
@@ -18,31 +25,33 @@ vi.mock("next/navigation", () => ({
 }));
 
 let stopServer: () => void;
-let originalFetch: typeof fetch;
-let sentForms: FormData[] = [];
+let sentBodies: string[] = [];
 
 beforeAll(() => {
   stopServer = startMockServer();
-  originalFetch = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    if (init?.body instanceof FormData) {
-      sentForms.push(init.body);
-      return originalFetch(input, { ...init, body: undefined });
+  server.events.on("request:start", async ({ request }) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/import-batches") {
+      sentBodies.push(await request.clone().text());
     }
-    return originalFetch(input, init);
-  };
+  });
+});
+
+beforeEach(() => {
+  setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   server.resetHandlers();
   resetMigrationState();
+  resetMockAuthState();
   push.mockClear();
-  sentForms = [];
+  sentBodies = [];
 });
 
 afterAll(() => {
-  globalThis.fetch = originalFetch;
+  server.events.removeAllListeners("request:start");
   stopServer();
 });
 
@@ -64,6 +73,25 @@ describe("데이터 이전 업로드 화면", () => {
         .map((option) => option.value)
         .filter(Boolean),
     ).toEqual(["CUSTOMER", "PROPERTY"]);
+  });
+
+  it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/public/launch-availability", async () => {
+        await release.promise;
+        return HttpResponse.json(launchAvailabilityFixture);
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    // 이력 응답은 이미 왔지만 가능 범위는 아직이므로 이력·양식·확인 중 안내를 보이지 않고 불러오는 중 표시를 유지한다.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText("자료 입력 가능 범위를 확인하고 있습니다.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => release.resolve());
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(screen.getByLabelText("이전할 자료")).not.toBeNull();
   });
 
   it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
@@ -115,7 +143,7 @@ describe("데이터 이전 업로드 화면", () => {
     await choose(user, new File(["a"], "list.csv", { type: "text/csv" }));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/400"));
-    expect(sentForms[0]?.get("targetType")).toBe("CUSTOMER");
+    await waitFor(() => expect(sentBodies[0]).toMatch(/name="targetType"\r?\n\r?\nCUSTOMER/));
   });
 
   it("파일과 종류를 고르지 않으면 항목별 오류를 보여준다", async () => {
@@ -137,29 +165,283 @@ describe("데이터 이전 업로드 화면", () => {
     ).not.toBeNull();
   });
 
-  it("20MB를 넘는 파일은 올리기 전에 막는다", async () => {
+  it("4MB를 넘는 파일은 올리기 전에 막는다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     const big = new File(["a"], "big.xlsx");
-    Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
+    Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 });
     await choose(user, big);
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    expect(await screen.findByText("파일 크기는 20MB를 넘을 수 없습니다.")).not.toBeNull();
+    expect(
+      await screen.findByText(
+        "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+      ),
+    ).not.toBeNull();
   });
 
   it("올리면 매핑 화면으로 이동한다", async () => {
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await choose(user, new File(["a"], "new.xlsx"));
+    const file = new File(["a"], "new.xlsx");
+    const append = vi.spyOn(FormData.prototype, "append");
+    await choose(user, file);
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/import/400"));
-    const sent = sentForms[0]?.get("file");
-    expect(sent instanceof File ? sent.name : null).toBe("new.xlsx");
+    expect(append).toHaveBeenCalledWith("file", file);
+    append.mockRestore();
+  });
+
+  it.each([
+    [
+      "현재 제한",
+      { enabled: true, open: true, restricted: true, canManage: true },
+      /필수 재위탁 동의/,
+    ],
+    [
+      "문서 게시 전",
+      { enabled: true, open: false, restricted: false, canManage: true },
+      /필수 재위탁 동의/,
+    ],
+    [
+      "대표 권한 변경",
+      { enabled: true, open: true, restricted: false, canManage: false },
+      /대표 권한을 다시 확인/,
+    ],
+    [
+      "상태 미확인",
+      { enabled: true, open: true, canManage: true },
+      /자료 이전 권한을 확인하지 못했습니다/,
+    ],
+  ] as const)(
+    "전송 직전 %s 상태라면 파일이 네트워크를 나가지 않는다",
+    async (_scenario, status, notice) => {
+      server.use(
+        http.get("/api/offices/current/subprocessing-consent", () => HttpResponse.json(status)),
+      );
+      const user = userEvent.setup();
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      await choose(user, new File(["합성 고객 자료"], "preflight.csv"));
+      await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+      expect(await screen.findByText(notice)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+      expect(sentBodies).toHaveLength(0);
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
+
+  it("열린 화면에서도 서버 전역 등록 설정이 바뀌면 전송을 시작하지 않는다", async () => {
+    let customerIntake = true;
+    server.use(
+      http.get("/api/public/launch-availability", () =>
+        HttpResponse.json({ ...launchAvailabilityFixture, customerIntake }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["합성 고객 자료"], "preflight.csv"));
+    customerIntake = false;
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText(/현재 자료 가져오기를 받지 않습니다/)).not.toBeNull();
+    expect(sentBodies).toHaveLength(0);
+    expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+  });
+
+  it("권한 확인 중 다른 탭에서 세션을 바꾸면 이 화면에 머물러도 파일을 보내지 않는다", async () => {
+    let notify: Parameters<typeof sessionBroadcast.subscribeSessionChanges>[0] | undefined;
+    vi.spyOn(sessionBroadcast, "subscribeSessionChanges").mockImplementation((listener) => {
+      notify = listener;
+      return () => undefined;
+    });
+    const release = Promise.withResolvers<void>();
+    const requests: AbortSignal[] = [];
+    let preflight = false;
+    server.use(
+      http.get("/api/public/launch-availability", async ({ request }) => {
+        if (preflight) {
+          requests.push(request.signal);
+          await release.promise;
+        }
+        return HttpResponse.json(launchAvailabilityFixture);
+      }),
+      http.get("/api/offices/current/subprocessing-consent", async ({ request }) => {
+        requests.push(request.signal);
+        await release.promise;
+        return HttpResponse.json({ enabled: true, open: true, canManage: true, restricted: false });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["합성 파일"], "old-scope.csv"));
+    const append = vi.spyOn(FormData.prototype, "append");
+    preflight = true;
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    try {
+      await waitFor(() => expect(requests).toHaveLength(2));
+      expect(notify).toBeTypeOf("function");
+      await act(async () => notify?.({ type: "signed-in", scope: "member" }));
+      expect(requests.every((signal) => signal.aborted)).toBe(true);
+    } finally {
+      await act(async () => release.resolve());
+    }
+    expect(screen.getByText(/변경된 세션의 자료 이전 권한/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "올리고 매핑하러 가기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+    expect(append.mock.calls.some(([key]) => key === "file")).toBe(false);
+    expect(sentBodies).toHaveLength(0);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it.each(["preflight", "upload"] as const)(
+    "이력을 그대로 둔 채 파일 양식이 닫히면 %s를 중단한다",
+    async (stage) => {
+      const release = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const allowUpload = { enabled: true, open: true, canManage: true, restricted: false };
+      const submitFile = vi.fn(async () => {
+        started.resolve();
+        await release.promise;
+        return HttpResponse.json(buildMockBatch({ batchId: 602 }).detail);
+      });
+      server.use(
+        http.get("/api/offices/current/subprocessing-consent", async () => {
+          if (stage === "preflight") {
+            started.resolve();
+            await release.promise;
+          }
+          return HttpResponse.json(allowUpload);
+        }),
+        http.post("/api/import-batches", submitFile),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      await choose(user, new File(["합성 자료"], "closing-form.csv"));
+      const append = vi.spyOn(FormData.prototype, "append");
+
+      try {
+        await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+        await started.promise;
+        await act(async () => {
+          queryClient.setQueryData(LAUNCH_AVAILABILITY_QUERY_KEY, {
+            ...launchAvailabilityFixture,
+            customerIntake: false,
+          });
+        });
+        await screen.findByText(/데이터 가져오기도 제한됩니다/);
+        expect(screen.queryByLabelText("이전할 자료")).toBeNull();
+        expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+      } finally {
+        await act(async () => release.resolve());
+      }
+
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(submitFile).toHaveBeenCalledTimes(stage === "preflight" ? 0 : 1);
+      if (stage === "preflight") {
+        expect(append.mock.calls.some(([key]) => key === "file")).toBe(false);
+      }
+      expect(queryClient.getQueryData(migrationKeys.sheets(602))).toBeUndefined();
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
+
+  it("사무소가 바뀌면 새 이력을 기다리는 동안 이전 파일명을 보여주지 않는다", async () => {
+    const queryClient = createQueryClient();
+    function officePage(officeId: number) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <OfficeAccessProvider
+            value={{
+              role: "OWNER",
+              isReadOnly: false,
+              context: accessContext({ accessCondition: "ACTIVE", officeId, role: "OWNER" }),
+            }}
+          >
+            <ImportUploadScreen />
+          </OfficeAccessProvider>
+        </QueryClientProvider>
+      );
+    }
+    const view = render(officePage(1));
+    await screen.findByRole("link", { name: "고객목록.xlsx" });
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/import-batches", async () => {
+        await release.promise;
+        return HttpResponse.json({ items: [], remainingThisMonth: 5 });
+      }),
+    );
+    try {
+      view.rerender(officePage(2));
+      expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+      expect(screen.getByText("이전 이력을 불러오는 중입니다.")).not.toBeNull();
+    } finally {
+      await act(async () => release.resolve());
+    }
+    expect(await screen.findByText("아직 올린 이전 파일이 없습니다.")).not.toBeNull();
+  });
+
+  it("화면을 떠나면 이전 업로드 요청을 중단한다", async () => {
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/import-batches", async () => {
+        await pending;
+        return HttpResponse.json(buildMockBatch({ batchId: 402 }).detail);
+      }),
+    );
+    const abort = vi.spyOn(XMLHttpRequest.prototype, "abort");
+    const user = userEvent.setup();
+    const view = renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "scope.csv"));
+    try {
+      await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+      await waitFor(() => expect(sentBodies).toHaveLength(1));
+      view.unmount();
+      expect(abort).toHaveBeenCalled();
+    } finally {
+      release();
+    }
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("파일 전송에서 실패한 응답은 다시 보내기 전에 접수 이력을 확인하도록 안내한다", async () => {
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    server.use(
+      http.post("/api/import-batches", async () => {
+        posts++;
+        await pending;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "pending.xlsx"));
+    const submit = screen.getByRole("button", { name: "올리고 매핑하러 가기" });
+    try {
+      await user.click(submit);
+      expect(await screen.findByRole("progressbar", { name: "파일 전송 진행률" })).not.toBeNull();
+      expect(screen.getByLabelText(/파일 \(XLS/)).toHaveProperty("disabled", true);
+      await user.click(submit);
+      await waitFor(() => expect(posts).toBe(1));
+    } finally {
+      release();
+    }
+    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it.each([
     [400, "ENCRYPTED_FILE_REJECTED", "암호가 걸린 파일은 올릴 수 없습니다"],
-    [413, "FILE_TOO_LARGE", "파일 크기는 20MB를 넘을 수 없습니다."],
+    [
+      413,
+      "FILE_TOO_LARGE",
+      "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
+    ],
     [400, "IMPORT_LIMIT_EXCEEDED", "시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요"],
     [400, "UNSUPPORTED_FILE_TYPE", "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다"],
   ])("서버가 %i %s로 거절하면 원인별 문구를 보여준다", async (status, code, text) => {
@@ -181,15 +463,62 @@ describe("데이터 이전 업로드 화면", () => {
     expect(await screen.findByText(/30초 뒤에 다시 시도/)).not.toBeNull();
   });
 
-  it("서버 오류는 일시적 오류 안내로 보여준다", async () => {
+  it.each([
+    {
+      condition: "게이트웨이 오류",
+      respond: () => errorResponse(502, "INTERNAL_ERROR", "서버 오류"),
+    },
+    { condition: "본문 파싱 오류", respond: () => HttpResponse.text("unavailable response") },
+    { condition: "응답 계약 오류", respond: () => HttpResponse.json({ batchId: "invalid" }) },
+  ])("$condition 뒤에 저장된 접수를 이력에서 다시 읽는다", async ({ respond }) => {
+    let posts = 0;
     server.use(
-      http.post("/api/import-batches", () => errorResponse(500, "INTERNAL_ERROR", "내부 오류")),
+      http.post("/api/import-batches", () => {
+        posts++;
+        migrationState.batches.unshift(buildMockBatch({ batchId: 401, fileName: "먼저 저장.csv" }));
+        return respond();
+      }),
     );
     const user = userEvent.setup();
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await choose(user, new File(["a"], "x.xlsx"));
+    await choose(user, new File(["a"], "uncertain.csv"));
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/다시 올리기 전에 아래 자료 이전 이력을 확인/)).not.toBeNull();
+    expect(await screen.findAllByRole("link", { name: "먼저 저장.csv" })).toHaveLength(1);
+    expect(posts).toBe(1);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("같은 반입 접수를 확인할 때 UUID를 재사용하고 새 파일 선택에는 새 키를 쓴다", async () => {
+    const keys: string[] = [];
+    const initialCount = migrationState.batches.length;
+    const batch = buildMockBatch({ batchId: 402, fileName: "같은 자료.csv" });
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key") ?? "");
+        if (keys.length === 1) {
+          migrationState.batches.unshift(batch);
+          return HttpResponse.error();
+        }
+        return HttpResponse.json(batch.detail);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "같은 자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    await user.click(await screen.findByRole("button", { name: "같은 접수 결과 다시 확인" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/import/402"));
+    expect(keys[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(keys[1]).toBe(keys[0]);
+    expect(migrationState.batches).toHaveLength(initialCount + 1);
+
+    await user.upload(screen.getByLabelText(/파일 \(XLS/), new File(["a"], "같은 자료.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
   });
 
   it("읽기 전용 상태에서는 올리기를 막는다", async () => {
@@ -207,6 +536,16 @@ describe("파일 준비 안내", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("이전 순서와 파일 준비")).not.toBeNull();
     expect(screen.getByText("결과 확인과 실패한 줄 고치기")).not.toBeNull();
+    expect(screen.getByText(/계약은 이전 대상이 아니니 계약 시트는 올리지 마세요/)).not.toBeNull();
+    expect(
+      screen.getByText(/집주인·세입자, 임장, 상담 기록을 따로 옮기는 기능은 없습니다/),
+    ).not.toBeNull();
+    expect(screen.getByText(/PDF, 사진, 수기 장부는 이 화면에서 읽지 못합니다/)).not.toBeNull();
+    expect(screen.getByText(/전화번호 열은 엑셀에서 텍스트 서식으로 저장하면/)).not.toBeNull();
+    expect(
+      screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
+    ).not.toBeNull();
+    expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });

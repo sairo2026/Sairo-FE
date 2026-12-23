@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { ApiError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -19,7 +20,7 @@ import {
 } from "@/shared/lib/format";
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
-import { billingKeys, useInvoice } from "../hooks/billing-queries";
+import { billingKeys, useInvoice, useRefundRequestReasons } from "../hooks/billing-queries";
 import {
   ATTEMPT_RESULT,
   FAILURE_CATEGORY,
@@ -60,12 +61,26 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
+  const reasons = useRefundRequestReasons();
+  const legacyReasonCatalog = reasons.error instanceof ApiError && reasons.error.status === 404;
+  const reasonOptions = legacyReasonCatalog
+    ? [...REFUND_REQUEST_REASONS]
+    : (reasons.data?.reasons.map((item) => ({ value: item.code, label: item.label })) ?? []);
+  const canChooseReason = reasonOptions.length > 0 && (!reasons.isError || legacyReasonCatalog);
+  const isLegalWithdrawal = reason === "LEGAL_WITHDRAWAL";
 
   const mutation = useMutation({
-    mutationFn: () => createRefundRequest({ invoiceId: invoice.invoiceId, reasonCode: reason }),
-    onSuccess: async (result) => {
+    mutationFn: (reasonCode: string) =>
+      createRefundRequest({ invoiceId: invoice.invoiceId, reasonCode }),
+    onSuccess: async (result, submittedReason) => {
       setError(undefined);
-      setNotice(result.status === "RECEIVED" ? COPY.refundReceived : COPY.refundExisting);
+      setNotice(
+        result.status !== "RECEIVED"
+          ? COPY.refundExisting
+          : submittedReason === "LEGAL_WITHDRAWAL"
+            ? COPY.refundLegalReceived
+            : COPY.refundReceived,
+      );
       await queryClient.invalidateQueries({ queryKey: billingKeys.all });
       return result;
     },
@@ -95,13 +110,14 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
             </Button>
             <Button
               isLoading={mutation.isPending}
+              disabled={!canChooseReason}
               onClick={() => {
-                if (!reason) {
+                if (!reasonOptions.some((item) => item.value === reason)) {
                   setFieldError("환불 사유를 선택해 주세요.");
                   return;
                 }
                 setFieldError(undefined);
-                mutation.mutate();
+                mutation.mutate(reason);
               }}
             >
               환불 신청
@@ -117,13 +133,30 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
           label="환불 사유"
           value={reason}
           placeholder="선택해 주세요"
-          options={REFUND_REQUEST_REASONS.map((item) => ({ value: item.value, label: item.label }))}
+          options={reasonOptions}
+          disabled={!canChooseReason || mutation.isPending || Boolean(notice)}
           onValueChange={(next) => {
             setReason(next);
             setFieldError(undefined);
           }}
           error={fieldError}
         />
+        {reason && !notice ? (
+          <MutedNote>
+            {isLegalWithdrawal ? COPY.refundLegalTiming : COPY.refundReviewTiming}
+          </MutedNote>
+        ) : null}
+        {reasons.isError && !legacyReasonCatalog ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <FormAlert>환불 사유 목록을 불러오지 못했습니다.</FormAlert>
+            <Button variant="ghost" size="sm" onClick={() => void reasons.refetch()}>
+              사유 다시 불러오기
+            </Button>
+          </div>
+        ) : null}
+        {reasons.isSuccess && reasonOptions.length === 0 ? (
+          <MutedNote>현재 선택할 수 있는 환불 사유가 없습니다.</MutedNote>
+        ) : null}
         {notice ? <FormNotice>{notice}</FormNotice> : null}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>

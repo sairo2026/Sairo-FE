@@ -30,7 +30,9 @@ import type {
   PropertyPhotoUpdateRequest,
   PropertyUpdateRequest,
 } from "@/lib/api/contracts/property.schema";
-import { apiFetch, withQuery } from "@/shared/api/client";
+import { apiFetch } from "@/shared/api/client";
+import { buildSliceBody, SliceMoveFieldsSchema } from "@/shared/api/slice";
+import { z } from "zod";
 
 export type PropertyListParams = {
   keyword?: string;
@@ -41,33 +43,81 @@ export type PropertyListParams = {
   areaType?: string;
   areaMin?: number;
   areaMax?: number;
+  searchScope?: "AVAILABLE";
+  region?: string;
+  moveInType?: string;
+  moveInBy?: string;
   managingMembershipId?: number;
   registrationStage?: string;
   archived?: boolean;
   sort?: string;
   page: number;
   size: number;
+  /** 이전 응답의 nextCursor·prevCursor. 있으면 page 대신 이어서 이동한다(slice 전용). */
+  cursor?: string;
+  /** "LAST"면 정렬의 끝에서 size건을 받는다(slice 전용). */
+  edge?: "LAST";
 };
 
 function ifMatch(version: number) {
   return { "If-Match": String(version) };
 }
 
-export function listProperties(params: PropertyListParams, signal?: AbortSignal) {
-  return apiFetch(withQuery("/api/properties", { ...params }), {
-    schema: PropertyListResponseSchema,
+export type PropertyCountParams = Omit<
+  PropertyListParams,
+  "page" | "size" | "sort" | "cursor" | "edge"
+>;
+
+const PropertySliceSchema = PropertyListResponseSchema.pick({
+  items: true,
+  page: true,
+  size: true,
+}).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
+const PropertyCountSchema = z.object({
+  totalElements: z.number().int().nonnegative(),
+  // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.
+  capped: z.boolean().optional().default(false),
+  // 서버가 적용한 상한. 구 서버는 보내지 않으며 비정상 값은 무시하고 요청한 상한을 쓴다.
+  cappedAt: z.number().optional().catch(undefined),
+  // 서버가 이 건수를 실제로 센 시각. 정확한 건수는 잠시 다시 쓸 수 있어 표시 시각과 다를 수 있다.
+  countedAt: z.iso.datetime({ offset: true }).optional().catch(undefined),
+});
+
+export function listPropertySlice(
+  { page, size, cursor, edge, ...criteria }: PropertyListParams,
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/properties/slice", {
+    method: "POST",
+    body: buildSliceBody(criteria, size, { page, cursor, edge }),
+    cache: "no-store",
+    schema: PropertySliceSchema,
+    signal,
+  });
+}
+
+export function countProperties(
+  criteria: PropertyCountParams,
+  signal?: AbortSignal,
+  limit?: number,
+) {
+  return apiFetch("/api/properties/count", {
+    method: "POST",
+    body: limit === undefined ? { criteria } : { criteria, limit },
+    cache: "no-store",
+    schema: PropertyCountSchema,
     signal,
   });
 }
 
 export function checkDuplicateProperty(address: string, addressDetail: string) {
-  return apiFetch(
-    withQuery("/api/properties/duplicate-check", {
-      address,
-      addressDetail: addressDetail === "" ? undefined : addressDetail,
-    }),
-    { schema: PropertyDuplicateCheckResponseSchema },
-  );
+  return apiFetch("/api/properties/duplicate-check", {
+    method: "POST",
+    body: { address, ...(addressDetail ? { addressDetail } : {}) },
+    cache: "no-store",
+    retry: false,
+    schema: PropertyDuplicateCheckResponseSchema,
+  });
 }
 
 export function createProperty(request: PropertyCreateRequest, idempotencyKey?: string) {

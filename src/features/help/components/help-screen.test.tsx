@@ -112,7 +112,7 @@ describe("사용법 화면", () => {
     const text = region.textContent ?? "";
     expect(text).toContain("사무소 대표만 할 수 있습니다");
     expect(text).toContain("XLS, XLSX, CSV");
-    expect(text).toContain("최대 20MB");
+    expect(text).toContain("최대 4MB");
     expect(text).toContain("미리보기");
     expect(text).toContain("옮길 수 있는 자료는 고객과 매물뿐입니다");
     expect(text).toContain("한 달에 5회");

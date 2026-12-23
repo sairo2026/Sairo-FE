@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
@@ -82,7 +82,9 @@ describe("출입승인 화면", () => {
 
   it("승인자 링크를 발급하면 원문을 한 번만 보여주고 상태가 바뀐다", async () => {
     const user = userEvent.setup();
-    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "AGENT" });
+    const { queryClient } = renderOffice(<AccessApprovalScreen propertyId={501} />, {
+      role: "AGENT",
+    });
     await user.click(await screen.findByRole("button", { name: "링크 발급" }));
     const dialog = await screen.findByRole("dialog");
     expect((within(dialog).getByLabelText("발급된 링크") as HTMLInputElement).value).toContain(
@@ -92,6 +94,84 @@ describe("출입승인 화면", () => {
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     expect(await screen.findByRole("button", { name: "링크 재발급" })).not.toBeNull();
     expect(screen.getByText(/마지막 접속 없음/)).not.toBeNull();
+    expect(queryClient.getMutationCache().getAll()[0]?.state.data).toBeUndefined();
+  });
+
+  it("서버가 기존 승인자 링크 재발급을 허용한 경우에만 재발급을 제공한다", async () => {
+    server.use(
+      http.get("/api/properties/501/access-approvals/7001/approver-property-link", () =>
+        HttpResponse.json({ hasActiveLink: true, linkId: 41, approvalRole: "PRIMARY" }),
+      ),
+    );
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
+    expect(await screen.findByText(/활성 링크 · 발급/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "링크 재발급" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "링크 발급" })).toBeNull();
+    expect(screen.getByRole("button", { name: "링크 폐기" })).not.toBeNull();
+  });
+
+  it("재발급할 수 없는 상태로 거절되면 안내 후 최신 상태를 받아 재발급 버튼을 감춘다", async () => {
+    let statusReads = 0;
+    const path = "/api/properties/501/access-approvals/7001/approver-property-link";
+    server.use(
+      http.get(path, () => {
+        statusReads += 1;
+        return HttpResponse.json({
+          hasActiveLink: statusReads === 1,
+          linkId: statusReads === 1 ? 41 : null,
+          reissueAllowed: statusReads === 1,
+          approvalRole: "PRIMARY",
+        });
+      }),
+      http.post(`${path}/reissue`, () =>
+        errorResponse(409, "INVALID_TRANSITION", "진행 중인 방문이 없습니다."),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "링크 재발급" }));
+    const confirmation = await screen.findByRole("dialog", {
+      name: "승인자 링크를 재발급하시겠습니까?",
+    });
+    await user.click(within(confirmation).getByRole("button", { name: "재발급" }));
+
+    expect(await screen.findByText(/링크 상태가 바뀌었습니다/)).not.toBeNull();
+    await waitFor(() => expect(statusReads).toBe(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "링크 재발급" })).toBeNull());
+    expect(screen.queryByLabelText("발급된 링크")).toBeNull();
+  });
+
+  it("다른 탭에서 승인자 링크가 바뀌면 서버 상태를 다시 가져온다", async () => {
+    let statusReads = 0;
+    const reissueIds: Array<string | null> = [];
+    const path = "/api/properties/501/access-approvals/7001/approver-property-link";
+    server.use(
+      http.get(path, () => {
+        statusReads += 1;
+        return HttpResponse.json({
+          hasActiveLink: true,
+          linkId: statusReads === 1 ? 41 : 42,
+          reissueAllowed: true,
+          approvalRole: "PRIMARY",
+        });
+      }),
+      http.post(`${path}/reissue`, ({ request }) => {
+        reissueIds.push(new URL(request.url).searchParams.get("expectedLinkId"));
+        return errorResponse(409, "VERSION_CONFLICT", "이미 다른 링크로 바뀌었습니다.");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "링크 재발급" }));
+    const confirmation = await screen.findByRole("dialog", {
+      name: "승인자 링크를 재발급하시겠습니까?",
+    });
+    await user.click(within(confirmation).getByRole("button", { name: "재발급" }));
+
+    expect(await screen.findByText(/링크 상태가 바뀌었습니다/)).not.toBeNull();
+    await waitFor(() => expect(statusReads).toBe(2));
+    expect(reissueIds).toEqual(["41"]);
+    expect(screen.queryByLabelText("발급된 링크")).toBeNull();
   });
 
   it("승인자 연락처가 내려온 출입승인에만 전화 연결을 붙인다", async () => {
@@ -195,7 +275,9 @@ describe("출입승인 화면", () => {
   it("중개보조원에게는 링크 발급 영역이 없고 안내만 보인다", async () => {
     setMockVisitState({ callerRole: "DEPUTY" });
     renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "DEPUTY" });
-    expect(await screen.findByText(/승인자 링크는 승인된 대표와 소속공인중개사만/)).not.toBeNull();
+    expect(
+      await screen.findByText(/승인자 링크는 승인된 대표와 자격번호가 있는 직원만/),
+    ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "링크 발급" })).toBeNull();
   });
 

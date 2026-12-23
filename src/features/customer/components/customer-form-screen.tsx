@@ -3,12 +3,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CustomerDetail } from "../api/wire";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -19,6 +21,7 @@ import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { normalizeContactNumber } from "@/shared/lib/format";
 import { createCustomer, findDuplicateCustomers, updateCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
@@ -178,6 +181,11 @@ type FormProps =
     };
 
 export function CustomerForm(props: FormProps) {
+  const { context, role, isReadOnly } = useOfficeAccess();
+  return <CustomerFormFields key={`${context.officeId}:${role}:${isReadOnly}`} {...props} />;
+}
+
+function CustomerFormFields(props: FormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
@@ -189,6 +197,7 @@ export function CustomerForm(props: FormProps) {
   const [values, setValues] = useState<CustomerFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_CUSTOMER_FORM,
   );
+  const { markSaved } = useUnsavedChangesGuard(values);
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
@@ -197,8 +206,24 @@ export function CustomerForm(props: FormProps) {
     values: CustomerFormValues;
   } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const submitting = useRef(false);
+  const submission = useRef<AbortController | null>(null);
+  const sessionChanged = useRef(false);
+  const [isSessionChanging, setIsSessionChanging] = useState(false);
   const members = useAssignableMembers();
+
+  useLayoutEffect(() => {
+    const unsubscribe = subscribeSessionChanges(({ scope }) => {
+      if (scope === "member") {
+        sessionChanged.current = true;
+        submission.current?.abort();
+        setIsSessionChanging(true);
+      }
+    });
+    return () => {
+      unsubscribe();
+      submission.current?.abort();
+    };
+  }, []);
 
   function setField<K extends CustomerFormField>(key: K, value: CustomerFormValues[K]) {
     setValues((existing) => ({ ...existing, [key]: value }));
@@ -207,25 +232,38 @@ export function CustomerForm(props: FormProps) {
 
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
-    mutationFn: async (submittedValues: CustomerFormValues) => {
+    gcTime: 0,
+    mutationFn: async ({
+      submittedValues,
+      signal,
+    }: {
+      submittedValues: CustomerFormValues;
+      signal: AbortSignal;
+    }) => {
+      signal.throwIfAborted();
       if (detail) {
         await updateCustomer(
           detail.customerId,
           toUpdateRequest(submittedValues),
           current?.version ?? detail.version,
+          signal,
         );
         return detail.customerId;
       }
       const request = toCreateRequest(submittedValues);
-      const created = await createCustomer(request, createKeys.keyFor(request));
+      const created = await createCustomer(request, createKeys.keyFor(request), signal);
       createKeys.discard();
       return created.customerId;
     },
-    onSuccess: async (customerId) => {
+    onSuccess: async (customerId, { signal, submittedValues }) => {
+      if (signal.aborted) return;
+      // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+      markSaved(submittedValues);
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
-      router.push(`/customers/${customerId}`);
+      if (!signal.aborted) router.push(`/customers/${customerId}`);
     },
-    onError: async (caught) => {
+    onError: async (caught, { signal }) => {
+      if (signal.aborted) return;
       if (isApiCode(caught, "VERSION_CONFLICT")) {
         setIsConflict(true);
         await queryClient.invalidateQueries({ queryKey: customerKeys.all });
@@ -241,7 +279,14 @@ export function CustomerForm(props: FormProps) {
   });
 
   async function submit(confirmedValues?: CustomerFormValues) {
-    if (isReadOnly || submitting.current || (duplicates && !confirmedValues)) return;
+    if (
+      isReadOnly ||
+      submission.current ||
+      sessionChanged.current ||
+      (duplicates && !confirmedValues)
+    ) {
+      return;
+    }
 
     const submittedValues = confirmedValues ?? values;
     setFormError(undefined);
@@ -252,7 +297,8 @@ export function CustomerForm(props: FormProps) {
     });
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    submitting.current = true;
+    const controller = new AbortController();
+    submission.current = controller;
     setIsSubmitting(true);
     let saved = false;
     try {
@@ -260,28 +306,34 @@ export function CustomerForm(props: FormProps) {
       const name = submittedValues.name.trim();
       if (!isEdit && !confirmedValues && name !== "" && phone !== null) {
         try {
-          const result = await findDuplicateCustomers(name, phone);
+          const result = await findDuplicateCustomers(name, phone, controller.signal);
+          if (controller.signal.aborted) return;
           if (result.items.length > 0) {
             setDuplicates({ items: result.items, values: submittedValues });
             return;
           }
         } catch (caught) {
-          setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
+          if (!controller.signal.aborted) {
+            setFormError(describeCustomerError(caught, "같은 고객이 있는지 확인하지 못했습니다."));
+          }
           return;
         }
       }
       setDuplicates(null);
-      saved = await saveMutation.mutateAsync(submittedValues).then(
+      saved = await saveMutation.mutateAsync({ submittedValues, signal: controller.signal }).then(
         () => true,
         () => false,
       );
     } finally {
       if (!saved) {
-        submitting.current = false;
-        setIsSubmitting(false);
+        submission.current = null;
+        if (!sessionChanged.current && !controller.signal.aborted) setIsSubmitting(false);
       }
     }
   }
+
+  if (isSessionChanging)
+    return <PageSkeleton label="변경된 세션의 접근 권한을 확인하는 중입니다." />;
 
   const nameLabel = values.isCorporation ? "법인명" : "이름";
 
@@ -436,6 +488,12 @@ export function CustomerForm(props: FormProps) {
               </div>
             </div>
           </Section>
+
+          {isEdit ? null : (
+            <p className="text-caption text-ink-2">
+              {CUSTOMER_COLLECTION_COPY.subjectNoticeResponsibility}
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-4">
             <Link

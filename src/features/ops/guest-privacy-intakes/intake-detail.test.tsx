@@ -11,6 +11,12 @@ import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { IntakeDetailScreen } from "./intake-detail";
 
+// 모의 접수 41번은 시험 시각 기준(접수 3일 전, 결과 기한 7일 뒤)으로 만들어진다. 내부 목표 날짜도 고정 날짜가 아니라
+// 시험 시각 기준 내일(서울)로 써서 날짜가 지나도 접수~결과 기한 사이에 든다.
+const INTERNAL_DUE_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
+  new Date(Date.now() + 86_400_000),
+);
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/guest-privacy-intakes/41",
@@ -187,18 +193,17 @@ describe("본인 확인 결과와 처리 입력", () => {
     await loaded(41);
     await pickConvert(user);
     expect(screen.getByText(/검토 중과 검토 대상 법령 이름을 적습니다/)).toBeTruthy();
-    expect(screen.getByText(/접수일 10일 뒤.*접수일 7일 뒤/)).toBeTruthy();
+    expect(screen.getByText(/최초 접수 후 10일과 정식 전환 후 7일 중 이른 시각/)).toBeTruthy();
   });
 
-  it("법정 기한이 내부 기한보다 앞서면 오류를 보이고 전환할 수 없다", async () => {
+  it("결과 기한은 서버가 정하고 운영자는 내부 목표를 입력할 수 있다", async () => {
     const user = userEvent.setup();
     await loaded(41);
     await pickConvert(user);
     await fillConvert(user);
-    fireEvent.change(screen.getByLabelText("법정 기한 날짜"), { target: { value: "2026-12-10" } });
-    fireEvent.change(screen.getByLabelText("내부 기한 날짜"), { target: { value: "2026-12-17" } });
-    expect(screen.getByText("법정 기한은 내부 기한 이후여야 합니다.")).toBeTruthy();
-    expect(isBlocked(submitButton("권리 요청으로 전환"))).toBe(true);
+    expect(screen.queryByLabelText("법정 기한 날짜")).toBeNull();
+    expect(screen.getByLabelText("내부 목표 날짜")).toBeTruthy();
+    expect(isBlocked(submitButton("권리 요청으로 전환"))).toBe(false);
   });
 
   it("전환을 고르면 종결 사유 입력이 사라진다", async () => {
@@ -242,8 +247,9 @@ describe("전환과 종결 실행", () => {
     await loaded(41);
     await pickConvert(user);
     await fillConvert(user);
-    fireEvent.change(screen.getByLabelText("법정 기한 날짜"), { target: { value: "2026-12-20" } });
-    fireEvent.change(screen.getByLabelText("내부 기한 날짜"), { target: { value: "2026-12-17" } });
+    fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+      target: { value: INTERNAL_DUE_DATE },
+    });
     await user.click(submitButton("권리 요청으로 전환"));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
     await screen.findAllByText(/권리 요청 번호는/);
@@ -253,8 +259,7 @@ describe("전환과 종결 실행", () => {
         action: "CONVERT",
         legalBasis: "검토 중, 개인정보 보호법",
         requestScope: "방문 조건 열람",
-        legalDueAt: "2026-12-20T18:00:00+09:00",
-        internalDueAt: "2026-12-17T18:00:00+09:00",
+        internalDueAt: `${INTERNAL_DUE_DATE}T18:00:00+09:00`,
         closeReason: null,
       },
     ]);
@@ -275,9 +280,35 @@ describe("전환과 종결 실행", () => {
     await user.click(submitButton("권리 요청으로 전환"));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
     await screen.findAllByText(/권리 요청 번호는/);
-    expect(bodies[0]?.legalDueAt).toBeNull();
+    expect(bodies[0]).not.toHaveProperty("legalDueAt");
     expect(bodies[0]?.internalDueAt).toBeNull();
   });
+
+  it.each(["internalDueAt", "legalDueAt"])(
+    "서버가 %s 범위 오류를 반환하면 내부 목표를 수정할 수 있다",
+    async (field) => {
+      server.use(
+        http.post("/api/ops/guest-privacy-intakes/:id/resolve", () =>
+          mockErrors.validation([{ field, code: "OUT_OF_RANGE", message: "범위를 벗어났습니다." }]),
+        ),
+      );
+      const user = userEvent.setup();
+      await loaded(41);
+      await pickConvert(user);
+      await fillConvert(user);
+      fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+        target: { value: "2027-01-01" },
+      });
+      await user.click(submitButton("권리 요청으로 전환"));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "전환" }));
+
+      expect(await screen.findByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("내부 목표 날짜"), {
+        target: { value: "2026-12-13" },
+      });
+      expect(screen.queryByText(/내부 목표는 접수 시각부터 결과 기한 사이로/)).toBeNull();
+    },
+  );
 
   it("종결하면 종결 사유를 안내하고 종결 상태로 바뀐다", async () => {
     const user = userEvent.setup();

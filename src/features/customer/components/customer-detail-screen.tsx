@@ -35,6 +35,11 @@ import {
   labelOf,
 } from "../model/labels";
 import { describeCustomerError } from "../model/messages";
+import {
+  CUSTOMER_COLLECTION_COPY,
+  isDestroyNoticeDue,
+  isRetentionExpired,
+} from "../model/legal-copy";
 import { ConsultationPanel } from "./consultation-panel";
 import { DemandPanel } from "./demand-panel";
 import { RelationsPanel } from "./relations-panel";
@@ -78,6 +83,7 @@ function PhoneValue({ phone, name, via }: { phone: string; name: string; via?: s
 }
 
 function BasicInfo({ customer }: { customer: CustomerDetail }) {
+  const [nowMs] = useState(() => new Date().getTime());
   const members = useAssignableMembers();
   const managerName =
     members.data?.find((item) => item.membershipId === customer.managingMembershipId)
@@ -121,6 +127,17 @@ function BasicInfo({ customer }: { customer: CustomerDetail }) {
             { label: "보유 기한", value: formatSeoulDate(customer.retentionUntil) },
           ]}
         />
+        {isDestroyNoticeDue(customer.retentionUntil, nowMs) ? (
+          <FormNotice>
+            {isRetentionExpired(customer.retentionUntil, nowMs)
+              ? CUSTOMER_COLLECTION_COPY.retentionExpiredNotice(
+                  formatSeoulDate(customer.retentionUntil),
+                )
+              : CUSTOMER_COLLECTION_COPY.retentionDueNotice(
+                  formatSeoulDate(customer.retentionUntil),
+                )}
+          </FormNotice>
+        ) : null}
       </section>
       <section className="flex flex-col gap-3">
         <h3 className="text-body font-semibold text-ink">현재 소유·점유</h3>
