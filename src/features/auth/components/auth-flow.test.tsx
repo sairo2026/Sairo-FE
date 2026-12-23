@@ -854,6 +854,15 @@ describe("AuthEventsProvider", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("경로에 링크 토큰이 든 공개 링크는 복귀 경로로 남기지 않는다", async () => {
+    navigation.pathname = "/visit-responses/one-time-token";
+    renderProvider();
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    expect(JSON.stringify(navigation.replace.mock.calls)).not.toContain("one-time-token");
+  });
+
   it("403 RECONSENT_REQUIRED를 받으면 재동의 화면으로 보낸다", async () => {
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.reconsentRequired()));

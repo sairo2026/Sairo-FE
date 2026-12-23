@@ -38,12 +38,19 @@ type SessionExpiry = {
   returnTo?: string | null;
 };
 
+/** 경로 자체에 일회용 값(링크 토큰)이 든 공개 링크는 로그인 주소에 실어 남기지 않는다. */
+const LINK_TOKEN_PATH_PREFIXES = ["/approver/", "/visit-responses/"] as const;
+
+function isLinkTokenPath(path: string): boolean {
+  return LINK_TOKEN_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
 /**
  * 로그인하면 돌아올 화면을 붙인 로그인 주소. 주소의 쿼리·해시에는 일회용 값이 있을 수 있어 경로만 쓰고,
  * 로그인·가입 화면 자신이나 검증을 통과하지 못하는 경로는 붙이지 않는다. 운영 콘솔 로그인은 복귀 경로를 받지 않는다.
  */
 function loginUrlWithReturn(loginRoute: string, returnTo: string | null | undefined): string {
-  const safe = returnTo ? safeNextPath(returnTo) : null;
+  const safe = returnTo && !isLinkTokenPath(returnTo) ? safeNextPath(returnTo) : null;
   return safe ? `${loginRoute}?next=${encodeURIComponent(safe)}` : loginRoute;
 }
 
