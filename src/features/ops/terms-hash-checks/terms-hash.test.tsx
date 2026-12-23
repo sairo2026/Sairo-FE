@@ -229,13 +229,13 @@ describe("즉시 점검", () => {
     server.use(http.post("/api/ops/terms-hash-checks", () => mockErrors.server()));
     await renderTerms();
     await userEvent.setup().click(screen.getByRole("button", { name: "즉시 점검" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
   });
 
-  it("실행이 점검 중 503이면 서버 연결 문구를 보인다", async () => {
+  it("실행이 503이면 점검이라고 단정하지 않고 서버가 잠시 응답하지 못한다고 알린다", async () => {
     server.use(http.post("/api/ops/terms-hash-checks", () => mockErrors.maintenance()));
     await renderTerms();
     await userEvent.setup().click(screen.getByRole("button", { name: "즉시 점검" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서비스가 일시적으로 응답하지 못하고 있습니다/)).toBeTruthy();
   });
 });

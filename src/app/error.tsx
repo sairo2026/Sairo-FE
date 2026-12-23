@@ -15,8 +15,8 @@ export default function RootError({
     <main>
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        traceId={error instanceof ApiError ? error.traceId : (error.digest ?? undefined)}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
+        traceId={error instanceof ApiError ? undefined : (error.digest ?? undefined)}
         onRetry={reset}
       />
     </main>

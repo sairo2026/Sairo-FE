@@ -482,7 +482,7 @@ describe("휴대폰 본인확인", () => {
     renderWithQuery(<Harness />);
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
-    expect(await screen.findByText(/일시적인 오류/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
   });
 });
 
@@ -644,7 +644,9 @@ describe("이메일 가입 완료", () => {
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("입력하던 이름을 보관해 새 탭에서 이어 쓴다", async () => {

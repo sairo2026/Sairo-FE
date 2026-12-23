@@ -64,7 +64,7 @@ describe("개인정보 권리 요청 접수", () => {
   it("이력 조회가 실패하면 다시 시도할 수 있다", async () => {
     server.use(http.get("/api/privacy-requests/me", () => mockErrors.server()));
     renderOffice(<PrivacyRequestsScreen />, { role: "AGENT" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
   });
 

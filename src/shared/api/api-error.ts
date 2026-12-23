@@ -29,6 +29,11 @@ export class ApiError extends Error {
     return this.details.retryAfterSeconds;
   }
 
+  /** 서버가 알려 준 재시도 가능 여부. 필드가 없으면 undefined(알 수 없음)이며 가능하다고 단정하지 않는다. */
+  get retryable(): boolean | undefined {
+    return this.details.retryable;
+  }
+
   get reason(): string | undefined {
     return this.details.reason;
   }

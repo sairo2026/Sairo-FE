@@ -4,16 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { ErrorScreenKind } from "@/shared/api/error-kind";
+import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
+import { ErrorReference } from "./error-reference";
 import type { ErrorAudience } from "./error-audience";
 
 type ScreenCopy = { title: string; description: string; isAlert: boolean };
-
-// Spring sends a UUID and Next.js sends a decimal digest for server errors.
-const SUPPORT_REFERENCE = /^(?:[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|\d{1,10})$/i;
 
 export const ERROR_SCREEN_COPY: Record<ErrorScreenKind, ScreenCopy> = {
   unauthenticated: {
@@ -38,13 +37,21 @@ export const ERROR_SCREEN_COPY: Record<ErrorScreenKind, ScreenCopy> = {
   },
   server: {
     title: "문제가 발생했습니다",
-    description: "일시적인 문제로 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    description:
+      "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았습니다. 잠시 뒤 다시 시도해 주세요. 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
     isAlert: true,
   },
-  maintenance: {
-    title: "서비스 점검 중입니다",
-    description: "더 나은 서비스를 위해 점검하고 있습니다. 잠시 후 다시 접속해 주세요.",
-    isAlert: false,
+  unavailable: {
+    title: "서비스가 일시적으로 응답하지 못하고 있습니다",
+    description:
+      "원인은 아직 확인되지 않았습니다. 잠시 뒤 다시 시도해 주세요. 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
+    isAlert: true,
+  },
+  rejected: {
+    title: "요청을 처리할 수 없습니다",
+    description:
+      "입력한 내용이나 현재 상태 때문에 요청이 처리되지 않았습니다. 내용이나 상태를 확인한 뒤 다시 진행해 주세요. 계속되면 오류 참조번호와 함께 문의해 주세요.",
+    isAlert: true,
   },
   network: {
     title: "네트워크 연결을 확인해 주세요",
@@ -89,22 +96,32 @@ const AUDIENCE_COPY: Record<ErrorAudience, AudienceCopy> = {
       description:
         "주소가 바뀌었거나 더 이상 볼 수 없는 항목입니다. 받은 링크를 다시 확인해 주세요.",
     },
+    rejected: {
+      description:
+        "받은 링크의 상태 때문에 요청이 처리되지 않았습니다. 링크를 다시 열어 보시고, 계속되면 링크를 보낸 중개사무소에 오류 참조번호와 함께 문의해 주세요.",
+    },
   },
 };
 
 const AUDIENCE_LINKS: Record<
   ErrorAudience,
-  { login: { href: string; label: string } | null; home: { href: string; label: string } | null }
+  {
+    login: { href: string; label: string } | null;
+    home: { href: string; label: string } | null;
+    support: { href: string; label: string } | null;
+  }
 > = {
   office: {
     login: { href: "/login", label: "로그인하기" },
     home: { href: WORK_HOME_PATH, label: "홈으로" },
+    support: { href: "/support", label: "고객지원 문의" },
   },
   ops: {
     login: { href: "/ops/login", label: "운영자 로그인" },
     home: { href: "/ops", label: "운영 홈으로" },
+    support: null,
   },
-  guest: { login: null, home: null },
+  guest: { login: null, home: null, support: null },
 };
 
 export function resolveErrorCopy(
@@ -121,10 +138,14 @@ export type ErrorScreenProps = {
   kind: ErrorScreenKind;
   title?: string;
   description?: string;
-  /** 문의할 때 알려 주는 추적 번호. */
+  /** 서버 오류 객체. 있으면 오류 참조번호·대기 시간·재시도 가능 여부를 여기서 읽는다(따로 준 값이 우선). */
+  error?: unknown;
+  /** 문의할 때 알려 주는 오류 참조번호. */
   traceId?: string;
-  /** 429에서 다시 시도할 수 있을 때까지의 초. */
+  /** 429·503에서 다시 시도할 수 있을 때까지의 초. */
   retryAfterSeconds?: number;
+  /** 서버가 같은 요청을 다시 보내도 소용없다고 알려 준 경우 false. 없으면 알 수 없음. */
+  retryable?: boolean;
   onRetry?: () => void;
   actions?: ReactNode;
 };
@@ -152,23 +173,43 @@ function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => voi
 
 /** 없는 화면, 권한 없음, 로그인 필요는 같은 요청을 다시 보내도 결과가 같아 다시 시도를 보이지 않는다. */
 function isRetryable(kind: ErrorScreenKind): boolean {
-  return kind !== "not-found" && kind !== "forbidden" && kind !== "unauthenticated";
+  return (
+    kind !== "not-found" &&
+    kind !== "forbidden" &&
+    kind !== "unauthenticated" &&
+    kind !== "rejected"
+  );
 }
+
+const SUPPORT_LINK_KINDS: ReadonlySet<ErrorScreenKind> = new Set([
+  "server",
+  "unavailable",
+  "rejected",
+  "network",
+  "timeout",
+]);
 
 export function ErrorScreen({
   kind,
   title,
   description,
-  traceId,
-  retryAfterSeconds,
+  error,
+  traceId: traceIdProp,
+  retryAfterSeconds: retryAfterProp,
+  retryable: retryableProp,
   onRetry,
   actions,
 }: ErrorScreenProps) {
+  const apiError = error instanceof ApiError ? error : undefined;
+  const traceId = traceIdProp ?? apiError?.traceId;
+  const retryAfterSeconds = retryAfterProp ?? apiError?.retryAfterSeconds;
+  const retryable = retryableProp ?? apiError?.retryable;
   const audience = useErrorAudience();
   const officeAccess = useOptionalOfficeAccess();
   const copy = resolveErrorCopy(kind, audience, officeAccess?.role === "OWNER");
   const links = AUDIENCE_LINKS[audience];
-  const waitSeconds = kind === "rate-limited" ? (retryAfterSeconds ?? 0) : 0;
+  const waitSeconds =
+    kind === "rate-limited" || kind === "unavailable" ? (retryAfterSeconds ?? 0) : 0;
 
   return (
     <section
@@ -180,11 +221,9 @@ export function ErrorScreen({
         {title ?? copy.title}
       </h1>
       <p className="text-body text-ink-2">{description ?? copy.description}</p>
-      {traceId && SUPPORT_REFERENCE.test(traceId) ? (
-        <p className="text-caption text-muted">문의 번호: {traceId}</p>
-      ) : null}
+      <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
-        {onRetry && isRetryable(kind) ? (
+        {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
           <RetryAction key={waitSeconds} seconds={waitSeconds} onRetry={onRetry} />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
@@ -195,12 +234,25 @@ export function ErrorScreen({
             {links.login.label}
           </Link>
         ) : null}
-        {(kind === "forbidden" || kind === "not-found" || kind === "server") && links.home ? (
+        {(kind === "forbidden" ||
+          kind === "not-found" ||
+          kind === "server" ||
+          kind === "unavailable" ||
+          kind === "rejected") &&
+        links.home ? (
           <Link
             href={links.home.href}
             className="inline-flex h-12 items-center rounded-control border border-line px-10 font-medium text-ink-2 clickable-control"
           >
             {links.home.label}
+          </Link>
+        ) : null}
+        {SUPPORT_LINK_KINDS.has(kind) && links.support && officeAccess ? (
+          <Link
+            href={links.support.href}
+            className="inline-flex h-12 items-center rounded-control border border-line px-10 font-medium text-ink-2 clickable-control"
+          >
+            {links.support.label}
           </Link>
         ) : null}
         {actions}
