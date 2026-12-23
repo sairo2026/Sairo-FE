@@ -162,16 +162,15 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
           }}
         >
           <MutedNote>
-            승인된 자격번호가 있는 직원 중에서만 고를 수 있습니다. 시작하기 전에
-            본인 확인을 한 번 더 합니다.
+            승인된 자격번호가 있는 직원 중에서만 고를 수 있습니다. 시작하기 전에 본인 확인을 한 번
+            더 합니다.
           </MutedNote>
           {candidates.length === 0 ? (
             <p
               role="status"
               className="rounded-control bg-surface px-4 py-3 text-caption text-ink-2"
             >
-              넘길 수 있는 자격번호가 있는 직원이 없습니다. 먼저 직원을 초대해
-              승인해 주세요.
+              넘길 수 있는 자격번호가 있는 직원이 없습니다. 먼저 직원을 초대해 승인해 주세요.
             </p>
           ) : (
             <SelectField

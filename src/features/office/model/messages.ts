@@ -26,8 +26,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 다시 시도해 주세요.",
   FORBIDDEN: "이 작업을 할 권한이 없습니다.",
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다.",
-  DEPUTY_VISIT_LOCKED:
-    "자격번호가 없는 직원 인원이 한도를 넘어 방문 업무가 잠겨 있습니다.",
+  DEPUTY_VISIT_LOCKED: "자격번호가 없는 직원 인원이 한도를 넘어 방문 업무가 잠겨 있습니다.",
 };
 
 /** 초대 대상 이메일이 가입자가 아닐 때 다음 행동을 알려 주는 문구다. */

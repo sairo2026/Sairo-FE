@@ -595,9 +595,7 @@ describe("보조원 고지와 감독", () => {
     await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
     expect(await screen.findByText(/필수 고지 대상 중 기록되지 않은 대상/)).not.toBeNull();
     expect(
-      screen.getByText(
-        /감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원만/,
-      ),
+      screen.getByText(/감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원만/),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "고지 기록 추가" }));
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
