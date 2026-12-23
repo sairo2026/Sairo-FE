@@ -19,15 +19,14 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   LAST_OWNER:
     "사무소의 유일한 대표에게는 이 작업을 할 수 없습니다. 대표 이전을 먼저 진행해 주세요.",
   DEPUTY_QUOTA_EXCEEDED:
-    "자격번호가 없는 직원(중개보조원)은 개업·소속공인중개사 수의 5배까지 합류할 수 있어, 지금은 더 승인할 수 없습니다.",
+    "자격번호가 없는 직원은 개업·소속공인중개사 수의 5배까지 합류할 수 있어, 지금은 더 승인할 수 없습니다.",
   TRANSFER_IN_PROGRESS: "이미 진행 중인 대표 이전이 있습니다.",
   TRANSFER_PRECONDITION_FAILED: "대표 이전 조건을 더 이상 충족하지 않습니다.",
   VERSION_CONFLICT: "다른 사용자가 먼저 수정했습니다. 최신 내용을 불러온 뒤 다시 시도해 주세요.",
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 다시 시도해 주세요.",
   FORBIDDEN: "이 작업을 할 권한이 없습니다.",
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다.",
-  DEPUTY_VISIT_LOCKED:
-    "자격번호가 없는 직원(중개보조원) 인원이 한도를 넘어 방문 업무가 잠겨 있습니다.",
+  DEPUTY_VISIT_LOCKED: "자격번호가 없는 직원 인원이 한도를 넘어 방문 업무가 잠겨 있습니다.",
 };
 
 /** 초대 대상 이메일이 가입자가 아닐 때 다음 행동을 알려 주는 문구다. */
@@ -58,7 +57,7 @@ export function describeChangeRequestError(error: unknown, fallback: string): st
 
 const ROLE_CHANGE_ERROR_BY_CODE: Record<string, string> = {
   DEPUTY_QUOTA_EXCEEDED:
-    "자격번호가 없는 직원(중개보조원)으로 바꾸면 그 인원이 허용 한도를 넘습니다. 자격번호가 없는 직원은 개업·소속공인중개사 수의 5배까지만 둘 수 있으니 인원 구성을 확인해 주세요.",
+    "자격번호가 없는 직원으로 바꾸면 그 인원이 허용 한도를 넘습니다. 자격번호가 없는 직원은 개업·소속공인중개사 수의 5배까지만 둘 수 있으니 인원 구성을 확인해 주세요.",
 };
 
 /** 구성원 역할 변경의 오류 문구. 승인 때와 달리 변경 때의 한도 초과를 알린다. */
@@ -68,6 +67,29 @@ export function describeRoleChangeError(error: unknown, fallback: string): strin
     if (known) return known;
   }
   return describeOfficeError(error, fallback);
+}
+
+const ROLE_PROMOTION_FIELD_COPY: Record<string, Record<string, string>> = {
+  qualificationNumber: {
+    REQUIRED: "자격증 번호를 입력해 주세요.",
+    TOO_LONG: "자격증 번호는 30자 이하로 입력해 주세요.",
+    INVALID_VALUE:
+      "자격증 번호 형식이 올바르지 않습니다. 한글·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있습니다. 최대 30자",
+  },
+  ownerConfirmed: {
+    REQUIRED: "대표가 자격증을 확인했는지 체크해 주세요.",
+  },
+};
+
+/** 승격 요청의 필드 오류를 입력 칸별 문구로 바꾼다. 서버 message는 쓰지 않는다. */
+export function roleChangeFieldErrors(error: unknown): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!(error instanceof ApiError) || error.status !== 400) return result;
+  for (const item of error.fieldErrors ?? []) {
+    const copy = ROLE_PROMOTION_FIELD_COPY[item.field ?? ""]?.[item.code ?? ""];
+    if (item.field && copy && !(item.field in result)) result[item.field] = copy;
+  }
+  return result;
 }
 
 const CHANGE_REQUEST_FIELD_PREFIX = "requestedValues.";

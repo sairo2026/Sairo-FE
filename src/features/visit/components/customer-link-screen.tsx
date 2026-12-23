@@ -1063,7 +1063,11 @@ function ConfirmedTab({
       );
     }
     return (
-      <ErrorScreen kind={toErrorScreenKind(query.error)} onRetry={() => void query.refetch()} />
+      <ErrorScreen
+        kind={toErrorScreenKind(query.error)}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   return <ConfirmedView data={query.data} contact={contact} isPartial={isPartial} />;
@@ -1103,7 +1107,8 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
+
         onRetry={() => void query.refetch()}
       />
     );

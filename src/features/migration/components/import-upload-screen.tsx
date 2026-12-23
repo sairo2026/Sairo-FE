@@ -299,21 +299,27 @@ function ImportWorkspace() {
       <PageHeader title={IMPORT_COPY.uploadTitle} description={IMPORT_COPY.uploadDescription} />
       <DataMigrationUploadNotice />
       <QueryGate query={query} loadingLabel="이전 이력을 불러오는 중입니다.">
-        {(data) => (
-          <>
-            {intake.allowed ? (
-              <UploadForm remaining={data.remainingThisMonth} session={session} />
-            ) : (
-              <FormNotice>{intake.notice}</FormNotice>
-            )}
-            <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
-              <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
-                {IMPORT_COPY.historyTitle}
-              </h2>
-              <History items={data.items} />
-            </section>
-          </>
-        )}
+        {(data) =>
+          // 가능 범위 확인이 끝나기 전에 짧은 안내를 먼저 보였다가 업로드 양식으로 바꾸면 아래 이전 이력이
+          // 밀려 내려가 화면이 흔들린다. 확인이 끝날 때까지 이력 조회와 같은 불러오는 중 표시를 유지한다.
+          intake.isPending ? (
+            <PageSkeleton label={IMPORT_COPY.intakeChecking} />
+          ) : (
+            <>
+              {intake.allowed ? (
+                <UploadForm remaining={data.remainingThisMonth} session={session} />
+              ) : (
+                <FormNotice>{intake.notice}</FormNotice>
+              )}
+              <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
+                <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
+                  {IMPORT_COPY.historyTitle}
+                </h2>
+                <History items={data.items} />
+              </section>
+            </>
+          )
+        }
       </QueryGate>
     </div>
   );

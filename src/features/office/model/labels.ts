@@ -57,10 +57,10 @@ export const ROLE_LABEL = {
   DEPUTY: "직원",
 } as const;
 
-/** 직원의 공인중개사 자격 구분. 법률·책임 규칙과 연결되므로 기존 용어를 병기한다. */
+/** 직원의 자격번호 입력 여부 구분. 입력한 번호의 진위는 서버가 검증하지 않고 승인하는 대표가 확인하므로 자격 확인을 뜻하는 말을 쓰지 않는다. */
 export const QUALIFICATION_LABEL = {
-  AGENT: "자격번호 있음(소속공인중개사)",
-  DEPUTY: "자격번호 없음(중개보조원)",
+  AGENT: "자격번호 있음",
+  DEPUTY: "자격번호 없음",
 } as const;
 
 export const REQUEST_SOURCE_LABEL = {
