@@ -131,14 +131,106 @@ describe("회원 탈퇴 화면", () => {
 
   it("서버 오류로 응답을 못 받았고 세션이 이미 끝났으면 탈퇴된 것으로 처리한다", async () => {
     const user = userEvent.setup();
+    let deleted = false;
     server.use(
-      http.delete("/api/me", () => mockErrors.server()),
-      http.get("/api/me", () => errorResponse(401, "UNAUTHENTICATED", "로그인 필요")),
+      http.delete("/api/me", () => {
+        deleted = true;
+        return mockErrors.server();
+      }),
+      // 보내기 직전에는 세션이 살아 있고(200) 요청이 끝난 뒤에만 로그인 필요(401)가 된다.
+      http.get("/api/me", () =>
+        deleted
+          ? errorResponse(401, "UNAUTHENTICATED", "로그인 필요")
+          : HttpResponse.json({ id: 1 }),
+      ),
     );
     renderWithQuery(<WithdrawalScreen />);
     await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+  });
+
+  it("보내기 전에 이미 로그인이 끝나 있으면 탈퇴 요청을 보내지 않고 탈퇴 완료로 표시하지 않는다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get("/api/me", () => errorResponse(401, "UNAUTHENTICATED", "로그인 필요")),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("탈퇴를 진행하지 않았습니다");
+    expect(screen.getByRole("link", { name: "로그인 화면으로 가기" }).getAttribute("href")).toBe(
+      "/login",
+    );
+    expect(deletes).toBe(0);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("보내기 직전 세션을 확인하지 못한 채 응답을 잃고 로그인이 끝났다면 탈퇴 완료로 단정하지 않는다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return HttpResponse.error();
+      }),
+      // 직전 확인은 서버 오류(확인 불가), 요청 뒤 확인은 로그인 필요.
+      http.get("/api/me", () =>
+        deletes === 0 ? mockErrors.server() : errorResponse(401, "UNAUTHENTICATED", "로그인 필요"),
+      ),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "탈퇴가 처리되었는지 확인하지 못했습니다",
+    );
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("결과를 모르는 상태에서 화면이 오류 화면으로 바뀌었다 돌아와도 다시 누르면 삭제 전에 세션부터 확인한다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    let probes = 0;
+    let previewFails = false;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return HttpResponse.error();
+      }),
+      http.get("/api/me", () => {
+        probes += 1;
+        return HttpResponse.json({ id: 1 });
+      }),
+      http.get("/api/me/withdrawal-preview", () =>
+        previewFails ? mockErrors.server() : HttpResponse.json(MOCK_WITHDRAWAL_PREVIEW),
+      ),
+    );
+    const { queryClient } = renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    expect(deletes).toBe(1);
+    // 미리보기 재조회가 실패해 오류 화면으로 바뀌었다가 복구된다.
+    previewFails = true;
+    await queryClient.refetchQueries({ queryKey: ["auth", "withdrawal-preview"] });
+    expect(await screen.findByRole("button", { name: /다시 시도/ })).not.toBeNull();
+    previewFails = false;
+    await user.click(screen.getByRole("button", { name: /다시 시도/ }));
+    await screen.findByRole("heading", { name: "회원 탈퇴" });
+    // 새로 뜬 화면도 결과 미확정 안내를 이어 보여 준다.
+    expect(screen.getByText(/탈퇴가 처리되었는지 확인하지 못했습니다/)).not.toBeNull();
+    probes = 0;
+    await user.click(screen.getByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(deletes).toBe(2));
+    // 두 번째 삭제 전에 세션 확인이 먼저 있었다.
+    expect(probes).toBeGreaterThanOrEqual(1);
   });
 
   it("응답을 못 받았고 세션이 살아 있으면 변경되지 않았다고 단정하지 않고 로그인 확인을 안내한다", async () => {

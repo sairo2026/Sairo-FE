@@ -28,6 +28,10 @@ export const WITHDRAWAL_COPY = {
     unconfirmed:
       "탈퇴가 처리되었는지 확인하지 못했습니다. 이미 처리되었을 수 있으니 로그인이 되는지 먼저 확인해 주세요. 로그인이 되면 탈퇴되지 않은 것이니 잠시 뒤 다시 시도해 주세요.",
     unconfirmedLogin: "로그인 화면에서 확인하기",
+    // 탈퇴를 보내기 전에 이미 로그인이 끝나 있던 경우. 탈퇴가 처리된 것이 아니다.
+    sessionEnded:
+      "로그인 상태가 끝나 탈퇴를 진행하지 않았습니다. 다시 로그인한 뒤 탈퇴해 주세요. 아직 아무것도 변경되지 않았습니다.",
+    sessionEndedLogin: "로그인 화면으로 가기",
     confirmRequired: "탈퇴 안내를 확인해 주세요.",
   },
   kakaoLoginNotice:

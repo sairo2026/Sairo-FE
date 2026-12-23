@@ -20,6 +20,20 @@ import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-co
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
 const previewQueryKey = ["auth", "withdrawal-preview"] as const;
+/**
+ * 탈퇴 요청의 결과를 모를 때의 잠금. 화면이 오류 화면 등으로 교체돼도 이어지도록 탭 메모리(쿼리 캐시)에 둔다.
+ * "verified"는 그 시도를 보내기 직전에 세션이 살아 있음을 확인했다는 뜻이다(개인정보를 담지 않는다).
+ */
+const uncertainKey = ["auth", "withdrawal-uncertain"] as const;
+type UncertainLock = false | "verified" | "unverified";
+
+/** 탈퇴를 보내기 전에 이미 세션이 끝나 있었다. 탈퇴가 처리된 것이 아니다. */
+class SessionEndedBeforeError extends Error {
+  constructor() {
+    super("session ended before withdrawal");
+    this.name = "SessionEndedBeforeError";
+  }
+}
 
 function isLastOwnerError(error: unknown): boolean {
   return error instanceof ApiError && error.code === "LAST_OWNER";
@@ -106,37 +120,66 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const queryClient = useQueryClient();
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [error, setError] = useState<string>();
-  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  const [isSessionEnded, setIsSessionEnded] = useState(false);
   const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
+  // 결과 미확정 잠금은 화면이 바뀌어도 남아 있어야 하므로 쿼리 캐시에서 읽는다.
+  const lock = useQuery<UncertainLock>({
+    queryKey: uncertainKey,
+    queryFn: () => false,
+    enabled: false,
+    initialData: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data;
+  const isUnconfirmed = lock !== false;
+  const setLock = (next: UncertainLock) => queryClient.setQueryData(uncertainKey, next);
 
   const mutation = useMutation({
-    mutationFn: async (previousOutcomeUnknown: boolean) => {
-      // 앞선 시도의 결과를 모르는 채 다시 누른 경우, 이미 탈퇴됐다면 두 번째 요청이 401로 끝나 "변경되지 않았습니다"로 잘못 읽힌다. 먼저 상태를 본다.
-      if (previousOutcomeUnknown) {
-        const probe = await probeSession();
-        if (probe === "ended") return;
-        // 상태를 확인하지 못하면 이미 처리됐을 수 있는 요청을 다시 보내지 않고 확인하지 못했다는 안내를 유지한다.
-        if (probe === "unknown") throw new ApiNetworkError("network");
+    mutationFn: async (previousLock: UncertainLock) => {
+      // 세션이 살아 있는지 먼저 본다. 이 확인이 있어야 아래에서 "로그인이 끝났다"를 탈퇴 처리의 증거로 읽을 수 있다.
+      const probe = await probeSession();
+      if (probe === "ended") {
+        // 앞선 시도를 보내기 직전에 세션이 살아 있었다면 그 요청이 탈퇴를 끝낸 것이다.
+        if (previousLock === "verified") return;
+        // 앞선 시도의 직전 상태를 모르면 세션 만료인지 탈퇴인지 가를 수 없어 성공이라고 하지 않는다.
+        if (previousLock === "unverified") throw new ApiNetworkError("network");
+        throw new SessionEndedBeforeError();
       }
+      // 앞선 시도의 결과를 모르는데 상태도 확인하지 못하면 이미 처리됐을 수 있는 요청을 다시 보내지 않는다.
+      if (probe === "unknown" && previousLock !== false) throw new ApiNetworkError("network");
+      const verified = probe === "active";
       try {
         await withdrawAccount();
       } catch (caught) {
-        // 응답을 받지 못했다면 세션이 이미 끝났는지(401) 확인해 탈퇴가 처리된 경우를 성공으로 본다.
-        if (!isDefiniteRejection(caught) && (await probeSession()) === "ended") return;
+        // 응답을 받지 못했다면 세션이 끝났는지(401) 확인한다. 보내기 직전에 세션이 살아 있었음을 확인했을 때만 탈퇴 처리로 본다.
+        if (!isDefiniteRejection(caught)) {
+          if ((await probeSession()) === "ended" && verified) return;
+          setLock(verified ? "verified" : "unverified");
+        } else {
+          setLock(false);
+        }
         throw caught;
       }
     },
     onSuccess: () => {
+      setLock(false);
       announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
       router.replace("/login?notice=withdrawn");
     },
     onError: (caught) => {
+      if (caught instanceof SessionEndedBeforeError) {
+        setLock(false);
+        setIsSessionEnded(true);
+        setError(WITHDRAWAL_COPY.errors.sessionEnded);
+        return;
+      }
       if (isLastOwnerError(caught)) {
+        setLock(false);
         setIsBlockedByOwner(true);
         return;
       }
-      setIsUnconfirmed(!isDefiniteRejection(caught));
+      // 잠금은 mutationFn이 정한다(응답을 못 받은 시도는 남기고 4xx 거절은 푼다).
       setError(describeWithdrawalError(caught));
     },
   });
@@ -147,8 +190,8 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       return;
     }
     setError(undefined);
-    setIsUnconfirmed(false);
-    mutation.mutate(isUnconfirmed);
+    setIsSessionEnded(false);
+    mutation.mutate(lock);
   }
 
   return (
@@ -182,7 +225,14 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
               label={WITHDRAWAL_COPY.confirmLabel}
               requirement="required"
             />
-            {error ? <FormAlert>{error}</FormAlert> : null}
+            {(error ?? (isUnconfirmed ? WITHDRAWAL_COPY.errors.unconfirmed : undefined)) ? (
+              <FormAlert>{error ?? WITHDRAWAL_COPY.errors.unconfirmed}</FormAlert>
+            ) : null}
+            {isSessionEnded ? (
+              <Link href="/login" className="text-caption font-semibold text-primary underline">
+                {WITHDRAWAL_COPY.errors.sessionEndedLogin}
+              </Link>
+            ) : null}
             {isUnconfirmed ? (
               <Link href="/login" className="text-caption font-semibold text-primary underline">
                 {WITHDRAWAL_COPY.errors.unconfirmedLogin}

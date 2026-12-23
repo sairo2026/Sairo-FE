@@ -14,6 +14,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import {
   PAYMENT_REQUEST_TIMEOUT_MS,
+  registerBillingKey,
   requestFirstPayment,
   requestRetryPayment,
 } from "../api/billing.api";
@@ -562,6 +563,10 @@ describe("구독 현황", () => {
   it.each([
     ["/api/subscriptions/first-payment", () => requestFirstPayment()],
     ["/api/subscriptions/retry-payment", () => requestRetryPayment()],
+    [
+      "/api/subscriptions/billing-key",
+      () => registerBillingKey({ authKey: "a", customerKey: "c", cardNoticeVersion: "1" }),
+    ],
   ])("%s 요청에는 결제 시간 제한이 적용된다", async (path, send) => {
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     server.use(http.post(path, () => HttpResponse.json({})));
@@ -655,6 +660,35 @@ describe("구독 현황", () => {
 
     await user.click(retry);
     expect(attempts).toBe(1);
+  });
+
+  it("결제 결과를 다시 확인할 때 구독 조회가 실패하면 결제 완료로 보지 않고 재결제를 계속 잠근다", async () => {
+    let subscriptionReadFailed = false;
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId: 47, status: "FAILED" },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId: 47, status: "PAID" })];
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        subscriptionReadFailed ? mockErrors.server() : HttpResponse.json(billingState.subscription),
+      ),
+      http.post("/api/subscriptions/retry-payment", () =>
+        errorResponse(408, "TEMPORARY_ERROR", "응답 중단"),
+      ),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+    const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+    subscriptionReadFailed = true;
+    await user.click(check);
+    await waitFor(() => expect(check.getAttribute("aria-disabled")).not.toBe("true"));
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    expect(screen.getByRole("button", { name: "지금 재결제" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
   });
 
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {
