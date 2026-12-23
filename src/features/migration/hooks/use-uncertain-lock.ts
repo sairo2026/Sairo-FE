@@ -47,12 +47,8 @@ export function useUncertainLock(batchId: number, stateKey: string) {
   function write(phase: UncertainRecord["phase"], action: string, requestedStateKey: string) {
     const at = new Date().getTime();
     setClock(at);
-    queryClient.setQueryData<UncertainRecord | null>(uncertainKey(batchId), {
-      action,
-      stateKey: requestedStateKey,
-      at,
-      phase,
-    });
+    const record: UncertainRecord = { action, stateKey: requestedStateKey, at, phase };
+    queryClient.setQueryData<UncertainRecord | null>(uncertainKey(batchId), () => record);
   }
   const remainingMs = active ? Math.max(0, active.at + UNCERTAIN_HOLD_MS - clock) : 0;
   return {
