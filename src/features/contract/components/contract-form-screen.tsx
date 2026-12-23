@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -64,7 +64,8 @@ function FormBody({
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
   const [version, setVersion] = useState(contract?.version ?? 0);
-  useUnsavedChangesGuard(values);
+  const { markSaved } = useUnsavedChangesGuard(values);
+  const submitted = useRef(values);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
@@ -76,12 +77,15 @@ function FormBody({
   }
 
   async function finish(contractId: number) {
+    // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+    markSaved(submitted.current);
     await queryClient.invalidateQueries({ queryKey: contractKeys.all });
     router.push(`/contracts/${contractId}`);
   }
 
   const saveDraft = useMutation({
     mutationFn: async () => {
+      submitted.current = values;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);
@@ -97,6 +101,7 @@ function FormBody({
 
   const sign = useMutation({
     mutationFn: async () => {
+      submitted.current = values;
       if (contract) {
         const saved = await updateDraft(contract.contractId, version, toDraftUpdateRequest(values));
         setVersion(saved.version);

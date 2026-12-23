@@ -197,7 +197,7 @@ function CustomerFormFields(props: FormProps) {
   const [values, setValues] = useState<CustomerFormValues>(() =>
     detail ? formFromDetail(detail) : EMPTY_CUSTOMER_FORM,
   );
-  useUnsavedChangesGuard(values);
+  const { markSaved } = useUnsavedChangesGuard(values);
   const [errors, setErrors] = useState<CustomerFormErrors>({});
   const [formError, setFormError] = useState<string>();
   const [isConflict, setIsConflict] = useState(false);
@@ -255,8 +255,10 @@ function CustomerFormFields(props: FormProps) {
       createKeys.discard();
       return created.customerId;
     },
-    onSuccess: async (customerId, { signal }) => {
+    onSuccess: async (customerId, { signal, submittedValues }) => {
       if (signal.aborted) return;
+      // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+      markSaved(submittedValues);
       await queryClient.invalidateQueries({ queryKey: customerKeys.all });
       if (!signal.aborted) router.push(`/customers/${customerId}`);
     },
