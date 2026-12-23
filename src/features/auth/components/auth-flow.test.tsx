@@ -15,6 +15,7 @@ import { getStepUpHandler } from "@/shared/api/auth-events";
 import { apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
 import * as AuthContextApi from "../api/auth-context.api";
+import { consumeReturnPath, saveReturnPath } from "../model/return-path";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
 import { OfficeAccessGate, OfficeAccessShell } from "./office-access-gate";
@@ -45,6 +46,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   navigation.pathname = "/properties";
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -96,6 +98,52 @@ describe("OfficeAccessGate", () => {
     );
     await waitFor(() => expect(screen.getByText("업무 화면 AGENT 쓰기가능")).not.toBeNull());
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("다시 로그인한 뒤 처음 열린 기본 화면에서 저장해 둔 복귀 경로로 한 번만 돌아간다", async () => {
+    navigation.pathname = "/home";
+    saveReturnPath("/customers/12");
+    const { unmount } = renderWithQuery(
+      <OfficeAccessGate>
+        <AccessProbe />
+      </OfficeAccessGate>,
+    );
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/customers/12"));
+    unmount();
+    navigation.replace.mockClear();
+    renderWithQuery(
+      <OfficeAccessGate>
+        <AccessProbe />
+      </OfficeAccessGate>,
+    );
+    await screen.findByText(/업무 화면/);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("기본 화면이 아닌 곳에서 열리면 복귀하지 않고 저장된 경로를 버린다", async () => {
+    navigation.pathname = "/properties";
+    saveReturnPath("/customers/12");
+    renderWithQuery(
+      <OfficeAccessGate>
+        <AccessProbe />
+      </OfficeAccessGate>,
+    );
+    await screen.findByText(/업무 화면/);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(consumeReturnPath()).toBeNull();
+  });
+
+  it("접근 판정이 정상 진입이 아니면 저장된 복귀 경로를 쓰지 않는다", async () => {
+    navigation.pathname = "/billing";
+    setMockAuthContext(contextOf({ accessCondition: "VERIFIED_UNPAID", role: "OWNER" }));
+    saveReturnPath("/customers/12");
+    renderWithQuery(
+      <OfficeAccessGate>
+        <AccessProbe />
+      </OfficeAccessGate>,
+    );
+    await waitFor(() => expect(consumeReturnPath()).toBeNull());
+    expect(navigation.replace).not.toHaveBeenCalledWith("/customers/12");
   });
 
   it("미납이 길어진 상태는 읽기 전용으로 알린다", async () => {
@@ -742,8 +790,7 @@ describe("AuthEventsProvider", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "로그인하기" }));
-    // 다시 로그인하면 보던 화면으로 돌아올 수 있도록 경로(쿼리 제외)를 함께 넘긴다.
-    expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fproperties");
+    expect(navigation.replace).toHaveBeenCalledWith("/login");
     expect(screen.queryByText("화면")).toBeNull();
     expect(screen.getByRole("dialog", { name: "로그인 시간이 끝났습니다" })).not.toBeNull();
 
@@ -836,13 +883,11 @@ describe("AuthEventsProvider", () => {
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
-    await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fproperties"),
-    );
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("복귀 경로에는 쿼리와 해시를 싣지 않는다", async () => {
+  it("세션 만료 때 보던 회원 화면의 경로만 복귀용으로 저장한다(쿼리·링크 토큰 경로 제외)", async () => {
     navigation.pathname = "/customers/12";
     const { queryClient } = renderProvider();
     queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
@@ -850,17 +895,20 @@ describe("AuthEventsProvider", () => {
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
     await userEvent.click(await screen.findByRole("button", { name: "로그인하기" }));
-    expect(navigation.replace).toHaveBeenCalledWith("/login?next=%2Fcustomers%2F12");
+    expect(navigation.replace).toHaveBeenCalledWith("/login");
+    const saved = window.sessionStorage.getItem("sairo.login.return") ?? "";
+    expect(saved).toContain("/customers/12");
+    expect(saved).not.toContain("secret-one-time");
     window.history.replaceState(null, "", "/");
   });
 
-  it("경로에 링크 토큰이 든 공개 링크는 복귀 경로로 남기지 않는다", async () => {
+  it("경로에 링크 토큰이 든 공개 링크는 복귀 경로로 저장하지 않는다", async () => {
     navigation.pathname = "/visit-responses/one-time-token";
     renderProvider();
     server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
-    expect(JSON.stringify(navigation.replace.mock.calls)).not.toContain("one-time-token");
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
   });
 
   it("403 RECONSENT_REQUIRED를 받으면 재동의 화면으로 보낸다", async () => {
