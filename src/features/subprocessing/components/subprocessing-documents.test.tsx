@@ -62,4 +62,22 @@ describe("서버 문서 본문의 표", () => {
     expect(screen.queryByText(/\|/)).toBeNull();
     expect(screen.getByText("표 아래 문장")).not.toBeNull();
   });
+
+  it("본문의 {버전}·{시행일} 자리를 문서의 버전과 시행일로 채워 보여 준다", () => {
+    const status = {
+      current: {
+        noticeVersion: "1.1",
+        noticeEffectiveAt: "2026-12-22T00:00:00+09:00",
+        noticeBody: "시행 버전 {버전}·{시행일}",
+        providerListVersion: "1.1",
+        providerListEffectiveAt: null,
+        providerListBody: "목록 {버전}·{시행일}",
+      },
+    } as unknown as SubprocessingStatus;
+    render(<SubprocessingDocuments status={status} />);
+    expect(screen.queryByText(/\{버전\}|\{시행일\}/)).toBeNull();
+    const bodies = screen.getAllByRole("region").map((region) => region.textContent);
+    expect(bodies[0]).toMatch(/^시행 버전 1\.1·\d{4}/);
+    expect(bodies[1]).toBe("목록 1.1·시행일 미정");
+  });
 });

@@ -125,8 +125,9 @@ export const OfficeDetailResponseSchema = z.object({
   name: z.string(),
   entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
   registrationAuthority: z.string(),
-  realEstateLicenseNumber: z.string(),
-  businessRegistrationNumber: z.string(),
+  // 중개보조원에게는 서버가 두 등록번호를 숨겨 null로 줄 수 있다. 화면은 값이 없으면 "대표만 볼 수 있습니다"로 안내한다.
+  realEstateLicenseNumber: z.string().nullable(),
+  businessRegistrationNumber: z.string().nullable(),
   representativeName: z.string(),
   representativePhone: z.string().nullable(),
   address: z.string(),

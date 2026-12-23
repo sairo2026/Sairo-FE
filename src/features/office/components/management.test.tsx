@@ -91,6 +91,20 @@ describe("사무소 정보", () => {
     expect(screen.queryByRole("button", { name: "정보 변경 신청" })).toBeNull();
   });
 
+  it("서버가 등록번호를 숨겨 null로 주면 화면이 깨지지 않고 대표만 볼 수 있다고 알린다", async () => {
+    setMockOfficeState({
+      office: {
+        ...getMockOfficeState().office,
+        realEstateLicenseNumber: null,
+        businessRegistrationNumber: null,
+      },
+    });
+    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
+    expect(screen.getAllByText("대표만 볼 수 있습니다.")).toHaveLength(2);
+    expect(screen.queryByText("문제가 발생했습니다")).toBeNull();
+  });
+
   it("대표 연락처를 바꾸면 버전을 함께 보내 바로 반영한다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
