@@ -28,25 +28,35 @@ test("PC 설치 안내와 설치 가능한 manifest를 제공한다", async ({ p
   expect(manifest.display).toBe("standalone");
   expect(manifest.start_url).toBe("/home");
   expect(manifest.scope).toBe("/");
-  expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual([
-    "192x192",
-    "512x512",
+  // 설치형 앱용 PNG(192·512·마스크형 512)와 기존 SVG(192·512)를 함께 제공한다.
+  expect(
+    manifest.icons.map(
+      (icon: { sizes: string; type: string; purpose?: string }) =>
+        `${icon.type}:${icon.sizes}:${icon.purpose ?? "any"}`,
+    ),
+  ).toEqual([
+    "image/svg+xml:192x192:any",
+    "image/svg+xml:512x512:any",
+    "image/png:192x192:any",
+    "image/png:512x512:any",
+    "image/png:512x512:maskable",
   ]);
   for (const icon of manifest.icons) {
     const asset = await page.request.get(icon.src);
     expect(asset.ok()).toBe(true);
-    expect(asset.headers()["content-type"]).toContain("image/svg+xml");
-    const decodedWidth = await page.evaluate(
+    expect(asset.headers()["content-type"]).toContain(icon.type);
+    const decoded = await page.evaluate(
       (src: string) =>
-        new Promise<number>((resolve, reject) => {
+        new Promise<{ width: number; height: number }>((resolve, reject) => {
           const image = new Image();
-          image.onload = () => resolve(image.naturalWidth);
+          image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
           image.onerror = () => reject(new Error("PWA 아이콘을 디코딩할 수 없습니다."));
           image.src = src;
         }),
       icon.src,
     );
-    expect(decodedWidth).toBe(Number.parseInt(icon.sizes, 10));
+    const side = Number.parseInt(icon.sizes, 10);
+    expect(decoded).toEqual({ width: side, height: side });
   }
 });
 

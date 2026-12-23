@@ -396,8 +396,8 @@ export function PropertyListScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error.traceId}
-        retryAfterSeconds={query.error.retryAfterSeconds}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );

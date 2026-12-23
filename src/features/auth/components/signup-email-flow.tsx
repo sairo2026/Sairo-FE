@@ -177,7 +177,8 @@ export function SignupEmailFlow({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(termsQuery.error)}
-        traceId={termsQuery.error instanceof ApiError ? termsQuery.error.traceId : undefined}
+        error={termsQuery.error}
+
         onRetry={() => void termsQuery.refetch()}
       />
     );
