@@ -72,7 +72,14 @@ export async function routeChunks(nextDir, route) {
   if (!hasRouteInfo) return null;
   const build = await readJson(path.join(nextDir, "build-manifest.json"));
   // polyfillFiles는 noModule로만 내려가 모듈을 지원하는 브라우저는 받지 않으므로 첫 로드 합계에서 뺀다.
-  for (const file of build?.rootMainFiles ?? []) if (file.endsWith(".js")) chunks.add(file);
+  // Next는 첫 로드에 rootMainFilesTree[pagePath]를 우선 쓰고 없을 때만 rootMainFiles를 쓴다(pagePath는 `/signup/page` 형태).
+  const tree = build?.rootMainFilesTree;
+  const normalized = route === "/" ? "" : route.replace(/\/$/, "");
+  const treeFiles =
+    tree && typeof tree === "object" ? (tree[`${normalized}/page`] ?? tree[normalized]) : undefined;
+  const bootstrap = Array.isArray(treeFiles) ? treeFiles : (build?.rootMainFiles ?? []);
+  for (const file of bootstrap)
+    if (typeof file === "string" && file.endsWith(".js")) chunks.add(file);
   return [...chunks];
 }
 

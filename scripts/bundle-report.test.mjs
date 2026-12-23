@@ -47,6 +47,23 @@ describe("번들 크기 보고", () => {
     expect(files).not.toContain("static/chunks/polyfills.js");
   });
 
+  it("경로별 부트스트랩 목록(rootMainFilesTree)이 있으면 공통 목록보다 우선한다", async () => {
+    const dir = await nextDir({
+      "static/chunks/main.js": "a".repeat(2000),
+      "static/chunks/main-signup.js": "d".repeat(4000),
+      "static/chunks/signup.js": "b".repeat(3000),
+      "build-manifest.json": JSON.stringify({
+        rootMainFiles: ["static/chunks/main.js"],
+        rootMainFilesTree: { "/signup/page": ["static/chunks/main-signup.js"] },
+      }),
+      "server/app/signup/page_client-reference-manifest.js":
+        'globalThis.x={"entryJSFiles":{"p":["static/chunks/signup.js"]}}',
+    });
+    const files = await routeChunks(dir, "/signup");
+    expect(files).toContain("static/chunks/main-signup.js");
+    expect(files).not.toContain("static/chunks/main.js");
+  });
+
   it("전체 합계와 경로별 첫 로드를 표로 만든다", async () => {
     const dir = await nextDir({
       "static/chunks/main.js": "a".repeat(2000),
