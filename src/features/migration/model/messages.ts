@@ -1,3 +1,4 @@
+import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { describeApiError } from "@/shared/lib/error-copy";
 import { ImportUploadAccessError } from "../api/migration.api";
 
@@ -92,6 +93,15 @@ export const IMPORT_COPY = {
     SKIPPED: "제외한 줄이 없습니다.",
   },
   retryDone: "실패한 줄을 다시 처리하고 있습니다. 이번 달 실행 횟수는 더 사용하지 않습니다.",
+  /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
+  outcomeUnconfirmed: (action: string) =>
+    `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 이전 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,
+  /** 결과를 모르는 요청을 막아 두는 동안의 안내. 시간이 지나면 다시 요청할 수 있게 푼다. */
+  outcomeHeld: (action: string, seconds: number) =>
+    `${action} 요청의 처리 결과가 확인될 때까지 같은 요청을 다시 보내지 않습니다. 상태가 바뀌면 바로 풀리고, 바뀌지 않으면 약 ${seconds}초 뒤에 다시 요청할 수 있습니다.`,
+  /** 진행 중인 채 오래 변하지 않을 때. 원인을 단정하지 않는다. */
+  stalled:
+    "한동안 진행 상황이 바뀌지 않고 있습니다. 서버가 작업을 이어가지 못했을 수 있습니다. 잠시 뒤 상태를 다시 확인해 주세요. 계속되면 고객지원에 문의해 주세요.",
 } as const;
 
 export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
@@ -117,6 +127,13 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   PAYMENT_VERIFYING:
     "직전 결제 결과를 확인하고 있습니다. 확인이 끝날 때까지 다시 결제할 수 없습니다.",
 };
+
+/** 요청이 서버에 닿았는지·처리됐는지 알 수 없는 오류인지. 서버가 거절한 4xx는 해당하지 않는다. */
+export function isOutcomeUncertain(error: unknown): boolean {
+  if (error instanceof ApiNetworkError) return error.kind !== "aborted";
+  if (error instanceof ApiContractError) return true;
+  return error instanceof ApiError && (error.status === 408 || error.status >= 500);
+}
 
 export function describeMigrationError(error: unknown, fallback: string): string {
   if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];

@@ -302,14 +302,14 @@ test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다�
     await member.page.goto("/contracts");
     await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
 
-    await test.step("대표가 자격 구분을 자격번호 없음(중개보조원)으로 바꾼다", async () => {
+    await test.step("대표가 자격 구분을 자격번호 없음으로 바꾼다", async () => {
       await owner.page.goto("/members");
       await owner.page.getByRole("link", { name: `${agent.name} 상세` }).click();
       await expect(owner.page).toHaveURL(/\/members\/\d+$/);
       agentMembershipId = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
       await owner.page.getByRole("button", { name: "역할 변경" }).click();
       const dialog = owner.page.getByRole("dialog", { name: "역할 변경" });
-      await dialog.getByLabel("새 자격 구분").selectOption({ label: "자격번호 없음(중개보조원)" });
+      await dialog.getByLabel("새 자격 구분").selectOption({ label: "자격번호 없음" });
       const changed = settled(owner.page, "PATCH", `/api/memberships/${agentMembershipId}/role`);
       await dialog.getByRole("button", { name: "변경", exact: true }).click();
       await passStepUpIfAsked(owner.page);

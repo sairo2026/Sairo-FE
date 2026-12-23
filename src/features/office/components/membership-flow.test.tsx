@@ -228,7 +228,7 @@ describe("참여 요청", () => {
     const user = userEvent.setup();
     renderOffice(<MembershipRequestForm officeId={5} />);
     await user.click(screen.getByRole("radio", { name: "없음" }));
-    expect(screen.getByText(/번호가 없으면 중개보조원으로 등록되어/)).not.toBeNull();
+    expect(screen.getByText(/번호가 없으면 자격번호 없는 직원으로 등록되어/)).not.toBeNull();
     expect(screen.queryByLabelText(/^자격증 번호/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     expect(screen.getByText("직무교육 이수 확인에 체크해 주세요.")).not.toBeNull();
