@@ -9,6 +9,7 @@ import type {
   PublicVisitLinkResponse,
 } from "@/lib/api/contracts/visit.schema";
 import { ApiError } from "@/shared/api/client";
+import { useCountdown } from "@/features/auth/hooks/use-countdown";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -55,6 +56,7 @@ import {
 } from "../model/legal-copy";
 import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
+import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
 import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
 import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
@@ -179,6 +181,9 @@ function describeSendError(error: unknown): string {
     if (error.code === "EMAIL_DELIVERY_UNAVAILABLE") {
       return GUEST_EMAIL_GATE_COPY.deliveryUnavailable;
     }
+    if (error.code === "RATE_LIMITED" || error.status === 429) {
+      return EMAIL_CODE_COPY.rateLimited(error.retryAfterSeconds);
+    }
   }
   return "인증번호를 보내지 못했습니다. 잠시 후 다시 시도하거나 사무소에 문의해 주세요.";
 }
@@ -198,6 +203,9 @@ function CustomerPortalPanel({
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
   const [continuedWithout, setContinuedWithout] = useState(false);
+  const resend = useCountdown();
+  // 재발송을 누르거나 재발송이 실패해도 이미 받은 번호를 입력할 수 있도록 마지막 발송 결과를 따로 둔다.
+  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendCustomerPortalCode>> | null>(null);
   const consent = useGuestConsentStatus(token);
   const scope = useGuestLinkScope();
   const portalKey = ["customer-visit-portal", scope] as const;
@@ -220,7 +228,15 @@ function CustomerPortalPanel({
     availability.data?.customerEmailVerification === true && !availability.isError;
   const send = useMutation({
     mutationFn: () => sendCustomerPortalCode(token),
+    // 다시 받을 수 있는 시간은 서버가 준 값만 쓴다. 없으면 대기를 걸지 않는다.
+    onSuccess: (result) => {
+      setSent(result);
+      if (result.resendAvailableInSeconds) resend.start(result.resendAvailableInSeconds);
+    },
     onError: (caught) => {
+      if (caught instanceof ApiError && caught.status === 429 && caught.retryAfterSeconds) {
+        resend.start(caught.retryAfterSeconds);
+      }
       // 동의가 없거나 안내·기능 상태가 바뀐 경우 서버가 진실이므로 동의 상태를 다시 조회한다.
       if (
         caught instanceof ApiError &&
@@ -390,14 +406,23 @@ function CustomerPortalPanel({
             size="sm"
             variant="outlined"
             isLoading={send.isPending}
+            disabled={resend.remaining > 0}
             onClick={() => send.mutate()}
           >
-            인증번호 받기
+            {resend.remaining > 0
+              ? EMAIL_CODE_COPY.resendWaiting(resend.remaining)
+              : sent
+                ? EMAIL_CODE_COPY.resend
+                : EMAIL_CODE_COPY.send}
           </Button>
-          {send.data ? (
+          {sent ? (
             <>
               <p className="text-caption text-ink-2">
-                {send.data.maskedEmail}로 보낸 6자리 인증번호를 입력해 주세요.
+                {sent.maskedEmail}로 보낸 6자리 인증번호를 입력해 주세요.{" "}
+                {EMAIL_CODE_COPY.validFor(sent.expiresInSeconds)}
+                {sent.remainingSendsThisHour !== undefined
+                  ? ` ${EMAIL_CODE_COPY.remainingSends(sent.remainingSendsThisHour)}`
+                  : ""}
               </p>
               <label htmlFor="customer-portal-code" className="text-caption font-medium text-ink">
                 인증번호
@@ -422,7 +447,7 @@ function CustomerPortalPanel({
           ) : null}
           {send.isError ? <FormAlert>{describeSendError(send.error)}</FormAlert> : null}
           {verify.isError ? (
-            <FormAlert>인증번호를 확인하지 못했습니다. 번호와 유효시간을 확인해 주세요.</FormAlert>
+            <FormAlert>{describeEmailCodeVerifyError(verify.error)}</FormAlert>
           ) : null}
         </div>
       ) : null}
