@@ -4,7 +4,6 @@ import { useState } from "react";
 import type { TermsCatalogResponse } from "@/lib/api/contracts/auth.schema";
 import { Checkbox, TermsItem } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import dynamic from "next/dynamic";
 import {
   hasLegalCatalogVersion,
   isKnownLegalTermsCode,
@@ -15,10 +14,9 @@ import { COLLECTION_TABLE_COPY, PRIVACY_NOTICE_COPY, SIGNUP_TERMS_COPY } from ".
 import { breakSentences } from "@/shared/lib/sentences";
 
 // 약관 전문 보기 창은 열 때만 불러온다. 본문(registry)과 마크다운 렌더러가 가입 화면의 첫 번들에 들어가지 않게 한다.
-const LegalDocumentModal = dynamic(
-  () => import("@/shared/legal/legal-document-view").then((module) => module.LegalDocumentModal),
-  { ssr: false },
-);
+// next/dynamic 대신 직접 불러와 두 묶음(본문·보기 창) 중 어느 쪽이 실패해도 같은 실패 안내(다시 불러오기·원문 링크)를 보인다.
+type LegalDocumentModalComponent =
+  typeof import("@/shared/legal/legal-document-view").LegalDocumentModal;
 
 export type TermsCatalogItem = TermsCatalogResponse["items"][number];
 export type TermsSelection = Record<string, boolean>;
@@ -125,6 +123,7 @@ export function TermsAgreementSection({
   hasLoginEmail?: boolean;
 }) {
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
+  const [Modal, setModal] = useState<LegalDocumentModalComponent | null>(null);
   const [loadingCode, setLoadingCode] = useState<string | null>(null);
   const [failedItem, setFailedItem] = useState<TermsCatalogItem | null>(null);
 
@@ -133,11 +132,13 @@ export function TermsAgreementSection({
     setFailedItem(null);
     setLoadingCode(item.termsCode);
     // 본문은 전문 보기를 열 때 처음 불러온다. 불러오지 못하면 다시 시도하거나 원문 링크로 볼 수 있게 안내한다.
-    import("@/shared/legal/registry")
-      .then(({ findCatalogLegalDocument }) => {
+    Promise.all([import("@/shared/legal/registry"), import("@/shared/legal/legal-document-view")])
+      .then(([{ findCatalogLegalDocument }, { LegalDocumentModal }]) => {
         const document = findCatalogLegalDocument(item.termsCode, item.version);
-        if (document) setOpenDocument(document);
-        else setFailedItem(item);
+        if (document) {
+          setModal(() => LegalDocumentModal);
+          setOpenDocument(document);
+        } else setFailedItem(item);
       })
       .catch(() => setFailedItem(item))
       .finally(() => setLoadingCode(null));
@@ -270,8 +271,8 @@ export function TermsAgreementSection({
           </div>
         </div>
       ) : null}
-      {openDocument ? (
-        <LegalDocumentModal
+      {openDocument && Modal ? (
+        <Modal
           document={openDocument}
           title={openDocument.slug === "terms" ? "서비스 이용 약관 동의" : undefined}
           isOpen
