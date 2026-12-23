@@ -15,7 +15,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import { fetchWithdrawalPreview, withdrawAccount } from "../api/account.api";
+import { fetchWithdrawalPreview, isSessionEnded, withdrawAccount } from "../api/account.api";
 import { WITHDRAWAL_COPY, describeRetentionPeriod } from "../model/withdrawal-copy";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 
@@ -25,11 +25,21 @@ function isLastOwnerError(error: unknown): boolean {
   return error instanceof ApiError && error.code === "LAST_OWNER";
 }
 
+/** 서버가 요청을 읽고 거절했음이 확인된 오류(4xx)인지. 408은 응답을 못 받은 경우라 제외한다. */
+function isDefiniteRejection(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408
+  );
+}
+
 function describeWithdrawalError(error: unknown): string {
   if (error instanceof ApiError && error.code === "STEP_UP_REQUIRED") {
     return WITHDRAWAL_COPY.errors.stepUp;
   }
-  return WITHDRAWAL_COPY.errors.failed;
+  // 응답을 받지 못했거나 서버 오류면 서버가 탈퇴를 처리하고 세션을 끝냈을 수 있어 "변경되지 않았다"고 말하지 않는다.
+  return isDefiniteRejection(error)
+    ? WITHDRAWAL_COPY.errors.failed
+    : WITHDRAWAL_COPY.errors.unconfirmed;
 }
 
 function RetainedItemsTable({ items }: { items: WithdrawalPreviewResponse["retainedItems"] }) {
@@ -96,10 +106,19 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const queryClient = useQueryClient();
   const [isConfirmed, setIsConfirmed] = useState(false);
   const [error, setError] = useState<string>();
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: withdrawAccount,
+    mutationFn: async () => {
+      try {
+        await withdrawAccount();
+      } catch (caught) {
+        // 응답을 받지 못했다면 세션이 이미 끝났는지(401) 확인해 탈퇴가 처리된 경우를 성공으로 본다.
+        if (!isDefiniteRejection(caught) && (await isSessionEnded())) return;
+        throw caught;
+      }
+    },
     onSuccess: () => {
       announceSessionChange({ type: "signed-out", scope: "member" });
       queryClient.clear();
@@ -110,6 +129,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         setIsBlockedByOwner(true);
         return;
       }
+      setIsUnconfirmed(!isDefiniteRejection(caught));
       setError(describeWithdrawalError(caught));
     },
   });
@@ -120,6 +140,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
       return;
     }
     setError(undefined);
+    setIsUnconfirmed(false);
     mutation.mutate();
   }
 
@@ -155,6 +176,11 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
               requirement="required"
             />
             {error ? <FormAlert>{error}</FormAlert> : null}
+            {isUnconfirmed ? (
+              <Link href="/login" className="text-caption font-semibold text-primary underline">
+                {WITHDRAWAL_COPY.errors.unconfirmedLogin}
+              </Link>
+            ) : null}
             <div className="flex gap-3">
               <Button isLoading={mutation.isPending} onClick={submit}>
                 {WITHDRAWAL_COPY.submit}

@@ -12,6 +12,7 @@ import {
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { PAYMENT_REQUEST_TIMEOUT_MS } from "../api/billing.api";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { subscriptionRefetchInterval } from "../hooks/billing-queries";
 import { SubscriptionScreen, trialReminder } from "./subscription-screen";
@@ -460,6 +461,35 @@ describe("구독 현황", () => {
     await waitFor(() => expect(invoiceLookups).toBe(1));
     await user.click(retry);
     expect(attempts).toBe(1);
+  });
+
+  it("첫 결제 응답이 유실된 뒤 서버에서 결제 완료가 확인되면 확인 중 상태를 푼다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PRE_PAYMENT",
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    server.use(
+      http.post("/api/subscriptions/first-payment", () => {
+        billingState.subscription = buildSubscription({
+          status: "ACTIVE",
+          latestInvoice: { invoiceId: 9, status: "PAID" },
+        });
+        return errorResponse(408, "TEMPORARY_ERROR", "응답 중단");
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+    expect(await screen.findByText("청구서에서 결제 완료를 확인했습니다.")).not.toBeNull();
+    await waitFor(() => expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull());
+  });
+
+  it("결제 요청의 시간 제한은 서버가 카드사 승인을 기다리는 65초보다 길다", () => {
+    expect(PAYMENT_REQUEST_TIMEOUT_MS).toBeGreaterThan(65_000);
   });
 
   it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {

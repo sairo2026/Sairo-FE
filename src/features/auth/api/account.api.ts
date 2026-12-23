@@ -33,7 +33,7 @@ import type {
   SignupKakaoRequest,
 } from "@/lib/api/contracts/auth.schema";
 import { CurrentSessionResponseSchema } from "@/lib/api/contracts/common.schema";
-import { apiFetch, withQuery } from "@/shared/api/client";
+import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 
 const PUBLIC_FLOW = { skipAuthEvents: true, skipStepUp: true } as const;
@@ -229,6 +229,16 @@ export async function ensureStepUp(): Promise<boolean> {
 
 export function fetchWithdrawalPreview() {
   return apiFetch("/api/me/withdrawal-preview", { schema: WithdrawalPreviewResponseSchema });
+}
+
+/** 탈퇴 요청의 응답을 받지 못했을 때 세션이 이미 끝났는지 본다. 401이면 탈퇴가 처리된 것이다. */
+export async function isSessionEnded(): Promise<boolean> {
+  try {
+    await apiFetch("/api/me", { skipAuthEvents: true, retry: false });
+    return false;
+  } catch (error) {
+    return error instanceof ApiError && error.status === 401;
+  }
 }
 
 export function withdrawAccount() {

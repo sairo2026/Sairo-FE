@@ -570,6 +570,14 @@ function SubscriptionActions({
             staleTime: 0,
           }),
         ]);
+        // 첫 결제는 이전 청구서가 없어 최신 청구서가 결제 완료면 이번 결제가 승인된 것이다. 이때만 확인 중 상태를 푼다.
+        const latest = queryClient.getQueryData<SubscriptionCurrent>(
+          billingKeys.subscription,
+        )?.latestInvoice;
+        if (latest?.status === "PAID") {
+          setNotice("청구서에서 결제 완료를 확인했습니다.");
+          queryClient.setQueryData(pendingPaymentKey, null);
+        }
         return;
       }
 

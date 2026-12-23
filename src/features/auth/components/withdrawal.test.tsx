@@ -129,7 +129,48 @@ describe("회원 탈퇴 화면", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it("재인증이 필요하면 본인 확인 문구를, 그 밖의 실패면 변경 없음 문구를 보여준다", async () => {
+  it("서버 오류로 응답을 못 받았고 세션이 이미 끝났으면 탈퇴된 것으로 처리한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.delete("/api/me", () => mockErrors.server()),
+      http.get("/api/me", () => errorResponse(401, "UNAUTHENTICATED", "로그인 필요")),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+  });
+
+  it("응답을 못 받았고 세션이 살아 있으면 변경되지 않았다고 단정하지 않고 로그인 확인을 안내한다", async () => {
+    const user = userEvent.setup();
+    server.use(http.delete("/api/me", () => mockErrors.server()));
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("탈퇴가 처리되었는지 확인하지 못했습니다");
+    expect(alert.textContent).not.toContain("아무것도 변경되지 않았습니다");
+    expect(
+      screen.getByRole("link", { name: "로그인 화면에서 확인하기" }).getAttribute("href"),
+    ).toBe("/login");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("서버가 요청을 거절한 것이 확인되면(4xx) 변경 없음 문구를 보여주고 로그인 확인은 안내하지 않는다", async () => {
+    const user = userEvent.setup();
+    server.use(http.delete("/api/me", () => errorResponse(409, "CONFLICT", "충돌")));
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "탈퇴 처리 중 문제가 생겨 아무것도 변경되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      ),
+    );
+    expect(screen.queryByRole("link", { name: "로그인 화면에서 확인하기" })).toBeNull();
+  });
+
+  it("재인증이 필요하면 본인 확인 문구를, 서버 오류면 처리 여부 미확정 문구를 보여준다", async () => {
     const user = userEvent.setup();
     server.use(http.delete("/api/me", () => errorResponse(401, "STEP_UP_REQUIRED", "재인증")));
     renderWithQuery(<WithdrawalScreen />);
@@ -143,8 +184,8 @@ describe("회원 탈퇴 화면", () => {
     server.use(http.delete("/api/me", () => mockErrors.server()));
     await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe(
-        "탈퇴 처리 중 문제가 생겨 아무것도 변경되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      expect(screen.getByRole("alert").textContent).toContain(
+        "탈퇴가 처리되었는지 확인하지 못했습니다",
       ),
     );
     expect(navigation.replace).not.toHaveBeenCalled();
