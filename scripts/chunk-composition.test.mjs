@@ -66,6 +66,19 @@ describe("청크 구성 보고", () => {
     expect(report).not.toContain("style.css");
   });
 
+  it("브라우저 청크 목록이 있으면 서버 산출물은 뺀다", async () => {
+    const chunks = await aggregateParts(
+      linesOf([
+        part("static/chunks/client.js", "[project]/node_modules/zod/a.js", 4000),
+        part("server/chunks/ssr/server.js", "[project]/node_modules/next/a.js", 9000),
+      ]),
+    );
+    const report = buildCompositionReport(chunks, { browserFiles: new Set(["client.js"]) });
+    expect(report).toContain("**client.js**");
+    expect(report).not.toContain("server.js");
+    expect(report).toContain("브라우저가 받는 청크");
+  });
+
   it("청크 정보가 없으면 안내만 남긴다", () => {
     expect(buildCompositionReport(new Map())).toContain("JS 청크 정보가 없습니다");
   });
