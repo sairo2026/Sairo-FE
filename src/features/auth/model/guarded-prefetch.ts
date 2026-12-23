@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { TRANSIENT_RETRY_OPTIONS } from "@/shared/api/query-client";
 import { readRememberedSessionPrincipal } from "@/shared/session/session-principal";
+import type { SessionPrincipal } from "@/shared/session/session-principal";
 import { fetchMe } from "../api/account.api";
 import { fetchAuthContext } from "../api/auth-context.api";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
@@ -9,7 +10,53 @@ import { decideAccess } from "./access-policy";
 /** 검증을 통과했는데 화면이 가져가지 않은 사전 조회 결과를 메모리에 남겨 두는 최대 시간이다. */
 const UNCLAIMED_RESULT_TTL_MS = 15_000;
 
-const pending = new Map<string, Promise<unknown>>();
+type Entry = {
+  promise: Promise<unknown>;
+  controller: AbortController;
+  expire: ReturnType<typeof setTimeout>;
+  /** 사전 조회를 시작할 때 이 브라우저가 기억한 주체. 넘겨주는 시점에도 같은지 다시 본다. */
+  principal: SessionPrincipal;
+  queryClient: QueryClient;
+  discarded: boolean;
+};
+
+const pending = new Map<string, Entry>();
+const watchedClients = new WeakSet<QueryClient>();
+
+function discard(key: string, entry: Entry, abort = true) {
+  entry.discarded = true;
+  clearTimeout(entry.expire);
+  if (abort) entry.controller.abort();
+  if (pending.get(key) === entry) pending.delete(key);
+}
+
+/** 접근 상태 조회가 지워지는 경로(캐시 비우기·접근 거절 정리)에서는 이미 나간 요청은 그대로 두고 결과만 버린다. */
+function discardAllOf(queryClient: QueryClient) {
+  for (const [key, entry] of [...pending]) {
+    if (entry.queryClient === queryClient) discard(key, entry, false);
+  }
+}
+
+/** 쿼리 캐시가 비워지거나(로그아웃·세션 전환) 접근 상태 조회가 지워지면 보관 중인 사전 조회 결과를 모두 버린다. */
+function watch(queryClient: QueryClient) {
+  if (watchedClients.has(queryClient)) return;
+  watchedClients.add(queryClient);
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "removed" && event.query.queryHash === JSON.stringify(authContextQueryKey)) {
+      discardAllOf(queryClient);
+    }
+  });
+}
+
+/** 넘겨주는 시점의 세션 주체와 접근 상태 사무소가 시작할 때 기억한 것과 같은지 다시 본다. */
+function isStillSamePrincipal(entry: Entry): boolean {
+  if (entry.discarded) return false;
+  const current = readRememberedSessionPrincipal("member");
+  if (current === null || current.userId !== entry.principal.userId) return false;
+  if (current.officeId !== entry.principal.officeId) return false;
+  const context = entry.queryClient.getQueryData(authContextQueryKey);
+  return context !== undefined && context.officeId === entry.principal.officeId;
+}
 
 function keyOf(queryKey: QueryKey): string {
   return JSON.stringify(queryKey);
@@ -39,6 +86,9 @@ export function startGuardedPrefetch<T>(
   // 접근 상태가 이미 있으면 화면이 바로 열려 이득이 없고, 캐시된 값으로는 사무소 일치를 확신할 수 없다.
   if (queryClient.getQueryData(authContextQueryKey) !== undefined) return;
   const key = keyOf(options.queryKey);
+  watch(queryClient);
+  const previous = pending.get(key);
+  if (previous) discard(key, previous);
   const controller = new AbortController();
   const settled = options
     .fetcher(controller.signal)
@@ -68,14 +118,21 @@ export function startGuardedPrefetch<T>(
       return null;
     }
   })();
-  pending.set(key, guarded);
-  const expire = setTimeout(() => {
-    if (pending.get(key) === guarded) pending.delete(key);
-  }, UNCLAIMED_RESULT_TTL_MS);
+  const entry: Entry = {
+    promise: guarded,
+    controller,
+    expire: setTimeout(() => {
+      const current = pending.get(key);
+      if (current?.promise === guarded) discard(key, current);
+    }, UNCLAIMED_RESULT_TTL_MS),
+    principal: remembered,
+    queryClient,
+    discarded: false,
+  };
+  pending.set(key, entry);
   void guarded.then((value) => {
     // 쓸 수 없는 결과는 기다리지 않고 바로 버린다.
-    if (value === null && pending.get(key) === guarded) pending.delete(key);
-    if (value === null) clearTimeout(expire);
+    if (value === null && pending.get(key) === entry) discard(key, entry, false);
   });
 }
 
@@ -85,10 +142,13 @@ export function takeGuardedPrefetch<T>(queryKey: QueryKey): Promise<T | null> | 
   const found = pending.get(key);
   if (found === undefined) return undefined;
   pending.delete(key);
-  return found as Promise<T | null>;
+  clearTimeout(found.expire);
+  return (found.promise as Promise<T | null>).then((value) =>
+    value !== null && isStillSamePrincipal(found) ? value : null,
+  );
 }
 
 /** 시험에서 남은 사전 조회를 비운다. */
 export function resetGuardedPrefetch(): void {
-  pending.clear();
+  for (const [key, entry] of [...pending]) discard(key, entry);
 }
