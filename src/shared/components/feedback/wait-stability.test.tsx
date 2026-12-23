@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/api-error";
+import { createQueryClient } from "@/shared/api/query-client";
+import { rawAccessPollInterval } from "@/features/ops/raw-access/raw-access-api";
+import { WaitButton } from "./wait-button";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const waitError = (seconds: number) =>
+  new ApiError(503, { code: "SERVICE_UNAVAILABLE", message: "m", retryAfterSeconds: seconds });
+
+function renderButton(error: ApiError, seconds: number) {
+  return (
+    <WaitButton
+      waitSeconds={seconds}
+      error={error}
+      busy={false}
+      label="다시 불러오기"
+      busyLabel="불러오는 중"
+      onClick={() => {}}
+    />
+  );
+}
+
+describe("WaitButton 카운트다운 안정성", () => {
+  it("새 실패가 와도 버튼과 상태 영역을 다시 만들지 않고 카운트다운만 새로 시작한다", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(renderButton(waitError(10), 10));
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    const status = screen.getByRole("status");
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(button.textContent).toContain("(6초)");
+
+    rerender(renderButton(waitError(10), 10));
+    expect(screen.getByRole("button", { name: /다시 불러오기/ })).toBe(button);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(button.textContent).toContain("(10초)");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("같은 오류로 화면을 다시 열면 전체 초가 아니라 남은 초부터 센다", () => {
+    vi.useFakeTimers();
+    const error = waitError(10);
+    const first = render(renderButton(error, 10));
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    first.unmount();
+    render(renderButton(error, 10));
+    expect(screen.getByRole("button", { name: /다시 불러오기/ }).textContent).toContain("(6초)");
+  });
+
+  it("초 단위 표시는 보조 기술에서 숨기고 시작 안내에는 예상 시간을 담는다(긴 대기는 분 단위)", () => {
+    vi.useFakeTimers();
+    render(renderButton(waitError(300), 300));
+    const button = screen.getByRole("button", { name: /다시 불러오기/ });
+    expect(button.querySelector("[aria-hidden=true]")?.textContent).toContain("초");
+    expect(screen.getByRole("status").textContent).toBe("약 5분 뒤에 다시 시도할 수 있습니다.");
+  });
+});
+
+describe("서버 대기 지시 준수(가짜 타이머)", () => {
+  it("기본 재조회 옵션은 대기가 끝난 뒤에만 재연결·재진입 재조회를 허용한다", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    await client
+      .fetchQuery({
+        queryKey: ["wait", "defaults"],
+        queryFn: () => Promise.reject(waitError(120)),
+      })
+      .catch(() => undefined);
+    const query = client.getQueryCache().find({ queryKey: ["wait", "defaults"] });
+    if (!query) throw new Error("조회가 없습니다.");
+    const queries = client.getDefaultOptions().queries;
+    const reconnect = queries?.refetchOnReconnect as (q: typeof query) => unknown;
+    const mount = queries?.refetchOnMount as (q: typeof query) => unknown;
+    const retryOnMount = queries?.retryOnMount as (q: typeof query) => unknown;
+
+    expect([reconnect(query), mount(query), retryOnMount(query)]).toEqual([false, false, false]);
+    act(() => {
+      vi.advanceTimersByTime(119_000);
+    });
+    expect(reconnect(query)).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect([reconnect(query), mount(query), retryOnMount(query)]).toEqual([true, true, true]);
+  });
+
+  it("활성 원문 열람 폴링은 서버 대기 중에는 보내지 않고 대기가 끝나면 이어진다", async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    let calls = 0;
+    const detail = {
+      requestType: "RAW_VIEW",
+      grant: { expiresAt: new Date(new Date().getTime() + 3_600_000).toISOString() },
+    };
+    const observer = new QueryObserver(client, {
+      queryKey: ["raw", "poll"],
+      retry: false,
+      queryFn: () => {
+        calls += 1;
+        // 첫 조회는 성공, 두 번째(30초 뒤)는 60초 대기 지시, 이후는 성공
+        return calls === 2 ? Promise.reject(waitError(60)) : Promise.resolve(detail);
+      },
+      refetchInterval: (query) =>
+        rawAccessPollInterval(
+          query.state as unknown as Parameters<typeof rawAccessPollInterval>[0],
+          new Date().getTime(),
+        ),
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(calls).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(calls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(55_000);
+    });
+    expect(calls).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    expect(calls).toBe(3);
+    unsubscribe();
+  });
+});

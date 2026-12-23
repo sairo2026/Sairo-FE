@@ -47,6 +47,22 @@ export function errorInstanceId(error: unknown): number {
   return id;
 }
 
+const errorObservedTimes = new WeakMap<object, number>();
+
+/**
+ * 이 오류 객체를 처음 화면에서 본 시각(ms). 화면을 다시 열어도 같은 오류 객체(쿼리 캐시)면 같은 값을 돌려줘서,
+ * 서버가 알려 준 대기 시간을 처음부터 다시 세지 않고 남은 시간만 보이게 하는 데 쓴다.
+ */
+export function errorObservedAt(error: unknown): number {
+  if (typeof error !== "object" || error === null) return new Date().getTime();
+  let at = errorObservedTimes.get(error);
+  if (at === undefined) {
+    at = new Date().getTime();
+    errorObservedTimes.set(error, at);
+  }
+  return at;
+}
+
 /** 다시 시도해도 되는 오류인지. 서버가 retryable을 주면 그 값을, 없으면 상태로 판단한다(취소·4xx 거절 제외). */
 export function isRetryEligible(error: unknown): boolean {
   if (error instanceof ApiError && error.retryable !== undefined) return error.retryable;

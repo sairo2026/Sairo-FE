@@ -2,7 +2,7 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { errorInstanceId, isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
+import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { ErrorScreen } from "./error-screen";
 import { PageSkeleton } from "./skeleton";
@@ -67,18 +67,15 @@ function RefreshFailedNotice({
         ? "요청이 많아"
         : "";
   return (
-    <div
-      role="status"
-      className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface px-4 py-3 text-caption text-ink"
-    >
-      <p>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface px-4 py-3 text-caption text-ink">
+      <p role="status">
         {cause ? `${cause} ` : ""}최신 내용을 불러오지 못했습니다. 지금 보이는 내용은 마지막으로
         불러온 것이며, 이 화면의 입력은 유지됩니다.
       </p>
       {error instanceof ApiError && error.retryable === false ? null : (
         <WaitButton
-          key={`${waitSeconds}:${errorInstanceId(error)}`}
           waitSeconds={waitSeconds}
+          error={error}
           busy={refreshing}
           label="다시 불러오기"
           busyLabel="불러오는 중"

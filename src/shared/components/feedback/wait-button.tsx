@@ -1,25 +1,49 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { errorInstanceId, errorObservedAt } from "@/shared/api/error-kind";
 import { Button } from "@/shared/components/ui/button";
+
+type CountdownState = { resetKey: string; endAt: number; now: number };
 
 /**
  * 서버가 알려 준 대기 시간(초)이 끝날 때까지 남은 초. 종료 시각을 기준으로 계산해 백그라운드 탭에서
  * 타이머가 늦게 불려도 대기가 길어지지 않고, 0초가 되면 타이머를 멈춘다.
+ * `error`를 주면 그 오류 객체를 처음 본 시각부터 세므로 화면을 다시 열어도 남은 시간만 보인다.
+ * 새 오류(다른 오류 객체·다른 대기 시간)가 오면 컴포넌트를 다시 만들지 않고 종료 시각만 새로 정한다.
  */
-export function useCountdown(seconds: number): number {
-  const [endAt] = useState(() => new Date().getTime() + Math.max(0, seconds) * 1000);
-  const [remaining, setRemaining] = useState(Math.max(0, seconds));
+export function useCountdown(seconds: number, error?: unknown): number {
+  const wait = Math.max(0, seconds);
+  const resetKey = `${wait}:${errorInstanceId(error)}`;
+  const start = () => {
+    const now = new Date().getTime();
+    const base = error === undefined || error === null ? now : errorObservedAt(error);
+    return { resetKey, endAt: base + wait * 1000, now } satisfies CountdownState;
+  };
+  const [state, setState] = useState<CountdownState>(start);
+  let current = state;
+  if (state.resetKey !== resetKey) {
+    current = start();
+    setState(current);
+  }
+  const { endAt } = current;
   useEffect(() => {
-    if (seconds <= 0) return;
+    if (endAt <= new Date().getTime()) return;
     const timer = setInterval(() => {
-      const left = Math.max(0, Math.ceil((endAt - new Date().getTime()) / 1000));
-      setRemaining(left);
-      if (left === 0) clearInterval(timer);
+      const now = new Date().getTime();
+      setState((prev) => (prev.endAt === endAt ? { ...prev, now } : prev));
+      if (now >= endAt) clearInterval(timer);
     }, 1000);
     return () => clearInterval(timer);
-  }, [seconds, endAt]);
-  return remaining;
+  }, [endAt]);
+  return Math.max(0, Math.ceil((endAt - current.now) / 1000));
+}
+
+/** 긴 대기는 초 단위로 읽으면 부담스러우므로 1분 이상이면 분 단위로 알린다. */
+export function describeWait(seconds: number): string {
+  if (seconds < 60) return `${seconds}초`;
+  const minutes = Math.ceil(seconds / 60);
+  return `약 ${minutes}분`;
 }
 
 /**
@@ -29,6 +53,7 @@ export function useCountdown(seconds: number): number {
  */
 export function WaitButton({
   waitSeconds,
+  error,
   busy,
   label,
   busyLabel,
@@ -37,6 +62,8 @@ export function WaitButton({
   size = "sm",
 }: {
   waitSeconds: number;
+  /** 대기를 알려 준 오류. 주면 새 오류가 올 때 버튼을 다시 만들지 않고 카운트다운만 새로 시작한다. */
+  error?: unknown;
   busy: boolean;
   label: string;
   busyLabel: string;
@@ -44,13 +71,13 @@ export function WaitButton({
   variant?: "outlined" | "ghost" | "submit";
   size?: "sm" | "md";
 }) {
-  const remaining = useCountdown(waitSeconds);
+  const remaining = useCountdown(waitSeconds, error);
   const isWaiting = remaining > 0;
   const announcement =
     waitSeconds <= 0
       ? ""
       : isWaiting
-        ? `${waitSeconds}초 뒤에 다시 시도할 수 있습니다.`
+        ? `${describeWait(waitSeconds)} 뒤에 다시 시도할 수 있습니다.`
         : "다시 시도할 수 있습니다.";
   return (
     <>

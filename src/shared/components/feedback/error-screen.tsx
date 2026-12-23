@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { errorInstanceId, type ErrorScreenKind } from "@/shared/api/error-kind";
+import type { ErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
-import { useCountdown } from "./wait-button";
+import { describeWait, useCountdown } from "./wait-button";
 import { WORK_HOME_PATH } from "@/shared/lib/app-paths";
 import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import { useErrorAudience } from "./error-audience";
@@ -152,8 +152,16 @@ export type ErrorScreenProps = {
 };
 
 /** 정해진 초가 지나기 전에는 다시 시도 버튼을 막고 남은 시간을 알린다. */
-function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => void }) {
-  const remaining = useCountdown(seconds);
+function RetryAction({
+  seconds,
+  error,
+  onRetry,
+}: {
+  seconds: number;
+  error?: unknown;
+  onRetry: () => void;
+}) {
+  const remaining = useCountdown(seconds, error);
   return (
     <>
       {remaining > 0 ? (
@@ -166,7 +174,9 @@ function RetryAction({ seconds, onRetry }: { seconds: number; onRetry: () => voi
       </Button>
       {seconds > 0 ? (
         <span role="status" className="sr-only">
-          {remaining > 0 ? "다시 시도 버튼이 잠시 잠겨 있습니다." : "이제 다시 시도할 수 있습니다."}
+          {remaining > 0
+            ? `다시 시도 버튼이 잠겨 있습니다. ${describeWait(seconds)} 뒤에 다시 시도할 수 있습니다.`
+            : "이제 다시 시도할 수 있습니다."}
         </span>
       ) : null}
     </>
@@ -227,11 +237,7 @@ export function ErrorScreen({
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
-          <RetryAction
-            key={`${waitSeconds}:${errorInstanceId(error)}`}
-            seconds={waitSeconds}
-            onRetry={onRetry}
-          />
+          <RetryAction seconds={waitSeconds} error={error} onRetry={onRetry} />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
           <Link
