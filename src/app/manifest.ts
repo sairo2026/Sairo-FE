@@ -14,6 +14,8 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#3335a6",
     // 설치형 앱의 바탕화면·작업표시줄 아이콘은 PNG를 우선 쓴다. 마스크형은 가장자리가 잘려도 심볼이 남도록 중앙에 둔다.
     icons: [
+      { src: "/brand/sairo-app-icon-192.svg", sizes: "192x192", type: "image/svg+xml" },
+      { src: "/brand/sairo-app-icon-512.svg", sizes: "512x512", type: "image/svg+xml" },
       { src: "/brand/sairo-app-icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/brand/sairo-app-icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       {
@@ -22,8 +24,6 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/png",
         purpose: "maskable",
       },
-      { src: "/brand/sairo-app-icon-192.svg", sizes: "192x192", type: "image/svg+xml" },
-      { src: "/brand/sairo-app-icon-512.svg", sizes: "512x512", type: "image/svg+xml" },
     ],
   };
 }
