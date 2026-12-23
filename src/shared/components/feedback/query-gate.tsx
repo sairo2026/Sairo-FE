@@ -2,7 +2,6 @@
 
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ApiNetworkError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
@@ -37,8 +36,7 @@ export function QueryGate<T>({ query, loadingLabel, children }: QueryGateProps<T
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        traceId={error instanceof ApiError ? error.traceId : undefined}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
         onRetry={() => void query.refetch()}
       />
     );

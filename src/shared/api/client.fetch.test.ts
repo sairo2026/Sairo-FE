@@ -470,6 +470,67 @@ describe("재시도와 시간 초과", () => {
     expect(calls).toBe(1);
   });
 
+  it("본문에 추적 번호가 없으면 X-Trace-Id 헤더를, 503이면 Retry-After를 읽는다", async () => {
+    server.use(
+      http.get("/api/gateway", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x" },
+          {
+            status: 503,
+            headers: { "X-Trace-Id": "00000000-0000-4000-8000-000000000003", "Retry-After": "5" },
+          },
+        ),
+      ),
+    );
+    const error = (await catchError(apiFetch("/api/gateway", { retry: false }))) as ApiError;
+    expect(error.traceId).toBe("00000000-0000-4000-8000-000000000003");
+    expect(error.retryAfterSeconds).toBe(5);
+    expect(error.retryable).toBeUndefined();
+  });
+
+  it("503 대기 시간은 60초로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
+    server.use(
+      http.get("/api/long", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 3600 },
+          { status: 503 },
+        ),
+      ),
+      http.get("/api/header-long", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x" },
+          { status: 503, headers: { "Retry-After": "900" } },
+        ),
+      ),
+      http.get("/api/negative", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: -5 },
+          { status: 503, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } },
+        ),
+      ),
+    );
+    const read = async (path: string) =>
+      ((await catchError(apiFetch(path, { retry: false }))) as ApiError).retryAfterSeconds;
+    expect(await read("/api/long")).toBe(60);
+    expect(await read("/api/header-long")).toBe(60);
+    expect(await read("/api/negative")).toBeUndefined();
+  });
+
+  it("서버가 retryable을 주면 읽고, 형식이 맞지 않으면 알 수 없음으로 둔다", async () => {
+    server.use(
+      http.get("/api/yes", () =>
+        HttpResponse.json({ code: "X", message: "m", retryable: true }, { status: 504 }),
+      ),
+      http.get("/api/bad", () =>
+        HttpResponse.json({ code: "X", message: "m", retryable: "yes" }, { status: 409 }),
+      ),
+    );
+    const yes = (await catchError(apiFetch("/api/yes", { retry: false }))) as ApiError;
+    const bad = (await catchError(apiFetch("/api/bad", { retry: false }))) as ApiError;
+    expect(yes.retryable).toBe(true);
+    expect(bad.retryable).toBeUndefined();
+  });
+
   it("연결 실패는 네트워크 오류로 던진다", async () => {
     server.use(http.get("/api/offline", () => HttpResponse.error()));
     const error = await catchError(apiFetch("/api/offline", { retry: false }));
@@ -616,8 +677,12 @@ describe("withQuery와 오류 화면 분류", () => {
     expect(toErrorScreenKind(make(403))).toBe("forbidden");
     expect(toErrorScreenKind(make(404))).toBe("not-found");
     expect(toErrorScreenKind(make(429))).toBe("rate-limited");
-    expect(toErrorScreenKind(make(503))).toBe("maintenance");
-    expect(toErrorScreenKind(make(500))).toBe("server");
+    expect(toErrorScreenKind(make(503))).toBe("unavailable");
+    for (const status of [400, 402, 409, 410, 413, 422]) {
+      expect(toErrorScreenKind(make(status))).toBe("rejected");
+    }
+    expect(toErrorScreenKind(make(408))).toBe("server");
+    for (const status of [500, 502, 504]) expect(toErrorScreenKind(make(status))).toBe("server");
     expect(toErrorScreenKind(new Error("x"))).toBe("server");
   });
 });

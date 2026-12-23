@@ -113,17 +113,29 @@ export type ApiFetchOptions<T = unknown> = Omit<RequestInit, "body" | "signal"> 
   skipStepUp?: boolean;
 };
 
+/** 503 대기 시간이 비정상적으로 길면 화면이 오래 잠기므로 상한을 둔다. 양수가 아니면 없는 값으로 본다. */
+const MAX_UNAVAILABLE_WAIT_SECONDS = 60;
+
+function sanitizeRetryAfter(status: number, value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
+  return status === 503 ? Math.min(value, MAX_UNAVAILABLE_WAIT_SECONDS) : value;
+}
+
 function buildErrorInput(status: number, parsed: unknown, response: Response): ApiErrorInput {
   const result = ApiErrorBodySchema.safeParse(parsed);
   const retryAfterHeader = Number(response.headers.get("Retry-After"));
-  const retryAfterFallback =
-    status === 429 && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
-      ? retryAfterHeader
-      : undefined;
+  const retryAfterFallback = sanitizeRetryAfter(
+    status,
+    status === 429 || status === 503 ? retryAfterHeader : undefined,
+  );
+  // 배포 중 게이트웨이가 돌려주는 JSON에는 본문에 traceId가 없을 수 있어 헤더도 읽는다.
+  const headerTraceId = response.headers.get("X-Trace-Id") ?? undefined;
   if (result.success) {
     return {
       ...result.data,
-      retryAfterSeconds: result.data.retryAfterSeconds ?? retryAfterFallback,
+      traceId: result.data.traceId?.trim() || headerTraceId,
+      retryAfterSeconds:
+        sanitizeRetryAfter(status, result.data.retryAfterSeconds) ?? retryAfterFallback,
     };
   }
   const record = typeof parsed === "object" && parsed !== null ? parsed : {};
@@ -132,6 +144,7 @@ function buildErrorInput(status: number, parsed: unknown, response: Response): A
   return {
     code: code ?? API_ERROR_CODES.unknown,
     message: message ?? "요청을 처리하지 못했습니다.",
+    traceId: headerTraceId,
     retryAfterSeconds: retryAfterFallback,
   };
 }

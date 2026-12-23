@@ -234,7 +234,11 @@ describe("방문 신청 현황", () => {
     const user = userEvent.setup();
     renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
     await user.click(await screen.findByRole("button", { name: "마감된 신청 알림 확인" }));
-    expect(await screen.findByText(/알림을 확인 처리하지 못했습니다|일시적인 오류/)).not.toBeNull();
+    expect(
+      await screen.findByText(
+        /알림을 확인 처리하지 못했습니다|서버에서 요청을 처리하지 못했습니다/,
+      ),
+    ).not.toBeNull();
   });
 
   it("목록 조회가 실패하면 오류 화면과 다시 시도를 보여준다", async () => {

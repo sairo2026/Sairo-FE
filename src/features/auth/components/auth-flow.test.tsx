@@ -188,7 +188,7 @@ describe("OfficeAccessGate", () => {
       () => expect(screen.getByRole("heading", { name: "문제가 발생했습니다" })).not.toBeNull(),
       { timeout: 4000 },
     );
-    expect(screen.getByText(`문의 번호: ${reference}`)).not.toBeNull();
+    expect(screen.getByText(`오류 참조번호: ${reference}`)).not.toBeNull();
     expect(screen.queryByText("Internal diagnostic information")).toBeNull();
     shouldFail = false;
     await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));

@@ -113,7 +113,7 @@ describe("방문 신청", () => {
     await openForm(user);
     await pickSlot(user);
     await user.click(screen.getByRole("button", { name: "방문 신청 제출" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(getMockVisitRequestState().requests).toHaveLength(0);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "방문 신청 제출" })).not.toBeNull();

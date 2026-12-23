@@ -123,7 +123,7 @@ describe("원문 접근 요청 목록", () => {
       http.get("/api/ops/raw-access-requests", () => (fail ? mockErrors.server() : undefined)),
     );
     renderList(["OPS"]);
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect((await screen.findAllByText("고객 문의 대응")).length).toBeGreaterThan(0);

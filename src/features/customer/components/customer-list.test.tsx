@@ -307,7 +307,7 @@ describe("고객 목록", () => {
     await screen.findByText(/등록된 고객이 없습니다/);
     await user.type(screen.getByRole("searchbox", { name: "고객 검색" }), "시험 고객 연락처");
     await user.click(screen.getByRole("button", { name: "검색" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(get).not.toHaveBeenCalled();
     expect(searchFailures).toBe(1);
   });
@@ -316,7 +316,7 @@ describe("고객 목록", () => {
     server.use(http.post("/api/customers/slice", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<CustomerListScreen />, { role: "AGENT" });
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect((await screen.findAllByRole("link", { name: "김수요" })).length).toBeGreaterThan(0);
