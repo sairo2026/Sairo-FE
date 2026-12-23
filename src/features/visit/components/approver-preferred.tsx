@@ -3,7 +3,6 @@
 import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -84,8 +83,8 @@ export function ApproverPreferredPanel({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(failure)}
-        traceId={failure instanceof ApiError ? failure.traceId : undefined}
-        retryAfterSeconds={failure instanceof ApiError ? failure.retryAfterSeconds : undefined}
+        error={failure}
+
         onRetry={() => void query.refetch()}
       />
     );

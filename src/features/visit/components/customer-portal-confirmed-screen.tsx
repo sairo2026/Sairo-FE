@@ -71,6 +71,7 @@ export function CustomerPortalConfirmedScreen({ coordinationId }: { coordination
       <ReturnToPortal>
         <ErrorScreen
           kind={toErrorScreenKind(confirmed.error)}
+          error={confirmed.error}
           onRetry={() => void confirmed.refetch()}
         />
       </ReturnToPortal>

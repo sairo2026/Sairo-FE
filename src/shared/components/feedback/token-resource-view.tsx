@@ -50,6 +50,7 @@ export function TokenResourceView<T>({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
+        error={error}
         title={
           error instanceof ApiError && error.status === 404 ? "링크를 열 수 없습니다" : undefined
         }
@@ -58,8 +59,7 @@ export function TokenResourceView<T>({
             ? "링크가 잘못되었거나 만료되었습니다. 받은 링크를 다시 확인해 주세요."
             : undefined
         }
-        traceId={error instanceof ApiError ? error.traceId : undefined}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+
         onRetry={() => void query.refetch()}
       />
     );
