@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "./api-error";
-import { isTransientGatewayError } from "./error-kind";
+import { isTransientGatewayError, isWithinServerWait } from "./error-kind";
 
 /** 서버 재시작을 넘길 수 있도록 대기 간격(ms)을 늘려 가며 합계 약 90초까지 다시 시도한다. */
 const TRANSIENT_RETRY_DELAYS_MS = [
@@ -50,7 +50,9 @@ export function createQueryClient(): QueryClient {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
         // networkMode를 always로 두면 TanStack이 재연결 시 자동 재조회 기본값을 끄므로 명시해서 유지한다.
-        refetchOnReconnect: true,
+        // 서버가 기다리라고 한 조회는 그 시간 안에는 재연결·화면 재진입으로 다시 보내지 않는다.
+        refetchOnReconnect: (query) => !isWithinServerWait(query.state),
+        refetchOnMount: (query) => !isWithinServerWait(query.state),
         networkMode: "always",
       },
       mutations: { retry: false, networkMode: "always" },

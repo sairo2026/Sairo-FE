@@ -68,6 +68,21 @@ export function isTransientGatewayError(error: unknown): boolean {
   );
 }
 
+/**
+ * 서버가 '이 시간 뒤에 다시 보내 달라'(Retry-After)고 한 실패 조회가 아직 그 대기 안에 있는지 본다.
+ * 창 활성화·네트워크 재연결·화면 재진입 같은 자동 재조회가 서버의 대기 지시를 앞질러 요청을 보내지 않게 하는 데 쓴다.
+ * 조회 상태(오류와 오류 시각)에서만 계산하므로 별도 전역 상태가 없고, 세션 전환으로 캐시가 비워지면 함께 사라진다.
+ */
+export function isWithinServerWait(
+  state: { error: unknown; errorUpdatedAt: number },
+  now: number = new Date().getTime(),
+): boolean {
+  const { error } = state;
+  if (!(error instanceof ApiError)) return false;
+  const seconds = error.retryAfterSeconds ?? 0;
+  return seconds > 0 && now < state.errorUpdatedAt + seconds * 1000;
+}
+
 /** 이미 불러온 내용을 유지한 채 안내만 띄워도 되는 일시적인 실패인지 본다. 취소와 서버가 거절한 4xx는 제외한다. */
 export function isTemporaryFailure(error: unknown): boolean {
   if (error instanceof ApiNetworkError) return error.kind !== "aborted";

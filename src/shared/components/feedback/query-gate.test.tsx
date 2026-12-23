@@ -148,8 +148,22 @@ describe("QueryGate 비일시 오류", () => {
 });
 
 describe("조회 기본 설정", () => {
-  it("연결이 돌아오면 자동으로 다시 불러오도록 켜 둔다", () => {
-    expect(createQueryClient().getDefaultOptions().queries?.refetchOnReconnect).toBe(true);
+  it("연결이 돌아오면 자동으로 다시 불러오되 서버가 기다리라고 한 시간 안에는 보내지 않는다", () => {
+    const queries = createQueryClient().getDefaultOptions().queries;
+    const reconnect = queries?.refetchOnReconnect;
+    const mount = queries?.refetchOnMount;
+    if (typeof reconnect !== "function" || typeof mount !== "function") {
+      throw new Error("재조회 기본 설정은 조회 상태를 보는 함수여야 한다.");
+    }
+    const waiting = new ApiError(503, { code: "X", message: "m", retryAfterSeconds: 600 });
+    const at = (error: unknown, errorUpdatedAt: number) =>
+      ({ state: { error, errorUpdatedAt } }) as never;
+    const now = new Date().getTime();
+    expect(reconnect(at(null, 0))).toBe(true);
+    expect(reconnect(at(new ApiError(503, { code: "X", message: "m" }), now))).toBe(true);
+    expect(reconnect(at(waiting, now))).toBe(false);
+    expect(mount(at(waiting, now))).toBe(false);
+    expect(reconnect(at(waiting, now - 601_000))).toBe(true);
   });
 
   it("오프라인이어도 요청을 멈춰 두지 않고 바로 보낸다", () => {

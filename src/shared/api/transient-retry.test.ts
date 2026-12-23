@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, ApiNetworkError } from "./api-error";
-import { isTransientGatewayError } from "./error-kind";
+import { isTransientGatewayError, isWithinServerWait } from "./error-kind";
 import { shouldRetryTransient, transientRetryDelay } from "./query-client";
 
 const apiError = (status: number) => new ApiError(status, { code: "X", message: "m" });
@@ -20,6 +20,19 @@ describe("isTransientGatewayError", () => {
     expect(isTransientGatewayError(new ApiNetworkError("offline"))).toBe(true);
     expect(isTransientGatewayError(new ApiNetworkError("aborted"))).toBe(false);
     expect(isTransientGatewayError(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("isWithinServerWait", () => {
+  const wait = new ApiError(503, { code: "X", message: "m", retryAfterSeconds: 120 });
+  it("서버가 지정한 대기 시간 안에서만 참이다", () => {
+    expect(isWithinServerWait({ error: wait, errorUpdatedAt: 1_000 }, 1_000 + 119_000)).toBe(true);
+    expect(isWithinServerWait({ error: wait, errorUpdatedAt: 1_000 }, 1_000 + 120_000)).toBe(false);
+  });
+  it("대기 지시가 없는 오류나 다른 오류는 거짓이다", () => {
+    expect(isWithinServerWait({ error: apiError(503), errorUpdatedAt: 1_000 }, 1_001)).toBe(false);
+    expect(isWithinServerWait({ error: new Error("x"), errorUpdatedAt: 1_000 }, 1_001)).toBe(false);
+    expect(isWithinServerWait({ error: null, errorUpdatedAt: 0 }, 1)).toBe(false);
   });
 });
 

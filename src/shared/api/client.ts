@@ -344,28 +344,6 @@ function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-/**
- * 서버가 429·503으로 '이 시각까지 기다려 달라'고 한 조회(GET)는 그 시각 전까지 같은 경로로 다시 보내지 않는다.
- * 창 다시 활성화·네트워크 재연결·화면 재진입 같은 자동 재조회가 서버의 대기 지시를 우회하지 못하게 한다.
- * 같은 오류 객체를 돌려주므로 화면의 카운트다운도 처음부터 다시 세지 않는다. 메모리에만 두며 대기가 끝나면 지운다.
- */
-const cooldowns = new Map<string, { until: number; error: ApiError }>();
-
-/** 시험에서 대기 기록을 비운다. */
-export function resetApiCooldowns(): void {
-  cooldowns.clear();
-}
-
-function activeCooldown(key: string): ApiError | null {
-  const entry = cooldowns.get(key);
-  if (!entry) return null;
-  if (new Date().getTime() >= entry.until) {
-    cooldowns.delete(key);
-    return null;
-  }
-  return entry.error;
-}
-
 export async function apiFetch<T = unknown>(
   path: string,
   options: ApiFetchOptions<T> = {},
@@ -379,37 +357,14 @@ export async function apiFetch<T = unknown>(
 
   let data: unknown;
   for (let attempt = 0; ; attempt += 1) {
-    // 재시도 대기 중에 같은 경로가 서버의 대기 지시를 받았다면 그 시각 전에는 보내지 않는다.
-    if (method === "GET") {
-      const blocked = activeCooldown(path);
-      if (blocked) throw blocked;
-    }
     try {
       data = await sendOnce(path, options, requestId, { stepUp: false, recovery: false });
       break;
     } catch (error) {
-      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) {
-        if (
-          method === "GET" &&
-          error instanceof ApiError &&
-          (error.status === 429 || error.status === 503) &&
-          (error.retryAfterSeconds ?? 0) > 0
-        ) {
-          cooldowns.set(path, {
-            until: new Date().getTime() + (error.retryAfterSeconds ?? 0) * 1000,
-            error,
-          });
-        }
-        // 세션이 끝났거나 바뀌는 신호면 이전 세션에 내려진 대기 지시를 새 세션에 적용하지 않는다.
-        if (error instanceof ApiError && error.status === 401) cooldowns.clear();
-        throw error;
-      }
+      if (retry === null || attempt >= retry.attempts || !isRetryable(error, retry)) throw error;
       await wait(retry.baseDelayMs * 2 ** attempt);
     }
   }
-
-  // 로그인·로그아웃·재인증 같은 인증 요청이 성공하면 세션이 바뀐 것이므로 이전 대기 기록을 지운다.
-  if (method !== "GET" && path.includes("/auth/")) cooldowns.clear();
 
   if (options.schema) {
     const result = options.schema.safeParse(data);
