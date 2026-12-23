@@ -10,8 +10,8 @@ const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 const ROLES = [
   { value: "OWNER", label: "대표" },
-  { value: "AGENT", label: "공인중개사" },
-  { value: "DEPUTY", label: "중개보조원" },
+  { value: "AGENT", label: "직원 (자격번호 있음)" },
+  { value: "DEPUTY", label: "직원 (자격번호 없음)" },
 ] as const;
 
 /** 가입 단계를 처음부터 보여 주는 입장. 저장소 값은 모의 서버의 접근 상태 이름과 같다. */
