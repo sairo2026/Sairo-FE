@@ -223,7 +223,6 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       expect(upload.status()).toBeLessThan(300);
       batchId = ((await upload.json()) as { batchId: number }).batchId;
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
-      // 시트를 읽는 중 문구가 사라지고 읽은 행 수가 보인 뒤에 찍는다.
       await page.getByLabel("원본 시스템 이름").fill(source);
       await snap(page, "SS-10", "import-mapping");
     });

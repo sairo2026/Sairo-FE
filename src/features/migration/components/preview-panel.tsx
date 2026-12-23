@@ -208,6 +208,8 @@ function PreviewBody({
           {
             key: "warnings",
             header: "확인",
+            // 값 칸에 최소 폭을 준 만큼 확인 칸도 한 글자씩 접히지 않게 하고, 좁은 화면은 표의 가로 스크롤에 맡긴다.
+            widthClass: "min-w-[12rem]",
             render: (row) =>
               (row.warnings ?? []).length === 0 ? (
                 "문제 없음"

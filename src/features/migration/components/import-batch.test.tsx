@@ -92,7 +92,7 @@ describe("매핑 검토", () => {
       buildMockBatch({ batchId: 305, targetType: "CUSTOMER", rowCount: null }),
     );
     openBatch(305);
-    await screen.findByText("행 수는 매핑을 확정하고 미리보기를 열면 확인할 수 있습니다.");
+    await screen.findByText("행 수는 매핑을 확정한 뒤 미리보기에서 확인합니다.");
     expect(screen.queryByText("시트를 읽는 중입니다.")).toBeNull();
   });
 
