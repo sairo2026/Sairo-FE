@@ -37,7 +37,7 @@ import {
   formatBusinessNumber,
   LICENSE_CHOICE_REQUIRED,
   qualificationBody,
-  QUALIFICATION_NUMBER_MAX_LENGTH,
+  QUALIFICATION_NUMBER_HINT,
   validateQualification,
 } from "../model/validation";
 import type { FieldErrors, MembershipRole, QualificationField } from "../model/validation";
@@ -445,7 +445,7 @@ function QualificationFields({
           value={qualificationNumber}
           onValueChange={(next) => onChange({ qualificationNumber: next })}
           error={errors.qualificationNumber}
-          hint={`${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
+          hint={QUALIFICATION_NUMBER_HINT}
         />
       ) : null}
       <Checklist

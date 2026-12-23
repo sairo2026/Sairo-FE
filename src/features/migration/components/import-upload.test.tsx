@@ -75,6 +75,25 @@ describe("데이터 이전 업로드 화면", () => {
     ).toEqual(["CUSTOMER", "PROPERTY"]);
   });
 
+  it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/public/launch-availability", async () => {
+        await release.promise;
+        return HttpResponse.json(launchAvailabilityFixture);
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    // 이력 응답은 이미 왔지만 가능 범위는 아직이므로 이력·양식·확인 중 안내를 보이지 않고 불러오는 중 표시를 유지한다.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText("자료 입력 가능 범위를 확인하고 있습니다.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => release.resolve());
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(screen.getByLabelText("이전할 자료")).not.toBeNull();
+  });
+
   it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
     server.use(
       http.get("/api/public/launch-availability", () =>
