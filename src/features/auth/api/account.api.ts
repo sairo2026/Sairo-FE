@@ -234,8 +234,9 @@ export function fetchWithdrawalPreview() {
 export type SessionProbe = "active" | "ended" | "unknown";
 
 /**
- * 탈퇴 요청의 응답을 받지 못했을 때 세션 상태를 본다. 조회가 성공하면 세션이 살아 있다(active),
- * 로그인 필요(401 UNAUTHENTICATED)면 탈퇴가 처리된 것으로 본다(ended).
+ * 탈퇴 요청을 보내기 전후에 세션 상태를 본다. 조회가 성공하면 세션이 살아 있다(active),
+ * 로그인 필요(401 UNAUTHENTICATED)면 로그인이 끝난 것(ended)이다. 탈퇴 처리와 세션 만료를 구분할 수 없으므로
+ * ended만으로 탈퇴가 처리됐다고 단정하지 않는다(탈퇴 완료는 DELETE의 성공 응답으로만 인정한다).
  * 연결 실패·5xx·추가 인증 요구·코드 없는 401은 어느 쪽의 증거도 아니므로 확인하지 못한 것(unknown)으로 둔다.
  */
 export async function probeSession(): Promise<SessionProbe> {

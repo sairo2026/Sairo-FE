@@ -160,7 +160,10 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         await withdrawAccount();
       } catch (caught) {
         // 응답을 받지 못했다면 처리 여부를 모른다. 확인 조회에서 로그인이 끝나 있어도 탈퇴로 단정하지 않는다.
-        setLock(isDefiniteRejection(caught) ? false : "unconfirmed");
+        // 앞선 요청의 결과를 모르는 채로 보낸 재요청이 거절돼도 앞선 요청의 처리 여부는 가려지지 않는다.
+        setLock(
+          isDefiniteRejection(caught) && previousLock !== "unconfirmed" ? false : "unconfirmed",
+        );
         throw caught;
       }
     },
@@ -182,8 +185,14 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
         setIsBlockedByOwner(true);
         return;
       }
-      // 잠금은 mutationFn이 정한다(응답을 못 받은 시도는 남기고 4xx 거절은 푼다).
-      setError(describeWithdrawalError(caught));
+      // 잠금은 mutationFn이 정한다(응답을 못 받았거나 앞선 요청의 결과를 모르는 시도는 남기고 4xx 거절은 푼다).
+      const isStillUnconfirmed = queryClient.getQueryData(uncertainKey) === "unconfirmed";
+      const isStepUp = caught instanceof ApiError && caught.code === "STEP_UP_REQUIRED";
+      setError(
+        isStillUnconfirmed && !isStepUp
+          ? WITHDRAWAL_COPY.errors.unconfirmed
+          : describeWithdrawalError(caught),
+      );
     },
   });
 

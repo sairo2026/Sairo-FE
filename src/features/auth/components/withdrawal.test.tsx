@@ -292,6 +292,32 @@ describe("회원 탈퇴 화면", () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
+  it("앞선 요청의 결과를 모르는 채 보낸 재요청이 401로 거절돼도 변경 없음으로 안내하지 않고 미확정을 유지한다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return deletes === 1
+          ? HttpResponse.error()
+          : errorResponse(401, "UNAUTHENTICATED", "로그인 필요");
+      }),
+      http.get("/api/me", () => HttpResponse.json({ id: 1 })),
+    );
+    const { queryClient } = renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(deletes).toBe(2));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("탈퇴가 처리되었는지 확인하지 못했습니다");
+    expect(alert.textContent).not.toContain("아무것도 변경되지 않았습니다");
+    expect(alert.textContent).not.toContain("다시 로그인해 보시면");
+    expect(queryClient.getQueryData(["auth", "withdrawal-uncertain"])).toBe("unconfirmed");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
   it("연결이 끊겼고 확인 요청이 추가 인증 요구(401)이면 탈퇴 완료로 보지 않는다", async () => {
     const user = userEvent.setup();
     server.use(
