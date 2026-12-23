@@ -130,11 +130,16 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: isOwner ? "사무소 인증을 완료했습니다" : "대표의 이용 시작을 기다리고 있습니다",
         description: isOwner
-          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요."
+          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요. 직원의 참여 요청은 구성원 화면에서 미리 확인하고 승인할 수 있습니다."
           : "사무소 인증은 끝났습니다. 대표가 사무소 이용을 시작하면 업무 화면을 사용할 수 있습니다.",
         details: [],
         actions: [
-          ...(isOwner ? [{ label: "구독·결제", href: AUTH_ROUTES.billing }] : []),
+          ...(isOwner
+            ? [
+                { label: "구독·결제", href: AUTH_ROUTES.billing },
+                { label: "직원 참여 요청 확인", href: "/members" },
+              ]
+            : []),
           ...ACCOUNT_ACTIONS,
         ],
       };

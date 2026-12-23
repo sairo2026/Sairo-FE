@@ -121,6 +121,15 @@ export function decideAccess(
         if (!canUseBusinessRoute(pathname, role)) return { kind: "forbidden" };
         return { kind: "allow", isReadOnly: accessCondition === "PAYMENT_OVERDUE" };
       }
+      // 결제 전 대표는 직원 참여 요청을 미리 확인·승인할 수 있도록 구성원 화면 하나만 열어 둔다.
+      // 업무 데이터 화면은 계속 닫혀 있고, 서버 권한은 이 판정과 별개로 서버가 판단한다.
+      if (
+        accessCondition === "VERIFIED_UNPAID" &&
+        role === "OWNER" &&
+        matchesPrefix(pathname, "/members")
+      ) {
+        return { kind: "allow", isReadOnly: false };
+      }
       return notice;
   }
 }

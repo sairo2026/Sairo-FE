@@ -673,6 +673,20 @@ describe("참여 요청과 초대 관리", () => {
     ).not.toBeNull();
   });
 
+  it("결제 전에는 승인 인원이 요금제 인원 이하여야 한다는 안내를 보이고 결제 후에는 보이지 않는다", async () => {
+    const before = renderOffice(<MemberRequestsScreen />, {
+      role: "OWNER",
+      context: { accessCondition: "VERIFIED_UNPAID" },
+    });
+    expect(screen.getByText(/결제 전에는 승인 인원이 제한되지 않지만/)).not.toBeNull();
+    expect(screen.getByText(/개인 1명, 프로 3명, 비즈니스 5명/)).not.toBeNull();
+    await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
+    before.unmount();
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    expect(screen.queryByText(/결제 전에는 승인 인원이 제한되지 않지만/)).toBeNull();
+    await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
+  });
+
   it("초대는 이메일만 검증하고 역할 선택은 받지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
