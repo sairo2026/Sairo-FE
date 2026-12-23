@@ -488,6 +488,34 @@ describe("재시도와 시간 초과", () => {
     expect(error.retryable).toBeUndefined();
   });
 
+  it("503 대기 시간은 60초로 제한하고 양수가 아닌 값은 없는 값으로 본다", async () => {
+    server.use(
+      http.get("/api/long", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: 3600 },
+          { status: 503 },
+        ),
+      ),
+      http.get("/api/header-long", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x" },
+          { status: 503, headers: { "Retry-After": "900" } },
+        ),
+      ),
+      http.get("/api/negative", () =>
+        HttpResponse.json(
+          { code: "SERVICE_UNAVAILABLE", message: "x", retryAfterSeconds: -5 },
+          { status: 503, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } },
+        ),
+      ),
+    );
+    const read = async (path: string) =>
+      ((await catchError(apiFetch(path, { retry: false }))) as ApiError).retryAfterSeconds;
+    expect(await read("/api/long")).toBe(60);
+    expect(await read("/api/header-long")).toBe(60);
+    expect(await read("/api/negative")).toBeUndefined();
+  });
+
   it("서버가 retryable을 주면 읽고, 형식이 맞지 않으면 알 수 없음으로 둔다", async () => {
     server.use(
       http.get("/api/yes", () =>

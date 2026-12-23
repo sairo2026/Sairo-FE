@@ -7,12 +7,20 @@ import { ApiError } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
 import { EmptyState } from "./empty-state";
-import { audienceForPath } from "./error-audience";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { ErrorAudienceProvider, audienceForPath } from "./error-audience";
 import { ERROR_SCREEN_COPY, ErrorScreen } from "./error-screen";
 import { DetailList, StatusBadge } from "./page-parts";
 import { ListSkeleton, PageSkeleton } from "./skeleton";
 import { TokenResourceView } from "./token-resource-view";
 import type { ErrorScreenKind } from "@/shared/api/error-kind";
+import type { OfficeAccess } from "@/shared/session/office-access-context";
+
+const memberAccess = {
+  context: { accessCondition: "ACTIVE", officeId: 12, role: "AGENT" },
+  role: "AGENT",
+  isReadOnly: false,
+} as unknown as OfficeAccess;
 
 afterEach(() => {
   cleanup();
@@ -113,7 +121,11 @@ describe("ErrorScreen", () => {
       message: "x",
       retryAfterSeconds: 5,
     });
-    render(<ErrorScreen kind="unavailable" error={error} onRetry={vi.fn()} />);
+    render(
+      <OfficeAccessProvider value={memberAccess}>
+        <ErrorScreen kind="unavailable" error={error} onRetry={vi.fn()} />
+      </OfficeAccessProvider>,
+    );
     expect(screen.queryByText(/점검/)).toBeNull();
     expect(screen.getByText("5초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
     expect(screen.getByRole("button", { name: "다시 시도" }).hasAttribute("disabled")).toBe(true);
@@ -125,6 +137,46 @@ describe("ErrorScreen", () => {
   it("입력이나 상태 때문에 거절된 요청에는 다시 시도를 보이지 않는다", () => {
     render(<ErrorScreen kind="rejected" onRetry={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  it("서버가 다시 시도해도 된다고 알리면 거절 분류여도 다시 시도를 보인다", () => {
+    const error = new ApiError(423, { code: "LOCKED", message: "x", retryable: true });
+    render(<ErrorScreen kind="rejected" error={error} onRetry={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+    expect(screen.queryByText(/결과는 같습니다/)).toBeNull();
+  });
+
+  it("고객지원 문의는 사무소 접근 확인을 통과한 화면에서만 보이고 운영·비회원 화면에는 없다", () => {
+    const { unmount } = render(<ErrorScreen kind="server" />);
+    expect(screen.queryByRole("link", { name: "고객지원 문의" })).toBeNull();
+    unmount();
+    const member = render(
+      <OfficeAccessProvider value={memberAccess}>
+        <ErrorScreen kind="server" />
+      </OfficeAccessProvider>,
+    );
+    expect(screen.getByRole("link", { name: "고객지원 문의" })).not.toBeNull();
+    member.unmount();
+    for (const audience of ["ops", "guest"] as const) {
+      const view = render(
+        <ErrorAudienceProvider audience={audience}>
+          <OfficeAccessProvider value={memberAccess}>
+            <ErrorScreen kind="server" />
+          </OfficeAccessProvider>
+        </ErrorAudienceProvider>,
+      );
+      expect(screen.queryByRole("link", { name: "고객지원 문의" })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("비회원 링크 화면의 거절은 링크를 다시 확인하라고 안내한다", () => {
+    render(
+      <ErrorAudienceProvider audience="guest">
+        <ErrorScreen kind="rejected" />
+      </ErrorAudienceProvider>,
+    );
+    expect(screen.getByText(/링크를 보낸 중개사무소에 오류 참조번호와 함께 문의/)).not.toBeNull();
   });
 
   it("추적 번호 자리에 진단 문구가 들어와도 화면에 표시하지 않는다", () => {

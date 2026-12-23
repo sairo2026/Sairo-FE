@@ -50,7 +50,7 @@ export const ERROR_SCREEN_COPY: Record<ErrorScreenKind, ScreenCopy> = {
   rejected: {
     title: "요청을 처리할 수 없습니다",
     description:
-      "입력한 내용이나 현재 상태 때문에 요청이 처리되지 않았습니다. 내용을 확인해 주세요. 같은 요청을 그대로 다시 보내도 결과는 같습니다. 계속되면 오류 참조번호와 함께 문의해 주세요.",
+      "입력한 내용이나 현재 상태 때문에 요청이 처리되지 않았습니다. 내용이나 상태를 확인한 뒤 다시 진행해 주세요. 계속되면 오류 참조번호와 함께 문의해 주세요.",
     isAlert: true,
   },
   network: {
@@ -95,6 +95,10 @@ const AUDIENCE_COPY: Record<ErrorAudience, AudienceCopy> = {
     "not-found": {
       description:
         "주소가 바뀌었거나 더 이상 볼 수 없는 항목입니다. 받은 링크를 다시 확인해 주세요.",
+    },
+    rejected: {
+      description:
+        "받은 링크의 상태 때문에 요청이 처리되지 않았습니다. 링크를 다시 열어 보시고, 계속되면 링크를 보낸 중개사무소에 오류 참조번호와 함께 문의해 주세요.",
     },
   },
 };
@@ -219,7 +223,7 @@ export function ErrorScreen({
       <p className="text-body text-ink-2">{description ?? copy.description}</p>
       <ErrorReference traceId={traceId} />
       <div className="mt-2 flex flex-wrap justify-center gap-2">
-        {onRetry && isRetryable(kind) && retryable !== false ? (
+        {onRetry && (isRetryable(kind) || retryable === true) && retryable !== false ? (
           <RetryAction key={waitSeconds} seconds={waitSeconds} onRetry={onRetry} />
         ) : null}
         {kind === "unauthenticated" && links.login ? (
@@ -243,7 +247,7 @@ export function ErrorScreen({
             {links.home.label}
           </Link>
         ) : null}
-        {SUPPORT_LINK_KINDS.has(kind) && links.support ? (
+        {SUPPORT_LINK_KINDS.has(kind) && links.support && officeAccess ? (
           <Link
             href={links.support.href}
             className="inline-flex h-12 items-center rounded-control border border-line px-10 font-medium text-ink-2 clickable-control"
