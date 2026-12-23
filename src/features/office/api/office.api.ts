@@ -269,10 +269,18 @@ export function updateMembershipRole(
   membershipId: number,
   role: "AGENT" | "DEPUTY",
   version: number,
+  promotion?: { qualificationNumber: string; ownerConfirmed: boolean },
 ) {
   return apiFetch(`/api/memberships/${membershipId}/role`, {
     method: "PATCH",
-    body: { role },
+    // 승격(자격번호 없음 → 있음)에서만 자격번호와 대표 확인을 보낸다.
+    body: promotion
+      ? {
+          role,
+          qualificationNumber: promotion.qualificationNumber.trim(),
+          ownerConfirmed: promotion.ownerConfirmed,
+        }
+      : { role },
     headers: ifMatch(version),
     schema: MembershipRoleUpdateResponseSchema,
   });

@@ -70,6 +70,29 @@ export function describeRoleChangeError(error: unknown, fallback: string): strin
   return describeOfficeError(error, fallback);
 }
 
+const ROLE_PROMOTION_FIELD_COPY: Record<string, Record<string, string>> = {
+  qualificationNumber: {
+    REQUIRED: "자격증 번호를 입력해 주세요.",
+    TOO_LONG: "자격증 번호는 30자 이하로 입력해 주세요.",
+    INVALID_VALUE:
+      "자격증 번호 형식이 올바르지 않습니다. 한글·영문·숫자로 시작하고 -, ., /, 공백을 쓸 수 있습니다. 최대 30자",
+  },
+  ownerConfirmed: {
+    REQUIRED: "대표가 자격증을 확인했는지 체크해 주세요.",
+  },
+};
+
+/** 승격 요청의 필드 오류를 입력 칸별 문구로 바꾼다. 서버 message는 쓰지 않는다. */
+export function roleChangeFieldErrors(error: unknown): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!(error instanceof ApiError) || error.status !== 400) return result;
+  for (const item of error.fieldErrors ?? []) {
+    const copy = ROLE_PROMOTION_FIELD_COPY[item.field ?? ""]?.[item.code ?? ""];
+    if (item.field && copy && !(item.field in result)) result[item.field] = copy;
+  }
+  return result;
+}
+
 const CHANGE_REQUEST_FIELD_PREFIX = "requestedValues.";
 
 /** 변경 신청의 필드 오류는 `requestedValues.항목`으로 오므로 입력 칸 이름으로 바꾼다. */

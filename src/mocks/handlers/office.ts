@@ -625,9 +625,34 @@ export const officeHandlers = [
   }),
 
   http.patch("/api/memberships/:membershipId/role", async ({ request, params }) => {
-    const body = (await request.json()) as { role: "AGENT" | "DEPUTY" };
+    const body = (await request.json()) as {
+      role: "AGENT" | "DEPUTY";
+      qualificationNumber?: string;
+      ownerConfirmed?: boolean;
+    };
     if (request.headers.get("If-Match") !== String(state.detail.version)) {
       return mockErrors.versionConflict(state.detail.version);
+    }
+    if (state.detail.role === "DEPUTY" && body.role === "AGENT") {
+      const number = (body.qualificationNumber ?? "").trim();
+      const fieldErrors: { field: string; code: string; message: string }[] = [];
+      if (body.ownerConfirmed !== true) {
+        fieldErrors.push({ field: "ownerConfirmed", code: "REQUIRED", message: "required" });
+      }
+      if (number === "") {
+        fieldErrors.push({ field: "qualificationNumber", code: "REQUIRED", message: "required" });
+      } else if (number.length > 30) {
+        fieldErrors.push({ field: "qualificationNumber", code: "TOO_LONG", message: "too long" });
+      } else if (
+        !/^[\p{Script=Hangul}A-Za-z0-9][\p{Script=Hangul}A-Za-z0-9\-./ ]*$/u.test(number)
+      ) {
+        fieldErrors.push({
+          field: "qualificationNumber",
+          code: "INVALID_VALUE",
+          message: "invalid",
+        });
+      }
+      if (fieldErrors.length > 0) return mockErrors.validation(fieldErrors);
     }
     state.detail = { ...state.detail, role: body.role, version: state.detail.version + 1 };
     return HttpResponse.json({

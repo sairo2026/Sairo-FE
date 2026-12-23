@@ -14,6 +14,7 @@ import {
   validateInvite,
   validateLookup,
   validateQualification,
+  validateQualificationNumber,
   validateReason,
   validateRegistration,
   validateRoster,
@@ -124,6 +125,17 @@ describe("참여 입력 검증", () => {
     expect(validateQualification({ ...agent, qualificationNumber: `${limit}2` })).toEqual({
       qualificationNumber: "자격증 번호는 30자 이하로 입력해 주세요.",
     });
+  });
+
+  it("자격증 번호는 한글·영문·숫자로 시작하고 -, ., /, 공백만 쓸 수 있다", () => {
+    expect(validateQualificationNumber("서울-2024.1/가 2")).toBeUndefined();
+    expect(validateQualificationNumber("A1")).toBeUndefined();
+    expect(validateQualificationNumber("")).toBe("자격증 번호를 입력해 주세요.");
+    for (const bad of ["-12", ".12", "/12", "12_34", "12#", "12(3)"]) {
+      const problem = validateQualificationNumber(bad);
+      expect(problem).toContain("형식이 올바르지 않습니다");
+      expect(problem).toContain("최대 30자");
+    }
   });
 
   it("중개보조원으로 역할을 바꾸면 이전 자격증 번호 입력을 사용하지 않는다", () => {
