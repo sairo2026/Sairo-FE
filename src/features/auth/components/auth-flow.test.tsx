@@ -1019,6 +1019,22 @@ describe("AuthEventsProvider", () => {
     expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
   });
 
+  it("같은 탭에서 다른 계정으로 바뀐 뒤 새 주체를 확인하기 전에 만료되면 이전 계정으로 저장하지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => HttpResponse.json({ userId: 7, id: 7 })));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    // 이 탭에서 로그아웃·재로그인으로 조회가 비워지고 새 계정(B)의 내 정보 확인은 끝나지 않는 상황이다.
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
+    queryClient.clear();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
   it("세션이 끝난 주체를 알 수 없으면 복귀 경로를 저장하지 않는다", async () => {
     navigation.pathname = "/customers/12";
     server.use(http.get("/api/me", () => new Promise<never>(() => {})));

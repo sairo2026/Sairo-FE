@@ -72,6 +72,11 @@ export function confirmSessionPrincipalInTab(
   confirmedInTab[scope] = principal;
 }
 
+/** 이 탭이 확인해 둔 주체를 지운다. 로그아웃·세션 만료·주체 전환 때 이전 주체가 새 세션에 쓰이지 않게 한다. */
+export function forgetConfirmedSessionPrincipalInTab(scope: SessionScope): void {
+  delete confirmedInTab[scope];
+}
+
 /** 이 탭이 직접 확인한 주체를 읽는다. 확인한 적이 없으면 null이다(다른 탭이 기록한 값은 쓰지 않는다). */
 export function readConfirmedSessionPrincipal(scope: SessionScope): SessionPrincipal | null {
   return confirmedInTab[scope] ?? null;
