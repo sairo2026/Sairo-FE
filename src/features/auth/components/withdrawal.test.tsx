@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   MOCK_WITHDRAWAL_PREVIEW,
@@ -154,6 +154,42 @@ describe("회원 탈퇴 화면", () => {
       screen.getByRole("link", { name: "로그인 화면에서 확인하기" }).getAttribute("href"),
     ).toBe("/login");
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("연결이 끊겼고 확인 요청이 추가 인증 요구(401)이면 탈퇴 완료로 보지 않는다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.delete("/api/me", () => HttpResponse.error()),
+      http.get("/api/me", () => errorResponse(401, "STEP_UP_REQUIRED", "재인증")),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "탈퇴가 처리되었는지 확인하지 못했습니다",
+    );
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("처리 여부를 모르는 채 다시 누르면 삭제 요청을 보내기 전에 세션 종료부터 확인한다", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    server.use(
+      http.delete("/api/me", () => {
+        deletes += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderWithQuery(<WithdrawalScreen />);
+    await user.click(await screen.findByLabelText(/^위 내용을 확인했습니다\./));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await screen.findByText(/탈퇴가 처리되었는지 확인하지 못했습니다/);
+    expect(deletes).toBe(1);
+    // 그 사이 서버에서는 탈퇴가 끝나 세션이 사라진 상황.
+    server.use(http.get("/api/me", () => errorResponse(401, "UNAUTHENTICATED", "로그인 필요")));
+    await user.click(screen.getByRole("button", { name: "탈퇴하기" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login?notice=withdrawn"));
+    expect(deletes).toBe(1);
   });
 
   it("서버가 요청을 거절한 것이 확인되면(4xx) 변경 없음 문구를 보여주고 로그인 확인은 안내하지 않는다", async () => {

@@ -110,7 +110,9 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
   const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (previousOutcomeUnknown: boolean) => {
+      // 앞선 시도의 결과를 모르는 채 다시 누른 경우, 이미 탈퇴됐다면 두 번째 요청이 401로 끝나 "변경되지 않았습니다"로 잘못 읽힌다. 먼저 상태를 본다.
+      if (previousOutcomeUnknown && (await isSessionEnded())) return;
       try {
         await withdrawAccount();
       } catch (caught) {
@@ -141,7 +143,7 @@ function WithdrawalView({ preview }: { preview: WithdrawalPreviewResponse }) {
     }
     setError(undefined);
     setIsUnconfirmed(false);
-    mutation.mutate();
+    mutation.mutate(isUnconfirmed);
   }
 
   return (

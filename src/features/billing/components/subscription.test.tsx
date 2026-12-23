@@ -488,6 +488,38 @@ describe("구독 현황", () => {
     await waitFor(() => expect(screen.queryByText(/결제 결과를 확인하고 있습니다/)).toBeNull());
   });
 
+  it("재결제 응답이 유실됐을 때 요청 전부터 결제 완료였던 청구서로는 확인 중 상태를 풀지 않는다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "PAST_DUE_GRACE",
+      canRetryPayment: true,
+      latestInvoice: { invoiceId: 5, status: "PAID" },
+    });
+    let attempts = 0;
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        attempts += 1;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    show();
+    const retry = await screen.findByRole("button", { name: "지금 재결제" });
+    await user.click(retry);
+    expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "결제 결과 다시 확인" }));
+    // 이전 달 청구서가 PAID일 뿐이라 이번 결제의 증거가 아니다. 잠금과 안내가 유지돼야 한다.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "결제 결과 다시 확인" }).hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    expect(screen.queryByText("청구서에서 결제 완료를 확인했습니다.")).toBeNull();
+    expect(screen.getByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    await user.click(retry);
+    expect(attempts).toBe(1);
+  });
+
   it("결제 요청의 시간 제한은 서버가 카드사 승인을 기다리는 65초보다 길다", () => {
     expect(PAYMENT_REQUEST_TIMEOUT_MS).toBeGreaterThan(65_000);
   });

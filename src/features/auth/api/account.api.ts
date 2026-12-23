@@ -231,13 +231,16 @@ export function fetchWithdrawalPreview() {
   return apiFetch("/api/me/withdrawal-preview", { schema: WithdrawalPreviewResponseSchema });
 }
 
-/** 탈퇴 요청의 응답을 받지 못했을 때 세션이 이미 끝났는지 본다. 401이면 탈퇴가 처리된 것이다. */
+/**
+ * 탈퇴 요청의 응답을 받지 못했을 때 세션이 이미 끝났는지 본다. 로그인 필요(401 UNAUTHENTICATED)면 탈퇴가 처리된 것으로 본다.
+ * 추가 인증 요구나 코드 없는 401은 탈퇴 완료의 증거가 아니므로 확인하지 못한 것으로 둔다.
+ */
 export async function isSessionEnded(): Promise<boolean> {
   try {
     await apiFetch("/api/me", { skipAuthEvents: true, retry: false });
     return false;
   } catch (error) {
-    return error instanceof ApiError && error.status === 401;
+    return error instanceof ApiError && error.isSessionExpired;
   }
 }
 
