@@ -107,7 +107,7 @@ function LinkProblem({ token, isExpired = false }: { token?: string; isExpired?:
     <ErrorScreen
       kind="not-found"
       title="링크를 열 수 없습니다"
-      description={`${linkExpiredNotice(EMPTY_NOTICE_CONTEXT)} 입력하신 내용은 정해진 보관 기간이 지나면 삭제됩니다.`}
+      description={`${linkExpiredNotice(EMPTY_NOTICE_CONTEXT)} 입력하신 내용은 보관 기간이 지나면 삭제 대상으로 등록되며, 담당자가 확인해 삭제합니다.`}
       actions={
         <div className="flex w-full flex-col items-center gap-3">
           <PublicPrivacyContactLink />

@@ -58,9 +58,7 @@ describe("회원 탈퇴 화면", () => {
     expect(
       screen.getByText(/탈퇴하면 즉시 로그인할 수 없고 사무소 데이터에 접근할 수 없습니다/),
     ).not.toBeNull();
-    expect(
-      screen.getByText(/삭제 작업에 들어가며 지체 없이 삭제하는 것을 목표로 합니다/),
-    ).not.toBeNull();
+    expect(screen.getByText(/삭제 대상으로 등록되며, 담당자가 확인해 삭제합니다/)).not.toBeNull();
     expect(screen.getByText(/탈퇴해도 삭제되지 않습니다/)).not.toBeNull();
     expect(screen.getByText(/탈퇴 후에는 복구할 수 없습니다/)).not.toBeNull();
     const table = screen.getByRole("table");
@@ -71,7 +69,11 @@ describe("회원 탈퇴 화면", () => {
     expect(within(table).getByText("기록한 날부터 1년")).not.toBeNull();
     expect(within(table).getByText("탈퇴한 날부터 3년")).not.toBeNull();
     expect(within(table).getAllByText("기록한 날부터 5년").length).toBeGreaterThan(0);
-    expect(screen.getByText(/근거를 확인하지 못한 항목은 탈퇴 때 함께 파기되며/)).not.toBeNull();
+    expect(
+      screen.getByText(
+        /근거를 확인하지 못한 항목은 이 표에 나오지 않으며, 삭제 대상으로 등록됩니다/,
+      ),
+    ).not.toBeNull();
     expect(screen.queryByText(/카카오 계정 연결도 함께/)).toBeNull();
   });
 
