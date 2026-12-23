@@ -88,7 +88,8 @@ describe("apiFetch 성공 응답", () => {
 
   it("비어 있지 않은 잘못된 JSON은 성공 처리하지 않는다", async () => {
     server.use(http.get("/api/invalid", () => new HttpResponse("invalid", { status: 200 })));
-    await expect(apiFetch("/api/invalid")).rejects.toBeInstanceOf(SyntaxError);
+    // 여전히 성공으로 처리하지 않는다. 일반 예외 대신 계약 오류로 알려, 변경 요청이 결과 미확정으로 다뤄지게 한다.
+    await expect(apiFetch("/api/invalid")).rejects.toBeInstanceOf(ApiContractError);
   });
 
   it("스키마를 주면 응답을 검증하고 어긋나면 계약 오류를 던진다", async () => {

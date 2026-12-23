@@ -953,11 +953,56 @@ describe("실행 결과", () => {
         await vi.advanceTimersByTimeAsync(5 * 60_000);
       });
       expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
-      expect(screen.getByText(/마지막으로 진행 건수가 바뀐 시각은/)).not.toBeNull();
+      expect(screen.getByText(/진행 건수가 마지막으로 바뀐 것을 확인한 시각은/)).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
   }, 20000);
+
+  it("탭을 잠깐 가렸다 돌아와도 정체 시간과 마지막 변화 시각을 처음부터 다시 세지 않는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const executing = buildMockBatch({
+        batchId: 306,
+        status: "EXECUTING",
+        counts: { total: 100, succeeded: 30, failed: 0, skippedDuplicate: 0, unprocessed: 70 },
+      });
+      server.use(
+        http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
+      );
+      openBatch(306);
+      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9 * 60_000);
+      });
+      // 탭을 가린 3분은 조회가 멈춰 있던 시간이라 멈춘 시간으로 세지 않지만, 돌아온 시각을 변화 시각으로 쓰지도 않는다.
+      visibility = "hidden";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(3 * 60_000);
+      });
+      visibility = "visible";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      // 화면을 본 시간은 9분 31초라 아직 10분이 되지 않았다(복귀로 0이 되어 있다면 이 값도 0분대).
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      // 화면을 본 시간이 10분을 넘으면 알린다. 복귀 시각으로 덮어썼다면 아직 1분 31초라 알리지 못한다.
+      expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  }, 30000);
 
   it("실행 중 진행률은 중복 제외 건수까지 처리로 센다", async () => {
     const executing = buildMockBatch({
@@ -1021,6 +1066,12 @@ describe("실행 결과", () => {
     expect(submissions).toBe(1);
     // 상태를 다시 읽은 뒤에도 같은 요청이 다시 나가지 않는다.
     await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(submissions).toBe(1);
+    // 다시 읽은 상태가 그대로여도 결과를 알 수 없는 동안에는 취소를 다시 보낼 수 없다.
+    expect(screen.getByText(/같은 요청을 다시 보내지 않습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "이전 취소" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "이전 취소" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(submissions).toBe(1);
   });
 

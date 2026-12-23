@@ -1,0 +1,49 @@
+"use client";
+
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+/** 처리 결과를 모르는 요청을 다시 보내도록 풀어 주기 전에 기다리는 시간. 그 사이 상태가 바뀌면 바로 풀린다. */
+export const UNCERTAIN_HOLD_MS = 2 * 60_000;
+const CLOCK_MS = 5_000;
+
+type UncertainRecord = { action: string; stateKey: string; at: number };
+
+const uncertainKey = (batchId: number) => ["migration", "uncertain", batchId] as const;
+
+/**
+ * 이전 실행·취소·재처리 요청의 응답을 받지 못했을 때, 같은 요청을 다시 보내지 못하게 막는 표시를 탭 메모리에 둔다.
+ * 조회 실패로 화면이 교체돼도 유지되도록 쿼리 캐시에 두며 저장소에는 쓰지 않는다(배치 번호와 작업 종류만 담긴다).
+ * 요청을 보낸 시점의 상태 표식(stateKey)과 지금 상태가 같은 동안만 막고, 상태가 바뀌었거나 일정 시간이 지나면 푼다.
+ */
+export function useUncertainLock(batchId: number, stateKey: string) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery<UncertainRecord | null>({
+    queryKey: uncertainKey(batchId),
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
+  const [clock, setClock] = useState(() => new Date().getTime());
+  const active = data && data.stateKey === stateKey ? data : null;
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setClock(new Date().getTime()), CLOCK_MS);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  const remainingMs = active ? Math.max(0, active.at + UNCERTAIN_HOLD_MS - clock) : 0;
+  return {
+    isHeld: remainingMs > 0,
+    action: active?.action ?? null,
+    secondsLeft: Math.ceil(remainingMs / 1000),
+    /** stateKey는 요청을 보낸 시점의 값이어야 한다(응답을 기다리는 사이 바뀐 값이 아니라). */
+    markUncertain: (action: string, requestedStateKey: string) => {
+      const at = new Date().getTime();
+      setClock(at);
+      queryClient.setQueryData<UncertainRecord>(uncertainKey(batchId), {
+        action,
+        stateKey: requestedStateKey,
+        at,
+      });
+    },
+  };
+}

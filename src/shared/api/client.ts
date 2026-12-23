@@ -295,7 +295,13 @@ async function sendOnce<T>(
       ? networkError
       : new ApiNetworkError("timeout", requestId);
   }
-  return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
+  if (text.length === 0) return undefined;
+  // 성공 응답이 JSON이 아니면 서버가 처리했는지 알 수 없다. 계약 위반으로 알려 호출한 화면이 결과 미확정으로 다룰 수 있게 한다.
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiContractError(path, ["응답 본문을 해석하지 못했습니다."]);
+  }
 }
 
 function isRetryable(error: unknown, retry: RetryOptions): boolean {
