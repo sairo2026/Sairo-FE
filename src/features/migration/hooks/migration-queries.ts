@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/shared/api/api-error";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
@@ -59,13 +60,40 @@ export function useMappingSuggestion(batchId: number, enabled: boolean) {
 }
 
 /** 열별 보존 현황. 없거나 못 읽으면 null이라 화면은 보존 현황과 완료 문구를 그리지 않는다(완료를 주장하지 않는다). */
-export function useImportPreservation(batchId: number, enabled: boolean) {
-  return useQuery({
+/** 보존 현황 조회 결과. 원본 보관 기간이 지나 서버가 판정할 수 없다고 답한 경우를 따로 구분한다. */
+export type PreservationOutcome = {
+  response: Awaited<ReturnType<typeof fetchImportPreservation>>;
+  fileDeleted: boolean;
+};
+
+function preservationOutcomeQuery(batchId: number, enabled: boolean) {
+  return {
     queryKey: migrationKeys.preservation(batchId),
-    queryFn: ({ signal }) => fetchImportPreservation(batchId, signal).catch(() => null),
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PreservationOutcome> => {
+      try {
+        return { response: await fetchImportPreservation(batchId, signal), fileDeleted: false };
+      } catch (caught) {
+        return {
+          response: null,
+          fileDeleted: caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED",
+        };
+      }
+    },
     enabled,
     retry: false,
+  };
+}
+
+export function useImportPreservation(batchId: number, enabled: boolean) {
+  return useQuery({
+    ...preservationOutcomeQuery(batchId, enabled),
+    select: (outcome) => outcome.response,
   });
+}
+
+/** 보존 판정을 얻지 못한 이유(원본 파일 보관 기간 경과 여부). */
+export function useImportPreservationOutcome(batchId: number, enabled: boolean) {
+  return useQuery(preservationOutcomeQuery(batchId, enabled));
 }
 
 export function adoptNewerBatch(queryClient: QueryClient, current: ImportBatchDetail) {

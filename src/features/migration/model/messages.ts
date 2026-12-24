@@ -99,6 +99,22 @@ export const IMPORT_COPY = {
     "실패한 줄은 아래에서 원인을 보고 값을 고쳐 저장한 뒤 '실패한 줄만 다시 처리'를 눌러 주세요. 이미 성공한 줄은 다시 만들지 않습니다. 파일 전체를 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니 올리지 마세요.",
   readyToRetry: "고친 값을 저장했습니다. 위의 '실패한 줄만 다시 처리'를 누르면 이 줄이 이전됩니다.",
   correctionNothing: "바꾼 값이 없습니다. 값을 고친 뒤 저장해 주세요.",
+  hiddenValueField:
+    "저장할 수 없는 정보로 보여 값을 가렸습니다. 새 값을 입력하거나 이 칸을 비워 주세요. 가려진 문구를 그대로 저장할 수는 없습니다.",
+  hiddenValueClear: "이 칸 비우기",
+  hiddenValueRefused:
+    "가려진 문구는 값으로 저장할 수 없습니다. 새 값을 입력하거나 칸을 비운 뒤 저장해 주세요.",
+  preservationFileDeleted:
+    "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.",
+  preservationUnknown:
+    "보존 여부를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. 잠시 뒤 다시 열어 확인해 주세요.",
+  correctionNotAllowed:
+    "이 칸은 앱에서 고칠 수 없습니다. 화면을 새로 고친 뒤 다시 시도하거나, 원본 파일을 고쳐 다시 올려 주세요.",
+  extraFieldHint: "원본 열을 메모에 보존한 값입니다.",
+  memoCorrectionRefused:
+    "이 칸은 여러 열을 합친 메모라 통째로 고칠 수 없습니다. 열별 칸을 고치거나 원본 파일을 고쳐 다시 올려 주세요.",
+  incompleteValues:
+    "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 이전이 끝난 것이 아닙니다.",
   fixInFile:
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
   noRowsInTab: {
@@ -153,3 +169,27 @@ export function describeMigrationError(error: unknown, fallback: string): string
   if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
 }
+
+/** 서버가 값 검사로 가린 칸에 채워 보내는 문구. 이 문구를 값으로 다시 저장하지 않는다. */
+export const HIDDEN_VALUE_TEXT = "[저장할 수 없는 정보라 표시하지 않음]";
+
+/** 원본 열을 메모에 보존한 값을 열 단위로 고칠 때 쓰는 필드 키 접두어. */
+export const EXTRA_FIELD_PREFIX = "extra:";
+
+export function isExtraField(field: string): boolean {
+  return field.startsWith(EXTRA_FIELD_PREFIX);
+}
+
+/** 보존 열 필드는 원본 열 이름 뒤에 '(추가 정보)'를 붙여 보여 준다. */
+export function correctionFieldLabel(field: string, label: string): string {
+  return isExtraField(field) ? `${label}(추가 정보)` : label;
+}
+
+/** 서버 문장 대신 앱이 직접 쓰는, 보존 열 오류의 고치는 방법. 어느 열인지는 서버가 준 사유(열 이름 포함)가 알려 준다. */
+export const EXTRA_ISSUE_FIX: Record<string, string> = {
+  EXTRA_INFO_TOO_LONG:
+    "메모로 합친 글이 너무 깁니다. 값이 긴 열의 내용을 줄이거나, 남길 필요가 없는 열은 이전 설정에서 '제외'로 바꿔 주세요. 글자는 자르지 않습니다.",
+  EXTRA_INFO_SENSITIVE:
+    "주민등록번호·카드·계좌번호처럼 저장할 수 없는 정보로 보입니다. 아래 칸에서 값을 지우거나 바꿔 저장하세요. 가려진 문구는 그대로 저장되지 않습니다.",
+  EXTRA_INFO_HTML: "'<', '>' 같은 태그 문자를 지우고 일반 글자만 입력해 주세요.",
+};

@@ -2,19 +2,28 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Pagination } from "@/shared/components/ui/pagination";
 import { Tabs } from "@/shared/components/ui/tabs";
+import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { correctImportRow, failedRowsCsvUrl } from "../api/migration.api";
 import type { RowOutcome } from "../api/migration.api";
 import type { ImportBatchDetail, ImportRow } from "../api/wire";
 import { migrationKeys, useImportRows } from "../hooks/migration-queries";
 import { ROW_SKIP_REASON_LABEL } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError } from "../model/messages";
+import {
+  EXTRA_ISSUE_FIX,
+  HIDDEN_VALUE_TEXT,
+  IMPORT_COPY,
+  correctionFieldLabel,
+  describeMigrationError,
+  isExtraField,
+} from "../model/messages";
 
 const PAGE_SIZE = 25;
 
@@ -54,8 +63,12 @@ function FailedRow({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const fixable = new Set(row.issues.filter((issue) => issue.correctable).map((i) => i.field));
-  const fields = row.fields.filter((field) => fixable.has(field.field));
-
+  // 보존 열(extra:열이름)은 오류 코드와 무관하게 서버가 내려 준 칸을 열 단위로 고칠 수 있게 보여 준다.
+  // 합친 메모 자체 입력칸이 응답에 없으면 그 칸은 나오지 않으므로 열별 수정만 제공된다.
+  const fields = row.fields.filter(
+    (field) => fixable.has(field.field) || isExtraField(field.field),
+  );
+  const isHidden = (value: string | null | undefined) => value === HIDDEN_VALUE_TEXT;
   const mutation = useMutation({
     mutationFn: correctImportRow,
     onSuccess: async () => {
@@ -64,7 +77,20 @@ function FailedRow({
       await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batchId) });
     },
     onError: (caught) => {
-      setError(describeMigrationError(caught, "고친 값을 저장하지 못했습니다."));
+      const refused =
+        caught instanceof ApiError && caught.status === 400
+          ? (caught.fieldErrors ?? []).filter(
+              (item) => item.field.startsWith("values.") && item.code === "NOT_ALLOWED",
+            )
+          : [];
+      const memoRefused = refused.some((item) => /^values\.\w+Memo$/.test(item.field));
+      setError(
+        memoRefused
+          ? IMPORT_COPY.memoCorrectionRefused
+          : refused.length > 0
+            ? IMPORT_COPY.correctionNotAllowed
+            : describeMigrationError(caught, "고친 값을 저장하지 못했습니다."),
+      );
     },
   });
 
@@ -95,7 +121,9 @@ function FailedRow({
                 {issue.fieldLabel ? `${issue.fieldLabel}: ` : ""}
                 {issue.message}
               </span>
-              <span className="text-ink-2">고치는 방법: {issue.fix}</span>
+              <span className="text-ink-2">
+                고치는 방법: {EXTRA_ISSUE_FIX[issue.code] ?? issue.fix}
+              </span>
             </li>
           ))}
         </ul>
@@ -109,6 +137,10 @@ function FailedRow({
               setError(IMPORT_COPY.correctionNothing);
               return;
             }
+            if (changed.some(([, value]) => value.includes(HIDDEN_VALUE_TEXT))) {
+              setError(IMPORT_COPY.hiddenValueRefused);
+              return;
+            }
             mutation.mutate({
               batchId,
               rowNumber: row.rowNumber,
@@ -117,18 +149,55 @@ function FailedRow({
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
-            {fields.map((field) => (
-              <TextField
-                key={field.field}
-                label={field.label}
-                value={drafts[field.field] ?? field.value ?? ""}
-                onValueChange={(value) => {
-                  setError(undefined);
-                  setDrafts((current) => ({ ...current, [field.field]: value }));
-                }}
-                disabled={mutation.isPending}
-              />
-            ))}
+            {fields.map((field) => {
+              const hidden = isHidden(field.value);
+              return (
+                <div key={field.field} className="flex flex-col gap-1">
+                  {isExtraField(field.field) ? (
+                    // 보존 값은 여러 줄일 수 있어 줄바꿈을 그대로 편집·전송하도록 여러 줄 입력을 쓴다.
+                    <TextAreaField
+                      label={correctionFieldLabel(field.field, field.label)}
+                      value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
+                      rows={3}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((current) => ({ ...current, [field.field]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
+                  ) : (
+                    <TextField
+                      label={correctionFieldLabel(field.field, field.label)}
+                      value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((current) => ({ ...current, [field.field]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
+                  )}
+                  {hidden ? (
+                    <span className="flex flex-wrap items-center gap-2 text-caption text-ink-2">
+                      {IMPORT_COPY.hiddenValueField}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outlined"
+                        disabled={mutation.isPending}
+                        onClick={() => {
+                          setError(undefined);
+                          setDrafts((current) => ({ ...current, [field.field]: "" }));
+                        }}
+                      >
+                        {IMPORT_COPY.hiddenValueClear}
+                      </Button>
+                    </span>
+                  ) : isExtraField(field.field) ? (
+                    <span className="text-caption text-ink-2">{IMPORT_COPY.extraFieldHint}</span>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
           {error ? <FormAlert>{error}</FormAlert> : null}
           <div>

@@ -5,6 +5,7 @@ import { DetailList } from "@/shared/components/feedback/page-parts";
 import type { ExcludeReasonCode, Preservation } from "../api/wire";
 import { targetFieldLabel } from "../model/labels";
 import { EXCLUDE_REASON_LABEL } from "../model/mapping-model";
+import { IMPORT_COPY } from "../model/messages";
 
 export const DISPOSITION_LABEL: Record<string, string> = {
   MAPPED: "항목에 연결",
@@ -79,7 +80,9 @@ export function PreservationSummary({
   return (
     <section aria-label="추가 정보 보존 현황" className="flex flex-col gap-3">
       {mode === "result" && showResultNotice ? (
-        unmigrated ? (
+        completeness === "INCOMPLETE_VALUES_NOT_PRESERVED" ? (
+          <FormNotice>{IMPORT_COPY.incompleteValues}</FormNotice>
+        ) : unmigrated ? (
           <FormNotice>
             아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서
             고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 이전할 수 있습니다.
