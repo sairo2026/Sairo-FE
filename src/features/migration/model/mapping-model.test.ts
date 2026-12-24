@@ -9,7 +9,6 @@ import {
   buildMappingBody,
   initialState,
   isSensitiveColumn,
-  isSensitiveTitle,
   rowHint,
   rowStatus,
   supportsExtraInfo,
@@ -116,15 +115,23 @@ describe("매핑 모델", () => {
     });
   });
 
-  it("민감한 제목의 열은 기본으로 제외하고 보존으로 보내려 하면 막는다", () => {
+  it("서버가 SENSITIVE로 준 열은 기본으로 제외하고 보존으로 보내려 하면 막는다", () => {
     const data = suggestion(true);
-    data.sourceColumns.push({ name: "주민등록번호", sampleValues: ["-"], mappedTargetField: null });
+    data.sourceColumns.push({
+      name: "여권번호",
+      sampleValues: ["-"],
+      mappedTargetField: null,
+      disposition: "EXCLUDED" as const,
+      excludedReason: "SENSITIVE",
+    });
     const state = initialState(data);
-    expect(state.selection["주민등록번호"]).toBe(EXCLUDE);
-    expect(state.excludeReasons["주민등록번호"]).toBe("SENSITIVE");
-    state.selection["주민등록번호"] = EXTRA_INFO;
-    expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/주민등록번호/);
-    expect(rowHint("주민등록번호", EXTRA_INFO)).toMatch(/보존할 수 없습니다/);
+    expect(state.selection["여권번호"]).toBe(EXCLUDE);
+    expect(state.excludeReasons["여권번호"]).toBe("SENSITIVE");
+    state.selection["여권번호"] = EXTRA_INFO;
+    expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/여권번호/);
+    expect(rowHint("여권번호", EXTRA_INFO, isSensitiveColumn(data, "여권번호"))).toMatch(
+      /어떤 항목에도/,
+    );
   });
 
   it("보존 기능은 capabilities.extraInfo === true일 때만 켜고 대상 목록의 EXTRA_INFO로는 켜지 않는다", () => {
@@ -140,25 +147,46 @@ describe("매핑 모델", () => {
     expect(supportsExtraInfo(suggestion(true))).toBe(true);
   });
 
-  it("민감한 제목의 열은 메모·설명을 포함한 어떤 항목에도 연결할 수 없다", () => {
+  it("서버가 SENSITIVE로 준 열은 메모·설명을 포함한 어떤 항목에도 연결할 수 없다", () => {
     const data = suggestion(true);
-    data.sourceColumns.push({ name: "카드번호", sampleValues: ["-"], mappedTargetField: null });
+    data.sourceColumns.push({
+      name: "카드번호",
+      sampleValues: ["-"],
+      mappedTargetField: null,
+      disposition: "EXCLUDED" as const,
+      excludedReason: "SENSITIVE",
+    });
     const state = initialState(data);
     for (const target of [EXTRA_INFO, "propertyMemo", "customerMemo", "propertyDescription"]) {
       state.selection["카드번호"] = target;
       expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/카드번호/);
-      expect(rowHint("카드번호", target)).toMatch(/어떤 항목에도/);
     }
     state.selection["카드번호"] = EXCLUDE;
     expect(validateMapping(data, state, "양셀", IMPORT_COPY)).toEqual({});
   });
 
-  it("서버가 추천한 민감한 제목의 열도 기본은 제외이고 구버전 서버에서는 연결 안 함이다", () => {
+  it("서버 정보가 없으면 제목이 민감해 보여도 잠그거나 제외로 바꾸지 않는다(매물등록번호 포함)", () => {
+    for (const name of ["매물등록번호", "여권번호", "주민등록번호", "카드번호"]) {
+      for (const withExtra of [true, false]) {
+        const data = suggestion(withExtra);
+        data.sourceColumns.push({ name, sampleValues: ["-"], mappedTargetField: null });
+        expect(isSensitiveColumn(data, name), name).toBe(false);
+        const state = initialState(data);
+        expect(state.selection[name]).toBe(withExtra ? EXTRA_INFO : "");
+        state.selection[name] = "propertyDescription";
+        expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toBeUndefined();
+      }
+    }
+  });
+
+  it("서버가 추천한 연결이 있어도 SENSITIVE 열은 기본 제외이고, 보존을 모르는 서버에서는 연결 안 함이다", () => {
     const on = suggestion(true);
     on.sourceColumns.push({
       name: "계좌번호",
       sampleValues: ["-"],
       mappedTargetField: "propertyMemo",
+      disposition: "EXCLUDED" as const,
+      excludedReason: "SENSITIVE",
     });
     expect(initialState(on).selection["계좌번호"]).toBe(EXCLUDE);
     const off = suggestion(false);
@@ -166,6 +194,8 @@ describe("매핑 모델", () => {
       name: "계좌번호",
       sampleValues: ["-"],
       mappedTargetField: "propertyMemo",
+      disposition: "EXCLUDED" as const,
+      excludedReason: "SENSITIVE",
     });
     expect(initialState(off).selection["계좌번호"]).toBe("");
   });
@@ -176,10 +206,9 @@ describe("매핑 모델", () => {
       name: "증빙 서류",
       sampleValues: ["-"],
       mappedTargetField: null,
-      disposition: "EXCLUDED",
+      disposition: "EXCLUDED" as const,
       excludedReason: "SENSITIVE",
     });
-    expect(isSensitiveTitle("증빙 서류")).toBe(false);
     expect(isSensitiveColumn(data, "증빙 서류")).toBe(true);
     const state = initialState(data);
     expect(state.selection["증빙 서류"]).toBe(EXCLUDE);
@@ -189,27 +218,6 @@ describe("매핑 모델", () => {
       expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/증빙 서류/);
     }
     expect(rowHint("증빙 서류", "propertyMemo", true)).toMatch(/어떤 항목에도/);
-  });
-
-  it("제목 보조 판별은 서버 목록(여권·외국인등록번호·CVV·OTP·SSN 등)과 같은 범위다", () => {
-    for (const title of [
-      "주민등록번호",
-      "외국인등록번호",
-      "여권번호",
-      "카드번호",
-      "CVV",
-      "CVC",
-      "OTP",
-      "SSN",
-      "계좌번호",
-      "비밀번호",
-      "Password",
-    ]) {
-      expect(isSensitiveTitle(title), title).toBe(true);
-    }
-    for (const title of ["건물명", "비고", "급매", "주차", "수리 상태"]) {
-      expect(isSensitiveTitle(title), title).toBe(false);
-    }
   });
 
   it("구버전 서버에는 보존·제외 항목을 보내지 않는다", () => {

@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   buildMockBatch,
+  withMockSensitiveFlags,
   migrationState,
   mockSuggestion,
   resetMigrationState,
@@ -91,17 +92,16 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     );
   });
 
-  it("민감한 제목의 열은 제외(민감 사유)만 고를 수 있고 다른 항목은 선택할 수 없다", async () => {
+  it("모의 서버가 SENSITIVE로 내려 준 열(주민등록번호)은 제외만 고를 수 있다", async () => {
     const suggestion = mockSuggestion("PROPERTY");
     suggestion.sourceColumns.push({
       name: "주민등록번호",
       sampleValues: ["-"],
       mappedTargetField: null,
     });
+    const flagged = withMockSensitiveFlags(suggestion);
     server.use(
-      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
-        HttpResponse.json(suggestion),
-      ),
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => HttpResponse.json(flagged)),
     );
     const seen = captureMapping();
     const user = userEvent.setup();
@@ -123,6 +123,36 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.mappings).toEqual(
       expect.arrayContaining([{ sourceColumn: "주민등록번호", targetField: "EXCLUDED:SENSITIVE" }]),
+    );
+  });
+
+  it("서버가 민감하다고 하지 않은 '매물등록번호' 열은 잠기지 않고 연결·보존할 수 있다", async () => {
+    const suggestion = mockSuggestion("PROPERTY");
+    suggestion.sourceColumns.push({
+      name: "매물등록번호",
+      sampleValues: ["R-1"],
+      mappedTargetField: null,
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(withMockSensitiveFlags(suggestion)),
+      ),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const select = (await screen.findByLabelText(
+      "매물등록번호 열에 연결할 사이로 항목",
+    )) as HTMLSelectElement;
+    expect(select.value).toBe("EXTRA_INFO");
+    expect(Array.from(select.options).every((option) => !option.disabled)).toBe(true);
+    await user.selectOptions(select, "propertyMemo");
+    expect(screen.queryByText(/제외만 할 수 있습니다|어떤 항목에도 연결하거나/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.mappings).toEqual(
+      expect.arrayContaining([{ sourceColumn: "매물등록번호", targetField: "propertyMemo" }]),
     );
   });
 
@@ -272,6 +302,28 @@ describe("구버전 서버(보존 미지원)", () => {
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(JSON.stringify(seen[0])).not.toMatch(/EXTRA_INFO|EXCLUDED/);
+  });
+
+  it("서버 정보가 없으면 제목이 여권번호여도 잠그지 않는다", async () => {
+    migrationState.extraInfoSupported = false;
+    const suggestion = mockSuggestion("PROPERTY");
+    suggestion.sourceColumns.push({
+      name: "여권번호",
+      sampleValues: ["-"],
+      mappedTargetField: null,
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(suggestion),
+      ),
+    );
+    openBatch(302);
+    const select = (await screen.findByLabelText(
+      "여권번호 열에 연결할 사이로 항목",
+    )) as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(Array.from(select.options).every((option) => !option.disabled)).toBe(true);
+    expect(screen.queryByText(/제외만 할 수 있습니다|어떤 항목에도 연결하거나/)).toBeNull();
   });
 });
 

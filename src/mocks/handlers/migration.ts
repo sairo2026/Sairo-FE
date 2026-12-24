@@ -139,9 +139,39 @@ const PROPERTY_FIELDS = [
 ];
 
 const EXCLUDE_CODES = ["EMPTY", "DUPLICATE", "NOT_NEEDED", "SENSITIVE"];
-/** 실제 BE ImportSensitiveColumns와 같은 범위의 열 제목 규칙. */
-const SENSITIVE_TITLE =
-  /주민|등록번호|외국인번호|여권|카드|cvc|cvv|비밀번호|패스워드|password|passwd|otp|계좌|resident|ssn/i;
+/** 모의 서버가 민감하다고 판정하는 열 제목(FE 코드와 공유하지 않는 모의 자체 목록). */
+const MOCK_SENSITIVE_TITLES = [
+  "주민등록번호",
+  "외국인등록번호",
+  "여권번호",
+  "카드번호",
+  "cvv",
+  "otp",
+  "ssn",
+  "계좌번호",
+  "비밀번호",
+];
+function isMockSensitive(name: string): boolean {
+  const lower = name.toLowerCase();
+  return MOCK_SENSITIVE_TITLES.some((title) => lower.includes(title));
+}
+
+/** 서버처럼 민감한 열을 disposition=EXCLUDED, excludedReason=SENSITIVE로 표시한다(새 서버 모드). */
+export function withMockSensitiveFlags(suggestion: MappingSuggestionWire): MappingSuggestionWire {
+  return {
+    ...suggestion,
+    sourceColumns: suggestion.sourceColumns.map((column) =>
+      isMockSensitive(column.name)
+        ? {
+            ...column,
+            mappedTargetField: null,
+            disposition: "EXCLUDED",
+            excludedReason: "SENSITIVE",
+          }
+        : column,
+    ),
+  };
+}
 const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription"];
 
 export function mockSuggestion(
@@ -150,7 +180,7 @@ export function mockSuggestion(
 ): MappingSuggestionWire {
   const base = mockSuggestionBase(targetType);
   if (!extraInfoSupported || base.availableTargetFields.length === 0) return base;
-  return {
+  return withMockSensitiveFlags({
     ...base,
     capabilities: {
       extraInfo: true,
@@ -158,7 +188,7 @@ export function mockSuggestion(
       multiColumnTargets: MEMO_TARGETS,
       memoMaxLength: 10_000,
     },
-  };
+  });
 }
 
 /** 실제 BE의 규칙 기반 헤더 일치 점수(0.95 강한 유사어 · 0.60 약한 유사어)와 같은 값을 쓴다. AI 정확도가 아니다. */
@@ -535,7 +565,7 @@ export const migrationHandlers = [
     }
     if (
       preserves &&
-      body.mappings.some((item) => !isExcluded(item) && SENSITIVE_TITLE.test(item.sourceColumn))
+      body.mappings.some((item) => !isExcluded(item) && isMockSensitive(item.sourceColumn))
     ) {
       return mockErrors.validation([
         {
