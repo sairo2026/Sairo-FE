@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
@@ -491,6 +492,42 @@ describe("계약 등록 매물 검색", () => {
     release();
     await waitFor(() => expect(screen.queryByText("매물을 찾는 중입니다.")).toBeNull());
     expect(picker.value).toBe(pickedValue);
+  });
+
+  it("같은 검색어 재조회가 실패해 오류를 보이는 동안에는 캐시된 옵션을 고를 수 없고, 다시 검색에 성공하면 고를 수 있다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let failNext = false;
+      server.use(
+        http.post("/api/properties/slice", async ({ request }) => {
+          const { criteria } = (await request.clone().json()) as { criteria: { keyword?: string } };
+          if (failNext && criteria.keyword === "국민") return mockErrors.server();
+        }),
+      );
+      const user = userEvent.setup({ delay: null });
+      renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+      await user.type(await screen.findByLabelText("매물 검색"), "국민");
+      await waitFor(() =>
+        expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+      );
+      expect(optionStates().every((option) => !option.disabled)).toBe(true);
+      // 30초가 지나 상한이 지난 뒤 연결이 돌아오면 같은 검색어를 다시 받는다. 이번에는 실패한다.
+      failNext = true;
+      vi.setSystemTime(new Date(new Date().getTime() + 60_000));
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      expect(await screen.findByRole("button", { name: "매물 다시 검색" })).not.toBeNull();
+      expect(optionStates().length).toBeGreaterThan(0);
+      expect(optionStates().every((option) => option.disabled)).toBe(true);
+      failNext = false;
+      await user.click(screen.getByRole("button", { name: "매물 다시 검색" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull(),
+      );
+      expect(optionStates().every((option) => !option.disabled)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("검색 상태 안내는 스크린리더에 알리는 영역에 나온다", async () => {

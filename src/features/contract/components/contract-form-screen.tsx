@@ -87,10 +87,13 @@ function FormBody({
     propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
     (requestTerm !== propertyTerm || properties.isFetching);
   const searchFailed = properties.isError && !properties.isFetching && !searchWaiting;
-  // 화면에 남아 있는 결과가 지금 입력한 검색어의 결과가 아닐 때(입력이 멈추길 기다리는 중, 새 요청 진행 중,
-  // 한 글자로 줄여 이전 검색어 결과가 남은 경우)는 이미 고른 매물 말고는 고를 수 없게 막는다.
+  // 화면에 남아 있는 결과가 방금 성공적으로 받은 지금 검색어의 결과가 아닐 때는 이미 고른 매물 말고는 고를 수 없게 막는다.
+  // (입력이 멈추길 기다리는 중, 새 요청이나 같은 검색어 재조회 진행 중, 재조회 실패로 오류를 보이는 중,
+  // 이전 검색어 결과가 남은 경우, 한 글자로 줄인 경우)
   const choicesStale =
     searchWaiting ||
+    properties.isFetching ||
+    properties.isError ||
     properties.isPlaceholderData ||
     (propertyTerm.length === 1 && requestTerm !== "");
   const [values, setValues] = useState<ContractFormValues>(() =>

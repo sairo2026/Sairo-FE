@@ -60,8 +60,7 @@ export function useAssistantCustomer(customerId: number, enabled: boolean) {
 export function useReceivedGrants(keyword: string) {
   return useQuery({
     queryKey: visitKeys.grants(keyword),
-    queryFn: ({ signal }) =>
-      listReceivedGrants({ keyword: keyword || undefined, page: 0, size: 50 }, signal),
+    queryFn: () => listReceivedGrants({ keyword: keyword || undefined, page: 0, size: 50 }),
   });
 }
 

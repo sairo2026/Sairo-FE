@@ -246,6 +246,43 @@ describe("방문 조율 목록", () => {
       expect(screen.queryByText(/배정된/)).toBeNull();
     });
 
+    it("필터가 정상인 응답이어도 이 쪽에 항목이 없고 전체 건수가 있으면 조율이 없다고 하지 않고 첫 쪽으로 안내한다", async () => {
+      setMockVisitState({
+        coordinations: Array.from({ length: 26 }, (_, index) =>
+          buildMockCoordination({
+            coordinationId: 10 + index,
+            customerId: 301,
+            customerName: "가고객",
+          }),
+        ),
+      });
+      server.use(
+        http.get("/api/visit-coordinations", ({ request }) => {
+          const url = new URL(request.url);
+          if (url.searchParams.get("page") === "0") return;
+          return HttpResponse.json({
+            items: [],
+            page: Number(url.searchParams.get("page")),
+            size: 25,
+            totalElements: 26,
+            statusCounts: Object.fromEntries(COORDINATION_STATUSES.map((key) => [key, 0])),
+            filteredCustomerId: 301,
+          });
+        }),
+      );
+      const user = userEvent.setup({ delay: null });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      await screen.findAllByText("가고객");
+      // 다음 쪽 번호로 직접 이동해 범위를 벗어난 쪽을 만든다.
+      await user.click(screen.getByRole("button", { name: "2쪽" }));
+      expect(await screen.findByText("이 쪽에 표시할 항목이 없습니다.")).not.toBeNull();
+      expect(screen.queryByText("이 고객의 조율이 없습니다.")).toBeNull();
+      expect(screen.queryByText("총 0건")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "첫 쪽으로" }));
+      expect((await screen.findAllByText("가고객")).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: "첫 쪽으로" })).toBeNull();
+    });
+
     describe("서버가 요청한 고객으로 걸렀다고 알리지 않는 응답", () => {
       function seedLegacy(count: number) {
         setMockVisitState({

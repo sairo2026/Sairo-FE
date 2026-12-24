@@ -118,13 +118,9 @@ export function fetchAssistantCustomer(customerId: number) {
   });
 }
 
-export function listReceivedGrants(
-  params: { keyword?: string; page: number; size: number },
-  signal?: AbortSignal,
-) {
+export function listReceivedGrants(params: { keyword?: string; page: number; size: number }) {
   return apiFetch(withQuery("/api/apply-grants/received", { ...params }), {
     schema: ReceivedApplyGrantListResponseSchema,
-    signal,
   });
 }
 

@@ -37,7 +37,6 @@ import {
   CONFLICT_TYPE_LABEL,
   GRANT_STATE_LABEL,
   GRANT_STATE_TONE,
-  CANDIDATE_ADDABLE_STATUSES,
   LINK_VALIDITY_LABEL,
   LINK_VALIDITY_TONE,
   MAX_CANDIDATES,
@@ -84,6 +83,12 @@ type Candidate = Detail["candidateProperties"][number];
 
 const SCHEDULABLE = ["COORDINATABLE", "FINAL_CONFIRMATION_REQUIRED", "RESCHEDULE_REQUIRED"];
 const CLOSED = ["CANCELLED", "VISIT_COMPLETED", "VISIT_INCOMPLETE"];
+const CANDIDATE_ADDABLE = [
+  "TIME_COLLECTING",
+  "COORDINATABLE",
+  "FINAL_CONFIRMATION_REQUIRED",
+  "APPLYING",
+];
 const LINK_ISSUABLE = [
   "TIME_COLLECTING",
   "COORDINATABLE",
@@ -256,10 +261,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
           variant="outlined"
           size="sm"
           disabled={
-            isReadOnly ||
-            isClosed ||
-            remaining <= 0 ||
-            !CANDIDATE_ADDABLE_STATUSES.includes(detail.status)
+            isReadOnly || isClosed || remaining <= 0 || !CANDIDATE_ADDABLE.includes(detail.status)
           }
           onClick={() => setIsAdding(true)}
         >

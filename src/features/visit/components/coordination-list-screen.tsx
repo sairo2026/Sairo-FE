@@ -68,6 +68,9 @@ export function CoordinationListScreen({
   const customerFilterRejected =
     customerId !== undefined && query.data !== undefined && !customerFilterApplied;
   const rows = query.data?.items ?? [];
+  // 응답이 정상이어도 지금 쪽에 항목이 없는데 전체 건수가 있으면(쪽이 범위를 벗어난 경우 등) 조율이 없다고 하지 않고 쪽만 안내한다.
+  const pageEmptyButHasTotal =
+    query.data !== undefined && rows.length === 0 && query.data.totalElements > 0;
   const customerName = rows[0]?.customerName;
   // 보조원은 고객 조건을 걸어도 배정된 조율 안에서만 찾으므로 빈 결과의 범위를 문구에 밝힌다.
   const customerScope = isDeputy ? "이 고객의 배정된" : "이 고객의";
@@ -167,15 +170,17 @@ export function CoordinationListScreen({
               }
               onRetry={() => void query.refetch()}
               emptyMessage={
-                customerFilterApplied
-                  ? status === ""
-                    ? `${customerScope} 조율이 없습니다.`
-                    : `${customerScope} ${statusLabel(status)} 상태 조율이 없습니다.`
-                  : isDeputy
-                    ? "배정된 조율 건이 없습니다."
-                    : status === ""
-                      ? "아직 만든 조율이 없습니다."
-                      : `${statusLabel(status)} 상태의 조율이 없습니다.`
+                pageEmptyButHasTotal
+                  ? "이 쪽에 표시할 항목이 없습니다."
+                  : customerFilterApplied
+                    ? status === ""
+                      ? `${customerScope} 조율이 없습니다.`
+                      : `${customerScope} ${statusLabel(status)} 상태 조율이 없습니다.`
+                    : isDeputy
+                      ? "배정된 조율 건이 없습니다."
+                      : status === ""
+                        ? "아직 만든 조율이 없습니다."
+                        : `${statusLabel(status)} 상태의 조율이 없습니다.`
               }
               columns={[
                 {
@@ -239,6 +244,13 @@ export function CoordinationListScreen({
                 },
               ]}
             />
+            {pageEmptyButHasTotal && page > 1 ? (
+              <div>
+                <Button variant="outlined" size="sm" onClick={() => setPage(1)}>
+                  첫 쪽으로
+                </Button>
+              </div>
+            ) : null}
           </div>
         </>
       )}

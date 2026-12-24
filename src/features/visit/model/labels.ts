@@ -13,17 +13,6 @@ export const COORDINATION_STATUSES = [
 ] as const;
 export type CoordinationStatus = (typeof COORDINATION_STATUSES)[number];
 
-/**
- * 후보 매물을 새로 담을 수 있는 조율 상태다. 서버가 이 밖의 상태에서는 후보 추가를 거절한다(재조율 필요·확정 완료·종료 상태 포함).
- * 조율 상세의 후보 추가 버튼과 허용받은 매물의 담을 조율 목록이 같은 집합을 쓴다.
- */
-export const CANDIDATE_ADDABLE_STATUSES: readonly string[] = [
-  "TIME_COLLECTING",
-  "COORDINATABLE",
-  "FINAL_CONFIRMATION_REQUIRED",
-  "APPLYING",
-];
-
 export const COORDINATION_STATUS_LABEL: Record<CoordinationStatus, string> = {
   TIME_COLLECTING: "시간 수집 중",
   COORDINATABLE: "조율 가능",
