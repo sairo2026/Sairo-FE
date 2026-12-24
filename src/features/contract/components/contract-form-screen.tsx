@@ -97,21 +97,9 @@ function FormBody({
     properties.isError && !properties.isFetching && !searchWaiting && requestAligned;
   // 안내(결과 없음·더 있음)와 선택 가능 여부는 이 한 값으로 정한다: 방금 성공적으로 받았고, 진행 중인 조회가 없고,
   // 이전 검색어의 값(placeholder)이 아니며, 지금 입력과 정렬된 응답일 때만 믿는다.
-  const fresh =
-    properties.isSuccess &&
-    !properties.isFetching &&
-    !properties.isPlaceholderData &&
-    requestAligned &&
-    !searchWaiting;
-  // 화면에 남아 있는 결과가 방금 성공적으로 받은 지금 검색어의 결과가 아닐 때는 이미 고른 매물 말고는 고를 수 없게 막는다.
-  // (입력이 멈추길 기다리는 중, 새 요청이나 같은 검색어 재조회 진행 중, 재조회 실패로 오류를 보이는 중,
-  // 이전 검색어 결과가 남은 경우, 한 글자로 줄인 경우)
-  const choicesStale =
-    searchWaiting ||
-    properties.isFetching ||
-    properties.isError ||
-    properties.isPlaceholderData ||
-    (propertyTerm.length === 1 && requestTerm !== "");
+  const fresh = properties.isSuccess && !properties.isFetching && requestAligned && !searchWaiting;
+  // 옵션·안내에 쓰는 응답은 이 값 하나뿐이다. fresh가 아니면 data가 남아 있어도 쓰지 않는다.
+  const freshData = fresh ? properties.data : undefined;
   const [values, setValues] = useState<ContractFormValues>(() =>
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
@@ -212,10 +200,11 @@ function FormBody({
 
   const busy = saveDraft.isPending || sign.isPending || remove.isPending;
   const writeDisabled = busy || isReadOnly || reviewSavedDraft;
-  const propertyOptions: SelectOption[] = (properties.data?.items ?? []).map((item) => ({
+  // 옵션(이름·주소 포함)도 fresh일 때만 만든다. 다시 받는 중·실패 후·검색어를 바꾸는 중에는 이전 응답의 매물을 보이지 않고,
+  // 이미 고른 매물만 아래에서 별도 항목으로 유지한다.
+  const propertyOptions: SelectOption[] = (freshData?.items ?? []).map((item) => ({
     value: String(item.propertyId),
     label: item.address ? `${item.name} · ${item.address}` : item.name,
-    isDisabled: choicesStale && String(item.propertyId) !== pickedProperty,
   }));
   if (pickedProperty !== "" && !propertyOptions.some((item) => item.value === pickedProperty)) {
     propertyOptions.unshift({
@@ -232,10 +221,10 @@ function FormBody({
         : "두 글자 이상 입력하면 검색합니다.";
   } else if (searchWaiting) {
     propertyHint = "매물을 찾는 중입니다.";
-  } else if (fresh && requestTerm !== "" && properties.data?.items.length === 0) {
+  } else if (freshData && requestTerm !== "" && freshData.items.length === 0) {
     propertyHint = "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요.";
-  } else if (fresh && properties.data?.hasNext) {
-    propertyHint = `매물이 더 있습니다. 앞의 ${properties.data?.items.length ?? 0}건을 표시합니다. 이름이나 주소로 찾아 주세요.`;
+  } else if (freshData?.hasNext) {
+    propertyHint = `매물이 더 있습니다. 앞의 ${freshData.items.length}건을 표시합니다. 이름이나 주소로 찾아 주세요.`;
   }
 
   return (
@@ -290,7 +279,7 @@ function FormBody({
                 options={propertyOptions}
                 placeholder="계약할 매물 선택"
                 onValueChange={(value) => {
-                  if (choicesStale && value !== "" && value !== pickedProperty) return;
+                  if (!fresh && value !== "" && value !== pickedProperty) return;
                   setPickedProperty(value);
                   const found = propertyOptions.find((item) => item.value === value);
                   if (found) setPickedLabel(found.label);

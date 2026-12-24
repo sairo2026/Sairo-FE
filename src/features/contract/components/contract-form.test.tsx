@@ -386,7 +386,7 @@ describe("계약 등록 매물 검색", () => {
     expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]);
   });
 
-  it("새 결과를 기다리는 동안 이전 결과를 그대로 보여 주고 틀린 안내를 띄우지 않는다", async () => {
+  it("새 결과를 기다리는 동안 이전 결과의 매물을 보이지 않고 틀린 안내도 띄우지 않는다", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -401,9 +401,12 @@ describe("계약 등록 매물 검색", () => {
     await waitFor(() =>
       expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
     );
+    const staleLabel = optionLabels()[0] ?? "";
+    expect(staleLabel).not.toBe("");
     fireEvent.change(field, { target: { value: "상가" } });
     await waitFor(() => expect(keywords(calls)).toContain("상가"));
-    expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]);
+    expect(optionLabels()).toEqual([]);
+    expectNoStaleOption(staleLabel);
     expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy();
     expect(screen.queryByText(/검색어에 맞는 매물이 없습니다/)).toBeNull();
     release();
@@ -417,7 +420,12 @@ describe("계약 등록 매물 검색", () => {
       .map((option) => ({ label: option.textContent ?? "", disabled: option.disabled }));
   }
 
-  it("입력이 멈추길 기다리는 동안과 새 결과를 기다리는 동안에는 이전 결과를 고를 수 없다", async () => {
+  // 이전 응답의 매물명·주소는 옵션에도 화면 어디에도 남지 않아야 한다.
+  function expectNoStaleOption(label: string) {
+    expect(document.body.textContent ?? "").not.toContain(label);
+  }
+
+  it("입력이 멈추길 기다리는 동안과 새 결과를 기다리는 동안에는 이전 결과의 매물을 보이지 않는다", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -432,14 +440,17 @@ describe("계약 등록 매물 검색", () => {
     await waitFor(() =>
       expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
     );
+    expect(optionStates().length).toBeGreaterThan(0);
     expect(optionStates().every((option) => !option.disabled)).toBe(true);
+    const staleLabel = optionLabels()[0] ?? "";
     // 검색어를 바꾼 직후(입력이 멈추길 기다리는 중)
     fireEvent.change(field, { target: { value: "상가" } });
-    expect(optionStates().length).toBeGreaterThan(0);
-    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    expect(optionStates()).toEqual([]);
+    expectNoStaleOption(staleLabel);
     // 새 요청이 진행 중인 동안
     await waitFor(() => expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy());
-    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    expect(optionStates()).toEqual([]);
+    expectNoStaleOption(staleLabel);
     release();
     await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
     expect(optionStates().every((option) => !option.disabled)).toBe(true);
@@ -448,7 +459,7 @@ describe("계약 등록 매물 검색", () => {
     expect(picker.value).not.toBe("");
   });
 
-  it("한 글자로 줄이면 이전 검색어의 결과는 고를 수 없고 안내한다", async () => {
+  it("한 글자로 줄이면 이전 검색어의 매물은 보이지 않고 안내한다", async () => {
     const calls = recordSlice();
     const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
@@ -457,18 +468,21 @@ describe("계약 등록 매물 검색", () => {
     await waitFor(() =>
       expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
     );
+    const staleLabel = optionLabels()[0] ?? "";
     fireEvent.change(field, { target: { value: "국" } });
     await settle();
     expect(keywords(calls)).toEqual([undefined, "국민"]);
-    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    expect(optionStates()).toEqual([]);
+    expectNoStaleOption(staleLabel);
     expect(
       screen.getByText(/이전 검색어의 결과라 새 검색어가 확정된 뒤에 고를 수 있습니다/),
     ).toBeTruthy();
     fireEvent.change(field, { target: { value: "" } });
+    expect(optionStates().length).toBeGreaterThan(0);
     expect(optionStates().every((option) => !option.disabled)).toBe(true);
   });
 
-  it("이미 고른 매물은 새 결과를 기다리는 동안에도 그대로 유지되고 다른 매물은 고를 수 없다", async () => {
+  it("이미 고른 매물은 새 결과를 기다리는 동안에도 그대로 유지되고 다른 매물은 보이지 않는다", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -486,17 +500,16 @@ describe("계약 등록 매물 검색", () => {
     fireEvent.change(field, { target: { value: "상가" } });
     await waitFor(() => expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy());
     const states = Array.from(picker.options).filter((option) => option.value !== "");
-    expect(states.find((option) => option.value === pickedValue)?.disabled).toBe(false);
-    expect(states.filter((option) => option.value !== pickedValue).every((o) => o.disabled)).toBe(
-      true,
-    );
+    expect(states.map((option) => option.value)).toEqual([pickedValue]);
+    expect(states[0]?.disabled).toBe(false);
     expect(picker.value).toBe(pickedValue);
     release();
     await waitFor(() => expect(screen.queryByText("매물을 찾는 중입니다.")).toBeNull());
     expect(picker.value).toBe(pickedValue);
+    expect(optionStates().length).toBeGreaterThan(0);
   });
 
-  it("같은 검색어 재조회가 실패해 오류를 보이는 동안에는 캐시된 옵션을 고를 수 없고, 다시 검색에 성공하면 고를 수 있다", async () => {
+  it("같은 검색어 재조회가 실패해 오류를 보이는 동안에는 캐시된 매물을 보이지 않고, 다시 검색에 성공하면 보인다", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       let failNext = false;
@@ -513,19 +526,21 @@ describe("계약 등록 매물 검색", () => {
         expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
       );
       expect(optionStates().every((option) => !option.disabled)).toBe(true);
+      const staleLabel = optionLabels()[0] ?? "";
       // 30초가 지나 상한이 지난 뒤 연결이 돌아오면 같은 검색어를 다시 받는다. 이번에는 실패한다.
       failNext = true;
       vi.setSystemTime(new Date(new Date().getTime() + 60_000));
       onlineManager.setOnline(false);
       onlineManager.setOnline(true);
       expect(await screen.findByRole("button", { name: "매물 다시 검색" })).not.toBeNull();
-      expect(optionStates().length).toBeGreaterThan(0);
-      expect(optionStates().every((option) => option.disabled)).toBe(true);
+      expect(optionStates()).toEqual([]);
+      expectNoStaleOption(staleLabel);
       failNext = false;
       await user.click(screen.getByRole("button", { name: "매물 다시 검색" }));
       await waitFor(() =>
         expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull(),
       );
+      expect(optionStates().length).toBeGreaterThan(0);
       expect(optionStates().every((option) => !option.disabled)).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -559,7 +574,7 @@ describe("계약 등록 매물 검색", () => {
     expect(screen.getByText(/두 글자 이상 입력하면 검색합니다/)).not.toBeNull();
     expect(screen.queryByText("매물을 찾는 중 문제가 발생했습니다.")).toBeNull();
     expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull();
-    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    expect(optionStates()).toEqual([]);
     // 다시 두 글자를 입력하면 그 검색어 기준으로 오류와 다시 검색이 나온다.
     fireEvent.change(field, { target: { value: "국민" } });
     expect(await screen.findByRole("button", { name: "매물 다시 검색" })).not.toBeNull();
@@ -613,16 +628,20 @@ describe("계약 등록 매물 검색", () => {
       renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
       expect(await screen.findByText(/매물이 더 있습니다/)).not.toBeNull();
       expect(optionStates().every((option) => !option.disabled)).toBe(true);
+      const staleLabel = optionLabels()[0] ?? "";
+      expect(staleLabel).not.toBe("");
       // 30초가 지난 뒤 연결이 돌아오면 처음 목록을 다시 받는다.
       vi.setSystemTime(new Date(new Date().getTime() + 60_000));
       onlineManager.setOnline(false);
       onlineManager.setOnline(true);
       expect(await screen.findByText("매물을 찾는 중입니다.")).not.toBeNull();
       expect(screen.queryByText(/매물이 더 있습니다/)).toBeNull();
-      expect(optionStates().every((option) => option.disabled)).toBe(true);
+      expect(optionStates()).toEqual([]);
+      expectNoStaleOption(staleLabel);
       release();
       expect(await screen.findByText(/매물이 더 있습니다/)).not.toBeNull();
       expect(screen.queryByText("매물을 찾는 중입니다.")).toBeNull();
+      expect(optionStates().length).toBeGreaterThan(0);
       expect(optionStates().every((option) => !option.disabled)).toBe(true);
     } finally {
       vi.useRealTimers();
