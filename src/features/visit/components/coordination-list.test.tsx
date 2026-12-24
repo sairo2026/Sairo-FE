@@ -218,21 +218,49 @@ describe("방문 조율 목록", () => {
       expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
     });
 
-    it("조건을 무시한 응답에서 그 고객 행이 한 쪽에 없으면 없다고 단정하지 않고 전체 건수를 숨긴다", async () => {
+    it("조건을 무시한 응답에서 다른 쪽이 있으면 이 쪽에 그 고객 행이 없어도 없다고 단정하지 않고 전체 건수를 숨긴다", async () => {
       setMockVisitState({
         legacyListCustomerFilter: true,
         coordinations: [
-          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
-          buildMockCoordination({ coordinationId: 3, customerId: 303, customerName: "다고객" }),
+          ...Array.from({ length: 26 }, (_, index) =>
+            buildMockCoordination({
+              coordinationId: 10 + index,
+              customerId: 302,
+              customerName: "나고객",
+            }),
+          ),
+          buildMockCoordination({ coordinationId: 99, customerId: 301, customerName: "가고객" }),
         ],
       });
       renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
       expect(
-        await screen.findByText(/현재 페이지에서 해당 고객의 조율을 찾지 못했습니다/),
+        await screen.findByText(
+          /현재 페이지에서 해당 고객의 조율을 찾지 못했습니다. 다른 페이지에 있을 수 있습니다/,
+        ),
       ).not.toBeNull();
       expect(screen.queryByText("이 고객의 조율이 없습니다.")).toBeNull();
       expect(screen.queryByText(/총 \d+건/)).toBeNull();
       expect(screen.getByText("현재 화면 0건")).not.toBeNull();
+    });
+
+    it("조건을 무시한 응답이 한 쪽뿐이면 다른 페이지가 있다고 하지 않고 찾지 못했다고만 안내한다", async () => {
+      setMockVisitState({
+        legacyListCustomerFilter: true,
+        coordinations: [
+          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
+        ],
+      });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      expect(await screen.findByText("이 고객의 조율을 찾지 못했습니다.")).not.toBeNull();
+      expect(screen.queryByText(/다른 페이지에 있을 수 있습니다/)).toBeNull();
+      expect(screen.queryByText(/총 \d+건/)).toBeNull();
+    });
+
+    it("중개보조원이 고객 조건을 걸었을 때 빈 결과는 배정된 조율 범위를 밝힌다", async () => {
+      setMockVisitState({ coordinations: [] });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
+      expect(await screen.findByText("이 고객의 배정된 조율이 없습니다.")).not.toBeNull();
+      expect(screen.queryByText("배정된 조율 건이 없습니다.")).toBeNull();
     });
 
     it("중개보조원에게는 건수 기준을 배정된 조율 전체로 안내한다", async () => {

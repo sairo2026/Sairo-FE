@@ -72,6 +72,10 @@ export function CoordinationListScreen({
     ? items.filter((item) => item.customerId === customerId)
     : items;
   const customerName = rows[0]?.customerName;
+  // 고객 조건이 적용되지 않은 응답에서 이 쪽 말고 다른 쪽이 실제로 있는지.
+  const hasOtherPages = (page - 1) * size + items.length < (query.data?.totalElements ?? 0);
+  // 보조원은 고객 조건을 걸어도 배정된 조율 안에서만 찾으므로 빈 결과의 범위를 문구에 밝힌다.
+  const customerScope = isDeputy ? "이 고객의 배정된" : "이 고객의";
 
   function select(next: string) {
     setStatus((current) => (current === next ? "" : next));
@@ -141,11 +145,7 @@ export function CoordinationListScreen({
           getRowHref={(row) => `/coordinations/${row.coordinationId}`}
           // 고객 조건이 적용되지 않은 응답이면 전체 건수는 다른 고객의 조율을 포함하므로 숨기고, 쪽 이동만 허용한다.
           totalCount={customerFilterIgnored ? undefined : (query.data?.totalElements ?? 0)}
-          hasNext={
-            customerFilterIgnored
-              ? (page - 1) * size + items.length < (query.data?.totalElements ?? 0)
-              : undefined
-          }
+          hasNext={customerFilterIgnored ? hasOtherPages : undefined}
           page={page}
           pageSize={size}
           onPageChange={setPage}
@@ -162,13 +162,15 @@ export function CoordinationListScreen({
           onRetry={() => void query.refetch()}
           emptyMessage={
             customerFilterIgnored
-              ? "현재 페이지에서 해당 고객의 조율을 찾지 못했습니다. 다른 페이지에 있을 수 있습니다."
-              : isDeputy
-                ? "배정된 조율 건이 없습니다."
-                : customerId !== undefined
-                  ? status === ""
-                    ? "이 고객의 조율이 없습니다."
-                    : `이 고객의 ${statusLabel(status)} 상태 조율이 없습니다.`
+              ? hasOtherPages
+                ? "현재 페이지에서 해당 고객의 조율을 찾지 못했습니다. 다른 페이지에 있을 수 있습니다."
+                : `${customerScope} 조율을 찾지 못했습니다.`
+              : customerId !== undefined
+                ? status === ""
+                  ? `${customerScope} 조율이 없습니다.`
+                  : `${customerScope} ${statusLabel(status)} 상태 조율이 없습니다.`
+                : isDeputy
+                  ? "배정된 조율 건이 없습니다."
                   : status === ""
                     ? "아직 만든 조율이 없습니다."
                     : `${statusLabel(status)} 상태의 조율이 없습니다.`
