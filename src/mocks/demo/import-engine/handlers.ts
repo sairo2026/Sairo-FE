@@ -61,8 +61,6 @@ type DemoBatch = {
   fixes: Record<number, Record<string, string>>;
   /** 이 이전으로 만든 고객·매물 id(취소할 때 되돌린다). */
   created: Array<{ type: TargetType; id: number; sourceKey: string | null }>;
-  /** 계약처럼 자동 이전 대상이 아닌 자료. */
-  unsupportedReason: string | null;
   /** 서버 규칙이 확인 대기라 결과를 단정하지 않는 자료. */
   pendingReason: string | null;
 };
@@ -196,9 +194,6 @@ function judgeAll(batch: MockBatch, demo: DemoBatch, rows: NormalizedRow[]) {
 }
 
 function blockReason(demo: DemoBatch): { status: number; code: string; message: string } | null {
-  if (demo.unsupportedReason) {
-    return { status: 409, code: "IMPORT_TARGET_NOT_SUPPORTED", message: demo.unsupportedReason };
-  }
   if (demo.pendingReason) {
     return { status: 409, code: "IMPORT_RULE_PENDING", message: demo.pendingReason };
   }
@@ -210,15 +205,25 @@ const UNSUPPORTED_COPY =
 const PENDING_COPY =
   "이 파일의 처리 규칙은 서버 확인 대기 중이라 시연에서 결과를 단정하지 않습니다. 서버 확인 뒤 같은 파일로 다시 시험합니다.";
 
-function classifyFile(fileName: string, workbook: ParsedWorkbook, type: string) {
+/**
+ * 계약처럼 자동 이전 대상이 아닌 자료는 서버처럼 업로드 단계에서 400 INVALID_REQUEST(targetType NOT_ALLOWED)로
+ * 거절하고 이전 건(batch)을 만들지 않는다. 화면의 자료 종류는 고객·매물뿐이라, 계약 시험 파일은 파일 이름과
+ * 열 이름으로 알아본다.
+ */
+function isContractLike(fileName: string, workbook: ParsedWorkbook): boolean {
   const headers = workbook.sheets.flatMap((sheet) => sheet.headers).join(" ");
-  const contractLike = /^T03/i.test(fileName) || /계약금|중도금|임대인|임차인|계약일/.test(headers);
+  return /^T03/i.test(fileName) || /계약금|중도금|임대인|임차인|계약일/.test(headers);
+}
+
+function targetNotAllowed() {
+  return mockErrors.validation([
+    { field: "targetType", code: "NOT_ALLOWED", message: UNSUPPORTED_COPY },
+  ]);
+}
+
+function classifyFile(fileName: string) {
   const pending = /^T(08d|08e|07a|06c)/i.test(fileName);
-  return {
-    unsupportedReason:
-      contractLike || !SUPPORTED.includes(type as TargetType) ? UNSUPPORTED_COPY : null,
-    pendingReason: pending ? PENDING_COPY : null,
-  };
+  return { pendingReason: pending ? PENDING_COPY : null };
 }
 
 // ─── 실제 생성 ───────────────────────────────────────────────────────────────
@@ -552,6 +557,7 @@ export const demoImportHandlers = [
     if (!/\.(xls|xlsx|csv)$/i.test(name)) {
       return errorResponse(400, "UNSUPPORTED_FILE_TYPE", "지원하지 않는 형식입니다.");
     }
+    if (!SUPPORTED.includes(targetType as TargetType)) return targetNotAllowed();
     let workbook: ParsedWorkbook;
     try {
       workbook = await parseUpload(name, new Uint8Array(await file.arrayBuffer()));
@@ -570,6 +576,7 @@ export const demoImportHandlers = [
         "시연에서는 xlsx와 csv만 읽을 수 있습니다.",
       );
     }
+    if (isContractLike(name, workbook)) return targetNotAllowed();
     const first = must(workbook.sheets[0], "시트");
     const sheets = workbook.sheets.map((sheet) => ({
       name: sheet.name,
@@ -589,7 +596,7 @@ export const demoImportHandlers = [
     });
     batch.sheets = sheets;
     batch.selectedSheetName = first.name;
-    const classified = classifyFile(name, workbook, targetType);
+    const classified = classifyFile(name);
     demoBatches.set(batch, {
       workbook,
       sourceSystem: null,

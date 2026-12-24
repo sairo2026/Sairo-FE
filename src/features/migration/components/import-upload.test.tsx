@@ -454,6 +454,39 @@ describe("데이터 이전 업로드 화면", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("자료 종류가 거절되면(400 INVALID_REQUEST, targetType NOT_ALLOWED) 원인 모를 실패가 아닌 안내를 보여준다", async () => {
+    server.use(
+      http.post("/api/import-batches", () =>
+        mockErrors.validation([{ field: "targetType", code: "NOT_ALLOWED", message: "거절" }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "x.xlsx"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(
+      await screen.findByText((content) =>
+        content.includes("이 종류의 자료는 자동으로 옮길 수 없습니다"),
+      ),
+    ).not.toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("계약 등록 화면에서 직접 입력");
+    expect(screen.queryByText("파일을 올리지 못했습니다.")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("targetType과 무관한 입력 오류는 기존 대체 문구를 그대로 쓴다", async () => {
+    server.use(
+      http.post("/api/import-batches", () =>
+        mockErrors.validation([{ field: "file", code: "REQUIRED", message: "필수" }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "x.xlsx"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText("파일을 올리지 못했습니다.")).not.toBeNull();
+  });
+
   it("429를 받으면 기다리라는 안내를 보여준다", async () => {
     server.use(http.post("/api/import-batches", () => mockErrors.rateLimited(30)));
     const user = userEvent.setup();

@@ -1,5 +1,6 @@
 "use client";
 
+import { DEMO_IMPORT_LIMIT_NOTICE } from "./import-engine/limit";
 import { DEMO_TEST_GROUPS } from "./import-engine/test-files";
 
 /**
@@ -19,6 +20,13 @@ export default function DemoTestDataPanel() {
           실제 고객·매물이 아닌 합성 자료입니다. 받은 파일을 아래에서 그대로 올려 열 연결, 미리보기,
           이전, 실패한 줄 처리까지 시험할 수 있습니다. 결과는 이 시연 화면 안에서만 바뀌고 실제
           서버와 연결되지 않습니다.
+        </p>
+        <p
+          role="note"
+          data-demo-import-limit="true"
+          className="rounded-control bg-status-warning-bg px-3 py-2 text-caption font-semibold text-status-warning-text"
+        >
+          {DEMO_IMPORT_LIMIT_NOTICE}
         </p>
       </div>
       {DEMO_TEST_GROUPS.map((group) => (

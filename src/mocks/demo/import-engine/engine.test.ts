@@ -8,6 +8,8 @@ import { resetMockPropertyState } from "../../handlers/property";
 import { server, startMockServer } from "../../server";
 import { applyDemoSeed } from "../apply";
 import { demoExportHandlers, demoImportHandlers, resetDemoImportState } from "./handlers";
+import { IMPORT_MONTHLY_LIMIT } from "@/features/migration/model/labels";
+import { DEMO_IMPORT_LIMIT_NOTICE, DEMO_IMPORT_MONTHLY_LIMIT } from "./limit";
 import { parseCsv } from "./parse";
 import { must } from "./must";
 import { DEMO_TEST_FILES } from "./test-files";
@@ -306,27 +308,40 @@ describe("시연 자료 이전 엔진: 실제 읽기와 실제 반영", () => {
     );
   });
 
-  it("계약 파일은 성공으로 처리하지 않고 막는다", async () => {
+  it("계약 파일은 서버처럼 업로드 단계에서 400 INVALID_REQUEST(targetType NOT_ALLOWED)로 거절하고 이전 건을 만들지 않는다", async () => {
+    const batchesBefore = (await call("/api/import-batches")).body.items.length as number;
+    const remainingBefore = migrationState.remainingThisMonth;
     const created = await upload("T03_계약_수동입력_대상_견본_10건.xlsx", "CUSTOMER");
-    const id = created.body.batchId as number;
-    const suggestion = (await call(`/api/import-batches/${id}/mapping-suggestion`)).body;
-    const mapping = await call(`/api/import-batches/${id}/mapping`, {
-      method: "PUT",
-      headers: { "If-Match": String(created.body.version), "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mappings: suggestion.suggestedMappings.map((item: Json) => ({
-          sourceColumn: item.sourceColumn,
-          targetField: item.targetField,
-        })),
-        sourceSystem: "시험원본",
-      }),
-    });
-    const executed = await call(`/api/import-batches/${id}/execute`, {
-      method: "POST",
-      headers: { "If-Match": String(mapping.body.version ?? 2) },
-    });
-    expect(executed.status).toBe(409);
-    expect(executed.body.message).toContain("계약");
+    expect(created.status).toBe(400);
+    expect(created.body.code).toBe("INVALID_REQUEST");
+    expect(created.body.fieldErrors).toEqual([
+      expect.objectContaining({ field: "targetType", code: "NOT_ALLOWED" }),
+    ]);
+    expect(created.body.batchId).toBeUndefined();
+    const after = (await call("/api/import-batches")).body;
+    expect(after.items.length).toBe(batchesBefore);
+    expect(migrationState.remainingThisMonth).toBe(remainingBefore);
+  });
+
+  it("자료 종류가 고객·매물이 아니면(CONTRACT) 파일 내용과 관계없이 업로드 단계에서 거절한다", async () => {
+    const csv = "고객번호,고객명,연락처\nC-H-001,시험고객,010-0000-0001\n";
+    const form = new FormData();
+    form.append("file", new File([csv], "고객_정상.csv"));
+    form.append("targetType", "CONTRACT");
+    const created = await call("/api/import-batches", { method: "POST", body: form });
+    expect(created.status).toBe(400);
+    expect(created.body.code).toBe("INVALID_REQUEST");
+    expect(created.body.fieldErrors).toEqual([
+      expect.objectContaining({ field: "targetType", code: "NOT_ALLOWED" }),
+    ]);
+  });
+
+  it("시연 월 한도는 시연 전용 30회이고 실제 서비스 상수(5회)는 바뀌지 않는다", () => {
+    expect(DEMO_IMPORT_MONTHLY_LIMIT).toBe(30);
+    expect(migrationState.remainingThisMonth).toBe(DEMO_IMPORT_MONTHLY_LIMIT);
+    expect(IMPORT_MONTHLY_LIMIT).toBe(5);
+    expect(DEMO_IMPORT_LIMIT_NOTICE).toContain("시연 전용");
+    expect(DEMO_IMPORT_LIMIT_NOTICE).toContain("실제 서비스는 월 5회");
   });
 
   it("처리 규칙이 확인 대기인 파일(T08d)은 결과를 단정하지 않고 막는다", async () => {
