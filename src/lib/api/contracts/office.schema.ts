@@ -1,6 +1,9 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
-import { resolveRegionLabelFromAddress } from "@/shared/lib/admin-regions";
+import {
+  resolveRegionLabelFromAddress,
+  resolveRegionLabelWithoutSido,
+} from "@/shared/lib/admin-regions";
 
 export const OfficeChangeRequestCreateRequestSchema = z.object({
   changeType: z.enum(["ADDRESS", "REGISTRATION_INFO", "REPRESENTATIVE"]),
@@ -505,6 +508,8 @@ export const OfficeSearchItemSchema = z
     // 새 서버의 값도 행정구역 목록으로 확인된 시·도·시·군·구까지만 쓴다(상세 위치가 섞여 와도 잘라 낸다).
     regionLabel:
       resolveRegionLabelFromAddress(item.regionLabel ?? undefined) ??
+      // 새 서버는 "성남시 분당구"처럼 시·도 없는 라벨도 준다. 확인되는 시·군·구까지만 입력한 그대로 쓴다.
+      resolveRegionLabelWithoutSido(item.regionLabel ?? undefined) ??
       regionLabelFromLegacyAddress(address) ??
       null,
     licenseNumberMasked:

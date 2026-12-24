@@ -317,3 +317,21 @@ export function resolveRegionLabelFromAddress(address: string | undefined): stri
   }
   return sido;
 }
+
+/**
+ * 시·도 없이 "성남시 분당구"·"종로구"처럼 시작하는 라벨에서 목록으로 확인되는 시·군·구까지만 뽑는다.
+ * 같은 이름이 여러 시·도에 있어도(예: 중구) 시·도를 덧붙이지 않고 입력한 토큰 그대로 돌려준다.
+ * 목록에 없는 토큰으로 시작하거나 뒤따르는 상세 위치는 쓰지 않는다.
+ */
+export function resolveRegionLabelWithoutSido(label: string | undefined): string | undefined {
+  if (!label) return undefined;
+  const [first, second] = label.trim().split(/\s+/);
+  if (!first) return undefined;
+  const lists = Object.values(REGIONS_BY_SIDO);
+  if (lists.some((list) => list.includes(first))) return first;
+  if (!lists.some((list) => list.some((entry) => entry.startsWith(`${first} `)))) return undefined;
+  if (second && lists.some((list) => list.includes(`${first} ${second}`))) {
+    return `${first} ${second}`;
+  }
+  return first;
+}

@@ -506,7 +506,18 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
     expect(parse({ regionLabel: "경기도 성남시 지하출입구 3" }).regionLabel).toBe("경기도 성남시");
     expect(parse({ regionLabel: "서울특별시 성북구" }).regionLabel).toBe("서울특별시 성북구");
     expect(parse({ regionLabel: "경기도 수원시 영통구" }).regionLabel).toBe("경기도 수원시 영통구");
+    // 시·도 없는 라벨은 목록으로 확인되는 시·군·구까지만 입력한 그대로 쓰고 시·도를 덧붙이지 않는다.
+    expect(parse({ regionLabel: "성남시 분당구" }).regionLabel).toBe("성남시 분당구");
+    expect(parse({ regionLabel: "성남시 분당구 지하출입구 3" }).regionLabel).toBe("성남시 분당구");
+    expect(parse({ regionLabel: "성남시 지하출입구" }).regionLabel).toBe("성남시");
+    expect(parse({ regionLabel: "성북구" }).regionLabel).toBe("성북구");
+    expect(parse({ regionLabel: "중구 지하출입구" }).regionLabel).toBe("중구");
+    expect(parse({ regionLabel: "지하출입구" }).regionLabel).toBeNull();
+    expect(parse({ regionLabel: "constructor" }).regionLabel).toBeNull();
     expect(parse({ regionLabel: "정릉로 77 지하출입구" }).regionLabel).toBeNull();
+    // 이전 서버 address 경로는 시·도가 있어야 인정한다.
+    expect(parse({ address: "성북구 정릉로 77" }).regionLabel).toBeNull();
+    expect(parse({ address: "서울특별시 성북구 정릉로 77" }).regionLabel).toBe("서울특별시 성북구");
     expect(parse({ regionLabel: null }).regionLabel).toBeNull();
     expect(parse({ licenseNumberMasked: "*****-****-*0007" }).licenseNumberMasked).toBe(
       "*****-****-*0007",
@@ -553,6 +564,34 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
     expect(stored).toContain("경기도 성남시");
     expect(stored).not.toContain("지하출입구");
     expect(stored).not.toContain("11290-2025-00044");
+  });
+
+  it("시·도 없는 새 서버 regionLabel은 구분 정보로 유지되고 상세 위치만 잘린다(화면·세션)", async () => {
+    const item = {
+      officeId: 52,
+      name: "분당사무소",
+      entityType: "INDIVIDUAL",
+      registrationAuthority: "경기도 성남시 분당구",
+      regionLabel: "성남시 분당구 지하출입구",
+      licenseNumberMasked: "*****-****-*0055",
+    };
+    server.use(
+      http.get("/api/offices/suggest", () => HttpResponse.json([item])),
+      http.get("/api/offices/search", () =>
+        HttpResponse.json({ items: [item], page: 0, size: 25, totalElements: 1 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "분당");
+    const option = await screen.findByRole("option", { name: /분당사무소/ });
+    expect(option.textContent).toContain("성남시 분당구");
+    expect(option.textContent).not.toContain("지하출입구");
+    await user.click(option);
+    await user.click(await screen.findByRole("button", { name: "분당사무소 참여 신청" }));
+    const stored = window.sessionStorage.getItem("sairo.office.join-target") ?? "";
+    expect(stored).toContain("성남시 분당구");
+    expect(stored).not.toContain("지하출입구");
   });
 
   async function manualSearchA(user: ReturnType<typeof userEvent.setup>) {
