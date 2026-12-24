@@ -140,7 +140,11 @@ export function confirmImportMapping(request: {
   });
 }
 
-/** 열별 보존 현황(대표만). 구버전 서버·권한 없음·아직 없음(404/403)은 null이라 화면이 보존 현황을 그리지 않는다. */
+/**
+ * 열별 보존 현황(대표만). 보존 기능이 없는 구버전 서버(경로 없음 404, 405)만 null이라 화면이 보존 현황을 그리지 않는다.
+ * 보존 기능이 있는 서버의 일시 오류(500·시간 초과·네트워크 단절)와 권한 오류(403)는 던져서
+ * 호출한 쪽이 '확인 실패'로 다루게 한다. 실패를 구버전 서버로 오인해 완료로 보이게 하지 않는다.
+ */
 export async function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
   try {
     return await apiFetch(`/api/import-batches/${batchId}/preservation`, {
@@ -149,7 +153,7 @@ export async function fetchImportPreservation(batchId: number, signal?: AbortSig
       signal,
     });
   } catch (caught) {
-    if (caught instanceof ApiError && [403, 404, 405].includes(caught.status)) return null;
+    if (caught instanceof ApiError && [404, 405].includes(caught.status)) return null;
     throw caught;
   }
 }

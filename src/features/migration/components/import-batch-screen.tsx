@@ -8,6 +8,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
+import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
@@ -30,7 +31,13 @@ import {
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
-import { hasUnmigratedInfo, notPreservedTotal } from "./preservation-summary";
+import {
+  LEGACY_UNVERIFIED,
+  SKIPPED_DUPLICATES_COMPLETE,
+  hasUnmigratedInfo,
+  notPreservedTotal,
+  skippedDuplicateCount,
+} from "./preservation-summary";
 import { ResultPanel } from "./result-panel";
 
 function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked: boolean }) {
@@ -93,21 +100,41 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   // 판정을 얻지 못한 완료 배치를 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버는 기존대로 둔다.
   const preservationCapable =
     fileDeleted || Boolean(batch.preservation) || Boolean(batch.completeness);
+  // 보존 현황 조회가 일시 오류로 실패한 경우는 보존 기능이 있는 서버인지 알 수 없으므로 완료라고 하지 않는다.
+  const lookupFailed =
+    batch.status === "COMPLETED" && !completeness && outcome.data?.failed === true;
   const verdictMissing =
-    batch.status === "COMPLETED" && !completeness && !outcome.isPending && preservationCapable;
+    batch.status === "COMPLETED" &&
+    !completeness &&
+    !lookupFailed &&
+    !outcome.isPending &&
+    preservationCapable;
   // 서버가 completeness를 준 경우, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
   const needsReview =
     batch.status === "COMPLETED" &&
     Boolean(completeness) &&
     (hasUnmigratedInfo(null, completeness, null) ||
-      notPreservedTotal(preservationData ?? batch.preservation) > 0);
-  const status =
-    needsReview || verdictMissing
-      ? {
-          label: verdictMissing ? "보존 여부 확인 불가" : "일부 확인 필요",
-          tone: "gray" as const,
-        }
-      : BATCH_STATUS[batch.status];
+      notPreservedTotal(
+        preservationData ?? batch.preservation,
+        completeness,
+        skippedDuplicateCount(preservationData, batch.counts),
+      ) > 0);
+  const skippedComplete =
+    batch.status === "COMPLETED" && completeness === SKIPPED_DUPLICATES_COMPLETE;
+  const status = lookupFailed
+    ? { label: IMPORT_COPY.preservationCheckFailedBadge, tone: "gray" as const }
+    : verdictMissing || (batch.status === "COMPLETED" && completeness === LEGACY_UNVERIFIED)
+      ? { label: "보존 여부 확인 불가", tone: "gray" as const }
+      : needsReview
+        ? { label: "일부 확인 필요", tone: "gray" as const }
+        : skippedComplete
+          ? {
+              label: IMPORT_COPY.skippedDuplicatesBadge(
+                skippedDuplicateCount(preservationData, batch.counts),
+              ),
+              tone: "green" as const,
+            }
+          : BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
@@ -128,6 +155,20 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         <FormNotice>
           {fileDeleted ? IMPORT_COPY.preservationFileDeleted : IMPORT_COPY.preservationUnknown}
         </FormNotice>
+      ) : null}
+      {lookupFailed ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <FormNotice>{IMPORT_COPY.preservationCheckFailed}</FormNotice>
+          <Button
+            variant="outlined"
+            size="sm"
+            disabled={outcome.isFetching}
+            isLoading={outcome.isFetching}
+            onClick={() => void outcome.refetch()}
+          >
+            {IMPORT_COPY.preservationRecheck}
+          </Button>
+        </div>
       ) : null}
       {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
       {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}

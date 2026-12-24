@@ -354,11 +354,13 @@ function mockPreservation(batch: MockBatch): (Preservation & { completeness: str
   const hasExcluded = columns.some((column) => column.disposition === "EXCLUDED");
   const completeness = migrationState.incompleteValues
     ? "INCOMPLETE_VALUES_NOT_PRESERVED"
-    : failed + unprocessed > 0
-      ? "INCOMPLETE"
-      : hasExcluded
-        ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
-        : "COMPLETE";
+    : failed > 0
+      ? "INCOMPLETE_FAILED_ROWS"
+      : unprocessed > 0
+        ? "INCOMPLETE_UNPROCESSED"
+        : hasExcluded
+          ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
+          : "COMPLETE";
   return { columns, extraInfoRows: rows - failed, reviewRows: failed, completeness };
 }
 

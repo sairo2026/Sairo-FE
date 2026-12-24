@@ -59,11 +59,15 @@ export function useMappingSuggestion(batchId: number, enabled: boolean) {
   });
 }
 
-/** 열별 보존 현황. 없거나 못 읽으면 null이라 화면은 보존 현황과 완료 문구를 그리지 않는다(완료를 주장하지 않는다). */
-/** 보존 현황 조회 결과. 원본 보관 기간이 지나 서버가 판정할 수 없다고 답한 경우를 따로 구분한다. */
+/**
+ * 보존 현황 조회 결과. 원본 보관 기간이 지나 서버가 판정할 수 없다고 답한 경우(fileDeleted)와
+ * 일시 오류·시간 초과 등으로 조회 자체가 실패한 경우(failed)를 구분한다.
+ * 둘 다 판정을 얻지 못한 것이므로 화면은 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버만 response가 null이고 둘 다 false다.
+ */
 export type PreservationOutcome = {
   response: Awaited<ReturnType<typeof fetchImportPreservation>>;
   fileDeleted: boolean;
+  failed: boolean;
 };
 
 function preservationOutcomeQuery(batchId: number, enabled: boolean) {
@@ -71,12 +75,14 @@ function preservationOutcomeQuery(batchId: number, enabled: boolean) {
     queryKey: migrationKeys.preservation(batchId),
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PreservationOutcome> => {
       try {
-        return { response: await fetchImportPreservation(batchId, signal), fileDeleted: false };
-      } catch (caught) {
         return {
-          response: null,
-          fileDeleted: caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED",
+          response: await fetchImportPreservation(batchId, signal),
+          fileDeleted: false,
+          failed: false,
         };
+      } catch (caught) {
+        const fileDeleted = caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED";
+        return { response: null, fileDeleted, failed: !fileDeleted };
       }
     },
     enabled,
@@ -91,7 +97,7 @@ export function useImportPreservation(batchId: number, enabled: boolean) {
   });
 }
 
-/** 보존 판정을 얻지 못한 이유(원본 파일 보관 기간 경과 여부). */
+/** 보존 판정을 얻지 못한 이유(원본 파일 보관 기간 경과 또는 조회 실패)까지 함께 돌려준다. */
 export function useImportPreservationOutcome(batchId: number, enabled: boolean) {
   return useQuery(preservationOutcomeQuery(batchId, enabled));
 }
