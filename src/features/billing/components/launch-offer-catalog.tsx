@@ -2,11 +2,12 @@ import Link from "next/link";
 import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import { cn } from "@/shared/lib/cn";
 import { formatKrw } from "@/shared/lib/format";
+import { isGeneralPurchaseOpen, isPromotionApplicationOpen } from "../model/launch-offer-state";
 import { vatBreakdownText } from "../model/vat-breakdown";
 import { LaunchPromotionPreview } from "./launch-promotion-preview";
 
 /** 승인된 사무소만 이용하는 초기 도입 상태. 모드가 알려진 값일 때만 그 안내를 한다. */
-function approvedOfficesOnly(offer: PublicLaunchOffer) {
+export function approvedOfficesOnly(offer: PublicLaunchOffer) {
   return (
     offer.limitedIntroduction?.active === true &&
     offer.limitedIntroduction.mode === "APPROVED_OFFICES_ONLY"
@@ -62,10 +63,10 @@ export function LaunchOfferCatalog({
           </li>
         ) : null}
       </ul>
-      {!offer.purchaseEnabled ? (
+      {!isGeneralPurchaseOpen(offer) ? (
         <p className="text-caption text-ink-2">
           {/* 정상가 게시와 실제 결제 가능 여부는 다르다. 접수가 열린 프로모션이 있을 때만 그 경로로 시작할 수 있다고 알린다. */}
-          {offer.launchPaidPromotion?.applicationOpen && offer.launchPaidPromotion.status === "OPEN"
+          {isPromotionApplicationOpen(offer)
             ? "정상 요금제 단독 구매는 아직 열리지 않았습니다. 지금은 아래 출시 프로모션으로 시작할 수 있습니다."
             : approvedOfficesOnly(offer)
               ? "일반 신규 구매는 아직 열리지 않았습니다."

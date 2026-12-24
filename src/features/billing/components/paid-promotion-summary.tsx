@@ -20,14 +20,21 @@ export function promotionLastDay(exclusiveEnd: string | null | undefined): strin
   return Number.isFinite(ms) ? longDate.format(new Date(ms - 1)) : "";
 }
 
+/** 정원이 찼으면 요약이 혜택 문장과 결제 안내를 숨긴다. */
+export function isPaidPromotionFull(promotion: PublicLaunchPaidPromotion): boolean {
+  return promotion.status === "FULL" || promotion.remainingCapacity === 0;
+}
+
 function statusBadge(
   promotion: PublicLaunchPaidPromotion,
   limitedIntroduction: boolean,
+  admissionClosed: boolean,
 ): { tone: BadgeTone; label: string } {
   if (promotion.status === "FULL") return { tone: "gray", label: "정원 마감" };
   if (promotion.status === "SCHEDULED") return { tone: "amber", label: "신청 예정" };
   // 정책은 진행 중이어도 서버가 접수를 열지 않았으면 신청할 수 있는 것처럼 보이지 않는다.
-  if (promotion.applicationOpen) return { tone: "blue", label: "신청 가능" };
+  // 신규 사무소 접수가 닫힌 화면에서는 정책이 열려 있어도 이 화면에서 신청할 수 있는 것처럼 보이지 않는다.
+  if (promotion.applicationOpen && !admissionClosed) return { tone: "blue", label: "신청 가능" };
   return limitedIntroduction
     ? { tone: "amber", label: "초기 도입 사무소 대상" }
     : { tone: "amber", label: "접수 준비 중" };
@@ -40,14 +47,22 @@ function headline(promotion: PublicLaunchPaidPromotion): string {
     : discount;
 }
 
-function nextStep(promotion: PublicLaunchPaidPromotion, limitedIntroduction: boolean): string {
+function nextStep(
+  promotion: PublicLaunchPaidPromotion,
+  limitedIntroduction: boolean,
+  admissionClosed: boolean,
+): string {
   if (promotion.status === "SCHEDULED") {
     return "신청 기간이 시작되면 사무소 인증을 마친 대표가 구독·결제 화면에서 신청할 수 있습니다.";
   }
-  if (!promotion.applicationOpen && limitedIntroduction) {
+  const open = promotion.applicationOpen && !admissionClosed;
+  if (!open && limitedIntroduction) {
     return "지금은 초기 도입 사무소를 대상으로 승인 후 이용할 수 있습니다. 승인된 사무소의 대표가 구독·결제 화면에서 신청하며, 일반 신청은 열리면 이 화면에서 안내합니다.";
   }
-  if (!promotion.applicationOpen) {
+  if (!open && promotion.applicationOpen) {
+    return "지금은 신청 접수를 안내하지 않습니다. 접수가 열리면 이 화면에서 안내합니다.";
+  }
+  if (!open) {
     return "신청 접수를 준비하고 있습니다. 접수가 열리면 구독·결제 화면에서 신청할 수 있습니다.";
   }
   return "사무소 인증을 마친 대표가 구독·결제 화면에서 요금제를 고르고 신청합니다.";
@@ -60,14 +75,17 @@ function nextStep(promotion: PublicLaunchPaidPromotion, limitedIntroduction: boo
 export function PaidPromotionSummary({
   promotion,
   limitedIntroduction = false,
+  admissionClosed = false,
 }: {
   promotion: PublicLaunchPaidPromotion;
   limitedIntroduction?: boolean;
+  /** 신규 사무소 접수가 닫힌 화면. 정책이 열려 있어도 '신청 가능'을 보이지 않는다. */
+  admissionClosed?: boolean;
 }) {
-  const badge = statusBadge(promotion, limitedIntroduction);
+  const badge = statusBadge(promotion, limitedIntroduction, admissionClosed);
   const title = promotion.title?.trim() || "사이로 출시 프로모션";
   const description = promotion.description?.trim() || null;
-  const full = promotion.status === "FULL" || promotion.remainingCapacity === 0;
+  const full = isPaidPromotionFull(promotion);
   const lastDay = promotionLastDay(promotion.applicationEndsAt);
   const startDay = promotionDate(promotion.applicationStartsAt);
   const deadline = promotionDate(promotion.firstPaymentDeadlineAt);
@@ -147,7 +165,9 @@ export function PaidPromotionSummary({
       </dl>
       {full ? null : (
         <>
-          <p className="text-caption text-ink-2">{nextStep(promotion, limitedIntroduction)}</p>
+          <p className="text-caption text-ink-2">
+            {nextStep(promotion, limitedIntroduction, admissionClosed)}
+          </p>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
             <li>
               첫 결제는 대표가 구독 화면에서 금액을 확인하고 직접 승인해야 진행됩니다. 신청이나
