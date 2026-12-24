@@ -336,6 +336,11 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
   run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?
 fi
+# 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 동의 철회 시험보다 먼저 돌려 동의 상태가 유지되게 한다.
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
+fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
@@ -353,11 +358,6 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/manual-screenshots.spec.ts || status=$?
-fi
-# 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 다른 건수 단언을 흔들지 않도록 뒤쪽에 둔다.
-if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
-  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
-  run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
