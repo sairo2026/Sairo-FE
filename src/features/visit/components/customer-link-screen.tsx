@@ -130,7 +130,7 @@ export function ManagerLine({ name, role }: { name: string; role: keyof typeof L
   return (
     <>
       <p className="text-caption text-ink-2">
-        담당 {name} ({LEGAL_ROLE_LABEL[role]})
+        {role === "STAFF" ? `담당 직원 ${name}` : `담당 ${name} (${LEGAL_ROLE_LABEL[role]})`}
       </p>
       {role === "ASSISTANT" ? (
         <div className="mt-2 flex flex-col gap-1 rounded-control border border-primary bg-surface px-3.5 py-3">
