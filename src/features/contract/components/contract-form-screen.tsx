@@ -4,9 +4,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -25,7 +25,12 @@ import {
   signDraft,
   updateDraft,
 } from "../api/contract.api";
-import { contractKeys, useContract, useContractProperty } from "../hooks/contract-queries";
+import {
+  contractKeys,
+  useContract,
+  useContractProperty,
+  usePropertyChoices,
+} from "../hooks/contract-queries";
 import {
   emptyContractForm,
   formFromDetail,
@@ -38,6 +43,10 @@ import type { ContractFormValues } from "../model/form";
 import { describeContractError } from "../model/messages";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { ContractFields } from "./contract-fields";
+
+/** 매물 검색은 두 글자부터, 입력이 멈춘 뒤에만 서버에 묻는다(한 글자 검색은 느린 경로를 탄다). */
+const PROPERTY_SEARCH_MIN_LENGTH = 2;
+const PROPERTY_SEARCH_DELAY_MS = 280;
 
 function FormBody({
   propertyId,
@@ -56,10 +65,27 @@ function FormBody({
   const [propertyKeyword, setPropertyKeyword] = useState("");
   const [pickedLabel, setPickedLabel] = useState("");
   const propertyTerm = propertyKeyword.trim();
-  const properties = usePropertySlice(
-    { keyword: propertyTerm || undefined, page: 0, size: 100 },
+  const settledTerm = useDebouncedValue(propertyTerm, PROPERTY_SEARCH_DELAY_MS);
+  // 실제로 서버에 보내는 검색어다. 입력을 모두 지우면 검색어 없는 처음 목록으로 돌아가고, 두 글자 이상이
+  // 입력이 멈춘 뒤에도 그대로일 때만 새로 검색한다. 그 사이(입력 중이거나 한 글자일 때)에는 마지막으로
+  // 보낸 검색어를 유지해 오래된 검색어로 다시 요청하지도, 결과를 비우지도 않는다.
+  const [requestTerm, setRequestTerm] = useState("");
+  let nextRequestTerm: string | null = null;
+  if (propertyTerm === "") nextRequestTerm = "";
+  else if (propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH && settledTerm === propertyTerm) {
+    nextRequestTerm = propertyTerm;
+  }
+  if (nextRequestTerm !== null && nextRequestTerm !== requestTerm) {
+    setRequestTerm(nextRequestTerm);
+  }
+  const properties = usePropertyChoices(
+    { keyword: requestTerm || undefined, page: 0, size: 100 },
     propertyId === null && contract === null,
   );
+  const searchWaiting =
+    propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
+    (requestTerm !== propertyTerm || properties.isFetching);
+  const searchFailed = properties.isError && !properties.isFetching;
   const [values, setValues] = useState<ContractFormValues>(() =>
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
@@ -170,12 +196,22 @@ function FormBody({
       label: pickedLabel || `매물 ${pickedProperty}`,
     });
   }
-  const propertyHint =
-    propertyTerm !== "" && properties.data && propertyOptions.length === 0
-      ? "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요."
-      : properties.data?.hasNext
-        ? `매물이 더 있습니다. 앞의 ${properties.data.items.length}건을 표시합니다. 이름이나 주소로 찾아 주세요.`
-        : undefined;
+  // 새 결과를 기다리는 동안에는 이전 검색어의 결과가 남아 있으므로 그 결과로 안내하지 않는다.
+  let propertyHint: string | undefined;
+  if (propertyTerm.length === 1) {
+    propertyHint = "두 글자 이상 입력하면 검색합니다.";
+  } else if (searchWaiting) {
+    propertyHint = "매물을 찾는 중입니다.";
+  } else if (
+    requestTerm !== "" &&
+    properties.data &&
+    !properties.isPlaceholderData &&
+    propertyOptions.length === 0
+  ) {
+    propertyHint = "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요.";
+  } else if (properties.data && !properties.isPlaceholderData && properties.data.hasNext) {
+    propertyHint = `매물이 더 있습니다. 앞의 ${properties.data.items.length}건을 표시합니다. 이름이나 주소로 찾아 주세요.`;
+  }
 
   return (
     <OfficeFieldScope>
@@ -235,7 +271,23 @@ function FormBody({
                 }}
                 error={errors.propertyId}
               />
-              {propertyHint ? <p className="text-caption text-ink-2">{propertyHint}</p> : null}
+              {searchFailed ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-caption text-danger">
+                    매물을 찾는 중 문제가 발생했습니다.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    size="sm"
+                    onClick={() => void properties.refetch()}
+                  >
+                    매물 다시 검색
+                  </Button>
+                </div>
+              ) : propertyHint ? (
+                <p className="text-caption text-ink-2">{propertyHint}</p>
+              ) : null}
             </div>
           )}
         </fieldset>

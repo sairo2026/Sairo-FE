@@ -30,9 +30,10 @@ function ifMatch(version: number) {
 
 export type VisitListParams = { status?: string; customerId?: number; page: number; size: number };
 
-export function listCoordinations(params: VisitListParams) {
+export function listCoordinations(params: VisitListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/visit-coordinations", { ...params }), {
     schema: VisitCoordinationListResponseSchema,
+    signal,
   });
 }
 
@@ -117,9 +118,13 @@ export function fetchAssistantCustomer(customerId: number) {
   });
 }
 
-export function listReceivedGrants(params: { keyword?: string; page: number; size: number }) {
+export function listReceivedGrants(
+  params: { keyword?: string; page: number; size: number },
+  signal?: AbortSignal,
+) {
   return apiFetch(withQuery("/api/apply-grants/received", { ...params }), {
     schema: ReceivedApplyGrantListResponseSchema,
+    signal,
   });
 }
 

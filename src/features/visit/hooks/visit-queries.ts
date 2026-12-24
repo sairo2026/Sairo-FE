@@ -37,7 +37,7 @@ export function invalidateVisitSchedule(queryClient: QueryClient) {
 export function useCoordinationList(params: VisitListParams, enabled = true) {
   return useQuery({
     queryKey: visitKeys.list(params),
-    queryFn: () => listCoordinations(params),
+    queryFn: ({ signal }) => listCoordinations(params, signal),
     enabled,
   });
 }
@@ -60,7 +60,8 @@ export function useAssistantCustomer(customerId: number, enabled: boolean) {
 export function useReceivedGrants(keyword: string) {
   return useQuery({
     queryKey: visitKeys.grants(keyword),
-    queryFn: () => listReceivedGrants({ keyword: keyword || undefined, page: 0, size: 50 }),
+    queryFn: ({ signal }) =>
+      listReceivedGrants({ keyword: keyword || undefined, page: 0, size: 50 }, signal),
   });
 }
 

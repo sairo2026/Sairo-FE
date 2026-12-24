@@ -285,6 +285,155 @@ describe("계약 등록", () => {
   });
 });
 
+describe("계약 등록 매물 검색", () => {
+  type SliceCall = { keyword: string | undefined; signal: AbortSignal };
+
+  function recordSlice(onCall?: (call: SliceCall) => Promise<void> | void) {
+    const calls: SliceCall[] = [];
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { criteria } = (await request.clone().json()) as { criteria: { keyword?: string } };
+        const call = { keyword: criteria.keyword, signal: request.signal };
+        calls.push(call);
+        await onCall?.(call);
+      }),
+    );
+    return calls;
+  }
+
+  const keywords = (calls: SliceCall[]) => calls.map((call) => call.keyword);
+  const settle = (ms = 500) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function optionLabels() {
+    const picker = screen.getByLabelText(/매물 선택/) as HTMLSelectElement;
+    return Array.from(picker.options)
+      .map((option) => option.textContent ?? "")
+      .filter((label) => label !== "" && !label.includes("계약할 매물 선택"));
+  }
+
+  it("연속으로 입력해도 입력이 멈춘 뒤 한 번만 검색한다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined]));
+    await user.type(field, "국민대");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined, "국민대"]));
+    await settle();
+    expect(keywords(calls)).toEqual([undefined, "국민대"]);
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+  });
+
+  it("한 글자만 입력하면 검색하지 않고 두 글자 이상 안내를 보인다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await user.type(field, "국");
+    await settle();
+    expect(keywords(calls)).toEqual([undefined]);
+    expect(screen.getByText("두 글자 이상 입력하면 검색합니다.")).toBeTruthy();
+    await user.type(field, "민");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined, "국민"]));
+    expect(screen.queryByText("두 글자 이상 입력하면 검색합니다.")).toBeNull();
+  });
+
+  it("검색어를 지우면 처음 목록으로 돌아가고 한 글자로 줄여도 한 글자 요청은 보내지 않는다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined, "국민"]));
+    await user.type(field, "{Backspace}");
+    await settle();
+    expect(keywords(calls)).toEqual([undefined, "국민"]);
+    await user.clear(field);
+    await settle();
+    expect(keywords(calls).filter((keyword) => keyword?.length === 1)).toEqual([]);
+  });
+
+  it("이전 검색 요청을 취소하고 늦게 도착한 응답이 최신 결과를 덮지 못한다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "상가");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined, "상가"]));
+    await user.clear(field);
+    await user.type(field, "국민");
+    await waitFor(() => expect(keywords(calls)).toEqual([undefined, "상가", "국민"]));
+    await waitFor(() => expect(calls[1]?.signal.aborted).toBe(true));
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    release();
+    await settle(200);
+    expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]);
+  });
+
+  it("새 결과를 기다리는 동안 이전 결과를 그대로 보여 주고 틀린 안내를 띄우지 않는다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    fireEvent.change(field, { target: { value: "상가" } });
+    await waitFor(() => expect(keywords(calls)).toContain("상가"));
+    expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]);
+    expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy();
+    expect(screen.queryByText(/검색어에 맞는 매물이 없습니다/)).toBeNull();
+    release();
+    await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
+  });
+
+  it("검색 결과가 없으면 없다고 안내하고 오류와 구분한다", async () => {
+    recordSlice();
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await user.type(await screen.findByLabelText("매물 검색"), "없는이름");
+    expect(await screen.findByText(/검색어에 맞는 매물이 없습니다/)).toBeTruthy();
+    expect(screen.queryByText(/매물을 찾는 중 문제가 발생했습니다/)).toBeNull();
+  });
+
+  it("검색이 실패하면 오류와 다시 검색 버튼을 보이고 다시 검색하면 결과를 보인다", async () => {
+    let fail = true;
+    const calls = recordSlice((call) => {
+      if (call.keyword === "국민" && fail) throw mockErrors.server();
+    });
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await user.type(await screen.findByLabelText("매물 검색"), "국민");
+    expect(await screen.findByText("매물을 찾는 중 문제가 발생했습니다.")).toBeTruthy();
+    expect(screen.queryByText(/검색어에 맞는 매물이 없습니다/)).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "매물 다시 검색" }));
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    expect(screen.queryByText("매물을 찾는 중 문제가 발생했습니다.")).toBeNull();
+    expect(keywords(calls).filter((keyword) => keyword === "국민")).toHaveLength(2);
+  });
+});
+
 describe("계약 초안 수정", () => {
   const draft = () =>
     buildMockContract({

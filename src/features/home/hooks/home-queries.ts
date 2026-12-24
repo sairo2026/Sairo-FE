@@ -126,7 +126,7 @@ export function useHomeCalendar(date: string, available = true) {
 export function useTasks(params: TaskListParams, enabled = true) {
   return useQuery({
     queryKey: homeKeys.tasks(params),
-    queryFn: () => listTasks(params),
+    queryFn: ({ signal }) => listTasks(params, signal),
     enabled,
   });
 }
