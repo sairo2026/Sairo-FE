@@ -91,7 +91,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     );
   });
 
-  it("민감한 제목의 열은 기본으로 제외(민감 사유)하고 보존으로 바꾸면 저장을 막는다", async () => {
+  it("민감한 제목의 열은 제외(민감 사유)만 고를 수 있고 다른 항목은 선택할 수 없다", async () => {
     const suggestion = mockSuggestion("PROPERTY");
     suggestion.sourceColumns.push({
       name: "주민등록번호",
@@ -114,13 +114,11 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     expect((screen.getByLabelText("주민등록번호 열 제외 사유") as HTMLSelectElement).value).toBe(
       "SENSITIVE",
     );
-    await user.selectOptions(select, "EXTRA_INFO");
-    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
-    expect(screen.getByText(/주민등록번호 열은 .*보존할 수 없습니다/)).not.toBeNull();
-    expect(seen).toHaveLength(0);
-    await user.selectOptions(select, "__EXCLUDE__");
-    // 저장 버튼은 연속 클릭 보호가 있어 첫 클릭 직후 잠시 받지 않는다.
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    const enabled = Array.from(select.options)
+      .filter((option) => !option.disabled)
+      .map((option) => option.value);
+    expect(enabled).toEqual(["__EXCLUDE__"]);
+    expect(screen.getByText(/제외만 할 수 있습니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
     await waitFor(() => expect(seen).toHaveLength(1));
     expect(seen[0]?.mappings).toEqual(
@@ -128,21 +126,47 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     );
   });
 
+  it("모의 서버도 민감한 제목의 열을 메모·설명·보존에 연결하면 400으로 거절한다", async () => {
+    for (const targetField of ["propertyMemo", "propertyDescription", "EXTRA_INFO"]) {
+      const version = migrationState.batches.find((item) => item.detail.batchId === 302)?.detail
+        .version;
+      const response = await fetch("/api/import-batches/302/mapping", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "If-Match": String(version) },
+        body: JSON.stringify({
+          sourceSystem: "양셀",
+          mappings: [{ sourceColumn: "카드번호", targetField }],
+        }),
+      });
+      expect(response.status).toBe(400);
+    }
+  });
+
   it("추천 항목을 바꾸면 이전 추천 표시가 남지 않는다", async () => {
     const user = userEvent.setup();
     openBatch(302);
-    const row = (await screen.findByRole("rowheader", { name: "건물명" })).closest(
+    const name = (await screen.findByRole("rowheader", { name: "건물명" })).closest(
       "tr",
     ) as HTMLElement;
-    expect(within(row).getByText("직접 확인 필요")).not.toBeNull();
-    expect(within(row).getByText(/주소·동·호수/)).not.toBeNull();
+    // 건물명 0.95 EXACT: 확인 요청 없이 자동 추천, 매물명 사용 가능 여부 안내는 항상 보인다.
+    expect(within(name).getByText("자동 추천")).not.toBeNull();
+    expect(within(name).getByText(/주소·동·호수/)).not.toBeNull();
     await user.selectOptions(
       screen.getByLabelText("건물명 열에 연결할 사이로 항목"),
       "propertyMemo",
     );
-    expect(within(row).queryByText("직접 확인 필요")).toBeNull();
-    expect(within(row).getByText("메모로 보존")).not.toBeNull();
-    expect(screen.queryByText(/주소·동·호수/)).toBeNull();
+    expect(within(name).queryByText("자동 추천")).toBeNull();
+    expect(within(name).getByText("메모로 보존")).not.toBeNull();
+    expect(within(name).queryByText(/주소·동·호수/)).toBeNull();
+
+    // 번호 0.60 ROW_NUMBER_LIKE(확인 필요): 추천에서 벗어나면 확인 필요 표시가 사라진다.
+    const number = (await screen.findByRole("rowheader", { name: "번호" })).closest(
+      "tr",
+    ) as HTMLElement;
+    expect(within(number).getByText("직접 확인 필요")).not.toBeNull();
+    await user.selectOptions(screen.getByLabelText("번호 열에 연결할 사이로 항목"), "EXTRA_INFO");
+    expect(within(number).queryByText("직접 확인 필요")).toBeNull();
+    expect(within(number).getByText("추가 정보로 보존", { selector: "span" })).not.toBeNull();
   });
 });
 
@@ -219,6 +243,42 @@ describe("이전 결과의 보존 현황", () => {
     await screen.findByText(/제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다/);
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
     expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
+  });
+
+  it("제외 열을 뺀 표준 매핑 열에 미보존 값이 있으면 COMPLETE_WITH_EXCLUDED_COLUMNS여도 완료라 하지 않고 건수를 알린다", async () => {
+    completedBatch({ failed: 0, unprocessed: 0 });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({
+          completeness: "COMPLETE_WITH_EXCLUDED_COLUMNS",
+          extraInfoRows: 60,
+          reviewRows: 0,
+          columns: [
+            {
+              sourceColumn: "건물명",
+              disposition: "MAPPED",
+              targetField: "propertyName",
+              nonEmptyRows: 60,
+              preservedRows: 57,
+              notPreservedRows: 3,
+            },
+            {
+              sourceColumn: "주차",
+              disposition: "EXCLUDED",
+              nonEmptyRows: 60,
+              preservedRows: 0,
+              notPreservedRows: 60,
+              excludedReason: "NOT_NEEDED",
+            },
+          ],
+        }),
+      ),
+    );
+    openBatch(310);
+    await screen.findByText(/3건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이 아닙니다/);
+    expect(screen.queryByText(/제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다/)).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    expect(screen.getByText(/3행은 아직 보존되지 않음/)).not.toBeNull();
   });
 
   it("보존 현황을 읽지 못하면(대표 아님·404) 완료나 보존을 주장하지 않는다", async () => {

@@ -27,6 +27,7 @@ import {
   buildMappingBody,
   excludeReasonOptions,
   initialState,
+  isSensitiveTitle,
   rowHint,
   rowStatus,
   selectableFields,
@@ -209,6 +210,8 @@ function MappingForm({
               const value = state.selection[column.name] ?? UNMAPPED;
               const status = rowStatus(data, column.name, value);
               const hint = rowHint(column.name, value);
+              // 민감한 제목의 열은 제외(구버전 서버는 연결 안 함)만 고를 수 있다.
+              const sensitive = isSensitiveTitle(column.name);
               return (
                 <tr key={column.name} className="border-t border-line align-top">
                   <th scope="row" className="px-3 py-2 text-left font-semibold text-ink">
@@ -235,9 +238,13 @@ function MappingForm({
                       className="h-10 w-full rounded-control border border-line bg-surface px-2 text-caption"
                     >
                       {preserves ? null : <option value={UNMAPPED}>연결 안 함</option>}
-                      {preserves ? <option value={EXTRA_INFO}>추가 정보로 보존</option> : null}
+                      {preserves ? (
+                        <option value={EXTRA_INFO} disabled={sensitive}>
+                          추가 정보로 보존
+                        </option>
+                      ) : null}
                       {fields.map((field) => (
-                        <option key={field.field} value={field.field}>
+                        <option key={field.field} value={field.field} disabled={sensitive}>
                           {field.label}
                           {field.required ? " (필수)" : ""}
                         </option>

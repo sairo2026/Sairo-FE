@@ -125,15 +125,47 @@ describe("매핑 모델", () => {
     expect(rowHint("주민등록번호", EXTRA_INFO)).toMatch(/보존할 수 없습니다/);
   });
 
-  it("capabilities가 없는 서버는 목록의 EXTRA_INFO가 있을 때만 보조로 보존을 지원한다", () => {
+  it("보존 기능은 capabilities.extraInfo === true일 때만 켜고 대상 목록의 EXTRA_INFO로는 켜지 않는다", () => {
     const listed = suggestion(false);
     listed.availableTargetFields = [
       ...FIELDS,
       { field: EXTRA_INFO, label: "추가 정보", type: "string", required: false },
     ];
-    expect(supportsExtraInfo(listed)).toBe(true);
-    const off = { ...suggestion(true), capabilities: { extraInfo: false } };
-    expect(supportsExtraInfo(off)).toBe(false);
+    expect(supportsExtraInfo(listed)).toBe(false);
+    expect(supportsExtraInfo({ ...suggestion(true), capabilities: { extraInfo: false } })).toBe(
+      false,
+    );
+    expect(supportsExtraInfo(suggestion(true))).toBe(true);
+  });
+
+  it("민감한 제목의 열은 메모·설명을 포함한 어떤 항목에도 연결할 수 없다", () => {
+    const data = suggestion(true);
+    data.sourceColumns.push({ name: "카드번호", sampleValues: ["-"], mappedTargetField: null });
+    const state = initialState(data);
+    for (const target of [EXTRA_INFO, "propertyMemo", "customerMemo", "propertyDescription"]) {
+      state.selection["카드번호"] = target;
+      expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/카드번호/);
+      expect(rowHint("카드번호", target)).toMatch(/어떤 항목에도/);
+    }
+    state.selection["카드번호"] = EXCLUDE;
+    expect(validateMapping(data, state, "양셀", IMPORT_COPY)).toEqual({});
+  });
+
+  it("서버가 추천한 민감한 제목의 열도 기본은 제외이고 구버전 서버에서는 연결 안 함이다", () => {
+    const on = suggestion(true);
+    on.sourceColumns.push({
+      name: "계좌번호",
+      sampleValues: ["-"],
+      mappedTargetField: "propertyMemo",
+    });
+    expect(initialState(on).selection["계좌번호"]).toBe(EXCLUDE);
+    const off = suggestion(false);
+    off.sourceColumns.push({
+      name: "계좌번호",
+      sampleValues: ["-"],
+      mappedTargetField: "propertyMemo",
+    });
+    expect(initialState(off).selection["계좌번호"]).toBe("");
   });
 
   it("구버전 서버에는 보존·제외 항목을 보내지 않는다", () => {

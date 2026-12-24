@@ -31,12 +31,25 @@ export function hasUnmigratedInfo(
   ) {
     return true;
   }
-  if (counts && (counts.failed > 0 || counts.unprocessed > 0)) return true;
-  return (preservation?.columns ?? []).some(
-    (column) =>
-      column.disposition === "EXTRA_INFO" &&
-      (column.preservedRows ?? 0) < (column.nonEmptyRows ?? 0),
-  );
+  return Boolean(counts && (counts.failed > 0 || counts.unprocessed > 0));
+}
+
+/**
+ * 제외한 열을 뺀 모든 열에서 값이 있는데 보존되지 않은 행의 합. 중복으로 건너뛴 행처럼 실패·미처리로
+ * 잡히지 않는 누락도 여기서 드러난다. 서버가 notPreservedRows를 주면 그 값을, 아니면 값이 있는 행과
+ * 보존된 행의 차이를 쓴다.
+ */
+export function notPreservedTotal(preservation: Preservation | null | undefined): number {
+  return (preservation?.columns ?? [])
+    .filter((column) => column.disposition !== "EXCLUDED")
+    .reduce((sum, column) => {
+      const reported = column.notPreservedRows ?? 0;
+      const derived =
+        typeof column.nonEmptyRows === "number" && typeof column.preservedRows === "number"
+          ? Math.max(0, column.nonEmptyRows - column.preservedRows)
+          : 0;
+      return sum + Math.max(reported, derived);
+    }, 0);
 }
 
 export function PreservationSummary({
@@ -54,6 +67,7 @@ export function PreservationSummary({
   const showResultNotice = mode === "result" && (Boolean(completeness) || columns.length > 0);
   if (columns.length === 0 && !showResultNotice) return null;
   const unmigrated = hasUnmigratedInfo(preservation, completeness, counts);
+  const notPreserved = notPreservedTotal(preservation);
   const items = [
     ...(preservation?.extraInfoRows !== undefined && preservation.extraInfoRows !== null
       ? [{ label: "추가 정보를 남기는 행", value: `${preservation.extraInfoRows}건` }]
@@ -69,6 +83,11 @@ export function PreservationSummary({
           <FormNotice>
             아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서
             고친 뒤 &apos;실패한 줄만 다시 처리&apos;로 이어서 이전할 수 있습니다.
+          </FormNotice>
+        ) : notPreserved > 0 ? (
+          <FormNotice>
+            제외한 열을 뺀 열 중 {notPreserved}건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이
+            아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.
           </FormNotice>
         ) : completeness === "COMPLETE" ? (
           <p role="status" className="text-caption font-semibold text-primary">

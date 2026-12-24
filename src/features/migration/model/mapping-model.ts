@@ -16,7 +16,10 @@ export const EXCLUDE_REASON_LABEL: Record<ExcludeReasonCode, string> = {
   SENSITIVE: "민감한 개인정보 열",
 };
 
-/** 주민번호·카드·계좌·비밀번호 같은 제목의 열은 서버가 보존을 거절하므로 보존으로 보내지 않는다. */
+/**
+ * 주민번호·카드·계좌·비밀번호 같은 제목의 열은 어떤 항목(보존·메모·설명 포함)에도 연결하지 않는다.
+ * 허용하는 선택은 '제외(민감 사유)'뿐이다(구버전 서버에서는 연결 안 함).
+ */
 const SENSITIVE_TITLE = /주민|카드|계좌|비밀번호|패스워드|password/i;
 export function isSensitiveTitle(name: string): boolean {
   return SENSITIVE_TITLE.test(name);
@@ -36,13 +39,11 @@ export type MappingState = {
 };
 
 /**
- * 서버가 '추가 정보로 보존'을 지원하는지. capabilities.extraInfo가 true일 때만 켠다.
- * capabilities를 주지 않는 서버는 대상 항목 목록에 EXTRA_INFO가 있을 때만 지원하는 것으로 본다(보조).
- * 둘 다 없으면 구버전 서버라 보존을 지원한다고 표시하지 않고 보내지도 않는다.
+ * 서버가 '추가 정보로 보존'을 지원하는지. capabilities.extraInfo === true일 때만 켠다.
+ * capabilities가 없거나 false면 구버전 서버라 보존을 지원한다고 표시하지 않고 보내지도 않는다.
  */
 export function supportsExtraInfo(data: MappingSuggestionWire): boolean {
-  if (data.capabilities) return data.capabilities.extraInfo === true;
-  return data.availableTargetFields.some((field) => field.field === EXTRA_INFO);
+  return data.capabilities?.extraInfo === true;
 }
 
 /** 사용자가 고를 수 있는 대상 항목(보존·제외는 따로 보여 주므로 뺀다). */
@@ -86,11 +87,15 @@ export function initialState(data: MappingSuggestionWire): MappingState {
     if (preserve && column.disposition === "EXCLUDED") {
       selection[column.name] = EXCLUDE;
       excludeReasons[column.name] = parseExcludeReason(column.excludedReason);
+    } else if (isSensitiveTitle(column.name)) {
+      if (preserve) {
+        selection[column.name] = EXCLUDE;
+        excludeReasons[column.name] = "SENSITIVE";
+      } else {
+        selection[column.name] = UNMAPPED;
+      }
     } else if (column.mappedTargetField) {
       selection[column.name] = column.mappedTargetField;
-    } else if (preserve && isSensitiveTitle(column.name)) {
-      selection[column.name] = EXCLUDE;
-      excludeReasons[column.name] = "SENSITIVE";
     } else {
       selection[column.name] = preserve ? EXTRA_INFO : UNMAPPED;
     }
@@ -140,14 +145,16 @@ export function isRowNumberLike(columnName: string, target: string): boolean {
 
 /** 선택에 따라 열 아래에 보여 줄 확인 안내. */
 export function rowHint(columnName: string, value: string): string | null {
+  if (isSensitiveTitle(columnName) && value !== UNMAPPED) {
+    return value === EXCLUDE
+      ? "주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 제외만 할 수 있습니다."
+      : "주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 어떤 항목에도 연결하거나 보존할 수 없습니다. 제외를 선택해 주세요.";
+  }
   if (isRowNumberLike(columnName, value)) {
     return "단순 행 번호라면 원본 ID로 쓰지 말고 연결하지 않거나 추가 정보로 두세요.";
   }
   if (value === "propertyName") {
     return "이 열이 매물 이름으로 쓰기에 알맞은지 확인하고, 주소·동·호수가 따로 있으면 해당 항목에도 연결해 주세요.";
-  }
-  if (value === EXTRA_INFO && isSensitiveTitle(columnName)) {
-    return "주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 보존할 수 없습니다. 제외를 선택해 주세요.";
   }
   return null;
 }
@@ -192,7 +199,7 @@ export function validateMapping(
     return result;
   }
   const sensitive = Object.entries(state.selection)
-    .filter(([name, value]) => value === EXTRA_INFO && isSensitiveTitle(name))
+    .filter(([name, value]) => isSensitiveTitle(name) && value !== EXCLUDE && value !== UNMAPPED)
     .map(([name]) => name);
   if (sensitive.length > 0) result.excluded = copy.sensitiveNotPreserved(sensitive.join(", "));
   return result;

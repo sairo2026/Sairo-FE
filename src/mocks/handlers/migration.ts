@@ -200,21 +200,21 @@ function mockSuggestionBase(targetType: string): MappingSuggestionWire {
             sourceColumn: "번호",
             targetField: "propertySourceId",
             confidence: 0.6,
-            reason: "WEAK",
+            reason: "ROW_NUMBER_LIKE",
             needsConfirmation: true,
           },
           {
             sourceColumn: "건물명",
             targetField: "propertyName",
             confidence: 0.95,
-            reason: "ALIAS",
-            needsConfirmation: true,
+            reason: "EXACT",
+            needsConfirmation: false,
           },
           {
             sourceColumn: "비고",
             targetField: "propertyMemo",
             confidence: 0.6,
-            reason: "WEAK",
+            reason: "WEAK_ALIAS",
             needsConfirmation: true,
           },
         ]
@@ -532,10 +532,11 @@ export const migrationHandlers = [
       ]);
     }
     if (
-      body.mappings.some((item) => isExtraInfo(item) && SENSITIVE_TITLE.test(item.sourceColumn))
+      preserves &&
+      body.mappings.some((item) => !isExcluded(item) && SENSITIVE_TITLE.test(item.sourceColumn))
     ) {
       return mockErrors.validation([
-        { field: "mappings", message: "민감한 정보일 수 있는 열은 보존할 수 없습니다." },
+        { field: "mappings", message: "민감한 정보일 수 있는 열은 제외만 할 수 있습니다." },
       ]);
     }
     const counts = new Map<string, number>();
