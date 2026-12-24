@@ -15,7 +15,8 @@ test.skip(
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
-const STAMP = Date.now();
+// 13자리 숫자(Date.now())는 서버가 주민번호·계좌번호로 보고 값을 가려 행을 막으므로, 짧은 36진수 표식을 쓴다.
+const STAMP = Date.now().toString(36);
 const NAME = `해든빌 보존시험 ${STAMP}`;
 const HEADERS = ["매물번호", "매물명", "비고", "급매", "주차", "수리 상태"];
 const VALUES = [`P-${STAMP}`, NAME, "집주인과 협의 필요", "예", "2대 가능", "전체 리모델링"];
@@ -70,7 +71,7 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
       page,
       browser,
       request,
-      `P${STAMP.toString(36).slice(-5)}`,
+      `P${STAMP.slice(-5)}`,
       (step, status) => evidence(`consent ${step}`, { status }),
     );
     const uploadResponse = await upload(page, `preserve-${STAMP}.csv`);
@@ -116,6 +117,12 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
       timeout: 60_000,
     });
 
+    // 미리보기 행이 서버 검사에서 막히면 실행 버튼이 꺼지므로, 막힌 이유를 증거로 남기고 실행 가능 여부를 먼저 확인한다.
+    const previewRow = page
+      .getByRole("table", { name: "미리보기 행" })
+      .getByRole("row", { name: /2행/ });
+    evidence("미리보기 행", { text: (await previewRow.innerText()).replace(/\s+/g, " ") });
+    await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
     await page.getByRole("button", { name: "이전 실행" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
 

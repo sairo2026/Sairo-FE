@@ -341,7 +341,11 @@ J-${RUN}-2,${IMPORT_NAMES[1]},010-${digits.slice(4)}-${digits.slice(0, 4)},
       await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
       await page.getByLabel("원본 시스템 이름").fill(`journey-${RUN}`);
       const mappingColumnName = "이관참고 열에 연결할 사이로 항목";
-      await page.getByLabel(mappingColumnName).selectOption("");
+      // 보존 기능이 있는 서버는 '연결 안 함'이 없고 '제외(이전하지 않음)'로 같은 상태를 만든다.
+      const mappingSelect = page.getByLabel(mappingColumnName);
+      await expect(mappingSelect).toBeVisible();
+      const hasUnmappedOption = (await mappingSelect.locator('option[value=""]').count()) > 0;
+      await mappingSelect.selectOption(hasUnmappedOption ? "" : "__EXCLUDE__");
       const mapped = responseFor(page, "PUT", `/api/import-batches/${batchId}/mapping`);
       await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
       expect((await mapped).status()).toBe(200);
