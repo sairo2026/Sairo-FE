@@ -12,6 +12,8 @@ import {
   setMockContractState,
 } from "@/mocks/handlers/contract";
 import { server, startMockServer } from "@/mocks/server";
+import { mockPropertyListItems } from "@/mocks/handlers/property";
+import { mockSliceResponse } from "@/mocks/slice-cursor";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ContractCreateScreen, ContractDraftEditScreen } from "./contract-form-screen";
 
@@ -591,6 +593,57 @@ describe("계약 등록 매물 검색", () => {
     fireEvent.change(field, { target: { value: " 상가 " } });
     await settle();
     expect(calls.length).toBe(before);
+  });
+
+  it("처음 목록을 다시 받는 동안에는 캐시된 더 있음 안내를 보이지 않고 받은 뒤에 돌아온다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let calls = 0;
+      server.use(
+        http.post("/api/properties/slice", async () => {
+          calls += 1;
+          if (calls >= 2) await gate;
+          return mockSliceResponse(mockPropertyListItems(), { page: 0, size: 1 });
+        }),
+      );
+      renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+      expect(await screen.findByText(/매물이 더 있습니다/)).not.toBeNull();
+      expect(optionStates().every((option) => !option.disabled)).toBe(true);
+      // 30초가 지난 뒤 연결이 돌아오면 처음 목록을 다시 받는다.
+      vi.setSystemTime(new Date(new Date().getTime() + 60_000));
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      expect(await screen.findByText("매물을 찾는 중입니다.")).not.toBeNull();
+      expect(screen.queryByText(/매물이 더 있습니다/)).toBeNull();
+      expect(optionStates().every((option) => option.disabled)).toBe(true);
+      release();
+      expect(await screen.findByText(/매물이 더 있습니다/)).not.toBeNull();
+      expect(screen.queryByText("매물을 찾는 중입니다.")).toBeNull();
+      expect(optionStates().every((option) => !option.disabled)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("검색어를 모두 지우면 이전 검색어 결과의 안내 없이 처음 목록 기준의 안내로 돌아온다", async () => {
+    server.use(
+      http.post("/api/properties/slice", async () =>
+        mockSliceResponse(mockPropertyListItems(), { page: 0, size: 1 }),
+      ),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await settle();
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.queryByText(/검색어에 맞는 매물이 없습니다/)).toBeNull();
+    await settle();
+    expect(screen.getByText(/매물이 더 있습니다/)).not.toBeNull();
   });
 
   it("검색 상태 안내는 스크린리더에 알리는 영역에 나온다", async () => {

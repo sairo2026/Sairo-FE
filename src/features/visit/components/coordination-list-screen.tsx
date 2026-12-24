@@ -60,9 +60,12 @@ export function CoordinationListScreen({
     );
   }
 
-  // 화면의 배너·건수·빈 결과 문구·쪽 이동은 가장 최근 조회가 성공했을 때의 응답(data)으로만 만든다.
-  // 다시 받기에 실패하면 캐시에 값이 남아 있어도 쓰지 않고 오류 화면만 보인다.
-  const data = query.isSuccess ? query.data : undefined;
+  // 화면의 배너·고객명·후보 매물·건수·행 이동·빈 결과 문구·쪽 이동은 방금 성공적으로 받았고 진행 중인 조회가 없는 응답(data)으로만 만든다.
+  // 다시 받는 중이거나 다시 받기에 실패하면 캐시에 값이 남아 있어도 쓰지 않는다(재조회 중은 불러오는 중, 실패는 오류 화면).
+  // 다시 받는 중(isFetching)에도 캐시 값을 쓰지 않는다. 이때는 불러오는 중으로 보인다.
+  const fresh = query.isSuccess && !query.isFetching && !query.isPlaceholderData;
+  const data = fresh ? query.data : undefined;
+  const refreshing = !query.isError && query.isFetching && query.data !== undefined;
   const counts = data?.statusCounts;
   // 고객 조건을 걸어 요청했다면 서버가 같은 고객으로 걸렀다고 알려 줄 때만(응답의 filteredCustomerId가 요청과 같을 때) 목록을 믿는다.
   // 다르거나 없으면 목록·건수·빈 결과를 고객 기준으로도 전체 기준으로도 단정할 수 없으므로 목록을 보이지 않고 오류로 처리한다.
@@ -154,11 +157,17 @@ export function CoordinationListScreen({
       {errorText ? null : (
         <>
           <div className={LIST_CARD_CLASS}>
-            <CoordinationStatusTiles
-              countFor={(key) => counts?.[key] ?? 0}
-              selected={status}
-              onSelect={select}
-            />
+            {refreshing ? (
+              <p role="status" className="text-caption text-ink-2">
+                목록을 다시 불러오는 중입니다.
+              </p>
+            ) : (
+              <CoordinationStatusTiles
+                countFor={(key) => counts?.[key] ?? 0}
+                selected={status}
+                onSelect={select}
+              />
+            )}
           </div>
           <div className={LIST_CARD_CLASS}>
             <DataTable
@@ -166,7 +175,7 @@ export function CoordinationListScreen({
               rows={rows}
               getRowId={(row) => String(row.coordinationId)}
               getRowHref={(row) => `/coordinations/${row.coordinationId}`}
-              totalCount={data?.totalElements ?? 0}
+              totalCount={data?.totalElements}
               page={page}
               pageSize={size}
               onPageChange={setPage}
@@ -174,7 +183,7 @@ export function CoordinationListScreen({
                 setSize(next);
                 setPage(1);
               }}
-              isLoading={query.isPending}
+              isLoading={query.isPending || refreshing}
               emptyMessage={
                 pageEmptyButHasTotal
                   ? "이 쪽에 표시할 항목이 없습니다."

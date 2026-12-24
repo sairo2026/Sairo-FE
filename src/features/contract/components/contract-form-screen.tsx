@@ -83,9 +83,10 @@ function FormBody({
     { keyword: requestTerm || undefined, page: 0, size: 100 },
     propertyId === null && contract === null,
   );
+  // 입력이 멈추길 기다리는 중이거나 조회가 진행 중인 동안(처음 목록을 다시 받는 중 포함)은 받은 값을 보이지 않는다.
   const searchWaiting =
-    propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
-    (requestTerm !== propertyTerm || properties.isFetching);
+    (propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH && requestTerm !== propertyTerm) ||
+    properties.isFetching;
   // 화면에 보이는 목록·오류가 지금 입력에 대한 것인지. 두 글자 이상이면 확정된 검색어가 입력과 같을 때, 비었거나 한 글자면 처음 목록일 때다.
   // 아니면(예: '국민'을 요청한 뒤 '국'으로 줄임) 오류 화면과 다시 검색은 입력이 아니라 이전 검색어에 대한 것이므로 보이지 않는다.
   const requestAligned =
@@ -94,6 +95,14 @@ function FormBody({
       : requestTerm === "";
   const searchFailed =
     properties.isError && !properties.isFetching && !searchWaiting && requestAligned;
+  // 안내(결과 없음·더 있음)와 선택 가능 여부는 이 한 값으로 정한다: 방금 성공적으로 받았고, 진행 중인 조회가 없고,
+  // 이전 검색어의 값(placeholder)이 아니며, 지금 입력과 정렬된 응답일 때만 믿는다.
+  const fresh =
+    properties.isSuccess &&
+    !properties.isFetching &&
+    !properties.isPlaceholderData &&
+    requestAligned &&
+    !searchWaiting;
   // 화면에 남아 있는 결과가 방금 성공적으로 받은 지금 검색어의 결과가 아닐 때는 이미 고른 매물 말고는 고를 수 없게 막는다.
   // (입력이 멈추길 기다리는 중, 새 요청이나 같은 검색어 재조회 진행 중, 재조회 실패로 오류를 보이는 중,
   // 이전 검색어 결과가 남은 경우, 한 글자로 줄인 경우)
@@ -223,15 +232,10 @@ function FormBody({
         : "두 글자 이상 입력하면 검색합니다.";
   } else if (searchWaiting) {
     propertyHint = "매물을 찾는 중입니다.";
-  } else if (
-    requestTerm !== "" &&
-    properties.data &&
-    !properties.isPlaceholderData &&
-    properties.data.items.length === 0
-  ) {
+  } else if (fresh && requestTerm !== "" && properties.data?.items.length === 0) {
     propertyHint = "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요.";
-  } else if (properties.data && !properties.isPlaceholderData && properties.data.hasNext) {
-    propertyHint = `매물이 더 있습니다. 앞의 ${properties.data.items.length}건을 표시합니다. 이름이나 주소로 찾아 주세요.`;
+  } else if (fresh && properties.data?.hasNext) {
+    propertyHint = `매물이 더 있습니다. 앞의 ${properties.data?.items.length ?? 0}건을 표시합니다. 이름이나 주소로 찾아 주세요.`;
   }
 
   return (

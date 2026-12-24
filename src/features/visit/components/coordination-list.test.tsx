@@ -322,6 +322,44 @@ describe("방문 조율 목록", () => {
       }
     });
 
+    it("같은 조건을 다시 받는 동안에는 캐시된 배너·고객명·건수·행 이동을 보이지 않고, 받은 뒤에 돌아온다", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        seedTwoCustomers();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let calls = 0;
+        server.use(
+          http.get("/api/visit-coordinations", async () => {
+            calls += 1;
+            if (calls >= 2) await gate;
+          }),
+        );
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        expect(await screen.findByText(/가고객 고객의 조율만 보고 있습니다/)).not.toBeNull();
+        expect(screen.getAllByRole("link", { name: /가고객/ }).length).toBeGreaterThan(0);
+        vi.setSystemTime(new Date(new Date().getTime() + 60_000));
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+        expect(await screen.findByText("목록을 다시 불러오는 중입니다.")).not.toBeNull();
+        expect(screen.queryByText(/조율만 보고 있습니다/)).toBeNull();
+        expect(screen.queryByText("가고객")).toBeNull();
+        expect(screen.queryByRole("link", { name: /가고객/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /상세로 이동/ })).toBeNull();
+        expect(screen.queryByText(/총 \d+건|현재 화면/)).toBeNull();
+        expect(screen.queryByRole("group", { name: "상태별 건수" })).toBeNull();
+        release();
+        expect(await screen.findByText(/가고객 고객의 조율만 보고 있습니다/)).not.toBeNull();
+        expect(screen.getAllByRole("link", { name: /가고객/ }).length).toBeGreaterThan(0);
+        expect(screen.getByRole("group", { name: "상태별 건수" })).not.toBeNull();
+        expect(screen.queryByText("목록을 다시 불러오는 중입니다.")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("직전이 빈 쪽이었어도 다시 받기에 실패하면 첫 쪽으로 버튼과 쪽 안내를 캐시로 보이지 않는다", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
