@@ -109,6 +109,26 @@ describe("방문 조율 목록", () => {
     expect(navigation.push).toHaveBeenCalledWith("/coordinations/801#schedule");
   });
 
+  it("상태 카드를 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.get("/api/visit-coordinations", async ({ request }) => {
+        if (firstSignal) return;
+        firstSignal = request.signal;
+        await new Promise<void>((resolve) => {
+          if (request.signal.aborted) resolve();
+          else request.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationListScreen />, { role: "OWNER" });
+    await waitFor(() => expect(firstSignal).toBeDefined());
+    await user.click(screen.getByRole("button", { name: /^조율 가능/ }));
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    expect(await screen.findByText("김수요")).not.toBeNull();
+  });
+
   it("쿼리로 받은 조율 상태가 있으면 그 상태 카드를 선택한 채 목록을 거른다", async () => {
     setMockVisitState({
       coordinations: [
@@ -121,6 +141,97 @@ describe("방문 조율 목록", () => {
     expect(screen.queryByText("나고객")).toBeNull();
     const card = screen.getAllByRole("button", { pressed: true })[0] as HTMLElement;
     expect(card.textContent).toContain("신청 진행");
+  });
+
+  describe("고객으로 좁히기", () => {
+    function seedTwoCustomers() {
+      setMockVisitState({
+        coordinations: [
+          buildMockCoordination({ coordinationId: 1, customerId: 301, customerName: "가고객" }),
+          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
+          buildMockCoordination({
+            coordinationId: 3,
+            customerId: 301,
+            customerName: "가고객",
+            status: "CANCELLED",
+          }),
+        ],
+      });
+    }
+
+    it("고객 번호를 서버에 보내 그 고객의 조율만 보여주고 전체 보기 링크와 건수 기준을 알린다", async () => {
+      seedTwoCustomers();
+      const searches: URLSearchParams[] = [];
+      server.events.on("request:start", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/api/visit-coordinations") searches.push(url.searchParams);
+      });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getAllByText("가고객").length).toBeGreaterThan(1));
+      expect(screen.queryByText("나고객")).toBeNull();
+      expect(searches).toHaveLength(1);
+      expect(searches[0]?.get("customerId")).toBe("301");
+      expect(screen.getByText(/가고객 고객의 조율만 보고 있습니다/)).not.toBeNull();
+      expect(screen.getByText(/상태별 건수는 사무소 전체 기준/)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "전체 조율 보기" }).getAttribute("href")).toBe(
+        "/coordinations",
+      );
+      server.events.removeAllListeners("request:start");
+    });
+
+    it("고객을 좁힌 채 상태 카드를 고르면 고객과 상태를 함께 보낸다", async () => {
+      seedTwoCustomers();
+      const searches: URLSearchParams[] = [];
+      server.events.on("request:start", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/api/visit-coordinations") searches.push(url.searchParams);
+      });
+      const user = userEvent.setup();
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      await screen.findAllByText("가고객");
+      await user.click(screen.getByRole("button", { name: /^취소/ }));
+      await waitFor(() => expect(searches).toHaveLength(2));
+      expect(searches[1]?.get("customerId")).toBe("301");
+      expect(searches[1]?.get("status")).toBe("CANCELLED");
+      server.events.removeAllListeners("request:start");
+    });
+
+    it("그 고객의 조율이 없으면 고객 기준 빈 문구를 보여준다", async () => {
+      seedTwoCustomers();
+      renderOffice(<CoordinationListScreen customerId={999} />, { role: "OWNER" });
+      expect(await screen.findByText("이 고객의 조율이 없습니다.")).not.toBeNull();
+      expect(screen.getByText(/선택한 고객의 조율만 보고 있습니다/)).not.toBeNull();
+    });
+
+    it("서버가 고객 조건을 적용했다고 알리지 않으면 받은 쪽에서 그 고객 것만 추려 보이고 알린다", async () => {
+      setMockVisitState({
+        legacyListCustomerFilter: true,
+        coordinations: [
+          buildMockCoordination({ coordinationId: 1, customerId: 301, customerName: "가고객" }),
+          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
+        ],
+      });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      expect(await screen.findByText(/서버가 고객 조건을 적용하지 못해/)).not.toBeNull();
+      expect(screen.queryByText("나고객")).toBeNull();
+      expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
+    });
+
+    it("고객 조건이 없으면 고객 안내를 보이지 않는다", async () => {
+      seedTwoCustomers();
+      renderOffice(<CoordinationListScreen />, { role: "OWNER" });
+      await screen.findByText("나고객");
+      expect(screen.queryByText(/조율만 보고 있습니다/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "전체 조율 보기" })).toBeNull();
+    });
+
+    it("목록을 불러오지 못하면 오류와 다시 시도를 보인다", async () => {
+      server.use(http.get("/api/visit-coordinations", () => mockErrors.server(), { once: true }));
+      const user = userEvent.setup();
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+      expect(await screen.findAllByText("김수요")).not.toBeNull();
+    });
   });
 
   it("해당 상태의 조율이 없으면 상태 이름을 넣은 빈 문구를 보여준다", async () => {

@@ -25,7 +25,14 @@ import { describeVisitError } from "../model/messages";
 const LIST_CARD_CLASS =
   "flex min-w-0 flex-col gap-5 rounded-card-flat border border-line bg-white p-4 sm:p-6";
 
-export function CoordinationListScreen({ initialStatus }: { initialStatus?: string }) {
+export function CoordinationListScreen({
+  initialStatus,
+  customerId,
+}: {
+  initialStatus?: string;
+  /** 고객 상세에서 들어오면 그 고객의 조율만 보여 준다. */
+  customerId?: number;
+}) {
   const router = useRouter();
   const { role, isReadOnly } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
@@ -37,6 +44,7 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
 
   const query = useCoordinationList({
     status: status === "" ? undefined : status,
+    customerId,
     page: page - 1,
     size,
   });
@@ -53,7 +61,17 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
   }
 
   const counts = query.data?.statusCounts;
-  const rows = query.data?.items ?? [];
+  // 서버가 고객 조건을 적용했다고 알려 줄 때만(응답의 filteredCustomerId가 요청과 같을 때) 그 목록을 믿는다.
+  // 조건을 무시하는 서버라면 받은 쪽에서 그 고객의 조율만 추려 보이고, 다른 쪽은 보이지 않을 수 있음을 알린다.
+  const customerFilterIgnored =
+    customerId !== undefined &&
+    query.data !== undefined &&
+    query.data.filteredCustomerId !== customerId;
+  const items = query.data?.items ?? [];
+  const rows = customerFilterIgnored
+    ? items.filter((item) => item.customerId === customerId)
+    : items;
+  const customerName = rows[0]?.customerName;
 
   function select(next: string) {
     setStatus((current) => (current === next ? "" : next));
@@ -89,6 +107,25 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
         }
       />
       {isDeputy ? <FormNotice>배정된 조율 건만 보입니다.</FormNotice> : null}
+      {customerId !== undefined ? (
+        <FormNotice>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              {customerName ? `${customerName} 고객` : "선택한 고객"}의 조율만 보고 있습니다. 상태별
+              건수는 사무소 전체 기준입니다.
+            </span>
+            <Link href="/coordinations" className="font-semibold text-primary hover:underline">
+              전체 조율 보기
+            </Link>
+          </span>
+        </FormNotice>
+      ) : null}
+      {customerFilterIgnored ? (
+        <FormNotice>
+          서버가 고객 조건을 적용하지 못해 이 쪽에서 해당 고객의 조율만 추려 보여 드립니다. 다른
+          쪽의 조율은 보이지 않을 수 있습니다.
+        </FormNotice>
+      ) : null}
       <div className={LIST_CARD_CLASS}>
         <CoordinationStatusTiles
           countFor={(key) => counts?.[key] ?? 0}
@@ -102,7 +139,7 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
           rows={rows}
           getRowId={(row) => String(row.coordinationId)}
           getRowHref={(row) => `/coordinations/${row.coordinationId}`}
-          totalCount={query.data?.totalElements ?? 0}
+          totalCount={customerFilterIgnored ? rows.length : (query.data?.totalElements ?? 0)}
           page={page}
           pageSize={size}
           onPageChange={setPage}
@@ -120,9 +157,13 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
           emptyMessage={
             isDeputy
               ? "배정된 조율 건이 없습니다."
-              : status === ""
-                ? "아직 만든 조율이 없습니다."
-                : `${statusLabel(status)} 상태의 조율이 없습니다.`
+              : customerId !== undefined
+                ? status === ""
+                  ? "이 고객의 조율이 없습니다."
+                  : `이 고객의 ${statusLabel(status)} 상태 조율이 없습니다.`
+                : status === ""
+                  ? "아직 만든 조율이 없습니다."
+                  : `${statusLabel(status)} 상태의 조율이 없습니다.`
           }
           columns={[
             {

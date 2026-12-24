@@ -11,7 +11,7 @@ import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { SelectField } from "@/shared/components/ui/select-field";
-import { formatSeoulDateTime } from "@/shared/lib/format";
+import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { addCandidate, fetchCoordination } from "../api/visit.api";
 import { useCoordinationList, useReceivedGrants, visitKeys } from "../hooks/visit-queries";
@@ -27,6 +27,8 @@ const OPEN_STATUSES = [
   "RESCHEDULE_REQUIRED",
 ];
 
+const COORDINATION_CHOICE_SIZE = 100;
+
 export function ReceivedGrantsScreen() {
   const { role, isReadOnly } = useOfficeAccess();
   const queryClient = useQueryClient();
@@ -36,7 +38,12 @@ export function ReceivedGrantsScreen() {
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const grants = useReceivedGrants(keyword);
-  const coordinations = useCoordinationList({ page: 0, size: 100 });
+  // 진행 중 상태는 서버가 거르고, 가장 최근에 바뀐 100건까지만 받는다.
+  const coordinations = useCoordinationList({
+    status: OPEN_STATUSES.join(","),
+    page: 0,
+    size: COORDINATION_CHOICE_SIZE,
+  });
   const target = useQuery({
     queryKey: visitKeys.detail(Number(coordinationId)),
     queryFn: () => fetchCoordination(Number(coordinationId)),
@@ -66,12 +73,21 @@ export function ReceivedGrantsScreen() {
       </div>
     );
   }
-  const openOptions = (coordinations.data?.items ?? [])
-    .filter((item) => OPEN_STATUSES.includes(item.status))
-    .map((item) => ({
-      value: String(item.coordinationId),
-      label: `${item.customerName} · ${statusLabel(item.status)}`,
-    }));
+  const openOptions = (coordinations.data?.items ?? []).map((item) => ({
+    value: String(item.coordinationId),
+    label: [
+      item.customerName,
+      statusLabel(item.status),
+      `${formatSeoulDate(item.periodStartDate)} ~ ${formatSeoulDate(item.periodEndDate)}`,
+      item.candidateProperties.length > 0
+        ? item.candidateProperties.map((candidate) => candidate.propertyName).join(", ")
+        : "후보 매물 없음",
+    ].join(" · "),
+  }));
+  const hiddenCoordinations = Math.max(
+    0,
+    (coordinations.data?.totalElements ?? 0) - (coordinations.data?.items.length ?? 0),
+  );
   const included = new Set(target.data?.candidateProperties.map((item) => item.propertyId) ?? []);
   const candidateCount = target.data?.candidateProperties.length ?? 0;
   return (
@@ -104,6 +120,22 @@ export function ReceivedGrantsScreen() {
               setError(undefined);
             }}
           />
+          {coordinations.isError ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-caption text-danger">
+                {describeVisitError(coordinations.error, "조율 목록을 불러오지 못했습니다.")}
+              </p>
+              <Button size="sm" variant="outlined" onClick={() => void coordinations.refetch()}>
+                조율 목록 다시 불러오기
+              </Button>
+            </div>
+          ) : null}
+          {hiddenCoordinations > 0 ? (
+            <FormNotice>
+              진행 중인 조율이 많아 최근에 바뀐 {coordinations.data?.items.length}건만 보입니다.
+              찾는 조율이 안 보이면 그 조율의 상세 화면에서 후보 매물을 추가해 주세요.
+            </FormNotice>
+          ) : null}
           {notice ? <FormNotice>{notice}</FormNotice> : null}
           {error ? <FormAlert>{error}</FormAlert> : null}
           <QueryGate query={grants} loadingLabel="허용받은 매물을 불러오는 중입니다.">

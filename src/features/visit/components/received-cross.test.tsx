@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
@@ -20,6 +20,7 @@ import {
 } from "@/mocks/handlers/visit-request";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { COORDINATION_STATUSES } from "../model/labels";
 import { CrossOfficeScreen } from "./cross-office-screen";
 import { ReceivedGrantsScreen } from "./received-grants-screen";
 
@@ -152,6 +153,105 @@ describe("허용받은 매물", () => {
           .getAttribute("aria-disabled"),
       ).toBe("true"),
     );
+  });
+
+  it("담을 조율은 진행 중 상태만 서버에 요청해 받고 기간과 후보 매물로 구분해 보여준다", async () => {
+    setMockVisitState({
+      receivedGrants: [grant],
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "COORDINATABLE",
+          periodStartDate: "2026-11-12",
+          periodEndDate: "2026-11-14",
+          candidateProperties: [
+            buildMockCandidate({ candidatePropertyId: 1, propertyId: 501 }),
+            buildMockCandidate({
+              candidatePropertyId: 2,
+              propertyId: 502,
+              propertyName: "정릉 상가",
+            }),
+          ],
+        }),
+        buildMockCoordination({
+          coordinationId: 802,
+          status: "CANCELLED",
+          customerName: "종료고객",
+        }),
+      ],
+    });
+    const searches: URLSearchParams[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/visit-coordinations") searches.push(url.searchParams);
+    });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    const select = (await screen.findByLabelText("담을 조율")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBe(2));
+    expect(searches).toHaveLength(1);
+    expect(searches[0]?.get("status")?.split(",")).toEqual([
+      "TIME_COLLECTING",
+      "COORDINATABLE",
+      "FINAL_CONFIRMATION_REQUIRED",
+      "APPLYING",
+      "RESCHEDULE_REQUIRED",
+    ]);
+    expect(searches[0]?.get("page")).toBe("0");
+    expect(searches[0]?.get("size")).toBe("100");
+    const label = select.options[1]?.textContent ?? "";
+    expect(label).toContain("김수요");
+    expect(label).toContain("2026-11-12 ~ 2026-11-14");
+    expect(label).toContain("국민대 앞 아파트, 정릉 상가");
+    expect(screen.queryByText(/종료고객/)).toBeNull();
+    server.events.removeAllListeners("request:start");
+  });
+
+  it("진행 중 조율이 한 쪽보다 많으면 일부만 보인다고 안내한다", async () => {
+    server.use(
+      http.get("/api/visit-coordinations", () =>
+        HttpResponse.json({
+          items: [],
+          page: 0,
+          size: 100,
+          totalElements: 130,
+          statusCounts: Object.fromEntries(COORDINATION_STATUSES.map((status) => [status, 0])),
+        }),
+      ),
+    );
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    expect(await screen.findByText(/최근에 바뀐 0건만 보입니다/)).not.toBeNull();
+  });
+
+  it("조율 목록을 불러오지 못하면 오류와 다시 불러오기를 보이고 누르면 목록을 채운다", async () => {
+    server.use(http.get("/api/visit-coordinations", () => mockErrors.server(), { once: true }));
+    const user = userEvent.setup();
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "조율 목록 다시 불러오기" }));
+    await waitFor(() =>
+      expect((screen.getByLabelText("담을 조율") as HTMLSelectElement).options.length).toBe(2),
+    );
+    expect(screen.queryByRole("button", { name: "조율 목록 다시 불러오기" })).toBeNull();
+  });
+
+  it("검색어를 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.get("/api/apply-grants/received", async ({ request }) => {
+        firstSignal ??= request.signal;
+        await new Promise<void>((resolve) => {
+          if (request.signal.aborted) resolve();
+          else request.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await waitFor(() => expect(firstSignal).toBeDefined());
+    await user.type(
+      screen.getByRole("searchbox", { name: "허용받은 매물 검색" }),
+      "오피스텔{Enter}",
+    );
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
   });
 
   it("목록 조회 실패는 다시 시도를 보여주고 429는 대기 안내를 보여준다", async () => {
