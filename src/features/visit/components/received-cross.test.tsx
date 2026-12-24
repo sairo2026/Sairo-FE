@@ -20,7 +20,7 @@ import {
 } from "@/mocks/handlers/visit-request";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { COORDINATION_STATUSES } from "../model/labels";
+import { CANDIDATE_ADDABLE_STATUSES, COORDINATION_STATUSES, statusLabel } from "../model/labels";
 import { CrossOfficeScreen } from "./cross-office-screen";
 import { ReceivedGrantsScreen } from "./received-grants-screen";
 
@@ -200,7 +200,6 @@ describe("허용받은 매물", () => {
       "COORDINATABLE",
       "FINAL_CONFIRMATION_REQUIRED",
       "APPLYING",
-      "RESCHEDULE_REQUIRED",
     ]);
     expect(searches[0]?.get("page")).toBe("0");
     expect(searches[0]?.get("size")).toBe("100");
@@ -210,6 +209,58 @@ describe("허용받은 매물", () => {
     expect(label).toContain("후보 매물 3개");
     expect(screen.queryByText(/종료고객/)).toBeNull();
     server.events.removeAllListeners("request:start");
+  });
+
+  it("담을 조율은 조율 상세에서 후보를 추가할 수 있는 상태와 같은 집합만 요청하고 재조율 필요는 받지 않는다", async () => {
+    setMockVisitState({
+      receivedGrants: [grant],
+      coordinations: COORDINATION_STATUSES.map((status, index) =>
+        buildMockCoordination({
+          coordinationId: 900 + index,
+          status,
+          customerName: `${status}고객`,
+        }),
+      ),
+    });
+    const searches: URLSearchParams[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/visit-coordinations") searches.push(url.searchParams);
+    });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    const select = (await screen.findByLabelText("담을 조율")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBe(CANDIDATE_ADDABLE_STATUSES.length + 1));
+    expect(searches[0]?.get("status")?.split(",")).toEqual([...CANDIDATE_ADDABLE_STATUSES]);
+    expect(searches[0]?.get("status")).not.toContain("RESCHEDULE_REQUIRED");
+    const labels = Array.from(select.options).map((option) => option.textContent ?? "");
+    expect(labels.some((label) => label.includes(statusLabel("RESCHEDULE_REQUIRED")))).toBe(false);
+    expect(labels.some((label) => label.includes(statusLabel("CONFIRMED")))).toBe(false);
+    server.events.removeAllListeners("request:start");
+  });
+
+  it("목록을 받은 뒤 상태가 바뀌어 후보를 담을 수 없게 된 조율은 담기를 막고 이유를 알린다", async () => {
+    setMockVisitState({
+      receivedGrants: [grant],
+      coordinations: [buildMockCoordination({ coordinationId: 801, status: "COORDINATABLE" })],
+    });
+    const user = userEvent.setup();
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await screen.findByText("허용받은 오피스텔");
+    const select = (await screen.findByLabelText("담을 조율")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBe(2));
+    // 목록은 이미 받아 둔 채로 그 사이 조율의 상태만 바뀐 상황이다.
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({ coordinationId: 801, status: "RESCHEDULE_REQUIRED" }),
+      ],
+    });
+    await user.selectOptions(select, "801");
+    expect(await screen.findByText(/지금 상태에서는 후보 매물을 담을 수 없습니다/)).not.toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "허용받은 오피스텔 후보로 담기" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("진행 중 조율이 한 쪽보다 많으면 일부만 보인다고 안내한다", async () => {
