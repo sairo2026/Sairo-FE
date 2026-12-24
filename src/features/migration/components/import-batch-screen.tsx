@@ -121,20 +121,24 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       ) > 0);
   const skippedComplete =
     batch.status === "COMPLETED" && completeness === SKIPPED_DUPLICATES_COMPLETE;
-  const status = lookupFailed
-    ? { label: IMPORT_COPY.preservationCheckFailedBadge, tone: "gray" as const }
-    : verdictMissing || (batch.status === "COMPLETED" && completeness === LEGACY_UNVERIFIED)
-      ? { label: "보존 여부 확인 불가", tone: "gray" as const }
-      : needsReview
-        ? { label: "일부 확인 필요", tone: "gray" as const }
-        : skippedComplete
-          ? {
-              label: IMPORT_COPY.skippedDuplicatesBadge(
-                skippedDuplicateCount(preservationData, batch.counts),
-              ),
-              tone: "green" as const,
-            }
-          : BATCH_STATUS[batch.status];
+  // 실서버는 배치 상세에 completeness를 주지 않으므로 보존 현황 응답이 오기 전에는 완료 여부를 알 수 없다.
+  const checking = batch.status === "COMPLETED" && !completeness && outcome.isPending;
+  const status = checking
+    ? { label: IMPORT_COPY.preservationChecking, tone: "gray" as const }
+    : lookupFailed
+      ? { label: IMPORT_COPY.preservationCheckFailedBadge, tone: "gray" as const }
+      : verdictMissing || (batch.status === "COMPLETED" && completeness === LEGACY_UNVERIFIED)
+        ? { label: "보존 여부 확인 불가", tone: "gray" as const }
+        : needsReview
+          ? { label: "일부 확인 필요", tone: "gray" as const }
+          : skippedComplete
+            ? {
+                label: IMPORT_COPY.skippedDuplicatesBadge(
+                  skippedDuplicateCount(preservationData, batch.counts),
+                ),
+                tone: "green" as const,
+              }
+            : BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 

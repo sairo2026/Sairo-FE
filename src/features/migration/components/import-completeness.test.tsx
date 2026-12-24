@@ -143,7 +143,7 @@ describe("COMPLETE_WITH_SKIPPED_DUPLICATES", () => {
     expect(await screen.findByText("완료(중복 2줄은 건너뜀)")).not.toBeNull();
     expect(
       screen.getByText(
-        "원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 2줄은 새로 만들지 않고 건너뛰었습니다.",
+        "건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 2줄은 새로 만들지 않고 건너뛰었습니다.",
       ),
     ).not.toBeNull();
     expect(screen.queryByText(/아직 이전되지 않은 정보가 남아 있어/)).toBeNull();
@@ -199,7 +199,7 @@ describe("INCOMPLETE_LEGACY_UNVERIFIED", () => {
     open();
     expect(
       await screen.findByText(
-        /이 기능이 적용되기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다/,
+        /원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다/,
       ),
     ).not.toBeNull();
     expect(screen.getByText("보존 여부 확인 불가")).not.toBeNull();
@@ -307,5 +307,28 @@ describe("보존 현황 조회 실패", () => {
     expect(screen.getByText(/원본 파일 보관 기간이 지나/)).not.toBeNull();
     expect(screen.queryByText("결과 확인 실패")).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+  });
+});
+
+describe("보존 현황 응답을 기다리는 동안", () => {
+  it("응답이 오기 전에는 녹색 '완료' 대신 '결과 확인 중'을 보이고 응답 뒤 완료로 바뀐다", async () => {
+    completeWithoutFailures();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(screen.getByText("완료")).not.toBeNull();
+    expect(screen.queryByText("결과 확인 중")).toBeNull();
   });
 });

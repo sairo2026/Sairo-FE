@@ -119,18 +119,19 @@ export const IMPORT_COPY = {
     "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 이전이 끝난 것이 아닙니다.",
   /** INCOMPLETE_LEGACY_UNVERIFIED. 실패 줄 고치기 안내가 아니라 확인할 수 없다는 사실만 알린다. */
   legacyUnverified:
-    "이 기능이 적용되기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 이전됐다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
+    "원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 이전됐다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
   /** COMPLETE_WITH_SKIPPED_DUPLICATES. 건너뛴 줄 수를 알면 함께 알린다. */
   skippedDuplicatesComplete: (skipped: number | null) =>
     skipped && skipped > 0
-      ? `원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 ${skipped}줄은 새로 만들지 않고 건너뛰었습니다.`
-      : "원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 줄은 새로 만들지 않고 건너뛰었습니다.",
+      ? `건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 ${skipped}줄은 새로 만들지 않고 건너뛰었습니다.`
+      : "건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 줄은 새로 만들지 않고 건너뛰었습니다.",
   skippedDuplicatesBadge: (skipped: number | null) =>
     skipped && skipped > 0 ? `완료(중복 ${skipped}줄은 건너뜀)` : "완료(중복은 건너뜀)",
   /** 보존 현황 조회가 일시적으로 실패했을 때(원본 보관 기간 경과와 구분한다). */
   preservationCheckFailed:
     "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
   preservationCheckFailedBadge: "결과 확인 실패",
+  preservationChecking: "결과 확인 중",
   preservationRecheck: "다시 확인",
   fixInFile:
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
