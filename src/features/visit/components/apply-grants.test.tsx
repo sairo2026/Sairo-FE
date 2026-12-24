@@ -91,9 +91,7 @@ describe("신청 허용 관리", () => {
   it("중개보조원에게는 화면을 보여주지 않는다", async () => {
     setMockVisitState({ callerRole: "DEPUTY" });
     renderScreen("DEPUTY");
-    expect(
-      await screen.findByText("이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."),
-    ).not.toBeNull();
+    expect(await screen.findByText("이 화면은 이 계정에는 제공되지 않습니다.")).not.toBeNull();
   });
 
   it("공동 승인자 출입승인에는 허용을 추가할 수 없다", async () => {

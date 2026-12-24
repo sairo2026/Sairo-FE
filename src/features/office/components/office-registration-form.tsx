@@ -17,6 +17,8 @@ import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { normalizeContactNumber } from "@/shared/lib/format";
 import { TextField } from "@/shared/components/ui/text-field";
 import { REGISTRATION_NOTICE_COPY } from "../model/legal-copy";
+import { OfficeRegionField } from "./office-region-field";
+import { SameOfficeNameNotice } from "./same-office-name-notice";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 
 const ENTITY_OPTIONS = (Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
@@ -163,14 +165,16 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
               placeholder="중개사무소의 사업자등록번호를 입력해 주세요."
               error={errors.businessRegistrationNumber}
             />
-            <TextField
+            <OfficeRegionField
+              mode="authority"
               label="중개사무소 등록관청"
               value={authority}
               onValueChange={(next) => {
                 setAuthority(next);
                 clear("registrationAuthority");
               }}
-              placeholder="중개사무소를 등록한 관청을 입력해 주세요."
+              placeholder="지역 이름(예: 성북)을 입력해 고르거나 직접 입력해 주세요."
+              hint="목록에서 고르면 해당 구청·시청·군청 이름이 채워집니다. 등록증과 다르면 직접 고쳐 주세요."
               error={errors.registrationAuthority}
               maxLength={100}
             />
@@ -278,6 +282,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             error={errors.requestedOfficeName}
             maxLength={100}
           />
+          <SameOfficeNameNotice name={officeName} />
           <TextField
             label="사무소 대표자명"
             value={representativeName}

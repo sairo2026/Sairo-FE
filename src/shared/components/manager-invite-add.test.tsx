@@ -40,7 +40,7 @@ function directEntryOption() {
 const EMAIL_LABEL = "초대할 공인중개사 이메일";
 
 describe("공인중개사 초대로 추가", () => {
-  it("대표가 이메일만 입력하면 소속공인중개사 초대를 보내고 승인 전까지 지정할 수 없다고 안내한다", async () => {
+  it("대표가 이메일만 입력하면 역할 없이 초대를 보내고 승인 전까지 지정할 수 없다고 안내한다", async () => {
     const user = userEvent.setup();
     let sent: { email?: string; role?: string } | undefined;
     server.use(
@@ -64,10 +64,8 @@ describe("공인중개사 초대로 추가", () => {
     await user.selectOptions(manager, DIRECT_ENTRY);
     await user.type(screen.getByLabelText(EMAIL_LABEL), " new.agent@example.com ");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
-    expect(
-      await screen.findByText(/수락하고 대표가 승인하면 담당 공인중개사로 지정/),
-    ).not.toBeNull();
-    expect(sent).toEqual({ email: "new.agent@example.com", role: "AGENT" });
+    expect(await screen.findByText(/수락하고 대표가 승인하면 담당자로 지정/)).not.toBeNull();
+    expect(sent).toEqual({ email: "new.agent@example.com" });
     expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
     expect(screen.queryByRole("option", { name: "초대받은분" })).toBeNull();
   });

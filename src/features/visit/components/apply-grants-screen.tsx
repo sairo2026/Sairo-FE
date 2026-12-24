@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { searchOffices } from "@/features/office/api/office.api";
+import { describeOfficeCandidate } from "@/features/office/model/candidate";
+import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { GRANT_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -28,7 +30,7 @@ import { GRANT_SCOPE_LABEL } from "../model/request-labels";
 import { toKstIso } from "../model/time";
 
 type Grant = NonNullable<ReturnType<typeof useApplyGrants>["data"]>["items"][number];
-type OfficeHit = { officeId: number; name: string; address: string };
+type OfficeHit = OfficeSearchItem;
 
 function AddGrantModal({
   propertyId,
@@ -146,7 +148,7 @@ function AddGrantModal({
                   className="min-h-11 w-full rounded-control px-3 py-2 text-left text-caption"
                 >
                   <span className="font-semibold text-ink">{hit.name}</span>
-                  <span className="block text-ink-2">{hit.address}</span>
+                  <span className="block text-ink-2">{describeOfficeCandidate(hit)}</span>
                 </SelectableCard>
               </li>
             ))}
@@ -254,8 +256,8 @@ export function ApplyGrantsScreen({
   if (role === "DEPUTY") {
     return (
       <EmptyState
-        title="이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."
-        description="신청 허용은 승인된 대표와 자격번호가 있는 직원이 관리합니다."
+        title="이 화면은 이 계정에는 제공되지 않습니다."
+        description="신청 허용은 대표 또는 권한이 있는 직원이 관리합니다."
       />
     );
   }

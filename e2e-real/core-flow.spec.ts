@@ -231,7 +231,7 @@ test("두 번째 중개사가 사무소 초대를 수락하고 대표가 승인�
     await page.goto("/office/membership");
     const acceptance = page.getByRole("form", { name: "초대 수락" });
     await expect(acceptance).toBeVisible();
-    await answerLicenseQuestion(acceptance, "AGENT", "E2E-AGENT-1128");
+    await answerLicenseQuestion(acceptance);
     await acceptance.getByRole("button", { name: "초대 수락" }).click();
     await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
 

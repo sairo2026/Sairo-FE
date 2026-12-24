@@ -22,7 +22,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function inviteAgent(email: string) {
   return apiFetch("/api/offices/current/memberships/invite", {
     method: "POST",
-    body: { email, role: "AGENT" },
+    body: { email },
     schema: MembershipInvitationResponseSchema,
   });
 }
@@ -41,7 +41,7 @@ function describeInviteError(error: unknown) {
 
 /**
  * 목록에 없는 공인중개사를 담당자로 지정하려는 대표를 위한 초대 입구.
- * 새 인적사항을 받지 않고 기존 구성원 초대(사이로 가입 이메일, 소속공인중개사)를 그대로 보낸다.
+ * 새 인적사항을 받지 않고 기존 구성원 초대(사이로 가입 이메일)를 그대로 보낸다.
  * 초대받은 분이 수락하고 대표가 승인해야 담당 공인중개사 목록에 나타난다.
  */
 export function ManagerInviteAdd({
@@ -70,7 +70,7 @@ export function ManagerInviteAdd({
       setError(undefined);
       setIsOpen(false);
       setNotice(
-        "초대를 보냈습니다. 초대받은 분이 공인중개사 자격증 번호를 입력해 수락하고 대표가 승인하면 담당 공인중개사로 지정할 수 있습니다.",
+        "초대를 보냈습니다. 초대받은 분이 수락하고 대표가 승인하면 담당자로 지정할 수 있습니다.",
       );
     },
     onError: (caught) => setError(describeInviteError(caught)),

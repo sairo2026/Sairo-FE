@@ -28,23 +28,18 @@ import {
 } from "../api/office.api";
 import type { OfficeMembershipListWire } from "../api/office.api";
 import { officeKeys, useMemberships } from "../hooks/office-queries";
-import { QUALIFICATION_LABEL, REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
+import { REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import {
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
   fieldErrorMap,
   isApiStatus,
 } from "../model/messages";
-import { validateInvite, validateReason } from "../model/validation";
+import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
 type SentInvitation = { membershipId: number; expiresAt: string };
-
-function yesNo(value: boolean | null | undefined) {
-  if (value === null || value === undefined) return "-";
-  return value ? "확인" : "미확인";
-}
 
 function InviteForm({
   sentInvitation,
@@ -60,8 +55,7 @@ function InviteForm({
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    // 직원의 자격 구분은 초대를 받은 사람이 수락할 때 자격증 번호 유무로 정해진다.
-    mutationFn: () => inviteMember({ email: email.trim() }),
+    mutationFn: () => inviteMember(membershipInviteBody(email.trim())),
     onSuccess: async (result) => {
       onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
       setEmail("");
@@ -98,8 +92,8 @@ function InviteForm({
       >
         <MutedNote>
           사이로에 가입한 이메일만 초대할 수 있습니다. 초대는 발송 후 7일 안에 수락해야 하며
-          취소하거나 다시 보낼 수 있습니다. 초대받은 분은 수락할 때 공인중개사 자격증 보유 여부를
-          답하고, 수락하면 사무소 대표가 그 분의 이름과 역할, 자격번호 입력 여부를 볼 수 있습니다.
+          취소하거나 다시 보낼 수 있습니다. 초대받은 분이 수락하면 사무소 대표가 그 분의 이름과
+          역할을 볼 수 있습니다.
         </MutedNote>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
@@ -241,15 +235,6 @@ function PendingTable({
           { key: "name", header: "이름", render: (row) => row.displayName },
           { key: "role", header: "역할", render: (row) => labelOf(ROLE_LABEL, row.role) },
           {
-            key: "qualificationType",
-            header: "자격 구분",
-            // 초대 응답의 역할은 수락 전 임시 값이라, 수락하기 전에는 자격 구분을 단정하지 않는다.
-            render: (row) =>
-              row.requestSource === "INVITE" && !row.invitationAcceptedAt
-                ? "수락 후 확인"
-                : labelOf(QUALIFICATION_LABEL, row.role),
-          },
-          {
             key: "source",
             header: "경로",
             render: (row) => labelOf(REQUEST_SOURCE_LABEL, row.requestSource),
@@ -259,17 +244,6 @@ function PendingTable({
             header: "만료 시각",
             render: (row) => (row.expiresAt ? formatSeoulDateTime(row.expiresAt) : "-"),
           },
-          {
-            key: "qualification",
-            header: "자격번호",
-            render: (row) => row.qualificationNumber ?? "-",
-          },
-          {
-            key: "employment",
-            header: "고용신고",
-            render: (row) => yesNo(row.employmentReportConfirmed),
-          },
-          { key: "training", header: "교육 이수", render: (row) => yesNo(row.trainingConfirmed) },
           {
             key: "actions",
             header: "처리",

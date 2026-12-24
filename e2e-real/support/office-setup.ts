@@ -216,7 +216,7 @@ export async function addMember(
   await page.goto("/office/membership");
   const acceptance = page.getByRole("form", { name: "초대 수락" });
   await expect(acceptance).toBeVisible();
-  await answerLicenseQuestion(acceptance, role, `E2E-${role}-${Date.now().toString().slice(-6)}`);
+  await answerLicenseQuestion(acceptance);
   await acceptance.getByRole("button", { name: "초대 수락" }).click();
   await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
   await ownerPage.reload();
