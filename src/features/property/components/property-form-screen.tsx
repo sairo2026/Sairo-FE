@@ -1117,7 +1117,7 @@ export function PropertyForm(props: FormProps) {
               <div className={FORM_GRID_CLASS}>
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
-                  placeholder="이름으로 검색"
+                  placeholder="이름이나 연락처로 검색"
                   selected={owner}
                   existingNames={linkedNames("OWNER")}
                   disabled={isReadOnly || !intake.allowed}
@@ -1125,7 +1125,7 @@ export function PropertyForm(props: FormProps) {
                 />
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
-                  placeholder="이름으로 검색"
+                  placeholder="이름이나 연락처로 검색"
                   selected={occupant}
                   existingNames={linkedNames("OCCUPANT")}
                   disabled={isReadOnly || !intake.allowed}

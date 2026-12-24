@@ -70,6 +70,23 @@ describe("허용받은 매물", () => {
     expect(await screen.findByText("허용받은 매물이 없습니다.")).not.toBeNull();
   });
 
+  it("검색창은 실제로 맞는 매물명 기준으로 안내하고 검색어를 서버에 보낸다", async () => {
+    setMockVisitState({ receivedGrants: [grant] });
+    const keywords: Array<string | null> = [];
+    server.use(
+      http.get("/api/apply-grants/received", ({ request }) => {
+        keywords.push(new URL(request.url).searchParams.get("keyword"));
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    const search = await screen.findByPlaceholderText("매물명을 입력해 주세요.");
+    expect(screen.queryByPlaceholderText(/사무소 이름/)).toBeNull();
+    await screen.findByText("허용받은 오피스텔");
+    await user.type(search, "오피스텔{Enter}");
+    await waitFor(() => expect(keywords).toEqual([null, "오피스텔"]));
+  });
+
   it("허용한 사무소와 조건 등록 여부, 안내 문구를 보여준다", async () => {
     setMockVisitState({ receivedGrants: [grant] });
     renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });

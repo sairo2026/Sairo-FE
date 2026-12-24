@@ -81,7 +81,7 @@ export function CustomerPicker({
       </FieldLabel>
       <SearchField
         label="고객 검색"
-        placeholder="이름이나 연락처를 입력해 주세요."
+        placeholder="이름이나 연락처 일부를 입력해 주세요."
         value={draft}
         onValueChange={setDraft}
         onSearch={() => setKeyword(draft)}
@@ -223,6 +223,7 @@ export function CandidatePicker({
         </ul>
       </ScrollArea>
       <h2 className="mt-3 text-body font-semibold text-ink">허용받은 매물</h2>
+      <p className="text-caption text-ink-2">허용받은 매물은 매물명으로만 찾을 수 있습니다.</p>
       <ListState
         isPending={grants.isPending}
         isError={grants.isError}

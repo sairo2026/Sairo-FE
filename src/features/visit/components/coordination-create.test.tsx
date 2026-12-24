@@ -218,6 +218,15 @@ describe("방문 조율 생성", () => {
     expect(screen.getByText(/후보 매물 선택 \(1\/20\)/)).not.toBeNull();
   });
 
+  it("선택기 검색창 안내가 실제 검색 대상과 맞다", async () => {
+    renderOffice(<CoordinationCreateScreen />, { role: "AGENT" });
+    expect(
+      await screen.findByPlaceholderText("이름이나 연락처 일부를 입력해 주세요."),
+    ).not.toBeNull();
+    expect(screen.getByPlaceholderText("매물 이름이나 주소를 입력해 주세요.")).not.toBeNull();
+    expect(screen.getByText("허용받은 매물은 매물명으로만 찾을 수 있습니다.")).not.toBeNull();
+  });
+
   it("후보 상한을 넘기는 서버 오류를 안내한다", async () => {
     server.use(
       http.post("/api/visit-coordinations", () =>
