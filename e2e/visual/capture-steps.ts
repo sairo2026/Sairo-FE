@@ -73,8 +73,11 @@ export async function agreeAllTerms(page: Page): Promise<void> {
 }
 
 /** 법적 고지 확인 체크박스(기본 해제). 확인 전에는 다음 단계 버튼이 비활성이다. */
-export async function confirmLegalNotice(page: Page): Promise<void> {
-  await page.getByRole("checkbox", { name: "위 내용을 확인했습니다." }).check({ force: true });
+export async function confirmLegalNotice(
+  page: Page,
+  label: string = "위 내용을 확인했습니다.",
+): Promise<void> {
+  await page.getByRole("checkbox", { name: label }).check({ force: true });
 }
 
 export async function openTermsPopup(page: Page): Promise<void> {
@@ -177,6 +180,8 @@ export async function fillRegisterDetails(page: Page): Promise<void> {
   await page.getByPlaceholder("예시: 김땡땡", { exact: true }).fill("김땡땡");
   await page.getByPlaceholder("예시: 010-0000-0000").fill("01058153333");
   await page.getByPlaceholder("예시: 서울시 땡땡구 땡땡동").fill("서울시 땡땡구 땡땡동");
+  // 입력 후 화면은 다음 단계로 넘어갈 수 있는 상태를 보여 주므로 사무소 대표 확인도 체크해 둔다.
+  await confirmLegalNotice(page, "사무소 대표로서 위 내용을 확인했습니다.");
 }
 
 export async function attachEvidence(page: Page): Promise<void> {
