@@ -11,7 +11,7 @@ import {
 } from "@/mocks/handlers/visit";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { COORDINATION_STATUSES } from "../model/labels";
+import { COORDINATION_STATUSES, statusLabel } from "../model/labels";
 import { CoordinationListScreen } from "./coordination-list-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -203,6 +203,47 @@ describe("방문 조율 목록", () => {
       renderOffice(<CoordinationListScreen customerId={999} />, { role: "OWNER" });
       expect(await screen.findByText("이 고객의 조율이 없습니다.")).not.toBeNull();
       expect(screen.getByText(/선택한 고객의 조율만 보고 있습니다/)).not.toBeNull();
+    });
+
+    it("중개보조원이 고객 조건을 걸었을 때 빈 결과는 배정된 조율 범위를 밝힌다", async () => {
+      setMockVisitState({ coordinations: [] });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
+      expect(await screen.findByText("이 고객의 배정된 조율이 없습니다.")).not.toBeNull();
+      expect(screen.queryByText("배정된 조율 건이 없습니다.")).toBeNull();
+      expect(screen.queryByText("이 고객의 조율이 없습니다.")).toBeNull();
+      expect(screen.getByText(/배정된 조율 전체 기준/)).not.toBeNull();
+    });
+
+    it("필터가 적용된 응답에서 다른 고객의 조율만 있어도 중개보조원의 빈 결과는 범위를 밝힌다", async () => {
+      seedTwoCustomers();
+      renderOffice(<CoordinationListScreen customerId={999} />, { role: "DEPUTY" });
+      expect(await screen.findByText("이 고객의 배정된 조율이 없습니다.")).not.toBeNull();
+      expect(screen.queryByText("나고객")).toBeNull();
+      expect(
+        screen.queryByText(/조율을 적용하지 못했습니다|고객별 조회를 적용하지 못했습니다/),
+      ).toBeNull();
+    });
+
+    it("상태를 함께 고른 빈 결과는 상태 이름을 넣고 중개보조원에게는 배정 범위를 밝힌다", async () => {
+      setMockVisitState({ coordinations: [] });
+      const { unmount } = renderOffice(
+        <CoordinationListScreen customerId={301} initialStatus="CONFIRMED" />,
+        { role: "DEPUTY" },
+      );
+      expect(
+        await screen.findByText(
+          `이 고객의 배정된 ${statusLabel("CONFIRMED")} 상태 조율이 없습니다.`,
+        ),
+      ).not.toBeNull();
+      expect(screen.queryByText(/적용하지 못했습니다/)).toBeNull();
+      unmount();
+      renderOffice(<CoordinationListScreen customerId={301} initialStatus="CONFIRMED" />, {
+        role: "OWNER",
+      });
+      expect(
+        await screen.findByText(`이 고객의 ${statusLabel("CONFIRMED")} 상태 조율이 없습니다.`),
+      ).not.toBeNull();
+      expect(screen.queryByText(/배정된/)).toBeNull();
     });
 
     describe("서버가 요청한 고객으로 걸렀다고 알리지 않는 응답", () => {
