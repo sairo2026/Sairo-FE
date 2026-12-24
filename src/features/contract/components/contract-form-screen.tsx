@@ -95,8 +95,8 @@ function FormBody({
       : requestTerm === "";
   const searchFailed =
     properties.isError && !properties.isFetching && !searchWaiting && requestAligned;
-  // 안내(결과 없음·더 있음)와 선택 가능 여부는 이 한 값으로 정한다: 방금 성공적으로 받았고, 진행 중인 조회가 없고,
-  // 이전 검색어의 값(placeholder)이 아니며, 지금 입력과 정렬된 응답일 때만 믿는다.
+  // 옵션과 안내(결과 없음·더 있음)는 이 한 값으로 정한다: 방금 성공적으로 받았고, 진행 중인 조회가 없고,
+  // 지금 입력과 정렬된 응답일 때만 믿는다.
   const fresh = properties.isSuccess && !properties.isFetching && requestAligned && !searchWaiting;
   // 옵션·안내에 쓰는 응답은 이 값 하나뿐이다. fresh가 아니면 data가 남아 있어도 쓰지 않는다.
   const freshData = fresh ? properties.data : undefined;
@@ -212,13 +212,10 @@ function FormBody({
       label: pickedLabel || `매물 ${pickedProperty}`,
     });
   }
-  // 새 결과를 기다리는 동안에는 이전 검색어의 결과가 남아 있으므로 그 결과로 안내하지 않는다.
+  // 안내는 지금 입력과 화면 상태만 말한다. 이전 검색어의 응답은 화면에 보이지 않으므로 그것을 가리키는 문구는 쓰지 않는다.
   let propertyHint: string | undefined;
   if (propertyTerm.length === 1) {
-    propertyHint =
-      requestTerm !== ""
-        ? "두 글자 이상 입력하면 검색합니다. 지금 목록은 이전 검색어의 결과라 새 검색어가 확정된 뒤에 고를 수 있습니다."
-        : "두 글자 이상 입력하면 검색합니다.";
+    propertyHint = "두 글자 이상 입력하면 검색합니다.";
   } else if (searchWaiting) {
     propertyHint = "매물을 찾는 중입니다.";
   } else if (freshData && requestTerm !== "" && freshData.items.length === 0) {

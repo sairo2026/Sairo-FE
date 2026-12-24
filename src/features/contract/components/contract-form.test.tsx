@@ -459,7 +459,7 @@ describe("계약 등록 매물 검색", () => {
     expect(picker.value).not.toBe("");
   });
 
-  it("한 글자로 줄이면 이전 검색어의 매물은 보이지 않고 안내한다", async () => {
+  it("한 글자로 줄이면 이전 검색어의 매물은 보이지 않고 두 글자 이상 입력 안내만 보인다", async () => {
     const calls = recordSlice();
     const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
@@ -474,9 +474,10 @@ describe("계약 등록 매물 검색", () => {
     expect(keywords(calls)).toEqual([undefined, "국민"]);
     expect(optionStates()).toEqual([]);
     expectNoStaleOption(staleLabel);
-    expect(
-      screen.getByText(/이전 검색어의 결과라 새 검색어가 확정된 뒤에 고를 수 있습니다/),
-    ).toBeTruthy();
+    // 이전 응답은 화면에 없으므로 그것을 가리키는 문구 없이 입력 안내만 보인다.
+    const hint = screen.getByText("두 글자 이상 입력하면 검색합니다.");
+    expect(hint.closest("[aria-live]")?.textContent).toBe("두 글자 이상 입력하면 검색합니다.");
+    expect(screen.queryByText(/이전 검색어의 결과/)).toBeNull();
     fireEvent.change(field, { target: { value: "" } });
     expect(optionStates().length).toBeGreaterThan(0);
     expect(optionStates().every((option) => !option.disabled)).toBe(true);
