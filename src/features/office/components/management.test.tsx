@@ -338,7 +338,7 @@ describe("사무소 정보", () => {
 });
 
 describe("구성원 목록", () => {
-  it("대표는 구성원과 과금 대상을 보고 자격 구분·한도·고용명부는 보지 않는다", async () => {
+  it("대표는 구성원과 과금 대상을 보고 자격 구분·한도 안내는 보지 않으며 고용명부 탭은 본다", async () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
     expect(
       await screen.findByText(/직원의 자격, 고용 신고, 교육 이수 확인의 책임은 사무소에 있습니다/),
@@ -349,7 +349,7 @@ describe("구성원 목록", () => {
       expect(screen.queryByRole("columnheader", { name })).toBeNull();
     }
     expect(screen.queryByText(/자격번호가 없는 직원/)).toBeNull();
-    expect(screen.queryByRole("tab", { name: "고용명부" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "고용명부" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "이중개 상세" }).getAttribute("href")).toBe(
       "/members/2",
     );
@@ -420,6 +420,105 @@ describe("구성원 목록", () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("tab", { name: "접근 정지" }));
     expect(await screen.findByText("정지된분")).not.toBeNull();
+  });
+});
+
+describe("고용명부", () => {
+  it("명부의 의미를 자격 단정 없이 보여준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    expect(await screen.findByText("김대표")).not.toBeNull();
+    expect(screen.getByText(/대표가 소속공인중개사로 확인한 직원의 고용 기록/)).not.toBeNull();
+    expect(screen.queryByText(/한도/)).toBeNull();
+  });
+
+  it("항목을 추가할 때 필수 값을 검증한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect(within(dialog).getByText("이름을 입력해 주세요.")).not.toBeNull();
+    expect(within(dialog).getByText("법적 신분을 선택해 주세요.")).not.toBeNull();
+    expect(within(dialog).getByText("업무개시일을 입력해 주세요.")).not.toBeNull();
+    expect(within(dialog).getByText("확인 출처를 선택해 주세요.")).not.toBeNull();
+  });
+
+  it("항목을 추가하면 목록에 나타난다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("이름"), "최보조");
+    await user.selectOptions(within(dialog).getByLabelText("법적 신분"), "DEPUTY");
+    await user.type(within(dialog).getByLabelText(/업무개시일/), "2026-11-01");
+    await user.selectOptions(within(dialog).getByLabelText("확인 출처"), "MANUAL_ENTRY");
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect(await screen.findByText("최보조")).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("추가가 서버 검증에 걸리면 필드 오류를 보여준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("이름"), "형식오류");
+    await user.selectOptions(within(dialog).getByLabelText("법적 신분"), "AGENT");
+    await user.type(within(dialog).getByLabelText(/업무개시일/), "2026-11-01");
+    await user.selectOptions(within(dialog).getByLabelText("확인 출처"), "REGISTRATION_DOC");
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect(
+      await within(dialog).findByText("올바르지 않은 값입니다. 입력한 내용을 확인해 주세요."),
+    ).not.toBeNull();
+  });
+
+  it("고용종료일을 수정하면 목록이 갱신된다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("고용종료일"), "2026-12-31");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("2026-12-31")).not.toBeNull();
+  });
+
+  it("종료일 수정에 서버 경고가 오면 한도·자격 언급 없이 안내한다", async () => {
+    setMockOfficeState({
+      quota: { qualifiedCount: 1, deputyCount: 7, deputyLimit: 5, exceeded: true },
+    });
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
+    await user.type(within(screen.getByRole("dialog")).getByLabelText("고용종료일"), "2026-12-31");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(/방문 업무가 제한될 수 있습니다/)).not.toBeNull();
+  });
+
+  it("버전이 어긋나면 충돌을 안내한다", async () => {
+    server.use(
+      http.patch("/api/offices/current/employment-roster/:id", () => mockErrors.versionConflict(5)),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(/다른 사용자가 먼저 수정/)).not.toBeNull();
+  });
+
+  it("명부 조회가 실패하면 다시 시도할 수 있다", async () => {
+    server.use(http.get("/api/offices/current/employment-roster", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    expect(await screen.findByText("고용명부를 불러오지 못했습니다.")).not.toBeNull();
   });
 });
 

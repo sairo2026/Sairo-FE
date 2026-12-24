@@ -136,6 +136,34 @@ export function membershipInviteBody(email: string) {
   return { email };
 }
 
+export type RosterValues = {
+  personName: string;
+  legalQualification: string;
+  employmentStartDate: string;
+  confirmationSource: string;
+};
+
+export type RosterField = keyof RosterValues;
+
+export function validateRoster(values: RosterValues): FieldErrors<RosterField> {
+  const errors: FieldErrors<RosterField> = {};
+  const name = requiredText(values.personName, 50, "이름");
+  if (name) errors.personName = name;
+  if (values.legalQualification !== "AGENT" && values.legalQualification !== "DEPUTY") {
+    errors.legalQualification = "법적 신분을 선택해 주세요.";
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(values.employmentStartDate)) {
+    errors.employmentStartDate = "업무개시일을 입력해 주세요.";
+  }
+  if (
+    values.confirmationSource !== "REGISTRATION_DOC" &&
+    values.confirmationSource !== "MANUAL_ENTRY"
+  ) {
+    errors.confirmationSource = "확인 출처를 선택해 주세요.";
+  }
+  return errors;
+}
+
 export function validateInvite(values: { email: string }): FieldErrors<"email"> {
   const errors: FieldErrors<"email"> = {};
   if (!EMAIL_PATTERN.test(values.email.trim())) {

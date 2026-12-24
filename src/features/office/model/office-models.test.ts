@@ -16,6 +16,7 @@ import {
   validateInvite,
   validateLookup,
   validateReason,
+  validateRoster,
   validateRegistration,
   isValidPhone,
 } from "./validation";
@@ -131,7 +132,15 @@ describe("참여 입력 검증", () => {
     expect(validateReason("", "거절 사유")).toBe("거절 사유를 입력해 주세요.");
   });
 
-  it("변경 신청을 검사한다", () => {
+  it("고용명부 항목과 변경 신청을 검사한다", () => {
+    expect(
+      validateRoster({
+        personName: "",
+        legalQualification: "",
+        employmentStartDate: "",
+        confirmationSource: "",
+      }),
+    ).toHaveProperty("personName");
     expect(validateChangeRequest("ADDRESS", {})).toHaveProperty("address");
     expect(validateChangeRequest("REGISTRATION_INFO", {})).toHaveProperty("registrationAuthority");
     expect(
