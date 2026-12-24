@@ -12,7 +12,7 @@ import { mockLegalNoticeCatalogItems, mockLegalNoticeHash } from "@/mocks/handle
 import { resetMockLegalNotices, setMockLegalNoticePending } from "@/mocks/handlers/legal-notices";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
-import { resolveCatalogNotice } from "./catalog";
+import { legalNoticeQueryKeys, resolveCatalogNotice } from "./catalog";
 import { PRODUCTION_CATALOG_SNAPSHOT } from "./catalog.snapshot";
 import type { LegalNoticeCatalog } from "./catalog";
 import {
@@ -567,10 +567,14 @@ describe("RoleChangeNoticeDialog(⑥)", () => {
     const onConfirmed = vi.fn();
     renderDialog({ isOpen: true, onConfirmed });
     const dialog = screen.getByRole("dialog", { name: COPY.roleChange.title });
-    expect(dialog.textContent).toBe(`${COPY.roleChange.title}${COPY.roleChange.body}확인`);
-    expect(screen.queryByRole("checkbox")).toBeNull();
     const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
+    // 본문이 길면 모달이 스크롤 안내를 덧붙일 수 있으므로 제목·본문은 앞부분, 확인 버튼은 끝부분으로 확인한다.
+    expect(dialog.textContent?.startsWith(`${COPY.roleChange.title}${COPY.roleChange.body}`)).toBe(
+      true,
+    );
+    expect(dialog.textContent?.endsWith("확인")).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull();
     await userEvent.click(button);
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
     const items = await mockLegalNoticeCatalogItems();
@@ -697,6 +701,218 @@ describe("RoleChangeNoticeHost(⑥ 연결)", () => {
     );
     renderHost();
     await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("캐시와 재조회 실패의 우선순위(fail closed)", () => {
+  function renderGate(notice = SIGNUP_NOTICE) {
+    freshClient();
+    return renderHook(() => useLegalNoticeGate(notice, LEGAL_NOTICE_MODE.CONFIRM_REQUIRED), {
+      wrapper,
+    });
+  }
+
+  it("서버가 문구가 바뀌었다고 한 뒤 재조회가 실패하면 캐시된 이전 문구로 다시 확인할 수 없고 다시 시도하면 풀린다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        if (calls === 2) return errorResponse(500, "INTERNAL_ERROR", "서버 오류");
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    expect(result.current.canProceed).toBe(true);
+
+    act(() => {
+      result.current.onSubmitError(new ApiError(409, { code: "LEGAL_NOTICE_STALE", message: "x" }));
+    });
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    // 캐시에는 이전 카탈로그가 남아 있지만 확인·제출은 막힌다.
+    expect(result.current.canProceed).toBe(false);
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    expect(result.current.canProceed).toBe(false);
+    expect(() => result.current.requireConfirmation()).toThrow();
+    expect(result.current.boxProps.failureCopy).toContain("안내 문구를 불러오지 못했습니다.");
+
+    act(() => result.current.boxProps.onRetry());
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current.canProceed).toBe(false);
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    expect(result.current.canProceed).toBe(true);
+  });
+
+  it("무효 처리된 뒤 다시 받는 동안에는 캐시된 문구를 믿지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        if (calls >= 2) return new Promise<never>(() => undefined);
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    act(() => {
+      result.current.onSubmitError(new ApiError(409, { code: "LEGAL_NOTICE_STALE", message: "x" }));
+    });
+    await waitFor(() => expect(result.current.state).toBe("loading"));
+    expect(result.current.canProceed).toBe(false);
+  });
+
+  it("무효 처리된 캐시가 남은 채 화면을 다시 열어도 재조회가 실패하면 확인할 수 없다(⑤ 재개방)", async () => {
+    const client = freshClient();
+    const wrapperWithClient = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const first = renderHook(() => useLegalNoticeGate(STAFF_APPROVE_NOTICE), {
+      wrapper: wrapperWithClient,
+    });
+    await waitFor(() => expect(first.result.current.state).toBe("ready"));
+    first.unmount();
+    // 대화상자가 닫힌 동안 서버가 문구가 바뀌었다고 답해 카탈로그를 무효 처리했다.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+    });
+    server.use(
+      http.get("/api/legal-notices/catalog", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    const second = renderHook(() => useLegalNoticeGate(STAFF_APPROVE_NOTICE), {
+      wrapper: wrapperWithClient,
+    });
+    await waitFor(() => expect(second.result.current.state).toBe("error"));
+    expect(second.result.current.canProceed).toBe(false);
+    act(() => second.result.current.boxProps.onConfirmedChange(true));
+    expect(second.result.current.canProceed).toBe(false);
+  });
+});
+
+describe("확인 방식과 확인 문구 대조", () => {
+  it("체크박스 경로인데 서버가 BUTTON이면 쓰지 않는다", async () => {
+    const data = await catalogJson();
+    const changed = {
+      items: data.items.map((item) =>
+        item.routeCode === "SIGNUP" ? { ...item, confirmationMethod: "BUTTON" } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, changed).kind).toBe("mismatch");
+  });
+
+  it("버튼 경로(⑥)인데 서버가 CHECKBOX이면 쓰지 않는다", async () => {
+    const data = await catalogJson();
+    const changed = {
+      items: data.items.map((item) =>
+        item.routeCode === "EXISTING_USER_NOTICE"
+          ? { ...item, confirmationMethod: "CHECKBOX" }
+          : item,
+      ),
+    };
+    expect(resolveCatalogNotice(ROLE_CHANGE_NOTICE, changed).kind).toBe("mismatch");
+  });
+
+  it("⑥의 확인 버튼 문구가 확정본(확인)과 다르면 같은 버전에서는 쓰지 않는다", async () => {
+    const data = await catalogJson();
+    const changed = {
+      items: data.items.map((item) =>
+        item.routeCode === "EXISTING_USER_NOTICE" ? { ...item, confirmText: "동의" } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(ROLE_CHANGE_NOTICE, changed).kind).toBe("mismatch");
+  });
+});
+
+describe("⑥ 재조회 실패와 나중에 다시 확인", () => {
+  function renderDialogWith(
+    client = freshClient(),
+    props: Partial<Parameters<typeof RoleChangeNoticeDialog>[0]> = {},
+  ) {
+    return render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeDialog isOpen onConfirmed={vi.fn()} {...props} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("문구가 바뀌었다는 409 뒤 재조회가 실패하면 이전 문구로 확인할 수 없고 다시 시도·나중에 다시 확인이 나온다", async () => {
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        if (catalogCalls >= 2) return errorResponse(500, "INTERNAL_ERROR", "fail");
+        return HttpResponse.json(await catalogJson());
+      }),
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(409, "LEGAL_NOTICE_STALE", "stale"),
+      ),
+    );
+    const onConfirmed = vi.fn();
+    const onLater = vi.fn();
+    renderDialogWith(freshClient(), { onConfirmed, onLater });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "나중에 다시 확인" })).toBeNull();
+    await userEvent.click(button);
+    await waitFor(() => expect(catalogCalls).toBe(2));
+    await screen.findByRole("button", { name: "다시 시도" });
+    expect((screen.getByRole("button", { name: "확인" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(onConfirmed).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "나중에 다시 확인" }));
+    expect(onLater).toHaveBeenCalledOnce();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it("호스트는 나중에 다시 확인을 누르면 기록 없이 닫고, 처음부터 문구를 받지 못하면 열지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    let posts = 0;
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+      http.post("/api/legal-notices/confirmations", () => {
+        posts += 1;
+        return errorResponse(409, "LEGAL_NOTICE_STALE", "stale");
+      }),
+    );
+    render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole("dialog", { name: COPY.roleChange.title });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    // 확인 처리에 실패하면 나중에 다시 확인할 수 있다.
+    server.use(
+      http.get("/api/legal-notices/catalog", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole("button", { name: "나중에 다시 확인" }));
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    expect(posts).toBe(1);
+    expect(catalogCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  it("호스트는 상태 조회가 실패하면 캐시에 남은 대상 표시로 열지 않는다", async () => {
+    const client = freshClient();
+    client.setQueryData(legalNoticeQueryKeys.status, {
+      legalNoticePending: true,
+      routes: [],
+    });
+    server.use(
+      http.get("/api/legal-notices/status", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

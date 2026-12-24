@@ -86,8 +86,6 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
         registrationId: String(result.registrationId),
         entity: entityType,
       });
-      // 이 신청은 방금 ② 확인과 함께 만들어졌으므로 증빙 화면에서 다시 확인하지 않는다.
-      if (noticeGate.confirmation) params.set("noticeConfirmed", "1");
       if (result.warning) params.set("warning", result.warning);
       router.push(`/office/register/evidence?${params.toString()}`);
     },

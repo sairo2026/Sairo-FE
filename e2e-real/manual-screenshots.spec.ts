@@ -7,6 +7,7 @@ import {
   answerLicenseQuestion,
   approveMemberViaDialog,
   confirmLegalNotice,
+  OFFICE_OWNER_NOTICE_CHECK,
   loginViaUi,
   newMember,
   openPublicPage,
@@ -506,6 +507,8 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
             buffer: PNG_BYTES,
           });
         }
+        // 증빙 제출도 사무소 대표 안내를 확인해야 열린다.
+        await confirmLegalNotice(current, OFFICE_OWNER_NOTICE_CHECK);
       },
       onReview: async (current) => {
         await once("SS-30", "office-review", async () => {

@@ -50,6 +50,9 @@ export function useLegalNoticeCatalog({ enabled = true }: { enabled?: boolean } 
   });
 }
 
+/** 버튼 하나로 확인하는 경로(⑥)의 확정 버튼 문구. */
+const BUTTON_CONFIRM_TEXT = "확인";
+
 const CONTENT_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
 export type CatalogResolution =
@@ -72,8 +75,13 @@ export function resolveCatalogNotice(
   if (!item || item.itemCode !== local.itemCode || !CONTENT_HASH_PATTERN.test(item.contentHash)) {
     return { kind: "mismatch" };
   }
+  // 체크박스로 받는 경로는 CHECKBOX, 버튼 하나로 받는 경로(⑥)는 BUTTON이어야 한다. 방식이 다르면 사용자가 하는
+  // 확인의 의미가 달라지므로 쓰지 않는다.
+  if (item.confirmationMethod !== (local.checkLabel ? "CHECKBOX" : "BUTTON")) {
+    return { kind: "mismatch" };
+  }
   if (item.version === LEGAL_NOTICE_VERSION) {
-    const expectedConfirmText = local.checkLabel ?? item.confirmText;
+    const expectedConfirmText = local.checkLabel ?? BUTTON_CONFIRM_TEXT;
     if (
       item.title !== local.title ||
       item.body !== local.body ||
@@ -91,4 +99,33 @@ export function resolveCatalogNotice(
     checkLabel: item.confirmationMethod === "CHECKBOX" ? item.confirmText : undefined,
   };
   return { kind: "ready", item, notice };
+}
+
+export type CatalogNoticeState = "loading" | "error" | "mismatch" | "ready";
+
+/**
+ * 카탈로그 조회 결과를 확인 가능 여부로 바꾼다. 캐시에 값이 남아 있어도 최신 상태를 먼저 본다(fail closed).
+ *
+ * 1. 다시 받는 중이고 캐시가 오래됐거나(무효 처리 포함) 직전 조회가 실패했거나 값이 없으면 loading
+ * 2. 조회가 실패한 상태이면 캐시된 이전 값이 있어도 error
+ * 3. 값이 있으면 DOCS 확정본과 대조해 mismatch 또는 ready
+ *
+ * 그래서 문구가 바뀌었다는 409 뒤에 재조회가 끝나기 전·실패한 뒤에는 이전 문구로 다시 확인할 수 없다.
+ */
+export function resolveCatalogState(
+  local: LegalNotice,
+  catalog: Pick<
+    ReturnType<typeof useLegalNoticeCatalog>,
+    "data" | "isError" | "isFetching" | "isStale"
+  >,
+): { state: CatalogNoticeState; ready: Extract<CatalogResolution, { kind: "ready" }> | null } {
+  if (catalog.isFetching && (catalog.isError || catalog.isStale || !catalog.data)) {
+    return { state: "loading", ready: null };
+  }
+  if (catalog.isError) return { state: "error", ready: null };
+  if (!catalog.data) return { state: "loading", ready: null };
+  const resolution = resolveCatalogNotice(local, catalog.data);
+  return resolution.kind === "ready"
+    ? { state: "ready", ready: resolution }
+    : { state: "mismatch", ready: null };
 }

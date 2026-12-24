@@ -6,7 +6,12 @@ import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { describeApiError } from "@/shared/lib/error-copy";
-import { legalNoticeQueryKeys, resolveCatalogNotice, useLegalNoticeCatalog } from "./catalog";
+import {
+  legalNoticeQueryKeys,
+  resolveCatalogNotice,
+  resolveCatalogState,
+  useLegalNoticeCatalog,
+} from "./catalog";
 import {
   confirmExistingUserNotice,
   fetchLegalNoticeStatus,
@@ -28,14 +33,20 @@ const CONFIRM_FAILURE_COPY = "확인을 처리하지 못했습니다. 잠시 뒤
  * - 서버가 대상이 아니라고(400 NOT_APPLICABLE) 답하면 이미 처리된 계정이므로 그대로 닫는다.
  * - 문구가 바뀌었다고(409 LEGAL_NOTICE_STALE) 답하면 카탈로그를 다시 받아 최신 문구로 다시 확인하게 한다.
  * - SHOW_ONLY에서는 안내만 보여 주고 닫기만 한다. 서버에 확인이 남지 않으며 법적 확인 기록이 아니다.
+ * - 카탈로그를 다시 받는 중이거나 재조회가 실패한 동안에는 캐시에 이전 문구가 남아 있어도 확인할 수 없다(fail closed).
+ *   이때와 확인 처리 실패 때는 "나중에 다시 확인" 버튼이 나온다. 기록을 남기지 않고 닫기만 하며, 다음에 화면을 열 때
+ *   다시 뜬다. 문구를 받지 못하는 사정 때문에 업무 화면을 계속 막지 않기 위해서다.
  */
 export function RoleChangeNoticeDialog({
   isOpen,
   onConfirmed,
+  onLater,
   modeOverride,
 }: {
   isOpen: boolean;
   onConfirmed: () => void;
+  /** 확인을 남기지 않고 닫는다. 문구를 받지 못하거나 확인 처리에 실패했을 때만 버튼이 나온다. */
+  onLater?: () => void;
   modeOverride?: LegalNoticeMode;
 }) {
   const mode = modeOverride ?? getLegalNoticeMode();
@@ -44,8 +55,8 @@ export function RoleChangeNoticeDialog({
   const catalog = useLegalNoticeCatalog({ enabled: isOpen && !showOnly });
   const [message, setMessage] = useState<string | null>(null);
 
-  const resolution = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data);
-  const ready = resolution.kind === "ready" ? resolution : null;
+  const resolved = resolveCatalogState(ROLE_CHANGE_NOTICE, catalog);
+  const ready = showOnly ? null : resolved.ready;
 
   const confirm = useMutation({
     mutationFn: async () => {
@@ -70,17 +81,19 @@ export function RoleChangeNoticeDialog({
 
   const notice = ready ? ready.notice : ROLE_CHANGE_NOTICE;
   const confirmLabel = ready ? ready.item.confirmText : "확인";
-  const canConfirm = showOnly || (ready !== null && !catalog.isFetching);
-  const failureCopy =
-    !showOnly && !ready
-      ? catalog.isError
-        ? describeApiError(catalog.error, CONFIRM_FAILURE_COPY)
-        : resolution.kind === "mismatch" && catalog.data
-          ? "안내 문구를 지금 확인할 수 없습니다. 잠시 뒤에 다시 시도해 주세요."
-          : null
-      : null;
+  const canConfirm = showOnly || ready !== null;
+  const catalogFailure =
+    showOnly || resolved.state === "ready" || resolved.state === "loading"
+      ? null
+      : resolved.state === "error"
+        ? `안내 문구를 불러오지 못했습니다. ${describeApiError(catalog.error, CONFIRM_FAILURE_COPY)}`
+        : "안내 문구를 지금 확인할 수 없습니다. 잠시 뒤에 다시 시도해 주세요.";
+  const loading = !showOnly && resolved.state === "loading";
+  const alertCopy = message ?? catalogFailure;
+  const canRetry = !showOnly && (resolved.state === "error" || resolved.state === "mismatch");
 
   function submit() {
+    if (!canConfirm) return;
     setMessage(null);
     if (showOnly) {
       onConfirmed();
@@ -93,13 +106,18 @@ export function RoleChangeNoticeDialog({
     <Modal
       isOpen={isOpen}
       title={notice.title}
-      size="notice"
+      size="form"
       onClose={() => undefined}
       footer={
         <>
-          {failureCopy ? (
+          {canRetry ? (
             <Button variant="outlined" onClick={() => void catalog.refetch()}>
               다시 시도
+            </Button>
+          ) : null}
+          {onLater && alertCopy ? (
+            <Button variant="cancel" onClick={onLater}>
+              나중에 다시 확인
             </Button>
           ) : null}
           <Button isLoading={confirm.isPending} disabled={!canConfirm} onClick={submit}>
@@ -110,9 +128,14 @@ export function RoleChangeNoticeDialog({
     >
       <div className="flex flex-col gap-3">
         <p>{notice.body}</p>
-        {failureCopy || message ? (
+        {loading ? (
+          <p role="status" className="text-caption text-ink-2">
+            안내 문구를 확인하는 중입니다.
+          </p>
+        ) : null}
+        {alertCopy ? (
           <p role="alert" className="text-caption text-danger">
-            {message ?? failureCopy}
+            {alertCopy}
           </p>
         ) : null}
       </div>
@@ -134,14 +157,20 @@ export function RoleChangeNoticeHost() {
     queryFn: ({ signal }) => fetchLegalNoticeStatus(undefined, signal),
     enabled,
   });
-  const pending = status.data?.legalNoticePending === true;
+  // 이 화면이 열린 뒤에 새로 받은 상태만 믿는다. 캐시에 남은 이전 값(다른 계정 포함)이나 조회 실패 뒤의 값으로는
+  // 열지 않는다. 상태를 알 수 없으면 업무 화면을 막지 않는다.
+  const statusKnown = status.isFetchedAfterMount && !status.isError;
+  const pending = statusKnown && status.data?.legalNoticePending === true;
   const catalog = useLegalNoticeCatalog({ enabled: enabled && pending });
-  const catalogReady = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data).kind === "ready";
+  // 처음 문구를 받아 확인할 수 있게 된 뒤에만 연다. 처음부터 받지 못하면 열지 않는다. 한 번 열린 뒤의 재조회 중·실패는
+  // 대화상자 안에서 다루므로 캐시된 값으로 열림 여부를 판단한다.
+  const everReady = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data).kind === "ready";
 
   if (!enabled || !pending) return null;
   return (
     <RoleChangeNoticeDialog
-      isOpen={!dismissed && catalogReady}
+      isOpen={!dismissed && everReady}
+      onLater={() => setDismissed(true)}
       onConfirmed={() => {
         setDismissed(true);
         queryClient.setQueryData(legalNoticeQueryKeys.status, {

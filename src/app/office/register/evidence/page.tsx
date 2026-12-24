@@ -10,7 +10,6 @@ type Props = {
     registrationId?: string;
     entity?: string;
     warning?: string;
-    noticeConfirmed?: string;
   }>;
 };
 
@@ -20,7 +19,7 @@ function parseId(value: string | undefined): number | null {
 }
 
 export default async function Page({ searchParams }: Props) {
-  const { registrationId, entity, warning, noticeConfirmed } = await searchParams;
+  const { registrationId, entity, warning } = await searchParams;
   return (
     <AccountScreenFrame>
       <LaunchAvailability
@@ -31,7 +30,6 @@ export default async function Page({ searchParams }: Props) {
           registrationId={parseId(registrationId)}
           entity={entity === "CORPORATION" ? "CORPORATION" : "INDIVIDUAL"}
           warning={warning ?? null}
-          noticeConfirmed={noticeConfirmed === "1"}
         />
       </LaunchAvailability>
     </AccountScreenFrame>

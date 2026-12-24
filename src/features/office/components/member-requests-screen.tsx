@@ -158,7 +158,7 @@ function ApproveMemberDialog({
     <Modal
       isOpen
       title={`${row.displayName}님의 참여를 승인합니다.`}
-      size="notice"
+      size="form"
       onClose={onCancel}
       footer={
         <>

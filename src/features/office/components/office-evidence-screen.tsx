@@ -122,19 +122,12 @@ export type OfficeEvidenceScreenProps = {
   registrationId: number | null;
   entity: EntityType;
   warning?: string | null;
-  /**
-   * 이 신청이 방금 사무소 대표 안내(②) 확인과 함께 만들어졌으면 true. 서버는 신청과 현행 확인이 이미 연결되어
-   * 있으면 증빙 제출 때 받는 확인 값을 무시하므로 이 경우 다시 묻지 않는다. 심사 상태 화면에서 이어 들어오거나
-   * 보완 요청을 다시 제출하는 경우처럼 알 수 없으면 false이고, 안내를 보여 확인받은 뒤 확인 값을 함께 보낸다.
-   */
-  noticeConfirmed?: boolean;
 };
 
 export function OfficeEvidenceScreen({
   registrationId,
   entity,
   warning,
-  noticeConfirmed = false,
 }: OfficeEvidenceScreenProps) {
   const router = useRouter();
   const refresh = useRefreshOfficeState();
@@ -143,12 +136,10 @@ export function OfficeEvidenceScreen({
   const [errors, setErrors] = useState<Partial<Record<EvidenceType, string>>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewLink, setReviewLink] = useState(false);
-  // 이미 확인과 연결된 신청이면 카탈로그를 부르지 않고 다시 묻지 않는다(SHOW_ONLY와 같은 취급).
-  const noticeGate = useLegalNoticeGate(
-    OFFICE_REGISTER_NOTICE,
-    noticeConfirmed ? LEGAL_NOTICE_MODE.SHOW_ONLY : undefined,
-  );
-  const showNotice = !noticeConfirmed && noticeGate.mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
+  // 증빙 제출은 신청이 방금 만들어졌든 보완·재제출이든 항상 ②를 확인받고 세 값을 함께 보낸다. 주소의 힌트로는
+  // 확인을 건너뛰지 않는다. 서버는 이미 현행 확인과 연결된 신청이면 받은 값을 무시하므로 중복 확인은 안전하다.
+  const noticeGate = useLegalNoticeGate(OFFICE_REGISTER_NOTICE);
+  const showNotice = noticeGate.mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
 
   const mutation = useMutation({
     mutationFn: (form: FormData) => {

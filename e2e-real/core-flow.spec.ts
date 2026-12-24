@@ -83,6 +83,8 @@ test("사무소 등록 신청과 증빙 제출", async ({ page }) => {
       buffer: PNG_BYTES,
     });
   }
+  // 증빙 제출도 사무소 대표 안내를 확인해야 열린다.
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await page.getByRole("button", { name: "등록", exact: true }).click();
   await expect(page).toHaveURL(/\/office\/review/);
   await expect(

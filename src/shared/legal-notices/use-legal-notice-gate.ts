@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { describeApiError } from "@/shared/lib/error-copy";
-import { legalNoticeQueryKeys, resolveCatalogNotice, useLegalNoticeCatalog } from "./catalog";
+import { legalNoticeQueryKeys, resolveCatalogState, useLegalNoticeCatalog } from "./catalog";
 import { toConfirmationInput } from "./confirmation-port";
 import type { LegalNoticeConfirmationInput } from "./confirmation-port";
 import { LEGAL_NOTICE_MODE, getLegalNoticeMode } from "./mode";
@@ -48,17 +48,10 @@ export function useLegalNoticeGate(notice: LegalNotice, modeOverride?: LegalNoti
   const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
   const [staleNotice, setStaleNotice] = useState(false);
 
-  const resolution = catalog.data ? resolveCatalogNotice(notice, catalog.data) : null;
-  const refreshing = staleNotice && catalog.isFetching;
-  let state: LegalNoticeGateState;
-  if (showOnly) state = "ready";
-  else if (refreshing) state = "loading";
-  else if (resolution?.kind === "ready") state = "ready";
-  else if (resolution?.kind === "mismatch") state = "mismatch";
-  else if (catalog.isError) state = "error";
-  else state = "loading";
-
-  const ready = !showOnly && resolution?.kind === "ready" && state === "ready" ? resolution : null;
+  // 캐시에 이전 값이 있어도 재조회 중·실패 상태를 먼저 본다(fail closed).
+  const resolved = resolveCatalogState(notice, catalog);
+  const state: LegalNoticeGateState = showOnly ? "ready" : resolved.state;
+  const ready = showOnly ? null : resolved.ready;
   const key = ready ? `${ready.item.version}:${ready.item.contentHash}` : null;
   const confirmed = key !== null && confirmedKey === key;
   const canProceed = showOnly || confirmed;

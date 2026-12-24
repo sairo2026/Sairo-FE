@@ -70,6 +70,12 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
           buffer: Buffer.from("e2e"),
         });
       }
+      // 증빙 제출도 사무소 대표 안내를 확인해야 열린다(카탈로그를 받은 뒤 활성화).
+      const evidenceNotice = page.getByRole("checkbox", {
+        name: "사무소 대표로서 위 내용을 확인했습니다.",
+      });
+      await expect(evidenceNotice).toBeEnabled();
+      await evidenceNotice.check({ force: true });
       await page.getByRole("button", { name: "등록", exact: true }).click();
       await expect(page).toHaveURL(/\/office\/review/);
       await expect(page.getByText("신규 사무소 등록 심사 진행 중입니다.")).toBeVisible();
@@ -137,6 +143,11 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
         buffer: Buffer.from("e2e"),
       });
     }
+    const evidenceNotice = page.getByRole("checkbox", {
+      name: "사무소 대표로서 위 내용을 확인했습니다.",
+    });
+    await expect(evidenceNotice).toBeEnabled();
+    await evidenceNotice.check({ force: true });
     await page.getByRole("button", { name: "등록", exact: true }).click();
     await expect(page).toHaveURL(/\/office\/review/);
 

@@ -137,7 +137,7 @@ describe("② 사무소 등록 사무소 대표 안내", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() =>
       expect(navigation.push).toHaveBeenCalledWith(
-        "/office/register/evidence?registrationId=31&entity=INDIVIDUAL&noticeConfirmed=1",
+        "/office/register/evidence?registrationId=31&entity=INDIVIDUAL",
       ),
     );
     const [body] = await sent.json();
@@ -205,7 +205,6 @@ describe("② 사무소 등록 사무소 대표 안내", () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledOnce());
     const [body] = await sent.json();
     expect(body).not.toHaveProperty("legalNoticeConfirmation");
-    expect(String(navigation.push.mock.calls[0]?.[0])).not.toContain("noticeConfirmed");
   });
 });
 
@@ -541,19 +540,21 @@ describe("② 증빙 제출(보완·재제출) 사무소 대표 안내", () => {
 
   const EVIDENCE_PATH = /^\/api\/office-registrations\/31\/evidence$/;
 
-  it("방금 ②를 확인하고 만든 신청이면 다시 묻지 않고 확인 값을 보내지 않는다", async () => {
+  it("주소에 확인했다는 힌트를 붙여도 ②를 다시 확인받고 확인 전에는 제출하지 않는다", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/office/register/evidence?registrationId=31&noticeConfirmed=1",
+    );
     const sent = recordRequests("POST", EVIDENCE_PATH);
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
-    expect(screen.queryByRole("group", { name: OFFICE_TITLE })).toBeNull();
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    expect(await screen.findByRole("group", { name: OFFICE_TITLE })).not.toBeNull();
     await selectAll(user);
+    expect(isDisabled(screen.getByRole("button", { name: "등록" }))).toBe(true);
     await user.click(screen.getByRole("button", { name: "등록" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/office/review"));
-    const [fields] = await sent.fields();
-    expect(fields?.evidenceType).toHaveLength(3);
-    expect(fields).not.toHaveProperty("legalNoticeItemCode");
-    expect(fields).not.toHaveProperty("legalNoticeVersion");
-    expect(fields).not.toHaveProperty("legalNoticeContentHash");
+    expect(sent.count()).toBe(0);
+    window.history.replaceState(null, "", "/");
   });
 
   it("확인된 연결이 없는 신청(보완·재제출)이면 ②를 확인해야 등록할 수 있고 세 값을 함께 보낸다", async () => {
