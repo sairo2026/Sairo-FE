@@ -19,6 +19,7 @@ import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { previewNewCount } from "../model/preview-counts";
+import { PreservationSummary } from "./preservation-summary";
 
 type Props = { batchId: number; version: number; isLocked: boolean };
 
@@ -166,6 +167,11 @@ function PreviewBody({
     <div className="flex flex-col gap-5">
       <p className="text-caption text-ink-2">{IMPORT_COPY.previewIntro}</p>
       <Summary summary={data.summary} />
+      <PreservationSummary
+        preservation={data.preservation}
+        completeness={data.completeness}
+        mode="preview"
+      />
       {data.summary.errorRowCount > 0 ? (
         <p role="note" className="text-caption text-ink">
           {IMPORT_COPY.errorRowNotice}

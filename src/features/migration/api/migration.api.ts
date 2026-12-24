@@ -4,11 +4,9 @@ import {
   ImportCancelResponseSchema,
   ImportExecuteResponseSchema,
   ImportMappingConfirmResponseSchema,
-  ImportMappingSuggestionResponseSchema,
   ImportRetryFailedResponseSchema,
   ImportSheetSelectResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
-import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
 import { fetchUploadSubprocessingStatus } from "@/features/subprocessing/api/subprocessing-consent.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { fetchLaunchAvailability } from "@/shared/api/launch-availability";
@@ -16,8 +14,11 @@ import {
   BatchDetailWireSchema,
   ImportRowResultsSchema,
   ImportRowSchema,
+  MappingSuggestionWireSchema,
+  PreservationResponseSchema,
   PreviewWireSchema,
 } from "./wire";
+import type { MappingConfirmWire } from "./wire";
 import { ApiError } from "@/shared/api/api-error";
 
 export type PageParams = { page: number; size: number };
@@ -104,7 +105,7 @@ export const IMPORT_SLOW_TIMEOUT_MS = 30_000;
 
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
-    schema: ImportMappingSuggestionResponseSchema,
+    schema: MappingSuggestionWireSchema,
     cache: "no-store",
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
     retry: SLOW_IMPORT_READ_RETRY,
@@ -128,7 +129,7 @@ export async function fetchVersionedMappingSuggestion(batchId: number) {
 export function confirmImportMapping(request: {
   batchId: number;
   version: number;
-  body: ImportMappingConfirmRequest;
+  body: MappingConfirmWire;
 }) {
   return apiFetch(`/api/import-batches/${request.batchId}/mapping`, {
     method: "PUT",
@@ -137,6 +138,20 @@ export function confirmImportMapping(request: {
     schema: ImportMappingConfirmResponseSchema,
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
   });
+}
+
+/** 열별 보존 현황(대표만). 구버전 서버·권한 없음·아직 없음(404/403)은 null이라 화면이 보존 현황을 그리지 않는다. */
+export async function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
+  try {
+    return await apiFetch(`/api/import-batches/${batchId}/preservation`, {
+      schema: PreservationResponseSchema,
+      cache: "no-store",
+      signal,
+    });
+  } catch (caught) {
+    if (caught instanceof ApiError && [403, 404, 405].includes(caught.status)) return null;
+    throw caught;
+  }
 }
 
 export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;
