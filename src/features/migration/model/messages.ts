@@ -63,6 +63,10 @@ export const IMPORT_COPY = {
   mappingSaved: "매핑을 저장했습니다. 미리보기를 확인해 주세요.",
   sensitiveNotPreserved: (names: string) =>
     `${names} 열은 주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 어떤 항목에도 연결하거나 보존할 수 없습니다. '제외'를 선택해 주세요.`,
+  sensitiveSaveRefused: (names: string, certain: boolean) =>
+    certain
+      ? `${names} 열은 주민등록번호·여권·카드·계좌·비밀번호 같은 저장할 수 없는 정보로 보여 보존하지 못했습니다. 해당 열을 '제외'로 바꾼 뒤 다시 저장해 주세요.`
+      : `보존하려는 열(${names}) 중 저장할 수 없는 정보로 보이는 열이 있어 저장하지 못했습니다. 주민등록번호·여권·카드·계좌·비밀번호 같은 열은 '제외'로 바꾼 뒤 다시 저장해 주세요.`,
   excludeReasonLabel: (name: string) => `${name} 열 제외 사유`,
   scoreMeaning:
     "'자동 추천'은 열 이름이 사이로 항목과 규칙상 비슷하다는 뜻입니다. AI가 맞다고 보증하는 것도, 이전이 성공할 확률도 아니니 샘플 값을 보고 직접 확인해 주세요.",

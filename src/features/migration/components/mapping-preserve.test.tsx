@@ -126,6 +126,88 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     );
   });
 
+  it("서버가 EXCLUDED/SENSITIVE로 준 열은 화면에서도 제외만 고를 수 있다", async () => {
+    const suggestion = mockSuggestion("PROPERTY");
+    suggestion.sourceColumns.push({
+      name: "증빙 서류",
+      sampleValues: ["-"],
+      mappedTargetField: null,
+      disposition: "EXCLUDED",
+      excludedReason: "SENSITIVE",
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(suggestion),
+      ),
+    );
+    const seen = captureMapping();
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const select = (await screen.findByLabelText(
+      "증빙 서류 열에 연결할 사이로 항목",
+    )) as HTMLSelectElement;
+    expect(select.value).toBe("__EXCLUDE__");
+    expect(
+      Array.from(select.options)
+        .filter((option) => !option.disabled)
+        .map((option) => option.value),
+    ).toEqual(["__EXCLUDE__"]);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.mappings).toEqual(
+      expect.arrayContaining([{ sourceColumn: "증빙 서류", targetField: "EXCLUDED:SENSITIVE" }]),
+    );
+  });
+
+  it("저장이 보존 불가로 400이면 어떤 열을 제외로 바꿔야 하는지 안내한다", async () => {
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", () =>
+        HttpResponse.json(
+          {
+            code: "INVALID_REQUEST",
+            message: "ERROR raw",
+            fieldErrors: [
+              {
+                field: "mappings[].targetField",
+                code: "NOT_ALLOWED",
+                message: "서버 원문 문장",
+              },
+            ],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    await screen.findByRole("rowheader", { name: "급매" });
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const alert = await screen.findByText(
+      /저장할 수 없는 정보로 보이는 열이 있어 저장하지 못했습니다/,
+    );
+    expect(alert.textContent).toMatch(/급매/);
+    expect(alert.textContent).toMatch(/제외/);
+    expect(screen.queryByText(/ERROR raw|서버 원문 문장/)).toBeNull();
+  });
+
+  it("모의 서버는 서버 목록과 같은 범위의 민감한 열 제목을 400으로 거절한다", async () => {
+    for (const sourceColumn of ["여권번호", "외국인등록번호", "CVV", "OTP", "SSN"]) {
+      const version = migrationState.batches.find((item) => item.detail.batchId === 302)?.detail
+        .version;
+      const response = await fetch("/api/import-batches/302/mapping", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "If-Match": String(version) },
+        body: JSON.stringify({
+          sourceSystem: "양셀",
+          mappings: [{ sourceColumn, targetField: "propertyDescription" }],
+        }),
+      });
+      expect(response.status, sourceColumn).toBe(400);
+    }
+  });
+
   it("모의 서버도 민감한 제목의 열을 메모·설명·보존에 연결하면 400으로 거절한다", async () => {
     for (const targetField of ["propertyMemo", "propertyDescription", "EXTRA_INFO"]) {
       const version = migrationState.batches.find((item) => item.detail.batchId === 302)?.detail
@@ -159,7 +241,7 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     expect(within(name).getByText("메모로 보존")).not.toBeNull();
     expect(within(name).queryByText(/주소·동·호수/)).toBeNull();
 
-    // 번호 0.60 ROW_NUMBER_LIKE(확인 필요): 추천에서 벗어나면 확인 필요 표시가 사라진다.
+    // 번호 0.60 WEAK_ALIAS(확인 필요): 추천에서 벗어나면 확인 필요 표시가 사라진다.
     const number = (await screen.findByRole("rowheader", { name: "번호" })).closest(
       "tr",
     ) as HTMLElement;

@@ -20,9 +20,26 @@ export const EXCLUDE_REASON_LABEL: Record<ExcludeReasonCode, string> = {
  * 주민번호·카드·계좌·비밀번호 같은 제목의 열은 어떤 항목(보존·메모·설명 포함)에도 연결하지 않는다.
  * 허용하는 선택은 '제외(민감 사유)'뿐이다(구버전 서버에서는 연결 안 함).
  */
-const SENSITIVE_TITLE = /주민|카드|계좌|비밀번호|패스워드|password/i;
+const SENSITIVE_TITLE =
+  /주민|등록번호|외국인번호|여권|카드|cvc|cvv|비밀번호|패스워드|password|passwd|otp|계좌|resident|ssn/i;
+/** 서버(ImportSensitiveColumns)와 같은 범위의 제목 판별. 서버가 판정을 주지 않을 때만 쓰는 보조다. */
 export function isSensitiveTitle(name: string): boolean {
   return SENSITIVE_TITLE.test(name);
+}
+
+/**
+ * 민감한 열인지. 서버가 mapping-suggestion에서 EXCLUDED/SENSITIVE로 준 열이 기준이고,
+ * 서버 정보가 없을 때만 제목으로 보조 판단한다.
+ */
+export function isSensitiveColumn(data: MappingSuggestionWire, name: string): boolean {
+  const column = data.sourceColumns.find((item) => item.name === name);
+  if (
+    column?.disposition === "EXCLUDED" &&
+    (column.excludedReason ?? "").split(":").pop() === "SENSITIVE"
+  ) {
+    return true;
+  }
+  return isSensitiveTitle(name);
 }
 
 /** 서버가 '원본열명: 값'으로 합쳐 저장하는 메모 성격의 항목. 여러 원본 열을 연결할 수 있다. */
@@ -87,7 +104,7 @@ export function initialState(data: MappingSuggestionWire): MappingState {
     if (preserve && column.disposition === "EXCLUDED") {
       selection[column.name] = EXCLUDE;
       excludeReasons[column.name] = parseExcludeReason(column.excludedReason);
-    } else if (isSensitiveTitle(column.name)) {
+    } else if (isSensitiveColumn(data, column.name)) {
       if (preserve) {
         selection[column.name] = EXCLUDE;
         excludeReasons[column.name] = "SENSITIVE";
@@ -144,8 +161,12 @@ export function isRowNumberLike(columnName: string, target: string): boolean {
 }
 
 /** 선택에 따라 열 아래에 보여 줄 확인 안내. */
-export function rowHint(columnName: string, value: string): string | null {
-  if (isSensitiveTitle(columnName) && value !== UNMAPPED) {
+export function rowHint(
+  columnName: string,
+  value: string,
+  sensitive: boolean = isSensitiveTitle(columnName),
+): string | null {
+  if (sensitive && value !== UNMAPPED) {
     return value === EXCLUDE
       ? "주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 제외만 할 수 있습니다."
       : "주민등록번호·카드·계좌·비밀번호 같은 민감한 정보일 수 있어 어떤 항목에도 연결하거나 보존할 수 없습니다. 제외를 선택해 주세요.";
@@ -199,7 +220,9 @@ export function validateMapping(
     return result;
   }
   const sensitive = Object.entries(state.selection)
-    .filter(([name, value]) => isSensitiveTitle(name) && value !== EXCLUDE && value !== UNMAPPED)
+    .filter(
+      ([name, value]) => isSensitiveColumn(data, name) && value !== EXCLUDE && value !== UNMAPPED,
+    )
     .map(([name]) => name);
   if (sensitive.length > 0) result.excluded = copy.sensitiveNotPreserved(sensitive.join(", "));
   return result;

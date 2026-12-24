@@ -14,7 +14,7 @@ import {
   fetchImportBatch,
   fetchVersionedMappingSuggestion,
 } from "../api/migration.api";
-import type { ExcludeReasonCode, MappingConfirmWire } from "../api/wire";
+import type { ExcludeReasonCode, MappingConfirmWire, MappingSuggestionWire } from "../api/wire";
 import { adoptNewerBatch, migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import {
@@ -27,7 +27,7 @@ import {
   buildMappingBody,
   excludeReasonOptions,
   initialState,
-  isSensitiveTitle,
+  isSensitiveColumn,
   rowHint,
   rowStatus,
   selectableFields,
@@ -43,6 +43,27 @@ type Props = {
 };
 
 /** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
+/**
+ * 서버가 대상 항목(targetField)을 허용하지 않아 400을 줄 때, 보존으로 보낸 열이 있으면 민감한 열 때문일 수 있다.
+ * 어느 열을 어떻게 바꿔야 하는지 알려 준다(서버가 준 문장은 읽지 않는다).
+ */
+function sensitiveSaveMessage(
+  caught: unknown,
+  request: { body: MappingConfirmWire },
+  data: MappingSuggestionWire | undefined,
+): string | null {
+  if (!(caught instanceof ApiError) || caught.status !== 400) return null;
+  const refused = (caught.fieldErrors ?? []).some(
+    (item) => item.field.endsWith("targetField") && item.code === "NOT_ALLOWED",
+  );
+  if (!refused) return null;
+  const preserved = request.body.mappings.filter((item) => item.targetField === EXTRA_INFO);
+  if (preserved.length === 0) return null;
+  const known = data ? preserved.filter((item) => isSensitiveColumn(data, item.sourceColumn)) : [];
+  const names = (known.length > 0 ? known : preserved).map((item) => item.sourceColumn);
+  return IMPORT_COPY.sensitiveSaveRefused(names.join(", "), known.length > 0);
+}
+
 function mappingKey(request: { batchId: number; body: MappingConfirmWire }): string {
   const mappings = request.body.mappings
     .map((item) => `${item.sourceColumn}\u0000${item.targetField}`)
@@ -93,9 +114,12 @@ function MappingForm({
       setMessage(IMPORT_COPY.mappingSaved);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
     },
-    onError: async (caught) => {
+    onError: async (caught, request) => {
       setMessage(undefined);
-      setError(describeMigrationError(caught, "매핑을 저장하지 못했습니다."));
+      setError(
+        sensitiveSaveMessage(caught, request, data) ??
+          describeMigrationError(caught, "매핑을 저장하지 못했습니다."),
+      );
       // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
       if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
         await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
@@ -209,9 +233,9 @@ function MappingForm({
             {data.sourceColumns.map((column) => {
               const value = state.selection[column.name] ?? UNMAPPED;
               const status = rowStatus(data, column.name, value);
-              const hint = rowHint(column.name, value);
-              // 민감한 제목의 열은 제외(구버전 서버는 연결 안 함)만 고를 수 있다.
-              const sensitive = isSensitiveTitle(column.name);
+              // 서버가 민감하다고 판정한 열(없으면 제목으로 보조 판단)은 제외(구버전 서버는 연결 안 함)만 고를 수 있다.
+              const sensitive = isSensitiveColumn(data, column.name);
+              const hint = rowHint(column.name, value, sensitive);
               return (
                 <tr key={column.name} className="border-t border-line align-top">
                   <th scope="row" className="px-3 py-2 text-left font-semibold text-ink">

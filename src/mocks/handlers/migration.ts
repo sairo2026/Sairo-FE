@@ -139,7 +139,9 @@ const PROPERTY_FIELDS = [
 ];
 
 const EXCLUDE_CODES = ["EMPTY", "DUPLICATE", "NOT_NEEDED", "SENSITIVE"];
-const SENSITIVE_TITLE = /주민|카드|계좌|비밀번호/;
+/** 실제 BE ImportSensitiveColumns와 같은 범위의 열 제목 규칙. */
+const SENSITIVE_TITLE =
+  /주민|등록번호|외국인번호|여권|카드|cvc|cvv|비밀번호|패스워드|password|passwd|otp|계좌|resident|ssn/i;
 const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription"];
 
 export function mockSuggestion(
@@ -200,7 +202,7 @@ function mockSuggestionBase(targetType: string): MappingSuggestionWire {
             sourceColumn: "번호",
             targetField: "propertySourceId",
             confidence: 0.6,
-            reason: "ROW_NUMBER_LIKE",
+            reason: "WEAK_ALIAS",
             needsConfirmation: true,
           },
           {
@@ -536,7 +538,11 @@ export const migrationHandlers = [
       body.mappings.some((item) => !isExcluded(item) && SENSITIVE_TITLE.test(item.sourceColumn))
     ) {
       return mockErrors.validation([
-        { field: "mappings", message: "민감한 정보일 수 있는 열은 제외만 할 수 있습니다." },
+        {
+          field: "mappings[].targetField",
+          code: "NOT_ALLOWED",
+          message: "저장할 수 없는 정보로 보이는 열은 제외만 할 수 있습니다.",
+        },
       ]);
     }
     const counts = new Map<string, number>();

@@ -8,6 +8,8 @@ import {
   allowsMultiple,
   buildMappingBody,
   initialState,
+  isSensitiveColumn,
+  isSensitiveTitle,
   rowHint,
   rowStatus,
   supportsExtraInfo,
@@ -166,6 +168,48 @@ describe("매핑 모델", () => {
       mappedTargetField: "propertyMemo",
     });
     expect(initialState(off).selection["계좌번호"]).toBe("");
+  });
+
+  it("서버가 EXCLUDED/SENSITIVE로 준 열은 제목이 평범해도 제외만 가능하다", () => {
+    const data = suggestion(true);
+    data.sourceColumns.push({
+      name: "증빙 서류",
+      sampleValues: ["-"],
+      mappedTargetField: null,
+      disposition: "EXCLUDED",
+      excludedReason: "SENSITIVE",
+    });
+    expect(isSensitiveTitle("증빙 서류")).toBe(false);
+    expect(isSensitiveColumn(data, "증빙 서류")).toBe(true);
+    const state = initialState(data);
+    expect(state.selection["증빙 서류"]).toBe(EXCLUDE);
+    expect(state.excludeReasons["증빙 서류"]).toBe("SENSITIVE");
+    for (const target of [EXTRA_INFO, "propertyMemo", "customerMemo", "propertyDescription"]) {
+      state.selection["증빙 서류"] = target;
+      expect(validateMapping(data, state, "양셀", IMPORT_COPY).excluded).toMatch(/증빙 서류/);
+    }
+    expect(rowHint("증빙 서류", "propertyMemo", true)).toMatch(/어떤 항목에도/);
+  });
+
+  it("제목 보조 판별은 서버 목록(여권·외국인등록번호·CVV·OTP·SSN 등)과 같은 범위다", () => {
+    for (const title of [
+      "주민등록번호",
+      "외국인등록번호",
+      "여권번호",
+      "카드번호",
+      "CVV",
+      "CVC",
+      "OTP",
+      "SSN",
+      "계좌번호",
+      "비밀번호",
+      "Password",
+    ]) {
+      expect(isSensitiveTitle(title), title).toBe(true);
+    }
+    for (const title of ["건물명", "비고", "급매", "주차", "수리 상태"]) {
+      expect(isSensitiveTitle(title), title).toBe(false);
+    }
   });
 
   it("구버전 서버에는 보존·제외 항목을 보내지 않는다", () => {
