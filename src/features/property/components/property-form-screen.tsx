@@ -941,7 +941,7 @@ export function PropertyForm(props: FormProps) {
                 )}
                 <div className="flex min-w-0 flex-col gap-2">
                   <SelectField
-                    label="담당 공인중개사"
+                    label="담당자"
                     value={
                       isManagerEntryOpen && canInviteManager
                         ? DIRECT_ENTRY
@@ -967,8 +967,8 @@ export function PropertyForm(props: FormProps) {
                   {role === "OWNER" && !isReadOnly && !admissionsOpen ? (
                     <p className="text-caption text-ink-2" role="status">
                       {launch.isFetching
-                        ? "공인중개사 초대 가능 여부를 확인하고 있습니다."
-                        : "공인중개사 초대는 현재 이용할 수 없습니다. 이미 소속된 공인중개사는 담당자로 선택할 수 있습니다."}
+                        ? "직원 초대 가능 여부를 확인하고 있습니다."
+                        : "직원 초대는 현재 이용할 수 없습니다. 이미 소속된 직원은 담당자로 선택할 수 있습니다."}
                     </p>
                   ) : null}
                   <ManagerInviteAdd
@@ -1268,7 +1268,7 @@ export function PropertyForm(props: FormProps) {
               {isDraft ? (
                 <p className="text-caption text-ink-2">
                   {isEdit ? "" : "필수 항목 2개를 채우면 임시저장할 수 있습니다. "}
-                  활성 등록에는 주소와 담당 공인중개사도 필요합니다.
+                  활성 등록에는 주소와 담당자도 필요합니다.
                 </p>
               ) : null}
             </section>

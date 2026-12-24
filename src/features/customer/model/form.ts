@@ -115,7 +115,7 @@ export function validateCustomerForm(
   errors.memo =
     lengthError("메모", values.memo, TEXT_LIMITS.bodyMemo) ?? sensitiveError(values.memo);
   if (values.managingMembershipId === "") {
-    errors.managingMembershipId = "담당 공인중개사를 선택해 주세요.";
+    errors.managingMembershipId = "담당자를 선택해 주세요.";
   }
   const source = values.dataSource.trim();
   if (source === "") errors.dataSource = `${objectParticle("수집 경로")} 입력해 주세요.`;

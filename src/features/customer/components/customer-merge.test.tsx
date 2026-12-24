@@ -51,7 +51,7 @@ function renderMerge(primaryId = 302, mergedId = 301, role: "OWNER" | "AGENT" = 
 async function completeChoices(user: User) {
   await screen.findByRole("heading", { name: "고객 병합" });
   await user.click(screen.getByRole("radio", { name: "업무 메모 고객 A 값 선택" }));
-  await user.click(screen.getByRole("radio", { name: "담당 공인중개사 고객 A 값 선택" }));
+  await user.click(screen.getByRole("radio", { name: "담당자 고객 A 값 선택" }));
   await user.click(screen.getAllByRole("radio", { name: /최초문의/ })[0] as HTMLElement);
   await user.type(screen.getByLabelText(/충돌 정리 메모/), "같은 고객으로 확인");
   await user.click(screen.getByRole("checkbox", { name: /되돌릴 수 없다는 점을 확인했습니다/ }));

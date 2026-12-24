@@ -13,7 +13,7 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
       await expect(page.getByRole("heading", { name: "고객 등록" })).toBeVisible();
       await page.getByLabel(/^이름/).fill("신규고객");
       await page.getByLabel("연락처", { exact: true }).fill("01099998888");
-      await page.getByLabel(/^담당 공인중개사/).selectOption("2");
+      await page.getByLabel(/^담당자/).selectOption("2");
       await page.getByLabel(/^수집 경로/).fill("전화 문의");
       await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
       await page.getByLabel(/^수집 목적/).fill("매물 상담");

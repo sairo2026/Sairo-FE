@@ -149,7 +149,7 @@ export function validateContractForm(
   const strict = mode === "sign";
   if (values.dealType === "") errors.dealType = "거래유형을 선택해 주세요.";
   if (options.requireManager !== false && values.managingMembershipId === "") {
-    errors.managingMembershipId = "담당 공인중개사를 선택해 주세요.";
+    errors.managingMembershipId = "담당자를 선택해 주세요.";
   }
   if (countCodePoints(values.memo) > TEXT_LIMITS.contractMemo) {
     errors.memo = `업무 메모는 ${TEXT_LIMITS.contractMemo}자까지 입력할 수 있습니다.`;

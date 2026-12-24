@@ -382,7 +382,7 @@ function CustomerFormFields(props: FormProps) {
               onValueChange={(value) => setField("isCorporation", value === "corporation")}
             />
             <SelectField
-              label="담당 공인중개사"
+              label="담당자"
               required
               value={values.managingMembershipId}
               placeholder="담당자를 선택해 주세요."

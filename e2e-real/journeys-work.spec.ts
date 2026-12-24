@@ -66,7 +66,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await page.getByLabel(/^매물명/).fill(PROPERTY_NAME);
     await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
     await page.getByLabel("매물 주소").fill(`서울특별시 종로구 여정로 ${RUN}`);
-    await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+    await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
     const createdProperty = responseFor(page, "POST", "/api/properties");
     await page.getByRole("button", { name: "활성 등록" }).click();
     expect((await createdProperty).status()).toBe(201);
@@ -76,7 +76,7 @@ test("여정 10 매물의 계약 초안을 만들고 체결 등록한 뒤 상태
     await page.goto(`/contracts/new?propertyId=${ids.property}`);
     await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
     await page.getByLabel(/거래 유형/).selectOption("SALE");
-    await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await page.getByLabel(/담당자/).selectOption({ label: world.a.owner.name });
     const draft = responseFor(page, "POST", `/api/properties/${ids.property}/contracts/drafts`);
     await page.getByRole("button", { name: "초안 저장" }).click();
     const draftResponse = await draft;
@@ -624,7 +624,7 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     await owner.page.getByLabel(/^이름/).fill(CUSTOMER_NAME);
     // 번호에 3을 넣어, B의 숫자 한 자리(3) 검색이 이 고객을 끌어오면 ID 단언에 바로 걸리게 한다.
     await owner.page.getByLabel("연락처", { exact: true }).fill("01077736666");
-    await owner.page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await owner.page.getByLabel(/^담당자/).selectOption({ label: world.a.owner.name });
     await owner.page.getByLabel(/^수집 경로/).fill("전화 문의");
     await owner.page.getByLabel(/^처리 근거/).selectOption("CONSENT");
     await owner.page.getByLabel(/^수집 목적/).fill("매물 상담");
@@ -870,7 +870,7 @@ test("같은 사무소 고객을 병합하고 남은 고객에서 이전 상담�
     await page.goto("/customers/new");
     await page.getByLabel(/^이름/).fill(name);
     await page.getByLabel("연락처", { exact: true }).fill(phone);
-    await page.getByLabel(/^담당 공인중개사/).selectOption({ label: world.a.owner.name });
+    await page.getByLabel(/^담당자/).selectOption({ label: world.a.owner.name });
     await page.getByLabel(/^수집 경로/).fill("전화 문의");
     await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
     await page.getByLabel(/^수집 목적/).fill("매물 상담");

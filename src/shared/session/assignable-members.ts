@@ -20,7 +20,7 @@ async function fetchAssignableMembers(): Promise<AssignableMember[]> {
     .map((item) => ({ membershipId: item.membershipId, displayName: item.displayName }));
 }
 
-/** 담당 공인중개사로 지정할 수 있는 승인된 대표와 소속공인중개사. */
+/** 담당자로 지정할 수 있는 승인된 대표와 직원. */
 export function useAssignableMembers() {
   return useQuery({ queryKey: assignableMembersKey, queryFn: fetchAssignableMembers });
 }
