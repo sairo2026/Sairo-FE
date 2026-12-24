@@ -156,7 +156,7 @@ describe("허용받은 매물", () => {
     );
   });
 
-  it("담을 조율은 진행 중 상태만 서버에 요청해 받고 기간과 후보 매물로 구분해 보여준다", async () => {
+  it("담을 조율은 진행 중 상태만 서버에 요청해 받고 기간과 후보 수로 구분해 보여준다", async () => {
     setMockVisitState({
       receivedGrants: [grant],
       coordinations: [
@@ -207,8 +207,7 @@ describe("허용받은 매물", () => {
     const label = select.options[1]?.textContent ?? "";
     expect(label).toContain("김수요");
     expect(label).toContain("2026-11-12 ~ 2026-11-14");
-    expect(label).toContain("국민대 앞 아파트, 정릉 상가 외 1건");
-    expect(label).not.toContain("세 번째 매물");
+    expect(label).toContain("후보 매물 3개");
     expect(screen.queryByText(/종료고객/)).toBeNull();
     server.events.removeAllListeners("request:start");
   });

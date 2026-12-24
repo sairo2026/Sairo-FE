@@ -29,13 +29,6 @@ const OPEN_STATUSES = [
 
 const COORDINATION_CHOICE_SIZE = 100;
 
-/** 후보가 많아도 선택 항목이 길어지지 않도록 앞의 두 개만 적는다. */
-function candidateSummary(names: string[]) {
-  if (names.length === 0) return "후보 매물 없음";
-  const shown = names.slice(0, 2).join(", ");
-  return names.length > 2 ? `${shown} 외 ${names.length - 2}건` : shown;
-}
-
 export function ReceivedGrantsScreen() {
   const { role, isReadOnly } = useOfficeAccess();
   const queryClient = useQueryClient();
@@ -86,7 +79,7 @@ export function ReceivedGrantsScreen() {
       item.customerName,
       statusLabel(item.status),
       `${formatSeoulDate(item.periodStartDate)} ~ ${formatSeoulDate(item.periodEndDate)}`,
-      candidateSummary(item.candidateProperties.map((candidate) => candidate.propertyName)),
+      `후보 매물 ${item.candidatePropertyCount}개`,
     ].join(" · "),
   }));
   const hiddenCoordinations = Math.max(
