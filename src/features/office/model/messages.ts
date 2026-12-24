@@ -18,16 +18,14 @@ const MESSAGE_BY_CODE: Record<string, string> = {
     "이미 처리되었거나 지금은 처리할 수 없는 상태입니다. 화면을 새로 고쳐 확인해 주세요.",
   LAST_OWNER:
     "사무소의 유일한 대표에게는 이 작업을 할 수 없습니다. 대표 이전을 먼저 진행해 주세요.",
-  DEPUTY_QUOTA_EXCEEDED:
-    "직원 인원이 사무소에서 허용하는 범위를 넘어 지금은 더 승인할 수 없습니다. 고객지원에 문의해 주세요.",
+  DEPUTY_QUOTA_EXCEEDED: "지금은 더 승인할 수 없습니다. 고객지원에 문의해 주세요.",
   TRANSFER_IN_PROGRESS: "이미 진행 중인 대표 이전이 있습니다.",
   TRANSFER_PRECONDITION_FAILED: "대표 이전 조건을 더 이상 충족하지 않습니다.",
   VERSION_CONFLICT: "다른 사용자가 먼저 수정했습니다. 최신 내용을 불러온 뒤 다시 시도해 주세요.",
   STEP_UP_REQUIRED: "본인 확인이 필요합니다. 다시 시도해 주세요.",
   FORBIDDEN: "이 작업을 할 권한이 없습니다.",
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다.",
-  DEPUTY_VISIT_LOCKED:
-    "직원 인원이 허용 범위를 넘어 방문 업무가 잠겨 있습니다. 고객지원에 문의해 주세요.",
+  DEPUTY_VISIT_LOCKED: "지금은 이 방문 업무를 진행할 수 없습니다. 고객지원에 문의해 주세요.",
 };
 
 /** 초대 대상 이메일이 가입자가 아닐 때 다음 행동을 알려 주는 문구다. */

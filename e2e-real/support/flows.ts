@@ -95,9 +95,10 @@ export async function pageApi<T = unknown>(
   method: string,
   path: string,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ): Promise<ApiResult<T>> {
   return page.evaluate(
-    async ({ method, path, body }) => {
+    async ({ method, path, body, extraHeaders }) => {
       const xsrf = document.cookie
         .split("; ")
         .find((entry) => entry.startsWith("XSRF-TOKEN="))
@@ -108,6 +109,7 @@ export async function pageApi<T = unknown>(
         headers: {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -120,7 +122,7 @@ export async function pageApi<T = unknown>(
       }
       return { status: response.status, body: parsed };
     },
-    { method, path, body },
+    { method, path, body, extraHeaders },
   ) as Promise<ApiResult<T>>;
 }
 

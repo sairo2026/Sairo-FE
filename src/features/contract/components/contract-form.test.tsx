@@ -272,6 +272,12 @@ describe("계약 등록", () => {
     expect(leave()).toBe(true);
   });
 
+  it("중개보조원은 접근 권한 화면을 본다", async () => {
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "체결 등록" })).toBeNull();
+  });
+
   it("읽기 전용 상태에서는 저장 버튼이 비활성이다", async () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER", isReadOnly: true });
     const button = await screen.findByRole("button", { name: "체결 등록" });
@@ -364,5 +370,10 @@ describe("계약 초안 수정", () => {
   it("없는 계약은 찾을 수 없음 화면을 보여준다", async () => {
     renderOffice(<ContractDraftEditScreen contractId={1} />, { role: "OWNER" });
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+  });
+
+  it("중개보조원은 접근 권한 화면을 본다", async () => {
+    renderOffice(<ContractDraftEditScreen contractId={9300} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 });

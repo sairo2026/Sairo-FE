@@ -1,5 +1,5 @@
-export type Role = "OWNER" | "AGENT";
-export const ROLES: readonly Role[] = ["OWNER", "AGENT"];
+export type Role = "OWNER" | "AGENT" | "DEPUTY";
+export const ROLES: readonly Role[] = ["OWNER", "AGENT", "DEPUTY"];
 
 /** 접근 규칙(access-policy, role-menu)에서 기대하는 역할별 접근 표. */
 export const OFFICE_ROUTES: ReadonlyArray<{

@@ -9,7 +9,7 @@ import { ENDED_REQUEST_LABEL } from "@/features/visit/model/request-labels";
 import { coordinationListPath } from "@/features/visit/model/visit-routes";
 import { VISIT_REQUEST_NOTICES_HREF, taskContractHref } from "../model/labels";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -165,8 +165,9 @@ function FirstUseGuide({ isOwner, needsCard }: { isOwner: boolean; needsCard: bo
 
 function HomeBody({ summary }: { summary: HomeSummary }) {
   const { role, isReadOnly } = useOfficeAccess();
+  const isDeputy = role === "DEPUTY";
   const isOwner = role === "OWNER";
-  const isEmptyOffice = useIsEmptyOffice(role !== null && !isReadOnly);
+  const isEmptyOffice = useIsEmptyOffice(role !== null && !isDeputy && !isReadOnly);
   const needsCard = useNeedsCardNotice(isOwner);
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
@@ -183,7 +184,11 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
       <div className="sr-only">
         <PageHeader
           title="오늘 할 일"
-          description="오늘 방문과 업무, 조율 진행 현황을 한눈에 봅니다."
+          description={
+            isDeputy
+              ? "본인 업무와 담당 방문만 보입니다."
+              : "오늘 방문과 업무, 조율 진행 현황을 한눈에 봅니다."
+          }
         />
       </div>
       <SubprocessingBanner />
@@ -202,13 +207,15 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           value={summary.activeCoordinationCount}
           label="건"
         />
-        <StatCard
-          href="/contracts?tab=maturity"
-          title="계약 만기 D-90"
-          icon="contract"
-          value={summary.leaseExpiringWithin90DaysCount}
-          label="건"
-        />
+        {isDeputy ? null : (
+          <StatCard
+            href="/contracts?tab=maturity"
+            title="계약 만기 D-90"
+            icon="contract"
+            value={summary.leaseExpiringWithin90DaysCount}
+            label="건"
+          />
+        )}
       </div>
       {isEmptyOffice ? <FirstUseGuide isOwner={isOwner} needsCard={needsCard} /> : null}
       <section aria-labelledby="home-visit-requests" className="flex flex-col gap-4">
@@ -359,31 +366,33 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
               )}
             </div>
           </div>
-          <div className="flex flex-col gap-2">
-            <h3 className="text-body font-semibold text-ink-2">임대 만기 90일 전 후속업무</h3>
-            {summary.openFollowupTasks.length === 0 ? (
-              <p className="text-caption text-muted">제출할 후속업무가 없습니다.</p>
-            ) : (
-              <ul aria-label="계약 후속업무" className="flex flex-col gap-2">
-                {summary.openFollowupTasks.map((task) => (
-                  <li key={task.taskId}>
-                    <Link
-                      href={followupHref(task.contractId)}
-                      className="group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 clickable-row"
-                    >
-                      <span className="truncate-text font-semibold text-ink">{task.title}</span>
-                      <span className="flex shrink-0 items-center gap-3 text-caption text-ink-2">
-                        {formatSeoulDate(task.dueDate)}
-                        <span aria-hidden="true" className="clickable-arrow">
-                          ›
+          {isDeputy ? null : (
+            <div className="flex flex-col gap-2">
+              <h3 className="text-body font-semibold text-ink-2">임대 만기 90일 전 후속업무</h3>
+              {summary.openFollowupTasks.length === 0 ? (
+                <p className="text-caption text-muted">제출할 후속업무가 없습니다.</p>
+              ) : (
+                <ul aria-label="계약 후속업무" className="flex flex-col gap-2">
+                  {summary.openFollowupTasks.map((task) => (
+                    <li key={task.taskId}>
+                      <Link
+                        href={followupHref(task.contractId)}
+                        className="group flex items-center justify-between gap-3 rounded-control border border-line px-4 py-3 clickable-row"
+                      >
+                        <span className="truncate-text font-semibold text-ink">{task.title}</span>
+                        <span className="flex shrink-0 items-center gap-3 text-caption text-ink-2">
+                          {formatSeoulDate(task.dueDate)}
+                          <span aria-hidden="true" className="clickable-arrow">
+                            ›
+                          </span>
                         </span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <Link
             href="/tasks"
             className="flex h-10 items-center justify-between gap-3 rounded-control border border-line px-4 text-body font-semibold text-ink clickable-row"
@@ -423,6 +432,9 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
           </section>
         </div>
       </div>
+      {isDeputy ? (
+        <FormNotice>이 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
+      ) : null}
       <TaskDialog isOpen={creating} task={null} onClose={() => setCreating(false)} />
       {openTaskId !== null ? (
         <TaskOpener taskId={openTaskId} onClose={() => setOpenTaskId(null)} />

@@ -205,9 +205,14 @@ describe("홈 대시보드", () => {
     expect(screen.queryByRole("region", { name: "첫 사용 안내" })).toBeNull();
   });
 
-  it("읽기 전용 상태에서는 첫 사용 안내 카드를 보여주지 않는다", async () => {
+  it("중개보조원과 읽기 전용 상태에서는 첫 사용 안내 카드를 보여주지 않는다", async () => {
     setMockPropertyState({ properties: [] });
     setMockCustomerState({ customers: [] });
+    const deputy = renderOffice(<HomeDashboard />, { role: "DEPUTY" });
+    await screen.findByRole("link", { name: "신청 대기 0건" });
+    await waitFor(() => expect(deputy.queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole("region", { name: "첫 사용 안내" })).toBeNull();
+    cleanup();
     const readOnly = renderOffice(<HomeDashboard />, { role: "OWNER", isReadOnly: true });
     await screen.findByRole("link", { name: "신청 대기 0건" });
     await waitFor(() => expect(readOnly.queryClient.isFetching()).toBe(0));
@@ -701,6 +706,27 @@ describe("홈 대시보드", () => {
       await within(calendar).findByRole("button", { name: /방문 안내 문자 확인/ }),
     ).not.toBeNull();
     expect(within(calendar).queryByRole("button", { name: "다음 달" })).toBeNull();
+  });
+
+  it("중개보조원 홈은 계약 만기 카드와 후속업무를 숨기고 본인 업무만 보여준다", async () => {
+    setMockWorkState({
+      callerRole: "DEPUTY",
+      callerMembershipId: 7,
+      tasks: [
+        buildMockTask({ taskId: 1, title: "내 일반서무", assigneeMembershipId: 7 }),
+        buildMockTask({ taskId: 2, title: "남의 업무", assigneeMembershipId: 2 }),
+      ],
+    });
+    renderOffice(<HomeDashboard />, { role: "DEPUTY" });
+    const tasks = await screen.findByRole("region", { name: "오늘 업무 리스트" });
+    expect(await within(tasks).findByText("내 일반서무")).not.toBeNull();
+    const calendar = screen.getByRole("region", { name: "캘린더" });
+    expect(within(calendar).getByRole("button", { name: /내 일반서무/ })).not.toBeNull();
+    expect(within(calendar).queryByText("남의 업무")).toBeNull();
+    expect(screen.queryByText("남의 업무")).toBeNull();
+    expect(screen.queryByText("계약 만기 D-90")).toBeNull();
+    expect(screen.queryByText("임대 만기 90일 전 후속업무")).toBeNull();
+    expect(screen.getByText(/본인 일반서무와 담당 현장안내만 집계/)).not.toBeNull();
   });
 
   it("업무를 누르면 저장된 값을 채운 수정 팝업이 열린다", async () => {

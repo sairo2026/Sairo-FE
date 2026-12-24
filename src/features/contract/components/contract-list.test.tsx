@@ -219,6 +219,20 @@ describe("계약 목록", () => {
     expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
   });
 
+  it("중개보조원은 요청 없이 접근 권한 화면을 보고 계약 등록 버튼이 없다", async () => {
+    let called = false;
+    server.use(
+      http.get("/api/contracts", () => {
+        called = true;
+        return mockErrors.forbidden();
+      }),
+    );
+    renderOffice(<ContractListScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "계약 등록" })).toBeNull();
+    expect(called).toBe(false);
+  });
+
   it("계약 등록 링크와 상세 링크가 걸려 있다", async () => {
     renderOffice(<ContractListScreen />, { role: "OWNER" });
     const row = await screen.findByRole("link", { name: "서울특별시 성북구 정릉로 77" });

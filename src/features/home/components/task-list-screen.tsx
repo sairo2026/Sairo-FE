@@ -10,6 +10,7 @@ import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { useTasks } from "../hooks/home-queries";
 import {
   TASK_SOURCE_LABEL,
@@ -28,7 +29,7 @@ const FILTERS = [
 ] as const;
 
 export function TaskListScreen() {
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
   const [status, setStatus] = useState<string>("TODO");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
@@ -51,6 +52,7 @@ export function TaskListScreen() {
           </Button>
         }
       />
+      {role === "DEPUTY" ? <FormNotice>본인이 담당자인 업무만 보입니다.</FormNotice> : null}
       <div role="group" aria-label="업무 상태" className="flex gap-2">
         {FILTERS.map((item) => (
           <Chip

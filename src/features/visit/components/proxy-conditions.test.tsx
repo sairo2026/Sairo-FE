@@ -89,6 +89,11 @@ describe("승인자 조건 대리 입력 화면", () => {
     expect(screen.queryByRole("button", { name: "대리 입력으로 저장" })).toBeNull();
   });
 
+  it("중개보조원에게는 권한 없음 화면을 보여준다", async () => {
+    renderOffice(<ProxyConditionsScreen propertyId={501} approvalId={7001} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+  });
+
   it("확정 방문에 영향이 있으면 영향 확인 뒤 다시 저장한다", async () => {
     proxyOnly();
     setMockApproverState({

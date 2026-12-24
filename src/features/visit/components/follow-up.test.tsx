@@ -502,6 +502,14 @@ describe("재조율과 취소", () => {
     expect(await screen.findByText(/구독이 제한된 상태입니다/)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "새 기간으로 복제" })).toBeNull();
   });
+
+  it("중개보조원에게는 취소·재조율 영역이 보이지 않는다", async () => {
+    prepare();
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
+    await screen.findByText("방문 조율 상세");
+    expect(screen.queryByText("조율 관리")).toBeNull();
+  });
 });
 
 describe("확정 안내 전달", () => {
@@ -583,9 +591,12 @@ describe("보조원 고지와 감독", () => {
     prepare();
     setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
     const user = userEvent.setup();
-    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
     expect(await screen.findByText(/필수 고지 대상 중 기록되지 않은 대상/)).not.toBeNull();
+    expect(
+      screen.getByText(/감독 확인은 대표 또는 이 조율의 권한이 있는 담당 직원만/),
+    ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "고지 기록 추가" }));
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
     expect(await screen.findByText("고지 대상 이름을 입력해 주세요.")).not.toBeNull();
@@ -595,8 +606,7 @@ describe("보조원 고지와 감독", () => {
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
     await waitFor(() => expect(getMockVisitFollowState().notices).toHaveLength(1));
     expect(await screen.findByText("확인 전")).not.toBeNull();
-    // 직원도 대표와 같이 감독 확인 단추를 본다(자격 구분 없음).
-    expect(screen.getByRole("button", { name: "고지 내용 확인" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "고지 내용 확인" })).toBeNull();
   });
 
   it("대표는 고지를 확인하고 다시 확인하면 거절 안내를 본다", async () => {

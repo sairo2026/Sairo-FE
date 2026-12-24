@@ -80,7 +80,7 @@ export function RequestStatusBadge({ status }: { status: string }) {
 export function WithdrawButton({ request }: { request: RequestListItem }) {
   const queryClient = useQueryClient();
   const refresh = useRefreshAll();
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const [error, setError] = useState<string>();
   const mutation = useMutation({
     mutationFn: () => withdrawVisitRequest(request.requestId, request.version ?? 1),
@@ -113,7 +113,7 @@ export function WithdrawButton({ request }: { request: RequestListItem }) {
       await refresh();
     },
   });
-  if (request.status !== "PENDING") return null;
+  if (request.status !== "PENDING" || role === "DEPUTY") return null;
   return (
     <span className="flex flex-col items-start gap-1">
       <Button
@@ -148,7 +148,7 @@ function CandidateRequests({
   suggestedStartAt?: string;
 }) {
   const refresh = useRefreshAll();
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
   const [isOpen, setIsOpen] = useState(false);
   const [submittedRequest, setSubmittedRequest] =
     useState<Pick<RequestListItem, "requestId" | "status">>();
@@ -180,7 +180,9 @@ function CandidateRequests({
   } else if (hasScheduledItem) {
     blocked =
       "이미 확정된 방문입니다. 시각을 바꾸려면 아래 확정 방문 변경과 재승인에서 변경 신청을 내 주세요.";
-  } else if (candidate.crossOffice && state !== "ACTIVE") {
+  } else if (role === "DEPUTY")
+    blocked = "방문 신청은 대표 또는 권한이 있는 직원만 낼 수 있습니다.";
+  else if (candidate.crossOffice && state !== "ACTIVE") {
     blocked = "허용이 회수되었거나 만료되어 신청할 수 없습니다. 허용한 사무소에 문의해 주세요.";
   } else if (!SUBMITTABLE.includes(detail.status)) {
     blocked = "지금 조율 상태에서는 새 신청을 낼 수 없습니다.";
@@ -344,7 +346,7 @@ function ChangeItem({
   onKeep?: () => void;
 }) {
   const refresh = useRefreshAll();
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
   const [notice, setNotice] = useState<string>();
   const slots = useChangeSlots(detail.coordinationId, item.itemId, isOpen);
   const candidate = detail.candidateProperties.find(
@@ -367,7 +369,7 @@ function ChangeItem({
   });
   const alternatives = detail.alternatives.filter((entry) => entry.scheduleItemId === item.itemId);
   const isAffected = item.state === "RESCHEDULE_REQUIRED";
-  const canChange = item.result === "SCHEDULED";
+  const canChange = item.result === "SCHEDULED" && role !== "DEPUTY";
   const canReviewConflict =
     canChange &&
     !isReadOnly &&

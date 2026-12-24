@@ -226,6 +226,12 @@ describe("월말결산 대시보드", () => {
     );
   });
 
+  it("중개보조원은 접근 권한 화면을 본다", async () => {
+    setMockWorkState({ callerRole: "DEPUTY" });
+    renderOffice(<SettlementScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+  });
+
   it("조회 오류는 다시 시도할 수 있고 429는 대기 안내를 보여준다", async () => {
     server.use(http.get(`/api/settlements/${THIS_MONTH}`, () => mockErrors.server()));
     const user = userEvent.setup();
@@ -482,6 +488,12 @@ describe("월말결산 상세 내역", () => {
     );
     renderOffice(<SettlementDetailsScreen yearMonth={THIS_MONTH} />, { role: "OWNER" });
     expect(await screen.findByRole("button", { name: "다시 시도" })).not.toBeNull();
+  });
+
+  it("중개보조원은 접근 권한 화면을 본다", async () => {
+    navigation.search = "metric=contractSignedCount";
+    renderOffice(<SettlementDetailsScreen yearMonth={THIS_MONTH} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 });
 

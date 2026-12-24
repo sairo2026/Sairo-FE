@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
+import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { TAB_ROW_CLASS } from "@/shared/components/ui/link-tabs";
 import { cn } from "@/shared/lib/cn";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useContract, useContractProperty } from "../hooks/contract-queries";
 import { CONTRACT_STATUS_LABEL, DEAL_TYPE_LABEL, labelOf } from "../model/labels";
 
@@ -149,7 +151,9 @@ export function ContractSubScreen({
   active: SubKey;
   children: (detail: ContractDetailResponse) => ReactNode;
 }) {
-  const query = useContract(contractId);
+  const { role } = useOfficeAccess();
+  const query = useContract(contractId, role !== "DEPUTY");
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   return (
     <QueryGate query={query} loadingLabel="계약 정보를 불러오는 중입니다.">
       {(detail) => (

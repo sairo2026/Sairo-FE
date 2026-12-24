@@ -305,6 +305,11 @@ export function AssistantNoticePanel({
                 ))}
               </ul>
             )}
+            {!canConfirm ? (
+              <p className="text-caption text-ink-2">
+                감독 확인은 대표 또는 이 조율의 권한이 있는 담당 직원만 할 수 있습니다.
+              </p>
+            ) : null}
             {isAdding ? (
               <NoticeForm itemId={item.itemId} onDone={() => setIsAdding(false)} />
             ) : (

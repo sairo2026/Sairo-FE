@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BrokerReceivedVisitReviewListResponse } from "@/lib/api/contracts/visit.schema";
 import { ApiError } from "@/shared/api/client";
+import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
@@ -14,6 +15,7 @@ import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { fileReviewDispute } from "../api/review.api";
 import { reviewKeys, useReceivedReviews } from "../hooks/review-queries";
 import {
@@ -226,6 +228,15 @@ function ReceivedTable() {
 }
 
 export function TrustSummaryScreen() {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") {
+    return (
+      <ErrorScreen
+        kind="forbidden"
+        description="평가를 받은 중개사가 자신의 평가와 이의 내역을 확인할 수 있습니다."
+      />
+    );
+  }
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

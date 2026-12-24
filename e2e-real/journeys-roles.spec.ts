@@ -290,7 +290,7 @@ test("여정 31 서버에서 세션을 끝내면 다음 요청이 401이고 로�
 
 let agentMembershipId = 0;
 
-test("여정 32 접속 중인 구성원을 내보내면 다음 요청부터 거부되고 자료가 보이지 않는다", async ({
+test("여정 32 접속 중인 구성원의 역할을 낮추고 내보내면 다음 요청부터 거부되고 자료가 보이지 않는다", async ({
   browser,
 }) => {
   test.setTimeout(300_000);
@@ -302,12 +302,54 @@ test("여정 32 접속 중인 구성원을 내보내면 다음 요청부터 거�
     await member.page.goto("/contracts");
     await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
 
-    await test.step("대표가 구성원 상세를 연다", async () => {
+    await test.step("대표가 구성원 권한을 낮춘다", async () => {
       await owner.page.goto("/members");
       await owner.page.getByRole("link", { name: `${agent.name} 상세` }).click();
       await expect(owner.page).toHaveURL(/\/members\/\d+$/);
       agentMembershipId = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
+      // 화면에는 역할 변경 단추가 없다(대표와 직원 두 역할). 서버의 변경 API를 직접 불러 강등을 일으킨다.
       await expect(owner.page.getByRole("button", { name: "역할 변경" })).toHaveCount(0);
+      const stepUp = await pageApi(owner.page, "POST", "/api/auth/step-up/password", {
+        password: PASSWORD,
+      });
+      expect(stepUp.status).toBeLessThan(300);
+      const current = await pageApi<{ version: number }>(
+        owner.page,
+        "GET",
+        `/api/memberships/${agentMembershipId}`,
+      );
+      const changed = await pageApi<{ role: string }>(
+        owner.page,
+        "PATCH",
+        `/api/memberships/${agentMembershipId}/role`,
+        { role: "DEPUTY" },
+        { "If-Match": String(current.body.version) },
+      );
+      expect(changed.status).toBe(200);
+      expect(changed.body).toMatchObject({ role: "DEPUTY" });
+      const reread = await pageApi<{ role: string; status: string }>(
+        owner.page,
+        "GET",
+        `/api/memberships/${agentMembershipId}`,
+      );
+      expect(reread.body).toMatchObject({ role: "DEPUTY", status: "APPROVED" });
+    });
+
+    await test.step("구성원의 살아 있는 세션은 즉시 중개보조원 권한이 된다", async () => {
+      const contracts = await pageApi<{ code: string }>(member.page, "GET", "/api/contracts");
+      expect(contracts.status).toBe(403);
+      await member.page.goto("/contracts");
+      await expect(member.page.getByRole("heading", { name: FORBIDDEN_TITLE })).toBeVisible();
+      await captureEvidence(member.page, "j32-role-downgraded-contracts.png");
+      const notices = await pageApi<{ items: { type: string; message: string }[] }>(
+        member.page,
+        "GET",
+        "/api/notifications",
+      );
+      expect(notices.status).toBe(200);
+      expect(
+        notices.body.items.some((n) => n.type === "SECURITY_ALERT" && /역할/.test(n.message)),
+      ).toBe(true);
     });
 
     await test.step("대표가 구성원을 내보낸다", async () => {

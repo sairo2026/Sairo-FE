@@ -11,6 +11,7 @@ import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
+import { cn } from "@/shared/lib/cn";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { recordItemResult } from "../api/follow.api";
@@ -425,9 +426,11 @@ export function ResultSection({
 }) {
   const { isReadOnly, role } = useOfficeAccess();
   const [target, setTarget] = useState<Item | null>(null);
+  // 디자인의 "확정된 방문" 카드는 중개보조원을 뺀 모든 상태에서 같은 규격을 쓴다.
+  const confirmedLayout = role !== "DEPUTY";
   const messages = useConfirmationMessages(
     detail.coordinationId,
-    detail.status === "CONFIRMED" && detail.confirmedScheduleVersion !== null,
+    detail.status === "CONFIRMED" && confirmedLayout && detail.confirmedScheduleVersion !== null,
   );
   const items = (detail.scheduleItems ?? []).filter((item) => item.scheduledStartAt !== null);
   if (!hasResultSection(detail, exclusion)) return null;
@@ -453,23 +456,39 @@ export function ResultSection({
     setTarget(null);
   }
   return (
-    <section className="flex flex-col gap-5" aria-labelledby="result-title" id="results">
-      <div className="flex flex-col gap-1">
-        <h2
-          id="result-title"
-          tabIndex={-1}
-          className="flex items-center gap-2 text-h3 font-semibold text-ink"
-        >
-          <span>확정된 방문</span> <span className="text-primary">{items.length}건</span>
-        </h2>
-        <p className="text-caption text-ink-2">
-          매물마다 확정 시간, 변경, 방문 결과를 한곳에서 처리합니다.
-        </p>
-      </div>
-      <ul className="flex flex-col gap-4">
+    <section
+      className={cn("flex flex-col", confirmedLayout ? "gap-5" : "gap-3")}
+      aria-labelledby="result-title"
+      id="results"
+    >
+      {confirmedLayout ? (
+        <div className="flex flex-col gap-1">
+          <h2
+            id="result-title"
+            tabIndex={-1}
+            className="flex items-center gap-2 text-h3 font-semibold text-ink"
+          >
+            <span>확정된 방문</span> <span className="text-primary">{items.length}건</span>
+          </h2>
+          <p className="text-caption text-ink-2">
+            매물마다 확정 시간, 변경, 방문 결과를 한곳에서 처리합니다.
+          </p>
+        </div>
+      ) : (
+        <>
+          <h2 id="result-title" tabIndex={-1} className="text-h3 font-semibold text-ink">
+            방문 결과 기록
+          </h2>
+          <p className="text-caption text-ink-2">
+            방문 완료는 예정 시각이 지나도 자동으로 처리되지 않고 이곳에서 기록해야 합니다. 정정하면
+            이전 결과와 사유가 이력에 남습니다.
+          </p>
+        </>
+      )}
+      <ul className={cn("flex flex-col", confirmedLayout && "gap-4")}>
         {items.map((item) => {
           const candidate = nameOf(item.candidatePropertyId);
-          if (candidate && item.scheduledStartAt) {
+          if (confirmedLayout && candidate && item.scheduledStartAt) {
             return (
               <ConfirmedVisitCard
                 key={item.itemId}
@@ -511,7 +530,10 @@ export function ResultSection({
                 >
                   {item.result === "SCHEDULED" ? "결과 기록" : "결과 정정"}
                 </Button>
-                {candidate && !candidate.crossOffice && item.result === "COMPLETED" ? (
+                {role !== "DEPUTY" &&
+                candidate &&
+                !candidate.crossOffice &&
+                item.result === "COMPLETED" ? (
                   <Link
                     href={`/properties/${candidate.propertyId}/access-approvals`}
                     className="text-caption font-semibold text-primary hover:underline"
@@ -520,7 +542,7 @@ export function ResultSection({
                   </Link>
                 ) : null}
               </span>
-              {role !== null ? (
+              {role === "DEPUTY" || role === "AGENT" || role === "OWNER" ? (
                 <AssistantNoticePanel item={item} role={role} isReadOnly={isReadOnly} />
               ) : null}
             </li>

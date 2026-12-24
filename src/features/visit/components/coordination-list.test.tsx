@@ -72,6 +72,19 @@ describe("방문 조율 목록", () => {
     ).not.toBeNull();
   });
 
+  it("대표가 아니면 보조원 고지 감독 버튼이 없고 보조원에게는 머리말 버튼이 없다", async () => {
+    renderOffice(<CoordinationListScreen />, { role: "AGENT" });
+    await screen.findByText("김수요");
+    expect(screen.queryByRole("link", { name: "보조원 고지 감독" })).toBeNull();
+    expect(screen.getByRole("link", { name: "받은 평가와 이의 내역" })).not.toBeNull();
+    cleanup();
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [] });
+    renderOffice(<CoordinationListScreen />, { role: "DEPUTY" });
+    await screen.findByText("배정된 조율 건이 없습니다.");
+    expect(screen.queryByRole("link", { name: "조율 만들기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "허용받은 매물" })).toBeNull();
+  });
+
   it("상태 카드를 누르면 해당 상태만 보이고 다시 누르면 해제된다", async () => {
     setMockVisitState({
       coordinations: [
@@ -125,6 +138,28 @@ describe("방문 조율 목록", () => {
     setMockVisitState({ coordinations: [] });
     renderOffice(<CoordinationListScreen />, { role: "OWNER" });
     expect(await screen.findByText("아직 만든 조율이 없습니다.")).not.toBeNull();
+  });
+
+  it("중개보조원에게는 배정된 건만 보인다는 안내와 배정 건만 보여준다", async () => {
+    setMockVisitState({
+      callerRole: "DEPUTY",
+      coordinations: [
+        buildMockCoordination({ coordinationId: 1, customerName: "배정고객" }),
+        buildMockCoordination({ coordinationId: 2, customerName: "비배정고객" }),
+      ],
+      deputyAssignedIds: [1],
+    });
+    renderOffice(<CoordinationListScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("배정고객")).not.toBeNull();
+    expect(screen.queryByText("비배정고객")).toBeNull();
+    expect(screen.getByText("배정된 조율 건만 보입니다.")).not.toBeNull();
+    expect(screen.queryByText("+ 조율 만들기")).toBeNull();
+  });
+
+  it("중개보조원에게 배정된 건이 없으면 전용 빈 문구를 보여준다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [] });
+    renderOffice(<CoordinationListScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("배정된 조율 건이 없습니다.")).not.toBeNull();
   });
 
   it("서버 오류가 나면 안내와 다시 시도 버튼을 보여주고 재시도한다", async () => {

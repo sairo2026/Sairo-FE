@@ -72,7 +72,7 @@ function seedMe(overrides: Partial<typeof MOCK_ME> = {}) {
   });
 }
 
-function open(role: "OWNER" | "AGENT" | null = "AGENT", isReadOnly = false) {
+function open(role: "OWNER" | "AGENT" | "DEPUTY" | null = "AGENT", isReadOnly = false) {
   return renderOffice(<AccountScreen />, { role, isReadOnly });
 }
 

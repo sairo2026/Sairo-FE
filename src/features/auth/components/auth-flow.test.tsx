@@ -340,8 +340,7 @@ describe("OfficeAccessGate", () => {
   });
 
   it("역할이 맞지 않으면 권한 없음 화면을 보여준다", async () => {
-    navigation.pathname = "/office";
-    setMockAuthContext(contextOf({ role: "AGENT" }));
+    setMockAuthContext(contextOf({ role: "DEPUTY" }));
     renderWithQuery(
       <OfficeAccessGate>
         <AccessProbe />
@@ -530,27 +529,25 @@ describe("OfficeAccessShell", () => {
     ).toEqual(["데이터 내보내기"]);
   });
 
-  it("서버가 예전 보조 직원 값(DEPUTY)을 줘도 직원과 같은 메뉴를 본다", async () => {
+  it("중개보조원은 홈, 방문 조율, 읽기 전용 구성원이 있는 사무소 관리만 본다", async () => {
     navigation.pathname = "/coordinations";
-    async function menuLinks(role: "AGENT" | "DEPUTY") {
-      setMockAuthContext(contextOf({ role }));
-      const view = renderWithQuery(
-        <OfficeAccessShell activeKey="coordinations">
-          <p>본문</p>
-        </OfficeAccessShell>,
-      );
-      await waitFor(() => expect(screen.getByText("본문")).not.toBeNull());
-      const menu = screen.getByRole("navigation", { name: "주요 메뉴" });
-      const links = within(menu)
+    setMockAuthContext(contextOf({ role: "DEPUTY" }));
+    renderWithQuery(
+      <OfficeAccessShell activeKey="coordinations">
+        <p>본문</p>
+      </OfficeAccessShell>,
+    );
+    await waitFor(() => expect(screen.getByText("본문")).not.toBeNull());
+    const menu = screen.getByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      within(menu)
         .getAllByRole("link")
-        .map((link) => `${link.textContent}:${link.getAttribute("href")}`);
-      view.unmount();
-      return links;
-    }
-    const agent = await menuLinks("AGENT");
-    expect(agent).toContain("방문 조율:/coordinations");
-    expect(agent.some((item) => item.startsWith("고객"))).toBe(true);
-    expect(await menuLinks("DEPUTY")).toEqual(agent);
+        .map((link) => link.textContent),
+    ).toEqual(["홈 (오늘 할 일)", "방문 조율", "사무소 관리", "사용법"]);
+    expect(within(menu).getByRole("link", { name: "사무소 관리" }).getAttribute("href")).toBe(
+      "/members",
+    );
+    expect(screen.queryByRole("link", { name: "데이터 관리" })).toBeNull();
   });
 
   it("상단에 알림, 내 계정, 지원, 로그아웃을 보여준다", async () => {

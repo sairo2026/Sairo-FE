@@ -66,7 +66,7 @@ describe("사무소 정보", () => {
   });
 
   it("대표가 아니면 사무소 운영 링크를 숨긴다", async () => {
-    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
+    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
     await screen.findByText("사이로 공인중개사사무소");
     expect(screen.queryByRole("link", { name: "사무소 종료" })).toBeNull();
   });
@@ -85,7 +85,7 @@ describe("사무소 정보", () => {
 
   it("대표가 아니면 변경 영역을 숨기고 대표 개인 연락처가 없음을 알린다", async () => {
     setMockOfficeState({ office: { ...getMockOfficeState().office, representativePhone: null } });
-    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
+    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
     expect(await screen.findByText("대표 개인 연락처는 표시하지 않습니다.")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "대표 연락처 변경" })).toBeNull();
     expect(screen.queryByRole("button", { name: "정보 변경 신청" })).toBeNull();
@@ -99,7 +99,7 @@ describe("사무소 정보", () => {
         businessRegistrationNumber: null,
       },
     });
-    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
+    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
     expect(screen.getAllByText("대표만 볼 수 있습니다.")).toHaveLength(2);
     expect(screen.queryByText("문제가 발생했습니다")).toBeNull();
@@ -727,16 +727,16 @@ describe("참여 요청과 초대 관리", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "신청자 승인" })).toBeNull());
   });
 
-  it("서버가 직원 인원 한도로 승인을 막으면 자격 구분 없이 안내한다", async () => {
+  it("서버가 직원 승인을 막으면 한도·자격 언급 없이 안내한다", async () => {
     setMockOfficeState({
       members: [pendingMember({ membershipId: 21, displayName: "한도초과", role: "DEPUTY" })],
     });
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "한도초과 승인" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "지금은 더 승인할 수 없습니다",
-    );
+    const text = (await screen.findByRole("alert")).textContent ?? "";
+    expect(text).toContain("지금은 더 승인할 수 없습니다");
+    expect(text).not.toMatch(/자격|한도|5배/);
   });
 
   it("거절은 사유를 요구하고 거절하면 목록에서 사라진다", async () => {
@@ -861,10 +861,27 @@ describe("대표 이전", () => {
       members: [buildMockMember({ membershipId: 1, displayName: "김대표", role: "OWNER" })],
     });
     renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/넘길 수 있는 자격번호가 있는 직원이 없습니다/)).not.toBeNull();
+    expect(await screen.findByText(/넘길 수 있는 직원이 없습니다/)).not.toBeNull();
     expect(screen.getByRole("button", { name: "대표 이전 신청" }).hasAttribute("disabled")).toBe(
       true,
     );
+  });
+
+  it("서버가 새 대표가 될 수 없는 직원이라고 거절하면 자격을 단정하지 않고 안내한다", async () => {
+    server.use(
+      http.post("/api/offices/current/owner-transfer", () =>
+        mockErrors.validation([
+          { field: "toUserId", code: "NOT_ALLOWED", message: "직원만 신규 대표가 될 수 있습니다." },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
+    await user.selectOptions(await screen.findByLabelText("새 대표 후보"), "102");
+    await user.click(screen.getByRole("button", { name: "대표 이전 신청" }));
+    const text = (await screen.findByRole("alert")).textContent ?? "";
+    expect(text).toContain("대표 이전 대상이 될 수 없습니다");
+    expect(text).not.toMatch(/자격|공인중개사/);
   });
 
   it("진행 중이면 철회할 수 있고 철회 뒤에는 철회 상태를 표시한다", async () => {

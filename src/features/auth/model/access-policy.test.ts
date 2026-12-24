@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { describeAccess, describeGrace } from "./access-notice";
 import type { AccessCondition, OfficeRole } from "./access-policy";
-import {
-  decideAccess,
-  decideOpsAccess,
-  loginRedirect,
-  normalizeOfficeRole,
-  routeAreaOf,
-} from "./access-policy";
+import { decideAccess, decideOpsAccess, loginRedirect, routeAreaOf } from "./access-policy";
 
 function context(
   accessCondition: AccessCondition,
@@ -203,7 +197,7 @@ describe("접근 상태별 허용 범위", () => {
 });
 
 describe("역할별 화면 접근", () => {
-  const cases: Array<[OfficeRole | "DEPUTY", string, "allow" | "forbidden"]> = [
+  const cases: Array<[OfficeRole, string, "allow" | "forbidden"]> = [
     ["OWNER", "/office", "allow"],
     ["AGENT", "/office", "forbidden"],
     ["DEPUTY", "/office", "forbidden"],
@@ -212,13 +206,13 @@ describe("역할별 화면 접근", () => {
     ["AGENT", "/import", "forbidden"],
     ["OWNER", "/exports", "allow"],
     ["AGENT", "/exports", "allow"],
-    ["DEPUTY", "/exports", "allow"],
+    ["DEPUTY", "/exports", "forbidden"],
     ["DEPUTY", "/import", "forbidden"],
     ["AGENT", "/customers", "allow"],
-    ["DEPUTY", "/customers", "allow"],
-    ["DEPUTY", "/properties", "allow"],
-    ["DEPUTY", "/contracts", "allow"],
-    ["DEPUTY", "/settlements", "allow"],
+    ["DEPUTY", "/customers", "forbidden"],
+    ["DEPUTY", "/properties", "forbidden"],
+    ["DEPUTY", "/contracts", "forbidden"],
+    ["DEPUTY", "/settlements", "forbidden"],
     ["DEPUTY", "/coordinations", "allow"],
     ["DEPUTY", "/", "allow"],
   ];
@@ -417,48 +411,19 @@ describe("사무소 신청과 소속 화면 접근", () => {
   });
 });
 
-describe("서버가 내려주는 예전 보조 직원 값(DEPUTY)", () => {
-  // 화면의 역할은 대표와 직원 둘뿐이라 DEPUTY는 직원(AGENT)과 똑같이 판정한다.
-  const paths = [
-    "/home",
-    "/coordinations",
-    "/notifications",
-    "/members",
-    "/customers",
-    "/properties",
-    "/contracts",
-    "/settlements",
-    "/exports",
-    "/office",
-    "/import",
-    "/billing",
-  ];
+describe("권한이 제한된 직원(DEPUTY)의 사용 범위", () => {
+  // 서버가 DEPUTY로 내려주는 기존 구성원은 화면에서는 직원으로 보이고 접근 범위는 이전과 같다.
+  const deputy = (path: string) => decideAccess(context("ACTIVE", { role: "DEPUTY" }), path).kind;
 
-  it("모든 주소에서 직원과 같은 판정을 받는다", () => {
-    for (const path of paths) {
-      expect(decideAccess(context("ACTIVE", { role: "DEPUTY" }), path), path).toEqual(
-        decideAccess(context("ACTIVE", { role: "AGENT" }), path),
-      );
+  it("홈·방문 조율·알림·구성원 목록은 열 수 있다", () => {
+    for (const path of ["/home", "/coordinations", "/notifications", "/members"]) {
+      expect(deputy(path), path).toBe("allow");
     }
   });
 
-  it("고객·매물·계약·결산·방문 조율은 직원처럼 열 수 있다", () => {
-    for (const path of [
-      "/customers",
-      "/properties",
-      "/contracts",
-      "/settlements",
-      "/coordinations",
-    ]) {
-      expect(decideAccess(context("ACTIVE", { role: "DEPUTY" }), path).kind, path).toBe("allow");
+  it("고객·매물·계약 화면은 열 수 없다", () => {
+    for (const path of ["/customers", "/properties", "/contracts"]) {
+      expect(deputy(path), path).toBe("forbidden");
     }
-  });
-
-  it("역할 값을 대표와 직원으로만 바꾼다", () => {
-    expect(normalizeOfficeRole("OWNER")).toBe("OWNER");
-    expect(normalizeOfficeRole("AGENT")).toBe("AGENT");
-    expect(normalizeOfficeRole("DEPUTY")).toBe("AGENT");
-    expect(normalizeOfficeRole("UNKNOWN")).toBeNull();
-    expect(normalizeOfficeRole(null)).toBeNull();
   });
 });

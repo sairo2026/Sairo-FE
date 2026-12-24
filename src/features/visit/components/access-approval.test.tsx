@@ -272,6 +272,13 @@ describe("출입승인 화면", () => {
     expect(screen.queryByRole("button", { name: "링크 발급" })).toBeNull();
   });
 
+  it("중개보조원에게는 링크 발급 영역이 없고 안내만 보인다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY" });
+    renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "DEPUTY" });
+    expect(await screen.findByText(/승인자 링크는 대표 또는 권한이 있는 직원만/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "링크 발급" })).toBeNull();
+  });
+
   it("출입승인 등록은 이름과 연락처를 검사한다", async () => {
     const user = userEvent.setup();
     renderOffice(<AccessApprovalScreen propertyId={501} />, { role: "OWNER" });

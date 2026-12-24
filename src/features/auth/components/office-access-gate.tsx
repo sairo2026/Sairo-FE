@@ -14,7 +14,7 @@ import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
-import { decideAccess, normalizeOfficeRole } from "../model/access-policy";
+import { decideAccess, isOfficeRole } from "../model/access-policy";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { OfficeHeaderActions } from "./office-header-actions";
@@ -106,7 +106,7 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   if (decision.kind === "forbidden") return <ErrorScreen kind="forbidden" />;
   if (!query.data) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
 
-  const role = normalizeOfficeRole(query.data.role);
+  const role = isOfficeRole(query.data.role) ? query.data.role : null;
   return (
     <OfficeAccessProvider value={{ context: query.data, role, isReadOnly: decision.isReadOnly }}>
       {children}

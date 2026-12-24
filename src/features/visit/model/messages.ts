@@ -15,8 +15,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
     "신청 권한이 없는 매물이 포함되어 있습니다. 허용이 없거나 회수된 매물은 후보로 고를 수 없습니다.",
   PERIOD_TOO_LONG: "방문 가능 기간은 오늘부터 30일 안으로 정해 주세요.",
   CUSTOMER_ARCHIVED: "보관된 고객은 선택할 수 없습니다. 고객을 복원한 뒤 다시 시도해 주세요.",
-  DEPUTY_VISIT_LOCKED:
-    "직원 인원이 허용 범위를 넘어 방문 업무가 잠겼습니다. 고객지원에 문의해 주세요.",
+  DEPUTY_VISIT_LOCKED: "지금은 이 방문 업무를 진행할 수 없습니다. 고객지원에 문의해 주세요.",
   INVALID_TRANSITION:
     "지금 상태에서는 처리할 수 없습니다. 화면을 새로 고쳐 현재 상태를 확인해 주세요.",
   SCHEDULE_CONFLICT:

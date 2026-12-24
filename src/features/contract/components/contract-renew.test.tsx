@@ -141,8 +141,11 @@ describe("재계약", () => {
     ).not.toBeNull();
   });
 
-  it("없는 계약은 찾을 수 없음으로 보인다", async () => {
-    renderOffice(<ContractRenewScreen contractId={1} />, { role: "OWNER" });
+  it("없는 계약은 찾을 수 없음, 중개보조원은 접근 권한 화면을 본다", async () => {
+    const first = renderOffice(<ContractRenewScreen contractId={1} />, { role: "OWNER" });
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+    first.unmount();
+    renderOffice(<ContractRenewScreen contractId={9101} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { canJoinAfterResigning } from "@/shared/session/office-membership";
+import { isOfficeRole } from "./access-policy";
 import { AUTH_ROUTES } from "./routes";
 
 export type AccessNoticeAction = { label: string; href: string };
@@ -107,7 +108,7 @@ function describeRemoved(context: AuthContextResponse): AccessNotice {
 }
 
 export function describeAccess(context: AuthContextResponse): AccessNotice | null {
-  const isOwner = context.role === "OWNER";
+  const isOwner = isOfficeRole(context.role) && context.role === "OWNER";
   switch (context.accessCondition) {
     case "ACTIVE":
       return null;

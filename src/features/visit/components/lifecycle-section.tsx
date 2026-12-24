@@ -358,8 +358,9 @@ function CloneDialog({ detail, onClose }: { detail: Detail; onClose: () => void 
 }
 
 export function LifecycleSection({ detail }: { detail: Detail }) {
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const [dialog, setDialog] = useState<"cancel" | "revoke" | "clone" | null>(null);
+  if (role === "DEPUTY") return null;
   const items = detail.scheduleItems ?? [];
   const isCancelled = detail.status === "CANCELLED";
   const isClosed =

@@ -209,7 +209,7 @@ export function hasConfirmationSection(detail: Detail) {
 }
 
 export function ConfirmationSection({ detail }: { detail: Detail }) {
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const enabled = hasConfirmationSection(detail);
   const messages = useConfirmationMessages(detail.coordinationId, enabled);
   const deliveries = useConfirmationDeliveries(detail.coordinationId, enabled);
@@ -218,7 +218,7 @@ export function ConfirmationSection({ detail }: { detail: Detail }) {
     detail.candidateProperties.find((entry) => entry.candidatePropertyId === candidateId)
       ?.propertyName ?? "";
   const crossCandidates = detail.candidateProperties.filter((entry) => entry.crossOffice);
-  const isConfirmed = detail.status === "CONFIRMED";
+  const isConfirmed = detail.status === "CONFIRMED" && role !== "DEPUTY";
   return (
     <section className="flex flex-col gap-5" aria-labelledby="confirm-title" id="confirmation">
       <div className="flex flex-col gap-1">

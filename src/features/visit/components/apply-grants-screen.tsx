@@ -228,7 +228,7 @@ export function ApplyGrantsScreen({
   propertyId: number;
   approvalId: number;
 }) {
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
   const queryClient = useQueryClient();
   const grants = useApplyGrants(propertyId, approvalId);
   const approvals = useAccessApprovals(propertyId);
@@ -251,6 +251,14 @@ export function ApplyGrantsScreen({
     onError: (caught) => setRevokeError(describeVisitError(caught, "허용을 회수하지 못했습니다.")),
   });
 
+  if (role === "DEPUTY") {
+    return (
+      <EmptyState
+        title="이 화면은 이 계정에는 제공되지 않습니다."
+        description="신청 허용은 대표 또는 권한이 있는 직원이 관리합니다."
+      />
+    );
+  }
   const approval = approvals.data?.items.find((item) => item.approvalId === approvalId);
   const isPrimary = approval ? approval.approvalRole === "PRIMARY" : true;
   return (

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { saveProxyConditions } from "../api/approver.api";
 import type { ConditionHistory } from "../api/approver.api";
 import { useAccessApprovals } from "../hooks/visit-queries";
@@ -48,9 +50,12 @@ export function ProxyConditionsScreen({
   propertyId: number;
   approvalId: number;
 }) {
+  const { role } = useOfficeAccess();
   const queryClient = useQueryClient();
   const history = useProxyConditionHistory(propertyId, approvalId);
   const approvals = useAccessApprovals(propertyId);
+
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
 
   return (
     <div className="flex flex-col gap-6">

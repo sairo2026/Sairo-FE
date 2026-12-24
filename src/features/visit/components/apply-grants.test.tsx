@@ -50,7 +50,7 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-function renderScreen(role: "OWNER" | "AGENT" = "OWNER") {
+function renderScreen(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
   return renderOffice(<ApplyGrantsScreen propertyId={501} approvalId={7001} />, { role });
 }
 
@@ -86,6 +86,12 @@ describe("신청 허용 관리", () => {
   it("허용이 없으면 빈 안내를 보여준다", async () => {
     renderScreen();
     expect(await screen.findByText("허용한 사무소가 없습니다.")).not.toBeNull();
+  });
+
+  it("중개보조원에게는 화면을 보여주지 않는다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY" });
+    renderScreen("DEPUTY");
+    expect(await screen.findByText("이 화면은 이 계정에는 제공되지 않습니다.")).not.toBeNull();
   });
 
   it("공동 승인자 출입승인에는 허용을 추가할 수 없다", async () => {

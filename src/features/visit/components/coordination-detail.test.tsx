@@ -674,10 +674,34 @@ describe("방문 조율 상세", () => {
     expect(await screen.findByText(/다른 사용자가 먼저 수정했습니다/)).not.toBeNull();
   });
 
+  it("중개보조원에게는 담당자 변경이 없고 고객 이름과 연락처만 보여준다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
+    expect(await screen.findByText(/김수요 · 010-1234-5678/)).not.toBeNull();
+    expect(screen.queryByText("담당자 변경")).toBeNull();
+    expect(screen.queryByRole("link", { name: "김수요" })).toBeNull();
+    expect(screen.getByRole("link", { name: "김수요님께 전화" }).getAttribute("href")).toBe(
+      "tel:01012345678",
+    );
+  });
+
   it("직원 응답에 고객 전화번호가 없는 일반 상세에는 전화 연결을 만들지 않는다", async () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await screen.findByRole("link", { name: "김수요" });
     expect(screen.queryByRole("link", { name: /전화/ })).toBeNull();
+  });
+
+  it("배정되지 않은 조율은 중개보조원에게 찾을 수 없음으로 보인다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [] });
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
+    expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
+  });
+
+  it("고객 정보 조회가 거절되면 오류를 보여준다", async () => {
+    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
+    server.use(http.get("/api/customers/301/assistant-view", () => mockErrors.forbidden()));
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
+    expect(await screen.findByText("이 작업을 할 권한이 없습니다.")).not.toBeNull();
   });
 
   it("재조율 경보가 있으면 이유와 발생 시각을 보여준다", async () => {

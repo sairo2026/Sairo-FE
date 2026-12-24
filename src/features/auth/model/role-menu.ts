@@ -1,7 +1,7 @@
 import type { OfficeRole } from "./access-policy";
 
-const ALL_ROLES: readonly OfficeRole[] = ["OWNER", "AGENT"];
-const OWNER_AND_AGENT: readonly OfficeRole[] = ALL_ROLES;
+const ALL_ROLES: readonly OfficeRole[] = ["OWNER", "AGENT", "DEPUTY"];
+const OWNER_AND_AGENT: readonly OfficeRole[] = ["OWNER", "AGENT"];
 const OWNER_ONLY: readonly OfficeRole[] = ["OWNER"];
 
 export type MenuTabConfig = {

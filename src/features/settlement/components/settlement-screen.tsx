@@ -12,6 +12,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatCount, formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { saveBlob } from "@/shared/lib/save-blob";
 import { fetchSettlementCsv, fetchSettlementXlsx } from "../api/settlement.api";
 import { useSettlement, useSettlementList } from "../hooks/settlement-queries";
@@ -226,6 +227,7 @@ function SettlementBody({ yearMonth }: { yearMonth: string }) {
 }
 
 export function SettlementScreen() {
+  const { role } = useOfficeAccess();
   const params = useSearchParams();
   const list = useSettlementList();
   const requested = params.get("month");
@@ -235,6 +237,7 @@ export function SettlementScreen() {
   const yearMonth =
     isYearMonth(requested) && requested >= earliest && requested <= latest ? requested : latest;
 
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   if (list.isError && list.error instanceof ApiError && [403, 429].includes(list.error.status)) {
     return (
       <ErrorScreen

@@ -569,6 +569,19 @@ describe("중복 제외와 접근 제한", () => {
     ).not.toBeNull();
   });
 
+  it("중개보조원은 요청 없이 접근 권한 화면을 본다", async () => {
+    let called = false;
+    server.use(
+      http.get("/api/contracts/9101", () => {
+        called = true;
+        return mockErrors.forbidden();
+      }),
+    );
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(called).toBe(false);
+  });
+
   it("서버가 403을 돌려주면 접근 권한 화면을 보여준다", async () => {
     server.use(http.get("/api/contracts/9101", () => mockErrors.forbidden()));
     renderOffice(<ContractDetailScreen contractId={9101} />, { role: "AGENT" });

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
+import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -281,11 +282,15 @@ function FormBody({
 }
 
 export function ContractCreateScreen({ propertyId }: { propertyId: number | null }) {
+  const { role } = useOfficeAccess();
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   return <FormBody propertyId={propertyId} contract={null} />;
 }
 
 export function ContractDraftEditScreen({ contractId }: { contractId: number }) {
-  const query = useContract(contractId);
+  const { role } = useOfficeAccess();
+  const query = useContract(contractId, role !== "DEPUTY");
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   return (
     <QueryGate query={query} loadingLabel="계약 정보를 불러오는 중입니다.">
       {(detail) =>

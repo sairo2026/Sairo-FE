@@ -45,7 +45,7 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-function actAs(role: "OWNER" | "AGENT") {
+function actAs(role: "OWNER" | "AGENT" | "DEPUTY") {
   setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role });
   setMockSubprocessing({ enabled: true });
   return role;
@@ -60,7 +60,7 @@ function getQueryData(client: QueryClient) {
   return client.getQueryData<SubprocessingStatus>(subprocessingKeys.status);
 }
 
-function renderScreen(role: "OWNER" | "AGENT" = "OWNER") {
+function renderScreen(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
   actAs(role);
   return renderOffice(<SubprocessingConsentScreen />, { role });
 }
@@ -337,7 +337,7 @@ describe("재위탁 동의 화면: 서버가 알려 준 제한(restricted)", () 
     expect(screen.queryByText(RESTRICTION_HEADLINE)).toBeNull();
   });
 
-  it.each(["AGENT"] as const)(
+  it.each(["AGENT", "DEPUTY"] as const)(
     "restricted=true여도 %s는 대표가 동의해야 합니다만 보고 제한 사유·날짜·허용 업무와 동의 수단은 보지 못한다",
     async (role) => {
       setMockSubprocessing({ restrictionActive: true });
@@ -399,7 +399,7 @@ describe("재위탁 동의 화면: 기능이 꺼졌거나 시행 대기 중인 �
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it.each(["AGENT"] as const)(
+  it.each(["AGENT", "DEPUTY"] as const)(
     "%s도 시행 대기·기능 꺼짐 안내를 같이 보고 동의 수단은 보지 못한다",
     async (role) => {
       setMockSubprocessing({ open: false, restrictionActive: true });
@@ -431,7 +431,7 @@ describe("재위탁 동의 화면: 기능이 꺼졌거나 시행 대기 중인 �
 });
 
 describe("재위탁 동의 화면: 대표가 아닌 구성원", () => {
-  it.each(["AGENT"] as const)("%s는 대표가 동의해야 한다는 안내만 본다", async (role) => {
+  it.each(["AGENT", "DEPUTY"] as const)("%s는 대표가 동의해야 한다는 안내만 본다", async (role) => {
     renderScreen(role);
     expect(await screen.findByText("대표가 동의해야 합니다")).not.toBeNull();
     expect(screen.queryByText(/시험용 처리위탁 안내 본문/)).toBeNull();
@@ -551,7 +551,7 @@ describe("대표 홈 배너", () => {
     expect(document.body.textContent).not.toMatch(/제한(됩니다|될 수|중)/);
   });
 
-  it.each(["AGENT"] as const)(
+  it.each(["AGENT", "DEPUTY"] as const)(
     "restricted=true여도 %s 배너는 대표가 동의해야 합니다만 보이고 링크는 없다",
     async (role) => {
       setMockSubprocessing({ restrictionActive: true });

@@ -3,8 +3,7 @@
 import { createContext, useContext } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 
-/** 화면이 구분하는 사람 역할은 대표와 직원 둘뿐이다. 서버가 예전 보조 직원 값(DEPUTY)을 내려도 직원(AGENT)으로 본다. */
-export type OfficeRole = "OWNER" | "AGENT";
+export type OfficeRole = "OWNER" | "AGENT" | "DEPUTY";
 
 export type OfficeAccess = {
   context: AuthContextResponse;

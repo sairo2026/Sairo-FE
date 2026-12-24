@@ -348,7 +348,10 @@ describe("중개보수·수납", () => {
     expect(await within(dialog).findByText(/중복으로 보낸 당사자가 있습니다/)).not.toBeNull();
   });
 
-  it("서버 403과 404를 처리한다", async () => {
+  it("중개보조원은 접근 권한 화면을 보고 서버 403과 404도 처리한다", async () => {
+    const first = renderOffice(<FeeScreen contractId={9101} />, { role: "DEPUTY" });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    first.unmount();
     server.use(http.get("/api/contracts/9101/fees", () => mockErrors.forbidden()));
     const second = renderOffice(<FeeScreen contractId={9101} />, { role: "AGENT" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();

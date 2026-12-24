@@ -142,6 +142,11 @@ describe("허용받은 매물", () => {
     renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
     expect(await screen.findByText(/9초/)).not.toBeNull();
   });
+
+  it("중개보조원에게는 화면을 보여주지 않는다", async () => {
+    renderOffice(<ReceivedGrantsScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("이 화면은 이 계정에는 제공되지 않습니다.")).not.toBeNull();
+  });
 });
 
 describe("다른 사무소 신청·확정 방문 현황", () => {
@@ -226,5 +231,10 @@ describe("다른 사무소 신청·확정 방문 현황", () => {
     server.use(http.get("/api/properties/501/cross-office-requests", () => mockErrors.forbidden()));
     renderOffice(<CrossOfficeScreen propertyId={501} />, { role: "OWNER" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+  });
+
+  it("중개보조원에게는 화면을 보여주지 않는다", async () => {
+    renderOffice(<CrossOfficeScreen propertyId={501} />, { role: "DEPUTY" });
+    expect(await screen.findByText("이 화면은 이 계정에는 제공되지 않습니다.")).not.toBeNull();
   });
 });

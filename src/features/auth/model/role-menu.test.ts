@@ -65,6 +65,15 @@ describe("활성 상태의 역할별 메뉴와 탭", () => {
       { key: "help", href: "/help", tabs: undefined },
     ]);
   });
+
+  it("중개보조원은 데이터 관리를 보지 못하고 사무소 관리는 구성원 목록으로 연다", () => {
+    expect(summary("DEPUTY")).toEqual([
+      { key: "home", href: "/home", tabs: undefined },
+      { key: "coordinations", href: "/coordinations", tabs: undefined },
+      { key: "office", href: "/members", tabs: ["members"] },
+      { key: "help", href: "/help", tabs: undefined },
+    ]);
+  });
 });
 
 describe("이용 상태별 탭", () => {
@@ -75,8 +84,10 @@ describe("이용 상태별 탭", () => {
       ["settlements", "members", "office-info", "verification", "billing"],
     ],
     ["PAYMENT_OVERDUE", "AGENT", ["settlements", "members"]],
+    ["PAYMENT_OVERDUE", "DEPUTY", ["members"]],
     ["VERIFIED_UNPAID", "OWNER", ["members", "verification", "billing"]],
     ["VERIFIED_UNPAID", "AGENT", []],
+    ["VERIFIED_UNPAID", "DEPUTY", []],
     ["AUTH_REVOKED", "OWNER", ["verification", "billing"]],
   ];
   it.each(cases)("%s 상태의 %s에게 사무소 관리 탭은 %j", (condition, role, expected) => {
@@ -93,11 +104,12 @@ describe("이용 상태별 탭", () => {
     const keys = menuFor("AGENT", "VERIFIED_UNPAID").map((item) => item.key);
     expect(keys).toContain("office");
     expect(keys).toContain("data");
+    expect(menuFor("DEPUTY", "VERIFIED_UNPAID").map((item) => item.key)).not.toContain("data");
   });
 });
 
 describe("메뉴 표시와 접근 정책", () => {
-  const roles: OfficeRole[] = ["OWNER", "AGENT"];
+  const roles: OfficeRole[] = ["OWNER", "AGENT", "DEPUTY"];
 
   it("역할에 보이는 모든 탭은 활성 상태에서 접근 정책이 연다", () => {
     for (const role of roles) {
@@ -111,10 +123,13 @@ describe("메뉴 표시와 접근 정책", () => {
 
   it("탭을 숨겨도 주소 접근은 접근 정책이 계속 막는다", () => {
     const hidden: Array<[OfficeRole, string]> = [
+      ["DEPUTY", "/settlements"],
+      ["DEPUTY", "/exports"],
+      ["DEPUTY", "/import"],
       ["AGENT", "/import"],
       ["AGENT", "/office"],
       ["AGENT", "/billing"],
-      ["AGENT", "/billing/auth-suspension"],
+      ["DEPUTY", "/billing/auth-suspension"],
     ];
     for (const [role, path] of hidden) {
       expect(decideAccess(context("ACTIVE", role), path).kind).toBe("forbidden");

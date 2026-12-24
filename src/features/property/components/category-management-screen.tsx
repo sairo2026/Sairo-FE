@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
@@ -12,6 +13,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { countCodePoints, TEXT_LIMITS } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type {
   PropertyCategoryListResponse,
   PropertyFieldDefinitionListResponse,
@@ -363,9 +365,12 @@ function FieldsPanel({
 }
 
 export function CategoryManagementScreen() {
+  const { role } = useOfficeAccess();
   const query = usePropertyCategories();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [notice, setNotice] = useState<string>();
+
+  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
 
   return (
     <div className="flex flex-col gap-6">

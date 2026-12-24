@@ -61,7 +61,8 @@ export function CoordinationCreateScreen({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { isReadOnly } = useOfficeAccess();
+  const { role, isReadOnly } = useOfficeAccess();
+  const isDeputy = role === "DEPUTY";
   const members = useAssignableMembers();
   const today = todayKst();
   const maxEnd = addDays(today, MAX_PERIOD_DAYS);
@@ -107,7 +108,7 @@ export function CoordinationCreateScreen({
       createCoordination({
         customerId: customer?.customerId ?? 0,
         candidatePropertyIds: candidates.map((item) => item.propertyId),
-        managerMembershipId: manager !== "" ? Number(manager) : null,
+        managerMembershipId: !isDeputy && manager !== "" ? Number(manager) : null,
         periodStartDate: start,
         periodEndDate: end,
       }),
@@ -252,12 +253,16 @@ export function CoordinationCreateScreen({
             <FormNotice>
               {`방문 가능 기간은 오늘부터 30일 안으로 정해 주세요. 종료일은 ${maxEnd}까지 고를 수 있습니다. ${CUSTOMER_LINK_EXPIRY_RULE}${startsSoon ? ` ${CUSTOMER_LINK_SHORT_EXPIRY_NOTICE}` : ""}`}
             </FormNotice>
-            <SelectField
-              label="담당자"
-              value={manager}
-              options={memberOptions}
-              onValueChange={setManager}
-            />
+            {isDeputy ? (
+              <FormNotice>이 계정은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.</FormNotice>
+            ) : (
+              <SelectField
+                label="담당자"
+                value={manager}
+                options={memberOptions}
+                onValueChange={setManager}
+              />
+            )}
           </section>
         </div>
         <aside
