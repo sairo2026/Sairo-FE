@@ -44,7 +44,17 @@ export type MockMigrationState = {
    * 400으로 거절하고 목록에도 내려 주지 않는다. 화면의 구버전 안전 폴백을 시험하는 데 쓴다.
    */
   extraInfoSupported: boolean;
+  /**
+   * 실패한 줄이 보존 열(extra:열이름) 오류를 갖는 경우를 모의한다. SENSITIVE는 값이 가려져 내려오고,
+   * TOO_LONG은 긴 값이 그대로 내려온다. 둘 다 열 단위로 고칠 수 있다. null이면 기존 모의 실패 줄을 쓴다.
+   */
+  extraFailure: "SENSITIVE" | "TOO_LONG" | null;
+  /** true면 결과 completeness를 INCOMPLETE_VALUES_NOT_PRESERVED로 내려 준다(행 수정으로 값이 비워진 경우). */
+  incompleteValues: boolean;
 };
+
+export const MOCK_HIDDEN_VALUE = "[저장할 수 없는 정보라 표시하지 않음]";
+const EXTRA_FAILURE_COLUMN = "증빙 메모";
 
 export function buildMockBatch(overrides: Partial<ImportBatchDetail> = {}): MockBatch {
   const batchId = overrides.batchId ?? 301;
@@ -114,6 +124,8 @@ function initialState(): MockMigrationState {
     notCancelled: [{ entityType: "CUSTOMER", entityId: 9001, reason: "EXTERNAL_LINK" }],
     previewRowCount: 60,
     extraInfoSupported: true,
+    extraFailure: null,
+    incompleteValues: false,
   };
 }
 
@@ -340,8 +352,9 @@ function mockPreservation(batch: MockBatch): (Preservation & { completeness: str
     };
   });
   const hasExcluded = columns.some((column) => column.disposition === "EXCLUDED");
-  const completeness =
-    failed + unprocessed > 0
+  const completeness = migrationState.incompleteValues
+    ? "INCOMPLETE_VALUES_NOT_PRESERVED"
+    : failed + unprocessed > 0
       ? "INCOMPLETE"
       : hasExcluded
         ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
@@ -758,6 +771,19 @@ export const migrationHandlers = [
         return errorResponse(409, "INVALID_TRANSITION", "고칠 수 없는 줄입니다.");
       }
       const body = (await request.json()) as { values?: Record<string, string> };
+      const values = body.values ?? {};
+      if (Object.values(values).some((value) => value.includes(MOCK_HIDDEN_VALUE))) {
+        return errorResponse(400, "INVALID_REQUEST", "가려진 문구는 저장할 수 없습니다.");
+      }
+      if (Object.keys(values).some((key) => key === "customerMemo" || key === "propertyMemo")) {
+        return mockErrors.validation([
+          {
+            field: "values.customerMemo",
+            code: "NOT_ALLOWED",
+            message: "합친 메모는 통째로 고칠 수 없습니다.",
+          },
+        ]);
+      }
       batch.fixes[rowNumber] = { ...batch.fixes[rowNumber], ...(body.values ?? {}) };
       return HttpResponse.json(failedRow(batch, rowNumber));
     },
@@ -827,6 +853,10 @@ function fieldFor(kind: "email" | "phone" | "name") {
 }
 
 function isFixed(batch: MockBatch, row: number): boolean {
+  if (migrationState.extraFailure) {
+    const value = batch.fixes[row]?.[`extra:${EXTRA_FAILURE_COLUMN}`];
+    return value !== undefined && !value.includes(MOCK_HIDDEN_VALUE);
+  }
   const kind = failedKind(row);
   const value = batch.fixes[row]?.[fieldFor(kind).field];
   if (value === undefined) return false;
@@ -835,7 +865,46 @@ function isFixed(batch: MockBatch, row: number): boolean {
   return value.trim() !== "";
 }
 
+function extraFailedRow(batch: MockBatch, row: number) {
+  const tooLong = migrationState.extraFailure === "TOO_LONG";
+  const key = `extra:${EXTRA_FAILURE_COLUMN}`;
+  const draft = batch.fixes[row]?.[key];
+  const fixed = isFixed(batch, row);
+  return {
+    rowNumber: row,
+    outcome: "FAILED" as const,
+    label: `고객${row}`,
+    sourceId: `C-${row}`,
+    issues: fixed
+      ? []
+      : [
+          {
+            code: tooLong ? "EXTRA_INFO_TOO_LONG" : "EXTRA_INFO_SENSITIVE",
+            field: "customerMemo",
+            fieldLabel: "고객 메모",
+            message: tooLong
+              ? "표준 항목에 연결되지 않은 열을 메모에 합치면 10000자를 넘습니다(현재 10300자). 값이 긴 열을 줄이거나 필요 없는 열을 제외해 주세요. 글자를 자르지 않습니다."
+              : `'${EXTRA_FAILURE_COLUMN}' 열에서 주민등록번호·카드번호·계좌번호 같은 민감 번호가 감지됐습니다.`,
+            fix: "서버가 주는 고치는 방법",
+            correctable: true,
+          },
+        ],
+    skipReason: null,
+    targetId: null,
+    fields: [
+      {
+        field: key,
+        label: EXTRA_FAILURE_COLUMN,
+        value: draft ?? (tooLong ? "긴 내용" : MOCK_HIDDEN_VALUE),
+        corrected: draft !== undefined,
+      },
+    ],
+    readyToRetry: fixed,
+  };
+}
+
 function failedRow(batch: MockBatch, row: number) {
+  if (migrationState.extraFailure) return extraFailedRow(batch, row);
   const kind = failedKind(row);
   const target = fieldFor(kind);
   const draft = batch.fixes[row]?.[target.field];
