@@ -3,7 +3,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { createQueryClient } from "@/shared/api/query-client";
 import { QueryGate } from "./query-gate";
@@ -77,12 +77,19 @@ describe("QueryGate", () => {
   });
 
   it("서버가 기다릴 시간을 알린 429는 그 시간이 지나기 전에는 다시 불러오기를 막는다", async () => {
-    await failAfterLoad(
-      () => new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 30 }),
-    );
-    const button = screen.getByRole("button", { name: /다시 불러오기/ });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).toBeTruthy();
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 30초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      await failAfterLoad(
+        () => new ApiError(429, { code: "RATE_LIMITED", message: "x", retryAfterSeconds: 30 }),
+      );
+      const button = screen.getByRole("button", { name: /다시 불러오기/ });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("처음부터 실패하면 오류 화면을 보여 준다", async () => {

@@ -443,15 +443,22 @@ describe("OfficeAccessGate", () => {
   });
 
   it("429는 대기 시간을 보여준다", async () => {
-    server.use(http.get("/api/auth/context", () => mockErrors.rateLimited(30)));
-    renderWithQuery(
-      <OfficeAccessGate>
-        <AccessProbe />
-      </OfficeAccessGate>,
-    );
-    await waitFor(() =>
-      expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
-    );
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 30초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(http.get("/api/auth/context", () => mockErrors.rateLimited(30)));
+      renderWithQuery(
+        <OfficeAccessGate>
+          <AccessProbe />
+        </OfficeAccessGate>,
+      );
+      await waitFor(() =>
+        expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

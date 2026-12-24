@@ -715,8 +715,18 @@ describe("보조원 고지 감독 이력", () => {
   });
 
   it("서버가 403이나 429를 돌려주면 오류 화면을 보여준다", async () => {
-    server.use(http.get("/api/visit-assistant-notices", () => mockErrors.rateLimited(30)));
-    renderOffice(<SupervisionScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/30/)).not.toBeNull();
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 30초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(http.get("/api/visit-assistant-notices", () => mockErrors.rateLimited(30)));
+      renderOffice(<SupervisionScreen />, { role: "OWNER" });
+      expect(await screen.findByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+      expect(
+        screen.getByText("다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 30초입니다."),
+      ).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

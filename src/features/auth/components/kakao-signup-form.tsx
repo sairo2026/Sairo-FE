@@ -218,7 +218,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
         setIsConflict(true);
         return;
       }
-      if (error.code === "TOKEN_EXPIRED" || error.code === "TOKEN_INVALID") {
+      if (phoneRequired && (error.code === "TOKEN_EXPIRED" || error.code === "TOKEN_INVALID")) {
         setPhoneTicket(null);
         setPhoneError("인증 시간이 지났습니다. 휴대폰 번호를 다시 인증해 주세요.");
         return;

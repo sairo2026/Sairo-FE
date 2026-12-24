@@ -89,6 +89,35 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     expect(captured.body).not.toHaveProperty("verifiedPhoneTicket");
   });
 
+  it("가입 단계에서 인증이 만료되면 이메일 인증만 다시 하도록 안내한다", async () => {
+    server.use(
+      http.post("/api/auth/signup/email", () =>
+        HttpResponse.json(
+          { code: "TOKEN_EXPIRED", message: "만료", traceId: "t" },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    await screen.findByText("기본 가입 정보 입력");
+    await user.type(screen.getByLabelText(/^이름/), "김중개");
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await screen.findByRole("heading", { name: "비밀번호 설정" });
+    await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
+    await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
+    await user.click(screen.getByRole("button", { name: "회원가입하기" }));
+    expect(
+      await screen.findByText(
+        "인증 시간이 지났거나 인증 정보가 올바르지 않습니다. 이메일 인증을 다시 해 주세요.",
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByText(/휴대폰 인증/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "기본 가입 정보 입력" })).not.toBeNull();
+  });
+
   it("번호 형식이 틀리면 다음으로 가지 않는다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
@@ -119,6 +148,27 @@ describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입", () 
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/office/start"));
     expect(captured.body?.phone).toBe("010-1234-5678");
     expect(captured.body).not.toHaveProperty("verifiedPhoneTicket");
+  });
+});
+
+describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입 만료", () => {
+  it("인증 정보 만료 응답에 휴대폰 재인증을 요구하지 않는다", async () => {
+    server.use(
+      http.post("/api/auth/signup/kakao", () =>
+        HttpResponse.json(
+          { code: "TOKEN_EXPIRED", message: "만료", traceId: "t" },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<KakaoSignupForm />);
+    await screen.findByRole("heading", { name: "카카오 회원가입" });
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await user.click(screen.getByRole("button", { name: "회원가입하기" }));
+    expect(await screen.findByText(/인증 시간이 지났습니다/)).not.toBeNull();
+    expect(screen.queryByText(/휴대폰 번호를 다시 인증/)).toBeNull();
   });
 });
 
