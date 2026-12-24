@@ -601,6 +601,15 @@ describe("고객 공개 링크 화면", () => {
     expect(screen.getByText("중개보조원 신분 안내")).not.toBeNull();
   });
 
+  it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
+    setMockVisitFollowState({
+      customerLink: { ...getMockVisitFollowState().customerLink, managerLegalRole: "STAFF" },
+    });
+    renderLink();
+    expect(await screen.findByText(/^담당 직원 /)).not.toBeNull();
+    expect(screen.queryByText(/공인중개사\)|소속공인중개사|중개보조원/)).toBeNull();
+  });
+
   it("날짜 칩은 방문 가능 기간 안의 날짜만 보여준다", async () => {
     renderLink();
     const group = await screen.findByRole("group", { name: "날짜 선택" });
