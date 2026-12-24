@@ -14,6 +14,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { Modal } from "@/shared/components/ui/modal";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -37,6 +38,9 @@ import {
 } from "../model/messages";
 import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
 type SentInvitation = { membershipId: number; expiresAt: string };
@@ -125,6 +129,71 @@ function InviteForm({
   );
 }
 
+/**
+ * ⑤ 직원 승인 안내. 승인 버튼을 누르면 이 대화상자가 열리고 안내를 확인해야 승인할 수 있다.
+ * "최초 승인 때 1회"로 줄이려면 이 사무소에서 이미 확인했는지 알려 주는 서버 기록이 필요한데 아직 없어서
+ * 지금은 승인할 때마다 보여 준다. 대화상자는 열 때마다 새로 마운트되어 확인 상태가 이어지지 않는다.
+ */
+function ApproveMemberDialog({
+  row,
+  onConfirm,
+  onCancel,
+}: {
+  row: PendingRow;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const noticeGate = useLegalNoticeGate(STAFF_APPROVE_NOTICE);
+  const [isPending, setIsPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function confirm() {
+    if (!noticeGate.canProceed) return;
+    setFailed(false);
+    setIsPending(true);
+    try {
+      await noticeGate.recordConfirmation();
+      onConfirm();
+    } catch {
+      setFailed(true);
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  return (
+    <Modal
+      isOpen
+      title={`${row.displayName}님의 참여를 승인합니다.`}
+      size="notice"
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="cancel" onClick={onCancel}>
+            취소
+          </Button>
+          <Button
+            isLoading={isPending}
+            disabled={!noticeGate.canProceed}
+            onClick={() => void confirm()}
+          >
+            승인
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <LegalNoticeBox {...noticeGate.boxProps} />
+        {failed ? (
+          <p role="alert" className="text-caption text-danger">
+            승인을 진행하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
 function PendingTable({
   admissionsOpen,
   onInvitationChanged,
@@ -140,6 +209,7 @@ function PendingTable({
   const capacity = useSeatCapacity();
   const seatLimitReached = seatsRequireAdjustment(capacity.data);
   const [rejecting, setRejecting] = useState<PendingRow | null>(null);
+  const [approving, setApproving] = useState<PendingRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -263,7 +333,7 @@ function PendingTable({
                     onClick={() => {
                       setError(undefined);
                       setNotice(undefined);
-                      approve.mutate(row.membershipId);
+                      setApproving(row);
                     }}
                   >
                     승인
@@ -319,6 +389,17 @@ function PendingTable({
           },
         ]}
       />
+      {approving ? (
+        <ApproveMemberDialog
+          key={approving.membershipId}
+          row={approving}
+          onCancel={() => setApproving(null)}
+          onConfirm={() => {
+            approve.mutate(approving.membershipId);
+            setApproving(null);
+          }}
+        />
+      ) : null}
       <ReasonDialog
         isOpen={rejecting !== null}
         title="참여 요청 거절"

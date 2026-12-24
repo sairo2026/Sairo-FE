@@ -38,6 +38,9 @@ import { TermsVersionChangedDialog } from "./terms-version-changed-dialog";
 import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { breakSentences } from "@/shared/lib/sentences";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { SIGNUP_NOTICE } from "@/shared/legal-notices/notices";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
@@ -58,6 +61,8 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
   const [phoneTicket, setPhoneTicket] = useState<string | null>(null);
   const [referenceEmail, setReferenceEmail] = useState("");
   const [selection, setSelection] = useState<TermsSelection>({});
+  // ① 서비스 이용 권한 안내 확인. 약관 선택(selection)과 섞지 않는다.
+  const noticeGate = useLegalNoticeGate(SIGNUP_NOTICE);
   const [nameError, setNameError] = useState<string>();
   const [emailError, setEmailError] = useState<string>();
   const [termsError, setTermsError] = useState<string>();
@@ -127,6 +132,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
   const titles = Object.fromEntries(terms.map((item) => [item.termsCode, item.title]));
 
   async function submit() {
+    if (!noticeGate.canProceed) return;
     let isValid = true;
     const trimmed = name.trim();
     if (trimmed === "" || countCodePoints(trimmed) > NAME_MAX) {
@@ -158,6 +164,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
     setIsBusy(true);
     setSubmitError(undefined);
     try {
+      await noticeGate.recordConfirmation();
       const result = await signupWithKakao({
         displayName: trimmed,
         ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
@@ -274,6 +281,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
             error={emailError}
             hint="인증하지 않으며 로그인에는 쓰이지 않습니다."
           />
+          <LegalNoticeBox {...noticeGate.boxProps} />
           <TermsAgreementSection
             items={terms}
             selection={selection}
@@ -306,7 +314,7 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
             >
               취소
             </Link>
-            <Button type="submit" isLoading={isBusy}>
+            <Button type="submit" isLoading={isBusy} disabled={!noticeGate.canProceed}>
               회원가입하기
             </Button>
           </div>

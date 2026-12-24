@@ -20,6 +20,9 @@ import { REGISTRATION_NOTICE_COPY } from "../model/legal-copy";
 import { OfficeRegionField } from "./office-region-field";
 import { SameOfficeNameNotice } from "./same-office-name-notice";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const ENTITY_OPTIONS = (Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
   value,
@@ -52,6 +55,8 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   const [existingOffice, setExistingOffice] = useState(false);
   const [conflictLink, setConflictLink] = useState<string>();
   const [lookupFailed, setLookupFailed] = useState(false);
+  // ② 사무소 대표 안내 확인. 등록 신청을 제출하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(OFFICE_REGISTER_NOTICE);
 
   const lookupMutation = useMutation({
     mutationFn: lookupOffice,
@@ -72,7 +77,10 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   });
 
   const createMutation = useMutation({
-    mutationFn: createRegistration,
+    mutationFn: async (request: Parameters<typeof createRegistration>[0]) => {
+      await noticeGate.recordConfirmation();
+      return createRegistration(request);
+    },
     onSuccess: async (result) => {
       await refresh();
       const params = new URLSearchParams({
@@ -112,6 +120,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   }
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     setConflictLink(undefined);
     const values = {
@@ -344,6 +353,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             <FormNotice>신청을 만들었습니다. 이동하는 중입니다.</FormNotice>
           ) : null}
         </div>
+        <LegalNoticeBox {...noticeGate.boxProps} />
         <div className="flex flex-col gap-2">
           <MutedNote>{REGISTRATION_NOTICE_COPY.intro}</MutedNote>
           <div className="text-caption text-ink-2">
@@ -367,7 +377,11 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
           >
             이전
           </Button>
-          <Button type="submit" isLoading={createMutation.isPending}>
+          <Button
+            type="submit"
+            isLoading={createMutation.isPending}
+            disabled={!noticeGate.canProceed}
+          >
             다음
           </Button>
         </ButtonRow>

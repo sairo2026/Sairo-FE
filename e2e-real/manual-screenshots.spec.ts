@@ -5,6 +5,8 @@ import { expect, test } from "./support/test";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import {
   answerLicenseQuestion,
+  approveMemberViaDialog,
+  confirmLegalNotice,
   loginViaUi,
   newMember,
   openPublicPage,
@@ -546,6 +548,7 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       await answerLicenseQuestion(staffPage);
       await snap(staffPage, "SS-32", "membership-request-no-license");
     });
+    await confirmLegalNotice(staffPage);
     await staffPage.getByRole("button", { name: "참여 요청", exact: true }).click();
     await expect(staffPage.getByRole("dialog")).toBeVisible();
     await staffPage.getByRole("button", { name: "확인", exact: true }).click();
@@ -557,7 +560,7 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       await expect(page.getByRole("button", { name: `${staff.name} 승인` })).toBeVisible();
       await snap(page, "SS-33", "members-pending-list");
     });
-    await page.getByRole("button", { name: `${staff.name} 승인` }).click();
+    await approveMemberViaDialog(page, staff.name);
     await expect(page.getByText("참여를 승인했습니다.")).toBeVisible();
     if (OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
 

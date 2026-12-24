@@ -2,10 +2,13 @@ import { expect, type APIRequestContext, type Browser, type Page } from "@playwr
 import { PNG_BYTES } from "./files";
 import {
   answerLicenseQuestion,
+  approveMemberViaDialog,
+  confirmLegalNotice,
   loginViaUi,
   newMember,
   openPublicPage,
   pageApi,
+  OFFICE_OWNER_NOTICE_CHECK,
   PASSWORD,
   signupViaUi,
   type Member,
@@ -67,6 +70,7 @@ export async function registerOffice(
   await page.getByLabel("중개사무소 주소").fill("서울특별시 종로구 시험로 9");
   await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
   await steps.onOfficeInfo?.(page);
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=\d+/);
   const registrationId = new URL(page.url()).searchParams.get("registrationId") ?? "";
@@ -217,10 +221,11 @@ export async function addMember(
   const acceptance = page.getByRole("form", { name: "초대 수락" });
   await expect(acceptance).toBeVisible();
   await answerLicenseQuestion(acceptance);
+  await confirmLegalNotice(acceptance);
   await acceptance.getByRole("button", { name: "초대 수락" }).click();
   await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
   await ownerPage.reload();
-  await ownerPage.getByRole("button", { name: `${member.name} 승인` }).click();
+  await approveMemberViaDialog(ownerPage, member.name);
   await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
   await page.reload();
   return { member, page, close: () => context.close() };

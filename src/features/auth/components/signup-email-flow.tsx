@@ -48,6 +48,9 @@ import {
 import { TermsVersionChangedDialog } from "./terms-version-changed-dialog";
 import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { SIGNUP_NOTICE } from "@/shared/legal-notices/notices";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME_MAX = 100;
@@ -101,6 +104,8 @@ export function SignupEmailFlow({
     emailTicket && !email.trim() ? "인증한 이메일로 가입합니다." : undefined;
   const [phoneTicket, setPhoneTicket] = useState<string | null>(null);
   const [selection, setSelection] = useState<TermsSelection>({});
+  // ① 서비스 이용 권한 안내 확인. 약관 선택(selection)과 섞지 않으며 가입 초안에도 저장하지 않는다.
+  const noticeGate = useLegalNoticeGate(SIGNUP_NOTICE);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [tokenState, setTokenState] = useState<TokenState>(token ? "verifying" : "none");
@@ -233,6 +238,7 @@ export function SignupEmailFlow({
   }
 
   function goToPassword() {
+    if (!noticeGate.canProceed) return;
     let isValid = true;
     const trimmed = name.trim();
     if (trimmed === "" || countCodePoints(trimmed) > NAME_MAX) {
@@ -270,6 +276,7 @@ export function SignupEmailFlow({
   }
 
   async function submit() {
+    if (!noticeGate.canProceed) return;
     const passwordProblem = validatePasswordInput(password);
     setPasswordError(passwordProblem ?? undefined);
     const mismatch = password !== confirm ? "비밀번호가 일치하지 않습니다." : undefined;
@@ -281,6 +288,7 @@ export function SignupEmailFlow({
     setSubmitError(undefined);
     try {
       const agreedTerms = selectedSignupAgreements(terms, selection);
+      await noticeGate.recordConfirmation();
       const result = await signupWithEmail({
         verifiedEmailTicket: emailTicket,
         ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
@@ -443,6 +451,7 @@ export function SignupEmailFlow({
             {phoneRequired ? (
               <p className="text-caption text-ink-2">{PHONE_VERIFICATION_NOTICE}</p>
             ) : null}
+            <LegalNoticeBox {...noticeGate.boxProps} />
             <TermsAgreementSection
               items={terms}
               selection={selection}
@@ -462,7 +471,9 @@ export function SignupEmailFlow({
               >
                 취소
               </Link>
-              <Button type="submit">다음</Button>
+              <Button type="submit" disabled={!noticeGate.canProceed}>
+                다음
+              </Button>
             </div>
           </form>
         ) : (
@@ -517,7 +528,7 @@ export function SignupEmailFlow({
               <Button variant="cancel" onClick={() => setStep("info")}>
                 이전
               </Button>
-              <Button type="submit" isLoading={isBusy}>
+              <Button type="submit" isLoading={isBusy} disabled={!noticeGate.canProceed}>
                 회원가입하기
               </Button>
             </div>

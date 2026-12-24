@@ -10,6 +10,7 @@ import { OfficeEvidenceScreen } from "./office-evidence-screen";
 import { OfficeRegistrationForm } from "./office-registration-form";
 import { OfficeReviewScreen } from "./office-review-screen";
 import { OfficeStartScreen } from "./office-start-screen";
+import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -124,6 +125,7 @@ async function fillDetails(
   await user.type(screen.getByLabelText("사무소 대표 연락처"), "01011112222");
   await user.type(screen.getByLabelText("중개사무소 주소"), overrides.address ?? "서울시 종로구 1");
   await user.selectOptions(screen.getByLabelText("신청자의 등록관계"), "대표 본인");
+  await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
 }
 
 describe("사무소 등록 신청", () => {
@@ -204,6 +206,7 @@ describe("사무소 등록 신청", () => {
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
     await screen.findByLabelText("사무소명");
+    await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getByText("사무소명을 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("연락처는 숫자 7~15자리로 입력해 주세요.")).not.toBeNull();

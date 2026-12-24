@@ -62,6 +62,11 @@ export async function agreeAllTerms(page: Page): Promise<void> {
   await expect(checkbox).toBeChecked();
 }
 
+/** 법적 고지 확인 체크박스(기본 해제). 확인 전에는 다음 단계 버튼이 비활성이다. */
+export async function confirmLegalNotice(page: Page): Promise<void> {
+  await page.getByRole("checkbox", { name: "위 내용을 확인했습니다." }).check({ force: true });
+}
+
 export async function openTermsPopup(page: Page): Promise<void> {
   await page
     .getByRole("button", { name: /전문 보기/ })
@@ -72,6 +77,7 @@ export async function openTermsPopup(page: Page): Promise<void> {
 export async function toPasswordStep(page: Page): Promise<void> {
   await emailAndPhoneVerified(page);
   await agreeAllTerms(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await page.getByPlaceholder(PASSWORD_PLACEHOLDER).waitFor();
 }
@@ -89,6 +95,7 @@ export const passwordTooShort = (page: Page) => submitPasswords(page, "abc12", "
 export async function kakaoDuplicate(page: Page): Promise<void> {
   await verifyPhone(page, "010-1111-1111");
   await agreeAllTerms(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "회원가입하기" }).click();
   await page.getByText("이미 가입된 계정이 있습니다").waitFor();
 }
@@ -137,6 +144,7 @@ export async function openJoinForm(page: Page): Promise<void> {
 
 export async function joinRequested(page: Page): Promise<void> {
   await openJoinForm(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "참여 요청", exact: true }).click();
   await page.getByRole("dialog").waitFor();
 }

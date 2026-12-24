@@ -18,6 +18,7 @@ import { MembersScreen } from "./members-screen";
 import { OfficeInfoScreen } from "./office-info-screen";
 import { OwnerTransferScreen } from "./owner-transfer-screen";
 import { renderOffice } from "@/shared/testing/office-render";
+import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 
@@ -795,7 +796,11 @@ describe("참여 요청과 초대 관리", () => {
     await screen.findByRole("button", { name: "초대 보내기" });
     await screen.findByText("1명");
     const approve = await screen.findByRole("button", { name: "대기자 승인" });
-    await userEvent.setup().click(approve);
+    const user = userEvent.setup();
+    await user.click(approve);
+    const dialog = await screen.findByRole("dialog");
+    await confirmLegalNotice(user, undefined, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "승인" }));
     expect((await screen.findByRole("alert")).textContent).toContain("남은 사용자 정원");
     expect(await screen.findByText(/남은 정원이 없어 새 사용자를 승인하거나/)).not.toBeNull();
     expect(approve.hasAttribute("disabled")).toBe(true);
@@ -822,6 +827,9 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "신청자 승인" }));
+    const dialog = await screen.findByRole("dialog", { name: "신청자님의 참여를 승인합니다." });
+    await confirmLegalNotice(user, undefined, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "승인" }));
     expect(await screen.findByText("참여를 승인했습니다.")).not.toBeNull();
     await waitFor(() => expect(screen.queryByRole("button", { name: "신청자 승인" })).toBeNull());
   });
@@ -833,6 +841,9 @@ describe("참여 요청과 초대 관리", () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "한도초과 승인" }));
+    const dialog = await screen.findByRole("dialog");
+    await confirmLegalNotice(user, undefined, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "승인" }));
     const text = (await screen.findByRole("alert")).textContent ?? "";
     expect(text).toContain("지금은 더 승인할 수 없습니다");
     expect(text).not.toMatch(/자격|한도|5배/);

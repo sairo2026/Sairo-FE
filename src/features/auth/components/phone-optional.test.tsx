@@ -9,6 +9,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { ContactChangeScreen } from "./contact-change-screen";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { SignupEmailFlow } from "./signup-email-flow";
+import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -74,6 +75,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     await user.type(screen.getByLabelText(/^이름/), "김중개");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("heading", { name: "비밀번호 설정" });
     expect(
@@ -94,6 +96,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     await user.type(screen.getByLabelText(/^이름/), "김중개");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "0101234");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.queryByRole("heading", { name: "비밀번호 설정" })).toBeNull();
   });
@@ -111,6 +114,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입", () 
     expect(screen.getByText("인증하지 않으며 로그인에는 쓰이지 않습니다.")).toBeTruthy();
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/office/start"));
     expect(captured.body?.phone).toBe("010-1234-5678");
