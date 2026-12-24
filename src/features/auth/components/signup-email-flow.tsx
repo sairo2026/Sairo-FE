@@ -322,7 +322,9 @@ export function SignupEmailFlow({
         setPhoneTicket(null);
         setStep("info");
         setSubmitError(
-          "인증 시간이 지났거나 인증 정보가 올바르지 않습니다. 이메일과 휴대폰 인증을 다시 해 주세요.",
+          phoneRequired
+            ? "인증 시간이 지났거나 인증 정보가 올바르지 않습니다. 이메일과 휴대폰 인증을 다시 해 주세요."
+            : "인증 시간이 지났거나 인증 정보가 올바르지 않습니다. 이메일 인증을 다시 해 주세요.",
         );
         return;
       }

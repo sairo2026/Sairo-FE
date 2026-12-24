@@ -626,7 +626,11 @@ describe("이메일 가입 완료", () => {
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
-    expect(await screen.findByText(/인증 시간이 지났거나/)).not.toBeNull();
+    expect(
+      await screen.findByText(
+        "인증 시간이 지났거나 인증 정보가 올바르지 않습니다. 이메일과 휴대폰 인증을 다시 해 주세요.",
+      ),
+    ).not.toBeNull();
     expect(screen.getByRole("heading", { name: "기본 가입 정보 입력" })).not.toBeNull();
   });
 
