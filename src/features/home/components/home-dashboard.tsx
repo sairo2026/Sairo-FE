@@ -433,9 +433,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
         </div>
       </div>
       {isDeputy ? (
-        <FormNotice>
-          자격번호가 없는 직원 홈은 본인 일반서무와 담당 현장안내만 집계합니다.
-        </FormNotice>
+        <FormNotice>이 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
       ) : null}
       <TaskDialog isOpen={creating} task={null} onClose={() => setCreating(false)} />
       {openTaskId !== null ? (

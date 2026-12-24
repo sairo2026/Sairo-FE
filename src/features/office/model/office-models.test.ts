@@ -6,19 +6,18 @@ import {
   hasFinalConsonant,
   missingEvidence,
   objectParticle,
-  qualificationBody,
+  membershipAcceptBody,
+  membershipInviteBody,
+  membershipRequestBody,
   requiredEvidenceTypes,
   validateChangeRequest,
   evidenceTotalProblem,
   validateEvidenceFile,
   validateInvite,
   validateLookup,
-  validateQualification,
-  normalizeQualificationNumber,
-  validateQualificationNumber,
   validateReason,
-  validateRegistration,
   validateRoster,
+  validateRegistration,
   isValidPhone,
 } from "./validation";
 
@@ -113,52 +112,10 @@ describe("증빙 검증", () => {
 });
 
 describe("참여 입력 검증", () => {
-  const base = {
-    qualificationNumber: "",
-    employmentReportConfirmed: true,
-    trainingConfirmed: true,
-  };
-
-  it("앞뒤 공백을 제외한 자격증 번호의 30자 경계를 검사한다", () => {
-    const agent = { ...base, role: "AGENT" as const };
-    const limit = "1".repeat(30);
-    expect(validateQualification({ ...agent, qualificationNumber: ` ${limit} ` })).toEqual({});
-    expect(validateQualification({ ...agent, qualificationNumber: `${limit}2` })).toEqual({
-      qualificationNumber: "자격증 번호는 30자 이하로 입력해 주세요.",
-    });
-  });
-
-  it("자격증 번호는 한글·영문·숫자로 시작하고 -, ., /, 공백만 쓸 수 있다", () => {
-    expect(validateQualificationNumber("서울-2024.1/가 2")).toBeUndefined();
-    expect(validateQualificationNumber("A1")).toBeUndefined();
-    expect(validateQualificationNumber("")).toBe("자격증 번호를 입력해 주세요.");
-    // 완성형 한글만 허용한다(자모·한자는 서버가 거절). 분해형 입력은 NFC로 합쳐 통과시킨다.
-    expect(validateQualificationNumber("ㄱㄴ12")).toContain("형식이 올바르지 않습니다");
-    expect(validateQualificationNumber("漢字12")).toContain("형식이 올바르지 않습니다");
-    expect(validateQualificationNumber("서울".normalize("NFD"))).toBeUndefined();
-    expect(normalizeQualificationNumber(` ${"서울".normalize("NFD")} `)).toBe("서울");
-    for (const bad of ["-12", ".12", "/12", "12_34", "12#", "12(3)"]) {
-      const problem = validateQualificationNumber(bad);
-      expect(problem).toContain("형식이 올바르지 않습니다");
-      expect(problem).toContain("최대 30자");
-    }
-  });
-
-  it("중개보조원으로 역할을 바꾸면 이전 자격증 번호 입력을 사용하지 않는다", () => {
-    const deputy = { ...base, role: "DEPUTY" as const, qualificationNumber: "1".repeat(51) };
-    expect(validateQualification(deputy)).toEqual({});
-    expect(qualificationBody(deputy)).not.toHaveProperty("qualificationNumber");
-  });
-
-  it("소속공인중개사는 자격번호가 필요하고 중개보조원은 필요 없다", () => {
-    expect(validateQualification({ ...base, role: "AGENT" }).qualificationNumber).toBeDefined();
-    expect(validateQualification({ ...base, role: "DEPUTY" })).toEqual({});
-    expect(qualificationBody({ ...base, role: "DEPUTY" })).not.toHaveProperty(
-      "qualificationNumber",
-    );
-    expect(
-      qualificationBody({ ...base, role: "AGENT", qualificationNumber: " A1 " }),
-    ).toMatchObject({ qualificationNumber: "A1" });
+  it("참여·수락·초대 요청은 자격 정보를 싣지 않는다", () => {
+    expect(membershipRequestBody()).toEqual({});
+    expect(membershipAcceptBody()).toEqual({});
+    expect(membershipInviteBody("a@b.co")).toEqual({ email: "a@b.co" });
   });
 
   it("초대는 이메일 형식만 검사한다", () => {
@@ -199,7 +156,9 @@ describe("오류 문구", () => {
 
   it("사무소 오류 코드를 안내 문구로 바꾼다", () => {
     expect(describeOfficeError(apiError(409, "LAST_OWNER"), "x")).toContain("유일한 대표");
-    expect(describeOfficeError(apiError(409, "DEPUTY_QUOTA_EXCEEDED"), "x")).toContain("5배");
+    expect(describeOfficeError(apiError(409, "DEPUTY_QUOTA_EXCEEDED"), "x")).toContain(
+      "지금은 더 승인할 수 없습니다",
+    );
     expect(describeOfficeError(apiError(403, "FORBIDDEN"), "x")).toContain("권한");
   });
 

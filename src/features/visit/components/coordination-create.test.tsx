@@ -262,7 +262,7 @@ describe("방문 조율 생성", () => {
     renderOffice(<CoordinationCreateScreen />, { role: "DEPUTY" });
     await pickBasics(user);
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
-    expect(await screen.findByText(/인원 한도를 넘어 방문 업무가 잠겼습니다/)).not.toBeNull();
+    expect(await screen.findByText(/지금은 이 방문 업무를 진행할 수 없습니다/)).not.toBeNull();
   });
 
   it("중개보조원은 담당자를 바꿀 수 없고 대표·중개사는 고를 수 있다", async () => {

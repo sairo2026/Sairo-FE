@@ -721,7 +721,7 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
       </summary>
       <section className="flex flex-col gap-3 px-6 pb-6" aria-labelledby="manager-title">
         <p className="text-caption text-ink-2">
-          담당 변경은 대표와 자격번호가 있는 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
+          담당 변경은 대표 또는 권한이 있는 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
           변경되지 않습니다.
         </p>
         <SelectField

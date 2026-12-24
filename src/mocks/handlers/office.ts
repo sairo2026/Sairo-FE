@@ -634,17 +634,8 @@ export const officeHandlers = [
   }),
 
   http.post("/api/memberships/:membershipId/reapplication-start", async ({ request }) => {
-    const body = (await request.json().catch(() => null)) as {
-      employmentReportConfirmed?: unknown;
-      trainingConfirmed?: unknown;
-    } | null;
-    if (
-      body === null ||
-      typeof body.employmentReportConfirmed !== "boolean" ||
-      typeof body.trainingConfirmed !== "boolean"
-    ) {
-      return invalid("employmentReportConfirmed", "REQUIRED", "필수 확인 항목이 없습니다.");
-    }
+    // 새 서버 계약: 역할과 자격번호·고용신고·교육 확인은 선택이다. 본문이 비어 있어도 받는다.
+    await request.json().catch(() => null);
     if (state.myMembership) {
       state.myMembership = {
         ...state.myMembership,

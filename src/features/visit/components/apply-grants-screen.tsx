@@ -256,8 +256,8 @@ export function ApplyGrantsScreen({
   if (role === "DEPUTY") {
     return (
       <EmptyState
-        title="이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."
-        description="신청 허용은 승인된 대표와 자격번호가 있는 직원이 관리합니다."
+        title="이 화면은 이 계정에는 제공되지 않습니다."
+        description="신청 허용은 대표 또는 권한이 있는 직원이 관리합니다."
       />
     );
   }

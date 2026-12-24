@@ -71,25 +71,12 @@ export async function signupViaUi(
 }
 
 /**
- * 참여 요청·초대 수락 화면의 "공인중개사 자격증을 가지고 계신가요?" 질문에 답하고 이어지는 확인 항목을 채운다.
- * 있음은 자격증 번호와 필요한 교육, 없음은 번호 없이 직무교육을 확인한다. 사무소 역할은 대표와 직원 둘뿐이고
- * 서버가 이 답으로 내부 자격 구분(AGENT·DEPUTY)을 정한다.
+ * 참여 요청·초대 수락 화면에는 더 이상 자격 질문이나 확인 항목이 없다. 사무소 역할은 대표와 직원 둘뿐이므로
+ * 이 함수는 화면에 자격 입력이 남아 있지 않은지만 확인한다.
  */
-export async function answerLicenseQuestion(
-  scope: Pick<Page, "getByRole" | "getByLabel">,
-  license: "AGENT" | "DEPUTY",
-  qualificationNumber = `E2E-AGENT-${Date.now().toString().slice(-6)}`,
-) {
-  await scope
-    .getByRole("radio", { name: license === "AGENT" ? "있음" : "없음", exact: true })
-    .click();
-  if (license === "AGENT") await scope.getByLabel("자격증 번호").fill(qualificationNumber);
-  await forceCheck(scope.getByLabel("고용신고를 확인했습니다"));
-  await forceCheck(
-    scope.getByLabel(
-      license === "AGENT" ? "필요한 교육을 이수했습니다" : "직무교육을 이수했습니다",
-    ),
-  );
+export async function answerLicenseQuestion(scope: Pick<Page, "getByRole" | "getByLabel">) {
+  await expect(scope.getByRole("radio")).toHaveCount(0);
+  await expect(scope.getByLabel("자격증 번호")).toHaveCount(0);
 }
 
 export async function loginViaUi(page: Page, email: string, expectedPath: RegExp = /\/home$/) {
@@ -108,9 +95,10 @@ export async function pageApi<T = unknown>(
   method: string,
   path: string,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ): Promise<ApiResult<T>> {
   return page.evaluate(
-    async ({ method, path, body }) => {
+    async ({ method, path, body, extraHeaders }) => {
       const xsrf = document.cookie
         .split("; ")
         .find((entry) => entry.startsWith("XSRF-TOKEN="))
@@ -121,6 +109,7 @@ export async function pageApi<T = unknown>(
         headers: {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -133,7 +122,7 @@ export async function pageApi<T = unknown>(
       }
       return { status: response.status, body: parsed };
     },
-    { method, path, body },
+    { method, path, body, extraHeaders },
   ) as Promise<ApiResult<T>>;
 }
 

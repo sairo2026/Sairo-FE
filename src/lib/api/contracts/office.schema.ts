@@ -205,8 +205,8 @@ export type MembershipRevokeResponse = z.infer<typeof MembershipRevokeResponseSc
 
 export const MembershipInvitationAcceptRequestSchema = z.object({
   qualificationNumber: z.string().nullable().optional(),
-  employmentReportConfirmed: z.boolean(),
-  trainingConfirmed: z.boolean(),
+  employmentReportConfirmed: z.boolean().optional(),
+  trainingConfirmed: z.boolean().optional(),
 });
 export type MembershipInvitationAcceptRequest = z.infer<
   typeof MembershipInvitationAcceptRequestSchema
@@ -534,8 +534,8 @@ export type OfficeSuggestResponse = z.infer<typeof OfficeSuggestResponseSchema>;
 export const MembershipCreateRequestSchema = z.object({
   role: z.string().optional(),
   qualificationNumber: z.string().nullable().optional(),
-  employmentReportConfirmed: z.boolean(),
-  trainingConfirmed: z.boolean(),
+  employmentReportConfirmed: z.boolean().optional(),
+  trainingConfirmed: z.boolean().optional(),
 });
 export type MembershipCreateRequest = z.infer<typeof MembershipCreateRequestSchema>;
 

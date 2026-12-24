@@ -14,7 +14,6 @@ import {
   MembershipReapplicationStartResponseSchema,
   MembershipRejectResponseSchema,
   MembershipReinstateResponseSchema,
-  MembershipRoleUpdateResponseSchema,
   MembershipStatusResponseSchema,
   MembershipSuspendResponseSchema,
   OfficeChangeRequestListResponseSchema,
@@ -49,7 +48,6 @@ import type {
   OfficeRegistrationCreateRequest,
 } from "@/lib/api/contracts/office.schema";
 import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
-import { normalizeQualificationNumber } from "../model/validation";
 
 /** 명세 6장 상세 응답이 허용하는 참여 경로 네 가지. 대표 본인 행은 REGISTRATION 또는 TRANSFER로 온다. */
 const REQUEST_SOURCES = ["REQUEST", "INVITE", "REGISTRATION", "TRANSFER"] as const;
@@ -278,27 +276,6 @@ export function rejectMembership(membershipId: number, reason: string) {
     method: "POST",
     body: { reason },
     schema: MembershipRejectResponseSchema,
-  });
-}
-
-export function updateMembershipRole(
-  membershipId: number,
-  role: "AGENT" | "DEPUTY",
-  version: number,
-  promotion?: { qualificationNumber: string; ownerConfirmed: boolean },
-) {
-  return apiFetch(`/api/memberships/${membershipId}/role`, {
-    method: "PATCH",
-    // 승격(자격번호 없음 → 있음)에서만 자격번호와 대표 확인을 보낸다.
-    body: promotion
-      ? {
-          role,
-          qualificationNumber: normalizeQualificationNumber(promotion.qualificationNumber),
-          ownerConfirmed: promotion.ownerConfirmed,
-        }
-      : { role },
-    headers: ifMatch(version),
-    schema: MembershipRoleUpdateResponseSchema,
   });
 }
 
