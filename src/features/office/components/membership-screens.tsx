@@ -3,7 +3,7 @@
 import { MEMBERSHIP_NOTICE_COPY } from "../model/legal-copy";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
+import type { OfficeSearchItem, OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -31,7 +31,7 @@ import {
   useRefreshOfficeState,
   useRequesterName,
 } from "../hooks/office-queries";
-import { ENTITY_TYPE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
+import { ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
   formatBusinessNumber,
@@ -51,11 +51,16 @@ import {
 } from "@/shared/components/feedback/page-parts";
 import { ROSTER_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { cn } from "@/shared/lib/cn";
+import { describeOfficeCandidate } from "../model/candidate";
+import { OfficeSuggestField } from "./office-suggest-field";
+import { OfficeRegionField } from "./office-region-field";
+import { PickedOfficeCard } from "./picked-office-card";
 
 const SELECTED_OFFICE_KEY = "sairo.office.join-target";
 const SEARCH_PAGE_SIZE = 25;
 
-type SelectedOffice = { officeId: number; name: string; address: string };
+/** `detail`은 지역·등록관청·마스킹한 번호 같은 구분 정보다. 새 서버는 주소를 주지 않아 `address`가 비어 있을 수 있다. */
+type SelectedOffice = { officeId: number; name: string; address: string; detail?: string };
 
 function saveSelectedOffice(office: SelectedOffice) {
   try {
@@ -86,7 +91,12 @@ function parseSelectedOffice(raw: string | null, officeId: number): SelectedOffi
       typeof parsed.name === "string" &&
       typeof parsed.address === "string"
     ) {
-      return { officeId, name: parsed.name, address: parsed.address };
+      return {
+        officeId,
+        name: parsed.name,
+        address: parsed.address,
+        ...(typeof parsed.detail === "string" ? { detail: parsed.detail } : {}),
+      };
     }
   } catch {
     return null;
@@ -108,6 +118,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [submitted, setSubmitted] = useState<SubmittedSearch | null>(null);
   const [page, setPage] = useState(0);
+  const [picked, setPicked] = useState<OfficeSearchItem | null>(null);
 
   const resultQuery = useQuery({
     queryKey: officeKeys.search(submitted, page),
@@ -199,24 +210,34 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
             />
           ) : (
             <div className="flex flex-col gap-8">
-              <TextField
+              <OfficeSuggestField
                 label="사무소명"
                 value={name}
                 onValueChange={(next) => {
                   setName(next);
+                  setPicked(null);
                   setErrors((current) => ({ ...current, name: undefined }));
                 }}
+                region={region}
+                onSelect={(office) => {
+                  setName(office.name);
+                  setPicked(office);
+                }}
                 error={errors.name ?? searchError.name}
+                placeholder="사무소명 일부를 입력하면 후보가 나타납니다."
                 maxLength={100}
               />
-              <TextField
+              <OfficeRegionField
+                mode="region"
                 label="지역 (시·군·구)"
                 value={region}
                 onValueChange={(next) => {
                   setRegion(next);
+                  setPicked(null);
                   setErrors((current) => ({ ...current, region: undefined }));
                 }}
                 placeholder="종로구"
+                hint="목록에서 고르거나 직접 입력할 수 있습니다."
                 error={errors.region ?? searchError.region}
                 maxLength={50}
               />
@@ -238,7 +259,25 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
           </FormNotice>
         ) : null}
 
-        {submitted !== null ? (
+        {picked !== null ? (
+          <PickedOfficeCard
+            office={picked}
+            isBlocked={isBlocked}
+            onConfirm={() => {
+              saveSelectedOffice({
+                officeId: picked.officeId,
+                name: picked.name,
+                address: picked.address ?? "",
+                detail: describeOfficeCandidate(picked),
+              });
+              router.push(`/office/join/${picked.officeId}`);
+            }}
+            onReset={() => {
+              setPicked(null);
+              setName("");
+            }}
+          />
+        ) : submitted !== null ? (
           <SearchResults
             query={resultQuery}
             isBlocked={isBlocked}
@@ -319,17 +358,19 @@ function SearchResults({
           >
             <div className="min-w-0">
               <p className="text-body font-semibold text-ink">{office.name}</p>
-              <p className="text-caption text-ink-2">
-                {labelOf(ENTITY_TYPE_LABEL, office.entityType)} · {office.registrationAuthority} ·{" "}
-                {office.address}
-              </p>
+              <p className="text-caption text-ink-2">{describeOfficeCandidate(office)}</p>
             </div>
             <Button
               size="sm"
               variant="outlined"
               disabled={isBlocked}
               onClick={() =>
-                onSelect({ officeId: office.officeId, name: office.name, address: office.address })
+                onSelect({
+                  officeId: office.officeId,
+                  name: office.name,
+                  address: office.address ?? "",
+                  detail: describeOfficeCandidate(office),
+                })
               }
               aria-label={`${office.name} 참여 신청`}
             >
@@ -573,12 +614,21 @@ export function MembershipRequestForm({
               onValueChange={() => undefined}
               readOnly
             />
-            <TextField
-              label="중개사무소 주소"
-              value={office.address}
-              onValueChange={() => undefined}
-              readOnly
-            />
+            {office.address ? (
+              <TextField
+                label="중개사무소 주소"
+                value={office.address}
+                onValueChange={() => undefined}
+                readOnly
+              />
+            ) : office.detail ? (
+              <TextField
+                label="지역·등록관청"
+                value={office.detail}
+                onValueChange={() => undefined}
+                readOnly
+              />
+            ) : null}
           </>
         ) : null}
         <LicenseQuestion

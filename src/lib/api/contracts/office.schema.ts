@@ -448,6 +448,7 @@ export type OwnerTransferCreateResponse = z.infer<typeof OwnerTransferCreateResp
 
 export const OfficeSearchRequestSchema = z.object({
   businessRegistrationNumber: z.string().optional(),
+  licenseNumber: z.string().optional(),
   name: z.string().optional(),
   region: z.string().optional(),
   page: z.number().optional(),
@@ -455,22 +456,33 @@ export const OfficeSearchRequestSchema = z.object({
 });
 export type OfficeSearchRequest = z.infer<typeof OfficeSearchRequestSchema>;
 
+/**
+ * 사무소 검색·자동완성 후보 한 건. 새 서버는 지역 라벨과 마스킹한 개설등록번호만 주고(전체 번호·주소는 없다),
+ * 이전 서버는 전체 개설등록번호와 주소를 준다. 두 응답을 모두 받되 화면은 새 필드를 우선 쓰고 전체 번호는 쓰지 않는다.
+ */
+export const OfficeSearchItemSchema = z.object({
+  officeId: z.number(),
+  name: z.string(),
+  entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
+  registrationAuthority: z.string(),
+  regionLabel: z.string().nullish(),
+  licenseNumberMasked: z.string().nullish(),
+  realEstateLicenseNumber: z.string().optional(),
+  address: z.string().optional(),
+});
+export type OfficeSearchItem = z.infer<typeof OfficeSearchItemSchema>;
+
 export const OfficeSearchResponseSchema = z.object({
-  items: z.array(
-    z.object({
-      officeId: z.number(),
-      name: z.string(),
-      entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
-      registrationAuthority: z.string(),
-      realEstateLicenseNumber: z.string(),
-      address: z.string(),
-    }),
-  ),
+  items: z.array(OfficeSearchItemSchema),
   page: z.number(),
   size: z.number(),
   totalElements: z.number(),
 });
 export type OfficeSearchResponse = z.infer<typeof OfficeSearchResponseSchema>;
+
+/** 자동완성 후보. 최대 10건 배열이며 전체 건수는 없다. */
+export const OfficeSuggestResponseSchema = z.array(OfficeSearchItemSchema);
+export type OfficeSuggestResponse = z.infer<typeof OfficeSuggestResponseSchema>;
 
 export const MembershipCreateRequestSchema = z.object({
   role: z.string().optional(),
