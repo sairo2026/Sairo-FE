@@ -151,6 +151,10 @@ export async function fetchImportPreservation(batchId: number, signal?: AbortSig
       schema: PreservationResponseSchema,
       cache: "no-store",
       signal,
+      // 서버가 원본 파일을 다시 읽어 대사하므로 큰 파일은 미리보기처럼 오래 걸린다. 기본 10초에서 끊어
+      // 정상 응답을 조회 실패로 보이게 하지 않고, 시간 초과 뒤에는 같은 계산을 반복시키지 않는다.
+      timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+      retry: SLOW_IMPORT_READ_RETRY,
     });
   } catch (caught) {
     if (caught instanceof ApiError && [404, 405].includes(caught.status)) return null;
