@@ -204,56 +204,70 @@ describe("방문 조율 목록", () => {
       expect(screen.getByText(/선택한 고객의 조율만 보고 있습니다/)).not.toBeNull();
     });
 
-    it("서버가 고객 조건을 적용했다고 알리지 않으면 받은 쪽에서 그 고객 것만 추려 보이고 알린다", async () => {
-      setMockVisitState({
-        legacyListCustomerFilter: true,
-        coordinations: [
-          buildMockCoordination({ coordinationId: 1, customerId: 301, customerName: "가고객" }),
-          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
-        ],
-      });
-      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-      expect(await screen.findByText(/서버가 고객 조건을 적용하지 못해/)).not.toBeNull();
-      expect(screen.queryByText("나고객")).toBeNull();
-      expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
-    });
+    describe("서버가 고객 조건을 적용했다고 알리지 않는 응답", () => {
+      function seedLegacy(count: number) {
+        setMockVisitState({
+          legacyListCustomerFilter: true,
+          coordinations: [
+            ...Array.from({ length: count }, (_, index) =>
+              buildMockCoordination({
+                coordinationId: 10 + index,
+                customerId: 302,
+                customerName: "나고객",
+              }),
+            ),
+            buildMockCoordination({ coordinationId: 99, customerId: 301, customerName: "가고객" }),
+          ],
+        });
+      }
 
-    it("조건을 무시한 응답에서 다른 쪽이 있으면 이 쪽에 그 고객 행이 없어도 없다고 단정하지 않고 전체 건수를 숨긴다", async () => {
-      setMockVisitState({
-        legacyListCustomerFilter: true,
-        coordinations: [
-          ...Array.from({ length: 26 }, (_, index) =>
-            buildMockCoordination({
-              coordinationId: 10 + index,
-              customerId: 302,
-              customerName: "나고객",
-            }),
-          ),
-          buildMockCoordination({ coordinationId: 99, customerId: 301, customerName: "가고객" }),
-        ],
-      });
-      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-      expect(
-        await screen.findByText(
-          /현재 페이지에서 해당 고객의 조율을 찾지 못했습니다. 다른 페이지에 있을 수 있습니다/,
-        ),
-      ).not.toBeNull();
-      expect(screen.queryByText("이 고객의 조율이 없습니다.")).toBeNull();
-      expect(screen.queryByText(/총 \d+건/)).toBeNull();
-      expect(screen.getByText("현재 화면 0건")).not.toBeNull();
-    });
+      async function expectNoCustomerClaims() {
+        expect(await screen.findByText(/고객별 조회를 서버가 적용하지 못했습니다/)).not.toBeNull();
+        expect(screen.queryByText(/조율만 보고 있습니다/)).toBeNull();
+        expect(screen.queryByText(/이 고객의/)).toBeNull();
+        expect(screen.queryByText(/현재 페이지에서/)).toBeNull();
+        expect(screen.queryByText(/다른 (페이지|쪽)에 있을 수 있습니다/)).toBeNull();
+      }
 
-    it("조건을 무시한 응답이 한 쪽뿐이면 다른 페이지가 있다고 하지 않고 찾지 못했다고만 안내한다", async () => {
-      setMockVisitState({
-        legacyListCustomerFilter: true,
-        coordinations: [
-          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
-        ],
+      it("한 쪽뿐이어도 행을 추리지 않고 경고와 전체 목록을 그대로 보인다", async () => {
+        seedLegacy(1);
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        await expectNoCustomerClaims();
+        expect(screen.getAllByText("나고객").length).toBeGreaterThan(0);
+        expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
+        expect(screen.getByText("총 2건")).not.toBeNull();
+        expect(screen.getByRole("link", { name: "전체 조율 보기" })).not.toBeNull();
       });
-      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-      expect(await screen.findByText("이 고객의 조율을 찾지 못했습니다.")).not.toBeNull();
-      expect(screen.queryByText(/다른 페이지에 있을 수 있습니다/)).toBeNull();
-      expect(screen.queryByText(/총 \d+건/)).toBeNull();
+
+      it("첫 쪽과 중간 쪽과 마지막 쪽 모두 고객 기준으로 단정하지 않는다", async () => {
+        seedLegacy(60);
+        const user = userEvent.setup({ delay: null });
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        await expectNoCustomerClaims();
+        expect(screen.getByText("총 61건")).not.toBeNull();
+        const next = screen.getByRole("button", { name: /다음/ });
+        await user.click(next);
+        await screen.findAllByText("나고객");
+        await expectNoCustomerClaims();
+        await user.click(screen.getByRole("button", { name: /다음/ }));
+        await screen.findAllByText("가고객");
+        await expectNoCustomerClaims();
+        expect(screen.getByText("총 61건")).not.toBeNull();
+      });
+
+      it("목록이 비어도 고객 기준 빈 문구를 쓰지 않는다", async () => {
+        setMockVisitState({ legacyListCustomerFilter: true, coordinations: [] });
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        await expectNoCustomerClaims();
+        expect(await screen.findByText("아직 만든 조율이 없습니다.")).not.toBeNull();
+      });
+
+      it("중개보조원에게도 고객 기준 문구 없이 경고와 전체 목록을 보인다", async () => {
+        seedLegacy(1);
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
+        await expectNoCustomerClaims();
+        expect(screen.getAllByText("나고객").length).toBeGreaterThan(0);
+      });
     });
 
     it("중개보조원이 고객 조건을 걸었을 때 빈 결과는 배정된 조율 범위를 밝힌다", async () => {
