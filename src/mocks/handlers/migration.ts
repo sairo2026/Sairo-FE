@@ -1,9 +1,12 @@
 import { http, HttpResponse } from "msw";
+import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import type {
-  ImportBatchListResponse,
-  ImportMappingSuggestionResponse,
-} from "@/lib/api/contracts/migration.schema";
-import type { ImportBatchDetail, ImportPreview, PreviewRow } from "@/features/migration/api/wire";
+  ImportBatchDetail,
+  ImportPreview,
+  MappingSuggestionWire,
+  Preservation,
+  PreviewRow,
+} from "@/features/migration/api/wire";
 import { errorResponse, mockErrors } from "../error-responses";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -20,6 +23,8 @@ export type MockBatch = {
   supportRequestId: number | null;
   supportRequestStatus: string | null;
   mappingSaved: boolean;
+  /** 마지막으로 저장한 매핑(보존·제외 열 포함). 결과 화면의 보존 현황을 만드는 데 쓴다. */
+  mapping: { mappings: Array<{ sourceColumn: string; targetField: string }> } | null;
   executeTicks: number;
   /** 실패한 줄의 파일 줄 번호. */
   failedRows: number[];
@@ -34,6 +39,11 @@ export type MockMigrationState = {
   nextBatchId: number;
   notCancelled: Array<{ entityType: string; entityId: number; reason: string }>;
   previewRowCount: number;
+  /**
+   * 서버가 미연결 열을 추가 정보로 보존하는 새 버전인지. false면 구버전 서버처럼 EXTRA_INFO와 제외 목록을
+   * 400으로 거절하고 목록에도 내려 주지 않는다. 화면의 구버전 안전 폴백을 시험하는 데 쓴다.
+   */
+  extraInfoSupported: boolean;
 };
 
 export function buildMockBatch(overrides: Partial<ImportBatchDetail> = {}): MockBatch {
@@ -70,6 +80,7 @@ export function buildMockBatch(overrides: Partial<ImportBatchDetail> = {}): Mock
     supportRequestId: null,
     supportRequestStatus: null,
     mappingSaved: false,
+    mapping: null,
     executeTicks: 0,
     failedRows: [],
     fixes: {},
@@ -102,6 +113,7 @@ function initialState(): MockMigrationState {
     nextBatchId: 400,
     notCancelled: [{ entityType: "CUSTOMER", entityId: 9001, reason: "EXTERNAL_LINK" }],
     previewRowCount: 60,
+    extraInfoSupported: true,
   };
 }
 
@@ -123,9 +135,64 @@ const PROPERTY_FIELDS = [
   { field: "propertySourceId", label: "원본 매물 ID", type: "string", required: false },
   { field: "propertyName", label: "매물명", type: "string", required: true },
   { field: "propertyAddress", label: "기본주소", type: "string", required: false },
+  { field: "propertyMemo", label: "매물 메모", type: "string", required: false },
 ];
 
-export function mockSuggestion(targetType: string): ImportMappingSuggestionResponse {
+const EXCLUDE_CODES = ["EMPTY", "DUPLICATE", "NOT_NEEDED", "SENSITIVE"];
+/** 모의 서버가 민감하다고 판정하는 열 제목(FE 코드와 공유하지 않는 모의 자체 목록). */
+const MOCK_SENSITIVE_TITLES = [
+  "주민등록번호",
+  "외국인등록번호",
+  "여권번호",
+  "카드번호",
+  "cvv",
+  "otp",
+  "ssn",
+  "계좌번호",
+  "비밀번호",
+];
+function isMockSensitive(name: string): boolean {
+  const lower = name.toLowerCase();
+  return MOCK_SENSITIVE_TITLES.some((title) => lower.includes(title));
+}
+
+/** 서버처럼 민감한 열을 disposition=EXCLUDED, excludedReason=SENSITIVE로 표시한다(새 서버 모드). */
+export function withMockSensitiveFlags(suggestion: MappingSuggestionWire): MappingSuggestionWire {
+  return {
+    ...suggestion,
+    sourceColumns: suggestion.sourceColumns.map((column) =>
+      isMockSensitive(column.name)
+        ? {
+            ...column,
+            mappedTargetField: null,
+            disposition: "EXCLUDED",
+            excludedReason: "SENSITIVE",
+          }
+        : column,
+    ),
+  };
+}
+const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription"];
+
+export function mockSuggestion(
+  targetType: string,
+  extraInfoSupported = migrationState.extraInfoSupported,
+): MappingSuggestionWire {
+  const base = mockSuggestionBase(targetType);
+  if (!extraInfoSupported || base.availableTargetFields.length === 0) return base;
+  return withMockSensitiveFlags({
+    ...base,
+    capabilities: {
+      extraInfo: true,
+      excludeReasons: EXCLUDE_CODES,
+      multiColumnTargets: MEMO_TARGETS,
+      memoMaxLength: 10_000,
+    },
+  });
+}
+
+/** 실제 BE의 규칙 기반 헤더 일치 점수(0.95 강한 유사어 · 0.60 약한 유사어)와 같은 값을 쓴다. AI 정확도가 아니다. */
+function mockSuggestionBase(targetType: string): MappingSuggestionWire {
   const isProperty = targetType === "PROPERTY";
   return {
     sourceColumns: isProperty
@@ -136,7 +203,14 @@ export function mockSuggestion(targetType: string): ImportMappingSuggestionRespo
             sampleValues: ["해든빌", "서울타워"],
             mappedTargetField: "propertyName",
           },
-          { name: "비고", sampleValues: ["급매"], mappedTargetField: null },
+          {
+            name: "비고",
+            sampleValues: ["집주인과 협의 필요"],
+            mappedTargetField: "propertyMemo",
+          },
+          { name: "급매", sampleValues: ["예"], mappedTargetField: null },
+          { name: "주차", sampleValues: ["2대 가능"], mappedTargetField: null },
+          { name: "수리 상태", sampleValues: ["전체 리모델링"], mappedTargetField: null },
         ]
       : [
           {
@@ -154,13 +228,32 @@ export function mockSuggestion(targetType: string): ImportMappingSuggestionRespo
         ],
     suggestedMappings: isProperty
       ? [
-          { sourceColumn: "번호", targetField: "propertySourceId", confidence: 0.95 },
-          { sourceColumn: "건물명", targetField: "propertyName", confidence: 0.9 },
+          {
+            sourceColumn: "번호",
+            targetField: "propertySourceId",
+            confidence: 0.6,
+            reason: "WEAK_ALIAS",
+            needsConfirmation: true,
+          },
+          {
+            sourceColumn: "건물명",
+            targetField: "propertyName",
+            confidence: 0.95,
+            reason: "EXACT",
+            needsConfirmation: false,
+          },
+          {
+            sourceColumn: "비고",
+            targetField: "propertyMemo",
+            confidence: 0.6,
+            reason: "WEAK_ALIAS",
+            needsConfirmation: true,
+          },
         ]
       : [
-          { sourceColumn: "고객번호", targetField: "customerSourceId", confidence: 0.97 },
-          { sourceColumn: "성명", targetField: "customerName", confidence: 0.93 },
-          { sourceColumn: "연락처", targetField: "customerPhone", confidence: 0.88 },
+          { sourceColumn: "고객번호", targetField: "customerSourceId", confidence: 0.95 },
+          { sourceColumn: "성명", targetField: "customerName", confidence: 0.95 },
+          { sourceColumn: "연락처", targetField: "customerPhone", confidence: 0.95 },
         ],
     availableTargetFields:
       targetType === "CONTRACT" ? [] : isProperty ? PROPERTY_FIELDS : CUSTOMER_FIELDS,
@@ -206,6 +299,54 @@ function previewRow(index: number): PreviewRow {
     duplicateJudgement: isDuplicate ? "DUPLICATE_EXISTING" : "NEW",
     matchedTargetId: isDuplicate ? 88 : null,
   };
+}
+
+function isExtraInfo(item: { targetField: string }) {
+  return item.targetField === "EXTRA_INFO";
+}
+
+function isExcluded(item: { targetField: string }) {
+  return item.targetField.startsWith("EXCLUDED:");
+}
+
+/** 저장한 매핑으로 원본 열별 보존 현황을 만든다. 구버전 서버처럼 보존을 모르면 null이다. */
+function mockPreservation(batch: MockBatch): (Preservation & { completeness: string }) | null {
+  if (!migrationState.extraInfoSupported || !batch.mapping) return null;
+  const rows = migrationState.previewRowCount;
+  const failed = batch.detail.counts?.failed ?? 0;
+  const unprocessed = batch.detail.counts?.unprocessed ?? 0;
+  const columns = mockSuggestionBase(batch.detail.targetType).sourceColumns.map((column) => {
+    const mapped = batch.mapping?.mappings.find((item) => item.sourceColumn === column.name);
+    if (mapped && isExcluded(mapped)) {
+      return {
+        sourceColumn: column.name,
+        disposition: "EXCLUDED",
+        targetField: null,
+        nonEmptyRows: rows,
+        preservedRows: 0,
+        notPreservedRows: rows,
+        excludedReason: mapped.targetField.split(":")[1] ?? null,
+      };
+    }
+    const asExtra = mapped === undefined || isExtraInfo(mapped);
+    return {
+      sourceColumn: column.name,
+      disposition: asExtra ? "EXTRA_INFO" : "MAPPED",
+      targetField: asExtra ? null : mapped.targetField,
+      nonEmptyRows: rows,
+      preservedRows: rows - failed,
+      notPreservedRows: failed,
+      excludedReason: null,
+    };
+  });
+  const hasExcluded = columns.some((column) => column.disposition === "EXCLUDED");
+  const completeness =
+    failed + unprocessed > 0
+      ? "INCOMPLETE"
+      : hasExcluded
+        ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
+        : "COMPLETE";
+  return { columns, extraInfoRows: rows - failed, reviewRows: failed, completeness };
 }
 
 function findBatch(id: string | readonly string[] | undefined): MockBatch | undefined {
@@ -327,6 +468,15 @@ export const migrationHandlers = [
     });
   }),
 
+  http.get("/api/import-batches/:batchId/preservation", ({ params }) => {
+    const blocked = denied();
+    if (blocked) return blocked;
+    const batch = findBatch(params.batchId);
+    if (!batch) return mockErrors.notFound();
+    const body = mockPreservation(batch);
+    return body ? HttpResponse.json(body) : mockErrors.notFound();
+  }),
+
   http.put("/api/import-batches/:batchId/sheet", async ({ params, request }) => {
     const blocked = denied();
     if (blocked) return blocked;
@@ -390,12 +540,55 @@ export const migrationHandlers = [
     if (Number(mappingMatch) !== batch.detail.version) {
       return mockErrors.versionConflict(batch.detail.version);
     }
-    const body = (await request.json()) as { mappings: unknown[]; sourceSystem: string };
+    const body = (await request.json()) as {
+      mappings: Array<{ sourceColumn: string; targetField: string }>;
+      sourceSystem: string;
+    };
     if (!body.sourceSystem?.trim()) {
       return mockErrors.validation([
         { field: "sourceSystem", message: "원본 시스템 이름이 필요합니다." },
       ]);
     }
+    const preserves = migrationState.extraInfoSupported;
+    // 구버전 서버는 보존·제외 값을 모르므로 거절한다. 새 서버는 메모 항목에만 여러 열을 허용하고,
+    // 민감한 제목의 열을 보존으로 보내면 거절한다.
+    if (!preserves && body.mappings.some((item) => isExtraInfo(item) || isExcluded(item))) {
+      return mockErrors.validation([{ field: "mappings", message: "알 수 없는 대상 항목입니다." }]);
+    }
+    const badReason = body.mappings.find(
+      (item) => isExcluded(item) && !EXCLUDE_CODES.includes(item.targetField.split(":")[1] ?? ""),
+    );
+    if (badReason) {
+      return mockErrors.validation([
+        { field: "mappings", message: "제외 사유 코드가 올바르지 않습니다." },
+      ]);
+    }
+    if (
+      preserves &&
+      body.mappings.some((item) => !isExcluded(item) && isMockSensitive(item.sourceColumn))
+    ) {
+      return mockErrors.validation([
+        {
+          field: "mappings[].targetField",
+          code: "NOT_ALLOWED",
+          message: "저장할 수 없는 정보로 보이는 열은 제외만 할 수 있습니다.",
+        },
+      ]);
+    }
+    const counts = new Map<string, number>();
+    for (const item of body.mappings) {
+      if (isExtraInfo(item) || isExcluded(item)) continue;
+      counts.set(item.targetField, (counts.get(item.targetField) ?? 0) + 1);
+    }
+    const repeated = [...counts].find(
+      ([field, count]) => count > 1 && !(preserves && MEMO_TARGETS.includes(field)),
+    );
+    if (repeated) {
+      return mockErrors.validation([
+        { field: "mappings", message: "같은 대상 항목을 두 열에 연결할 수 없습니다." },
+      ]);
+    }
+    batch.mapping = { mappings: body.mappings };
     batch.mappingSaved = true;
     batch.detail.status = "MAPPING";
     batch.detail.version += 1;

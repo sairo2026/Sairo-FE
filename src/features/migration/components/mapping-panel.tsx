@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import type { ImportMappingSuggestionResponse } from "@/lib/api/contracts/migration.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
@@ -15,11 +14,27 @@ import {
   fetchImportBatch,
   fetchVersionedMappingSuggestion,
 } from "../api/migration.api";
-import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+import type { ExcludeReasonCode, MappingConfirmWire, MappingSuggestionWire } from "../api/wire";
 import { adoptNewerBatch, migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
-
-const UNMAPPED = "";
+import {
+  DEFAULT_EXCLUDE_REASON,
+  EXCLUDE,
+  EXCLUDE_REASON_LABEL,
+  EXTRA_INFO,
+  ROW_STATUS_LABEL,
+  UNMAPPED,
+  buildMappingBody,
+  excludeReasonOptions,
+  initialState,
+  isSensitiveColumn,
+  rowHint,
+  rowStatus,
+  selectableFields,
+  supportsExtraInfo,
+  validateMapping,
+} from "../model/mapping-model";
+import type { MappingProblems, MappingState, RowStatus } from "../model/mapping-model";
 
 type Props = {
   batchId: number;
@@ -28,42 +43,43 @@ type Props = {
 };
 
 /** 같은 배치에 같은 원본 시스템·열 연결을 저장하는지 비교하는 값이다. 열 순서와 상관없이 같으면 같다. */
-function mappingKey(request: { batchId: number; body: ImportMappingConfirmRequest }): string {
+/**
+ * 서버가 대상 항목(targetField)을 허용하지 않아 400을 줄 때, 보존으로 보낸 열이 있으면 민감한 열 때문일 수 있다.
+ * 어느 열을 어떻게 바꿔야 하는지 알려 준다(서버가 준 문장은 읽지 않는다).
+ */
+function sensitiveSaveMessage(
+  caught: unknown,
+  request: { body: MappingConfirmWire },
+  data: MappingSuggestionWire | undefined,
+): string | null {
+  if (!(caught instanceof ApiError) || caught.status !== 400) return null;
+  const refused = (caught.fieldErrors ?? []).some(
+    (item) => item.field.endsWith("targetField") && item.code === "NOT_ALLOWED",
+  );
+  if (!refused) return null;
+  const preserved = request.body.mappings.filter((item) => item.targetField === EXTRA_INFO);
+  if (preserved.length === 0) return null;
+  const known = data ? preserved.filter((item) => isSensitiveColumn(data, item.sourceColumn)) : [];
+  const names = (known.length > 0 ? known : preserved).map((item) => item.sourceColumn);
+  return IMPORT_COPY.sensitiveSaveRefused(names.join(", "), known.length > 0);
+}
+
+function mappingKey(request: { batchId: number; body: MappingConfirmWire }): string {
   const mappings = request.body.mappings
     .map((item) => `${item.sourceColumn}\u0000${item.targetField}`)
     .sort();
   return JSON.stringify([request.batchId, request.body.sourceSystem, mappings]);
 }
 
-function initialSelection(data: ImportMappingSuggestionResponse): Record<string, string> {
-  const selection: Record<string, string> = {};
-  for (const column of data.sourceColumns) {
-    selection[column.name] = column.mappedTargetField ?? UNMAPPED;
-  }
-  return selection;
-}
-
-export function validateMapping(
-  data: ImportMappingSuggestionResponse,
-  selection: Record<string, string>,
-  sourceSystem: string,
-): { sourceSystem?: string; mapping?: string } {
-  const result: { sourceSystem?: string; mapping?: string } = {};
-  if (sourceSystem.trim() === "") result.sourceSystem = IMPORT_COPY.sourceSystemRequired;
-  const chosen = Object.values(selection).filter((value) => value !== UNMAPPED);
-  const missing = data.availableTargetFields
-    .filter((field) => field.required && !chosen.includes(field.field))
-    .map((field) => field.label);
-  if (missing.length > 0) {
-    result.mapping = IMPORT_COPY.requiredFieldMissing(missing.join(", "));
-    return result;
-  }
-  const duplicate = data.availableTargetFields.find(
-    (field) => chosen.filter((value) => value === field.field).length > 1,
-  );
-  if (duplicate) result.mapping = IMPORT_COPY.duplicateTarget(duplicate.label);
-  return result;
-}
+const STATUS_TONE: Record<RowStatus, "teal" | "amber" | "gray"> = {
+  AUTO: "teal",
+  CONFIRM: "amber",
+  LINKED: "teal",
+  MEMO: "teal",
+  EXTRA: "teal",
+  EXCLUDED: "gray",
+  REVIEW: "amber",
+};
 
 function MappingForm({
   batchId,
@@ -74,9 +90,9 @@ function MappingForm({
   const queryClient = useQueryClient();
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(initial.batch.version);
-  const [selection, setSelection] = useState(() => initialSelection(initial.suggestion));
+  const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
   const [sourceSystem, setSourceSystem] = useState("");
-  const [errors, setErrors] = useState<{ sourceSystem?: string; mapping?: string }>({});
+  const [errors, setErrors] = useState<MappingProblems>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   // 매핑 저장은 서버가 CSV를 다시 읽고 매핑 버전을 새로 만드는 무거운 요청이다. 입력 방식(더블 클릭,
@@ -98,9 +114,12 @@ function MappingForm({
       setMessage(IMPORT_COPY.mappingSaved);
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
     },
-    onError: async (caught) => {
+    onError: async (caught, request) => {
       setMessage(undefined);
-      setError(describeMigrationError(caught, "매핑을 저장하지 못했습니다."));
+      setError(
+        sensitiveSaveMessage(caught, request, data) ??
+          describeMigrationError(caught, "매핑을 저장하지 못했습니다."),
+      );
       // 다른 탭·사용자가 먼저 바꿨으면 지금 서버의 상세와 미리보기를 다시 받아 그 내용으로 다시 확인받는다.
       if (caught instanceof ApiError && caught.code === "VERSION_CONFLICT") {
         await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batchId) });
@@ -123,7 +142,7 @@ function MappingForm({
       adoptNewerBatch(queryClient, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
-      setSelection(initialSelection(latest.suggestion));
+      setState(initialState(latest.suggestion));
       setSourceSystem("");
       setErrors({});
       lastSaved.current = null;
@@ -137,20 +156,15 @@ function MappingForm({
 
   async function submit() {
     if (isLocked || draftVersion !== version || inFlight.current) return;
-    const problems = validateMapping(data, selection, sourceSystem);
+    const problems = validateMapping(data, state, sourceSystem, IMPORT_COPY);
     setErrors(problems);
     setError(undefined);
     setMessage(undefined);
-    if (problems.sourceSystem || problems.mapping) return;
+    if (problems.sourceSystem || problems.mapping || problems.excluded) return;
     const request = {
       batchId,
       version: draftVersion,
-      body: {
-        sourceSystem: sourceSystem.trim(),
-        mappings: Object.entries(selection)
-          .filter(([, targetField]) => targetField !== UNMAPPED)
-          .map(([sourceColumn, targetField]) => ({ sourceColumn, targetField })),
-      },
+      body: buildMappingBody(state, sourceSystem),
     };
     inFlight.current = true;
     const saved = lastSaved.current;
@@ -176,9 +190,9 @@ function MappingForm({
     mutation.mutate(request);
   }
 
-  const confidenceByColumn = new Map(
-    data.suggestedMappings.map((item) => [item.sourceColumn, item.confidence]),
-  );
+  const preserves = supportsExtraInfo(data);
+  const fields = selectableFields(data);
+  const reasonOptions = excludeReasonOptions(data);
 
   if (data.availableTargetFields.length === 0) {
     return <FormAlert>{IMPORT_COPY.noTargetFields}</FormAlert>;
@@ -199,12 +213,16 @@ function MappingForm({
         disabled={isLocked || isReloading}
         required
       />
+      <p className="text-caption text-ink-2">{IMPORT_COPY.scoreMeaning}</p>
+      <p className="text-caption text-ink-2">
+        {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}
+      </p>
       <div className="overflow-x-auto rounded-control border border-line">
         <table className="w-full min-w-[40rem] border-collapse text-left text-caption">
           <caption className="sr-only">원본 열과 사이로 항목 연결</caption>
           <thead className="bg-surface">
             <tr>
-              {["원본 열", "샘플 값", "사이로 항목", "추천"].map((column) => (
+              {["원본 열", "샘플 값", "사이로 항목", "상태"].map((column) => (
                 <th key={column} scope="col" className="px-3 py-2 font-semibold text-ink">
                   {column}
                 </th>
@@ -213,8 +231,11 @@ function MappingForm({
           </thead>
           <tbody>
             {data.sourceColumns.map((column) => {
-              const value = selection[column.name] ?? UNMAPPED;
-              const confidence = confidenceByColumn.get(column.name);
+              const value = state.selection[column.name] ?? UNMAPPED;
+              const status = rowStatus(data, column.name, value);
+              // 서버가 민감하다고 판정한 열(없으면 제목으로 보조 판단)은 제외(구버전 서버는 연결 안 함)만 고를 수 있다.
+              const sensitive = isSensitiveColumn(data, column.name);
+              const hint = rowHint(column.name, value, sensitive);
               return (
                 <tr key={column.name} className="border-t border-line align-top">
                   <th scope="row" className="px-3 py-2 text-left font-semibold text-ink">
@@ -228,31 +249,70 @@ function MappingForm({
                       disabled={isLocked || isReloading}
                       onChange={(event) => {
                         const next = event.target.value;
-                        setSelection((current) => ({ ...current, [column.name]: next }));
-                        setErrors((current) => ({ ...current, mapping: undefined }));
+                        setState((current) => ({
+                          ...current,
+                          selection: { ...current.selection, [column.name]: next },
+                        }));
+                        setErrors((current) => ({
+                          ...current,
+                          mapping: undefined,
+                          excluded: undefined,
+                        }));
                       }}
                       className="h-10 w-full rounded-control border border-line bg-surface px-2 text-caption"
                     >
-                      <option value={UNMAPPED}>연결 안 함</option>
-                      {data.availableTargetFields.map((field) => (
-                        <option key={field.field} value={field.field}>
+                      {preserves ? null : <option value={UNMAPPED}>연결 안 함</option>}
+                      {preserves ? (
+                        <option value={EXTRA_INFO} disabled={sensitive}>
+                          추가 정보로 보존
+                        </option>
+                      ) : null}
+                      {fields.map((field) => (
+                        <option key={field.field} value={field.field} disabled={sensitive}>
                           {field.label}
                           {field.required ? " (필수)" : ""}
                         </option>
                       ))}
+                      {preserves ? <option value={EXCLUDE}>제외(이전하지 않음)</option> : null}
                     </select>
                     {value === UNMAPPED ? (
                       <span className="mt-1 block text-ink-2">
-                        연결되지 않은 열은 이전되지 않습니다.
+                        {IMPORT_COPY.unmappedNotMigrated}
                       </span>
                     ) : null}
+                    {value === EXTRA_INFO ? (
+                      <span className="mt-1 block text-ink-2">
+                        원본 열 이름과 함께 메모에 남습니다.
+                      </span>
+                    ) : null}
+                    {value === EXCLUDE ? (
+                      <label className="mt-1 flex flex-col gap-1 text-ink-2">
+                        <span>{IMPORT_COPY.excludeReasonLabel(column.name)}</span>
+                        <select
+                          aria-label={IMPORT_COPY.excludeReasonLabel(column.name)}
+                          value={state.excludeReasons[column.name] ?? DEFAULT_EXCLUDE_REASON}
+                          disabled={isLocked || isReloading}
+                          onChange={(event) => {
+                            const reason = event.target.value as ExcludeReasonCode;
+                            setState((current) => ({
+                              ...current,
+                              excludeReasons: { ...current.excludeReasons, [column.name]: reason },
+                            }));
+                          }}
+                          className="h-10 w-full rounded-control border border-line bg-surface px-2 text-caption"
+                        >
+                          {reasonOptions.map((code) => (
+                            <option key={code} value={code}>
+                              {EXCLUDE_REASON_LABEL[code]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                    {hint ? <span className="mt-1 block text-ink-2">{hint}</span> : null}
                   </td>
                   <td className="px-3 py-2 text-ink-2">
-                    {confidence === undefined ? (
-                      "-"
-                    ) : (
-                      <StatusBadge tone="teal" label={`${Math.round(confidence * 100)}%`} />
-                    )}
+                    <StatusBadge tone={STATUS_TONE[status]} label={ROW_STATUS_LABEL[status]} />
                   </td>
                 </tr>
               );
@@ -261,6 +321,7 @@ function MappingForm({
         </table>
       </div>
       {errors.mapping ? <FormAlert>{errors.mapping}</FormAlert> : null}
+      {errors.excluded ? <FormAlert>{errors.excluded}</FormAlert> : null}
       {error || isStale ? (
         <FormAlert>
           {error ?? "다른 곳에서 먼저 바뀌었습니다. 최신 매핑을 불러와 열 연결을 확인해 주세요."}

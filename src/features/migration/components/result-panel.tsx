@@ -10,8 +10,9 @@ import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { cancelImport, retryFailedImport } from "../api/migration.api";
 import type { ImportBatchDetail } from "../api/wire";
-import { migrationKeys } from "../hooks/migration-queries";
+import { migrationKeys, useImportPreservation } from "../hooks/migration-queries";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
+import { PreservationSummary } from "./preservation-summary";
 import { RowResults } from "./row-results";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
 import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
@@ -136,6 +137,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: migrationKeys.batch(batch.batchId) });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+    await queryClient.invalidateQueries({ queryKey: migrationKeys.preservation(batch.batchId) });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batch.batchId) });
   }
 
@@ -189,6 +191,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const isExecuting = batch.status === "EXECUTING";
   const isCompleted = batch.status === "COMPLETED";
   const isFailed = batch.status === "FAILED";
+  // 열별 보존 현황은 대표만 읽을 수 있고 새 서버에만 있다. 없거나 못 읽으면 보존 현황과 완료 문구를 그리지 않는다.
+  const preservation = useImportPreservation(batch.batchId, isCompleted || isFailed);
   const cancellableUntil = batch.cancellableUntil ?? null;
   const isWindowOpen = cancellableUntil !== null && new Date(cancellableUntil).getTime() > now;
 
@@ -218,6 +222,14 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
           />
         ) : null}
         {counts ? <SkippedReasons counts={counts} /> : null}
+        {!isExecuting && (isCompleted || isFailed) ? (
+          <PreservationSummary
+            preservation={preservation.data ?? batch.preservation}
+            completeness={preservation.data?.completeness ?? batch.completeness}
+            counts={counts}
+            mode="result"
+          />
+        ) : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
           <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
         ) : null}

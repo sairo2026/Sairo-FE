@@ -75,17 +75,25 @@ describe("매핑 검토", () => {
     expect(mapping.hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("link", { name: "이전 이력" }).getAttribute("href")).toBe("/import");
   });
-  it("추천 매핑과 샘플 값, 연결 안 된 열을 보여준다", async () => {
+  it("추천 점수 퍼센트 대신 상태를 보여 주고, 연결 안 된 열은 추가 정보로 보존한다고 알린다", async () => {
     openBatch(302);
     const row = (await screen.findByRole("rowheader", { name: "번호" })).closest(
       "tr",
     ) as HTMLElement;
     expect(within(row).getByText("P-1, P-2")).not.toBeNull();
-    expect(within(row).getByText("95%")).not.toBeNull();
+    // 의도된 변경: 규칙 기반 헤더 일치 점수(95% 등)는 성공 확률로 오해되므로 화면에 쓰지 않는다.
+    expect(screen.queryByText(/\d+%/)).toBeNull();
+    expect(within(row).getByText("직접 확인 필요")).not.toBeNull();
     expect((screen.getByLabelText("번호 열에 연결할 사이로 항목") as HTMLSelectElement).value).toBe(
       "propertySourceId",
     );
-    expect(screen.getByText("연결되지 않은 열은 이전되지 않습니다.")).not.toBeNull();
+    expect((screen.getByLabelText("급매 열에 연결할 사이로 항목") as HTMLSelectElement).value).toBe(
+      "EXTRA_INFO",
+    );
+    expect(screen.queryByText("연결되지 않은 열은 이전되지 않습니다.")).toBeNull();
+    expect(
+      screen.getByText(/AI가 맞다고 보증하는 것도, 이전이 성공할 확률도 아니니/),
+    ).not.toBeNull();
   });
 
   it("행 수를 아직 모를 때에는 읽는 중이라고 하지 않고 확인 방법을 알려 준다", async () => {
@@ -116,7 +124,11 @@ describe("매핑 검토", () => {
     const user = userEvent.setup();
     openBatch(302);
     await fillSourceSystem(user);
-    await user.selectOptions(await screen.findByLabelText("건물명 열에 연결할 사이로 항목"), "");
+    // 의도된 변경: 보존을 지원하는 서버에는 '연결 안 함'이 없고 '추가 정보로 보존'이 대신 있다.
+    await user.selectOptions(
+      await screen.findByLabelText("건물명 열에 연결할 사이로 항목"),
+      "EXTRA_INFO",
+    );
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
     expect(screen.getByText("매물명 항목을 한 열에 연결해 주세요.")).not.toBeNull();
   });
