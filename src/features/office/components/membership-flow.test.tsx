@@ -176,11 +176,26 @@ describe("참여 요청", () => {
     expect(screen.queryByText(/자격번호가 없는 직원|5배/)).toBeNull();
     expect(screen.getByRole("button", { name: "참여 요청" })).not.toBeNull();
     const name = screen.getByLabelText("사무소명") as HTMLInputElement;
-    const address = screen.getByLabelText("중개사무소 주소") as HTMLInputElement;
     expect(name.value).toBe("땡땡사무소");
     expect(name.readOnly).toBe(true);
-    expect(address.value).toBe("서울특별시 성북구 정릉로 77");
-    expect(address.readOnly).toBe(true);
+    // 예전 버전이 세션에 저장한 전체 주소는 읽지도 보이지도 않는다. 구분 정보는 저장된 공개 값만 보인다.
+    expect(screen.queryByLabelText("중개사무소 주소")).toBeNull();
+    expect(screen.queryByDisplayValue(/정릉로/)).toBeNull();
+  });
+
+  it("세션에 저장된 지역·등록관청 구분 정보를 읽기 전용으로 보여준다", () => {
+    window.sessionStorage.setItem(
+      "sairo.office.join-target",
+      JSON.stringify({
+        officeId: 5,
+        name: "땡땡사무소",
+        detail: "서울특별시 성북구 · 개인 · 개설등록번호 *****-****-*0007",
+      }),
+    );
+    renderOffice(<MembershipRequestForm officeId={5} />);
+    const detail = screen.getByLabelText("지역·등록관청") as HTMLInputElement;
+    expect(detail.value).toContain("서울특별시 성북구");
+    expect(detail.readOnly).toBe(true);
   });
 
   it("참여 요청은 역할·자격번호·고용신고·교육 확인 값을 보내지 않는다", async () => {
