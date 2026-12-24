@@ -27,6 +27,7 @@ import {
   OfficeRegistrationEvidenceResponseSchema,
   OfficeRegistrationStatusResponseSchema,
   OfficeSearchResponseSchema,
+  OfficeSuggestResponseSchema,
   OfficeUpdateResponseSchema,
   OwnerTransferAcceptResponseSchema,
   OwnerTransferCreateResponseSchema,
@@ -180,15 +181,29 @@ export function listChangeRequests(page: number, size: number) {
 
 export type OfficeSearchParams = {
   businessRegistrationNumber?: string;
+  licenseNumber?: string;
   name?: string;
   region?: string;
   page: number;
   size: number;
 };
 
-export function searchOffices(params: OfficeSearchParams) {
+export function searchOffices(params: OfficeSearchParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/offices/search", { ...params }), {
     schema: OfficeSearchResponseSchema,
+    signal,
+  });
+}
+
+/**
+ * 입력 중 자동완성 후보(최대 10건). 숫자만 있는 검색어는 서버가 거절하므로 보내지 않는다.
+ * 입력마다 호출되므로 짧은 간격의 자동 재전송은 하지 않는다(오류는 화면에서 다시 시도 버튼으로 받는다).
+ */
+export function suggestOffices(params: { q: string; region?: string }, signal?: AbortSignal) {
+  return apiFetch(withQuery("/api/offices/suggest", { ...params }), {
+    schema: OfficeSuggestResponseSchema,
+    signal,
+    retry: false,
   });
 }
 

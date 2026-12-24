@@ -25,7 +25,15 @@ const LATER = "2026-11-17T09:00:00+09:00";
 type MemberItem = OfficeMembershipListResponse["items"][number];
 type RosterItem = EmploymentRosterListResponse["items"][number];
 type ChangeItem = OfficeChangeRequestListResponse["items"][number];
-type SearchItem = OfficeSearchResponse["items"][number];
+/** 모의 서버 안에서는 이전 서버 응답 모양(전체 번호·주소)도 만들 수 있도록 전체 값을 함께 가진다. */
+type SearchItem = Pick<
+  OfficeSearchResponse["items"][number],
+  "officeId" | "name" | "entityType" | "registrationAuthority"
+> & {
+  realEstateLicenseNumber: string;
+  address: string;
+  regionLabel: string;
+};
 
 export type EvidenceMode = "ok" | "invalid-file" | "invalid-transition";
 
@@ -35,6 +43,12 @@ type OfficeMockState = {
   office: OfficeDetailResponse;
   myMembership: MembershipStatusResponse | null;
   searchable: SearchItem[];
+  /**
+   * current는 새 서버(이름만 검색·/suggest·마스킹 번호), legacy는 이전 서버(이름+지역 필수·/suggest 없음·전체 번호와 주소).
+   */
+  searchServer: "current" | "legacy";
+  /** 자동완성과 검색이 일시적으로 실패하는 상황을 만든다. */
+  searchFailure: null | "server-error" | "rate-limited";
   members: MemberItem[];
   roster: RosterItem[];
   quota: EmploymentRosterListResponse["quota"];
@@ -97,10 +111,31 @@ function initialState(): OfficeMockState {
         name: "땡땡사무소",
         entityType: "INDIVIDUAL",
         registrationAuthority: "서울특별시 성북구",
+        regionLabel: "서울특별시 성북구",
         realEstateLicenseNumber: "11290-2025-00007",
         address: "서울특별시 성북구 정릉로 77",
       },
+      {
+        officeId: 6,
+        name: "땡땡사무소",
+        entityType: "CORPORATION",
+        registrationAuthority: "서울특별시 강남구",
+        regionLabel: "서울특별시 강남구",
+        realEstateLicenseNumber: "11680-2024-00123",
+        address: "서울특별시 강남구 테헤란로 1",
+      },
+      {
+        officeId: 7,
+        name: "한강공인중개사사무소",
+        entityType: "INDIVIDUAL",
+        registrationAuthority: "서울특별시 마포구",
+        regionLabel: "서울특별시 마포구",
+        realEstateLicenseNumber: "11440-2023-00456",
+        address: "서울특별시 마포구 마포대로 2",
+      },
     ],
+    searchServer: "current",
+    searchFailure: null,
     members: [
       member({ membershipId: 1, displayName: "김대표", role: "OWNER" }),
       member({ membershipId: 2, displayName: "이중개" }),
@@ -168,6 +203,36 @@ export function resetMockOfficeState(): void {
 }
 
 export { member as buildMockMember };
+
+const SEARCH_RESPONSE_SIZE = 10;
+
+function searchFailureResponse() {
+  if (state.searchFailure === "server-error") return mockErrors.server();
+  if (state.searchFailure === "rate-limited") return mockErrors.rateLimited(5);
+  return null;
+}
+
+/** 새 서버는 지역 라벨과 마스킹한 번호만, 이전 서버는 전체 번호와 주소를 준다. */
+function toWireItem(item: SearchItem): Record<string, unknown> {
+  const base = {
+    officeId: item.officeId,
+    name: item.name,
+    entityType: item.entityType,
+    registrationAuthority: item.registrationAuthority,
+  };
+  if (state.searchServer === "legacy") {
+    return {
+      ...base,
+      realEstateLicenseNumber: item.realEstateLicenseNumber,
+      address: item.address,
+    };
+  }
+  return {
+    ...base,
+    regionLabel: item.regionLabel,
+    licenseNumberMasked: `*****-****-*${item.realEstateLicenseNumber.slice(-4)}`,
+  };
+}
 
 function paged<T>(items: T[], url: URL) {
   const page = Number(url.searchParams.get("page") ?? "0");
@@ -434,21 +499,78 @@ export const officeHandlers = [
   ),
 
   http.get("/api/offices/search", ({ request }) => {
-    const params = new URL(request.url).searchParams;
+    const url = new URL(request.url);
+    const params = url.searchParams;
+    const failure = searchFailureResponse();
+    if (failure) return failure;
     const biz = params.get("businessRegistrationNumber");
+    const license = params.get("licenseNumber");
     const name = params.get("name");
     const region = params.get("region");
-    if (!biz && !(name && region)) {
+    if (state.searchServer === "legacy") {
+      // 이전 서버의 PageQuery는 25·50·100만 받는다(10은 400).
+      const requestedSize = Number(params.get("size") ?? "25");
+      if (![25, 50, 100].includes(requestedSize)) {
+        return invalid("size", "INVALID_VALUE", "size는 25, 50, 100 중 하나여야 합니다.");
+      }
+      if (!biz && !(name && region)) {
+        return invalid("name", "REQUIRED", "검색 조건을 입력해 주세요.");
+      }
+      const found = biz
+        ? biz === "123-45-67890"
+          ? state.searchable
+          : []
+        : state.searchable.filter(
+            (item) => item.name.includes(name ?? "") && item.address.includes(region ?? ""),
+          );
+      return HttpResponse.json(paged(found.map(toWireItem), url));
+    }
+    if (!biz && !license && !name) {
       return invalid("name", "REQUIRED", "검색 조건을 입력해 주세요.");
     }
-    const found = biz
-      ? biz === "123-45-67890"
-        ? state.searchable
-        : []
-      : state.searchable.filter(
-          (item) => item.name.includes(name ?? "") && item.address.includes(region ?? ""),
-        );
-    return HttpResponse.json(paged(found, new URL(request.url)));
+    if (name !== null && name.trim().length < 2) {
+      return invalid("name", "TOO_SHORT", "두 글자 이상 입력해 주세요.");
+    }
+    let found = state.searchable;
+    if (biz) found = biz === "123-45-67890" ? found.slice(0, 1) : [];
+    else if (license) found = found.filter((item) => item.realEstateLicenseNumber === license);
+    else {
+      found = found.filter(
+        (item) =>
+          item.name.includes(name ?? "") &&
+          (!region ||
+            item.regionLabel.includes(region) ||
+            item.registrationAuthority.includes(region)),
+      );
+    }
+    return HttpResponse.json({
+      items: found.slice(0, SEARCH_RESPONSE_SIZE).map(toWireItem),
+      page: 0,
+      size: SEARCH_RESPONSE_SIZE,
+      totalElements: found.length,
+    });
+  }),
+
+  http.get("/api/offices/suggest", ({ request }) => {
+    if (state.searchServer === "legacy") return mockErrors.notFound();
+    const failure = searchFailureResponse();
+    if (failure) return failure;
+    const params = new URL(request.url).searchParams;
+    const q = (params.get("q") ?? "").trim();
+    const region = params.get("region");
+    if (q.length < 2) return invalid("q", "TOO_SHORT", "두 글자 이상 입력해 주세요.");
+    // 숫자만의 검색어는 번호를 하나씩 대입해 보는 조회를 막으려고 서버가 거절한다.
+    if (/^[\d\s-]+$/.test(q)) return invalid("q", "INVALID_FORMAT", "이름을 입력해 주세요.");
+    const found = state.searchable
+      .filter(
+        (item) =>
+          item.name.includes(q) &&
+          (!region ||
+            item.regionLabel.includes(region) ||
+            item.registrationAuthority.includes(region)),
+      )
+      .sort((a, b) => Number(b.name.startsWith(q)) - Number(a.name.startsWith(q)));
+    return HttpResponse.json(found.slice(0, SEARCH_RESPONSE_SIZE).map(toWireItem));
   }),
 
   http.post("/api/offices/:officeId/memberships", async ({ request, params }) => {

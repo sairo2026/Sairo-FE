@@ -1,5 +1,9 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
+import {
+  resolveRegionLabelFromAddress,
+  resolveRegionLabelWithoutSido,
+} from "@/shared/lib/admin-regions";
 
 export const OfficeChangeRequestCreateRequestSchema = z.object({
   changeType: z.enum(["ADDRESS", "REGISTRATION_INFO", "REPRESENTATIVE"]),
@@ -448,6 +452,7 @@ export type OwnerTransferCreateResponse = z.infer<typeof OwnerTransferCreateResp
 
 export const OfficeSearchRequestSchema = z.object({
   businessRegistrationNumber: z.string().optional(),
+  licenseNumber: z.string().optional(),
   name: z.string().optional(),
   region: z.string().optional(),
   page: z.number().optional(),
@@ -455,22 +460,76 @@ export const OfficeSearchRequestSchema = z.object({
 });
 export type OfficeSearchRequest = z.infer<typeof OfficeSearchRequestSchema>;
 
+/**
+ * 사무소 검색·자동완성 후보 한 건. 새 서버는 지역 라벨과 마스킹한 개설등록번호만 주고(전체 번호·주소는 없다),
+ * 이전 서버는 전체 개설등록번호와 주소도 주지만 여기서 일부러 읽지 않는다(스키마가 버려서 화면·저장소로 넘어가지 않는다).
+ */
+/**
+ * 이전 서버의 주소에서 확인된 시·도와 시·군·구만 뽑는다(예: "서울특별시 성북구 정릉로 77" → "서울특별시 성북구").
+ * 행정구역 목록에 없는 토큰은 쓰지 않는다. 주소의 나머지는 어디에도 남기지 않는다.
+ */
+export function regionLabelFromLegacyAddress(address: string | undefined): string | undefined {
+  return resolveRegionLabelFromAddress(address);
+}
+
+const AUTHORITY_MAX_LENGTH = 50;
+
+/** 마스킹한 번호로 보이는 값(별표가 있는 별표·하이픈·숫자 20자 이하)만 그대로 쓴다. 다른 형식은 버린다. */
+function safeMaskedLicense(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  return /^(?=.*\*)[*\-\d]{1,20}$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** 이전 서버의 전체 개설등록번호에서 새 서버와 같은 마스킹 형태(뒤 4자리만)를 만든다. 형식이 다르면 만들지 않는다. */
+export function maskedLicenseFromLegacy(license: string | undefined): string | undefined {
+  if (!license || !/^\d{5}-\d{4}-\d{5}$/.test(license.trim())) return undefined;
+  return `*****-****-*${license.trim().slice(-4)}`;
+}
+
+/**
+ * 이전 서버는 전체 개설등록번호와 주소를 주는데, 읽는 즉시 지역 라벨과 마스킹한 번호로만 바꾸고 원본은 버린다.
+ * 그래서 화면·저장소·로그로 전체 주소나 전체 번호가 넘어가지 않는다. 새 서버의 값이 있으면 그것을 그대로 쓴다.
+ */
+export const OfficeSearchItemSchema = z
+  .object({
+    officeId: z.number(),
+    name: z.string(),
+    entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
+    registrationAuthority: z.string(),
+    regionLabel: z.string().nullish(),
+    licenseNumberMasked: z.string().nullish(),
+    realEstateLicenseNumber: z.string().optional(),
+    address: z.string().optional(),
+  })
+  .transform(({ realEstateLicenseNumber, address, ...item }) => ({
+    ...item,
+    registrationAuthority: item.registrationAuthority.trim().slice(0, AUTHORITY_MAX_LENGTH),
+    // 새 서버의 값도 행정구역 목록으로 확인된 시·도·시·군·구까지만 쓴다(상세 위치가 섞여 와도 잘라 낸다).
+    regionLabel:
+      resolveRegionLabelFromAddress(item.regionLabel ?? undefined) ??
+      // 새 서버는 "성남시 분당구"처럼 시·도 없는 라벨도 준다. 확인되는 시·군·구까지만 입력한 그대로 쓴다.
+      resolveRegionLabelWithoutSido(item.regionLabel ?? undefined) ??
+      regionLabelFromLegacyAddress(address) ??
+      null,
+    licenseNumberMasked:
+      safeMaskedLicense(item.licenseNumberMasked) ??
+      maskedLicenseFromLegacy(realEstateLicenseNumber) ??
+      null,
+  }));
+export type OfficeSearchItem = z.infer<typeof OfficeSearchItemSchema>;
+
 export const OfficeSearchResponseSchema = z.object({
-  items: z.array(
-    z.object({
-      officeId: z.number(),
-      name: z.string(),
-      entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
-      registrationAuthority: z.string(),
-      realEstateLicenseNumber: z.string(),
-      address: z.string(),
-    }),
-  ),
+  items: z.array(OfficeSearchItemSchema),
   page: z.number(),
   size: z.number(),
   totalElements: z.number(),
 });
 export type OfficeSearchResponse = z.infer<typeof OfficeSearchResponseSchema>;
+
+/** 자동완성 후보. 최대 10건 배열이며 전체 건수는 없다. */
+export const OfficeSuggestResponseSchema = z.array(OfficeSearchItemSchema);
+export type OfficeSuggestResponse = z.infer<typeof OfficeSuggestResponseSchema>;
 
 export const MembershipCreateRequestSchema = z.object({
   role: z.string().optional(),
