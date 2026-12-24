@@ -13,7 +13,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 참고용 분석 단계(최대 8분)가 앞 단계의 남은 시간을 빼앗지 않도록 그만큼 여유를 둔다.
+    timeout-minutes: 28
 
     steps:
       - name: Checkout
@@ -44,6 +45,9 @@ jobs:
         # 다른 단계에 영향이 없고, 실패하거나 오래 걸려도 병합을 막지 않는다. 결과는 이 실행의 요약에만 남는다.
         continue-on-error: true
         timeout-minutes: 8
+        env:
+          # 분석 명령도 Next 텔레메트리를 보낼 수 있어 외부 전송을 끈다.
+          NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npx next analyze --output --snapshot ci
           npx next analyze export --snapshot ci > "$RUNNER_TEMP/analyze.jsonl"
