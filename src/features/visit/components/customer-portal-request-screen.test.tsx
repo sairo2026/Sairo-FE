@@ -108,6 +108,7 @@ describe("고객 포털 방문 요청", () => {
     );
     renderRequest(71);
     expect(await screen.findByText("중개보조원 신분 안내")).not.toBeNull();
+    expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
     expect(screen.queryByText("[내 정보 요청하기]")).toBeNull();
   });
