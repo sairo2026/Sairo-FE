@@ -263,7 +263,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
           )}
         </div>
         {isDeputy ? (
-          <FormNotice>자격번호가 없는 직원은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
+          <FormNotice>이 계정은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
         ) : (
           <SelectField
             label="관련 매물(선택)"

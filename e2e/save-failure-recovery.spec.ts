@@ -96,7 +96,7 @@ async function openCustomerForm(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "고객 등록" })).toBeVisible();
   await page.getByLabel(/^이름/).fill("장애시험고객");
   await page.getByLabel("연락처", { exact: true }).fill("01099998877");
-  await page.getByLabel(/^담당 공인중개사/).selectOption("2");
+  await page.getByLabel(/^담당자/).selectOption("2");
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");

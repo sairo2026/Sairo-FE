@@ -588,7 +588,7 @@ export const PublicVisitLinkResponseSchema = z.object({
   responseVersion: z.number(),
   coordinationStatus: z.string(),
   propertyAddress: z.string().nullable().optional(),
-  managerLegalRole: z.enum(["REPRESENTATIVE_AGENT", "AFFILIATED_AGENT", "ASSISTANT"]),
+  managerLegalRole: z.enum(["REPRESENTATIVE_AGENT", "AFFILIATED_AGENT", "ASSISTANT", "STAFF"]),
   linkExpiresAt: z.iso.datetime({ offset: true }),
   officeContactPhone: z.string(),
   privacyNotice: z.object({
@@ -639,7 +639,7 @@ export const PublicConfirmedVisitResponseSchema = z.object({
   state: z.enum(["VALID", "CANCELLED", "RESCHEDULE_REQUIRED", "SUPERSEDED"]),
   scheduleVersion: z.number(),
   managerDisplayName: z.string(),
-  managerLegalRole: z.enum(["REPRESENTATIVE_AGENT", "AFFILIATED_AGENT", "ASSISTANT"]),
+  managerLegalRole: z.enum(["REPRESENTATIVE_AGENT", "AFFILIATED_AGENT", "ASSISTANT", "STAFF"]),
   officeContactPhone: z.string(),
   items: z.array(
     z.object({

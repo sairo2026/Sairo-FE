@@ -340,7 +340,7 @@ describe("방문 신청", () => {
     setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     expect(
-      await screen.findByText("자격번호가 없는 직원은 방문 신청을 낼 수 없습니다."),
+      await screen.findByText("방문 신청은 대표 또는 권한이 있는 직원만 낼 수 있습니다."),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "방문 신청" })).toBeNull();
   });

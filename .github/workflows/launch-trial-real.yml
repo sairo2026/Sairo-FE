@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       be_ref:
-        description: "검증할 BE 커밋 전체 40자리 SHA. 비우면 12/23 운영 BE(main 62c0d8ed, 직원 역할 선택 생략·전화 앞 0 안내 포함)로 고정된 기본값을 쓴다."
+        description: "검증할 BE 커밋 전체 40자리 SHA. 비우면 12/24 운영 BE(main 1c21ff10, 대표·직원 2역할·사무소 검색 포함)로 고정된 기본값을 쓴다."
         required: false
         default: ""
         type: string
@@ -85,7 +85,7 @@ jobs:
       run:
         working-directory: frontend
     env:
-      LAUNCH_BE_REF: ${{ inputs.be_ref || '62c0d8edbce5ee414cb96e5cfdbe0599296eef6d' }}
+      LAUNCH_BE_REF: ${{ inputs.be_ref || '1c21ff10715ac94fbee0dc88880b214cca0835ce' }}
       E2E_ROUTINE_OPS_WITHOUT_STEP_UP: ${{ inputs.routine_ops_without_step_up && '1' || '0' }}
       E2E_VERIFY_WORK_JOURNEYS: ${{ inputs.verify_work_journeys && '1' || '0' }}
       E2E_VERIFY_PUBLIC_ENTRY: ${{ inputs.verify_public_entry && '1' || '0' }}

@@ -269,7 +269,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await page.getByLabel(/^매물명/).fill(`예시매물${RUN}`);
       await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
       await page.getByLabel("매물 주소").fill("서울특별시 종로구 예시로 1");
-      await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+      await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
       const created = responseFor(page, "POST", "/api/properties");
       await page.getByRole("button", { name: "활성 등록" }).click();
       expect((await created).status()).toBe(201);
@@ -290,7 +290,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     });
     await shot("SS-18", "contract-documents", async () => {
       await page.getByLabel(/거래 유형/).selectOption("SALE");
-      await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+      await page.getByLabel(/담당자/).selectOption({ label: world.a.owner.name });
       const draft = responseFor(page, "POST", `/api/properties/${ids.property}/contracts/drafts`);
       await page.getByRole("button", { name: "초안 저장" }).click();
       const draftResponse = await draft;
@@ -543,8 +543,7 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await expect(staffPage).toHaveURL(/\/office\/join\/\d+$/);
     await once("SS-32", "membership-request-no-license", async () => {
       activePage = staffPage;
-      await answerLicenseQuestion(staffPage, "DEPUTY");
-      await expect(staffPage.getByRole("radio", { name: "없음", exact: true })).toBeVisible();
+      await answerLicenseQuestion(staffPage);
       await snap(staffPage, "SS-32", "membership-request-no-license");
     });
     await staffPage.getByRole("button", { name: "참여 요청", exact: true }).click();
@@ -562,11 +561,11 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await expect(page.getByText("참여를 승인했습니다.")).toBeVisible();
     if (OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
 
-    // 자격번호 없는 직원: 고객 화면은 권한 없음, 홈은 허용 메뉴만 보인다.
+    // 직원: 고객 화면도 열 수 있다(대표와 직원 두 역할).
     activePage = staffPage;
     await once("SS-34", "staff-customers-forbidden", async () => {
       await staffPage.goto("/customers");
-      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toBeVisible();
+      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toHaveCount(0);
       await snap(staffPage, "SS-34", "staff-customers-forbidden");
     });
     await once("SS-36", "staff-home", async () => {

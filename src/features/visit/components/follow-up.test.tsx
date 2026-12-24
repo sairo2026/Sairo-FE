@@ -595,7 +595,7 @@ describe("보조원 고지와 감독", () => {
     await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
     expect(await screen.findByText(/필수 고지 대상 중 기록되지 않은 대상/)).not.toBeNull();
     expect(
-      screen.getByText(/감독 확인은 대표와 이 조율의 담당 자격번호가 있는 직원만/),
+      screen.getByText(/감독 확인은 대표 또는 이 조율의 권한이 있는 담당 직원만/),
     ).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "고지 기록 추가" }));
     await user.click(screen.getByRole("button", { name: "고지 기록 저장" }));
@@ -654,6 +654,39 @@ describe("보조원 고지 감독 이력", () => {
     expect(await screen.findByText("기록된 보조원 고지가 없습니다.")).not.toBeNull();
   });
 
+  it("감독 확인이 403이면 전용 안내를 보이고 자격을 단정하지 않는다", async () => {
+    prepare();
+    setMockVisitFollowState({
+      notices: [
+        {
+          noticeId: 1,
+          scheduleItemId: 9101,
+          recipientType: "CUSTOMER",
+          recipientName: "김수요",
+          noticeMethod: "PHONE",
+          notifiedAt: "2026-11-09T09:00:00+09:00",
+          missingExceptionReason: null,
+          followupAction: null,
+          recordedAfterTheFact: true,
+          confirmedAt: null,
+        },
+      ],
+    });
+    server.use(
+      http.post("/api/visit-assistant-notices/:noticeId/confirm", () => mockErrors.forbidden()),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
+    await user.click(await screen.findByRole("button", { name: "고지 내용 확인" }));
+    const alert = await screen.findByText(
+      /이 확인은 대표 또는 대표가 소속공인중개사로 확인한 직원만/,
+    );
+    expect(alert.textContent).toContain("다른 직원은 대표에게 문의해 주세요");
+    expect(alert.textContent).not.toContain("이 작업을 할 권한이 없습니다");
+    expect(getMockVisitFollowState().notices[0]?.confirmedAt).toBeNull();
+  });
+
   it("고지가 있으면 확인 여부를 보여준다", async () => {
     setMockVisitFollowState({
       notices: [
@@ -682,8 +715,18 @@ describe("보조원 고지 감독 이력", () => {
   });
 
   it("서버가 403이나 429를 돌려주면 오류 화면을 보여준다", async () => {
-    server.use(http.get("/api/visit-assistant-notices", () => mockErrors.rateLimited(30)));
-    renderOffice(<SupervisionScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/30/)).not.toBeNull();
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 30초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(http.get("/api/visit-assistant-notices", () => mockErrors.rateLimited(30)));
+      renderOffice(<SupervisionScreen />, { role: "OWNER" });
+      expect(await screen.findByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+      expect(
+        screen.getByText("다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 30초입니다."),
+      ).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

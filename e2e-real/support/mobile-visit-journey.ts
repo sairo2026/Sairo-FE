@@ -96,7 +96,7 @@ export async function verifyMobileVisitFollowUp(
     .getByLabel("연락처", { exact: true })
     .fill(syntheticCustomer.phone.replaceAll("-", ""));
   await staff.getByLabel("이메일 주소").fill(email);
-  await staff.getByLabel(/^담당 공인중개사/).selectOption({ label: actor.name });
+  await staff.getByLabel(/^담당자/).selectOption({ label: actor.name });
   await staff.getByLabel(/^수집 경로/).fill("합성 문의");
   await staff.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await staff.getByLabel(/^수집 목적/).fill("방문 기능 시험");
@@ -115,7 +115,7 @@ export async function verifyMobileVisitFollowUp(
     await staff
       .getByLabel("매물 주소")
       .fill(`서울특별시 종로구 율곡로 ${houseNumber}-${index + 1}`);
-    await staff.getByLabel("담당 공인중개사").selectOption({ label: actor.name });
+    await staff.getByLabel("담당자").selectOption({ label: actor.name });
     await staff.getByRole("button", { name: "활성 등록" }).click();
     await expect(staff).toHaveURL(/\/properties\/\d+$/);
     propertyPaths.push(new URL(staff.url()).pathname);

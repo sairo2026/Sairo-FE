@@ -122,7 +122,7 @@ function BasicInfo({ property }: { property: PropertyDetailResponse }) {
                 : null,
             },
             { label: "카테고리", value: property.categoryName },
-            { label: "담당 공인중개사", value: property.managingMemberName },
+            { label: "담당자", value: property.managingMemberName },
             {
               label: "입주 가능일",
               value: property.moveInNegotiable
@@ -488,7 +488,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       setError(undefined);
       setNotice(
         restored.registrationStage === "DRAFT"
-          ? "매물을 복원했습니다. 주소와 담당 공인중개사가 비어 있거나 유효하지 않아 임시저장 상태로 돌아왔습니다. 수정에서 주소와 담당 공인중개사를 채워 활성 등록을 마쳐 주세요."
+          ? "매물을 복원했습니다. 주소와 담당자가 비어 있거나 유효하지 않아 임시저장 상태로 돌아왔습니다. 수정에서 주소와 담당자를 채워 활성 등록을 마쳐 주세요."
           : "매물을 복원했습니다.",
       );
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });

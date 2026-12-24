@@ -196,8 +196,12 @@ export async function readyOffice(
 export type StaffRole = "AGENT" | "DEPUTY";
 
 /**
- * Owner invites a new member by email (no role choice), the member answers the license question
- * (AGENT = has a license number, DEPUTY = does not), accepts and the owner approves.
+ * Owner invites a new member by email (no role choice), the member accepts and the owner approves.
+ *
+ * The invitation screen has no role choice and the server makes every invited member an AGENT.
+ * An assistant (DEPUTY) comes only from the owner's approval declaring legalStatus ASSISTANT, which
+ * the approval screen does not offer, so DEPUTY members are approved through the server API with
+ * that declaration (same as the owner's confirmed-status input) and the resulting role is checked.
  */
 export async function addMember(
   ownerPage: Page,
@@ -216,12 +220,29 @@ export async function addMember(
   await page.goto("/office/membership");
   const acceptance = page.getByRole("form", { name: "초대 수락" });
   await expect(acceptance).toBeVisible();
-  await answerLicenseQuestion(acceptance, role, `E2E-${role}-${Date.now().toString().slice(-6)}`);
+  await answerLicenseQuestion(acceptance);
+  const accepted = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      /\/api\/memberships\/\d+\/accept-invitation$/.test(r.url()),
+  );
   await acceptance.getByRole("button", { name: "초대 수락" }).click();
   await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
+  const { membershipId } = (await (await accepted).json()) as { membershipId: number };
   await ownerPage.reload();
-  await ownerPage.getByRole("button", { name: `${member.name} 승인` }).click();
-  await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
+  if (role === "DEPUTY") {
+    const approved = await pageApi<{ role: string; status: string }>(
+      ownerPage,
+      "POST",
+      `/api/memberships/${membershipId}/approve`,
+      { legalStatus: "ASSISTANT" },
+    );
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body).toMatchObject({ role: "DEPUTY", status: "APPROVED" });
+  } else {
+    await ownerPage.getByRole("button", { name: `${member.name} 승인` }).click();
+    await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
+  }
   await page.reload();
   return { member, page, close: () => context.close() };
 }

@@ -15,7 +15,7 @@ import {
 } from "@/mocks/handlers/visit-follow";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
-import { CustomerLinkScreen } from "./customer-link-screen";
+import { CustomerLinkScreen, ManagerLine } from "./customer-link-screen";
 import {
   acceptsCustomerResponse,
   blocksToDrafts,
@@ -581,7 +581,7 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(document.querySelector('[role="status"], [aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
-    expect(screen.getByText(/담당 이중개 \(소속공인중개사\)/)).not.toBeNull();
+    expect(screen.getByText("담당 이중개 (소속공인중개사)")).not.toBeNull();
     expect(screen.getByText(/국민대 앞 아파트/)).not.toBeNull();
     expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
     expect(screen.getByText("받는 항목: 방문 가능한 시간")).not.toBeNull();
@@ -599,6 +599,88 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(await screen.findByText(/중개보조원은 공인중개사가 아니며/)).not.toBeNull();
     expect(screen.getByText("중개보조원 신분 안내")).not.toBeNull();
+    // 확정 문구(정책안 §3.0 ⑦): "담당 {이름}은 중개보조원입니다". 괄호 표기는 쓰지 않는다.
+    expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
+    expect(screen.queryByText(/\(중개보조원\)/)).toBeNull();
+  });
+
+  it("담당자 표시 문구는 신분 값별 확정 원문과 같다", () => {
+    const cases: Array<[string, string]> = [
+      ["REPRESENTATIVE_AGENT", "담당 대표 이중개"],
+      ["AFFILIATED_AGENT", "담당 이중개 (소속공인중개사)"],
+      ["ASSISTANT", "담당 이중개은 중개보조원입니다"],
+      ["STAFF", "담당 직원 이중개"],
+    ];
+    for (const [role, expected] of cases) {
+      const { unmount } = render(<ManagerLine name="이중개" role={role} />);
+      expect(screen.getByText(expected)).not.toBeNull();
+      unmount();
+    }
+  });
+
+  it.each(["NOT_ASSISTANT", "UNCONFIRMED", "constructor", "", null, undefined])(
+    "알 수 없거나 없는 담당자 신분 값(%s)은 자격을 단정하지 않고 담당 직원으로 안내한다",
+    (unknownRole) => {
+      // 응답 계약(zod 열거형)이 새 값을 받게 되기 전에도 화면 쪽 폴백이 안전한지 렌더러를 직접 확인한다.
+      render(<ManagerLine name="이중개" role={unknownRole} />);
+      expect(screen.getByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
+
+  // 응답 파싱부터 화면까지: 알 수 없는 문자열·null·누락 응답도 계약 오류 없이 "담당 직원"으로 보인다.
+  const UNKNOWN_ROLE_RESPONSES: Array<[string, (base: Record<string, unknown>) => void]> = [
+    ["알 수 없는 문자열", (base) => (base.managerLegalRole = "NOT_ASSISTANT")],
+    ["null", (base) => (base.managerLegalRole = null)],
+    ["누락", (base) => delete base.managerLegalRole],
+  ];
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "방문 안내 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const link = { ...getMockVisitFollowState().customerLink } as Record<string, unknown>;
+      mutate(link);
+      setMockVisitFollowState({ customerLink: link as never });
+      renderLink();
+      expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "확정 조회 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const confirmed: Record<string, unknown> = {
+        state: "VALID",
+        scheduleVersion: 2,
+        managerDisplayName: "이중개",
+        managerLegalRole: "ASSISTANT",
+        officeContactPhone: "02-1234-5678",
+        items: [],
+      };
+      mutate(confirmed);
+      setMockVisitFollowState({
+        customerLink: {
+          ...getMockVisitFollowState().customerLink,
+          coordinationStatus: "CONFIRMED",
+        },
+        customerConfirmed: confirmed as never,
+      });
+      renderLink();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("tab", { name: "확정 일정" }));
+      expect(await screen.findAllByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원/)).toBeNull();
+    },
+  );
+
+  it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
+    setMockVisitFollowState({
+      customerLink: { ...getMockVisitFollowState().customerLink, managerLegalRole: "STAFF" },
+    });
+    renderLink();
+    expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+    expect(screen.queryByText(/공인중개사\)|소속공인중개사|중개보조원/)).toBeNull();
   });
 
   it("날짜 칩은 방문 가능 기간 안의 날짜만 보여준다", async () => {

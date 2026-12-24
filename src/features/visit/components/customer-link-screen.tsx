@@ -42,7 +42,7 @@ import {
   verifyCustomerPortalCode,
 } from "../api/follow.api";
 import {
-  LEGAL_ROLE_LABEL,
+  managerLineText,
   PUBLIC_VISIT_STATE_LABEL,
   PUBLIC_VISIT_STATE_TONE,
   statusLabel,
@@ -126,12 +126,17 @@ function LinkProblem({ token, isExpired = false }: { token?: string; isExpired?:
   );
 }
 
-export function ManagerLine({ name, role }: { name: string; role: keyof typeof LEGAL_ROLE_LABEL }) {
+export function ManagerLine({
+  name,
+  role,
+}: {
+  name: string;
+  /** 서버가 보낸 법적 신분 값. 알 수 없는 값은 담당 직원으로 보인다. */
+  role: string | null | undefined;
+}) {
   return (
     <>
-      <p className="text-caption text-ink-2">
-        담당 {name} ({LEGAL_ROLE_LABEL[role]})
-      </p>
+      <p className="text-caption text-ink-2">{managerLineText(role, name)}</p>
       {role === "ASSISTANT" ? (
         <div className="mt-2 flex flex-col gap-1 rounded-control border border-primary bg-surface px-3.5 py-3">
           <p className="text-caption font-semibold text-primary">중개보조원 신분 안내</p>

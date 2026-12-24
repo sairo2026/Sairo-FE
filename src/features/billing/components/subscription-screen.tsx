@@ -12,6 +12,7 @@ import {
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
+  isPromotionCardActionable,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
@@ -992,6 +993,9 @@ function SubscriptionView({
       : legacyClosed
         ? "none"
         : "legacy";
+  // 출시 프로모션 카드가 신청·진행 단계를 안내할 때만 옛 일반 혜택 안내와의 중복·모순을 막는다. 다른 혜택을 이용 중이라 카드가 이용 불가 이유만 보이는 사무소는 옛 안내를 계속 본다.
+  const hidesGeneralBenefit =
+    paidPromotion.isPending || isPromotionCardActionable(paidPromotion.data);
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -1040,7 +1044,7 @@ function SubscriptionView({
       </Card>
       <LaunchPaidPromotionCard subscription={subscription} />
       <FlatRatePaidConversionCard subscription={subscription} />
-      <LaunchPromotionStatus />
+      <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />
       <Card title="결제수단">
         {subscription.paymentMethod ? (

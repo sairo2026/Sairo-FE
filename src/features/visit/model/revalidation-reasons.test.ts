@@ -120,7 +120,7 @@ describe("재검증 사유 매핑", () => {
     }
     const mixed = approverFailureLines("BROKER_CONFLICT", "위반한 규칙: BROKER_CONFLICT, MIN_GAP");
     expect(mixed).toHaveLength(2);
-    expect(mixed.join(" ")).not.toMatch(/중개사의|담당 중개사|고객의/);
+    expect(mixed.join(" ")).not.toMatch(/중개사의|담당 중개사|담당자의|고객의/);
     expect(mixed.join(" ")).not.toMatch(ENGLISH_CODE);
   });
 

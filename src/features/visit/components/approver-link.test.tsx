@@ -367,7 +367,7 @@ describe("승인자 링크 화면 신청 비교와 선택", () => {
     ).not.toBeNull();
     expect(screen.getByText(/방문 간 최소 간격을 지키지 못해 확정하지 못했습니다/)).not.toBeNull();
     expect(screen.queryByText(/BROKER_CONFLICT|CUSTOMER_CONFLICT|위반한 규칙/)).toBeNull();
-    expect(screen.queryByText(/담당 중개사|고객의 다른/)).toBeNull();
+    expect(screen.queryByText(/담당 중개사|담당자의 다른|고객의 다른/)).toBeNull();
   });
 
   it("알 수 없는 재검증 실패 코드는 영문 그대로 보이지 않고 일반 문구로 안내한다", async () => {

@@ -29,7 +29,7 @@ export async function verifyCandidateFilter(page: Page, actor: Member) {
     await page.getByLabel(/^매물명/).fill(property.name);
     await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "오피스텔" });
     await page.getByLabel("매물 주소").fill(property.address);
-    await page.getByLabel("담당 공인중개사").selectOption({ label: actor.name });
+    await page.getByLabel("담당자").selectOption({ label: actor.name });
     await page.getByRole("button", { name: "활성 등록" }).click();
     await expect(page).toHaveURL(/\/properties\/\d+$/);
     const propertyId = new URL(page.url()).pathname.split("/").at(-1);
@@ -45,7 +45,7 @@ export async function verifyCandidateFilter(page: Page, actor: Member) {
   await page.goto("/customers/new");
   await page.getByLabel(/^이름/).fill(customer.name);
   await page.getByLabel("연락처", { exact: true }).fill(customer.phone.replaceAll("-", ""));
-  await page.getByLabel(/^담당 공인중개사/).selectOption({ label: actor.name });
+  await page.getByLabel(/^담당자/).selectOption({ label: actor.name });
   await page.getByLabel(/^수집 경로/).fill("합성 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("후보 조건 시험");
