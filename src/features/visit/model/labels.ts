@@ -199,6 +199,8 @@ export const LEGAL_ROLE_LABEL = {
   REPRESENTATIVE_AGENT: "대표 공인중개사",
   AFFILIATED_AGENT: "소속공인중개사",
   ASSISTANT: "중개보조원",
+  /** 법적 신분이 확인되지 않은 직원. 자격을 단정하지 않고 직원으로만 안내한다. */
+  STAFF: "직원",
 } as const;
 
 /** 확정된 방문 묶음·항목의 상태. 홈의 조율 현황과 같은 문구·색(확정 완료 초록, 재조율 필요 빨강, 취소 회색)을 쓴다. */

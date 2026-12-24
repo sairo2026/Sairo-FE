@@ -900,8 +900,8 @@ describe("실행 결과", () => {
     closeCustomerIntake();
     openBatch(301);
     await screen.findByText(/데이터 가져오기도 제한됩니다/);
-    const report = await screen.findByRole("link", { name: "실패한 줄 내려받기 (CSV)" });
-    expect(report.hasAttribute("download")).toBe(true);
+    const report = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
+    expect(report.hasAttribute("disabled")).toBe(false);
     expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
     const retry = screen.getByRole("button", { name: "실패한 줄만 다시 처리" });
     expect(retry.hasAttribute("disabled")).toBe(true);

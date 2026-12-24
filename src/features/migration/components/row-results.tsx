@@ -9,9 +9,10 @@ import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Pagination } from "@/shared/components/ui/pagination";
 import { Tabs } from "@/shared/components/ui/tabs";
+import { saveBlob } from "@/shared/lib/save-blob";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
-import { correctImportRow, failedRowsCsvUrl } from "../api/migration.api";
+import { correctImportRow, fetchFailedRowsCsv } from "../api/migration.api";
 import type { RowOutcome } from "../api/migration.api";
 import type { ImportBatchDetail, ImportRow } from "../api/wire";
 import { migrationKeys, useImportRows } from "../hooks/migration-queries";
@@ -21,6 +22,7 @@ import {
   HIDDEN_VALUE_TEXT,
   IMPORT_COPY,
   correctionFieldLabel,
+  describeFailedRowsDownloadError,
   describeMigrationError,
   isExtraField,
 } from "../model/messages";
@@ -299,6 +301,38 @@ function OutcomeList({
 }
 
 /** 이전 결과를 성공·실패·제외로 나누어 줄 단위로 보여 주고 실패한 줄은 앱에서 고치게 한다. */
+const FAILED_ROWS_FILE_NAME = "failed-rows.csv";
+
+function FailedRowsDownload({ batchId }: { batchId: number }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function download() {
+    setPending(true);
+    setError("");
+    try {
+      saveBlob(await fetchFailedRowsCsv(batchId), FAILED_ROWS_FILE_NAME);
+    } catch (caught) {
+      setError(describeFailedRowsDownloadError(caught));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button
+        variant="ghost"
+        size="sm"
+        isLoading={pending}
+        guardDoubleClick
+        onClick={() => void download()}
+      >
+        실패한 줄 내려받기 (CSV)
+      </Button>
+      {error ? <FormAlert>{error}</FormAlert> : null}
+    </div>
+  );
+}
+
 export function RowResults({
   batch,
   counts,
@@ -330,15 +364,7 @@ export function RowResults({
       {counts.failed > 0 ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-4">
           <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
-          <div>
-            <a
-              href={failedRowsCsvUrl(batch.batchId)}
-              download
-              className="text-caption font-semibold text-primary hover:underline"
-            >
-              실패한 줄 내려받기 (CSV)
-            </a>
-          </div>
+          <FailedRowsDownload batchId={batch.batchId} />
         </div>
       ) : null}
       <Tabs
