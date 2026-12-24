@@ -108,8 +108,30 @@ describe("고객 포털 방문 요청", () => {
     );
     renderRequest(71);
     expect(await screen.findByText("중개보조원 신분 안내")).not.toBeNull();
+    expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
     expect(screen.queryByText("[내 정보 요청하기]")).toBeNull();
+  });
+
+  it.each([
+    ["알 수 없는 문자열", "NOT_ASSISTANT"],
+    ["null", null],
+    ["누락", undefined],
+  ])("담당자 신분 응답이 %s이면 계약 오류 없이 담당 직원으로 안내한다", async (_label, role) => {
+    const base: Record<string, unknown> = { ...getMockVisitFollowState().customerLink };
+    if (role === undefined) delete base.managerLegalRole;
+    else base.managerLegalRole = role;
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/requests/:id", () =>
+        HttpResponse.json(base),
+      ),
+      http.get("*/api/public/customer-visit-links/portal/requests/:id/reusable-times", () =>
+        HttpResponse.json({ timeSlots: [] }),
+      ),
+    );
+    renderRequest(71);
+    expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+    expect(screen.queryByText("중개보조원 신분 안내")).toBeNull();
   });
 
   it.each([404, 410])(
