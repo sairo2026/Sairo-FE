@@ -14,7 +14,7 @@ import type { OfficeRole } from "@/shared/session/office-access-context";
 import { confirmAssistantNotice, createAssistantNotice } from "../api/follow.api";
 import { followKeys, useAssistantNotices } from "../hooks/follow-queries";
 import { NOTICE_METHOD_LABEL, NOTICE_RECIPIENT_LABEL, labelOf } from "../model/labels";
-import { describeVisitError } from "../model/messages";
+import { describeVisitError, isApiStatus } from "../model/messages";
 import { toKstIso } from "../model/time";
 
 type Item = NonNullable<VisitCoordinationDetailResponse["scheduleItems"]>[number];
@@ -86,7 +86,11 @@ function ConfirmButton({
         </Button>
       </div>
       {mutation.isError ? (
-        <FormAlert>{describeVisitError(mutation.error, "확인하지 못했습니다.")}</FormAlert>
+        <FormAlert>
+          {isApiStatus(mutation.error, 403)
+            ? "이 확인은 대표 또는 대표가 소속공인중개사로 확인한 직원만 할 수 있습니다. 다른 직원은 대표에게 문의해 주세요."
+            : describeVisitError(mutation.error, "확인하지 못했습니다.")}
+        </FormAlert>
       ) : null}
     </div>
   );

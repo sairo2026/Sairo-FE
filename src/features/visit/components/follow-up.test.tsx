@@ -654,6 +654,39 @@ describe("보조원 고지 감독 이력", () => {
     expect(await screen.findByText("기록된 보조원 고지가 없습니다.")).not.toBeNull();
   });
 
+  it("감독 확인이 403이면 전용 안내를 보이고 자격을 단정하지 않는다", async () => {
+    prepare();
+    setMockVisitFollowState({
+      notices: [
+        {
+          noticeId: 1,
+          scheduleItemId: 9101,
+          recipientType: "CUSTOMER",
+          recipientName: "김수요",
+          noticeMethod: "PHONE",
+          notifiedAt: "2026-11-09T09:00:00+09:00",
+          missingExceptionReason: null,
+          followupAction: null,
+          recordedAfterTheFact: true,
+          confirmedAt: null,
+        },
+      ],
+    });
+    server.use(
+      http.post("/api/visit-assistant-notices/:noticeId/confirm", () => mockErrors.forbidden()),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
+    await user.click(await screen.findByRole("button", { name: "보조원 고지 기록" }));
+    await user.click(await screen.findByRole("button", { name: "고지 내용 확인" }));
+    const alert = await screen.findByText(
+      /이 확인은 대표 또는 대표가 소속공인중개사로 확인한 직원만/,
+    );
+    expect(alert.textContent).toContain("다른 직원은 대표에게 문의해 주세요");
+    expect(alert.textContent).not.toContain("이 작업을 할 권한이 없습니다");
+    expect(getMockVisitFollowState().notices[0]?.confirmedAt).toBeNull();
+  });
+
   it("고지가 있으면 확인 여부를 보여준다", async () => {
     setMockVisitFollowState({
       notices: [
