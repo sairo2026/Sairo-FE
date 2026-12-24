@@ -15,7 +15,7 @@ import {
 } from "@/mocks/handlers/visit-follow";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
-import { CustomerLinkScreen } from "./customer-link-screen";
+import { CustomerLinkScreen, ManagerLine } from "./customer-link-screen";
 import {
   acceptsCustomerResponse,
   blocksToDrafts,
@@ -603,6 +603,16 @@ describe("고객 공개 링크 화면", () => {
     expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.queryByText(/\(중개보조원\)/)).toBeNull();
   });
+
+  it.each(["NOT_ASSISTANT", "UNCONFIRMED", "constructor", "", null, undefined])(
+    "알 수 없거나 없는 담당자 신분 값(%s)은 자격을 단정하지 않고 담당 직원으로 안내한다",
+    (unknownRole) => {
+      // 응답 계약(zod 열거형)이 새 값을 받게 되기 전에도 화면 쪽 폴백이 안전한지 렌더러를 직접 확인한다.
+      render(<ManagerLine name="이중개" role={unknownRole} />);
+      expect(screen.getByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
 
   it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
     setMockVisitFollowState({
