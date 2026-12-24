@@ -458,7 +458,7 @@ export type OfficeSearchRequest = z.infer<typeof OfficeSearchRequestSchema>;
 
 /**
  * 사무소 검색·자동완성 후보 한 건. 새 서버는 지역 라벨과 마스킹한 개설등록번호만 주고(전체 번호·주소는 없다),
- * 이전 서버는 전체 개설등록번호와 주소를 준다. 두 응답을 모두 받되 화면은 새 필드를 우선 쓰고 전체 번호는 쓰지 않는다.
+ * 이전 서버는 전체 개설등록번호와 주소도 주지만 여기서 일부러 읽지 않는다(스키마가 버려서 화면·저장소로 넘어가지 않는다).
  */
 export const OfficeSearchItemSchema = z.object({
   officeId: z.number(),
@@ -467,8 +467,6 @@ export const OfficeSearchItemSchema = z.object({
   registrationAuthority: z.string(),
   regionLabel: z.string().nullish(),
   licenseNumberMasked: z.string().nullish(),
-  realEstateLicenseNumber: z.string().optional(),
-  address: z.string().optional(),
 });
 export type OfficeSearchItem = z.infer<typeof OfficeSearchItemSchema>;
 

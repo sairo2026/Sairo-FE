@@ -8,6 +8,7 @@ import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/offic
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { resetSuggestSupportForTest } from "../hooks/use-office-autocomplete";
+import { searchOffices } from "../api/office.api";
 import { OfficeSearchScreen } from "./membership-screens";
 import { OfficeRegistrationForm } from "./office-registration-form";
 
@@ -268,6 +269,108 @@ describe("사무소 이름 자동완성", () => {
     await user.type(region, "새로생긴구");
     expect((region as HTMLInputElement).value).toBe("새로생긴구");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+describe("이전 서버 호환과 선택 상태 보호", () => {
+  it("이전 서버에서도 사업자등록번호 정확 검색은 허용되는 크기(25)로 동작한다", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "123-45-67890");
+    // 이전 서버는 size=10을 400으로 거절하므로 후보가 보인다면 25로 보냈다는 뜻이다.
+    expect((await screen.findAllByRole("option", { name: /땡땡사무소/ })).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("이전 서버는 크기 10을 거절한다(모의가 서버 규칙을 따른다)", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    await expect(
+      searchOffices({ name: "땡땡", region: "성북구", page: 0, size: 10 }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("이전 서버에서 개설등록번호로는 바로 찾을 수 없다고 안내한다", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "11440-2023-00456");
+    expect(await screen.findByText(/개설등록번호로는 바로 찾을 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("이전 서버가 준 전체 주소·전체 개설등록번호는 세션 저장소와 화면으로 가져가지 않는다", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+    await user.click(input);
+    await user.type(input, "땡땡");
+    await user.click(await screen.findByRole("option", { name: /땡땡사무소/ }));
+    await user.click(await screen.findByRole("button", { name: "땡땡사무소 참여 신청" }));
+    const stored = window.sessionStorage.getItem("sairo.office.join-target") ?? "";
+    expect(stored).toContain("땡땡사무소");
+    expect(stored).not.toContain("정릉로");
+    expect(stored).not.toContain("11290-2025-00007");
+    expect(stored).not.toContain("address");
+    expect(stored).not.toContain("realEstateLicenseNumber");
+  });
+
+  it("사무소 A를 고른 뒤 입력을 바꾸면 선택이 즉시 풀려 A로 신청할 수 없다", async () => {
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "한강");
+    await user.click(await screen.findByRole("option", { name: /한강공인중개사사무소/ }));
+    expect(await screen.findByRole("region", { name: "선택한 사무소" })).not.toBeNull();
+    await user.type(input, "공");
+    expect(screen.queryByRole("region", { name: "선택한 사무소" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "한강공인중개사사무소 참여 신청" })).toBeNull();
+  });
+
+  it("사무소 A를 고른 뒤 지역을 바꾸거나 검색 방법을 바꾸어도 선택이 풀린다", async () => {
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "한강");
+    await user.click(await screen.findByRole("option", { name: /한강공인중개사사무소/ }));
+    expect(await screen.findByRole("region", { name: "선택한 사무소" })).not.toBeNull();
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+    expect(screen.queryByRole("region", { name: "선택한 사무소" })).toBeNull();
+  });
+
+  it("검색 방법을 바꾸면 선택 카드가 사라지고 새 검색 결과를 가리지 않는다", async () => {
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "한강");
+    await user.click(await screen.findByRole("option", { name: /한강공인중개사사무소/ }));
+    expect(await screen.findByRole("region", { name: "선택한 사무소" })).not.toBeNull();
+    await user.click(screen.getByRole("radio", { name: "사업자등록번호" }));
+    await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+    expect(screen.queryByRole("region", { name: "선택한 사무소" })).toBeNull();
+  });
+
+  it("검색 버튼으로 새로 검색하면 선택 카드 대신 새 결과가 보인다", async () => {
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "한강");
+    await user.click(await screen.findByRole("option", { name: /한강공인중개사사무소/ }));
+    expect(await screen.findByRole("region", { name: "선택한 사무소" })).not.toBeNull();
+    await user.click(screen.getByRole("radio", { name: "사업자등록번호" }));
+    await user.type(screen.getByLabelText("사업자등록번호"), "1234567890");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect(await screen.findByRole("button", { name: "땡땡사무소 참여 신청" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "한강공인중개사사무소 참여 신청" })).toBeNull();
+  });
+
+  it("입력이 바뀐 직후 조회 전까지는 이전 후보를 고를 수 없다", async () => {
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    expect((await screen.findAllByRole("option", { name: /땡땡사무소/ })).length).toBe(2);
+    await user.type(input, "사");
+    // 디바운스 대기 중이므로 이전 입력의 후보 목록은 즉시 사라지고 로딩 안내가 보인다.
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByText("사무소를 찾는 중입니다.")).not.toBeNull();
   });
 });
 

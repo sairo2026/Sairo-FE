@@ -7,7 +7,7 @@ import type {
   OfficeDetailResponse,
   OfficeMembershipListResponse,
   OfficeRegistrationStatusResponse,
-  OfficeSearchItem,
+  OfficeSearchResponse,
   OwnerTransferCurrentResponse,
 } from "@/lib/api/contracts/office.schema";
 import { isContactNumber, trimContactNumber } from "@/shared/lib/format";
@@ -26,7 +26,7 @@ type MemberItem = OfficeMembershipListResponse["items"][number];
 type RosterItem = EmploymentRosterListResponse["items"][number];
 type ChangeItem = OfficeChangeRequestListResponse["items"][number];
 /** 모의 서버 안에서는 이전 서버 응답 모양(전체 번호·주소)도 만들 수 있도록 전체 값을 함께 가진다. */
-type SearchItem = OfficeSearchItem & {
+type SearchItem = OfficeSearchResponse["items"][number] & {
   realEstateLicenseNumber: string;
   address: string;
   regionLabel: string;
@@ -210,7 +210,7 @@ function searchFailureResponse() {
 }
 
 /** 새 서버는 지역 라벨과 마스킹한 번호만, 이전 서버는 전체 번호와 주소를 준다. */
-function toWireItem(item: SearchItem): OfficeSearchItem {
+function toWireItem(item: SearchItem): Record<string, unknown> {
   const base = {
     officeId: item.officeId,
     name: item.name,
@@ -505,6 +505,11 @@ export const officeHandlers = [
     const name = params.get("name");
     const region = params.get("region");
     if (state.searchServer === "legacy") {
+      // 이전 서버의 PageQuery는 25·50·100만 받는다(10은 400).
+      const requestedSize = Number(params.get("size") ?? "25");
+      if (![25, 50, 100].includes(requestedSize)) {
+        return invalid("size", "INVALID_VALUE", "size는 25, 50, 100 중 하나여야 합니다.");
+      }
       if (!biz && !(name && region)) {
         return invalid("name", "REQUIRED", "검색 조건을 입력해 주세요.");
       }

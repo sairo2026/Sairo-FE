@@ -77,6 +77,9 @@ export function OfficeSuggestField({
       </div>
     );
     liveMessage = "검색 오류";
+  } else if (isTyping && auto.licenseUnsupported) {
+    statusContent =
+      "개설등록번호로는 바로 찾을 수 없습니다. 사업자등록번호로 찾거나 사무소명과 지역을 입력해 주세요.";
   } else if (isTyping && auto.needsRegion) {
     statusContent = "지역(시·군·구)을 함께 입력하면 사무소 후보를 찾을 수 있습니다.";
   } else if (isTyping && auto.items.length === 0) {

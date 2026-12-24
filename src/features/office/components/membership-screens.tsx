@@ -59,8 +59,11 @@ import { PickedOfficeCard } from "./picked-office-card";
 const SELECTED_OFFICE_KEY = "sairo.office.join-target";
 const SEARCH_PAGE_SIZE = 25;
 
-/** `detail`은 지역·등록관청·마스킹한 번호 같은 구분 정보다. 새 서버는 주소를 주지 않아 `address`가 비어 있을 수 있다. */
-type SelectedOffice = { officeId: number; name: string; address: string; detail?: string };
+/**
+ * 참여 신청 화면으로 넘기는 사무소. `detail`은 지역·등록관청·마스킹한 번호처럼 공개해도 되는 구분 정보뿐이다.
+ * 이전 서버가 주는 전체 주소·전체 개설등록번호는 저장하지 않는다.
+ */
+type SelectedOffice = { officeId: number; name: string; detail?: string };
 
 function saveSelectedOffice(office: SelectedOffice) {
   try {
@@ -86,15 +89,11 @@ function parseSelectedOffice(raw: string | null, officeId: number): SelectedOffi
   try {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SelectedOffice>;
-    if (
-      parsed.officeId === officeId &&
-      typeof parsed.name === "string" &&
-      typeof parsed.address === "string"
-    ) {
+    // 예전 버전이 저장한 주소(address)는 읽지 않는다.
+    if (parsed.officeId === officeId && typeof parsed.name === "string") {
       return {
         officeId,
         name: parsed.name,
-        address: parsed.address,
         ...(typeof parsed.detail === "string" ? { detail: parsed.detail } : {}),
       };
     }
@@ -145,6 +144,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
     }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
+    setPicked(null);
     setPage(0);
     setSubmitted({ mode, businessNumber, name: name.trim(), region: region.trim() });
   }
@@ -177,7 +177,10 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               key={key}
               selectionRole="radio"
               isSelected={mode === key}
-              onClick={() => setMode(key)}
+              onClick={() => {
+                setMode(key);
+                setPicked(null);
+              }}
               className={cn(
                 "h-9 rounded-control px-3.5 text-caption",
                 mode === key ? "font-semibold text-primary" : "text-ink-2",
@@ -267,7 +270,6 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               saveSelectedOffice({
                 officeId: picked.officeId,
                 name: picked.name,
-                address: picked.address ?? "",
                 detail: describeOfficeCandidate(picked),
               });
               router.push(`/office/join/${picked.officeId}`);
@@ -368,7 +370,6 @@ function SearchResults({
                 onSelect({
                   officeId: office.officeId,
                   name: office.name,
-                  address: office.address ?? "",
                   detail: describeOfficeCandidate(office),
                 })
               }
@@ -614,14 +615,7 @@ export function MembershipRequestForm({
               onValueChange={() => undefined}
               readOnly
             />
-            {office.address ? (
-              <TextField
-                label="중개사무소 주소"
-                value={office.address}
-                onValueChange={() => undefined}
-                readOnly
-              />
-            ) : office.detail ? (
+            {office.detail ? (
               <TextField
                 label="지역·등록관청"
                 value={office.detail}
