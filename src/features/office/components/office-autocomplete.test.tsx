@@ -9,6 +9,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { resetSuggestSupportForTest } from "../hooks/use-office-autocomplete";
 import {
+  OfficeSearchItemSchema,
   maskedLicenseFromLegacy,
   regionLabelFromLegacyAddress,
 } from "@/lib/api/contracts/office.schema";
@@ -491,6 +492,67 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
     expect(stored).toContain("경기도 성남시");
     expect(stored).not.toContain("지하출입구");
     expect(stored).not.toContain("41130-2025-00033");
+  });
+
+  it("새 서버의 regionLabel·번호·관청명도 확인된 값만 남기고 나머지는 버린다", () => {
+    const base = {
+      officeId: 1,
+      name: "사무소",
+      entityType: "INDIVIDUAL" as const,
+      registrationAuthority: "서울특별시 성북구",
+    };
+    const parse = (extra: Record<string, unknown>) =>
+      OfficeSearchItemSchema.parse({ ...base, ...extra });
+    expect(parse({ regionLabel: "경기도 성남시 지하출입구 3" }).regionLabel).toBe("경기도 성남시");
+    expect(parse({ regionLabel: "서울특별시 성북구" }).regionLabel).toBe("서울특별시 성북구");
+    expect(parse({ regionLabel: "경기도 수원시 영통구" }).regionLabel).toBe("경기도 수원시 영통구");
+    expect(parse({ regionLabel: "정릉로 77 지하출입구" }).regionLabel).toBeNull();
+    expect(parse({ regionLabel: null }).regionLabel).toBeNull();
+    expect(parse({ licenseNumberMasked: "*****-****-*0007" }).licenseNumberMasked).toBe(
+      "*****-****-*0007",
+    );
+    // 마스킹 형식이 아니거나 별표가 없는 값(전체 번호 포함)은 표시하지 않는다.
+    expect(parse({ licenseNumberMasked: "11290-2025-00007" }).licenseNumberMasked).toBeNull();
+    expect(parse({ licenseNumberMasked: "홍길동 010-1111-2222" }).licenseNumberMasked).toBeNull();
+    expect(parse({ licenseNumberMasked: "*".repeat(30) }).licenseNumberMasked).toBeNull();
+    expect(parse({ registrationAuthority: "가".repeat(200) }).registrationAuthority).toHaveLength(
+      50,
+    );
+  });
+
+  it("새 서버 regionLabel에 상세 위치가 섞여 와도 자동완성·수동 결과·세션 저장에는 확인된 지역만 쓴다", async () => {
+    const item = {
+      officeId: 51,
+      name: "신서버사무소",
+      entityType: "INDIVIDUAL",
+      registrationAuthority: "경기도 성남시",
+      regionLabel: "경기도 성남시 지하출입구 3",
+      licenseNumberMasked: "11290-2025-00044",
+    };
+    server.use(
+      http.get("/api/offices/suggest", () => HttpResponse.json([item])),
+      http.get("/api/offices/search", () =>
+        HttpResponse.json({ items: [item], page: 0, size: 25, totalElements: 1 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성남");
+    await user.keyboard("{Escape}");
+    await user.type(input, "신서버");
+    const option = await screen.findByRole("option", { name: /신서버사무소/ });
+    expect(option.textContent).toContain("경기도 성남시");
+    expect(option.textContent).not.toContain("지하출입구");
+    expect(option.textContent).not.toContain("11290-2025-00044");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    const apply = await screen.findByRole("button", { name: "신서버사무소 참여 신청" });
+    expect(document.body.textContent).not.toContain("지하출입구");
+    await user.click(apply);
+    const stored = window.sessionStorage.getItem("sairo.office.join-target") ?? "";
+    expect(stored).toContain("경기도 성남시");
+    expect(stored).not.toContain("지하출입구");
+    expect(stored).not.toContain("11290-2025-00044");
   });
 
   async function manualSearchA(user: ReturnType<typeof userEvent.setup>) {

@@ -469,6 +469,15 @@ export function regionLabelFromLegacyAddress(address: string | undefined): strin
   return resolveRegionLabelFromAddress(address);
 }
 
+const AUTHORITY_MAX_LENGTH = 50;
+
+/** 마스킹한 번호로 보이는 값(별표가 있는 별표·하이픈·숫자 20자 이하)만 그대로 쓴다. 다른 형식은 버린다. */
+function safeMaskedLicense(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  return /^(?=.*\*)[*\-\d]{1,20}$/.test(trimmed) ? trimmed : undefined;
+}
+
 /** 이전 서버의 전체 개설등록번호에서 새 서버와 같은 마스킹 형태(뒤 4자리만)를 만든다. 형식이 다르면 만들지 않는다. */
 export function maskedLicenseFromLegacy(license: string | undefined): string | undefined {
   if (!license || !/^\d{5}-\d{4}-\d{5}$/.test(license.trim())) return undefined;
@@ -492,9 +501,16 @@ export const OfficeSearchItemSchema = z
   })
   .transform(({ realEstateLicenseNumber, address, ...item }) => ({
     ...item,
-    regionLabel: item.regionLabel ?? regionLabelFromLegacyAddress(address) ?? null,
+    registrationAuthority: item.registrationAuthority.trim().slice(0, AUTHORITY_MAX_LENGTH),
+    // 새 서버의 값도 행정구역 목록으로 확인된 시·도·시·군·구까지만 쓴다(상세 위치가 섞여 와도 잘라 낸다).
+    regionLabel:
+      resolveRegionLabelFromAddress(item.regionLabel ?? undefined) ??
+      regionLabelFromLegacyAddress(address) ??
+      null,
     licenseNumberMasked:
-      item.licenseNumberMasked ?? maskedLicenseFromLegacy(realEstateLicenseNumber) ?? null,
+      safeMaskedLicense(item.licenseNumberMasked) ??
+      maskedLicenseFromLegacy(realEstateLicenseNumber) ??
+      null,
   }));
 export type OfficeSearchItem = z.infer<typeof OfficeSearchItemSchema>;
 
