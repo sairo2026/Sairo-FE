@@ -60,18 +60,25 @@ export function CoordinationListScreen({
     );
   }
 
-  const counts = query.data?.statusCounts;
+  // 화면의 배너·건수·빈 결과 문구·쪽 이동은 가장 최근 조회가 성공했을 때의 응답(data)으로만 만든다.
+  // 다시 받기에 실패하면 캐시에 값이 남아 있어도 쓰지 않고 오류 화면만 보인다.
+  const data = query.isSuccess ? query.data : undefined;
+  const counts = data?.statusCounts;
   // 고객 조건을 걸어 요청했다면 서버가 같은 고객으로 걸렀다고 알려 줄 때만(응답의 filteredCustomerId가 요청과 같을 때) 목록을 믿는다.
   // 다르거나 없으면 목록·건수·빈 결과를 고객 기준으로도 전체 기준으로도 단정할 수 없으므로 목록을 보이지 않고 오류로 처리한다.
-  const customerFilterApplied =
-    customerId !== undefined && query.data?.filteredCustomerId === customerId;
+  const customerFilterApplied = customerId !== undefined && data?.filteredCustomerId === customerId;
   const customerFilterRejected =
-    customerId !== undefined && query.data !== undefined && !customerFilterApplied;
-  const rows = query.data?.items ?? [];
+    customerId !== undefined && data !== undefined && !customerFilterApplied;
+  const rows = data?.items ?? [];
   // 응답이 정상이어도 지금 쪽에 항목이 없는데 전체 건수가 있으면(쪽이 범위를 벗어난 경우 등) 조율이 없다고 하지 않고 쪽만 안내한다.
-  const pageEmptyButHasTotal =
-    query.data !== undefined && rows.length === 0 && query.data.totalElements > 0;
+  const pageEmptyButHasTotal = data !== undefined && rows.length === 0 && data.totalElements > 0;
   const customerName = rows[0]?.customerName;
+  const loadFailed = query.isError;
+  const errorText = customerFilterRejected
+    ? "고객별 조회를 적용하지 못했습니다. 다시 시도하거나 전체 조율 보기로 이동해 주세요."
+    : loadFailed
+      ? describeVisitError(query.error, "조율 목록을 불러오지 못했습니다.")
+      : undefined;
   // 보조원은 고객 조건을 걸어도 배정된 조율 안에서만 찾으므로 빈 결과의 범위를 문구에 밝힌다.
   const customerScope = isDeputy ? "이 고객의 배정된" : "이 고객의";
 
@@ -122,24 +129,29 @@ export function CoordinationListScreen({
           </span>
         </FormNotice>
       ) : null}
-      {customerFilterRejected ? (
+      {errorText ? (
         <div className={LIST_CARD_CLASS}>
           <div role="alert" className="flex flex-col items-center gap-3 px-4 py-12 text-center">
-            <p className="text-body text-ink">
-              고객별 조회를 적용하지 못했습니다. 다시 시도하거나 전체 조율 보기로 이동해 주세요.
-            </p>
+            <p className="text-body text-ink">{errorText}</p>
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <Button variant="outlined" size="sm" onClick={() => void query.refetch()}>
+              <Button
+                variant="outlined"
+                size="sm"
+                isLoading={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
                 다시 시도
               </Button>
-              <ButtonLink href="/coordinations" variant="neutral" size="action">
-                전체 조율 보기
-              </ButtonLink>
+              {customerId !== undefined ? (
+                <ButtonLink href="/coordinations" variant="neutral" size="action">
+                  전체 조율 보기
+                </ButtonLink>
+              ) : null}
             </div>
           </div>
         </div>
       ) : null}
-      {customerFilterRejected ? null : (
+      {errorText ? null : (
         <>
           <div className={LIST_CARD_CLASS}>
             <CoordinationStatusTiles
@@ -154,7 +166,7 @@ export function CoordinationListScreen({
               rows={rows}
               getRowId={(row) => String(row.coordinationId)}
               getRowHref={(row) => `/coordinations/${row.coordinationId}`}
-              totalCount={query.data?.totalElements ?? 0}
+              totalCount={data?.totalElements ?? 0}
               page={page}
               pageSize={size}
               onPageChange={setPage}
@@ -163,12 +175,6 @@ export function CoordinationListScreen({
                 setPage(1);
               }}
               isLoading={query.isPending}
-              errorMessage={
-                query.isError
-                  ? describeVisitError(query.error, "조율 목록을 불러오지 못했습니다.")
-                  : undefined
-              }
-              onRetry={() => void query.refetch()}
               emptyMessage={
                 pageEmptyButHasTotal
                   ? "이 쪽에 표시할 항목이 없습니다."

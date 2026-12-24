@@ -530,6 +530,69 @@ describe("계약 등록 매물 검색", () => {
     }
   });
 
+  it("요청 중에 한 글자로 줄였다가 그 요청이 실패해도 오류와 다시 검색 대신 두 글자 안내를 보이고 옵션은 막혀 있다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: Array<string | undefined> = [];
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { criteria } = (await request.clone().json()) as { criteria: { keyword?: string } };
+        calls.push(criteria.keyword);
+        if (criteria.keyword === "국민") {
+          await gate;
+          return mockErrors.server();
+        }
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await waitFor(() => expect(calls).toContain("국민"));
+    fireEvent.change(field, { target: { value: "국" } });
+    release();
+    await settle();
+    expect(screen.getByText(/두 글자 이상 입력하면 검색합니다/)).not.toBeNull();
+    expect(screen.queryByText("매물을 찾는 중 문제가 발생했습니다.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull();
+    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    // 다시 두 글자를 입력하면 그 검색어 기준으로 오류와 다시 검색이 나온다.
+    fireEvent.change(field, { target: { value: "국민" } });
+    expect(await screen.findByRole("button", { name: "매물 다시 검색" })).not.toBeNull();
+    const before = calls.length;
+    await user.click(screen.getByRole("button", { name: "매물 다시 검색" }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+    expect(calls.slice(before).every((keyword) => keyword === "국민")).toBe(true);
+  });
+
+  it("실패 화면에서 입력을 바꾸면 다시 검색 버튼이 사라지고 새 검색어로만 요청한다", async () => {
+    const calls: Array<string | undefined> = [];
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { criteria } = (await request.clone().json()) as { criteria: { keyword?: string } };
+        calls.push(criteria.keyword);
+        if (criteria.keyword === "국민") return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    expect(await screen.findByRole("button", { name: "매물 다시 검색" })).not.toBeNull();
+    // 입력이 멈추길 기다리는 동안에는 이전 검색어의 오류와 다시 검색을 보이지 않는다.
+    fireEvent.change(field, { target: { value: "상가" } });
+    expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull();
+    await waitFor(() => expect(calls).toContain("상가"));
+    expect(screen.queryByRole("button", { name: "매물 다시 검색" })).toBeNull();
+    // 앞뒤 공백은 같은 검색어로 본다.
+    const before = calls.length;
+    fireEvent.change(field, { target: { value: " 상가 " } });
+    await settle();
+    expect(calls.length).toBe(before);
+  });
+
   it("검색 상태 안내는 스크린리더에 알리는 영역에 나온다", async () => {
     recordSlice();
     const user = userEvent.setup({ delay: null });

@@ -86,7 +86,14 @@ function FormBody({
   const searchWaiting =
     propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
     (requestTerm !== propertyTerm || properties.isFetching);
-  const searchFailed = properties.isError && !properties.isFetching && !searchWaiting;
+  // 화면에 보이는 목록·오류가 지금 입력에 대한 것인지. 두 글자 이상이면 확정된 검색어가 입력과 같을 때, 비었거나 한 글자면 처음 목록일 때다.
+  // 아니면(예: '국민'을 요청한 뒤 '국'으로 줄임) 오류 화면과 다시 검색은 입력이 아니라 이전 검색어에 대한 것이므로 보이지 않는다.
+  const requestAligned =
+    propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH
+      ? requestTerm === propertyTerm
+      : requestTerm === "";
+  const searchFailed =
+    properties.isError && !properties.isFetching && !searchWaiting && requestAligned;
   // 화면에 남아 있는 결과가 방금 성공적으로 받은 지금 검색어의 결과가 아닐 때는 이미 고른 매물 말고는 고를 수 없게 막는다.
   // (입력이 멈추길 기다리는 중, 새 요청이나 같은 검색어 재조회 진행 중, 재조회 실패로 오류를 보이는 중,
   // 이전 검색어 결과가 남은 경우, 한 글자로 줄인 경우)
@@ -295,7 +302,9 @@ function FormBody({
                     type="button"
                     variant="outlined"
                     size="sm"
-                    onClick={() => void properties.refetch()}
+                    onClick={() => {
+                      if (requestAligned) void properties.refetch();
+                    }}
                   >
                     매물 다시 검색
                   </Button>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
@@ -281,6 +282,111 @@ describe("방문 조율 목록", () => {
       await user.click(screen.getByRole("button", { name: "첫 쪽으로" }));
       expect((await screen.findAllByText("가고객")).length).toBeGreaterThan(0);
       expect(screen.queryByRole("button", { name: "첫 쪽으로" })).toBeNull();
+    });
+
+    async function failRefetchOfSameQuery(setFail: (value: boolean) => void) {
+      // 30초 상한이 지난 뒤 연결이 돌아오면 같은 조회를 다시 받는다.
+      setFail(true);
+      vi.setSystemTime(new Date(new Date().getTime() + 60_000));
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    }
+
+    it("같은 조회를 다시 받다 실패하면 캐시된 배너·건수·상태 타일 없이 오류와 다시 시도와 전체 조율 보기만 보이고, 성공하면 돌아온다", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        seedTwoCustomers();
+        let fail = false;
+        server.use(
+          http.get("/api/visit-coordinations", () => (fail ? mockErrors.server() : undefined)),
+        );
+        const user = userEvent.setup({ delay: null });
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        expect(await screen.findByText(/조율만 보고 있습니다/)).not.toBeNull();
+        expect(screen.getByText(/총 \d+건/)).not.toBeNull();
+        await failRefetchOfSameQuery((value) => {
+          fail = value;
+        });
+        expect(await screen.findByRole("alert")).not.toBeNull();
+        expect(screen.queryByText(/조율만 보고 있습니다/)).toBeNull();
+        expect(screen.queryByText(/총 \d+건|현재 화면/)).toBeNull();
+        expect(screen.queryByText("가고객")).toBeNull();
+        expect(screen.queryByRole("table")).toBeNull();
+        expect(screen.getByRole("link", { name: "전체 조율 보기" })).not.toBeNull();
+        fail = false;
+        await user.click(screen.getByRole("button", { name: "다시 시도" }));
+        expect(await screen.findByText(/조율만 보고 있습니다/)).not.toBeNull();
+        expect(screen.queryByRole("alert")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("직전이 빈 쪽이었어도 다시 받기에 실패하면 첫 쪽으로 버튼과 쪽 안내를 캐시로 보이지 않는다", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        setMockVisitState({
+          coordinations: Array.from({ length: 26 }, (_, index) =>
+            buildMockCoordination({
+              coordinationId: 10 + index,
+              customerId: 301,
+              customerName: "가고객",
+            }),
+          ),
+        });
+        let fail = false;
+        server.use(
+          http.get("/api/visit-coordinations", ({ request }) => {
+            if (fail) return mockErrors.server();
+            const url = new URL(request.url);
+            if (url.searchParams.get("page") === "0") return undefined;
+            return HttpResponse.json({
+              items: [],
+              page: 1,
+              size: 25,
+              totalElements: 26,
+              statusCounts: Object.fromEntries(COORDINATION_STATUSES.map((key) => [key, 0])),
+              filteredCustomerId: 301,
+            });
+          }),
+        );
+        const user = userEvent.setup({ delay: null });
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        await screen.findAllByText("가고객");
+        await user.click(screen.getByRole("button", { name: "2쪽" }));
+        expect(await screen.findByRole("button", { name: "첫 쪽으로" })).not.toBeNull();
+        await failRefetchOfSameQuery((value) => {
+          fail = value;
+        });
+        expect(await screen.findByRole("alert")).not.toBeNull();
+        expect(screen.queryByRole("button", { name: "첫 쪽으로" })).toBeNull();
+        expect(screen.queryByText("이 쪽에 표시할 항목이 없습니다.")).toBeNull();
+        expect(screen.queryByText(/총 \d+건/)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("고객 조건 없는 목록도 다시 받기에 실패하면 캐시된 건수와 행을 보이지 않는다", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        seedTwoCustomers();
+        let fail = false;
+        server.use(
+          http.get("/api/visit-coordinations", () => (fail ? mockErrors.server() : undefined)),
+        );
+        renderOffice(<CoordinationListScreen />, { role: "OWNER" });
+        await screen.findAllByText("가고객");
+        await failRefetchOfSameQuery((value) => {
+          fail = value;
+        });
+        expect(await screen.findByRole("alert")).not.toBeNull();
+        expect(screen.queryByText("가고객")).toBeNull();
+        expect(screen.queryByText(/총 \d+건|현재 화면/)).toBeNull();
+        expect(screen.queryByRole("link", { name: "전체 조율 보기" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     describe("서버가 요청한 고객으로 걸렀다고 알리지 않는 응답", () => {
