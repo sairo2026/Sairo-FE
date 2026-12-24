@@ -132,7 +132,7 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
       }
       await page.goto("/members");
       await expect(
-        page.getByText("자격과 접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다."),
+        page.getByText("접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다."),
       ).toBeVisible();
       await page.goto("/coordinations");
       await expect(page.getByRole("heading", { name: FORBIDDEN_TITLE })).toHaveCount(0);
