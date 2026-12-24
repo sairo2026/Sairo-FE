@@ -5,6 +5,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
   fetchImportRows,
+  fetchImportPreservation,
   fetchImportPreview,
   fetchVersionedMappingSuggestion,
   listImportBatches,
@@ -20,6 +21,7 @@ export const migrationKeys = {
   rowsAll: (batchId: number) => ["migration", "rows", batchId] as const,
   rows: (batchId: number, outcome: RowOutcome, params: PageParams) =>
     ["migration", "rows", batchId, outcome, params] as const,
+  preservation: (batchId: number) => ["migration", "preservation", batchId] as const,
   preview: (batchId: number, version: number, params: PageParams) =>
     ["migration", "preview", batchId, version, params] as const,
 };
@@ -53,6 +55,16 @@ export function useMappingSuggestion(batchId: number, enabled: boolean) {
       return snapshot;
     },
     enabled,
+  });
+}
+
+/** 열별 보존 현황. 없거나 못 읽으면 null이라 화면은 보존 현황과 완료 문구를 그리지 않는다(완료를 주장하지 않는다). */
+export function useImportPreservation(batchId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: migrationKeys.preservation(batchId),
+    queryFn: ({ signal }) => fetchImportPreservation(batchId, signal).catch(() => null),
+    enabled,
+    retry: false,
   });
 }
 
