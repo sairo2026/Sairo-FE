@@ -15,6 +15,7 @@ import { describeBillingError, COPY } from "../model/messages";
 import { CommerceNotice } from "./commerce-notice";
 import { LaunchPromotionPreview } from "./launch-promotion-preview";
 import { LaunchOfferCatalog } from "./launch-offer-catalog";
+import { isPaidPromotionFull } from "./paid-promotion-summary";
 import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { breakSentences } from "@/shared/lib/sentences";
@@ -29,6 +30,9 @@ export function PublicPricingScreen({
 }) {
   const launchOffer = usePublicLaunchOffer(initialOffer);
   const offer = launchOffer.isSuccess && launchOffer.data?.published ? launchOffer.data : null;
+  const paymentNoticeShown = Boolean(
+    offer?.launchPaidPromotion && !isPaidPromotionFull(offer.launchPaidPromotion),
+  );
 
   if (!offer && launchOffer.isPending) {
     return <PageSkeleton label="요금표를 불러오는 중입니다." />;
@@ -112,7 +116,10 @@ export function PublicPricingScreen({
 
       <div className="flex flex-col items-start gap-2">
         <SignupEntryLink className="inline-flex h-12 items-center rounded-control bg-primary px-4 text-body font-semibold text-white hover:bg-primary-hover" />
-        <p className="text-caption text-ink-2">{COPY.pricingEntryNote}</p>
+        <p className="text-caption text-ink-2">
+          {/* 프로모션 요약이 이미 '신청·동의만으로는 결제되지 않는다'고 알리면 같은 말을 반복하지 않는다. */}
+          {paymentNoticeShown ? COPY.pricingEntryNoteShort : COPY.pricingEntryNote}
+        </p>
       </div>
     </div>
   );

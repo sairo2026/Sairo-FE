@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -172,4 +172,122 @@ it("요금제 요청이 실패해도 사무소 등록 선택을 유지한다", a
   );
   expect(screen.queryByText(/요금제를 불러오지 못했습니다/)).toBeNull();
   expect(screen.queryByText(/2027년 3월 31일|3개월 무료/)).toBeNull();
+});
+
+const paidPromotion = {
+  status: "OPEN",
+  applicationOpen: true,
+  applicationEnabled: true,
+  programCode: "LAUNCH_PAID_TEST",
+  applicationStartsAt: "2031-03-02T00:00:00+09:00",
+  applicationEndsAt: "2031-04-01T00:00:00+09:00",
+  firstPaymentDeadlineAt: null,
+  firstPaymentDiscountPercent: 50,
+  freeMonthsAfterFirstPayment: 3,
+  remainingCapacity: null,
+  title: null,
+  description: null,
+  plans: [
+    {
+      planCode: "PRO",
+      displayName: "프로",
+      monthlyAmountWon: 59000,
+      firstPaymentAmountWon: 29500,
+      discountAmountWon: 29500,
+      freeMonths: 3,
+      freeBenefitAmountWon: 177000,
+    },
+  ],
+};
+
+function serveClosedSignup(options: {
+  officeAdmission: boolean;
+  paid: Record<string, unknown> | null;
+  limitedIntroduction?: { active: boolean; mode: string };
+}) {
+  server.use(
+    http.get("/api/public/launch-availability", () =>
+      HttpResponse.json({
+        ...launchAvailabilityFixture,
+        memberSignup: false,
+        officeAdmission: options.officeAdmission,
+      }),
+    ),
+    http.get("/api/public/launch-promotion-policy", () =>
+      HttpResponse.json({
+        status: "ACTIVE",
+        ...(options.paid ? { launchPaidPromotion: options.paid } : {}),
+      }),
+    ),
+    http.get("/api/public/launch-offer", () =>
+      HttpResponse.json({
+        published: true,
+        plans: [],
+        businessMaxAvailableForInquiry: true,
+        quoteAcceptanceEnabled: false,
+        purchaseEnabled: false,
+        plannedGeneralPromotion: null,
+        ...(options.limitedIntroduction
+          ? { limitedIntroduction: options.limitedIntroduction }
+          : {}),
+      }),
+    ),
+  );
+}
+
+it("가입이 닫힌 화면은 접수 정책이 열려 있어도 신청 가능이라고 보이지 않는다", async () => {
+  setMockAuthContext(null);
+  serveClosedSignup({ officeAdmission: true, paid: paidPromotion });
+  renderWithQuery(<SignupPage />);
+
+  const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+  expect(await within(promotion).findByText("접수 준비 중")).not.toBeNull();
+  expect(within(promotion).queryByText("신청 가능")).toBeNull();
+  expect(promotion.textContent).toContain("첫 결제 50% 할인, 이어서 3개월 무료");
+  expect(promotion.textContent).toContain("지금은 신청 접수를 안내하지 않습니다");
+  expect(screen.queryByRole("link", { name: "이메일로 회원가입하기" })).toBeNull();
+});
+
+it("사무소 접수가 닫힌 가입 화면에서 승인된 사무소 전용 상태를 접수 준비 중이라고 하지 않는다", async () => {
+  setMockAuthContext(null);
+  serveClosedSignup({
+    officeAdmission: false,
+    paid: { ...paidPromotion, applicationOpen: false, applicationEnabled: false },
+    limitedIntroduction: { active: true, mode: "APPROVED_OFFICES_ONLY" },
+  });
+  renderWithQuery(<SignupPage />);
+
+  const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+  expect(await within(promotion).findByText("초기 도입 사무소 대상")).not.toBeNull();
+  expect(within(promotion).queryByText("접수 준비 중")).toBeNull();
+  expect(within(promotion).queryByText("신청 가능")).toBeNull();
+  expect(promotion.textContent).toContain("초기 도입 사무소를 대상으로 승인 후 이용");
+});
+
+it("승인된 사무소 전용 상태가 아니면 닫힌 화면에서 접수 준비 중으로 보인다", async () => {
+  setMockAuthContext(null);
+  serveClosedSignup({
+    officeAdmission: false,
+    paid: { ...paidPromotion, applicationOpen: false, applicationEnabled: false },
+  });
+  renderWithQuery(<SignupPage />);
+
+  const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+  expect(await within(promotion).findByText("접수 준비 중")).not.toBeNull();
+  expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  expect(within(promotion).queryByText("신청 가능")).toBeNull();
+});
+
+it("사무소 등록 화면의 안내는 신청이 열려 있다고 말하지 않고 확인 위치만 알린다", async () => {
+  navigation.pathname = "/office/start";
+  setMockAuthContext(accessContext());
+  renderWithQuery(<OfficeStartPage />);
+
+  expect(await screen.findByRole("link", { name: "요금 안내" })).not.toBeNull();
+  expect(
+    screen.getByText(
+      /요금과 출시 혜택의 신청 가능 여부는 사무소 등록 후 구독·결제 화면에서 확인할 수 있습니다/,
+    ),
+  ).not.toBeNull();
+  expect(screen.queryByText(/확인하고 신청합니다/)).toBeNull();
 });

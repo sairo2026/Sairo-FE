@@ -271,7 +271,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await page.getByLabel(/^매물명/).fill(`예시매물${RUN}`);
       await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
       await page.getByLabel("매물 주소").fill("서울특별시 종로구 예시로 1");
-      await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+      await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
       const created = responseFor(page, "POST", "/api/properties");
       await page.getByRole("button", { name: "활성 등록" }).click();
       expect((await created).status()).toBe(201);
@@ -292,7 +292,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     });
     await shot("SS-18", "contract-documents", async () => {
       await page.getByLabel(/거래 유형/).selectOption("SALE");
-      await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+      await page.getByLabel(/담당자/).selectOption({ label: world.a.owner.name });
       const draft = responseFor(page, "POST", `/api/properties/${ids.property}/contracts/drafts`);
       await page.getByRole("button", { name: "초안 저장" }).click();
       const draftResponse = await draft;

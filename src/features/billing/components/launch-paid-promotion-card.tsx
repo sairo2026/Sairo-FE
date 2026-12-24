@@ -105,6 +105,34 @@ export function visibleLaunchPaidPromotion(
   return SHOWN_WITHOUT_CONTRACT.includes(data.unavailableReason ?? "") ? data : null;
 }
 
+/**
+ * 첫 결제 전에 신청·동의·첫 결제를 진행할 수 있는 단계인지. 첫 결제를 마친 이용 단계(유료·무료·정상 청구)와
+ * 철회·환불 종료·이용 불가는 거짓이다. 카드 등록 화면이 일반 신규 구매 닫힘 안내를 거두는 조건이다.
+ */
+export function isPromotionPreFirstPayment(data: LaunchPaidPromotion | null | undefined): boolean {
+  const visible = visibleLaunchPaidPromotion(data);
+  return (
+    visible !== null &&
+    (visible.state === "ELIGIBLE" || PRE_PAYMENT_STATES.includes(visible.state)) &&
+    visible.unavailableReason !== "CLOSED_BY_REFUND" &&
+    !visible.contract?.withdrawnAt
+  );
+}
+
+/**
+ * 카드가 신청·진행 단계를 안내하는지(첫 결제 이후 이용 단계 포함). 이용 불가(다른 혜택 이용 중 등)나 철회·환불로 닫힌 신청은 거짓이다.
+ * 구독 화면의 카드 상태 표시(이용 불가, 신청 철회)와 같은 기준이다.
+ */
+export function isPromotionCardActionable(data: LaunchPaidPromotion | null | undefined): boolean {
+  const visible = visibleLaunchPaidPromotion(data);
+  return (
+    visible !== null &&
+    visible.state !== "NOT_AVAILABLE" &&
+    visible.unavailableReason !== "CLOSED_BY_REFUND" &&
+    !visible.contract?.withdrawnAt
+  );
+}
+
 const STATE_LABEL: Record<PromotionState, string> = {
   NOT_AVAILABLE: "이용 불가",
   ELIGIBLE: "신청 가능",

@@ -34,7 +34,7 @@ export async function verifyFollowUpForConfirmedVisit(
   await broker.getByLabel(/^매물명/).fill(propertyName);
   await broker.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
   await broker.getByLabel("매물 주소").fill("서울특별시 종로구 시험로 85");
-  await broker.getByLabel("담당 공인중개사").selectOption({ label: actor.name });
+  await broker.getByLabel("담당자").selectOption({ label: actor.name });
   await broker.getByRole("button", { name: "활성 등록" }).click();
   await expect(broker).toHaveURL(/\/properties\/\d+$/);
 

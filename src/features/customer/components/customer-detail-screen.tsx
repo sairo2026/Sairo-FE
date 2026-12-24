@@ -110,7 +110,7 @@ function BasicInfo({ customer }: { customer: CustomerDetail }) {
             ),
           },
           { label: "이메일", value: customer.email ?? "-" },
-          { label: "담당 공인중개사", value: managerName },
+          { label: "담당자", value: managerName },
           { label: "업무 메모", value: customer.memo ?? "-" },
         ]}
       />

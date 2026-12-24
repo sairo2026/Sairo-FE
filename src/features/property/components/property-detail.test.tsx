@@ -483,7 +483,7 @@ describe("매물 보관과 복원", () => {
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "복원" }));
     expect(await screen.findByText(/임시저장 상태로 돌아왔습니다/)).not.toBeNull();
-    expect(screen.getByText(/주소와 담당 공인중개사를 채워/)).not.toBeNull();
+    expect(screen.getByText(/주소와 담당자를 채워/)).not.toBeNull();
   });
 
   it("읽기 전용 상태에서는 보관 버튼이 막힌다", async () => {

@@ -162,13 +162,13 @@ describe("매물 등록", () => {
     expect(getMockPropertyState().properties).toHaveLength(2);
   });
 
-  it("활성 등록에는 주소와 담당 공인중개사가 필요하다고 알린다", async () => {
+  it("활성 등록에는 주소와 담당자가 필요하다고 알린다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
     await fillBasics(user);
     await user.click(screen.getByRole("button", { name: "활성 등록" }));
     expect(await screen.findByText("활성 등록에는 주소가 필요합니다.")).not.toBeNull();
-    expect(screen.getByText("활성 등록에는 담당 공인중개사가 필요합니다.")).not.toBeNull();
+    expect(screen.getByText("활성 등록에는 담당자가 필요합니다.")).not.toBeNull();
   });
 
   it("매물명과 카테고리만으로 임시저장하고 상세로 이동한다", async () => {
@@ -419,7 +419,7 @@ describe("매물 수정", () => {
     expect(await screen.findByText("활성 등록에는 주소가 필요합니다.")).not.toBeNull();
     await user.type(screen.getByLabelText("매물 주소"), "서울특별시 성북구 정릉로 1");
     await screen.findByRole("option", { name: "이중개" });
-    await user.selectOptions(screen.getByLabelText("담당 공인중개사"), "2");
+    await user.selectOptions(screen.getByLabelText("담당자"), "2");
     await user.click(screen.getByRole("button", { name: "활성 등록으로 전환" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/502"));
     expect(

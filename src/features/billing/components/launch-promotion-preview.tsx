@@ -18,11 +18,14 @@ const dateFormatter = new Intl.DateTimeFormat("ko-KR", {
 
 export function LaunchPromotionPreview({
   officeAdmission,
+  entryClosed = false,
   policy,
   paidPromotion,
   limitedIntroduction = false,
 }: {
   officeAdmission?: boolean;
+  /** 가입·사무소 접수가 닫혀 있거나 확인하지 못한 화면에서 쓴다. 이 화면에서는 신청할 수 있다는 표시를 하지 않는다. */
+  entryClosed?: boolean;
   policy?: NonNullable<PublicLaunchOffer["plannedGeneralPromotion"]>;
   /** 공개 요금 응답에 실린 출시 유료 프로모션. 없으면 공개 정책 요약에 실린 값을 쓴다. */
   paidPromotion?: PublicLaunchPaidPromotion | null;
@@ -53,7 +56,11 @@ export function LaunchPromotionPreview({
         aria-label="출시 프로모션 안내"
         className="rounded-card-flat bg-status-progress-bg px-5 py-4"
       >
-        <PaidPromotionSummary promotion={paid} limitedIntroduction={limitedIntroduction} />
+        <PaidPromotionSummary
+          promotion={paid}
+          limitedIntroduction={limitedIntroduction}
+          admissionClosed={entryClosed}
+        />
       </section>
     );
   }

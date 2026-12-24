@@ -209,7 +209,7 @@ async function fillCustomerForm(page: Page, name: string, manager: string, phone
   await page.getByLabel(/^이름/).fill(name);
   await page.getByLabel("연락처", { exact: true }).fill(phone);
   await page.getByLabel("이메일 주소").fill(`e2e-restrict-${RUN}@example.com`);
-  await page.getByLabel(/^담당 공인중개사/).selectOption({ label: manager });
+  await page.getByLabel(/^담당자/).selectOption({ label: manager });
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");
@@ -327,7 +327,7 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
 
     await page.goto(`/contracts/new?propertyId=${propertyId}`);
     await page.getByLabel(/거래 유형/).selectOption("SALE");
-    await page.getByLabel(/담당 공인중개사/).selectOption({ label: manager });
+    await page.getByLabel(/담당자/).selectOption({ label: manager });
     await page.getByLabel("매도·임대인 1 이름").fill(`기존당사자${RUN}`);
     const draftSaved = observe(page, "POST", /\/api\/properties\/\d+\/contracts\/drafts$/);
     await page.getByRole("button", { name: "초안 저장" }).click();

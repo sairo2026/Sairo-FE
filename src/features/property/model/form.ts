@@ -204,7 +204,7 @@ export function validatePropertyForm(
   if (options.activate) {
     if (values.address.trim() === "") errors.address = "활성 등록에는 주소가 필요합니다.";
     if (values.managingMembershipId === "") {
-      errors.managingMembershipId = "활성 등록에는 담당 공인중개사가 필요합니다.";
+      errors.managingMembershipId = "활성 등록에는 담당자가 필요합니다.";
     }
   }
   errors.address ??= lengthError("주소", values.address, ADDRESS_MAX);

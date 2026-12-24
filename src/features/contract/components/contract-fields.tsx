@@ -243,7 +243,7 @@ export function ContractFields({
           />
           {hideManager ? null : (
             <SelectField
-              label="담당 공인중개사"
+              label="담당자"
               required={!managerOptional}
               value={values.managingMembershipId}
               options={memberOptions}

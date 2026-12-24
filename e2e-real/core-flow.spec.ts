@@ -271,7 +271,7 @@ async function createApartment(page: Page, name: string, address: string) {
   await page.getByLabel(/^매물명/).fill(name);
   await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
   await page.getByLabel("매물 주소").fill(address);
-  await page.getByLabel("담당 공인중개사").selectOption({ label: owner.name });
+  await page.getByLabel("담당자").selectOption({ label: owner.name });
   await page.getByRole("button", { name: "활성 등록" }).click();
   await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -291,7 +291,7 @@ test("고객을 등록하고 희망조건을 저장한 뒤 목록에서 확인�
   await page.getByLabel(/^이름/).fill("실API고객");
   await page.getByLabel("연락처", { exact: true }).fill("01099998888");
   await page.getByLabel("이메일 주소").fill(CUSTOMER_EMAIL);
-  await page.getByLabel(/^담당 공인중개사/).selectOption({ label: owner.name });
+  await page.getByLabel(/^담당자/).selectOption({ label: owner.name });
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");
@@ -447,7 +447,7 @@ test("실제 이메일 인증 후 방문 요청 목록을 새로고침에도 유
     .getByRole("combobox", { name: "건물 카테고리" })
     .selectOption({ label: "아파트" });
   await staffPage.getByLabel("매물 주소").fill("서울특별시 종로구 시험로 2");
-  await staffPage.getByLabel("담당 공인중개사").selectOption({ label: owner.name });
+  await staffPage.getByLabel("담당자").selectOption({ label: owner.name });
   await staffPage.getByRole("button", { name: "활성 등록" }).click();
   await expect(staffPage).toHaveURL(/\/properties\/\d+$/);
   await staffPage.goto("/coordinations/new");
@@ -544,7 +544,7 @@ test("서로 다른 중개사와 고객의 신청이 같은 매물 승인 대기
   await page.getByLabel(/^이름/).fill("실API경쟁고객");
   await page.getByLabel("연락처", { exact: true }).fill("01099997777");
   await page.getByLabel("이메일 주소").fill(`e2e-competing-${Date.now().toString(36)}@example.com`);
-  await page.getByLabel(/^담당 공인중개사/).selectOption({ label: competingBroker.name });
+  await page.getByLabel(/^담당자/).selectOption({ label: competingBroker.name });
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");

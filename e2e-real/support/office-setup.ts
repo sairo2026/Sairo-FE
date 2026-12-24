@@ -200,8 +200,12 @@ export async function readyOffice(
 export type StaffRole = "AGENT" | "DEPUTY";
 
 /**
- * Owner invites a new member by email (no role choice), the member answers the license question
- * (AGENT = has a license number, DEPUTY = does not), accepts and the owner approves.
+ * Owner invites a new member by email (no role choice), the member accepts and the owner approves.
+ *
+ * The invitation screen has no role choice and the server makes every invited member an AGENT.
+ * An assistant (DEPUTY) comes only from the owner's approval declaring legalStatus ASSISTANT, which
+ * the approval screen does not offer, so DEPUTY members are approved through the server API with
+ * that declaration (same as the owner's confirmed-status input) and the resulting role is checked.
  */
 export async function addMember(
   ownerPage: Page,
@@ -222,11 +226,42 @@ export async function addMember(
   await expect(acceptance).toBeVisible();
   await answerLicenseQuestion(acceptance);
   await confirmLegalNotice(acceptance);
+  const accepted = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      /\/api\/memberships\/\d+\/accept-invitation$/.test(r.url()),
+  );
   await acceptance.getByRole("button", { name: "초대 수락" }).click();
   await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
+  const { membershipId } = (await (await accepted).json()) as { membershipId: number };
   await ownerPage.reload();
-  await approveMemberViaDialog(ownerPage, member.name);
-  await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
+  if (role === "DEPUTY") {
+    // 중개보조원은 신분 선언(legalStatus)이 있어야 하므로 서버 API로 승인한다. 이 시험 준비 단계만의 예외이고, 화면의
+    // 승인은 legalStatus를 보내지 않는다. 서버 카탈로그의 직원 승인 안내 확인 값도 함께 보낸다.
+    const catalog = await pageApi<{
+      items: Array<{ routeCode: string; itemCode: string; version: string; contentHash: string }>;
+    }>(ownerPage, "GET", "/api/legal-notices/catalog");
+    const notice = catalog.body.items.find((item) => item.routeCode === "STAFF_APPROVE");
+    expect(notice, JSON.stringify(catalog.body)).toBeDefined();
+    const approved = await pageApi<{ role: string; status: string }>(
+      ownerPage,
+      "POST",
+      `/api/memberships/${membershipId}/approve`,
+      {
+        legalStatus: "ASSISTANT",
+        legalNoticeConfirmation: {
+          itemCode: notice?.itemCode,
+          version: notice?.version,
+          contentHash: notice?.contentHash,
+        },
+      },
+    );
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body).toMatchObject({ role: "DEPUTY", status: "APPROVED" });
+  } else {
+    await approveMemberViaDialog(ownerPage, member.name);
+    await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
+  }
   await page.reload();
   return { member, page, close: () => context.close() };
 }

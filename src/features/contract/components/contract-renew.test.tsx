@@ -42,7 +42,7 @@ function setDate(label: string, value: string) {
 }
 
 async function fillRenewal(user: ReturnType<typeof userEvent.setup>) {
-  const manager = await screen.findByLabelText(/담당 공인중개사/);
+  const manager = await screen.findByLabelText(/담당자/);
   await waitFor(() => expect((manager as HTMLSelectElement).options.length).toBeGreaterThan(1));
   await user.selectOptions(manager, "2");
   setDate("체결일", "2026-09-01");
@@ -90,7 +90,7 @@ describe("재계약", () => {
     await user.click(await screen.findByRole("button", { name: "재계약 등록" }));
     expect(await screen.findByText("체결일을 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("임대 시작일을 입력해 주세요.")).not.toBeNull();
-    expect(screen.getByText("담당 공인중개사를 선택해 주세요.")).not.toBeNull();
+    expect(screen.getByText("담당자를 선택해 주세요.")).not.toBeNull();
     expect(getMockContractState().contracts).toHaveLength(1);
   });
 
