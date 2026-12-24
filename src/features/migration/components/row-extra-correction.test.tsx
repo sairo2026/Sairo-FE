@@ -278,6 +278,66 @@ describe("여러 줄 보존 값과 오류 코드별 열 수정", () => {
   );
 });
 
+describe("보존 판정을 얻지 못한 완료 배치", () => {
+  function completeWithoutFailures() {
+    const batch = migrationState.batches.find((item) => item.detail.batchId === 301);
+    if (!batch) throw new Error("모의 배치 301이 없습니다.");
+    batch.detail.counts = {
+      total: 60,
+      succeeded: 60,
+      failed: 0,
+      skippedDuplicate: 0,
+      unprocessed: 0,
+    };
+    return batch;
+  }
+
+  it("원본 보관 기간이 지나(IMPORT_FILE_DELETED) 판정을 못 얻으면 완료 대신 확인 불가로 알린다", async () => {
+    completeWithoutFailures();
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json(
+          { code: "IMPORT_FILE_DELETED", message: "서버 문장", traceId: "t" },
+          { status: 409 },
+        ),
+      ),
+    );
+    open();
+    expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
+    expect(
+      screen.getByText(/원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.queryByText("서버 문장")).toBeNull();
+  });
+
+  it("보존 필드를 주는 서버에서 보존 현황이 404면 완료 대신 확인 불가로 알린다", async () => {
+    const batch = completeWithoutFailures();
+    batch.detail.preservation = { columns: [] };
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json(
+          { code: "RESOURCE_NOT_FOUND", message: "x", traceId: "t" },
+          { status: 404 },
+        ),
+      ),
+    );
+    open();
+    expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
+    expect(screen.getByText(/보존 여부를 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+  });
+
+  it("보존 기능이 없는 구버전 서버는 기존대로 완료 배지를 유지한다", async () => {
+    completeWithoutFailures();
+    migrationState.extraInfoSupported = false;
+    open();
+    expect(await screen.findByText("완료")).not.toBeNull();
+    expect(screen.queryByText("보존 여부 확인 불가")).toBeNull();
+    expect(screen.queryByText(/보존 여부를 확인/)).toBeNull();
+  });
+});
+
 describe("값이 비워져 보존되지 않은 이전 결과", () => {
   it("INCOMPLETE_VALUES_NOT_PRESERVED는 전체 완료 문구 없이 줄 확인 안내를 보인다", async () => {
     migrationState.incompleteValues = true;

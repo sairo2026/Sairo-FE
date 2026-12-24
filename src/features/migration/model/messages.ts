@@ -104,6 +104,10 @@ export const IMPORT_COPY = {
   hiddenValueClear: "이 칸 비우기",
   hiddenValueRefused:
     "가려진 문구는 값으로 저장할 수 없습니다. 새 값을 입력하거나 칸을 비운 뒤 저장해 주세요.",
+  preservationFileDeleted:
+    "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.",
+  preservationUnknown:
+    "보존 여부를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. 잠시 뒤 다시 열어 확인해 주세요.",
   correctionNotAllowed:
     "이 칸은 앱에서 고칠 수 없습니다. 화면을 새로 고친 뒤 다시 시도하거나, 원본 파일을 고쳐 다시 올려 주세요.",
   extraFieldHint: "원본 열을 메모에 보존한 값입니다.",

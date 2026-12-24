@@ -19,7 +19,7 @@ import {
   migrationKeys,
   useImportBatch,
   useImportBatches,
-  useImportPreservation,
+  useImportPreservationOutcome,
 } from "../hooks/migration-queries";
 import {
   BATCH_STATUS,
@@ -85,17 +85,29 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
   const isInputLocked = isLocked || !intake.allowed;
-  const preservation = useImportPreservation(batch.batchId, batch.status === "COMPLETED");
-  const completeness = preservation.data?.completeness ?? batch.completeness;
-  // 서버가 completeness를 준 경우에만, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
+  const outcome = useImportPreservationOutcome(batch.batchId, batch.status === "COMPLETED");
+  const preservationData = outcome.data?.response ?? null;
+  const completeness = preservationData?.completeness ?? batch.completeness;
+  const fileDeleted = outcome.data?.fileDeleted === true;
+  // 보존 기능을 가진 서버(보존 현황이 원본 보관 기간 경과를 알렸거나 상세 응답에 보존 필드가 있음)에서만
+  // 판정을 얻지 못한 완료 배치를 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버는 기존대로 둔다.
+  const preservationCapable =
+    fileDeleted || Boolean(batch.preservation) || Boolean(batch.completeness);
+  const verdictMissing =
+    batch.status === "COMPLETED" && !completeness && !outcome.isPending && preservationCapable;
+  // 서버가 completeness를 준 경우, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
   const needsReview =
     batch.status === "COMPLETED" &&
     Boolean(completeness) &&
     (hasUnmigratedInfo(null, completeness, null) ||
-      notPreservedTotal(preservation.data ?? batch.preservation) > 0);
-  const status = needsReview
-    ? { label: "일부 확인 필요", tone: "gray" as const }
-    : BATCH_STATUS[batch.status];
+      notPreservedTotal(preservationData ?? batch.preservation) > 0);
+  const status =
+    needsReview || verdictMissing
+      ? {
+          label: verdictMissing ? "보존 여부 확인 불가" : "일부 확인 필요",
+          tone: "gray" as const,
+        }
+      : BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
@@ -112,6 +124,11 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         }
       />
       <DataMigrationUploadNotice />
+      {verdictMissing ? (
+        <FormNotice>
+          {fileDeleted ? IMPORT_COPY.preservationFileDeleted : IMPORT_COPY.preservationUnknown}
+        </FormNotice>
+      ) : null}
       {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
       {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (
