@@ -154,6 +154,13 @@ describe("허용받은 매물", () => {
           .getAttribute("aria-disabled"),
       ).toBe("true"),
     );
+    // 막힌 이유를 알리고, 목록에서도 가득 찬 조율임을 구분해 보여준다.
+    expect(screen.getByText(/후보 매물이 20개로 가득 차 더 담을 수 없습니다/)).not.toBeNull();
+    expect(
+      Array.from((screen.getByLabelText("담을 조율") as HTMLSelectElement).options).some((option) =>
+        (option.textContent ?? "").includes("후보 매물 20개 (가득 참)"),
+      ),
+    ).toBe(true);
   });
 
   it("담을 조율은 진행 중 상태만 서버에 요청해 받고 기간과 후보 수로 구분해 보여준다", async () => {
@@ -277,6 +284,9 @@ describe("허용받은 매물", () => {
     );
     renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
     expect(await screen.findByText(/최근에 바뀐 0건만 보입니다/)).not.toBeNull();
+    // 상세에서 추가할 수 있다는 식으로 가능 여부나 방법을 약속하지 않는다.
+    expect(screen.getByText(/방문 조율 목록에서 해당 조율을 열어 확인해 주세요/)).not.toBeNull();
+    expect(screen.queryByText(/상세 화면에서 후보 매물을 추가/)).toBeNull();
   });
 
   it("조율 목록을 불러오지 못하면 오류와 다시 불러오기를 보이고 누르면 목록을 채운다", async () => {

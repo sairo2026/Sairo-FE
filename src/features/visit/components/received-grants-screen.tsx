@@ -71,7 +71,9 @@ export function ReceivedGrantsScreen() {
       item.customerName,
       statusLabel(item.status),
       `${formatSeoulDate(item.periodStartDate)} ~ ${formatSeoulDate(item.periodEndDate)}`,
-      `후보 매물 ${item.candidatePropertyCount}개`,
+      item.candidatePropertyCount >= MAX_CANDIDATES
+        ? `후보 매물 ${item.candidatePropertyCount}개 (가득 참)`
+        : `후보 매물 ${item.candidatePropertyCount}개`,
     ].join(" · "),
   }));
   const hiddenCoordinations = Math.max(
@@ -83,6 +85,7 @@ export function ReceivedGrantsScreen() {
   // 목록을 받은 뒤 상태가 바뀌어 후보를 담을 수 없게 된 조율이면 눌러 보기 전에 막고 이유를 알린다.
   const targetNotAddable =
     target.data !== undefined && !CANDIDATE_ADDABLE_STATUSES.includes(target.data.status);
+  const targetFull = target.data !== undefined && candidateCount >= MAX_CANDIDATES;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -93,8 +96,7 @@ export function ReceivedGrantsScreen() {
         <div className="flex flex-col gap-4">
           <FormNotice>
             상세주소는 확정 신청이 생긴 뒤에만 조율 상세에서 보이고 승인자 이름, 연락처, 조건 값은
-            보이지 않습니다. 허용이 회수되거나 만료된 후보 매물은 신청할 수 없고, 후보 제거는 조율이
-            시간 수집 중일 때만 할 수 있습니다.
+            보이지 않습니다. 허용이 회수되거나 만료된 후보 매물은 신청 대상이 아닙니다.
           </FormNotice>
           <SearchField
             label="허용받은 매물 검색"
@@ -125,14 +127,17 @@ export function ReceivedGrantsScreen() {
           ) : null}
           {hiddenCoordinations > 0 ? (
             <FormNotice>
-              후보를 담을 수 있는 조율이 많아 최근에 바뀐 {coordinations.data?.items.length}건만
-              보입니다. 찾는 조율이 안 보이면 그 조율의 상세 화면에서 후보 매물을 추가해 주세요.
+              조율이 많아 최근에 바뀐 {coordinations.data?.items.length}건만 보입니다. 표시된 조율
+              안에서만 고를 수 있습니다. 더 오래된 조율은 방문 조율 목록에서 해당 조율을 열어 확인해
+              주세요.
             </FormNotice>
           ) : null}
           {targetNotAddable ? (
+            <FormNotice>이 조율은 지금 상태에서는 후보 매물을 담을 수 없습니다.</FormNotice>
+          ) : null}
+          {targetFull && !targetNotAddable ? (
             <FormNotice>
-              이 조율은 지금 상태에서는 후보 매물을 담을 수 없습니다. 다른 조율을 고르거나 조율
-              상세에서 상태를 확인해 주세요.
+              이 조율은 후보 매물이 {MAX_CANDIDATES}개로 가득 차 더 담을 수 없습니다.
             </FormNotice>
           ) : null}
           {notice ? <FormNotice>{notice}</FormNotice> : null}
@@ -181,10 +186,7 @@ export function ReceivedGrantsScreen() {
                             size="sm"
                             variant="outlined"
                             disabled={
-                              isReadOnly ||
-                              coordinationId === "" ||
-                              targetNotAddable ||
-                              candidateCount >= MAX_CANDIDATES
+                              isReadOnly || coordinationId === "" || targetNotAddable || targetFull
                             }
                             isLoading={add.isPending && add.variables === item.propertyId}
                             aria-label={`${item.propertyName} 후보로 담기`}
