@@ -385,6 +385,18 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
       "경기도 수원시 영통구",
     );
     expect(regionLabelFromLegacyAddress("경기도 가평군 가평읍 1")).toBe("경기도 가평군");
+    // 목록으로 확인되지 않는 '구'로 끝나는 토큰은 지역으로 쓰지 않는다.
+    expect(regionLabelFromLegacyAddress("경기도 성남시 지하출입구 3")).toBe("경기도 성남시");
+    expect(regionLabelFromLegacyAddress("경기도 수원시 지하출입구 3")).toBe("경기도 수원시");
+    expect(regionLabelFromLegacyAddress("서울특별시 테헤란로 1")).toBe("서울특별시");
+    expect(regionLabelFromLegacyAddress("서울특별시 가짜구 1")).toBe("서울특별시");
+    expect(regionLabelFromLegacyAddress("서울 성북구 정릉로 77")).toBe("서울특별시 성북구");
+    expect(regionLabelFromLegacyAddress("전라북도 전주시 완산구 1")).toBe(
+      "전북특별자치도 전주시 완산구",
+    );
+    expect(regionLabelFromLegacyAddress("세종특별자치시 한누리대로 1")).toBe("세종특별자치시");
+    expect(regionLabelFromLegacyAddress("지하출입구 1")).toBeUndefined();
+    expect(regionLabelFromLegacyAddress("constructor 1")).toBeUndefined();
     expect(regionLabelFromLegacyAddress("종로 1번지")).toBeUndefined();
     expect(regionLabelFromLegacyAddress("")).toBeUndefined();
     expect(regionLabelFromLegacyAddress(undefined)).toBeUndefined();
@@ -438,6 +450,47 @@ describe("이전 서버 응답의 정규화와 수동 검색 결과 보호", () 
     expect(stored).toContain("*****-****-*0022");
     expect(stored).not.toContain("도봉로");
     expect(stored).not.toContain("11305-2024-00022");
+  });
+
+  it("주소의 상세 위치가 '구'로 끝나도 지역으로 보이거나 저장되지 않는다(자동완성·수동 결과·세션)", async () => {
+    server.use(
+      http.get("/api/offices/suggest", () => mockErrors.notFound()),
+      http.get("/api/offices/search", () =>
+        HttpResponse.json({
+          items: [
+            {
+              officeId: 41,
+              name: "출입구사무소",
+              entityType: "INDIVIDUAL",
+              registrationAuthority: "경기도 성남시",
+              realEstateLicenseNumber: "41130-2025-00033",
+              address: "경기도 성남시 지하출입구 3",
+            },
+          ],
+          page: 0,
+          size: 25,
+          totalElements: 1,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성남");
+    await user.keyboard("{Escape}");
+    await user.type(input, "출입구");
+    const option = await screen.findByRole("option", { name: /출입구사무소/ });
+    expect(option.textContent).toContain("경기도 성남시");
+    expect(option.textContent).toContain("*****-****-*0033");
+    expect(option.textContent).not.toContain("지하출입구");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    const apply = await screen.findByRole("button", { name: "출입구사무소 참여 신청" });
+    expect(document.body.textContent).not.toContain("지하출입구");
+    await user.click(apply);
+    const stored = window.sessionStorage.getItem("sairo.office.join-target") ?? "";
+    expect(stored).toContain("경기도 성남시");
+    expect(stored).not.toContain("지하출입구");
+    expect(stored).not.toContain("41130-2025-00033");
   });
 
   async function manualSearchA(user: ReturnType<typeof userEvent.setup>) {

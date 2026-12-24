@@ -1,5 +1,6 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
+import { resolveRegionLabelFromAddress } from "@/shared/lib/admin-regions";
 
 export const OfficeChangeRequestCreateRequestSchema = z.object({
   changeType: z.enum(["ADDRESS", "REGISTRATION_INFO", "REPRESENTATIVE"]),
@@ -460,19 +461,12 @@ export type OfficeSearchRequest = z.infer<typeof OfficeSearchRequestSchema>;
  * 사무소 검색·자동완성 후보 한 건. 새 서버는 지역 라벨과 마스킹한 개설등록번호만 주고(전체 번호·주소는 없다),
  * 이전 서버는 전체 개설등록번호와 주소도 주지만 여기서 일부러 읽지 않는다(스키마가 버려서 화면·저장소로 넘어가지 않는다).
  */
-const SIDO_PATTERN = /(특별시|광역시|특별자치시|특별자치도|도)$/;
-
 /**
- * 이전 서버의 주소에서 시·도와 시·군·구만 뽑는다(예: "서울특별시 성북구 정릉로 77" → "서울특별시 성북구").
- * 형식이 예상과 다르면 지역을 만들지 않는다. 주소의 나머지는 어디에도 남기지 않는다.
+ * 이전 서버의 주소에서 확인된 시·도와 시·군·구만 뽑는다(예: "서울특별시 성북구 정릉로 77" → "서울특별시 성북구").
+ * 행정구역 목록에 없는 토큰은 쓰지 않는다. 주소의 나머지는 어디에도 남기지 않는다.
  */
 export function regionLabelFromLegacyAddress(address: string | undefined): string | undefined {
-  if (!address) return undefined;
-  const [sido, sigungu, gu] = address.trim().split(/\s+/);
-  if (!sido || !sigungu || !SIDO_PATTERN.test(sido) || !/[시군구]$/.test(sigungu)) return undefined;
-  // 일반구가 있는 시(예: 수원시 영통구)는 구까지 붙인다.
-  if (sigungu.endsWith("시") && gu?.endsWith("구")) return `${sido} ${sigungu} ${gu}`;
-  return `${sido} ${sigungu}`;
+  return resolveRegionLabelFromAddress(address);
 }
 
 /** 이전 서버의 전체 개설등록번호에서 새 서버와 같은 마스킹 형태(뒤 4자리만)를 만든다. 형식이 다르면 만들지 않는다. */
