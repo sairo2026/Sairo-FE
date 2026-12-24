@@ -8,7 +8,7 @@ import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 
-import { ButtonLink } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { CreateLink } from "@/shared/components/ui/create-link";
@@ -61,11 +61,11 @@ export function CoordinationListScreen({
   }
 
   const counts = query.data?.statusCounts;
-  // 서버가 고객 조건을 적용했다고 알려 줄 때만(응답의 filteredCustomerId가 요청과 같을 때) '이 고객의' 문구와 건수를 쓴다.
-  // 알리지 않으면 행을 추리지 않고 받은 목록을 그대로 보이며, 고객 기준으로 단정하는 문구는 쓰지 않는다(방어용 폴백).
+  // 고객 조건을 걸어 요청했다면 서버가 같은 고객으로 걸렀다고 알려 줄 때만(응답의 filteredCustomerId가 요청과 같을 때) 목록을 믿는다.
+  // 다르거나 없으면 목록·건수·빈 결과를 고객 기준으로도 전체 기준으로도 단정할 수 없으므로 목록을 보이지 않고 오류로 처리한다.
   const customerFilterApplied =
     customerId !== undefined && query.data?.filteredCustomerId === customerId;
-  const customerFilterIgnored =
+  const customerFilterRejected =
     customerId !== undefined && query.data !== undefined && !customerFilterApplied;
   const rows = query.data?.items ?? [];
   const customerName = rows[0]?.customerName;
@@ -119,117 +119,129 @@ export function CoordinationListScreen({
           </span>
         </FormNotice>
       ) : null}
-      {customerFilterIgnored ? (
-        <FormNotice>
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>
-              고객별 조회를 서버가 적용하지 못했습니다. 아래는 이 고객으로 걸러지지 않은 전체 조율
-              목록입니다.
-            </span>
-            <Link href="/coordinations" className="font-semibold text-primary hover:underline">
-              전체 조율 보기
-            </Link>
-          </span>
-        </FormNotice>
+      {customerFilterRejected ? (
+        <div className={LIST_CARD_CLASS}>
+          <div role="alert" className="flex flex-col items-center gap-3 px-4 py-12 text-center">
+            <p className="text-body text-ink">
+              고객별 조회를 적용하지 못했습니다. 다시 시도하거나 전체 조율 보기로 이동해 주세요.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button variant="outlined" size="sm" onClick={() => void query.refetch()}>
+                다시 시도
+              </Button>
+              <ButtonLink href="/coordinations" variant="neutral" size="action">
+                전체 조율 보기
+              </ButtonLink>
+            </div>
+          </div>
+        </div>
       ) : null}
-      <div className={LIST_CARD_CLASS}>
-        <CoordinationStatusTiles
-          countFor={(key) => counts?.[key] ?? 0}
-          selected={status}
-          onSelect={select}
-        />
-      </div>
-      <div className={LIST_CARD_CLASS}>
-        <DataTable
-          caption="방문 조율 목록"
-          rows={rows}
-          getRowId={(row) => String(row.coordinationId)}
-          getRowHref={(row) => `/coordinations/${row.coordinationId}`}
-          totalCount={query.data?.totalElements ?? 0}
-          page={page}
-          pageSize={size}
-          onPageChange={setPage}
-          onPageSizeChange={(next) => {
-            setSize(next);
-            setPage(1);
-          }}
-          isLoading={query.isPending}
-          errorMessage={
-            query.isError
-              ? describeVisitError(query.error, "조율 목록을 불러오지 못했습니다.")
-              : undefined
-          }
-          onRetry={() => void query.refetch()}
-          emptyMessage={
-            customerFilterApplied
-              ? status === ""
-                ? `${customerScope} 조율이 없습니다.`
-                : `${customerScope} ${statusLabel(status)} 상태 조율이 없습니다.`
-              : isDeputy
-                ? "배정된 조율 건이 없습니다."
-                : status === ""
-                  ? "아직 만든 조율이 없습니다."
-                  : `${statusLabel(status)} 상태의 조율이 없습니다.`
-          }
-          columns={[
-            {
-              key: "customer",
-              header: "고객",
-              widthClass: "w-[120px]",
-              render: (row) => (
-                <Link
-                  href={`/coordinations/${row.coordinationId}`}
-                  className="font-bold text-ink hover:text-primary hover:underline"
-                >
-                  {row.customerName}
-                </Link>
-              ),
-            },
-            {
-              key: "candidates",
-              header: "후보 매물",
-              render: (row) => (
-                <span className="flex flex-col">
-                  <span className="font-semibold">{row.candidatePropertyCount}개</span>
-                  <span className="text-caption text-ink-2">
-                    {row.candidateProperties.map((item) => item.propertyName).join(", ")}
-                  </span>
-                </span>
-              ),
-            },
-            {
-              key: "manager",
-              header: "담당자",
-              widthClass: "w-[100px]",
-              render: (row) => row.managerName,
-            },
-            {
-              key: "period",
-              header: "방문 가능 기간",
-              widthClass: "w-[220px]",
-              render: (row) =>
-                `${formatSeoulDate(row.periodStartDate)} ~ ${formatSeoulDate(row.periodEndDate)}`,
-            },
-            {
-              key: "status",
-              header: "상태",
-              widthClass: "w-[140px]",
-              render: (row) => {
-                const hash = isCoordinationStatus(row.status) ? NEXT_ACTION_HASH[row.status] : "";
-                return (
-                  <button
-                    type="button"
-                    aria-label={`${row.customerName} ${statusLabel(row.status)} 상세로 이동`}
-                    onClick={() => router.push(`/coordinations/${row.coordinationId}${hash ?? ""}`)}
-                  >
-                    <CoordinationStatusBadge status={row.status} />
-                  </button>
-                );
-              },
-            },
-          ]}
-        />
-      </div>
+      {customerFilterRejected ? null : (
+        <>
+          <div className={LIST_CARD_CLASS}>
+            <CoordinationStatusTiles
+              countFor={(key) => counts?.[key] ?? 0}
+              selected={status}
+              onSelect={select}
+            />
+          </div>
+          <div className={LIST_CARD_CLASS}>
+            <DataTable
+              caption="방문 조율 목록"
+              rows={rows}
+              getRowId={(row) => String(row.coordinationId)}
+              getRowHref={(row) => `/coordinations/${row.coordinationId}`}
+              totalCount={query.data?.totalElements ?? 0}
+              page={page}
+              pageSize={size}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setSize(next);
+                setPage(1);
+              }}
+              isLoading={query.isPending}
+              errorMessage={
+                query.isError
+                  ? describeVisitError(query.error, "조율 목록을 불러오지 못했습니다.")
+                  : undefined
+              }
+              onRetry={() => void query.refetch()}
+              emptyMessage={
+                customerFilterApplied
+                  ? status === ""
+                    ? `${customerScope} 조율이 없습니다.`
+                    : `${customerScope} ${statusLabel(status)} 상태 조율이 없습니다.`
+                  : isDeputy
+                    ? "배정된 조율 건이 없습니다."
+                    : status === ""
+                      ? "아직 만든 조율이 없습니다."
+                      : `${statusLabel(status)} 상태의 조율이 없습니다.`
+              }
+              columns={[
+                {
+                  key: "customer",
+                  header: "고객",
+                  widthClass: "w-[120px]",
+                  render: (row) => (
+                    <Link
+                      href={`/coordinations/${row.coordinationId}`}
+                      className="font-bold text-ink hover:text-primary hover:underline"
+                    >
+                      {row.customerName}
+                    </Link>
+                  ),
+                },
+                {
+                  key: "candidates",
+                  header: "후보 매물",
+                  render: (row) => (
+                    <span className="flex flex-col">
+                      <span className="font-semibold">{row.candidatePropertyCount}개</span>
+                      <span className="text-caption text-ink-2">
+                        {row.candidateProperties.map((item) => item.propertyName).join(", ")}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  key: "manager",
+                  header: "담당자",
+                  widthClass: "w-[100px]",
+                  render: (row) => row.managerName,
+                },
+                {
+                  key: "period",
+                  header: "방문 가능 기간",
+                  widthClass: "w-[220px]",
+                  render: (row) =>
+                    `${formatSeoulDate(row.periodStartDate)} ~ ${formatSeoulDate(row.periodEndDate)}`,
+                },
+                {
+                  key: "status",
+                  header: "상태",
+                  widthClass: "w-[140px]",
+                  render: (row) => {
+                    const hash = isCoordinationStatus(row.status)
+                      ? NEXT_ACTION_HASH[row.status]
+                      : "";
+                    return (
+                      <button
+                        type="button"
+                        aria-label={`${row.customerName} ${statusLabel(row.status)} 상세로 이동`}
+                        onClick={() =>
+                          router.push(`/coordinations/${row.coordinationId}${hash ?? ""}`)
+                        }
+                      >
+                        <CoordinationStatusBadge status={row.status} />
+                      </button>
+                    );
+                  },
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

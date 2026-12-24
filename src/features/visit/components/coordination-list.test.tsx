@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@/mocks/handlers/visit";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { COORDINATION_STATUSES } from "../model/labels";
 import { CoordinationListScreen } from "./coordination-list-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -204,7 +205,7 @@ describe("방문 조율 목록", () => {
       expect(screen.getByText(/선택한 고객의 조율만 보고 있습니다/)).not.toBeNull();
     });
 
-    describe("서버가 고객 조건을 적용했다고 알리지 않는 응답", () => {
+    describe("서버가 요청한 고객으로 걸렀다고 알리지 않는 응답", () => {
       function seedLegacy(count: number) {
         setMockVisitState({
           legacyListCustomerFilter: true,
@@ -221,60 +222,77 @@ describe("방문 조율 목록", () => {
         });
       }
 
-      async function expectNoCustomerClaims() {
-        expect(await screen.findByText(/고객별 조회를 서버가 적용하지 못했습니다/)).not.toBeNull();
+      async function expectRejected() {
+        expect(
+          await screen.findByText(
+            "고객별 조회를 적용하지 못했습니다. 다시 시도하거나 전체 조율 보기로 이동해 주세요.",
+          ),
+        ).not.toBeNull();
+        expect(screen.getByRole("alert")).not.toBeNull();
+        expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+        expect(screen.getByRole("link", { name: "전체 조율 보기" })).not.toBeNull();
+        // 목록과 건수와 빈 결과 어느 쪽으로도 단정하지 않는다.
+        expect(screen.queryByRole("table")).toBeNull();
+        expect(screen.queryByText(/나고객|가고객/)).toBeNull();
+        expect(screen.queryByText(/총 \d+건|현재 화면/)).toBeNull();
         expect(screen.queryByText(/조율만 보고 있습니다/)).toBeNull();
-        expect(screen.queryByText(/이 고객의/)).toBeNull();
-        expect(screen.queryByText(/현재 페이지에서/)).toBeNull();
-        expect(screen.queryByText(/다른 (페이지|쪽)에 있을 수 있습니다/)).toBeNull();
+        expect(screen.queryByText(/이 고객의 .*조율이 없습니다/)).toBeNull();
+        expect(screen.queryByText(/조율이 없습니다|만든 조율이 없습니다/)).toBeNull();
       }
 
-      it("한 쪽뿐이어도 행을 추리지 않고 경고와 전체 목록을 그대로 보인다", async () => {
+      it("한 쪽뿐이어도 목록을 보이지 않고 오류와 다시 시도와 전체 조율 보기만 보인다", async () => {
         seedLegacy(1);
         renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-        await expectNoCustomerClaims();
-        expect(screen.getAllByText("나고객").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
-        expect(screen.getByText("총 2건")).not.toBeNull();
-        expect(screen.getByRole("link", { name: "전체 조율 보기" })).not.toBeNull();
+        await expectRejected();
       });
 
-      it("첫 쪽과 중간 쪽과 마지막 쪽 모두 고객 기준으로 단정하지 않는다", async () => {
+      it("여러 쪽이어도 목록을 보이지 않고, 다시 시도해도 같은 오류가 이어진다", async () => {
         seedLegacy(60);
         const user = userEvent.setup({ delay: null });
         renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-        await expectNoCustomerClaims();
-        expect(screen.getByText("총 61건")).not.toBeNull();
-        const next = screen.getByRole("button", { name: /다음/ });
-        await user.click(next);
-        await screen.findAllByText("나고객");
-        await expectNoCustomerClaims();
-        await user.click(screen.getByRole("button", { name: /다음/ }));
-        await screen.findAllByText("가고객");
-        await expectNoCustomerClaims();
-        expect(screen.getByText("총 61건")).not.toBeNull();
+        await expectRejected();
+        await user.click(screen.getByRole("button", { name: "다시 시도" }));
+        await expectRejected();
       });
 
-      it("목록이 비어도 고객 기준 빈 문구를 쓰지 않는다", async () => {
+      it("상태 필터를 함께 걸어도 목록을 보이지 않는다", async () => {
+        seedLegacy(3);
+        renderOffice(<CoordinationListScreen customerId={301} initialStatus="CONFIRMED" />, {
+          role: "OWNER",
+        });
+        await expectRejected();
+      });
+
+      it("목록이 비어 있어도 빈 결과 문구를 쓰지 않는다", async () => {
         setMockVisitState({ legacyListCustomerFilter: true, coordinations: [] });
         renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
-        await expectNoCustomerClaims();
-        expect(await screen.findByText("아직 만든 조율이 없습니다.")).not.toBeNull();
+        await expectRejected();
       });
 
-      it("중개보조원에게도 고객 기준 문구 없이 경고와 전체 목록을 보인다", async () => {
+      it("중개보조원에게도 같은 오류 상태를 보인다", async () => {
         seedLegacy(1);
         renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
-        await expectNoCustomerClaims();
-        expect(screen.getAllByText("나고객").length).toBeGreaterThan(0);
+        await expectRejected();
       });
-    });
 
-    it("중개보조원이 고객 조건을 걸었을 때 빈 결과는 배정된 조율 범위를 밝힌다", async () => {
-      setMockVisitState({ coordinations: [] });
-      renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
-      expect(await screen.findByText("이 고객의 배정된 조율이 없습니다.")).not.toBeNull();
-      expect(screen.queryByText("배정된 조율 건이 없습니다.")).toBeNull();
+      it("다른 고객으로 걸렀다고 알리면 그 목록을 믿지 않는다", async () => {
+        seedLegacy(1);
+        server.use(
+          http.get("/api/visit-coordinations", () =>
+            HttpResponse.json({
+              items: [],
+              page: 0,
+              size: 25,
+              totalElements: 0,
+              totalPages: 0,
+              statusCounts: Object.fromEntries(COORDINATION_STATUSES.map((key) => [key, 0])),
+              filteredCustomerId: 302,
+            }),
+          ),
+        );
+        renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+        await expectRejected();
+      });
     });
 
     it("중개보조원에게는 건수 기준을 배정된 조율 전체로 안내한다", async () => {
