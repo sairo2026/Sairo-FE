@@ -40,6 +40,7 @@ import { breakSentences } from "@/shared/lib/sentences";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { SIGNUP_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -164,13 +165,17 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
     setIsBusy(true);
     setSubmitError(undefined);
     try {
-      await noticeGate.recordConfirmation();
-      const result = await signupWithKakao({
-        displayName: trimmed,
-        ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
-        kakaoReferenceEmail: referenceEmail.trim() === "" ? null : referenceEmail.trim(),
-        agreedTerms: selectedSignupAgreements(terms, selection, false),
-      });
+      const result = await signupWithKakao(
+        withLegalNotice(
+          {
+            displayName: trimmed,
+            ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
+            kakaoReferenceEmail: referenceEmail.trim() === "" ? null : referenceEmail.trim(),
+            agreedTerms: selectedSignupAgreements(terms, selection, false),
+          },
+          noticeGate.requireConfirmation(),
+        ),
+      );
       announceSessionChange({ type: "signed-in", scope: "member" });
       queryClient.clear();
       router.replace(landingPathFor(result));
@@ -182,6 +187,13 @@ export function KakaoSignupForm({ pricingNote }: { pricingNote?: ReactNode }) {
   }
 
   async function handleError(error: unknown) {
+    // 안내 문구가 바뀐 경우: 입력은 그대로 두고 최신 문구를 다시 확인하게 한다.
+    if (noticeGate.onSubmitError(error)) {
+      setSubmitError(
+        describeAuthError(error, "가입하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      );
+      return;
+    }
     if (error instanceof ApiError) {
       if (error.code === "TERMS_VERSION_CHANGED") {
         const changed: ChangedTerm[] = (error.details.changedItems ?? []).map((item) => {

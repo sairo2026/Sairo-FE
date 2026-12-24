@@ -1,11 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, render, renderHook, screen } from "@testing-library/react";
-import { act } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type * as PortModule from "./confirmation-port";
+import { HttpResponse, http } from "msw";
+import type { ReactNode } from "react";
+import { act } from "react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/api-error";
+import { errorResponse } from "@/mocks/error-responses";
+import { mockLegalNoticeCatalogItems, mockLegalNoticeHash } from "@/mocks/handlers/legal-notices";
+import { resetMockLegalNotices, setMockLegalNoticePending } from "@/mocks/handlers/legal-notices";
+import { server, startMockServer } from "@/mocks/server";
+import { createQueryClient } from "@/shared/api/query-client";
+import { resolveCatalogNotice } from "./catalog";
+import { PRODUCTION_CATALOG_SNAPSHOT } from "./catalog.snapshot";
+import type { LegalNoticeCatalog } from "./catalog";
+import {
+  confirmExistingUserNotice,
+  toConfirmationInput,
+  withLegalNotice,
+} from "./confirmation-port";
 import { LegalNoticeBox } from "./legal-notice-box";
-import { RoleChangeNoticeDialog } from "./role-change-notice-dialog";
+import { RoleChangeNoticeDialog, RoleChangeNoticeHost } from "./role-change-notice-dialog";
 import { LEGAL_NOTICE_MODE, getLegalNoticeMode } from "./mode";
 import {
   INVITE_ACCEPT_NOTICE,
@@ -18,17 +34,35 @@ import {
 } from "./notices";
 import { useLegalNoticeGate } from "./use-legal-notice-gate";
 
-const port = vi.hoisted(() => ({ record: vi.fn() }));
-
-vi.mock("./confirmation-port", () => ({
-  recordLegalNoticeConfirmation: port.record,
-}));
-
+let stopServer: () => void;
+beforeAll(() => {
+  stopServer = startMockServer();
+});
+afterAll(() => stopServer());
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
+  resetMockLegalNotices();
   vi.unstubAllEnvs();
-  port.record.mockReset();
 });
+
+function wrapper({ children }: { children: ReactNode }) {
+  const client = createQueryClientForTest();
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+let currentClient = createQueryClient();
+function createQueryClientForTest() {
+  return currentClient;
+}
+function freshClient() {
+  currentClient = createQueryClient();
+  return currentClient;
+}
+
+async function catalogJson() {
+  return { items: await mockLegalNoticeCatalogItems() };
+}
 
 // 확정안 v1 원문. 상수를 다시 읽지 않고 문서의 문장을 그대로 옮겨 적어 상수와 대조한다.
 const COPY = {
@@ -126,16 +160,191 @@ describe("고지 방식(모드)", () => {
   });
 });
 
-describe("확인 기록 포트(실제 구현)", () => {
-  it("아직 서버에 연결되지 않아 저장하지 않았다고 알린다", async () => {
-    const actual = await vi.importActual<typeof PortModule>("./confirmation-port");
-    await expect(
-      actual.recordLegalNoticeConfirmation({
-        path: "SIGNUP",
-        itemCode: "LN_SIGNUP_ROLE_SCOPE",
-        version: LEGAL_NOTICE_VERSION,
+describe("서버 연동 값", () => {
+  it("카탈로그 항목에서 항목 코드·버전·내용 해시를 그대로 옮긴다", async () => {
+    const items = await mockLegalNoticeCatalogItems();
+    const signup = items.find((item) => item.routeCode === "SIGNUP");
+    expect(signup && toConfirmationInput(signup)).toEqual({
+      itemCode: "LN_SIGNUP_ROLE_SCOPE",
+      version: "2026-12-24.v1",
+      contentHash: signup?.contentHash,
+    });
+    expect(signup?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("해시는 제목·본문·확인 문구를 U+001F로 이어 붙인 SHA-256이다(서버와 같은 방식)", async () => {
+    expect(await mockLegalNoticeHash("가", "나", "다")).toBe(
+      await mockLegalNoticeHash("가", "나", "다"),
+    );
+    expect(await mockLegalNoticeHash("가", "나", "다")).not.toBe(
+      await mockLegalNoticeHash("가나", "", "다"),
+    );
+  });
+
+  it("요청 본문에는 확인 값이 있을 때만 legalNoticeConfirmation을 싣는다", () => {
+    const confirmation = { itemCode: "A", version: "v", contentHash: "h" };
+    expect(withLegalNotice({ x: 1 }, confirmation)).toEqual({
+      x: 1,
+      legalNoticeConfirmation: confirmation,
+    });
+    expect(withLegalNotice({ x: 1 }, undefined)).toEqual({ x: 1 });
+  });
+
+  it("⑥ 단독 확인은 routeCode와 카탈로그 값을 그대로 보낸다", async () => {
+    let body: unknown;
+    server.use(
+      http.post("/api/legal-notices/confirmations", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          routeCode: "EXISTING_USER_NOTICE",
+          itemCode: "LN_ROLE_CHANGE_NOTICE",
+          version: "2026-12-24.v1",
+          contentHash: "h",
+          officeId: null,
+          confirmationKind: "INITIAL",
+          confirmedAt: "2026-12-24T10:00:00+09:00",
+          alreadyConfirmed: false,
+        });
       }),
-    ).resolves.toEqual({ recorded: false, reason: "NOT_CONNECTED" });
+    );
+    await confirmExistingUserNotice({
+      itemCode: "LN_ROLE_CHANGE_NOTICE",
+      version: "2026-12-24.v1",
+      contentHash: "h",
+    });
+    expect(body).toEqual({
+      routeCode: "EXISTING_USER_NOTICE",
+      itemCode: "LN_ROLE_CHANGE_NOTICE",
+      version: "2026-12-24.v1",
+      contentHash: "h",
+    });
+  });
+});
+
+describe("운영 카탈로그 사본과 DOCS 확정본", () => {
+  const LOCAL = [
+    SIGNUP_NOTICE,
+    OFFICE_REGISTER_NOTICE,
+    STAFF_REQUEST_NOTICE,
+    INVITE_ACCEPT_NOTICE,
+    STAFF_APPROVE_NOTICE,
+    ROLE_CHANGE_NOTICE,
+  ];
+
+  it("경로·항목 코드·버전·제목·본문·확인 문구가 notices.ts와 글자까지 같다", () => {
+    expect(PRODUCTION_CATALOG_SNAPSHOT.items.map((item) => item.routeCode)).toEqual(
+      LOCAL.map((notice) => notice.path),
+    );
+    for (const notice of LOCAL) {
+      const item = PRODUCTION_CATALOG_SNAPSHOT.items.find(
+        (candidate) => candidate.routeCode === notice.path,
+      );
+      expect(item, notice.path).toMatchObject({
+        itemCode: notice.itemCode,
+        version: notice.version,
+        title: notice.title,
+        body: notice.body,
+        confirmText: notice.checkLabel ?? "확인",
+        confirmationMethod: notice.checkLabel ? "CHECKBOX" : "BUTTON",
+      });
+    }
+  });
+
+  it("내용 해시는 제목·본문·확인 문구에서 나온 SHA-256이고 모의 카탈로그와 같다", async () => {
+    const mock = await mockLegalNoticeCatalogItems();
+    for (const item of PRODUCTION_CATALOG_SNAPSHOT.items) {
+      expect(
+        await mockLegalNoticeHash(item.title, item.body, item.confirmText),
+        item.routeCode,
+      ).toBe(item.contentHash);
+      expect(mock.find((candidate) => candidate.routeCode === item.routeCode)).toEqual(item);
+    }
+  });
+
+  it("운영 카탈로그 사본은 화면에 그대로 쓸 수 있다", () => {
+    for (const notice of LOCAL) {
+      expect(
+        resolveCatalogNotice(notice, {
+          items: PRODUCTION_CATALOG_SNAPSHOT.items.map((item) => ({ ...item })),
+        }).kind,
+        notice.path,
+      ).toBe("ready");
+    }
+  });
+});
+
+describe("카탈로그와 DOCS 확정본 대조", () => {
+  async function catalog(): Promise<LegalNoticeCatalog> {
+    return catalogJson();
+  }
+
+  it("같은 버전·같은 문구이면 서버 카탈로그 항목을 쓴다", async () => {
+    const resolved = resolveCatalogNotice(SIGNUP_NOTICE, await catalog());
+    expect(resolved.kind).toBe("ready");
+    if (resolved.kind === "ready") {
+      expect(resolved.notice.checkLabel).toBe(COPY.signup.check);
+      expect(resolved.item.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it("같은 버전인데 본문이 다르면 쓰지 않는다", async () => {
+    const data = await catalog();
+    const changed = {
+      items: data.items.map((item) =>
+        item.routeCode === "SIGNUP" ? { ...item, body: `${item.body} 추가` } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, changed).kind).toBe("mismatch");
+  });
+
+  it("같은 버전인데 확인 문구가 다르면 쓰지 않는다", async () => {
+    const data = await catalog();
+    const changed = {
+      items: data.items.map((item) =>
+        item.routeCode === "OFFICE_REGISTER" ? { ...item, confirmText: "확인" } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(OFFICE_REGISTER_NOTICE, changed).kind).toBe("mismatch");
+  });
+
+  it("서버 버전이 더 새로우면 서버 문구를 그대로 쓴다", async () => {
+    const data = await catalog();
+    const newer = {
+      items: data.items.map((item) =>
+        item.routeCode === "SIGNUP"
+          ? {
+              ...item,
+              version: "2027-01-01.v2",
+              body: "새 문구입니다.",
+              contentHash: "a".repeat(64),
+            }
+          : item,
+      ),
+    };
+    const resolved = resolveCatalogNotice(SIGNUP_NOTICE, newer);
+    expect(resolved.kind).toBe("ready");
+    if (resolved.kind === "ready") {
+      expect(resolved.notice.body).toBe("새 문구입니다.");
+      expect(resolved.notice.version).toBe("2027-01-01.v2");
+    }
+  });
+
+  it("경로 항목이 없거나 항목 코드·해시 형식이 이상하면 쓰지 않는다", async () => {
+    const data = await catalog();
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, { items: [] }).kind).toBe("mismatch");
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, undefined).kind).toBe("mismatch");
+    const wrongCode = {
+      items: data.items.map((item) =>
+        item.routeCode === "SIGNUP" ? { ...item, itemCode: "OTHER" } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, wrongCode).kind).toBe("mismatch");
+    const badHash = {
+      items: data.items.map((item) =>
+        item.routeCode === "SIGNUP" ? { ...item, contentHash: "XYZ" } : item,
+      ),
+    };
+    expect(resolveCatalogNotice(SIGNUP_NOTICE, badHash).kind).toBe("mismatch");
   });
 });
 
@@ -187,77 +396,307 @@ describe("LegalNoticeBox", () => {
     );
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
+
+  it("문구를 받지 못한 상태에서는 체크박스를 비활성으로 두고 안내와 다시 시도를 보인다", async () => {
+    const onRetry = vi.fn();
+    render(
+      <LegalNoticeBox
+        notice={SIGNUP_NOTICE}
+        mode={LEGAL_NOTICE_MODE.CONFIRM_REQUIRED}
+        confirmed={false}
+        onConfirmedChange={vi.fn()}
+        state="error"
+        failureCopy="안내 문구를 불러오지 못했습니다."
+        onRetry={onRetry}
+      />,
+    );
+    expect(
+      (screen.getByRole("checkbox", { name: COPY.signup.check }) as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("안내 문구를 불러오지 못했습니다.");
+    await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
 });
 
 describe("useLegalNoticeGate", () => {
-  it("확인 필수 모드는 확인 전에는 진행할 수 없고 확인 뒤에는 진행하며 포트를 한 번 부른다", async () => {
-    port.record.mockResolvedValue({ recorded: false, reason: "NOT_CONNECTED" });
-    const { result } = renderHook(() =>
-      useLegalNoticeGate(SIGNUP_NOTICE, LEGAL_NOTICE_MODE.CONFIRM_REQUIRED),
-    );
-    expect(result.current.confirmed).toBe(false);
+  function renderGate(
+    notice = SIGNUP_NOTICE,
+    mode: (typeof LEGAL_NOTICE_MODE)[keyof typeof LEGAL_NOTICE_MODE] = LEGAL_NOTICE_MODE.CONFIRM_REQUIRED,
+  ) {
+    freshClient();
+    return renderHook(() => useLegalNoticeGate(notice, mode), { wrapper });
+  }
+
+  it("카탈로그를 받기 전에는 확인할 수 없고, 받은 뒤 확인하면 서버 값 그대로 확인 값을 만든다", async () => {
+    const { result } = renderGate();
+    expect(result.current.state).toBe("loading");
     expect(result.current.canProceed).toBe(false);
-    await expect(result.current.recordConfirmation()).rejects.toThrow();
-    expect(port.record).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current.confirmed).toBe(false);
+    expect(() => result.current.requireConfirmation()).toThrow();
 
     act(() => result.current.boxProps.onConfirmedChange(true));
+    const items = await mockLegalNoticeCatalogItems();
+    const signup = items.find((item) => item.routeCode === "SIGNUP");
     expect(result.current.canProceed).toBe(true);
-    await result.current.recordConfirmation();
-    expect(port.record).toHaveBeenCalledExactlyOnceWith(SIGNUP_NOTICE);
+    expect(result.current.requireConfirmation()).toEqual({
+      itemCode: "LN_SIGNUP_ROLE_SCOPE",
+      version: "2026-12-24.v1",
+      contentHash: signup?.contentHash,
+    });
 
     act(() => result.current.boxProps.onConfirmedChange(false));
     expect(result.current.canProceed).toBe(false);
   });
 
-  it("SHOW_ONLY는 확인 없이 진행하고 포트를 부르지 않는다", async () => {
-    const { result } = renderHook(() =>
-      useLegalNoticeGate(SIGNUP_NOTICE, LEGAL_NOTICE_MODE.SHOW_ONLY),
+  it("카탈로그 조회에 실패하면 오류 상태로 막고 다시 시도하면 받아 온다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        if (calls === 1) return errorResponse(500, "INTERNAL_ERROR", "서버 오류");
+        return HttpResponse.json(await catalogJson());
+      }),
     );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    expect(result.current.canProceed).toBe(false);
+    expect(result.current.boxProps.failureCopy).toContain("안내 문구를 불러오지 못했습니다.");
+    act(() => result.current.boxProps.onRetry());
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(calls).toBe(2);
+  });
+
+  it("같은 버전인데 서버 문구가 DOCS 확정본과 다르면 확인을 막는다", async () => {
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        const data = await catalogJson();
+        return HttpResponse.json({
+          items: data.items.map((item) =>
+            item.routeCode === "SIGNUP" ? { ...item, body: "다른 문구" } : item,
+          ),
+        });
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("mismatch"));
+    expect(result.current.canProceed).toBe(false);
+    expect(result.current.boxProps.notice.body).toBe(COPY.signup.body);
+  });
+
+  it("서버가 문구가 바뀌었다고(409 LEGAL_NOTICE_STALE) 하면 확인을 풀고 카탈로그를 다시 받는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    expect(result.current.canProceed).toBe(true);
+
+    let handled = false;
+    act(() => {
+      handled = result.current.onSubmitError(
+        new ApiError(409, { code: "LEGAL_NOTICE_STALE", message: "stale" }),
+      );
+    });
+    expect(handled).toBe(true);
+    expect(result.current.confirmed).toBe(false);
+    await waitFor(() => expect(calls).toBe(2));
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    expect(result.current.canProceed).toBe(false);
+    expect(result.current.boxProps.staleNotice).toBe(true);
+    // 다른 오류는 건드리지 않는다.
+    expect(
+      result.current.onSubmitError(new ApiError(500, { code: "INTERNAL_ERROR", message: "x" })),
+    ).toBe(false);
+  });
+
+  it("SHOW_ONLY는 카탈로그를 부르지 않고 확인 없이 진행하며 확인 값을 싣지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate(SIGNUP_NOTICE, LEGAL_NOTICE_MODE.SHOW_ONLY);
     expect(result.current.confirmed).toBe(false);
     expect(result.current.canProceed).toBe(true);
-    await result.current.recordConfirmation();
-    expect(port.record).not.toHaveBeenCalled();
+    expect(result.current.requireConfirmation()).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toBe(0);
   });
 });
 
-describe("RoleChangeNoticeDialog(⑥ 구조만, 화면에는 연결하지 않음)", () => {
+describe("RoleChangeNoticeDialog(⑥)", () => {
+  function renderDialog(props: Parameters<typeof RoleChangeNoticeDialog>[0]) {
+    return render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeDialog {...props} />
+      </QueryClientProvider>,
+    );
+  }
+
   it("닫혀 있으면 아무것도 그리지 않는다", () => {
-    render(<RoleChangeNoticeDialog isOpen={false} onConfirmed={vi.fn()} />);
+    renderDialog({ isOpen: false, onConfirmed: vi.fn() });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("제목·본문을 원문 그대로 보이고 체크박스 없이 확인 버튼만 둔다", async () => {
-    port.record.mockResolvedValue({ recorded: false, reason: "NOT_CONNECTED" });
+  it("제목·본문을 원문 그대로 보이고 체크박스 없이 확인 버튼 하나로 서버에 기록한다", async () => {
+    let body: unknown;
+    server.use(
+      http.post("/api/legal-notices/confirmations", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          routeCode: "EXISTING_USER_NOTICE",
+          itemCode: "LN_ROLE_CHANGE_NOTICE",
+          version: "2026-12-24.v1",
+          contentHash: "h",
+          officeId: null,
+          confirmationKind: "INITIAL",
+          confirmedAt: "2026-12-24T10:00:00+09:00",
+          alreadyConfirmed: false,
+        });
+      }),
+    );
     const onConfirmed = vi.fn();
-    render(<RoleChangeNoticeDialog isOpen onConfirmed={onConfirmed} />);
+    renderDialog({ isOpen: true, onConfirmed });
     const dialog = screen.getByRole("dialog", { name: COPY.roleChange.title });
     expect(dialog.textContent).toBe(`${COPY.roleChange.title}${COPY.roleChange.body}확인`);
     expect(screen.queryByRole("checkbox")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "확인" }));
-    expect(port.record).toHaveBeenCalledExactlyOnceWith(ROLE_CHANGE_NOTICE);
-    expect(onConfirmed).toHaveBeenCalledOnce();
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+    const items = await mockLegalNoticeCatalogItems();
+    expect(body).toEqual({
+      routeCode: "EXISTING_USER_NOTICE",
+      itemCode: "LN_ROLE_CHANGE_NOTICE",
+      version: "2026-12-24.v1",
+      contentHash: items.find((item) => item.routeCode === "EXISTING_USER_NOTICE")?.contentHash,
+    });
   });
 
-  it("SHOW_ONLY에서는 확인 기록을 남기지 않고 안내만 닫는다", async () => {
-    const onConfirmed = vi.fn();
-    render(
-      <RoleChangeNoticeDialog
-        isOpen
-        onConfirmed={onConfirmed}
-        modeOverride={LEGAL_NOTICE_MODE.SHOW_ONLY}
-      />,
+  it("카탈로그를 받기 전에는 확인 버튼이 비활성이다", () => {
+    server.use(http.get("/api/legal-notices/catalog", () => new Promise(() => undefined)));
+    renderDialog({ isOpen: true, onConfirmed: vi.fn() });
+    expect((screen.getByRole("button", { name: "확인" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("서버가 대상이 아니라고(NOT_APPLICABLE) 하면 이미 처리된 것으로 보고 닫는다", async () => {
+    server.use(
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(400, "INVALID_REQUEST", "대상이 아닙니다.", {
+          fieldErrors: [{ field: "routeCode", code: "NOT_APPLICABLE", message: "대상 아님" }],
+        }),
+      ),
     );
-    await userEvent.click(screen.getByRole("button", { name: "확인" }));
-    expect(port.record).not.toHaveBeenCalled();
-    expect(onConfirmed).toHaveBeenCalledOnce();
+    const onConfirmed = vi.fn();
+    renderDialog({ isOpen: true, onConfirmed });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+  });
+
+  it("문구가 바뀌었다고(409) 하면 닫지 않고 안내하며 카탈로그를 다시 받는다", async () => {
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(409, "LEGAL_NOTICE_STALE", "stale"),
+      ),
+    );
+    const onConfirmed = vi.fn();
+    renderDialog({ isOpen: true, onConfirmed });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("안내 문구가 바뀌었습니다");
+    expect(onConfirmed).not.toHaveBeenCalled();
+    await waitFor(() => expect(catalogCalls).toBe(2));
   });
 
   it("확인을 저장하지 못하면 닫지 않고 알린다", async () => {
-    port.record.mockRejectedValue(new Error("fail"));
+    server.use(
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(500, "INTERNAL_ERROR", "fail"),
+      ),
+    );
     const onConfirmed = vi.fn();
-    render(<RoleChangeNoticeDialog isOpen onConfirmed={onConfirmed} />);
-    await userEvent.click(screen.getByRole("button", { name: "확인" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("확인을 처리하지 못했습니다");
+    renderDialog({ isOpen: true, onConfirmed });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it("SHOW_ONLY에서는 서버를 부르지 않고 안내만 닫는다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/legal-notices/confirmations", () => {
+        posts += 1;
+        return errorResponse(500, "INTERNAL_ERROR", "fail");
+      }),
+    );
+    const onConfirmed = vi.fn();
+    renderDialog({ isOpen: true, onConfirmed, modeOverride: LEGAL_NOTICE_MODE.SHOW_ONLY });
+    await userEvent.click(screen.getByRole("button", { name: "확인" }));
+    expect(posts).toBe(0);
+    expect(onConfirmed).toHaveBeenCalledOnce();
+  });
+});
+
+describe("RoleChangeNoticeHost(⑥ 연결)", () => {
+  function renderHost() {
+    return render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("서버가 대상이 아니라고 하면 안내를 열지 않는다", async () => {
+    renderHost();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("서버가 대상이라고 하면 로그인 뒤 안내를 열고 확인하면 닫는다", async () => {
+    setMockLegalNoticePending(true);
+    renderHost();
+    const dialog = await screen.findByRole("dialog", { name: COPY.roleChange.title });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  });
+
+  it("안내 문구를 받지 못하면 화면을 막지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    server.use(
+      http.get("/api/legal-notices/catalog", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    renderHost();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("상태를 받지 못해도 화면을 막지 않는다", async () => {
+    server.use(
+      http.get("/api/legal-notices/status", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    renderHost();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

@@ -226,7 +226,7 @@ describe("사무소 등록 신청", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await waitFor(() =>
       expect(navigation.push).toHaveBeenCalledWith(
-        "/office/register/evidence?registrationId=31&entity=INDIVIDUAL",
+        "/office/register/evidence?registrationId=31&entity=INDIVIDUAL&noticeConfirmed=1",
       ),
     );
   });
@@ -305,7 +305,7 @@ describe("증빙 업로드", () => {
   });
 
   it("가림 안내와 보관 안내를 문서 문구대로 보여준다", () => {
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     expect(
       screen.getByText(/가리지 않은 파일은 자동으로 가려지거나 거절될 수 있습니다/),
     ).not.toBeNull();
@@ -316,7 +316,7 @@ describe("증빙 업로드", () => {
 
   it("개인 신청은 세 종류를 받고 선택하지 않으면 칸마다 사유를 보여준다", async () => {
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     expect(screen.queryByLabelText("법인 대표권한 확인자료")).toBeNull();
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(screen.getAllByText("파일을 선택해 주세요.")).toHaveLength(3);
@@ -324,7 +324,7 @@ describe("증빙 업로드", () => {
 
   it("선택한 파일 이름을 칸에 보여주고 선택 상태를 보조기기에 알린다", async () => {
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     expect(screen.getAllByText("컴퓨터에서 파일 선택")).toHaveLength(3);
     expect(screen.getAllByText("아직 선택하지 않았습니다.")).toHaveLength(3);
     await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png"));
@@ -334,14 +334,14 @@ describe("증빙 업로드", () => {
   });
 
   it("법인 신청이면 두 종류를 더 받는다", async () => {
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="CORPORATION" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="CORPORATION" noticeConfirmed />);
     expect(screen.getByLabelText("법인 대표권한 확인자료")).not.toBeNull();
     expect(screen.getByLabelText("신청자 등록관계 확인자료")).not.toBeNull();
   });
 
   it("형식이 맞지 않는 파일은 해당 칸에 사유를 표시한다", async () => {
     const user = userEvent.setup({ applyAccept: false });
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await user.upload(
       screen.getByLabelText("중개사무소 개설등록증"),
       new File(["x"], "a.exe", { type: "application/x-msdownload" }),
@@ -351,7 +351,7 @@ describe("증빙 업로드", () => {
 
   it("4MB를 넘는 파일은 사유를 표시한다", async () => {
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await user.upload(
       screen.getByLabelText("중개사무소 사업자등록증"),
       pngFile("big.png", 4_000_001),
@@ -361,7 +361,7 @@ describe("증빙 업로드", () => {
 
   it("파일 한 장은 4MB 이하여도 선택한 파일의 합이 4MB를 넘으면 사유를 표시하고 그 파일을 받지 않는다", async () => {
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png", 2_500_000));
     expect(screen.queryByText(/선택한 파일을 모두 합해 4MB/)).toBeNull();
     await user.upload(
@@ -381,7 +381,7 @@ describe("증빙 업로드", () => {
       return baseFetch(input, init);
     });
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await selectAllIndividual(user);
     await user.click(screen.getByRole("button", { name: "등록" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/office/review"));
@@ -399,7 +399,7 @@ describe("증빙 업로드", () => {
   it("서버가 파일을 거부하면 해당 칸에 사유를 보여준다", async () => {
     setMockOfficeState({ evidenceMode: "invalid-file" });
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await selectAllIndividual(user);
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(
@@ -411,7 +411,7 @@ describe("증빙 업로드", () => {
   it("이미 심사 중이면 심사 상태 링크를 안내한다", async () => {
     setMockOfficeState({ evidenceMode: "invalid-transition" });
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await selectAllIndividual(user);
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(await screen.findByRole("link", { name: "심사 상태 확인하기" })).not.toBeNull();
@@ -433,7 +433,7 @@ describe("증빙 업로드", () => {
       http.post("/api/office-registrations/:id/evidence", () => mockErrors.rateLimited(30)),
     );
     const user = userEvent.setup();
-    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" noticeConfirmed />);
     await selectAllIndividual(user);
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect((await screen.findByRole("alert")).textContent).toContain("30초 뒤에 다시 시도");

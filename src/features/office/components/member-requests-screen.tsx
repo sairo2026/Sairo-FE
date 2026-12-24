@@ -34,12 +34,15 @@ import {
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
   fieldErrorMap,
+  isApiCode,
   isApiStatus,
 } from "../model/messages";
 import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
+import { legalNoticeQueryKeys } from "@/shared/legal-notices/catalog";
+import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
@@ -131,8 +134,9 @@ function InviteForm({
 
 /**
  * ⑤ 직원 승인 안내. 승인 버튼을 누르면 이 대화상자가 열리고 안내를 확인해야 승인할 수 있다.
- * "최초 승인 때 1회"로 줄이려면 이 사무소에서 이미 확인했는지 알려 주는 서버 기록이 필요한데 아직 없어서
- * 지금은 승인할 때마다 보여 준다. 대화상자는 열 때마다 새로 마운트되어 확인 상태가 이어지지 않는다.
+ * 서버는 이 사무소에서 처음 승인할 때만 확인을 요구하고 이미 확인한 뒤에는 본문 없이도 받지만, 화면은
+ * 승인할 때마다 안내를 보이고 확인 값을 함께 보낸다(서버는 같은 버전이면 기존 기록을 그대로 둔다).
+ * 대화상자는 열 때마다 새로 마운트되어 확인 상태가 이어지지 않는다.
  */
 function ApproveMemberDialog({
   row,
@@ -140,25 +144,14 @@ function ApproveMemberDialog({
   onCancel,
 }: {
   row: PendingRow;
-  onConfirm: () => void;
+  onConfirm: (confirmation: LegalNoticeConfirmationInput | undefined) => void;
   onCancel: () => void;
 }) {
   const noticeGate = useLegalNoticeGate(STAFF_APPROVE_NOTICE);
-  const [isPending, setIsPending] = useState(false);
-  const [failed, setFailed] = useState(false);
 
-  async function confirm() {
+  function confirm() {
     if (!noticeGate.canProceed) return;
-    setFailed(false);
-    setIsPending(true);
-    try {
-      await noticeGate.recordConfirmation();
-      onConfirm();
-    } catch {
-      setFailed(true);
-    } finally {
-      setIsPending(false);
-    }
+    onConfirm(noticeGate.requireConfirmation());
   }
 
   return (
@@ -172,11 +165,7 @@ function ApproveMemberDialog({
           <Button variant="cancel" onClick={onCancel}>
             취소
           </Button>
-          <Button
-            isLoading={isPending}
-            disabled={!noticeGate.canProceed}
-            onClick={() => void confirm()}
-          >
+          <Button disabled={!noticeGate.canProceed} onClick={confirm}>
             승인
           </Button>
         </>
@@ -184,11 +173,6 @@ function ApproveMemberDialog({
     >
       <div className="flex flex-col gap-3">
         <LegalNoticeBox {...noticeGate.boxProps} />
-        {failed ? (
-          <p role="alert" className="text-caption text-danger">
-            승인을 진행하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.
-          </p>
-        ) : null}
       </div>
     </Modal>
   );
@@ -222,14 +206,24 @@ function PendingTable({
   }
 
   const approve = useMutation({
-    mutationFn: (id: number) => approveMembership(id),
-    onMutate: (id) => setBusyId(id),
-    onSuccess: async (_, id) => {
+    mutationFn: ({
+      id,
+      confirmation,
+    }: {
+      id: number;
+      confirmation: LegalNoticeConfirmationInput | undefined;
+    }) => approveMembership(id, confirmation),
+    onMutate: ({ id }) => setBusyId(id),
+    onSuccess: async (_, { id }) => {
       onInvitationChanged(id);
       setNotice("참여를 승인했습니다.");
       await refresh();
     },
     onError: async (caught) => {
+      // 안내 문구가 바뀌었다고 답하면 다음 승인 대화상자가 최신 문구를 받도록 카탈로그를 다시 받게 한다.
+      if (isApiCode(caught, "LEGAL_NOTICE_STALE")) {
+        void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      }
       setError(describeOfficeError(caught, "승인하지 못했습니다. 다시 시도해 주세요."));
       await refresh();
     },
@@ -394,8 +388,8 @@ function PendingTable({
           key={approving.membershipId}
           row={approving}
           onCancel={() => setApproving(null)}
-          onConfirm={() => {
-            approve.mutate(approving.membershipId);
+          onConfirm={(confirmation) => {
+            approve.mutate({ id: approving.membershipId, confirmation });
             setApproving(null);
           }}
         />

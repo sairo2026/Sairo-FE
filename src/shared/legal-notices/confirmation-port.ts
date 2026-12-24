@@ -1,26 +1,76 @@
-import type { LegalNoticePath } from "./notices";
+import { z } from "zod";
+import { apiFetch, withQuery } from "@/shared/api/client";
+import { LEGAL_NOTICE_PATH } from "./notices";
+import type { LegalNoticeCatalogItem } from "./catalog";
 
 /**
- * 서버에 법적 고지 확인 기록(경로·항목·문구 버전·계정·시각)을 저장하는 연동 지점.
+ * 서버에 법적 고지 확인을 기록하는 연동 지점.
  *
- * 현재는 미연결(no-op)이다. 서버의 확인 기록 API가 배포되기 전이라 아무것도 저장하지 않고,
- * 저장했다는 결과도 돌려주지 않는다(recorded: false). 호출하는 쪽은 이 결과를 성공 표시나 "확인 완료"
- * 근거로 쓰면 안 된다. 확인 시각은 서버가 찍으므로 클라이언트에서 만들지 않는다.
- *
- * API가 연결되면 이 함수 한 곳만 바꾼다. 저장하지 못하면 예외를 던져 호출한 작업(가입·등록·요청·수락·승인)이
- * 진행되지 않게 한다. 요청 본문이나 OpenAPI 계약에 확인 필드를 추가하는 일은 이 PR의 범위가 아니다.
+ * - ①~⑤는 각 요청 본문의 `legalNoticeConfirmation`으로만 기록된다(별도 호출 없음). 값은 카탈로그가 준
+ *   항목 코드·버전·내용 해시를 그대로 돌려보낸 것이다.
+ * - ⑥ 기존 이용자 변경 고지만 단독 POST /api/legal-notices/confirmations로 기록한다.
+ * - 확인 시각은 서버가 찍으므로 클라이언트에서 만들지 않는다.
  */
 export type LegalNoticeConfirmationInput = {
-  path: LegalNoticePath;
   itemCode: string;
   version: string;
+  contentHash: string;
 };
 
-export type LegalNoticeConfirmationResult = { recorded: false; reason: "NOT_CONNECTED" };
+/** 카탈로그 항목에서 확인 기록 값만 그대로 옮긴다. 해시는 계산하지 않는다. */
+export function toConfirmationInput(item: LegalNoticeCatalogItem): LegalNoticeConfirmationInput {
+  return { itemCode: item.itemCode, version: item.version, contentHash: item.contentHash };
+}
 
-export async function recordLegalNoticeConfirmation(
-  input: LegalNoticeConfirmationInput,
-): Promise<LegalNoticeConfirmationResult> {
-  void input;
-  return { recorded: false, reason: "NOT_CONNECTED" };
+/** 요청 본문에 확인 기록을 덧붙인다. 값이 없으면(SHOW_ONLY) 필드 자체를 보내지 않는다. */
+export function withLegalNotice<T extends object>(
+  body: T,
+  confirmation: LegalNoticeConfirmationInput | undefined,
+): T & { legalNoticeConfirmation?: LegalNoticeConfirmationInput } {
+  return confirmation ? { ...body, legalNoticeConfirmation: confirmation } : body;
+}
+
+const ConfirmationResponseSchema = z.object({
+  routeCode: z.string(),
+  itemCode: z.string(),
+  version: z.string(),
+  contentHash: z.string(),
+  officeId: z.number().nullable().optional(),
+  confirmationKind: z.string(),
+  confirmedAt: z.string(),
+  alreadyConfirmed: z.boolean(),
+});
+export type LegalNoticeConfirmationResult = z.infer<typeof ConfirmationResponseSchema>;
+
+/** ⑥ 기존 이용자 변경 고지 단독 확인. 이미 확인한 현행 버전이면 200과 alreadyConfirmed=true다. */
+export function confirmExistingUserNotice(input: LegalNoticeConfirmationInput) {
+  return apiFetch("/api/legal-notices/confirmations", {
+    method: "POST",
+    body: { routeCode: LEGAL_NOTICE_PATH.EXISTING_USER_NOTICE, ...input },
+    schema: ConfirmationResponseSchema,
+  });
+}
+
+const StatusSchema = z.object({
+  legalNoticePending: z.boolean(),
+  routes: z
+    .array(
+      z.object({
+        routeCode: z.string(),
+        itemCode: z.string(),
+        currentVersion: z.string(),
+        confirmedCurrent: z.boolean(),
+        confirmedVersion: z.string().nullable().optional(),
+        reconfirmationRequired: z.boolean(),
+      }),
+    )
+    .default([]),
+});
+export type LegalNoticeStatus = z.infer<typeof StatusSchema>;
+
+export function fetchLegalNoticeStatus(officeId?: number, signal?: AbortSignal) {
+  return apiFetch(
+    withQuery("/api/legal-notices/status", officeId === undefined ? {} : { officeId }),
+    { signal, schema: StatusSchema, skipAuthEvents: true },
+  );
 }

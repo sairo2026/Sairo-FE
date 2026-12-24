@@ -22,6 +22,7 @@ import { SameOfficeNameNotice } from "./same-office-name-notice";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const ENTITY_OPTIONS = (Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
@@ -77,20 +78,21 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   });
 
   const createMutation = useMutation({
-    mutationFn: async (request: Parameters<typeof createRegistration>[0]) => {
-      await noticeGate.recordConfirmation();
-      return createRegistration(request);
-    },
+    mutationFn: async (request: Parameters<typeof createRegistration>[0]) =>
+      createRegistration(withLegalNotice(request, noticeGate.requireConfirmation())),
     onSuccess: async (result) => {
       await refresh();
       const params = new URLSearchParams({
         registrationId: String(result.registrationId),
         entity: entityType,
       });
+      // 이 신청은 방금 ② 확인과 함께 만들어졌으므로 증빙 화면에서 다시 확인하지 않는다.
+      if (noticeGate.confirmation) params.set("noticeConfirmed", "1");
       if (result.warning) params.set("warning", result.warning);
       router.push(`/office/register/evidence?${params.toString()}`);
     },
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       const mapped = fieldErrorMap(caught);
       setErrors(mapped);
       if (isApiCode(caught, "PENDING_REGISTRATION_EXISTS")) setConflictLink("/office/review");

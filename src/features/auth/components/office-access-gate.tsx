@@ -17,6 +17,7 @@ import { consumeReturnPath } from "../model/return-path";
 import { decideAccess, isOfficeRole } from "../model/access-policy";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
+import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
 import { OfficeHeaderActions } from "./office-header-actions";
 import { OfficeAccessProvider, useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
@@ -125,6 +126,8 @@ export function OfficeAccessShell({
   return (
     <OfficeAccessGate>
       <OfficeShellFrame activeKey={activeKey}>{children}</OfficeShellFrame>
+      {/* ⑥ 기존 이용자 변경 고지. 서버 상태가 대상일 때만 열리고, 확인하지 못하면 화면을 막지 않는다. */}
+      <RoleChangeNoticeHost />
     </OfficeAccessGate>
   );
 }

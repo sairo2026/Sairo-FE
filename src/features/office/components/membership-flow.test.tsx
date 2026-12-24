@@ -12,7 +12,7 @@ import {
   MembershipStatusScreen,
   OfficeSearchScreen,
 } from "./membership-screens";
-import { confirmLegalNotice } from "@/shared/testing/legal-notice";
+import { confirmLegalNotice, catalogConfirmation } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -212,7 +212,7 @@ describe("참여 요청", () => {
     await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     await screen.findByRole("alert");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("STAFF_REQUEST") });
   });
 
   it("요청을 보내고 승인 대기 화면으로 이동한다", async () => {
@@ -228,7 +228,7 @@ describe("참여 요청", () => {
     await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     expect((await screen.findByRole("alert")).textContent).toContain("진행 중인 참여 요청");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("STAFF_REQUEST") });
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     const dialog = await screen.findByRole("dialog");
@@ -401,7 +401,7 @@ describe("승인 대기와 초대 수락", () => {
     await confirmLegalNotice(user, undefined, form);
     await user.click(within(form).getByRole("button", { name: "초대 수락" }));
     await screen.findByRole("alert");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("INVITE_ACCEPT") });
   });
 
   it("기한이 지난 초대를 서버가 거부하면 상태 변경 안내를 보여준다", async () => {

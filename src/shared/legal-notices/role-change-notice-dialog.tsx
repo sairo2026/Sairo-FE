@@ -1,21 +1,33 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
-import { recordLegalNoticeConfirmation } from "./confirmation-port";
+import { describeApiError } from "@/shared/lib/error-copy";
+import { legalNoticeQueryKeys, resolveCatalogNotice, useLegalNoticeCatalog } from "./catalog";
+import {
+  confirmExistingUserNotice,
+  fetchLegalNoticeStatus,
+  toConfirmationInput,
+} from "./confirmation-port";
 import { LEGAL_NOTICE_MODE, getLegalNoticeMode } from "./mode";
 import type { LegalNoticeMode } from "./mode";
 import { ROLE_CHANGE_NOTICE } from "./notices";
 
+const CONFIRM_FAILURE_COPY = "확인을 처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.";
+
 /**
  * ⑥ 기존 이용자에게 다음 로그인 때 한 번 보이는 "계정 역할 변경 안내" 대화상자.
  *
- * 구조(컴포넌트와 확인 기록 포트)만 있고 어느 화면에도 연결하지 않았다. 이 고지를 이미 확인한 계정인지
- * 알려 주는 서버 판정 값이 아직 없어서 노출 조건을 정할 수 없기 때문이다. 판정 값이 생기면 화면 쪽에서
- * `isOpen`을 그 값으로 정하고 `onConfirmed`에서 닫는다. 확인 버튼 하나로 받으며 체크박스는 없다.
- * 확인이 서버에 남지 않는 상태(포트 미연결, SHOW_ONLY)에서도 안내를 닫을 수는 있지만 "확인 기록이 저장되었다"고
- * 표시하지 않는다.
+ * 확인 버튼 하나로 받으며 체크박스는 없다. 문구와 확인 값은 서버 카탈로그에서 받고(DOCS 확정본과 같은 버전인데
+ * 문구가 다르면 쓰지 않는다), 확인은 단독 호출(POST /api/legal-notices/confirmations)로 기록한다.
+ * 안내는 확인 버튼으로만 닫힌다. ESC로 닫으면 확인한 것처럼 보일 수 있기 때문이다.
+ *
+ * - 서버가 대상이 아니라고(400 NOT_APPLICABLE) 답하면 이미 처리된 계정이므로 그대로 닫는다.
+ * - 문구가 바뀌었다고(409 LEGAL_NOTICE_STALE) 답하면 카탈로그를 다시 받아 최신 문구로 다시 확인하게 한다.
+ * - SHOW_ONLY에서는 안내만 보여 주고 닫기만 한다. 서버에 확인이 남지 않으며 법적 확인 기록이 아니다.
  */
 export function RoleChangeNoticeDialog({
   isOpen,
@@ -27,45 +39,117 @@ export function RoleChangeNoticeDialog({
   modeOverride?: LegalNoticeMode;
 }) {
   const mode = modeOverride ?? getLegalNoticeMode();
-  const [isPending, setIsPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const showOnly = mode === LEGAL_NOTICE_MODE.SHOW_ONLY;
+  const queryClient = useQueryClient();
+  const catalog = useLegalNoticeCatalog({ enabled: isOpen && !showOnly });
+  const [message, setMessage] = useState<string | null>(null);
 
-  async function confirm() {
-    setFailed(false);
-    setIsPending(true);
-    try {
-      if (mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED) {
-        await recordLegalNoticeConfirmation(ROLE_CHANGE_NOTICE);
+  const resolution = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data);
+  const ready = resolution.kind === "ready" ? resolution : null;
+
+  const confirm = useMutation({
+    mutationFn: async () => {
+      if (!ready) throw new Error("legal notice catalog not ready");
+      return confirmExistingUserNotice(toConfirmationInput(ready.item));
+    },
+    onSuccess: () => onConfirmed(),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 400) {
+        const notApplicable = error.fieldErrors?.some((item) => item.code === "NOT_APPLICABLE");
+        if (notApplicable) {
+          onConfirmed();
+          return;
+        }
       }
+      if (error instanceof ApiError && error.code === "LEGAL_NOTICE_STALE") {
+        void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      }
+      setMessage(describeApiError(error, CONFIRM_FAILURE_COPY));
+    },
+  });
+
+  const notice = ready ? ready.notice : ROLE_CHANGE_NOTICE;
+  const confirmLabel = ready ? ready.item.confirmText : "확인";
+  const canConfirm = showOnly || (ready !== null && !catalog.isFetching);
+  const failureCopy =
+    !showOnly && !ready
+      ? catalog.isError
+        ? describeApiError(catalog.error, CONFIRM_FAILURE_COPY)
+        : resolution.kind === "mismatch" && catalog.data
+          ? "안내 문구를 지금 확인할 수 없습니다. 잠시 뒤에 다시 시도해 주세요."
+          : null
+      : null;
+
+  function submit() {
+    setMessage(null);
+    if (showOnly) {
       onConfirmed();
-    } catch {
-      setFailed(true);
-    } finally {
-      setIsPending(false);
+      return;
     }
+    confirm.mutate();
   }
 
   return (
     <Modal
       isOpen={isOpen}
-      title={ROLE_CHANGE_NOTICE.title}
+      title={notice.title}
       size="notice"
-      // 이 안내는 확인 버튼으로만 닫는다. ESC로 닫으면 확인한 것처럼 보일 수 있다.
       onClose={() => undefined}
       footer={
-        <Button isLoading={isPending} onClick={() => void confirm()}>
-          확인
-        </Button>
+        <>
+          {failureCopy ? (
+            <Button variant="outlined" onClick={() => void catalog.refetch()}>
+              다시 시도
+            </Button>
+          ) : null}
+          <Button isLoading={confirm.isPending} disabled={!canConfirm} onClick={submit}>
+            {confirmLabel}
+          </Button>
+        </>
       }
     >
       <div className="flex flex-col gap-3">
-        <p>{ROLE_CHANGE_NOTICE.body}</p>
-        {failed ? (
+        <p>{notice.body}</p>
+        {failureCopy || message ? (
           <p role="alert" className="text-caption text-danger">
-            확인을 처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요.
+            {message ?? failureCopy}
           </p>
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * 로그인한 사무소 화면 틀 안에서 ⑥을 띄운다. 서버 상태(legalNoticePending)가 true이고 안내 문구를 확인할 수 있을 때만
+ * 열리며, 문구나 상태를 받지 못하면 화면을 막지 않는다(조용히 건너뛰고 다음 화면에서 다시 확인한다).
+ */
+export function RoleChangeNoticeHost() {
+  const mode = getLegalNoticeMode();
+  const enabled = mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
+  const queryClient = useQueryClient();
+  const [dismissed, setDismissed] = useState(false);
+  const status = useQuery({
+    queryKey: legalNoticeQueryKeys.status,
+    queryFn: ({ signal }) => fetchLegalNoticeStatus(undefined, signal),
+    enabled,
+  });
+  const pending = status.data?.legalNoticePending === true;
+  const catalog = useLegalNoticeCatalog({ enabled: enabled && pending });
+  const catalogReady = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data).kind === "ready";
+
+  if (!enabled || !pending) return null;
+  return (
+    <RoleChangeNoticeDialog
+      isOpen={!dismissed && catalogReady}
+      onConfirmed={() => {
+        setDismissed(true);
+        queryClient.setQueryData(legalNoticeQueryKeys.status, {
+          ...status.data,
+          legalNoticePending: false,
+          routes: status.data?.routes ?? [],
+        });
+      }}
+    />
   );
 }

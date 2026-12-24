@@ -7,7 +7,10 @@
  * - 서로 다른 버전의 확인을 섞지 않는다. 확인은 (경로, 버전)별로만 유효하다.
  */
 
-/** 문구 버전. 서버가 저장하는 문구 버전 문자열과 같은 값이어야 한다. */
+/**
+ * DOCS 확정본의 문구 버전. 서버 카탈로그의 버전과 같으면 문구도 같아야 하고(catalog.ts가 대조한다), 서버 버전이 더 새로우면
+ * 화면은 서버 카탈로그 문구를 쓴다.
+ */
 export const LEGAL_NOTICE_VERSION = "2026-12-24.v1";
 
 export const LEGAL_NOTICE_PATH = {
@@ -24,7 +27,7 @@ export type LegalNoticePath = (typeof LEGAL_NOTICE_PATH)[keyof typeof LEGAL_NOTI
 export type LegalNotice = {
   path: LegalNoticePath;
   itemCode: string;
-  version: typeof LEGAL_NOTICE_VERSION;
+  version: string;
   title: string;
   body: string;
   /** 확인 체크박스 라벨. 확인 버튼으로 받는 고지(⑥)에는 없다. */

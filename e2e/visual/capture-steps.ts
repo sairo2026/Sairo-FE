@@ -77,7 +77,10 @@ export async function confirmLegalNotice(
   page: Page,
   label: string = "위 내용을 확인했습니다.",
 ): Promise<void> {
-  await page.getByRole("checkbox", { name: label }).check({ force: true });
+  const checkbox = page.getByRole("checkbox", { name: label });
+  // 체크박스는 서버 카탈로그를 받은 뒤에야 활성화된다.
+  await expect(checkbox).toBeEnabled();
+  await checkbox.check({ force: true });
 }
 
 export async function openTermsPopup(page: Page): Promise<void> {
@@ -185,6 +188,8 @@ export async function fillRegisterDetails(page: Page): Promise<void> {
 }
 
 export async function attachEvidence(page: Page): Promise<void> {
+  // 증빙 화면을 주소로 바로 열면 방금 만든 신청이 아니므로 사무소 대표 안내를 다시 확인해야 등록할 수 있다.
+  await confirmLegalNotice(page, "사무소 대표로서 위 내용을 확인했습니다.");
   const inputs = page.locator('input[type="file"]');
   const count = await inputs.count();
   for (let index = 0; index < count; index += 1) {

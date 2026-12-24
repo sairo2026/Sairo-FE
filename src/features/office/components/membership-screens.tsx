@@ -47,6 +47,7 @@ import {
 import { ROSTER_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { INVITE_ACCEPT_NOTICE, STAFF_REQUEST_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 import { cn } from "@/shared/lib/cn";
 import { describeOfficeCandidate } from "../model/candidate";
@@ -442,12 +443,14 @@ export function MembershipRequestForm({
   const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      await noticeGate.recordConfirmation();
-      return createMembership(officeId, membershipRequestBody());
-    },
+    mutationFn: async () =>
+      createMembership(
+        officeId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: (result) => setCompletedId(result.membershipId),
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "참여를 요청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -796,12 +799,14 @@ function ReapplicationForm({
   const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      await noticeGate.recordConfirmation();
-      return startMembershipReapplication(membership.membershipId, membershipRequestBody());
-    },
+    mutationFn: async () =>
+      startMembershipReapplication(
+        membership.membershipId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: onDone,
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "재신청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -852,12 +857,14 @@ function InvitationAcceptForm({
   const noticeGate = useLegalNoticeGate(INVITE_ACCEPT_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      await noticeGate.recordConfirmation();
-      return acceptInvitation(membership.membershipId, membershipAcceptBody());
-    },
+    mutationFn: async () =>
+      acceptInvitation(
+        membership.membershipId,
+        withLegalNotice(membershipAcceptBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: onDone,
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "초대를 수락하지 못했습니다. 다시 시도해 주세요."));
     },
   });

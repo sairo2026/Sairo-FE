@@ -50,6 +50,7 @@ import type { ChangedTerm } from "./terms-version-changed-dialog";
 import { announceSessionChange } from "@/shared/session/session-broadcast";
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { SIGNUP_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -288,14 +289,18 @@ export function SignupEmailFlow({
     setSubmitError(undefined);
     try {
       const agreedTerms = selectedSignupAgreements(terms, selection);
-      await noticeGate.recordConfirmation();
-      const result = await signupWithEmail({
-        verifiedEmailTicket: emailTicket,
-        ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
-        password,
-        displayName: name.trim(),
-        agreedTerms,
-      });
+      const result = await signupWithEmail(
+        withLegalNotice(
+          {
+            verifiedEmailTicket: emailTicket,
+            ...(phoneRequired ? { verifiedPhoneTicket: phoneTicket ?? undefined } : { phone }),
+            password,
+            displayName: name.trim(),
+            agreedTerms,
+          },
+          noticeGate.requireConfirmation(),
+        ),
+      );
       clearSignupDraft();
       announceSessionChange({ type: "signed-in", scope: "member" });
       queryClient.clear();
@@ -308,6 +313,14 @@ export function SignupEmailFlow({
   }
 
   async function handleSubmitError(error: unknown) {
+    // 안내 문구가 바뀐 경우: 입력은 그대로 두고 안내가 보이는 첫 단계에서 최신 문구를 다시 확인하게 한다.
+    if (noticeGate.onSubmitError(error)) {
+      setStep("info");
+      setSubmitError(
+        describeAuthError(error, "가입하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      );
+      return;
+    }
     if (error instanceof ApiError) {
       if (error.code === "TERMS_VERSION_CHANGED") {
         const changed = readChangedTerms(error, titles);

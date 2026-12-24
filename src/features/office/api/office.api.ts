@@ -48,6 +48,7 @@ import type {
   OfficeRegistrationCreateRequest,
 } from "@/lib/api/contracts/office.schema";
 import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
+import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
 
 /** 명세 6장 상세 응답이 허용하는 참여 경로 네 가지. 대표 본인 행은 REGISTRATION 또는 TRANSFER로 온다. */
 const REQUEST_SOURCES = ["REQUEST", "INVITE", "REGISTRATION", "TRANSFER"] as const;
@@ -97,7 +98,9 @@ export function lookupOffice(request: OfficeLookupRequest) {
   });
 }
 
-export function createRegistration(request: OfficeRegistrationCreateRequest) {
+type WithLegalNotice<T> = T & { legalNoticeConfirmation?: LegalNoticeConfirmationInput };
+
+export function createRegistration(request: WithLegalNotice<OfficeRegistrationCreateRequest>) {
   return apiFetch("/api/office-registrations", {
     method: "POST",
     body: request,
@@ -105,6 +108,10 @@ export function createRegistration(request: OfficeRegistrationCreateRequest) {
   });
 }
 
+/**
+ * 증빙서류를 제출한다. 신청이 아직 사무소 등록 고지 확인(②)과 연결되어 있지 않으면 서버가 선택 파트
+ * legalNoticeItemCode·legalNoticeVersion·legalNoticeContentHash를 받아 기록한다(이미 연결되어 있으면 무시한다).
+ */
 export function submitEvidence(registrationId: number, form: FormData) {
   return apiFetch(`/api/office-registrations/${registrationId}/evidence`, {
     method: "POST",
@@ -205,7 +212,10 @@ export function suggestOffices(params: { q: string; region?: string }, signal?: 
   });
 }
 
-export function createMembership(officeId: number, request: MembershipCreateRequest) {
+export function createMembership(
+  officeId: number,
+  request: WithLegalNotice<MembershipCreateRequest>,
+) {
   return apiFetch(`/api/offices/${officeId}/memberships`, {
     method: "POST",
     body: request,
@@ -231,7 +241,7 @@ export function cancelMembership(membershipId: number) {
 
 export function startMembershipReapplication(
   membershipId: number,
-  request: MembershipCreateRequest,
+  request: WithLegalNotice<MembershipCreateRequest>,
 ) {
   return apiFetch(`/api/memberships/${membershipId}/reapplication-start`, {
     method: "POST",
@@ -240,7 +250,10 @@ export function startMembershipReapplication(
   });
 }
 
-export function acceptInvitation(membershipId: number, request: MembershipInvitationAcceptRequest) {
+export function acceptInvitation(
+  membershipId: number,
+  request: WithLegalNotice<MembershipInvitationAcceptRequest>,
+) {
   return apiFetch(`/api/memberships/${membershipId}/accept-invitation`, {
     method: "POST",
     body: request,
@@ -264,9 +277,17 @@ export function fetchMembershipDetail(membershipId: number) {
   return apiFetch(`/api/memberships/${membershipId}`, { schema: MembershipDetailResponseSchema });
 }
 
-export function approveMembership(membershipId: number) {
+/**
+ * 참여 요청을 승인한다. 법적 고지 확인(⑤)이 있으면 본문 {legalNoticeConfirmation}만 보낸다.
+ * legalStatus는 절대 보내지 않는다(보내면 서버가 직원의 법적 신분을 바꿔 고객·매물·계약 이용이 막힌다).
+ */
+export function approveMembership(
+  membershipId: number,
+  legalNoticeConfirmation?: LegalNoticeConfirmationInput,
+) {
   return apiFetch(`/api/memberships/${membershipId}/approve`, {
     method: "POST",
+    ...(legalNoticeConfirmation ? { body: { legalNoticeConfirmation } } : {}),
     schema: MembershipApproveResponseSchema,
   });
 }

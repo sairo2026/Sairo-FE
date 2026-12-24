@@ -79,7 +79,10 @@ export async function confirmLegalNotice(
   scope: Pick<Page, "getByRole">,
   label: string = LEGAL_NOTICE_CHECK,
 ) {
-  await scope.getByRole("checkbox", { name: label }).check({ force: true });
+  const checkbox = scope.getByRole("checkbox", { name: label });
+  // 체크박스는 서버 카탈로그를 받은 뒤에야 활성화된다.
+  await expect(checkbox).toBeEnabled();
+  await checkbox.check({ force: true });
 }
 
 /** 대표가 대기 목록에서 직원 한 명을 승인한다. 직원 승인 안내를 확인해야 승인 버튼이 열린다. */

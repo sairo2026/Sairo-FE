@@ -167,6 +167,8 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   CUSTOMER_ARCHIVED: "보관된 고객은 수정할 수 없습니다. 복원한 뒤 수정해 주세요.",
   CUSTOMER_NOT_ARCHIVED: "복원할 수 있는 고객이 아닙니다. 화면을 새로 고쳐 상태를 확인해 주세요.",
   DOCUMENT_VERSION_CONFLICT: "이미 등록된 버전입니다. 새 버전으로 다시 등록해 주세요.",
+  LEGAL_NOTICE_STALE:
+    "안내 문구가 바뀌었습니다. 입력한 내용은 그대로 두었으니 최신 안내를 읽고 다시 확인해 주세요.",
   EMAIL_ALREADY_REGISTERED: "이미 가입된 이메일입니다.",
   PHONE_ALREADY_REGISTERED: "이미 가입된 휴대폰 번호입니다.",
   FIELD_INACTIVE: "사용을 중지한 입력 항목에는 값을 저장할 수 없습니다. 항목 상태를 확인해 주세요.",
@@ -325,6 +327,7 @@ export const FIELD_ERROR_CODE_COPY: Record<string, string> = {
   TYPE_MISMATCH: "입력 형식이 맞지 않습니다. 항목에 맞는 값을 입력해 주세요.",
   HTML_NOT_ALLOWED: "특수한 태그 문자는 쓸 수 없습니다. 일반 글자로 입력해 주세요.",
   INVALID_VALUE: "올바르지 않은 값입니다. 입력한 내용을 확인해 주세요.",
+  NOT_APPLICABLE: "이 항목은 이 계정에 적용되지 않습니다. 화면을 새로 고쳐 확인해 주세요.",
 };
 
 export const FIELD_ERROR_FALLBACK_COPY = "입력한 내용을 확인해 주세요.";

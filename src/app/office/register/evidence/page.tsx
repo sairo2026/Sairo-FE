@@ -6,7 +6,12 @@ import { OfficeEvidenceScreen } from "@/features/office/components/office-eviden
 export const metadata: Metadata = { title: "증빙 업로드" };
 
 type Props = {
-  searchParams: Promise<{ registrationId?: string; entity?: string; warning?: string }>;
+  searchParams: Promise<{
+    registrationId?: string;
+    entity?: string;
+    warning?: string;
+    noticeConfirmed?: string;
+  }>;
 };
 
 function parseId(value: string | undefined): number | null {
@@ -15,7 +20,7 @@ function parseId(value: string | undefined): number | null {
 }
 
 export default async function Page({ searchParams }: Props) {
-  const { registrationId, entity, warning } = await searchParams;
+  const { registrationId, entity, warning, noticeConfirmed } = await searchParams;
   return (
     <AccountScreenFrame>
       <LaunchAvailability
@@ -26,6 +31,7 @@ export default async function Page({ searchParams }: Props) {
           registrationId={parseId(registrationId)}
           entity={entity === "CORPORATION" ? "CORPORATION" : "INDIVIDUAL"}
           warning={warning ?? null}
+          noticeConfirmed={noticeConfirmed === "1"}
         />
       </LaunchAvailability>
     </AccountScreenFrame>
