@@ -116,6 +116,9 @@ describe("ErrorScreen", () => {
   });
 
   it("503은 점검이라고 단정하지 않고 Retry-After만큼 기다린 뒤 다시 시도할 수 있다", () => {
+    // 남은 초는 시계에서 계산해 렌더 중 1ms만 지나도 5초가 6초로 보이므로 시험 중 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
     const error = new ApiError(503, {
       code: "SERVICE_UNAVAILABLE",
       message: "x",

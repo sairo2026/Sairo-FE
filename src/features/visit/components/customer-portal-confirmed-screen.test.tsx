@@ -110,6 +110,27 @@ describe("인증된 고객의 확정 방문", () => {
     expect(screen.getByText("담당 김담당은 중개보조원입니다")).not.toBeNull();
   });
 
+  it.each([
+    ["알 수 없는 문자열", "NOT_ASSISTANT"],
+    ["null", null],
+    ["누락", undefined],
+  ])("담당자 신분 응답이 %s이면 계약 오류 없이 담당 직원으로 안내한다", async (_label, role) => {
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/requests/72/confirmed", () =>
+        HttpResponse.json({
+          state: "VALID",
+          scheduleVersion: 1,
+          managerDisplayName: "김담당",
+          ...(role === undefined ? {} : { managerLegalRole: role }),
+          officeContactPhone: "02-000-0000",
+          items: [],
+        }),
+      ),
+    );
+    renderScreen();
+    expect(await screen.findByText("담당 직원 김담당")).not.toBeNull();
+  });
+
   it("열람 기한이 지난 일정은 비공개 상태로 안내한다", async () => {
     server.use(
       http.get("*/api/public/customer-visit-links/portal/requests/72/confirmed", () =>

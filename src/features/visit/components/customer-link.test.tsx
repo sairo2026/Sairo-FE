@@ -628,6 +628,52 @@ describe("고객 공개 링크 화면", () => {
     },
   );
 
+  // 응답 파싱부터 화면까지: 알 수 없는 문자열·null·누락 응답도 계약 오류 없이 "담당 직원"으로 보인다.
+  const UNKNOWN_ROLE_RESPONSES: Array<[string, (base: Record<string, unknown>) => void]> = [
+    ["알 수 없는 문자열", (base) => (base.managerLegalRole = "NOT_ASSISTANT")],
+    ["null", (base) => (base.managerLegalRole = null)],
+    ["누락", (base) => delete base.managerLegalRole],
+  ];
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "방문 안내 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const link = { ...getMockVisitFollowState().customerLink } as Record<string, unknown>;
+      mutate(link);
+      setMockVisitFollowState({ customerLink: link as never });
+      renderLink();
+      expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "확정 조회 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const confirmed: Record<string, unknown> = {
+        state: "VALID",
+        scheduleVersion: 2,
+        managerDisplayName: "이중개",
+        managerLegalRole: "ASSISTANT",
+        officeContactPhone: "02-1234-5678",
+        items: [],
+      };
+      mutate(confirmed);
+      setMockVisitFollowState({
+        customerLink: {
+          ...getMockVisitFollowState().customerLink,
+          coordinationStatus: "CONFIRMED",
+        },
+        customerConfirmed: confirmed as never,
+      });
+      renderLink();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("tab", { name: "확정 일정" }));
+      expect(await screen.findAllByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원/)).toBeNull();
+    },
+  );
+
   it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
     setMockVisitFollowState({
       customerLink: { ...getMockVisitFollowState().customerLink, managerLegalRole: "STAFF" },
