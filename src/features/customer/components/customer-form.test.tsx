@@ -45,7 +45,7 @@ type User = ReturnType<typeof userEvent.setup>;
 async function fillRequired(user: User, name = "신규고객") {
   await screen.findByRole("option", { name: "이중개" });
   await user.type(screen.getByLabelText(/^이름/), name);
-  await user.selectOptions(screen.getByLabelText(/담당 공인중개사/), "2");
+  await user.selectOptions(screen.getByLabelText(/담당자/), "2");
   await user.type(screen.getByLabelText(/수집 경로/), "전화 문의");
   await user.selectOptions(screen.getByLabelText(/처리 근거/), "CONSENT");
   await user.type(screen.getByLabelText(/수집 목적/), "매물 상담");
@@ -83,7 +83,7 @@ describe("고객 등록", () => {
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(await screen.findByText("이름을 입력해 주세요.")).not.toBeNull();
     const alerts = screen.getAllByRole("alert").map((item) => item.textContent);
-    expect(alerts).toContain("담당 공인중개사를 선택해 주세요.");
+    expect(alerts).toContain("담당자를 선택해 주세요.");
     expect(alerts).toContain("처리 근거를 선택해 주세요.");
     expect(getMockCustomerState().customers).toHaveLength(3);
   });

@@ -184,7 +184,7 @@ async function createProperty(page: Page, name: string, manager: string) {
   await page
     .getByLabel("매물 주소")
     .fill(`서울특별시 종로구 격리로 ${Math.floor(Math.random() * 900 + 10)}`);
-  await page.getByLabel("담당 공인중개사").selectOption({ label: manager });
+  await page.getByLabel("담당자").selectOption({ label: manager });
   await page.getByRole("button", { name: "활성 등록" }).click();
   await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: slow(20_000) });
   return new URL(page.url()).pathname;
@@ -201,7 +201,7 @@ async function createCustomer(
   await page.getByLabel(/^이름/).fill(name);
   await page.getByLabel("연락처", { exact: true }).fill(phone);
   await page.getByLabel("이메일 주소").fill(email);
-  await page.getByLabel(/^담당 공인중개사/).selectOption({ label: manager });
+  await page.getByLabel(/^담당자/).selectOption({ label: manager });
   await page.getByLabel(/^수집 경로/).fill("전화 문의");
   await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
   await page.getByLabel(/^수집 목적/).fill("매물 상담");

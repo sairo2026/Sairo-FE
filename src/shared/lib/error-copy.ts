@@ -50,7 +50,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "파일의 행·열·시트 수나 내용 크기가 허용 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
   FEE_AMOUNT_MISMATCH: "공급가액과 세액의 합이 합계와 맞지 않습니다. 금액을 다시 확인해 주세요.",
   INCOMPLETE_FOR_ACTIVATION:
-    "활성 등록으로 바꾸려면 주소와 담당 공인중개사가 필요합니다. 빠진 항목을 입력해 주세요.",
+    "활성 등록으로 바꾸려면 주소와 담당자가 필요합니다. 빠진 항목을 입력해 주세요.",
   INCOMPLETE_FOR_SIGNING: "체결에 필요한 항목이 비어 있습니다. 계약 정보를 확인해 주세요.",
   INVALID_CONTRACT_PARTY:
     "선택한 계약 당사자를 사용할 수 없습니다. 당사자 정보를 다시 확인해 주세요.",

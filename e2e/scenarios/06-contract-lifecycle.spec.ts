@@ -15,7 +15,7 @@ test.describe("시나리오 6 전세 계약 초안부터 재계약과 정상 종
       await page.goto("/contracts/new?propertyId=502");
       await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
       await page.getByLabel(/거래 유형/).selectOption("JEONSE");
-      const manager = page.getByLabel(/담당 공인중개사/);
+      const manager = page.getByLabel(/담당자/);
       await expect(manager.locator("option", { hasText: "이중개" })).toHaveCount(1);
       await manager.selectOption({ label: "이중개" });
       await page.getByRole("button", { name: "초안 저장" }).click();
@@ -56,7 +56,7 @@ test.describe("시나리오 6 전세 계약 초안부터 재계약과 정상 종
       await page.getByRole("link", { name: "재계약" }).click();
       await expect(page.getByRole("heading", { name: "재계약" })).toBeVisible();
       await expect(page.getByLabel(/거래 유형/)).toBeDisabled();
-      const manager = page.getByLabel(/담당 공인중개사/);
+      const manager = page.getByLabel(/담당자/);
       await expect(manager.locator("option", { hasText: "이중개" })).toHaveCount(1);
       await manager.selectOption({ label: "이중개" });
       await page.getByLabel("체결일", { exact: true }).fill("2026-11-09");

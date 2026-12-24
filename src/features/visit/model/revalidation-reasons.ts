@@ -78,7 +78,7 @@ export const BROKER_REASON_COPY: Record<RevalidationReasonCode, ReasonCopy> = {
   },
   BROKER_CONFLICT: {
     reason:
-      "담당 중개사의 다른 확정 방문과 겹칩니다. 같은 조율의 다른 매물 확정과 겹친 경우도 포함합니다.",
+      "담당자의 다른 확정 방문과 겹칩니다. 같은 조율의 다른 매물 확정과 겹친 경우도 포함합니다.",
     nextStep: ADJUST_SCHEDULE,
   },
   PROPERTY_CONFLICT: {

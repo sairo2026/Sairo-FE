@@ -40,7 +40,7 @@ afterAll(() => stopServer());
 type User = ReturnType<typeof userEvent.setup>;
 
 async function pickManager(user: User) {
-  const select = await screen.findByLabelText(/담당 공인중개사/);
+  const select = await screen.findByLabelText(/담당자/);
   await waitFor(() => expect(within(select).length).toBeGreaterThan(1));
   await user.selectOptions(select, "2");
 }
@@ -121,7 +121,7 @@ describe("계약 등록", () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "체결 등록" }));
     expect(await screen.findByText("거래유형을 선택해 주세요.")).not.toBeNull();
-    expect(screen.getByText("담당 공인중개사를 선택해 주세요.")).not.toBeNull();
+    expect(screen.getByText("담당자를 선택해 주세요.")).not.toBeNull();
     expect(screen.getByText("체결일을 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("매도·임대인을 한 명 이상 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("매수·임차인을 한 명 이상 입력해 주세요.")).not.toBeNull();
