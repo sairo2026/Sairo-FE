@@ -1,6 +1,6 @@
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { describeApiError } from "@/shared/lib/error-copy";
-import { ImportUploadAccessError } from "../api/migration.api";
+import { FailedRowsDownloadError, ImportUploadAccessError } from "../api/migration.api";
 
 const UPLOAD_ACCESS_MESSAGE = {
   unavailable:
@@ -168,6 +168,25 @@ export function isOutcomeUncertain(error: unknown): boolean {
 export function describeMigrationError(error: unknown, fallback: string): string {
   if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
+}
+
+/** 실패한 줄 파일 내려받기 실패 안내. 서버 문장은 읽지 않는다. */
+export function describeFailedRowsDownloadError(error: unknown): string {
+  if (error instanceof FailedRowsDownloadError) {
+    if (error.reason === "network") {
+      return "인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
+    }
+    if (error.reason === "not-csv") {
+      return "받은 내용이 CSV 파일이 아니어서 저장하지 않았습니다. 잠시 후 다시 눌러 주세요.";
+    }
+    if (error.status === 401 || error.status === 403) {
+      return "내려받을 권한이 없거나 로그인이 끝났습니다. 다시 로그인한 뒤 눌러 주세요.";
+    }
+    if (error.status === 404) {
+      return "이 이전 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.";
+    }
+  }
+  return "실패한 줄 파일을 내려받지 못했습니다. 잠시 후 다시 눌러 주세요.";
 }
 
 /** 서버가 값 검사로 가린 칸에 채워 보내는 문구. 이 문구를 값으로 다시 저장하지 않는다. */
