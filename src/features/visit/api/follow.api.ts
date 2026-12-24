@@ -29,6 +29,19 @@ import type {
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { z } from "zod";
 
+/**
+ * 담당자 법적 신분만 관대하게 읽는다. 값이 없거나 null이거나 알 수 없는 문자열이면 자격을 단정하지 않는
+ * STAFF("담당 직원 {이름}")로 받아 화면 폴백에 닿게 하고, 나머지 필드의 엄격한 검증은 그대로 둔다.
+ * 생성 파일(visit.schema.ts)을 고치지 않고 여기서 덧씌우므로 계약을 다시 생성해도 유지된다.
+ */
+const ManagerLegalRoleSchema = PublicVisitLinkResponseSchema.shape.managerLegalRole.catch("STAFF");
+const CustomerLinkResponseSchema = PublicVisitLinkResponseSchema.extend({
+  managerLegalRole: ManagerLegalRoleSchema,
+});
+const CustomerConfirmedResponseSchema = PublicConfirmedVisitResponseSchema.extend({
+  managerLegalRole: ManagerLegalRoleSchema,
+});
+
 const ReusableTimesSchema = z.object({
   timeSlots: z.array(z.object({ startsAt: z.string(), endsAt: z.string() })),
 });
@@ -217,7 +230,7 @@ export function fetchCustomerLink(token: string, signal?: AbortSignal) {
   return guestLinkFetch("customer", token, "", {
     signal,
     retry: false,
-    schema: PublicVisitLinkResponseSchema,
+    schema: CustomerLinkResponseSchema,
   });
 }
 
@@ -314,7 +327,7 @@ export function fetchCustomerPortalRequest(coordinationId: number, signal?: Abor
   return apiFetch(`/api/public/customer-visit-links/portal/requests/${coordinationId}`, {
     signal,
     retry: false,
-    schema: PublicVisitLinkResponseSchema,
+    schema: CustomerLinkResponseSchema,
   });
 }
 
@@ -322,7 +335,7 @@ export function fetchCustomerPortalConfirmed(coordinationId: number, signal?: Ab
   return apiFetch(`/api/public/customer-visit-links/portal/requests/${coordinationId}/confirmed`, {
     signal,
     retry: false,
-    schema: PublicConfirmedVisitResponseSchema,
+    schema: CustomerConfirmedResponseSchema,
   });
 }
 
@@ -383,6 +396,6 @@ export function fetchCustomerConfirmed(token: string, signal?: AbortSignal) {
   return guestLinkFetch("customer", token, "/confirmed", {
     signal,
     retry: false,
-    schema: PublicConfirmedVisitResponseSchema,
+    schema: CustomerConfirmedResponseSchema,
   });
 }
