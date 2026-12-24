@@ -144,7 +144,10 @@ describe("허용받은 매물", () => {
     try {
       server.use(http.get("/api/apply-grants/received", () => mockErrors.rateLimited(9)));
       renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
-      expect((await screen.findAllByText(/9초/)).length).toBeGreaterThan(0);
+      expect(await screen.findByText("9초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+      expect(
+        screen.getByText("다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 9초입니다."),
+      ).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }

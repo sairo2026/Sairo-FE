@@ -721,7 +721,10 @@ describe("보조원 고지 감독 이력", () => {
     try {
       server.use(http.get("/api/visit-assistant-notices", () => mockErrors.rateLimited(30)));
       renderOffice(<SupervisionScreen />, { role: "OWNER" });
-      expect((await screen.findAllByText(/30/)).length).toBeGreaterThan(0);
+      expect(await screen.findByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+      expect(
+        screen.getByText("다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 30초입니다."),
+      ).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
