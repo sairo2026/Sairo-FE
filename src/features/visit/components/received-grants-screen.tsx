@@ -82,10 +82,17 @@ export function ReceivedGrantsScreen() {
   );
   const included = new Set(target.data?.candidateProperties.map((item) => item.propertyId) ?? []);
   const candidateCount = target.data?.candidateProperties.length ?? 0;
+  // 후보 수와 상태는 고른 조율의 상세로만 알 수 있다. 상세를 받는 중이거나(다시 받는 중 포함) 받지 못했으면 담기를 막는다.
+  const targetSelected = coordinationId !== "";
+  const targetChecking = targetSelected && (target.isPending || target.isFetching);
+  const targetFailed = targetSelected && target.isError && !target.isFetching;
+  const targetUnconfirmed = targetSelected && (target.data === undefined || target.isFetching);
   // 목록을 받은 뒤 상태가 바뀌어 후보를 담을 수 없게 된 조율이면 눌러 보기 전에 막고 이유를 알린다.
   const targetNotAddable =
     target.data !== undefined && !CANDIDATE_ADDABLE_STATUSES.includes(target.data.status);
   const targetFull = target.data !== undefined && candidateCount >= MAX_CANDIDATES;
+  const addBlocked =
+    isReadOnly || !targetSelected || targetUnconfirmed || targetNotAddable || targetFull;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -131,6 +138,21 @@ export function ReceivedGrantsScreen() {
               안에서만 고를 수 있습니다. 더 오래된 조율은 방문 조율 목록에서 해당 조율을 열어 확인해
               주세요.
             </FormNotice>
+          ) : null}
+          {targetChecking ? (
+            <p role="status" className="text-caption text-ink-2">
+              조율 정보를 확인하는 중입니다.
+            </p>
+          ) : null}
+          {targetFailed ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-caption text-danger">
+                {describeVisitError(target.error, "조율 정보를 불러오지 못했습니다.")}
+              </p>
+              <Button size="sm" variant="outlined" onClick={() => void target.refetch()}>
+                다시 시도
+              </Button>
+            </div>
           ) : null}
           {targetNotAddable ? (
             <FormNotice>이 조율은 지금 상태에서는 후보 매물을 담을 수 없습니다.</FormNotice>
@@ -185,9 +207,7 @@ export function ReceivedGrantsScreen() {
                           <Button
                             size="sm"
                             variant="outlined"
-                            disabled={
-                              isReadOnly || coordinationId === "" || targetNotAddable || targetFull
-                            }
+                            disabled={addBlocked || add.isPending}
                             isLoading={add.isPending && add.variables === item.propertyId}
                             aria-label={`${item.propertyName} 후보로 담기`}
                             onClick={() => add.mutate(item.propertyId)}
