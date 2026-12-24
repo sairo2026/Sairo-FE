@@ -16,7 +16,15 @@ const GRANT_STATUS = new Map([
   ["ENDED", "종료"],
 ]);
 
-export function LaunchPromotionStatus() {
+/**
+ * @param hideGeneralBenefit 출시 프로모션 카드가 신청·진행 단계를 안내하는 화면에서 옛 일반 혜택 안내(대상 아님, 아직 기간이 확정되지 않은 일반 N개월 무료)를 숨긴다.
+ *   발급된 무료 이용권, 별도 약정 혜택, 확정된 혜택 기간, 실제로 적용된 무료 구독 종료일은 계속 보인다.
+ */
+export function LaunchPromotionStatus({
+  hideGeneralBenefit = false,
+}: {
+  hideGeneralBenefit?: boolean;
+}) {
   const query = useLaunchPromotion();
   const promotion = query.data;
   const eligibility = promotion?.eligibility;
@@ -44,6 +52,15 @@ export function LaunchPromotionStatus() {
   if (!eligibility) return null;
 
   const { status, offer, freeMonths, joinedAt, eligibleStartsAt, eligibleEndsAt } = eligibility;
+  if (hideGeneralBenefit && status === "INELIGIBLE") return null;
+  if (
+    hideGeneralBenefit &&
+    offer === "GENERAL" &&
+    status !== "PERIOD_CALCULATED" &&
+    !promotion.currentTrialEndsAt
+  ) {
+    return null;
+  }
   if (status === "INELIGIBLE") {
     return (
       <Card

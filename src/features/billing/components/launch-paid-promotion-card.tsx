@@ -105,6 +105,12 @@ export function visibleLaunchPaidPromotion(
   return SHOWN_WITHOUT_CONTRACT.includes(data.unavailableReason ?? "") ? data : null;
 }
 
+/** 카드가 신청·진행 단계를 안내하는지. 이용 불가 이유만 보이는 사무소(다른 혜택 이용 중 등)는 거짓이다. */
+export function isPromotionCardActionable(data: LaunchPaidPromotion | null | undefined): boolean {
+  const visible = visibleLaunchPaidPromotion(data);
+  return visible !== null && (visible.state !== "NOT_AVAILABLE" || Boolean(visible.contract));
+}
+
 const STATE_LABEL: Record<PromotionState, string> = {
   NOT_AVAILABLE: "이용 불가",
   ELIGIBLE: "신청 가능",

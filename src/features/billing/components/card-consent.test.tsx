@@ -10,6 +10,7 @@ import {
   buildSubscription,
   MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
+  openMockPaidPromotion,
   resetBillingState,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
@@ -89,7 +90,7 @@ describe("카드 등록 전 안내", () => {
     vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
     server.use(
       http.get("/api/public/launch-offer", () =>
-        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, purchaseEnabled: true }),
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true, quoteAcceptanceEnabled: true }),
       ),
     );
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
@@ -102,6 +103,78 @@ describe("카드 등록 전 안내", () => {
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
     expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
+  });
+
+  describe("열림 판단은 purchaseEnabled가 아니라 정상 구매·프로모션 접수 필드를 따른다", () => {
+    const closedText = /일반 신규 유료 구매는 아직 열리지 않았습니다/;
+    const openPromotion = {
+      status: "OPEN",
+      applicationOpen: true,
+      applicationEnabled: true,
+      programCode: "LAUNCH_PAID_TEST",
+      applicationStartsAt: "2031-03-02T00:00:00+09:00",
+      applicationEndsAt: "2031-04-01T00:00:00+09:00",
+      firstPaymentDeadlineAt: null,
+      firstPaymentDiscountPercent: 50,
+      freeMonthsAfterFirstPayment: 3,
+      remainingCapacity: null,
+      title: null,
+      description: null,
+      plans: [],
+    };
+    const serveOffer = (body: Record<string, unknown>) =>
+      server.use(
+        http.get("/api/public/launch-offer", () =>
+          HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true, ...body }),
+        ),
+      );
+
+    it("purchaseEnabled가 true여도 정상 구매·프로모션 접수 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
+      serveOffer({ purchaseEnabled: true, quoteAcceptanceEnabled: false });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+    });
+
+    it("purchaseEnabled가 false여도 quoteAcceptanceEnabled가 true이면 닫힘 안내가 나오지 않는다", async () => {
+      serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: true });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+      );
+      expect(screen.queryByText(closedText)).toBeNull();
+    });
+
+    it("purchaseEnabled가 false여도 프로모션 접수가 열려 있으면 닫힘 안내가 나오지 않는다", async () => {
+      serveOffer({ purchaseEnabled: false, launchPaidPromotion: openPromotion });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+      );
+      expect(screen.queryByText(closedText)).toBeNull();
+    });
+
+    it("프로모션 접수 필드가 닫혀 있으면 닫힘 안내를 보인다", async () => {
+      serveOffer({
+        purchaseEnabled: false,
+        launchPaidPromotion: {
+          ...openPromotion,
+          applicationOpen: false,
+          applicationEnabled: false,
+        },
+      });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+    });
+
+    it("공개 응답은 닫혀 있어도 사무소 단위로 프로모션이 열린 사무소에는 닫힘 안내가 나오지 않는다", async () => {
+      serveOffer({ purchaseEnabled: false });
+      openMockPaidPromotion();
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+    });
   });
 
   it("구매 개방 조회에 실패하면 확인 실패를 표시한다", async () => {

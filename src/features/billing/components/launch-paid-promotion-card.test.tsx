@@ -751,6 +751,128 @@ describe("이용 불가 이유 안내", () => {
   });
 });
 
+describe("옛 일반 출시 혜택 안내와 함께 보일 때", () => {
+  const launchPromotion = (body: Record<string, unknown>) =>
+    http.get("/api/subscriptions/launch-promotion", () => HttpResponse.json(body));
+  const ineligible = {
+    eligibility: {
+      status: "INELIGIBLE",
+      offer: "NONE",
+      freeMonths: 0,
+      joinedAt: null,
+      eligibleStartsAt: null,
+      eligibleEndsAt: null,
+    },
+    currentTrialEndsAt: null,
+  };
+  const general = (currentTrialEndsAt: string | null) => ({
+    eligibility: {
+      status: "AWAITING_AVAILABILITY",
+      offer: "GENERAL",
+      freeMonths: 3,
+      joinedAt: "2026-12-07T09:30:00+09:00",
+      eligibleStartsAt: null,
+      eligibleEndsAt: null,
+    },
+    currentTrialEndsAt,
+  });
+
+  it("프로모션 카드가 보이면 대상이 아니라는 옛 안내를 함께 보이지 않는다", async () => {
+    prePayment(true);
+    openMockPaidPromotion();
+    server.use(launchPromotion(ineligible));
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    // 옛 안내 조회가 끝난 뒤에도 보이지 않아야 회귀를 잡는다.
+    await waitFor(() => expect(screen.queryByText(/이번 출시 혜택 대상이 아니며/)).toBeNull());
+    expect(screen.queryByRole("heading", { name: "출시 기념 혜택" })).toBeNull();
+  });
+
+  it("프로모션 카드가 보이면 적용된 무료 구독이 없는 옛 일반 N개월 무료 안내를 숨긴다", async () => {
+    prePayment(true);
+    openMockPaidPromotion();
+    server.use(launchPromotion(general(null)));
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    await waitFor(() => expect(screen.queryByText("일반 출시 혜택 · 3개월 무료")).toBeNull());
+    expect(screen.queryByRole("heading", { name: "출시 기념 혜택" })).toBeNull();
+  });
+
+  it("프로모션 카드가 보여도 실제 적용된 무료 구독 종료일 안내는 유지한다", async () => {
+    prePayment(true);
+    openMockPaidPromotion();
+    server.use(launchPromotion(general("2027-07-15T14:30:00+09:00")));
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    expect(await screen.findByText("일반 출시 혜택 · 3개월 무료")).not.toBeNull();
+    expect(screen.getByText("현재 구독의 무료 종료일").nextElementSibling?.textContent).toContain(
+      "2027-07-15",
+    );
+  });
+
+  it("프로모션 카드가 보여도 확정된 일반 혜택 기간 안내는 유지한다", async () => {
+    prePayment(true);
+    openMockPaidPromotion();
+    server.use(
+      launchPromotion({
+        eligibility: {
+          status: "PERIOD_CALCULATED",
+          offer: "GENERAL",
+          freeMonths: 3,
+          joinedAt: "2026-12-07T09:30:00+09:00",
+          eligibleStartsAt: "2026-12-07T09:30:00+09:00",
+          eligibleEndsAt: "2027-03-07T09:30:00+09:00",
+        },
+        currentTrialEndsAt: null,
+      }),
+    );
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    expect(await screen.findByText("일반 출시 혜택 · 3개월 무료")).not.toBeNull();
+    expect(screen.getByText("확인된 혜택 기간").nextElementSibling?.textContent).toContain(
+      "2027-03-07",
+    );
+  });
+
+  it("프로모션 카드가 다른 혜택 이용 중이라는 이용 불가 이유만 안내하면 옛 안내를 그대로 보인다", async () => {
+    prePayment(true);
+    openMockPaidPromotion(Date.now(), { ineligibleReason: "OTHER_BENEFIT" });
+    server.use(launchPromotion(general(null)));
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    expect(await screen.findByText("일반 출시 혜택 · 3개월 무료")).not.toBeNull();
+  });
+
+  it("프로모션 카드가 보여도 별도 약정 혜택과 발급된 무료 이용권 안내는 유지한다", async () => {
+    prePayment(true);
+    openMockPaidPromotion();
+    server.use(
+      launchPromotion({
+        eligibility: {
+          status: "AWAITING_AVAILABILITY",
+          offer: "INTERVIEW",
+          freeMonths: 6,
+          joinedAt: "2026-12-07T09:30:00+09:00",
+          eligibleStartsAt: null,
+          eligibleEndsAt: null,
+        },
+        currentTrialEndsAt: null,
+      }),
+    );
+    show();
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    expect(await screen.findByText("별도 약정 혜택 · 6개월 무료")).not.toBeNull();
+  });
+
+  it("프로모션 카드가 없는 사무소에는 기존 안내를 그대로 보인다", async () => {
+    prePayment(true);
+    server.use(launchPromotion(ineligible));
+    show();
+    expect(await screen.findByText(/이번 출시 혜택 대상이 아니며/)).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+});
+
 describe("금액·개월 하드코딩 금지", () => {
   it("프로모션 화면 코드에는 첫 결제액·정상가·할인율 숫자를 적지 않는다", () => {
     const files = [

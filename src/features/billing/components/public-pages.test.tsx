@@ -76,6 +76,36 @@ describe("공개 요금 페이지", () => {
     expect(screen.queryByRole("list", { name: "정액 요금제" })).toBeNull();
   });
 
+  it("purchaseEnabled는 열림 판단에 쓰지 않고 정상 구매 필드가 열리면 준비 중 안내를 숨긴다", async () => {
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          published: true,
+          purchaseEnabled: true,
+          quoteAcceptanceEnabled: false,
+        }),
+      ),
+    );
+    const { unmount } = renderPublic(<PublicPricingScreen />);
+    expect(await screen.findByText("신규 요금제 구매를 준비 중입니다.")).not.toBeNull();
+    unmount();
+    server.use(
+      http.get("/api/public/launch-offer", () =>
+        HttpResponse.json({
+          ...MOCK_LAUNCH_OFFER,
+          published: true,
+          purchaseEnabled: false,
+          quoteAcceptanceEnabled: true,
+        }),
+      ),
+    );
+    renderPublic(<PublicPricingScreen />);
+    await screen.findByRole("list", { name: "정액 요금제" });
+    expect(screen.queryByText("신규 요금제 구매를 준비 중입니다.")).toBeNull();
+    expect(screen.queryByText(/아직 열리지 않았습니다/)).toBeNull();
+  });
+
   it("서버가 공개한 정책의 제목·설명·남은 정원을 그대로 보여 주고 공개 예정 문구는 숨긴다", async () => {
     server.use(
       http.get("/api/public/launch-promotion-policy", () =>
@@ -482,6 +512,22 @@ describe("출시 유료 프로모션 공개 안내", () => {
     const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
     expect(within(promotion).getByText("신청 가능")).not.toBeNull();
     expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
+  });
+
+  it("프로모션 요약이 결제 안내를 하면 하단 안내는 카드 불필요 문장만 남긴다", async () => {
+    serveOffer(paid);
+    renderPublic(<PublicPricingScreen />);
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(screen.getByText("가입과 사무소 등록에는 카드가 필요하지 않습니다.")).not.toBeNull();
+    expect(screen.queryByText(/카드 등록이나 동의만으로는 결제되지 않고/)).toBeNull();
+    expect(screen.getAllByText(/동의만으로는 결제되지 않습니다/)).toHaveLength(1);
+  });
+
+  it("정원이 찬 프로모션은 결제 안내를 하지 않으므로 하단 안내를 전부 보인다", async () => {
+    serveOffer({ ...paid, status: "FULL", applicationOpen: false, remainingCapacity: 0 });
+    renderPublic(<PublicPricingScreen />);
+    await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(screen.getByText(/카드 등록이나 동의만으로는 결제되지 않고/)).not.toBeNull();
   });
 
   it("승인된 6개 금액은 공급가액과 부가세를 나누어 보이고 그 밖의 금액은 부가세 포함만 보인다", async () => {
