@@ -281,15 +281,27 @@ export async function seedPendingJoinRequests(page: Page): Promise<void> {
 
 export async function pendingRequestsListed(page: Page): Promise<void> {
   const table = page.getByRole("table", { name: "승인 대기 목록" });
-  await expect(table.getByRole("row").filter({ has: page.getByRole("cell") })).toHaveCount(2);
-  for (const name of ["최직원", "정보조"]) {
-    const approve = page.getByRole("button", { name: `${name} 승인`, exact: true });
-    const reject = page.getByRole("button", { name: `${name} 거절`, exact: true });
+  const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
+  await expect(rows).toHaveCount(2);
+  // 버튼은 표 전체가 아니라 이름 칸이 있는 각 행 안에서만 찾는다. 행마다 승인·거절 버튼 둘뿐이어야 한다.
+  const expected = [
+    { name: "최직원", index: 0 },
+    { name: "정보조", index: 1 },
+  ];
+  for (const { name, index } of expected) {
+    const row = rows.filter({ has: page.getByRole("cell", { name, exact: true }) });
+    await expect(row).toHaveCount(1);
+    await expect(rows.nth(index)).toContainText(name);
+    await expect(row.getByRole("cell", { name: "참여 요청", exact: true })).toHaveCount(1);
+    await expect(row.getByRole("button")).toHaveCount(2);
+    const approve = row.getByRole("button", { name: `${name} 승인`, exact: true });
+    const reject = row.getByRole("button", { name: `${name} 거절`, exact: true });
     await expect(approve).toHaveCount(1);
     await expect(reject).toHaveCount(1);
     await expect(approve).toBeEnabled();
     await expect(reject).toBeEnabled();
   }
+  await expect(page.getByRole("button", { name: /승인$|거절$/ })).toHaveCount(4);
 }
 
 /** 참여 요청 완료 팝업에서 '확인'을 눌러 '승인 대기' 상태 화면으로 넘어간 모습이다. */
