@@ -13,6 +13,8 @@ type Shot = {
   role: MockOfficeRole | null;
   /** 화면 전체 길이를 찍는다(긴 입력 화면). */
   full?: boolean;
+  /** 화면을 열기 전에 하는 준비(합성 자료 주입 등). */
+  prepare?: (page: Page) => Promise<void>;
   /** 화면이 열린 뒤 모달이나 패널을 여는 동작. */
   act?: (page: Page) => Promise<void>;
   /** 휴대폰 인증을 요구하는 모의 설정으로 연다. */
@@ -250,6 +252,25 @@ const SHOTS: readonly Shot[] = [
     role: "OWNER",
     act: step.selectAllProperties,
   },
+  {
+    name: "66-구성원-참여-요청-승인-대기",
+    path: "/members/requests",
+    role: "OWNER",
+    prepare: step.seedPendingJoinRequests,
+    act: step.pendingRequestsListed,
+  },
+  {
+    name: "67-사무소-참여-승인-대기-상태",
+    path: "/office/join",
+    role: "NEW",
+    act: step.joinRequestConfirmed,
+  },
+  {
+    name: "68-직원-결제전-이용시작-대기",
+    path: "/access",
+    role: "AGENT_UNPAID",
+    act: step.accessNoticeShown,
+  },
 ];
 
 test.describe("화면 캡처(디자인 비교용)", () => {
@@ -265,6 +286,7 @@ test.describe("화면 캡처(디자인 비교용)", () => {
           window.localStorage.setItem("sairo-mock-phone-verification", "required"),
         );
       }
+      if (shot.prepare) await shot.prepare(page);
       await page.goto(shot.path);
       await settle(page);
       if (shot.role !== null) {
