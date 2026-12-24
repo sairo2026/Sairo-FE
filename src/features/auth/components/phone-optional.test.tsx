@@ -104,6 +104,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     await user.type(screen.getByLabelText(/^이름/), "김중개");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("heading", { name: "비밀번호 설정" });
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
@@ -166,6 +167,7 @@ describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입 만�
     await screen.findByRole("heading", { name: "카카오 회원가입" });
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(await screen.findByText(/인증 시간이 지났습니다/)).not.toBeNull();
     expect(screen.queryByText(/휴대폰 번호를 다시 인증/)).toBeNull();
