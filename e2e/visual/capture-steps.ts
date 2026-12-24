@@ -280,9 +280,16 @@ export async function seedPendingJoinRequests(page: Page): Promise<void> {
 }
 
 export async function pendingRequestsListed(page: Page): Promise<void> {
-  await expect(page.getByRole("button", { name: "최직원 승인" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "최직원 거절" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "정보조 승인" })).toBeEnabled();
+  const table = page.getByRole("table", { name: "승인 대기 목록" });
+  await expect(table.getByRole("row").filter({ has: page.getByRole("cell") })).toHaveCount(2);
+  for (const name of ["최직원", "정보조"]) {
+    const approve = page.getByRole("button", { name: `${name} 승인`, exact: true });
+    const reject = page.getByRole("button", { name: `${name} 거절`, exact: true });
+    await expect(approve).toHaveCount(1);
+    await expect(reject).toHaveCount(1);
+    await expect(approve).toBeEnabled();
+    await expect(reject).toBeEnabled();
+  }
 }
 
 /** 참여 요청 완료 팝업에서 '확인'을 눌러 '승인 대기' 상태 화면으로 넘어간 모습이다. */
