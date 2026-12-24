@@ -16,12 +16,19 @@ import {
 import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
-import { LaunchPaidPromotionSchema } from "../api/launch-paid-promotion.api";
+import {
+  LaunchPaidPromotionSchema,
+  type LaunchPaidPromotion,
+} from "../api/launch-paid-promotion.api";
 import {
   PAYMENT_RESULT_UNKNOWN_COPY,
   PROMOTION_UNAVAILABLE_COPY,
   promotionErrorCopy,
 } from "../model/launch-paid-promotion-copy";
+import {
+  isPromotionCardActionable,
+  isPromotionPreFirstPayment,
+} from "./launch-paid-promotion-card";
 import { SubscriptionScreen } from "./subscription-screen";
 
 vi.mock("next/navigation", () => ({
@@ -870,6 +877,46 @@ describe("옛 일반 출시 혜택 안내와 함께 보일 때", () => {
     show();
     expect(await screen.findByText(/이번 출시 혜택 대상이 아니며/)).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+});
+
+describe("사무소 프로모션 단계 판정", () => {
+  const live = (state: string, extra: Record<string, unknown> = {}) =>
+    ({
+      enabled: true,
+      state,
+      unavailableReason: null,
+      contract: null,
+      ...extra,
+    }) as LaunchPaidPromotion;
+  const contract = (withdrawnAt: string | null = null) => ({ contractId: "c1", withdrawnAt });
+  // 카드 등록 화면은 첫 결제 전 단계에서만 일반 구매 닫힘 안내를 거두고, 구독 화면의 옛 안내 숨김은 첫 결제 이후 이용 단계까지 따른다.
+  it.each([
+    ["ELIGIBLE", true, true],
+    ["CARD_REQUIRED", true, true],
+    ["READY_FOR_CONSENT", true, true],
+    ["READY_FOR_FIRST_PAYMENT", true, true],
+    ["PAYMENT_VERIFYING", true, true],
+    ["PAID_PERIOD", false, true],
+    ["FREE_PERIOD", false, true],
+    ["NORMAL_BILLING", false, true],
+    ["NOT_AVAILABLE", false, false],
+  ])("%s 단계: 첫 결제 전 %s, 카드 안내 중 %s", (state, preFirstPayment, actionable) => {
+    const data = live(state, { contract: state === "NOT_AVAILABLE" ? null : contract() });
+    expect(isPromotionPreFirstPayment(data)).toBe(preFirstPayment);
+    expect(isPromotionCardActionable(data)).toBe(actionable);
+  });
+
+  it("철회된 신청과 환불로 종료된 신청은 어느 단계 값이어도 둘 다 거짓이다", () => {
+    const withdrawn = live("ELIGIBLE", { contract: contract("2026-12-13T12:00:00+09:00") });
+    expect(isPromotionPreFirstPayment(withdrawn)).toBe(false);
+    expect(isPromotionCardActionable(withdrawn)).toBe(false);
+    const refunded = live("FREE_PERIOD", {
+      unavailableReason: "CLOSED_BY_REFUND",
+      contract: contract(),
+    });
+    expect(isPromotionPreFirstPayment(refunded)).toBe(false);
+    expect(isPromotionCardActionable(refunded)).toBe(false);
   });
 });
 

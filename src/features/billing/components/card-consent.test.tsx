@@ -16,6 +16,7 @@ import {
 import type { PaidPromotionMock } from "@/mocks/handlers/launch-paid-promotion";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { readLaunchPaidPromotion } from "../api/launch-paid-promotion.api";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import { CardGuideScreen, CARD_GUIDE_SKIP_KEY } from "./card-guide-screen";
@@ -123,7 +124,7 @@ describe("카드 등록 전 안내", () => {
       description: null,
       plans: [],
     };
-    const withdrawnContract: NonNullable<PaidPromotionMock["contract"]> = {
+    const activeContract: NonNullable<PaidPromotionMock["contract"]> = {
       contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
       policyRevisionId: 7,
       planCode: "PRO",
@@ -144,8 +145,9 @@ describe("카드 등록 전 안내", () => {
       statementHash: "contract-hash",
       confirmedAt: "2026-12-12T12:00:00+09:00",
       firstPaymentDeadlineAt: null,
-      withdrawnAt: "2026-12-13T12:00:00+09:00",
+      withdrawnAt: null,
     };
+    const withdrawnContract = { ...activeContract, withdrawnAt: "2026-12-13T12:00:00+09:00" };
     const serveOffer = (body: Record<string, unknown>) =>
       server.use(
         http.get("/api/public/launch-offer", () =>
@@ -236,6 +238,41 @@ describe("카드 등록 전 안내", () => {
       });
       expect(screen.getByText(closedText)).not.toBeNull();
     });
+    const DAY = 86_400_000;
+    // 사무소 단위 응답의 BE 상태별로, 공개 열림 필드가 모두 닫힌 때 닫힘 안내가 어떻게 되는지 확인한다.
+    it.each([
+      ["ELIGIBLE", { contract: null }, false],
+      ["CARD_REQUIRED", { contract: activeContract }, false],
+      ["PAYMENT_VERIFYING", { contract: activeContract, verifying: true }, false],
+      ["PAID_PERIOD", { contract: activeContract, paidAtMs: Date.now() - DAY }, true],
+      ["FREE_PERIOD", { contract: activeContract, paidAtMs: Date.now() - 45 * DAY }, true],
+      ["NORMAL_BILLING", { contract: activeContract, paidAtMs: Date.now() - 400 * DAY }, true],
+    ] as const)(
+      "사무소 프로모션이 %s 단계이면 공개 열림 필드가 닫혀 있을 때 닫힘 안내 유지 여부는 %s",
+      async (state, mock, closedStays) => {
+        serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: false });
+        billingState.subscription = buildSubscription({
+          status: state === "PAID_PERIOD" || state === "FREE_PERIOD" ? "ACTIVE" : "PRE_PAYMENT",
+          readiness: { hasValidConsent: false, hasBillingKey: false },
+        });
+        openMockPaidPromotion(Date.now(), mock);
+        // 시험이 가정한 BE 상태가 실제로 내려오는지 먼저 확인한다.
+        expect((await readLaunchPaidPromotion(null))?.state).toBe(state);
+        const office = holdOfficePromotion();
+        renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+        expect(await screen.findByText(closedText)).not.toBeNull();
+        office.release();
+        await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        });
+        if (closedStays) {
+          expect(screen.getByText(closedText)).not.toBeNull();
+        } else {
+          await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+        }
+      },
+    );
   });
 
   it("구매 개방 조회에 실패하면 확인 실패를 표시한다", async () => {
