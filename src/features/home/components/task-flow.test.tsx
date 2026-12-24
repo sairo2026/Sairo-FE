@@ -26,7 +26,7 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
-function mockMe(membershipId: number, role: "OWNER" | "AGENT" | "DEPUTY") {
+function mockMe(membershipId: number, role: "OWNER" | "AGENT") {
   server.use(
     http.get("/api/memberships/me", () =>
       HttpResponse.json({
@@ -276,27 +276,6 @@ describe("업무 목록과 업무 팝업", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: /^(저장|업무 생성)$/ }));
     expect(await within(dialog).findByText(/요청이 너무 많습니다/)).not.toBeNull();
-  });
-
-  it("중개보조원은 담당자를 바꾸지 못하고 본인 업무만 보인다", async () => {
-    setMockWorkState({
-      callerRole: "DEPUTY",
-      callerMembershipId: 7,
-      tasks: [
-        buildMockTask({ taskId: 1, title: "내 서무", assigneeMembershipId: 7 }),
-        buildMockTask({ taskId: 2, title: "남의 업무", assigneeMembershipId: 2 }),
-      ],
-    });
-    mockMe(7, "DEPUTY");
-    const user = userEvent.setup();
-    renderOffice(<TaskListScreen />, { role: "DEPUTY" });
-    expect(await screen.findByText("내 서무")).not.toBeNull();
-    expect(screen.queryByText("남의 업무")).toBeNull();
-    const dialog = await openCreate(user);
-    expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).disabled).toBe(true);
-    expect(
-      within(dialog).getByText("자격번호가 없는 직원은 본인 업무만 만들고 고칠 수 있습니다."),
-    ).not.toBeNull();
   });
 
   it("읽기 전용 상태에서는 저장 버튼이 비활성이다", async () => {

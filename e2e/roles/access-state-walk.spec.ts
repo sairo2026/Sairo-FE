@@ -188,8 +188,8 @@ for (const state of NOTICE_STATES) {
 }
 
 /** 읽기 전용(미납 지연)에서 역할별로 열리는 화면, 배너, 저장 동작을 점검한다. */
-for (const role of ["AGENT_OVERDUE", "DEPUTY_OVERDUE"] as const) {
-  const officeRole = role === "AGENT_OVERDUE" ? "AGENT" : "DEPUTY";
+for (const role of ["AGENT_OVERDUE"] as const) {
+  const officeRole = "AGENT";
   test.describe(`${role} 읽기 전용 화면 순회`, () => {
     for (const route of OFFICE_ROUTES) {
       test(`${route.path} (${route.label})`, async ({ page }) => {

@@ -11,7 +11,6 @@ import { Chip } from "@/shared/components/ui/chip";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { Tabs } from "@/shared/components/ui/tabs";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useCrossOfficeRequests, useCrossOfficeSchedules } from "../hooks/request-queries";
 import {
   ITEM_RESULT_LABEL,
@@ -123,16 +122,7 @@ function SchedulesTab({ propertyId }: { propertyId: number }) {
 }
 
 export function CrossOfficeScreen({ propertyId }: { propertyId: number }) {
-  const { role } = useOfficeAccess();
   const [tab, setTab] = useState("requests");
-  if (role === "DEPUTY") {
-    return (
-      <EmptyState
-        title="이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."
-        description="다른 사무소 신청 현황은 승인된 대표와 자격번호가 있는 직원이 봅니다."
-      />
-    );
-  }
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

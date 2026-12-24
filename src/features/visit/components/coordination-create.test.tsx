@@ -256,24 +256,6 @@ describe("방문 조율 생성", () => {
     expect((screen.getAllByRole("radio")[0] as HTMLInputElement).checked).toBe(false);
   });
 
-  it("방문업무가 잠긴 중개보조원의 생성은 안내로 막힌다", async () => {
-    setMockVisitState({ callerRole: "DEPUTY", deputyLocked: true });
-    const user = userEvent.setup();
-    renderOffice(<CoordinationCreateScreen />, { role: "DEPUTY" });
-    await pickBasics(user);
-    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
-    expect(await screen.findByText(/인원 한도를 넘어 방문 업무가 잠겼습니다/)).not.toBeNull();
-  });
-
-  it("중개보조원은 담당자를 바꿀 수 없고 대표·중개사는 고를 수 있다", async () => {
-    const { unmount } = renderOffice(<CoordinationCreateScreen />, { role: "DEPUTY" });
-    expect(screen.getByText(/담당자를 바꿀 수 없어/)).not.toBeNull();
-    expect(screen.queryByLabelText("담당자")).toBeNull();
-    unmount();
-    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    expect(screen.getByLabelText("담당자")).not.toBeNull();
-  });
-
   it("고객 검색 결과가 없으면 빈 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });

@@ -96,27 +96,20 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
     });
   });
 
-  test("중개보조원은 메뉴 4개를 보고 사무소 관리에서 구성원 탭만 본다", async ({ page }) => {
+  test("서버가 예전 보조 직원 값(DEPUTY)을 줘도 직원과 같은 메뉴를 본다", async ({ page }) => {
+    await useMockOfficeRole(page, "AGENT");
+    await page.goto("/home");
+    await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
+    const agentMenu = await menuLabels(page);
     await useMockOfficeRole(page, "DEPUTY");
     await page.goto("/home");
     await expect(page.getByRole("navigation", { name: "주요 메뉴" })).toBeVisible();
-    expect(await menuLabels(page)).toEqual([
-      "홈 (오늘 할 일)",
-      "방문 조율",
-      "사무소 관리",
-      "사용법",
-    ]);
-
-    await page.goto("/members");
-    const tabs = page.getByRole("navigation", { name: "사무소 관리 탭" }).getByRole("link");
-    await expect(tabs).toHaveText(["구성원"]);
-    await expect(tabs).toHaveAttribute("aria-current", "page");
+    expect(await menuLabels(page)).toEqual(agentMenu);
+    expect(agentMenu).toContain("고객 관리");
   });
 
   test("탭을 숨겨도 주소 접근은 막힌다", async ({ page }) => {
-    await useMockOfficeRole(page, "DEPUTY");
-    await page.goto("/settlements");
-    await expect(page.getByRole("navigation", { name: "사무소 관리 탭" })).toHaveCount(0);
+    await useMockOfficeRole(page, "AGENT");
     await page.goto("/import");
     await expect(page.getByRole("navigation", { name: "데이터 관리 탭" })).toHaveCount(0);
   });

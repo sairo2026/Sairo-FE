@@ -10,7 +10,6 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
-import { CallLink } from "@/shared/components/ui/call-link";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -27,11 +26,7 @@ import {
   removeCandidate,
   saveSchedule,
 } from "../api/visit.api";
-import {
-  invalidateVisitSchedule,
-  useAssistantCustomer,
-  useCoordinationDetail,
-} from "../hooks/visit-queries";
+import { invalidateVisitSchedule, useCoordinationDetail } from "../hooks/visit-queries";
 import { useVisitRequests } from "../hooks/request-queries";
 import {
   CONFLICT_TYPE_LABEL,
@@ -121,36 +116,6 @@ function SectionTitle({ id, children }: { id?: string; children: string }) {
     <h2 id={id} className="text-h3 font-semibold text-ink">
       {children}
     </h2>
-  );
-}
-
-function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boolean }) {
-  const assistant = useAssistantCustomer(detail.customerId, isDeputy);
-  if (!isDeputy) {
-    return (
-      <Link
-        href={`/customers/${detail.customerId}`}
-        className="font-semibold text-primary hover:underline"
-      >
-        {detail.customerName}
-      </Link>
-    );
-  }
-  if (assistant.isPending)
-    return <span className="text-caption text-ink-2">고객 정보를 불러오는 중입니다.</span>;
-  if (assistant.isError)
-    return (
-      <span role="alert" className="text-caption text-danger">
-        {describeVisitError(assistant.error, "고객 정보를 불러오지 못했습니다.")}
-      </span>
-    );
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2 font-semibold text-ink">
-      <span>
-        {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
-      </span>
-      <CallLink phone={assistant.data.phone} name={assistant.data.name} />
-    </span>
   );
 }
 
@@ -721,8 +686,8 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
       </summary>
       <section className="flex flex-col gap-3 px-6 pb-6" aria-labelledby="manager-title">
         <p className="text-caption text-ink-2">
-          담당 변경은 대표와 자격번호가 있는 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
-          변경되지 않습니다.
+          담당 변경은 대표와 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면 변경되지
+          않습니다.
         </p>
         <SelectField
           label="담당자"
@@ -848,11 +813,8 @@ const SCHEDULE_SAVED_STATUSES = [
 ];
 
 function DetailBody({ detail }: { detail: Detail }) {
-  const { role, isReadOnly } = useOfficeAccess();
-  const isDeputy = role === "DEPUTY";
-  const isConfirmedView = detail.status === "CONFIRMED" && !isDeputy;
-  // 확정 화면의 규칙(헤더, 지금 할 일, 옆 칸, 접힌 지난 단계)을 중개보조원을 뺀 모든 상태에 쓴다.
-  const isDesignView = !isDeputy;
+  const { isReadOnly } = useOfficeAccess();
+  const isConfirmedView = detail.status === "CONFIRMED";
   useOpenStageOnHash();
   const alert = detail.rescheduleAlert;
   const [suggestedStarts, setSuggestedStarts] = useState<Record<number, string>>({});
@@ -973,7 +935,6 @@ function DetailBody({ detail }: { detail: Detail }) {
   }
   // 영역이 그려지지 않을 때 빈 카드가 남지 않도록 카드도 같은 조건으로만 만든다.
   const isEnded = ["CANCELLED", "VISIT_COMPLETED", "VISIT_INCOMPLETE"].includes(detail.status);
-  const showAside = !isDeputy;
   const resultPanels = (
     <>
       {hasResultSection(detail, exclusion) ? (
@@ -991,7 +952,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         onExcludeVisit={reviewExclusion}
         requestedItemId={changeTarget}
         onCloseRequestedItem={() => setChangeTarget(undefined)}
-        compact={isConfirmedView || (isDesignView && isEnded)}
+        compact={isConfirmedView || isEnded}
         className={SECTION_CARD}
       />
     </>
@@ -1019,7 +980,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         />
         <div className="flex items-center justify-between gap-4">
           <h1 className="min-w-0 text-h1 font-bold text-ink">
-            {isDesignView ? `${detail.customerName} 고객 방문 조율` : "방문 조율 상세"}
+            {`${detail.customerName} 고객 방문 조율`}
           </h1>
           <Link
             href="/coordinations"
@@ -1031,19 +992,10 @@ function DetailBody({ detail }: { detail: Detail }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <CoordinationStatusBadge status={detail.status} label={stage.label} />
           <p className="text-caption text-ink-2">
-            {!isDesignView ? (
-              <>
-                고객 <CustomerSummary detail={detail} isDeputy={isDeputy} />
-                {" · "}
-              </>
-            ) : null}
             담당 {detail.managerName} · 방문 가능 {formatSeoulDate(detail.periodStartDate)} ~{" "}
             {formatSeoulDate(detail.periodEndDate)}
           </p>
         </div>
-        {!isDesignView && stage.hint ? (
-          <p className="text-caption text-ink-2">{stage.hint}</p>
-        ) : null}
         {stepIndex === null ? null : (
           <div className="pt-2">
             <CoordinationStepper current={stepIndex} />
@@ -1059,8 +1011,7 @@ function DetailBody({ detail }: { detail: Detail }) {
       <div
         className={cn(
           "flex flex-col gap-6",
-          showAside &&
-            "min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)] min-[1200px]:items-start",
+          "min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)] min-[1200px]:items-start",
         )}
       >
         <div className="flex min-w-0 flex-col gap-6">
@@ -1082,7 +1033,7 @@ function DetailBody({ detail }: { detail: Detail }) {
                 <div className="flex flex-col">{DETAIL_STAGES.map(pastStage)}</div>
               </section>
             </>
-          ) : isDesignView ? (
+          ) : (
             <>
               <CoordinationStatusTasks
                 detail={detail}
@@ -1110,24 +1061,13 @@ function DetailBody({ detail }: { detail: Detail }) {
                 <div className="flex flex-col">{pastStages.map(pastStage)}</div>
               </section>
             </>
-          ) : (
-            <>
-              <div className={SECTION_CARD}>{stagePanels.candidates}</div>
-              <div className={SECTION_CARD}>{stagePanels["customer-time"]}</div>
-              <div className={SECTION_CARD}>{stagePanels.schedule}</div>
-              <div className={SECTION_CARD}>{requestPanel}</div>
-              {resultPanels}
-              {confirmationPanel}
-            </>
           )}
         </div>
-        {showAside ? (
-          <aside className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
-            <CoordinationSummaryCard detail={detail} />
-            <LifecycleSection detail={detail} />
-            <ManagerPanel detail={detail} isReadOnly={isReadOnly} />
-          </aside>
-        ) : null}
+        <aside className="flex min-w-0 flex-col gap-4 min-[1200px]:sticky min-[1200px]:top-24">
+          <CoordinationSummaryCard detail={detail} />
+          <LifecycleSection detail={detail} />
+          <ManagerPanel detail={detail} isReadOnly={isReadOnly} />
+        </aside>
       </div>
     </div>
   );

@@ -32,11 +32,6 @@ describe("카테고리·입력 항목 관리", () => {
     expect(screen.getByRole("button", { name: "주차장" })).not.toBeNull();
   });
 
-  it("중개보조원이 직접 들어오면 권한 없음을 안내한다", async () => {
-    renderOffice(<CategoryManagementScreen />, { role: "DEPUTY" });
-    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
-  });
-
   it("조회가 실패하면 오류 화면을 보여준다", async () => {
     server.use(http.get("/api/property-categories", () => mockErrors.server()));
     renderOffice(<CategoryManagementScreen />, { role: "AGENT" });

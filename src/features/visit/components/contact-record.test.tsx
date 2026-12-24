@@ -96,7 +96,7 @@ function daysFromNow(days: number) {
   return addDays(todayKst(), days);
 }
 
-function show(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER", isReadOnly = false) {
+function show(role: "OWNER" | "AGENT" = "OWNER", isReadOnly = false) {
   return renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role, isReadOnly });
 }
 
@@ -244,14 +244,6 @@ describe("방문 연락 기록 목록", () => {
     show("OWNER", true);
     const button = await screen.findByRole("button", { name: "방문 연락 기록 추가" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it("중개보조원 화면에도 같은 영역이 있다", async () => {
-    prepare();
-    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
-    show("DEPUTY");
-    expect(await screen.findByRole("heading", { name: "방문 연락 기록" })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "방문 연락 기록 추가" })).toBeTruthy();
   });
 });
 

@@ -247,13 +247,11 @@ function ContractTable({ tab }: { tab: string }) {
 }
 
 export function ContractListScreen() {
-  const { role } = useOfficeAccess();
   const params = useSearchParams();
   const initial = TABS.some((item) => item.key === params.get("tab"))
     ? (params.get("tab") ?? "valid")
     : "valid";
   const [tab, setTab] = useState<string>(initial);
-  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader

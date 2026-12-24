@@ -161,27 +161,6 @@ describe("사용법 화면", () => {
     expect(screen.getByRole("region", { name: /쓰던 엑셀 자료 옮기기/ })).not.toBeNull();
   });
 
-  it("중개보조원에게는 열 수 없는 화면의 바로 가기를 숨기고 안내 글은 그대로 둔다", () => {
-    renderOffice(<HelpScreen />, { role: "DEPUTY" });
-    for (const name of [
-      "고객 등록",
-      "매물 등록",
-      "계약 등록",
-      "데이터 이전 열기",
-      "데이터 내보내기 열기",
-      "월말결산 열기",
-      "임대 만기 90일 이내 계약",
-      "자료 반환 안내",
-      "매물 관리 열기",
-    ]) {
-      expect([name, hasLink(name)]).toEqual([name, false]);
-    }
-    expect(hrefOf("방문 조율 열기")).toBe("/coordinations");
-    expect(hrefOf("구성원 보기")).toBe("/members");
-    expect(hrefOf("설치 화면 열기")).toBe("/install");
-    expect(screen.getByRole("region", { name: /월말결산/ })).not.toBeNull();
-  });
-
   it("사무소 인증 전 사용자에게는 시작 화면만 보이고 업무 화면 바로 가기는 없다", () => {
     renderOffice(<HelpScreen />, { role: null });
     expect(hrefOf("새 사무소 만들기·참여하기")).toBe("/office/start");

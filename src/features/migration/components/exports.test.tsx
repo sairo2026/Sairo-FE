@@ -119,11 +119,6 @@ describe("데이터 내보내기", () => {
     ).toBe("true");
   });
 
-  it("중개보조원은 접근할 수 없다", () => {
-    renderOffice(<ExportsScreen />, { role: "DEPUTY" });
-    expect(screen.getByText("접근 권한이 없습니다")).not.toBeNull();
-  });
-
   it("서버가 403으로 거절하면 권한 문구를 보여준다", async () => {
     server.use(http.post("/api/exports", () => mockErrors.forbidden()));
     const user = userEvent.setup();

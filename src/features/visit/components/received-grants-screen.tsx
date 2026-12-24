@@ -28,7 +28,7 @@ const OPEN_STATUSES = [
 ];
 
 export function ReceivedGrantsScreen() {
-  const { role, isReadOnly } = useOfficeAccess();
+  const { isReadOnly } = useOfficeAccess();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -55,17 +55,6 @@ export function ReceivedGrantsScreen() {
     },
   });
 
-  if (role === "DEPUTY") {
-    return (
-      <div className="flex flex-col gap-6">
-        <PageHeader title="허용받은 매물" />
-        <EmptyState
-          title="이 화면은 자격번호가 없는 직원에게 제공되지 않습니다."
-          description="허용받은 매물은 승인된 대표와 자격번호가 있는 직원이 봅니다."
-        />
-      </div>
-    );
-  }
   const openOptions = (coordinations.data?.items ?? [])
     .filter((item) => OPEN_STATUSES.includes(item.status))
     .map((item) => ({

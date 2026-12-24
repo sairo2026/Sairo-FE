@@ -181,13 +181,10 @@ function prepare(testCase: StatusCase) {
   });
 }
 
-async function renderCase(testCase: StatusCase, role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
+async function renderCase(testCase: StatusCase, role: "OWNER" | "AGENT" = "OWNER") {
   prepare(testCase);
-  if (role === "DEPUTY") setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
   renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role });
-  return role === "DEPUTY"
-    ? await screen.findByText("방문 조율 상세")
-    : await screen.findByRole("heading", { level: 1, name: "김수요 고객 방문 조율" });
+  return await screen.findByRole("heading", { level: 1, name: "김수요 고객 방문 조율" });
 }
 
 function stageRow(title: string) {
@@ -450,15 +447,5 @@ describe("확정 외 상태에서도 기존 기능이 남아 있다", () => {
     await renderCase(CASES[5] as StatusCase);
     expect(screen.getByRole("button", { name: "결과 정정" })).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "조율 관리" })).toBeNull();
-  });
-
-  it("중개보조원은 기존 화면 그대로 보고 지금 할 일·조율 요약·조율 관리를 보지 못한다", async () => {
-    await renderCase(CASES[1] as StatusCase, "DEPUTY");
-    expect(screen.queryByRole("heading", { name: "지금 할 일" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "조율 요약" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "조율 관리" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "담당자 변경" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "후보 매물" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "일정 저장" })).not.toBeNull();
   });
 });

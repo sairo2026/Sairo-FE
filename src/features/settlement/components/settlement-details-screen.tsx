@@ -10,7 +10,6 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
-import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useSettlementDetails } from "../hooks/settlement-queries";
 import { describeSettlementError } from "../model/errors";
 import {
@@ -40,13 +39,11 @@ export function SettlementDetailsScreen({ yearMonth }: { yearMonth: string }) {
 }
 
 function DetailsBody({ yearMonth, metric }: { yearMonth: string; metric: string | null }) {
-  const { role } = useOfficeAccess();
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
   const valid = isYearMonth(yearMonth) && isMetricName(metric);
   const query = useSettlementDetails(yearMonth, valid ? metric : "", page - 1, size, valid);
 
-  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
   if (!valid) return <ErrorScreen kind="not-found" />;
   if (
     query.isError &&

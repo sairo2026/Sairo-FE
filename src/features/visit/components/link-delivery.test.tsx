@@ -241,13 +241,6 @@ describe("방문 조율 링크 전달 안내", () => {
     expect(screen.queryByRole("heading", { name: "링크 전달" })).toBeNull();
   });
 
-  it("중개보조원 화면에는 링크 전달 구역이 없다", async () => {
-    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
-    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
-    await screen.findByRole("heading", { level: 1, name: "방문 조율 상세" });
-    expect(screen.queryByRole("heading", { name: "링크 전달" })).toBeNull();
-  });
-
   it("승인 기간이 끝난 승인자는 지정된 승인자로 세지 않고 발급 버튼 대신 새로 등록하라고 안내한다", async () => {
     setMockVisitState({
       approvals: [

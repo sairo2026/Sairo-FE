@@ -89,11 +89,6 @@ describe("받은 평가와 이의 내역", () => {
     expect(screen.queryByRole("heading", { name: "내 신뢰 요약" })).toBeNull();
   });
 
-  it("중개보조원에게는 화면을 보이지 않는다", () => {
-    renderOffice(<TrustSummaryScreen />, { role: "DEPUTY" });
-    expect(screen.getByText("접근 권한이 없습니다")).not.toBeNull();
-  });
-
   it("대표도 본인의 평가만 조회할 수 있다", async () => {
     seed();
     renderOffice(<TrustSummaryScreen />, { role: "OWNER" });

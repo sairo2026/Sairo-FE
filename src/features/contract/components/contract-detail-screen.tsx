@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
-import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
@@ -684,9 +683,7 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
 }
 
 export function ContractDetailScreen({ contractId }: { contractId: number }) {
-  const { role } = useOfficeAccess();
-  const query = useContract(contractId, role !== "DEPUTY");
-  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
+  const query = useContract(contractId);
   return (
     <QueryGate query={query} loadingLabel="계약 정보를 불러오는 중입니다.">
       {(detail) => <DetailBody detail={detail} />}

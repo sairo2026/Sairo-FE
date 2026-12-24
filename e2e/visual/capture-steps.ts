@@ -137,10 +137,6 @@ export async function openJoinForm(page: Page): Promise<void> {
 
 export async function joinRequested(page: Page): Promise<void> {
   await openJoinForm(page);
-  await page.getByRole("radio", { name: "있음" }).click();
-  await page.getByLabel(/^자격증 번호/).fill("2026-12345");
-  await page.getByLabel("고용신고를 확인했습니다").check({ force: true });
-  await page.getByLabel("필요한 교육을 이수했습니다").check({ force: true });
   await page.getByRole("button", { name: "참여 요청", exact: true }).click();
   await page.getByRole("dialog").waitFor();
 }

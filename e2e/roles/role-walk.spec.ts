@@ -32,7 +32,6 @@ const EXPECTED_MENU: Record<Role, string[]> = {
     "사무소 관리",
     "사용법",
   ],
-  DEPUTY: ["홈 (오늘 할 일)", "방문 조율", "사무소 관리", "사용법"],
 };
 
 const matrix: Record<string, unknown> = {};
@@ -107,7 +106,7 @@ test.describe("역할 간 동작 버튼 일관성", () => {
         await context.close();
       }
       record(`actions-${path}`, seen);
-      for (const role of ["AGENT", "DEPUTY"] as const) {
+      for (const role of ["AGENT"] as const) {
         const extra = (seen[role] ?? []).filter(
           (text) => !(seen.OWNER ?? []).includes(text) && text !== "대표 이전 확인",
         );

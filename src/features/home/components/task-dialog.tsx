@@ -55,16 +55,14 @@ export function TaskDialog(props: TaskDialogProps) {
 function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   const deleteMessageId = useId();
   const queryClient = useQueryClient();
-  const { role, isReadOnly } = useOfficeAccess();
-  const isDeputy = role === "DEPUTY";
+  const { isReadOnly } = useOfficeAccess();
   const members = useAssignableMembers();
   const me = useMyMembership();
   const customers = useQuery({
     queryKey: homeKeys.taskCustomers,
     queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
-    enabled: !isDeputy,
   });
-  const properties = usePropertySlice({ page: 0, size: 100 }, !isDeputy);
+  const properties = usePropertySlice({ page: 0, size: 100 });
   const isEdit = task !== null;
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>
@@ -231,7 +229,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
             layout="block"
             onValueChange={(v) => set("assigneeMembershipId", v)}
             error={errors.assigneeMembershipId}
-            disabled={auto || isDeputy}
+            disabled={auto}
           />
           <DateTimeField
             label="예정일"
@@ -250,31 +248,25 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
             error={errors.dueTime}
             disabled={auto}
           />
-          {isDeputy ? null : (
-            <SelectField
-              label="관련 고객(선택)"
-              value={values.relatedCustomerId}
-              options={customerOptions}
-              placeholder="선택 안 함"
-              layout="block"
-              onValueChange={(v) => set("relatedCustomerId", v)}
-              disabled={auto}
-            />
-          )}
-        </div>
-        {isDeputy ? (
-          <FormNotice>자격번호가 없는 직원은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
-        ) : (
           <SelectField
-            label="관련 매물(선택)"
-            value={values.relatedPropertyId}
-            options={propertyOptions}
+            label="관련 고객(선택)"
+            value={values.relatedCustomerId}
+            options={customerOptions}
             placeholder="선택 안 함"
             layout="block"
-            onValueChange={(v) => set("relatedPropertyId", v)}
+            onValueChange={(v) => set("relatedCustomerId", v)}
             disabled={auto}
           />
-        )}
+        </div>
+        <SelectField
+          label="관련 매물(선택)"
+          value={values.relatedPropertyId}
+          options={propertyOptions}
+          placeholder="선택 안 함"
+          layout="block"
+          onValueChange={(v) => set("relatedPropertyId", v)}
+          disabled={auto}
+        />
         <TextField
           label="메모(선택)"
           placeholder="메모를 입력해 주세요."

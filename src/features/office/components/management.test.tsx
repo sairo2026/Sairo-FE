@@ -66,7 +66,7 @@ describe("사무소 정보", () => {
   });
 
   it("대표가 아니면 사무소 운영 링크를 숨긴다", async () => {
-    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
+    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
     await screen.findByText("사이로 공인중개사사무소");
     expect(screen.queryByRole("link", { name: "사무소 종료" })).toBeNull();
   });
@@ -85,7 +85,7 @@ describe("사무소 정보", () => {
 
   it("대표가 아니면 변경 영역을 숨기고 대표 개인 연락처가 없음을 알린다", async () => {
     setMockOfficeState({ office: { ...getMockOfficeState().office, representativePhone: null } });
-    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
+    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
     expect(await screen.findByText("대표 개인 연락처는 표시하지 않습니다.")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "대표 연락처 변경" })).toBeNull();
     expect(screen.queryByRole("button", { name: "정보 변경 신청" })).toBeNull();
@@ -99,7 +99,7 @@ describe("사무소 정보", () => {
         businessRegistrationNumber: null,
       },
     });
-    renderOffice(<OfficeInfoScreen />, { role: "DEPUTY" });
+    renderOffice(<OfficeInfoScreen />, { role: "AGENT" });
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
     expect(screen.getAllByText("대표만 볼 수 있습니다.")).toHaveLength(2);
     expect(screen.queryByText("문제가 발생했습니다")).toBeNull();
@@ -338,14 +338,18 @@ describe("사무소 정보", () => {
 });
 
 describe("구성원 목록", () => {
-  it("대표는 자격과 확인 여부와 과금 대상을 본다", async () => {
+  it("대표는 구성원과 과금 대상을 보고 자격 구분·한도·고용명부는 보지 않는다", async () => {
     renderOffice(<MembersScreen />, { role: "OWNER" });
     expect(
       await screen.findByText(/직원의 자격, 고용 신고, 교육 이수 확인의 책임은 사무소에 있습니다/),
     ).not.toBeNull();
     expect(await screen.findByText("이중개")).not.toBeNull();
-    expect(screen.getByText("자격-2")).not.toBeNull();
     expect(screen.getByRole("columnheader", { name: "과금 대상" })).not.toBeNull();
+    for (const name of ["자격 구분", "자격번호", "고용신고 확인", "교육 이수 확인"]) {
+      expect(screen.queryByRole("columnheader", { name })).toBeNull();
+    }
+    expect(screen.queryByText(/자격번호가 없는 직원/)).toBeNull();
+    expect(screen.queryByRole("tab", { name: "고용명부" })).toBeNull();
     expect(screen.getByRole("link", { name: "이중개 상세" }).getAttribute("href")).toBe(
       "/members/2",
     );
@@ -405,21 +409,6 @@ describe("구성원 목록", () => {
     expect(await screen.findByText("구성원 목록을 불러오지 못했습니다.")).not.toBeNull();
   });
 
-  it("중개보조원이 한도를 넘으면 시정 안내 배너를 보여준다", async () => {
-    setMockOfficeState({
-      quota: { qualifiedCount: 1, deputyCount: 7, deputyLimit: 5, exceeded: true },
-    });
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    const banner = await screen.findByRole("alert");
-    expect(banner.textContent).toContain("자격번호가 없는 직원 7명 / 한도 5명");
-    expect(banner.textContent).toContain("신규 방문 업무와 확정이 제한");
-  });
-
-  it("한도 안이면 현재 인원과 한도를 안내한다", async () => {
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    expect(await screen.findByText(/자격번호가 없는 직원 1명 \/ 한도 10명/)).not.toBeNull();
-  });
-
   it("접근 정지 탭에서 정지된 구성원을 따로 본다", async () => {
     setMockOfficeState({
       members: [
@@ -434,110 +423,23 @@ describe("구성원 목록", () => {
   });
 });
 
-describe("고용명부", () => {
-  it("명부와 한도 계산 기준을 보여준다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    expect(await screen.findByText("김대표")).not.toBeNull();
-    expect(screen.getByText(/계정이 없는 고용인까지 포함한 실제 고용명부 기준/)).not.toBeNull();
-  });
-
-  it("항목을 추가할 때 필수 값을 검증한다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
-    const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect(within(dialog).getByText("이름을 입력해 주세요.")).not.toBeNull();
-    expect(within(dialog).getByText("법적 신분을 선택해 주세요.")).not.toBeNull();
-    expect(within(dialog).getByText("업무개시일을 입력해 주세요.")).not.toBeNull();
-    expect(within(dialog).getByText("확인 출처를 선택해 주세요.")).not.toBeNull();
-  });
-
-  it("항목을 추가하면 목록에 나타난다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
-    const dialog = screen.getByRole("dialog");
-    await user.type(within(dialog).getByLabelText("이름"), "최보조");
-    await user.selectOptions(within(dialog).getByLabelText("법적 신분"), "DEPUTY");
-    await user.type(within(dialog).getByLabelText(/업무개시일/), "2026-11-01");
-    await user.selectOptions(within(dialog).getByLabelText("확인 출처"), "MANUAL_ENTRY");
-    await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect(await screen.findByText("최보조")).not.toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("추가가 서버 검증에 걸리면 필드 오류를 보여준다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "항목 추가" }));
-    const dialog = screen.getByRole("dialog");
-    await user.type(within(dialog).getByLabelText("이름"), "형식오류");
-    await user.selectOptions(within(dialog).getByLabelText("법적 신분"), "AGENT");
-    await user.type(within(dialog).getByLabelText(/업무개시일/), "2026-11-01");
-    await user.selectOptions(within(dialog).getByLabelText("확인 출처"), "REGISTRATION_DOC");
-    await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect(
-      await within(dialog).findByText("올바르지 않은 값입니다. 입력한 내용을 확인해 주세요."),
-    ).not.toBeNull();
-  });
-
-  it("고용종료일을 수정하면 목록이 갱신된다", async () => {
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
-    const dialog = screen.getByRole("dialog");
-    await user.type(within(dialog).getByLabelText("고용종료일"), "2026-12-31");
-    await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect(await screen.findByText("2026-12-31")).not.toBeNull();
-  });
-
-  it("종료일 수정이 한도를 넘기면 경고를 안내한다", async () => {
-    setMockOfficeState({
-      quota: { qualifiedCount: 1, deputyCount: 7, deputyLimit: 5, exceeded: true },
-    });
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
-    await user.type(within(screen.getByRole("dialog")).getByLabelText("고용종료일"), "2026-12-31");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/한도를 넘어 신규 방문 업무가 제한됩니다/)).not.toBeNull();
-  });
-
-  it("버전이 어긋나면 충돌을 안내한다", async () => {
-    server.use(
-      http.patch("/api/offices/current/employment-roster/:id", () => mockErrors.versionConflict(5)),
-    );
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    await user.click(await screen.findByRole("button", { name: "김대표 고용종료일 수정" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/다른 사용자가 먼저 수정/)).not.toBeNull();
-  });
-
-  it("명부 조회가 실패하면 다시 시도할 수 있다", async () => {
-    server.use(http.get("/api/offices/current/employment-roster", () => mockErrors.server()));
-    const user = userEvent.setup();
-    renderOffice(<MembersScreen />, { role: "OWNER" });
-    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
-    expect(await screen.findByText("고용명부를 불러오지 못했습니다.")).not.toBeNull();
-  });
-});
-
 describe("구성원 상세", () => {
   it("넘어갈 업무 건수와 확정 방문 안내를 보여준다", async () => {
     renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
     expect(await screen.findByText("이중개")).not.toBeNull();
     expect(screen.getByText(/진행 고객 4건, 매물 7건, 업무 2건, 계약 1건/)).not.toBeNull();
     expect(screen.getByText(/확정된 방문 3건은 재조율 필요로 바뀝니다/)).not.toBeNull();
+  });
+
+  it("구성원 상세에는 자격 구분·자격번호·역할 변경이 없다", async () => {
+    renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+    expect(await screen.findByText("이중개")).not.toBeNull();
+    expect(screen.getByText("직원")).not.toBeNull();
+    for (const label of ["자격 구분", "자격번호", "고용신고 확인", "교육 이수 확인"]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
+    expect(screen.queryByRole("button", { name: "역할 변경" })).toBeNull();
+    expect(screen.getByRole("button", { name: "접근 정지" })).not.toBeNull();
   });
 
   it("대표가 아니면 접근 권한 없음 화면을 보여준다", () => {
@@ -548,187 +450,6 @@ describe("구성원 상세", () => {
   it("없는 구성원은 찾을 수 없음 화면을 보여준다", async () => {
     renderOffice(<MemberDetailScreen membershipId={999} />, { role: "OWNER" });
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
-  });
-
-  it("역할을 바꾸면 본인 확인을 거쳐 반영한다", async () => {
-    let calls = 0;
-    server.use(
-      http.patch("/api/memberships/:id/role", async ({ request }) => {
-        calls += 1;
-        if (calls === 1) return mockErrors.stepUpRequired();
-        expect(request.headers.get("If-Match")).toBe("5");
-        return HttpResponse.json({
-          membershipId: 2,
-          role: "DEPUTY",
-          officeId: 12,
-          createdAt: "2026-11-10T09:00:00+09:00",
-          updatedAt: "2026-11-10T09:00:00+09:00",
-          version: 6,
-        });
-      }),
-    );
-    setStepUpHandler(async () => true);
-    const user = userEvent.setup();
-    renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "역할 변경" }));
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
-      true,
-    );
-    await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
-    await user.click(within(dialog).getByRole("button", { name: "변경" }));
-    expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
-    expect(calls).toBe(2);
-  });
-
-  describe("자격 구분 승격", () => {
-    function seedDeputy() {
-      setMockOfficeState({ detail: { ...getMockOfficeState().detail, role: "DEPUTY" } });
-    }
-
-    async function openPromotion(user: ReturnType<typeof userEvent.setup>) {
-      await user.click(await screen.findByRole("button", { name: "역할 변경" }));
-      const dialog = screen.getByRole("dialog");
-      await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "AGENT");
-      return dialog;
-    }
-
-    it("승격할 때만 자격증 번호와 대표 확인을 받고 확인 전에는 변경할 수 없다", async () => {
-      seedDeputy();
-      const user = userEvent.setup();
-      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-      const dialog = await openPromotion(user);
-      expect(within(dialog).getByLabelText(/자격증 번호/)).not.toBeNull();
-      expect(
-        within(dialog).getByText(/사이로는 자격증 번호가 진짜인지 확인하지 않습니다/),
-      ).not.toBeNull();
-      const confirm = within(dialog).getByRole("checkbox", {
-        name: /대표가 자격증을 확인했습니다/,
-      });
-      expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
-        true,
-      );
-      await user.click(confirm);
-      expect(within(dialog).getByRole("button", { name: "변경" }).hasAttribute("disabled")).toBe(
-        false,
-      );
-    });
-
-    it("승격 요청에는 다듬은 자격증 번호와 대표 확인을 함께 보낸다", async () => {
-      seedDeputy();
-      let sent: unknown;
-      server.use(
-        http.patch("/api/memberships/:id/role", async ({ request }) => {
-          sent = await request.json();
-          return HttpResponse.json({
-            membershipId: 2,
-            role: "AGENT",
-            officeId: 12,
-            createdAt: "2026-11-10T09:00:00+09:00",
-            updatedAt: "2026-11-10T09:00:00+09:00",
-            version: 6,
-          });
-        }),
-      );
-      setStepUpHandler(async () => true);
-      const user = userEvent.setup();
-      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-      const dialog = await openPromotion(user);
-      await user.type(within(dialog).getByLabelText(/자격증 번호/), "  서울-2024.1  ");
-      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
-      await user.click(within(dialog).getByRole("button", { name: "변경" }));
-      expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
-      expect(sent).toEqual({
-        role: "AGENT",
-        qualificationNumber: "서울-2024.1",
-        ownerConfirmed: true,
-      });
-    });
-
-    it("번호 형식이 틀리면 요청 없이 입력 칸에 안내한다", async () => {
-      seedDeputy();
-      let calls = 0;
-      server.use(
-        http.patch("/api/memberships/:id/role", () => {
-          calls += 1;
-          return HttpResponse.json({});
-        }),
-      );
-      const user = userEvent.setup();
-      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-      const dialog = await openPromotion(user);
-      await user.type(within(dialog).getByLabelText(/자격증 번호/), "-12#");
-      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
-      await user.click(within(dialog).getByRole("button", { name: "변경" }));
-      expect(within(dialog).getByText(/형식이 올바르지 않습니다/)).not.toBeNull();
-      expect(calls).toBe(0);
-    });
-
-    it("서버의 필드 오류는 입력 칸별 안내로 보여주고 대화상자를 유지한다", async () => {
-      seedDeputy();
-      server.use(
-        http.patch("/api/memberships/:id/role", () =>
-          mockErrors.validation([
-            { field: "qualificationNumber", code: "INVALID_VALUE", message: "원문" },
-          ]),
-        ),
-      );
-      setStepUpHandler(async () => true);
-      const user = userEvent.setup();
-      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-      const dialog = await openPromotion(user);
-      await user.type(within(dialog).getByLabelText(/자격증 번호/), "12345");
-      await user.click(within(dialog).getByRole("checkbox", { name: /대표가 자격증을/ }));
-      await user.click(within(dialog).getByRole("button", { name: "변경" }));
-      expect(await within(dialog).findByText(/형식이 올바르지 않습니다/)).not.toBeNull();
-      expect(screen.queryByText("원문")).toBeNull();
-      expect(screen.getByRole("dialog")).not.toBeNull();
-    });
-
-    it("강등과 이미 소속공인중개사인 대상에는 입력 칸을 보이지 않고 두 값을 보내지 않는다", async () => {
-      let sent: unknown;
-      server.use(
-        http.patch("/api/memberships/:id/role", async ({ request }) => {
-          sent = await request.json();
-          return HttpResponse.json({
-            membershipId: 2,
-            role: "DEPUTY",
-            officeId: 12,
-            createdAt: "2026-11-10T09:00:00+09:00",
-            updatedAt: "2026-11-10T09:00:00+09:00",
-            version: 6,
-          });
-        }),
-      );
-      setStepUpHandler(async () => true);
-      const user = userEvent.setup();
-      renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-      await user.click(await screen.findByRole("button", { name: "역할 변경" }));
-      const dialog = screen.getByRole("dialog");
-      expect(within(dialog).queryByLabelText(/자격증 번호/)).toBeNull();
-      await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
-      expect(within(dialog).queryByLabelText(/자격증 번호/)).toBeNull();
-      await user.click(within(dialog).getByRole("button", { name: "변경" }));
-      expect(await screen.findByText("역할을 변경했습니다.")).not.toBeNull();
-      expect(sent).toEqual({ role: "DEPUTY" });
-    });
-  });
-
-  it("중개보조원 한도를 넘는 강등은 한도 초과 안내를 보여준다", async () => {
-    server.use(
-      http.patch("/api/memberships/:id/role", () =>
-        errorResponse(409, "DEPUTY_QUOTA_EXCEEDED", "원문"),
-      ),
-    );
-    setStepUpHandler(async () => true);
-    const user = userEvent.setup();
-    renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
-    await user.click(await screen.findByRole("button", { name: "역할 변경" }));
-    const dialog = screen.getByRole("dialog");
-    await user.selectOptions(within(dialog).getByLabelText("새 자격 구분"), "DEPUTY");
-    await user.click(within(dialog).getByRole("button", { name: "변경" }));
-    expect(await screen.findByText(/그 인원이 허용 한도를 넘습니다/)).not.toBeNull();
-    expect(screen.queryByText("원문")).toBeNull();
   });
 
   it("정지하려면 사유가 필요하고 정지하면 해제 버튼이 나타난다", async () => {
@@ -848,6 +569,31 @@ describe("참여 요청과 초대 관리", () => {
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     expect(await screen.findByText(/초대를 보냈습니다\. 2026-11-17 09:00까지/)).not.toBeNull();
     expect(await screen.findByText("초대받은분")).not.toBeNull();
+  });
+
+  it("초대 요청은 이메일만 보내고 역할·자격 정보를 싣지 않는다", async () => {
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/offices/current/memberships/invite", async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          membershipId: 31,
+          status: "PENDING",
+          role: "DEPUTY",
+          officeId: 12,
+          createdAt: "2026-11-10T09:00:00+09:00",
+          updatedAt: "2026-11-10T09:00:00+09:00",
+          version: 1,
+          expiresAt: "2026-11-17T09:00:00+09:00",
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    await user.type(await screen.findByLabelText("초대할 이메일"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "초대 보내기" }));
+    await screen.findByText(/초대를 보냈습니다/);
+    expect(sent).toEqual({ email: "new@example.com" });
   });
 
   it("같은 초대가 취소됐을 때만 새 초대의 발송 안내를 지운다", async () => {
@@ -981,14 +727,16 @@ describe("참여 요청과 초대 관리", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "신청자 승인" })).toBeNull());
   });
 
-  it("중개보조원 한도를 넘으면 승인이 막혔다고 안내한다", async () => {
+  it("서버가 직원 인원 한도로 승인을 막으면 자격 구분 없이 안내한다", async () => {
     setMockOfficeState({
       members: [pendingMember({ membershipId: 21, displayName: "한도초과", role: "DEPUTY" })],
     });
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "한도초과 승인" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("5배까지 합류할 수 있어");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "지금은 더 승인할 수 없습니다",
+    );
   });
 
   it("거절은 사유를 요구하고 거절하면 목록에서 사라진다", async () => {
@@ -1019,8 +767,7 @@ describe("참여 요청과 초대 관리", () => {
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     const approve = await screen.findByRole("button", { name: "초대대상 승인" });
     expect(approve.hasAttribute("disabled")).toBe(true);
-    // 수락 전 초대의 역할은 임시 값이므로 자격 구분을 단정하지 않는다.
-    expect(screen.getByText("수락 후 확인")).not.toBeNull();
+    expect(screen.queryByText("수락 후 확인")).toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 재발송" }));
     expect(await screen.findByText(/초대를 다시 보냈습니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "초대대상 초대 취소" }));
@@ -1242,7 +989,7 @@ describe("대표 이전", () => {
 
   it("조회에 실패하거나 권한이 없으면 공통 오류 화면을 보여준다", async () => {
     server.use(http.get("/api/offices/current/owner-transfer", () => mockErrors.forbidden()));
-    renderOffice(<OwnerTransferScreen />, { role: "DEPUTY" });
+    renderOffice(<OwnerTransferScreen />, { role: "AGENT" });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 

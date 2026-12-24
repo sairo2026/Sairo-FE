@@ -12,7 +12,6 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
-import { FIELD_LABEL_CLASS } from "@/shared/components/ui/field-label";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -35,14 +34,10 @@ import { ENTITY_TYPE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
   formatBusinessNumber,
-  LICENSE_CHOICE_REQUIRED,
-  qualificationBody,
-  QUALIFICATION_NUMBER_HINT,
-  validateQualification,
+  membershipAcceptBody,
+  membershipRequestBody,
 } from "../model/validation";
-import type { FieldErrors, MembershipRole, QualificationField } from "../model/validation";
 import {
-  Checklist,
   ButtonRow,
   FlowFrame,
   MutedNote,
@@ -368,106 +363,6 @@ function SearchResults({
   );
 }
 
-const LICENSE_CHOICES: Array<{ role: MembershipRole; label: string }> = [
-  { role: "AGENT", label: "있음" },
-  { role: "DEPUTY", label: "없음" },
-];
-
-/** 가입자가 고르는 것은 역할이 아니라 자격증 보유 여부 하나다. 사무소에서의 역할은 대표와 직원 둘뿐이다. */
-function LicenseQuestion({
-  labelId,
-  role,
-  error,
-  onSelect,
-}: {
-  labelId: string;
-  role: MembershipRole | null;
-  error?: string;
-  onSelect: (role: MembershipRole) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p id={labelId} className={FIELD_LABEL_CLASS}>
-        공인중개사 자격증을 가지고 계신가요?
-      </p>
-      <div
-        role="radiogroup"
-        aria-labelledby={labelId}
-        aria-required="true"
-        aria-invalid={error ? true : undefined}
-        className="flex gap-3"
-      >
-        {LICENSE_CHOICES.map((choice) => (
-          <SelectableCard
-            key={choice.role}
-            selectionRole="radio"
-            variant="option"
-            isSelected={role === choice.role}
-            onClick={() => onSelect(choice.role)}
-            className="h-[58px] flex-1 rounded-control px-6 text-body"
-          >
-            {choice.label}
-          </SelectableCard>
-        ))}
-      </div>
-      {error ? <FormAlert>{error}</FormAlert> : null}
-      <MutedNote>{MEMBERSHIP_NOTICE_COPY.licenseGuide}</MutedNote>
-    </div>
-  );
-}
-
-function QualificationFields({
-  role,
-  qualificationNumber,
-  employmentReportConfirmed,
-  trainingConfirmed,
-  errors,
-  onChange,
-}: {
-  role: MembershipRole | null;
-  qualificationNumber: string;
-  employmentReportConfirmed: boolean;
-  trainingConfirmed: boolean;
-  errors: FieldErrors<QualificationField>;
-  onChange: (patch: {
-    qualificationNumber?: string;
-    employmentReportConfirmed?: boolean;
-    trainingConfirmed?: boolean;
-  }) => void;
-}) {
-  if (role === null) return null;
-  return (
-    <div className="flex flex-col gap-4">
-      {role === "AGENT" ? (
-        <TextField
-          label="자격증 번호"
-          required
-          value={qualificationNumber}
-          onValueChange={(next) => onChange({ qualificationNumber: next })}
-          error={errors.qualificationNumber}
-          hint={QUALIFICATION_NUMBER_HINT}
-        />
-      ) : null}
-      <Checklist
-        id="employment-report"
-        label="고용신고를 확인했습니다"
-        requirement="required"
-        checked={employmentReportConfirmed}
-        onChange={(value) => onChange({ employmentReportConfirmed: value })}
-        error={errors.employmentReportConfirmed}
-      />
-      <Checklist
-        id="training-confirmed"
-        label={role === "AGENT" ? "필요한 교육을 이수했습니다" : "직무교육을 이수했습니다"}
-        requirement="required"
-        checked={trainingConfirmed}
-        onChange={(value) => onChange({ trainingConfirmed: value })}
-        error={errors.trainingConfirmed}
-      />
-    </div>
-  );
-}
-
 export function MembershipRequestForm({
   officeId,
   pricingNote,
@@ -486,35 +381,14 @@ export function MembershipRequestForm({
     () => parseSelectedOffice(storedOffice, officeId),
     [storedOffice, officeId],
   );
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
   const [completedId, setCompletedId] = useState<number | null>(null);
   const [completeError, setCompleteError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
-      createMembership(officeId, {
-        role: selected,
-        ...qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
-      }),
+    mutationFn: () => createMembership(officeId, membershipRequestBody()),
     onSuccess: (result) => setCompletedId(result.membershipId),
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
       setFormError(describeOfficeError(caught, "참여를 요청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -538,15 +412,7 @@ export function MembershipRequestForm({
 
   function submit() {
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const values = { role, qualificationNumber, employmentReportConfirmed, trainingConfirmed };
-    const problems = validateQualification(values);
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -581,33 +447,6 @@ export function MembershipRequestForm({
             />
           </>
         ) : null}
-        <LicenseQuestion
-          labelId="membership-role-label"
-          role={role}
-          error={licenseError}
-          onSelect={(next) => {
-            setRole(next);
-            setLicenseError(undefined);
-            setErrors({});
-          }}
-        />
-        <QualificationFields
-          role={role}
-          qualificationNumber={qualificationNumber}
-          employmentReportConfirmed={employmentReportConfirmed}
-          trainingConfirmed={trainingConfirmed}
-          errors={errors}
-          onChange={(patch) => {
-            if (patch.qualificationNumber !== undefined)
-              setQualificationNumber(patch.qualificationNumber);
-            if (patch.employmentReportConfirmed !== undefined) {
-              setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-            }
-            if (patch.trainingConfirmed !== undefined)
-              setTrainingConfirmed(patch.trainingConfirmed);
-            setErrors({});
-          }}
-        />
         <MutedNote>{MEMBERSHIP_NOTICE_COPY.join}</MutedNote>
         {pricingNote}
         {formError ? (
@@ -885,52 +724,20 @@ function ReapplicationForm({
   onCancel: () => void;
   onDone: () => void;
 }) {
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
-      startMembershipReapplication(membership.membershipId, {
-        role: selected,
-        ...qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
-      }),
+    mutationFn: () =>
+      startMembershipReapplication(membership.membershipId, membershipRequestBody()),
     onSuccess: onDone,
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
       setFormError(describeOfficeError(caught, "재신청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const problems = validateQualification({
-      role,
-      qualificationNumber,
-      employmentReportConfirmed,
-      trainingConfirmed,
-    });
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -945,34 +752,8 @@ function ReapplicationForm({
     >
       <p className="text-body font-semibold text-ink">재신청</p>
       <MutedNote>
-        재신청하려면 자격증 보유 여부와 교육, 고용신고 확인을 다시 입력해야 합니다.
+        같은 사무소에 다시 참여를 요청합니다. 대표가 승인하면 참여할 수 있습니다.
       </MutedNote>
-      <LicenseQuestion
-        labelId="reapply-role-label"
-        role={role}
-        error={licenseError}
-        onSelect={(next) => {
-          setRole(next);
-          setLicenseError(undefined);
-          setErrors({});
-        }}
-      />
-      <QualificationFields
-        role={role}
-        qualificationNumber={qualificationNumber}
-        employmentReportConfirmed={employmentReportConfirmed}
-        trainingConfirmed={trainingConfirmed}
-        errors={errors}
-        onChange={(patch) => {
-          if (patch.qualificationNumber !== undefined)
-            setQualificationNumber(patch.qualificationNumber);
-          if (patch.employmentReportConfirmed !== undefined) {
-            setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-          }
-          if (patch.trainingConfirmed !== undefined) setTrainingConfirmed(patch.trainingConfirmed);
-          setErrors({});
-        }}
-      />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <ButtonRow>
         <Button variant="cancel" onClick={onCancel}>
@@ -993,53 +774,19 @@ function InvitationAcceptForm({
   membership: MembershipStatus;
   onDone: () => void;
 }) {
-  // 초대 응답의 역할은 수락 전 임시 값이라 기본값으로 쓰지 않고, 수락하는 사람이 직접 답한다.
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
-      acceptInvitation(
-        membership.membershipId,
-        qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
-      ),
+    mutationFn: () => acceptInvitation(membership.membershipId, membershipAcceptBody()),
     onSuccess: onDone,
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
       setFormError(describeOfficeError(caught, "초대를 수락하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const problems = validateQualification({
-      role,
-      qualificationNumber,
-      employmentReportConfirmed,
-      trainingConfirmed,
-    });
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -1053,34 +800,7 @@ function InvitationAcceptForm({
       }}
     >
       <p className="text-body font-semibold text-ink">초대 수락</p>
-      <MutedNote>초대로 들어와도 자격, 교육, 고용신고 확인은 다시 입력해야 합니다.</MutedNote>
       <MutedNote>{ROSTER_NOTICE_COPY.acceptDisclosure}</MutedNote>
-      <LicenseQuestion
-        labelId="accept-role-label"
-        role={role}
-        error={licenseError}
-        onSelect={(next) => {
-          setRole(next);
-          setLicenseError(undefined);
-          setErrors({});
-        }}
-      />
-      <QualificationFields
-        role={role}
-        qualificationNumber={qualificationNumber}
-        employmentReportConfirmed={employmentReportConfirmed}
-        trainingConfirmed={trainingConfirmed}
-        errors={errors}
-        onChange={(patch) => {
-          if (patch.qualificationNumber !== undefined)
-            setQualificationNumber(patch.qualificationNumber);
-          if (patch.employmentReportConfirmed !== undefined) {
-            setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-          }
-          if (patch.trainingConfirmed !== undefined) setTrainingConfirmed(patch.trainingConfirmed);
-          setErrors({});
-        }}
-      />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <div>
         <Button type="submit" isLoading={mutation.isPending}>

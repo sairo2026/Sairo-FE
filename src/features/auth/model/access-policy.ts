@@ -26,7 +26,7 @@ const ROUTE_AREA_PREFIXES: ReadonlyArray<readonly [string, RouteArea]> = [
   [AUTH_ROUTES.billing, "billing"],
 ];
 
-/** 대표만 열 수 있는 업무 화면과 중개보조원에게 닫힌 업무 화면. */
+/** 대표만 열 수 있는 업무 화면. 직원은 그 밖의 업무 화면을 모두 열 수 있다. */
 const BUSINESS_ROUTE_ROLES: ReadonlyArray<readonly [string, readonly OfficeRole[]]> = [
   ["/office", ["OWNER"]],
   ["/import", ["OWNER"]],
@@ -46,8 +46,15 @@ export function routeAreaOf(pathname: string): RouteArea {
   return matched ? matched[1] : "business";
 }
 
-export function isOfficeRole(value: string | null | undefined): value is OfficeRole {
-  return value === "OWNER" || value === "AGENT" || value === "DEPUTY";
+/** 서버가 내려 준 역할 값을 화면 역할로 바꾼다. 예전 보조 직원 값(DEPUTY)도 직원이다. 모르는 값은 null이다. */
+export function normalizeOfficeRole(value: string | null | undefined): OfficeRole | null {
+  if (value === "OWNER") return "OWNER";
+  if (value === "AGENT" || value === "DEPUTY") return "AGENT";
+  return null;
+}
+
+export function isOfficeRole(value: string | null | undefined): boolean {
+  return normalizeOfficeRole(value) !== null;
 }
 
 export type AccessDecision =
@@ -83,7 +90,7 @@ export function decideAccess(
 
   if (context.reconsentRequired) return { kind: "redirect", to: AUTH_ROUTES.reconsent };
 
-  const role = isOfficeRole(context.role) ? context.role : null;
+  const role = normalizeOfficeRole(context.role);
   const notice: AccessDecision = { kind: "redirect", to: AUTH_ROUTES.accessNotice };
   const { accessCondition } = context;
 

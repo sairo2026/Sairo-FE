@@ -6,7 +6,6 @@ import { useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
-import { FormNotice } from "@/shared/components/feedback/form-frame";
 
 import { ButtonLink } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
@@ -28,7 +27,6 @@ const LIST_CARD_CLASS =
 export function CoordinationListScreen({ initialStatus }: { initialStatus?: string }) {
   const router = useRouter();
   const { role, isReadOnly } = useOfficeAccess();
-  const isDeputy = role === "DEPUTY";
   const [status, setStatus] = useState(
     initialStatus !== undefined && isCoordinationStatus(initialStatus) ? initialStatus : "",
   );
@@ -68,27 +66,24 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
         title="방문 조율"
         description="고객 한 명이 후보 매물을 골라 방문 일정을 조율합니다."
         actions={
-          isDeputy ? undefined : (
-            <>
-              <CreateLink href="/coordinations/new" isDisabled={isReadOnly} size="header">
-                조율 만들기
-              </CreateLink>
-              <ButtonLink href="/granted-properties" variant="neutral" size="action">
-                허용받은 매물
+          <>
+            <CreateLink href="/coordinations/new" isDisabled={isReadOnly} size="header">
+              조율 만들기
+            </CreateLink>
+            <ButtonLink href="/granted-properties" variant="neutral" size="action">
+              허용받은 매물
+            </ButtonLink>
+            <ButtonLink href="/coordinations/trust" variant="neutral" size="action">
+              받은 평가와 이의 내역
+            </ButtonLink>
+            {role === "OWNER" ? (
+              <ButtonLink href="/coordinations/supervision" variant="neutral" size="action">
+                보조원 고지 감독
               </ButtonLink>
-              <ButtonLink href="/coordinations/trust" variant="neutral" size="action">
-                받은 평가와 이의 내역
-              </ButtonLink>
-              {role === "OWNER" ? (
-                <ButtonLink href="/coordinations/supervision" variant="neutral" size="action">
-                  보조원 고지 감독
-                </ButtonLink>
-              ) : null}
-            </>
-          )
+            ) : null}
+          </>
         }
       />
-      {isDeputy ? <FormNotice>배정된 조율 건만 보입니다.</FormNotice> : null}
       <div className={LIST_CARD_CLASS}>
         <CoordinationStatusTiles
           countFor={(key) => counts?.[key] ?? 0}
@@ -118,11 +113,9 @@ export function CoordinationListScreen({ initialStatus }: { initialStatus?: stri
           }
           onRetry={() => void query.refetch()}
           emptyMessage={
-            isDeputy
-              ? "배정된 조율 건이 없습니다."
-              : status === ""
-                ? "아직 만든 조율이 없습니다."
-                : `${statusLabel(status)} 상태의 조율이 없습니다.`
+            status === ""
+              ? "아직 만든 조율이 없습니다."
+              : `${statusLabel(status)} 상태의 조율이 없습니다.`
           }
           columns={[
             {

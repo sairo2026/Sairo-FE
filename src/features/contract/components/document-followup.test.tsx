@@ -316,10 +316,7 @@ describe("서류 첨부", () => {
     expect(within(dialog).queryByText(/서버:/)).toBeNull();
   });
 
-  it("중개보조원은 접근 권한 화면을 보고 없는 계약은 찾을 수 없음이다", async () => {
-    const first = renderOffice(<DocumentScreen contractId={9101} />, { role: "DEPUTY" });
-    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
-    first.unmount();
+  it("없는 계약은 찾을 수 없음이다", async () => {
     renderOffice(<DocumentScreen contractId={1} />, { role: "OWNER" });
     expect(await screen.findByText("페이지를 찾을 수 없습니다")).not.toBeNull();
   });
@@ -384,7 +381,7 @@ describe("후속업무·신고 확인", () => {
     expect(await screen.findByText("후속업무가 없습니다.")).not.toBeNull();
   });
 
-  it("조회 오류와 403, 429, 중개보조원을 처리한다", async () => {
+  it("조회 오류와 403, 429를 처리한다", async () => {
     server.use(http.get("/api/contracts/9101/followup-tasks", () => mockErrors.server()));
     const first = renderOffice(<FollowupScreen contractId={9101} />, { role: "OWNER" });
     expect(await screen.findByText("문제가 발생했습니다")).not.toBeNull();
@@ -397,7 +394,5 @@ describe("후속업무·신고 확인", () => {
     const third = renderOffice(<FollowupScreen contractId={9101} />, { role: "AGENT" });
     expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
     third.unmount();
-    renderOffice(<FollowupScreen contractId={9101} />, { role: "DEPUTY" });
-    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
   });
 });

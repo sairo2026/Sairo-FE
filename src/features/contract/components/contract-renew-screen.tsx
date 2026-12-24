@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
-import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
@@ -90,9 +89,7 @@ function RenewBody({ detail }: { detail: ContractDetailResponse }) {
 }
 
 export function ContractRenewScreen({ contractId }: { contractId: number }) {
-  const { role } = useOfficeAccess();
-  const query = useContract(contractId, role !== "DEPUTY");
-  if (role === "DEPUTY") return <ErrorScreen kind="forbidden" />;
+  const query = useContract(contractId);
   return (
     <QueryGate query={query} loadingLabel="계약 정보를 불러오는 중입니다.">
       {(detail) =>

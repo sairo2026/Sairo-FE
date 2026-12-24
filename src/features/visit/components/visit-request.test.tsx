@@ -335,16 +335,6 @@ describe("방문 신청", () => {
     expect(screen.queryByRole("button", { name: "방문 신청" })).toBeNull();
   });
 
-  it("중개보조원은 방문 신청을 낼 수 없다", async () => {
-    prepare();
-    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
-    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
-    expect(
-      await screen.findByText("자격번호가 없는 직원은 방문 신청을 낼 수 없습니다."),
-    ).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "방문 신청" })).toBeNull();
-  });
-
   it("신청을 받을 수 없는 조율 상태에서는 새 신청 안내만 보인다", async () => {
     setMockVisitState({
       coordinations: [
@@ -794,17 +784,6 @@ describe("확정 방문 변경과 재승인", () => {
     expect(getMockVisitRequestState().requests).toHaveLength(0);
   });
 
-  it("부소장에게 방문 순서나 취소 변경 검토 동작을 제공하지 않는다", async () => {
-    confirmed(true);
-    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
-    const section = await screen.findByRole("region", { name: "확정 방문 변경과 재승인" });
-    expect(within(section).queryByText("방문 순서 검토")).toBeNull();
-    expect(within(section).queryByRole("button", { name: /이 방문 제외/ })).toBeNull();
-    expect(
-      within(section).queryByRole("button", { name: "마지막 매물 변경 구간 확인" }),
-    ).toBeNull();
-  });
-
   it("가운데 방문을 변경 신청해도 재승인 전에는 세 방문의 기존 시각을 표시한다", async () => {
     confirmed(true);
     const user = userEvent.setup();
@@ -860,18 +839,5 @@ describe("확정 방문 변경과 재승인", () => {
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "AGENT" });
     await user.click(await screen.findByRole("button", { name: /이 변경안으로 재승인 요청/ }));
     expect(await screen.findByText("승인자가 허용한 시간대가 아닙니다.")).not.toBeNull();
-  });
-
-  it("중개보조원은 변경 신청 버튼을 보지 못한다", async () => {
-    confirmed(true);
-    setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
-    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
-    await screen.findByText("변경 필요");
-    expect(screen.queryByRole("button", { name: "직접 구간 골라 변경 신청" })).toBeNull();
-    expect(
-      screen
-        .getByRole("button", { name: /이 변경안으로 재승인 요청/ })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
   });
 });
