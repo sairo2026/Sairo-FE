@@ -219,3 +219,101 @@ export async function phoneCodeTyping(page: Page): Promise<void> {
   await phoneCodeSent(page);
   await typePartialCode(page);
 }
+
+/**
+ * 참여 요청 승인 화면(/members/requests)용 합성 목록.
+ * 모의 서버의 기본 데이터에는 대기 중인 직원 참여 요청이 없어, 이 캡처에서만 화면 안 fetch를 가로채 대기 행 둘을 채운다.
+ * 화면이 열리기 전에 적용해야 한다.
+ */
+export async function seedPendingJoinRequests(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    const base = {
+      status: "PENDING",
+      approvedAt: null,
+      requestSource: "REQUEST",
+      expiresAt: "2026-12-10T09:00:00+09:00",
+      invitationAcceptedAt: null,
+      employmentReportConfirmed: null,
+      trainingConfirmed: null,
+      billable: false,
+      officeId: 12,
+      createdAt: "2026-11-10T09:00:00+09:00",
+      updatedAt: "2026-11-10T09:00:00+09:00",
+      version: 1,
+    };
+    const items = [
+      {
+        ...base,
+        membershipId: 51,
+        userId: 151,
+        displayName: "최직원",
+        role: "AGENT",
+        qualificationNumber: "자격-51",
+      },
+      {
+        ...base,
+        membershipId: 52,
+        userId: 152,
+        displayName: "정보조",
+        role: "DEPUTY",
+        qualificationNumber: null,
+      },
+    ];
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (
+        method === "GET" &&
+        url.pathname === "/api/offices/current/memberships" &&
+        url.searchParams.get("status") === "PENDING"
+      ) {
+        return Promise.resolve(
+          Response.json({ items, page: 0, size: 25, totalElements: items.length }),
+        );
+      }
+      return originalFetch(input, init);
+    };
+  });
+}
+
+export async function pendingRequestsListed(page: Page): Promise<void> {
+  const table = page.getByRole("table", { name: "승인 대기 목록" });
+  const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
+  await expect(rows).toHaveCount(2);
+  // 버튼은 표 전체가 아니라 이름 칸이 있는 각 행 안에서만 찾는다. 행마다 승인·거절 버튼 둘뿐이어야 한다.
+  const expected = [
+    { name: "최직원", index: 0 },
+    { name: "정보조", index: 1 },
+  ];
+  for (const { name, index } of expected) {
+    const row = rows.filter({ has: page.getByRole("cell", { name, exact: true }) });
+    await expect(row).toHaveCount(1);
+    await expect(rows.nth(index)).toContainText(name);
+    await expect(row.getByRole("cell", { name: "참여 요청", exact: true })).toHaveCount(1);
+    await expect(row.getByRole("button")).toHaveCount(2);
+    const approve = row.getByRole("button", { name: `${name} 승인`, exact: true });
+    const reject = row.getByRole("button", { name: `${name} 거절`, exact: true });
+    await expect(approve).toHaveCount(1);
+    await expect(reject).toHaveCount(1);
+    await expect(approve).toBeEnabled();
+    await expect(reject).toBeEnabled();
+  }
+  await expect(page.getByRole("button", { name: /승인$|거절$/ })).toHaveCount(4);
+}
+
+/** 참여 요청 완료 팝업에서 '확인'을 눌러 '승인 대기' 상태 화면으로 넘어간 모습이다. */
+export async function joinRequestConfirmed(page: Page): Promise<void> {
+  await joinRequested(page);
+  await page.getByRole("dialog").getByRole("button", { name: "확인", exact: true }).click();
+  await page.waitForURL(/\/office\/membership/);
+  await page.getByText("대표의 승인을 기다리고 있습니다.").waitFor();
+  await settle(page);
+}
+
+export async function accessNoticeShown(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/access(?:\?|$)/);
+  await page.getByText("대표의 이용 시작을 기다리고 있습니다").first().waitFor();
+}
