@@ -32,6 +32,32 @@ async function firstFailedRow(): Promise<HTMLElement> {
   return within(list).getAllByRole("listitem")[0] as HTMLElement;
 }
 
+/** 서버 응답 스키마(ImportRowSchema)에 맞는 실패 줄. */
+function wireRow(overrides: Record<string, unknown> = {}) {
+  return {
+    rowNumber: 8,
+    outcome: "FAILED",
+    label: "고객8",
+    sourceId: "C-8",
+    issues: [],
+    skipReason: null,
+    targetId: null,
+    fields: [],
+    readyToRetry: true,
+    ...overrides,
+  };
+}
+
+function rowsPayload(rows: unknown[]) {
+  return {
+    rows,
+    summary: { succeeded: 55, failed: rows.length, skipped: 0 },
+    page: 0,
+    size: 25,
+    totalElements: rows.length,
+  };
+}
+
 function open() {
   return renderOffice(<ImportBatchScreen batchId={301} />, { role: "OWNER" });
 }
@@ -56,7 +82,7 @@ describe("보존 열 실패 줄 열 단위 수정", () => {
     server.use(
       http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", async ({ request }) => {
         sent = await request.json();
-        return HttpResponse.json({ ok: true });
+        return HttpResponse.json(wireRow());
       }),
     );
     const user = userEvent.setup();
@@ -73,7 +99,7 @@ describe("보존 열 실패 줄 열 단위 수정", () => {
     server.use(
       http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", () => {
         called = true;
-        return HttpResponse.json({});
+        return HttpResponse.json(wireRow());
       }),
     );
     const user = userEvent.setup();
@@ -92,7 +118,7 @@ describe("보존 열 실패 줄 열 단위 수정", () => {
     server.use(
       http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", async ({ request }) => {
         sent = await request.json();
-        return HttpResponse.json({});
+        return HttpResponse.json(wireRow());
       }),
     );
     const user = userEvent.setup();
@@ -169,6 +195,89 @@ describe("보존 열 실패 줄 열 단위 수정", () => {
   });
 });
 
+describe("여러 줄 보존 값과 오류 코드별 열 수정", () => {
+  const EXTRA_FIELD = {
+    field: "extra:방문 메모",
+    label: "방문 메모",
+    value: "1층 방문\n2층 확인",
+    corrected: false,
+  };
+
+  it("줄바꿈이 있는 보존 값은 여러 줄 입력으로 고치고 개행을 그대로 보낸다", async () => {
+    let sent: unknown;
+    server.use(
+      http.get("/api/import-batches/:batchId/rows", () =>
+        HttpResponse.json(
+          rowsPayload([
+            wireRow({
+              readyToRetry: false,
+              issues: [
+                {
+                  code: "EXTRA_INFO_SENSITIVE",
+                  field: "customerMemo",
+                  fieldLabel: "고객 메모",
+                  message: "m",
+                  fix: "f",
+                  correctable: true,
+                },
+              ],
+              fields: [EXTRA_FIELD],
+            }),
+          ]),
+        ),
+      ),
+      http.put("/api/import-batches/:batchId/rows/:rowNumber/correction", async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(wireRow());
+      }),
+    );
+    const user = userEvent.setup();
+    open();
+    const row = await firstFailedRow();
+    const input = within(row).getByLabelText("방문 메모(추가 정보)") as HTMLTextAreaElement;
+    expect(input.tagName).toBe("TEXTAREA");
+    expect(input.value).toBe("1층 방문\n2층 확인");
+    await user.type(input, "!");
+    await user.click(within(row).getByRole("button", { name: "고친 값 저장" }));
+    await waitFor(() =>
+      expect(sent).toEqual({ values: { "extra:방문 메모": "1층 방문\n2층 확인!" } }),
+    );
+  });
+
+  it.each(["HTML_NOT_ALLOWED", "VALUE_TOO_LONG"])(
+    "합친 메모의 %s 오류도 서버가 준 보존 열을 열별로 고치게 하고 합친 메모 칸은 없다",
+    async (code) => {
+      server.use(
+        http.get("/api/import-batches/:batchId/rows", () =>
+          HttpResponse.json(
+            rowsPayload([
+              wireRow({
+                readyToRetry: false,
+                issues: [
+                  {
+                    code,
+                    field: "customerMemo",
+                    fieldLabel: "고객 메모",
+                    message: "m",
+                    fix: "f",
+                    correctable: true,
+                  },
+                ],
+                fields: [EXTRA_FIELD],
+              }),
+            ]),
+          ),
+        ),
+      );
+      open();
+      const row = await firstFailedRow();
+      expect(within(row).getByLabelText("방문 메모(추가 정보)")).not.toBeNull();
+      expect(within(row).queryByLabelText("고객 메모")).toBeNull();
+      expect(within(row).getByRole("button", { name: "고친 값 저장" })).not.toBeNull();
+    },
+  );
+});
+
 describe("값이 비워져 보존되지 않은 이전 결과", () => {
   it("INCOMPLETE_VALUES_NOT_PRESERVED는 전체 완료 문구 없이 줄 확인 안내를 보인다", async () => {
     migrationState.incompleteValues = true;
@@ -186,5 +295,25 @@ describe("값이 비워져 보존되지 않은 이전 결과", () => {
     expect(await screen.findByText(/일부 값이 비워져 보존되지 않았습니다/)).not.toBeNull();
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
     expect(screen.queryByText(/나머지 업무정보는 모두 이전했습니다/)).toBeNull();
+    // 상단 배지도 녹색 '완료'가 아니라 중립 '일부 확인 필요'여야 한다.
+    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+  });
+
+  it("completeness가 COMPLETE이면 '완료' 배지를 유지한다", async () => {
+    const batch = migrationState.batches.find((item) => item.detail.batchId === 301);
+    if (!batch) throw new Error("모의 배치 301이 없습니다.");
+    batch.detail.counts = {
+      total: 60,
+      succeeded: 60,
+      failed: 0,
+      skippedDuplicate: 0,
+      unprocessed: 0,
+    };
+    batch.mapping = { mappings: [{ sourceColumn: "성명", targetField: "customerName" }] };
+    open();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(screen.getByText("완료")).not.toBeNull();
+    expect(screen.queryByText("일부 확인 필요")).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Pagination } from "@/shared/components/ui/pagination";
 import { Tabs } from "@/shared/components/ui/tabs";
+import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { correctImportRow, failedRowsCsvUrl } from "../api/migration.api";
 import type { RowOutcome } from "../api/migration.api";
@@ -62,10 +63,10 @@ function FailedRow({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const fixable = new Set(row.issues.filter((issue) => issue.correctable).map((i) => i.field));
-  // 보존 열(extra:열이름)은 서버가 고칠 수 있다고 내려 준 칸만 열 단위로 보여 준다(보존 열 오류가 있는 줄에서).
-  const hasExtraIssue = row.issues.some((issue) => issue.code.startsWith("EXTRA_INFO_"));
+  // 보존 열(extra:열이름)은 오류 코드와 무관하게 서버가 내려 준 칸을 열 단위로 고칠 수 있게 보여 준다.
+  // 합친 메모 자체 입력칸이 응답에 없으면 그 칸은 나오지 않으므로 열별 수정만 제공된다.
   const fields = row.fields.filter(
-    (field) => fixable.has(field.field) || (hasExtraIssue && isExtraField(field.field)),
+    (field) => fixable.has(field.field) || isExtraField(field.field),
   );
   const isHidden = (value: string | null | undefined) => value === HIDDEN_VALUE_TEXT;
   const mutation = useMutation({
@@ -152,15 +153,29 @@ function FailedRow({
               const hidden = isHidden(field.value);
               return (
                 <div key={field.field} className="flex flex-col gap-1">
-                  <TextField
-                    label={correctionFieldLabel(field.field, field.label)}
-                    value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
-                    onValueChange={(value) => {
-                      setError(undefined);
-                      setDrafts((current) => ({ ...current, [field.field]: value }));
-                    }}
-                    disabled={mutation.isPending}
-                  />
+                  {isExtraField(field.field) ? (
+                    // 보존 값은 여러 줄일 수 있어 줄바꿈을 그대로 편집·전송하도록 여러 줄 입력을 쓴다.
+                    <TextAreaField
+                      label={correctionFieldLabel(field.field, field.label)}
+                      value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
+                      rows={3}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((current) => ({ ...current, [field.field]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
+                  ) : (
+                    <TextField
+                      label={correctionFieldLabel(field.field, field.label)}
+                      value={drafts[field.field] ?? (hidden ? "" : (field.value ?? ""))}
+                      onValueChange={(value) => {
+                        setError(undefined);
+                        setDrafts((current) => ({ ...current, [field.field]: value }));
+                      }}
+                      disabled={mutation.isPending}
+                    />
+                  )}
                   {hidden ? (
                     <span className="flex flex-wrap items-center gap-2 text-caption text-ink-2">
                       {IMPORT_COPY.hiddenValueField}

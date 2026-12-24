@@ -15,7 +15,12 @@ import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { selectImportSheet } from "../api/migration.api";
 import type { ImportBatchDetail } from "../api/wire";
-import { migrationKeys, useImportBatch, useImportBatches } from "../hooks/migration-queries";
+import {
+  migrationKeys,
+  useImportBatch,
+  useImportBatches,
+  useImportPreservation,
+} from "../hooks/migration-queries";
 import {
   BATCH_STATUS,
   EDITABLE_BATCH_STATUSES,
@@ -25,6 +30,7 @@ import {
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
+import { hasUnmigratedInfo, notPreservedTotal } from "./preservation-summary";
 import { ResultPanel } from "./result-panel";
 
 function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked: boolean }) {
@@ -79,7 +85,17 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
   const isInputLocked = isLocked || !intake.allowed;
-  const status = BATCH_STATUS[batch.status];
+  const preservation = useImportPreservation(batch.batchId, batch.status === "COMPLETED");
+  const completeness = preservation.data?.completeness ?? batch.completeness;
+  // 서버가 completeness를 준 경우에만, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
+  const needsReview =
+    batch.status === "COMPLETED" &&
+    Boolean(completeness) &&
+    (hasUnmigratedInfo(null, completeness, null) ||
+      notPreservedTotal(preservation.data ?? batch.preservation) > 0);
+  const status = needsReview
+    ? { label: "일부 확인 필요", tone: "gray" as const }
+    : BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
