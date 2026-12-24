@@ -26,7 +26,10 @@ type MemberItem = OfficeMembershipListResponse["items"][number];
 type RosterItem = EmploymentRosterListResponse["items"][number];
 type ChangeItem = OfficeChangeRequestListResponse["items"][number];
 /** 모의 서버 안에서는 이전 서버 응답 모양(전체 번호·주소)도 만들 수 있도록 전체 값을 함께 가진다. */
-type SearchItem = OfficeSearchResponse["items"][number] & {
+type SearchItem = Pick<
+  OfficeSearchResponse["items"][number],
+  "officeId" | "name" | "entityType" | "registrationAuthority"
+> & {
   realEstateLicenseNumber: string;
   address: string;
   regionLabel: string;

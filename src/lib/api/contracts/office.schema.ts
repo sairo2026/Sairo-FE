@@ -460,14 +460,48 @@ export type OfficeSearchRequest = z.infer<typeof OfficeSearchRequestSchema>;
  * 사무소 검색·자동완성 후보 한 건. 새 서버는 지역 라벨과 마스킹한 개설등록번호만 주고(전체 번호·주소는 없다),
  * 이전 서버는 전체 개설등록번호와 주소도 주지만 여기서 일부러 읽지 않는다(스키마가 버려서 화면·저장소로 넘어가지 않는다).
  */
-export const OfficeSearchItemSchema = z.object({
-  officeId: z.number(),
-  name: z.string(),
-  entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
-  registrationAuthority: z.string(),
-  regionLabel: z.string().nullish(),
-  licenseNumberMasked: z.string().nullish(),
-});
+const SIDO_PATTERN = /(특별시|광역시|특별자치시|특별자치도|도)$/;
+
+/**
+ * 이전 서버의 주소에서 시·도와 시·군·구만 뽑는다(예: "서울특별시 성북구 정릉로 77" → "서울특별시 성북구").
+ * 형식이 예상과 다르면 지역을 만들지 않는다. 주소의 나머지는 어디에도 남기지 않는다.
+ */
+export function regionLabelFromLegacyAddress(address: string | undefined): string | undefined {
+  if (!address) return undefined;
+  const [sido, sigungu, gu] = address.trim().split(/\s+/);
+  if (!sido || !sigungu || !SIDO_PATTERN.test(sido) || !/[시군구]$/.test(sigungu)) return undefined;
+  // 일반구가 있는 시(예: 수원시 영통구)는 구까지 붙인다.
+  if (sigungu.endsWith("시") && gu?.endsWith("구")) return `${sido} ${sigungu} ${gu}`;
+  return `${sido} ${sigungu}`;
+}
+
+/** 이전 서버의 전체 개설등록번호에서 새 서버와 같은 마스킹 형태(뒤 4자리만)를 만든다. 형식이 다르면 만들지 않는다. */
+export function maskedLicenseFromLegacy(license: string | undefined): string | undefined {
+  if (!license || !/^\d{5}-\d{4}-\d{5}$/.test(license.trim())) return undefined;
+  return `*****-****-*${license.trim().slice(-4)}`;
+}
+
+/**
+ * 이전 서버는 전체 개설등록번호와 주소를 주는데, 읽는 즉시 지역 라벨과 마스킹한 번호로만 바꾸고 원본은 버린다.
+ * 그래서 화면·저장소·로그로 전체 주소나 전체 번호가 넘어가지 않는다. 새 서버의 값이 있으면 그것을 그대로 쓴다.
+ */
+export const OfficeSearchItemSchema = z
+  .object({
+    officeId: z.number(),
+    name: z.string(),
+    entityType: z.enum(["INDIVIDUAL", "CORPORATION"]),
+    registrationAuthority: z.string(),
+    regionLabel: z.string().nullish(),
+    licenseNumberMasked: z.string().nullish(),
+    realEstateLicenseNumber: z.string().optional(),
+    address: z.string().optional(),
+  })
+  .transform(({ realEstateLicenseNumber, address, ...item }) => ({
+    ...item,
+    regionLabel: item.regionLabel ?? regionLabelFromLegacyAddress(address) ?? null,
+    licenseNumberMasked:
+      item.licenseNumberMasked ?? maskedLicenseFromLegacy(realEstateLicenseNumber) ?? null,
+  }));
 export type OfficeSearchItem = z.infer<typeof OfficeSearchItemSchema>;
 
 export const OfficeSearchResponseSchema = z.object({

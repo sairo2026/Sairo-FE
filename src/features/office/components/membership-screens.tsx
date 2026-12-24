@@ -132,6 +132,13 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
       }),
   });
 
+  /** 검색 조건(방식·이름·지역·번호)이 바뀌면 이전 결과와 고른 사무소를 함께 버려 이전 결과의 신청 버튼이 남지 않게 한다. */
+  function invalidateSearch() {
+    setPicked(null);
+    setSubmitted(null);
+    setPage(0);
+  }
+
   function search() {
     const next: Record<string, string | undefined> = {};
     if (mode === "business") {
@@ -178,8 +185,8 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               selectionRole="radio"
               isSelected={mode === key}
               onClick={() => {
+                if (mode !== key) invalidateSearch();
                 setMode(key);
-                setPicked(null);
               }}
               className={cn(
                 "h-9 rounded-control px-3.5 text-caption",
@@ -206,6 +213,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               value={businessNumber}
               onValueChange={(next) => {
                 setBusinessNumber(formatBusinessNumber(next));
+                invalidateSearch();
                 setErrors({});
               }}
               placeholder="000-00-00000"
@@ -218,12 +226,13 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
                 value={name}
                 onValueChange={(next) => {
                   setName(next);
-                  setPicked(null);
+                  invalidateSearch();
                   setErrors((current) => ({ ...current, name: undefined }));
                 }}
                 region={region}
                 onSelect={(office) => {
                   setName(office.name);
+                  setSubmitted(null);
                   setPicked(office);
                 }}
                 error={errors.name ?? searchError.name}
@@ -236,7 +245,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
                 value={region}
                 onValueChange={(next) => {
                   setRegion(next);
-                  setPicked(null);
+                  invalidateSearch();
                   setErrors((current) => ({ ...current, region: undefined }));
                 }}
                 placeholder="종로구"
@@ -275,7 +284,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               router.push(`/office/join/${picked.officeId}`);
             }}
             onReset={() => {
-              setPicked(null);
+              invalidateSearch();
               setName("");
             }}
           />
