@@ -11,12 +11,34 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { sendApproverOtp, verifyApproverOtp } from "../api/review.api";
+import { useApproverPhoneAccountAvailability } from "../hooks/approver-phone-account";
 import { describeVisitError, fieldErrorMap } from "../model/messages";
 
 export const OTP_LENGTH = 6;
 export const OTP_MAX_ATTEMPTS = 5;
 export const APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE =
   "번호 인증 계정은 현재 제공하지 않는 기능입니다. 승인자 링크로 조건 입력, 신청 비교와 선택, 확정 일정 확인은 그대로 할 수 있습니다.";
+
+function PhoneAccountUnavailable({ linkToken }: { linkToken?: string | null }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <FormNotice>{APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE}</FormNotice>
+      {linkToken ? (
+        <div>
+          <a
+            href={`/approver#${encodeURIComponent(linkToken)}`}
+            referrerPolicy="no-referrer"
+            className="text-caption font-semibold text-primary underline clickable-link"
+          >
+            승인자 링크로 돌아가기
+          </a>
+        </div>
+      ) : (
+        <p className="text-caption text-ink-2">받은 승인자 링크를 다시 열어 계속 사용해 주세요.</p>
+      )}
+    </div>
+  );
+}
 
 function formatRemaining(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -48,6 +70,8 @@ export function ApproverOtpForm({
   const [formError, setFormError] = useState<string>();
   const [rateLimit, setRateLimit] = useState<number>();
   const [smsUnavailable, setSmsUnavailable] = useState(false);
+  // 서버가 휴대폰 인증을 쓰지 않는다고 확인되면 입력 전에 안내한다. 조회 중·실패에는 폼을 그대로 두고 발송 응답(SMS_UNAVAILABLE)으로 안내한다.
+  const phoneAccount = useApproverPhoneAccountAvailability();
 
   useEffect(() => {
     if (!sent) return;
@@ -135,8 +159,8 @@ export function ApproverOtpForm({
     verify.mutate();
   }
 
-  if (smsUnavailable) {
-    return <FormNotice>{APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE}</FormNotice>;
+  if (smsUnavailable || phoneAccount === "unavailable") {
+    return <PhoneAccountUnavailable linkToken={linkToken} />;
   }
 
   const blocked = attemptsLeft <= 0 || (rateLimit !== undefined && rateLimit > 0);

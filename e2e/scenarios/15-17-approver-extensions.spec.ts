@@ -10,6 +10,7 @@ import {
   createCoordinationWithTimes,
   detailOf,
   detailSlot,
+  enableApproverPhoneAccount,
   grantOffice,
   noticesOf,
   registerApprovalWithPhone,
@@ -233,6 +234,10 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
 
 // 개발플로우 4장 시나리오 16: 승인자 번호 인증 계정 → 연결 제안 → 일괄 적용 → 공동 승인자 403 → 해지
 test.describe("시나리오 16 승인자 계정", () => {
+  test.beforeEach(async ({ page }) => {
+    await enableApproverPhoneAccount(page);
+  });
+
   test("승인자 링크에서 번호 인증으로 계정을 만들고 다시 인증해 해지한다", async ({ page }) => {
     await test.step("승인자 링크에서 번호 인증 계정 만들기로 계정을 만든다", async () => {
       await page.goto(APPROVER_LINK);

@@ -24,6 +24,7 @@ import {
   useApproverConfirmed,
   useApproverRequests,
 } from "../hooks/approver-queries";
+import { useApproverPhoneAccountAvailability } from "../hooks/approver-phone-account";
 import { isApiCode } from "../model/messages";
 import { ApproverConfirmed } from "./approver-confirmed";
 import { ApproverRequestList } from "./approver-requests";
@@ -113,6 +114,7 @@ export function ApproverWorkspace({
   const conditions = useApproverConditions(base, enabled);
   const requests = useApproverRequests(base, enabled);
   const confirmed = useApproverConfirmed(base, enabled);
+  const phoneAccount = useApproverPhoneAccountAvailability(mode === "link");
   const [tab, setTab] = useState("conditions");
   const [hasLoaded, setHasLoaded] = useState(false);
   const isInitialLoading = conditions.isPending || requests.isPending || confirmed.isPending;
@@ -205,20 +207,23 @@ export function ApproverWorkspace({
         description="출입 가능한 시간 조건을 등록하고 들어온 방문 신청을 비교해 선택합니다."
       />
       {mode === "link" ? (
-        <FormNotice>
-          {APPROVER_ACCOUNT_NOTICE}{" "}
-          <a
-            href={
-              linkToken
-                ? `/approver/account/login#${encodeURIComponent(linkToken)}`
-                : "/approver/account/login"
-            }
-            referrerPolicy="no-referrer"
-            className="font-semibold text-primary underline clickable-link"
-          >
-            번호 인증 계정 만들기·로그인
-          </a>
-        </FormNotice>
+        // 서버가 휴대폰 인증을 쓴다고 확인되기 전(조회 중·실패 포함)과 쓰지 않는 환경에서는 계정을 광고하지 않는다.
+        phoneAccount === "available" ? (
+          <FormNotice>
+            {APPROVER_ACCOUNT_NOTICE}{" "}
+            <a
+              href={
+                linkToken
+                  ? `/approver/account/login#${encodeURIComponent(linkToken)}`
+                  : "/approver/account/login"
+              }
+              referrerPolicy="no-referrer"
+              className="font-semibold text-primary underline clickable-link"
+            >
+              번호 인증 계정 만들기·로그인
+            </a>
+          </FormNotice>
+        ) : null
       ) : (
         <Link
           href="/approver/account"
