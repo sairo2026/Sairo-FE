@@ -5,7 +5,7 @@ const PHONE = "010-1234-5678";
 const PASSWORD_PLACEHOLDER = "8~12자 이내의 비밀번호를 입력해 주세요.";
 const CONFIRM_PLACEHOLDER = "설정한 비밀번호를 다시 입력해 주세요.";
 const BUSINESS_PLACEHOLDER = "중개사무소의 사업자등록번호를 입력해 주세요.";
-const AUTHORITY_PLACEHOLDER = "중개사무소를 등록한 관청을 입력해 주세요.";
+const AUTHORITY_PLACEHOLDER = "지역 이름(예: 성북)을 입력해 고르거나 직접 입력해 주세요.";
 const LICENSE_PLACEHOLDER = "중개사무소의 개설등록번호를 입력해 주세요.";
 
 const EVIDENCE_FILE = {
@@ -36,14 +36,24 @@ export async function verifyPhone(page: Page, phone = PHONE): Promise<void> {
   await page.getByLabel(/^인증번호/).fill("123456");
   await page.getByRole("button", { name: "확인", exact: true }).click();
   await page.getByText("인증이 완료되었습니다.").first().waitFor();
+  // 이메일 인증 완료 문구가 먼저 잡히므로, 휴대폰 인증이 끝나 인증번호 입력칸이 사라질 때까지 기다린다.
+  await page.getByLabel(/^인증번호/).waitFor({ state: "hidden" });
 }
 
-/** 메일 링크를 연 것처럼 이메일 인증을 마친 가입 화면으로 다시 연다. */
+/**
+ * 메일 링크를 연 것처럼 이메일 인증을 마친 가입 화면으로 다시 연다.
+ * 가입 초안은 저장 시각(savedAt)이 없거나 2시간이 지나면 버려지므로, 고정한 모의 시계와 같은 시각을 화면 안에서 읽어 함께 저장한다.
+ */
 export async function openEmailVerified(page: Page): Promise<void> {
   await page.evaluate(() =>
     window.localStorage.setItem(
       "sairo.signup.draft",
-      JSON.stringify({ name: "김이름", email: "email@email.com", phone: "" }),
+      JSON.stringify({
+        name: "김이름",
+        email: "email@email.com",
+        phone: "",
+        savedAt: new Date().getTime(),
+      }),
     ),
   );
   await page.goto("/signup/verify-email?token=valid-token-0000000000");
