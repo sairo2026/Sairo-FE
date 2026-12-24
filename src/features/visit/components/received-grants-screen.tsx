@@ -76,23 +76,33 @@ export function ReceivedGrantsScreen() {
         : `후보 매물 ${item.candidatePropertyCount}개`,
     ].join(" · "),
   }));
-  const hiddenCoordinations = Math.max(
-    0,
-    (coordinations.data?.totalElements ?? 0) - (coordinations.data?.items.length ?? 0),
-  );
-  const included = new Set(target.data?.candidateProperties.map((item) => item.propertyId) ?? []);
-  const candidateCount = target.data?.candidateProperties.length ?? 0;
-  // 후보 수와 상태는 고른 조율의 상세로만 알 수 있다. 상세를 받는 중이거나(다시 받는 중 포함) 받지 못했으면 담기를 막는다.
+  // 목록의 후보 수 라벨과 100건 초과 안내는 고르는 데 참고하는 표시일 뿐, 담기 가능 여부는 아래 상세 조회로만 정한다.
+  // 목록을 받지 못한 상태(오류)의 총 건수는 믿지 않는다.
+  const hiddenCoordinations = coordinations.isSuccess
+    ? Math.max(0, coordinations.data.totalElements - coordinations.data.items.length)
+    : 0;
+  // 담기 가능 판정에 쓰는 상세 값은 방금 성공적으로 받은 것일 때만 믿는다.
+  // 다시 받는 중이거나 다시 받기에 실패했거나 이전 조율의 값이 남아 있으면 data가 있어도 '미확인'이다.
   const targetSelected = coordinationId !== "";
+  const targetConfirmed =
+    targetSelected &&
+    target.isSuccess &&
+    !target.isFetching &&
+    !target.isError &&
+    !target.isPlaceholderData;
+  const confirmedTarget = targetConfirmed ? target.data : undefined;
+  const included = new Set(
+    confirmedTarget?.candidateProperties.map((item) => item.propertyId) ?? [],
+  );
+  const candidateCount = confirmedTarget?.candidateProperties.length ?? 0;
   const targetChecking = targetSelected && (target.isPending || target.isFetching);
   const targetFailed = targetSelected && target.isError && !target.isFetching;
-  const targetUnconfirmed = targetSelected && (target.data === undefined || target.isFetching);
   // 목록을 받은 뒤 상태가 바뀌어 후보를 담을 수 없게 된 조율이면 눌러 보기 전에 막고 이유를 알린다.
   const targetNotAddable =
-    target.data !== undefined && !CANDIDATE_ADDABLE_STATUSES.includes(target.data.status);
-  const targetFull = target.data !== undefined && candidateCount >= MAX_CANDIDATES;
+    confirmedTarget !== undefined && !CANDIDATE_ADDABLE_STATUSES.includes(confirmedTarget.status);
+  const targetFull = confirmedTarget !== undefined && candidateCount >= MAX_CANDIDATES;
   const addBlocked =
-    isReadOnly || !targetSelected || targetUnconfirmed || targetNotAddable || targetFull;
+    isReadOnly || !targetConfirmed || targetNotAddable || targetFull || add.isPending;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -207,7 +217,7 @@ export function ReceivedGrantsScreen() {
                           <Button
                             size="sm"
                             variant="outlined"
-                            disabled={addBlocked || add.isPending}
+                            disabled={addBlocked}
                             isLoading={add.isPending && add.variables === item.propertyId}
                             aria-label={`${item.propertyName} 후보로 담기`}
                             onClick={() => add.mutate(item.propertyId)}

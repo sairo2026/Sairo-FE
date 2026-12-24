@@ -197,6 +197,131 @@ describe("허용받은 매물", () => {
     expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
+  const ADD_NAME = "허용받은 오피스텔 후보로 담기";
+
+  function isAddDisabled() {
+    return screen.getByRole("button", { name: ADD_NAME }).getAttribute("aria-disabled") === "true";
+  }
+
+  it("담은 직후 상세를 다시 받는 동안에는 캐시된 값이 있어도 담기를 막고 확인 중이라고 알린다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    setMockVisitState({ receivedGrants: [grant] });
+    server.use(
+      http.get("/api/visit-coordinations/801", async () => {
+        calls += 1;
+        if (calls >= 2) await gate;
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await screen.findByText("허용받은 오피스텔");
+    await user.selectOptions(await screen.findByLabelText("담을 조율"), "801");
+    await user.click(await waitForAddEnabled(ADD_NAME));
+    expect(await screen.findByText("후보 매물로 담았습니다.")).not.toBeNull();
+    expect(await screen.findByText("조율 정보를 확인하는 중입니다.")).not.toBeNull();
+    expect(isAddDisabled()).toBe(true);
+    release();
+    expect(await screen.findByText("이미 담김")).not.toBeNull();
+    expect(screen.queryByText("조율 정보를 확인하는 중입니다.")).toBeNull();
+  });
+
+  it("담은 직후 상세를 다시 받지 못하면 캐시된 값으로 켜지 않고 다시 시도로 확인한 뒤에만 켠다", async () => {
+    let calls = 0;
+    setMockVisitState({ receivedGrants: [grant] });
+    server.use(
+      http.get("/api/visit-coordinations/801", () => {
+        calls += 1;
+        if (calls === 2) return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await screen.findByText("허용받은 오피스텔");
+    await user.selectOptions(await screen.findByLabelText("담을 조율"), "801");
+    await user.click(await waitForAddEnabled(ADD_NAME));
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.getByRole("alert")).not.toBeNull();
+    expect(isAddDisabled()).toBe(true);
+    expect(screen.queryByText("이미 담김")).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByText("이미 담김")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  it("19개 찬 조율에 담은 직후 재확인이 실패하면 캐시된 19개로 켜지 않고, 다시 시도로 가득 참을 확인한다", async () => {
+    let calls = 0;
+    setMockVisitState({
+      receivedGrants: [grant],
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          candidateProperties: Array.from({ length: 19 }, (_, index) =>
+            buildMockCandidate({ candidatePropertyId: 9000 + index, propertyId: 600 + index }),
+          ),
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/visit-coordinations/801", () => {
+        calls += 1;
+        if (calls === 2) return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await screen.findByText("허용받은 오피스텔");
+    await user.selectOptions(await screen.findByLabelText("담을 조율"), "801");
+    await user.click(await waitForAddEnabled(ADD_NAME));
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(isAddDisabled()).toBe(true);
+    expect(screen.queryByText(/가득 차 더 담을 수 없습니다/)).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByText("이미 담김")).not.toBeNull();
+    expect(screen.getByText(/가득 차 더 담을 수 없습니다/)).not.toBeNull();
+  });
+
+  it("다른 조율로 바꾼 직후에는 이전 조율에서 확인한 값으로 켜지 않는다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setMockVisitState({
+      receivedGrants: [grant],
+      coordinations: [
+        buildMockCoordination({ coordinationId: 801, customerName: "첫고객" }),
+        buildMockCoordination({ coordinationId: 802, customerName: "둘째고객" }),
+      ],
+    });
+    server.use(
+      http.get("/api/visit-coordinations/802", async () => {
+        await gate;
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    await screen.findByText("허용받은 오피스텔");
+    const select = (await screen.findByLabelText("담을 조율")) as HTMLSelectElement;
+    await waitFor(() => expect(select.options.length).toBe(3));
+    await user.selectOptions(select, "801");
+    await waitForAddEnabled(ADD_NAME);
+    await user.selectOptions(select, "802");
+    expect(await screen.findByText("조율 정보를 확인하는 중입니다.")).not.toBeNull();
+    expect(isAddDisabled()).toBe(true);
+    release();
+    await waitForAddEnabled(ADD_NAME);
+  });
+
+  it("조율 목록을 받지 못한 동안에는 100건 초과 안내를 단정하지 않는다", async () => {
+    server.use(http.get("/api/visit-coordinations", () => mockErrors.server()));
+    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+    expect(await screen.findByRole("button", { name: "조율 목록 다시 불러오기" })).not.toBeNull();
+    expect(screen.queryByText(/건만 보입니다/)).toBeNull();
+  });
+
   it("후보 담기가 거절되면 서버 안내를 보여준다", async () => {
     setMockVisitState({ receivedGrants: [grant] });
     server.use(
