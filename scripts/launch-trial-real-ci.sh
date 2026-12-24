@@ -27,7 +27,7 @@ export E2E_OPERATOR_STATE="$private_dir/operator.json"
 # 이 파일이 없으면 ensureWorld가 결제 시험용 유료 사무소를 새로 만들어 무과금 점검이 깨진다.
 if [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 || "${E2E_PRIVACY_CONSENT:-0}" == 1 \
   || "${E2E_PRIVACY_RESTRICTION:-0}" == 1 || "${E2E_BROWSER_SCALE:-0}" == 1 \
-  || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 || "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   export E2E_JOURNEY_WORLD="$private_dir/journey-world.json"
   export E2E_EVIDENCE_DIR="$private_dir/evidence"
 fi
@@ -353,6 +353,11 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/manual-screenshots.spec.ts || status=$?
+fi
+# 미연결 열 보존 시험은 합성 매물 1건만 넣고 확인한다. 다른 건수 단언을 흔들지 않도록 뒤쪽에 둔다.
+if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
+  [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
+  run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
 fi
 if ((status == 0)) && [[ "${E2E_BROWSER_SCALE:-0}" == 1 ]]; then
   [[ "${E2E_BROWSER_SCALE_ROWS:-}" =~ ^[0-9]{5,7}$ ]] && ((E2E_BROWSER_SCALE_ROWS >= 30000)) \
