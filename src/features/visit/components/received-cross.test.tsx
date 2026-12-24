@@ -138,9 +138,16 @@ describe("허용받은 매물", () => {
   });
 
   it("목록 조회 실패는 다시 시도를 보여주고 429는 대기 안내를 보여준다", async () => {
-    server.use(http.get("/api/apply-grants/received", () => mockErrors.rateLimited(9)));
-    renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
-    expect(await screen.findByText(/9초/)).not.toBeNull();
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 9초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(http.get("/api/apply-grants/received", () => mockErrors.rateLimited(9)));
+      renderOffice(<ReceivedGrantsScreen />, { role: "AGENT" });
+      expect((await screen.findAllByText(/9초/)).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("중개보조원에게는 화면을 보여주지 않는다", async () => {
