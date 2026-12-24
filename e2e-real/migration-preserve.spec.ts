@@ -66,7 +66,7 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
   const world = await ensureWorld(browser, request);
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
-    await ensureSubprocessingConsent(page, browser, request, `PRESERVE-${STAMP}`, (step, status) =>
+    await ensureSubprocessingConsent(page, browser, request, `P${STAMP.toString(36).slice(-5)}`, (step, status) =>
       evidence(`consent ${step}`, { status }),
     );
     const uploadResponse = await upload(page, `preserve-${STAMP}.csv`);
