@@ -599,6 +599,9 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(await screen.findByText(/중개보조원은 공인중개사가 아니며/)).not.toBeNull();
     expect(screen.getByText("중개보조원 신분 안내")).not.toBeNull();
+    // 확정 문구(정책안 §3.0 ⑦): "담당 {이름}은 중개보조원입니다". 괄호 표기는 쓰지 않는다.
+    expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
+    expect(screen.queryByText(/\(중개보조원\)/)).toBeNull();
   });
 
   it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
@@ -606,7 +609,7 @@ describe("고객 공개 링크 화면", () => {
       customerLink: { ...getMockVisitFollowState().customerLink, managerLegalRole: "STAFF" },
     });
     renderLink();
-    expect(await screen.findByText(/^담당 직원 /)).not.toBeNull();
+    expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
     expect(screen.queryByText(/공인중개사\)|소속공인중개사|중개보조원/)).toBeNull();
   });
 

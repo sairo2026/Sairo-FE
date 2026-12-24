@@ -203,6 +203,20 @@ export const LEGAL_ROLE_LABEL = {
   STAFF: "직원",
 } as const;
 
+/**
+ * 고객 화면(방문 안내 링크·방문 요청·확정 조회)의 담당자 한 줄. 세 화면이 모두 ManagerLine으로 이 맵만 쓴다.
+ * - ASSISTANT·STAFF는 DOCS 정책안 §3.0 ⑦ 확정 문구다. 대표가 확인해 기록한 법적 신분이 중개보조원일 때만
+ *   중개보조원으로 표시하고, 그 밖의 직원은 자격을 단정하지 않고 "담당 직원"으로만 보인다.
+ * - 대표·소속공인중개사 표시는 서버가 대표·명부 연결로 확인한 값에 대한 기존 자격 표시이며 DOCS 확인 대기 중이다.
+ *   바뀌면 이 맵의 두 줄만 고친다.
+ */
+export const MANAGER_LINE_TEXT: Record<keyof typeof LEGAL_ROLE_LABEL, (name: string) => string> = {
+  REPRESENTATIVE_AGENT: (name) => `담당 ${name} (${LEGAL_ROLE_LABEL.REPRESENTATIVE_AGENT})`,
+  AFFILIATED_AGENT: (name) => `담당 ${name} (${LEGAL_ROLE_LABEL.AFFILIATED_AGENT})`,
+  ASSISTANT: (name) => `담당 ${name}은 중개보조원입니다`,
+  STAFF: (name) => `담당 직원 ${name}`,
+};
+
 /** 확정된 방문 묶음·항목의 상태. 홈의 조율 현황과 같은 문구·색(확정 완료 초록, 재조율 필요 빨강, 취소 회색)을 쓴다. */
 export const PUBLIC_VISIT_STATE_LABEL = {
   VALID: COORDINATION_STATUS_LABEL.CONFIRMED,

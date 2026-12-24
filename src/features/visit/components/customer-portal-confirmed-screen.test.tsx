@@ -104,6 +104,7 @@ describe("인증된 고객의 확정 방문", () => {
     renderScreen();
     expect(await screen.findByText("중개보조원 신분 안내")).not.toBeNull();
     expect(screen.getByText(/중개보조원은 공인중개사가 아니며/)).not.toBeNull();
+    expect(screen.getByText("담당 김담당은 중개보조원입니다")).not.toBeNull();
   });
 
   it("열람 기한이 지난 일정은 비공개 상태로 안내한다", async () => {
