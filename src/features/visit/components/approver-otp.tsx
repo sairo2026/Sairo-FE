@@ -19,7 +19,20 @@ export const OTP_MAX_ATTEMPTS = 5;
 export const APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE =
   "번호 인증 계정은 현재 제공하지 않는 기능입니다. 승인자 링크로 조건 입력, 신청 비교와 선택, 확정 일정 확인은 그대로 할 수 있습니다.";
 
-function PhoneAccountUnavailable({ linkToken }: { linkToken?: string | null }) {
+export const APPROVER_REAUTH_UNAVAILABLE_NOTICE =
+  "지금은 번호 인증을 할 수 없어 계정 해지를 진행할 수 없습니다. 잠시 뒤 다시 시도하거나 담당 사무소에 문의해 주세요.";
+
+function PhoneAccountUnavailable({
+  purpose,
+  linkToken,
+}: {
+  purpose: ApproverOtpSendRequest["purpose"];
+  linkToken?: string | null;
+}) {
+  // 해지 재인증은 승인자 링크에서 이어 갈 수 없으므로 링크 복귀 안내 없이 해지를 못 한다는 사실만 알린다.
+  if (purpose === "REAUTH") {
+    return <FormNotice>{APPROVER_REAUTH_UNAVAILABLE_NOTICE}</FormNotice>;
+  }
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>{APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE}</FormNotice>
@@ -70,7 +83,8 @@ export function ApproverOtpForm({
   const [formError, setFormError] = useState<string>();
   const [rateLimit, setRateLimit] = useState<number>();
   const [smsUnavailable, setSmsUnavailable] = useState(false);
-  // 서버가 휴대폰 인증을 쓰지 않는다고 확인되면 입력 전에 안내한다. 조회 중·실패에는 폼을 그대로 두고 발송 응답(SMS_UNAVAILABLE)으로 안내한다.
+  // 이 화면에서 새로 성공한 조회가 휴대폰 인증을 쓰지 않는다고 알려 준 경우에만 폼 위에 사전 안내를 더한다(해지 재인증은 발송 응답으로만 안내).
+  // 폼은 설정 값으로 숨기지 않는다(설정이 복구돼도 기존 계정의 로그인·해지 재인증이 막히지 않게). 발송 응답이 SMS_UNAVAILABLE이면 안내로 바꾼다.
   const phoneAccount = useApproverPhoneAccountAvailability();
 
   useEffect(() => {
@@ -159,64 +173,69 @@ export function ApproverOtpForm({
     verify.mutate();
   }
 
-  if (smsUnavailable || phoneAccount === "unavailable") {
-    return <PhoneAccountUnavailable linkToken={linkToken} />;
+  if (smsUnavailable) {
+    return <PhoneAccountUnavailable purpose={purpose} linkToken={linkToken} />;
   }
 
   const blocked = attemptsLeft <= 0 || (rateLimit !== undefined && rateLimit > 0);
 
   return (
-    <form
-      noValidate
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <TextField
-        label="휴대폰 번호"
-        kind="tel"
-        value={phone}
-        onValueChange={setPhone}
-        error={phoneError}
-        actionLabel={sent ? "재발송" : "인증번호 받기"}
-        onAction={sendCode}
-        isActionDisabled={send.isPending || (sent && resendIn > 0)}
-        timerText={sent && resendIn > 0 ? `${resendIn}초 뒤 재발송` : undefined}
-      />
-      {sent ? (
+    <div className="flex flex-col gap-4">
+      {phoneAccount === "unavailable" && purpose !== "REAUTH" ? (
+        <PhoneAccountUnavailable purpose={purpose} linkToken={linkToken} />
+      ) : null}
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
         <TextField
-          label="인증번호 6자리"
-          value={code}
-          inputMode="numeric"
-          maxLength={OTP_LENGTH}
-          onValueChange={(value) => setCode(value.replace(/\D/g, ""))}
-          error={codeError}
-          timerText={expiresIn > 0 ? formatRemaining(expiresIn) : "유효 시간이 지났습니다"}
-          hint={`남은 입력 횟수 ${attemptsLeft}회`}
+          label="휴대폰 번호"
+          kind="tel"
+          value={phone}
+          onValueChange={setPhone}
+          error={phoneError}
+          actionLabel={sent ? "재발송" : "인증번호 받기"}
+          onAction={sendCode}
+          isActionDisabled={send.isPending || (sent && resendIn > 0)}
+          timerText={sent && resendIn > 0 ? `${resendIn}초 뒤 재발송` : undefined}
         />
-      ) : null}
-      {formError ? <FormAlert>{formError}</FormAlert> : null}
-      {rateLimit !== undefined ? (
-        <FormNotice>
-          요청이 많아 잠시 뒤 다시 시도할 수 있습니다. 약 {rateLimit}초 뒤에 시도해 주세요.
-        </FormNotice>
-      ) : null}
-      {attemptsLeft <= 0 ? (
-        <FormNotice>입력 횟수를 모두 사용했습니다. 인증번호를 다시 받아 주세요.</FormNotice>
-      ) : null}
-      {sent ? (
-        <div>
-          <Button
-            type="submit"
-            isLoading={verify.isPending}
-            disabled={blocked && attemptsLeft <= 0}
-          >
-            {submitLabel}
-          </Button>
-        </div>
-      ) : null}
-    </form>
+        {sent ? (
+          <TextField
+            label="인증번호 6자리"
+            value={code}
+            inputMode="numeric"
+            maxLength={OTP_LENGTH}
+            onValueChange={(value) => setCode(value.replace(/\D/g, ""))}
+            error={codeError}
+            timerText={expiresIn > 0 ? formatRemaining(expiresIn) : "유효 시간이 지났습니다"}
+            hint={`남은 입력 횟수 ${attemptsLeft}회`}
+          />
+        ) : null}
+        {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {rateLimit !== undefined ? (
+          <FormNotice>
+            요청이 많아 잠시 뒤 다시 시도할 수 있습니다. 약 {rateLimit}초 뒤에 시도해 주세요.
+          </FormNotice>
+        ) : null}
+        {attemptsLeft <= 0 ? (
+          <FormNotice>입력 횟수를 모두 사용했습니다. 인증번호를 다시 받아 주세요.</FormNotice>
+        ) : null}
+        {sent ? (
+          <div>
+            <Button
+              type="submit"
+              isLoading={verify.isPending}
+              disabled={blocked && attemptsLeft <= 0}
+            >
+              {submitLabel}
+            </Button>
+          </div>
+        ) : null}
+      </form>
+    </div>
   );
 }

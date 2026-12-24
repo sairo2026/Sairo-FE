@@ -18,6 +18,7 @@ import {
 } from "@/mocks/handlers/visit-approver";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { APPROVER_PHONE_ACCOUNT_QUERY_KEY } from "../hooks/approver-phone-account";
 import { ApproverLinkScreen } from "./approver-link-screen";
 
 let stopServer: () => void;
@@ -40,8 +41,10 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-function renderLink(token: string | undefined = MOCK_PRIMARY_TOKEN) {
-  const queryClient = createQueryClient();
+function renderLink(
+  token: string | undefined = MOCK_PRIMARY_TOKEN,
+  queryClient = createQueryClient(),
+) {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <ApproverLinkScreen token={token} />
@@ -95,7 +98,12 @@ describe("승인자 링크 화면 조건 등록", () => {
   });
 
   describe("번호 인증 계정 안내는 서버가 휴대폰 인증을 쓸 때만 보인다", () => {
-    const TERMS_KEY = ["auth", "terms", "SIGNUP"];
+    const TERMS_KEY = APPROVER_PHONE_ACCOUNT_QUERY_KEY;
+    const LINK_NAME = "번호 인증 계정 만들기·로그인";
+    const cached = (phoneVerificationRequired: boolean) => ({
+      items: [],
+      phoneVerificationRequired,
+    });
     const ACCOUNT_NOTICE = /휴대폰 번호 인증으로 계정을 만들 수 있습니다/;
 
     it("설정이 꺼진 환경(phoneVerificationRequired=false)에서는 안내와 링크를 숨긴다", async () => {
@@ -141,6 +149,77 @@ describe("승인자 링크 화면 조건 등록", () => {
         release();
         document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
       }
+    });
+
+    describe("이전에 받은 캐시 값만으로는 광고하지 않는다", () => {
+      beforeEach(() => {
+        // CSRF 쿠키가 없으면 첫 변경 요청 전에 같은 주소를 먼저 받아 오므로, 붙잡아 둔 응답이 화면 조회를 막지 않게 쿠키를 둔다.
+        document.cookie = "XSRF-TOKEN=test-token; path=/";
+      });
+      afterEach(() => {
+        document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+      });
+
+      it("캐시에 true가 있어도 재조회가 끝나기 전에는 숨기고 성공하면 보여준다", async () => {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        server.use(
+          http.get("/api/terms", async () => {
+            await gate;
+            return HttpResponse.json({ items: [], phoneVerificationRequired: true });
+          }),
+        );
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        try {
+          renderLink(MOCK_PRIMARY_TOKEN, client);
+          expect(await screen.findByDisplayValue("30")).not.toBeNull();
+          expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+          expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+          release();
+          expect(await screen.findByRole("link", { name: LINK_NAME })).not.toBeNull();
+        } finally {
+          release();
+        }
+      });
+
+      it("캐시에 true가 있어도 재조회가 실패하면 숨긴다", async () => {
+        server.use(
+          http.get("/api/terms", () => errorResponse(400, "INVALID_REQUEST", "잘못된 요청입니다.")),
+        );
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("error"));
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+        expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+      });
+
+      it("캐시에 true가 있어도 새 조회가 false이면 숨긴다", async () => {
+        setMockPhoneVerificationRequired(false);
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("success"));
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.fetchStatus).toBe("idle"));
+        expect(client.getQueryData(TERMS_KEY)).toMatchObject({ phoneVerificationRequired: false });
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+        expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+      });
+
+      it("가입 화면의 terms 캐시에 true가 있어도 이 화면은 새로 조회한다", async () => {
+        setMockPhoneVerificationRequired(false);
+        const client = createQueryClient();
+        client.setQueryData(["auth", "terms", "SIGNUP"], cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("success"));
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+      });
     });
 
     it("설정 조회에 실패하면 안내와 링크를 숨긴다", async () => {
