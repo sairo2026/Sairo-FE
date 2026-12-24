@@ -227,3 +227,32 @@ export function correctImportRow(request: {
 export function failedRowsCsvUrl(batchId: number): string {
   return `/api/import-batches/${batchId}/failed-rows.csv`;
 }
+
+/** 실패한 줄 파일을 받지 못했을 때의 원인. 서버 문장은 읽지 않고 상태 번호와 연결 여부만 쓴다. */
+export class FailedRowsDownloadError extends Error {
+  constructor(
+    readonly reason: "status" | "not-csv" | "network",
+    readonly status?: number,
+  ) {
+    super("failed-rows-download");
+    this.name = "FailedRowsDownloadError";
+  }
+}
+
+/**
+ * 실패한 줄 CSV를 받아 원본 바이트 그대로 돌려준다(UTF-8 BOM 보존을 위해 글자로 해석하지 않는다).
+ * 링크 이동이 아니라 요청으로 받는 이유: 시연의 모의 서버는 주소창 이동을 가로채지 못해 HTML 페이지가 .htm 파일로 저장됐다.
+ * 응답이 CSV가 아니면(HTML·JSON 오류 페이지 등) 파일로 저장하지 않도록 오류로 알린다.
+ */
+export async function fetchFailedRowsCsv(batchId: number): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(failedRowsCsvUrl(batchId), { credentials: "include" });
+  } catch {
+    throw new FailedRowsDownloadError("network");
+  }
+  if (!response.ok) throw new FailedRowsDownloadError("status", response.status);
+  const type = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!type.startsWith("text/csv")) throw new FailedRowsDownloadError("not-csv");
+  return response.blob();
+}

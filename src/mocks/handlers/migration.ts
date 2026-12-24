@@ -801,7 +801,10 @@ export const migrationHandlers = [
       );
     }
     return new HttpResponse(lines.join("\r\n"), {
-      headers: { "Content-Type": "text/csv; charset=UTF-8" },
+      headers: {
+        "Content-Type": "text/csv; charset=UTF-8",
+        "Content-Disposition": 'attachment; filename="failed-rows.csv"',
+      },
     });
   }),
 
