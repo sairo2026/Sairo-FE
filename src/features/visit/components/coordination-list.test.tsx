@@ -28,6 +28,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners("request:start");
   server.resetHandlers();
   resetMockVisitState();
   navigation.push.mockClear();
@@ -215,6 +216,13 @@ describe("방문 조율 목록", () => {
       expect(await screen.findByText(/서버가 고객 조건을 적용하지 못해/)).not.toBeNull();
       expect(screen.queryByText("나고객")).toBeNull();
       expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
+    });
+
+    it("중개보조원에게는 건수 기준을 배정된 조율 전체로 안내한다", async () => {
+      seedTwoCustomers();
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });
+      expect(await screen.findByText(/배정된 조율 전체 기준/)).not.toBeNull();
+      expect(screen.queryByText(/사무소 전체 기준/)).toBeNull();
     });
 
     it("고객 조건이 없으면 고객 안내를 보이지 않는다", async () => {

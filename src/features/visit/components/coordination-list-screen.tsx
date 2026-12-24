@@ -112,7 +112,7 @@ export function CoordinationListScreen({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
               {customerName ? `${customerName} 고객` : "선택한 고객"}의 조율만 보고 있습니다. 상태별
-              건수는 사무소 전체 기준입니다.
+              건수는 {isDeputy ? "배정된 조율 전체" : "사무소 전체"} 기준입니다.
             </span>
             <Link href="/coordinations" className="font-semibold text-primary hover:underline">
               전체 조율 보기

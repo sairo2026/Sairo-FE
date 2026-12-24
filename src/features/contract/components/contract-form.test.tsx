@@ -313,7 +313,7 @@ describe("계약 등록 매물 검색", () => {
 
   it("연속으로 입력해도 입력이 멈춘 뒤 한 번만 검색한다", async () => {
     const calls = recordSlice();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     const field = await screen.findByLabelText("매물 검색");
     await waitFor(() => expect(keywords(calls)).toEqual([undefined]));
@@ -328,7 +328,7 @@ describe("계약 등록 매물 검색", () => {
 
   it("한 글자만 입력하면 검색하지 않고 두 글자 이상 안내를 보인다", async () => {
     const calls = recordSlice();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     const field = await screen.findByLabelText("매물 검색");
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -343,7 +343,7 @@ describe("계약 등록 매물 검색", () => {
 
   it("검색어를 지우면 처음 목록으로 돌아가고 한 글자로 줄여도 한 글자 요청은 보내지 않는다", async () => {
     const calls = recordSlice();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     const field = await screen.findByLabelText("매물 검색");
     await user.type(field, "국민");
@@ -354,6 +354,8 @@ describe("계약 등록 매물 검색", () => {
     await user.clear(field);
     await settle();
     expect(keywords(calls).filter((keyword) => keyword?.length === 1)).toEqual([]);
+    expect(keywords(calls)).toEqual([undefined, "국민"]);
+    expect(optionLabels()).toHaveLength(2);
   });
 
   it("이전 검색 요청을 취소하고 늦게 도착한 응답이 최신 결과를 덮지 못한다", async () => {
@@ -364,7 +366,7 @@ describe("계약 등록 매물 검색", () => {
     const calls = recordSlice(async (call) => {
       if (call.keyword === "상가") await gate;
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     const field = await screen.findByLabelText("매물 검색");
     await user.type(field, "상가");
@@ -389,7 +391,7 @@ describe("계약 등록 매물 검색", () => {
     const calls = recordSlice(async (call) => {
       if (call.keyword === "상가") await gate;
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     const field = await screen.findByLabelText("매물 검색");
     await user.type(field, "국민");
@@ -407,11 +409,22 @@ describe("계약 등록 매물 검색", () => {
 
   it("검색 결과가 없으면 없다고 안내하고 오류와 구분한다", async () => {
     recordSlice();
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("매물 검색"), "없는이름");
     expect(await screen.findByText(/검색어에 맞는 매물이 없습니다/)).toBeTruthy();
     expect(screen.queryByText(/매물을 찾는 중 문제가 발생했습니다/)).toBeNull();
+  });
+
+  it("이미 고른 매물이 있어도 검색 결과가 없으면 없다고 안내한다", async () => {
+    recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const picker = (await screen.findByLabelText(/매물 선택/)) as HTMLSelectElement;
+    await waitFor(() => expect(picker.options.length).toBeGreaterThan(2));
+    await user.selectOptions(picker, picker.options[1]?.value ?? "");
+    await user.type(screen.getByLabelText("매물 검색"), "없는이름");
+    expect(await screen.findByText(/검색어에 맞는 매물이 없습니다/)).toBeTruthy();
   });
 
   it("검색이 실패하면 오류와 다시 검색 버튼을 보이고 다시 검색하면 결과를 보인다", async () => {
@@ -419,7 +432,7 @@ describe("계약 등록 매물 검색", () => {
     const calls = recordSlice((call) => {
       if (call.keyword === "국민" && fail) throw mockErrors.server();
     });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("매물 검색"), "국민");
     expect(await screen.findByText("매물을 찾는 중 문제가 발생했습니다.")).toBeTruthy();

@@ -44,7 +44,7 @@ import { describeContractError } from "../model/messages";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
 import { ContractFields } from "./contract-fields";
 
-/** 매물 검색은 두 글자부터, 입력이 멈춘 뒤에만 서버에 묻는다(한 글자 검색은 느린 경로를 탄다). */
+/** 매물 검색은 두 글자부터, 입력이 멈춘 뒤에만 서버에 묻는다(한 글자는 결과가 너무 넓다). */
 const PROPERTY_SEARCH_MIN_LENGTH = 2;
 const PROPERTY_SEARCH_DELAY_MS = 280;
 
@@ -85,7 +85,7 @@ function FormBody({
   const searchWaiting =
     propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
     (requestTerm !== propertyTerm || properties.isFetching);
-  const searchFailed = properties.isError && !properties.isFetching;
+  const searchFailed = properties.isError && !properties.isFetching && !searchWaiting;
   const [values, setValues] = useState<ContractFormValues>(() =>
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
@@ -206,7 +206,7 @@ function FormBody({
     requestTerm !== "" &&
     properties.data &&
     !properties.isPlaceholderData &&
-    propertyOptions.length === 0
+    properties.data.items.length === 0
   ) {
     propertyHint = "검색어에 맞는 매물이 없습니다. 이름이나 주소를 바꿔 찾아 주세요.";
   } else if (properties.data && !properties.isPlaceholderData && properties.data.hasNext) {

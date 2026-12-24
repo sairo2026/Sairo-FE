@@ -37,6 +37,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  server.events.removeAllListeners("request:start");
   server.resetHandlers();
   resetMockVisitState();
   resetMockVisitRequestState();
@@ -171,6 +172,11 @@ describe("허용받은 매물", () => {
               propertyId: 502,
               propertyName: "정릉 상가",
             }),
+            buildMockCandidate({
+              candidatePropertyId: 3,
+              propertyId: 503,
+              propertyName: "세 번째 매물",
+            }),
           ],
         }),
         buildMockCoordination({
@@ -201,7 +207,8 @@ describe("허용받은 매물", () => {
     const label = select.options[1]?.textContent ?? "";
     expect(label).toContain("김수요");
     expect(label).toContain("2026-11-12 ~ 2026-11-14");
-    expect(label).toContain("국민대 앞 아파트, 정릉 상가");
+    expect(label).toContain("국민대 앞 아파트, 정릉 상가 외 1건");
+    expect(label).not.toContain("세 번째 매물");
     expect(screen.queryByText(/종료고객/)).toBeNull();
     server.events.removeAllListeners("request:start");
   });
