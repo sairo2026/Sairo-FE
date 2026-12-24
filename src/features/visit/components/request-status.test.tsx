@@ -269,7 +269,10 @@ describe("방문 신청 현황", () => {
         http.get("/api/visit-coordinations/801/visit-requests", () => mockErrors.rateLimited(12)),
       );
       renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
-      expect((await screen.findAllByText(/12초/)).length).toBeGreaterThan(0);
+      expect(await screen.findByText("12초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+      expect(
+        screen.getByText("다시 시도 버튼이 잠겨 있습니다. 예상 대기 시간은 12초입니다."),
+      ).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
