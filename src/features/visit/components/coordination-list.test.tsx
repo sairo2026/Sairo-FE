@@ -218,6 +218,23 @@ describe("방문 조율 목록", () => {
       expect(screen.getAllByText("가고객").length).toBeGreaterThan(0);
     });
 
+    it("조건을 무시한 응답에서 그 고객 행이 한 쪽에 없으면 없다고 단정하지 않고 전체 건수를 숨긴다", async () => {
+      setMockVisitState({
+        legacyListCustomerFilter: true,
+        coordinations: [
+          buildMockCoordination({ coordinationId: 2, customerId: 302, customerName: "나고객" }),
+          buildMockCoordination({ coordinationId: 3, customerId: 303, customerName: "다고객" }),
+        ],
+      });
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      expect(
+        await screen.findByText(/현재 페이지에서 해당 고객의 조율을 찾지 못했습니다/),
+      ).not.toBeNull();
+      expect(screen.queryByText("이 고객의 조율이 없습니다.")).toBeNull();
+      expect(screen.queryByText(/총 \d+건/)).toBeNull();
+      expect(screen.getByText("현재 화면 0건")).not.toBeNull();
+    });
+
     it("중개보조원에게는 건수 기준을 배정된 조율 전체로 안내한다", async () => {
       seedTwoCustomers();
       renderOffice(<CoordinationListScreen customerId={301} />, { role: "DEPUTY" });

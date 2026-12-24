@@ -407,6 +407,101 @@ describe("계약 등록 매물 검색", () => {
     await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
   });
 
+  function optionStates() {
+    const picker = screen.getByLabelText(/매물 선택/) as HTMLSelectElement;
+    return Array.from(picker.options)
+      .filter((option) => option.value !== "")
+      .map((option) => ({ label: option.textContent ?? "", disabled: option.disabled }));
+  }
+
+  it("입력이 멈추길 기다리는 동안과 새 결과를 기다리는 동안에는 이전 결과를 고를 수 없다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    expect(optionStates().every((option) => !option.disabled)).toBe(true);
+    // 검색어를 바꾼 직후(입력이 멈추길 기다리는 중)
+    fireEvent.change(field, { target: { value: "상가" } });
+    expect(optionStates().length).toBeGreaterThan(0);
+    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    // 새 요청이 진행 중인 동안
+    await waitFor(() => expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy());
+    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    release();
+    await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
+    expect(optionStates().every((option) => !option.disabled)).toBe(true);
+    const picker = screen.getByLabelText(/매물 선택/) as HTMLSelectElement;
+    await user.selectOptions(picker, picker.options[1]?.value ?? "");
+    expect(picker.value).not.toBe("");
+  });
+
+  it("한 글자로 줄이면 이전 검색어의 결과는 고를 수 없고 안내한다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    fireEvent.change(field, { target: { value: "국" } });
+    await settle();
+    expect(keywords(calls)).toEqual([undefined, "국민"]);
+    expect(optionStates().every((option) => option.disabled)).toBe(true);
+    expect(
+      screen.getByText(/이전 검색어의 결과라 새 검색어가 확정된 뒤에 고를 수 있습니다/),
+    ).toBeTruthy();
+    fireEvent.change(field, { target: { value: "" } });
+    expect(optionStates().every((option) => !option.disabled)).toBe(true);
+  });
+
+  it("이미 고른 매물은 새 결과를 기다리는 동안에도 그대로 유지되고 다른 매물은 고를 수 없다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByLabelText("매물 검색");
+    const picker = (await screen.findByLabelText(/매물 선택/)) as HTMLSelectElement;
+    await waitFor(() => expect(picker.options.length).toBe(3));
+    const pickedValue = picker.options[1]?.value ?? "";
+    await user.selectOptions(picker, pickedValue);
+    fireEvent.change(field, { target: { value: "상가" } });
+    await waitFor(() => expect(screen.getByText("매물을 찾는 중입니다.")).toBeTruthy());
+    const states = Array.from(picker.options).filter((option) => option.value !== "");
+    expect(states.find((option) => option.value === pickedValue)?.disabled).toBe(false);
+    expect(states.filter((option) => option.value !== pickedValue).every((o) => o.disabled)).toBe(
+      true,
+    );
+    expect(picker.value).toBe(pickedValue);
+    release();
+    await waitFor(() => expect(screen.queryByText("매물을 찾는 중입니다.")).toBeNull());
+    expect(picker.value).toBe(pickedValue);
+  });
+
+  it("검색 상태 안내는 스크린리더에 알리는 영역에 나온다", async () => {
+    recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await user.type(await screen.findByLabelText("매물 검색"), "국");
+    const hint = screen.getByText("두 글자 이상 입력하면 검색합니다.");
+    expect(hint.closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
+  });
+
   it("검색 결과가 없으면 없다고 안내하고 오류와 구분한다", async () => {
     recordSlice();
     const user = userEvent.setup({ delay: null });

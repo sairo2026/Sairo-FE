@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
+import type { SelectOption } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -86,6 +87,12 @@ function FormBody({
     propertyTerm.length >= PROPERTY_SEARCH_MIN_LENGTH &&
     (requestTerm !== propertyTerm || properties.isFetching);
   const searchFailed = properties.isError && !properties.isFetching && !searchWaiting;
+  // 화면에 남아 있는 결과가 지금 입력한 검색어의 결과가 아닐 때(입력이 멈추길 기다리는 중, 새 요청 진행 중,
+  // 한 글자로 줄여 이전 검색어 결과가 남은 경우)는 이미 고른 매물 말고는 고를 수 없게 막는다.
+  const choicesStale =
+    searchWaiting ||
+    properties.isPlaceholderData ||
+    (propertyTerm.length === 1 && requestTerm !== "");
   const [values, setValues] = useState<ContractFormValues>(() =>
     contract ? formFromDetail(contract) : emptyContractForm(),
   );
@@ -186,9 +193,10 @@ function FormBody({
 
   const busy = saveDraft.isPending || sign.isPending || remove.isPending;
   const writeDisabled = busy || isReadOnly || reviewSavedDraft;
-  const propertyOptions = (properties.data?.items ?? []).map((item) => ({
+  const propertyOptions: SelectOption[] = (properties.data?.items ?? []).map((item) => ({
     value: String(item.propertyId),
     label: item.address ? `${item.name} · ${item.address}` : item.name,
+    isDisabled: choicesStale && String(item.propertyId) !== pickedProperty,
   }));
   if (pickedProperty !== "" && !propertyOptions.some((item) => item.value === pickedProperty)) {
     propertyOptions.unshift({
@@ -199,7 +207,10 @@ function FormBody({
   // 새 결과를 기다리는 동안에는 이전 검색어의 결과가 남아 있으므로 그 결과로 안내하지 않는다.
   let propertyHint: string | undefined;
   if (propertyTerm.length === 1) {
-    propertyHint = "두 글자 이상 입력하면 검색합니다.";
+    propertyHint =
+      requestTerm !== ""
+        ? "두 글자 이상 입력하면 검색합니다. 지금 목록은 이전 검색어의 결과라 새 검색어가 확정된 뒤에 고를 수 있습니다."
+        : "두 글자 이상 입력하면 검색합니다.";
   } else if (searchWaiting) {
     propertyHint = "매물을 찾는 중입니다.";
   } else if (
@@ -265,6 +276,7 @@ function FormBody({
                 options={propertyOptions}
                 placeholder="계약할 매물 선택"
                 onValueChange={(value) => {
+                  if (choicesStale && value !== "" && value !== pickedProperty) return;
                   setPickedProperty(value);
                   const found = propertyOptions.find((item) => item.value === value);
                   if (found) setPickedLabel(found.label);
@@ -285,9 +297,12 @@ function FormBody({
                     매물 다시 검색
                   </Button>
                 </div>
-              ) : propertyHint ? (
-                <p className="text-caption text-ink-2">{propertyHint}</p>
               ) : null}
+              <div aria-live="polite">
+                {!searchFailed && propertyHint ? (
+                  <p className="text-caption text-ink-2">{propertyHint}</p>
+                ) : null}
+              </div>
             </div>
           )}
         </fieldset>

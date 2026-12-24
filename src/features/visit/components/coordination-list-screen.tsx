@@ -139,7 +139,13 @@ export function CoordinationListScreen({
           rows={rows}
           getRowId={(row) => String(row.coordinationId)}
           getRowHref={(row) => `/coordinations/${row.coordinationId}`}
-          totalCount={customerFilterIgnored ? rows.length : (query.data?.totalElements ?? 0)}
+          // 고객 조건이 적용되지 않은 응답이면 전체 건수는 다른 고객의 조율을 포함하므로 숨기고, 쪽 이동만 허용한다.
+          totalCount={customerFilterIgnored ? undefined : (query.data?.totalElements ?? 0)}
+          hasNext={
+            customerFilterIgnored
+              ? (page - 1) * size + items.length < (query.data?.totalElements ?? 0)
+              : undefined
+          }
           page={page}
           pageSize={size}
           onPageChange={setPage}
@@ -155,15 +161,17 @@ export function CoordinationListScreen({
           }
           onRetry={() => void query.refetch()}
           emptyMessage={
-            isDeputy
-              ? "배정된 조율 건이 없습니다."
-              : customerId !== undefined
-                ? status === ""
-                  ? "이 고객의 조율이 없습니다."
-                  : `이 고객의 ${statusLabel(status)} 상태 조율이 없습니다.`
-                : status === ""
-                  ? "아직 만든 조율이 없습니다."
-                  : `${statusLabel(status)} 상태의 조율이 없습니다.`
+            customerFilterIgnored
+              ? "현재 페이지에서 해당 고객의 조율을 찾지 못했습니다. 다른 페이지에 있을 수 있습니다."
+              : isDeputy
+                ? "배정된 조율 건이 없습니다."
+                : customerId !== undefined
+                  ? status === ""
+                    ? "이 고객의 조율이 없습니다."
+                    : `이 고객의 ${statusLabel(status)} 상태 조율이 없습니다.`
+                  : status === ""
+                    ? "아직 만든 조율이 없습니다."
+                    : `${statusLabel(status)} 상태의 조율이 없습니다.`
           }
           columns={[
             {
