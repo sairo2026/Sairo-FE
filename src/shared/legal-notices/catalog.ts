@@ -38,15 +38,17 @@ export function fetchLegalNoticeCatalog(signal?: AbortSignal) {
   });
 }
 
-/** 서버가 문구를 5분 캐시로 내려주므로 같은 간격으로 쓴다. */
-const CATALOG_STALE_MS = 5 * 60_000;
-
+/**
+ * 화면이 열릴 때마다 카탈로그를 다시 받도록 staleTime을 0으로 둔다. 서버가 300초 캐시로 내려주므로 부담이 작고,
+ * 캐시(같은 시점에 여러 화면이 쓰는 요청의 합치기, 이전 값 보관)는 그대로 쓰되 확인은 이번에 받은 값 기준으로만
+ * 열린다(`resolveCatalogState`가 재조회 중인 캐시를 믿지 않는다).
+ */
 export function useLegalNoticeCatalog({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: legalNoticeQueryKeys.catalog,
     queryFn: ({ signal }) => fetchLegalNoticeCatalog(signal),
     enabled,
-    staleTime: CATALOG_STALE_MS,
+    staleTime: 0,
   });
 }
 

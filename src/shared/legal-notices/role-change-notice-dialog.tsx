@@ -6,12 +6,7 @@ import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { describeApiError } from "@/shared/lib/error-copy";
-import {
-  legalNoticeQueryKeys,
-  resolveCatalogNotice,
-  resolveCatalogState,
-  useLegalNoticeCatalog,
-} from "./catalog";
+import { legalNoticeQueryKeys, resolveCatalogState, useLegalNoticeCatalog } from "./catalog";
 import {
   confirmExistingUserNotice,
   fetchLegalNoticeStatus,
@@ -152,24 +147,32 @@ export function RoleChangeNoticeHost() {
   const enabled = mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
   const queryClient = useQueryClient();
   const [dismissed, setDismissed] = useState(false);
+  const [opened, setOpened] = useState(false);
   const status = useQuery({
     queryKey: legalNoticeQueryKeys.status,
     queryFn: ({ signal }) => fetchLegalNoticeStatus(undefined, signal),
     enabled,
+    // 화면에 들어올 때마다 새로 받는다. 기본 유효기간 때문에 "나중에 다시 확인"으로 닫은 뒤 다시 들어왔을 때
+    // 조회가 생략되어 안내가 열리지 않는 일이 없게 한다.
+    staleTime: 0,
   });
-  // 이 화면이 열린 뒤에 새로 받은 상태만 믿는다. 캐시에 남은 이전 값(다른 계정 포함)이나 조회 실패 뒤의 값으로는
-  // 열지 않는다. 상태를 알 수 없으면 업무 화면을 막지 않는다.
-  const statusKnown = status.isFetchedAfterMount && !status.isError;
-  const pending = statusKnown && status.data?.legalNoticePending === true;
-  const catalog = useLegalNoticeCatalog({ enabled: enabled && pending });
-  // 처음 문구를 받아 확인할 수 있게 된 뒤에만 연다. 처음부터 받지 못하면 열지 않는다. 한 번 열린 뒤의 재조회 중·실패는
-  // 대화상자 안에서 다루므로 캐시된 값으로 열림 여부를 판단한다.
-  const everReady = resolveCatalogNotice(ROLE_CHANGE_NOTICE, catalog.data).kind === "ready";
+  // 이 화면이 열린 뒤 새로 받은 상태만 믿는다. 캐시에 남은 이전 값(다른 계정 포함)이나 조회 실패 뒤의 값으로는 열지
+  // 않는다. 상태를 알 수 없으면 업무 화면을 막지 않는다.
+  const pending =
+    status.isFetchedAfterMount && !status.isError && status.data?.legalNoticePending === true;
+  const catalog = useLegalNoticeCatalog({ enabled: enabled && (pending || opened) });
+  // 처음 열 때는 카탈로그도 이 화면에서 새로 받아 확인할 수 있어야 한다(캐시만으로, 재조회 중·실패 상태로는 열지
+  // 않는다). 한 번 열린 뒤의 재조회 중·실패는 대화상자 안에서 다룬다(확인 비활성, 다시 시도, 나중에 다시 확인).
+  const freshReady =
+    pending &&
+    catalog.isFetchedAfterMount &&
+    resolveCatalogState(ROLE_CHANGE_NOTICE, catalog).state === "ready";
+  if (freshReady && !opened) setOpened(true);
 
-  if (!enabled || !pending) return null;
+  if (!enabled || !opened) return null;
   return (
     <RoleChangeNoticeDialog
-      isOpen={!dismissed && everReady}
+      isOpen={!dismissed}
       onLater={() => setDismissed(true)}
       onConfirmed={() => {
         setDismissed(true);

@@ -916,3 +916,101 @@ describe("⑥ 재조회 실패와 나중에 다시 확인", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("⑥ 호스트의 열림 조건(신선도)", () => {
+  it("처음 열 때는 카탈로그를 이번에 새로 받아야 한다 — 캐시만으로는 열지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    const client = freshClient();
+    client.setQueryData(legalNoticeQueryKeys.catalog, await catalogJson());
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", () => {
+        catalogCalls += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(catalogCalls).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("캐시에 문구가 있어도 이번 재조회가 실패하면 열지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    const client = freshClient();
+    client.setQueryData(legalNoticeQueryKeys.catalog, await catalogJson());
+    server.use(
+      http.get("/api/legal-notices/catalog", () => errorResponse(500, "INTERNAL_ERROR", "fail")),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("나중에 다시 확인으로 닫은 뒤 다시 들어오면 상태를 새로 받아 다시 연다", async () => {
+    setMockLegalNoticePending(true);
+    const client = freshClient();
+    let statusCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/status", () => {
+        statusCalls += 1;
+        return HttpResponse.json({ legalNoticePending: true, routes: [] });
+      }),
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(500, "INTERNAL_ERROR", "fail"),
+      ),
+    );
+    const first = render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    const button = (await screen.findByRole("button", { name: "확인" })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole("button", { name: "나중에 다시 확인" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(statusCalls).toBe(1);
+    first.unmount();
+
+    // 기본 유효기간(30초) 안의 재진입이어도 상태를 다시 받아 안내를 다시 연다.
+    render(
+      <QueryClientProvider client={client}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("dialog", { name: COPY.roleChange.title })).not.toBeNull();
+    expect(statusCalls).toBe(2);
+  });
+});
+
+describe("①~⑤ 게이트의 신선도", () => {
+  it("화면이 열릴 때마다 카탈로그를 새로 받고, 받기 전에는 캐시에 문구가 있어도 확인할 수 없다", async () => {
+    const client = freshClient();
+    client.setQueryData(legalNoticeQueryKeys.catalog, await catalogJson());
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", () => {
+        calls += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    const { result } = renderHook(() => useLegalNoticeGate(STAFF_APPROVE_NOTICE), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(calls).toBe(1));
+    expect(result.current.state).toBe("loading");
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    expect(result.current.canProceed).toBe(false);
+  });
+});
