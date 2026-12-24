@@ -20,6 +20,8 @@ export const IMPORT_COPY = {
   ownerOnly: "데이터 이전은 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
   targetRequired: "이전할 자료의 종류를 선택해 주세요.",
+  targetNotAllowed:
+    "이 종류의 자료는 자동으로 옮길 수 없습니다. 이전할 수 있는 자료는 고객과 매물입니다. 계약은 계약 등록 화면에서 직접 입력해 주세요(매물이 먼저 있어야 합니다).",
   extension: "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.",
   emptyFile: "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.",
   steps: [
@@ -167,6 +169,15 @@ export function isOutcomeUncertain(error: unknown): boolean {
 
 export function describeMigrationError(error: unknown, fallback: string): string {
   if (error instanceof ImportUploadAccessError) return UPLOAD_ACCESS_MESSAGE[error.reason];
+  // 서버가 자료 종류(targetType)를 허용하지 않아 400으로 거절한 경우(예: 계약)는 원인 모를 실패 대신 안내한다.
+  if (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.code === "INVALID_REQUEST" &&
+    error.fieldErrors?.some((item) => item.field === "targetType" && item.code === "NOT_ALLOWED")
+  ) {
+    return IMPORT_COPY.targetNotAllowed;
+  }
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
 }
 
