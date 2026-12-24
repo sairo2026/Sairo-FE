@@ -208,7 +208,7 @@ export const LEGAL_ROLE_LABEL = {
  * - ASSISTANT·STAFF는 DOCS 정책안 §3.0 ⑦ 확정 문구다. 대표가 확인해 기록한 법적 신분이 중개보조원일 때만
  *   중개보조원으로 표시하고, 그 밖의 직원은 자격을 단정하지 않고 "담당 직원"으로만 보인다.
  * - 대표·소속공인중개사 표시는 서버가 대표·명부 연결로 확인한 값에 대한 기존 자격 표시이며 DOCS 확인 대기 중이다.
- *   바뀌면 이 맵의 두 줄만 고친다.
+ *   법인 대표 표기의 사실 확인은 BE 답을 기다리는 중이라 현행을 유지하고, 바뀌면 이 맵의 두 줄만 고친다.
  */
 export const MANAGER_LINE_TEXT: Record<keyof typeof LEGAL_ROLE_LABEL, (name: string) => string> = {
   REPRESENTATIVE_AGENT: (name) => `담당 ${name} (${LEGAL_ROLE_LABEL.REPRESENTATIVE_AGENT})`,
@@ -216,6 +216,18 @@ export const MANAGER_LINE_TEXT: Record<keyof typeof LEGAL_ROLE_LABEL, (name: str
   ASSISTANT: (name) => `담당 ${name}은 중개보조원입니다`,
   STAFF: (name) => `담당 직원 ${name}`,
 };
+
+/**
+ * 담당자 한 줄 문구를 고른다. 맵에 없는 값(값 없음, BE가 나중에 추가할 NOT_ASSISTANT·UNCONFIRMED 등)은
+ * 자격을 단정하지 않고 모두 "담당 직원 {이름}"으로 보인다.
+ */
+export function managerLineText(role: string | null | undefined, name: string): string {
+  const render =
+    typeof role === "string" && Object.hasOwn(MANAGER_LINE_TEXT, role)
+      ? MANAGER_LINE_TEXT[role as keyof typeof MANAGER_LINE_TEXT]
+      : MANAGER_LINE_TEXT.STAFF;
+  return render(name);
+}
 
 /** 확정된 방문 묶음·항목의 상태. 홈의 조율 현황과 같은 문구·색(확정 완료 초록, 재조율 필요 빨강, 취소 회색)을 쓴다. */
 export const PUBLIC_VISIT_STATE_LABEL = {

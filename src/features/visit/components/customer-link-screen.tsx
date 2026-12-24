@@ -42,7 +42,7 @@ import {
   verifyCustomerPortalCode,
 } from "../api/follow.api";
 import {
-  MANAGER_LINE_TEXT,
+  managerLineText,
   PUBLIC_VISIT_STATE_LABEL,
   PUBLIC_VISIT_STATE_TONE,
   statusLabel,
@@ -131,11 +131,12 @@ export function ManagerLine({
   role,
 }: {
   name: string;
-  role: keyof typeof MANAGER_LINE_TEXT;
+  /** 서버가 보낸 법적 신분 값. 알 수 없는 값은 담당 직원으로 보인다. */
+  role: string | null | undefined;
 }) {
   return (
     <>
-      <p className="text-caption text-ink-2">{MANAGER_LINE_TEXT[role](name)}</p>
+      <p className="text-caption text-ink-2">{managerLineText(role, name)}</p>
       {role === "ASSISTANT" ? (
         <div className="mt-2 flex flex-col gap-1 rounded-control border border-primary bg-surface px-3.5 py-3">
           <p className="text-caption font-semibold text-primary">중개보조원 신분 안내</p>
