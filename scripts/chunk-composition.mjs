@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * `next analyze export`가 내놓는 JSON Lines에서 청크별 구성(패키지·소스 폴더 비중)을 표로 남긴다.
  * 의존성 없이 동작하며 실패해도 CI를 깨지 않는다. 모듈 줄은 건너뛰고 `part` 줄(청크에 들어간 소스 조각과 크기)만 읽는다.
  * 크기는 분석기가 센 소스 조각 크기(압축 전·압축 후)이며 실제 청크 파일 크기와 정확히 같지는 않다.
- * 분석기는 서버 쪽 산출물도 함께 내므로, 파일 이름이 `static/chunks/`로 시작하는 것(브라우저가 받는 청크)만 남긴다.
+ * 분석기는 서버 쪽 산출물도 함께 내므로, 브라우저 파일(`[client-fs]/_next/…`)만 남긴다.
  * 그런 이름이 하나도 없으면(분석기 형식이 달라진 경우) 전부 세고 그렇다고 알린다.
  * 사용: node scripts/chunk-composition.mjs <export.jsonl>  (GITHUB_STEP_SUMMARY가 있으면 거기에도 쓴다)
  */
@@ -77,7 +77,11 @@ export function buildCompositionReport(
 ) {
   const scripts = [...chunks.values()].filter((chunk) => chunk.filename.endsWith(".js"));
   const normalize = (chunk) => chunk.filename.replaceAll("\\", "/");
-  const isBrowser = (chunk) => normalize(chunk).startsWith("static/chunks/");
+  // 분석기는 브라우저 파일을 `[client-fs]/_next/static/chunks/…`, 서버 파일을 `[output]/.next/…`로 부른다.
+  const isBrowser = (chunk) => {
+    const name = normalize(chunk);
+    return name.startsWith("[client-fs]/") || name.startsWith("static/chunks/");
+  };
   const browserOnly = scripts.some(isBrowser);
   const list = browserOnly ? scripts.filter(isBrowser) : scripts;
   const prefixes = new Map();
@@ -109,8 +113,8 @@ export function buildCompositionReport(
     "## 청크 구성 (next analyze, 십진 KB)",
     "",
     browserOnly
-      ? "브라우저가 받는 청크(static/chunks/ 아래 파일)만 센 결과입니다."
-      : "static/chunks/ 이름의 파일이 없어 서버 쪽 산출물도 함께 셉니다.",
+      ? "브라우저가 받는 청크([client-fs] 파일)만 센 결과입니다."
+      : "브라우저([client-fs]) 파일 이름이 없어 서버 쪽 산출물도 함께 셉니다.",
     `분석된 파일 이름 앞부분: ${prefixNote}`,
     "",
     "크기는 분석기가 센 소스 조각 크기(압축 전 / 압축 후)이며 실제 파일 크기와 정확히 같지 않습니다.",
