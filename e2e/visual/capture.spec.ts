@@ -256,6 +256,7 @@ const SHOTS: readonly Shot[] = [
     name: "66-구성원-참여-요청-승인-대기",
     path: "/members/requests",
     role: "OWNER",
+    full: true,
     prepare: step.seedPendingJoinRequests,
     act: step.pendingRequestsListed,
   },
