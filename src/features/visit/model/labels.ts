@@ -196,7 +196,8 @@ export const NOTICE_RECIPIENT_LABEL = {
 } as const;
 
 export const LEGAL_ROLE_LABEL = {
-  REPRESENTATIVE_AGENT: "대표 공인중개사",
+  /** 서버는 OWNER 멤버십이면 법인·개인과 무관하게 이 값을 준다. 자격 명칭 없이 대표라는 사실만 보인다. */
+  REPRESENTATIVE_AGENT: "대표",
   AFFILIATED_AGENT: "소속공인중개사",
   ASSISTANT: "중개보조원",
   /** 법적 신분이 확인되지 않은 직원. 자격을 단정하지 않고 직원으로만 안내한다. */
@@ -207,11 +208,11 @@ export const LEGAL_ROLE_LABEL = {
  * 고객 화면(방문 안내 링크·방문 요청·확정 조회)의 담당자 한 줄. 세 화면이 모두 ManagerLine으로 이 맵만 쓴다.
  * - ASSISTANT·STAFF는 DOCS 정책안 §3.0 ⑦ 확정 문구다. 대표가 확인해 기록한 법적 신분이 중개보조원일 때만
  *   중개보조원으로 표시하고, 그 밖의 직원은 자격을 단정하지 않고 "담당 직원"으로만 보인다.
- * - 대표·소속공인중개사 표시는 서버가 대표·명부 연결로 확인한 값에 대한 기존 자격 표시이며 DOCS 확인 대기 중이다.
- *   법인 대표 표기의 사실 확인은 BE 답을 기다리는 중이라 현행을 유지하고, 바뀌면 이 맵의 두 줄만 고친다.
+ * - 대표(REPRESENTATIVE_AGENT)는 자격 명칭 없이 "담당 대표 {이름}"만 보인다(DOCS 정정 결정). 소속공인중개사는
+ *   대표가 고용명부로 연결한 경우의 현행 표기를 유지한다. 표기를 바꿀 때는 이 맵만 고친다.
  */
 export const MANAGER_LINE_TEXT: Record<keyof typeof LEGAL_ROLE_LABEL, (name: string) => string> = {
-  REPRESENTATIVE_AGENT: (name) => `담당 ${name} (${LEGAL_ROLE_LABEL.REPRESENTATIVE_AGENT})`,
+  REPRESENTATIVE_AGENT: (name) => `담당 ${LEGAL_ROLE_LABEL.REPRESENTATIVE_AGENT} ${name}`,
   AFFILIATED_AGENT: (name) => `담당 ${name} (${LEGAL_ROLE_LABEL.AFFILIATED_AGENT})`,
   ASSISTANT: (name) => `담당 ${name}은 중개보조원입니다`,
   STAFF: (name) => `담당 직원 ${name}`,

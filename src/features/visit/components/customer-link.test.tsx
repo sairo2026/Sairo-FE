@@ -581,7 +581,7 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(document.querySelector('[role="status"], [aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
-    expect(screen.getByText(/담당 이중개 \(소속공인중개사\)/)).not.toBeNull();
+    expect(screen.getByText("담당 이중개 (소속공인중개사)")).not.toBeNull();
     expect(screen.getByText(/국민대 앞 아파트/)).not.toBeNull();
     expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
     expect(screen.getByText("받는 항목: 방문 가능한 시간")).not.toBeNull();
@@ -602,6 +602,20 @@ describe("고객 공개 링크 화면", () => {
     // 확정 문구(정책안 §3.0 ⑦): "담당 {이름}은 중개보조원입니다". 괄호 표기는 쓰지 않는다.
     expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.queryByText(/\(중개보조원\)/)).toBeNull();
+  });
+
+  it("담당자 표시 문구는 신분 값별 확정 원문과 같다", () => {
+    const cases: Array<[string, string]> = [
+      ["REPRESENTATIVE_AGENT", "담당 대표 이중개"],
+      ["AFFILIATED_AGENT", "담당 이중개 (소속공인중개사)"],
+      ["ASSISTANT", "담당 이중개은 중개보조원입니다"],
+      ["STAFF", "담당 직원 이중개"],
+    ];
+    for (const [role, expected] of cases) {
+      const { unmount } = render(<ManagerLine name="이중개" role={role} />);
+      expect(screen.getByText(expected)).not.toBeNull();
+      unmount();
+    }
   });
 
   it.each(["NOT_ASSISTANT", "UNCONFIRMED", "constructor", "", null, undefined])(

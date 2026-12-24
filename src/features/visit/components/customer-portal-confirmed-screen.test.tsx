@@ -49,6 +49,9 @@ describe("인증된 고객의 확정 방문", () => {
     );
     renderScreen();
     expect(await screen.findByText("서울시 테스트 매물", { exact: false })).not.toBeNull();
+    // 대표는 자격 명칭 없이 대표라는 사실만 보인다.
+    expect(screen.getByText("담당 대표 담당자")).not.toBeNull();
+    expect(screen.queryByText(/공인중개사\)/)).toBeNull();
     expect(screen.getByText("확정된 방문 1건을 확인할 수 있습니다.")).not.toBeNull();
     expect(screen.getByRole("link", { name: "이전 화면으로 돌아가기" }).getAttribute("href")).toBe(
       "/visit/portal",
