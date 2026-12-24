@@ -19,8 +19,9 @@ describe("시연 표시줄과 입장 안내", () => {
       const panel = screen.getByRole("region", { name: "시연 입장" });
       expect(panel.textContent).toContain("카카오 본인 인증은 시연에서 동작하지 않습니다");
       const entry = screen.getByRole("group", { name: "시연 역할로 입장" });
-      expect(entry.querySelectorAll("button")).toHaveLength(3);
+      expect(entry.querySelectorAll("button")).toHaveLength(2);
       expect(screen.getByRole("button", { name: "대표 입장" })).not.toBeNull();
+      expect(screen.getByRole("button", { name: "직원 입장" })).not.toBeNull();
       const journey = screen.getByRole("group", { name: "시연 가입 단계로 입장" });
       expect(
         [...journey.querySelectorAll("button")].map((b) => b.getAttribute("data-demo-entry")),

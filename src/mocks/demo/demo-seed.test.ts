@@ -256,9 +256,7 @@ describe.each(INSTANTS)("시연 데이터 (기준 시각 %s)", (instant) => {
       "/api/offices/current/memberships?size=100",
     );
     expect(members.totalElements).toBe(4);
-    expect(new Set(members.items.map((item) => item.role))).toEqual(
-      new Set(["OWNER", "AGENT", "DEPUTY"]),
-    );
+    expect(new Set(members.items.map((item) => item.role))).toEqual(new Set(["OWNER", "AGENT"]));
     const subscription = await get<{
       status: string;
       memberCount: number;
@@ -451,13 +449,12 @@ describe.each(INSTANTS)("시연 데이터 (기준 시각 %s)", (instant) => {
 });
 
 describe("역할 전환", () => {
-  it("저장된 역할이 없으면 대표로 시작하고 AGENT·DEPUTY도 자기 구성원 정보로 채워진다", async () => {
+  it("저장된 역할이 없으면 대표로 시작하고 직원도 자기 구성원 정보로 채워진다(예전 DEPUTY 저장값은 직원으로 본다)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(INSTANTS[0]));
     for (const [role, id] of [
       ["OWNER", 1],
       ["AGENT", 2],
-      ["DEPUTY", 3],
     ] as const) {
       applyDemoSeed({ nowMs: Date.now(), storedRole: role });
       const me = await get<{ membershipId: number; role: string }>("/api/memberships/me");
@@ -465,6 +462,11 @@ describe("역할 전환", () => {
       const home = await get<Home>("/api/home");
       expect(home.coordinationStatusCounts.every((item) => item.count > 0)).toBe(true);
     }
+    applyDemoSeed({ nowMs: Date.now(), storedRole: "DEPUTY" });
+    expect(await get<{ membershipId: number; role: string }>("/api/memberships/me")).toMatchObject({
+      membershipId: 2,
+      role: "AGENT",
+    });
     applyDemoSeed({ nowMs: Date.now(), storedRole: null });
     expect((await get<{ role: string }>("/api/auth/context")).role).toBe("OWNER");
   });

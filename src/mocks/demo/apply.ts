@@ -43,7 +43,8 @@ function readStoredRole(): string | null {
 function personaOf(stored: string | null): DemoRole {
   if (stored === null) return "OWNER";
   if (stored.startsWith("AGENT")) return "AGENT";
-  if (stored.startsWith("DEPUTY")) return "DEPUTY";
+  // 예전에 저장된 보조 직원 값은 모두 같은 직원으로 본다(역할은 대표와 직원 둘뿐이다).
+  if (stored.startsWith("DEPUTY")) return "AGENT";
   return "OWNER";
 }
 

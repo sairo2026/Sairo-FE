@@ -40,10 +40,10 @@ export const DEMO_STAFF: ReadonlyArray<{
   {
     membershipId: 3,
     name: "박보조",
-    role: "DEPUTY",
+    role: "AGENT",
     phone: "010-0000-0003",
-    email: "demo-deputy@example.com",
-    qualificationNumber: null,
+    email: "demo-agent3@example.com",
+    qualificationNumber: "시연-0003",
   },
   {
     membershipId: 4,

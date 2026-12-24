@@ -50,8 +50,7 @@ describe("시연 표시와 시연 데이터 적용", () => {
     expect(screen.getByRole("group", { name: "시연 역할 전환" })).not.toBeNull();
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "대표",
-      "직원 (자격번호 있음)",
-      "직원 (자격번호 없음)",
+      "직원",
     ]);
     expect(badge.getAttribute("data-demo-badge")).toBe("sairo-demo-seed-marker");
     expect(badge.className).toContain("pointer-events-none");
