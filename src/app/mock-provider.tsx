@@ -23,7 +23,12 @@ export function MockProvider({ children }: { children: ReactNode }) {
     let isActive = true;
     mockWorkerReady ??= loadMockWorker().then(async ({ worker }) => {
       // browser.ts가 저장된 역할을 읽은 뒤, 모의 서버를 켜기 전에 시연 데이터를 채운다.
-      if (loadDemo !== null) (await loadDemo()).applyDemoSeed();
+      if (loadDemo !== null) {
+        const demo = await loadDemo();
+        demo.applyDemoSeed();
+        // 시연 자료 이전 엔진: 올린 파일을 실제로 읽는 모의 API를 기본 모의 핸들러보다 앞에 둔다.
+        if ("demoHandlers" in demo) worker.use(...demo.demoHandlers);
+      }
       return worker.start({
         // 모의 응답 로그에도 공개 링크 토큰이 포함된 요청 본문을 남기지 않는다.
         quiet: true,

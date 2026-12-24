@@ -5,6 +5,7 @@ import { useCustomerIntake } from "@/shared/components/feedback/launch-availabil
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
@@ -24,6 +25,13 @@ import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
 import { ImportGuide } from "./import-guide";
+
+// 시연 빌드에서만 '시험 자료 내려받기'를 불러온다. 켜지 않으면 null이 되어 운영 번들에 들어가지 않는다.
+const DemoTestDataPanel =
+  process.env.NEXT_PUBLIC_API_MOCKING === "enabled" &&
+  process.env.NEXT_PUBLIC_DEMO_MODE === "enabled"
+    ? dynamic(() => import("@/mocks/demo/test-data-panel"))
+    : null;
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
   useImportUploadSession,
@@ -182,6 +190,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         disabled={isReadOnly || mutation.isPending}
       />
       <ImportGuide targetType={targetType} />
+      {DemoTestDataPanel ? <DemoTestDataPanel /> : null}
       <FileField
         id="import-file"
         label="파일 (XLS, XLSX, CSV · 최대 4MB)"

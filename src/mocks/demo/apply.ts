@@ -13,6 +13,7 @@ import {
   setMockLaunchOfferPublished,
 } from "../handlers/billing";
 import { setMockContractState } from "../handlers/contract";
+import { migrationState } from "../handlers/migration";
 import { getMockContractExtraState } from "../handlers/contract-extra";
 import { setMockCustomerState } from "../handlers/customer";
 import { MOCK_OFFICE, buildMockMember, setMockOfficeState } from "../handlers/office";
@@ -27,6 +28,7 @@ import type { DemoActivity } from "./activity";
 import { DEMO_OFFICE_NAME, DEMO_STAFF, buildCatalog } from "./catalog";
 import type { DemoCatalog, DemoRole } from "./catalog";
 import { kstAt, kstDate, kstMonth, kstStamp } from "./clock";
+import { patchDemoExports, resetDemoImportState } from "./import-engine/handlers";
 import { createDemoSettlement } from "./settlement";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
@@ -175,6 +177,10 @@ export function applyDemoSeed(options: DemoSeedOptions = {}): void {
   // 점검용 값이 없을 때만 대표로 시작한다. browser.ts가 이미 읽은 점검용 역할은 건드리지 않는다.
   if (stored === null) setMockAuthContext({ ...MOCK_ACTIVE_CONTEXT, role: "OWNER" });
 
+  // 시험 자료를 여러 번 이전해 볼 수 있도록 월 한도를 넉넉히 둔다(시연 화면 안에서만 줄어든다).
+  migrationState.remainingThisMonth = 30;
+  resetDemoImportState();
+  patchDemoExports();
   setMockPropertyState({ properties: activity.properties, nextId: 900 });
   setMockCustomerState({
     customers: activity.customers,

@@ -8,6 +8,9 @@ const calls: string[] = [];
 const start = vi.fn(async () => {
   calls.push("start");
 });
+const use = vi.fn((..._handlers: unknown[]) => {
+  calls.push("use");
+});
 const applyDemoSeed = vi.fn(() => {
   calls.push("seed");
 });
@@ -16,8 +19,9 @@ beforeEach(() => {
   vi.resetModules();
   calls.length = 0;
   start.mockClear();
+  use.mockClear();
   applyDemoSeed.mockClear();
-  vi.doMock("@/mocks/browser", () => ({ worker: { start } }));
+  vi.doMock("@/mocks/browser", () => ({ worker: { start, use } }));
   // 시연 모듈 묶음의 진입점이 다시 내보내는 apply만 바꿔서 호출 여부와 순서를 본다. 표시는 진짜를 쓴다.
   vi.doMock("@/mocks/demo/apply", () => ({ applyDemoSeed }));
 });
@@ -56,7 +60,10 @@ describe("시연 표시와 시연 데이터 적용", () => {
     expect(badge.className).toContain("pointer-events-none");
     expect(badge.className).toContain("fixed");
     expect(applyDemoSeed).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(["seed", "start"]);
+    // 시연 자료 이전 엔진 핸들러는 시연 데이터를 채운 뒤, 모의 서버를 켜기 전에 기본 핸들러보다 앞에 등록한다.
+    expect(use).toHaveBeenCalledTimes(1);
+    expect(use.mock.calls[0]?.length).toBeGreaterThan(0);
+    expect(calls).toEqual(["seed", "use", "start"]);
   });
 
   it("시연 플래그가 없으면 시연 데이터를 채우지도 표시를 그리지도 않는다", async () => {
@@ -66,6 +73,7 @@ describe("시연 표시와 시연 데이터 적용", () => {
     expect(screen.queryByLabelText(BADGE_LABEL)).toBeNull();
     expect(screen.queryByText("시연 데이터")).toBeNull();
     expect(applyDemoSeed).not.toHaveBeenCalled();
+    expect(use).not.toHaveBeenCalled();
     expect(start).toHaveBeenCalledTimes(1);
   });
 
