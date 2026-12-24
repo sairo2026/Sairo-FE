@@ -261,10 +261,17 @@ describe("방문 신청 현황", () => {
   });
 
   it("요청이 많으면 다시 시도 시간을 안내한다", async () => {
-    server.use(
-      http.get("/api/visit-coordinations/801/visit-requests", () => mockErrors.rateLimited(12)),
-    );
-    renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
-    expect(await screen.findByText(/12초/)).not.toBeNull();
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 12초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(
+        http.get("/api/visit-coordinations/801/visit-requests", () => mockErrors.rateLimited(12)),
+      );
+      renderOffice(<RequestStatusScreen coordinationId={801} />, { role: "AGENT" });
+      expect((await screen.findAllByText(/12초/)).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
