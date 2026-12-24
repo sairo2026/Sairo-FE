@@ -89,11 +89,18 @@ test("연결하지 않은 열은 추가 정보로 보존되고 결과·매물 �
     // 추천 점수는 퍼센트로 보이지 않고, 상태는 말로 보인다.
     await expect(table).not.toContainText(/\d+\s*%/);
     await expect(page.getByText(/자동 추천|직접 확인 필요|연결 완료/).first()).toBeVisible();
-    // 연결하지 않은 열은 기본으로 '추가 정보로 보존'이다.
-    for (const column of ["비고", "급매", "주차", "수리 상태"]) {
-      await expect(page.getByLabel(`${column} 열에 연결할 사이로 항목`)).toHaveValue("EXTRA_INFO");
+    // 서버가 이름으로 알아본 열은 추천 항목이 들어가고, 연결하지 않은 열은 기본으로 '추가 정보로 보존'이다.
+    // '비고'는 서버가 메모 후보로 약하게 추천할 수 있어(직접 확인 필요) 기본값을 기록만 하고, 아래에서 보존으로 바꾼다.
+    const defaults: Record<string, string> = {};
+    for (const column of ["매물번호", "매물명", "비고", "급매", "주차", "수리 상태"]) {
+      defaults[column] = await page.getByLabel(`${column} 열에 연결할 사이로 항목`).inputValue();
     }
-    evidence("매핑 화면", { noPercent: true, defaultPreserve: true });
+    evidence("매핑 화면 기본값", defaults);
+    for (const column of ["급매", "주차", "수리 상태"]) {
+      expect(defaults[column]).toBe("EXTRA_INFO");
+    }
+    await memoSelect.selectOption("EXTRA_INFO");
+    evidence("매핑 화면", { noPercent: true });
 
     await page.getByLabel("원본 시스템 이름").fill(`preserve-${STAMP}`);
     const mapped = page.waitForResponse(
