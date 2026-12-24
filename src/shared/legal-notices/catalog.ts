@@ -43,12 +43,23 @@ export function fetchLegalNoticeCatalog(signal?: AbortSignal) {
  * 캐시(같은 시점에 여러 화면이 쓰는 요청의 합치기, 이전 값 보관)는 그대로 쓰되 확인은 이번에 받은 값 기준으로만
  * 열린다(`resolveCatalogState`가 재조회 중인 캐시를 믿지 않는다).
  */
-export function useLegalNoticeCatalog({ enabled = true }: { enabled?: boolean } = {}) {
+export function useLegalNoticeCatalog({
+  enabled = true,
+  refetchOnMount = true,
+}: {
+  enabled?: boolean;
+  /**
+   * false이면 이미 받은 값이 있을 때 마운트만으로는 다시 받지 않는다(값이 없으면 받는다). 호스트가 막 새로 받은
+   * 카탈로그를 이어서 쓰는 모달이 같은 요청을 곧바로 되풀이하지 않게 한다.
+   */
+  refetchOnMount?: boolean;
+} = {}) {
   return useQuery({
     queryKey: legalNoticeQueryKeys.catalog,
     queryFn: ({ signal }) => fetchLegalNoticeCatalog(signal),
     enabled,
     staleTime: 0,
+    refetchOnMount,
   });
 }
 

@@ -1014,3 +1014,85 @@ describe("①~⑤ 게이트의 신선도", () => {
     expect(result.current.canProceed).toBe(false);
   });
 });
+
+describe("⑥ 모달의 닫기 불변식과 중복 조회", () => {
+  it("호스트가 새로 받은 카탈로그를 모달이 이어 써서 열린 직후 같은 요청을 되풀이하지 않는다", async () => {
+    setMockLegalNoticePending(true);
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    const button = (await screen.findByRole("button", { name: "확인" })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(catalogCalls).toBe(1);
+    expect(screen.queryByRole("button", { name: "나중에 다시 확인" })).toBeNull();
+  });
+
+  it("문구가 바뀌었다는 409 뒤 재조회가 영원히 지연돼도 나중에 다시 확인으로 닫을 수 있다", async () => {
+    setMockLegalNoticePending(true);
+    let catalogCalls = 0;
+    let posts = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        if (catalogCalls >= 2) return new Promise<never>(() => undefined);
+        return HttpResponse.json(await catalogJson());
+      }),
+      http.post("/api/legal-notices/confirmations", () => {
+        posts += 1;
+        return errorResponse(409, "LEGAL_NOTICE_STALE", "stale");
+      }),
+    );
+    render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeHost />
+      </QueryClientProvider>,
+    );
+    const button = (await screen.findByRole("button", { name: "확인" })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await waitFor(() => expect(catalogCalls).toBe(2));
+    const later = await screen.findByRole("button", { name: "나중에 다시 확인" });
+    expect((screen.getByRole("button", { name: "확인" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(later);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // 서버에는 확인이 남지 않았다(409 한 번 외에 성공한 기록 없음).
+    expect(posts).toBe(1);
+  });
+
+  it("조회 중에도 확인 처리 중에도 나중에 다시 확인 버튼이 있다", async () => {
+    server.use(http.get("/api/legal-notices/catalog", () => new Promise(() => undefined)));
+    const onLater = vi.fn();
+    const first = render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeDialog isOpen onConfirmed={vi.fn()} onLater={onLater} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "나중에 다시 확인" }));
+    expect(onLater).toHaveBeenCalledOnce();
+    first.unmount();
+
+    server.resetHandlers();
+    server.use(http.post("/api/legal-notices/confirmations", () => new Promise(() => undefined)));
+    const onLater2 = vi.fn();
+    render(
+      <QueryClientProvider client={freshClient()}>
+        <RoleChangeNoticeDialog isOpen onConfirmed={vi.fn()} onLater={onLater2} />
+      </QueryClientProvider>,
+    );
+    const button = (await screen.findByRole("button", { name: "확인" })) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    await userEvent.click(await screen.findByRole("button", { name: "나중에 다시 확인" }));
+    expect(onLater2).toHaveBeenCalledOnce();
+  });
+});

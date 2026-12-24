@@ -29,8 +29,9 @@ const CONFIRM_FAILURE_COPY = "확인을 처리하지 못했습니다. 잠시 뒤
  * - 문구가 바뀌었다고(409 LEGAL_NOTICE_STALE) 답하면 카탈로그를 다시 받아 최신 문구로 다시 확인하게 한다.
  * - SHOW_ONLY에서는 안내만 보여 주고 닫기만 한다. 서버에 확인이 남지 않으며 법적 확인 기록이 아니다.
  * - 카탈로그를 다시 받는 중이거나 재조회가 실패한 동안에는 캐시에 이전 문구가 남아 있어도 확인할 수 없다(fail closed).
- *   이때와 확인 처리 실패 때는 "나중에 다시 확인" 버튼이 나온다. 기록을 남기지 않고 닫기만 하며, 다음에 화면을 열 때
- *   다시 뜬다. 문구를 받지 못하는 사정 때문에 업무 화면을 계속 막지 않기 위해서다.
+ *   불변식: 확인 버튼을 바로 누를 수 있는 상태(문구 확인 완료, 처리 중 아님, 오류 없음)가 아니면 항상 "나중에 다시 확인"
+ *   버튼이 있다(조회 중·조회 실패·문구 불일치·확인 처리 중·확인 실패). 기록을 남기지 않고 닫기만 하며, 다음에 화면을
+ *   열 때 다시 뜬다. 어떤 조회가 영원히 지연돼도 업무 화면을 막지 않기 위해서다.
  */
 export function RoleChangeNoticeDialog({
   isOpen,
@@ -47,7 +48,9 @@ export function RoleChangeNoticeDialog({
   const mode = modeOverride ?? getLegalNoticeMode();
   const showOnly = mode === LEGAL_NOTICE_MODE.SHOW_ONLY;
   const queryClient = useQueryClient();
-  const catalog = useLegalNoticeCatalog({ enabled: isOpen && !showOnly });
+  // 호스트가 막 새로 받은 카탈로그를 이어서 쓴다. 마운트 직후 같은 요청을 되풀이하지 않는다(그 요청이 지연되면
+  // 대화상자가 멈춘 것처럼 보이므로). 문구가 바뀌었다는 409 뒤에는 아래에서 명시적으로 다시 받는다.
+  const catalog = useLegalNoticeCatalog({ enabled: isOpen && !showOnly, refetchOnMount: false });
   const [message, setMessage] = useState<string | null>(null);
 
   const resolved = resolveCatalogState(ROLE_CHANGE_NOTICE, catalog);
@@ -110,7 +113,7 @@ export function RoleChangeNoticeDialog({
               다시 시도
             </Button>
           ) : null}
-          {onLater && alertCopy ? (
+          {onLater && !(canConfirm && !confirm.isPending && !alertCopy) ? (
             <Button variant="cancel" onClick={onLater}>
               나중에 다시 확인
             </Button>
