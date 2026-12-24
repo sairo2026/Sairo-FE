@@ -65,9 +65,7 @@ describe("임대 만기 알림 카드", () => {
       "만기 7일 전",
     ]);
     expect(
-      screen.getByText(
-        "만기 알림은 설정한 날짜에 담당 중개사와 대표에게 계약마다 한 번씩 보냅니다.",
-      ),
+      screen.getByText("만기 알림은 설정한 날짜에 담당자와 대표에게 계약마다 한 번씩 보냅니다."),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "기본값으로 되돌리기" })).toBeNull();
   });

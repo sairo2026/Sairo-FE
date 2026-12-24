@@ -27,8 +27,7 @@ import {
 } from "../model/expiry-notice";
 import { describeOfficeError, fieldErrorMap } from "../model/messages";
 
-const CARD_DESCRIPTION =
-  "만기 알림은 설정한 날짜에 담당 중개사와 대표에게 계약마다 한 번씩 보냅니다.";
+const CARD_DESCRIPTION = "만기 알림은 설정한 날짜에 담당자와 대표에게 계약마다 한 번씩 보냅니다.";
 const SAVE_FAILURE_COPY = "만기 알림 기간을 저장하지 못했습니다. 다시 시도해 주세요.";
 
 function LeadDayChips({ days }: { days: readonly number[] }) {
