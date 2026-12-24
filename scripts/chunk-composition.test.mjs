@@ -66,17 +66,27 @@ describe("청크 구성 보고", () => {
     expect(report).not.toContain("style.css");
   });
 
-  it("브라우저 청크 목록이 있으면 서버 산출물은 뺀다", async () => {
+  it("static/chunks/ 이름의 파일이 있으면 서버 산출물은 뺀다", async () => {
     const chunks = await aggregateParts(
       linesOf([
         part("static/chunks/client.js", "[project]/node_modules/zod/a.js", 4000),
         part("server/chunks/ssr/server.js", "[project]/node_modules/next/a.js", 9000),
       ]),
     );
-    const report = buildCompositionReport(chunks, { browserFiles: new Set(["client.js"]) });
+    const report = buildCompositionReport(chunks);
     expect(report).toContain("**client.js**");
     expect(report).not.toContain("server.js");
     expect(report).toContain("브라우저가 받는 청크");
+    expect(report).toContain("분석된 파일 이름 앞부분: static/chunks 1개, server/chunks 1개");
+  });
+
+  it("static/chunks/ 이름이 하나도 없으면 전부 세고 그렇다고 알린다", async () => {
+    const chunks = await aggregateParts(
+      linesOf([part("other/a.js", "[project]/node_modules/zod/a.js", 4000)]),
+    );
+    const report = buildCompositionReport(chunks);
+    expect(report).toContain("서버 쪽 산출물도 함께 셉니다");
+    expect(report).toContain("**a.js**");
   });
 
   it("청크 정보가 없으면 안내만 남긴다", () => {

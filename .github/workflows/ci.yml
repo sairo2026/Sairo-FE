@@ -47,7 +47,7 @@ jobs:
         run: |
           npx next analyze --output --snapshot ci
           npx next analyze export --snapshot ci > "$RUNNER_TEMP/analyze.jsonl"
-          node scripts/chunk-composition.mjs "$RUNNER_TEMP/analyze.jsonl" .next
+          node scripts/chunk-composition.mjs "$RUNNER_TEMP/analyze.jsonl"
 
   e2e:
     runs-on: ubuntu-24.04
