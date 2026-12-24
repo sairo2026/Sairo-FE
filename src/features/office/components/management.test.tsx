@@ -434,6 +434,17 @@ describe("고용명부", () => {
     expect(screen.queryByText(/한도/)).toBeNull();
   });
 
+  it("고용명부 안내문에 계정 역할과 별개인 법적 신분 기록이라는 확정 문장이 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<MembersScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("tab", { name: "고용명부" }));
+    await screen.findByText("김대표");
+    const notice = screen.getByText(/대표가 소속공인중개사로 확인한 직원의 고용 기록/);
+    expect(notice.textContent).toContain(
+      "이 표는 계정 역할(대표·직원)과 별개인 법적 신분 기록이며, 대표만 입력·확인합니다.",
+    );
+  });
+
   it("항목을 추가할 때 필수 값을 검증한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MembersScreen />, { role: "OWNER" });
