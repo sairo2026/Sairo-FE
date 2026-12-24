@@ -686,7 +686,7 @@ function buildNotifications(nowMs: number, catalog: DemoCatalog): MockNotificati
     buildMockNotification({
       notificationId: 9008,
       type: "ASSIGNEE_CHANGED",
-      message: `${demoCustomerName(304)}님 담당자가 한중개님으로 변경되었습니다.`,
+      message: `${demoCustomerName(304)}님 담당자가 ${staffName(4)}님으로 변경되었습니다.`,
       read: true,
       targetType: "CUSTOMER",
       targetId: 304,

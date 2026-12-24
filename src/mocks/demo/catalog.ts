@@ -9,7 +9,7 @@ import { buildMockProperty } from "../handlers/property";
 import { kstAt, kstDate, kstDayOfMonth } from "./clock";
 
 /** 시연 데이터의 모든 값은 가상이다. 이름은 시연 접두, 전화는 010-0000-xxxx, 주소는 존재하지 않는 시연구다. */
-export const DEMO_OFFICE_NAME = "시연 공인중개사사무소";
+export const DEMO_OFFICE_NAME = "시연 사무소";
 
 export type DemoRole = "OWNER" | "AGENT" | "DEPUTY";
 
@@ -31,7 +31,7 @@ export const DEMO_STAFF: ReadonlyArray<{
   },
   {
     membershipId: 2,
-    name: "이중개",
+    name: "이직원",
     role: "AGENT",
     phone: "010-0000-0002",
     email: "demo-agent@example.com",
@@ -39,7 +39,7 @@ export const DEMO_STAFF: ReadonlyArray<{
   },
   {
     membershipId: 3,
-    name: "박보조",
+    name: "박직원",
     role: "AGENT",
     phone: "010-0000-0003",
     email: "demo-agent3@example.com",
@@ -47,7 +47,7 @@ export const DEMO_STAFF: ReadonlyArray<{
   },
   {
     membershipId: 4,
-    name: "한중개",
+    name: "한직원",
     role: "AGENT",
     phone: "010-0000-0004",
     email: "demo-agent2@example.com",
