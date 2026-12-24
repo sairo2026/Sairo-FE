@@ -514,13 +514,21 @@ describe("출시 유료 프로모션 공개 안내", () => {
     expect(within(promotion).queryByText("초기 도입 사무소 대상")).toBeNull();
   });
 
-  it("프로모션 요약이 결제 안내를 하면 하단 안내는 카드 불필요 문장만 남긴다", async () => {
+  it("프로모션 요약이 첫 결제 승인을 이미 알리면 하단 안내는 그 문장만 빼고 카드 등록 고지는 유지한다", async () => {
     serveOffer(paid);
     renderPublic(<PublicPricingScreen />);
-    await screen.findByRole("region", { name: "출시 프로모션 안내" });
-    expect(screen.getByText("가입과 사무소 등록에는 카드가 필요하지 않습니다.")).not.toBeNull();
+    const promotion = await screen.findByRole("region", { name: "출시 프로모션 안내" });
+    expect(
+      screen.getByText(
+        "가입과 사무소 등록에는 카드가 필요하지 않습니다. 카드 등록이나 동의만으로는 결제되지 않습니다.",
+      ),
+    ).not.toBeNull();
+    // 요약에 있는 '첫 결제는 대표가 승인해야 진행' 문장은 한 번만 보인다.
+    expect(
+      screen.getAllByText(/첫 결제는 대표가 구독 화면에서 금액을 확인하고 직접 승인/),
+    ).toHaveLength(1);
+    expect(promotion.textContent).toContain("첫 결제는 대표가 구독 화면에서 금액을 확인하고");
     expect(screen.queryByText(/카드 등록이나 동의만으로는 결제되지 않고/)).toBeNull();
-    expect(screen.getAllByText(/동의만으로는 결제되지 않습니다/)).toHaveLength(1);
   });
 
   it("정원이 찬 프로모션은 결제 안내를 하지 않으므로 하단 안내를 전부 보인다", async () => {

@@ -105,10 +105,18 @@ export function visibleLaunchPaidPromotion(
   return SHOWN_WITHOUT_CONTRACT.includes(data.unavailableReason ?? "") ? data : null;
 }
 
-/** 카드가 신청·진행 단계를 안내하는지. 이용 불가 이유만 보이는 사무소(다른 혜택 이용 중 등)는 거짓이다. */
+/**
+ * 카드가 신청·진행 단계를 안내하는지. 이용 불가(다른 혜택 이용 중 등)나 철회·환불로 닫힌 신청은 거짓이다.
+ * 구독 화면의 카드 상태 표시(이용 불가, 신청 철회)와 같은 기준이다.
+ */
 export function isPromotionCardActionable(data: LaunchPaidPromotion | null | undefined): boolean {
   const visible = visibleLaunchPaidPromotion(data);
-  return visible !== null && (visible.state !== "NOT_AVAILABLE" || Boolean(visible.contract));
+  return (
+    visible !== null &&
+    visible.state !== "NOT_AVAILABLE" &&
+    visible.unavailableReason !== "CLOSED_BY_REFUND" &&
+    !visible.contract?.withdrawnAt
+  );
 }
 
 const STATE_LABEL: Record<PromotionState, string> = {

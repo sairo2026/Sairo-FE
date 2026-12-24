@@ -13,6 +13,7 @@ import {
   openMockPaidPromotion,
   resetBillingState,
 } from "@/mocks/handlers/billing";
+import type { PaidPromotionMock } from "@/mocks/handlers/launch-paid-promotion";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
@@ -122,6 +123,29 @@ describe("카드 등록 전 안내", () => {
       description: null,
       plans: [],
     };
+    const withdrawnContract: NonNullable<PaidPromotionMock["contract"]> = {
+      contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+      policyRevisionId: 7,
+      planCode: "PRO",
+      planName: "프로",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      discountPercent: 50,
+      firstPaymentAmountWon: 29500,
+      firstPaymentVatAmountWon: 2682,
+      discountAmountWon: 29500,
+      freeMonths: 3,
+      freeBenefitAmountWon: 177000,
+      termsVersion: "1.1",
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      statement: "서버 신청 확정 문구",
+      statementHash: "contract-hash",
+      confirmedAt: "2026-12-12T12:00:00+09:00",
+      firstPaymentDeadlineAt: null,
+      withdrawnAt: "2026-12-13T12:00:00+09:00",
+    };
     const serveOffer = (body: Record<string, unknown>) =>
       server.use(
         http.get("/api/public/launch-offer", () =>
@@ -168,12 +192,49 @@ describe("카드 등록 전 안내", () => {
       expect(await screen.findByText(closedText)).not.toBeNull();
     });
 
-    it("공개 응답은 닫혀 있어도 사무소 단위로 프로모션이 열린 사무소에는 닫힘 안내가 나오지 않는다", async () => {
+    /** 사무소 단위 프로모션 응답을 풀어 줄 때까지 붙잡고, 응답이 끝난 시점을 센다. */
+    function holdOfficePromotion() {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const served = { count: 0 };
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", async () => {
+          await gate;
+          served.count += 1;
+          // 응답은 기본 모의 핸들러가 이어서 만든다.
+          return undefined;
+        }),
+      );
+      return { release, served };
+    }
+
+    it("공개 응답은 닫혀 있어도 사무소 단위로 프로모션이 열린 사무소에는 조회가 끝나면 닫힘 안내가 사라진다", async () => {
       serveOffer({ purchaseEnabled: false });
       openMockPaidPromotion();
+      const office = holdOfficePromotion();
       renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
-      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      // 공개 응답만 닫혀 있는 동안에는 닫힘 안내가 보인다. 이 시점이 있어야 아래 사라짐이 실제 전환이다.
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      office.release();
+      await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
       await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+    });
+
+    it("사무소 신청을 철회해 닫힌 사무소는 공개 열림 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
+      serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: false });
+      openMockPaidPromotion(Date.now(), { contract: withdrawnContract });
+      const office = holdOfficePromotion();
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      office.release();
+      await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+      // 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(screen.getByText(closedText)).not.toBeNull();
     });
   });
 
