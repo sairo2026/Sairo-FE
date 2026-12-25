@@ -155,10 +155,11 @@ export function useUnreadNotificationCount() {
   return query.data ?? 0;
 }
 
-export function useMyMembership() {
+export function useMyMembership(enabled = true) {
   return useQuery({
     queryKey: homeKeys.myMembership,
     queryFn: () => apiFetch("/api/memberships/me", { schema: MembershipStatusResponseSchema }),
+    enabled,
   });
 }
 

@@ -359,6 +359,54 @@ describe("업무 목록과 업무 팝업", () => {
     expect(requested[0]).toBeNull();
   });
 
+  it("내 정보는 내 업무를 골랐을 때만 받고, 받기 전에는 전체 목록을 내 업무처럼 보이지 않는다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 33, title: "내 일", assigneeMembershipId: 2 }),
+        buildMockTask({
+          taskId: 34,
+          title: "남의 일",
+          assigneeMembershipId: 1,
+          assigneeName: "김대표",
+        }),
+      ],
+    });
+    let meRequests = 0;
+    let releaseMe: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseMe = resolve;
+    });
+    server.use(
+      http.get("/api/memberships/me", async () => {
+        meRequests += 1;
+        await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("남의 일")).not.toBeNull();
+    expect(meRequests).toBe(0);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "담당자" }), "내 업무");
+    await waitFor(() => expect(meRequests).toBe(1));
+    expect(screen.queryByText("남의 일")).toBeNull();
+    expect(screen.queryByText("내 일")).toBeNull();
+    releaseMe();
+    expect(await screen.findByText("내 일")).not.toBeNull();
+    expect(screen.queryByText("남의 일")).toBeNull();
+  });
+
+  it("내 정보를 받지 못하면 내 업무를 보여 주지 않고 다시 시도할 수 있다", async () => {
+    server.use(http.get("/api/memberships/me", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.selectOptions(await screen.findByRole("combobox", { name: "담당자" }), "내 업무");
+    expect(
+      await screen.findByText("내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+  });
+
   it("본인 업무만 보는 계정에는 담당자 필터를 보이지 않는다", async () => {
     setMockWorkState({
       callerRole: "DEPUTY",

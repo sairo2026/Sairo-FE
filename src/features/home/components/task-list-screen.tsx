@@ -24,6 +24,8 @@ import { describeWorkError } from "../model/messages";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
 
+const MINE = "me";
+
 const FILTERS = [
   { key: "TODO", label: "미완료" },
   { key: "DONE", label: "완료" },
@@ -37,26 +39,41 @@ export function TaskListScreen() {
   const [size, setSize] = useState<PageSize>(25);
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
+  // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
   const [assignee, setAssignee] = useState("");
   const [notice, setNotice] = useState<string>();
   // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
   const canFilterAssignee = role !== "DEPUTY";
-  const me = useMyMembership();
   const members = useApprovedMembers(canFilterAssignee);
-  const query = useTasks({
-    status: status === "" ? undefined : status,
-    assigneeMembershipId: canFilterAssignee && assignee !== "" ? Number(assignee) : undefined,
-    page: page - 1,
-    size,
-  });
+  // 내 번호는 '내 업무'를 골랐을 때만 받는다. 번호를 받기 전에는 조건 없이 목록을 부르지 않는다.
+  const wantsMine = canFilterAssignee && assignee === MINE;
+  const me = useMyMembership(wantsMine);
+  const assigneeId = !canFilterAssignee
+    ? undefined
+    : wantsMine
+      ? me.data?.membershipId
+      : assignee === ""
+        ? undefined
+        : Number(assignee);
+  const waitingForMe = wantsMine && assigneeId === undefined;
+  const query = useTasks(
+    {
+      status: status === "" ? undefined : status,
+      assigneeMembershipId: assigneeId,
+      page: page - 1,
+      size,
+    },
+    !waitingForMe,
+  );
+  const meFailed = waitingForMe && me.isError;
 
-  const myId = me.data ? String(me.data.membershipId) : "";
   const assigneeOptions = [
     { value: "", label: "전체 담당자" },
-    ...(myId === "" ? [] : [{ value: myId, label: "내 업무" }]),
-    ...(members.data ?? [])
-      .filter((item) => String(item.membershipId) !== myId)
-      .map((item) => ({ value: String(item.membershipId), label: item.displayName })),
+    { value: MINE, label: "내 업무" },
+    ...(members.data ?? []).map((item) => ({
+      value: String(item.membershipId),
+      label: item.displayName,
+    })),
   ];
 
   // 업무 창에서 최신 내용을 다시 불러온다. 지금 보기 조건에 그 업무가 없으면 창을 닫고 이유를 알린다.
@@ -74,8 +91,7 @@ export function TaskListScreen() {
   }
 
   function reassigned(change: TaskReassignment) {
-    const hidden =
-      canFilterAssignee && assignee !== "" && assignee !== String(change.assigneeMembershipId);
+    const hidden = assigneeId !== undefined && assigneeId !== change.assigneeMembershipId;
     const done = change.isCreated
       ? `'${change.title}' 업무를 ${change.assigneeName}님에게 배정했습니다.`
       : `'${change.title}' 업무의 담당자를 ${change.assigneeName}님으로 바꿨습니다.`;
@@ -129,9 +145,10 @@ export function TaskListScreen() {
       </div>
       <DataTable
         caption="업무 목록"
-        rows={query.data?.items ?? []}
+        // 내 번호를 받기 전에는 같은 조건의 낡은 전체 목록이 남아 있어도 보이지 않는다.
+        rows={waitingForMe ? [] : (query.data?.items ?? [])}
         getRowId={(row) => String(row.taskId)}
-        totalCount={query.data?.totalElements ?? 0}
+        totalCount={waitingForMe ? 0 : (query.data?.totalElements ?? 0)}
         page={page}
         pageSize={size}
         onPageChange={setPage}
@@ -139,11 +156,15 @@ export function TaskListScreen() {
           setSize(next);
           setPage(1);
         }}
-        isLoading={query.isPending}
+        isLoading={waitingForMe ? !meFailed : query.isPending}
         errorMessage={
-          query.isError ? describeWorkError(query.error, "업무를 불러오지 못했습니다.") : undefined
+          meFailed
+            ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
+            : query.isError
+              ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
+              : undefined
         }
-        onRetry={() => void query.refetch()}
+        onRetry={() => void (meFailed ? me.refetch() : query.refetch())}
         emptyMessage={
           assignee !== "" ? "선택한 담당자의 업무가 없습니다." : "표시할 업무가 없습니다."
         }
