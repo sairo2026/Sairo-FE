@@ -13,6 +13,7 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
+import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createTask, deleteTask, updateTask } from "../api/home.api";
@@ -128,7 +129,9 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     if (reloadedAt > 0) statusRef.current?.focus();
   }, [reloadedAt]);
 
-  const myId = me.data ? String(me.data.membershipId) : "";
+  // 내 번호도 지금 받은 성공 응답일 때만 기본 담당자로 쓴다. 조회 중이거나 실패한 뒤의 캐시는 쓰지 않는다.
+  const meFresh = isFreshQuery(me);
+  const myId = meFresh && me.data ? String(me.data.membershipId) : "";
   const assignee = values.assigneeMembershipId || (isEdit ? "" : myId);
 
   function set<K extends keyof TaskFormValues>(key: K, value: TaskFormValues[K]) {
@@ -147,6 +150,8 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     if (isApiCode(error, "VERSION_CONFLICT")) {
       // 이 창이 쥔 version은 낡았다. 그대로 다시 저장하면 같은 거절이 반복되므로 최신 내용을 확인하게 한다.
       setIsConflict(true);
+      // 이미 열어 둔 삭제 확인으로도 서버 삭제는 버전을 보지 않아 그대로 지워지므로 닫는다.
+      setConfirmDelete(false);
       void queryClient.invalidateQueries({ queryKey: homeKeys.taskLists });
     }
   }
@@ -216,6 +221,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const remove = useMutation({
     mutationFn: () => {
       if (!task) throw new Error("대상 업무가 없습니다.");
+      if (isConflict) throw new Error("충돌을 해소하기 전에는 삭제할 수 없습니다.");
       return deleteTask(task.taskId, task.version);
     },
     onSuccess: done,
@@ -226,6 +232,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   });
 
   function submit() {
+    if (isConflict) return;
     const next = validateTaskForm({ ...values, assigneeMembershipId: assignee });
     if (auto) {
       delete next.title;
@@ -239,25 +246,30 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   }
 
   // 구성원 목록도 지금 받은 성공 응답일 때만 선택지로 쓴다.
-  const membersFresh = members.isSuccess && !members.isFetching;
+  const membersFresh = isFreshQuery(members);
+  const membersFailed = !isDeputy && members.isError && !members.isFetching;
   const memberOptions = (membersFresh ? members.data : []).map((item) => ({
     value: String(item.membershipId),
     label: item.displayName,
   }));
-  if (me.data && !memberOptions.some((item) => item.value === myId)) {
+  if (meFresh && !memberOptions.some((item) => item.value === myId)) {
     memberOptions.unshift({ value: myId, label: "나" });
   }
   if (task && !memberOptions.some((item) => item.value === String(task.assigneeMembershipId))) {
     memberOptions.push({ value: String(task.assigneeMembershipId), label: task.assigneeName });
   }
-  const customerOptions = (customers.data?.items ?? []).map((item) => ({
-    value: String(item.customerId),
-    label: item.name,
-  }));
-  const propertyOptions = (properties.data?.items ?? []).map((item) => ({
-    value: String(item.propertyId),
-    label: item.name,
-  }));
+  const customerOptions = (isFreshQuery(customers) ? (customers.data?.items ?? []) : []).map(
+    (item) => ({
+      value: String(item.customerId),
+      label: item.name,
+    }),
+  );
+  const propertyOptions = (isFreshQuery(properties) ? (properties.data?.items ?? []) : []).map(
+    (item) => ({
+      value: String(item.propertyId),
+      label: item.name,
+    }),
+  );
   const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
   // 낡은 version으로는 저장해도 다시 거절된다. 최신 내용을 불러오거나 창을 닫을 때까지 막는다.
   const locked = busy || isReadOnly || isConflict;
@@ -355,10 +367,16 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
               error={errors.assigneeMembershipId}
               disabled={auto || isDeputy}
             />
-            {members.isError && !isDeputy ? (
+            {membersFailed ? (
               <p role="status" className="text-caption text-ink-2">
-                구성원 목록을 불러오지 못해 다른 담당자를 고를 수 없습니다. 창을 닫고 다시 열어
-                주세요.
+                구성원 목록을 불러오지 못해 다른 담당자를 고를 수 없습니다.{" "}
+                <button
+                  type="button"
+                  className="underline clickable-link"
+                  onClick={() => void members.refetch()}
+                >
+                  구성원 목록 다시 불러오기
+                </button>
               </p>
             ) : null}
           </div>
@@ -428,7 +446,12 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
               <Button variant="cancel" size="sm" onClick={() => setConfirmDelete(false)}>
                 취소
               </Button>
-              <Button size="sm" onClick={() => remove.mutate()} isLoading={remove.isPending}>
+              <Button
+                size="sm"
+                onClick={() => remove.mutate()}
+                isLoading={remove.isPending}
+                disabled={locked}
+              >
                 삭제 확인
               </Button>
             </div>

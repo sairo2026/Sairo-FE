@@ -12,6 +12,8 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { SelectField } from "@/shared/components/ui/select-field";
+import { isFreshQuery } from "@/shared/lib/query-fresh";
+import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useMyMembership, useTasks } from "../hooks/home-queries";
 import {
@@ -47,6 +49,10 @@ export function TaskListScreen() {
   const noticeRef = useRef<HTMLDivElement>(null);
   // 안내는 창이 닫힌 뒤에 포커스를 받는다. 창이 열려 있는 동안 옮기면 닫히며 되돌려져 사라진다.
   const noticeFocusPending = useRef(false);
+  // 업무 창이 어떤 경로로 닫혀도(저장·완료·삭제·취소·소실) 한곳에서 포커스를 정리한다.
+  const focusPending = useRef(false);
+  const lastOpenedTaskId = useRef<number | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
   // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
   const canFilterAssignee = role !== "DEPUTY";
   const members = useApprovedMembers(canFilterAssignee);
@@ -54,7 +60,7 @@ export function TaskListScreen() {
   // 캐시에 남은 이전 번호로 조건을 만들지 않고, 조건 없이 목록을 부르지도 않는다.
   const wantsMine = canFilterAssignee && assignee === MINE;
   const me = useMyMembership(wantsMine);
-  const meFresh = me.isSuccess && !me.isFetching && !me.isPlaceholderData;
+  const meFresh = isFreshQuery(me);
   const assigneeId = !canFilterAssignee
     ? undefined
     : wantsMine
@@ -81,13 +87,13 @@ export function TaskListScreen() {
   }, [paramsKey]);
   // 행·건수·빈 결과 안내는 지금 조건으로 막 받은 성공 응답일 때만 쓴다. 캐시에 남은 이전 응답이나
   // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
-  const fresh = !waitingForMe && query.isSuccess && !query.isFetching && !query.isPlaceholderData;
+  const fresh = !waitingForMe && isFreshQuery(query);
   const queryFailed = !waitingForMe && query.isError && !query.isFetching;
   const rows = fresh ? query.data.items : [];
   const totalCount = fresh ? query.data.totalElements : undefined;
   const isLoading = waitingForMe ? !meFailed : !fresh && !queryFailed;
 
-  const membersFresh = members.isSuccess && !members.isFetching && !members.isPlaceholderData;
+  const membersFresh = isFreshQuery(members);
   const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
   const assigneeOptions = [
     { value: "", label: "전체 담당자" },
@@ -112,7 +118,7 @@ export function TaskListScreen() {
     if (paramsKeyRef.current !== requestedKey) return { status: "failed" };
     const judged = judgeTaskReload(result, taskId, knownVersion);
     if (judged.status === "gone") {
-      setSelected(null);
+      closeSelected();
       noticeFocusPending.current = true;
       setNotice(
         "이 업무가 삭제되었거나 지금 보기 조건(상태·담당자·쪽)에서 보이지 않아 창을 닫았습니다. 목록에서 다시 확인해 주세요.",
@@ -121,16 +127,36 @@ export function TaskListScreen() {
     return judged;
   }
 
-  // 창이 닫히며 눌렀던 행이 사라질 수 있으므로, 안내가 나타나면 포커스를 안내로 옮긴다.
+  function closeSelected() {
+    focusPending.current = true;
+    setSelected(null);
+  }
+
+  function closeCreating() {
+    focusPending.current = true;
+    setCreating(false);
+  }
+
+  // 창이 닫힌 뒤 목록 결과가 정해지면 포커스를 정리한다. 안내가 있으면 안내로, 없으면 눌렀던 행으로,
+  // 그 행이 사라졌으면(완료·삭제·필터 제외) 목록 영역으로 옮겨 포커스가 문서 맨 위로 떨어지지 않게 한다.
   const dialogOpen = selected !== null || creating;
+  const listSettled = fresh || queryFailed || meFailed;
   useEffect(() => {
-    if (!notice || dialogOpen || !noticeFocusPending.current) return;
-    const timer = setTimeout(() => {
-      noticeFocusPending.current = false;
-      noticeRef.current?.focus();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [notice, dialogOpen]);
+    if (!focusPending.current || dialogOpen || !listSettled) return;
+    focusPending.current = false;
+    const force = noticeFocusPending.current ? noticeRef.current : null;
+    noticeFocusPending.current = false;
+    settleFocus({
+      force,
+      fallbacks: [
+        () =>
+          tableRef.current?.querySelector<HTMLElement>(
+            `button[data-task-id="${lastOpenedTaskId.current}"]`,
+          ),
+        () => tableRef.current,
+      ],
+    });
+  }, [dialogOpen, listSettled, notice]);
 
   function reassigned(change: TaskReassignment) {
     const hidden = assigneeId !== undefined && assigneeId !== change.assigneeMembershipId;
@@ -202,92 +228,93 @@ export function TaskListScreen() {
           />
         ) : null}
       </div>
-      <DataTable
-        caption="업무 목록"
-        rows={rows}
-        getRowId={(row) => String(row.taskId)}
-        totalCount={totalCount}
-        page={page}
-        pageSize={size}
-        onPageChange={setPage}
-        onPageSizeChange={(next) => {
-          setSize(next);
-          setPage(1);
-        }}
-        isLoading={isLoading}
-        errorMessage={
-          meFailed
-            ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
-            : queryFailed
-              ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
-              : undefined
-        }
-        onRetry={() => void (meFailed ? me.refetch() : query.refetch())}
-        emptyMessage={
-          assignee !== "" ? "선택한 담당자의 업무가 없습니다." : "표시할 업무가 없습니다."
-        }
-        columns={[
-          {
-            key: "title",
-            header: "제목",
-            render: (row) => (
-              <button
-                type="button"
-                aria-label={`업무 ${row.title} 열기`}
-                onClick={() => setSelected(row)}
-                className="text-left font-semibold text-ink hover:text-primary hover:underline"
-              >
-                {row.title}
-              </button>
-            ),
-          },
-          { key: "assignee", header: "담당자", render: (row) => row.assigneeName },
-          {
-            key: "due",
-            header: "예정일",
-            render: (row) =>
-              `${formatSeoulDate(row.dueDate)}${row.dueTime ? ` ${row.dueTime.slice(0, 5)}` : ""}`,
-          },
-          {
-            key: "source",
-            header: "구분",
-            render: (row) => {
-              const label = TASK_SOURCE_LABEL[row.sourceType] ?? row.sourceType;
-              const href = taskContractHref(row.sourceType, row.sourceId);
-              return href ? (
-                <Link
-                  href={href}
-                  aria-label={`업무 ${row.title}의 계약 보기`}
-                  className="font-semibold text-primary underline-offset-4 clickable-link"
+      <div ref={tableRef} tabIndex={-1} className="outline-none">
+        <DataTable
+          caption="업무 목록"
+          rows={rows}
+          getRowId={(row) => String(row.taskId)}
+          totalCount={totalCount}
+          page={page}
+          pageSize={size}
+          onPageChange={setPage}
+          onPageSizeChange={(next) => {
+            setSize(next);
+            setPage(1);
+          }}
+          isLoading={isLoading}
+          errorMessage={
+            meFailed
+              ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
+              : queryFailed
+                ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
+                : undefined
+          }
+          onRetry={() => void (meFailed ? me.refetch() : query.refetch())}
+          emptyMessage={
+            assignee !== "" ? "선택한 담당자의 업무가 없습니다." : "표시할 업무가 없습니다."
+          }
+          columns={[
+            {
+              key: "title",
+              header: "제목",
+              render: (row) => (
+                <button
+                  type="button"
+                  aria-label={`업무 ${row.title} 열기`}
+                  data-task-id={row.taskId}
+                  onClick={() => {
+                    lastOpenedTaskId.current = row.taskId;
+                    setSelected(row);
+                  }}
+                  className="text-left font-semibold text-ink hover:text-primary hover:underline"
                 >
-                  {label}
-                </Link>
-              ) : (
-                label
-              );
+                  {row.title}
+                </button>
+              ),
             },
-          },
-          {
-            key: "status",
-            header: "상태",
-            render: (row) => (
-              <Badge tone={TASK_STATUS_TONE[row.status] ?? "gray"}>
-                {TASK_STATUS_LABEL[row.status] ?? row.status}
-              </Badge>
-            ),
-          },
-        ]}
-      />
-      <TaskDialog
-        isOpen={creating}
-        task={null}
-        onClose={() => setCreating(false)}
-        onReassigned={reassigned}
-      />
+            { key: "assignee", header: "담당자", render: (row) => row.assigneeName },
+            {
+              key: "due",
+              header: "예정일",
+              render: (row) =>
+                `${formatSeoulDate(row.dueDate)}${row.dueTime ? ` ${row.dueTime.slice(0, 5)}` : ""}`,
+            },
+            {
+              key: "source",
+              header: "구분",
+              render: (row) => {
+                const label = TASK_SOURCE_LABEL[row.sourceType] ?? row.sourceType;
+                const href = taskContractHref(row.sourceType, row.sourceId);
+                return href ? (
+                  <Link
+                    href={href}
+                    aria-label={`업무 ${row.title}의 계약 보기`}
+                    className="font-semibold text-primary underline-offset-4 clickable-link"
+                  >
+                    {label}
+                  </Link>
+                ) : (
+                  label
+                );
+              },
+            },
+            {
+              key: "status",
+              header: "상태",
+              render: (row) => (
+                <Badge tone={TASK_STATUS_TONE[row.status] ?? "gray"}>
+                  {TASK_STATUS_LABEL[row.status] ?? row.status}
+                </Badge>
+              ),
+            },
+          ]}
+        />
+      </div>
+      <TaskDialog isOpen={creating} task={null} onClose={closeCreating} onReassigned={reassigned} />
       <TaskDialog
         isOpen={selected !== null}
         task={selected}
-        onClose={() => setSelected(null)}
+        onClose={closeSelected}
         onReload={reloadSelected}
         onReassigned={reassigned}
       />

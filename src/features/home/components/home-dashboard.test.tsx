@@ -783,6 +783,25 @@ describe("홈 대시보드", () => {
     );
   });
 
+  it("홈에서 연 업무가 복구 도중 사라지면 안내의 닫기 버튼이 포커스를 받는다", async () => {
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 6002, title: "사라질 업무" })] });
+    const user = userEvent.setup();
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 사라질 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.patch("/api/tasks/:taskId", () => mockErrors.versionConflict(5)));
+    await user.click(within(dialog).getByRole("button", { name: "완료 처리" }));
+    await within(dialog).findByRole("button", { name: "최신 내용 불러오기" });
+    setMockWorkState({ tasks: [] });
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => {
+      const active = document.activeElement;
+      expect(active?.tagName).toBe("BUTTON");
+      expect(active?.textContent).toBe("닫기");
+    });
+  });
+
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {
     server.use(http.get("/api/home", () => mockErrors.server()));
     const user = userEvent.setup();

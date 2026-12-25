@@ -240,6 +240,15 @@ function isOverdue(task: MockTask): boolean {
   return task.status === "TODO" && task.dueDate < todayKst();
 }
 
+/** 백엔드처럼 존재하지만 이 계정에게 보이지 않는 업무는 404가 아니라 403으로 답하게 한다. */
+function findForWrite(taskId: string | readonly string[] | undefined) {
+  const exists = state.tasks.find((task) => String(task.taskId) === taskId);
+  if (!exists) return { error: mockErrors.notFound() } as const;
+  const visible = visibleTasks().find((task) => task === exists);
+  if (!visible) return { error: mockErrors.forbidden() } as const;
+  return { found: visible } as const;
+}
+
 function visibleTasks(): MockTask[] {
   if (state.callerRole !== "DEPUTY") return state.tasks;
   // 백엔드처럼 중개보조원에게는 계약 자동 업무를 보여주지 않는다(TaskRepository excludeContract).
@@ -472,8 +481,9 @@ export const workHandlers = [
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
-    const found = visibleTasks().find((task) => String(task.taskId) === params.taskId);
-    if (!found) return mockErrors.notFound();
+    const lookup = findForWrite(params.taskId);
+    if ("error" in lookup) return lookup.error;
+    const found = lookup.found;
     const header = request.headers.get("If-Match");
     if (header === null) {
       return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
@@ -512,8 +522,9 @@ export const workHandlers = [
   }),
 
   http.delete("/api/tasks/:taskId", ({ params }) => {
-    const found = visibleTasks().find((task) => String(task.taskId) === params.taskId);
-    if (!found) return mockErrors.notFound();
+    const lookup = findForWrite(params.taskId);
+    if ("error" in lookup) return lookup.error;
+    const found = lookup.found;
     if (found.sourceType !== "MANUAL") {
       return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 삭제할 수 없습니다.");
     }
