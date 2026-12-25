@@ -17,6 +17,9 @@ const SEARCH_REQUEST_SIZE = 25;
 /** 후보로 보이는 최대 건수. */
 const CANDIDATE_LIMIT = 10;
 
+const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
+const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
+
 export type OfficeQueryKind =
   /** 아직 글자가 모자라 묻지 않는다. */
   | { kind: "short" }
@@ -32,8 +35,14 @@ export function classifyOfficeQuery(raw: string): OfficeQueryKind {
   if (text.length < AUTOCOMPLETE_MIN_LENGTH) return { kind: "short" };
   if (/^[\d\s-]+$/.test(text)) {
     const digits = text.replace(/\D/g, "");
-    if (digits.length === 10) return { kind: "business", value: formatBusinessNumber(digits) };
-    if (text.includes("-") && digits.length >= 8) return { kind: "license", value: text };
+    const compact = text.replace(/\s+/g, "");
+    // 번호 검색은 서버가 10분에 10번만 받는다. 번호를 치는 중간 값이 한도를 쓰지 않도록 번호가 완성된 모양일 때만 묻는다.
+    // 사업자등록번호는 하이픈 없는 10자리나 000-00-00000 모양이고, 개설등록번호는 00000-0000-00000 모양이다.
+    // 하이픈이 다른 자리에 있는 10자리(개설등록번호를 치는 중간)는 사업자등록번호로 보지 않는다.
+    if (digits.length === 10 && (!compact.includes("-") || BUSINESS_NUMBER_SHAPE.test(compact))) {
+      return { kind: "business", value: formatBusinessNumber(digits) };
+    }
+    if (LICENSE_NUMBER_SHAPE.test(compact)) return { kind: "license", value: compact };
     return { kind: "numeric-incomplete" };
   }
   return { kind: "name", value: text };

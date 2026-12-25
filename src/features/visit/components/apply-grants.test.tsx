@@ -54,6 +54,13 @@ function renderScreen(role: "OWNER" | "AGENT" | "DEPUTY" = "OWNER") {
   return renderOffice(<ApplyGrantsScreen propertyId={501} approvalId={7001} />, { role });
 }
 
+/** 사무소명 일부를 입력해 나온 후보 중 성북구의 땡땡사무소를 고른다. */
+async function pickOffice(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
+  const options = await within(dialog).findAllByRole("option", { name: /땡땡사무소/ });
+  await user.click(required(options.find((item) => item.textContent?.includes("성북구"))));
+}
+
 describe("신청 허용 관리", () => {
   it("허용 목록과 이 허용으로 들어온 신청 대기 건수를 보여준다", async () => {
     setMockVisitRequestState({
@@ -125,14 +132,13 @@ describe("신청 허용 관리", () => {
     await user.click(await screen.findByRole("button", { name: "허용 추가" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
-    expect(await within(dialog).findByText("허용할 사무소를 검색해 선택해 주세요.")).not.toBeNull();
-    await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
-    await user.type(within(dialog).getByLabelText("지역"), "성북구");
-    await user.click(within(dialog).getByRole("button", { name: "사무소 검색" }));
-    const hits = await within(dialog).findAllByRole("button", { pressed: false });
-    const hit = hits.find((item) => item.textContent?.includes("성북구"));
-    expect(hit).toBeDefined();
-    await user.click(required(hit));
+    expect(
+      await within(dialog).findByText("허용할 사무소를 입력해 후보에서 선택해 주세요."),
+    ).not.toBeNull();
+    await pickOffice(user, dialog);
+    expect(within(dialog).getByRole("group", { name: "허용할 사무소" }).textContent).toContain(
+      "땡땡사무소",
+    );
     await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
     expect(await screen.findByText("신청 허용을 추가했습니다.")).not.toBeNull();
     expect(getMockVisitRequestState().grants).toHaveLength(1);
@@ -163,11 +169,7 @@ describe("신청 허용 관리", () => {
     renderScreen();
     await user.click(await screen.findByRole("button", { name: "허용 추가" }));
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
-    await user.type(within(dialog).getByLabelText("지역"), "성북구");
-    await user.click(within(dialog).getByRole("button", { name: "사무소 검색" }));
-    const hits = await within(dialog).findAllByRole("button", { pressed: false });
-    await user.click(required(hits.find((item) => item.textContent?.includes("성북구"))));
+    await pickOffice(user, dialog);
     await user.type(within(dialog).getByLabelText(/특정 중개사 구성원 번호/), "7");
     await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
     expect(
@@ -176,19 +178,49 @@ describe("신청 허용 관리", () => {
   });
 
   it("검색 조건이 없는 사무소 검색 실패를 안내한다", async () => {
-    server.use(http.get("/api/offices/search", () => mockErrors.server()));
+    server.use(http.get("/api/offices/suggest", () => mockErrors.server()));
     const user = userEvent.setup();
     renderScreen();
     await user.click(await screen.findByRole("button", { name: "허용 추가" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
-    await user.type(within(dialog).getByLabelText("지역"), "성북구");
-    await user.click(within(dialog).getByRole("button", { name: "사무소 검색" }));
     expect(
       await within(dialog).findByText(
-        /사무소를 검색하지 못했습니다|서버에서 요청을 처리하지 못했습니다/,
+        /사무소를 찾지 못했습니다|서버에서 요청을 처리하지 못했습니다/,
       ),
     ).not.toBeNull();
+    expect(within(dialog).getByRole("button", { name: "다시 시도" })).not.toBeNull();
+  });
+
+  it("고른 사무소의 이름이나 지역을 고치면 선택이 풀려 다시 골라야 추가된다", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "허용 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    await pickOffice(user, dialog);
+    expect(within(dialog).getByRole("group", { name: "허용할 사무소" })).not.toBeNull();
+    await user.type(within(dialog).getByLabelText("사무소명"), "2");
+    expect(within(dialog).queryByRole("group", { name: "허용할 사무소" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
+    expect(
+      await within(dialog).findByText("허용할 사무소를 입력해 후보에서 선택해 주세요."),
+    ).not.toBeNull();
+    expect(getMockVisitRequestState().grants).toHaveLength(0);
+  });
+
+  it("지역을 입력하지 않아도 사무소명만으로 후보를 찾아 고를 수 있다", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "허용 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("지역 (선택)")).not.toBeNull();
+    await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
+    // 지역 없이도 같은 이름의 후보가 모두 나오고(성북구·강남구), 구분 정보로 골라야 한다.
+    const options = await within(dialog).findAllByRole("option", { name: /땡땡사무소/ });
+    expect(options).toHaveLength(2);
+    await user.click(required(options.find((item) => item.textContent?.includes("강남구"))));
+    const picked = within(dialog).getByRole("group", { name: "허용할 사무소" });
+    expect(picked.textContent).toContain("강남구");
   });
 
   it("같은 대상의 활성 허용이 있으면 중복 안내를 보여준다", async () => {
@@ -206,11 +238,7 @@ describe("신청 허용 관리", () => {
     renderScreen();
     await user.click(await screen.findByRole("button", { name: "허용 추가" }));
     const dialog = await screen.findByRole("dialog");
-    await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
-    await user.type(within(dialog).getByLabelText("지역"), "성북구");
-    await user.click(within(dialog).getByRole("button", { name: "사무소 검색" }));
-    const hits = await within(dialog).findAllByRole("button", { pressed: false });
-    await user.click(required(hits.find((item) => item.textContent?.includes("성북구"))));
+    await pickOffice(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
     expect(
       await within(dialog).findByText("같은 대상에게 적용 중인 허용이 이미 있습니다."),

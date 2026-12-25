@@ -203,6 +203,52 @@ describe("사무소 이름 자동완성", () => {
     expect(await screen.findByRole("option", { name: /땡땡사무소/ })).not.toBeNull();
   });
 
+  it("번호를 천천히 입력해도 번호가 완성되기 전에는 번호 검색(10분에 10번)을 쓰지 않는다", async () => {
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      // 입력 사이 간격이 자동완성 대기 시간(280ms)보다 길어 중간 값마다 묻는 코드라면 여러 번 호출된다.
+      const user = userEvent.setup({ delay: 300 });
+      const input = await openNameSearch(user);
+      await user.type(input, "11440-2023-00456");
+      expect(await screen.findByRole("option", { name: /한강공인중개사사무소/ })).not.toBeNull();
+      expect(searches).toHaveLength(1);
+      expect(searches[0]).toContain("licenseNumber=11440-2023-00456");
+      await user.clear(input);
+      await user.type(input, "123-45-67890");
+      expect(await screen.findByRole("option", { name: /땡땡사무소/ })).not.toBeNull();
+      expect(searches).toHaveLength(2);
+      expect(searches[1]).toContain("businessRegistrationNumber=123-45-67890");
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
+
+  it("개설등록번호를 치는 중 10자리가 되어도 사업자등록번호로 묻지 않는다", async () => {
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      await user.type(input, "11440-2023-0");
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      expect(
+        await screen.findByText("사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요."),
+      ).not.toBeNull();
+      expect(searches).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  });
+
   it("개설등록번호 전체로도 정확히 찾는다", async () => {
     const user = userEvent.setup();
     const input = await openNameSearch(user);
