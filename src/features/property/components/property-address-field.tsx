@@ -8,6 +8,7 @@ import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { useAddressAutocomplete } from "../hooks/use-address-autocomplete";
+import { ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS } from "../model/address-rate-limit";
 import {
   ADDRESS_EMPTY_COPY,
   ADDRESS_REJECTED_HINT_COPY,
@@ -107,7 +108,9 @@ export function usePropertyAddressInput({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>{ADDRESS_RATE_LIMIT_WAIT_COPY}</span>
           <WaitButton
-            waitSeconds={auto.rateLimitError.retryAfterSeconds ?? 10}
+            waitSeconds={
+              auto.rateLimitError.retryAfterSeconds ?? ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS
+            }
             error={auto.rateLimitError}
             busy={auto.isFetching}
             label="다시 검색"
@@ -148,7 +151,20 @@ export function usePropertyAddressInput({
   }
 
   const field = (
-    <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+    <div
+      className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
+      onKeyDown={(event) => {
+        // 입력 중인 주소 칸의 Enter가 매물 저장으로 이어지지 않게 한다. 후보를 고르는 Enter는 콤보박스가 이미 처리했다.
+        if (
+          event.key === "Enter" &&
+          !event.defaultPrevented &&
+          event.target instanceof HTMLInputElement &&
+          isTypedValue
+        ) {
+          event.preventDefault();
+        }
+      }}
+    >
       <Combobox
         label="매물 주소"
         placeholder="도로명 또는 지번 주소"

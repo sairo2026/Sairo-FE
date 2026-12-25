@@ -5,9 +5,10 @@ import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { setMockAddressSearchMode } from "@/mocks/handlers/address";
-import { resetMockPropertyState } from "@/mocks/handlers/property";
+import { getMockPropertyState, resetMockPropertyState } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { resetAddressRateLimitForTest } from "../model/address-rate-limit";
 import { PropertyCreateScreen, PropertyEditScreen } from "./property-form-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -27,6 +28,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockPropertyState();
+  resetAddressRateLimitForTest();
   navigation.push.mockClear();
 });
 
@@ -206,7 +208,7 @@ describe("매물 주소 입력 중 자동 추천", () => {
     const address = screen.getByLabelText<HTMLInputElement>("매물 주소");
     await user.type(address, "한누리대로");
     expect(await screen.findByText(/요청이 많아 잠시 쉬고 있습니다/, {}, WAIT)).toBeTruthy();
-    const retry = screen.getByRole("button", { name: /다시 검색/ });
+    const retry = await screen.findByRole("button", { name: /다시 검색/ }, WAIT);
     expect(retry.getAttribute("aria-disabled")).toBe("true");
     await user.type(address, " 1811");
     await new Promise((resolve) => setTimeout(resolve, 800));
@@ -305,6 +307,85 @@ describe("이미 입력된 주소 덮어쓰기", () => {
     expect(address.value).toBe("직접 입력한 주소");
     await user.click(within(confirm).getByRole("button", { name: "선택한 주소로 바꾸기" }));
     expect(address.value).toBe("세종특별자치시 한누리대로 1811");
+  });
+});
+
+describe("Enter와 한도와 디바운스 경계", () => {
+  it("입력 중인 주소 칸에서 후보를 고르지 않고 Enter를 눌러도 매물이 저장되지 않는다", async () => {
+    useSearch(() => HttpResponse.json({ available: true, items: [] }));
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await screen.findByRole("option", { name: "아파트" });
+    await user.type(screen.getByLabelText(/매물명/), "Enter 시험 매물");
+    await user.selectOptions(screen.getByLabelText(/카테고리/), "6");
+    const before = getMockPropertyState().properties.length;
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "없는길 999{Enter}");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(getMockPropertyState().properties).toHaveLength(before);
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("입력 중 추천이 받은 429는 검색 대화상자도 같은 시간 동안 묻지 않고 대기를 안내한다", async () => {
+    const seen = useSearch(() => mockErrors.rateLimited(60));
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await user.type(screen.getByLabelText("매물 주소"), "한누리대로");
+    await screen.findByText(/요청이 많아 잠시 쉬고 있습니다/, {}, WAIT);
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
+    const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
+    await user.type(within(dialog).getByRole("searchbox"), "한누리대로 1811{Enter}");
+    expect(await within(dialog).findByText(/주소 검색 요청이 많습니다. 1분 뒤에/)).toBeTruthy();
+    await user.click(await within(dialog).findByRole("button", { name: /다시 검색/ }));
+    expect(seen).toEqual(["한누리대로"]);
+  });
+
+  it("검색 대화상자가 받은 429는 입력 중 추천도 같은 시간 동안 멈춘다", async () => {
+    const seen = useSearch(() => mockErrors.rateLimited(60));
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await user.click(screen.getByRole("button", { name: "주소 검색" }));
+    const dialog = screen.getByRole("dialog", { name: "기본 주소 검색" });
+    await user.type(within(dialog).getByRole("searchbox"), "한누리대로 1811{Enter}");
+    await within(dialog).findByText(/주소 검색 요청이 많습니다/);
+    await user.click(within(dialog).getByRole("button", { name: "주소 직접 입력" }));
+    await user.type(screen.getByLabelText("매물 주소"), "테헤란로 152");
+    expect(await screen.findByText(/요청이 많아 잠시 쉬고 있습니다/, {}, WAIT)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(seen).toEqual(["한누리대로 1811"]);
+  });
+
+  it("직전에 묻던 검색어로 빠르게 돌아와도 마지막 입력 뒤 400ms가 지나야 다시 묻는다", async () => {
+    const arrivals: { query: string; at: number }[] = [];
+    let firstStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      firstStarted = resolve;
+    });
+    server.use(
+      http.post("/api/addresses/search", async ({ request }) => {
+        const { query } = (await request.json()) as { query: string };
+        arrivals.push({ query, at: performance.now() });
+        if (arrivals.length === 1) {
+          firstStarted();
+          await new Promise<void>((resolve) =>
+            request.signal.addEventListener("abort", () => resolve()),
+          );
+        }
+        return HttpResponse.json({ available: true, items: [GANGNAM] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "테헤란로 152");
+    await started;
+    await user.type(address, "0");
+    await user.keyboard("{Backspace}");
+    const returnedAt = performance.now();
+    await waitFor(() => expect(arrivals).toHaveLength(2), WAIT);
+    expect(arrivals[1]?.query).toBe("테헤란로 152");
+    expect((arrivals[1]?.at ?? 0) - returnedAt).toBeGreaterThanOrEqual(350);
   });
 });
 

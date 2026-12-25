@@ -1,13 +1,12 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { ApiError } from "@/shared/api/api-error";
-import { useCountdown } from "@/shared/components/feedback/wait-button";
+import { useEffect, useState } from "react";
+import type { ApiError } from "@/shared/api/api-error";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { searchPropertyAddresses } from "../api/address-search.api";
 import type { AddressSearchResponse } from "../api/address-search.api";
+import { useAddressRateLimit } from "../model/address-rate-limit";
 import { checkAddressQuery, describeAddressSearchFailure } from "../model/address-search";
 import type { AddressQueryCheck, AddressSearchFailure } from "../model/address-search";
 
@@ -15,20 +14,6 @@ import type { AddressQueryCheck, AddressSearchFailure } from "../model/address-s
 export const ADDRESS_DEBOUNCE_MS = 400;
 
 const ADDRESS_QUERY_KEY = ["property", "address-autocomplete"] as const;
-
-/**
- * 어느 검색어에서든 가장 최근에 받은 429. 서버의 한도는 검색어가 아니라 사용자 기준이라, 다른 검색어로 바꿔도
- * 알려 준 시간 안에는 새로 묻지 않아야 한다.
- */
-function latestRateLimit(queryClient: QueryClient): ApiError | null {
-  let latest: { error: ApiError; at: number } | null = null;
-  for (const entry of queryClient.getQueryCache().findAll({ queryKey: ADDRESS_QUERY_KEY })) {
-    const { error, errorUpdatedAt } = entry.state;
-    if (!(error instanceof ApiError) || error.status !== 429) continue;
-    if (latest === null || errorUpdatedAt > latest.at) latest = { error, at: errorUpdatedAt };
-  }
-  return latest?.error ?? null;
-}
 
 export type AddressAutocomplete = {
   /** 입력 글자만 보고 알 수 있는 상태. "ok"가 아니면 서버에 묻지 않는다. */
@@ -56,23 +41,23 @@ export type AddressAutocomplete = {
 export function useAddressAutocomplete(term: string): AddressAutocomplete {
   const queryClient = useQueryClient();
   const trimmed = term.trim();
-  const debounced = useDebouncedValue(trimmed, ADDRESS_DEBOUNCE_MS);
-  const isDebouncing = trimmed !== debounced;
+  // 입력이 바뀔 때마다 새 표식을 만든다. 값이 같아도(A→B→A) 마지막 입력 뒤 디바운스 시간이 지나야 묻도록 표식으로 비교한다.
+  const [current, setCurrent] = useState({ text: trimmed });
+  if (current.text !== trimmed) setCurrent({ text: trimmed });
+  const settled = useDebouncedValue(current, ADDRESS_DEBOUNCE_MS);
+  const debounced = settled.text;
+  const isDebouncing = current !== settled || current.text !== trimmed;
   const check = checkAddressQuery(trimmed);
   const settledCheck = checkAddressQuery(debounced);
 
-  const rateLimitError = latestRateLimit(queryClient);
-  const waitSeconds = useCountdown(
-    rateLimitError ? (rateLimitError.retryAfterSeconds ?? 10) : 0,
-    rateLimitError ?? undefined,
-  );
+  const { waitSeconds, error: rateLimitError } = useAddressRateLimit();
 
   const query = useQuery<AddressSearchResponse>({
     queryKey: [...ADDRESS_QUERY_KEY, debounced],
     enabled: settledCheck === "ok" && !isDebouncing && waitSeconds === 0,
     retry: false,
     // 서버가 후보를 못 만든 응답(available:false)은 일시적일 수 있어 보관하지 않고 다음 입력에서 다시 묻는다.
-    staleTime: (current) => (current.state.data?.available === false ? 0 : 30_000),
+    staleTime: (entry) => (entry.state.data?.available === false ? 0 : 30_000),
     queryFn: ({ signal }) => searchPropertyAddresses(debounced, signal),
   });
 
@@ -92,7 +77,7 @@ export function useAddressAutocomplete(term: string): AddressAutocomplete {
     isEmpty: data !== undefined && data.items.length === 0 && !query.isFetching,
     failure: isCurrent && error && !query.isFetching ? describeAddressSearchFailure(error) : null,
     waitSeconds,
-    rateLimitError: waitSeconds > 0 ? rateLimitError : null,
+    rateLimitError,
     retry: () => void query.refetch(),
   };
 }

@@ -15,14 +15,21 @@ import {
   describeAddressSearchFailure,
 } from "../model/address-search";
 import type { AddressSearchFailure } from "../model/address-search";
+import {
+  ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS,
+  useAddressRateLimit,
+} from "../model/address-rate-limit";
 
 function FailureNotice({
   failure,
+  error,
   failureKey,
   busy,
   onRetry,
 }: {
   failure: AddressSearchFailure;
+  /** 대기를 알려 준 429 오류. 있으면 처음 본 시각부터 남은 초를 센다. */
+  error: unknown;
   failureKey: number;
   busy: boolean;
   onRetry: () => Promise<void>;
@@ -33,7 +40,12 @@ function FailureNotice({
       {failure.retryable ? (
         <WaitButton
           key={failureKey}
-          waitSeconds={failure.retryAfterSeconds ?? 0}
+          waitSeconds={
+            failure.kind === "rate-limited"
+              ? (failure.retryAfterSeconds ?? ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS)
+              : 0
+          }
+          error={failure.kind === "rate-limited" ? error : undefined}
           busy={busy}
           label="다시 검색"
           busyLabel="검색 중"
@@ -65,7 +77,9 @@ export function PropertyAddressLookup({
   const [result, setResult] = useState<AddressSearchResponse>();
   const [failure, setFailure] = useState<AddressSearchFailure>();
   const [rejection, setRejection] = useState<string>();
+  const [failureError, setFailureError] = useState<unknown>();
   const [failureKey, setFailureKey] = useState(0);
+  const rateLimit = useAddressRateLimit();
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
 
@@ -88,6 +102,16 @@ export function PropertyAddressLookup({
       setRejection(ADDRESS_SEARCH_CHECK_COPY[check]);
       return;
     }
+    // 입력 중 추천이나 앞선 검색이 429를 받았다면 서버가 알려 준 시간 동안은 다시 묻지 않는다.
+    const waiting = rateLimit.error ? describeAddressSearchFailure(rateLimit.error) : null;
+    if (rateLimit.error && waiting) {
+      setRejection(undefined);
+      setResult(undefined);
+      setFailure(waiting);
+      setFailureError(rateLimit.error);
+      setFailureKey((key) => key + 1);
+      return;
+    }
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -102,6 +126,7 @@ export function PropertyAddressLookup({
       const described = describeAddressSearchFailure(caught);
       if (request.current === controller && described) {
         setFailure(described);
+        setFailureError(caught);
         setFailureKey((key) => key + 1);
       }
     } finally {
@@ -137,7 +162,13 @@ export function PropertyAddressLookup({
         {busy ? <p role="status">주소를 찾는 중입니다.</p> : null}
         {rejection ? <FormAlert>{rejection}</FormAlert> : null}
         {failure ? (
-          <FailureNotice failure={failure} failureKey={failureKey} busy={busy} onRetry={search} />
+          <FailureNotice
+            failure={failure}
+            error={failureError}
+            failureKey={failureKey}
+            busy={busy}
+            onRetry={search}
+          />
         ) : null}
         {result && !result.available ? <FormNotice>{ADDRESS_UNAVAILABLE_COPY}</FormNotice> : null}
         {result?.available && result.items.length === 0 ? (
