@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { isApiCode } from "@/shared/lib/api-messages";
 import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
@@ -130,7 +138,9 @@ export function useRequiredConsent(
     [versionKey],
   );
   const refetchRef = useRef(refetch);
-  refetchRef.current = refetch;
+  useEffect(() => {
+    refetchRef.current = refetch;
+  }, [refetch]);
   const retry = useCallback(() => refetchRef.current?.(), []);
   const recoverFrom = useCallback((error: unknown) => {
     const versionChanged = isApiCode(error, "CONSENT_VERSION_CHANGED");

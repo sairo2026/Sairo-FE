@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ApproverConditionImpactPreviewResponse,
   ApproverConditionResponse,
@@ -71,7 +71,9 @@ export function ConditionEditor({
   const consentBlocked = consent !== null && !consent.canSubmit;
   // 영향 미리보기가 끝난 뒤 저장이 자동으로 이어지므로 그 시점의 최신 동의 상태를 다시 본다.
   const consentRef = useRef(consent);
-  consentRef.current = consent;
+  useEffect(() => {
+    consentRef.current = consent;
+  }, [consent]);
 
   function applyServerError(error: unknown, fallback: string) {
     if (isApiCode(error, "APPROVER_READ_ONLY")) setLocked(true);
