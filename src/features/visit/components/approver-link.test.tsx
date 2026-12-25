@@ -69,7 +69,8 @@ describe("승인자 링크 화면 조건 등록", () => {
     expect(screen.getByRole("status")).not.toBeNull();
     expect(await screen.findByDisplayValue("30")).not.toBeNull();
     expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
-    expect(screen.getByText(/휴대폰 번호 인증으로 계정을 만들 수 있습니다/)).not.toBeNull();
+    // 계정 안내는 독립적인 설정 조회가 끝나야 보이므로 응답 순서에 기대지 않고 나타날 때까지 기다린다.
+    expect(await screen.findByText(/휴대폰 번호 인증으로 계정을 만들 수 있습니다/)).not.toBeNull();
     expect(screen.getByText(/링크를 폐기해도 계정 접근은 유지되며/)).not.toBeNull();
     expect(screen.getByText(/받는 항목: 방문 가능한 시간과 방문 조건/)).not.toBeNull();
     expect(

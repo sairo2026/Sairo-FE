@@ -525,6 +525,87 @@ describe("승인자 번호 인증", () => {
       expect(screen.getByRole("button", { name: "다시 인증하고 해지" })).not.toBeNull();
     });
 
+    it.each([
+      ["로그인", undefined],
+      ["계정 만들기", MOCK_PRIMARY_TOKEN],
+    ])(
+      "%s: 발송 응답을 기다리는 동안 번호를 바꿔도 다시 시도는 처음 요청한 번호로 보낸다",
+      async (_name, token) => {
+        const user = userEvent.setup();
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const phones: string[] = [];
+        let first = true;
+        server.use(
+          http.post("/api/public/approver-auth/otp", async ({ request }) => {
+            phones.push(((await request.clone().json()) as { phone: string }).phone);
+            if (first) {
+              first = false;
+              await gate;
+              return errorResponse(503, "SMS_UNAVAILABLE", "문자 발송 수단이 구성되지 않았습니다.");
+            }
+            return undefined;
+          }),
+        );
+        renderPage(<ApproverLoginScreen token={token} />);
+        const field = await screen.findByLabelText("휴대폰 번호");
+        await user.type(field, "01012345678");
+        await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
+        await waitFor(() => expect(phones).toEqual(["01012345678"]));
+        // 응답을 기다리는 동안 입력란을 다른 번호로 바꾼다.
+        await user.clear(field);
+        await user.type(field, "01099998888");
+        release();
+        expect(await screen.findByText(/현재 제공하지 않는 기능입니다/)).not.toBeNull();
+        await user.click(screen.getByRole("button", { name: "다시 시도" }));
+        expect(await screen.findByLabelText("인증번호 6자리")).not.toBeNull();
+        expect(phones).toEqual(["01012345678", "01012345678"]);
+        // 입력란도 실제로 문자를 보낸 번호로 맞춰져 인증 확인이 같은 번호로 간다.
+        expect((screen.getByLabelText("휴대폰 번호") as HTMLInputElement).value).toBe(
+          "010-1234-5678",
+        );
+      },
+    );
+
+    it("해지 재인증: 발송 응답을 기다리는 동안 번호를 바꿔도 다시 시도는 처음 요청한 번호로 보낸다", async () => {
+      login([portalApproval({ approvalId: 1 })]);
+      const user = userEvent.setup();
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const phones: string[] = [];
+      let first = true;
+      server.use(
+        http.post("/api/public/approver-auth/otp", async ({ request }) => {
+          phones.push(((await request.clone().json()) as { phone: string }).phone);
+          if (first) {
+            first = false;
+            await gate;
+            return errorResponse(503, "SMS_UNAVAILABLE", "문자 발송 수단이 구성되지 않았습니다.");
+          }
+          return undefined;
+        }),
+      );
+      renderPage(<ApproverAccountScreen />);
+      await screen.findByText("연결된 매물 1개");
+      await user.click(screen.getByLabelText(/^위 내용을 확인했고 계정을 해지합니다/));
+      await user.click(screen.getByRole("button", { name: "계정 해지" }));
+      const field = await screen.findByLabelText("휴대폰 번호");
+      await user.type(field, "01012345678");
+      await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
+      await waitFor(() => expect(phones).toEqual(["01012345678"]));
+      await user.clear(field);
+      await user.type(field, "01099998888");
+      release();
+      expect(await screen.findByText(/계정 해지를 진행할 수 없습니다/)).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(await screen.findByLabelText("인증번호 6자리")).not.toBeNull();
+      expect(phones).toEqual(["01012345678", "01012345678"]);
+    });
+
     it("다시 시도가 다른 오류(요청 과다)로 끝나면 번호가 남은 폼으로 돌아가 그 안내를 보인다", async () => {
       const user = userEvent.setup();
       renderPage(<ApproverLoginScreen />);

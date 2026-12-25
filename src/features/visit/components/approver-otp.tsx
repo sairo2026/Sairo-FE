@@ -122,14 +122,18 @@ export function ApproverOtpForm({
     return describeVisitError(caught, fallback);
   }
 
+  // 발송 요청은 검증을 마친 번호(입력 문자열)를 변수로 받는다. 응답을 기다리는 동안 입력란이 바뀌어도
+  // 안내 화면의 다시 시도는 실패한 요청의 번호(send.variables)만 쓴다.
   const send = useMutation({
-    mutationFn: () =>
+    mutationFn: (requestedPhone: string) =>
       sendApproverOtp({
         purpose,
-        phone: phone.replace(/-/g, ""),
+        phone: requestedPhone.replace(/-/g, ""),
         linkToken: linkToken ?? null,
       }),
-    onSuccess: (result) => {
+    onSuccess: (result, requestedPhone) => {
+      // 인증 확인도 실제로 문자를 보낸 번호로 하도록 입력란을 맞춘다.
+      setPhone(requestedPhone);
       setSent(true);
       setExpiresIn(result.expiresInSeconds);
       setResendIn(result.resendAfterSeconds);
@@ -178,7 +182,7 @@ export function ApproverOtpForm({
       return;
     }
     setPhoneError(undefined);
-    send.mutate();
+    send.mutate(phone);
   }
 
   function submit() {
@@ -201,7 +205,9 @@ export function ApproverOtpForm({
       <PhoneAccountUnavailable
         purpose={purpose}
         linkToken={linkToken}
-        onRetry={() => send.mutate()}
+        onRetry={() => {
+          if (send.variables !== undefined) send.mutate(send.variables);
+        }}
         isRetrying={send.isPending}
       />
     );
