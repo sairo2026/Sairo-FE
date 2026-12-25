@@ -57,11 +57,16 @@ export function useReceivedReviews(scope: ReviewScope, page: number, size: numbe
   });
 }
 
-export function usePortalApprovals() {
+/**
+ * 승인 목록 조회. 동의 문구의 근거가 되는 화면(일괄 저장)은 `fresh: true`로 열 때마다 반드시 다시 받는다.
+ * 계정 목록과 캐시를 나눠 쓰므로 그렇지 않으면 30초 안에는 이전 동의 버전이나 구 응답으로 제출할 수 있다.
+ */
+export function usePortalApprovals(options: { fresh?: boolean } = {}) {
   return useQuery({
     queryKey: reviewKeys.portal,
     queryFn: ({ signal }) => fetchPortalApprovals(signal),
     retry: false,
+    ...(options.fresh ? { refetchOnMount: "always" as const } : {}),
   });
 }
 

@@ -18,7 +18,15 @@ import {
   saveApproverReview,
   withdrawApproverReview,
 } from "../api/review.api";
+import {
+  keepsFormOnRefetchError,
+  queryFreshness,
+  trackConsentRequest,
+  useRequiredConsent,
+} from "../hooks/required-consent";
+import type { RequiredConsent } from "../hooks/required-consent";
 import { reviewKeys, useApproverReviews } from "../hooks/review-queries";
+import { RequiredConsentBox } from "./required-consent-box";
 import {
   APPROVER_REVIEW_STATUS_LABEL,
   REVIEW_ANSWER_LABEL,
@@ -60,11 +68,13 @@ function ReviewCard({
   item,
   noticeVersion,
   readOnly,
+  consent,
 }: {
   base: ApproverAccess;
   item: ReviewItem;
   noticeVersion: string;
   readOnly: boolean;
+  consent: RequiredConsent;
 }) {
   const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<AnswerSet>(() => initialAnswers(item));
@@ -91,19 +101,26 @@ function ReviewCard({
   }
 
   const save = useMutation({
-    mutationFn: () =>
-      saveApproverReview(
-        base,
-        item.scheduleItemId,
-        { ...answers, acknowledgedNoticeVersion: noticeVersion },
-        item.version,
-      ),
+    mutationFn: () => {
+      const body = {
+        ...answers,
+        acknowledgedNoticeVersion: noticeVersion,
+        ...consent.submitFields,
+      };
+      return trackConsentRequest(body, () =>
+        saveApproverReview(base, item.scheduleItemId, body, item.version),
+      );
+    },
     onSuccess: async () => {
       setError(undefined);
       setNotice("평가를 저장했습니다.");
       await refresh();
     },
-    onError: (caught) => onFailure(caught, "평가를 저장하지 못했습니다. 다시 시도해 주세요."),
+    onError: (caught) => {
+      // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      if (consent.recoverFrom(caught)) return;
+      onFailure(caught, "평가를 저장하지 못했습니다. 다시 시도해 주세요.");
+    },
   });
 
   const withdraw = useMutation({
@@ -157,7 +174,7 @@ function ReviewCard({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!disabled && !allSkipped(answers)) save.mutate();
+          if (!disabled && !allSkipped(answers) && consent.canSubmit) save.mutate();
         }}
       >
         {REVIEW_QUESTIONS.map((question) => (
@@ -188,7 +205,7 @@ function ReviewCard({
             <Button
               type="submit"
               size="sm"
-              disabled={allSkipped(answers)}
+              disabled={allSkipped(answers) || !consent.canSubmit}
               isLoading={save.isPending}
               aria-label={`${item.applicantBrokerName} ${item.reviewStatus === "SUBMITTED" ? "평가 수정" : "평가 제출"}`}
             >
@@ -229,8 +246,14 @@ export function ApproverReviewPanel({
   readOnly: boolean;
 }) {
   const query = useApproverReviews(base);
+  const consent = useRequiredConsent(
+    "approver",
+    query.data?.privacyNotice.consent,
+    { officeName: null, officeContactPhone: null },
+    { ...queryFreshness(query), refetch: () => void query.refetch() },
+  );
   if (query.isPending) return <PageSkeleton label="방문 평가를 불러오는 중입니다." />;
-  if (query.isError) {
+  if ((query.isError && !keepsFormOnRefetchError(query)) || query.data === undefined) {
     const error = query.error;
     return (
       <ErrorScreen
@@ -250,6 +273,7 @@ export function ApproverReviewPanel({
         신청·선택·확정에 영향이 없고, 평가가 없는 중개사는 낮은 평가를 받은 것이 아닙니다. 링크가
         만료되어도 번호 인증 계정으로 같은 평가를 입력할 수 있습니다.
       </FormNotice>
+      {data.items.length === 0 || readOnly ? null : <RequiredConsentBox consent={consent} />}
       {data.items.length === 0 ? (
         <EmptyState
           title="평가할 완료 방문이 없습니다"
@@ -264,6 +288,7 @@ export function ApproverReviewPanel({
               item={item}
               noticeVersion={data.privacyNotice.noticeVersion}
               readOnly={readOnly}
+              consent={consent}
             />
           ))}
         </ul>

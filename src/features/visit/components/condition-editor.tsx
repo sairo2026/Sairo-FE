@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ApproverConditionImpactPreviewResponse,
   ApproverConditionResponse,
@@ -22,6 +22,13 @@ import {
 } from "../model/conditions";
 import type { ConditionErrors, ConditionFormValues, ConditionLike } from "../model/conditions";
 import { describeVisitError, fieldErrorMap, isApiCode } from "../model/messages";
+import {
+  ConsentNotReadyError,
+  trackConsentRequest,
+  useRequiredConsentGate,
+} from "../hooks/required-consent";
+import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
+import { RequiredConsentBox } from "./required-consent-box";
 import { ConditionForm } from "./condition-form";
 
 type Affected = ApproverConditionImpactPreviewResponse["affectedItems"];
@@ -64,6 +71,13 @@ export function ConditionEditor({
   const [impact, setImpact] = useState<{ affected: Affected | null }>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [locked, setLocked] = useState(readOnly);
+  const consent = useRequiredConsentGate();
+  const consentBlocked = consent !== null && !consent.canSubmit;
+  // 영향 미리보기가 끝난 뒤 저장이 자동으로 이어지므로 그 시점의 최신 동의 상태를 다시 본다.
+  const consentRef = useRef(consent);
+  useEffect(() => {
+    consentRef.current = consent;
+  }, [consent]);
 
   function applyServerError(error: unknown, fallback: string) {
     if (isApiCode(error, "APPROVER_READ_ONLY")) setLocked(true);
@@ -73,8 +87,15 @@ export function ConditionEditor({
   }
 
   const saveMutation = useMutation({
-    mutationFn: (impactAcknowledged: boolean) =>
-      save(toConditionRequest(values, { impactAcknowledged, noticeVersion })),
+    mutationFn: (impactAcknowledged: boolean) => {
+      const latest = consentRef.current;
+      if (latest !== null && !latest.canSubmit) throw new ConsentNotReadyError();
+      const body = {
+        ...toConditionRequest(values, { impactAcknowledged, noticeVersion }),
+        ...latest?.submitFields,
+      };
+      return trackConsentRequest(body, () => save(body));
+    },
     onSuccess: (result) => {
       setImpact(undefined);
       setAcknowledged(false);
@@ -83,6 +104,17 @@ export function ConditionEditor({
       onSaved?.(result);
     },
     onError: (error) => {
+      if (error instanceof ConsentNotReadyError) {
+        // 미리보기 사이에 동의 조회가 다시 시작됐다. 체크와 최신 문구를 확인한 뒤 다시 저장하게 한다.
+        setImpact(undefined);
+        setFormError(REQUIRED_CONSENT_COPY.needCheck);
+        return;
+      }
+      if (consent?.recoverFrom(error)) {
+        // 입력한 값은 그대로 두고 안내는 동의 박스가 한다.
+        setImpact(undefined);
+        return;
+      }
       if (isApiCode(error, "IMPACT_NOT_ACKNOWLEDGED")) {
         setImpact({ affected: null });
         return;
@@ -109,6 +141,7 @@ export function ConditionEditor({
   });
 
   function submit() {
+    if (consentBlocked) return;
     setSaved(undefined);
     setFormError(undefined);
     const next = validateCondition(values);
@@ -153,7 +186,7 @@ export function ConditionEditor({
       ) : null}
       {locked ? null : (
         <div>
-          <Button type="submit" isLoading={isBusy}>
+          <Button type="submit" isLoading={isBusy} disabled={consentBlocked}>
             {submitLabel}
           </Button>
         </div>
@@ -169,7 +202,7 @@ export function ConditionEditor({
             </Button>
             <Button
               isLoading={saveMutation.isPending}
-              disabled={!acknowledged}
+              disabled={!acknowledged || consentBlocked}
               onClick={() => saveMutation.mutate(true)}
             >
               영향을 확인하고 저장
@@ -178,6 +211,8 @@ export function ConditionEditor({
         }
       >
         <div className="flex flex-col gap-3">
+          {/* 모달이 열려 있는 동안 배경은 조작할 수 없으므로 동의 박스도 모달 안에 둔다. */}
+          {consent ? <RequiredConsentBox consent={consent} /> : null}
           <p>
             저장해도 확정된 방문은 자동으로 취소되지 않습니다. 영향받는 방문은 재조율 필요로
             표시되고 해당 중개사에게 알림이 갑니다.
