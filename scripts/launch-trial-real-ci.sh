@@ -340,6 +340,8 @@ fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_MIGRATION_PRESERVE:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/migration-preserve.spec.ts || status=$?
+  # 자료 이전 전체 흐름(파일 형식·잘못된 파일·매핑·실행·건수 대사·실패한 줄 내려받기·수정·재처리·새로고침·상세 이동)은 사무소 B에서 3회만 실행한다.
+  run_browser_specs e2e-real/migration-flow.spec.ts || status=$?
 fi
 # 동의 시험은 철회 상태가 다른 시험으로 새지 않도록 맨 마지막에 돌린다.
 if ((baseline_status == 0)) && [[ "${E2E_PRIVACY_CONSENT:-0}" == 1 ]]; then
