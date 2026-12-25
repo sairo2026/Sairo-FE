@@ -6,6 +6,16 @@ export const APPROVER_LINK = "/approver/NzAwMToxNzYyNzM2NDAwMDAw.approver-token-
 export const APPROVER_TOKEN = "NzAwMToxNzYyNzM2NDAwMDAw.approver-token-primary-0001";
 export const NOTICE_VERSION = "2026-11";
 
+/**
+ * 번호 인증 계정(승인자 OTP)은 서버가 휴대폰 인증을 쓸 때만 안내된다. 모의 API는 기본이 꺼짐이라
+ * 계정 화면을 시험하는 쪽에서 문서를 열기 전에 켠다(문서를 새로 열어도 저장소 값으로 다시 켜진다).
+ */
+export async function enableApproverPhoneAccount(page: Page): Promise<void> {
+  await page.addInitScript(() =>
+    window.localStorage.setItem("sairo-mock-phone-verification", "required"),
+  );
+}
+
 export type CoordinationDetail = {
   coordinationId: number;
   status: string;
