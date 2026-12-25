@@ -40,7 +40,7 @@ export const SKIPPED_DUPLICATES_COMPLETE = "COMPLETE_WITH_SKIPPED_DUPLICATES";
 
 /**
  * 이전 결과에 아직 이전되지 않은 업무정보가 남아 있는지. 서버가 completeness를 주면 그 값을 우선하고,
- * 주지 않는 구버전 서버에서는 실패·미처리 건수와 보존 건수로만 판단한다. 판단 근거가 없으면 완료라고 말하지 않는다.
+ * 주지 않는 응답에서는 실패·미처리 건수로만 판단한다. 판단 근거가 없으면 완료라고 말하지 않는다.
  */
 export function hasUnmigratedInfo(
   preservation: Preservation | null | undefined,
@@ -54,29 +54,45 @@ export function hasUnmigratedInfo(
   return Boolean(counts && (counts.failed > 0 || counts.unprocessed > 0));
 }
 
+type Column = NonNullable<Preservation["columns"]>[number];
+
+/** 한 열에서 값이 있는데 보존되지 않은 행 수. 서버가 notPreservedRows를 주면 그 값을, 아니면 값이 있는 행과 보존된 행의 차이를 쓴다. */
+function columnShortfall(column: Column): number {
+  const reported = column.notPreservedRows ?? 0;
+  const derived =
+    typeof column.nonEmptyRows === "number" && typeof column.preservedRows === "number"
+      ? Math.max(0, column.nonEmptyRows - column.preservedRows)
+      : 0;
+  return Math.max(reported, derived);
+}
+
 /**
- * 제외한 열을 뺀 모든 열에서 값이 있는데 보존되지 않은 행의 합. 서버가 notPreservedRows를 주면 그 값을, 아니면
- * 값이 있는 행과 보존된 행의 차이를 쓴다. 서버가 완료 판정(제외한 열만 있음, 중복으로 건너뜀)을 준 경우
- * 열마다 건너뛴 줄 수(skipped)까지는 값 손실이 아니므로 빼고 센다. 건너뛴 줄이 없거나 그 수를 모르는 채 남는 건수와
- * 판정이 없는 응답의 건수는 안전하게 경고 대상으로 둔다.
+ * 완료 판정이어도 열별 미보존 행이 남을 수 있는데, 서버는 중복으로 건너뛴 줄을 성공 줄로 세지 않아 그 줄의 값을
+ * 미보존에 넣는다. 제외한 열만 있는 완료와 중복 건너뜀 완료에서는 한 열에서 건너뛴 줄 수까지가 값 손실이 아니다.
+ * 건너뛴 줄 수를 모르면 0으로 보아 안전하게 전부 경고한다. 요약·열별 문구·배지가 모두 이 값을 쓴다.
+ */
+function skippedAllowance(
+  completeness: string | null | undefined,
+  skipped: number | null | undefined,
+): number {
+  return completeness && DUPLICATE_SHORTFALL_COMPLETENESS.includes(completeness)
+    ? Math.max(0, skipped ?? 0)
+    : 0;
+}
+
+/**
+ * 제외한 열을 뺀 모든 열에서 값이 있는데 보존되지 않은 행의 합. 열마다 건너뛴 줄 수(허용치)를 넘는 만큼만 센다.
+ * 건너뛴 줄이 없거나 그 수를 모르는 채 남는 건수와 판정이 없는 응답의 건수는 경고 대상이다.
  */
 export function notPreservedTotal(
   preservation: Preservation | null | undefined,
   completeness?: string | null,
   skipped?: number | null,
 ): number {
-  const allowance =
-    completeness && DUPLICATE_SHORTFALL_COMPLETENESS.includes(completeness) ? (skipped ?? 0) : 0;
+  const allowance = skippedAllowance(completeness, skipped);
   return (preservation?.columns ?? [])
     .filter((column) => column.disposition !== "EXCLUDED")
-    .reduce((sum, column) => {
-      const reported = column.notPreservedRows ?? 0;
-      const derived =
-        typeof column.nonEmptyRows === "number" && typeof column.preservedRows === "number"
-          ? Math.max(0, column.nonEmptyRows - column.preservedRows)
-          : 0;
-      return sum + Math.max(0, Math.max(reported, derived) - allowance);
-    }, 0);
+    .reduce((sum, column) => sum + Math.max(0, columnShortfall(column) - allowance), 0);
 }
 
 /** 완료이면서 중복으로 건너뛴 줄이 있는지. 요약 문구·열별 문구·배지가 같은 근거를 쓰도록 한다. */
@@ -99,7 +115,7 @@ export function skippedDuplicateCount(
 }
 
 function columnDetail(
-  column: NonNullable<Preservation["columns"]>[number],
+  column: Column,
   completeness: string | null | undefined,
   skipped: number | null,
 ): string {
@@ -121,15 +137,16 @@ function columnDetail(
   if (completeness === LEGACY_UNVERIFIED) {
     return ` — 값이 있는 ${column.nonEmptyRows}행(보존 여부는 확인할 수 없음)`;
   }
-  const notPreserved = column.notPreservedRows ?? 0;
-  const explained = notPreservedTotal({ columns: [column] }, completeness, skipped) === 0;
-  const shortfall =
-    notPreserved <= 0
-      ? ""
-      : explained
-        ? `, ${notPreserved}행은 중복으로 건너뛴 줄이라 새로 만들지 않음`
-        : `, ${notPreserved}행은 아직 보존되지 않음`;
-  return ` — 값이 있는 ${column.nonEmptyRows}행 중 ${column.preservedRows}행 보존${shortfall}`;
+  // 열별 안내도 요약과 같은 기준: 건너뛴 줄 몫과 그 초과분(아직 보존되지 않은 행)을 나눠 보인다.
+  const shortfall = columnShortfall(column);
+  const duplicates = Math.min(shortfall, skippedAllowance(completeness, skipped));
+  const rest = shortfall - duplicates;
+  const notes = [
+    duplicates > 0 ? `${duplicates}행은 중복으로 건너뛴 줄이라 새로 만들지 않음` : "",
+    rest > 0 ? `${rest}행은 아직 보존되지 않음` : "",
+  ].filter(Boolean);
+  const shortfallText = notes.length > 0 ? `, ${notes.join(", ")}` : "";
+  return ` — 값이 있는 ${column.nonEmptyRows}행 중 ${column.preservedRows}행 보존${shortfallText}`;
 }
 
 export function PreservationSummary({

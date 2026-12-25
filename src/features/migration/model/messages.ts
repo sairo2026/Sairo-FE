@@ -133,6 +133,8 @@ export const IMPORT_COPY = {
     "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
   preservationCheckFailedBadge: "결과 확인 실패",
   preservationChecking: "결과 확인 중",
+  preservationRechecking:
+    "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
   preservationRecheck: "다시 확인",
   fixInFile:
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",

@@ -41,7 +41,7 @@ export type MockMigrationState = {
   previewRowCount: number;
   /**
    * 서버가 미연결 열을 추가 정보로 보존하는 새 버전인지. false면 구버전 서버처럼 EXTRA_INFO와 제외 목록을
-   * 400으로 거절하고 목록에도 내려 주지 않는다. 화면의 구버전 안전 폴백을 시험하는 데 쓴다.
+   * 400으로 거절하고 목록에도 내려 주지 않는다. 화면이 보존 현황을 못 받는 서버에서 완료로 보이지 않는지 시험하는 데 쓴다.
    */
   extraInfoSupported: boolean;
   /**
@@ -321,7 +321,7 @@ function isExcluded(item: { targetField: string }) {
   return item.targetField.startsWith("EXCLUDED:");
 }
 
-/** 저장한 매핑으로 원본 열별 보존 현황을 만든다. 구버전 서버처럼 보존을 모르면 null이다. */
+/** 저장한 매핑으로 원본 열별 보존 현황을 만든다. 보존 경로가 없는 서버를 흉내 내려면 null(404)이다. */
 function mockPreservation(
   batch: MockBatch,
 ): (Preservation & { completeness: string; skippedRows: number }) | null {
@@ -349,9 +349,9 @@ function mockPreservation(
       disposition: asExtra ? "EXTRA_INFO" : "MAPPED",
       targetField: asExtra ? null : mapped.targetField,
       nonEmptyRows: rows,
-      // BE는 성공한 줄만 보존으로 세므로 실패·중복으로 건너뛴 줄의 값은 보존되지 않은 줄로 센다.
-      preservedRows: rows - failed - skipped,
-      notPreservedRows: failed + skipped,
+      // BE는 성공한 줄만 보존으로 세므로 실패·중복으로 건너뛴 줄·미처리 줄의 값은 보존되지 않은 줄로 센다.
+      preservedRows: rows - failed - skipped - unprocessed,
+      notPreservedRows: failed + skipped + unprocessed,
       excludedReason: null,
     };
   });

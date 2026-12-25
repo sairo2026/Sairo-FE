@@ -313,9 +313,9 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     expect(screen.queryByText("서버 문장")).toBeNull();
   });
 
-  // 의도된 변경(PR #939): 서버가 보존 현황 404를 '구버전 서버'와 '배치 없음'에서 같은 응답으로 주므로
+  // 의도된 변경(PR #939): 구 서버 폴백 없음. 보존 현황 404는 '경로 없음'과 '배치 없음'에서 같은 응답이라
   // 404를 구버전으로 보고 완료/확인 불가로 처리하던 단언을 '결과 확인 실패 + 다시 확인'으로 바꾼다.
-  it("보존 현황이 404면(구버전과 구별할 수 없으므로) 완료 대신 결과 확인 실패로 알리고 다시 확인할 수 있다", async () => {
+  it("구 서버 폴백 없음: 보존 현황이 404여도 완료 대신 결과 확인 실패로 알리고 다시 확인할 수 있다", async () => {
     const batch = completeWithoutFailures();
     batch.detail.preservation = { columns: [] };
     server.use(
@@ -337,8 +337,8 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     expect(screen.queryByText("완료")).toBeNull();
   });
 
-  // 의도된 변경(PR #939): 구버전 서버는 이미 운영에 없고 404로 구별할 수 없어 '기존 완료 유지'를 없앤다.
-  it("보존 현황을 못 받는 서버(모의 구버전)에서도 녹색 완료로 보이지 않는다", async () => {
+  // 의도된 변경(PR #939): 구 서버 호환을 종료했다. 구버전과 구별할 수 없는 404에서 '기존 완료 유지'를 없앤다.
+  it("구 서버 폴백 없음: 보존 현황을 못 받는 서버(모의 구버전)도 녹색 완료로 보이지 않는다", async () => {
     completeWithoutFailures();
     migrationState.extraInfoSupported = false;
     open();

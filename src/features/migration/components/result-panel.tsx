@@ -193,6 +193,9 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const isFailed = batch.status === "FAILED";
   // 열별 보존 현황은 대표만 읽을 수 있고 새 서버에만 있다. 없거나 못 읽으면 보존 현황과 완료 문구를 그리지 않는다.
   const preservation = useImportPreservation(batch.batchId, isCompleted || isFailed);
+  // 배치 화면 상단 배지와 같은 기준: 조회가 끝나 있고 다시 읽는 중이 아닐 때만 보존 판정을 본문에 쓴다.
+  const preservationData =
+    preservation.isSuccess && !preservation.isFetching ? preservation.data : null;
   const cancellableUntil = batch.cancellableUntil ?? null;
   const isWindowOpen = cancellableUntil !== null && new Date(cancellableUntil).getTime() > now;
 
@@ -224,8 +227,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         {counts ? <SkippedReasons counts={counts} /> : null}
         {!isExecuting && (isCompleted || isFailed) ? (
           <PreservationSummary
-            preservation={preservation.data ?? batch.preservation}
-            completeness={preservation.data?.completeness ?? batch.completeness}
+            preservation={preservationData ?? batch.preservation}
+            completeness={preservationData?.completeness ?? batch.completeness}
             counts={counts}
             mode="result"
           />
