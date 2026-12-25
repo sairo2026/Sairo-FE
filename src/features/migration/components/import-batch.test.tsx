@@ -416,41 +416,56 @@ describe("시트 변경 직후의 매핑 패널", () => {
     ).toBe(false);
   });
 
-  it("시트를 바꾸는 동안 매핑 패널 전체가 잠기고 상태가 보이며, 입력에 있던 키보드 초점은 상태 영역으로 옮겨진다", async () => {
-    sheetAwareSuggestion();
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      http.put("/api/import-batches/:batchId/sheet", async () => {
-        await gate;
-        return undefined;
-      }),
-    );
-    openBatch(302);
-    await fillSourceSystem(userEvent.setup());
-    const source = screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement;
-    source.focus();
-    expect(document.activeElement).toBe(source);
-    const sheet = await screen.findByLabelText("이전할 시트");
-    fireEvent.change(sheet, { target: { value: "메모" } });
-    const status = await screen.findByText(/시트를 바꾸는 중입니다/);
-    expect(document.activeElement).toBe(status);
-    expect(source.hasAttribute("disabled")).toBe(true);
-    expect(
-      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
-    ).toBe(true);
-    expect(
-      (screen.getByLabelText("번호 열에 연결할 사이로 항목") as HTMLSelectElement).disabled,
-    ).toBe(true);
-    release();
-    await screen.findByRole("rowheader", { name: "관리번호" });
-    await waitFor(() => expect(screen.queryByText(/시트를 바꾸는 중입니다/)).toBeNull());
-    expect(
-      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
-    ).toBe(false);
-  });
+  it.each([
+    ["성공", false],
+    ["실패", true],
+  ])(
+    "키보드로 시트를 바꾸는 동안(%s) 패널 전체가 잠기고 상태가 보이며, 초점은 상태 영역을 거쳐 시트 선택 상자로 돌아온다",
+    async (_label, fails) => {
+      sheetAwareSuggestion();
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.put("/api/import-batches/:batchId/sheet", async () => {
+          await gate;
+          return fails ? errorResponse(400, "BAD_REQUEST", "x") : undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      openBatch(302);
+      await fillSourceSystem(user);
+      const source = screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement;
+      const sheet = await screen.findByLabelText("이전할 시트");
+      await user.selectOptions(sheet, "메모");
+      const status = await screen.findByText(/시트를 바꾸는 중입니다/);
+      expect(document.activeElement).toBe(status);
+      expect(source.hasAttribute("disabled")).toBe(true);
+      expect(
+        screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+      ).toBe(true);
+      expect(
+        (screen.getByLabelText("번호 열에 연결할 사이로 항목") as HTMLSelectElement).disabled,
+      ).toBe(true);
+      release();
+      if (fails) {
+        await screen.findByText("시트를 바꾸지 못했습니다.");
+        expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe(
+          "양셀-2026",
+        );
+      } else {
+        await screen.findByRole("rowheader", { name: "관리번호" });
+      }
+      await waitFor(() => expect(screen.queryByText(/시트를 바꾸는 중입니다/)).toBeNull());
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByLabelText("이전할 시트")),
+      );
+      expect(
+        screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+      ).toBe(false);
+    },
+  );
 
   it("이전 시트의 저장 응답이 오기 전에는 시트를 바꾼 새 폼도 저장을 보내지 못한다", async () => {
     sheetAwareSuggestion();
@@ -581,6 +596,149 @@ describe("시트 변경 직후의 매핑 패널", () => {
     expect(screen.queryByRole("button", { name: "매핑 확정하고 미리보기" })).toBeNull();
   });
 
+  it("첫 제안을 받는 중에 시트를 바꿔 옛 버전의 응답이 성공으로 늦게 와도 자동으로 다시 읽어 새 시트의 열로 이어진다", async () => {
+    sheetAwareSuggestion();
+    let phase: "idle" | "afterSuggestion" | "held" = "idle";
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let suggestionGets = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
+        suggestionGets += 1;
+        if (phase === "idle") phase = "afterSuggestion";
+        return undefined;
+      }),
+      http.get("/api/import-batches/:batchId", async () => {
+        if (phase !== "afterSuggestion") return undefined;
+        phase = "held";
+        const batch = batch302();
+        const body = {
+          ...batch.detail,
+          sheets: batch.sheets,
+          selectedSheetName: batch.selectedSheetName,
+        };
+        await gate;
+        return HttpResponse.json(body);
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await waitFor(() => expect(phase).toBe("held"));
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    release();
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    expect(suggestionGets).toBeGreaterThanOrEqual(2);
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    expect(
+      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("새 시트의 제안이 변경 버전에 못 미친 채 멈추면 로딩에 갇히지 않고 다시 불러오는 버튼을 보인다", async () => {
+    const view = openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    let suggestionGets = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
+        suggestionGets += 1;
+        return undefined;
+      }),
+    );
+    // 이 화면이 시트를 바꿨다고 기록됐지만(버전 9) 서버의 제안은 계속 옛 버전이다.
+    await act(async () => {
+      view.queryClient.setQueryData(migrationKeys.sheets(302), {
+        batchId: 302,
+        status: "UPLOADED",
+        fileName: "매물목록.csv",
+        sheets: [
+          { name: "고객", rowCount: 60, columnCount: 5 },
+          { name: "메모", rowCount: 10, columnCount: 2 },
+        ],
+        selectedSheetName: "메모",
+        officeId: 12,
+        createdAt: "2026-11-10T09:00:00+09:00",
+        updatedAt: "2026-11-10T09:00:00+09:00",
+        version: 9,
+      });
+    });
+    // 자동으로 한 번 다시 읽고, 그래도 못 미치면 버튼을 보인다.
+    const retry = await screen.findByRole("button", { name: "새 시트 매핑 제안 다시 불러오기" });
+    expect(suggestionGets).toBe(1);
+    expect(screen.queryByRole("rowheader", { name: "번호" })).toBeNull();
+    await userEvent.setup().click(retry);
+    await waitFor(() => expect(suggestionGets).toBe(2));
+    expect(screen.getByRole("button", { name: "새 시트 매핑 제안 다시 불러오기" })).not.toBeNull();
+  });
+
+  it.each([
+    ["성공", false],
+    ["실패", true],
+  ])(
+    "시트 변경 요청이 가 있는 동안 이전 '최신 매핑 불러오기' 응답이 먼저 와도(시트 변경 %s) 입력과 제안을 유지한다",
+    async (_label, fails) => {
+      sheetAwareSuggestion();
+      let reloadGate: () => void = () => undefined;
+      const reloadHeld = new Promise<void>((resolve) => {
+        reloadGate = resolve;
+      });
+      let sheetGate: () => void = () => undefined;
+      const sheetHeld = new Promise<void>((resolve) => {
+        sheetGate = resolve;
+      });
+      let reloading = false;
+      server.use(
+        http.get("/api/import-batches/:batchId/mapping-suggestion", async () => {
+          if (!reloading) return undefined;
+          reloading = false;
+          await reloadHeld;
+          return HttpResponse.json(mockSuggestion("PROPERTY"));
+        }),
+        http.put("/api/import-batches/:batchId/sheet", async () => {
+          await sheetHeld;
+          return fails ? errorResponse(400, "BAD_REQUEST", "x") : undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      const view = openBatch(302);
+      await fillSourceSystem(user);
+      batch302().detail.version = 2;
+      await act(() => view.queryClient.invalidateQueries({ queryKey: migrationKeys.batch(302) }));
+      const reload = await screen.findByRole("button", { name: "최신 매핑 불러오기" });
+      reloading = true;
+      await user.click(reload);
+      const sheet = await screen.findByLabelText("이전할 시트");
+      await user.selectOptions(sheet, "메모");
+      await screen.findByText(/시트를 바꾸는 중입니다/);
+      reloadGate();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      // 시트 변경이 끝나기 전에 도착한 이전 응답은 입력도 제안 캐시도 건드리지 않는다.
+      expect(
+        (
+          view.queryClient.getQueryData(migrationKeys.suggestion(302)) as {
+            batch: { version: number };
+          }
+        ).batch.version,
+      ).toBe(1);
+      sheetGate();
+      if (fails) {
+        await screen.findByText("시트를 바꾸지 못했습니다.");
+        expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe(
+          "양셀-2026",
+        );
+        expect(screen.getByRole("rowheader", { name: "번호" })).not.toBeNull();
+      } else {
+        await screen.findByRole("rowheader", { name: "관리번호" });
+        expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe(
+          "양셀-2026",
+        );
+      }
+    },
+  );
+
   it("열릴 때 캐시에 있던 업로드 응답의 버전이 상세보다 높아도 매핑 패널은 불러오는 중에 갇히지 않는다", async () => {
     const view = openBatch(302);
     view.queryClient.setQueryData(migrationKeys.sheets(302), {
@@ -710,6 +868,13 @@ describe("시트 변경 직후의 매핑 패널", () => {
 
   it("시트를 바꾼 뒤 저장이 409 VERSION_CONFLICT로 거절되면 기존처럼 충돌을 알리고 최신 매핑 불러오기를 보인다", async () => {
     sheetAwareSuggestion();
+    const puts: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", ({ request }) => {
+        puts.push(request.headers.get("If-Match"));
+        return mockErrors.versionConflict(batch302().detail.version);
+      }),
+    );
     const user = userEvent.setup();
     openBatch(302);
     await screen.findByRole("rowheader", { name: "번호" });
@@ -718,8 +883,14 @@ describe("시트 변경 직후의 매핑 패널", () => {
     await fillSourceSystem(user);
     batch302().detail.version += 1;
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    // 저장 요청이 새 시트의 버전(2)으로 나갔고 서버가 409로 거절한 결과여야 한다(상세 재조회로 뜬 배너가 아니다).
+    await waitFor(() => expect(puts).toEqual(["2"]));
+    expect(
+      await screen.findByText(
+        /다른 곳에서 먼저 바뀌었습니다\. 화면을 새로 고친 뒤 다시 시도해 주세요/,
+      ),
+    ).not.toBeNull();
     expect(await screen.findByRole("button", { name: "최신 매핑 불러오기" })).not.toBeNull();
-    expect(screen.getAllByText(/다른 곳에서 먼저 바뀌었습니다/).length).toBeGreaterThan(0);
   });
 
   it("매핑 저장 요청이 나가 있는 동안 시트를 바꾸면 늦게 온 저장 충돌이 새 시트 화면을 어지럽히지 않는다", async () => {

@@ -67,6 +67,16 @@ function sensitiveSaveMessage(
   return IMPORT_COPY.sensitiveSaveRefused(names.join(", "), known.length > 0);
 }
 
+/** 이 배치의 시트 변경 요청(요청 중이거나 그 뒤 처리가 끝나기 전)을 가리킨다. */
+function isSheetChangeOf(batchId: number) {
+  return (mutation: {
+    options: { mutationFn?: unknown };
+    state: { variables?: unknown };
+  }): boolean =>
+    mutation.options.mutationFn === selectImportSheet &&
+    (mutation.state.variables as { batchId?: number } | undefined)?.batchId === batchId;
+}
+
 function mappingSaveKey(batchId: number) {
   return ["migration", "mapping-save", batchId] as const;
 }
@@ -175,8 +185,11 @@ function MappingForm({
     setMessage(undefined);
     try {
       const latest = await fetchVersionedMappingSuggestion(batchId);
-      // 요청 뒤 시트가 바뀌어 이 폼이 치워졌다면 이 응답은 옛 시트의 것이다. 제안 캐시도 입력도 건드리지 않는다.
-      if (!alive.current) return;
+      // 요청 뒤 시트가 바뀌어 이 폼이 치워졌거나 시트 변경 요청이 진행 중이면 이 응답은 곧 옛 시트의 것이 된다.
+      // 제안 캐시도 입력도 건드리지 않는다(시트 변경이 실패하면 사용자가 다시 불러오면 된다).
+      if (!alive.current || queryClient.isMutating({ predicate: isSheetChangeOf(batchId) }) > 0) {
+        return;
+      }
       queryClient.setQueryData<typeof latest>(migrationKeys.suggestion(batchId), (previous) =>
         previous && previous.batch.version > latest.batch.version ? previous : latest,
       );
@@ -423,15 +436,8 @@ function useOwnSheetChangeVersion(batchId: number): number | undefined {
   return query.data?.version;
 }
 
-/** 이 배치의 시트 변경 요청이 서버에 가 있거나 그 뒤 처리가 끝나기 전인지(요청 캐시 기준). */
 function useSheetChanging(batchId: number): boolean {
-  return (
-    useIsMutating({
-      predicate: (mutation) =>
-        mutation.options.mutationFn === selectImportSheet &&
-        (mutation.state.variables as { batchId?: number } | undefined)?.batchId === batchId,
-    }) > 0
-  );
+  return useIsMutating({ predicate: isSheetChangeOf(batchId) }) > 0;
 }
 
 export function MappingPanel({ batchId, version, isLocked }: Props) {
@@ -444,13 +450,44 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
   const [sourceSystem, setSourceSystem] = useState("");
   const wrapperRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
-  // 시트를 바꾸는 동안 패널 입력은 잠기고 폼은 곧 새로 세워진다. 키보드 초점이 패널 안에 있었다면 사라지는 입력 대신
-  // 이 상태 영역으로 옮겨 초점을 잃지 않게 한다.
+  // 시트를 바꾸는 동안 패널 입력과 시트 선택 상자는 비활성화되어 키보드 초점을 잃는다(선택 상자의 비활성화는 이
+  // 패널보다 한 번 늦게 그려지므로 이 시점에는 아직 켜져 있다). 비활성화될 요소(패널 입력, 시트 선택 상자)에 초점이 있었다면 이 상태 영역으로 옮겨 두고, 변경이 끝나면 처음 초점이 있던 곳으로 돌려준다
+  // (성공이든 실패든 같다). 그 요소가 사라졌다면(성공 뒤 새로 세워진 폼의 입력) 상태 영역에 둔다.
+  const focusOrigin = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (sheetChanging && wrapperRef.current?.contains(document.activeElement)) {
-      statusRef.current?.focus();
+    const status = statusRef.current;
+    const active = document.activeElement;
+    if (sheetChanging) {
+      if (
+        active &&
+        active !== status &&
+        (wrapperRef.current?.contains(active) || active instanceof HTMLSelectElement)
+      ) {
+        focusOrigin.current = active;
+        status?.focus();
+      }
+      return;
+    }
+    const origin = focusOrigin.current;
+    focusOrigin.current = null;
+    if (origin?.isConnected && (active === status || active === document.body)) {
+      (origin as HTMLElement).focus();
     }
   }, [sheetChanging]);
+  // 첫 제안을 받는 중에 시트를 바꾸면 무효화가 진행 중이던 옛 조회를 그대로 이어 쓰므로 옛 버전의 응답이 늦게 올 수 있다.
+  // 시트 변경이 끝났는데도 제안이 변경 버전에 못 미치고 조회도 멈춰 있으면 한 번 자동으로 다시 읽고,
+  // 그래도 못 미치면 버튼으로 다시 읽게 한다(로딩에 갇히지 않는다).
+  const retriedFor = useRef<number | null>(null);
+  const suggestionVersion = query.data?.batch.version;
+  const suggestionBehind =
+    sheetChanged && suggestionVersion !== undefined && suggestionVersion < ownSheetVersion;
+  const { isFetching, isError, refetch } = query;
+  useEffect(() => {
+    if (!suggestionBehind || sheetChanging || isFetching || isError) return;
+    if (retriedFor.current === ownSheetVersion) return;
+    retriedFor.current = ownSheetVersion ?? null;
+    void refetch();
+  }, [suggestionBehind, sheetChanging, isFetching, isError, refetch, ownSheetVersion]);
   return (
     <Card title="매핑 검토">
       <p className="mb-4 text-caption text-ink-2">
@@ -481,8 +518,17 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
                   새 시트의 매핑 제안을 불러오지 못했습니다. 다시 불러오면 새 시트의 열이
                   나타납니다.
                 </p>
-              ) : (
+              ) : query.isFetching || sheetChanging ? (
                 <PageSkeleton label="새 시트의 매핑 제안을 불러오는 중입니다." />
+              ) : (
+                <div className="flex flex-col items-start gap-3">
+                  <p role="status" className="text-caption text-ink-2">
+                    새 시트의 매핑 제안을 아직 받지 못했습니다.
+                  </p>
+                  <Button onClick={() => void query.refetch()}>
+                    새 시트 매핑 제안 다시 불러오기
+                  </Button>
+                </div>
               )
             ) : (
               <MappingForm
