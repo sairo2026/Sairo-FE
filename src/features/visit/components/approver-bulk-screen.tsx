@@ -30,9 +30,12 @@ import {
 } from "../model/conditions";
 import type { ConditionErrors, ConditionFormValues } from "../model/conditions";
 import { BULK_FAILURE_LABEL, labelOf } from "../model/labels";
-import { describeVisitError, isApiCode } from "../model/messages";
-import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
-import { useRequiredConsent } from "../hooks/required-consent";
+import { describeVisitError } from "../model/messages";
+import {
+  keepsFormOnRefetchError,
+  queryFreshness,
+  useRequiredConsent,
+} from "../hooks/required-consent";
 import { RequiredConsentBox } from "./required-consent-box";
 import { SessionExpiredScreen } from "./approver-account-screen";
 import { ConditionForm } from "./condition-form";
@@ -54,11 +57,12 @@ function conditionBody(values: ConditionFormValues, noticeVersion: string) {
 
 export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
   const query = usePortalApprovals();
-  const [consentNotice, setConsentNotice] = useState<string>();
-  const consent = useRequiredConsent("approver", query.data?.privacyNotice.consent, {
-    officeName: null,
-    officeContactPhone: null,
-  });
+  const consent = useRequiredConsent(
+    "approver",
+    query.data?.privacyNotice.consent,
+    { officeName: null, officeContactPhone: null },
+    { ...queryFreshness(query), refetch: () => void query.refetch() },
+  );
   const [selected, setSelected] = useState<number[]>(initialIds.slice(0, BULK_MAX));
   const [values, setValues] = useState<ConditionFormValues>(() => emptyConditionForm());
   const [errors, setErrors] = useState<ConditionErrors>({});
@@ -115,16 +119,14 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
       setFormError(undefined);
     },
     onError: (caught) => {
-      if (isApiCode(caught, "CONSENT_VERSION_CHANGED")) {
-        setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
-        void query.refetch();
-      }
+      // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      if (consent.recoverFrom(caught)) return;
       setFormError(describeVisitError(caught, "조건을 적용하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   if (query.isPending) return <PageSkeleton label="연결된 매물을 불러오는 중입니다." />;
-  if (query.isError) {
+  if ((query.isError && !keepsFormOnRefetchError(query)) || query.data === undefined) {
     const failure = query.error;
     if (failure instanceof ApiError && failure.status === 401) return <SessionExpiredScreen />;
     return (
@@ -295,10 +297,7 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
             ))}
           </ul>
           <div className="mt-4 flex flex-col gap-3">
-            <RequiredConsentBox
-              consent={consent}
-              notice={consent.checked ? undefined : consentNotice}
-            />
+            <RequiredConsentBox consent={consent} />
             <Button
               isLoading={apply.isPending}
               disabled={!canApply || !consent.canSubmit}

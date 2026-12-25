@@ -60,6 +60,12 @@ export type ConsentView =
     }
   | { ok: false; reason: ConsentBlockReason };
 
+/** FE가 서버 대신 채워도 되는 변수(승인된 규칙). 고객 응답은 서버가 모두 채우므로 남은 변수가 있으면 막는다. */
+const FE_RESOLVABLE: Record<GuestLinkConsentAudience, readonly string[]> = {
+  customer: [],
+  approver: ["사무소명"],
+};
+
 const VARIABLE_VALUE: Record<string, { key: keyof ConsentVariables; fallback: string }> = {
   사무소명: { key: "officeName", fallback: "방문을 조율하는 사무소" },
   "사무소 업무 연락처": { key: "officeContactPhone", fallback: "사무소" },
@@ -120,7 +126,11 @@ export function buildConsentView(
     }
     items.push({ code: item.code, label, text: fillRemaining(item.text, variables) });
   }
-  const unresolved = items.some((item) => /\{[^}]+\}/.test(item.text));
+  // 서버가 자리 표시로 남겼다고 알린 변수 중 FE가 승인된 규칙으로 채우지 않는 것이 있으면 화면 문장에 티가 없어도 막는다.
+  const allowed = FE_RESOLVABLE[audience];
+  const unresolved =
+    items.some((item) => /\{[^}]+\}/.test(item.text)) ||
+    (consent.unresolvedVariables ?? []).some((name) => !allowed.includes(name));
   if (unresolved) return { ok: false, reason: "UNRESOLVED" };
   return { ok: true, copyVersion: consent.copyVersion, checkText: consent.checkText, items };
 }

@@ -22,7 +22,8 @@ export function LinkNoticePage({ audience }: { audience: "approver" | "customer"
       ) : (
         <CustomerLinkPrivacyNotice noticeVersion={LINK_NOTICE_PAGE_VERSION} />
       )}
-      <LinkCommonNotices audience={audience} />
+      {/* 1.1 고지부터 "제출하면 위 안내를 확인한 것으로 처리됩니다" 문구는 두지 않는다. */}
+      <LinkCommonNotices audience={audience} hideSubmitAck />
     </div>
   );
 }

@@ -1,6 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
+import { isApiCode } from "@/shared/lib/api-messages";
+import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { buildConsentView, privacyConsentFields } from "../model/guest-link-consent";
 import type {
   ConsentVariables,
@@ -16,13 +19,86 @@ export type RequiredConsent = {
   view: ConsentView | null;
   checked: boolean;
   setChecked: (checked: boolean) => void;
-  /** absent이면 항상 true, ready면 체크했을 때만 true, blocked면 항상 false. */
+  /** 동의 문구를 준 조회가 최신인지(재조회 중이 아니고 성공 상태인지). 최신이 아니면 제출하지 않는다. */
+  fresh: boolean;
+  /** 최신 조회가 실패해 이전 응답만 남아 있는 상태. 박스가 다시 시도를 안내한다. */
+  failed: boolean;
+  /**
+   * 최신이고, absent이면 true, ready면 체크했을 때만 true, blocked면 false.
+   * 재조회 중에는 캐시된 문구(또는 구 서버 응답의 "동의 없음")를 근거로 제출하지 않는다.
+   */
   canSubmit: boolean;
-  /** 동의가 필요한 저장·제출 본문에만 합친다. absent·미체크면 빈 객체다. */
+  /** 동의가 필요한 저장·제출 본문에만 합친다. 제출할 수 없는 상태면 빈 객체다. */
   submitFields: ReturnType<typeof privacyConsentFields>;
-  /** 서버가 동의 문구 버전 변경(409 CONSENT_VERSION_CHANGED)으로 거절했을 때 화면이 최신 문구를 다시 받는 동작. */
-  onVersionChanged?: () => void;
+  /** 문구 변경·동의 누락으로 거절된 뒤 박스가 알려 줄 문구. 다시 체크하면 지워진다. */
+  notice?: string;
+  /**
+   * 저장·제출이 동의 때문에 거절됐을 때 부른다(409 CONSENT_VERSION_CHANGED, 400 privacyConsent 필드 오류).
+   * 체크를 바로 풀고 최신 문구를 다시 받으며 안내를 띄운다. 동의 때문이 아닌 오류면 false를 돌려준다.
+   */
+  recoverFrom: (error: unknown) => boolean;
+  /** 동의 문구를 다시 받는다. */
+  retry: () => void;
 };
+
+export type ConsentSource = {
+  /** 동의 문구를 준 조회가 최신인지. 기본은 true(조회 상태를 알 수 없는 호출처). */
+  fresh?: boolean;
+  failed?: boolean;
+  refetch?: () => void;
+};
+
+/** 저장 직전에 동의 상태가 제출할 수 없는 상태(재조회 중·미체크)로 바뀌었을 때 던진다. 서버 요청은 보내지 않는다. */
+export class ConsentNotReadyError extends Error {
+  constructor() {
+    super("consent-not-ready");
+    this.name = "ConsentNotReadyError";
+  }
+}
+
+/** 400 응답의 필드 오류가 privacyConsent(또는 그 하위)를 가리키는지. */
+export function isPrivacyConsentFieldError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    (error.fieldErrors ?? []).some(
+      (item) => item.field === "privacyConsent" || item.field?.startsWith("privacyConsent."),
+    )
+  );
+}
+
+/** 동의 때문에(문구 변경·동의 누락) 거절된 오류인지. 이 오류는 일반 오류 문구 대신 동의 박스가 안내한다. */
+export function isConsentRejection(error: unknown): boolean {
+  return isApiCode(error, "CONSENT_VERSION_CHANGED") || isPrivacyConsentFieldError(error);
+}
+
+type QueryLike = {
+  data: unknown;
+  error: unknown;
+  isSuccess: boolean;
+  isFetching: boolean;
+  isRefetchError: boolean;
+  isPlaceholderData?: boolean;
+};
+
+/** 동의 문구를 준 조회가 최신인지와, 최신 조회가 실패해 이전 응답만 남았는지. */
+export function queryFreshness(query: QueryLike): { fresh: boolean; failed: boolean } {
+  return {
+    fresh: query.isSuccess && !query.isFetching && !query.isPlaceholderData,
+    failed: query.isRefetchError,
+  };
+}
+
+/**
+ * 재조회가 일시적으로 실패해도 이미 받은 응답이 있으면 입력 중인 폼을 오류 화면으로 바꾸지 않는다.
+ * 링크 만료·권한·세션 같은 끝난 오류(401·403·404·410)는 그대로 오류 화면으로 보낸다.
+ */
+export function keepsFormOnRefetchError(query: QueryLike): boolean {
+  if (query.data === undefined || !query.isRefetchError) return false;
+  const error = query.error;
+  if (isApiCode(error, "PUBLIC_LINK_EXPIRED")) return false;
+  return !(error instanceof ApiError && [401, 403, 404, 410].includes(error.status));
+}
 
 /**
  * 링크 응답의 `privacyNotice.consent`로 필수 동의 상태를 만든다. 서버가 문구 버전을 올리면(copyVersion이 바뀌면)
@@ -32,31 +108,55 @@ export function useRequiredConsent(
   audience: GuestLinkConsentAudience,
   consent: GuestLinkConsent | null | undefined,
   variables?: ConsentVariables,
+  source: ConsentSource = {},
 ): RequiredConsent {
   const officeName = variables?.officeName;
   const officeContactPhone = variables?.officeContactPhone;
+  const { fresh = true, failed = false, refetch } = source;
   const view = useMemo<ConsentView | null>(
     () =>
       consent ? buildConsentView(audience, consent, { officeName, officeContactPhone }) : null,
     [audience, consent, officeName, officeContactPhone],
   );
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string>();
   const versionKey = consent ? `${consent.copyVersion}|${consent.contentHash}` : null;
   const checked = versionKey !== null && checkedFor === versionKey && view?.ok === true;
   const setChecked = useCallback(
-    (next: boolean) => setCheckedFor(next ? versionKey : null),
+    (next: boolean) => {
+      setCheckedFor(next ? versionKey : null);
+      if (next) setNotice(undefined);
+    },
     [versionKey],
   );
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
+  const retry = useCallback(() => refetchRef.current?.(), []);
+  const recoverFrom = useCallback((error: unknown) => {
+    const versionChanged = isApiCode(error, "CONSENT_VERSION_CHANGED");
+    if (!versionChanged && !isPrivacyConsentFieldError(error)) return false;
+    setCheckedFor(null);
+    setNotice(
+      versionChanged ? REQUIRED_CONSENT_COPY.consentChanged : REQUIRED_CONSENT_COPY.consentRequired,
+    );
+    refetchRef.current?.();
+    return true;
+  }, []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
-  const canSubmit = phase === "absent" || (phase === "ready" && checked);
+  const canSubmit = fresh && (phase === "absent" || (phase === "ready" && checked));
   return {
     audience,
     phase,
     view,
     checked,
     setChecked,
+    fresh,
+    failed,
     canSubmit,
     submitFields: canSubmit ? privacyConsentFields(view) : {},
+    notice,
+    recoverFrom,
+    retry,
   };
 }
 

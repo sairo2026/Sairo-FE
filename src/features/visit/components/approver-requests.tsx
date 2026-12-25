@@ -16,6 +16,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useRequiredConsentGate } from "../hooks/required-consent";
+import { RequiredConsentBox } from "./required-consent-box";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { ENDED_REQUEST_LABEL } from "../model/request-labels";
@@ -146,8 +147,13 @@ export function ApproverRequestList({
       await queryClient.invalidateQueries({ queryKey: approverKeys.all });
     },
     onError: async (caught) => {
-      if (isApiCode(caught, "CONSENT_VERSION_CHANGED")) consent?.onVersionChanged?.();
-      setError(describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."));
+      // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      const rejected = consent?.recoverFrom(caught) === true;
+      setError(
+        rejected
+          ? undefined
+          : describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."),
+      );
       if (
         isApiCode(caught, "VERSION_CONFLICT") ||
         isApiCode(caught, "VISIT_REQUEST_INVALID_STATE")
@@ -261,6 +267,8 @@ export function ApproverRequestList({
         }
       >
         <div className="flex flex-col gap-3">
+          {/* 모달이 열려 있는 동안 배경은 조작할 수 없으므로 동의 박스도 모달 안에 둔다. */}
+          {consent ? <RequiredConsentBox consent={consent} /> : null}
           <p>
             {kind === "CHANGE"
               ? "변경 신청을 선택하면 재승인으로 처리되며 별도의 거절 버튼은 없습니다. "

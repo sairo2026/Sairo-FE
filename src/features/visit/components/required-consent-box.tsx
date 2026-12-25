@@ -1,6 +1,7 @@
 "use client";
 
 import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import type { RequiredConsent } from "../hooks/required-consent";
 import { GUEST_LINK_CONSENT_DOCUMENT_PATH } from "../model/guest-link-consent";
@@ -10,23 +11,26 @@ import { REQUIRED_CONSENT_COPY as COPY } from "../model/legal-copy";
  * 링크 첫 화면 안내(고지) 아래에 두는 필수 동의. 문구는 서버가 준 원문을 FE 게시 원문과 대조한 뒤에만 보여 주며
  * 미리 체크하지 않는다. 서버가 필수 동의를 받지 않으면(absent) 아무것도 그리지 않는다.
  */
-export function RequiredConsentBox({
-  consent,
-  notice,
-}: {
-  consent: RequiredConsent;
-  /** 제출 응답이 동의 문구 변경으로 거절된 뒤 화면이 알려 줄 문구. */
-  notice?: string;
-}) {
-  if (consent.phase === "absent") return null;
+export function RequiredConsentBox({ consent }: { consent: RequiredConsent }) {
+  if (consent.phase === "absent" && !consent.failed) return null;
   const view = consent.view;
+  const retryButton = (
+    <Button type="button" variant="cancel" size="sm" onClick={consent.retry} className="w-fit">
+      {COPY.retry}
+    </Button>
+  );
   return (
     <section
       aria-label={COPY.title}
       className="flex flex-col gap-3 rounded-card-flat border border-line bg-white p-5"
     >
       <h2 className="text-body font-semibold text-ink">{COPY.title}</h2>
-      {view?.ok ? (
+      {consent.phase === "absent" ? (
+        <>
+          <FormAlert>{COPY.loadFailed}</FormAlert>
+          {retryButton}
+        </>
+      ) : view?.ok ? (
         <>
           <Checkbox
             label={view.checkText}
@@ -52,15 +56,24 @@ export function RequiredConsentBox({
             <span className="sr-only"> (새 탭)</span>
           </a>
           {consent.checked ? null : <p className="text-caption text-ink-2">{COPY.needCheck}</p>}
+          {consent.failed ? (
+            <>
+              <FormAlert>{COPY.loadFailed}</FormAlert>
+              {retryButton}
+            </>
+          ) : null}
         </>
       ) : (
-        <FormAlert>
-          {view && !view.ok && view.reason === "UNRESOLVED"
-            ? COPY.blockedUnresolved
-            : COPY.blockedMismatch}
-        </FormAlert>
+        <>
+          <FormAlert>
+            {view && !view.ok && view.reason === "UNRESOLVED"
+              ? COPY.blockedUnresolved
+              : COPY.blockedMismatch}
+          </FormAlert>
+          {retryButton}
+        </>
       )}
-      {notice ? <FormAlert>{notice}</FormAlert> : null}
+      {consent.notice ? <FormAlert>{consent.notice}</FormAlert> : null}
     </section>
   );
 }

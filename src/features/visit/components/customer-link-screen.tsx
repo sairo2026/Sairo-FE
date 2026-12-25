@@ -52,7 +52,6 @@ import {
   GUEST_EMAIL_GATE_COPY,
   LINK_COMMON_COPY,
   usesNotice11,
-  REQUIRED_CONSENT_COPY,
   EXPIRED_LINK_WITHDRAWAL_GUIDE,
   expiredLinkPrivacyGuide,
   linkExpiredNotice,
@@ -61,7 +60,12 @@ import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
 import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
-import { useRequiredConsent } from "../hooks/required-consent";
+import {
+  isConsentRejection,
+  keepsFormOnRefetchError,
+  queryFreshness,
+  useRequiredConsent,
+} from "../hooks/required-consent";
 import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
 import { RequiredConsentBox } from "./required-consent-box";
@@ -469,10 +473,13 @@ export function TimeForm({
   token,
   portalCoordinationId,
   link,
+  linkState,
 }: {
   token?: string;
   portalCoordinationId?: number;
   link: CustomerLinkResponse;
+  /** 링크 정보 조회의 최신성. 재조회 중이거나 재조회가 실패했으면 필수 동의 제출을 막는다. */
+  linkState?: { fresh: boolean; failed: boolean };
 }) {
   const queryClient = useQueryClient();
   const scope = useGuestLinkScope();
@@ -497,8 +504,17 @@ export function TimeForm({
   const isClosed = !acceptsCustomerResponse(link.coordinationStatus, link.linkExpiresAt);
   const isResubmit = initial.length > 0;
   // 링크 응답에 필수 동의 문구가 있을 때만 동의를 받는다(없으면 구 서버로 보고 지금 흐름 그대로).
-  const consent = useRequiredConsent("customer", link.privacyNotice.consent);
-  const [consentNotice, setConsentNotice] = useState<string>();
+  const consent = useRequiredConsent("customer", link.privacyNotice.consent, undefined, {
+    fresh: linkState?.fresh ?? true,
+    failed: linkState?.failed ?? false,
+    refetch: () =>
+      void queryClient.invalidateQueries({
+        queryKey:
+          portalCoordinationId === undefined
+            ? ["visit-public", scope]
+            : ["customer-portal-request", portalCoordinationId],
+      }),
+  });
   const portalPreference = useQuery({
     queryKey: ["customer-visit-preference"],
     queryFn: ({ signal }) => fetchCustomerPreference(signal),
@@ -604,17 +620,11 @@ export function TimeForm({
       });
       if (portalCoordinationId !== undefined)
         await queryClient.invalidateQueries({ queryKey: ["customer-visit-portal-index"] });
-      setConsentNotice(undefined);
     },
     onError: (error) => {
-      if (isApiCode(error, "CONSENT_VERSION_CHANGED")) {
-        // 입력한 시간은 그대로 두고 링크 정보를 다시 받아 새 동의 문구로 바꾼다. 체크는 문구 버전이 바뀌면 풀린다.
-        setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
-      }
-      if (
-        isApiCode(error, "NOTICE_VERSION_CHANGED") ||
-        isApiCode(error, "CONSENT_VERSION_CHANGED")
-      ) {
+      // 동의 때문에 거절되면 입력한 시간은 그대로 두고 체크를 풀며 링크 정보를 다시 받아 새 문구로 바꾼다.
+      consent.recoverFrom(error);
+      if (isApiCode(error, "NOTICE_VERSION_CHANGED")) {
         void queryClient.invalidateQueries({
           queryKey:
             portalCoordinationId === undefined
@@ -876,7 +886,7 @@ export function TimeForm({
       {portalCoordinationId !== undefined && reuseNotice ? (
         <FormNotice>{reuseNotice}</FormNotice>
       ) : null}
-      {mutation.isError && !isApiCode(mutation.error, "CONSENT_VERSION_CHANGED") ? (
+      {mutation.isError && !isConsentRejection(mutation.error) ? (
         <FormAlert>
           {isApiCode(mutation.error, "NOTICE_VERSION_CHANGED")
             ? LINK_COMMON_COPY.noticeChanged
@@ -900,12 +910,7 @@ export function TimeForm({
         키보드의 Tab과 방향키로도 시간을 고를 수 있습니다. 마감 전에는 제출한 시간을 다시 고칠 수
         있습니다.
       </p>
-      {isClosed ? null : (
-        <RequiredConsentBox
-          consent={consent}
-          notice={consent.checked ? undefined : consentNotice}
-        />
-      )}
+      {isClosed ? null : <RequiredConsentBox consent={consent} />}
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-5 pb-6 pt-3.5 sm:-mx-6">
         {/* 동의 체크가 생기면 "안내를 확인한 것으로 처리" 문구는 동의와 겹치고 어긋나므로 두지 않는다. */}
         {consent.phase !== "absent" || usesNotice11(link.privacyNotice.noticeVersion) ? null : (
@@ -1135,7 +1140,7 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
     gcTime: 0,
   });
   if (query.isPending) return <PageSkeleton />;
-  if (query.isError) {
+  if ((query.isError && !keepsFormOnRefetchError(query)) || query.data === undefined) {
     const error = query.error;
     if (isApiCode(error, "PUBLIC_LINK_EXPIRED")) {
       return <LinkProblem token={normalized} isExpired />;
@@ -1151,6 +1156,7 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
     );
   }
   const link = query.data;
+  const linkState = queryFreshness(query);
   const isConfirmed = link.coordinationStatus === "CONFIRMED";
   const isArranging =
     !isConfirmed && !acceptsCustomerResponse(link.coordinationStatus, link.linkExpiresAt);
@@ -1229,7 +1235,7 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
           {
             key: "times",
             label: "가능한 시간",
-            panel: <TimeForm token={normalized} link={link} />,
+            panel: <TimeForm token={normalized} link={link} linkState={linkState} />,
           },
           {
             key: "confirmed",

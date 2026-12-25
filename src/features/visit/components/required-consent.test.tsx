@@ -28,8 +28,10 @@ import { createQueryClient } from "@/shared/api/query-client";
 import type { GuestLinkConsent } from "../model/guest-link-consent";
 import { ApproverLinkScreen } from "./approver-link-screen";
 import { ApproverReviewPanel } from "./approver-reviews";
+import { renderHook, act } from "@testing-library/react";
+import { useRequiredConsent } from "../hooks/required-consent";
+import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { CustomerLinkScreen } from "./customer-link-screen";
-import { LinkConsentPage } from "./link-consent-page";
 
 /**
  * 비회원 링크 필수 동의(BE 계약: 링크 응답 privacyNotice.consent, 저장·제출 본문 privacyConsent).
@@ -272,13 +274,14 @@ describe("승인자 링크 필수 동의", () => {
     );
     const user = userEvent.setup();
     withClient(<ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />);
-    const box = await screen.findByRole("region", REGION);
+    await screen.findByRole("region", REGION);
     await user.click(await screen.findByRole("tab", { name: "신청 비교·선택" }));
     await user.click(await screen.findByRole("button", { name: "김중개 신청 선택" }));
     const dialog = await screen.findByRole("dialog");
     const confirm = within(dialog).getByRole("button", { name: "선택하기" });
     expect(isDisabled(confirm)).toBe(true);
-    await user.click(within(box).getByRole("checkbox"));
+    // 모달이 열려 있는 동안 배경은 조작할 수 없으므로 동의 체크는 모달 안에서 한다.
+    await user.click(within(within(dialog).getByRole("region", REGION)).getByRole("checkbox"));
     await user.click(confirm);
     await waitFor(() => expect(selects).toHaveLength(1));
     expect(selects[0]).toMatchObject({
@@ -349,20 +352,203 @@ describe("승인자 방문 평가 필수 동의", () => {
   });
 });
 
-describe("동의 원문 문서 페이지", () => {
-  it("고객·승인자 동의 원문을 자리 표시 그대로 보여 준다", () => {
-    const { unmount } = render(<LinkConsentPage audience="customer" />);
+describe("최신성·복구", () => {
+  it("동의 문구를 준 조회가 최신이 아니면(재조회 중) 체크해도 제출하지 않고 필드도 만들지 않는다", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ fresh }) => useRequiredConsent("customer", consent, undefined, { fresh }),
+      { initialProps: { fresh: true } },
+    );
+    act(() => result.current.setChecked(true));
+    expect(result.current.canSubmit).toBe(true);
+    expect(result.current.submitFields).toEqual({
+      privacyConsent: { copyVersion: "1.0", accepted: true },
+    });
+    rerender({ fresh: false });
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.submitFields).toEqual({});
+  });
+
+  it("구 서버 응답(동의 없음)도 최신이 아니면 제출하지 않는다", () => {
+    const { result, rerender } = renderHook(
+      ({ fresh }) => useRequiredConsent("customer", undefined, undefined, { fresh }),
+      { initialProps: { fresh: false } },
+    );
+    expect(result.current.phase).toBe("absent");
+    expect(result.current.canSubmit).toBe(false);
+    rerender({ fresh: true });
+    expect(result.current.canSubmit).toBe(true);
+    expect(result.current.submitFields).toEqual({});
+  });
+
+  it("409로 거절되면 새 응답이 같은 버전이어도 체크가 바로 풀리고 안내가 보이며 입력은 남는다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    let calls = 0;
+    captureCustomerSubmit(() => {
+      calls += 1;
+      return calls === 1
+        ? errorResponse(409, "CONSENT_VERSION_CHANGED", "동의 문구가 바뀌었습니다.")
+        : undefined;
+    });
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await pickTime(user);
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
     expect(
-      screen.getByRole("heading", { name: "고객 링크 개인정보 수집·이용 동의" }),
+      await screen.findByText(/동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다/),
     ).not.toBeNull();
     expect(
-      screen.getByText(/보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 \{보관 일수\}일/),
-    ).not.toBeNull();
-    unmount();
-    render(<LinkConsentPage audience="approver" />);
+      (within(screen.getByRole("region", REGION)).getByRole("checkbox") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+    expect(screen.getByRole("button", { name: "10:00" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("400 REQUIRED(privacyConsent.accepted)는 일반 오류가 아니라 동의 재확인으로 이어진다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    captureCustomerSubmit(() =>
+      errorResponse(400, "VALIDATION_FAILED", "검증 실패", {
+        fieldErrors: [
+          {
+            field: "privacyConsent.accepted",
+            code: "REQUIRED",
+            message: "개인정보 수집·이용 동의에 체크해야 합니다.",
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await pickTime(user);
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    expect(await screen.findByText(/동의 상태를 다시 확인했습니다/)).not.toBeNull();
+    expect(screen.queryByText(/시간을 제출하지 못했습니다/)).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "승인자 링크 개인정보 수집·이용 동의" }),
+      (within(screen.getByRole("region", REGION)).getByRole("checkbox") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+  });
+
+  it("재조회가 실패해도 입력한 폼을 유지하고 다시 시도 버튼으로 동의 문구를 다시 받는다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    let reads = 0;
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token", () => {
+        reads += 1;
+        // 첫 조회와 두 번째(409 뒤 재조회)는 서버 오류, 그 뒤는 정상 응답으로 넘긴다.
+        return reads === 2 ? errorResponse(500, "INTERNAL", "서버 오류") : undefined;
+      }),
+    );
+    captureCustomerSubmit(() => errorResponse(409, "CONSENT_VERSION_CHANGED", "바뀜"));
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await pickTime(user);
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    expect(
+      await within(await screen.findByRole("region", REGION)).findByText(
+        /최신 동의 문구를 확인하지 못해/,
+      ),
     ).not.toBeNull();
-    expect(screen.getByText(/이 경우 링크를 보내 준 사무소에 문의해 주세요/)).not.toBeNull();
+    // 폼과 입력은 남고 제출은 막혀 있다.
+    expect(screen.getByRole("button", { name: "10:00" }).getAttribute("aria-pressed")).toBe("true");
+    expect(isDisabled(screen.getByRole("button", { name: "가능한 시간 제출" }))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(screen.queryByText(/최신 동의 문구를 확인하지 못해/)).toBeNull());
+  });
+
+  it("문구 대조 실패 박스에도 다시 시도 버튼이 있다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer", { contentHash: "0".repeat(64) }));
+    let reads = 0;
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token", () => {
+        reads += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await waitFor(() => expect(reads).toBe(1));
+    await user.click(within(box).getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(reads).toBe(2));
+  });
+
+  it("서버가 해결하지 못했다고 알린 변수가 FE 규칙 밖이면 화면 문장에 자리 표시가 없어도 막는다", async () => {
+    setCustomerConsent(
+      buildMockGuestLinkConsent("customer", { unresolvedVariables: ["사무소 업무 연락처"] }),
+    );
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    expect(within(box).getByText(/동의 문구를 완성하지 못해/)).not.toBeNull();
+    await pickTime(user);
+    expect(isDisabled(screen.getByRole("button", { name: "가능한 시간 제출" }))).toBe(true);
+  });
+
+  it("영향 미리보기 사이에 동의 조회가 다시 시작되면 저장 요청을 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    const puts: Record<string, unknown>[] = [];
+    let releasePreview: () => void = () => undefined;
+    const previewGate = new Promise<void>((resolve) => {
+      releasePreview = resolve;
+    });
+    let releaseRead: () => void = () => undefined;
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let holdReads = false;
+    let readStarted = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/conditions", async () => {
+        if (holdReads) {
+          readStarted = true;
+          await readGate;
+        }
+        return undefined;
+      }),
+      http.post(
+        "*/api/public/approver-property-links/:token/conditions/impact-preview",
+        async () => {
+          await previewGate;
+          return HttpResponse.json({ hasImpact: false, affectedItems: [] });
+        },
+      ),
+      http.put("*/api/public/approver-property-links/:token/conditions", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return errorResponse(500, "INTERNAL", "stop");
+      }),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />
+      </QueryClientProvider>,
+    );
+    const box = await screen.findByRole("region", REGION);
+    await screen.findByDisplayValue("30");
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "조건 저장" }));
+    holdReads = true;
+    void client.invalidateQueries();
+    // 재조회가 시작돼 화면이 최신 아님 상태로 다시 그려진 뒤에 미리보기를 끝낸다.
+    await waitFor(() => expect(readStarted).toBe(true));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    releasePreview();
+    await waitFor(() =>
+      expect(
+        screen.getByText(REQUIRED_CONSENT_COPY.needCheck, { selector: "div,p,span" }),
+      ).not.toBeNull(),
+    );
+    expect(puts).toHaveLength(0);
+    releaseRead();
   });
 });

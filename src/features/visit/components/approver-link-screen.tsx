@@ -2,7 +2,7 @@
 
 import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
-import { useCallback, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import {
   errorInstanceId,
@@ -10,12 +10,7 @@ import {
   noteErrorObservedAt,
   toErrorScreenKind,
 } from "@/shared/api/error-kind";
-import {
-  APPROVER_ACCOUNT_NOTICE,
-  COAPPROVER_NOTICE,
-  REQUIRED_CONSENT_COPY,
-  usesNotice11,
-} from "../model/legal-copy";
+import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE, usesNotice11 } from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -120,6 +115,10 @@ export function ApproverWorkspace({
   const conditions = useApproverConditions(base, enabled);
   const requests = useApproverRequests(base, enabled);
   const confirmed = useApproverConfirmed(base, enabled);
+  const { refetch: refetchConditions } = conditions;
+  const { refetch: refetchRequests } = requests;
+  // 동의 문구는 조건 응답(없으면 신청 응답)에서 온다. 두 조회 모두 재조회 중이 아니어야 제출할 수 있다.
+  const consentQuery = conditions.data ? conditions : requests;
   const consent = useRequiredConsent(
     "approver",
     conditions.data?.privacyNotice.consent ?? requests.data?.privacyNotice.consent,
@@ -128,16 +127,22 @@ export function ApproverWorkspace({
       officeName: requests.data?.grantedOfficeNames.join(", ") || null,
       officeContactPhone: null,
     },
+    {
+      fresh:
+        consentQuery.isSuccess &&
+        !conditions.isFetching &&
+        !requests.isFetching &&
+        !consentQuery.isPlaceholderData,
+      failed:
+        (conditions.isRefetchError && !isApiCode(conditions.error, "RESOURCE_NOT_FOUND")) ||
+        (requests.isRefetchError && !isApiCode(requests.error, "APPROVER_READ_ONLY")),
+      // 입력한 값은 그대로 두고 최신 동의 문구만 다시 받는다.
+      refetch: () => {
+        void refetchConditions();
+        void refetchRequests();
+      },
+    },
   );
-  const [consentNotice, setConsentNotice] = useState<string>();
-  const { refetch: refetchConditions } = conditions;
-  const { refetch: refetchRequests } = requests;
-  // 입력한 값은 그대로 두고 최신 동의 문구만 다시 받는다. 체크는 문구 버전이 바뀌면 풀린다.
-  const onVersionChanged = useCallback(() => {
-    setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
-    void refetchConditions();
-    void refetchRequests();
-  }, [refetchConditions, refetchRequests]);
   const [tab, setTab] = useState("conditions");
   const [hasLoaded, setHasLoaded] = useState(false);
   const isInitialLoading = conditions.isPending || requests.isPending || confirmed.isPending;
@@ -163,7 +168,10 @@ export function ApproverWorkspace({
     { error: noConditionYet ? null : conditions.error, query: conditions },
     { error: readOnly ? null : requests.error, query: requests },
     { error: confirmed.error, query: confirmed },
-  ].filter((item) => item.error !== null && item.error !== undefined);
+  ].filter(
+    // 이미 받은 응답이 있는 조회의 일시적 재조회 실패는 입력 중인 화면을 오류 화면으로 바꾸지 않는다(동의 박스가 다시 시도를 안내한다).
+    (item) => item.error !== null && item.error !== undefined && !item.query.isRefetchError,
+  );
   const hardError = failures[0]?.error;
   if (hardError) {
     // 서버가 다시 보내도 소용없다고 한 조회는 다시 보내지 않고, 다시 보내도 되는 조회만 다시 읽는다.
@@ -224,7 +232,7 @@ export function ApproverWorkspace({
     );
 
   return (
-    <RequiredConsentContext.Provider value={{ ...consent, onVersionChanged }}>
+    <RequiredConsentContext.Provider value={consent}>
       <div className="flex flex-col gap-6">
         <PageHeader
           title="방문 조건과 신청"
@@ -272,12 +280,7 @@ export function ApproverWorkspace({
           retentionDays={retentionDays}
           noticeVersion={noticeVersion}
         />
-        {readOnly ? null : (
-          <RequiredConsentBox
-            consent={consent}
-            notice={consent.checked ? undefined : consentNotice}
-          />
-        )}
+        {readOnly ? null : <RequiredConsentBox consent={consent} />}
         <Card>
           <Tabs
             label="승인자 링크 화면"
