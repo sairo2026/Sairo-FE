@@ -924,25 +924,26 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
 
   /** 요청마다 응답을 보류하고, 테스트가 풀어 줄 때만 돌려준다. 조회 중·재확인 중 상태를 관찰하게 한다. */
   function deferredPreservation(replies: Array<() => Response>) {
-    const gates = replies.map(() => {
-      let release: () => void = () => {};
-      const promise = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return { promise, release };
-    });
+    const gates = replies.map(() => Promise.withResolvers<void>());
     let calls = 0;
+    const gateAt = (index: number) => {
+      const gate = gates[index];
+      if (!gate) throw new Error(`보류 응답 ${index}번이 없습니다.`);
+      return gate;
+    };
     server.use(
       http.get("/api/import-batches/:batchId/preservation", async () => {
         const index = Math.min(calls, replies.length - 1);
         calls += 1;
-        await gates[index].promise;
-        return replies[index]();
+        await gateAt(index).promise;
+        const reply = replies[index];
+        if (!reply) throw new Error(`모의 응답 ${index}번이 없습니다.`);
+        return reply();
       }),
     );
     return {
       calls: () => calls,
-      release: (index: number) => gates[index].release(),
+      release: (index: number) => gateAt(index).resolve(),
     };
   }
 
