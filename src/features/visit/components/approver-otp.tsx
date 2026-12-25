@@ -25,17 +25,35 @@ export const APPROVER_REAUTH_UNAVAILABLE_NOTICE =
 function PhoneAccountUnavailable({
   purpose,
   linkToken,
+  onRetry,
+  isRetrying = false,
 }: {
   purpose: ApproverOtpSendRequest["purpose"];
   linkToken?: string | null;
+  /** 있으면 같은 입력값으로 발송을 다시 시도하는 버튼을 보인다(폼이 없는 안내 화면용). */
+  onRetry?: () => void;
+  isRetrying?: boolean;
 }) {
+  const retry = onRetry ? (
+    <div>
+      <Button variant="outlined" size="sm" isLoading={isRetrying} onClick={onRetry}>
+        다시 시도
+      </Button>
+    </div>
+  ) : null;
   // 해지 재인증은 승인자 링크에서 이어 갈 수 없으므로 링크 복귀 안내 없이 해지를 못 한다는 사실만 알린다.
   if (purpose === "REAUTH") {
-    return <FormNotice>{APPROVER_REAUTH_UNAVAILABLE_NOTICE}</FormNotice>;
+    return (
+      <div className="flex flex-col gap-3">
+        <FormNotice>{APPROVER_REAUTH_UNAVAILABLE_NOTICE}</FormNotice>
+        {retry}
+      </div>
+    );
   }
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>{APPROVER_PHONE_ACCOUNT_UNAVAILABLE_NOTICE}</FormNotice>
+      {retry}
       {linkToken ? (
         <div>
           <a
@@ -120,12 +138,15 @@ export function ApproverOtpForm({
       setFormError(undefined);
       setCodeError(undefined);
       setRateLimit(undefined);
+      setSmsUnavailable(false);
     },
     onError: (caught) => {
       if (caught instanceof ApiError && caught.code === "SMS_UNAVAILABLE") {
         setSmsUnavailable(true);
         return;
       }
+      // 안내 화면에서 다시 시도했다가 다른 오류가 나면 입력값이 남은 폼으로 돌아가 그 오류를 보여준다.
+      setSmsUnavailable(false);
       const mapped = fieldErrorMap(caught);
       if (mapped.phone) setPhoneError(mapped.phone);
       setFormError(failure(caught, "인증번호를 보내지 못했습니다. 다시 시도해 주세요."));
@@ -175,7 +196,15 @@ export function ApproverOtpForm({
   }
 
   if (smsUnavailable) {
-    return <PhoneAccountUnavailable purpose={purpose} linkToken={linkToken} />;
+    // 막다른 화면이 되지 않도록 같은 입력값으로 발송을 다시 시도할 수 있게 한다. 다시 실패하면 같은 안내를 유지한다.
+    return (
+      <PhoneAccountUnavailable
+        purpose={purpose}
+        linkToken={linkToken}
+        onRetry={() => send.mutate()}
+        isRetrying={send.isPending}
+      />
+    );
   }
 
   const blocked = attemptsLeft <= 0 || (rateLimit !== undefined && rateLimit > 0);

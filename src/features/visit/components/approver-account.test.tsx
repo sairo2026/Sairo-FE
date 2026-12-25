@@ -459,6 +459,85 @@ describe("승인자 번호 인증", () => {
     });
   });
 
+  describe("발송 실패(SMS_UNAVAILABLE) 안내에서 다시 시도", () => {
+    const UNAVAILABLE = /현재 제공하지 않는 기능입니다|계정 해지를 진행할 수 없습니다/;
+
+    async function failFirstSend(user: ReturnType<typeof userEvent.setup>) {
+      setMockVisitReviewState({ smsUnavailable: true });
+      await user.type(await screen.findByLabelText("휴대폰 번호"), "01012345678");
+      await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(UNAVAILABLE)).not.toBeNull();
+      expect(screen.queryByLabelText("휴대폰 번호")).toBeNull();
+    }
+
+    async function retryAndExpectCodeStep(user: ReturnType<typeof userEvent.setup>) {
+      // 같은 안내에서 다시 시도하면 입력했던 번호로 보내고 인증번호 입력 단계로 간다.
+      const otpBodies: Array<{ phone?: string; purpose?: string }> = [];
+      server.use(
+        http.post("/api/public/approver-auth/otp", async ({ request }) => {
+          otpBodies.push((await request.clone().json()) as { phone?: string });
+          return undefined;
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(await screen.findByLabelText("인증번호 6자리")).not.toBeNull();
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+      expect(otpBodies).toHaveLength(1);
+      expect(otpBodies[0]?.phone).toBe("01012345678");
+      expect((screen.getByLabelText("휴대폰 번호") as HTMLInputElement).value).toBe(
+        "010-1234-5678",
+      );
+    }
+
+    it("로그인: 다시 시도가 여전히 실패하면 같은 안내를 유지하고, SMS가 복구되면 인증번호 입력으로 간다", async () => {
+      const user = userEvent.setup();
+      renderPage(<ApproverLoginScreen />);
+      await failFirstSend(user);
+      await user.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(await screen.findByText(UNAVAILABLE)).not.toBeNull();
+      expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+      setMockVisitReviewState({ smsUnavailable: false });
+      await retryAndExpectCodeStep(user);
+    });
+
+    it("계정 만들기: 안내의 링크 복귀를 유지하고 다시 시도로 인증번호 입력으로 간다", async () => {
+      const user = userEvent.setup();
+      renderPage(<ApproverLoginScreen token={MOCK_PRIMARY_TOKEN} />);
+      await failFirstSend(user);
+      expect(screen.getByRole("link", { name: "승인자 링크로 돌아가기" })).not.toBeNull();
+      setMockVisitReviewState({ smsUnavailable: false });
+      await retryAndExpectCodeStep(user);
+      expect(screen.queryByRole("link", { name: "승인자 링크로 돌아가기" })).toBeNull();
+    });
+
+    it("해지 재인증: 링크 없이 다시 시도 버튼만 보이고 SMS가 복구되면 인증번호 입력으로 간다", async () => {
+      login([portalApproval({ approvalId: 1 })]);
+      const user = userEvent.setup();
+      renderPage(<ApproverAccountScreen />);
+      await screen.findByText("연결된 매물 1개");
+      await user.click(screen.getByLabelText(/^위 내용을 확인했고 계정을 해지합니다/));
+      await user.click(screen.getByRole("button", { name: "계정 해지" }));
+      await failFirstSend(user);
+      expect(screen.queryByRole("link", { name: /돌아가기/ })).toBeNull();
+      setMockVisitReviewState({ smsUnavailable: false });
+      await retryAndExpectCodeStep(user);
+      expect(screen.getByRole("button", { name: "다시 인증하고 해지" })).not.toBeNull();
+    });
+
+    it("다시 시도가 다른 오류(요청 과다)로 끝나면 번호가 남은 폼으로 돌아가 그 안내를 보인다", async () => {
+      const user = userEvent.setup();
+      renderPage(<ApproverLoginScreen />);
+      await failFirstSend(user);
+      server.use(http.post("/api/public/approver-auth/otp", () => mockErrors.rateLimited(45)));
+      await user.click(screen.getByRole("button", { name: "다시 시도" }));
+      expect(await screen.findByText(/약 45초 뒤에 시도해 주세요/)).not.toBeNull();
+      expect((screen.getByLabelText("휴대폰 번호") as HTMLInputElement).value).toBe(
+        "010-1234-5678",
+      );
+    });
+  });
+
   it("설정 조회에 실패해도 기존 번호 인증 입력은 막지 않는다", async () => {
     setMockPhoneVerificationRequired(false);
     server.use(
