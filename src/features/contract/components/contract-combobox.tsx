@@ -68,7 +68,7 @@ export function ContractCombobox({ excludeContractId, ...props }: ContractCombob
     <EntityCombobox<ContractCandidate>
       {...props}
       noun="계약"
-      moreGuide="주소를 동·호수까지 자세히 입력해 좁혀 주세요."
+      moreGuide="주소의 다른 부분이나 동·호수 중 한쪽만 입력해 좁혀 보세요."
       placeholder="매물 주소로 찾기"
       search={(keyword, signal) => searchContractsByAddress(keyword, signal, excludeContractId)}
       toChoice={contractChoice}

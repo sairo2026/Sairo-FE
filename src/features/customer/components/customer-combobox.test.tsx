@@ -326,7 +326,10 @@ describe("고객 입력 중 검색", () => {
     const retry = await screen.findByRole("button", { name: /다시 검색/ });
     expect(retry.getAttribute("aria-disabled")).toBe("true");
     expect(retry.textContent).toMatch(/\(\d+초\)/);
-    expect(screen.getByText(/요청이 너무 많습니다/)).toBeTruthy();
+    const status = screen.getByText(/요청이 너무 많습니다/).closest("[role=status]");
+    // 대기 시간은 버튼의 알림 한 곳에서만 알리고, 문구 영역에는 시간이 없으며 버튼도 그 안에 없다.
+    expect(status?.textContent).not.toMatch(/\d+초/);
+    expect(status?.contains(retry)).toBe(false);
     await user.type(input(), "고");
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(calls).toBe(1);
@@ -375,11 +378,10 @@ describe("고객 입력 중 검색", () => {
     render(<Harness />);
     await user.type(input(), "연결");
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    const visible = retry.previousElementSibling?.textContent ?? "";
-    expect(visible).not.toBe("");
-    // 보이는 오류 사유를 스크린리더 영역도 읽고, 다시 시도할 수 있다는 것도 알린다.
-    expect(screen.getByRole("status").textContent).toContain(visible);
-    expect(screen.getByRole("status").textContent).toContain("다시 시도");
+    const status = screen.getByRole("status");
+    // 보이는 오류 사유를 스크린리더 영역이 그대로 읽고, 다시 시도 버튼은 그 영역 밖에 둔다.
+    expect(status.textContent).not.toBe("");
+    expect(status.contains(retry)).toBe(false);
     expect(document.body.textContent).not.toContain("keyword too long");
   });
 

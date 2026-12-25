@@ -522,7 +522,15 @@ describe("중복 제외와 접근 제한", () => {
     const contracts = Array.from({ length: 130 }, (_, index) =>
       buildMockContract({ contractId: 9200 + index }),
     );
-    setMockContractState({ contracts: [...contracts, buildMockContract({ contractId: 9102 })] });
+    const others = Array.from({ length: 3 }, (_, index) =>
+      buildMockContract(
+        { contractId: 9400 + index },
+        { propertyAddress: "서울특별시 성북구 동소문로 5" },
+      ),
+    );
+    setMockContractState({
+      contracts: [...contracts, ...others, buildMockContract({ contractId: 9102 })],
+    });
     let calls = 0;
     const bodies: unknown[] = [];
     server.use(
@@ -550,10 +558,18 @@ describe("중복 제외와 접근 제한", () => {
     // 서버가 받는 크기(25, 50, 100)를 지킨다.
     expect([25, 50, 100]).toContain(CONTRACT_SEARCH_SIZE);
     expect(within(dialog).getByText(/후보가 더 있습니다/)).not.toBeNull();
-    // 같은 주소의 계약은 이름처럼 더 입력해도 구분되지 않으므로 주소를 자세히 쓰라고 안내한다.
-    expect(within(dialog).getByText(/주소를 동·호수까지 자세히 입력/)).not.toBeNull();
+    // 서버는 주소와 상세 주소(동·호수)를 따로 맞춰 보므로 한쪽만 입력해 좁히라고 안내한다.
+    expect(within(dialog).getByText(/동·호수 중 한쪽만 입력해 좁혀 보세요/)).not.toBeNull();
+    // 안내대로 주소의 다른 부분을 입력하면 후보가 좁혀진다.
+    const field = within(dialog).getByRole("combobox", { name: /중복 대상 계약/ });
+    await user.clear(field);
+    await user.type(field, "동소문로 5");
+    const narrowed = await within(dialog).findByRole("listbox", { name: "계약 후보" });
+    expect(within(narrowed).getAllByRole("option")).toHaveLength(3);
+    expect(within(dialog).queryByText(/후보가 더 있습니다/)).toBeNull();
     expect(bodies).toEqual([
       { criteria: { propertyAddress: "정릉로" }, page: 0, size: CONTRACT_SEARCH_SIZE },
+      { criteria: { propertyAddress: "동소문로 5" }, page: 0, size: CONTRACT_SEARCH_SIZE },
     ]);
   });
 

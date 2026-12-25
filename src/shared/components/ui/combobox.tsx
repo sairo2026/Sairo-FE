@@ -29,8 +29,10 @@ export type ComboboxProps = Omit<
   options: readonly ComboboxOption[];
   /** 항목을 골랐을 때(클릭 또는 Enter). */
   onSelect: (option: ComboboxOption) => void;
-  /** 항목이 없을 때 목록 자리에 보일 상태(검색 중·결과 없음·오류와 다시 시도 버튼 등). */
+  /** 항목이 없을 때 목록 자리에 보일 상태 문구(검색 중·결과 없음·오류 사유 등). 알림 영역에 들어간다. */
   statusContent?: ReactNode;
+  /** 상태 문구 아래의 동작(다시 시도 버튼 등). 알림 영역 밖에 놓인다. */
+  statusAction?: ReactNode;
   /** 스크린리더에 읽어 줄 짧은 상태 문구(예: "후보 3건"). */
   liveMessage?: string;
   /** 목록 이름. */
@@ -48,6 +50,7 @@ export function Combobox({
   options,
   onSelect,
   statusContent,
+  statusAction,
   liveMessage,
   listLabel,
   listFooter,
@@ -66,6 +69,7 @@ export function Combobox({
   const isListOpen = expanded && hasOptions;
   const activeOption = options.find((option) => option.id === activeId) ?? null;
   const optionDomId = (id: string) => `${baseId}-opt-${id}`;
+  const showStatusPanel = !isListOpen && expanded && Boolean(statusContent);
   const activeDomId = isListOpen && activeOption ? optionDomId(activeOption.id) : null;
 
   // 화살표로 옮긴 후보가 스크롤 영역 밖에 숨지 않도록 보이는 곳까지 목록을 움직인다.
@@ -188,14 +192,18 @@ export function Combobox({
         알림 영역은 항상 있어야 바뀐 내용이 읽힌다. 눈에 보이는 상태 안내가 있으면 그 안내 자체가 알림 내용이고
         (같은 글이 두 번 읽히지 않게), 없을 때만 화면 밖 문구(후보 N건 등)를 둔다.
       */}
-      <div role="status">
-        {!isListOpen && expanded && statusContent ? (
-          <div className="absolute left-0 right-0 z-20 mt-1 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2 shadow-lg">
-            {statusContent}
-          </div>
-        ) : (
-          <span className="sr-only">{liveMessage ?? ""}</span>
-        )}
+      <div
+        className={
+          showStatusPanel
+            ? "absolute left-0 right-0 z-20 mt-1 flex flex-col gap-2 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2 shadow-lg"
+            : undefined
+        }
+      >
+        <div role="status">
+          {showStatusPanel ? statusContent : <span className="sr-only">{liveMessage ?? ""}</span>}
+        </div>
+        {/* 버튼은 알림 영역 밖에 둔다. 버튼 안의 대기 시간 안내가 따로 읽히므로 같은 말이 두 번 읽히지 않는다. */}
+        {showStatusPanel && statusAction ? <div>{statusAction}</div> : null}
       </div>
     </div>
   );

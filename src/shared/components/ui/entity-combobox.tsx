@@ -118,6 +118,7 @@ export function EntityCombobox<T>({
   }));
 
   let statusContent: ReactNode = null;
+  let statusAction: ReactNode = null;
   let liveMessage = "";
   if (result.status === "short") {
     liveMessage = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
@@ -127,37 +128,29 @@ export function EntityCombobox<T>({
     liveMessage = `${noun} 검색 중`;
   } else if (result.status === "rate-limited") {
     const rateLimited = result.rateLimitError;
-    const rateLimitText = describeApiError(rateLimited, "요청이 많아 잠시 후 다시 검색해 주세요.");
-    statusContent = (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{rateLimitText}</span>
-        <WaitButton
-          waitSeconds={result.waitSeconds}
-          error={rateLimited ?? undefined}
-          busy={false}
-          label="다시 검색"
-          busyLabel="검색 중"
-          onClick={result.retry}
-        />
-      </div>
+    // 대기 시간은 버튼이 알리므로 문구에는 넣지 않는다(두 곳에서 읽히지 않게).
+    liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
+    statusContent = liveMessage;
+    statusAction = (
+      <WaitButton
+        waitSeconds={result.waitSeconds}
+        error={rateLimited ?? undefined}
+        busy={false}
+        label="다시 검색"
+        busyLabel="검색 중"
+        onClick={result.retry}
+      />
     );
-    liveMessage = rateLimitText;
   } else if (result.status === "error") {
     const forbidden = result.error instanceof ApiError && result.error.status === 403;
     const errorText = describeSearchError(result.error, noun);
-    statusContent = (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{errorText}</span>
-        {forbidden ? null : (
-          <Button type="button" size="sm" variant="outlined" onClick={result.retry}>
-            다시 시도
-          </Button>
-        )}
-      </div>
+    statusContent = errorText;
+    liveMessage = errorText;
+    statusAction = forbidden ? null : (
+      <Button type="button" size="sm" variant="outlined" onClick={result.retry}>
+        다시 시도
+      </Button>
     );
-    liveMessage = forbidden
-      ? errorText
-      : `${errorText} 다시 시도 버튼으로 다시 검색할 수 있습니다.`;
   } else if (result.status === "success" && result.items.length === 0) {
     liveMessage = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
     statusContent = liveMessage;
@@ -187,6 +180,7 @@ export function EntityCombobox<T>({
           onSelect(picked.item);
         }}
         statusContent={statusContent}
+        statusAction={statusAction}
         liveMessage={liveMessage}
         error={error}
         hint={hint}
