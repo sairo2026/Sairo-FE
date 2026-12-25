@@ -3,8 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { guestLinkHttp as http } from "@/mocks/guest-link-http";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import { resetMockAccountState, setMockPhoneVerificationRequired } from "@/mocks/handlers/account";
 import {
   MOCK_CO_APPROVER_TOKEN,
   MOCK_EXPIRED_TOKEN,
@@ -16,6 +18,7 @@ import {
 } from "@/mocks/handlers/visit-approver";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { APPROVER_PHONE_ACCOUNT_QUERY_KEY } from "../hooks/approver-phone-account";
 import { ApproverLinkScreen } from "./approver-link-screen";
 
 let stopServer: () => void;
@@ -24,20 +27,30 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
+beforeEach(() => {
+  // 서버가 휴대폰 인증을 쓰는 환경이 기본이다. 쓰지 않는 환경은 해당 시험에서 따로 정한다.
+  setMockPhoneVerificationRequired(true);
+});
+
 afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockApproverState();
+  resetMockAccountState();
 });
 
 afterAll(() => stopServer());
 
-function renderLink(token: string | undefined = MOCK_PRIMARY_TOKEN) {
-  return render(
-    <QueryClientProvider client={createQueryClient()}>
+function renderLink(
+  token: string | undefined = MOCK_PRIMARY_TOKEN,
+  queryClient = createQueryClient(),
+) {
+  const view = render(
+    <QueryClientProvider client={queryClient}>
       <ApproverLinkScreen token={token} />
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -56,7 +69,8 @@ describe("승인자 링크 화면 조건 등록", () => {
     expect(screen.getByRole("status")).not.toBeNull();
     expect(await screen.findByDisplayValue("30")).not.toBeNull();
     expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
-    expect(screen.getByText(/휴대폰 번호 인증으로 계정을 만들 수 있습니다/)).not.toBeNull();
+    // 계정 안내는 독립적인 설정 조회가 끝나야 보이므로 응답 순서에 기대지 않고 나타날 때까지 기다린다.
+    expect(await screen.findByText(/휴대폰 번호 인증으로 계정을 만들 수 있습니다/)).not.toBeNull();
     expect(screen.getByText(/링크를 폐기해도 계정 접근은 유지되며/)).not.toBeNull();
     expect(screen.getByText(/받는 항목: 방문 가능한 시간과 방문 조건/)).not.toBeNull();
     expect(
@@ -82,6 +96,143 @@ describe("승인자 링크 화면 조건 등록", () => {
     expect(url.search).toBe("");
     expect(url.hash).toBe(`#${MOCK_PRIMARY_TOKEN}`);
     expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  });
+
+  describe("번호 인증 계정 안내는 서버가 휴대폰 인증을 쓸 때만 보인다", () => {
+    const TERMS_KEY = APPROVER_PHONE_ACCOUNT_QUERY_KEY;
+    const LINK_NAME = "번호 인증 계정 만들기·로그인";
+    const cached = (phoneVerificationRequired: boolean) => ({
+      items: [],
+      phoneVerificationRequired,
+    });
+    const ACCOUNT_NOTICE = /휴대폰 번호 인증으로 계정을 만들 수 있습니다/;
+
+    it("설정이 꺼진 환경(phoneVerificationRequired=false)에서는 안내와 링크를 숨긴다", async () => {
+      setMockPhoneVerificationRequired(false);
+      const { queryClient } = renderLink();
+      expect(await screen.findByDisplayValue("30")).not.toBeNull();
+      await waitFor(() => expect(queryClient.getQueryState(TERMS_KEY)?.status).toBe("success"));
+      expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+      expect(screen.queryByRole("link", { name: "번호 인증 계정 만들기·로그인" })).toBeNull();
+      // 계정과 무관한 안내와 링크 기능은 그대로 보인다.
+      expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
+      expect(screen.getByRole("button", { name: "조건 저장" })).not.toBeNull();
+    });
+
+    it("설정이 켜진 환경에서는 기존 안내와 링크를 그대로 보여준다", async () => {
+      const { queryClient } = renderLink();
+      expect(await screen.findByText(ACCOUNT_NOTICE)).not.toBeNull();
+      await waitFor(() => expect(queryClient.getQueryState(TERMS_KEY)?.status).toBe("success"));
+      expect(screen.getByRole("link", { name: "번호 인증 계정 만들기·로그인" })).not.toBeNull();
+    });
+
+    it("설정을 아직 모르는 조회 중에는 광고하지 않다가 확인되면 보여준다", async () => {
+      // CSRF 쿠키가 없으면 첫 변경 요청 전에 같은 주소(/api/terms)를 먼저 받아 오므로, 붙잡아 둔 응답이 화면 조회까지 막지 않게 쿠키를 둔다.
+      document.cookie = "XSRF-TOKEN=test-token; path=/";
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get("/api/terms", async () => {
+          await gate;
+          return HttpResponse.json({ items: [], phoneVerificationRequired: true });
+        }),
+      );
+      try {
+        renderLink();
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+        expect(screen.queryByRole("link", { name: "번호 인증 계정 만들기·로그인" })).toBeNull();
+        release();
+        expect(await screen.findByText(ACCOUNT_NOTICE)).not.toBeNull();
+      } finally {
+        release();
+        document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+      }
+    });
+
+    describe("이전에 받은 캐시 값만으로는 광고하지 않는다", () => {
+      beforeEach(() => {
+        // CSRF 쿠키가 없으면 첫 변경 요청 전에 같은 주소를 먼저 받아 오므로, 붙잡아 둔 응답이 화면 조회를 막지 않게 쿠키를 둔다.
+        document.cookie = "XSRF-TOKEN=test-token; path=/";
+      });
+      afterEach(() => {
+        document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+      });
+
+      it("캐시에 true가 있어도 재조회가 끝나기 전에는 숨기고 성공하면 보여준다", async () => {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        server.use(
+          http.get("/api/terms", async () => {
+            await gate;
+            return HttpResponse.json({ items: [], phoneVerificationRequired: true });
+          }),
+        );
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        try {
+          renderLink(MOCK_PRIMARY_TOKEN, client);
+          expect(await screen.findByDisplayValue("30")).not.toBeNull();
+          expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+          expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+          release();
+          expect(await screen.findByRole("link", { name: LINK_NAME })).not.toBeNull();
+        } finally {
+          release();
+        }
+      });
+
+      it("캐시에 true가 있어도 재조회가 실패하면 숨긴다", async () => {
+        server.use(
+          http.get("/api/terms", () => errorResponse(400, "INVALID_REQUEST", "잘못된 요청입니다.")),
+        );
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("error"));
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+        expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+      });
+
+      it("캐시에 true가 있어도 새 조회가 false이면 숨긴다", async () => {
+        setMockPhoneVerificationRequired(false);
+        const client = createQueryClient();
+        client.setQueryData(TERMS_KEY, cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("success"));
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.fetchStatus).toBe("idle"));
+        expect(client.getQueryData(TERMS_KEY)).toMatchObject({ phoneVerificationRequired: false });
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+        expect(screen.queryByRole("link", { name: LINK_NAME })).toBeNull();
+      });
+
+      it("가입 화면의 terms 캐시에 true가 있어도 이 화면은 새로 조회한다", async () => {
+        setMockPhoneVerificationRequired(false);
+        const client = createQueryClient();
+        client.setQueryData(["auth", "terms", "SIGNUP"], cached(true));
+        renderLink(MOCK_PRIMARY_TOKEN, client);
+        expect(await screen.findByDisplayValue("30")).not.toBeNull();
+        await waitFor(() => expect(client.getQueryState(TERMS_KEY)?.status).toBe("success"));
+        expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+      });
+    });
+
+    it("설정 조회에 실패하면 안내와 링크를 숨긴다", async () => {
+      server.use(
+        http.get("/api/terms", () => errorResponse(400, "INVALID_REQUEST", "잘못된 요청입니다.")),
+      );
+      const { queryClient } = renderLink();
+      expect(await screen.findByDisplayValue("30")).not.toBeNull();
+      await waitFor(() => expect(queryClient.getQueryState(TERMS_KEY)?.status).toBe("error"));
+      expect(screen.queryByText(ACCOUNT_NOTICE)).toBeNull();
+      expect(screen.queryByRole("link", { name: "번호 인증 계정 만들기·로그인" })).toBeNull();
+    });
   });
 
   it("선택을 기다리는 신청이 있으면 신청 비교 탭으로 가는 안내를 먼저 보여준다", async () => {
