@@ -25,6 +25,7 @@ import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { normalizeContactNumber } from "@/shared/lib/format";
 import { createCustomer, findDuplicateCustomers, updateCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
+import { useDuplicateCustomerHint } from "../hooks/use-duplicate-customer-hint";
 import {
   EMPTY_CUSTOMER_FORM,
   formFromDetail,
@@ -103,6 +104,77 @@ function TextAreaField({
   );
 }
 
+function DuplicateBadges({ item }: { item: DuplicateItem }) {
+  return (
+    <>
+      {item.roles.map((role) =>
+        isCustomerRole(role) ? (
+          <Badge
+            key={role}
+            tone={CUSTOMER_ROLE_TONE[role]}
+            className="h-7 min-w-[64px] px-3 text-caption"
+          >
+            {CUSTOMER_ROLE_LABEL[role]}
+          </Badge>
+        ) : null,
+      )}
+      {item.deletedAt ? (
+        <Badge tone="gray" className="h-7 min-w-[56px] px-3 text-caption">
+          보관됨
+        </Badge>
+      ) : null}
+    </>
+  );
+}
+
+const HINT_LIST_LIMIT = 5;
+
+/**
+ * 이름과 연락처를 입력하는 중에 보이는 같은 고객 안내. 이름과 연락처가 모두 같은 고객만 찾으므로 없다는 것은 보여 주지 않는다
+ * (조금이라도 다르면 찾지 못한다). 연락처는 방금 입력한 값이라 다시 보이지 않고, 자동으로 합치지 않는다.
+ */
+function DuplicateHint({ items }: { items: DuplicateItem[] }) {
+  const shown = items.slice(0, HINT_LIST_LIMIT);
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {items.length > 0 ? `같은 이름·연락처의 고객이 ${items.length}명 있습니다.` : ""}
+      </p>
+      {items.length > 0 ? (
+        <div className="flex flex-col gap-3 rounded-card-flat bg-surface px-5 py-4 lg:col-span-2">
+          <p className="text-body font-semibold text-ink">같은 이름·연락처의 고객이 있습니다</p>
+          <p className="text-caption text-ink-2">
+            이미 등록된 고객일 수 있습니다. 자동으로 합치지 않으며 등록할 때 한 번 더 확인합니다.
+            이름과 연락처가 모두 같은 고객만 찾습니다.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {shown.map((item) => (
+              <li key={item.customerId} className="flex flex-wrap items-center gap-2">
+                <strong>{item.name}</strong>
+                <DuplicateBadges item={item} />
+                <Link
+                  href={`/customers/${item.customerId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${item.name} 기존 고객 보기 (새 탭)`}
+                  className="text-caption font-semibold text-primary underline clickable-link"
+                >
+                  기존 고객 보기
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {items.length > shown.length ? (
+            <p className="text-caption text-ink-2">
+              그 밖에 {items.length - shown.length}명이 더 있습니다.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function DuplicateDialog({
   items,
   isPending,
@@ -144,22 +216,7 @@ function DuplicateDialog({
               <span className="flex flex-wrap items-center gap-2">
                 <strong>{item.name}</strong>
                 <span>{item.phone ?? "-"}</span>
-                {item.roles.map((role) =>
-                  isCustomerRole(role) ? (
-                    <Badge
-                      key={role}
-                      tone={CUSTOMER_ROLE_TONE[role]}
-                      className="h-7 min-w-[64px] px-3 text-caption"
-                    >
-                      {CUSTOMER_ROLE_LABEL[role]}
-                    </Badge>
-                  ) : null,
-                )}
-                {item.deletedAt ? (
-                  <Badge tone="gray" className="h-7 min-w-[56px] px-3 text-caption">
-                    보관됨
-                  </Badge>
-                ) : null}
+                <DuplicateBadges item={item} />
               </span>
               <Button variant="outlined" size="sm" onClick={() => onUseExisting(item.customerId)}>
                 기존 고객 사용
@@ -210,6 +267,10 @@ function CustomerFormFields(props: FormProps) {
   const sessionChanged = useRef(false);
   const [isSessionChanging, setIsSessionChanging] = useState(false);
   const members = useAssignableMembers();
+  const duplicateHint = useDuplicateCustomerHint(
+    values,
+    !isEdit && !isReadOnly && !isSubmitting && duplicates === null && !isSessionChanging,
+  );
 
   useLayoutEffect(() => {
     const unsubscribe = subscribeSessionChanges(({ scope }) => {
@@ -306,7 +367,10 @@ function CustomerFormFields(props: FormProps) {
       const name = submittedValues.name.trim();
       if (!isEdit && !confirmedValues && name !== "" && phone !== null) {
         try {
-          const result = await findDuplicateCustomers(name, phone, controller.signal);
+          // 같은 이름·연락처를 입력 중에 방금 확인했다면 그 결과를 쓰고, 아니면 지금 확인한다.
+          const result =
+            (await duplicateHint.readForSubmit(name, phone, controller.signal)) ??
+            (await findDuplicateCustomers(name, phone, controller.signal));
           if (controller.signal.aborted) return;
           if (result.items.length > 0) {
             setDuplicates({ items: result.items, values: submittedValues });
@@ -411,6 +475,7 @@ function CustomerFormFields(props: FormProps) {
               onValueChange={(value) => setField("phone", value)}
               error={errors.phone}
             />
+            <DuplicateHint items={duplicateHint.items} />
             <TextField
               label="이메일 주소"
               placeholder="고객의 이메일 주소를 입력해 주세요."
