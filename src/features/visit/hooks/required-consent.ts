@@ -49,10 +49,14 @@ export type RequiredConsent = {
   /** 문구 변경·동의 누락으로 거절된 뒤 박스가 알려 줄 문구. 다시 체크하면 지워진다. */
   notice?: string;
   /**
-   * 저장·제출이 동의 때문에 거절됐을 때 부른다(409 CONSENT_VERSION_CHANGED, 400 privacyConsent 필드 오류).
+   * 저장·제출이 동의 때문에 거절됐을 때 부른다(`classifyConsentRejection` 참고).
    * 체크를 바로 풀고 최신 문구를 다시 받으며 안내를 띄운다. 동의 때문이 아닌 오류면 false를 돌려준다.
+   * 동의 문구가 없는 구 서버(absent)의 고지 버전 변경은 박스가 없으므로 체크 해제와 재조회만 하고
+   * false를 돌려줘 호출처가 기존 고지 변경 안내를 보이게 한다.
    */
   recoverFrom: (error: unknown) => boolean;
+  /** recoverFrom이 이 오류를 안내까지 맡는지(박스가 안내한다). 호출처가 일반 오류 문구를 숨길 때 쓴다. */
+  handles: (error: unknown) => boolean;
   /** 동의 문구를 다시 받는다. */
   retry: () => void;
 };
@@ -83,9 +87,25 @@ export function isPrivacyConsentFieldError(error: unknown): boolean {
   );
 }
 
-/** 동의 때문에(문구 변경·동의 누락) 거절된 오류인지. 이 오류는 일반 오류 문구 대신 동의 박스가 안내한다. */
+/**
+ * 필수 동의가 걸린 저장·제출이 거절된 이유의 단일 분류.
+ * - versionChanged: 409 CONSENT_VERSION_CHANGED(동의 문구 버전이 바뀜)
+ * - noticeChanged: 409 NOTICE_VERSION_CHANGED(BE는 동의 버전보다 고지 버전을 먼저 검사한다)
+ * - required: 400 privacyConsent(.accepted) 필드 오류(동의 누락)
+ * 셋 모두 체크를 풀고 입력은 남기며 링크 응답을 다시 받아 새 버전으로 다시 확인하게 한다.
+ */
+export type ConsentRejection = "versionChanged" | "noticeChanged" | "required";
+
+export function classifyConsentRejection(error: unknown): ConsentRejection | null {
+  if (isApiCode(error, "CONSENT_VERSION_CHANGED")) return "versionChanged";
+  if (isApiCode(error, "NOTICE_VERSION_CHANGED")) return "noticeChanged";
+  if (isPrivacyConsentFieldError(error)) return "required";
+  return null;
+}
+
+/** 동의 때문에(문구·고지 변경, 동의 누락) 거절된 오류인지. 이 오류는 일반 오류 문구 대신 동의 박스가 안내한다. */
 export function isConsentRejection(error: unknown): boolean {
-  return isApiCode(error, "CONSENT_VERSION_CHANGED") || isPrivacyConsentFieldError(error);
+  return classifyConsentRejection(error) !== null;
 }
 
 type QueryLike = {
@@ -175,18 +195,32 @@ export function useRequiredConsent(
     refetchRef.current = refetch;
   }, [refetch]);
   const retry = useCallback(() => refetchRef.current?.(), []);
-  const recoverFrom = useCallback((error: unknown) => {
-    const versionChanged = isApiCode(error, "CONSENT_VERSION_CHANGED");
-    if (!versionChanged && !isPrivacyConsentFieldError(error)) return false;
-    setCheckedFor(null);
-    setDemanded(true);
-    setNotice(
-      versionChanged ? REQUIRED_CONSENT_COPY.consentChanged : REQUIRED_CONSENT_COPY.consentRequired,
-    );
-    refetchRef.current?.();
-    return true;
-  }, []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
+  const phaseRef = useRef(phase);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+  const handles = useCallback((error: unknown) => {
+    const kind = classifyConsentRejection(error);
+    return kind !== null && !(kind === "noticeChanged" && phaseRef.current === "absent");
+  }, []);
+  const recoverFrom = useCallback(
+    (error: unknown) => {
+      const kind = classifyConsentRejection(error);
+      if (kind === null) return false;
+      setCheckedFor(null);
+      refetchRef.current?.();
+      if (!handles(error)) return false;
+      setDemanded(true);
+      setNotice(
+        kind === "required"
+          ? REQUIRED_CONSENT_COPY.consentRequired
+          : REQUIRED_CONSENT_COPY.consentChanged,
+      );
+      return true;
+    },
+    [handles],
+  );
   const canSubmit = fresh && (phase === "absent" ? !demanded : phase === "ready" && checked);
   const blockReason: RequiredConsent["blockReason"] = canSubmit
     ? null
@@ -213,6 +247,7 @@ export function useRequiredConsent(
     submitFields: canSubmit ? privacyConsentFields(view) : {},
     notice,
     recoverFrom,
+    handles,
     retry,
   };
 }

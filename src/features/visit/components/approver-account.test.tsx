@@ -1088,4 +1088,40 @@ describe("승인자 세션 경로 필수 동의", () => {
     renderPage(<ApproverBulkScreen initialIds={[1]} />, client);
     await waitFor(() => expect(reads).toBe(2));
   });
+
+  it("일괄 적용이 고지 버전 변경(409 NOTICE_VERSION_CHANGED)으로 거절되면 체크를 풀고 안내하며 다시 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    login([portalApproval({ approvalId: 1 })]);
+    let applies = 0;
+    server.use(
+      http.post("/api/approver-portal/condition-bulk", () => {
+        applies += 1;
+        return errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.");
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ApproverBulkScreen initialIds={[1]} />);
+    await user.click(await screen.findByRole("button", { name: "월요일 시간대 추가" }));
+    await user.click(await screen.findByRole("button", { name: "영향 미리보기" }));
+    const apply = await screen.findByRole("button", { name: "선택한 출입승인에 적용" });
+    const box = screen.getByRole("region", { name: "개인정보 수집·이용 동의" });
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(apply);
+    expect(
+      await screen.findByText(/동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다/),
+    ).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        (
+          within(screen.getByRole("region", { name: "개인정보 수집·이용 동의" })).getByRole(
+            "checkbox",
+          ) as HTMLInputElement
+        ).checked,
+      ).toBe(false),
+    );
+    expect(
+      screen.getByRole("button", { name: "선택한 출입승인에 적용" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(applies).toBe(1);
+  });
 });

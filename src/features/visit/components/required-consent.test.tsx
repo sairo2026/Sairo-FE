@@ -124,7 +124,7 @@ describe("DOCS 확정 화면 문구(내부 확정안)", () => {
         "최신 동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 다시 시도해 주세요.",
       demandedMissing:
         "동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다. 입력한 내용은 그대로이니 다시 시도해 주세요.",
-      withdrawalGuide: "동의 철회와 입력한 정보의 삭제는 개인정보 요청으로 접수할 수 있습니다.",
+      withdrawalGuide: '동의 철회와 입력한 정보의 삭제는 개인정보 요청에서 "삭제"로 접수해 주세요.',
       withdrawalGuideElsewhere:
         "이 화면에는 접수 단추가 없으니 승인자 링크 화면 아래의 '내 정보 요청하기'를 이용해 주세요.",
       consentRequired: "동의 상태를 다시 확인했습니다. 동의에 체크한 뒤 다시 저장·제출해 주세요.",
@@ -144,7 +144,7 @@ describe("고객 링크 필수 동의", () => {
     const box = await screen.findByRole("region", REGION);
     expect(
       within(box).getByText(
-        /동의 철회와 입력한 정보의 삭제는 개인정보 요청으로 접수할 수 있습니다\./,
+        /동의 철회와 입력한 정보의 삭제는 개인정보 요청에서 "삭제"로 접수해 주세요\./,
       ),
     ).not.toBeNull();
     expect(within(box).getByRole("button", { name: "내 정보 요청하기" })).not.toBeNull();
@@ -850,5 +850,156 @@ describe("최신성·복구", () => {
       acknowledgedNoticeVersion: "1.1",
       privacyConsent: { copyVersion: "1.0", accepted: true },
     });
+  });
+});
+
+const NOTICE_CHANGED_NOTICE = /동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다/;
+
+function isChecked(box: HTMLElement) {
+  return (within(box).getByRole("checkbox") as HTMLInputElement).checked;
+}
+
+describe("고지 버전 변경(409 NOTICE_VERSION_CHANGED)도 동의 문구 변경과 같이 처리한다", () => {
+  it("고객 시간 제출: 동의 문구·해시가 그대로여도 체크를 풀고 입력은 두며 같은 요청을 되풀이하지 않는다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    let calls = 0;
+    const bodies = captureCustomerSubmit(() => {
+      calls += 1;
+      return calls === 1
+        ? errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.")
+        : undefined;
+    });
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await pickTime(user);
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    expect(await screen.findByText(NOTICE_CHANGED_NOTICE)).not.toBeNull();
+    await waitFor(() => expect(isChecked(screen.getByRole("region", REGION))).toBe(false));
+    expect(isDisabled(screen.getByRole("button", { name: "가능한 시간 제출" }))).toBe(true);
+    expect(screen.getByRole("button", { name: "10:00" }).getAttribute("aria-pressed")).toBe("true");
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("승인자 조건 저장: 체크를 풀고 입력은 두며 새로 체크하기 전에는 다시 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    let puts = 0;
+    server.use(
+      http.put("*/api/public/approver-property-links/:token/conditions", () => {
+        puts += 1;
+        return puts === 1
+          ? errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.")
+          : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    withClient(<ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    const input = await screen.findByDisplayValue("30");
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "조건 저장" }));
+    expect(await screen.findByText(NOTICE_CHANGED_NOTICE)).not.toBeNull();
+    await waitFor(() => expect(isChecked(screen.getByRole("region", REGION))).toBe(false));
+    expect(isDisabled(screen.getByRole("button", { name: "조건 저장" }))).toBe(true);
+    expect((input as HTMLInputElement).value).toBe("30");
+    expect(puts).toBe(1);
+  });
+
+  it("승인자 신청 선택: 모달 안에서 체크가 풀리고 새로 체크하기 전에는 다시 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    let posts = 0;
+    server.use(
+      http.post(
+        "*/api/public/approver-property-links/:token/visit-requests/:requestId/select",
+        () => {
+          posts += 1;
+          return errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.");
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    withClient(<ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />);
+    await screen.findByRole("region", REGION);
+    await user.click(await screen.findByRole("tab", { name: "신청 비교·선택" }));
+    await user.click(await screen.findByRole("button", { name: "김중개 신청 선택" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(within(dialog).getByRole("region", REGION)).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "선택하기" }));
+    expect(await within(dialog).findByText(NOTICE_CHANGED_NOTICE)).not.toBeNull();
+    await waitFor(() =>
+      expect(isChecked(within(screen.getByRole("dialog")).getByRole("region", REGION))).toBe(false),
+    );
+    expect(
+      isDisabled(within(screen.getByRole("dialog")).getByRole("button", { name: "선택하기" })),
+    ).toBe(true);
+    expect(posts).toBe(1);
+  });
+
+  it("승인자 방문 평가: 체크를 풀고 안내하며 새로 체크하기 전에는 다시 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    setMockVisitReviewState({ reviews: [buildMockReview({ scheduleItemId: 5001 })] });
+    let puts = 0;
+    server.use(
+      http.put("/api/public/approver-property-links/:token/visit-reviews/:itemId", () => {
+        puts += 1;
+        return errorResponse(409, "NOTICE_VERSION_CHANGED", "개인정보 안내가 바뀌었습니다.");
+      }),
+    );
+    const user = userEvent.setup();
+    withClient(
+      <ApproverReviewPanel
+        base={{ token: MOCK_PRIMARY_TOKEN, scope: "approver-review-notice" }}
+        readOnly={false}
+      />,
+    );
+    const box = await screen.findByRole("region", REGION);
+    await screen.findByText(/정릉부동산 김중개/);
+    await user.click(
+      within(screen.getByRole("group", { name: /약속한 방문 시각/ })).getByLabelText("예"),
+    );
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "김중개 평가 제출" }));
+    expect(await screen.findByText(NOTICE_CHANGED_NOTICE)).not.toBeNull();
+    await waitFor(() => expect(isChecked(screen.getByRole("region", REGION))).toBe(false));
+    expect(isDisabled(screen.getByRole("button", { name: "김중개 평가 제출" }))).toBe(true);
+    expect(puts).toBe(1);
+  });
+
+  it("동의 문구가 없는 구 서버의 고지 변경은 기존 고지 변경 안내를 그대로 보인다", () => {
+    const { result } = renderHook(() => useRequiredConsent("customer", undefined));
+    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
+    expect(result.current.handles(error)).toBe(false);
+    let recovered = true;
+    act(() => {
+      recovered = result.current.recoverFrom(error);
+    });
+    expect(recovered).toBe(false);
+    expect(result.current.canSubmit).toBe(true);
+  });
+});
+
+describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면으로 가는 길", () => {
+  it("모달을 닫으면(Escape) 포커스가 눌렀던 단추로 돌아오고 화면의 내 정보 요청하기 단추로 접수 창을 열 수 있다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    const user = userEvent.setup();
+    withClient(<ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />);
+    await screen.findByRole("region", REGION);
+    await user.click(await screen.findByRole("tab", { name: "신청 비교·선택" }));
+    const trigger = await screen.findByRole("button", { name: "김중개 신청 선택" });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        /이 화면에는 접수 단추가 없으니 승인자 링크 화면 아래의 '내 정보 요청하기'를 이용해 주세요\./,
+      ),
+    ).not.toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    const rights = screen.getAllByRole("button", { name: "내 정보 요청하기" });
+    expect(rights.length).toBeGreaterThan(0);
+    await user.click(rights.at(-1) as HTMLElement);
+    expect(await screen.findByRole("dialog")).not.toBeNull();
   });
 });

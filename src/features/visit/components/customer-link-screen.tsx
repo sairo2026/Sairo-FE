@@ -61,7 +61,6 @@ import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
 import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
 import {
-  isConsentRejection,
   keepsFormOnRefetchError,
   queryFreshness,
   useRequiredConsent,
@@ -887,7 +886,7 @@ export function TimeForm({
       {portalCoordinationId !== undefined && reuseNotice ? (
         <FormNotice>{reuseNotice}</FormNotice>
       ) : null}
-      {mutation.isError && !isConsentRejection(mutation.error) ? (
+      {mutation.isError && !consent.handles(mutation.error) ? (
         <FormAlert>
           {isApiCode(mutation.error, "NOTICE_VERSION_CHANGED")
             ? LINK_COMMON_COPY.noticeChanged
