@@ -15,6 +15,9 @@ import { createQueryClient } from "@/shared/api/query-client";
 import { ToastProvider } from "@/shared/components/ui/toast";
 import { OfficeAccessProvider } from "@/shared/session/office-access-context";
 import { accessContext, renderOffice } from "@/shared/testing/office-render";
+import { billingKeys } from "@/features/billing/hooks/billing-queries";
+import { customerKeys } from "@/features/customer/hooks/customer-queries";
+import { propertyKeys } from "@/features/property/hooks/property-queries";
 import { homeKeys } from "../hooks/home-queries";
 import { COORDINATION_STATUSES, statusLabel } from "@/features/visit/model/labels";
 import { HomeDashboard } from "./home-dashboard";
@@ -40,6 +43,30 @@ afterEach(() => {
 });
 
 afterAll(() => stopServer());
+
+const PROBE = { page: 0, size: 25 } as const;
+
+function todayKey(): string {
+  return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
+function renderWithClient(queryClient: ReturnType<typeof createQueryClient>) {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <OfficeAccessProvider
+        value={{
+          context: accessContext({ accessCondition: "ACTIVE", officeId: 12, role: "OWNER" }),
+          role: "OWNER",
+          isReadOnly: false,
+        }}
+      >
+        <ToastProvider>
+          <HomeDashboard />
+        </ToastProvider>
+      </OfficeAccessProvider>
+    </QueryClientProvider>,
+  );
+}
 
 function yesterday(): string {
   return new Date(Date.now() + 9 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
@@ -824,6 +851,99 @@ describe("홈 대시보드", () => {
     }
     // 대기 시간 안이라 요약도 다시 받지 않고, 본문이 쓸 요청도 미리 보내지 않는다.
     expect(started.filter((entry) => !entry.endsWith("/api/terms"))).toEqual([]);
+  });
+
+  // 요약은 끝나지 않게 두고, 선조회되는 쿼리 하나만 서버가 기다리라고 한(429 Retry-After) 실패 상태로 둔 채 다시 들어온다.
+  it.each([
+    ["오늘 캘린더", "GET /api/home/calendar", () => homeKeys.calendar(todayKey()), true],
+    ["매물 첫 사용 확인", "POST /api/properties/slice", () => propertyKeys.slice(PROBE), false],
+    ["고객 첫 사용 확인", "POST /api/customers/slice", () => customerKeys.list(PROBE), false],
+    ["구독 확인", "GET /api/subscriptions/current", () => billingKeys.subscription, false],
+    [
+      "무료 이용 확인",
+      "GET /api/billing/promotion-periods/current",
+      () => billingKeys.currentPromotion,
+      false,
+    ],
+    [
+      "런칭 프로모션 확인",
+      "GET /api/subscriptions/launch-promotion",
+      () => billingKeys.launchPromotion,
+      false,
+    ],
+  ])(
+    "%s이 이미 서버 대기 중이면 홈에 다시 들어와도 그 요청을 보내지 않는다",
+    async (_name, request, queryKey, infinite) => {
+      const queryClient = createQueryClient();
+      const waiting = new ApiError(429, {
+        code: "RATE_LIMITED",
+        message: "x",
+        retryAfterSeconds: 60,
+      });
+      const reject = () => Promise.reject(waiting);
+      await (
+        infinite
+          ? queryClient.fetchInfiniteQuery({
+              queryKey: queryKey(),
+              queryFn: reject,
+              initialPageParam: 0,
+            })
+          : queryClient.fetchQuery({ queryKey: queryKey(), queryFn: reject })
+      ).catch(() => undefined);
+      const started: string[] = [];
+      const onStart = ({ request: req }: { request: Request }) => {
+        started.push(`${req.method} ${new URL(req.url).pathname}`);
+      };
+      server.events.on("request:start", onStart);
+      server.use(http.get("/api/home", () => new Promise<never>(() => undefined)));
+      try {
+        renderWithClient(queryClient);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      } finally {
+        server.events.removeListener("request:start", onStart);
+      }
+      // 요약만 보내고, 나머지 선조회는 보내되 대기 중인 이 요청만 빠진다.
+      expect(started).toContain("GET /api/home");
+      expect(started).not.toContain(request);
+      for (const other of [
+        "GET /api/home/calendar",
+        "POST /api/properties/slice",
+        "POST /api/customers/slice",
+        "GET /api/subscriptions/current",
+      ].filter((entry) => entry !== request)) {
+        expect(started, other).toContain(other);
+      }
+    },
+  );
+
+  it("요약은 성공하고 캘린더만 서버 대기 중이면 본문이 그려져도 캘린더 요청을 보내지 않는다", async () => {
+    const queryClient = createQueryClient();
+    const waiting = new ApiError(429, {
+      code: "RATE_LIMITED",
+      message: "x",
+      retryAfterSeconds: 60,
+    });
+    await queryClient
+      .fetchInfiniteQuery({
+        queryKey: homeKeys.calendar(todayKey()),
+        queryFn: () => Promise.reject(waiting),
+        initialPageParam: 0,
+      })
+      .catch(() => undefined);
+    const started: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      started.push(`${request.method} ${new URL(request.url).pathname}`);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      renderWithClient(queryClient);
+      await screen.findByRole("region", { name: "오늘 업무 리스트" });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+    expect(started).toContain("GET /api/home");
+    expect(started).not.toContain("GET /api/home/calendar");
   });
 
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {

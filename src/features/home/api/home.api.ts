@@ -39,6 +39,7 @@ export function getHomeCalendar(
   date: string,
   visitOffset = 0,
   visitLimit: number = HOME_CALENDAR_VISIT_PAGE,
+  signal?: AbortSignal,
 ) {
   return apiFetch(
     withQuery("/api/home/calendar", {
@@ -46,7 +47,7 @@ export function getHomeCalendar(
       visitLimit,
       visitOffset: visitOffset > 0 ? visitOffset : undefined,
     }),
-    { schema: HomeCalendarWireSchema },
+    { schema: HomeCalendarWireSchema, signal },
   );
 }
 

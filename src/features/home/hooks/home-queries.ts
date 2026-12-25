@@ -7,6 +7,7 @@ import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { customerKeys } from "@/features/customer/hooks/customer-queries";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
 import { apiFetch } from "@/shared/api/client";
+import { isWithinServerWait } from "@/shared/api/error-kind";
 import {
   HOME_CALENDAR_VISIT_PAGE,
   getHomeCalendar,
@@ -38,9 +39,14 @@ const MAX_CALENDAR_RESYNC = 2;
  * 다음 쪽을 받을 때 앞 쪽의 마지막 방문 1건을 겹쳐 받는다. 그 방문이 그대로면 두 쪽 사이에 빠진 방문이
  * 없고, 달라졌으면(앞쪽에서 방문이 생기거나 취소되어 밀림) 첫 쪽부터 다시 받는다.
  */
-async function getCalendarPage(date: string, offset: number) {
-  if (offset === 0) return { ...(await getHomeCalendar(date)), anchorId: undefined };
-  const page = await getHomeCalendar(date, offset - 1, HOME_CALENDAR_VISIT_PAGE + 1);
+async function getCalendarPage(date: string, offset: number, signal?: AbortSignal) {
+  if (offset === 0) {
+    return {
+      ...(await getHomeCalendar(date, 0, HOME_CALENDAR_VISIT_PAGE, signal)),
+      anchorId: undefined,
+    };
+  }
+  const page = await getHomeCalendar(date, offset - 1, HOME_CALENDAR_VISIT_PAGE + 1, signal);
   return {
     ...page,
     anchorId: page.visits[0]?.scheduleItemId ?? null,
@@ -60,9 +66,14 @@ function seoulTodayDate(): string {
  */
 export function prefetchTodayHomeCalendar(client: QueryClient) {
   const date = seoulTodayDate();
+  const queryKey = homeKeys.calendar(date);
+  // 선조회는 쿼리의 retryOnMount·refetchOnMount 판정을 거치지 않으므로, 캘린더가 직접 받은 Retry-After 대기 안에서는 보내지 않는다.
+  const state = client.getQueryState(queryKey);
+  if (state && isWithinServerWait(state)) return Promise.resolve();
   return client.prefetchInfiniteQuery({
-    queryKey: homeKeys.calendar(date),
-    queryFn: ({ pageParam }) => getCalendarPage(date, pageParam),
+    queryKey,
+    // signal을 넘겨 로그아웃·세션 전환으로 캐시가 비워질 때 진행 중인 요청도 취소된다.
+    queryFn: ({ pageParam, signal }) => getCalendarPage(date, pageParam, signal),
     initialPageParam: 0,
   });
 }

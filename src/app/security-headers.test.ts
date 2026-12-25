@@ -1,3 +1,7 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { checkCustomRoutes } from "next/dist/lib/load-custom-routes";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { describe, expect, it, vi } from "vitest";
 
 import nextConfig from "../../next.config";
@@ -40,27 +44,75 @@ describe("보안 응답 헤더 설정", () => {
     expect(enforced).not.toContain("script-src");
   });
 
-  it.each(["/brand/:path*", "/email/:path*", "/office-start/:path*", "/fonts/:path*"])(
-    "%s의 공개 이미지·글꼴 파일은 하루 동안 다시 확인하지 않고 쓴다",
-    async (source) => {
-      const headers = await headersFor(source);
-      const cache = headers.filter((h) => h.key === "Cache-Control");
+  describe("공개 이미지·글꼴 파일 캐시", () => {
+    const CACHE_VALUE = "public, max-age=3600";
 
-      expect(cache).toEqual([
-        { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
-      ]);
-    },
-  );
+    async function cacheRules() {
+      const rules = (await nextConfig.headers?.()) ?? [];
+      return rules.filter((rule) =>
+        rule.headers.some((h) => h.key === "Cache-Control" && h.value === CACHE_VALUE),
+      );
+    }
 
-  it("로그인 뒤 화면과 민감 링크 경로에는 공개 파일 캐시를 적용하지 않는다", async () => {
-    const rules = (await nextConfig.headers?.()) ?? [];
-    const cached = rules
-      .filter((rule) => rule.headers.some((h) => h.value.includes("max-age=86400")))
-      .map((rule) => rule.source);
+    async function cachedBy(url: string) {
+      const rules = await cacheRules();
+      return rules.some((rule) => getPathMatch(rule.source)(url) !== false);
+    }
 
-    expect(cached.sort()).toEqual(
-      ["/brand/:path*", "/email/:path*", "/fonts/:path*", "/office-start/:path*"].sort(),
+    function publicFiles(directory: string): string[] {
+      const found: string[] = [];
+      const walk = (relative: string) => {
+        for (const entry of readdirSync(join("public", relative), { withFileTypes: true })) {
+          const next = `${relative}/${entry.name}`;
+          if (entry.isDirectory()) walk(next);
+          else found.push(`/${next}`);
+        }
+      };
+      walk(directory);
+      return found;
+    }
+
+    it("Next가 받아들이는 형식의 경로만 쓴다", async () => {
+      const rules = await cacheRules();
+      expect(rules.length).toBeGreaterThan(0);
+      expect(() => checkCustomRoutes(rules, "header")).not.toThrow();
+    });
+
+    it.each(["brand", "email", "office-start", "fonts"])(
+      "public/%s의 실제 파일은 모두 1시간 캐시 규칙에 걸린다",
+      async (directory) => {
+        const files = publicFiles(directory);
+        expect(files.length).toBeGreaterThan(0);
+        for (const url of files) expect(await cachedBy(url), url).toBe(true);
+      },
     );
+
+    it.each([
+      "/api/legal-notices/catalog",
+      "/api/home",
+      "/legal",
+      "/legal/terms",
+      "/home",
+      "/",
+      "/brand",
+      "/brand/",
+      "/brand/page.html",
+      "/brand/sub/sairo-symbol.png",
+      "/brand/sairo-symbol.png.html",
+      "/api/brand/sairo-symbol.png",
+      "/fonts/Pretendard-Regular.woff2",
+      "/_next/static/chunks/a.js",
+      "/sairo-pwa.js",
+      "/mockServiceWorker.js",
+    ])("%s에는 파일 캐시를 적용하지 않는다", async (url) => {
+      expect(await cachedBy(url)).toBe(false);
+    });
+
+    it("캐시 규칙은 하나의 Cache-Control만 붙이고 다른 헤더를 바꾸지 않는다", async () => {
+      for (const rule of await cacheRules()) {
+        expect(rule.headers).toEqual([{ key: "Cache-Control", value: CACHE_VALUE }]);
+      }
+    });
   });
 
   it.each([
