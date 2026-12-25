@@ -6,7 +6,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { errorResponse } from "@/mocks/error-responses";
 import { resetMockCustomerState } from "@/mocks/handlers/customer";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import { createQueryClient } from "@/shared/api/query-client";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
 import { CustomerCreateScreen, CustomerEditScreen } from "./customer-form-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -172,6 +176,89 @@ describe("고객 등록 중 같은 고객 안내", () => {
     expect(within(dialog).getByRole("button", { name: "새 고객으로 등록" })).toBeTruthy();
     expect(seen).toHaveLength(1);
     expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("확인에 실패한 쌍으로 되돌아와도 자동으로 다시 묻지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.post("/api/customers/duplicate-candidates", () => {
+        calls += 1;
+        return calls === 1
+          ? errorResponse(429, "RATE_LIMITED", "한도")
+          : HttpResponse.json({ items: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    const name = screen.getByLabelText(/^이름/);
+    await user.type(name, "시험고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await waitFor(() => expect(calls).toBe(1), WAIT);
+    await sleep(200);
+    await user.type(name, "2");
+    await waitFor(() => expect(calls).toBe(2), WAIT);
+    await user.type(name, "{Backspace}");
+    await sleep(1500);
+    expect(calls).toBe(2);
+  });
+
+  it("등록할 때 직접 확인한 쌍은 확인 창에서 돌아와도 자동으로 다시 묻지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.post("/api/customers/duplicate-candidates", () => {
+        calls += 1;
+        return calls === 1
+          ? errorResponse(500, "INTERNAL_ERROR", "실패")
+          : HttpResponse.json({ items: [EXISTING] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    await user.type(screen.getByLabelText(/^이름/), "중복고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await waitFor(() => expect(calls).toBe(1), WAIT);
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "같은 이름과 연락처의 고객이 있습니다",
+    });
+    expect(calls).toBe(2);
+    await user.click(within(dialog).getByRole("button", { name: "돌아가기" }));
+    await sleep(1500);
+    expect(calls).toBe(2);
+    expect(await screen.findByText("같은 이름·연락처의 고객이 있습니다")).toBeTruthy();
+  });
+
+  it("다른 사무소나 이전 화면에서 남은 확인 결과는 쓰지 않고 새로 묻는다", async () => {
+    const seen = watchDuplicates([]);
+    const queryClient = createQueryClient();
+    const stale = { items: [EXISTING] };
+    queryClient.setQueryData(
+      ["customer", "duplicate-hint", "99:AGENT", "시험고객", "010-9999-8888"],
+      stale,
+    );
+    queryClient.setQueryData(
+      ["customer", "duplicate-hint", "12:AGENT", "시험고객", "010-9999-8888"],
+      stale,
+    );
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <OfficeAccessProvider
+          value={{
+            context: accessContext({ accessCondition: "ACTIVE", officeId: 12, role: "AGENT" }),
+            role: "AGENT",
+            isReadOnly: false,
+          }}
+        >
+          <CustomerCreateScreen />
+        </OfficeAccessProvider>
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText(/^이름/), "시험고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await waitFor(() => expect(seen).toHaveLength(1), WAIT);
+    expect(screen.queryByText(/같은 이름·연락처의 고객이 있습니다/)).toBeNull();
   });
 
   it("고객 수정 화면에서는 묻지 않는다", async () => {

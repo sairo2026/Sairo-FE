@@ -23,7 +23,7 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
 import { normalizeContactNumber } from "@/shared/lib/format";
-import { createCustomer, findDuplicateCustomers, updateCustomer } from "../api/customer.api";
+import { createCustomer, updateCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
 import { useDuplicateCustomerHint } from "../hooks/use-duplicate-customer-hint";
 import {
@@ -145,7 +145,8 @@ function DuplicateHint({ items }: { items: DuplicateItem[] }) {
           <p className="text-body font-semibold text-ink">같은 이름·연락처의 고객이 있습니다</p>
           <p className="text-caption text-ink-2">
             이미 등록된 고객일 수 있습니다. 자동으로 합치지 않으며 등록할 때 한 번 더 확인합니다.
-            이름과 연락처가 모두 같은 고객만 찾습니다.
+            이름과 연락처가 모두 같은 고객만 찾으며(띄어쓰기·대소문자 차이는 무시하고, 보조 연락처와
+            합쳐진 기록도 비교합니다) 표시된 이름이 입력과 조금 다를 수 있습니다.
           </p>
           <ul className="flex flex-col gap-2">
             {shown.map((item) => (
@@ -368,9 +369,7 @@ function CustomerFormFields(props: FormProps) {
       if (!isEdit && !confirmedValues && name !== "" && phone !== null) {
         try {
           // 같은 이름·연락처를 입력 중에 방금 확인했다면 그 결과를 쓰고, 아니면 지금 확인한다.
-          const result =
-            (await duplicateHint.readForSubmit(name, phone, controller.signal)) ??
-            (await findDuplicateCustomers(name, phone, controller.signal));
+          const result = await duplicateHint.lookupForSubmit(name, phone, controller.signal);
           if (controller.signal.aborted) return;
           if (result.items.length > 0) {
             setDuplicates({ items: result.items, values: submittedValues });
