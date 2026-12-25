@@ -296,6 +296,7 @@ describe("이메일·휴대폰 변경", () => {
     const user = userEvent.setup();
     renderWithQuery(<ContactChangeScreen />);
     await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    await screen.findByLabelText(/^새 휴대폰 번호/);
     expect(
       screen.getByRole("button", { name: "휴대폰 번호 변경" }).getAttribute("aria-disabled"),
     ).toBe("true");
@@ -313,6 +314,7 @@ describe("이메일·휴대폰 변경", () => {
     const user = userEvent.setup();
     renderWithQuery(<ContactChangeScreen />);
     await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    await screen.findByLabelText(/^새 휴대폰 번호/);
     await user.type(screen.getByLabelText(/^새 휴대폰 번호/), "01099998888");
     await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
     await user.type(await screen.findByLabelText(/^인증번호/), "123456");
