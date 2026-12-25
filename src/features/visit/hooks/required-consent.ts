@@ -197,12 +197,19 @@ export function useRequiredConsent(
   const retry = useCallback(() => refetchRef.current?.(), []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
   const phaseRef = useRef(phase);
-  useEffect(() => {
-    phaseRef.current = phase;
-  }, [phase]);
+  // 이 화면에서 한 번이라도 필수 동의를 실어 보낼 수 있는 상태였는지(동의 문구가 유효하고 체크해 제출 가능).
+  // 거절 응답은 제출한 시점보다 늦게 오고 그 사이 조회 응답이 먼저 반영될 수 있으므로(동의 없음으로 바뀌는 혼합 배포 등)
+  // 거절을 처리할 때는 "지금" 상태가 아니라 이 기록으로 필수 동의가 적용 중이었는지 판단한다.
+  const sentWithConsentRef = useRef(false);
   const handles = useCallback((error: unknown) => {
     const kind = classifyConsentRejection(error);
-    return kind !== null && !(kind === "noticeChanged" && phaseRef.current === "absent");
+    if (kind === null) return false;
+    // 동의 문구가 없는 구 서버의 고지 변경만 박스 없이 기존 안내를 쓴다. 동의를 실어 보낸 적이 있으면 어떤 거절 코드든 박스가 맡는다.
+    return !(
+      kind === "noticeChanged" &&
+      phaseRef.current === "absent" &&
+      !sentWithConsentRef.current
+    );
   }, []);
   const recoverFrom = useCallback(
     (error: unknown) => {
@@ -222,6 +229,10 @@ export function useRequiredConsent(
     [handles],
   );
   const canSubmit = fresh && (phase === "absent" ? !demanded : phase === "ready" && checked);
+  useEffect(() => {
+    phaseRef.current = phase;
+    if (phase === "ready" && canSubmit) sentWithConsentRef.current = true;
+  }, [phase, canSubmit]);
   const blockReason: RequiredConsent["blockReason"] = canSubmit
     ? null
     : failed

@@ -1002,4 +1002,73 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     await user.click(rights.at(-1) as HTMLElement);
     expect(await screen.findByRole("dialog")).not.toBeNull();
   });
+
+  it("동의를 실어 보낸 뒤 동의 없는 조회 응답이 먼저 반영되고 고지 변경 거절이 늦게 와도 재동의를 강제한다", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current }: { current: GuestLinkConsent | undefined }) =>
+        useRequiredConsent("customer", current, undefined, { fresh: true }),
+      { initialProps: { current: consent as GuestLinkConsent | undefined } },
+    );
+    act(() => result.current.setChecked(true));
+    expect(result.current.canSubmit).toBe(true);
+    // 제출한 뒤 동의 없는 응답이 먼저 반영된다(혼합 배포).
+    rerender({ current: undefined });
+    expect(result.current.phase).toBe("absent");
+    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
+    expect(result.current.handles(error)).toBe(true);
+    let recovered = false;
+    act(() => {
+      recovered = result.current.recoverFrom(error);
+    });
+    expect(recovered).toBe(true);
+    // 이어진 재조회에도 동의가 없으면 무동의로 다시 제출하지 않는다.
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.blockReason).toBe("demanded");
+    expect(result.current.submitFields).toEqual({});
+    // 동의 문구가 다시 오면 새로 체크해야 한다.
+    rerender({ current: consent });
+    expect(result.current.checked).toBe(false);
+    expect(result.current.canSubmit).toBe(false);
+  });
+
+  it("동의 없이 보낸 뒤 동의 문구가 반영되고 늦은 거절이 와도 체크 없이 다시 보내지 않는다", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current }: { current: GuestLinkConsent | undefined }) =>
+        useRequiredConsent("customer", current, undefined, { fresh: true }),
+      { initialProps: { current: undefined as GuestLinkConsent | undefined } },
+    );
+    expect(result.current.canSubmit).toBe(true);
+    rerender({ current: consent });
+    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
+    let recovered = false;
+    act(() => {
+      recovered = result.current.recoverFrom(error);
+    });
+    expect(recovered).toBe(true);
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.blockReason).toBe("unchecked");
+  });
+
+  it("체크한 뒤 동의 문구 버전이 바뀐 응답이 먼저 반영되고 거절이 늦게 와도 새 문구를 다시 체크해야 한다", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current }: { current: GuestLinkConsent }) =>
+        useRequiredConsent("customer", current, undefined, { fresh: true }),
+      { initialProps: { current: consent } },
+    );
+    act(() => result.current.setChecked(true));
+    rerender({ current: buildMockGuestLinkConsent("customer", { copyVersion: "1.1" }) });
+    expect(result.current.canSubmit).toBe(false);
+    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
+    act(() => {
+      expect(result.current.recoverFrom(error)).toBe(true);
+    });
+    act(() => result.current.setChecked(true));
+    expect(result.current.canSubmit).toBe(true);
+    expect(result.current.submitFields).toEqual({
+      privacyConsent: { copyVersion: "1.1", accepted: true },
+    });
+  });
 });
