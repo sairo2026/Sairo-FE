@@ -15,7 +15,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { useRequiredConsentGate } from "../hooks/required-consent-queries";
+import { useRequiredConsentGate } from "../hooks/required-consent";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { ENDED_REQUEST_LABEL } from "../model/request-labels";
@@ -139,7 +139,6 @@ export function ApproverRequestList({
         item.version,
       ),
     onSuccess: async (response) => {
-      consent?.refresh();
       setResult(response);
       setTarget(undefined);
       setNote("");
@@ -147,12 +146,7 @@ export function ApproverRequestList({
       await queryClient.invalidateQueries({ queryKey: approverKeys.all });
     },
     onError: async (caught) => {
-      if (
-        isApiCode(caught, "NOTICE_VERSION_CHANGED") ||
-        isApiCode(caught, "GUEST_CONSENT_REQUIRED")
-      ) {
-        consent?.refresh();
-      }
+      if (isApiCode(caught, "CONSENT_VERSION_CHANGED")) consent?.onVersionChanged?.();
       setError(describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."));
       if (
         isApiCode(caught, "VERSION_CONFLICT") ||

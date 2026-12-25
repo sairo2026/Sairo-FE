@@ -1,4 +1,5 @@
 import { HttpResponse } from "msw";
+import type { GuestLinkConsent } from "@/features/visit/model/guest-link-consent";
 import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import type {
   ApproverPortalApprovalListResponse,
@@ -178,8 +179,23 @@ function initialState(): ApproverMockState {
 
 let state = initialState();
 
+/**
+ * 승인자 안내의 필수 동의 문구(privacyNotice.consent). null이면 필수 동의를 받지 않는 지금의 운영 서버와 같다.
+ * 시험이 켜기 전에는 동의 박스가 나오지 않고 요청 본문도 바뀌지 않는다.
+ */
+let approverConsent: GuestLinkConsent | null = null;
+
+export function setMockApproverConsent(consent: GuestLinkConsent | null): void {
+  approverConsent = consent;
+}
+
+export function getMockApproverConsentNotice(): { consent?: GuestLinkConsent } {
+  return approverConsent ? { consent: approverConsent } : {};
+}
+
 export function resetMockApproverState(): void {
   state = initialState();
+  approverConsent = null;
 }
 
 // 사무소가 승인자 링크를 발급하면 그 링크로 승인자 화면을 열 수 있어야 한다.
@@ -424,6 +440,7 @@ function withNotice(condition: MockCondition): ApproverConditionResponse {
       noticeCode: "GUEST_LINK_NOTICE_APPROVER",
       noticeVersion: state.noticeVersion,
       retentionDays: 365,
+      ...getMockApproverConsentNotice(),
     },
   };
 }
@@ -583,14 +600,6 @@ async function impactOf(approvalId: number, request: Request) {
 
 function approverHandlers(prefix: string, resolver: ApproverResolver) {
   return [
-    /**
-     * 필수 동의 상태. 지금 운영 서버에는 이 경로가 없어 404이며 화면은 필수 동의를 받지 않는 서버로 본다.
-     * (가정: BE 스키마 확정 전. 시험은 server.use로 이 경로를 덮어써 필수 동의 서버를 흉내 낸다.)
-     */
-    http.get(`${prefix}/consents`, () =>
-      errorResponse(404, "RESOURCE_NOT_FOUND", "필수 동의를 받지 않습니다."),
-    ),
-
     http.get(`${prefix}/conditions`, ({ params }) => {
       const resolved = resolver(params.token);
       if (resolved.kind === "error") return resolved.response;
@@ -656,6 +665,7 @@ function approverHandlers(prefix: string, resolver: ApproverResolver) {
           noticeCode: "GUEST_LINK_NOTICE_APPROVER",
           noticeVersion: state.noticeVersion,
           retentionDays: 365,
+          ...getMockApproverConsentNotice(),
         },
       });
     }),

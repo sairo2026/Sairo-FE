@@ -28,11 +28,6 @@ export type GuestConsentMockState = {
   gateEnforced: boolean;
   noticeVersion: string;
   purposes: Record<PurposeKey, MockPurpose>;
-  /**
-   * 필수 동의(고객 방문 조율). null이면 서버가 필수 동의를 받지 않는 지금의 운영과 같다.
-   * 가정: 목적 코드와 문구는 BE 스키마 확정 전의 시험용 값이다.
-   */
-  required: MockPurpose | null;
   /** 접수 확인 코드별 요청. 모의 서버 메모리에만 있다. */
   receipts: Record<string, MockReceipt>;
   /** 비밀번호 같은 실제 값이 아니라 시험용 순번이다. */
@@ -61,38 +56,10 @@ function initialState(): GuestConsentMockState {
       CUSTOMER_EMAIL_VERIFICATION: { state: "NOT_CONSENTED", recordedAt: null },
       CUSTOMER_DEFAULT_VISIT_PREFERENCE: { state: "NOT_CONSENTED", recordedAt: null },
     },
-    required: null,
     receipts: {},
     receiptSeq: 0,
     preferenceClearedCount: 0,
   };
-}
-
-export const MOCK_REQUIRED_CUSTOMER_CONSENT = {
-  purposeCode: "CUSTOMER_VISIT_COORDINATION",
-  version: "GUEST-VISIT-COPY-TEST1",
-  text: "방문 일정 조율을 위해 개인정보를 수집·이용하는 데 동의합니다. (필수)\n받는 항목: 방문 가능한 시간\n동의하지 않으면 이 링크로 시간을 입력할 수 없습니다.",
-} as const;
-
-function requiredPurpose(): GuestConsentPurposeState[] {
-  if (!state.required) return [];
-  return [
-    {
-      purposeCode: MOCK_REQUIRED_CUSTOMER_CONSENT.purposeCode,
-      requirement: "REQUIRED",
-      state: state.required.state,
-      effective: state.required.state === "CONSENTED",
-      copy: {
-        version: MOCK_REQUIRED_CUSTOMER_CONSENT.version,
-        status: "INTERNAL_CONFIRMED",
-        text: MOCK_REQUIRED_CUSTOMER_CONSENT.text,
-        sha256: "1".repeat(64),
-      },
-      providerListVersion: null,
-      providerScope: "NONE",
-      recordedAt: state.required.recordedAt,
-    },
-  ];
 }
 
 let state = initialState();
@@ -128,7 +95,7 @@ function buildStatus(): GuestConsentStatus {
       enabled: false,
       customerEmailGateEnforced: state.gateEnforced,
       noticeVersion: state.noticeVersion,
-      purposes: requiredPurpose(),
+      purposes: [],
     };
   }
   const codes = Object.keys(COPY) as PurposeKey[];
@@ -136,25 +103,21 @@ function buildStatus(): GuestConsentStatus {
     enabled: true,
     customerEmailGateEnforced: state.gateEnforced,
     noticeVersion: state.noticeVersion,
-    purposes: [
-      ...requiredPurpose(),
-      ...codes.map((code) => ({
-        purposeCode: code,
-        requirement: "OPTIONAL",
-        state: state.purposes[code].state,
-        effective: state.purposes[code].state === "CONSENTED",
-        copy: {
-          version: COPY[code].version,
-          status: "INTERNAL_CONFIRMED",
-          text: COPY[code].text,
-          sha256: "0".repeat(64),
-        },
-        providerListVersion: null,
-        providerScope:
-          code === "CUSTOMER_EMAIL_VERIFICATION" ? "OFFICE_CUSTOMER_EMAIL_ONLY" : "NONE",
-        recordedAt: state.purposes[code].recordedAt,
-      })),
-    ],
+    purposes: codes.map((code) => ({
+      purposeCode: code,
+      requirement: "OPTIONAL",
+      state: state.purposes[code].state,
+      effective: state.purposes[code].state === "CONSENTED",
+      copy: {
+        version: COPY[code].version,
+        status: "INTERNAL_CONFIRMED",
+        text: COPY[code].text,
+        sha256: "0".repeat(64),
+      },
+      providerListVersion: null,
+      providerScope: code === "CUSTOMER_EMAIL_VERIFICATION" ? "OFFICE_CUSTOMER_EMAIL_ONLY" : "NONE",
+      recordedAt: state.purposes[code].recordedAt,
+    })),
   };
 }
 
@@ -214,7 +177,7 @@ export const visitGuestConsentHandlers = [
     "/api/public/customer-visit-links/:token/consents/withdrawals",
     async ({ params, request }) => {
       const body = (await request.json()) as { purposeCodes?: string[] };
-      const known = [...Object.keys(COPY), MOCK_REQUIRED_CUSTOMER_CONSENT.purposeCode];
+      const known = Object.keys(COPY);
       if (
         !Array.isArray(body.purposeCodes) ||
         body.purposeCodes.length === 0 ||
@@ -225,15 +188,7 @@ export const visitGuestConsentHandlers = [
       const problem = linkProblem(params.token, false);
       if (problem) return problem;
       let changed = false;
-      if (
-        state.required &&
-        body.purposeCodes.includes(MOCK_REQUIRED_CUSTOMER_CONSENT.purposeCode) &&
-        (state.required.state === "CONSENTED" || state.required.state === "RECONSENT_REQUIRED")
-      ) {
-        state.required = { state: "WITHDRAWN", recordedAt: NOW };
-        changed = true;
-      }
-      for (const code of body.purposeCodes.filter((item) => item in COPY) as PurposeKey[]) {
+      for (const code of body.purposeCodes as PurposeKey[]) {
         const current = state.purposes[code].state;
         if (current === "CONSENTED" || current === "RECONSENT_REQUIRED") {
           setMockGuestPurpose(code, { state: "WITHDRAWN", recordedAt: NOW });

@@ -22,6 +22,8 @@ export type LinkNoticeInput = {
   officeName?: string | null;
   officeContactPhone?: string | null;
   retentionDays?: number | null;
+  /** 링크 응답의 privacyNotice.noticeVersion. 고지 문구 버전을 고른다. */
+  noticeVersion?: string | null;
 };
 
 export function useLinkNoticeContext(input: LinkNoticeInput): LinkNoticeContext {
@@ -30,6 +32,7 @@ export function useLinkNoticeContext(input: LinkNoticeInput): LinkNoticeContext 
     officeName: input.officeName ?? null,
     officeContactPhone: input.officeContactPhone ?? null,
     retentionDays: input.retentionDays ?? null,
+    noticeVersion: input.noticeVersion ?? null,
     operatorName: company.data?.businessName ?? null,
     privacyContact: company.data?.privacyContact ?? null,
   };

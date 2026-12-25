@@ -41,6 +41,7 @@ import {
   submitCustomerTimes,
   verifyCustomerPortalCode,
 } from "../api/follow.api";
+import type { CustomerLinkResponse } from "../api/follow.api";
 import {
   managerLineText,
   PUBLIC_VISIT_STATE_LABEL,
@@ -50,6 +51,7 @@ import {
 import {
   GUEST_EMAIL_GATE_COPY,
   LINK_COMMON_COPY,
+  usesNotice11,
   REQUIRED_CONSENT_COPY,
   EXPIRED_LINK_WITHDRAWAL_GUIDE,
   expiredLinkPrivacyGuide,
@@ -59,7 +61,7 @@ import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
 import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
-import { useRequiredConsent } from "../hooks/required-consent-queries";
+import { useRequiredConsent } from "../hooks/required-consent";
 import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
 import { RequiredConsentBox } from "./required-consent-box";
@@ -470,7 +472,7 @@ export function TimeForm({
 }: {
   token?: string;
   portalCoordinationId?: number;
-  link: PublicVisitLinkResponse;
+  link: CustomerLinkResponse;
 }) {
   const queryClient = useQueryClient();
   const scope = useGuestLinkScope();
@@ -494,10 +496,9 @@ export function TimeForm({
   const submissionStarted = useRef(false);
   const isClosed = !acceptsCustomerResponse(link.coordinationStatus, link.linkExpiresAt);
   const isResubmit = initial.length > 0;
-  // 링크 주소로 연 화면만 필수 동의를 받는다. 이메일 인증 세션의 요청 화면은 BE 계약 확정 전이라 제외한다.
-  const consent = useRequiredConsent(
-    token && portalCoordinationId === undefined ? { role: "customer", token } : null,
-  );
+  // 링크 응답에 필수 동의 문구가 있을 때만 동의를 받는다(없으면 구 서버로 보고 지금 흐름 그대로).
+  const consent = useRequiredConsent("customer", link.privacyNotice.consent);
+  const [consentNotice, setConsentNotice] = useState<string>();
   const portalPreference = useQuery({
     queryKey: ["customer-visit-preference"],
     queryFn: ({ signal }) => fetchCustomerPreference(signal),
@@ -603,17 +604,17 @@ export function TimeForm({
       });
       if (portalCoordinationId !== undefined)
         await queryClient.invalidateQueries({ queryKey: ["customer-visit-portal-index"] });
-      // 서버가 제출과 함께 동의를 기록하므로 최신 동의 상태를 다시 받는다.
-      consent.refresh();
+      setConsentNotice(undefined);
     },
     onError: (error) => {
+      if (isApiCode(error, "CONSENT_VERSION_CHANGED")) {
+        // 입력한 시간은 그대로 두고 링크 정보를 다시 받아 새 동의 문구로 바꾼다. 체크는 문구 버전이 바뀌면 풀린다.
+        setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
+      }
       if (
         isApiCode(error, "NOTICE_VERSION_CHANGED") ||
-        isApiCode(error, "GUEST_CONSENT_REQUIRED")
+        isApiCode(error, "CONSENT_VERSION_CHANGED")
       ) {
-        consent.refresh();
-      }
-      if (isApiCode(error, "NOTICE_VERSION_CHANGED")) {
         void queryClient.invalidateQueries({
           queryKey:
             portalCoordinationId === undefined
@@ -875,16 +876,11 @@ export function TimeForm({
       {portalCoordinationId !== undefined && reuseNotice ? (
         <FormNotice>{reuseNotice}</FormNotice>
       ) : null}
-      {mutation.isError ? (
+      {mutation.isError && !isApiCode(mutation.error, "CONSENT_VERSION_CHANGED") ? (
         <FormAlert>
           {isApiCode(mutation.error, "NOTICE_VERSION_CHANGED")
             ? LINK_COMMON_COPY.noticeChanged
-            : isApiCode(mutation.error, "GUEST_CONSENT_REQUIRED")
-              ? REQUIRED_CONSENT_COPY.consentRequired
-              : describeVisitError(
-                  mutation.error,
-                  "시간을 제출하지 못했습니다. 다시 시도해 주세요.",
-                )}
+            : describeVisitError(mutation.error, "시간을 제출하지 못했습니다. 다시 시도해 주세요.")}
         </FormAlert>
       ) : null}
       {mutation.isSuccess ? (
@@ -904,10 +900,15 @@ export function TimeForm({
         키보드의 Tab과 방향키로도 시간을 고를 수 있습니다. 마감 전에는 제출한 시간을 다시 고칠 수
         있습니다.
       </p>
-      {isClosed ? null : <RequiredConsentBox consent={consent} />}
+      {isClosed ? null : (
+        <RequiredConsentBox
+          consent={consent}
+          notice={consent.checked ? undefined : consentNotice}
+        />
+      )}
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-5 pb-6 pt-3.5 sm:-mx-6">
         {/* 동의 체크가 생기면 "안내를 확인한 것으로 처리" 문구는 동의와 겹치고 어긋나므로 두지 않는다. */}
-        {consent.phase === "ready" || consent.phase === "failed" ? null : (
+        {consent.phase !== "absent" || usesNotice11(link.privacyNotice.noticeVersion) ? null : (
           <p className="text-center text-caption text-ink-2">{LINK_COMMON_COPY.aboveSubmit}</p>
         )}
         <p className="text-center text-caption text-ink-2">
@@ -1218,6 +1219,7 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
         officeName={link.officeName}
         officeContactPhone={link.officeContactPhone}
         retentionDays={link.privacyNotice.retentionDays}
+        noticeVersion={link.privacyNotice.noticeVersion}
       />
       <Tabs
         label="방문 안내"
@@ -1245,7 +1247,10 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
       {isConfirmed || isArranging ? (
         <CustomerPortalPanel token={normalized} contact={link.officeContactPhone} />
       ) : null}
-      <GuestConsentSection token={normalized} />
+      <GuestConsentSection
+        token={normalized}
+        requiredConsentActive={Boolean(link.privacyNotice.consent)}
+      />
       <LinkCommonNotices
         audience="customer"
         rightsTarget={{

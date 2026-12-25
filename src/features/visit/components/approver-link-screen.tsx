@@ -2,7 +2,7 @@
 
 import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import {
   errorInstanceId,
@@ -10,7 +10,12 @@ import {
   noteErrorObservedAt,
   toErrorScreenKind,
 } from "@/shared/api/error-kind";
-import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
+import {
+  APPROVER_ACCOUNT_NOTICE,
+  COAPPROVER_NOTICE,
+  REQUIRED_CONSENT_COPY,
+  usesNotice11,
+} from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -24,7 +29,7 @@ import {
   useApproverConfirmed,
   useApproverRequests,
 } from "../hooks/approver-queries";
-import { RequiredConsentContext, useRequiredConsent } from "../hooks/required-consent-queries";
+import { RequiredConsentContext, useRequiredConsent } from "../hooks/required-consent";
 import { isApiCode } from "../model/messages";
 import { RequiredConsentBox } from "./required-consent-box";
 import { ApproverConfirmed } from "./approver-confirmed";
@@ -115,7 +120,24 @@ export function ApproverWorkspace({
   const conditions = useApproverConditions(base, enabled);
   const requests = useApproverRequests(base, enabled);
   const confirmed = useApproverConfirmed(base, enabled);
-  const consent = useRequiredConsent(enabled ? { role: "approver", access: base } : null);
+  const consent = useRequiredConsent(
+    "approver",
+    conditions.data?.privacyNotice.consent ?? requests.data?.privacyNotice.consent,
+    {
+      // 승인자 응답에는 사무소가 하나로 정해지지 않는다. 신청을 허용한 사무소 이름으로 채우고 연락처는 값이 없다.
+      officeName: requests.data?.grantedOfficeNames.join(", ") || null,
+      officeContactPhone: null,
+    },
+  );
+  const [consentNotice, setConsentNotice] = useState<string>();
+  const { refetch: refetchConditions } = conditions;
+  const { refetch: refetchRequests } = requests;
+  // 입력한 값은 그대로 두고 최신 동의 문구만 다시 받는다. 체크는 문구 버전이 바뀌면 풀린다.
+  const onVersionChanged = useCallback(() => {
+    setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
+    void refetchConditions();
+    void refetchRequests();
+  }, [refetchConditions, refetchRequests]);
   const [tab, setTab] = useState("conditions");
   const [hasLoaded, setHasLoaded] = useState(false);
   const isInitialLoading = conditions.isPending || requests.isPending || confirmed.isPending;
@@ -202,7 +224,7 @@ export function ApproverWorkspace({
     );
 
   return (
-    <RequiredConsentContext.Provider value={consent}>
+    <RequiredConsentContext.Provider value={{ ...consent, onVersionChanged }}>
       <div className="flex flex-col gap-6">
         <PageHeader
           title="방문 조건과 신청"
@@ -248,8 +270,12 @@ export function ApproverWorkspace({
           officeName={confirmed.data?.officeName}
           officeContactPhone={confirmed.data?.officeContactPhone}
           retentionDays={retentionDays}
+          noticeVersion={noticeVersion}
         />
-        <RequiredConsentBox consent={consent} />
+        <RequiredConsentBox
+          consent={consent}
+          notice={consent.checked ? undefined : consentNotice}
+        />
         <Card>
           <Tabs
             label="승인자 링크 화면"
@@ -304,7 +330,7 @@ export function ApproverWorkspace({
         </Card>
         <LinkCommonNotices
           audience="approver"
-          hideSubmitAck={consent.phase === "ready" || consent.phase === "failed"}
+          hideSubmitAck={consent.phase !== "absent" || usesNotice11(noticeVersion)}
           rightsTarget={rightsTarget}
           officeName={confirmed.data?.officeName}
           officeContactPhone={confirmed.data?.officeContactPhone}

@@ -22,7 +22,7 @@ import {
 } from "../model/conditions";
 import type { ConditionErrors, ConditionFormValues, ConditionLike } from "../model/conditions";
 import { describeVisitError, fieldErrorMap, isApiCode } from "../model/messages";
-import { useRequiredConsentGate } from "../hooks/required-consent-queries";
+import { useRequiredConsentGate } from "../hooks/required-consent";
 import { ConditionForm } from "./condition-form";
 
 type Affected = ApproverConditionImpactPreviewResponse["affectedItems"];
@@ -82,7 +82,6 @@ export function ConditionEditor({
         ...consent?.submitFields,
       }),
     onSuccess: (result) => {
-      consent?.refresh();
       setImpact(undefined);
       setAcknowledged(false);
       setFormError(undefined);
@@ -90,12 +89,7 @@ export function ConditionEditor({
       onSaved?.(result);
     },
     onError: (error) => {
-      if (
-        isApiCode(error, "NOTICE_VERSION_CHANGED") ||
-        isApiCode(error, "GUEST_CONSENT_REQUIRED")
-      ) {
-        consent?.refresh();
-      }
+      if (isApiCode(error, "CONSENT_VERSION_CHANGED")) consent?.onVersionChanged?.();
       if (isApiCode(error, "IMPACT_NOT_ACKNOWLEDGED")) {
         setImpact({ affected: null });
         return;

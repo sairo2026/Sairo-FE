@@ -76,7 +76,14 @@ function StateLine({ purpose }: { purpose: GuestConsentPurposeState }) {
  * 서버가 기능을 끄면(enabled=false) 아무것도 그리지 않아 지금 화면과 같다.
  * 이메일 인증 동의는 여기서 동의·철회하고, 기본 방문 선호 동의는 인증 뒤 선호를 저장할 때 기록되므로 여기서는 철회만 한다.
  */
-export function GuestConsentSection({ token }: { token: string }) {
+export function GuestConsentSection({
+  token,
+  requiredConsentActive = false,
+}: {
+  token: string;
+  /** 링크에 필수 동의가 있으면 선택 동의 안내가 시간 입력·제출까지 자유롭다고 말하지 않는다. */
+  requiredConsentActive?: boolean;
+}) {
   const queryClient = useQueryClient();
   const status = useGuestConsentStatus(token);
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
@@ -161,9 +168,7 @@ export function GuestConsentSection({ token }: { token: string }) {
         {COPY.title}
       </h2>
       <p className="text-caption text-ink-2">
-        {data.purposes.some((purpose) => purpose.requirement === "REQUIRED")
-          ? COPY.optionalNoticeWithRequired
-          : COPY.optionalNotice}
+        {requiredConsentActive ? COPY.optionalNoticeWithRequired : COPY.optionalNotice}
       </p>
       <ul className="flex flex-col gap-3" aria-label={COPY.title}>
         {email ? (

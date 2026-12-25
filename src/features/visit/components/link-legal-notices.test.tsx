@@ -13,9 +13,16 @@ import {
 } from "./link-legal-notices";
 import { LinkNoticePage } from "./link-notice-page";
 import {
+  GUEST_LINK_NOTICE_APPROVER_1_1,
+  GUEST_LINK_NOTICE_CUSTOMER_1_1,
+} from "@/shared/legal/documents/notices";
+import {
   GUEST_RIGHTS_REQUEST_COPY,
+  approverNoticeLines,
+  customerNoticeLines,
   linkExpiredNotice,
   linkRightsFooter,
+  usesNotice11,
 } from "../model/legal-copy";
 
 let stopServer: () => void;
@@ -103,6 +110,41 @@ describe("고객 링크 개인정보 안내", () => {
     expect(
       screen.getByText("시간을 입력하지 않으면 방문 조율에 참여할 수 없습니다."),
     ).not.toBeNull();
+  });
+});
+
+describe("고지 1.1 문구", () => {
+  const CONTEXT_11 = { ...CONTEXT, noticeVersion: "1.1", retentionDays: 30 };
+
+  it("1.1 응답이면 보관·문의 줄이 게시된 1.1 원문과 같다", () => {
+    const approver = approverNoticeLines(CONTEXT_11);
+    const approverSource = GUEST_LINK_NOTICE_APPROVER_1_1.replaceAll("{보관 일수}", "30");
+    expect(approver).toContain(
+      "보관: 출입승인 기간이 끝난 뒤 30일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.",
+    );
+    expect(approver).toContain("문의: 링크를 보내 준 사무소에 문의해 주세요.");
+    for (const line of [approver[3], approver[approver.length - 1]]) {
+      expect(approverSource).toContain(line);
+    }
+    const customer = customerNoticeLines(CONTEXT_11);
+    expect(GUEST_LINK_NOTICE_CUSTOMER_1_1.replaceAll("{보관 일수}", "30")).toContain(customer[3]);
+    expect(customer[3]).toBe(
+      "보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 30일이 지나면 삭제합니다.",
+    );
+  });
+
+  it("버전이 없거나 1.0이면 이전 문구를 그대로 쓴다", () => {
+    expect(customerNoticeLines({ ...CONTEXT, retentionDays: 30 })[3]).toBe(
+      "보관: 조율이 끝난 뒤 30일이 지나면 삭제합니다.",
+    );
+    expect(customerNoticeLines({ ...CONTEXT, retentionDays: 30, noticeVersion: "1.0" })[3]).toBe(
+      "보관: 조율이 끝난 뒤 30일이 지나면 삭제합니다.",
+    );
+    expect(usesNotice11("1.1")).toBe(true);
+    expect(usesNotice11("1.2")).toBe(true);
+    expect(usesNotice11("1.0")).toBe(false);
+    expect(usesNotice11("2026-12")).toBe(false);
+    expect(usesNotice11(undefined)).toBe(false);
   });
 });
 

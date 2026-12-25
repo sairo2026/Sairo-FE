@@ -7,6 +7,9 @@ import {
   LinkCommonNotices,
 } from "./link-legal-notices";
 
+/** 이 문서 페이지는 현재 게시본(고지 1.1)을 보여 준다. */
+const LINK_NOTICE_PAGE_VERSION = "1.1";
+
 export function LinkNoticePage({ audience }: { audience: "approver" | "customer" }) {
   return (
     <div className="flex flex-col gap-6">
@@ -15,9 +18,9 @@ export function LinkNoticePage({ audience }: { audience: "approver" | "customer"
         description="방문 조율 링크 화면에 표시되는 개인정보 수집 안내입니다."
       />
       {audience === "approver" ? (
-        <ApproverLinkPrivacyNotice isPreRegistered />
+        <ApproverLinkPrivacyNotice isPreRegistered noticeVersion={LINK_NOTICE_PAGE_VERSION} />
       ) : (
-        <CustomerLinkPrivacyNotice />
+        <CustomerLinkPrivacyNotice noticeVersion={LINK_NOTICE_PAGE_VERSION} />
       )}
       <LinkCommonNotices audience={audience} />
     </div>
