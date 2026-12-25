@@ -31,8 +31,12 @@ import type { GuestLinkConsent } from "../model/guest-link-consent";
 import { ApproverLinkScreen } from "./approver-link-screen";
 import { ApproverReviewPanel } from "./approver-reviews";
 import { renderHook, act } from "@testing-library/react";
-import { ApiError } from "@/shared/api/api-error";
-import { trackConsentRequest, useRequiredConsent } from "../hooks/required-consent";
+import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
+import {
+  keepsFormOnRefetchError,
+  trackConsentRequest,
+  useRequiredConsent,
+} from "../hooks/required-consent";
 import { GUEST_CONSENT_COPY, REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { CustomerLinkScreen } from "./customer-link-screen";
 
@@ -1131,5 +1135,131 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     expect(result.current.submitFields).toEqual({
       privacyConsent: { copyVersion: "1.1", accepted: true },
     });
+  });
+});
+
+describe("재조회 오류 분류: 일시 실패만 이전 데이터를 유지하고 권한·연결 상실은 오류 화면으로 보낸다", () => {
+  const refetchFailed = (error: unknown) => ({
+    data: {},
+    error,
+    isSuccess: false,
+    isFetching: false,
+    isRefetchError: true,
+  });
+
+  it("허용 목록: 네트워크·408·429·5xx만 유지하고 401·403·404·410과 만료·무효 코드는 유지하지 않는다", () => {
+    const api = (status: number, code = "X") => new ApiError(status, { code, message: "m" });
+    expect(keepsFormOnRefetchError(refetchFailed(new ApiNetworkError("offline")))).toBe(true);
+    for (const status of [408, 429, 500, 502, 503]) {
+      expect(keepsFormOnRefetchError(refetchFailed(api(status)))).toBe(true);
+    }
+    for (const status of [400, 401, 403, 404, 410]) {
+      expect(keepsFormOnRefetchError(refetchFailed(api(status)))).toBe(false);
+    }
+    expect(keepsFormOnRefetchError(refetchFailed(api(404, "PUBLIC_LINK_NOT_FOUND")))).toBe(false);
+    expect(keepsFormOnRefetchError(refetchFailed(api(410, "PUBLIC_LINK_EXPIRED")))).toBe(false);
+    // 이전 응답이 없거나 재조회 오류가 아니면 유지할 데이터가 없다.
+    expect(keepsFormOnRefetchError({ ...refetchFailed(api(500)), data: undefined })).toBe(false);
+    expect(keepsFormOnRefetchError({ ...refetchFailed(api(500)), isRefetchError: false })).toBe(
+      false,
+    );
+  });
+
+  async function openApproverLink(client = createQueryClient()) {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />
+      </QueryClientProvider>,
+    );
+    await screen.findByDisplayValue("30");
+    await screen.findByRole("tab", { name: "확정 일정" });
+    return { client, user };
+  }
+
+  it("승인자 링크: 확정 일정 재조회가 404(연결 해제)가 되면 캐시의 일정·조건 표시를 멈춘다", async () => {
+    let gone = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/confirmed-schedules", () =>
+        gone ? errorResponse(404, "RESOURCE_NOT_FOUND", "연결이 해제되었습니다.") : undefined,
+      ),
+    );
+    const { client } = await openApproverLink();
+    gone = true;
+    void client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "확정 일정" })).toBeNull());
+    expect(screen.queryByDisplayValue("30")).toBeNull();
+  });
+
+  it("승인자 링크: 신청 재조회가 403(권한 상실)이 되어도 이전 신청·조건 표시를 멈춘다", async () => {
+    let denied = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/visit-requests", () =>
+        denied ? errorResponse(403, "FORBIDDEN", "권한이 없습니다.") : undefined,
+      ),
+    );
+    const { client } = await openApproverLink();
+    denied = true;
+    void client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "확정 일정" })).toBeNull());
+    expect(screen.queryByDisplayValue("30")).toBeNull();
+  });
+
+  it("승인자 링크: 확정 일정 재조회가 서버 오류(5xx)이면 입력 중인 화면과 이전 데이터를 유지한다", async () => {
+    let broken = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/confirmed-schedules", () =>
+        broken ? errorResponse(503, "UNAVAILABLE", "잠시 사용할 수 없습니다.") : undefined,
+      ),
+    );
+    const { client } = await openApproverLink();
+    broken = true;
+    void client.invalidateQueries();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByRole("tab", { name: "확정 일정" })).not.toBeNull();
+    expect(screen.getByDisplayValue("30")).not.toBeNull();
+  });
+
+  it("승인자 링크: '조건 미등록'(조건 404 RESOURCE_NOT_FOUND)은 재조회에서도 오류 화면이 아니다", async () => {
+    let missing = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/conditions", () =>
+        missing ? errorResponse(404, "RESOURCE_NOT_FOUND", "활성 조건이 없습니다.") : undefined,
+      ),
+    );
+    const { client } = await openApproverLink();
+    missing = true;
+    void client.invalidateQueries();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByRole("tab", { name: "확정 일정" })).not.toBeNull();
+  });
+
+  it("고객 링크: 재조회가 404가 되면 이전 폼을 지우고 접근 불가 화면, 5xx이면 폼을 유지한다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    let mode: "ok" | "gone" | "broken" = "ok";
+    server.use(
+      http.get("*/api/public/customer-visit-links/:token", () =>
+        mode === "gone"
+          ? errorResponse(404, "PUBLIC_LINK_NOT_FOUND", "링크가 없습니다.")
+          : mode === "broken"
+            ? errorResponse(503, "UNAVAILABLE", "잠시 사용할 수 없습니다.")
+            : undefined,
+      ),
+    );
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("region", REGION);
+    mode = "broken";
+    void client.invalidateQueries();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByRole("region", REGION)).not.toBeNull();
+    mode = "gone";
+    void client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole("region", REGION)).toBeNull());
+    expect(screen.queryByRole("button", { name: "가능한 시간 제출" })).toBeNull();
   });
 });

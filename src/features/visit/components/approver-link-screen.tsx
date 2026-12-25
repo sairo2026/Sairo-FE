@@ -24,7 +24,11 @@ import {
   useApproverConfirmed,
   useApproverRequests,
 } from "../hooks/approver-queries";
-import { RequiredConsentContext, useRequiredConsent } from "../hooks/required-consent";
+import {
+  RequiredConsentContext,
+  keepsFormOnRefetchError,
+  useRequiredConsent,
+} from "../hooks/required-consent";
 import { useApproverPhoneAccountAvailability } from "../hooks/approver-phone-account";
 import { isApiCode } from "../model/messages";
 import { RequiredConsentBox } from "./required-consent-box";
@@ -196,8 +200,10 @@ export function ApproverWorkspace({
     { error: readOnly ? null : requests.error, query: requests },
     { error: confirmed.error, query: confirmed },
   ].filter(
-    // 이미 받은 응답이 있는 조회의 일시적 재조회 실패는 입력 중인 화면을 오류 화면으로 바꾸지 않는다(동의 박스가 다시 시도를 안내한다).
-    (item) => item.error !== null && item.error !== undefined && !item.query.isRefetchError,
+    // 이미 받은 응답이 있는 조회의 "일시적" 재조회 실패(네트워크·429·5xx)만 입력 중인 화면을 유지한다(동의 박스가 다시 시도를 안내한다).
+    // 권한·연결 상실(401·403·404)과 만료·무효 응답은 이전 일정·신청·조건 표시를 멈추고 오류 화면으로 보낸다.
+    (item) =>
+      item.error !== null && item.error !== undefined && !keepsFormOnRefetchError(item.query),
   );
   const hardError = failures[0]?.error;
   if (hardError) {

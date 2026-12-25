@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError } from "@/shared/api/api-error";
+import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { isApiCode } from "@/shared/lib/api-messages";
 import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { buildConsentView, privacyConsentFields } from "../model/guest-link-consent";
@@ -145,14 +145,15 @@ export function queryFreshness(query: QueryLike): { fresh: boolean; failed: bool
 }
 
 /**
- * 재조회가 일시적으로 실패해도 이미 받은 응답이 있으면 입력 중인 폼을 오류 화면으로 바꾸지 않는다.
- * 링크 만료·권한·세션 같은 끝난 오류(401·403·404·410)는 그대로 오류 화면으로 보낸다.
+ * 재조회가 "일시적으로" 실패했을 때만(네트워크 끊김·시간 초과·429·5xx) 이미 받은 응답이 있으면 입력 중인 폼과
+ * 이전 데이터를 유지한다. 그 밖의 모든 오류(401·403·404·410, 링크 만료·무효, 권한·연결 상실 등)는 허용 목록에
+ * 없으므로 이전 데이터 표시를 멈추고 기존 오류·접근 불가 화면으로 보낸다(허용 목록 방식이라 새 오류 코드도 안전하다).
  */
 export function keepsFormOnRefetchError(query: QueryLike): boolean {
   if (query.data === undefined || !query.isRefetchError) return false;
   const error = query.error;
-  if (isApiCode(error, "PUBLIC_LINK_EXPIRED")) return false;
-  return !(error instanceof ApiError && [401, 403, 404, 410].includes(error.status));
+  if (error instanceof ApiNetworkError) return true;
+  return error instanceof ApiError && (error.status >= 500 || [408, 429].includes(error.status));
 }
 
 /**
