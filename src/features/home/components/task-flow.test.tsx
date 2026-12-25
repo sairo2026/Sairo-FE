@@ -89,6 +89,12 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
+/** 열려 있는 후보 목록(listbox)의 첫 후보. 담당자 <select>의 <option>과 섞이지 않게 목록 안에서만 찾는다. */
+async function firstCandidate(dialog: HTMLElement) {
+  const listbox = await within(dialog).findByRole("listbox");
+  return within(listbox).getAllByRole("option")[0] as HTMLElement;
+}
+
 async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "+ 업무 만들기" }));
   return screen.findByRole("dialog");
@@ -763,7 +769,7 @@ describe("업무 목록과 업무 팝업", () => {
     release();
   });
 
-  it("고객 목록을 다시 받는 동안에도 고른 관련 고객이 그대로 보인다", async () => {
+  it("다시 검색하는 동안에도 고른 관련 고객이 그대로 보인다", async () => {
     setMockWorkState({ tasks: [buildMockTask({ taskId: 78, title: "고객 연결 업무" })] });
     let hold = false;
     let release: () => void = () => undefined;
@@ -777,24 +783,155 @@ describe("업무 목록과 업무 팝업", () => {
       }),
     );
     const user = userEvent.setup();
-    const view = renderOffice(<TaskListScreen />, { role: "OWNER" });
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "업무 고객 연결 업무 열기" }));
     const dialog = await screen.findByRole("dialog");
-    const customer = within(dialog).getByLabelText(/관련 고객/) as HTMLSelectElement;
-    await waitFor(() => expect(customer.options.length).toBeGreaterThan(1));
-    const pick = customer.options[1];
-    if (!pick) throw new Error("고를 고객이 없습니다.");
-    const pickedName = pick.textContent;
-    await user.selectOptions(customer, pick.value);
+    const field = within(dialog).getByRole("combobox", { name: /관련 고객/ });
+    await user.type(field, "박법인");
+    await user.click(await firstCandidate(dialog));
+    expect(within(dialog).getByText("선택한 고객")).not.toBeNull();
+    expect(within(dialog).getByText("박법인", { selector: "p span.font-semibold" })).not.toBeNull();
     hold = true;
-    void view.queryClient.invalidateQueries({ queryKey: homeKeys.taskCustomers });
+    await user.type(field, "김수");
     await waitFor(() =>
-      expect(view.queryClient.isFetching({ queryKey: homeKeys.taskCustomers })).toBe(1),
+      expect(within(dialog).getByText("고객 후보를 찾는 중입니다.")).not.toBeNull(),
     );
-    const shown = within(dialog).getByLabelText(/관련 고객/) as HTMLSelectElement;
-    expect(shown.value).toBe(pick.value);
-    expect(shown.selectedOptions[0]?.textContent).toBe(pickedName);
+    // 새 검색이 끝나기 전에도 고른 고객은 그대로 있고, 다른 고객 후보는 보이지 않는다.
+    expect(within(dialog).getByText("박법인", { selector: "p span.font-semibold" })).not.toBeNull();
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
     release();
+  });
+
+  it("업무를 열 때는 고객·매물 목록을 받아 오지 않고, 검색해서 고른 고객·매물의 번호로 저장한다", async () => {
+    const requested: string[] = [];
+    let created: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/customers/slice", () => {
+        requested.push("customers");
+        return undefined;
+      }),
+      http.post("/api/properties/slice", () => {
+        requested.push("properties");
+        return undefined;
+      }),
+      http.post("/api/tasks", async ({ request }) => {
+        created = (await request.clone().json()) as Record<string, unknown>;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await openCreate(user);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(requested).toEqual([]);
+    await user.type(within(dialog).getByLabelText(/제목/), "연결 업무");
+    await user.type(within(dialog).getByRole("combobox", { name: /관련 고객/ }), "박법인");
+    await user.click(await firstCandidate(dialog));
+    await user.type(within(dialog).getByRole("combobox", { name: /관련 매물/ }), "정릉 상가");
+    await user.click(await firstCandidate(dialog));
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).value).not.toBe(""),
+    );
+    await user.click(within(dialog).getByRole("button", { name: /^(저장|업무 생성)$/ }));
+    await waitFor(() => expect(created).not.toBeNull());
+    expect(created).toMatchObject({
+      title: "연결 업무",
+      relatedCustomerId: 303,
+      relatedPropertyId: 502,
+    });
+    expect(Object.keys(created ?? {}).sort()).toEqual([
+      "assigneeMembershipId",
+      "dueDate",
+      "dueTime",
+      "memo",
+      "relatedCustomerId",
+      "relatedPropertyId",
+      "title",
+    ]);
+    expect(requested).toEqual(["customers", "properties"]);
+  });
+
+  it("고르지 않으면 관련 고객·매물은 비워서 저장하고, 해제하면 다시 비운다", async () => {
+    let created: Record<string, unknown> | null = null;
+    server.use(
+      http.post("/api/tasks", async ({ request }) => {
+        created = (await request.clone().json()) as Record<string, unknown>;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await openCreate(user);
+    await user.type(within(dialog).getByLabelText(/제목/), "연결 없음");
+    await user.type(within(dialog).getByRole("combobox", { name: /관련 고객/ }), "박법인");
+    await user.click(await firstCandidate(dialog));
+    await user.click(within(dialog).getByRole("button", { name: /관련 고객\(선택\) 선택 해제/ }));
+    expect(within(dialog).queryByText("선택한 고객")).toBeNull();
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).value).not.toBe(""),
+    );
+    await user.click(within(dialog).getByRole("button", { name: /^(저장|업무 생성)$/ }));
+    await waitFor(() => expect(created).not.toBeNull());
+    expect(created).toMatchObject({ relatedCustomerId: null, relatedPropertyId: null });
+  });
+
+  it("기존 업무를 열면 연결된 고객·매물 이름이 목록을 받지 않고도 보인다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({
+          taskId: 91,
+          title: "연결된 업무",
+          relatedCustomerId: 303,
+          relatedCustomerName: "박법인",
+          relatedPropertyId: 502,
+          relatedPropertyName: "정릉 상가",
+        }),
+      ],
+    });
+    let slices = 0;
+    server.use(
+      http.post("/api/customers/slice", () => {
+        slices += 1;
+        return undefined;
+      }),
+      http.post("/api/properties/slice", () => {
+        slices += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 연결된 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("박법인", { selector: "p span.font-semibold" })).not.toBeNull();
+    expect(
+      within(dialog).getByText("정릉 상가", { selector: "p span.font-semibold" }),
+    ).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(slices).toBe(0);
+  });
+
+  it("중개보조원의 업무 창에는 고객·매물 칸이 없고 고객·매물 API를 부르지 않는다", async () => {
+    setMockWorkState({ callerRole: "DEPUTY", callerMembershipId: 7, tasks: [] });
+    mockMe(7, "DEPUTY");
+    let slices = 0;
+    server.use(
+      http.post("/api/customers/slice", () => {
+        slices += 1;
+        return mockErrors.forbidden();
+      }),
+      http.post("/api/properties/slice", () => {
+        slices += 1;
+        return mockErrors.forbidden();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "DEPUTY" });
+    const dialog = await openCreate(user);
+    expect(within(dialog).queryByRole("combobox", { name: /관련 고객/ })).toBeNull();
+    expect(within(dialog).queryByRole("combobox", { name: /관련 매물/ })).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(slices).toBe(0);
   });
 
   it("보조 계정이 자기 방문 자동 업무의 담당자를 바꾸려 하면 모의 서버도 자동 업무 제한으로 답한다", async () => {

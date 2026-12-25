@@ -590,11 +590,9 @@ describe("매물 등록 요청 멱등 키", () => {
       const owner = screen.getByLabelText("소유자 (선택)");
       await waitFor(() => expect(owner.hasAttribute("disabled")).toBe(false));
       await user.type(owner, "김수요");
-      await user.click(screen.getAllByRole("button", { name: "검색" })[0] as HTMLElement);
-      await user.click(
-        (await screen.findAllByRole("button", { name: /^김수요/ }))[0] as HTMLElement,
-      );
-      expect((screen.getByLabelText("소유자 (선택)") as HTMLInputElement).value).toBe("김수요");
+      const listbox = await screen.findByRole("listbox", { name: "고객 후보" });
+      await user.click(within(listbox).getAllByRole("option")[0] as HTMLElement);
+      expect(screen.getByText("선택한 고객").parentElement?.textContent).toContain("김수요");
       await user.click(screen.getByRole("button", { name: "임시저장" }));
       await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
       const created = getMockPropertyState().properties[0];
@@ -612,8 +610,8 @@ describe("매물 등록 요청 멱등 키", () => {
       const occupant = screen.getByLabelText("점유자 (선택)");
       await waitFor(() => expect(occupant.hasAttribute("disabled")).toBe(false));
       await user.type(occupant, "없는사람");
-      await user.click(screen.getAllByRole("button", { name: "검색" })[1] as HTMLElement);
       expect(await screen.findByText(/고객 관리에서 먼저 등록한 뒤 연결해 주세요/)).not.toBeNull();
+      expect(screen.getByText(/일치하는 고객 후보가 없습니다/)).not.toBeNull();
     });
 
     it("진행 중인 거래 제안이 있으면 수정 화면에서 거래 유형과 가격을 잠그고 안내한다", async () => {

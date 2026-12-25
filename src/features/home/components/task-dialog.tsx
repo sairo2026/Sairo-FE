@@ -1,13 +1,14 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
-import { listCustomerSlice } from "@/features/customer/api/customer.api";
-import { usePropertySlice } from "@/features/property/hooks/property-queries";
+import { CustomerCombobox } from "@/features/customer/components/customer-combobox";
+import { PropertyCombobox } from "@/features/property/components/property-combobox";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -43,6 +44,12 @@ function autoAssigneeGuide(sourceType: string, isDeputy: boolean): string | null
     return "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.";
   }
   return null;
+}
+
+/** 폼의 id와 표시 이름으로 선택값 한 줄을 만든다. id가 비어 있으면 선택하지 않은 것이다. */
+function relatedChoice(id: string, label: string | null | undefined, fallback: string) {
+  if (id === "") return null;
+  return { id, label: label ?? fallback } satisfies EntityChoice;
 }
 
 function seoulToday(): string {
@@ -96,12 +103,6 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const isDeputy = role === "DEPUTY";
   const members = useAssignableMembers();
   const me = useMyMembership();
-  const customers = useQuery({
-    queryKey: homeKeys.taskCustomers,
-    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
-    enabled: !isDeputy,
-  });
-  const properties = usePropertySlice({ page: 0, size: 100 }, !isDeputy);
   const isEdit = task !== null;
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>
@@ -300,22 +301,22 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     assignee,
     "선택한 담당자",
   );
-  const customerOptions = keepSelected(
-    (isFreshQuery(customers) ? (customers.data?.items ?? []) : []).map((item) => ({
-      value: String(item.customerId),
-      label: item.name,
-    })),
-    "relatedCustomerId",
+  // 관련 고객·매물은 입력 중 검색으로 고른다. 선택값의 이름은 고를 때 기억해 두거나 업무가 가진 이름을 쓰며,
+  // 검색 결과와는 따로 두어 다시 검색하는 동안에도 사라지지 않는다.
+  const customerValue = relatedChoice(
     values.relatedCustomerId,
+    chosenLabels[`relatedCustomerId:${values.relatedCustomerId}`] ??
+      (task && String(task.relatedCustomerId) === values.relatedCustomerId
+        ? task.relatedCustomerName
+        : null),
     "선택한 고객",
   );
-  const propertyOptions = keepSelected(
-    (isFreshQuery(properties) ? (properties.data?.items ?? []) : []).map((item) => ({
-      value: String(item.propertyId),
-      label: item.name,
-    })),
-    "relatedPropertyId",
+  const propertyValue = relatedChoice(
     values.relatedPropertyId,
+    chosenLabels[`relatedPropertyId:${values.relatedPropertyId}`] ??
+      (task && String(task.relatedPropertyId) === values.relatedPropertyId
+        ? task.relatedPropertyName
+        : null),
     "선택한 매물",
   );
   const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
@@ -448,13 +449,16 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
             disabled={auto}
           />
           {isDeputy ? null : (
-            <SelectField
+            <CustomerCombobox
               label="관련 고객(선택)"
-              value={values.relatedCustomerId}
-              options={customerOptions}
-              placeholder="선택 안 함"
-              layout="block"
-              onValueChange={(v) => choose("relatedCustomerId", v, customerOptions)}
+              value={customerValue}
+              onSelect={(item) =>
+                choose("relatedCustomerId", String(item.customerId), [
+                  { value: String(item.customerId), label: item.name },
+                ])
+              }
+              onClear={() => set("relatedCustomerId", "")}
+              emptyGuide="관련 고객 없이 저장할 수 있습니다. 새 고객은 고객 관리에서 먼저 등록해 주세요."
               disabled={auto}
             />
           )}
@@ -462,13 +466,16 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
         {isDeputy ? (
           <FormNotice>이 계정은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
         ) : (
-          <SelectField
+          <PropertyCombobox
             label="관련 매물(선택)"
-            value={values.relatedPropertyId}
-            options={propertyOptions}
-            placeholder="선택 안 함"
-            layout="block"
-            onValueChange={(v) => choose("relatedPropertyId", v, propertyOptions)}
+            value={propertyValue}
+            onSelect={(item) =>
+              choose("relatedPropertyId", String(item.propertyId), [
+                { value: String(item.propertyId), label: item.name },
+              ])
+            }
+            onClear={() => set("relatedPropertyId", "")}
+            emptyGuide="관련 매물 없이 저장할 수 있습니다. 새 매물은 매물 관리에서 먼저 등록해 주세요."
             disabled={auto}
           />
         )}

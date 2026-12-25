@@ -172,6 +172,12 @@ export function formatPhone(input: string, allowInternational = false): string {
   return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
 }
 
+/** 후보 목록처럼 연락처 전체를 보일 필요가 없는 자리에 쓰는 끝 네 자리. 숫자가 네 자리 미만이면 null이다. */
+export function phoneTail(phone: string | null | undefined): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : null;
+}
+
 /** 비밀번호는 코드 포인트 기준으로 센다. */
 export function countCodePoints(value: string): number {
   return Array.from(value).length;
