@@ -51,7 +51,7 @@ const notPreservedNotice = (count: number) =>
 
 function batchWith(
   counts: { succeeded: number; failed: number; skippedDuplicate: number; unprocessed: number },
-  status: "COMPLETED" | "FAILED" = "COMPLETED",
+  status: "COMPLETED" | "FAILED" | "CANCELLED" | "EXECUTING" | "PREVIEW" = "COMPLETED",
 ) {
   const batch = migrationState.batches.find((item) => item.detail.batchId === 301);
   if (!batch) throw new Error("모의 배치 301이 없습니다.");
@@ -799,6 +799,130 @@ describe("재연결·창 포커스로 원본 파일을 다시 읽지 않는다",
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(requests).toHaveLength(before);
   });
+});
+
+describe("배치 상태 x 보존 조회 상태 조합", () => {
+  const FAILED_CHECKING =
+    "일부만 옮겨졌을 수 있어 이전 결과를 확인하고 있습니다. 잠시만 기다려 주세요.";
+  const FAILED_FILE_DELETED =
+    "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.";
+  const failedBatch = () =>
+    batchWith({ succeeded: 50, failed: 10, skippedDuplicate: 0, unprocessed: 0 }, "FAILED");
+  const fileDeleted = () =>
+    http.get("/api/import-batches/:batchId/preservation", () =>
+      HttpResponse.json(
+        { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
+        { status: 409 },
+      ),
+    );
+  const serverError = () =>
+    http.get("/api/import-batches/:batchId/preservation", () =>
+      HttpResponse.json({ code: "INTERNAL_ERROR", message: "x", traceId: "t" }, { status: 500 }),
+    );
+
+  it("FAILED: 첫 조회 중에는 '실패' 배지를 두고 보이는 확인 중 안내를 함께 보인다", async () => {
+    failedBatch();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        await gate;
+        return HttpResponse.json({ completeness: "INCOMPLETE_FAILED_ROWS", columns: [column()] });
+      }),
+    );
+    open();
+    const notice = await screen.findByText(FAILED_CHECKING);
+    expect(notice.className).not.toContain("sr-only");
+    expect(screen.getByText("실패", { selector: "span:not(.sr-only)" })).not.toBeNull();
+    release();
+    await waitFor(() => expect(screen.queryByText(FAILED_CHECKING)).toBeNull());
+  });
+
+  it("FAILED: 500 뒤 다시 확인(키보드)에서 409 삭제 응답을 받으면 보이는 안내가 뜨고 초점이 제목으로 옮겨진다", async () => {
+    failedBatch();
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(
+              { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+              { status: 500 },
+            )
+          : HttpResponse.json(
+              { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
+              { status: 409 },
+            );
+      }),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    const notice = await screen.findByText(FAILED_FILE_DELETED);
+    expect(notice.className).not.toContain("sr-only");
+    expect(button.isConnected).toBe(false);
+    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+    expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
+    // 배지는 '실패' 그대로다.
+    expect(screen.getByText("실패", { selector: "span:not(.sr-only)" })).not.toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "자료 이전 상태: 실패" }),
+    );
+  });
+
+  it("FAILED: 처음부터 409면 안내만 보이고 다시 확인 버튼은 없다", async () => {
+    failedBatch();
+    server.use(fileDeleted());
+    open();
+    expect(await screen.findByText(FAILED_FILE_DELETED)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+    expect(screen.queryByText("결과 확인 실패")).toBeNull();
+  });
+
+  it.each([404, 405, 500])("FAILED: %i는 조회 실패 안내와 다시 확인 버튼이다", async (status) => {
+    failedBatch();
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({ code: "X", message: "x", traceId: "t" }, { status }),
+      ),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 확인" })).not.toBeNull();
+    expect(screen.queryByText(FAILED_FILE_DELETED)).toBeNull();
+  });
+
+  it("COMPLETED: 409 삭제 응답은 기존 확인 불가 안내이고 실패 배치용 안내는 나오지 않는다", async () => {
+    completeWithoutFailures();
+    server.use(fileDeleted());
+    open();
+    expect(await screen.findByText(FILE_DELETED_NOTICE)).not.toBeNull();
+    expect(screen.queryByText(FAILED_FILE_DELETED)).toBeNull();
+    expect(screen.queryByText(FAILED_CHECKING)).toBeNull();
+  });
+
+  it.each(["CANCELLED", "EXECUTING", "PREVIEW"] as const)(
+    "%s 배치는 보존 현황을 조회하지 않고 보존 안내도 보이지 않는다",
+    async (status) => {
+      batchWith({ succeeded: 0, failed: 0, skippedDuplicate: 0, unprocessed: 0 }, status);
+      const urls: string[] = [];
+      server.events.on("request:start", ({ request }) => {
+        urls.push(new URL(request.url).pathname);
+      });
+      server.use(serverError());
+      open();
+      expect(await screen.findByRole("heading", { name: /^자료 이전 상태/ })).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(urls.some((path) => path.includes("/preservation"))).toBe(false);
+      expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
+      expect(screen.queryByText(FAILED_CHECKING)).toBeNull();
+      expect(screen.queryByText(FAILED_FILE_DELETED)).toBeNull();
+    },
+  );
 });
 
 describe("보존 현황 조회 실패", () => {

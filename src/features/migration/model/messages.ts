@@ -136,6 +136,11 @@ export const IMPORT_COPY = {
   preservationRechecking:
     "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
   preservationRecheck: "다시 확인",
+  /** 실행에 실패한 이전은 배지가 '실패'로 남으므로 조회 상태를 보이는 안내로 따로 알린다. */
+  preservationCheckingFailedBatch:
+    "일부만 옮겨졌을 수 있어 이전 결과를 확인하고 있습니다. 잠시만 기다려 주세요.",
+  preservationFileDeletedFailedBatch:
+    "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.",
   fixInFile:
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
   noRowsInTab: {

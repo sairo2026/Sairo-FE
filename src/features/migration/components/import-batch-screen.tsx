@@ -168,6 +168,13 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       </h2>
       <DataMigrationUploadNotice />
       {verdictMissing ? <FormNotice>{IMPORT_COPY.preservationFileDeleted}</FormNotice> : null}
+      {/* 실행 실패 이전은 '실패' 배지를 그대로 두므로, 보존 조회 중·원본 보관 기간 경과는 보이는 안내로 알린다. */}
+      {isFinished && !isCompleted && outcome.isPending ? (
+        <FormNotice>{IMPORT_COPY.preservationCheckingFailedBatch}</FormNotice>
+      ) : null}
+      {isFinished && !isCompleted && !completeness && fileDeleted ? (
+        <FormNotice>{IMPORT_COPY.preservationFileDeletedFailedBatch}</FormNotice>
+      ) : null}
       {/* '다시 확인' 버튼은 실패 뒤 다시 읽는 동안에도 같은 자리에 둔다. 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
       {isFinished && outcome.data?.failed === true ? (
         <div className="flex flex-wrap items-center gap-3">
