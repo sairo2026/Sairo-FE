@@ -21,6 +21,7 @@ import {
 import {
   keepsFormOnRefetchError,
   queryFreshness,
+  trackConsentRequest,
   useRequiredConsent,
 } from "../hooks/required-consent";
 import type { RequiredConsent } from "../hooks/required-consent";
@@ -100,13 +101,16 @@ function ReviewCard({
   }
 
   const save = useMutation({
-    mutationFn: () =>
-      saveApproverReview(
-        base,
-        item.scheduleItemId,
-        { ...answers, acknowledgedNoticeVersion: noticeVersion, ...consent.submitFields },
-        item.version,
-      ),
+    mutationFn: () => {
+      const body = {
+        ...answers,
+        acknowledgedNoticeVersion: noticeVersion,
+        ...consent.submitFields,
+      };
+      return trackConsentRequest(body, () =>
+        saveApproverReview(base, item.scheduleItemId, body, item.version),
+      );
+    },
     onSuccess: async () => {
       setError(undefined);
       setNotice("평가를 저장했습니다.");

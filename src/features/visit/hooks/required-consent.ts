@@ -103,6 +103,25 @@ export function classifyConsentRejection(error: unknown): ConsentRejection | nul
   return null;
 }
 
+/** 필수 동의(privacyConsent)를 본문에 실어 보낸 요청이 돌려받은 오류. 요청별 기록이라 겹친 요청끼리 섞이지 않는다. */
+const ERRORS_FROM_CONSENT_REQUESTS = new WeakSet<object>();
+
+/**
+ * 필수 동의가 걸린 요청을 보낼 때 감싼다. 본문에 privacyConsent를 실제로 포함한 요청이 거절되면 그 오류에
+ * 표시를 남겨, 거절이 늦게 도착해 현재 화면 상태(동의 없음)가 바뀌었더라도 "동의를 실어 보낸 요청"이었음을 안다.
+ * 본문에 동의가 없던 요청(구 서버·미체크 호환)의 오류에는 표시하지 않는다.
+ */
+export async function trackConsentRequest<T>(body: object, send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if ("privacyConsent" in body && typeof error === "object" && error !== null) {
+      ERRORS_FROM_CONSENT_REQUESTS.add(error);
+    }
+    throw error;
+  }
+}
+
 /** 동의 때문에(문구·고지 변경, 동의 누락) 거절된 오류인지. 이 오류는 일반 오류 문구 대신 동의 박스가 안내한다. */
 export function isConsentRejection(error: unknown): boolean {
   return classifyConsentRejection(error) !== null;
@@ -197,10 +216,8 @@ export function useRequiredConsent(
   const retry = useCallback(() => refetchRef.current?.(), []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
   const phaseRef = useRef(phase);
-  // 이 화면에서 한 번이라도 필수 동의를 실어 보낼 수 있는 상태였는지(동의 문구가 유효하고 체크해 제출 가능).
-  // 거절 응답은 제출한 시점보다 늦게 오고 그 사이 조회 응답이 먼저 반영될 수 있으므로(동의 없음으로 바뀌는 혼합 배포 등)
-  // 거절을 처리할 때는 "지금" 상태가 아니라 이 기록으로 필수 동의가 적용 중이었는지 판단한다.
-  const sentWithConsentRef = useRef(false);
+  // 거절 응답은 제출한 시점보다 늦게 오고 그 사이 조회 응답이 먼저 반영될 수 있다(동의 없음으로 바뀌는 혼합 배포 등).
+  // 그래서 "지금" 상태만 보지 않고, 그 거절을 받은 요청이 본문에 동의를 실어 보냈는지(요청별 기록)도 함께 본다.
   const handles = useCallback((error: unknown) => {
     const kind = classifyConsentRejection(error);
     if (kind === null) return false;
@@ -208,7 +225,7 @@ export function useRequiredConsent(
     return !(
       kind === "noticeChanged" &&
       phaseRef.current === "absent" &&
-      !sentWithConsentRef.current
+      !(typeof error === "object" && error !== null && ERRORS_FROM_CONSENT_REQUESTS.has(error))
     );
   }, []);
   const recoverFrom = useCallback(
@@ -231,8 +248,7 @@ export function useRequiredConsent(
   const canSubmit = fresh && (phase === "absent" ? !demanded : phase === "ready" && checked);
   useEffect(() => {
     phaseRef.current = phase;
-    if (phase === "ready" && canSubmit) sentWithConsentRef.current = true;
-  }, [phase, canSubmit]);
+  }, [phase]);
   const blockReason: RequiredConsent["blockReason"] = canSubmit
     ? null
     : failed

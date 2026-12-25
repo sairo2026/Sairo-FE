@@ -32,7 +32,7 @@ import { ApproverLinkScreen } from "./approver-link-screen";
 import { ApproverReviewPanel } from "./approver-reviews";
 import { renderHook, act } from "@testing-library/react";
 import { ApiError } from "@/shared/api/api-error";
-import { useRequiredConsent } from "../hooks/required-consent";
+import { trackConsentRequest, useRequiredConsent } from "../hooks/required-consent";
 import { GUEST_CONSENT_COPY, REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { CustomerLinkScreen } from "./customer-link-screen";
 
@@ -853,6 +853,15 @@ describe("최신성·복구", () => {
   });
 });
 
+const CONSENT_BODY = { copyVersion: "1.0", accepted: true };
+
+/** 본문을 실어 보낸 요청이 409 NOTICE_VERSION_CHANGED로 거절된 오류를 만든다(요청별 기록은 trackConsentRequest가 남긴다). */
+async function rejectedNotice(body: { privacyConsent?: unknown }) {
+  const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
+  await trackConsentRequest(body, () => Promise.reject(error)).catch(() => undefined);
+  return error;
+}
+
 const NOTICE_CHANGED_NOTICE = /동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다/;
 
 function isChecked(box: HTMLElement) {
@@ -1003,7 +1012,7 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     expect(await screen.findByRole("dialog")).not.toBeNull();
   });
 
-  it("동의를 실어 보낸 뒤 동의 없는 조회 응답이 먼저 반영되고 고지 변경 거절이 늦게 와도 재동의를 강제한다", () => {
+  it("동의를 실어 보낸 요청의 고지 변경 거절이 동의 없는 조회 응답 뒤에 늦게 와도 재동의를 강제한다", async () => {
     const consent = buildMockGuestLinkConsent("customer");
     const { result, rerender } = renderHook(
       ({ current }: { current: GuestLinkConsent | undefined }) =>
@@ -1011,11 +1020,10 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
       { initialProps: { current: consent as GuestLinkConsent | undefined } },
     );
     act(() => result.current.setChecked(true));
-    expect(result.current.canSubmit).toBe(true);
+    const error = await rejectedNotice({ privacyConsent: CONSENT_BODY });
     // 제출한 뒤 동의 없는 응답이 먼저 반영된다(혼합 배포).
     rerender({ current: undefined });
     expect(result.current.phase).toBe("absent");
-    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
     expect(result.current.handles(error)).toBe(true);
     let recovered = false;
     act(() => {
@@ -1026,13 +1034,28 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     expect(result.current.canSubmit).toBe(false);
     expect(result.current.blockReason).toBe("demanded");
     expect(result.current.submitFields).toEqual({});
-    // 동의 문구가 다시 오면 새로 체크해야 한다.
     rerender({ current: consent });
     expect(result.current.checked).toBe(false);
     expect(result.current.canSubmit).toBe(false);
   });
 
-  it("동의 없이 보낸 뒤 동의 문구가 반영되고 늦은 거절이 와도 체크 없이 다시 보내지 않는다", () => {
+  it("동의를 실어 보낸 요청의 거절이 올 때 동의 문구가 있으면(조합: 동의 포함 x phase 있음) 박스가 맡고 새로 체크해야 한다", async () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result } = renderHook(() =>
+      useRequiredConsent("customer", consent, undefined, { fresh: true }),
+    );
+    act(() => result.current.setChecked(true));
+    const error = await rejectedNotice({ privacyConsent: CONSENT_BODY });
+    let recovered = false;
+    act(() => {
+      recovered = result.current.recoverFrom(error);
+    });
+    expect(recovered).toBe(true);
+    expect(result.current.checked).toBe(false);
+    expect(result.current.canSubmit).toBe(false);
+  });
+
+  it("동의 없이 보낸 요청의 거절이 올 때 동의 문구가 반영돼 있으면(조합: 동의 미포함 x phase 있음) 박스가 맡는다", async () => {
     const consent = buildMockGuestLinkConsent("customer");
     const { result, rerender } = renderHook(
       ({ current }: { current: GuestLinkConsent | undefined }) =>
@@ -1040,8 +1063,8 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
       { initialProps: { current: undefined as GuestLinkConsent | undefined } },
     );
     expect(result.current.canSubmit).toBe(true);
+    const error = await rejectedNotice({});
     rerender({ current: consent });
-    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
     let recovered = false;
     act(() => {
       recovered = result.current.recoverFrom(error);
@@ -1051,7 +1074,45 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     expect(result.current.blockReason).toBe("unchecked");
   });
 
-  it("체크한 뒤 동의 문구 버전이 바뀐 응답이 먼저 반영되고 거절이 늦게 와도 새 문구를 다시 체크해야 한다", () => {
+  it("체크만 하고 구 서버 응답(동의 없음)이 반영된 뒤 동의 없이 보낸 요청의 고지 변경은 기존 안내로 복구하고 제출 가능을 유지한다", async () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current }: { current: GuestLinkConsent | undefined }) =>
+        useRequiredConsent("customer", current, undefined, { fresh: true }),
+      { initialProps: { current: consent as GuestLinkConsent | undefined } },
+    );
+    // 체크만 했고 제출은 하지 않았다.
+    act(() => result.current.setChecked(true));
+    rerender({ current: undefined });
+    // 동의 없는 구 서버 응답 위에서 본문에 동의 없이 실제로 제출한다.
+    expect(result.current.submitFields).toEqual({});
+    const error = await rejectedNotice({});
+    expect(result.current.handles(error)).toBe(false);
+    let recovered = true;
+    act(() => {
+      recovered = result.current.recoverFrom(error);
+    });
+    expect(recovered).toBe(false);
+    expect(result.current.canSubmit).toBe(true);
+    expect(result.current.blockReason).toBeNull();
+  });
+
+  it("겹친 요청의 기록이 섞이지 않는다: 이전 요청(동의 포함)의 늦은 거절과 새 요청(동의 미포함)의 거절을 따로 판단한다", async () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current }: { current: GuestLinkConsent | undefined }) =>
+        useRequiredConsent("customer", current, undefined, { fresh: true }),
+      { initialProps: { current: consent as GuestLinkConsent | undefined } },
+    );
+    act(() => result.current.setChecked(true));
+    const oldError = await rejectedNotice({ privacyConsent: CONSENT_BODY });
+    const newError = await rejectedNotice({});
+    rerender({ current: undefined });
+    expect(result.current.handles(newError)).toBe(false);
+    expect(result.current.handles(oldError)).toBe(true);
+  });
+
+  it("체크한 뒤 동의 문구 버전이 바뀐 응답이 먼저 반영되고 거절이 늦게 와도 새 문구를 다시 체크해야 한다", async () => {
     const consent = buildMockGuestLinkConsent("customer");
     const { result, rerender } = renderHook(
       ({ current }: { current: GuestLinkConsent }) =>
@@ -1059,9 +1120,9 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
       { initialProps: { current: consent } },
     );
     act(() => result.current.setChecked(true));
+    const error = await rejectedNotice({ privacyConsent: CONSENT_BODY });
     rerender({ current: buildMockGuestLinkConsent("customer", { copyVersion: "1.1" }) });
     expect(result.current.canSubmit).toBe(false);
-    const error = new ApiError(409, { code: "NOTICE_VERSION_CHANGED", message: "changed" });
     act(() => {
       expect(result.current.recoverFrom(error)).toBe(true);
     });

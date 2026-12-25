@@ -22,7 +22,11 @@ import {
 } from "../model/conditions";
 import type { ConditionErrors, ConditionFormValues, ConditionLike } from "../model/conditions";
 import { describeVisitError, fieldErrorMap, isApiCode } from "../model/messages";
-import { ConsentNotReadyError, useRequiredConsentGate } from "../hooks/required-consent";
+import {
+  ConsentNotReadyError,
+  trackConsentRequest,
+  useRequiredConsentGate,
+} from "../hooks/required-consent";
 import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { RequiredConsentBox } from "./required-consent-box";
 import { ConditionForm } from "./condition-form";
@@ -86,10 +90,11 @@ export function ConditionEditor({
     mutationFn: (impactAcknowledged: boolean) => {
       const latest = consentRef.current;
       if (latest !== null && !latest.canSubmit) throw new ConsentNotReadyError();
-      return save({
+      const body = {
         ...toConditionRequest(values, { impactAcknowledged, noticeVersion }),
         ...latest?.submitFields,
-      });
+      };
+      return trackConsentRequest(body, () => save(body));
     },
     onSuccess: (result) => {
       setImpact(undefined);

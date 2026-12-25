@@ -34,6 +34,7 @@ import { describeVisitError } from "../model/messages";
 import {
   keepsFormOnRefetchError,
   queryFreshness,
+  trackConsentRequest,
   useRequiredConsent,
 } from "../hooks/required-consent";
 import { RequiredConsentBox } from "./required-consent-box";
@@ -106,14 +107,16 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
   });
 
   const apply = useMutation({
-    mutationFn: () =>
-      applyBulkConditions({
+    mutationFn: () => {
+      const body = {
         approvalIds: selected,
         condition: conditionBody(values, noticeVersion),
         impactAcknowledgedApprovalIds: acknowledged,
         acknowledgedNoticeVersion: noticeVersion,
         ...consent.submitFields,
-      }),
+      };
+      return trackConsentRequest(body, () => applyBulkConditions(body));
+    },
     onSuccess: (response) => {
       setResults(response.items);
       setFormError(undefined);

@@ -15,7 +15,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { useRequiredConsentGate } from "../hooks/required-consent";
+import { trackConsentRequest, useRequiredConsentGate } from "../hooks/required-consent";
 import { RequiredConsentBox } from "./required-consent-box";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
@@ -131,18 +131,17 @@ export function ApproverRequestList({
   const [result, setResult] = useState<ApproverSelectionResponse>();
 
   const mutation = useMutation({
-    mutationFn: (item: ApproverCompareItem) =>
-      selectApproverRequest(
-        base,
-        item.requestId,
-        {
-          comparedRequestIds: data.items.map((entry) => entry.requestId),
-          selectionNote: note.trim() === "" ? null : note.trim(),
-          acknowledgedNoticeVersion: noticeVersion,
-          ...consent?.submitFields,
-        },
-        item.version,
-      ),
+    mutationFn: (item: ApproverCompareItem) => {
+      const body = {
+        comparedRequestIds: data.items.map((entry) => entry.requestId),
+        selectionNote: note.trim() === "" ? null : note.trim(),
+        acknowledgedNoticeVersion: noticeVersion,
+        ...consent?.submitFields,
+      };
+      return trackConsentRequest(body, () =>
+        selectApproverRequest(base, item.requestId, body, item.version),
+      );
+    },
     onSuccess: async (response) => {
       setResult(response);
       setTargetId(undefined);

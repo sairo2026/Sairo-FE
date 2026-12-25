@@ -63,6 +63,7 @@ import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-co
 import {
   keepsFormOnRefetchError,
   queryFreshness,
+  trackConsentRequest,
   useRequiredConsent,
 } from "../hooks/required-consent";
 import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
@@ -608,9 +609,11 @@ export function TimeForm({
   const drafts = blocksToDrafts(selected);
   const mutation = useMutation({
     mutationFn: (request: AvailableTimesSubmitRequest) =>
-      portalCoordinationId === undefined
-        ? submitCustomerTimes(token ?? "", request)
-        : submitCustomerPortalTimes(portalCoordinationId, request),
+      trackConsentRequest(request, () =>
+        portalCoordinationId === undefined
+          ? submitCustomerTimes(token ?? "", request)
+          : submitCustomerPortalTimes(portalCoordinationId, request),
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey:
