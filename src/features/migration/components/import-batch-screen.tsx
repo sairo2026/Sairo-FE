@@ -141,6 +141,24 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
+  // 보존 조회 상태별 안내 한 줄. 상태 영역과 결과 상태 제목이 같은 글을 쓴다.
+  const showRecheck = isFinished && outcome.data?.failed === true;
+  const notice = !isFinished
+    ? null
+    : showRecheck
+      ? outcome.isFetching
+        ? IMPORT_COPY.preservationRechecking
+        : IMPORT_COPY.preservationCheckFailed
+      : outcome.isFetching && !outcome.isPending
+        ? IMPORT_COPY.preservationRechecking
+        : !isCompleted && outcome.isPending
+          ? IMPORT_COPY.preservationCheckingFailedBatch
+          : !completeness && fileDeleted
+            ? isCompleted
+              ? IMPORT_COPY.preservationFileDeleted
+              : IMPORT_COPY.preservationFileDeletedFailedBatch
+            : null;
+
   // 다시 확인·실패한 줄 다시 처리 등으로 초점을 가진 버튼이 사라지면 아래 결과 상태 제목으로 초점을 옮긴다.
   const screenRef = useRef<HTMLDivElement>(null);
   const landingRef = useRef<HTMLHeadingElement>(null);
@@ -164,25 +182,15 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         }
       />
       <h2 ref={landingRef} tabIndex={-1} className="sr-only">
-        {`자료 이전 상태: ${status?.label ?? batch.status}`}
+        {`자료 이전 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
       </h2>
       <DataMigrationUploadNotice />
-      {verdictMissing ? <FormNotice>{IMPORT_COPY.preservationFileDeleted}</FormNotice> : null}
-      {/* 실행 실패 이전은 '실패' 배지를 그대로 두므로, 보존 조회 중·원본 보관 기간 경과는 보이는 안내로 알린다. */}
-      {isFinished && !isCompleted && outcome.isPending ? (
-        <FormNotice>{IMPORT_COPY.preservationCheckingFailedBatch}</FormNotice>
-      ) : null}
-      {isFinished && !isCompleted && !completeness && fileDeleted ? (
-        <FormNotice>{IMPORT_COPY.preservationFileDeletedFailedBatch}</FormNotice>
-      ) : null}
-      {/* '다시 확인' 버튼은 실패 뒤 다시 읽는 동안에도 같은 자리에 둔다. 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
-      {isFinished && outcome.data?.failed === true ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <FormNotice>
-            {outcome.isFetching
-              ? IMPORT_COPY.preservationRechecking
-              : IMPORT_COPY.preservationCheckFailed}
-          </FormNotice>
+      {/* 보존 조회의 모든 안내(확인 중·실패·원본 보관 기간 경과·재확인 중)는 처음부터 마운트해 둔 이 하나의 상태 영역의
+          글만 바꿔 전달한다. 안내가 있을 때 새로 끼워 넣으면 보조 기기가 읽지 못할 수 있다. 비어 있으면 자리를 차지하지 않는다.
+          '다시 확인' 버튼은 다시 읽는 동안에도 같은 자리에 둬 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
+      <div role="status" className="flex flex-wrap items-center gap-3 empty:absolute">
+        {notice ? <FormNotice announce={false}>{notice}</FormNotice> : null}
+        {showRecheck ? (
           <Button
             variant="outlined"
             size="sm"
@@ -191,10 +199,8 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           >
             {IMPORT_COPY.preservationRecheck}
           </Button>
-        </div>
-      ) : outcome.isFetching && !outcome.isPending ? (
-        <FormNotice>{IMPORT_COPY.preservationRechecking}</FormNotice>
-      ) : null}
+        ) : null}
+      </div>
       {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
       {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (

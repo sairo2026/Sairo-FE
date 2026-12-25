@@ -869,8 +869,9 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
     // 배지는 '실패' 그대로다.
     expect(screen.getByText("실패", { selector: "span:not(.sr-only)" })).not.toBeNull();
+    // 초점이 옮겨진 제목도 배지 글자뿐 아니라 안내까지 함께 전달한다(의도 변경: 제목에 안내를 덧붙임).
     expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: "자료 이전 상태: 실패" }),
+      screen.getByRole("heading", { name: `자료 이전 상태: 실패. ${FAILED_FILE_DELETED}` }),
     );
   });
 
@@ -903,6 +904,81 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(await screen.findByText(FILE_DELETED_NOTICE)).not.toBeNull();
     expect(screen.queryByText(FAILED_FILE_DELETED)).toBeNull();
     expect(screen.queryByText(FAILED_CHECKING)).toBeNull();
+  });
+
+  const regionText = (region: Element) => (region.textContent ?? "").replace(/\s+/g, " ").trim();
+
+  /** 처음부터 마운트된 하나의 상태 영역. 보존 조회 안내는 이 영역의 글만 바뀌어야 한다. */
+  const liveRegion = () => {
+    const region = screen
+      .getAllByRole("status")
+      .find((element) => element.tagName === "DIV" && element.className.includes("empty:absolute"));
+    if (!region) throw new Error("보존 조회 상태 영역이 없습니다.");
+    return region;
+  };
+
+  it("FAILED: 처음부터 409여도 처음부터 있던 상태 영역의 글이 바뀌고 안에 새 role=status가 끼어들지 않는다", async () => {
+    failedBatch();
+    server.use(fileDeleted());
+    open();
+    const region = await waitFor(() => liveRegion());
+    expect(region.isConnected).toBe(true);
+    await screen.findByText(FAILED_FILE_DELETED);
+    expect(liveRegion()).toBe(region);
+    expect(regionText(region)).toContain(FAILED_FILE_DELETED);
+    expect(region.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it.each([
+    ["FAILED", FAILED_FILE_DELETED],
+    ["COMPLETED", FILE_DELETED_NOTICE],
+  ] as const)(
+    "%s: 500 뒤 다시 확인으로 409를 받아도 같은 상태 영역의 글이 실패 안내에서 삭제 안내로 갱신된다",
+    async (status, deletedNotice) => {
+      if (status === "FAILED") failedBatch();
+      else completeWithoutFailures();
+      let calls = 0;
+      server.use(
+        http.get("/api/import-batches/:batchId/preservation", () => {
+          calls += 1;
+          return calls === 1
+            ? HttpResponse.json(
+                { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+                { status: 500 },
+              )
+            : HttpResponse.json(
+                { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
+                { status: 409 },
+              );
+        }),
+      );
+      open();
+      const region = await waitFor(() => liveRegion());
+      await screen.findByText(CHECK_FAILED_NOTICE);
+      expect(liveRegion()).toBe(region);
+      expect(regionText(region)).toContain(CHECK_FAILED_NOTICE);
+      await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+      await screen.findByText(deletedNotice);
+      expect(liveRegion()).toBe(region);
+      expect(regionText(region)).toContain(deletedNotice);
+      expect(regionText(region)).not.toContain(CHECK_FAILED_NOTICE);
+      expect(region.querySelector("button")).toBeNull();
+      expect(region.querySelector('[role="status"]')).toBeNull();
+    },
+  );
+
+  it("COMPLETED: 조회 중 -> 성공 전환에서도 상태 영역은 그대로이고 안내가 비어 자리를 차지하지 않는다", async () => {
+    completeWithoutFailures();
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({ completeness: "COMPLETE", columns: [column()] }),
+      ),
+    );
+    open();
+    const region = await waitFor(() => liveRegion());
+    await screen.findByText("원본의 업무정보를 모두 이전했습니다.");
+    expect(liveRegion()).toBe(region);
+    expect(regionText(region)).toBe("");
   });
 
   it.each(["CANCELLED", "EXECUTING", "PREVIEW"] as const)(
