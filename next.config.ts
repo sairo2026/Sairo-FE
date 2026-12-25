@@ -38,16 +38,25 @@ const STATIC_PATHS = ["/_next/static/:path*", "/brand/:path*", "/email/:path*"];
 
 // public 폴더의 이미지·글꼴 파일은 Next 기본값이 `max-age=0, must-revalidate`라 화면을 열 때마다 서버에 다시 확인한다.
 // 파일 이름에 해시가 없어 오래 고정할 수는 없다. 로고 교체 지연을 얼마나 허용할지 정해진 기록이 없으므로 1시간만 확인을 건너뛴다.
-// HTML·API·법적 고지 카탈로그처럼 내용이 바뀌는 응답에는 붙지 않도록, 실제 파일이 있는 폴더의 바로 아래 파일을 확장자까지 맞춰 열거한다.
-const CACHEABLE_PUBLIC_ASSETS = [
-  { directory: "brand", extensions: ["png", "svg"] },
-  { directory: "email", extensions: ["png"] },
-  { directory: "office-start", extensions: ["png"] },
-  { directory: "fonts", extensions: ["ttf"] },
+// HTML·API·법적 고지 카탈로그처럼 내용이 바뀌는 응답과 저장소에 없는 파일 이름에는 붙지 않도록 파일 경로를 하나씩 적는다.
+// public/에 파일을 더하거나 지우면 security-headers.test.ts가 이 목록과 달라 실패하므로 함께 고친다.
+// 이 규칙을 되돌리려면(롤백) 이 목록과 아래 규칙 한 줄을 지우면 되고, 파일은 다시 매번 확인 방식으로 돌아간다.
+const CACHEABLE_PUBLIC_PATHS = [
+  "/brand/sairo-app-icon-192.png",
+  "/brand/sairo-app-icon-192.svg",
+  "/brand/sairo-app-icon-512.png",
+  "/brand/sairo-app-icon-512.svg",
+  "/brand/sairo-app-icon-maskable-512.png",
+  "/brand/sairo-logo-horizontal-white.png",
+  "/brand/sairo-logo-horizontal.png",
+  "/brand/sairo-logo-vertical.png",
+  "/brand/sairo-og.png",
+  "/brand/sairo-symbol.png",
+  "/email/sairo-logo.png",
+  "/fonts/Pretendard-Regular.ttf",
+  "/office-start/create.png",
+  "/office-start/join.png",
 ];
-const CACHEABLE_PUBLIC_PATHS = CACHEABLE_PUBLIC_ASSETS.flatMap(({ directory, extensions }) =>
-  extensions.map((extension) => `/${directory}/:file([^/]+\\.${extension})`),
-);
 const PUBLIC_ASSET_CACHE_CONTROL = "public, max-age=3600";
 
 const SENSITIVE_LINK_PATHS = [

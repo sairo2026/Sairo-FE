@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
 import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
@@ -15,12 +14,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { HomeSummary } from "../api/wire";
-import {
-  prefetchTodayHomeCalendar,
-  useHomeSummary,
-  useIsEmptyOffice,
-  useTasks,
-} from "../hooks/home-queries";
+import { useHomeSummary, useIsEmptyOffice, useTasks } from "../hooks/home-queries";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem } from "./task-dialog";
 import { MiniCalendar } from "./mini-calendar";
@@ -501,25 +495,8 @@ function TaskRow({
   );
 }
 
-/**
- * 본문이 쓸 요청(첫 사용 안내 확인, 카드 안내 확인, 오늘 캘린더)을 요약 응답을 기다리지 않고 함께 시작한다.
- * 본문은 요약이 온 뒤에야 그려지므로 그때 시작하면 요약 다음에 차례로 기다리게 된다. 본문의 호출과 같은 쿼리 키·조건을
- * 쓰므로 요청이 늘지 않고, 본문이 그려질 때 받아 둔 값이나 진행 중인 요청을 이어 쓴다.
- * 요약이 이미 실패한 상태(예: 서버가 기다리라고 한 시간 안에 화면에 다시 들어옴)에서는 시작하지 않고, 본문이 그려질 때 기존처럼 받는다.
- */
-function useStartBodyRequests(summaryFailed: boolean) {
-  const queryClient = useQueryClient();
-  const { role, isReadOnly } = useOfficeAccess();
-  useIsEmptyOffice(!summaryFailed && role !== null && role !== "DEPUTY" && !isReadOnly);
-  useNeedsCardNotice(!summaryFailed && role === "OWNER");
-  useEffect(() => {
-    if (!summaryFailed) void prefetchTodayHomeCalendar(queryClient);
-  }, [queryClient, summaryFailed]);
-}
-
 export function HomeDashboard() {
   const query = useHomeSummary();
-  useStartBodyRequests(query.isError);
   return (
     <QueryGate query={query} loadingLabel="홈 정보를 불러오는 중입니다.">
       {(summary) => <HomeBody summary={summary} />}

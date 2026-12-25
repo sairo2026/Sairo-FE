@@ -59,7 +59,8 @@ describe("보안 응답 헤더 설정", () => {
       return rules.some((rule) => getPathMatch(rule.source)(url) !== false);
     }
 
-    function publicFiles(directory: string): string[] {
+    /** public/ 아래 폴더 안의 모든 파일 주소. 루트의 파일(sairo-pwa.js 등)은 캐시 대상이 아니라 뺀다. */
+    function publicFolderFiles(): string[] {
       const found: string[] = [];
       const walk = (relative: string) => {
         for (const entry of readdirSync(join("public", relative), { withFileTypes: true })) {
@@ -68,8 +69,10 @@ describe("보안 응답 헤더 설정", () => {
           else found.push(`/${next}`);
         }
       };
-      walk(directory);
-      return found;
+      for (const entry of readdirSync("public", { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(entry.name);
+      }
+      return found.sort();
     }
 
     it("Next가 받아들이는 형식의 경로만 쓴다", async () => {
@@ -78,14 +81,16 @@ describe("보안 응답 헤더 설정", () => {
       expect(() => checkCustomRoutes(rules, "header")).not.toThrow();
     });
 
-    it.each(["brand", "email", "office-start", "fonts"])(
-      "public/%s의 실제 파일은 모두 1시간 캐시 규칙에 걸린다",
-      async (directory) => {
-        const files = publicFiles(directory);
-        expect(files.length).toBeGreaterThan(0);
-        for (const url of files) expect(await cachedBy(url), url).toBe(true);
-      },
-    );
+    it("규칙 목록은 public/ 폴더 안의 실제 파일 목록과 정확히 같다", async () => {
+      const sources = (await cacheRules()).map((rule) => rule.source).sort();
+      expect(sources).toEqual(publicFolderFiles());
+    });
+
+    it("public/의 실제 파일은 모두 1시간 캐시 규칙에 걸린다", async () => {
+      const files = publicFolderFiles();
+      expect(files.length).toBeGreaterThan(0);
+      for (const url of files) expect(await cachedBy(url), url).toBe(true);
+    });
 
     it.each([
       "/api/legal-notices/catalog",
@@ -99,6 +104,12 @@ describe("보안 응답 헤더 설정", () => {
       "/brand/page.html",
       "/brand/sub/sairo-symbol.png",
       "/brand/sairo-symbol.png.html",
+      "/brand/unlisted.png",
+      "/brand/unlisted.svg",
+      "/email/unlisted.png",
+      "/office-start/unlisted.png",
+      "/fonts/unlisted.ttf",
+      "/brand/sairo-symbol.jpg",
       "/api/brand/sairo-symbol.png",
       "/fonts/Pretendard-Regular.woff2",
       "/_next/static/chunks/a.js",
