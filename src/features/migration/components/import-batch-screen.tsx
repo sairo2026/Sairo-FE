@@ -1,19 +1,21 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
+import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { selectImportSheet } from "../api/migration.api";
+import { useFocusRescue } from "../hooks/use-focus-rescue";
 import type { ImportBatchDetail } from "../api/wire";
 import {
   migrationKeys,
@@ -30,7 +32,13 @@ import {
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
-import { hasUnmigratedInfo, notPreservedTotal } from "./preservation-summary";
+import {
+  LEGACY_UNVERIFIED,
+  completedWithSkippedRows,
+  hasUnmigratedInfo,
+  notPreservedTotal,
+  skippedDuplicateCount,
+} from "./preservation-summary";
 import { ResultPanel } from "./result-panel";
 
 function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked: boolean }) {
@@ -85,50 +93,114 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
   const isInputLocked = isLocked || !intake.allowed;
-  const outcome = useImportPreservationOutcome(batch.batchId, batch.status === "COMPLETED");
-  const preservationData = outcome.data?.response ?? null;
-  const completeness = preservationData?.completeness ?? batch.completeness;
-  const fileDeleted = outcome.data?.fileDeleted === true;
-  // 보존 기능을 가진 서버(보존 현황이 원본 보관 기간 경과를 알렸거나 상세 응답에 보존 필드가 있음)에서만
-  // 판정을 얻지 못한 완료 배치를 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버는 기존대로 둔다.
-  const preservationCapable =
-    fileDeleted || Boolean(batch.preservation) || Boolean(batch.completeness);
-  const verdictMissing =
-    batch.status === "COMPLETED" && !completeness && !outcome.isPending && preservationCapable;
+  const isFinished = batch.status === "COMPLETED" || batch.status === "FAILED";
+  const outcome = useImportPreservationOutcome(batch.batchId, isFinished);
+  // 보존 조회 상태를 한 값으로 통일한다. 조회가 끝나 있고 다시 읽는 중도 아닐 때만 그 결과를 믿는다.
+  // 처음 조회하거나 다시 읽는 동안에는 캐시에 남은 완료 판정·완료 문구·실패 안내를 모두 숨기고 '결과 확인 중'으로 본다.
+  const fresh = outcome.isSuccess && !outcome.isFetching;
+  const verdict = fresh ? outcome.data : null;
+  const preservationData = verdict?.response ?? null;
+  // 배치 상세의 completeness·preservation 필드는 대체값으로 쓰지 않는다. 조회 중·실패·재확인 중에는 상세에 판정이 있어도
+  // 완료로 보이지 않게 보존 조회 결과만 믿는다.
+  const completeness = preservationData?.completeness;
+  const fileDeleted = verdict?.fileDeleted === true;
+  const isCompleted = batch.status === "COMPLETED";
+  // 보존 현황 조회가 실패했거나 판정이 빠진 응답이면 완료인지 알 수 없다. 서버가 구버전인지도 알 수 없으므로
+  // (404가 구버전과 배치 없음에서 같다) 완료라고 하지 않고 다시 확인하게 한다. 구 서버와의 호환은 두지 않는다.
+  const lookupFailed = isFinished && verdict?.failed === true;
+  // 처음 조회 중이거나, 캐시된 결과를 다시 읽는 중이거나, 실패 뒤 '다시 확인'을 누른 동안.
+  const checking = isFinished && !fresh;
+  const checkLabel = checking
+    ? IMPORT_COPY.preservationChecking
+    : lookupFailed
+      ? IMPORT_COPY.preservationCheckFailedBadge
+      : null;
+  // 원본 보관 기간이 지나 서버가 판정할 수 없다고 답했다.
+  const verdictMissing = isCompleted && !completeness && fileDeleted;
+  const skipped = skippedDuplicateCount(preservationData, batch.counts);
   // 서버가 completeness를 준 경우, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
   const needsReview =
-    batch.status === "COMPLETED" &&
+    isCompleted &&
     Boolean(completeness) &&
     (hasUnmigratedInfo(null, completeness, null) ||
-      notPreservedTotal(preservationData ?? batch.preservation) > 0);
+      notPreservedTotal(preservationData, completeness, skipped) > 0);
+  const skippedComplete = isCompleted && completedWithSkippedRows(completeness, skipped);
   const status =
-    needsReview || verdictMissing
-      ? {
-          label: verdictMissing ? "보존 여부 확인 불가" : "일부 확인 필요",
-          tone: "gray" as const,
-        }
-      : BATCH_STATUS[batch.status];
+    isCompleted && checkLabel
+      ? { label: checkLabel, tone: "gray" as const }
+      : verdictMissing || (isCompleted && completeness === LEGACY_UNVERIFIED)
+        ? { label: "보존 여부 확인 불가", tone: "gray" as const }
+        : needsReview
+          ? { label: "일부 확인 필요", tone: "gray" as const }
+          : skippedComplete
+            ? {
+                label: IMPORT_COPY.skippedDuplicatesBadge(skipped),
+                tone: "green" as const,
+              }
+            : BATCH_STATUS[batch.status];
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
+  // 보존 조회 상태별 안내 한 줄. 상태 영역과 결과 상태 제목이 같은 글을 쓴다.
+  const showRecheck = isFinished && outcome.data?.failed === true;
+  const notice = !isFinished
+    ? null
+    : showRecheck
+      ? outcome.isFetching
+        ? IMPORT_COPY.preservationRechecking
+        : IMPORT_COPY.preservationCheckFailed
+      : outcome.isFetching && !outcome.isPending
+        ? IMPORT_COPY.preservationRechecking
+        : !isCompleted && outcome.isPending
+          ? IMPORT_COPY.preservationCheckingFailedBatch
+          : !completeness && fileDeleted
+            ? isCompleted
+              ? IMPORT_COPY.preservationFileDeleted
+              : IMPORT_COPY.preservationFileDeletedFailedBatch
+            : null;
+
+  // 다시 확인·실패한 줄 다시 처리 등으로 초점을 가진 버튼이 사라지면 아래 결과 상태 제목으로 초점을 옮긴다.
+  const screenRef = useRef<HTMLDivElement>(null);
+  const landingRef = useRef<HTMLHeadingElement>(null);
+  useFocusRescue(screenRef, landingRef);
+
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={screenRef} className="flex flex-col gap-6">
       <PageHeader
         title={batch.fileName}
         description={`${targetTypeLabel(batch.targetType)} 자료 이전`}
         actions={
           <>
-            <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? batch.status} />
+            {/* 조회 상태가 바뀌면 보조 기기가 읽도록 항상 그려 두는 상태 영역 안에 배지를 둔다. */}
+            <span role="status">
+              <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? batch.status} />
+              {/* 실행 실패 배치는 '실패' 배지를 그대로 두므로 조회 상태는 보조 기기에만 따로 알린다. */}
+              {!isCompleted && checkLabel ? <span className="sr-only">{checkLabel}</span> : null}
+            </span>
             <TextLink href="/import">이전 이력</TextLink>
           </>
         }
       />
+      <h2 ref={landingRef} tabIndex={-1} className="sr-only">
+        {`자료 이전 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
+      </h2>
       <DataMigrationUploadNotice />
-      {verdictMissing ? (
-        <FormNotice>
-          {fileDeleted ? IMPORT_COPY.preservationFileDeleted : IMPORT_COPY.preservationUnknown}
-        </FormNotice>
-      ) : null}
+      {/* 보존 조회의 모든 안내(확인 중·실패·원본 보관 기간 경과·재확인 중)는 처음부터 마운트해 둔 이 하나의 상태 영역의
+          글만 바꿔 전달한다. 안내가 있을 때 새로 끼워 넣으면 보조 기기가 읽지 못할 수 있다. 비어 있으면 자리를 차지하지 않는다.
+          '다시 확인' 버튼은 다시 읽는 동안에도 같은 자리에 둬 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
+      <div role="status" className="flex flex-wrap items-center gap-3 empty:absolute">
+        {notice ? <FormNotice announce={false}>{notice}</FormNotice> : null}
+        {showRecheck ? (
+          <Button
+            variant="outlined"
+            size="sm"
+            isLoading={outcome.isFetching}
+            onClick={() => void outcome.refetch()}
+          >
+            {IMPORT_COPY.preservationRecheck}
+          </Button>
+        ) : null}
+      </div>
       {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
       {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}
       {isManaged && linked?.supportRequestId ? (

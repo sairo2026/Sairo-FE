@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/api-error";
 import { apiFetch } from "@/shared/api/client";
 import {
   IMPORT_SLOW_TIMEOUT_MS,
   PREVIEW_TIMEOUT_MS,
   SLOW_IMPORT_READ_RETRY,
+  fetchImportPreservation,
   fetchImportPreview,
   confirmImportMapping,
   fetchMappingSuggestion,
@@ -69,5 +71,29 @@ describe("confirmImportMapping", () => {
     expect(options?.headers).toEqual({ "If-Match": "3" });
     // 변경 요청은 apiFetch가 다시 보내지 않으므로 retry를 따로 두지 않는다.
     expect(options).not.toHaveProperty("retry");
+  });
+});
+
+describe("fetchImportPreservation", () => {
+  it("원본을 다시 읽어 대사하므로 기본 10초보다 길게 기다리고 어떤 경우에도 자동으로 다시 보내지 않는다", async () => {
+    vi.mocked(apiFetch).mockClear();
+    vi.mocked(apiFetch).mockResolvedValue({});
+
+    await fetchImportPreservation(7);
+
+    const [path, options] = vi.mocked(apiFetch).mock.calls[0] ?? [];
+    expect(path).toBe("/api/import-batches/7/preservation");
+    expect(options).toMatchObject({ timeoutMs: IMPORT_SLOW_TIMEOUT_MS });
+    // 연결 오류·502/503/504 재시도도 끈다(onTimeout만 끄면 공통 클라이언트가 최대 2회 더 보낸다).
+    expect(options?.retry).toBe(false);
+  });
+
+  it("404·405·403을 포함해 모든 오류를 삼키지 않고 던진다", async () => {
+    for (const status of [403, 404, 405, 409, 500, 503]) {
+      vi.mocked(apiFetch).mockRejectedValueOnce(new ApiError(status, { code: "X", message: "m" }));
+      await expect(fetchImportPreservation(7)).rejects.toBeInstanceOf(ApiError);
+    }
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error("timeout"));
+    await expect(fetchImportPreservation(7)).rejects.toThrow("timeout");
   });
 });

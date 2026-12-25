@@ -108,8 +108,6 @@ export const IMPORT_COPY = {
     "가려진 문구는 값으로 저장할 수 없습니다. 새 값을 입력하거나 칸을 비운 뒤 저장해 주세요.",
   preservationFileDeleted:
     "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.",
-  preservationUnknown:
-    "보존 여부를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. 잠시 뒤 다시 열어 확인해 주세요.",
   correctionNotAllowed:
     "이 칸은 앱에서 고칠 수 없습니다. 화면을 새로 고친 뒤 다시 시도하거나, 원본 파일을 고쳐 다시 올려 주세요.",
   extraFieldHint: "원본 열을 메모에 보존한 값입니다.",
@@ -117,6 +115,32 @@ export const IMPORT_COPY = {
     "이 칸은 여러 열을 합친 메모라 통째로 고칠 수 없습니다. 열별 칸을 고치거나 원본 파일을 고쳐 다시 올려 주세요.",
   incompleteValues:
     "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 이전이 끝난 것이 아닙니다.",
+  /** INCOMPLETE_LEGACY_UNVERIFIED. 실패 줄 고치기 안내가 아니라 확인할 수 없다는 사실만 알린다. */
+  legacyUnverified:
+    "원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 이전됐다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
+  /** COMPLETE_WITH_SKIPPED_DUPLICATES. 건너뛴 줄 수를 알면 함께 알린다. */
+  skippedDuplicatesComplete: (skipped: number | null) =>
+    skipped && skipped > 0
+      ? `건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 ${skipped}줄은 새로 만들지 않고 건너뛰었습니다.`
+      : "건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 줄은 새로 만들지 않고 건너뛰었습니다.",
+  /** COMPLETE_WITH_EXCLUDED_COLUMNS인데 중복으로 건너뛴 줄도 있을 때. */
+  excludedAndSkippedComplete: (skipped: number) =>
+    `제외한 열과 중복으로 건너뛴 ${skipped}줄을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았고, 건너뛴 줄은 새로 만들지 않았습니다.`,
+  skippedDuplicatesBadge: (skipped: number | null) =>
+    skipped && skipped > 0 ? `완료(중복 ${skipped}줄은 건너뜀)` : "완료(중복은 건너뜀)",
+  /** 보존 현황 조회가 일시적으로 실패했을 때(원본 보관 기간 경과와 구분한다). */
+  preservationCheckFailed:
+    "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+  preservationCheckFailedBadge: "결과 확인 실패",
+  preservationChecking: "결과 확인 중",
+  preservationRechecking:
+    "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",
+  preservationRecheck: "다시 확인",
+  /** 실행에 실패한 이전은 배지가 '실패'로 남으므로 조회 상태를 보이는 안내로 따로 알린다. */
+  preservationCheckingFailedBatch:
+    "일부만 옮겨졌을 수 있어 이전 결과를 확인하고 있습니다. 잠시만 기다려 주세요.",
+  preservationFileDeletedFailedBatch:
+    "원본 파일 보관 기간이 지나 어디까지 옮겨졌는지 확인할 수 없습니다. 이전된 항목은 고객·매물 목록에서 직접 확인해 주세요.",
   fixInFile:
     "이 줄은 앱에서 고칠 수 없는 원인입니다. 실패한 줄을 내려받아 원인을 확인하고, 잠시 뒤 다시 처리해 보세요. 계속되면 문의해 주세요. 파일 전체를 다시 올리면 중복될 수 있습니다.",
   noRowsInTab: {

@@ -140,18 +140,21 @@ export function confirmImportMapping(request: {
   });
 }
 
-/** 열별 보존 현황(대표만). 구버전 서버·권한 없음·아직 없음(404/403)은 null이라 화면이 보존 현황을 그리지 않는다. */
-export async function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
-  try {
-    return await apiFetch(`/api/import-batches/${batchId}/preservation`, {
-      schema: PreservationResponseSchema,
-      cache: "no-store",
-      signal,
-    });
-  } catch (caught) {
-    if (caught instanceof ApiError && [403, 404, 405].includes(caught.status)) return null;
-    throw caught;
-  }
+/**
+ * 열별 보존 현황(대표만). 실패는 모두 던진다. 호출한 쪽이 '확인 실패'로 다뤄 완료로 보이게 하지 않는다.
+ * 구 서버 폴백은 없다(404·405도 던진다). 운영 BE는 경로가 없을 때의 404와 배치를 못 찾았을 때의 404가
+ * 같은 코드(RESOURCE_NOT_FOUND)·같은 문구라 구별할 수 없고, 보존 조회 경로가 있는 BE(1390fcc7 이상)만 운영한다.
+ * 서버가 호출마다 원본 파일을 다시 읽어 대사하므로 30초까지 기다리고, 시간 초과·연결 오류·502/503/504 뒤에도
+ * 자동으로 다시 보내지 않는다(같은 계산을 겹쳐 시키지 않는다). 다시 확인은 사용자가 버튼으로 한다.
+ */
+export function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/import-batches/${batchId}/preservation`, {
+    schema: PreservationResponseSchema,
+    cache: "no-store",
+    signal,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: false,
+  });
 }
 
 export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;
