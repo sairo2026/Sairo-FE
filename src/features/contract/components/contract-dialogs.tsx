@@ -1,18 +1,18 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import {
   correctContract,
   excludeDuplicate,
-  listContracts,
   updateContractStatus,
   updateSettlementStatus,
 } from "../api/contract.api";
@@ -28,6 +28,7 @@ import {
 } from "../model/form";
 import type { ContractFormValues } from "../model/form";
 import { describeContractError } from "../model/messages";
+import { ContractCombobox, contractChoice } from "./contract-combobox";
 import { ContractFields } from "./contract-fields";
 
 type DialogProps = { detail: ContractDetailResponse; onClose: () => void };
@@ -268,11 +269,9 @@ export function SettlementStatusDialog({ detail, onClose }: DialogProps) {
 
 export function DuplicateDialog({ detail, onClose }: DialogProps) {
   const done = useAfterChange(onClose);
-  const candidates = useQuery({
-    queryKey: contractKeys.duplicateCandidates,
-    queryFn: () => listContracts({ page: 0, size: 100 }),
-  });
   const [target, setTarget] = useState("");
+  // 고른 계약의 표시 이름. 검색 결과와 따로 쥐고 있어 다시 검색하는 동안에도 사라지지 않는다.
+  const [targetChoice, setTargetChoice] = useState<EntityChoice | null>(null);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
@@ -301,13 +300,6 @@ export function DuplicateDialog({ detail, onClose }: DialogProps) {
     mutation.mutate();
   }
 
-  const options = (candidates.data?.items ?? [])
-    .filter((item) => item.contractId !== detail.contractId)
-    .map((item) => ({
-      value: String(item.contractId),
-      label: `#${item.contractId} ${item.propertyAddress} (${labelOf(CONTRACT_STATUS_LABEL, item.contractStatus)})`,
-    }));
-
   return (
     <Modal
       isOpen
@@ -330,13 +322,21 @@ export function DuplicateDialog({ detail, onClose }: DialogProps) {
           단순 중복 입력 계약을 업무 목록에서 빼고 월말결산 체결 집계에서도 뺍니다. 첨부 문서와 체결
           이력, 법정 보존 서류는 삭제하거나 수정하지 않습니다.
         </FormNotice>
-        <SelectField
+        <ContractCombobox
           label="중복 대상 계약"
           required
-          value={target}
-          options={options}
-          placeholder="같은 내용으로 남길 계약 선택"
-          onValueChange={setTarget}
+          value={targetChoice}
+          excludeContractId={detail.contractId}
+          hint="같은 내용으로 남길 계약을 매물 주소 두 글자 이상으로 찾습니다. 이미 중복 제외된 계약은 나오지 않습니다."
+          emptyGuide="주소의 다른 부분으로 다시 찾아 보세요. 매물명이나 연락처로는 찾을 수 없습니다."
+          onSelect={(item) => {
+            setTarget(String(item.contractId));
+            setTargetChoice(contractChoice(item));
+          }}
+          onClear={() => {
+            setTarget("");
+            setTargetChoice(null);
+          }}
           error={errors.duplicateOfContractId}
         />
         <ReasonBox value={reason} onChange={setReason} error={errors.reason} />

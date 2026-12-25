@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { listCustomerSlice } from "@/features/customer/api/customer.api";
+import { useState } from "react";
+import { CustomerCombobox, customerChoice } from "@/features/customer/components/customer-combobox";
+import type { CustomerCandidate } from "@/features/customer/components/customer-combobox";
 import { Button } from "@/shared/components/ui/button";
+import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
@@ -11,7 +12,6 @@ import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { TEXT_LIMITS } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
-import { contractKeys } from "../hooks/contract-queries";
 import { DEAL_TYPES, DEAL_TYPE_LABEL, isLease } from "../model/labels";
 import { newParty } from "../model/form";
 import type { ContractFormValues, PartyInput } from "../model/form";
@@ -26,93 +26,41 @@ export type FieldsProps = {
   signedDateLabel?: string;
 };
 
-type CustomerOption = { value: string; label: string; phone: string };
-const CUSTOMER_SEARCH_DELAY_MS = 250;
-
-/** 고객이 많아도 이름이나 연락처로 찾아 연결할 수 있게 검색어로 서버 조회를 덧붙인다. */
-function CustomerLinkSelect({
+/**
+ * 고객이 많아도 이름이나 연락처를 입력해 서버에서 찾아 연결한다. 처음부터 목록을 받아 오지 않으며
+ * 연결하지 않고 위의 이름·연락처 칸에 직접 입력해도 된다. 고른 고객은 해제할 수 있다.
+ */
+function CustomerLinkField({
   label,
   party,
-  customers,
   onChange,
 }: {
   label: string;
   party: PartyInput;
-  customers: CustomerOption[];
-  onChange: (customerId: string, found: CustomerOption | undefined) => void;
+  onChange: (customerId: string, found: CustomerCandidate | undefined) => void;
 }) {
-  const [keyword, setKeyword] = useState("");
-  const [settledTerm, setSettledTerm] = useState("");
-  const term = keyword.trim();
-  useEffect(() => {
-    if (!term) return;
-    const timer = window.setTimeout(() => setSettledTerm(term), CUSTOMER_SEARCH_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [term]);
-  // 검색어가 바뀌면 이전 쿼리 관찰을 먼저 끝내고, 새 입력이 멈출 때까지 요청하지 않는다.
-  const requestTerm = term === settledTerm ? term : "";
-  const found = useQuery({
-    queryKey: [...contractKeys.customerOptions, "search", requestTerm],
-    queryFn: ({ signal }) => listCustomerSlice({ keyword: requestTerm, page: 0, size: 25 }, signal),
-    enabled: requestTerm !== "",
-  });
-  const searching = term !== "" && (requestTerm === "" || found.isFetching);
-  const searchFailed = requestTerm !== "" && found.isError && !searching;
-  const merged = new Map<string, CustomerOption>();
-  const searched = (searchFailed ? [] : (found.data?.items ?? [])).map((item) => ({
-    value: String(item.customerId),
-    label: item.name,
-    phone: item.phone ?? "",
-  }));
-  for (const item of term === "" ? customers : searched) merged.set(item.value, item);
-  if (party.customerId !== "" && !merged.has(party.customerId)) {
-    const known = customers.find((item) => item.value === party.customerId);
-    merged.set(
-      party.customerId,
-      known ?? {
-        value: party.customerId,
-        label: party.name || `고객 ${party.customerId}`,
-        phone: "",
-      },
-    );
+  const [picked, setPicked] = useState<EntityChoice | null>(null);
+  let value: EntityChoice | null = null;
+  if (party.customerId !== "") {
+    value =
+      picked?.id === party.customerId
+        ? picked
+        : { id: party.customerId, label: party.name || `고객 ${party.customerId}` };
   }
-  const options = [...merged.values()];
-  let placeholder = "연결 안 함";
-  if (searching) placeholder = "고객 검색 중";
-  else if (searchFailed) placeholder = "고객 검색 실패";
-  else if (requestTerm && searched.length === 0) placeholder = "검색 결과 없음";
   return (
-    <div className="flex flex-col gap-2">
-      <TextField
-        label={`${label} 검색`}
-        value={keyword}
-        onValueChange={setKeyword}
-        placeholder="이름이나 연락처로 찾기"
-        maxLength={100}
-      />
-      <SelectField
-        label={label}
-        value={party.customerId}
-        options={options}
-        placeholder={placeholder}
-        onValueChange={(customerId) =>
-          onChange(
-            customerId,
-            options.find((item) => item.value === customerId),
-          )
-        }
-      />
-      {searchFailed ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <p role="alert" className="text-caption text-danger">
-            고객을 찾는 중 문제가 발생했습니다.
-          </p>
-          <Button type="button" variant="outlined" size="sm" onClick={() => void found.refetch()}>
-            {label} 다시 검색
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    <CustomerCombobox
+      label={label}
+      value={value}
+      emptyGuide="이름과 연락처는 위 칸에 직접 입력해 저장할 수 있습니다. 고객으로 연결하려면 고객 관리에서 먼저 등록해 주세요."
+      onSelect={(found) => {
+        setPicked(customerChoice(found));
+        onChange(String(found.customerId), found);
+      }}
+      onClear={() => {
+        setPicked(null);
+        onChange("", undefined);
+      }}
+    />
   );
 }
 
@@ -120,13 +68,11 @@ function PartyEditor({
   legend,
   parties,
   error,
-  customers,
   onChange,
 }: {
   legend: string;
   parties: PartyInput[];
   error?: string;
-  customers: Array<{ value: string; label: string; phone: string }>;
   onChange: (next: PartyInput[]) => void;
 }) {
   function update(key: string, patch: Partial<PartyInput>) {
@@ -153,15 +99,14 @@ function PartyEditor({
             value={party.phone}
             onValueChange={(phone) => update(party.key, { phone })}
           />
-          <CustomerLinkSelect
+          <CustomerLinkField
             label={`${legend} ${index + 1} 고객 연결`}
             party={party}
-            customers={customers}
             onChange={(customerId, found) =>
               update(party.key, {
                 customerId,
                 ...(found && party.name.trim() === ""
-                  ? { name: found.label, phone: found.phone }
+                  ? { name: found.name, phone: found.phone ?? "" }
                   : {}),
               })
             }
@@ -207,15 +152,6 @@ export function ContractFields({
   signedDateLabel = "체결일",
 }: FieldsProps) {
   const members = useAssignableMembers();
-  const customers = useQuery({
-    queryKey: contractKeys.customerOptions,
-    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
-  });
-  const customerOptions = (customers.data?.items ?? []).map((item) => ({
-    value: String(item.customerId),
-    label: item.name,
-    phone: item.phone ?? "",
-  }));
   const memberOptions = (members.data ?? []).map((item) => ({
     value: String(item.membershipId),
     label: item.displayName,
@@ -264,14 +200,12 @@ export function ContractFields({
           legend="매도·임대인"
           parties={values.sellerParties}
           error={errors.sellerLandlordParties}
-          customers={customerOptions}
           onChange={(next) => set("sellerParties", next)}
         />
         <PartyEditor
           legend="매수·임차인"
           parties={values.buyerParties}
           error={errors.buyerTenantParties}
-          customers={customerOptions}
           onChange={(next) => set("buyerParties", next)}
         />
         <div className="grid grid-cols-1 gap-x-[45px] gap-y-[22px] lg:grid-cols-[repeat(2,minmax(0,510px))]">
