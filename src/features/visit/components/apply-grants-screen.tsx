@@ -120,7 +120,8 @@ function AddGrantModal({
               setFieldErrors((current) => ({ ...current, office: "" }));
             }}
             placeholder="사무소명 일부를 입력하면 후보가 나타납니다."
-            maxLength={100}
+            // 이름 자동완성이 받는 길이(공백 정리 후 50자)까지만 입력받는다.
+            maxLength={50}
           />
           <OfficeRegionField
             mode="region"

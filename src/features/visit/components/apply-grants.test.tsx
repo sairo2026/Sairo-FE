@@ -205,6 +205,16 @@ describe("신청 허용 관리", () => {
     expect(
       await within(dialog).findByText("허용할 사무소를 입력해 후보에서 선택해 주세요."),
     ).not.toBeNull();
+    // 지역을 고쳐도 선택이 풀린다.
+    await user.clear(within(dialog).getByLabelText("사무소명"));
+    await pickOffice(user, dialog);
+    expect(within(dialog).getByRole("group", { name: "허용할 사무소" })).not.toBeNull();
+    await user.type(within(dialog).getByLabelText("지역 (선택)"), "성");
+    expect(within(dialog).queryByRole("group", { name: "허용할 사무소" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "허용 추가" }));
+    expect(
+      await within(dialog).findByText("허용할 사무소를 입력해 후보에서 선택해 주세요."),
+    ).not.toBeNull();
     expect(getMockVisitRequestState().grants).toHaveLength(0);
   });
 
@@ -214,6 +224,8 @@ describe("신청 허용 관리", () => {
     await user.click(await screen.findByRole("button", { name: "허용 추가" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("지역 (선택)")).not.toBeNull();
+    // 이름 자동완성이 받는 길이를 넘는 이름은 입력할 수 없다(넘으면 서버가 400으로 거절한다).
+    expect((within(dialog).getByLabelText("사무소명") as HTMLInputElement).maxLength).toBe(50);
     await user.type(within(dialog).getByLabelText("사무소명"), "땡땡");
     // 지역 없이도 같은 이름의 후보가 모두 나오고(성북구·강남구), 구분 정보로 골라야 한다.
     const options = await within(dialog).findAllByRole("option", { name: /땡땡사무소/ });

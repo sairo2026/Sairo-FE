@@ -17,6 +17,7 @@ const SEARCH_REQUEST_SIZE = 25;
 /** 후보로 보이는 최대 건수. */
 const CANDIDATE_LIMIT = 10;
 
+const BUSINESS_DIGITS_SHAPE = /^\d{10}$/;
 const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
 const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
 
@@ -35,14 +36,13 @@ export function classifyOfficeQuery(raw: string): OfficeQueryKind {
   if (text.length < AUTOCOMPLETE_MIN_LENGTH) return { kind: "short" };
   if (/^[\d\s-]+$/.test(text)) {
     const digits = text.replace(/\D/g, "");
-    const compact = text.replace(/\s+/g, "");
-    // 번호 검색은 서버가 10분에 10번만 받는다. 번호를 치는 중간 값이 한도를 쓰지 않도록 번호가 완성된 모양일 때만 묻는다.
-    // 사업자등록번호는 하이픈 없는 10자리나 000-00-00000 모양이고, 개설등록번호는 00000-0000-00000 모양이다.
+    // 번호 검색은 서버가 10분에 10번만 받는다. 번호를 치는 중간 값이 한도를 쓰지 않도록 입력한 그대로가 번호의 완성된 모양일 때만 묻는다.
+    // 사업자등록번호는 하이픈 없는 10자리나 000-00-00000 모양이고, 개설등록번호는 00000-0000-00000 모양이다(중간 공백은 허용하지 않는다).
     // 하이픈이 다른 자리에 있는 10자리(개설등록번호를 치는 중간)는 사업자등록번호로 보지 않는다.
-    if (digits.length === 10 && (!compact.includes("-") || BUSINESS_NUMBER_SHAPE.test(compact))) {
+    if (BUSINESS_DIGITS_SHAPE.test(text) || BUSINESS_NUMBER_SHAPE.test(text)) {
       return { kind: "business", value: formatBusinessNumber(digits) };
     }
-    if (LICENSE_NUMBER_SHAPE.test(compact)) return { kind: "license", value: compact };
+    if (LICENSE_NUMBER_SHAPE.test(text)) return { kind: "license", value: text };
     return { kind: "numeric-incomplete" };
   }
   return { kind: "name", value: text };
@@ -146,12 +146,15 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
 
   const isQueryable =
     query.kind === "business" || query.kind === "license" || query.kind === "name";
+  // 번호 검색은 지역을 쓰지 않는다. 번호를 넣은 뒤 지역만 고쳐도 같은 번호로 다시 묻지 않도록 조회 키에서도 뺀다(번호 검색 한도 보호).
+  const isNumber = query.kind === "business" || query.kind === "license";
+  const queryRegion = isNumber ? "" : regionValue;
   const result = useQuery({
-    queryKey: ["office", "autocomplete", query, regionValue],
+    queryKey: ["office", "autocomplete", query, queryRegion],
     enabled: isQueryable && waitSeconds === 0,
     retry: false,
     staleTime: 30_000,
-    queryFn: ({ signal }) => loadCandidates(query, regionValue, signal),
+    queryFn: ({ signal }) => loadCandidates(query, queryRegion, signal),
   });
 
   const error = result.error;
@@ -163,7 +166,7 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   }, [error]);
 
   // 입력이나 지역이 바뀐 뒤 조회가 시작되기 전까지는 이전 입력의 후보를 보이지도 고르지도 못하게 한다.
-  const isDebouncing = trimmed !== debounced || regionTrimmed !== regionValue;
+  const isDebouncing = trimmed !== debounced || (!isNumber && regionTrimmed !== regionValue);
   return {
     query,
     isLoading: isDebouncing || (isQueryable && result.isFetching),
