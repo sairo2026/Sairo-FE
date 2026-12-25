@@ -273,9 +273,7 @@ describe("사무소 이름 자동완성", () => {
     }
   });
 
-  it("자동완성이 받는 길이(50자)를 넘는 이름은 묻지 않아 400을 만들지 않는다", async () => {
-    expect(classifyOfficeQuery("가".repeat(50)).kind).toBe("name");
-    expect(classifyOfficeQuery("가".repeat(51)).kind).toBe("too-long");
+  it("자동완성이 받는 길이(50자)를 넘는 이름은 묻지 않아 400을 만들지 않고 안내도 보이지 않는다", async () => {
     const calls: string[] = [];
     server.use(
       http.get("/api/offices/suggest", ({ request }) => {
@@ -291,6 +289,41 @@ describe("사무소 이름 자동완성", () => {
     expect(calls).toEqual([]);
     expect(screen.queryByText(/일치하는 사무소가 없습니다/)).toBeNull();
   });
+
+  it("서버와 같은 방식으로 정리한 글자 수로 판단한다(보이지 않는 글자와 연속 공백)", () => {
+    // 50자 뒤의 보이지 않는 글자는 서버 정리 뒤 사라지므로 50자 이름이다.
+    expect(classifyOfficeQuery(`${"가".repeat(50)}\u200b`).kind).toBe("name");
+    // 앞의 보이지 않는 글자 때문에 1자로 판정되는 입력은 묻지 않는다.
+    expect(classifyOfficeQuery("\u200b가").kind).toBe("short");
+    // 숫자 사이에 보이지 않는 글자가 끼어도 이름이 아니라 번호 입력 도중으로 본다.
+    expect(classifyOfficeQuery("1234\u200b5").kind).toBe("numeric-incomplete");
+    expect(classifyOfficeQuery("땡땡   사무소")).toEqual({ kind: "name", value: "땡땡 사무소" });
+  });
+
+  it("이전 서버로 확인된 뒤에는 긴 이름도 지역과 함께 기존 검색으로 찾는다", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+      await user.click(input);
+      await user.type(input, "땡땡");
+      await screen.findByRole("option", { name: /땡땡사무소/ });
+      expect(searches).toHaveLength(1);
+      await user.clear(input);
+      await user.paste("가".repeat(60));
+      await waitFor(() => expect(searches).toHaveLength(2));
+      expect(searches[1]).toContain(encodeURIComponent("가".repeat(60)));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
 
   it("개설등록번호를 치는 중 10자리가 되어도 사업자등록번호로 묻지 않는다", async () => {
     const searches: string[] = [];

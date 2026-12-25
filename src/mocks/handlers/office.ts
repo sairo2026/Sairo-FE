@@ -529,7 +529,7 @@ export const officeHandlers = [
       return invalid("name", "REQUIRED", "검색 조건을 입력해 주세요.");
     }
     // 서버 규칙: 지역이 있으면 사무소명 1자부터, 없으면 2자부터 찾는다.
-    if (name !== null && name.trim().length < (region && region.trim() !== "" ? 1 : 2)) {
+    if (name !== null && [...name.trim()].length < (region && region.trim() !== "" ? 1 : 2)) {
       return invalid("name", "TOO_SHORT", "두 글자 이상 입력해 주세요.");
     }
     let found = state.searchable;

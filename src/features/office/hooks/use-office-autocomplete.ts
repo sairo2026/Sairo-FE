@@ -26,19 +26,26 @@ const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
 export type OfficeQueryKind =
   /** 아직 글자가 모자라 묻지 않는다. */
   | { kind: "short" }
-  /** 이름 자동완성(/suggest)이 받는 길이(공백 정리 후 50자)를 넘는다. 서버가 400으로 거절하므로 묻지 않는다. */
-  | { kind: "too-long" }
   /** 숫자만 있는데 사업자등록번호(10자리)도 개설등록번호(하이픈 포함)도 아니다. 서버 자동완성은 숫자만 받지 않는다. */
   | { kind: "numeric-incomplete" }
   | { kind: "business"; value: string }
   | { kind: "license"; value: string }
   | { kind: "name"; value: string };
 
+/** 서버(OfficeSearchFormats.normalizeKeyword)와 같이 제어·서식·구분 문자와 공백의 연속을 공백 하나로 바꾸고 양끝을 뗀다. */
+function normalizeKeyword(raw: string): string {
+  return raw.replace(/[\p{Cc}\p{Cf}\p{Z}\s]+/gu, " ").trim();
+}
+
+function keywordLength(normalized: string): number {
+  return [...normalized].length;
+}
+
 /** 입력 글자로 어떤 검색을 할지 정한다. 번호는 정확히 일치하는 한 건을, 이름은 자동완성 후보를 찾는다. */
 export function classifyOfficeQuery(raw: string): OfficeQueryKind {
-  const text = raw.trim();
-  if (text.length < AUTOCOMPLETE_MIN_LENGTH) return { kind: "short" };
-  if (/^[\d\s-]+$/.test(text)) {
+  const text = normalizeKeyword(raw);
+  if (keywordLength(text) < AUTOCOMPLETE_MIN_LENGTH) return { kind: "short" };
+  if (/^[0-9\- ]+$/.test(text)) {
     const digits = text.replace(/\D/g, "");
     // 번호 검색은 서버가 10분에 10번만 받는다. 번호를 치는 중간 값이 한도를 쓰지 않도록 입력한 그대로가 번호의 완성된 모양일 때만 묻는다.
     // 사업자등록번호는 하이픈 없는 10자리나 000-00-00000 모양이고, 개설등록번호는 00000-0000-00000 모양이다(중간 공백은 허용하지 않는다).
@@ -49,7 +56,6 @@ export function classifyOfficeQuery(raw: string): OfficeQueryKind {
     if (LICENSE_NUMBER_SHAPE.test(text)) return { kind: "license", value: text };
     return { kind: "numeric-incomplete" };
   }
-  if ([...text.replace(/\s+/g, " ")].length > NAME_QUERY_MAX_LENGTH) return { kind: "too-long" };
   return { kind: "name", value: text };
 }
 
@@ -68,9 +74,16 @@ type AutocompleteData = {
   needsRegion: boolean;
   /** 이전 서버는 개설등록번호 정확 검색을 모른다. */
   licenseUnsupported: boolean;
+  /** 이름이 자동완성(/suggest)이 받는 길이를 넘어 묻지 않았다(서버가 400으로 거절한다). */
+  lengthUnsupported: boolean;
 };
 
-const EMPTY: AutocompleteData = { items: [], needsRegion: false, licenseUnsupported: false };
+const EMPTY: AutocompleteData = {
+  items: [],
+  needsRegion: false,
+  licenseUnsupported: false,
+  lengthUnsupported: false,
+};
 
 async function loadCandidates(
   query: OfficeQueryKind,
@@ -102,6 +115,9 @@ async function loadCandidates(
   }
   if (query.kind !== "name") return EMPTY;
   if (suggestSupport !== "no") {
+    // 후보를 고르면 입력칸에 긴 정식 상호가 채워진다. 자동완성이 받는 길이를 넘으면 서버가 400으로 거절하므로 묻지 않는다.
+    if (keywordLength(query.value) > NAME_QUERY_MAX_LENGTH)
+      return { ...EMPTY, lengthUnsupported: true };
     try {
       const items = await suggestOffices({ q: query.value, ...(region ? { region } : {}) }, signal);
       suggestSupport = "yes";
@@ -129,6 +145,7 @@ export type OfficeAutocomplete = {
   /** 이전 서버라서 지역도 함께 입력해야 후보를 찾을 수 있다. */
   needsRegion: boolean;
   licenseUnsupported: boolean;
+  lengthUnsupported: boolean;
   error: unknown;
   /** 서버가 요청이 많다고 알려 준 뒤 남은 대기 초. 0이면 대기가 없다. */
   waitSeconds: number;
@@ -178,6 +195,7 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
     items: isDebouncing ? [] : (result.data?.items ?? []),
     needsRegion: !isDebouncing && (result.data?.needsRegion ?? false),
     licenseUnsupported: !isDebouncing && (result.data?.licenseUnsupported ?? false),
+    lengthUnsupported: !isDebouncing && (result.data?.lengthUnsupported ?? false),
     error,
     waitSeconds,
     rateLimitError: error instanceof ApiError && error.status === 429 ? error : null,

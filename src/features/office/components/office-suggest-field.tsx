@@ -40,8 +40,7 @@ export function OfficeSuggestField({
   }));
 
   const typed = classifyOfficeQuery(value).kind;
-  // 후보를 고르면 입력칸에 정식 상호가 채워지는데, 50자를 넘는 상호는 자동완성이 받지 않으므로 묻지도 안내하지도 않는다.
-  const isTyping = typed !== "short" && typed !== "numeric-incomplete" && typed !== "too-long";
+  const isTyping = typed !== "short" && typed !== "numeric-incomplete";
   let statusContent: ReactNode = null;
   let liveMessage = "";
   if (typed === "numeric-incomplete") {
@@ -78,6 +77,9 @@ export function OfficeSuggestField({
       </div>
     );
     liveMessage = "검색 오류";
+  } else if (isTyping && auto.lengthUnsupported) {
+    // 후보를 고르면 입력칸에 정식 상호가 채워지는데, 50자를 넘는 상호는 자동완성이 받지 않으므로 묻지도 안내하지도 않는다.
+    statusContent = null;
   } else if (isTyping && auto.licenseUnsupported) {
     statusContent =
       "개설등록번호로는 바로 찾을 수 없습니다. 사업자등록번호로 찾거나 사무소명과 지역을 입력해 주세요.";
