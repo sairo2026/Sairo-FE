@@ -121,7 +121,11 @@ export function ApproverRequestList({
   const queryClient = useQueryClient();
   const consent = useRequiredConsentGate();
   const items = data.items.filter((item) => item.requestKind === kind);
-  const [target, setTarget] = useState<ApproverCompareItem>();
+  // 선택 대상은 번호만 기억하고 항목(버전 포함)은 매번 최신 목록에서 다시 찾는다.
+  // 409 뒤 재조회로 신청 버전이 바뀌어도 이전 버전을 If-Match로 섞어 보내지 않는다.
+  const [targetId, setTargetId] = useState<number>();
+  const target =
+    targetId === undefined ? undefined : data.items.find((entry) => entry.requestId === targetId);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<ApproverSelectionResponse>();
@@ -141,7 +145,7 @@ export function ApproverRequestList({
       ),
     onSuccess: async (response) => {
       setResult(response);
-      setTarget(undefined);
+      setTargetId(undefined);
       setNote("");
       setError(undefined);
       await queryClient.invalidateQueries({ queryKey: approverKeys.all });
@@ -158,11 +162,16 @@ export function ApproverRequestList({
         isApiCode(caught, "VERSION_CONFLICT") ||
         isApiCode(caught, "VISIT_REQUEST_INVALID_STATE")
       ) {
-        setTarget(undefined);
+        setTargetId(undefined);
         await queryClient.invalidateQueries({ queryKey: approverKeys.all });
       }
     },
   });
+  // 재조회로 대상 신청이 목록에서 사라졌으면 모달을 닫고 알린다(최신 목록을 받은 뒤에만 판단한다).
+  if (targetId !== undefined && target === undefined && (consent?.fresh ?? true)) {
+    setTargetId(undefined);
+    setError("선택하려던 신청이 최신 목록에 없습니다. 목록을 확인한 뒤 다시 선택해 주세요.");
+  }
 
   const preferMutation = useMutation({
     mutationFn: (item: ApproverCompareItem) =>
@@ -228,7 +237,7 @@ export function ApproverRequestList({
               key={item.requestId}
               item={item}
               readOnly={readOnly}
-              onSelect={setTarget}
+              onSelect={(entry) => setTargetId(entry.requestId)}
               onPrefer={(entry) => preferMutation.mutate(entry)}
               isPreferPending={
                 preferMutation.isPending && preferMutation.variables?.requestId === item.requestId
@@ -245,12 +254,12 @@ export function ApproverRequestList({
       <Modal
         isOpen={target !== undefined}
         title="이 신청을 선택하시겠습니까"
-        onClose={() => setTarget(undefined)}
+        onClose={() => setTargetId(undefined)}
         footer={
           <>
             <Button
               variant="cancel"
-              onClick={() => setTarget(undefined)}
+              onClick={() => setTargetId(undefined)}
               disabled={mutation.isPending}
             >
               취소

@@ -1069,4 +1069,23 @@ describe("승인자 세션 경로 필수 동의", () => {
     expect(applies[0]).toMatchObject({ privacyConsent: { copyVersion: "1.0", accepted: true } });
     expect(previews.every((body) => !("privacyConsent" in body))).toBe(true);
   });
+
+  it("일괄 적용 화면은 열 때마다 동의 근거 조회를 다시 받는다(목록 화면의 캐시를 그대로 쓰지 않는다)", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    login([portalApproval({ approvalId: 1 })]);
+    let reads = 0;
+    server.use(
+      http.get("/api/approver-portal/approvals", () => {
+        reads += 1;
+        return undefined;
+      }),
+    );
+    const client = createQueryClient();
+    const first = renderPage(<ApproverBulkScreen initialIds={[1]} />, client);
+    await screen.findByRole("button", { name: "월요일 시간대 추가" });
+    expect(reads).toBe(1);
+    first.unmount();
+    renderPage(<ApproverBulkScreen initialIds={[1]} />, client);
+    await waitFor(() => expect(reads).toBe(2));
+  });
 });

@@ -20,7 +20,11 @@ export function RequiredConsentBox({
   /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 철회·삭제 안내 한 줄과 함께 보여 준다. */
   rightsAction?: ReactNode;
 }) {
-  if (consent.phase === "absent" && !consent.failed && !consent.demanded) return null;
+  const reason = consent.blockReason;
+  if (consent.phase === "absent" && reason !== "failed" && !consent.demanded) {
+    // 구 서버(동의 없음)는 박스가 없다. 재조회 중에만 잠깐 막힐 뿐이라 안내는 필요 없다.
+    return null;
+  }
   const view = consent.view;
   const retryButton = (
     <Button type="button" variant="cancel" size="sm" onClick={consent.retry} className="w-fit">
@@ -35,7 +39,7 @@ export function RequiredConsentBox({
       <h2 className="text-body font-semibold text-ink">{COPY.title}</h2>
       {consent.phase === "absent" ? (
         <>
-          <FormAlert>{consent.demanded ? COPY.demandedMissing : COPY.loadFailed}</FormAlert>
+          <FormAlert>{reason === "failed" ? COPY.loadFailed : COPY.demandedMissing}</FormAlert>
           {retryButton}
         </>
       ) : view?.ok ? (
@@ -43,6 +47,7 @@ export function RequiredConsentBox({
           <Checkbox
             label={view.checkText}
             checked={consent.checked}
+            disabled={!consent.fresh}
             onCheckedChange={consent.setChecked}
             className="items-start"
           />
@@ -64,7 +69,7 @@ export function RequiredConsentBox({
             <span className="sr-only"> (새 탭)</span>
           </a>
           {consent.checked ? null : <p className="text-caption text-ink-2">{COPY.needCheck}</p>}
-          {consent.failed ? (
+          {reason === "failed" ? (
             <>
               <FormAlert>{COPY.loadFailed}</FormAlert>
               {retryButton}
@@ -82,11 +87,9 @@ export function RequiredConsentBox({
         </>
       )}
       {consent.notice ? <FormAlert>{consent.notice}</FormAlert> : null}
-      {rightsAction ? (
-        <p className="text-caption text-ink-2">
-          {COPY.withdrawalGuide} {rightsAction}
-        </p>
-      ) : null}
+      <p className="text-caption text-ink-2">
+        {COPY.withdrawalGuide} {rightsAction ?? COPY.withdrawalGuideElsewhere}
+      </p>
     </section>
   );
 }

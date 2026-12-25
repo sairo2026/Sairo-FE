@@ -34,6 +34,12 @@ export type RequiredConsent = {
   /** 서버가 필수 동의를 요구했는데 재조회 응답에 동의 문구가 없는 상태. 문구를 받을 때까지 제출을 막고 박스가 안내한다. */
   demanded: boolean;
   /**
+   * 제출이 막힌 이유(단일 출처). 박스는 이 값으로 사유 문구와 "다시 시도"를 정한다.
+   * refreshing 재조회 중, failed 최신 조회 실패·응답 불일치, demanded 서버가 요구했는데 문구가 없음,
+   * blocked 문구 대조 실패, unchecked 미체크. null이면 제출할 수 있다.
+   */
+  blockReason: "refreshing" | "failed" | "demanded" | "blocked" | "unchecked" | null;
+  /**
    * 최신이고, absent이면 true, ready면 체크했을 때만 true, blocked면 false.
    * 재조회 중에는 캐시된 문구(또는 구 서버 응답의 "동의 없음")를 근거로 제출하지 않는다.
    */
@@ -130,7 +136,8 @@ export function useRequiredConsent(
   );
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
-  // 서버가 한 번 필수 동의를 요구했으면(400·409) 유효한 동의 문구를 받아 다시 체크할 때까지 제출하지 않는다.
+  // 서버가 한 번 필수 동의를 요구했으면(400·409) 되돌리지 않는다. 재조회가 성공해 유효한 동의 문구가 오고
+  // 사용자가 그 문구를 새로 체크할 때만 풀린다(재조회 중에는 체크할 수 없다).
   const [demanded, setDemanded] = useState(false);
   // 체크는 사용자가 실제로 본 문구(변수를 채운 뒤의 체크 문구와 항목, 사무소명 포함)에 묶는다. 문구가 바뀌면 풀린다.
   const versionKey =
@@ -142,16 +149,26 @@ export function useRequiredConsent(
           view.items.map((item) => item.text),
         ])
       : null;
+  // 표시 문구가 바뀌면 이전 체크 이력까지 지운다(A -> B -> A로 돌아와도 예전 체크가 되살아나지 않는다).
+  const [trackedKey, setTrackedKey] = useState(versionKey);
+  if (trackedKey !== versionKey) {
+    setTrackedKey(versionKey);
+    setCheckedFor(null);
+  }
   const checked = versionKey !== null && checkedFor === versionKey;
   const setChecked = useCallback(
     (next: boolean) => {
-      setCheckedFor(next ? versionKey : null);
-      if (next && versionKey !== null) {
-        setNotice(undefined);
-        setDemanded(false);
+      if (!next) {
+        setCheckedFor(null);
+        return;
       }
+      // 재조회 중이거나 최신이 아닌 상태에서는 체크하지 않는다. 최신 문구를 받은 뒤에만 체크가 요구 상태를 풀 수 있다.
+      if (versionKey === null || !fresh) return;
+      setCheckedFor(versionKey);
+      setNotice(undefined);
+      setDemanded(false);
     },
-    [versionKey],
+    [versionKey, fresh],
   );
   const refetchRef = useRef(refetch);
   useEffect(() => {
@@ -171,6 +188,17 @@ export function useRequiredConsent(
   }, []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
   const canSubmit = fresh && (phase === "absent" ? !demanded : phase === "ready" && checked);
+  const blockReason: RequiredConsent["blockReason"] = canSubmit
+    ? null
+    : failed
+      ? "failed"
+      : !fresh
+        ? "refreshing"
+        : phase === "absent"
+          ? "demanded"
+          : phase === "blocked"
+            ? "blocked"
+            : "unchecked";
   return {
     audience,
     phase,
@@ -180,6 +208,7 @@ export function useRequiredConsent(
     fresh,
     failed,
     demanded: demanded && phase === "absent",
+    blockReason,
     canSubmit,
     submitFields: canSubmit ? privacyConsentFields(view) : {},
     notice,

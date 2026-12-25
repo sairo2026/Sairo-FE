@@ -56,7 +56,7 @@ function conditionBody(values: ConditionFormValues, noticeVersion: string) {
 }
 
 export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
-  const query = usePortalApprovals();
+  const query = usePortalApprovals({ fresh: true });
   const consent = useRequiredConsent(
     "approver",
     query.data?.privacyNotice.consent,

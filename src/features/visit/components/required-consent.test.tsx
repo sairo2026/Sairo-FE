@@ -9,8 +9,10 @@ import { buildMockGuestLinkConsent } from "@/mocks/guest-link-consent-fixture";
 import { guestLinkHttp as http } from "@/mocks/guest-link-http";
 import {
   MOCK_PRIMARY_TOKEN,
+  getMockApproverState,
   resetMockApproverState,
   setMockApproverConsent,
+  setMockApproverState,
 } from "@/mocks/handlers/visit-approver";
 import {
   buildMockReview,
@@ -29,6 +31,7 @@ import type { GuestLinkConsent } from "../model/guest-link-consent";
 import { ApproverLinkScreen } from "./approver-link-screen";
 import { ApproverReviewPanel } from "./approver-reviews";
 import { renderHook, act } from "@testing-library/react";
+import { ApiError } from "@/shared/api/api-error";
 import { useRequiredConsent } from "../hooks/required-consent";
 import { GUEST_CONSENT_COPY, REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { CustomerLinkScreen } from "./customer-link-screen";
@@ -122,6 +125,8 @@ describe("DOCS 확정 화면 문구(내부 확정안)", () => {
       demandedMissing:
         "동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다. 입력한 내용은 그대로이니 다시 시도해 주세요.",
       withdrawalGuide: "동의 철회와 입력한 정보의 삭제는 개인정보 요청으로 접수할 수 있습니다.",
+      withdrawalGuideElsewhere:
+        "이 화면에는 접수 단추가 없으니 승인자 링크 화면 아래의 '내 정보 요청하기'를 이용해 주세요.",
       consentRequired: "동의 상태를 다시 확인했습니다. 동의에 체크한 뒤 다시 저장·제출해 주세요.",
       consentChanged:
         "동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다. 입력한 내용은 그대로이니 새 문구를 확인하고 다시 동의해 주세요.",
@@ -682,5 +687,115 @@ describe("최신성·복구", () => {
     rerender({ officeName: "정릉부동산, 새봄공인중개사사무소" });
     expect(result.current.checked).toBe(false);
     expect(result.current.canSubmit).toBe(false);
+  });
+
+  it("서버가 요구한 뒤 재조회 중에는 체크할 수 없고, 문구가 없으면 요구 상태가 유지되며 유효한 문구를 새로 체크해야 풀린다", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const { result, rerender } = renderHook(
+      ({ current, fresh }: { current: GuestLinkConsent | undefined; fresh: boolean }) =>
+        useRequiredConsent("customer", current, undefined, { fresh }),
+      { initialProps: { current: consent as GuestLinkConsent | undefined, fresh: true } },
+    );
+    act(() => result.current.setChecked(true));
+    act(() => {
+      result.current.recoverFrom(
+        new ApiError(409, { code: "CONSENT_VERSION_CHANGED", message: "changed" }),
+      );
+    });
+    // 재조회 중(캐시된 체크박스)에는 체크가 먹지 않는다.
+    rerender({ current: consent, fresh: false });
+    expect(result.current.blockReason).toBe("refreshing");
+    act(() => result.current.setChecked(true));
+    expect(result.current.checked).toBe(false);
+    // 재조회가 동의 객체 없이 끝나도 호환 모드로 돌아가지 않는다.
+    rerender({ current: undefined, fresh: true });
+    expect(result.current.canSubmit).toBe(false);
+    expect(result.current.blockReason).toBe("demanded");
+    expect(result.current.submitFields).toEqual({});
+    // 유효한 문구가 오고 새로 체크해야 풀린다.
+    rerender({ current: consent, fresh: true });
+    expect(result.current.blockReason).toBe("unchecked");
+    act(() => result.current.setChecked(true));
+    expect(result.current.canSubmit).toBe(true);
+    expect(result.current.demanded).toBe(false);
+  });
+
+  it("관리 주체가 A에서 B로 갔다가 A로 돌아와도 예전 체크가 되살아나지 않는다", () => {
+    const consent = buildMockGuestLinkConsent("approver");
+    const { result, rerender } = renderHook(
+      ({ officeName }) =>
+        useRequiredConsent("approver", consent, { officeName, officeContactPhone: null }),
+      { initialProps: { officeName: "정릉부동산" } },
+    );
+    act(() => result.current.setChecked(true));
+    expect(result.current.checked).toBe(true);
+    rerender({ officeName: "새봄공인중개사사무소" });
+    expect(result.current.checked).toBe(false);
+    rerender({ officeName: "정릉부동산" });
+    expect(result.current.checked).toBe(false);
+    expect(result.current.canSubmit).toBe(false);
+  });
+
+  it("제출이 막힌 이유가 하나의 값으로 나온다(최신 조회 실패는 failed, 문구 대조 실패는 blocked)", () => {
+    const consent = buildMockGuestLinkConsent("customer");
+    const failed = renderHook(() =>
+      useRequiredConsent("customer", consent, undefined, { fresh: false, failed: true }),
+    );
+    expect(failed.result.current.blockReason).toBe("failed");
+    const blocked = renderHook(() =>
+      useRequiredConsent("customer", { ...consent, contentHash: "0".repeat(64) }),
+    );
+    expect(blocked.result.current.blockReason).toBe("blocked");
+    const ok = renderHook(() => useRequiredConsent("customer", consent));
+    expect(ok.result.current.blockReason).toBe("unchecked");
+  });
+
+  it("신청 선택이 문구 변경(409)으로 거절된 뒤 신청 버전이 바뀌면 재동의 요청의 If-Match는 최신 버전이다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    const headers: (string | null)[] = [];
+    server.use(
+      http.post(
+        "*/api/public/approver-property-links/:token/visit-requests/:requestId/select",
+        ({ request }) => {
+          headers.push(request.headers.get("If-Match"));
+          if (headers.length > 1) return errorResponse(500, "INTERNAL", "stop");
+          // 서버 쪽에서 신청이 한 번 더 갱신되어 버전이 올라간 상태를 만든다.
+          setMockApproverState({
+            requests: getMockApproverState().requests.map((item) => ({
+              ...item,
+              version: item.version + 1,
+            })),
+          });
+          return errorResponse(409, "CONSENT_VERSION_CHANGED", "동의 문구가 바뀌었습니다.");
+        },
+      ),
+    );
+    const before = getMockApproverState().requests[0]?.version;
+    const user = userEvent.setup();
+    withClient(<ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />);
+    await screen.findByRole("region", REGION);
+    await user.click(await screen.findByRole("tab", { name: "신청 비교·선택" }));
+    await user.click(await screen.findByRole("button", { name: "김중개 신청 선택" }));
+    let dialog = await screen.findByRole("dialog");
+    await user.click(within(within(dialog).getByRole("region", REGION)).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "선택하기" }));
+    await waitFor(() => expect(headers).toHaveLength(1));
+    expect(headers[0]).toBe(String(before));
+    // 재조회가 끝난 뒤에만 다시 체크할 수 있고, 다시 보내면 최신 버전이 간다.
+    dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다/);
+    const recheck = within(within(dialog).getByRole("region", REGION)).getByRole(
+      "checkbox",
+    ) as HTMLInputElement;
+    // 재조회 중에는 체크가 먹지 않으므로, 체크될 때까지 최신 문구를 받은 뒤 누른다.
+    await waitFor(async () => {
+      if (!recheck.checked) await user.click(recheck);
+      expect(recheck.checked).toBe(true);
+    });
+    // 같은 버튼의 중복 전송 잠금(300ms)이 풀리도록 시계를 앞으로 보낸다(시험은 Date만 고정한다).
+    vi.advanceTimersByTime(400);
+    await user.click(within(dialog).getByRole("button", { name: "선택하기" }));
+    await waitFor(() => expect(headers).toHaveLength(2));
+    expect(headers[1]).toBe(String((before ?? 0) + 1));
   });
 });
