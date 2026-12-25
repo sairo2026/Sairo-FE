@@ -742,6 +742,47 @@ describe("홈 대시보드", () => {
     expect(within(dialog).getByRole("button", { name: "완료 처리" })).not.toBeNull();
   });
 
+  it("홈에서 연 업무도 충돌하면 저장을 막고, 입력은 사용자가 누르기 전에 지워지지 않는다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 6001, title: "계약서 준비", memo: "도장 챙기기" })],
+    });
+    let listRequests = 0;
+    server.use(
+      http.get("/api/tasks", () => {
+        listRequests += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 계약서 준비 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const before = listRequests;
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 6001, title: "남이 고친 계약서", version: 2 })],
+    });
+    await user.type(within(dialog).getByLabelText(/메모/), " 추가");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await within(dialog).findByRole("button", { name: "최신 내용 불러오기" });
+    // 충돌 뒤 목록 무효화로 새 version이 와도 입력은 그대로 남는다.
+    await waitFor(() => expect(listRequests).toBeGreaterThan(before));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((within(dialog).getByLabelText(/메모/) as HTMLInputElement).value).toBe(
+      "도장 챙기기 추가",
+    );
+    for (const name of ["저장", "완료 처리", "삭제"]) {
+      expect((within(dialog).getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+    }
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() =>
+      expect(
+        (within(screen.getByRole("dialog")).getByLabelText(/할 일 제목/) as HTMLInputElement).value,
+      ).toBe("남이 고친 계약서"),
+    );
+  });
+
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {
     server.use(http.get("/api/home", () => mockErrors.server()));
     const user = userEvent.setup();

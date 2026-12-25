@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
@@ -10,7 +10,7 @@ import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { FormNotice } from "@/shared/components/feedback/form-frame";
+import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
 import { useMyMembership, useTasks } from "../hooks/home-queries";
@@ -21,6 +21,8 @@ import {
   taskContractHref,
 } from "../model/labels";
 import { describeWorkError } from "../model/messages";
+import { judgeTaskReload } from "../model/task-reload";
+import type { TaskReload } from "../model/task-reload";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
 
@@ -42,20 +44,26 @@ export function TaskListScreen() {
   // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
   const [assignee, setAssignee] = useState("");
   const [notice, setNotice] = useState<string>();
+  const noticeRef = useRef<HTMLDivElement>(null);
   // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
   const canFilterAssignee = role !== "DEPUTY";
   const members = useApprovedMembers(canFilterAssignee);
-  // 내 번호는 '내 업무'를 골랐을 때만 받는다. 번호를 받기 전에는 조건 없이 목록을 부르지 않는다.
+  // 내 번호는 '내 업무'를 골랐을 때만 받는다. 번호를 새로 받기 전(받는 중·실패 뒤 포함)에는
+  // 캐시에 남은 이전 번호로 조건을 만들지 않고, 조건 없이 목록을 부르지도 않는다.
   const wantsMine = canFilterAssignee && assignee === MINE;
   const me = useMyMembership(wantsMine);
+  const meFresh = me.isSuccess && !me.isFetching;
   const assigneeId = !canFilterAssignee
     ? undefined
     : wantsMine
-      ? me.data?.membershipId
+      ? meFresh
+        ? me.data.membershipId
+        : undefined
       : assignee === ""
         ? undefined
         : Number(assignee);
   const waitingForMe = wantsMine && assigneeId === undefined;
+  const meFailed = waitingForMe && me.isError && !me.isFetching;
   const query = useTasks(
     {
       status: status === "" ? undefined : status,
@@ -65,30 +73,49 @@ export function TaskListScreen() {
     },
     !waitingForMe,
   );
-  const meFailed = waitingForMe && me.isError;
+  // 행·건수·빈 결과 안내는 지금 조건으로 막 받은 성공 응답일 때만 쓴다. 캐시에 남은 이전 응답이나
+  // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
+  const fresh = !waitingForMe && query.isSuccess && !query.isFetching && !query.isPlaceholderData;
+  const queryFailed = !waitingForMe && query.isError && !query.isFetching;
+  const rows = fresh ? query.data.items : [];
+  const totalCount = fresh ? query.data.totalElements : undefined;
+  const isLoading = waitingForMe ? !meFailed : !fresh && !queryFailed;
 
+  const membersFresh = members.isSuccess && !members.isFetching;
+  const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
   const assigneeOptions = [
     { value: "", label: "전체 담당자" },
     { value: MINE, label: "내 업무" },
-    ...(members.data ?? []).map((item) => ({
+    ...(membersFresh ? members.data : []).map((item) => ({
       value: String(item.membershipId),
       label: item.displayName,
     })),
   ];
-
-  // 업무 창에서 최신 내용을 다시 불러온다. 지금 보기 조건에 그 업무가 없으면 창을 닫고 이유를 알린다.
-  async function reloadSelected(taskId: number) {
-    const result = await query.refetch();
-    const row = result.data?.items.find((item) => item.taskId === taskId);
-    if (row) {
-      setSelected(row);
-      return;
-    }
-    setSelected(null);
-    setNotice(
-      "이 업무가 삭제되었거나 지금 보기 조건(상태·담당자·쪽)에서 보이지 않아 창을 닫았습니다. 목록에서 다시 확인해 주세요.",
-    );
+  // 구성원 목록을 다시 받는 중에도 고른 담당자는 선택칸에서 사라지지 않게 한다.
+  if (assignee !== "" && !assigneeOptions.some((item) => item.value === assignee)) {
+    assigneeOptions.push({ value: assignee, label: "선택한 담당자" });
   }
+
+  // 업무 창에서 최신 내용을 다시 불러온다. 재조회가 성공했을 때만 삭제·조건 제외로 판정하고,
+  // 성공 응답에서 그 업무가 없으면 창을 닫고 이유를 알린다.
+  async function reloadSelected(taskId: number, knownVersion: number): Promise<TaskReload> {
+    const result = await query.refetch();
+    const judged = judgeTaskReload(result, taskId, knownVersion);
+    if (judged.status === "gone") {
+      setSelected(null);
+      setNotice(
+        "이 업무가 삭제되었거나 지금 보기 조건(상태·담당자·쪽)에서 보이지 않아 창을 닫았습니다. 목록에서 다시 확인해 주세요.",
+      );
+    }
+    return judged;
+  }
+
+  // 창이 닫히며 눌렀던 행이 사라질 수 있으므로, 안내가 나타나면 포커스를 안내로 옮긴다.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => noticeRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   function reassigned(change: TaskReassignment) {
     const hidden = assigneeId !== undefined && assigneeId !== change.assigneeMembershipId;
@@ -112,7 +139,23 @@ export function TaskListScreen() {
         }
       />
       {role === "DEPUTY" ? <FormNotice>본인이 담당자인 업무만 보입니다.</FormNotice> : null}
-      {notice ? <FormNotice>{notice}</FormNotice> : null}
+      {notice ? (
+        <div ref={noticeRef} tabIndex={-1} className="outline-none">
+          <FormNotice>{notice}</FormNotice>
+        </div>
+      ) : null}
+      {membersFailed ? (
+        <FormAlert>
+          구성원 목록을 불러오지 못해 담당자로 걸러 볼 수 없습니다.{" "}
+          <button
+            type="button"
+            className="underline clickable-link"
+            onClick={() => void members.refetch()}
+          >
+            구성원 목록 다시 불러오기
+          </button>
+        </FormAlert>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div role="group" aria-label="업무 상태" className="flex gap-2">
           {FILTERS.map((item) => (
@@ -145,10 +188,9 @@ export function TaskListScreen() {
       </div>
       <DataTable
         caption="업무 목록"
-        // 내 번호를 받기 전에는 같은 조건의 낡은 전체 목록이 남아 있어도 보이지 않는다.
-        rows={waitingForMe ? [] : (query.data?.items ?? [])}
+        rows={rows}
         getRowId={(row) => String(row.taskId)}
-        totalCount={waitingForMe ? 0 : (query.data?.totalElements ?? 0)}
+        totalCount={totalCount}
         page={page}
         pageSize={size}
         onPageChange={setPage}
@@ -156,11 +198,11 @@ export function TaskListScreen() {
           setSize(next);
           setPage(1);
         }}
-        isLoading={waitingForMe ? !meFailed : query.isPending}
+        isLoading={isLoading}
         errorMessage={
           meFailed
             ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
-            : query.isError
+            : queryFailed
               ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
               : undefined
         }

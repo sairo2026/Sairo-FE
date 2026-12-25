@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
 import { usePropertySlice } from "@/features/property/hooks/property-queries";
@@ -19,6 +19,7 @@ import { createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
 import { describeWorkError } from "../model/messages";
+import type { TaskReload } from "../model/task-reload";
 import {
   TASK_MEMO_LIMIT,
   emptyTaskForm,
@@ -30,11 +31,18 @@ import type { TaskFormValues } from "../model/task-form";
 export type TaskItem = TaskListResponse["items"][number];
 
 /** 자동으로 만들어진 업무의 담당자를 바꾸려면 어디를 고쳐야 하는지. 계약 업무는 체결 뒤 바꾸는 화면이 없다. */
-const AUTO_ASSIGNEE_GUIDE: Record<string, string> = {
-  VISIT: "담당자를 바꾸려면 방문 조율 상세의 '담당자 변경'에서 바꿔 주세요.",
-  CONTRACT_BALANCE: "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.",
-  CONTRACT_MATURITY: "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.",
-};
+function autoAssigneeGuide(sourceType: string, isDeputy: boolean): string | null {
+  if (sourceType === "VISIT") {
+    // 방문 조율의 담당자 변경은 대표와 직원만 쓸 수 있다. 본인 업무만 보는 계정에는 그 칸이 없다.
+    return isDeputy
+      ? "담당자 변경은 대표에게 요청해 주세요."
+      : "담당자를 바꾸려면 방문 조율 상세의 '담당자 변경'에서 바꿔 주세요.";
+  }
+  if (sourceType === "CONTRACT_BALANCE" || sourceType === "CONTRACT_MATURITY") {
+    return "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.";
+  }
+  return null;
+}
 
 function seoulToday(): string {
   return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -65,19 +73,22 @@ export type TaskDialogProps = {
   task: TaskItem | null;
   isOpen: boolean;
   onClose: () => void;
-  /** 다른 사용자가 먼저 고쳐 저장이 거절되었을 때, 목록을 다시 받아 이 업무의 최신 내용으로 창을 바꾼다. */
-  onReload?: (taskId: number) => Promise<void>;
+  /**
+   * 다른 사용자가 먼저 고쳐 저장이 거절되었을 때, 목록을 다시 받아 이 업무의 최신 상태를 판정한다.
+   * 판정이 gone이면 부르는 쪽이 창을 닫고 이유를 알린다.
+   */
+  onReload?: (taskId: number, knownVersion: number) => Promise<TaskReload>;
   onReassigned?: (change: TaskReassignment) => void;
 };
 
 export function TaskDialog(props: TaskDialogProps) {
   if (!props.isOpen) return null;
-  // 최신 내용을 불러와 version이 바뀌면 창을 새로 열어 입력칸을 그 내용으로 되돌린다.
-  const key = props.task ? `${props.task.taskId}:${props.task.version}` : "new";
-  return <TaskDialogBody key={key} {...props} />;
+  return <TaskDialogBody key={props.task?.taskId ?? "new"} {...props} />;
 }
 
-function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogProps) {
+function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: TaskDialogProps) {
+  // 창이 열린 뒤에는 이 창이 업무를 쥔다. 밖에서 목록이 다시 받아져도 사용자 동작 없이 입력이 지워지지 않는다.
+  const [task, setTask] = useState(initialTask);
   const deleteMessageId = useId();
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
@@ -100,8 +111,15 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isConflict, setIsConflict] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const recoveryRef = useRef<HTMLDivElement>(null);
   const closeConfirmDelete = useCallback(() => setConfirmDelete(false), []);
   const confirmDeleteRef = useInlineAlertDialog(confirmDelete, closeConfirmDelete);
+
+  // 충돌로 저장·완료·삭제가 잠기면 포커스가 사라지지 않도록 복구 버튼으로 옮긴다.
+  useEffect(() => {
+    if (isConflict && !isReloading) recoveryRef.current?.querySelector("button")?.focus();
+  }, [isConflict, isReloading, reloadFailed]);
 
   const myId = me.data ? String(me.data.membershipId) : "";
   const assignee = values.assigneeMembershipId || (isEdit ? "" : myId);
@@ -129,11 +147,23 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
   async function reload() {
     if (!task || !onReload) return;
     setIsReloading(true);
+    setReloadFailed(false);
     try {
-      await onReload(task.taskId);
-      // 내용이 그대로여서 창이 새로 열리지 않아도 다시 시도할 수 있게 한다.
-      setIsConflict(false);
-      setFormError(undefined);
+      const result = await onReload(task.taskId, task.version);
+      if (result.status === "updated") {
+        // 사용자가 불러오기를 눌렀으므로 입력을 최신 내용으로 되돌린다.
+        setTask(result.task);
+        setValues(fromTask(result.task));
+        setErrors({});
+        setFormError(undefined);
+        setIsConflict(false);
+        setConfirmDelete(false);
+        return;
+      }
+      // 삭제·조건 제외는 부르는 쪽이 창을 닫는다. 그 밖에는 최신 내용을 확인하지 못한 것이므로 잠금을 유지한다.
+      if (result.status !== "gone") setReloadFailed(true);
+    } catch {
+      setReloadFailed(true);
     } finally {
       setIsReloading(false);
     }
@@ -200,7 +230,9 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
     save.mutate();
   }
 
-  const memberOptions = (members.data ?? []).map((item) => ({
+  // 구성원 목록도 지금 받은 성공 응답일 때만 선택지로 쓴다.
+  const membersFresh = members.isSuccess && !members.isFetching;
+  const memberOptions = (membersFresh ? members.data : []).map((item) => ({
     value: String(item.membershipId),
     label: item.displayName,
   }));
@@ -220,14 +252,14 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
   }));
   const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
   // 낡은 version으로는 저장해도 다시 거절된다. 최신 내용을 불러오거나 창을 닫을 때까지 막는다.
-  const locked = busy || isReadOnly || (isConflict && onReload !== undefined);
+  const locked = busy || isReadOnly || isConflict;
 
   return (
     <Modal
       isOpen
       size="form"
       title={isEdit ? "업무 수정" : "오늘의 업무 생성"}
-      onClose={onClose}
+      onClose={isReloading ? () => undefined : onClose}
       footer={
         <>
           {task && !auto ? (
@@ -256,19 +288,24 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
     >
       <div className="flex flex-col gap-8">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
-        {isConflict && task && onReload ? (
-          <div className="flex flex-col items-start gap-2">
+        {isConflict && task ? (
+          <div ref={recoveryRef} className="flex flex-col items-start gap-2">
             <p className="text-caption text-ink-2">
               최신 내용을 불러오면 지금 입력한 내용은 사라지고, 다른 사용자가 바꾼 내용이 그대로
               보입니다. 확인한 뒤 필요한 부분을 다시 고쳐 저장해 주세요.
             </p>
+            {reloadFailed ? (
+              <p role="alert" className="text-caption text-status-danger-text">
+                최신 내용을 불러오지 못했습니다. 다시 시도해 주세요.
+              </p>
+            ) : null}
             <Button
               variant="outlined"
               size="sm"
               onClick={() => void reload()}
               isLoading={isReloading}
             >
-              최신 내용 불러오기
+              {reloadFailed ? "다시 시도" : "최신 내용 불러오기"}
             </Button>
           </div>
         ) : null}
@@ -277,7 +314,9 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
             {TASK_SOURCE_LABEL[task.sourceType] ?? "자동 생성"} 업무입니다. 제목·예정일·담당자는
             원천이 바뀌면 함께 갱신되어 고칠 수 없고 삭제할 수 없습니다. 완료 처리와 완료 취소, 메모
             입력만 가능합니다.
-            {AUTO_ASSIGNEE_GUIDE[task.sourceType] ? ` ${AUTO_ASSIGNEE_GUIDE[task.sourceType]}` : ""}
+            {autoAssigneeGuide(task.sourceType, isDeputy)
+              ? ` ${autoAssigneeGuide(task.sourceType, isDeputy)}`
+              : ""}
           </FormNotice>
         ) : null}
         {task ? (
@@ -310,7 +349,8 @@ function TaskDialogBody({ task, onClose, onReload, onReassigned }: TaskDialogPro
             />
             {members.isError && !isDeputy ? (
               <p role="status" className="text-caption text-ink-2">
-                구성원 목록을 불러오지 못해 본인만 선택할 수 있습니다. 창을 닫고 다시 열어 주세요.
+                구성원 목록을 불러오지 못해 다른 담당자를 고를 수 없습니다. 창을 닫고 다시 열어
+                주세요.
               </p>
             ) : null}
           </div>

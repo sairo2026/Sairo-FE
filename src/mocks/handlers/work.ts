@@ -101,10 +101,19 @@ export function buildMockNotification(
   };
 }
 
-/** 구성원 mock(office 핸들러)의 이름과 맞춘 표. 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. */
-const MOCK_MEMBER_NAMES: Record<number, string> = { 1: "김대표", 2: "이중개", 3: "박보조" };
+/**
+ * 구성원 mock(office 핸들러)과 시연 구성원(demo/catalog의 DEMO_STAFF)의 이름과 맞춘 표.
+ * 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. 시연 목록과 어긋나지 않는지는 task-flow 시험이 지킨다.
+ * (catalog가 이 파일을 거쳐 불러오므로 여기서 catalog를 직접 가져올 수 없다.)
+ */
+const MOCK_MEMBER_NAMES: Record<number, string> = {
+  1: "김대표",
+  2: "이중개",
+  3: "박보조",
+  4: "한중개",
+};
 
-function memberName(membershipId: number, fallback: string): string {
+export function mockMemberName(membershipId: number, fallback: string): string {
   return MOCK_MEMBER_NAMES[membershipId] ?? fallback;
 }
 
@@ -459,7 +468,7 @@ export const workHandlers = [
       taskId: state.nextId++,
       title: body.title,
       assigneeMembershipId: body.assigneeMembershipId ?? state.callerMembershipId,
-      assigneeName: memberName(body.assigneeMembershipId ?? state.callerMembershipId, "담당자"),
+      assigneeName: mockMemberName(body.assigneeMembershipId ?? state.callerMembershipId, "담당자"),
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
@@ -500,7 +509,7 @@ export const workHandlers = [
       assigneeName:
         body.assigneeMembershipId === undefined
           ? found.assigneeName
-          : memberName(body.assigneeMembershipId, found.assigneeName),
+          : mockMemberName(body.assigneeMembershipId, found.assigneeName),
       version: found.version + 1,
       completedAt: body.status === "DONE" ? NOW : body.status === "TODO" ? null : found.completedAt,
     };
