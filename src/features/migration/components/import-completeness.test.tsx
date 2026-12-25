@@ -106,6 +106,14 @@ function columnLine(name: string): string {
   return item.textContent ?? "";
 }
 
+/** 모의 서버의 보존 응답 본문(스키마를 거치지 않은 원본). */
+async function mockPreservationBody(): Promise<Record<string, unknown>> {
+  const response = await fetch(
+    new URL("/api/import-batches/301/preservation", window.location.href),
+  );
+  return (await response.json()) as Record<string, unknown>;
+}
+
 function open() {
   return renderOffice(<ImportBatchScreen batchId={301} />, { role: "OWNER" });
 }
@@ -448,6 +456,7 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
   it("미처리 줄은 보존 건수에서 빠지고 INCOMPLETE_UNPROCESSED 판정으로 안내한다", async () => {
     const batch = batchWith({ succeeded: 55, failed: 0, skippedDuplicate: 0, unprocessed: 5 });
     withMapping(batch);
+    expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_UNPROCESSED" });
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
     expect(screen.getByText(UNMIGRATED_NOTICE)).not.toBeNull();
@@ -459,6 +468,7 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
   it("실패·중복 건너뜀·미처리가 겹치면 BE 순서대로 실패 판정이 우선하고 건수는 모두 빠진다", async () => {
     const batch = batchWith({ succeeded: 50, failed: 3, skippedDuplicate: 2, unprocessed: 5 });
     withMapping(batch);
+    expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_FAILED_ROWS" });
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
     expect(screen.getByText(UNMIGRATED_NOTICE)).not.toBeNull();
@@ -471,6 +481,9 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
   it("중복 건너뜀만 있으면 건너뜀 완료 판정과 열별 건수가 함께 맞는다", async () => {
     const batch = batchWith({ succeeded: 58, failed: 0, skippedDuplicate: 2, unprocessed: 0 });
     withMapping(batch);
+    expect(await mockPreservationBody()).toMatchObject({
+      completeness: "COMPLETE_WITH_SKIPPED_DUPLICATES",
+    });
     open();
     expect(await screen.findByText("완료(중복 2줄은 건너뜀)")).not.toBeNull();
     expect(columnLine("성명")).toBe(
@@ -482,6 +495,9 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
     const batch = completeWithoutFailures();
     withMapping(batch);
     migrationState.incompleteValues = true;
+    expect(await mockPreservationBody()).toMatchObject({
+      completeness: "INCOMPLETE_VALUES_NOT_PRESERVED",
+    });
     open();
     expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
     expect(
@@ -489,6 +505,87 @@ describe("모의 서버가 BE 계산대로 만든 판정과 열별 건수", () =
         "일부 값이 비워져 보존되지 않았습니다. 해당 줄을 확인해 주세요. 전체 이전이 끝난 것이 아닙니다.",
       ),
     ).not.toBeNull();
+  });
+});
+
+describe("모의 응답 계약", () => {
+  it("미처리와 실패가 같이 있으면 실패 판정이 우선하고 미처리만 있으면 미처리 판정이다", async () => {
+    const batch = batchWith({ succeeded: 55, failed: 0, skippedDuplicate: 0, unprocessed: 5 });
+    batch.mapping = { mappings: [{ sourceColumn: "성명", targetField: "customerName" }] };
+    expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_UNPROCESSED" });
+    batchWith({ succeeded: 50, failed: 5, skippedDuplicate: 0, unprocessed: 5 });
+    expect(await mockPreservationBody()).toMatchObject({ completeness: "INCOMPLETE_FAILED_ROWS" });
+  });
+
+  it("운영 BE 보존 응답에 없는 extraInfoRows·reviewRows를 만들지 않는다", async () => {
+    const batch = batchWith({ succeeded: 55, failed: 0, skippedDuplicate: 0, unprocessed: 5 });
+    batch.mapping = { mappings: [{ sourceColumn: "성명", targetField: "customerName" }] };
+    const body = await mockPreservationBody();
+    expect(body).not.toHaveProperty("extraInfoRows");
+    expect(body).not.toHaveProperty("reviewRows");
+  });
+});
+
+describe("배치 상세에 completeness가 있어도 보존 조회 상태가 우선한다", () => {
+  function withDetailVerdict() {
+    const batch = completeWithoutFailures();
+    batch.detail.completeness = "COMPLETE";
+    batch.detail.preservation = { columns: [column()] };
+    return batch;
+  }
+
+  it("처음 조회하는 동안 상세의 완료 판정으로 '완료'를 보이지 않는다", async () => {
+    withDetailVerdict();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(screen.getByText("완료")).not.toBeNull();
+  });
+
+  it("조회가 실패하면 상세의 완료 판정이 있어도 확인 실패로 보이고 다시 확인 중에는 확인 중이다", async () => {
+    withDetailVerdict();
+    let calls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    expect(screen.getByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
   });
 });
 

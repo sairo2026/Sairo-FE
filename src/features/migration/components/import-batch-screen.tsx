@@ -99,14 +99,16 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const fresh = outcome.isSuccess && !outcome.isFetching;
   const verdict = fresh ? outcome.data : null;
   const preservationData = verdict?.response ?? null;
-  const completeness = preservationData?.completeness ?? batch.completeness;
+  // 배치 상세의 completeness·preservation 필드는 대체값으로 쓰지 않는다. 조회 중·실패·재확인 중에는 상세에 판정이 있어도
+  // 완료로 보이지 않게 보존 조회 결과만 믿는다.
+  const completeness = preservationData?.completeness;
   const fileDeleted = verdict?.fileDeleted === true;
   const isCompleted = batch.status === "COMPLETED";
   // 보존 현황 조회가 실패했거나 판정이 빠진 응답이면 완료인지 알 수 없다. 서버가 구버전인지도 알 수 없으므로
   // (404가 구버전과 배치 없음에서 같다) 완료라고 하지 않고 다시 확인하게 한다. 구 서버와의 호환은 두지 않는다.
-  const lookupFailed = isFinished && !completeness && verdict?.failed === true;
+  const lookupFailed = isFinished && verdict?.failed === true;
   // 처음 조회 중이거나, 캐시된 결과를 다시 읽는 중이거나, 실패 뒤 '다시 확인'을 누른 동안.
-  const checking = isFinished && !completeness && !fresh;
+  const checking = isFinished && !fresh;
   const checkLabel = checking
     ? IMPORT_COPY.preservationChecking
     : lookupFailed
@@ -120,7 +122,7 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
     isCompleted &&
     Boolean(completeness) &&
     (hasUnmigratedInfo(null, completeness, null) ||
-      notPreservedTotal(preservationData ?? batch.preservation, completeness, skipped) > 0);
+      notPreservedTotal(preservationData, completeness, skipped) > 0);
   const skippedComplete = isCompleted && completedWithSkippedRows(completeness, skipped);
   const status =
     isCompleted && checkLabel

@@ -371,8 +371,6 @@ function mockPreservation(
               : "COMPLETE";
   return {
     columns,
-    extraInfoRows: rows - failed,
-    reviewRows: failed,
     completeness,
     skippedRows: skipped,
   };

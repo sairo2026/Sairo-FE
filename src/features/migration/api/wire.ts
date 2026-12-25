@@ -64,8 +64,6 @@ export const PreservationSchema = z.object({
       }),
     )
     .nullish(),
-  extraInfoRows: z.number().nullish(),
-  reviewRows: z.number().nullish(),
 });
 export type Preservation = z.infer<typeof PreservationSchema>;
 

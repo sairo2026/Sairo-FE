@@ -1,7 +1,6 @@
 "use client";
 
 import { FormNotice } from "@/shared/components/feedback/form-frame";
-import { DetailList } from "@/shared/components/feedback/page-parts";
 import type { ExcludeReasonCode, Preservation } from "../api/wire";
 import { targetFieldLabel } from "../model/labels";
 import { EXCLUDE_REASON_LABEL } from "../model/mapping-model";
@@ -166,14 +165,6 @@ export function PreservationSummary({
   const unmigrated = hasUnmigratedInfo(preservation, completeness, counts);
   const skipped = skippedDuplicateCount(preservation, counts);
   const notPreserved = notPreservedTotal(preservation, completeness, skipped);
-  const items = [
-    ...(preservation?.extraInfoRows !== undefined && preservation.extraInfoRows !== null
-      ? [{ label: "추가 정보를 남기는 행", value: `${preservation.extraInfoRows}건` }]
-      : []),
-    ...(preservation?.reviewRows !== undefined && preservation.reviewRows !== null
-      ? [{ label: "확인이 필요한 행", value: `${preservation.reviewRows}건` }]
-      : []),
-  ];
   return (
     <section aria-label="추가 정보 보존 현황" className="flex flex-col gap-3">
       {mode === "result" && showResultNotice ? (
@@ -213,7 +204,6 @@ export function PreservationSummary({
             원본 열별 이전 현황입니다. 추가 정보로 보존한 열은 원본 열 이름과 함께 고객·매물 상세의
             메모에서 볼 수 있습니다.
           </p>
-          {items.length > 0 ? <DetailList items={items} /> : null}
           <ul className="flex flex-col gap-1 text-caption text-ink">
             {columns.map((column) => {
               const label =
