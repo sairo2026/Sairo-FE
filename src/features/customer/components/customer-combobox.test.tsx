@@ -264,7 +264,7 @@ describe("고객 입력 중 검색", () => {
         return HttpResponse.json({
           items: [customer(1, "연결고객 001")],
           page: 0,
-          size: 15,
+          size: 25,
           hasNext: false,
         });
       }),

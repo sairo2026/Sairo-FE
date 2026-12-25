@@ -95,7 +95,7 @@ describe("계약 등록", () => {
           });
         }
         if (terms.length < 3) return mockErrors.server();
-        return HttpResponse.json({ page: 0, size: 15, hasNext: false, items: [] });
+        return HttpResponse.json({ page: 0, size: 25, hasNext: false, items: [] });
       }),
     );
     const user = userEvent.setup();

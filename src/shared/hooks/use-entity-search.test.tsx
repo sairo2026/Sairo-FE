@@ -58,6 +58,8 @@ describe("useEntitySearch", () => {
     expect(ENTITY_SEARCH_MIN_LENGTH).toBe(2);
     expect(ENTITY_SEARCH_LIMIT).toBeGreaterThanOrEqual(10);
     expect(ENTITY_SEARCH_LIMIT).toBeLessThanOrEqual(25);
+    // 서버(고객·매물 slice, 계약 검색)는 size로 25, 50, 100만 받고 그 밖은 400으로 거절한다.
+    expect([25, 50, 100]).toContain(ENTITY_SEARCH_LIMIT);
   });
 
   it("비어 있거나 한 글자이면 묻지 않고 두 글자 이상 입력이 멈춘 뒤에만 한 번 묻는다", async () => {

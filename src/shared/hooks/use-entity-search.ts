@@ -9,8 +9,11 @@ import { useDebouncedValue } from "./use-debounced-value";
 export const ENTITY_SEARCH_DEBOUNCE_MS = 300;
 /** 이보다 짧은 검색어는 서버에 묻지 않는다(한 글자는 결과가 너무 넓다). */
 export const ENTITY_SEARCH_MIN_LENGTH = 2;
-/** 후보로 보여 주는 최대 건수. 서버에도 이 크기만 요청하며, 더 있으면 더 입력하도록 안내한다. */
-export const ENTITY_SEARCH_LIMIT = 15;
+/**
+ * 후보로 보여 주는 최대 건수. 서버에도 이 크기만 요청하며, 더 있으면 더 입력하도록 안내한다.
+ * 서버가 받는 크기는 25, 50, 100뿐이라 그중 가장 작은 값을 쓴다(그 밖의 값은 400).
+ */
+export const ENTITY_SEARCH_LIMIT = 25;
 
 export type EntitySearchPage<T> = {
   items: readonly T[];
