@@ -31,12 +31,18 @@ type ContactTab = "email" | "phone";
 export function ContactChangeScreen() {
   const queryClient = useQueryClient();
   const meQuery = useQuery({ queryKey: meQueryKey, queryFn: fetchMe });
+  // 가입과 같은 서버 설정을 쓰지만 가입의 무기한 캐시와 분리한다. 이 화면에 들어올 때마다 새로 받고, 새로 받은 값이 확인되기 전에는
+  // 이전 값(캐시·재조회 중)으로 인증번호 입력을 보여 주지 않는다. 입력 중 상태가 사라지지 않게 재연결·포커스 재조회는 끈다.
   const termsQuery = useQuery({
-    queryKey: ["auth", "terms", "SIGNUP"],
+    queryKey: ["auth", "contact-change", "phone-verification"],
     queryFn: fetchSignupTerms,
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+  const phoneSettingReady =
+    termsQuery.isSuccess && !termsQuery.isFetching && !termsQuery.isPlaceholderData;
   const phoneRequired = termsQuery.data?.phoneVerificationRequired ?? true;
   const [tab, setTab] = useState<ContactTab>("email");
   const [newEmail, setNewEmail] = useState("");
@@ -170,13 +176,13 @@ export function ContactChangeScreen() {
             {
               key: "phone",
               label: "휴대폰",
-              panel: !termsQuery.isSuccess ? (
+              panel: !phoneSettingReady ? (
                 // 서버가 휴대폰 인증을 쓰는지 확인되기 전(조회 중·실패 포함)에는 인증번호 입력을 보여 주지 않는다.
                 <div className="flex flex-col gap-3">
                   <p className="text-caption text-ink-2">
                     현재 휴대폰 {me.phone ?? "등록되지 않음"}
                   </p>
-                  {termsQuery.isError ? (
+                  {termsQuery.isError && !termsQuery.isFetching ? (
                     <>
                       <FormAlert>
                         휴대폰 번호 변경 방식을 확인하지 못했습니다. 다시 시도해 주세요.

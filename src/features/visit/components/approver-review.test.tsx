@@ -418,16 +418,37 @@ describe("번호 인증 계정 안내는 서버가 휴대폰 인증을 쓸 때�
     expect(screen.queryByText(SENTENCE)).toBeNull();
   });
 
-  it("캐시에 true가 있어도 새 조회가 false이면 숨긴다", async () => {
-    setMockPhoneVerificationRequired(false);
+  it("캐시에 true가 있어도 재조회가 끝나기 전과 새 조회가 false인 뒤에 모두 숨긴다", async () => {
+    // CSRF 쿠키가 없으면 같은 주소(/api/terms)를 먼저 받아 오므로, 붙잡아 둔 응답이 다른 요청까지 막지 않게 쿠키를 둔다.
+    document.cookie = "XSRF-TOKEN=test-token; path=/";
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/terms", async () => {
+        await gate;
+        return HttpResponse.json({ items: [], phoneVerificationRequired: false });
+      }),
+    );
     const client = createQueryClient();
     client.setQueryData(KEY, { items: [], phoneVerificationRequired: true });
-    renderReviews(client);
-    expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
-    await waitFor(() =>
-      expect(client.getQueryData(KEY)).toMatchObject({ phoneVerificationRequired: false }),
-    );
-    expect(screen.queryByText(SENTENCE)).toBeNull();
+    try {
+      renderReviews(client);
+      expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+      // 새 응답이 도착하기 전(재조회 중)에는 캐시의 true로 문장을 보이지 않는다.
+      expect(client.getQueryState(KEY)?.fetchStatus).toBe("fetching");
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+      release();
+      await waitFor(() =>
+        expect(client.getQueryData(KEY)).toMatchObject({ phoneVerificationRequired: false }),
+      );
+      await waitFor(() => expect(client.getQueryState(KEY)?.fetchStatus).toBe("idle"));
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+    } finally {
+      release();
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
   });
 
   it("설정을 아직 모르는 조회 중에는 숨기다가 확인되면 보여준다", async () => {

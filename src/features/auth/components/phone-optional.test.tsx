@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetMockAccountState } from "@/mocks/handlers/account";
+import { resetMockAccountState, setMockPhoneVerificationRequired } from "@/mocks/handlers/account";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockAuthState } from "@/mocks/handlers/auth";
 import { server, startMockServer } from "@/mocks/server";
+import { createQueryClient } from "@/shared/api/query-client";
 import { ContactChangeScreen } from "./contact-change-screen";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { SignupEmailFlow } from "./signup-email-flow";
@@ -251,5 +253,66 @@ describe("서버 설정을 확인하기 전 휴대폰 변경", () => {
       release();
       document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
     }
+  });
+});
+
+describe("이전에 받은 설정 값으로는 휴대폰 변경에서 인증번호를 안내하지 않는다", () => {
+  it("같은 세션에서 true를 받은 뒤 서버가 false로 바뀌면 재조회 중에도 끝난 뒤에도 인증번호 받기를 보이지 않는다", async () => {
+    // CSRF 쿠키가 없으면 같은 주소(/api/terms)를 먼저 받아 오므로, 붙잡아 둔 응답이 다른 요청까지 막지 않게 쿠키를 둔다.
+    document.cookie = "XSRF-TOKEN=test-token; path=/";
+    const user = userEvent.setup();
+    const client = createQueryClient();
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <ContactChangeScreen />
+      </QueryClientProvider>
+    );
+    setMockPhoneVerificationRequired(true);
+    const first = render(view());
+    await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    expect(await screen.findByRole("button", { name: "인증번호 받기" })).toBeTruthy();
+    first.unmount();
+
+    // 서버 설정이 꺼진 상태로 바뀌었고 새 응답은 아직 오지 않았다.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/terms", async () => {
+        await gate;
+        return HttpResponse.json({ items: [], phoneVerificationRequired: false });
+      }),
+    );
+    try {
+      render(view());
+      await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+      expect(await screen.findByText(/휴대폰 번호 변경 방식을 확인하는 중입니다/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
+      release();
+      await screen.findByLabelText(/^새 휴대폰 번호/);
+      expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
+      expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+    } finally {
+      release();
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
+  });
+
+  it("가입 화면의 terms 캐시에 true가 있어도 서버가 false이면 인증번호 받기를 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    const client = createQueryClient();
+    client.setQueryData(["auth", "terms", "SIGNUP"], {
+      items: [],
+      phoneVerificationRequired: true,
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <ContactChangeScreen />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    await screen.findByLabelText(/^새 휴대폰 번호/);
+    expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
   });
 });
