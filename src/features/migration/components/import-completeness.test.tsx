@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, delay, http } from "msw";
@@ -31,6 +32,9 @@ afterEach(() => {
   server.resetHandlers();
   resetMigrationState();
   vi.restoreAllMocks();
+  server.events.removeAllListeners();
+  onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
 });
 
 afterAll(() => stopServer());
@@ -589,6 +593,117 @@ describe("배치 상세에 completeness가 있어도 보존 조회 상태가 우
   });
 });
 
+describe("다시 확인 버튼의 키보드 초점", () => {
+  it("키보드로 연속해서 다시 확인해도 같은 버튼이 초점을 유지하고 처리 중에는 눌러도 요청이 늘지 않는다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    let release: () => void = () => {};
+    let gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        await gate;
+        if (calls === 2) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    // 1차 재확인(키보드): 처리 중에도 같은 버튼이 초점을 유지하고, 다시 눌러도 요청이 늘지 않는다.
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole("button", { name: "다시 확인" })).toBe(button);
+    await userEvent.keyboard("{Enter}");
+    expect(calls).toBe(2);
+    release();
+
+    // 다시 실패하면 같은 버튼으로 실패 안내와 함께 돌아오고 초점도 그대로다.
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 확인" })).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+
+    // 2차 재확인(키보드): 이번에는 성공해 결과가 나온다.
+    gate = Promise.resolve();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(calls).toBe(3);
+  });
+});
+
+describe("재연결·창 포커스로 원본 파일을 다시 읽지 않는다", () => {
+  function countRequests(pathPart: string) {
+    const urls: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (new URL(request.url).pathname.includes(pathPart)) urls.push(request.url);
+    });
+    return urls;
+  }
+
+  it("보존 조회가 실패한 채 오래된 결과가 되어도 네트워크가 돌아오거나 창이 다시 보여도 요청은 1회다", async () => {
+    completeWithoutFailures();
+    const requests = countRequests("/preservation");
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({ code: "INTERNAL_ERROR", message: "x", traceId: "t" }, { status: 500 }),
+      ),
+    );
+    const { queryClient } = open();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    expect(requests).toHaveLength(1);
+
+    // 30초가 지난 것처럼 오래된 결과로 만든 뒤(다시 읽지는 않음) 연결 복구·포커스를 일으킨다.
+    await queryClient.invalidateQueries({
+      queryKey: migrationKeys.preservation(301),
+      refetchType: "none",
+    });
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    window.dispatchEvent(new Event("online"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(requests).toHaveLength(1);
+    expect(screen.getByText("결과 확인 실패")).not.toBeNull();
+  });
+
+  it("줄별 결과 목록도 같은 조건에서 다시 읽지 않는다", async () => {
+    const batch = batchWith({ succeeded: 55, failed: 5, skippedDuplicate: 0, unprocessed: 0 });
+    batch.failedRows = [8, 15, 22, 29, 36];
+    const requests = countRequests("/rows");
+    const { queryClient } = open();
+    expect(await screen.findByRole("list", { name: "실패한 줄" })).not.toBeNull();
+    const before = requests.length;
+    expect(before).toBeGreaterThan(0);
+
+    await queryClient.invalidateQueries({ queryKey: ["migration", "rows"], refetchType: "none" });
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(requests).toHaveLength(before);
+  });
+});
+
 describe("보존 현황 조회 실패", () => {
   const notFound = () =>
     HttpResponse.json(
@@ -671,9 +786,12 @@ describe("보존 현황 조회 실패", () => {
     expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("결과 확인 실패")).toBeNull();
     expect(screen.getByText("결과 확인 중").closest('[role="status"]')).not.toBeNull();
-    // 다시 읽는 동안에는 지난 실패 안내와 버튼을 숨기고 확인 중 안내만 보인다.
+    // 다시 읽는 동안에는 지난 실패 안내를 숨기고 확인 중 안내만 보인다. 버튼은 같은 자리에 두되 누를 수 없게
+    // (aria-disabled·aria-busy) 해 키보드 초점을 잃지 않게 한다(의도 변경: 사라지던 버튼을 처리 중 표시로 바꿈).
     expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+    const recheckButton = screen.getByRole("button", { name: "다시 확인" });
+    expect(recheckButton.getAttribute("aria-busy")).toBe("true");
+    expect(recheckButton.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.getByText(
         "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.",

@@ -159,22 +159,25 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       />
       <DataMigrationUploadNotice />
       {verdictMissing ? <FormNotice>{IMPORT_COPY.preservationFileDeleted}</FormNotice> : null}
-      {outcome.isFetching && !outcome.isPending ? (
-        <FormNotice>{IMPORT_COPY.preservationRechecking}</FormNotice>
-      ) : null}
-      {lookupFailed ? (
+      {/* '다시 확인' 버튼은 실패 뒤 다시 읽는 동안에도 같은 자리에 둔다. 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
+      {isFinished && outcome.data?.failed === true ? (
         <div className="flex flex-wrap items-center gap-3">
-          <FormNotice>{IMPORT_COPY.preservationCheckFailed}</FormNotice>
+          <FormNotice>
+            {outcome.isFetching
+              ? IMPORT_COPY.preservationRechecking
+              : IMPORT_COPY.preservationCheckFailed}
+          </FormNotice>
           <Button
             variant="outlined"
             size="sm"
-            disabled={outcome.isFetching}
             isLoading={outcome.isFetching}
             onClick={() => void outcome.refetch()}
           >
             {IMPORT_COPY.preservationRecheck}
           </Button>
         </div>
+      ) : outcome.isFetching && !outcome.isPending ? (
+        <FormNotice>{IMPORT_COPY.preservationRechecking}</FormNotice>
       ) : null}
       {/* 확인 중 안내는 확인이 끝나면 사라져 아래 화면을 위로 끌어올리므로 확인이 끝난 뒤의 안내만 보인다(그동안 입력은 잠겨 있다). */}
       {intake.notice && !intake.isPending ? <FormNotice>{intake.notice}</FormNotice> : null}

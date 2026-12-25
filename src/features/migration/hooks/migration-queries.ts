@@ -37,6 +37,17 @@ export function useImportBatches() {
 
 const POLL_INTERVAL_MS = 2000;
 
+/**
+ * 서버가 호출마다 원본 파일을 다시 읽는 조회(보존 현황·미리보기·매핑 제안·줄별 결과)는 재연결·창 포커스·주기로
+ * 자동 재조회하지 않는다. 화면에 들어올 때(오래된 결과일 때)와 사용자가 누른 확인·저장·처리 뒤에만 읽는다.
+ * 가벼운 DB 조회(배치 상세·목록)는 공통 기본값을 그대로 쓴다.
+ */
+const FILE_READ_REFETCH = {
+  refetchOnReconnect: false,
+  refetchOnWindowFocus: false,
+  refetchInterval: false,
+} as const;
+
 export function useImportBatch(batchId: number) {
   return useQuery({
     queryKey: migrationKeys.batch(batchId),
@@ -56,6 +67,7 @@ export function useMappingSuggestion(batchId: number, enabled: boolean) {
       return snapshot;
     },
     enabled,
+    ...FILE_READ_REFETCH,
   });
 }
 
@@ -86,6 +98,7 @@ function preservationOutcomeQuery(batchId: number, enabled: boolean) {
     },
     enabled,
     retry: false,
+    ...FILE_READ_REFETCH,
   };
 }
 
@@ -121,6 +134,7 @@ export function useImportPreview(batchId: number, version: number, params: PageP
       }
       return { preview, version };
     },
+    ...FILE_READ_REFETCH,
   });
 }
 
@@ -128,5 +142,6 @@ export function useImportRows(batchId: number, outcome: RowOutcome, params: Page
   return useQuery({
     queryKey: migrationKeys.rows(batchId, outcome, params),
     queryFn: () => fetchImportRows({ batchId, outcome, ...params }),
+    ...FILE_READ_REFETCH,
   });
 }
