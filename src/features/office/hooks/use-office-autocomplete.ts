@@ -19,6 +19,8 @@ const CANDIDATE_LIMIT = 10;
 
 /** 이름 자동완성이 받는 최대 글자 수(공백 정리 후). 서버가 이보다 길면 400으로 거절한다. */
 const NAME_QUERY_MAX_LENGTH = 50;
+/** 자동완성 조회는 자동으로 다시 보내지 않는다(한도 보호). 오류는 화면의 다시 시도 단추로 받는다. */
+const NO_RETRY = { retry: false } as const;
 const BUSINESS_DIGITS_SHAPE = /^\d{10}$/;
 const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
 const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
@@ -100,6 +102,7 @@ async function loadCandidates(
     const result = await searchOffices(
       { businessRegistrationNumber: query.value, page: 0, size: SEARCH_REQUEST_SIZE },
       signal,
+      NO_RETRY,
     );
     return { ...EMPTY, items: result.items.slice(0, CANDIDATE_LIMIT) };
   }
@@ -109,6 +112,7 @@ async function loadCandidates(
       const result = await searchOffices(
         { licenseNumber: query.value, page: 0, size: SEARCH_REQUEST_SIZE },
         signal,
+        NO_RETRY,
       );
       return { ...EMPTY, items: result.items.slice(0, CANDIDATE_LIMIT) };
     } catch (caught) {
@@ -125,6 +129,7 @@ async function loadCandidates(
     const result = await searchOffices(
       { name: query.value, region, page: 0, size: SEARCH_REQUEST_SIZE },
       signal,
+      NO_RETRY,
     );
     return { ...EMPTY, items: result.items.slice(0, CANDIDATE_LIMIT) };
   }
@@ -148,6 +153,7 @@ async function loadCandidates(
   const result = await searchOffices(
     { name: query.value, region, page: 0, size: SEARCH_REQUEST_SIZE },
     signal,
+    NO_RETRY,
   );
   return { ...EMPTY, items: result.items.slice(0, CANDIDATE_LIMIT) };
 }
@@ -188,7 +194,8 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
     isNumber || query.kind === "name" || (query.kind === "single-char" && queryRegion !== "");
   const result = useQuery<AutocompleteData>({
     queryKey: ["office", "autocomplete", query, queryRegion],
-    enabled: isQueryable && waitSeconds === 0,
+    // 이름과 지역은 각각 디바운스되므로, 둘이 모두 안정된 뒤에만 묻는다(이전 지역으로 한 번 더 묻지 않도록).
+    enabled: isQueryable && waitSeconds === 0 && (isNumber || regionTrimmed === regionValue),
     retry: false,
     // 길이 때문에 묻지 않은 결과는 보관하지 않는다. 그 뒤 이전 서버로 확인되면 같은 입력을 기존 검색으로 다시 찾아야 한다.
     staleTime: (entry) => (entry.state.data?.lengthUnsupported ? 0 : 30_000),

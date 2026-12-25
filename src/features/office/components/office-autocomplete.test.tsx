@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -352,6 +352,33 @@ describe("사무소 이름 자동완성", () => {
     } finally {
       server.events.removeListener("request:start", onStart);
     }
+  }, 30_000);
+
+  it("한 글자 이름과 지역을 연달아 고쳐도 둘 다 안정된 뒤 한 번만 묻고 오류에도 자동으로 다시 보내지 않는다", async () => {
+    const searches: string[] = [];
+    server.use(
+      http.get("/api/offices/search", ({ request }) => {
+        searches.push(new URL(request.url).search);
+        return new Response(JSON.stringify({ code: "BAD_GATEWAY", message: "x", traceId: "t" }), {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    const region = screen.getByLabelText("지역 (시·군·구)");
+    // 타이밍을 입력 도구의 지연에 맡기지 않도록 입력 이벤트를 직접 보낸다.
+    fireEvent.change(region, { target: { value: "성북구" } });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    fireEvent.change(input, { target: { value: "땡" } });
+    // 이름이 안정되기 전에 지역을 고친다.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    fireEvent.change(region, { target: { value: "성북구x" } });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // 지역이 안정된 뒤의 값으로 한 번만 묻고, 502에도 자동으로 다시 보내지 않는다.
+    expect(searches).toHaveLength(1);
+    expect(decodeURIComponent(searches[0] ?? "")).toContain("region=성북구x");
   }, 30_000);
 
   it("길이 때문에 묻지 않았던 이름은 이전 서버로 확인된 뒤 같은 입력으로 돌아오면 기존 검색으로 찾는다", async () => {
