@@ -6,11 +6,13 @@ import { StrictMode, type ReactNode } from "react";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import { buildMockGuestLinkConsent } from "@/mocks/guest-link-consent-fixture";
 import {
   MOCK_CO_APPROVER_TOKEN,
   MOCK_PRIMARY_TOKEN,
   getMockApproverState,
   resetMockApproverState,
+  setMockApproverConsent,
   setMockApproverState,
 } from "@/mocks/handlers/visit-approver";
 import type { MockPortalApproval } from "@/mocks/handlers/visit-approver";
@@ -220,6 +222,13 @@ describe("승인자 번호 인증", () => {
     } finally {
       releaseOld();
     }
+  });
+
+  it("휴대폰 번호 입력란보다 개인정보 수집 안내를 먼저 보여준다", async () => {
+    renderPage(<ApproverLoginScreen token={MOCK_PRIMARY_TOKEN} />);
+    const notice = await screen.findByRole("region", { name: "개인정보 수집 안내" });
+    const phone = screen.getByLabelText("휴대폰 번호");
+    expect(notice.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("번호를 보내면 남은 시간과 재발송 대기와 남은 입력 횟수를 보여준다", async () => {
@@ -631,5 +640,58 @@ describe("승인자 조건 일괄 적용", () => {
     );
     expect(await screen.findByText("대상 출입승인 20/20")).not.toBeNull();
     expect(getMockVisitReviewState().bulkLimit).toBe(20);
+  });
+});
+
+describe("승인자 세션 경로 필수 동의", () => {
+  it("세션 경로 조건 저장은 동의 체크 전에는 막고 체크하면 privacyConsent를 보낸다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    login([portalApproval({ approvalId: 7001 })]);
+    const puts: Record<string, unknown>[] = [];
+    server.use(
+      http.put("/api/approver-portal/approvals/:approvalId/conditions", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return errorResponse(500, "INTERNAL", "stop");
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ApproverPortalApprovalScreen approvalId={7001} />);
+    const box = await screen.findByRole("region", { name: "개인정보 수집·이용 동의" });
+    await screen.findByDisplayValue("30");
+    const save = screen.getByRole("button", { name: "조건 저장" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(save);
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ privacyConsent: { copyVersion: "1.0", accepted: true } });
+  });
+
+  it("일괄 적용은 동의 체크 전에는 막고 체크하면 privacyConsent를 보내며 미리보기에는 보내지 않는다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    login([portalApproval({ approvalId: 1 })]);
+    const applies: Record<string, unknown>[] = [];
+    const previews: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/api/approver-portal/condition-bulk/preview", async ({ request }) => {
+        previews.push((await request.clone().json()) as Record<string, unknown>);
+        return undefined;
+      }),
+      http.post("/api/approver-portal/condition-bulk", async ({ request }) => {
+        applies.push((await request.json()) as Record<string, unknown>);
+        return errorResponse(500, "INTERNAL", "stop");
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<ApproverBulkScreen initialIds={[1]} />);
+    await user.click(await screen.findByRole("button", { name: "월요일 시간대 추가" }));
+    await user.click(await screen.findByRole("button", { name: "영향 미리보기" }));
+    const apply = await screen.findByRole("button", { name: "선택한 출입승인에 적용" });
+    expect(apply.getAttribute("aria-disabled")).toBe("true");
+    const box = screen.getByRole("region", { name: "개인정보 수집·이용 동의" });
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(apply);
+    await waitFor(() => expect(applies).toHaveLength(1));
+    expect(applies[0]).toMatchObject({ privacyConsent: { copyVersion: "1.0", accepted: true } });
+    expect(previews.every((body) => !("privacyConsent" in body))).toBe(true);
   });
 });

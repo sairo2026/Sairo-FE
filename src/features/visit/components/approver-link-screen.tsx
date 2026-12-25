@@ -2,7 +2,7 @@
 
 import type { ApproverAccess } from "../api/guest-link.api";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ApiError } from "@/shared/api/client";
 import {
   errorInstanceId,
@@ -10,7 +10,12 @@ import {
   noteErrorObservedAt,
   toErrorScreenKind,
 } from "@/shared/api/error-kind";
-import { APPROVER_ACCOUNT_NOTICE, COAPPROVER_NOTICE } from "../model/legal-copy";
+import {
+  APPROVER_ACCOUNT_NOTICE,
+  COAPPROVER_NOTICE,
+  REQUIRED_CONSENT_COPY,
+  usesNotice11,
+} from "../model/legal-copy";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
@@ -24,7 +29,9 @@ import {
   useApproverConfirmed,
   useApproverRequests,
 } from "../hooks/approver-queries";
+import { RequiredConsentContext, useRequiredConsent } from "../hooks/required-consent";
 import { isApiCode } from "../model/messages";
+import { RequiredConsentBox } from "./required-consent-box";
 import { ApproverConfirmed } from "./approver-confirmed";
 import { ApproverRequestList } from "./approver-requests";
 import { ConditionEditor } from "./condition-editor";
@@ -113,6 +120,24 @@ export function ApproverWorkspace({
   const conditions = useApproverConditions(base, enabled);
   const requests = useApproverRequests(base, enabled);
   const confirmed = useApproverConfirmed(base, enabled);
+  const consent = useRequiredConsent(
+    "approver",
+    conditions.data?.privacyNotice.consent ?? requests.data?.privacyNotice.consent,
+    {
+      // 승인자 응답에는 사무소가 하나로 정해지지 않는다. 신청을 허용한 사무소 이름으로 채우고 연락처는 값이 없다.
+      officeName: requests.data?.grantedOfficeNames.join(", ") || null,
+      officeContactPhone: null,
+    },
+  );
+  const [consentNotice, setConsentNotice] = useState<string>();
+  const { refetch: refetchConditions } = conditions;
+  const { refetch: refetchRequests } = requests;
+  // 입력한 값은 그대로 두고 최신 동의 문구만 다시 받는다. 체크는 문구 버전이 바뀌면 풀린다.
+  const onVersionChanged = useCallback(() => {
+    setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
+    void refetchConditions();
+    void refetchRequests();
+  }, [refetchConditions, refetchRequests]);
   const [tab, setTab] = useState("conditions");
   const [hasLoaded, setHasLoaded] = useState(false);
   const isInitialLoading = conditions.isPending || requests.isPending || confirmed.isPending;
@@ -199,111 +224,122 @@ export function ApproverWorkspace({
     );
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="방문 조건과 신청"
-        description="출입 가능한 시간 조건을 등록하고 들어온 방문 신청을 비교해 선택합니다."
-      />
-      {mode === "link" ? (
-        <FormNotice>
-          {APPROVER_ACCOUNT_NOTICE}{" "}
-          <a
-            href={
-              linkToken
-                ? `/approver/account/login#${encodeURIComponent(linkToken)}`
-                : "/approver/account/login"
-            }
-            referrerPolicy="no-referrer"
-            className="font-semibold text-primary underline clickable-link"
-          >
-            번호 인증 계정 만들기·로그인
-          </a>
-        </FormNotice>
-      ) : (
-        <Link
-          href="/approver/account"
-          className="text-caption font-semibold text-primary underline clickable-link"
-        >
-          내 매물 모아보기로 돌아가기
-        </Link>
-      )}
-      {pendingCount > 0 && tab !== "requests" && !readOnly ? (
-        <p className="text-caption text-ink">
-          {`선택을 기다리는 방문 신청이 ${pendingCount}건 있습니다.`}{" "}
-          <button
-            type="button"
-            className="font-semibold text-primary underline clickable-link"
-            onClick={() => setTab("requests")}
-          >
-            신청 비교·선택으로 이동
-          </button>
-        </p>
-      ) : null}
-      <Card>
-        <Tabs
-          label="승인자 링크 화면"
-          activeKey={tab}
-          onActiveKeyChange={setTab}
-          items={[
-            { key: "conditions", label: "조건 등록", panel: conditionPanel },
-            {
-              key: "requests",
-              label: "신청 비교·선택",
-              panel:
-                requests.data && noticeVersion ? (
-                  <div className="flex flex-col gap-3">
-                    <p className="text-caption text-ink-2">
-                      {requests.data.propertyAddress} · 대표 승인자 출입승인
-                      {requests.data.grantedOfficeNames.length > 0
-                        ? ` · 이 매물을 허용한 사무소: ${requests.data.grantedOfficeNames.join(", ")}`
-                        : ""}
-                    </p>
-                    <ApproverRequestList
-                      base={base}
-                      data={requests.data}
-                      kind="NEW"
-                      readOnly={false}
-                      noticeVersion={noticeVersion}
-                    />
-                  </div>
-                ) : (
-                  <FormNotice>{COAPPROVER_NOTICE}</FormNotice>
-                ),
-            },
-            {
-              key: "confirmed",
-              label: "확정 일정",
-              panel: confirmed.data ? (
-                <ApproverConfirmed
-                  base={base}
-                  data={confirmed.data}
-                  changeData={requests.data ?? null}
-                  readOnly={readOnly}
-                  noticeVersion={noticeVersion ?? null}
-                />
-              ) : null,
-            },
-            {
-              key: "preferred",
-              label: "선호 중개사",
-              panel: <ApproverPreferredPanel base={base} readOnly={readOnly} />,
-            },
-          ]}
+    <RequiredConsentContext.Provider value={{ ...consent, onVersionChanged }}>
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title="방문 조건과 신청"
+          description="출입 가능한 시간 조건을 등록하고 들어온 방문 신청을 비교해 선택합니다."
         />
-      </Card>
-      <ApproverLinkPrivacyNotice
-        officeName={confirmed.data?.officeName}
-        officeContactPhone={confirmed.data?.officeContactPhone}
-        retentionDays={retentionDays}
-      />
-      <LinkCommonNotices
-        audience="approver"
-        rightsTarget={rightsTarget}
-        officeName={confirmed.data?.officeName}
-        officeContactPhone={confirmed.data?.officeContactPhone}
-        retentionDays={retentionDays}
-      />
-    </div>
+        {mode === "link" ? (
+          <FormNotice>
+            {APPROVER_ACCOUNT_NOTICE}{" "}
+            <a
+              href={
+                linkToken
+                  ? `/approver/account/login#${encodeURIComponent(linkToken)}`
+                  : "/approver/account/login"
+              }
+              referrerPolicy="no-referrer"
+              className="font-semibold text-primary underline clickable-link"
+            >
+              번호 인증 계정 만들기·로그인
+            </a>
+          </FormNotice>
+        ) : (
+          <Link
+            href="/approver/account"
+            className="text-caption font-semibold text-primary underline clickable-link"
+          >
+            내 매물 모아보기로 돌아가기
+          </Link>
+        )}
+        {pendingCount > 0 && tab !== "requests" && !readOnly ? (
+          <p className="text-caption text-ink">
+            {`선택을 기다리는 방문 신청이 ${pendingCount}건 있습니다.`}{" "}
+            <button
+              type="button"
+              className="font-semibold text-primary underline clickable-link"
+              onClick={() => setTab("requests")}
+            >
+              신청 비교·선택으로 이동
+            </button>
+          </p>
+        ) : null}
+        {/* 개인정보 안내는 입력란보다 먼저 보여 준다(DOCS 08: 첫 화면과 입력란 위). */}
+        <ApproverLinkPrivacyNotice
+          officeName={confirmed.data?.officeName}
+          officeContactPhone={confirmed.data?.officeContactPhone}
+          retentionDays={retentionDays}
+          noticeVersion={noticeVersion}
+        />
+        {readOnly ? null : (
+          <RequiredConsentBox
+            consent={consent}
+            notice={consent.checked ? undefined : consentNotice}
+          />
+        )}
+        <Card>
+          <Tabs
+            label="승인자 링크 화면"
+            activeKey={tab}
+            onActiveKeyChange={setTab}
+            items={[
+              { key: "conditions", label: "조건 등록", panel: conditionPanel },
+              {
+                key: "requests",
+                label: "신청 비교·선택",
+                panel:
+                  requests.data && noticeVersion ? (
+                    <div className="flex flex-col gap-3">
+                      <p className="text-caption text-ink-2">
+                        {requests.data.propertyAddress} · 대표 승인자 출입승인
+                        {requests.data.grantedOfficeNames.length > 0
+                          ? ` · 이 매물을 허용한 사무소: ${requests.data.grantedOfficeNames.join(", ")}`
+                          : ""}
+                      </p>
+                      <ApproverRequestList
+                        base={base}
+                        data={requests.data}
+                        kind="NEW"
+                        readOnly={false}
+                        noticeVersion={noticeVersion}
+                      />
+                    </div>
+                  ) : (
+                    <FormNotice>{COAPPROVER_NOTICE}</FormNotice>
+                  ),
+              },
+              {
+                key: "confirmed",
+                label: "확정 일정",
+                panel: confirmed.data ? (
+                  <ApproverConfirmed
+                    base={base}
+                    data={confirmed.data}
+                    changeData={requests.data ?? null}
+                    readOnly={readOnly}
+                    noticeVersion={noticeVersion ?? null}
+                  />
+                ) : null,
+              },
+              {
+                key: "preferred",
+                label: "선호 중개사",
+                panel: <ApproverPreferredPanel base={base} readOnly={readOnly} />,
+              },
+            ]}
+          />
+        </Card>
+        <LinkCommonNotices
+          audience="approver"
+          hideSubmitAck={consent.phase !== "absent" || usesNotice11(noticeVersion)}
+          rightsTarget={rightsTarget}
+          officeName={confirmed.data?.officeName}
+          officeContactPhone={confirmed.data?.officeContactPhone}
+          retentionDays={retentionDays}
+        />
+      </div>
+    </RequiredConsentContext.Provider>
   );
 }
 

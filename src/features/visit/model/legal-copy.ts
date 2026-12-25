@@ -6,7 +6,17 @@ export type LinkNoticeContext = {
   operatorName: string | null;
   privacyContact: string | null;
   retentionDays: number | null;
+  /** 링크 응답의 고지 버전. 1.1 이상이면 개정된 고지 문구(보관·문의 줄)를 보여 준다. 없으면 1.0 문구다. */
+  noticeVersion?: string | null;
 };
+
+/** 고지 1.1부터 보관 줄과 승인자 문의 줄이 바뀌었다. 숫자 버전이 아니면(시험·구 값) 1.0 문구로 본다. */
+export function usesNotice11(version: string | null | undefined): boolean {
+  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
+  if (!match) return false;
+  const major = Number(match[1]);
+  return major > 1 || (major === 1 && Number(match[2]) >= 1);
+}
 
 const FALLBACK_OFFICE = "방문을 조율하는 사무소";
 
@@ -24,19 +34,30 @@ function inquiry(context: LinkNoticeContext): string[] {
   return context.officeContactPhone ? [`문의: ${context.officeContactPhone}`] : [];
 }
 
+const APPROVER_INQUIRY_11 = "문의: 링크를 보내 준 사무소에 문의해 주세요.";
+
+function approverRetentionLine(days: number | null, notice11: boolean): string {
+  if (notice11) {
+    return days === null
+      ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다."
+      : `보관: 출입승인 기간이 끝난 뒤 ${days}일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.`;
+  }
+  return days === null
+    ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간 동안 보관하고 삭제합니다."
+    : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`;
+}
+
 export function approverNoticeLines(context: LinkNoticeContext): string[] {
   const days = context.retentionDays;
   return [
     `${subjectParticle(officeOf(context))} 방문 일정을 조율하기 위해 아래 조건을 받습니다.`,
     "받는 항목: 방문 가능한 시간과 방문 조건",
     "이용 목적: 방문 신청을 받을지 판단하고 방문 일정을 확정하는 일",
-    days === null
-      ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간 동안 보관하고 삭제합니다."
-      : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`,
+    approverRetentionLine(days, usesNotice11(context.noticeVersion)),
     `관리 주체: ${managedBy(context)}`,
     "입력하지 않으면 방문 조율에 참여할 수 없습니다.",
     APPROVER_CONSENT_SEPARATION_NOTICE,
-    ...inquiry(context),
+    ...(usesNotice11(context.noticeVersion) ? [APPROVER_INQUIRY_11] : inquiry(context)),
   ];
 }
 
@@ -52,15 +73,20 @@ export function approverPreRegisteredNotice(context: LinkNoticeContext): string 
 export const APPROVER_VISIBLE_INFO_NOTICE =
   "승인자는 자신의 매물만 볼 수 있습니다. 신청한 중개사의 소속과 이름, 희망 시간, 예상 소요 시간, 인원, 요청사항, 이력이 보이며 고객의 이름과 연락처는 보이지 않습니다.";
 
+function customerRetentionLine(days: number | null, notice11: boolean): string {
+  const span = days === null ? "정해진 기간" : `${days}일`;
+  return notice11
+    ? `보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 ${span}이 지나면 삭제합니다.`
+    : `보관: 조율이 끝난 뒤 ${span}이 지나면 삭제합니다.`;
+}
+
 export function customerNoticeLines(context: LinkNoticeContext): string[] {
   const days = context.retentionDays;
   return [
     `방문 가능한 시간을 제출하면 ${subjectParticle(officeOf(context))} 일정 조율을 위해 제출한 시간을 받습니다.`,
     "받는 항목: 방문 가능한 시간",
     "이용 목적: 방문 일정 조율과 확정 안내",
-    days === null
-      ? "보관: 조율이 끝난 뒤 정해진 기간이 지나면 삭제합니다."
-      : `보관: 조율이 끝난 뒤 ${days}일이 지나면 삭제합니다.`,
+    customerRetentionLine(days, usesNotice11(context.noticeVersion)),
     `관리 주체: ${managedBy(context)}`,
     "시간을 입력하지 않으면 방문 조율에 참여할 수 없습니다.",
     ...inquiry(context),
@@ -159,6 +185,9 @@ export const GUEST_CONSENT_COPY = {
     WITHDRAWN: "철회함",
     RECONSENT_REQUIRED: "안내가 바뀌어 다시 동의가 필요합니다",
   },
+  /** 필수 동의가 함께 있을 때는 시간 입력·제출이 선택 항목과 무관하다고 말하지 않는다. DOCS 확정 전 임시 축약형. */
+  optionalNoticeWithRequired:
+    "아래 항목은 선택입니다. 동의하지 않거나 철회하셔도 이 링크의 나머지 기능은 그대로 사용할 수 있습니다.",
   recordedAt: (at: string) => `마지막 기록 ${at}`,
   agree: "동의 저장",
   withdraw: "동의 철회",
@@ -253,3 +282,19 @@ export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
 
 export const CONSENT_WITHDRAWAL_UNAVAILABLE =
   "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";
+
+/**
+ * 필수 동의 박스의 화면 문구. 동의 문구 본문은 서버가 준 원문(FE 게시 원문과 대조)만 쓰고 여기에 쓰지 않는다.
+ * 제목·링크·오류는 화면 이름과 운영 안내이며 DOCS 확인 대상이다. 철회 안내와 삭제 범위 문구는 확정 전이라 두지 않는다.
+ */
+export const REQUIRED_CONSENT_COPY = {
+  title: "개인정보 수집·이용 동의",
+  viewFull: "동의 내용 전문 보기",
+  needCheck: "동의에 체크해야 저장·제출할 수 있습니다.",
+  blockedMismatch:
+    "동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 화면을 새로 고친 뒤에도 같으면 사무소에 문의해 주세요.",
+  blockedUnresolved:
+    "동의 문구를 완성하지 못해 지금은 저장·제출할 수 없습니다. 사무소에 문의해 주세요.",
+  consentChanged:
+    "동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다. 입력한 내용은 그대로이니 새 문구를 확인하고 다시 동의해 주세요.",
+} as const;

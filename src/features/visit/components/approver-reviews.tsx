@@ -2,7 +2,7 @@
 
 import type { ApproverAccess } from "../api/guest-link.api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ApproverVisitReviewListResponse } from "@/lib/api/contracts/visit.schema";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -18,7 +18,11 @@ import {
   saveApproverReview,
   withdrawApproverReview,
 } from "../api/review.api";
+import { useRequiredConsent } from "../hooks/required-consent";
+import type { RequiredConsent } from "../hooks/required-consent";
 import { reviewKeys, useApproverReviews } from "../hooks/review-queries";
+import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
+import { RequiredConsentBox } from "./required-consent-box";
 import {
   APPROVER_REVIEW_STATUS_LABEL,
   REVIEW_ANSWER_LABEL,
@@ -60,11 +64,13 @@ function ReviewCard({
   item,
   noticeVersion,
   readOnly,
+  consent,
 }: {
   base: ApproverAccess;
   item: ReviewItem;
   noticeVersion: string;
   readOnly: boolean;
+  consent: RequiredConsent;
 }) {
   const queryClient = useQueryClient();
   const [answers, setAnswers] = useState<AnswerSet>(() => initialAnswers(item));
@@ -95,7 +101,7 @@ function ReviewCard({
       saveApproverReview(
         base,
         item.scheduleItemId,
-        { ...answers, acknowledgedNoticeVersion: noticeVersion },
+        { ...answers, acknowledgedNoticeVersion: noticeVersion, ...consent.submitFields },
         item.version,
       ),
     onSuccess: async () => {
@@ -103,7 +109,10 @@ function ReviewCard({
       setNotice("평가를 저장했습니다.");
       await refresh();
     },
-    onError: (caught) => onFailure(caught, "평가를 저장하지 못했습니다. 다시 시도해 주세요."),
+    onError: (caught) => {
+      if (isApiCode(caught, "CONSENT_VERSION_CHANGED")) consent.onVersionChanged?.();
+      onFailure(caught, "평가를 저장하지 못했습니다. 다시 시도해 주세요.");
+    },
   });
 
   const withdraw = useMutation({
@@ -157,7 +166,7 @@ function ReviewCard({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!disabled && !allSkipped(answers)) save.mutate();
+          if (!disabled && !allSkipped(answers) && consent.canSubmit) save.mutate();
         }}
       >
         {REVIEW_QUESTIONS.map((question) => (
@@ -188,7 +197,7 @@ function ReviewCard({
             <Button
               type="submit"
               size="sm"
-              disabled={allSkipped(answers)}
+              disabled={allSkipped(answers) || !consent.canSubmit}
               isLoading={save.isPending}
               aria-label={`${item.applicantBrokerName} ${item.reviewStatus === "SUBMITTED" ? "평가 수정" : "평가 제출"}`}
             >
@@ -229,6 +238,16 @@ export function ApproverReviewPanel({
   readOnly: boolean;
 }) {
   const query = useApproverReviews(base);
+  const queryClient = useQueryClient();
+  const [consentNotice, setConsentNotice] = useState<string>();
+  const consent = useRequiredConsent("approver", query.data?.privacyNotice.consent, {
+    officeName: null,
+    officeContactPhone: null,
+  });
+  const onVersionChanged = useCallback(() => {
+    setConsentNotice(REQUIRED_CONSENT_COPY.consentChanged);
+    void queryClient.invalidateQueries({ queryKey: reviewKeys.reviews(base) });
+  }, [base, queryClient]);
   if (query.isPending) return <PageSkeleton label="방문 평가를 불러오는 중입니다." />;
   if (query.isError) {
     const error = query.error;
@@ -250,6 +269,12 @@ export function ApproverReviewPanel({
         신청·선택·확정에 영향이 없고, 평가가 없는 중개사는 낮은 평가를 받은 것이 아닙니다. 링크가
         만료되어도 번호 인증 계정으로 같은 평가를 입력할 수 있습니다.
       </FormNotice>
+      {data.items.length === 0 ? null : (
+        <RequiredConsentBox
+          consent={consent}
+          notice={consent.checked ? undefined : consentNotice}
+        />
+      )}
       {data.items.length === 0 ? (
         <EmptyState
           title="평가할 완료 방문이 없습니다"
@@ -264,6 +289,7 @@ export function ApproverReviewPanel({
               item={item}
               noticeVersion={data.privacyNotice.noticeVersion}
               readOnly={readOnly}
+              consent={{ ...consent, onVersionChanged }}
             />
           ))}
         </ul>

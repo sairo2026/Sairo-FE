@@ -79,6 +79,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}
         retentionDays={data.privacyNotice.retentionDays}
+        noticeVersion={data.privacyNotice.noticeVersion}
       />
       <TimeForm key={coordinationId} portalCoordinationId={coordinationId} link={data} />
       <LinkCommonNotices

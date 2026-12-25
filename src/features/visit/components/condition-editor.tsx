@@ -22,6 +22,7 @@ import {
 } from "../model/conditions";
 import type { ConditionErrors, ConditionFormValues, ConditionLike } from "../model/conditions";
 import { describeVisitError, fieldErrorMap, isApiCode } from "../model/messages";
+import { useRequiredConsentGate } from "../hooks/required-consent";
 import { ConditionForm } from "./condition-form";
 
 type Affected = ApproverConditionImpactPreviewResponse["affectedItems"];
@@ -64,6 +65,8 @@ export function ConditionEditor({
   const [impact, setImpact] = useState<{ affected: Affected | null }>();
   const [acknowledged, setAcknowledged] = useState(false);
   const [locked, setLocked] = useState(readOnly);
+  const consent = useRequiredConsentGate();
+  const consentBlocked = consent !== null && !consent.canSubmit;
 
   function applyServerError(error: unknown, fallback: string) {
     if (isApiCode(error, "APPROVER_READ_ONLY")) setLocked(true);
@@ -74,7 +77,10 @@ export function ConditionEditor({
 
   const saveMutation = useMutation({
     mutationFn: (impactAcknowledged: boolean) =>
-      save(toConditionRequest(values, { impactAcknowledged, noticeVersion })),
+      save({
+        ...toConditionRequest(values, { impactAcknowledged, noticeVersion }),
+        ...consent?.submitFields,
+      }),
     onSuccess: (result) => {
       setImpact(undefined);
       setAcknowledged(false);
@@ -83,6 +89,7 @@ export function ConditionEditor({
       onSaved?.(result);
     },
     onError: (error) => {
+      if (isApiCode(error, "CONSENT_VERSION_CHANGED")) consent?.onVersionChanged?.();
       if (isApiCode(error, "IMPACT_NOT_ACKNOWLEDGED")) {
         setImpact({ affected: null });
         return;
@@ -109,6 +116,7 @@ export function ConditionEditor({
   });
 
   function submit() {
+    if (consentBlocked) return;
     setSaved(undefined);
     setFormError(undefined);
     const next = validateCondition(values);
@@ -153,7 +161,7 @@ export function ConditionEditor({
       ) : null}
       {locked ? null : (
         <div>
-          <Button type="submit" isLoading={isBusy}>
+          <Button type="submit" isLoading={isBusy} disabled={consentBlocked}>
             {submitLabel}
           </Button>
         </div>
@@ -169,7 +177,7 @@ export function ConditionEditor({
             </Button>
             <Button
               isLoading={saveMutation.isPending}
-              disabled={!acknowledged}
+              disabled={!acknowledged || consentBlocked}
               onClick={() => saveMutation.mutate(true)}
             >
               영향을 확인하고 저장

@@ -15,6 +15,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useRequiredConsentGate } from "../hooks/required-consent";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { ENDED_REQUEST_LABEL } from "../model/request-labels";
@@ -117,6 +118,7 @@ export function ApproverRequestList({
   noticeVersion: string;
 }) {
   const queryClient = useQueryClient();
+  const consent = useRequiredConsentGate();
   const items = data.items.filter((item) => item.requestKind === kind);
   const [target, setTarget] = useState<ApproverCompareItem>();
   const [note, setNote] = useState("");
@@ -132,6 +134,7 @@ export function ApproverRequestList({
           comparedRequestIds: data.items.map((entry) => entry.requestId),
           selectionNote: note.trim() === "" ? null : note.trim(),
           acknowledgedNoticeVersion: noticeVersion,
+          ...consent?.submitFields,
         },
         item.version,
       ),
@@ -143,6 +146,7 @@ export function ApproverRequestList({
       await queryClient.invalidateQueries({ queryKey: approverKeys.all });
     },
     onError: async (caught) => {
+      if (isApiCode(caught, "CONSENT_VERSION_CHANGED")) consent?.onVersionChanged?.();
       setError(describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."));
       if (
         isApiCode(caught, "VERSION_CONFLICT") ||
@@ -248,7 +252,8 @@ export function ApproverRequestList({
             <Button
               guardDoubleClick
               isLoading={mutation.isPending}
-              onClick={() => target && mutation.mutate(target)}
+              disabled={consent !== null && !consent.canSubmit}
+              onClick={() => target && consent?.canSubmit !== false && mutation.mutate(target)}
             >
               선택하기
             </Button>
