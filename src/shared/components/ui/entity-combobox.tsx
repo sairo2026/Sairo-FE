@@ -1,0 +1,216 @@
+"use client";
+
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { ApiError } from "@/shared/api/api-error";
+import { WaitButton } from "@/shared/components/feedback/wait-button";
+import { Button } from "@/shared/components/ui/button";
+import { Combobox } from "@/shared/components/ui/combobox";
+import type { ComboboxOption } from "@/shared/components/ui/combobox";
+import { useEntitySearch } from "@/shared/hooks/use-entity-search";
+import type { EntitySearchPage } from "@/shared/hooks/use-entity-search";
+import { describeApiError } from "@/shared/lib/error-copy";
+
+/** 폼이 쥐고 있는 선택값. 검색 결과와 따로 두므로 새 검색 중에도 사라지지 않는다. */
+export type EntityChoice = {
+  id: string;
+  label: string;
+  /** 같은 이름을 구분하는 보조 문구(주소, 연락처 끝 네 자리 등). 개인정보는 최소한만 넣는다. */
+  description?: string;
+};
+
+export type EntityComboboxProps<T> = {
+  label: string;
+  /** 문구에 쓰는 대상 이름. 예: "고객", "매물", "계약" */
+  noun: string;
+  value: EntityChoice | null;
+  /** 후보를 골랐을 때. 표시용 선택지가 아니라 서버가 준 원본 항목을 돌려준다. */
+  onSelect: (item: T) => void;
+  /** 선택을 해제했을 때. */
+  onClear: () => void;
+  search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
+  toChoice: (item: T) => EntityChoice;
+  placeholder?: string;
+  hint?: string;
+  error?: string;
+  required?: boolean;
+  disabled?: boolean;
+  /** 일치하는 후보가 없을 때 "일치하는 ○○이 없습니다." 뒤에 덧붙일 다음 행동 안내. */
+  emptyGuide?: string;
+  maxLength?: number;
+  /** 검색을 쓸 수 없는 조건(권한 없음 등). false면 서버에 묻지 않는다. */
+  enabled?: boolean;
+  /** 선택값 줄 맨 앞에 붙는 말. 기본은 "선택한 ○○". */
+  selectedPrefix?: string;
+};
+
+/**
+ * 검색 오류 문구. 연결·권한·요청 제한은 공통 문구를 쓰고, 서버 오류는 저장 안내가 붙은 공통 문구 대신
+ * 검색에 맞는 문구를 쓴다. 서버가 준 message는 읽지 않는다.
+ */
+function describeSearchError(error: unknown, noun: string): string {
+  const fallback = `${noun} 후보를 찾지 못했습니다. 다시 시도해 주세요.`;
+  if (error instanceof ApiError && error.status >= 500) {
+    return `서버에서 ${noun} 후보를 찾지 못했습니다. 잠시 후 다시 시도해 주세요.`;
+  }
+  return describeApiError(error, fallback);
+}
+
+/** 검색어와 겹치는 글자를 강조한다. 대소문자는 구분하지 않으며 글자 내용은 바꾸지 않는다. */
+export function highlightTerm(text: string, term: string): ReactNode {
+  if (term === "") return text;
+  const lower = text.toLowerCase();
+  const needle = term.toLowerCase();
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let found = lower.indexOf(needle, cursor);
+  if (found < 0) return text;
+  while (found >= 0) {
+    if (found > cursor) parts.push(text.slice(cursor, found));
+    parts.push(
+      <span key={found} className="rounded-small bg-primary-line text-primary">
+        {text.slice(found, found + needle.length)}
+      </span>,
+    );
+    cursor = found + needle.length;
+    found = lower.indexOf(needle, cursor);
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return <>{parts}</>;
+}
+
+/**
+ * 입력하는 동안 서버에서 이름으로 찾아 고르는 콤보박스. 처음부터 목록을 내려받지 않으므로 몇 건이 있든
+ * 두 글자 이상 입력하면 끝까지 찾을 수 있고, 결과가 한도를 넘으면 더 입력하도록 안내한다.
+ * 고른 값은 입력칸 아래 한 줄로 남아 새 검색 중에도 유지되며 해제할 수 있다.
+ */
+export function EntityCombobox<T>({
+  label,
+  noun,
+  value,
+  onSelect,
+  onClear,
+  search,
+  toChoice,
+  placeholder,
+  hint,
+  error,
+  required,
+  disabled,
+  emptyGuide,
+  maxLength = 100,
+  enabled = true,
+  selectedPrefix,
+}: EntityComboboxProps<T>) {
+  const [text, setText] = useState("");
+  const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
+  const term = text.trim();
+
+  const choices = result.items.map((item) => ({ item, choice: toChoice(item) }));
+  const options: ComboboxOption[] = choices.map(({ choice }) => ({
+    id: choice.id,
+    label: choice.label,
+    labelContent: highlightTerm(choice.label, term),
+    description: choice.description ? highlightTerm(choice.description, term) : undefined,
+  }));
+
+  let statusContent: ReactNode = null;
+  let liveMessage = "";
+  if (result.status === "short") {
+    statusContent = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
+  } else if (result.status === "waiting" || result.status === "loading") {
+    statusContent = `${noun} 후보를 찾는 중입니다.`;
+    liveMessage = `${noun} 검색 중`;
+  } else if (result.status === "rate-limited") {
+    const rateLimited = result.rateLimitError;
+    statusContent = (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>{describeApiError(rateLimited, "요청이 많아 잠시 후 다시 검색해 주세요.")}</span>
+        <WaitButton
+          waitSeconds={result.waitSeconds}
+          error={rateLimited ?? undefined}
+          busy={false}
+          label="다시 검색"
+          busyLabel="검색 중"
+          onClick={result.retry}
+        />
+      </div>
+    );
+    liveMessage = "요청이 많아 대기 중입니다.";
+  } else if (result.status === "error") {
+    const forbidden = result.error instanceof ApiError && result.error.status === 403;
+    statusContent = (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>{describeSearchError(result.error, noun)}</span>
+        {forbidden ? null : (
+          <Button type="button" size="sm" variant="outlined" onClick={result.retry}>
+            다시 시도
+          </Button>
+        )}
+      </div>
+    );
+    liveMessage = `${noun} 검색 오류`;
+  } else if (result.status === "success" && result.items.length === 0) {
+    statusContent = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
+    liveMessage = `${noun} 검색 결과 0건`;
+  } else if (result.status === "success") {
+    liveMessage = `${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
+  }
+
+  const moreNotice =
+    result.status === "success" && result.hasMore
+      ? `후보가 더 있습니다. 앞의 ${result.items.length}건만 보입니다. 이름을 더 입력해 좁혀 주세요.`
+      : undefined;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Combobox
+        label={label}
+        required={required}
+        value={text}
+        onValueChange={setText}
+        options={options}
+        listLabel={`${noun} 후보`}
+        listFooter={moreNotice}
+        onSelect={(option) => {
+          const picked = choices.find(({ choice }) => choice.id === option.id);
+          if (!picked) return;
+          setText("");
+          onSelect(picked.item);
+        }}
+        statusContent={statusContent}
+        liveMessage={liveMessage}
+        error={error}
+        hint={hint}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        disabled={disabled}
+        aria-busy={result.status === "waiting" || result.status === "loading" ? true : undefined}
+      />
+      {value ? (
+        <div className="flex min-h-11 items-center justify-between gap-3 rounded-control border border-line bg-surface pl-4 pr-1">
+          <p className="min-w-0 break-words py-2 text-body text-ink">
+            <span className="mr-2 text-caption text-ink-2">
+              {selectedPrefix ?? `선택한 ${noun}`}
+            </span>
+            <span className="font-semibold">{value.label}</span>
+            {value.description ? (
+              <span className="ml-2 text-caption text-ink-2">{value.description}</span>
+            ) : null}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="min-h-11 min-w-11 shrink-0"
+            disabled={disabled}
+            aria-label={`${label} 선택 해제: ${value.label}`}
+            onClick={onClear}
+          >
+            해제
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
