@@ -37,6 +37,7 @@ import type { GuestRightsTarget } from "../api/guest-privacy.api";
 import {
   ApproverLinkPrivacyNotice,
   LinkCommonNotices,
+  LinkRightsAction,
   PublicPrivacyContactLink,
 } from "./link-legal-notices";
 
@@ -118,11 +119,28 @@ export function ApproverWorkspace({
   const confirmed = useApproverConfirmed(base, enabled);
   const { refetch: refetchConditions } = conditions;
   const { refetch: refetchRequests } = requests;
-  // 동의 문구는 조건 응답(없으면 신청 응답)에서 온다. 두 조회 모두 재조회 중이 아니어야 제출할 수 있다.
-  const consentQuery = conditions.data ? conditions : requests;
+  // 동의 문구는 조건 응답(없으면 신청 응답)에서 온다. 저장·선택에 쓰는 조건·신청 두 조회가 모두 최신이어야 제출할 수 있다.
+  // "조건 미등록"(조건 404)과 "공동 승인자 읽기 전용"(신청 APPROVER_READ_ONLY)은 정상 응답으로 본다.
+  const conditionsSettled =
+    !conditions.isFetching &&
+    !conditions.isRefetchError &&
+    (conditions.isSuccess || isApiCode(conditions.error, "RESOURCE_NOT_FOUND"));
+  const requestsSettled =
+    !requests.isFetching &&
+    !requests.isRefetchError &&
+    (requests.isSuccess || isApiCode(requests.error, "APPROVER_READ_ONLY"));
+  // 두 응답이 서로 다른 고지·동의 버전을 주면 섞인 상태라 제출하지 않는다.
+  const conditionConsent = conditions.data?.privacyNotice.consent;
+  const requestConsent = requests.data?.privacyNotice.consent;
+  const versionsAgree =
+    !conditions.data ||
+    !requests.data ||
+    (conditions.data.privacyNotice.noticeVersion === requests.data.privacyNotice.noticeVersion &&
+      conditionConsent?.copyVersion === requestConsent?.copyVersion &&
+      conditionConsent?.contentHash === requestConsent?.contentHash);
   const consent = useRequiredConsent(
     "approver",
-    conditions.data?.privacyNotice.consent ?? requests.data?.privacyNotice.consent,
+    conditionConsent ?? requestConsent,
     {
       // 승인자 응답에는 사무소가 하나로 정해지지 않는다. 신청을 허용한 사무소 이름으로 채우고 연락처는 값이 없다.
       officeName: requests.data?.grantedOfficeNames.join(", ") || null,
@@ -130,10 +148,11 @@ export function ApproverWorkspace({
     },
     {
       fresh:
-        consentQuery.isSuccess &&
-        !conditions.isFetching &&
-        !requests.isFetching &&
-        !consentQuery.isPlaceholderData,
+        conditionsSettled &&
+        requestsSettled &&
+        versionsAgree &&
+        !conditions.isPlaceholderData &&
+        !requests.isPlaceholderData,
       failed:
         (conditions.isRefetchError && !isApiCode(conditions.error, "RESOURCE_NOT_FOUND")) ||
         (requests.isRefetchError && !isApiCode(requests.error, "APPROVER_READ_ONLY")),
@@ -285,7 +304,22 @@ export function ApproverWorkspace({
           retentionDays={retentionDays}
           noticeVersion={noticeVersion}
         />
-        {readOnly ? null : <RequiredConsentBox consent={consent} />}
+        {readOnly ? null : (
+          <RequiredConsentBox
+            consent={consent}
+            rightsAction={
+              rightsTarget ? (
+                <LinkRightsAction
+                  rightsTarget={rightsTarget}
+                  officeName={confirmed.data?.officeName}
+                  officeContactPhone={confirmed.data?.officeContactPhone}
+                  retentionDays={retentionDays}
+                  noticeVersion={noticeVersion}
+                />
+              ) : undefined
+            }
+          />
+        )}
         <Card>
           <Tabs
             label="승인자 링크 화면"

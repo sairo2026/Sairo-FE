@@ -74,6 +74,7 @@ import { GuestRightsRequestButton } from "./guest-rights-request";
 import {
   CustomerLinkPrivacyNotice,
   LinkCommonNotices,
+  LinkRightsAction,
   PublicPrivacyContactLink,
   useLinkNoticeContext,
 } from "./link-legal-notices";
@@ -910,7 +911,32 @@ export function TimeForm({
         키보드의 Tab과 방향키로도 시간을 고를 수 있습니다. 마감 전에는 제출한 시간을 다시 고칠 수
         있습니다.
       </p>
-      {isClosed ? null : <RequiredConsentBox consent={consent} />}
+      {isClosed ? null : (
+        <RequiredConsentBox
+          consent={consent}
+          rightsAction={
+            <LinkRightsAction
+              rightsTarget={
+                token
+                  ? { kind: "CUSTOMER", token, noticeVersion: link.privacyNotice.noticeVersion }
+                  : undefined
+              }
+              rightsFallback={
+                <a
+                  href={`tel:${link.officeContactPhone}`}
+                  className="font-semibold text-primary underline clickable-link"
+                >
+                  사무소에 전화해 요청하기
+                </a>
+              }
+              officeName={link.officeName}
+              officeContactPhone={link.officeContactPhone}
+              retentionDays={link.privacyNotice.retentionDays}
+              noticeVersion={link.privacyNotice.noticeVersion}
+            />
+          }
+        />
+      )}
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-5 pb-6 pt-3.5 sm:-mx-6">
         {/* 동의 체크가 생기면 "안내를 확인한 것으로 처리" 문구는 동의와 겹치고 어긋나므로 두지 않는다. */}
         {consent.phase !== "absent" || usesNotice11(link.privacyNotice.noticeVersion) ? null : (

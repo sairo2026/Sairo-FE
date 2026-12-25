@@ -31,6 +31,8 @@ export type RequiredConsent = {
   fresh: boolean;
   /** 최신 조회가 실패해 이전 응답만 남아 있는 상태. 박스가 다시 시도를 안내한다. */
   failed: boolean;
+  /** 서버가 필수 동의를 요구했는데 재조회 응답에 동의 문구가 없는 상태. 문구를 받을 때까지 제출을 막고 박스가 안내한다. */
+  demanded: boolean;
   /**
    * 최신이고, absent이면 true, ready면 체크했을 때만 true, blocked면 false.
    * 재조회 중에는 캐시된 문구(또는 구 서버 응답의 "동의 없음")를 근거로 제출하지 않는다.
@@ -128,12 +130,26 @@ export function useRequiredConsent(
   );
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [notice, setNotice] = useState<string>();
-  const versionKey = consent ? `${consent.copyVersion}|${consent.contentHash}` : null;
-  const checked = versionKey !== null && checkedFor === versionKey && view?.ok === true;
+  // 서버가 한 번 필수 동의를 요구했으면(400·409) 유효한 동의 문구를 받아 다시 체크할 때까지 제출하지 않는다.
+  const [demanded, setDemanded] = useState(false);
+  // 체크는 사용자가 실제로 본 문구(변수를 채운 뒤의 체크 문구와 항목, 사무소명 포함)에 묶는다. 문구가 바뀌면 풀린다.
+  const versionKey =
+    consent && view?.ok
+      ? JSON.stringify([
+          consent.copyVersion,
+          consent.contentHash,
+          view.checkText,
+          view.items.map((item) => item.text),
+        ])
+      : null;
+  const checked = versionKey !== null && checkedFor === versionKey;
   const setChecked = useCallback(
     (next: boolean) => {
       setCheckedFor(next ? versionKey : null);
-      if (next) setNotice(undefined);
+      if (next && versionKey !== null) {
+        setNotice(undefined);
+        setDemanded(false);
+      }
     },
     [versionKey],
   );
@@ -146,6 +162,7 @@ export function useRequiredConsent(
     const versionChanged = isApiCode(error, "CONSENT_VERSION_CHANGED");
     if (!versionChanged && !isPrivacyConsentFieldError(error)) return false;
     setCheckedFor(null);
+    setDemanded(true);
     setNotice(
       versionChanged ? REQUIRED_CONSENT_COPY.consentChanged : REQUIRED_CONSENT_COPY.consentRequired,
     );
@@ -153,7 +170,7 @@ export function useRequiredConsent(
     return true;
   }, []);
   const phase: RequiredConsent["phase"] = !consent ? "absent" : view?.ok ? "ready" : "blocked";
-  const canSubmit = fresh && (phase === "absent" || (phase === "ready" && checked));
+  const canSubmit = fresh && (phase === "absent" ? !demanded : phase === "ready" && checked);
   return {
     audience,
     phase,
@@ -162,6 +179,7 @@ export function useRequiredConsent(
     setChecked,
     fresh,
     failed,
+    demanded: demanded && phase === "absent",
     canSubmit,
     submitFields: canSubmit ? privacyConsentFields(view) : {},
     notice,

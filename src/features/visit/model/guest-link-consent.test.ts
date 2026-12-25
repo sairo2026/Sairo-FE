@@ -46,6 +46,16 @@ describe("동의 문구 대조", () => {
     );
   });
 
+  it("승인자 사무소명 값이 없으면 DOCS 확정 대체 표현 '이 링크를 보낸 사무소'로 채운다", () => {
+    const view = buildConsentView("approver", buildMockGuestLinkConsent("approver"));
+    expect(view.ok).toBe(true);
+    if (!view.ok) return;
+    const joined = view.items.map((item) => item.text).join("\n");
+    expect(joined).toContain("이 링크를 보낸 사무소");
+    expect(joined).not.toContain("방문을 조율하는 사무소");
+    expect(joined).not.toMatch(/\{[^}]+\}/);
+  });
+
   it("승인자 응답의 남은 사무소명 변수는 FE가 채운다(연락처 변수는 문구에서 빠졌다)", () => {
     const view = buildConsentView("approver", buildMockGuestLinkConsent("approver"), {
       officeName: "정릉부동산, 새봄공인중개사사무소",

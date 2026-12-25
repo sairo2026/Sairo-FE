@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/select-field";
@@ -11,8 +12,15 @@ import { REQUIRED_CONSENT_COPY as COPY } from "../model/legal-copy";
  * 링크 첫 화면 안내(고지) 아래에 두는 필수 동의. 문구는 서버가 준 원문을 FE 게시 원문과 대조한 뒤에만 보여 주며
  * 미리 체크하지 않는다. 서버가 필수 동의를 받지 않으면(absent) 아무것도 그리지 않는다.
  */
-export function RequiredConsentBox({ consent }: { consent: RequiredConsent }) {
-  if (consent.phase === "absent" && !consent.failed) return null;
+export function RequiredConsentBox({
+  consent,
+  rightsAction,
+}: {
+  consent: RequiredConsent;
+  /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 철회·삭제 안내 한 줄과 함께 보여 준다. */
+  rightsAction?: ReactNode;
+}) {
+  if (consent.phase === "absent" && !consent.failed && !consent.demanded) return null;
   const view = consent.view;
   const retryButton = (
     <Button type="button" variant="cancel" size="sm" onClick={consent.retry} className="w-fit">
@@ -27,7 +35,7 @@ export function RequiredConsentBox({ consent }: { consent: RequiredConsent }) {
       <h2 className="text-body font-semibold text-ink">{COPY.title}</h2>
       {consent.phase === "absent" ? (
         <>
-          <FormAlert>{COPY.loadFailed}</FormAlert>
+          <FormAlert>{consent.demanded ? COPY.demandedMissing : COPY.loadFailed}</FormAlert>
           {retryButton}
         </>
       ) : view?.ok ? (
@@ -74,6 +82,11 @@ export function RequiredConsentBox({ consent }: { consent: RequiredConsent }) {
         </>
       )}
       {consent.notice ? <FormAlert>{consent.notice}</FormAlert> : null}
+      {rightsAction ? (
+        <p className="text-caption text-ink-2">
+          {COPY.withdrawalGuide} {rightsAction}
+        </p>
+      ) : null}
     </section>
   );
 }

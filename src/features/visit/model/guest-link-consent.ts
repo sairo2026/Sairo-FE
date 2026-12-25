@@ -45,7 +45,7 @@ const PUBLISHED: Record<GuestLinkConsentAudience, { source: string; sha256: stri
 
 /**
  * 서버가 채우지 못한 변수를 FE가 채울 값. 승인자 응답에는 사무소가 하나로 정해지지 않아 사무소명이 자리 표시로 남는다(연락처 변수는 승인자 문구에서 빠졌다).
- * 값이 없으면 임시 중립 표현으로 채운다(DOCS 확정 전): 사무소명은 "방문을 조율하는 사무소", 연락처는 "사무소".
+ * 값이 없으면 중립 표현으로 채운다: 사무소명은 "이 링크를 보낸 사무소"(DOCS 확정), 연락처는 "사무소".
  */
 export type ConsentVariables = { officeName?: string | null; officeContactPhone?: string | null };
 
@@ -66,8 +66,9 @@ const FE_RESOLVABLE: Record<GuestLinkConsentAudience, readonly string[]> = {
   approver: ["사무소명"],
 };
 
+// 대체 표현: 사무소명은 DOCS 확정 문구. 승인자 사무소가 여럿이면 호출부가 쉼표로 모두 나열해 넘긴다(줄임 표기 없음).
 const VARIABLE_VALUE: Record<string, { key: keyof ConsentVariables; fallback: string }> = {
-  사무소명: { key: "officeName", fallback: "방문을 조율하는 사무소" },
+  사무소명: { key: "officeName", fallback: "이 링크를 보낸 사무소" },
   "사무소 업무 연락처": { key: "officeContactPhone", fallback: "사무소" },
 };
 

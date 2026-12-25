@@ -30,7 +30,7 @@ import { ApproverLinkScreen } from "./approver-link-screen";
 import { ApproverReviewPanel } from "./approver-reviews";
 import { renderHook, act } from "@testing-library/react";
 import { useRequiredConsent } from "../hooks/required-consent";
-import { REQUIRED_CONSENT_COPY } from "../model/legal-copy";
+import { GUEST_CONSENT_COPY, REQUIRED_CONSENT_COPY } from "../model/legal-copy";
 import { CustomerLinkScreen } from "./customer-link-screen";
 
 /**
@@ -67,10 +67,14 @@ function withClient(node: React.ReactNode) {
 
 function setCustomerConsent(consent: GuestLinkConsent | null) {
   const link = getMockVisitFollowState().customerLink;
+  const { consent: _previous, ...notice } = link.privacyNotice as typeof link.privacyNotice & {
+    consent?: GuestLinkConsent;
+  };
+  void _previous;
   setMockVisitFollowState({
     customerLink: {
       ...link,
-      privacyNotice: { ...link.privacyNotice, ...(consent ? { consent } : {}) },
+      privacyNotice: { ...notice, ...(consent ? { consent } : {}) },
     } as typeof link,
   });
 }
@@ -102,7 +106,45 @@ function isDisabled(button: HTMLElement) {
   return (button as HTMLButtonElement).disabled || button.getAttribute("aria-disabled") === "true";
 }
 
+describe("DOCS 확정 화면 문구(내부 확정안)", () => {
+  it("필수 동의 박스 문구와 선택 동의 축약 안내가 확정 문장과 같다", () => {
+    expect(REQUIRED_CONSENT_COPY).toEqual({
+      title: "개인정보 수집·이용 동의",
+      viewFull: "동의 내용 전문 보기",
+      needCheck: "동의에 체크해야 저장·제출할 수 있습니다.",
+      blockedMismatch:
+        "동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 화면을 새로 고친 뒤에도 같으면 사무소에 문의해 주세요.",
+      blockedUnresolved:
+        "동의 문구를 완성하지 못해 지금은 저장·제출할 수 없습니다. 사무소에 문의해 주세요.",
+      retry: "다시 시도",
+      loadFailed:
+        "최신 동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 다시 시도해 주세요.",
+      demandedMissing:
+        "동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다. 입력한 내용은 그대로이니 다시 시도해 주세요.",
+      withdrawalGuide: "동의 철회와 입력한 정보의 삭제는 개인정보 요청으로 접수할 수 있습니다.",
+      consentRequired: "동의 상태를 다시 확인했습니다. 동의에 체크한 뒤 다시 저장·제출해 주세요.",
+      consentChanged:
+        "동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다. 입력한 내용은 그대로이니 새 문구를 확인하고 다시 동의해 주세요.",
+    });
+    expect(GUEST_CONSENT_COPY.optionalNoticeWithRequired).toBe(
+      "아래 항목은 선택입니다. 동의하지 않아도 위 필수 동의만 하면 이 링크를 이용할 수 있습니다.",
+    );
+  });
+});
+
 describe("고객 링크 필수 동의", () => {
+  it("동의 박스에 철회·삭제 안내 한 줄과 개인정보 요청 접수 경로(내 정보 요청하기)가 함께 있다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    expect(
+      within(box).getByText(
+        /동의 철회와 입력한 정보의 삭제는 개인정보 요청으로 접수할 수 있습니다\./,
+      ),
+    ).not.toBeNull();
+    expect(within(box).getByRole("button", { name: "내 정보 요청하기" })).not.toBeNull();
+  });
+
   it("응답에 동의 문구가 없으면(구 서버) 박스가 없고 제출 본문도 그대로다", async () => {
     const bodies = captureCustomerSubmit();
     const user = userEvent.setup();
@@ -550,5 +592,95 @@ describe("최신성·복구", () => {
     );
     expect(puts).toHaveLength(0);
     releaseRead();
+  });
+
+  it("조건 조회는 성공했지만 신청 재조회가 실패하면 체크가 남아 있어도 저장·선택을 막고 다시 시도로 복구한다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    let failRequests = false;
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/visit-requests", () =>
+        failRequests ? errorResponse(500, "INTERNAL", "서버 오류") : undefined,
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />
+      </QueryClientProvider>,
+    );
+    const box = await screen.findByRole("region", REGION);
+    await screen.findByDisplayValue("30");
+    await user.click(within(box).getByRole("checkbox"));
+    const save = screen.getByRole("button", { name: "조건 저장" });
+    expect(isDisabled(save)).toBe(false);
+    failRequests = true;
+    void client.invalidateQueries();
+    expect(await within(box).findByText(/최신 동의 문구를 확인하지 못해/)).not.toBeNull();
+    expect(isDisabled(screen.getByRole("button", { name: "조건 저장" }))).toBe(true);
+    failRequests = false;
+    await user.click(within(box).getByRole("button", { name: "다시 시도" }));
+    await waitFor(() =>
+      expect(isDisabled(screen.getByRole("button", { name: "조건 저장" }))).toBe(false),
+    );
+  });
+
+  it("서버가 필수 동의를 요구한 뒤 재조회에도 동의 문구가 없으면 무동의 제출을 반복하지 않고 안내한다", async () => {
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    let calls = 0;
+    const bodies = captureCustomerSubmit(() => {
+      calls += 1;
+      if (calls > 1) return undefined;
+      // 서버가 동의를 요구했지만 이후 링크 조회에는 동의 객체가 없다.
+      setCustomerConsent(null);
+      return errorResponse(400, "VALIDATION_FAILED", "검증 실패", {
+        fieldErrors: [
+          {
+            field: "privacyConsent",
+            code: "REQUIRED",
+            message: "개인정보 수집·이용 동의가 필요합니다.",
+          },
+        ],
+      });
+    });
+    const user = userEvent.setup();
+    withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
+    const box = await screen.findByRole("region", REGION);
+    await pickTime(user);
+    await user.click(within(box).getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    const demanded = await screen.findByText(
+      /동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다/,
+    );
+    expect(demanded).not.toBeNull();
+    expect(screen.queryByText(/시간을 제출하지 못했습니다/)).toBeNull();
+    expect(isDisabled(screen.getByRole("button", { name: "가능한 시간 제출" }))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    expect(bodies).toHaveLength(1);
+    // 동의 문구가 다시 오면 입력은 그대로이고 새로 체크해야 제출된다.
+    setCustomerConsent(buildMockGuestLinkConsent("customer"));
+    await user.click(
+      within(screen.getByRole("region", REGION)).getByRole("button", { name: "다시 시도" }),
+    );
+    const again = await screen.findByRole("checkbox", { name: /\(필수\)/ });
+    expect((again as HTMLInputElement).checked).toBe(false);
+    await user.click(again);
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    await screen.findByText("가능한 시간을 제출했습니다.");
+    expect(bodies[1]).toMatchObject({ privacyConsent: { copyVersion: "1.0", accepted: true } });
+  });
+
+  it("승인자에게 표시되는 관리 주체(사무소명)가 바뀌면 기존 체크가 풀린다", () => {
+    const consent = buildMockGuestLinkConsent("approver");
+    const { result, rerender } = renderHook(
+      ({ officeName }) =>
+        useRequiredConsent("approver", consent, { officeName, officeContactPhone: null }),
+      { initialProps: { officeName: "정릉부동산" } },
+    );
+    act(() => result.current.setChecked(true));
+    expect(result.current.canSubmit).toBe(true);
+    rerender({ officeName: "정릉부동산, 새봄공인중개사사무소" });
+    expect(result.current.checked).toBe(false);
+    expect(result.current.canSubmit).toBe(false);
   });
 });

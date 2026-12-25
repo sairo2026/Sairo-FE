@@ -97,6 +97,18 @@ export function PublicPrivacyContactLink() {
   );
 }
 
+/** 개인정보 요청(내 정보 요청하기) 접수 경로. 링크 하단 안내와 필수 동의 박스가 같은 경로를 쓴다. */
+export function LinkRightsAction({
+  rightsTarget,
+  rightsFallback,
+  ...input
+}: LinkNoticeInput & { rightsTarget?: GuestRightsTarget; rightsFallback?: ReactNode }) {
+  const context = useLinkNoticeContext(input);
+  if (rightsTarget) return <GuestRightsRequestButton target={rightsTarget} context={context} />;
+  if (rightsFallback) return <>{rightsFallback}</>;
+  return <>[{LINK_COMMON_COPY.rightsRequestLabel}]</>;
+}
+
 export function LinkCommonNotices({
   audience,
   rightsTarget,
