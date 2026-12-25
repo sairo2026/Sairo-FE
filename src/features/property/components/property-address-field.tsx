@@ -105,26 +105,26 @@ export function usePropertyAddressInput({
   }));
 
   let statusContent: ReactNode = null;
+  let statusAction: ReactNode = null;
   let liveMessage = "";
   let inlineHint: string | undefined;
   if (hasTerm) {
     if (auto.check === "format" || auto.check === "too-long") {
       inlineHint = ADDRESS_TYPING_HINT_COPY[auto.check];
     } else if (auto.rateLimitError) {
-      statusContent = (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{ADDRESS_RATE_LIMIT_WAIT_COPY}</span>
-          <WaitButton
-            waitSeconds={
-              auto.rateLimitError.retryAfterSeconds ?? ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS
-            }
-            error={auto.rateLimitError}
-            busy={auto.isFetching}
-            label="다시 검색"
-            busyLabel="검색 중"
-            onClick={auto.retry}
-          />
-        </div>
+      // 대기 시간은 버튼이 한 곳에서만 알리도록 버튼은 알림 영역 밖(statusAction)에 둔다.
+      statusContent = ADDRESS_RATE_LIMIT_WAIT_COPY;
+      statusAction = (
+        <WaitButton
+          waitSeconds={
+            auto.rateLimitError.retryAfterSeconds ?? ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS
+          }
+          error={auto.rateLimitError}
+          busy={auto.isFetching}
+          label="다시 검색"
+          busyLabel="검색 중"
+          onClick={auto.retry}
+        />
       );
       liveMessage = "주소 검색 요청이 많아 잠시 기다리고 있습니다.";
     } else if (auto.isFetching) {
@@ -135,16 +135,12 @@ export function usePropertyAddressInput({
       inlineHint = ADDRESS_REJECTED_HINT_COPY;
     } else if (auto.failure) {
       const failure = auto.failure;
-      statusContent = (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{failure.message}</span>
-          {failure.retryable ? (
-            <Button size="sm" variant="outlined" onClick={auto.retry}>
-              다시 시도
-            </Button>
-          ) : null}
-        </div>
-      );
+      statusContent = failure.message;
+      statusAction = failure.retryable ? (
+        <Button size="sm" variant="outlined" onClick={auto.retry}>
+          다시 시도
+        </Button>
+      ) : null;
       liveMessage = failure.message;
     } else if (auto.isUnavailable) {
       inlineHint = ADDRESS_UNAVAILABLE_COPY;
@@ -162,9 +158,11 @@ export function usePropertyAddressInput({
       className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
       onKeyDown={(event) => {
         // 입력 중인 주소 칸의 Enter가 매물 저장으로 이어지지 않게 한다. 후보를 고르는 Enter는 콤보박스가 이미 처리했다.
+        // 한글 조합을 확정하는 Enter는 건드리지 않는다.
         if (
           event.key === "Enter" &&
           !event.defaultPrevented &&
+          !event.nativeEvent.isComposing &&
           event.target instanceof HTMLInputElement
         ) {
           event.preventDefault();
@@ -186,6 +184,7 @@ export function usePropertyAddressInput({
             if (item) pick(item.roadAddress, isTypedValue ? baseline : value);
           }}
           statusContent={statusContent}
+          statusAction={statusAction}
           liveMessage={liveMessage}
           error={error}
         />

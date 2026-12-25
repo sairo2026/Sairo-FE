@@ -208,6 +208,8 @@ describe("매물 주소 입력 중 자동 추천", () => {
     expect(await screen.findByText(/요청이 많아 잠시 쉬고 있습니다/, {}, WAIT)).toBeTruthy();
     const retry = await screen.findByRole("button", { name: /다시 검색/ }, WAIT);
     expect(retry.getAttribute("aria-disabled")).toBe("true");
+    // 대기 시간을 알리는 버튼은 알림 영역 안에 들어가지 않아 같은 대기 시간이 두 번 읽히지 않는다.
+    expect(retry.closest('[role="status"]')).toBeNull();
     await user.type(address, " 1811");
     await new Promise((resolve) => setTimeout(resolve, 800));
     expect(seen).toEqual(["한누리대로"]);
@@ -401,6 +403,15 @@ describe("Enter와 한도와 디바운스 경계", () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(getMockPropertyState().properties).toHaveLength(before);
     expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("한글 조합을 확정하는 Enter는 막지 않고 조합 중이 아닌 Enter만 제출을 막는다", async () => {
+    useSearch(() => HttpResponse.json({ available: true, items: [] }));
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText("매물 주소");
+    // fireEvent는 기본 동작이 막히면 false를 돌려준다.
+    expect(fireEvent.keyDown(address, { key: "Enter", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(address, { key: "Enter" })).toBe(false);
   });
 
   it("검색어 끝에 공백만 더해도 마지막 입력 뒤 400ms가 지나야 묻는다", async () => {
