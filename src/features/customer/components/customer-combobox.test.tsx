@@ -254,6 +254,34 @@ describe("고객 입력 중 검색", () => {
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
   });
 
+  it("키보드로 다시 시도하면 초점이 검색 입력으로 돌아와 화살표와 Enter로 후보를 고를 수 있다", async () => {
+    let fail = true;
+    server.use(
+      http.post("/api/customers/slice", () => {
+        if (fail) return mockErrors.server();
+        return HttpResponse.json({
+          items: [customer(1, "연결고객 001")],
+          page: 0,
+          size: 25,
+          hasNext: false,
+        });
+      }),
+    );
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onSelect={onSelect} />);
+    await user.type(input(), "연결");
+    await screen.findByRole("button", { name: "다시 시도" });
+    fail = false;
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "다시 시도" }));
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(input());
+    await screen.findByRole("option");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it("후보 한 줄은 터치하기 충분한 높이를 갖는다", async () => {
     useCustomerServer({ total: 2 });
     const user = userEvent.setup();

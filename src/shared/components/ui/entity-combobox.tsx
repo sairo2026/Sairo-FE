@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
@@ -106,6 +106,7 @@ export function EntityCombobox<T>({
   moreGuide = "이름을 더 입력해 좁혀 주세요.",
 }: EntityComboboxProps<T>) {
   const [text, setText] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
   const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
   const term = text.trim();
 
@@ -116,6 +117,12 @@ export function EntityCombobox<T>({
     labelContent: highlightTerm(choice.label, term),
     description: choice.description ? highlightTerm(choice.description, term) : undefined,
   }));
+
+  // 다시 시도 버튼은 누르면 사라지므로(로딩 안내로 바뀜) 키보드 초점이 버려지지 않게 검색 입력으로 되돌린다.
+  function retrySearch() {
+    result.retry();
+    rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+  }
 
   let statusContent: ReactNode = null;
   let statusAction: ReactNode = null;
@@ -138,7 +145,7 @@ export function EntityCombobox<T>({
         busy={false}
         label="다시 검색"
         busyLabel="검색 중"
-        onClick={result.retry}
+        onClick={retrySearch}
       />
     );
   } else if (result.status === "error") {
@@ -147,7 +154,7 @@ export function EntityCombobox<T>({
     statusContent = errorText;
     liveMessage = errorText;
     statusAction = forbidden ? null : (
-      <Button type="button" size="sm" variant="outlined" onClick={result.retry}>
+      <Button type="button" size="sm" variant="outlined" onClick={retrySearch}>
         다시 시도
       </Button>
     );
@@ -164,7 +171,7 @@ export function EntityCombobox<T>({
       : undefined;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div ref={rootRef} className="flex min-w-0 flex-col gap-2">
       <Combobox
         label={label}
         required={required}
