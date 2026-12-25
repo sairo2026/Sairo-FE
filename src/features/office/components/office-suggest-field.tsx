@@ -40,7 +40,11 @@ export function OfficeSuggestField({
   }));
 
   const typed = classifyOfficeQuery(value).kind;
-  const isTyping = typed !== "short" && typed !== "numeric-incomplete";
+  // 한 글자 이름은 지역이 있을 때만 찾으므로 지역이 없으면 입력 중이라는 안내를 보이지 않는다.
+  const isTyping =
+    typed !== "short" &&
+    typed !== "numeric-incomplete" &&
+    !(typed === "single-char" && region.trim() === "");
   let statusContent: ReactNode = null;
   let liveMessage = "";
   if (typed === "numeric-incomplete") {

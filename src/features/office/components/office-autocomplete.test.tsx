@@ -293,8 +293,9 @@ describe("사무소 이름 자동완성", () => {
   it("서버와 같은 방식으로 정리한 글자 수로 판단한다(보이지 않는 글자와 연속 공백)", () => {
     // 50자 뒤의 보이지 않는 글자는 서버 정리 뒤 사라지므로 50자 이름이다.
     expect(classifyOfficeQuery(`${"가".repeat(50)}\u200b`).kind).toBe("name");
-    // 앞의 보이지 않는 글자 때문에 1자로 판정되는 입력은 묻지 않는다.
-    expect(classifyOfficeQuery("\u200b가").kind).toBe("short");
+    // 앞의 보이지 않는 글자는 서버 정리 뒤 사라지므로 한 글자 이름이다(지역이 있을 때만 기존 검색으로 찾는다).
+    expect(classifyOfficeQuery("\u200b가").kind).toBe("single-char");
+    expect(classifyOfficeQuery("\u200b\u200b").kind).toBe("short");
     // 숫자 사이에 보이지 않는 글자가 끼어도 이름이 아니라 번호 입력 도중으로 본다.
     expect(classifyOfficeQuery("1234\u200b5").kind).toBe("numeric-incomplete");
     expect(classifyOfficeQuery("땡땡   사무소")).toEqual({ kind: "name", value: "땡땡 사무소" });
@@ -316,6 +317,66 @@ describe("사무소 이름 자동완성", () => {
       await user.type(input, "땡땡");
       await screen.findByRole("option", { name: /땡땡사무소/ });
       expect(searches).toHaveLength(1);
+      await user.clear(input);
+      await user.paste("가".repeat(60));
+      await waitFor(() => expect(searches).toHaveLength(2));
+      expect(searches[1]).toContain(encodeURIComponent("가".repeat(60)));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
+
+  it("지역이 있으면 한 글자 이름도 기존 검색으로 찾고, 지역이 없으면 묻지도 안내하지도 않는다", async () => {
+    const searches: string[] = [];
+    const suggests: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+      if (url.pathname === "/api/offices/suggest") suggests.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      await user.type(input, "땡");
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(searches).toEqual([]);
+      expect(suggests).toEqual([]);
+      expect(screen.queryByText(/일치하는 사무소가 없습니다/)).toBeNull();
+      await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+      await user.click(input);
+      expect(await screen.findByRole("option", { name: /땡땡사무소/ })).not.toBeNull();
+      expect(suggests).toEqual([]);
+      expect(searches).toHaveLength(1);
+      expect(searches[0]).toContain("region=");
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
+
+  it("길이 때문에 묻지 않았던 이름은 이전 서버로 확인된 뒤 같은 입력으로 돌아오면 기존 검색으로 찾는다", async () => {
+    setMockOfficeState({ searchServer: "legacy" });
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+      await user.click(input);
+      // 서버 종류를 모르는 상태에서 긴 이름을 먼저 입력하면 아무 데도 묻지 않는다.
+      await user.paste("가".repeat(60));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(searches).toEqual([]);
+      // 짧은 이름으로 이전 서버임을 확인한다.
+      await user.clear(input);
+      await user.type(input, "땡땡");
+      await screen.findByRole("option", { name: /땡땡사무소/ });
+      expect(searches).toHaveLength(1);
+      // 같은 긴 이름으로 돌아오면 캐시된 빈 결과를 쓰지 않고 기존 검색으로 찾는다.
       await user.clear(input);
       await user.paste("가".repeat(60));
       await waitFor(() => expect(searches).toHaveLength(2));

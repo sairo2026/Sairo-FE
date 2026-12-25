@@ -26,6 +26,8 @@ const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
 export type OfficeQueryKind =
   /** 아직 글자가 모자라 묻지 않는다. */
   | { kind: "short" }
+  /** 한 글자 이름. 자동완성(/suggest)은 두 글자부터 받지만, 지역이 있으면 기존 검색(/search)이 한 글자도 받는다. */
+  | { kind: "single-char"; value: string }
   /** 숫자만 있는데 사업자등록번호(10자리)도 개설등록번호(하이픈 포함)도 아니다. 서버 자동완성은 숫자만 받지 않는다. */
   | { kind: "numeric-incomplete" }
   | { kind: "business"; value: string }
@@ -44,7 +46,11 @@ function keywordLength(normalized: string): number {
 /** 입력 글자로 어떤 검색을 할지 정한다. 번호는 정확히 일치하는 한 건을, 이름은 자동완성 후보를 찾는다. */
 export function classifyOfficeQuery(raw: string): OfficeQueryKind {
   const text = normalizeKeyword(raw);
-  if (keywordLength(text) < AUTOCOMPLETE_MIN_LENGTH) return { kind: "short" };
+  const length = keywordLength(text);
+  if (length === 0) return { kind: "short" };
+  if (length < AUTOCOMPLETE_MIN_LENGTH) {
+    return /^[0-9\- ]+$/.test(text) ? { kind: "short" } : { kind: "single-char", value: text };
+  }
   if (/^[0-9\- ]+$/.test(text)) {
     const digits = text.replace(/\D/g, "");
     // 번호 검색은 서버가 10분에 10번만 받는다. 번호를 치는 중간 값이 한도를 쓰지 않도록 입력한 그대로가 번호의 완성된 모양일 때만 묻는다.
@@ -113,6 +119,15 @@ async function loadCandidates(
       throw caught;
     }
   }
+  if (query.kind === "single-char") {
+    // 한 글자는 지역이 있을 때만 기존 검색으로 찾는다(지역이 없으면 서버가 2자 미만이라며 거절한다).
+    if (region === "") return EMPTY;
+    const result = await searchOffices(
+      { name: query.value, region, page: 0, size: SEARCH_REQUEST_SIZE },
+      signal,
+    );
+    return { ...EMPTY, items: result.items.slice(0, CANDIDATE_LIMIT) };
+  }
   if (query.kind !== "name") return EMPTY;
   if (suggestSupport !== "no") {
     // 후보를 고르면 입력칸에 긴 정식 상호가 채워진다. 자동완성이 받는 길이를 넘으면 서버가 400으로 거절하므로 묻지 않는다.
@@ -166,16 +181,17 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   const [rateLimit, setRateLimit] = useState<ApiError | null>(null);
   const waitSeconds = useCountdown(rateLimit?.retryAfterSeconds ?? 0, rateLimit ?? undefined);
 
-  const isQueryable =
-    query.kind === "business" || query.kind === "license" || query.kind === "name";
   // 번호 검색은 지역을 쓰지 않는다. 번호를 넣은 뒤 지역만 고쳐도 같은 번호로 다시 묻지 않도록 조회 키에서도 뺀다(번호 검색 한도 보호).
   const isNumber = query.kind === "business" || query.kind === "license";
   const queryRegion = isNumber ? "" : regionValue;
-  const result = useQuery({
+  const isQueryable =
+    isNumber || query.kind === "name" || (query.kind === "single-char" && queryRegion !== "");
+  const result = useQuery<AutocompleteData>({
     queryKey: ["office", "autocomplete", query, queryRegion],
     enabled: isQueryable && waitSeconds === 0,
     retry: false,
-    staleTime: 30_000,
+    // 길이 때문에 묻지 않은 결과는 보관하지 않는다. 그 뒤 이전 서버로 확인되면 같은 입력을 기존 검색으로 다시 찾아야 한다.
+    staleTime: (entry) => (entry.state.data?.lengthUnsupported ? 0 : 30_000),
     queryFn: ({ signal }) => loadCandidates(query, queryRegion, signal),
   });
 
