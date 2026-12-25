@@ -84,6 +84,7 @@ export function ApproverOtpForm({
   const [rateLimit, setRateLimit] = useState<number>();
   const [smsUnavailable, setSmsUnavailable] = useState(false);
   // 이 화면에서 새로 성공한 조회가 휴대폰 인증을 쓰지 않는다고 알려 준 경우에만 폼 위에 사전 안내를 더한다(해지 재인증은 발송 응답으로만 안내).
+  // 발송 응답이 설정보다 우선한다. 발송이 성공해(sent) 인증번호 입력 단계에 들어서면 사전 안내를 걷고, 이후 설정이 바뀌어도 다시 띄우지 않는다.
   // 폼은 설정 값으로 숨기지 않는다(설정이 복구돼도 기존 계정의 로그인·해지 재인증이 막히지 않게). 발송 응답이 SMS_UNAVAILABLE이면 안내로 바꾼다.
   const phoneAccount = useApproverPhoneAccountAvailability();
 
@@ -181,7 +182,7 @@ export function ApproverOtpForm({
 
   return (
     <div className="flex flex-col gap-4">
-      {phoneAccount === "unavailable" && purpose !== "REAUTH" ? (
+      {phoneAccount === "unavailable" && purpose !== "REAUTH" && !sent ? (
         <PhoneAccountUnavailable purpose={purpose} linkToken={linkToken} />
       ) : null}
       <form

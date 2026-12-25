@@ -314,6 +314,68 @@ describe("승인자 번호 인증", () => {
       await user.type(screen.getByLabelText("휴대폰 번호"), "01012345678");
       await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
       expect(await screen.findByLabelText("인증번호 6자리")).not.toBeNull();
+      // 발송이 성공했으면(SMS가 복구됨) 사전 안내는 걷힌다. 발송 응답이 설정보다 우선한다.
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      expect(screen.queryByText(/받은 승인자 링크를 다시 열어/)).toBeNull();
+    });
+
+    it("발송이 성공해 인증번호 입력 단계에 들어서면 사전 안내와 복귀 링크가 사라지고 설정이 다시 바뀌어도 되살아나지 않는다", async () => {
+      setMockPhoneVerificationRequired(false);
+      const user = userEvent.setup();
+      const client = createQueryClient();
+      renderPage(<ApproverLoginScreen token={MOCK_PRIMARY_TOKEN} />, client);
+      expect(await screen.findByText(UNAVAILABLE)).not.toBeNull();
+      expect(screen.getByRole("link", { name: "승인자 링크로 돌아가기" })).not.toBeNull();
+      await user.type(screen.getByLabelText("휴대폰 번호"), "01012345678");
+      await user.click(screen.getByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByLabelText("인증번호 6자리")).not.toBeNull();
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      expect(screen.queryByRole("link", { name: "승인자 링크로 돌아가기" })).toBeNull();
+      // 진행 중에 설정을 다시 받아 와도(false로 남아 있어도) 사전 안내는 다시 뜨지 않는다.
+      await client.invalidateQueries({ queryKey: APPROVER_PHONE_ACCOUNT_QUERY_KEY });
+      await waitFor(() =>
+        expect(client.getQueryState(APPROVER_PHONE_ACCOUNT_QUERY_KEY)?.fetchStatus).toBe("idle"),
+      );
+      expect(client.getQueryData(APPROVER_PHONE_ACCOUNT_QUERY_KEY)).toMatchObject({
+        phoneVerificationRequired: false,
+      });
+      expect(screen.getByLabelText("인증번호 6자리")).not.toBeNull();
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      expect(screen.queryByRole("link", { name: "승인자 링크로 돌아가기" })).toBeNull();
+    });
+
+    it("설정이 true로 끝난 뒤 진행 중 흐름에서 설정이 false로 바뀌어도 사전 안내를 띄우지 않는다", async () => {
+      const user = userEvent.setup();
+      const client = createQueryClient();
+      renderPage(<ApproverLoginScreen />, client);
+      await user.type(await sendCode(user), "123456");
+      setMockPhoneVerificationRequired(false);
+      await client.invalidateQueries({ queryKey: APPROVER_PHONE_ACCOUNT_QUERY_KEY });
+      await waitFor(() =>
+        expect(client.getQueryData(APPROVER_PHONE_ACCOUNT_QUERY_KEY)).toMatchObject({
+          phoneVerificationRequired: false,
+        }),
+      );
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      expect(screen.getByRole("button", { name: "로그인" })).not.toBeNull();
+    });
+
+    it("발송 실패(SMS_UNAVAILABLE)로 안내가 되면 번호 입력이 없고, 인증번호를 이미 받은 뒤의 재발송 실패도 안내로 바뀐다", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+        renderPage(<ApproverLoginScreen token={MOCK_PRIMARY_TOKEN} />);
+        await user.type(await sendCode(user), "12");
+        setMockVisitReviewState({ smsUnavailable: true });
+        await vi.advanceTimersByTimeAsync(61_000);
+        await user.click(screen.getByRole("button", { name: "재발송" }));
+        expect(await screen.findByText(UNAVAILABLE)).not.toBeNull();
+        expect(screen.queryByLabelText("휴대폰 번호")).toBeNull();
+        expect(screen.queryByLabelText("인증번호 6자리")).toBeNull();
+        expect(screen.getByRole("link", { name: "승인자 링크로 돌아가기" })).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("링크에서 들어온 계정 만들기는 링크 화면으로 돌아가는 링크를 보여준다", async () => {
