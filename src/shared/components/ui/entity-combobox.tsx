@@ -133,7 +133,7 @@ export function EntityCombobox<T>({
     statusContent = liveMessage;
     statusAction = (
       <WaitButton
-        waitSeconds={result.waitSeconds}
+        waitSeconds={rateLimited?.retryAfterSeconds ?? 0}
         error={rateLimited ?? undefined}
         busy={false}
         label="다시 검색"
