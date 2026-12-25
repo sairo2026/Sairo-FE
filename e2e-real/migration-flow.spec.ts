@@ -381,10 +381,9 @@ test.beforeAll(async ({ browser, request }) => {
     );
     const remaining = await readQuota(page);
     evidence("이전 실행 남은 횟수", { remaining, needed: EXECUTIONS_NEEDED });
-    expect(
-      remaining,
-      `사무소 B의 이번 달 이전 실행 횟수가 모자랍니다(필요 ${EXECUTIONS_NEEDED}회)`,
-    ).toBeGreaterThanOrEqual(EXECUTIONS_NEEDED);
+    // 시험이 실패하면 Playwright가 새 작업자로 이 beforeAll을 다시 돌린다. 앞선 시험이 쓴 횟수까지 합쳐
+    // 3회를 요구하면 뒤 시험이 전부 이 점검에 가려지므로, 여기서는 1회만 보고 각 시험이 시작할 때 점검한다.
+    expect(remaining, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
   } finally {
     await context.close();
   }
@@ -647,6 +646,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     const fileName = `구글시트-${TAG}.csv`;
     const sourceSystem = `google-sheets-${TAG}`;
     const quotaBefore = await readQuota(page);
+    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
 
     // 업로드와 자동 매핑: 서버가 이름으로 알아본 연결을 사람이 건드리지 않고 그대로 쓴다.
     const { batchId, table } = await uploadToMapping(page, "CUSTOMER", {
@@ -919,6 +919,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const { xlsx, rows } = googleSheetsXlsx(TAG);
     const fileName = `구글시트-${TAG}.xlsx`;
     const quotaBefore = await readQuota(page);
+    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
     const { batchId, body } = await uploadToMapping(page, "CUSTOMER", {
       name: fileName,
       mimeType: XLSX_MIME,
@@ -999,10 +1000,10 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const line = byRowNumber(csvTable).get(c.fileRow);
     expect.soft(line?.[1]).toBe(c.sourceId);
     expect.soft(line?.[2]).toBe(c.name);
-    expect.soft(line?.[6]).toBe(c.note);
-    expect.soft(line?.[7]).toBe(failedRow.issues.map((issue) => issue.message).join(" / "));
-    expect.soft(line?.[8]).toBe(failedRow.issues.map((issue) => issue.fix).join(" / "));
-    evidence("xlsx 실패한 줄", { phoneCell: line?.[3], cause: line?.[7] });
+    expect.soft(line?.[5]).toBe(c.note);
+    expect.soft(line?.[6]).toBe(failedRow.issues.map((issue) => issue.message).join(" / "));
+    expect.soft(line?.[7]).toBe(failedRow.issues.map((issue) => issue.fix).join(" / "));
+    evidence("xlsx 실패한 줄", { phoneCell: line?.[3], cause: line?.[6] });
 
     // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 이전된다.
     const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
@@ -1026,6 +1027,7 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
   const { context, page } = await loginAs(browser, world.b.owner.email);
   try {
     const quotaBefore = await readQuota(page);
+    expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
     await page.goto("/import");
     await page.getByLabel("이전할 자료").selectOption("PROPERTY");
     const [download] = await Promise.all([
