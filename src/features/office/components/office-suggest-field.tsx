@@ -46,41 +46,35 @@ export function OfficeSuggestField({
     typed !== "numeric-incomplete" &&
     !(typed === "single-char" && region.trim() === "");
   let statusContent: ReactNode = null;
+  let statusAction: ReactNode = null;
   let liveMessage = "";
   if (typed === "numeric-incomplete") {
     statusContent = "사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요.";
   } else if (isTyping && auto.rateLimitError !== null) {
-    statusContent = (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>
-          {describeOfficeError(auto.rateLimitError, "요청이 많아 잠시 후 다시 검색해 주세요.")}
-        </span>
-        <WaitButton
-          waitSeconds={auto.rateLimitError.retryAfterSeconds ?? 0}
-          error={auto.rateLimitError}
-          busy={auto.isLoading}
-          label="다시 검색"
-          busyLabel="검색 중"
-          onClick={auto.retry}
-        />
-      </div>
+    // 대기 시간은 버튼이 한 곳에서만 알리므로 문구에는 넣지 않는다. 버튼은 알림 영역 밖에 둔다.
+    liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
+    statusContent = liveMessage;
+    statusAction = (
+      <WaitButton
+        waitSeconds={auto.rateLimitError.retryAfterSeconds ?? 0}
+        error={auto.rateLimitError}
+        busy={auto.isLoading}
+        label="다시 검색"
+        busyLabel="검색 중"
+        onClick={auto.retry}
+      />
     );
-    liveMessage = "요청이 많아 대기 중입니다.";
   } else if (isTyping && auto.isLoading) {
     statusContent = "사무소를 찾는 중입니다.";
     liveMessage = "검색 중";
   } else if (isTyping && auto.error) {
-    statusContent = (
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>
-          {describeOfficeError(auto.error, "사무소를 찾지 못했습니다. 다시 시도해 주세요.")}
-        </span>
-        <Button size="sm" variant="outlined" onClick={auto.retry}>
-          다시 시도
-        </Button>
-      </div>
+    liveMessage = describeOfficeError(auto.error, "사무소를 찾지 못했습니다. 다시 시도해 주세요.");
+    statusContent = liveMessage;
+    statusAction = (
+      <Button size="sm" variant="outlined" onClick={auto.retry}>
+        다시 시도
+      </Button>
     );
-    liveMessage = "검색 오류";
   } else if (isTyping && auto.lengthUnsupported) {
     // 후보를 고르면 입력칸에 정식 상호가 채워지는데, 50자를 넘는 상호는 자동완성이 받지 않으므로 묻지도 안내하지도 않는다.
     statusContent = null;
@@ -109,6 +103,7 @@ export function OfficeSuggestField({
         if (picked) onSelect(picked);
       }}
       statusContent={statusContent}
+      statusAction={statusAction}
       liveMessage={liveMessage}
       error={error}
       placeholder={placeholder}

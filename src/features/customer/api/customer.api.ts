@@ -30,7 +30,6 @@ import type {
   PropertyInterestUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
 import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property.schema";
-import { listPropertySlice } from "@/features/property/api/property.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody } from "@/shared/api/slice";
 import {
@@ -267,10 +266,6 @@ export function fetchCandidateProperties(conditionId: number) {
   return apiFetch(`/api/demand-conditions/${conditionId}/candidate-properties`, {
     schema: CandidatePropertyFilterResponseSchema,
   });
-}
-
-export function searchPropertiesByKeyword(keyword: string, signal?: AbortSignal) {
-  return listPropertySlice({ keyword, page: 0, size: 25 }, signal);
 }
 
 export function listPropertyCategories() {
