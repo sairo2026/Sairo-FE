@@ -289,7 +289,8 @@ export function DataTable<Row>({
       <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-2">
         <div className="flex flex-wrap items-center gap-2">
           {totalCount === undefined ? (
-            isLoading ? null : (
+            // 불러오는 중이거나 불러오지 못한 화면은 행이 비어 있어도 0건이라고 알리지 않는다.
+            isLoading || errorMessage ? null : (
               <p>현재 화면 {formatCount(rows.length)}건</p>
             )
           ) : (

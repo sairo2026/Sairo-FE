@@ -45,6 +45,8 @@ export function TaskListScreen() {
   const [assignee, setAssignee] = useState("");
   const [notice, setNotice] = useState<string>();
   const noticeRef = useRef<HTMLDivElement>(null);
+  // 안내는 창이 닫힌 뒤에 포커스를 받는다. 창이 열려 있는 동안 옮기면 닫히며 되돌려져 사라진다.
+  const noticeFocusPending = useRef(false);
   // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
   const canFilterAssignee = role !== "DEPUTY";
   const members = useApprovedMembers(canFilterAssignee);
@@ -52,7 +54,7 @@ export function TaskListScreen() {
   // 캐시에 남은 이전 번호로 조건을 만들지 않고, 조건 없이 목록을 부르지도 않는다.
   const wantsMine = canFilterAssignee && assignee === MINE;
   const me = useMyMembership(wantsMine);
-  const meFresh = me.isSuccess && !me.isFetching;
+  const meFresh = me.isSuccess && !me.isFetching && !me.isPlaceholderData;
   const assigneeId = !canFilterAssignee
     ? undefined
     : wantsMine
@@ -64,15 +66,19 @@ export function TaskListScreen() {
         : Number(assignee);
   const waitingForMe = wantsMine && assigneeId === undefined;
   const meFailed = waitingForMe && me.isError && !me.isFetching;
-  const query = useTasks(
-    {
-      status: status === "" ? undefined : status,
-      assigneeMembershipId: assigneeId,
-      page: page - 1,
-      size,
-    },
-    !waitingForMe,
-  );
+  const params = {
+    status: status === "" ? undefined : status,
+    assigneeMembershipId: assigneeId,
+    page: page - 1,
+    size,
+  };
+  const query = useTasks(params, !waitingForMe);
+  // 창을 연 채 조건이 흔들려도(내 번호 재확인 등) 복구 요청과 판정은 요청한 때의 조건에만 묶는다.
+  const paramsKey = JSON.stringify(params);
+  const paramsKeyRef = useRef(paramsKey);
+  useEffect(() => {
+    paramsKeyRef.current = paramsKey;
+  }, [paramsKey]);
   // 행·건수·빈 결과 안내는 지금 조건으로 막 받은 성공 응답일 때만 쓴다. 캐시에 남은 이전 응답이나
   // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
   const fresh = !waitingForMe && query.isSuccess && !query.isFetching && !query.isPlaceholderData;
@@ -81,7 +87,7 @@ export function TaskListScreen() {
   const totalCount = fresh ? query.data.totalElements : undefined;
   const isLoading = waitingForMe ? !meFailed : !fresh && !queryFailed;
 
-  const membersFresh = members.isSuccess && !members.isFetching;
+  const membersFresh = members.isSuccess && !members.isFetching && !members.isPlaceholderData;
   const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
   const assigneeOptions = [
     { value: "", label: "전체 담당자" },
@@ -99,10 +105,15 @@ export function TaskListScreen() {
   // 업무 창에서 최신 내용을 다시 불러온다. 재조회가 성공했을 때만 삭제·조건 제외로 판정하고,
   // 성공 응답에서 그 업무가 없으면 창을 닫고 이유를 알린다.
   async function reloadSelected(taskId: number, knownVersion: number): Promise<TaskReload> {
+    // 내 번호를 확인하지 못해 담당자 조건이 정해지지 않았으면 비활성 쿼리를 대신 실행하지 않는다.
+    if (waitingForMe) return { status: "failed" };
+    const requestedKey = paramsKey;
     const result = await query.refetch();
+    if (paramsKeyRef.current !== requestedKey) return { status: "failed" };
     const judged = judgeTaskReload(result, taskId, knownVersion);
     if (judged.status === "gone") {
       setSelected(null);
+      noticeFocusPending.current = true;
       setNotice(
         "이 업무가 삭제되었거나 지금 보기 조건(상태·담당자·쪽)에서 보이지 않아 창을 닫았습니다. 목록에서 다시 확인해 주세요.",
       );
@@ -111,17 +122,22 @@ export function TaskListScreen() {
   }
 
   // 창이 닫히며 눌렀던 행이 사라질 수 있으므로, 안내가 나타나면 포커스를 안내로 옮긴다.
+  const dialogOpen = selected !== null || creating;
   useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => noticeRef.current?.focus(), 0);
+    if (!notice || dialogOpen || !noticeFocusPending.current) return;
+    const timer = setTimeout(() => {
+      noticeFocusPending.current = false;
+      noticeRef.current?.focus();
+    }, 0);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, dialogOpen]);
 
   function reassigned(change: TaskReassignment) {
     const hidden = assigneeId !== undefined && assigneeId !== change.assigneeMembershipId;
     const done = change.isCreated
       ? `'${change.title}' 업무를 ${change.assigneeName}님에게 배정했습니다.`
       : `'${change.title}' 업무의 담당자를 ${change.assigneeName}님으로 바꿨습니다.`;
+    noticeFocusPending.current = true;
     setNotice(
       `${done}${hidden ? " 지금 선택한 담당자의 목록에서는 이 업무가 보이지 않습니다." : ""}`,
     );

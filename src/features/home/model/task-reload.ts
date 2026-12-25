@@ -14,11 +14,21 @@ export type TaskReload =
  * 믿지 않고 failed로 돌려, 화면이 충돌 잠금을 그대로 유지하게 한다. 삭제·조건 제외는 성공 응답에서만 판정한다.
  */
 export function judgeTaskReload(
-  result: { isSuccess: boolean; isFetching: boolean; data?: TaskListResponse },
+  result: {
+    isSuccess: boolean;
+    isFetching: boolean;
+    isPlaceholderData?: boolean;
+    data?: TaskListResponse;
+  },
   taskId: number,
   knownVersion: number,
 ): TaskReload {
-  if (!result.isSuccess || result.isFetching || result.data === undefined) {
+  if (
+    !result.isSuccess ||
+    result.isFetching ||
+    result.isPlaceholderData ||
+    result.data === undefined
+  ) {
     return { status: "failed" };
   }
   const row = result.data.items.find((item) => item.taskId === taskId);

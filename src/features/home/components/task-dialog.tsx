@@ -113,6 +113,9 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const [isReloading, setIsReloading] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
   const recoveryRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  // 최신 내용을 불러온 직후, 사라진 복구 버튼 대신 갱신된 내용으로 포커스를 옮기려는 표시.
+  const [reloadedAt, setReloadedAt] = useState(0);
   const closeConfirmDelete = useCallback(() => setConfirmDelete(false), []);
   const confirmDeleteRef = useInlineAlertDialog(confirmDelete, closeConfirmDelete);
 
@@ -120,6 +123,10 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   useEffect(() => {
     if (isConflict && !isReloading) recoveryRef.current?.querySelector("button")?.focus();
   }, [isConflict, isReloading, reloadFailed]);
+
+  useEffect(() => {
+    if (reloadedAt > 0) statusRef.current?.focus();
+  }, [reloadedAt]);
 
   const myId = me.data ? String(me.data.membershipId) : "";
   const assignee = values.assigneeMembershipId || (isEdit ? "" : myId);
@@ -158,6 +165,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
         setFormError(undefined);
         setIsConflict(false);
         setConfirmDelete(false);
+        setReloadedAt((count) => count + 1);
         return;
       }
       // 삭제·조건 제외는 부르는 쪽이 창을 닫는다. 그 밖에는 최신 내용을 확인하지 못한 것이므로 잠금을 유지한다.
@@ -320,7 +328,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           </FormNotice>
         ) : null}
         {task ? (
-          <p className="text-caption text-ink-2">
+          <p ref={statusRef} tabIndex={-1} className="text-caption text-ink-2 outline-none">
             현재 상태: {TASK_STATUS_LABEL[task.status] ?? task.status}
           </p>
         ) : null}

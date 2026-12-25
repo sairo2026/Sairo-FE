@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -102,19 +103,12 @@ export function buildMockNotification(
 }
 
 /**
- * 구성원 mock(office 핸들러)과 시연 구성원(demo/catalog의 DEMO_STAFF)의 이름과 맞춘 표.
- * 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. 시연 목록과 어긋나지 않는지는 task-flow 시험이 지킨다.
- * (catalog가 이 파일을 거쳐 불러오므로 여기서 catalog를 직접 가져올 수 없다.)
+ * 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. 모의 서버도 구성원 목록 응답과 같은
+ * 구성원 상태(office 핸들러, 시연 데이터 포함)에서 읽는다. 상태에 없는 번호는 fallback을 쓴다.
  */
-const MOCK_MEMBER_NAMES: Record<number, string> = {
-  1: "김대표",
-  2: "이중개",
-  3: "박보조",
-  4: "한중개",
-};
-
 export function mockMemberName(membershipId: number, fallback: string): string {
-  return MOCK_MEMBER_NAMES[membershipId] ?? fallback;
+  const found = getMockOfficeState().members.find((item) => item.membershipId === membershipId);
+  return found?.displayName ?? fallback;
 }
 
 function todayKst(): string {
