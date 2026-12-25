@@ -11,7 +11,9 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
-import { useTasks } from "../hooks/home-queries";
+import { SelectField } from "@/shared/components/ui/select-field";
+import { useApprovedMembers } from "@/shared/session/assignable-members";
+import { useMyMembership, useTasks } from "../hooks/home-queries";
 import {
   TASK_SOURCE_LABEL,
   TASK_STATUS_LABEL,
@@ -20,7 +22,7 @@ import {
 } from "../model/labels";
 import { describeWorkError } from "../model/messages";
 import { TaskDialog } from "./task-dialog";
-import type { TaskItem } from "./task-dialog";
+import type { TaskItem, TaskReassignment } from "./task-dialog";
 
 const FILTERS = [
   { key: "TODO", label: "미완료" },
@@ -35,11 +37,52 @@ export function TaskListScreen() {
   const [size, setSize] = useState<PageSize>(25);
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
+  const [assignee, setAssignee] = useState("");
+  const [notice, setNotice] = useState<string>();
+  // 본인 업무만 보는 계정은 서버가 본인 업무만 주고, 다른 담당자를 물으면 403을 돌려준다.
+  const canFilterAssignee = role !== "DEPUTY";
+  const me = useMyMembership();
+  const members = useApprovedMembers(canFilterAssignee);
   const query = useTasks({
     status: status === "" ? undefined : status,
+    assigneeMembershipId: canFilterAssignee && assignee !== "" ? Number(assignee) : undefined,
     page: page - 1,
     size,
   });
+
+  const myId = me.data ? String(me.data.membershipId) : "";
+  const assigneeOptions = [
+    { value: "", label: "전체 담당자" },
+    ...(myId === "" ? [] : [{ value: myId, label: "내 업무" }]),
+    ...(members.data ?? [])
+      .filter((item) => String(item.membershipId) !== myId)
+      .map((item) => ({ value: String(item.membershipId), label: item.displayName })),
+  ];
+
+  // 업무 창에서 최신 내용을 다시 불러온다. 지금 보기 조건에 그 업무가 없으면 창을 닫고 이유를 알린다.
+  async function reloadSelected(taskId: number) {
+    const result = await query.refetch();
+    const row = result.data?.items.find((item) => item.taskId === taskId);
+    if (row) {
+      setSelected(row);
+      return;
+    }
+    setSelected(null);
+    setNotice(
+      "이 업무가 삭제되었거나 지금 보기 조건(상태·담당자·쪽)에서 보이지 않아 창을 닫았습니다. 목록에서 다시 확인해 주세요.",
+    );
+  }
+
+  function reassigned(change: TaskReassignment) {
+    const hidden =
+      canFilterAssignee && assignee !== "" && assignee !== String(change.assigneeMembershipId);
+    const done = change.isCreated
+      ? `'${change.title}' 업무를 ${change.assigneeName}님에게 배정했습니다.`
+      : `'${change.title}' 업무의 담당자를 ${change.assigneeName}님으로 바꿨습니다.`;
+    setNotice(
+      `${done}${hidden ? " 지금 선택한 담당자의 목록에서는 이 업무가 보이지 않습니다." : ""}`,
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -53,19 +96,36 @@ export function TaskListScreen() {
         }
       />
       {role === "DEPUTY" ? <FormNotice>본인이 담당자인 업무만 보입니다.</FormNotice> : null}
-      <div role="group" aria-label="업무 상태" className="flex gap-2">
-        {FILTERS.map((item) => (
-          <Chip
-            key={item.label}
-            isSelected={status === item.key}
-            onClick={() => {
-              setStatus(item.key);
+      {notice ? <FormNotice>{notice}</FormNotice> : null}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div role="group" aria-label="업무 상태" className="flex gap-2">
+          {FILTERS.map((item) => (
+            <Chip
+              key={item.label}
+              isSelected={status === item.key}
+              onClick={() => {
+                setStatus(item.key);
+                setPage(1);
+                setNotice(undefined);
+              }}
+            >
+              {item.label}
+            </Chip>
+          ))}
+        </div>
+        {canFilterAssignee ? (
+          <SelectField
+            layout="inline"
+            label="담당자"
+            value={assignee}
+            options={assigneeOptions}
+            onValueChange={(value) => {
+              setAssignee(value);
               setPage(1);
+              setNotice(undefined);
             }}
-          >
-            {item.label}
-          </Chip>
-        ))}
+          />
+        ) : null}
       </div>
       <DataTable
         caption="업무 목록"
@@ -84,7 +144,9 @@ export function TaskListScreen() {
           query.isError ? describeWorkError(query.error, "업무를 불러오지 못했습니다.") : undefined
         }
         onRetry={() => void query.refetch()}
-        emptyMessage="표시할 업무가 없습니다."
+        emptyMessage={
+          assignee !== "" ? "선택한 담당자의 업무가 없습니다." : "표시할 업무가 없습니다."
+        }
         columns={[
           {
             key: "title",
@@ -137,8 +199,19 @@ export function TaskListScreen() {
           },
         ]}
       />
-      <TaskDialog isOpen={creating} task={null} onClose={() => setCreating(false)} />
-      <TaskDialog isOpen={selected !== null} task={selected} onClose={() => setSelected(null)} />
+      <TaskDialog
+        isOpen={creating}
+        task={null}
+        onClose={() => setCreating(false)}
+        onReassigned={reassigned}
+      />
+      <TaskDialog
+        isOpen={selected !== null}
+        task={selected}
+        onClose={() => setSelected(null)}
+        onReload={reloadSelected}
+        onReassigned={reassigned}
+      />
     </div>
   );
 }

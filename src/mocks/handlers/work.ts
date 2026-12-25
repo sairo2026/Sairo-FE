@@ -101,6 +101,13 @@ export function buildMockNotification(
   };
 }
 
+/** 구성원 mock(office 핸들러)의 이름과 맞춘 표. 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. */
+const MOCK_MEMBER_NAMES: Record<number, string> = { 1: "김대표", 2: "이중개", 3: "박보조" };
+
+function memberName(membershipId: number, fallback: string): string {
+  return MOCK_MEMBER_NAMES[membershipId] ?? fallback;
+}
+
 function todayKst(): string {
   return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 }
@@ -414,6 +421,14 @@ export const workHandlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status");
     const assignee = url.searchParams.get("assigneeMembershipId");
+    // 백엔드 TaskService는 본인 업무만 보는 계정이 다른 담당자를 물으면 403을 돌려준다.
+    if (
+      state.callerRole === "DEPUTY" &&
+      assignee !== null &&
+      assignee !== String(state.callerMembershipId)
+    ) {
+      return mockErrors.forbidden();
+    }
     const rows = visibleTasks()
       .filter((task) => (status ? status.split(",").includes(task.status) : true))
       .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true));
@@ -444,7 +459,7 @@ export const workHandlers = [
       taskId: state.nextId++,
       title: body.title,
       assigneeMembershipId: body.assigneeMembershipId ?? state.callerMembershipId,
-      assigneeName: "담당자",
+      assigneeName: memberName(body.assigneeMembershipId ?? state.callerMembershipId, "담당자"),
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
@@ -461,6 +476,13 @@ export const workHandlers = [
       return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
     }
     const body = (await request.json()) as Partial<MockTask>;
+    if (
+      state.callerRole === "DEPUTY" &&
+      body.assigneeMembershipId !== undefined &&
+      body.assigneeMembershipId !== state.callerMembershipId
+    ) {
+      return mockErrors.forbidden();
+    }
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
       const allowed = Object.keys(body).every((key) => key === "memo" || key === "status");
@@ -475,6 +497,10 @@ export const workHandlers = [
     const next: MockTask = {
       ...found,
       ...body,
+      assigneeName:
+        body.assigneeMembershipId === undefined
+          ? found.assigneeName
+          : memberName(body.assigneeMembershipId, found.assigneeName),
       version: found.version + 1,
       completedAt: body.status === "DONE" ? NOW : body.status === "TODO" ? null : found.completedAt,
     };

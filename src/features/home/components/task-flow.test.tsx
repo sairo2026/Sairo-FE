@@ -319,6 +319,161 @@ describe("업무 목록과 업무 팝업", () => {
     ).not.toBeNull();
   });
 
+  it("담당자 필터로 내 업무와 다른 구성원의 업무를 나눠 본다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 31, title: "내 전화", assigneeMembershipId: 2 }),
+        buildMockTask({
+          taskId: 32,
+          title: "대표 서류",
+          assigneeMembershipId: 1,
+          assigneeName: "김대표",
+        }),
+      ],
+    });
+    const requested: Array<string | null> = [];
+    server.use(
+      http.get("/api/tasks", ({ request }) => {
+        requested.push(new URL(request.url).searchParams.get("assigneeMembershipId"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("내 전화")).not.toBeNull();
+    expect(screen.getByText("대표 서류")).not.toBeNull();
+    const filter = await screen.findByRole("combobox", { name: "담당자" });
+    await waitFor(() =>
+      expect(within(filter).getByRole("option", { name: "김대표" })).not.toBeNull(),
+    );
+    await user.selectOptions(filter, "내 업무");
+    await waitFor(() => expect(screen.queryByText("대표 서류")).toBeNull());
+    expect(screen.getByText("내 전화")).not.toBeNull();
+    expect(requested.at(-1)).toBe("2");
+    await user.selectOptions(filter, "김대표");
+    expect(await screen.findByText("대표 서류")).not.toBeNull();
+    expect(screen.queryByText("내 전화")).toBeNull();
+    expect(requested.at(-1)).toBe("1");
+    await user.selectOptions(filter, "전체 담당자");
+    expect(await screen.findByText("내 전화")).not.toBeNull();
+    expect(requested[0]).toBeNull();
+  });
+
+  it("본인 업무만 보는 계정에는 담당자 필터를 보이지 않는다", async () => {
+    setMockWorkState({
+      callerRole: "DEPUTY",
+      callerMembershipId: 7,
+      tasks: [buildMockTask({ taskId: 1, title: "내 서무", assigneeMembershipId: 7 })],
+    });
+    mockMe(7, "DEPUTY");
+    renderOffice(<TaskListScreen />, { role: "DEPUTY" });
+    expect(await screen.findByText("내 서무")).not.toBeNull();
+    expect(screen.queryByRole("combobox", { name: "담당자" })).toBeNull();
+  });
+
+  it("업무의 담당자를 다른 직원으로 바꾸면 안내하고 담당자 필터 목록에서는 빠진다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 41, title: "넘길 업무", assigneeMembershipId: 2 })],
+    });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const filter = await screen.findByRole("combobox", { name: "담당자" });
+    await waitFor(() =>
+      expect(within(filter).getByRole("option", { name: "내 업무" })).not.toBeNull(),
+    );
+    await user.selectOptions(filter, "내 업무");
+    await user.click(await screen.findByRole("button", { name: "업무 넘길 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const assignee = within(dialog).getByLabelText(/담당자/) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(assignee).getByRole("option", { name: "김대표" })).not.toBeNull(),
+    );
+    await user.selectOptions(assignee, "김대표");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(getMockWorkState().tasks[0]?.assigneeMembershipId).toBe(1));
+    expect(getMockWorkState().tasks[0]?.assigneeName).toBe("김대표");
+    expect(
+      await screen.findByText(/'넘길 업무' 업무의 담당자를 김대표님으로 바꿨습니다\./),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(/지금 선택한 담당자의 목록에서는 이 업무가 보이지 않습니다/),
+    ).not.toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "업무 넘길 업무 열기" })).toBeNull(),
+    );
+  });
+
+  it("방문에서 생긴 업무는 담당자를 방문 조율에서 바꾸라고 안내한다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 51, title: "방문 준비", sourceType: "VISIT", sourceId: 9 })],
+    });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 방문 준비 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/방문 조율 상세의 '담당자 변경'/)).not.toBeNull();
+    expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it("구성원 목록을 받지 못하면 본인만 고를 수 있다고 알린다", async () => {
+    server.use(http.get("/api/offices/current/memberships", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await openCreate(user);
+    expect(await within(dialog).findByText(/구성원 목록을 불러오지 못해/)).not.toBeNull();
+  });
+
+  it("충돌이 나면 저장을 막고 최신 내용을 불러온 뒤 다시 저장할 수 있다", async () => {
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 61, title: "원래 제목" })] });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 원래 제목 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    // 창을 연 뒤 다른 사용자가 먼저 고친 상황이다.
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 61, title: "남이 고친 제목", version: 2 })],
+    });
+    await user.type(within(dialog).getByLabelText(/메모/), "내 메모");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await within(dialog).findByText(/다른 사용자가 먼저 수정했습니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/지금 입력한 내용은 사라지고/)).not.toBeNull();
+    expect(
+      (within(dialog).getByRole("button", { name: "저장" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(dialog).getByRole("button", { name: "완료 처리" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() =>
+      expect(
+        (within(screen.getByRole("dialog")).getByLabelText(/할 일 제목/) as HTMLInputElement).value,
+      ).toBe("남이 고친 제목"),
+    );
+    const reloaded = screen.getByRole("dialog");
+    expect(within(reloaded).queryByText(/다른 사용자가 먼저 수정했습니다/)).toBeNull();
+    expect((within(reloaded).getByLabelText(/메모/) as HTMLInputElement).value).toBe("");
+    await user.type(within(reloaded).getByLabelText(/메모/), "확인 뒤 메모");
+    await user.click(within(reloaded).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(getMockWorkState().tasks[0]?.memo).toBe("확인 뒤 메모"));
+    expect(getMockWorkState().tasks[0]?.title).toBe("남이 고친 제목");
+    expect(getMockWorkState().tasks[0]?.version).toBe(3);
+  });
+
+  it("충돌 뒤 업무가 이미 없으면 창을 닫고 이유를 알린다", async () => {
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 62, title: "사라진 업무" })] });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 사라진 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.patch("/api/tasks/:taskId", () => mockErrors.versionConflict(5)));
+    await user.click(within(dialog).getByRole("button", { name: "완료 처리" }));
+    await within(dialog).findByRole("button", { name: "최신 내용 불러오기" });
+    setMockWorkState({ tasks: [] });
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/삭제되었거나 지금 보기 조건/)).not.toBeNull();
+  });
+
   it("읽기 전용 상태에서는 저장 버튼이 비활성이다", async () => {
     const user = userEvent.setup();
     renderOffice(<TaskListScreen />, { role: "OWNER", isReadOnly: true });
