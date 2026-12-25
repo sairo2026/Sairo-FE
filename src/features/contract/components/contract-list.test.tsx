@@ -167,6 +167,33 @@ describe("계약 목록", () => {
     expect(listUrls.some((search) => decodeURIComponent(search).includes("특별한"))).toBe(false);
   });
 
+  it("조건을 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.get("/api/contracts", async ({ request }) => {
+        firstSignal ??= request.signal;
+        await new Promise<void>((resolve) => {
+          if (request.signal.aborted) resolve();
+          else request.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractListScreen />, { role: "OWNER" });
+    await waitFor(() => expect(firstSignal).toBeDefined());
+    await user.type(screen.getByRole("searchbox", { name: "당사자 이름" }), "박임대{Enter}");
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+    expect(await screen.findByRole("link", { name: /서울특별시/ })).not.toBeNull();
+  });
+
+  it("검색 결과가 없으면 매물명과 연락처는 검색 대상이 아니라고 안내한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ContractListScreen />, { role: "OWNER" });
+    await screen.findAllByRole("link", { name: /서울특별시/ });
+    await user.type(screen.getByRole("searchbox", { name: "당사자 이름" }), "없는당사자{Enter}");
+    expect(await screen.findByText(/매물명과 연락처로는 찾을 수 없습니다/)).not.toBeNull();
+  });
+
   it("계약 자료 등록이 닫혀 있으면 빈 목록에서 등록하라고 안내하지 않는다", async () => {
     setMockContractState({ contracts: [] });
     server.use(

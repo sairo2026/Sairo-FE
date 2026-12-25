@@ -50,8 +50,11 @@ export function getHomeCalendar(
   );
 }
 
-export function listTasks(params: TaskListParams) {
-  return apiFetch(withQuery("/api/tasks", { ...params }), { schema: TaskListResponseSchema });
+export function listTasks(params: TaskListParams, signal?: AbortSignal) {
+  return apiFetch(withQuery("/api/tasks", { ...params }), {
+    schema: TaskListResponseSchema,
+    signal,
+  });
 }
 
 export function createTask(request: TaskCreateRequest) {

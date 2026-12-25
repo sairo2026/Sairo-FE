@@ -17,8 +17,11 @@ import {
 } from "./support/ops";
 import {
   answerLicenseQuestion,
+  approveMemberViaDialog,
+  confirmLegalNotice,
   forceCheck,
   loginViaUi,
+  OFFICE_OWNER_NOTICE_CHECK,
   openPublicPage,
   PASSWORD,
   pageApi,
@@ -65,6 +68,7 @@ test("사무소 등록 신청과 증빙 제출", async ({ page }) => {
   await page.getByLabel("사무소 대표 연락처").fill(owner.phone.replaceAll("-", ""));
   await page.getByLabel("중개사무소 주소").fill("서울특별시 종로구 시험로 1");
   await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=\d+/);
   registrationId = new URL(page.url()).searchParams.get("registrationId") ?? "";
@@ -79,6 +83,8 @@ test("사무소 등록 신청과 증빙 제출", async ({ page }) => {
       buffer: PNG_BYTES,
     });
   }
+  // 증빙 제출도 사무소 대표 안내를 확인해야 열린다.
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await page.getByRole("button", { name: "등록", exact: true }).click();
   await expect(page).toHaveURL(/\/office\/review/);
   await expect(
@@ -232,11 +238,12 @@ test("두 번째 중개사가 사무소 초대를 수락하고 대표가 승인�
     const acceptance = page.getByRole("form", { name: "초대 수락" });
     await expect(acceptance).toBeVisible();
     await answerLicenseQuestion(acceptance);
+    await confirmLegalNotice(acceptance);
     await acceptance.getByRole("button", { name: "초대 수락" }).click();
     await expect(page.getByText(/초대를 수락했습니다/)).toBeVisible();
 
     await ownerPage.reload();
-    await ownerPage.getByRole("button", { name: `${competingBroker.name} 승인` }).click();
+    await approveMemberViaDialog(ownerPage, competingBroker.name);
     await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
     await page.reload();
     await expect(page).toHaveURL(/\/(home|billing)$/);

@@ -14,6 +14,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { Modal } from "@/shared/components/ui/modal";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -33,10 +34,16 @@ import {
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
   fieldErrorMap,
+  isApiCode,
   isApiStatus,
 } from "../model/messages";
 import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
+import { legalNoticeQueryKeys } from "@/shared/legal-notices/catalog";
+import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
 type SentInvitation = { membershipId: number; expiresAt: string };
@@ -125,6 +132,52 @@ function InviteForm({
   );
 }
 
+/**
+ * ⑤ 직원 승인 안내. 승인 버튼을 누르면 이 대화상자가 열리고 안내를 확인해야 승인할 수 있다.
+ * 서버는 이 사무소에서 처음 승인할 때만 확인을 요구하고 이미 확인한 뒤에는 본문 없이도 받지만, 화면은
+ * 승인할 때마다 안내를 보이고 확인 값을 함께 보낸다(서버는 같은 버전이면 기존 기록을 그대로 둔다).
+ * 대화상자는 열 때마다 새로 마운트되어 확인 상태가 이어지지 않는다.
+ */
+function ApproveMemberDialog({
+  row,
+  onConfirm,
+  onCancel,
+}: {
+  row: PendingRow;
+  onConfirm: (confirmation: LegalNoticeConfirmationInput | undefined) => void;
+  onCancel: () => void;
+}) {
+  const noticeGate = useLegalNoticeGate(STAFF_APPROVE_NOTICE);
+
+  function confirm() {
+    if (!noticeGate.canProceed) return;
+    onConfirm(noticeGate.requireConfirmation());
+  }
+
+  return (
+    <Modal
+      isOpen
+      title={`${row.displayName}님의 참여를 승인합니다.`}
+      size="form"
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="cancel" onClick={onCancel}>
+            취소
+          </Button>
+          <Button disabled={!noticeGate.canProceed} onClick={confirm}>
+            승인
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <LegalNoticeBox {...noticeGate.boxProps} />
+      </div>
+    </Modal>
+  );
+}
+
 function PendingTable({
   admissionsOpen,
   onInvitationChanged,
@@ -140,6 +193,7 @@ function PendingTable({
   const capacity = useSeatCapacity();
   const seatLimitReached = seatsRequireAdjustment(capacity.data);
   const [rejecting, setRejecting] = useState<PendingRow | null>(null);
+  const [approving, setApproving] = useState<PendingRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -152,14 +206,24 @@ function PendingTable({
   }
 
   const approve = useMutation({
-    mutationFn: (id: number) => approveMembership(id),
-    onMutate: (id) => setBusyId(id),
-    onSuccess: async (_, id) => {
+    mutationFn: ({
+      id,
+      confirmation,
+    }: {
+      id: number;
+      confirmation: LegalNoticeConfirmationInput | undefined;
+    }) => approveMembership(id, confirmation),
+    onMutate: ({ id }) => setBusyId(id),
+    onSuccess: async (_, { id }) => {
       onInvitationChanged(id);
       setNotice("참여를 승인했습니다.");
       await refresh();
     },
     onError: async (caught) => {
+      // 안내 문구가 바뀌었다고 답하면 다음 승인 대화상자가 최신 문구를 받도록 카탈로그를 다시 받게 한다.
+      if (isApiCode(caught, "LEGAL_NOTICE_STALE")) {
+        void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      }
       setError(describeOfficeError(caught, "승인하지 못했습니다. 다시 시도해 주세요."));
       await refresh();
     },
@@ -263,7 +327,7 @@ function PendingTable({
                     onClick={() => {
                       setError(undefined);
                       setNotice(undefined);
-                      approve.mutate(row.membershipId);
+                      setApproving(row);
                     }}
                   >
                     승인
@@ -319,6 +383,17 @@ function PendingTable({
           },
         ]}
       />
+      {approving ? (
+        <ApproveMemberDialog
+          key={approving.membershipId}
+          row={approving}
+          onCancel={() => setApproving(null)}
+          onConfirm={(confirmation) => {
+            approve.mutate({ id: approving.membershipId, confirmation });
+            setApproving(null);
+          }}
+        />
+      ) : null}
       <ReasonDialog
         isOpen={rejecting !== null}
         title="참여 요청 거절"

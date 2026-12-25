@@ -45,6 +45,10 @@ import {
   TextLink,
 } from "@/shared/components/feedback/page-parts";
 import { ROSTER_NOTICE_COPY } from "@/shared/legal/notice-copy";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { INVITE_ACCEPT_NOTICE, STAFF_REQUEST_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 import { cn } from "@/shared/lib/cn";
 import { describeOfficeCandidate } from "../model/candidate";
 import { OfficeSuggestField } from "./office-suggest-field";
@@ -435,11 +439,18 @@ export function MembershipRequestForm({
   const [formError, setFormError] = useState<string>();
   const [completedId, setCompletedId] = useState<number | null>(null);
   const [completeError, setCompleteError] = useState<string>();
+  // ③ 직원 계정 안내 확인. 참여 요청을 제출하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: () => createMembership(officeId, membershipRequestBody()),
+    mutationFn: async () =>
+      createMembership(
+        officeId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: (result) => setCompletedId(result.membershipId),
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "참여를 요청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -462,6 +473,7 @@ export function MembershipRequestForm({
   }
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     mutation.mutate();
   }
@@ -501,6 +513,7 @@ export function MembershipRequestForm({
           </>
         ) : null}
         <MutedNote>{MEMBERSHIP_NOTICE_COPY.join}</MutedNote>
+        <LegalNoticeBox {...noticeGate.boxProps} />
         {pricingNote}
         {formError ? (
           <div className="flex flex-col gap-2">
@@ -512,7 +525,11 @@ export function MembershipRequestForm({
           <Button variant="cancel" onClick={() => router.push("/office/join")}>
             이전
           </Button>
-          <Button type="submit" isLoading={mutation.isPending} disabled={completedId !== null}>
+          <Button
+            type="submit"
+            isLoading={mutation.isPending}
+            disabled={completedId !== null || !noticeGate.canProceed}
+          >
             참여 요청
           </Button>
         </ButtonRow>
@@ -778,17 +795,24 @@ function ReapplicationForm({
   onDone: () => void;
 }) {
   const [formError, setFormError] = useState<string>();
+  // ③ 재신청도 참여 요청이므로 같은 직원 계정 안내를 확인해야 한다.
+  const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      startMembershipReapplication(membership.membershipId, membershipRequestBody()),
+    mutationFn: async () =>
+      startMembershipReapplication(
+        membership.membershipId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: onDone,
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "재신청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     mutation.mutate();
   }
@@ -807,12 +831,13 @@ function ReapplicationForm({
       <MutedNote>
         같은 사무소에 다시 참여를 요청합니다. 대표가 승인하면 참여할 수 있습니다.
       </MutedNote>
+      <LegalNoticeBox {...noticeGate.boxProps} />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <ButtonRow>
         <Button variant="cancel" onClick={onCancel}>
           취소
         </Button>
-        <Button type="submit" isLoading={mutation.isPending}>
+        <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>
           재신청
         </Button>
       </ButtonRow>
@@ -828,16 +853,24 @@ function InvitationAcceptForm({
   onDone: () => void;
 }) {
   const [formError, setFormError] = useState<string>();
+  // ④ 직원 계정 안내 확인. 초대를 수락하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(INVITE_ACCEPT_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: () => acceptInvitation(membership.membershipId, membershipAcceptBody()),
+    mutationFn: async () =>
+      acceptInvitation(
+        membership.membershipId,
+        withLegalNotice(membershipAcceptBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: onDone,
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "초대를 수락하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     mutation.mutate();
   }
@@ -854,9 +887,10 @@ function InvitationAcceptForm({
     >
       <p className="text-body font-semibold text-ink">초대 수락</p>
       <MutedNote>{ROSTER_NOTICE_COPY.acceptDisclosure}</MutedNote>
+      <LegalNoticeBox {...noticeGate.boxProps} />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <div>
-        <Button type="submit" isLoading={mutation.isPending}>
+        <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>
           초대 수락
         </Button>
       </div>

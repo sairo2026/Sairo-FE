@@ -1,7 +1,14 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { capturedMessage } from "./support/messages";
-import { loginViaUi, newMember, openPublicPage, pageApi, PASSWORD } from "./support/flows";
+import {
+  confirmLegalNotice,
+  loginViaUi,
+  newMember,
+  openPublicPage,
+  pageApi,
+  PASSWORD,
+} from "./support/flows";
 import { captureEvidence } from "./support/journey-world";
 
 // 여정 1·2: 공개 첫 화면에서 가입으로 들어가 이메일 인증 링크 재발송, 대체된 링크·이미 쓴 링크·위조 링크를
@@ -132,6 +139,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     await page.getByRole("button", { name: "확인", exact: true }).click();
     await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
     await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
+    await confirmLegalNotice(page);
     await page.getByRole("button", { name: "다음" }).click();
     await page.getByLabel(/^비밀번호 설정/).fill(PASSWORD);
     await page.getByLabel(/^비밀번호 확인/).fill(PASSWORD);

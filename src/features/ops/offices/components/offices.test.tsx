@@ -93,6 +93,42 @@ describe("고객사 목록", () => {
     expect(seen[0]).not.toContain("keyword");
   });
 
+  it("하이픈이 든 사업자등록번호는 숫자 10자리로 바꿔 보낸다", async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get("/api/ops/offices", ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get("keyword") ?? "");
+        return emptyPage();
+      }),
+    );
+    renderList(["OPS"]);
+    await waitFor(() => expect(seen.length).toBe(1));
+    await userEvent.type(screen.getByLabelText("검색어"), " 123-45-67890 ");
+    await userEvent.click(screen.getByRole("button", { name: "조회" }));
+    await waitFor(() => expect(seen.length).toBe(2));
+    expect(seen[1]).toBe("1234567890");
+  });
+
+  it("개설등록번호와 이름 속 숫자, 일부만 쓴 번호는 하이픈을 지우지 않고 보낸다", async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get("/api/ops/offices", ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get("keyword") ?? "");
+        return emptyPage();
+      }),
+    );
+    renderList(["OPS"]);
+    await waitFor(() => expect(seen.length).toBe(1));
+    const field = screen.getByLabelText("검색어");
+    for (const [index, text] of ["11110-2026-00001", "1-2호점", "123-45", "1234567890"].entries()) {
+      await userEvent.clear(field);
+      await userEvent.type(field, text);
+      await userEvent.click(screen.getByRole("button", { name: "조회" }));
+      await waitFor(() => expect(seen.length).toBe(index + 2));
+    }
+    expect(seen.slice(1)).toEqual(["11110-2026-00001", "1-2호점", "123-45", "1234567890"]);
+  });
+
   it("검색 결과가 없으면 빈 목록 안내를 보인다", async () => {
     renderList(["OPS"]);
     await screen.findByText("사이로중개");

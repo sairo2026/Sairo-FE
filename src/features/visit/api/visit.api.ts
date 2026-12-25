@@ -30,9 +30,10 @@ function ifMatch(version: number) {
 
 export type VisitListParams = { status?: string; customerId?: number; page: number; size: number };
 
-export function listCoordinations(params: VisitListParams) {
+export function listCoordinations(params: VisitListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/visit-coordinations", { ...params }), {
     schema: VisitCoordinationListResponseSchema,
+    signal,
   });
 }
 

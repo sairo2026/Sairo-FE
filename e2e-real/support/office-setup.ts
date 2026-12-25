@@ -2,10 +2,13 @@ import { expect, type APIRequestContext, type Browser, type Page } from "@playwr
 import { PNG_BYTES } from "./files";
 import {
   answerLicenseQuestion,
+  approveMemberViaDialog,
+  confirmLegalNotice,
   loginViaUi,
   newMember,
   openPublicPage,
   pageApi,
+  OFFICE_OWNER_NOTICE_CHECK,
   PASSWORD,
   signupViaUi,
   type Member,
@@ -67,6 +70,7 @@ export async function registerOffice(
   await page.getByLabel("중개사무소 주소").fill("서울특별시 종로구 시험로 9");
   await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
   await steps.onOfficeInfo?.(page);
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await page.getByRole("button", { name: "다음" }).click();
   await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=\d+/);
   const registrationId = new URL(page.url()).searchParams.get("registrationId") ?? "";
@@ -81,6 +85,8 @@ export async function registerOffice(
       buffer: PNG_BYTES,
     });
   }
+  // 증빙 제출도 사무소 대표 안내를 확인해야 열린다.
+  await confirmLegalNotice(page, OFFICE_OWNER_NOTICE_CHECK);
   await steps.onEvidence?.(page);
   await page.getByRole("button", { name: "등록", exact: true }).click();
   await expect(page).toHaveURL(/\/office\/review/);
@@ -221,6 +227,7 @@ export async function addMember(
   const acceptance = page.getByRole("form", { name: "초대 수락" });
   await expect(acceptance).toBeVisible();
   await answerLicenseQuestion(acceptance);
+  await confirmLegalNotice(acceptance);
   const accepted = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
@@ -231,16 +238,30 @@ export async function addMember(
   const { membershipId } = (await (await accepted).json()) as { membershipId: number };
   await ownerPage.reload();
   if (role === "DEPUTY") {
+    // 중개보조원은 신분 선언(legalStatus)이 있어야 하므로 서버 API로 승인한다. 이 시험 준비 단계만의 예외이고, 화면의
+    // 승인은 legalStatus를 보내지 않는다. 서버 카탈로그의 직원 승인 안내 확인 값도 함께 보낸다.
+    const catalog = await pageApi<{
+      items: Array<{ routeCode: string; itemCode: string; version: string; contentHash: string }>;
+    }>(ownerPage, "GET", "/api/legal-notices/catalog");
+    const notice = catalog.body.items.find((item) => item.routeCode === "STAFF_APPROVE");
+    expect(notice, JSON.stringify(catalog.body)).toBeDefined();
     const approved = await pageApi<{ role: string; status: string }>(
       ownerPage,
       "POST",
       `/api/memberships/${membershipId}/approve`,
-      { legalStatus: "ASSISTANT" },
+      {
+        legalStatus: "ASSISTANT",
+        legalNoticeConfirmation: {
+          itemCode: notice?.itemCode,
+          version: notice?.version,
+          contentHash: notice?.contentHash,
+        },
+      },
     );
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect(approved.body).toMatchObject({ role: "DEPUTY", status: "APPROVED" });
   } else {
-    await ownerPage.getByRole("button", { name: `${member.name} 승인` }).click();
+    await approveMemberViaDialog(ownerPage, member.name);
     await expect(ownerPage.getByText("참여를 승인했습니다.")).toBeVisible();
   }
   await page.reload();

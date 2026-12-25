@@ -65,7 +65,7 @@ export type ContractListParams = {
   size: number;
 };
 
-export function listContracts(params: ContractListParams) {
+export function listContracts(params: ContractListParams, signal?: AbortSignal) {
   // 당사자 이름·매물 주소는 개인정보라 주소(query)에 넣지 않고 요청 본문으로 보낸다.
   if (params.partyName || params.propertyAddress) {
     const { page, size, ...criteria } = params;
@@ -75,10 +75,12 @@ export function listContracts(params: ContractListParams) {
       cache: "no-store",
       retry: false,
       schema: ContractListResponseSchema,
+      signal,
     });
   }
   return apiFetch(withQuery("/api/contracts", { ...params }), {
     schema: ContractListResponseSchema,
+    signal,
   });
 }
 
