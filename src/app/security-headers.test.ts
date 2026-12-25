@@ -40,6 +40,29 @@ describe("보안 응답 헤더 설정", () => {
     expect(enforced).not.toContain("script-src");
   });
 
+  it.each(["/brand/:path*", "/email/:path*", "/office-start/:path*", "/fonts/:path*"])(
+    "%s의 공개 이미지·글꼴 파일은 하루 동안 다시 확인하지 않고 쓴다",
+    async (source) => {
+      const headers = await headersFor(source);
+      const cache = headers.filter((h) => h.key === "Cache-Control");
+
+      expect(cache).toEqual([
+        { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
+      ]);
+    },
+  );
+
+  it("로그인 뒤 화면과 민감 링크 경로에는 공개 파일 캐시를 적용하지 않는다", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const cached = rules
+      .filter((rule) => rule.headers.some((h) => h.value.includes("max-age=86400")))
+      .map((rule) => rule.source);
+
+    expect(cached.sort()).toEqual(
+      ["/brand/:path*", "/email/:path*", "/fonts/:path*", "/office-start/:path*"].sort(),
+    );
+  });
+
   it.each([
     "/visit-responses/:path*",
     "/approver/:path*",

@@ -36,6 +36,16 @@ const BASE_SECURITY_HEADERS = [
 
 const STATIC_PATHS = ["/_next/static/:path*", "/brand/:path*", "/email/:path*"];
 
+// public 폴더의 파일은 Next 기본값이 `max-age=0, must-revalidate`라 화면을 열 때마다 서버에 다시 확인한다.
+// 파일 이름에 해시가 없어 오래 고정할 수는 없으므로 하루 동안은 확인 없이 쓰고, 그 뒤 일주일은 낡은 파일을 쓰며 뒤에서 갱신한다.
+const CACHEABLE_PUBLIC_PATHS = [
+  "/brand/:path*",
+  "/email/:path*",
+  "/office-start/:path*",
+  "/fonts/:path*",
+];
+const PUBLIC_ASSET_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=604800";
+
 const SENSITIVE_LINK_PATHS = [
   "/visit-responses/:path*",
   "/approver/:path*",
@@ -103,6 +113,10 @@ const nextConfig: NextConfig = {
       ...STATIC_PATHS.map((source) => ({
         source,
         headers: [{ key: "Content-Security-Policy", value: BASELINE_CONTENT_SECURITY_POLICY }],
+      })),
+      ...CACHEABLE_PUBLIC_PATHS.map((source) => ({
+        source,
+        headers: [{ key: "Cache-Control", value: PUBLIC_ASSET_CACHE_CONTROL }],
       })),
       {
         source: "/sairo-pwa.js",
