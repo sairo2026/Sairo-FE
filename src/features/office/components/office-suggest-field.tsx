@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
@@ -32,8 +33,16 @@ export function OfficeSuggestField({
   maxLength?: number;
   disabled?: boolean;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const auto = useOfficeAutocomplete(value, region);
-  const options: ComboboxOption[] = auto.items.map((office) => ({
+  // 다시 시도 버튼은 누르면 사라지므로(로딩 안내로 바뀜) 키보드 초점이 버려지지 않게 검색 입력으로 되돌린다.
+  function retrySearch() {
+    auto.retry();
+    rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+  }
+  // 대기 중에는 입력이 바뀌거나 이전에 받은 후보가 있어도 대기 안내가 목록에 가려지지 않게 후보를 비운다.
+  const isWaiting = auto.rateLimitError !== null;
+  const options: ComboboxOption[] = (isWaiting ? [] : auto.items).map((office) => ({
     id: String(office.officeId),
     label: office.name,
     description: describeOfficeCandidate(office),
@@ -48,9 +57,7 @@ export function OfficeSuggestField({
   let statusContent: ReactNode = null;
   let statusAction: ReactNode = null;
   let liveMessage = "";
-  if (typed === "numeric-incomplete") {
-    statusContent = "사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요.";
-  } else if (isTyping && auto.rateLimitError !== null) {
+  if (auto.rateLimitError !== null) {
     // 대기 시간은 버튼이 한 곳에서만 알리므로 문구에는 넣지 않는다. 버튼은 알림 영역 밖에 둔다.
     liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
     statusContent = liveMessage;
@@ -58,12 +65,14 @@ export function OfficeSuggestField({
       <WaitButton
         waitSeconds={auto.rateLimitError.retryAfterSeconds ?? 0}
         error={auto.rateLimitError}
-        busy={auto.isLoading}
+        busy={auto.isLoading && auto.waitSeconds === 0}
         label="다시 검색"
         busyLabel="검색 중"
-        onClick={auto.retry}
+        onClick={retrySearch}
       />
     );
+  } else if (typed === "numeric-incomplete") {
+    statusContent = "사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요.";
   } else if (isTyping && auto.isLoading) {
     statusContent = "사무소를 찾는 중입니다.";
     liveMessage = "검색 중";
@@ -71,7 +80,7 @@ export function OfficeSuggestField({
     liveMessage = describeOfficeError(auto.error, "사무소를 찾지 못했습니다. 다시 시도해 주세요.");
     statusContent = liveMessage;
     statusAction = (
-      <Button size="sm" variant="outlined" onClick={auto.retry}>
+      <Button size="sm" variant="outlined" onClick={retrySearch}>
         다시 시도
       </Button>
     );
@@ -92,23 +101,25 @@ export function OfficeSuggestField({
   }
 
   return (
-    <Combobox
-      label={label}
-      value={value}
-      onValueChange={onValueChange}
-      options={options}
-      listLabel="사무소 후보"
-      onSelect={(option) => {
-        const picked = auto.items.find((office) => String(office.officeId) === option.id);
-        if (picked) onSelect(picked);
-      }}
-      statusContent={statusContent}
-      statusAction={statusAction}
-      liveMessage={liveMessage}
-      error={error}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      disabled={disabled}
-    />
+    <div ref={rootRef}>
+      <Combobox
+        label={label}
+        value={value}
+        onValueChange={onValueChange}
+        options={options}
+        listLabel="사무소 후보"
+        onSelect={(option) => {
+          const picked = auto.items.find((office) => String(office.officeId) === option.id);
+          if (picked) onSelect(picked);
+        }}
+        statusContent={statusContent}
+        statusAction={statusAction}
+        liveMessage={liveMessage}
+        error={error}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        disabled={disabled}
+      />
+    </div>
   );
 }

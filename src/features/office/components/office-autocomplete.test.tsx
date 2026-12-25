@@ -532,6 +532,55 @@ describe("사무소 이름 자동완성", () => {
     expect(calls).toBe(2);
   }, 30_000);
 
+  it("요청이 많다는 응답으로 대기하는 동안은 이전에 받은 후보나 번호 입력 안내가 대기 안내를 가리지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/offices/suggest", () => {
+        calls += 1;
+        return calls === 1 ? undefined : mockErrors.rateLimited(30);
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    expect((await screen.findAllByRole("option", { name: /땡땡사무소/ })).length).toBeGreaterThan(
+      0,
+    );
+    await user.type(input, "사무");
+    const wait = await screen.findByRole("button", { name: /다시 검색/ });
+    expect(wait.getAttribute("aria-disabled")).toBe("true");
+    // 이미 후보를 받았던 검색어로 돌아와도 후보 목록이 대기 안내를 가리지 않는다.
+    await user.keyboard("{Backspace}{Backspace}");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByRole("button", { name: /다시 검색/ })).not.toBeNull();
+    // 번호를 입력하는 중에도 대기 안내가 유지된다.
+    await user.clear(input);
+    await user.type(input, "123");
+    expect(screen.getByRole("button", { name: /다시 검색/ })).not.toBeNull();
+    expect(calls).toBe(2);
+  }, 30_000);
+
+  it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/offices/suggest", () => {
+        calls += 1;
+        return calls === 1 ? errorResponse(502, "BAD_GATEWAY", "x") : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    retry.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect((await screen.findAllByRole("option", { name: /땡땡사무소/ })).length).toBeGreaterThan(
+      0,
+    );
+  }, 30_000);
+
   it("이전 서버(/suggest 없음)에서는 이름과 지역으로 찾는 기존 검색으로 대신한다", async () => {
     setMockOfficeState({ searchServer: "legacy" });
     const user = userEvent.setup();
