@@ -646,6 +646,103 @@ describe("다시 확인 버튼의 키보드 초점", () => {
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
     expect(calls).toBe(3);
+    // 버튼이 사라지는 성공 전환 뒤에는 초점이 문서로 떨어지지 않고 결과 상태 제목으로 옮겨진다.
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^자료 이전 상태/ }));
+  });
+
+  it("다시 확인 결과가 IMPORT_FILE_DELETED(확인 불가)여도 초점이 결과 상태 제목으로 옮겨진다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () => {
+        calls += 1;
+        return calls === 1
+          ? HttpResponse.json(
+              { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+              { status: 500 },
+            )
+          : HttpResponse.json(
+              { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
+              { status: 409 },
+            );
+      }),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText(FILE_DELETED_NOTICE)).not.toBeNull();
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^자료 이전 상태/ }));
+  });
+
+  it("사용자가 다른 곳으로 초점을 옮겼으면 결과가 와도 초점을 가로채지 않는다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    // 처리 중에 사용자가 이전 이력 링크로 초점을 옮긴다.
+    const history = screen.getByRole("link", { name: "이전 이력" });
+    history.focus();
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(document.activeElement).toBe(history);
+  });
+
+  it("빈 곳을 눌러 초점을 내려놓았으면 결과가 와도 초점을 새로 가져가지 않는다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
+    button.blur();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

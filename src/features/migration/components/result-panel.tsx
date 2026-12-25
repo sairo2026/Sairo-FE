@@ -279,7 +279,6 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             <Button
               variant="outlined"
               size="sm"
-              disabled={isRechecking}
               isLoading={isRechecking}
               onClick={() => void recheck()}
             >

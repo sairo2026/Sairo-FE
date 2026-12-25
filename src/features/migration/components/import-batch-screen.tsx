@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
@@ -15,6 +15,7 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { selectImportSheet } from "../api/migration.api";
+import { useFocusRescue } from "../hooks/use-focus-rescue";
 import type { ImportBatchDetail } from "../api/wire";
 import {
   migrationKeys,
@@ -140,8 +141,13 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
+  // 다시 확인·실패한 줄 다시 처리 등으로 초점을 가진 버튼이 사라지면 아래 결과 상태 제목으로 초점을 옮긴다.
+  const screenRef = useRef<HTMLDivElement>(null);
+  const landingRef = useRef<HTMLHeadingElement>(null);
+  useFocusRescue(screenRef, landingRef);
+
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={screenRef} className="flex flex-col gap-6">
       <PageHeader
         title={batch.fileName}
         description={`${targetTypeLabel(batch.targetType)} 자료 이전`}
@@ -157,6 +163,9 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
           </>
         }
       />
+      <h2 ref={landingRef} tabIndex={-1} className="sr-only">
+        {`자료 이전 상태: ${status?.label ?? batch.status}`}
+      </h2>
       <DataMigrationUploadNotice />
       {verdictMissing ? <FormNotice>{IMPORT_COPY.preservationFileDeleted}</FormNotice> : null}
       {/* '다시 확인' 버튼은 실패 뒤 다시 읽는 동안에도 같은 자리에 둔다. 키보드 초점을 잃지 않고, 다시 실패해도 같은 버튼으로 돌아온다. */}
