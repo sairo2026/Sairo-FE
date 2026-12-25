@@ -8,7 +8,10 @@ import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { useAddressAutocomplete } from "../hooks/use-address-autocomplete";
-import { ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS } from "../model/address-rate-limit";
+import {
+  ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS,
+  useAddressSession,
+} from "../model/address-rate-limit";
 import {
   ADDRESS_EMPTY_COPY,
   ADDRESS_REJECTED_HINT_COPY,
@@ -60,6 +63,9 @@ export function usePropertyAddressInput({
 }): { field: ReactNode; dialogs: ReactNode } {
   /** 사용자가 직접 친 글자. 칸의 값이 이 글자와 다르면(저장된 값·후보 선택·외부 변경) 검색어로 쓰지 않는다. */
   const [typed, setTyped] = useState("");
+  /** 글자를 입력한 때의 세션 표식. 계정이 바뀌면(조회 캐시가 비워지면) 이전 계정에서 입력한 글자는 다시 입력하기 전까지 서버로 보내지 않는다. */
+  const session = useAddressSession();
+  const [typedSession, setTypedSession] = useState<object | null>(null);
   /** 현재 입력을 시작하기 전부터 칸에 있던 값. */
   const [baseline, setBaseline] = useState("");
   const [pending, setPending] = useState<string | null>(null);
@@ -67,12 +73,13 @@ export function usePropertyAddressInput({
 
   const isTypedValue = typed !== "" && value === typed;
   const term = disabled || !isTypedValue ? "" : typed;
-  const auto = useAddressAutocomplete(term);
+  const auto = useAddressAutocomplete(term, typedSession);
   const hasTerm = term.trim() !== "";
 
   function handleValueChange(next: string) {
     if (!isTypedValue) setBaseline(value);
     setTyped(next);
+    setTypedSession(session);
     onValueChange(next);
   }
 

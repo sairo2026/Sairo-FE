@@ -436,6 +436,34 @@ describe("Enter와 한도와 디바운스 경계", () => {
     await waitFor(() => expect(seen).toEqual(["테헤란로", "테헤란로 152"]), WAIT);
   });
 
+  it("저장 중에 계정이 바뀌어 조회 결과를 비워도 저장이 끝난 뒤 이전 검색어를 다시 보내지 않는다", async () => {
+    const seen = useSearch(() => HttpResponse.json({ available: true, items: [GANGNAM] }));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/properties", async () => {
+        await gate;
+        return errorResponse(500, "INTERNAL_ERROR", "저장 실패");
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await screen.findByRole("option", { name: "아파트" });
+    await user.type(screen.getByLabelText(/매물명/), "저장 중 계정 전환");
+    await user.selectOptions(screen.getByLabelText(/카테고리/), "6");
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "테헤란로 152");
+    await screen.findByRole("option", { name: /테헤란로 152/ }, WAIT);
+    expect(seen).toEqual(["테헤란로 152"]);
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    act(() => queryClient.clear());
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(seen).toEqual(["테헤란로 152"]);
+  });
+
   it("계정이 바뀌어 조회 결과를 비우면 이전 계정의 429 대기는 이어지지 않는다", async () => {
     let limited = true;
     const seen = useSearch(() =>

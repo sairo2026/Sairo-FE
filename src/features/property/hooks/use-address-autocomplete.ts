@@ -42,15 +42,19 @@ export type AddressAutocomplete = {
  * 빈 문자열이어야 서버에 묻지 않는다). 입력이 멈춘 뒤에만 묻고, 입력이 다시 바뀌면 진행 중인 요청을 취소하며,
  * 현재 입력에 대한 응답만 결과로 쓴다. 같은 검색어는 잠시 다시 묻지 않고, 429를 받으면 알려 준 시간 동안 묻지 않는다.
  */
-export function useAddressAutocomplete(term: string): AddressAutocomplete {
+export function useAddressAutocomplete(
+  term: string,
+  /** 사용자가 이 글자를 입력한 때의 세션 표식(useAddressSession). 저장 중 등으로 검색어가 잠시 비워져도 입력 시점의 표식이 유지되어야 한다. */
+  inputSession: object | null,
+): AddressAutocomplete {
   const queryClient = useQueryClient();
   const trimmed = term.trim();
   // 입력이 바뀔 때마다(끝 공백만 더해도, A→B→A로 돌아와도) 새 표식을 만들어 마지막 입력 뒤 디바운스 시간이 지나야 묻는다.
-  // 입력한 때의 세션 표식도 함께 기억한다. 조회 캐시가 비워져(계정 전환) 표식이 바뀌면 그 입력은 이전 계정의 것이라 다시 입력하기 전까지 보내지 않는다.
+  // 조회 캐시가 비워져(계정 전환) 표식이 바뀌면 그 전에 입력한 글자는 이전 계정의 것이라 다시 입력하기 전까지 보내지 않는다.
   const session = useAddressSession();
-  const [current, setCurrent] = useState({ text: term, session });
-  if (current.text !== term) setCurrent({ text: term, session });
-  const sessionChanged = current.session !== null && session !== current.session;
+  const sessionChanged = inputSession !== null && session !== inputSession;
+  const [current, setCurrent] = useState({ text: term });
+  if (current.text !== term) setCurrent({ text: term });
   const settled = useDebouncedValue(current, ADDRESS_DEBOUNCE_MS);
   const debounced = settled.text.trim();
   const isDebouncing = current !== settled || current.text !== term;
