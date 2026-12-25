@@ -194,8 +194,12 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
     isNumber || query.kind === "name" || (query.kind === "single-char" && queryRegion !== "");
   const result = useQuery<AutocompleteData>({
     queryKey: ["office", "autocomplete", query, queryRegion],
-    // 이름과 지역은 각각 디바운스되므로, 둘이 모두 안정된 뒤에만 묻는다(이전 지역으로 한 번 더 묻지 않도록).
-    enabled: isQueryable && waitSeconds === 0 && (isNumber || regionTrimmed === regionValue),
+    // 이름과 지역은 각각 디바운스되므로, 둘이 모두 안정된 뒤에만 묻는다(먼저 안정된 쪽과 이전 값으로 한 번 더 묻지 않도록).
+    enabled:
+      isQueryable &&
+      waitSeconds === 0 &&
+      trimmed === debounced &&
+      (isNumber || regionTrimmed === regionValue),
     retry: false,
     // 길이 때문에 묻지 않은 결과는 보관하지 않는다. 그 뒤 이전 서버로 확인되면 같은 입력을 기존 검색으로 다시 찾아야 한다.
     staleTime: (entry) => (entry.state.data?.lengthUnsupported ? 0 : 30_000),

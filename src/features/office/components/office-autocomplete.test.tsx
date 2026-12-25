@@ -381,6 +381,31 @@ describe("사무소 이름 자동완성", () => {
     expect(decodeURIComponent(searches[0] ?? "")).toContain("region=성북구x");
   }, 30_000);
 
+  it("지역을 먼저 고치고 이름을 연달아 고쳐도 이전 이름으로 묻지 않고 한 번만 묻는다", async () => {
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      const region = screen.getByLabelText("지역 (시·군·구)");
+      fireEvent.change(input, { target: { value: "땡" } });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(searches).toEqual([]);
+      fireEvent.change(region, { target: { value: "성북구" } });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      fireEvent.change(input, { target: { value: "한" } });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(searches).toHaveLength(1);
+      expect(decodeURIComponent(searches[0] ?? "")).toContain("name=한");
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
+
   it("길이 때문에 묻지 않았던 이름은 이전 서버로 확인된 뒤 같은 입력으로 돌아오면 기존 검색으로 찾는다", async () => {
     setMockOfficeState({ searchServer: "legacy" });
     const searches: string[] = [];
