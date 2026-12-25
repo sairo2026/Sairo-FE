@@ -233,6 +233,8 @@ export function ApproverOtpForm({
           kind="tel"
           value={phone}
           onValueChange={setPhone}
+          // 발송 요청이 진행되는 동안에는 번호를 바꿀 수 없다. 요청한 번호와 화면의 번호가 항상 같게 유지된다.
+          readOnly={send.isPending}
           error={phoneError}
           actionLabel={sent ? "재발송" : "인증번호 받기"}
           onAction={sendCode}
