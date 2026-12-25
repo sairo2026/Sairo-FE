@@ -98,17 +98,20 @@ export function LinkCommonNotices({
   audience,
   rightsTarget,
   rightsFallback,
+  hideSubmitAck = false,
   ...input
 }: LinkNoticeInput & {
   audience: "approver" | "customer";
   rightsTarget?: GuestRightsTarget;
   rightsFallback?: ReactNode;
+  /** 필수 동의 체크가 있으면 "안내를 확인한 것으로 처리" 문구를 두지 않는다. */
+  hideSubmitAck?: boolean;
 }) {
   const context = useLinkNoticeContext(input);
   return (
     <section aria-label="링크 이용 안내" className="flex flex-col gap-2 text-caption text-ink-2">
       <p>{LINK_COMMON_COPY.sharing}</p>
-      {audience === "approver" ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
+      {audience === "approver" && !hideSubmitAck ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
       {audience === "approver" ? <p>{LINK_COMMON_COPY.approvalWithdrawal}</p> : null}
       {audience === "approver" && rightsTarget ? (
         <p>이전에 제출한 평가의 확인이나 철회는 내 정보 요청하기에서 신청할 수 있습니다.</p>

@@ -160,7 +160,11 @@ export function GuestConsentSection({ token }: { token: string }) {
       <h2 id="guest-consent-title" className="text-body font-semibold text-ink">
         {COPY.title}
       </h2>
-      <p className="text-caption text-ink-2">{COPY.optionalNotice}</p>
+      <p className="text-caption text-ink-2">
+        {data.purposes.some((purpose) => purpose.requirement === "REQUIRED")
+          ? COPY.optionalNoticeWithRequired
+          : COPY.optionalNotice}
+      </p>
       <ul className="flex flex-col gap-3" aria-label={COPY.title}>
         {email ? (
           <PurposeBox purpose={email}>

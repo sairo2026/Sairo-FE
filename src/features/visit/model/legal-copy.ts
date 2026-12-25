@@ -159,6 +159,9 @@ export const GUEST_CONSENT_COPY = {
     WITHDRAWN: "철회함",
     RECONSENT_REQUIRED: "안내가 바뀌어 다시 동의가 필요합니다",
   },
+  /** 필수 동의가 함께 있을 때는 시간 입력·제출이 선택 항목과 무관하다고 말하지 않는다. DOCS 확정 전 임시 축약형. */
+  optionalNoticeWithRequired:
+    "아래 항목은 선택입니다. 동의하지 않거나 철회하셔도 이 링크의 나머지 기능은 그대로 사용할 수 있습니다.",
   recordedAt: (at: string) => `마지막 기록 ${at}`,
   agree: "동의 저장",
   withdraw: "동의 철회",
@@ -253,3 +256,20 @@ export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
 
 export const CONSENT_WITHDRAWAL_UNAVAILABLE =
   "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";
+
+/**
+ * 필수 동의 박스의 화면 문구. 동의 문구 본문은 서버가 준 copy만 쓰고 여기에 쓰지 않는다.
+ * 제목과 상태 표시는 화면 이름이며 법률 문구가 아니다. 철회 완료 안내(삭제 범위)는 DOCS 확정 전이라 두지 않는다.
+ */
+export const REQUIRED_CONSENT_COPY = {
+  title: "개인정보 수집·이용 동의",
+  loadFailed: "동의 안내를 불러오지 못해 지금은 제출할 수 없습니다. 다시 시도해 주세요.",
+  retry: "다시 시도",
+  consentedState: (at: string | null) => (at ? `동의함 · 마지막 기록 ${at}` : "동의함"),
+  reconsentRequired: "동의 문구가 바뀌어 다시 동의가 필요합니다.",
+  withdraw: "동의 철회",
+  withdrawFailed: "철회하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  needCheck: "동의에 체크해야 제출할 수 있습니다.",
+  consentChanged: "동의 안내가 바뀌어 최신 내용을 다시 불러왔습니다. 확인한 뒤 다시 제출해 주세요.",
+  consentRequired: "동의가 확인되지 않아 제출하지 못했습니다. 동의 상태를 다시 불러왔습니다.",
+} as const;

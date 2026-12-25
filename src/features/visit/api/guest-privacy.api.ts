@@ -73,10 +73,7 @@ export function recordGuestConsent(request: {
   });
 }
 
-export function withdrawGuestConsents(request: {
-  token: string;
-  purposeCodes: GuestConsentPurposeCode[];
-}) {
+export function withdrawGuestConsents(request: { token: string; purposeCodes: readonly string[] }) {
   return guestLinkFetch("customer", request.token, "/consents/withdrawals", {
     ...GUEST,
     method: "POST",

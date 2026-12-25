@@ -50,6 +50,7 @@ import {
 import {
   GUEST_EMAIL_GATE_COPY,
   LINK_COMMON_COPY,
+  REQUIRED_CONSENT_COPY,
   EXPIRED_LINK_WITHDRAWAL_GUIDE,
   expiredLinkPrivacyGuide,
   linkExpiredNotice,
@@ -58,8 +59,10 @@ import type { LinkNoticeContext } from "../model/legal-copy";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { describeEmailCodeVerifyError, EMAIL_CODE_COPY } from "../model/email-code-copy";
 import { isEmailConsentBlocking, useGuestConsentStatus } from "../hooks/guest-consent-queries";
+import { useRequiredConsent } from "../hooks/required-consent-queries";
 import { GuestLinkScope, useGuestLinkScope } from "../hooks/guest-link-scope";
 import { GUEST_CONSENT_SECTION_ID, GuestConsentSection } from "./guest-consent-section";
+import { RequiredConsentBox } from "./required-consent-box";
 import type { GuestRightsTarget } from "../api/guest-privacy.api";
 import { GuestRightsRequestButton } from "./guest-rights-request";
 import {
@@ -491,6 +494,10 @@ export function TimeForm({
   const submissionStarted = useRef(false);
   const isClosed = !acceptsCustomerResponse(link.coordinationStatus, link.linkExpiresAt);
   const isResubmit = initial.length > 0;
+  // 링크 주소로 연 화면만 필수 동의를 받는다. 이메일 인증 세션의 요청 화면은 BE 계약 확정 전이라 제외한다.
+  const consent = useRequiredConsent(
+    token && portalCoordinationId === undefined ? { role: "customer", token } : null,
+  );
   const portalPreference = useQuery({
     queryKey: ["customer-visit-preference"],
     queryFn: ({ signal }) => fetchCustomerPreference(signal),
@@ -596,8 +603,16 @@ export function TimeForm({
       });
       if (portalCoordinationId !== undefined)
         await queryClient.invalidateQueries({ queryKey: ["customer-visit-portal-index"] });
+      // 서버가 제출과 함께 동의를 기록하므로 최신 동의 상태를 다시 받는다.
+      consent.refresh();
     },
     onError: (error) => {
+      if (
+        isApiCode(error, "NOTICE_VERSION_CHANGED") ||
+        isApiCode(error, "GUEST_CONSENT_REQUIRED")
+      ) {
+        consent.refresh();
+      }
       if (isApiCode(error, "NOTICE_VERSION_CHANGED")) {
         void queryClient.invalidateQueries({
           queryKey:
@@ -643,9 +658,11 @@ export function TimeForm({
     setFormError(result.formError);
     if (!result.formError && Object.keys(result.errors).length === 0) {
       submissionStarted.current = true;
+      if (!consent.canSubmit) return;
       mutation.mutate({
         timeSlots: toSubmitSlots(drafts),
         acknowledgedNoticeVersion: link.privacyNotice.noticeVersion,
+        ...consent.submitFields,
       });
     }
   }
@@ -862,7 +879,12 @@ export function TimeForm({
         <FormAlert>
           {isApiCode(mutation.error, "NOTICE_VERSION_CHANGED")
             ? LINK_COMMON_COPY.noticeChanged
-            : describeVisitError(mutation.error, "시간을 제출하지 못했습니다. 다시 시도해 주세요.")}
+            : isApiCode(mutation.error, "GUEST_CONSENT_REQUIRED")
+              ? REQUIRED_CONSENT_COPY.consentRequired
+              : describeVisitError(
+                  mutation.error,
+                  "시간을 제출하지 못했습니다. 다시 시도해 주세요.",
+                )}
         </FormAlert>
       ) : null}
       {mutation.isSuccess ? (
@@ -882,13 +904,22 @@ export function TimeForm({
         키보드의 Tab과 방향키로도 시간을 고를 수 있습니다. 마감 전에는 제출한 시간을 다시 고칠 수
         있습니다.
       </p>
+      {isClosed ? null : <RequiredConsentBox consent={consent} />}
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-line bg-white px-5 pb-6 pt-3.5 sm:-mx-6">
-        <p className="text-center text-caption text-ink-2">{LINK_COMMON_COPY.aboveSubmit}</p>
+        {/* 동의 체크가 생기면 "안내를 확인한 것으로 처리" 문구는 동의와 겹치고 어긋나므로 두지 않는다. */}
+        {consent.phase === "ready" || consent.phase === "failed" ? null : (
+          <p className="text-center text-caption text-ink-2">{LINK_COMMON_COPY.aboveSubmit}</p>
+        )}
         <p className="text-center text-caption text-ink-2">
           {portalCoordinationId === undefined ? "링크 만료" : "응답 마감"}{" "}
           {formatSeoulDateTime(link.linkExpiresAt)}
         </p>
-        <Button fullWidth isLoading={mutation.isPending} disabled={isClosed} onClick={submit}>
+        <Button
+          fullWidth
+          isLoading={mutation.isPending}
+          disabled={isClosed || !consent.canSubmit}
+          onClick={submit}
+        >
           {isWithdrawAll
             ? "제출한 시간 모두 취소"
             : isResubmit

@@ -222,6 +222,13 @@ describe("승인자 번호 인증", () => {
     }
   });
 
+  it("휴대폰 번호 입력란보다 개인정보 수집 안내를 먼저 보여준다", async () => {
+    renderPage(<ApproverLoginScreen token={MOCK_PRIMARY_TOKEN} />);
+    const notice = await screen.findByRole("region", { name: "개인정보 수집 안내" });
+    const phone = screen.getByLabelText("휴대폰 번호");
+    expect(notice.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("번호를 보내면 남은 시간과 재발송 대기와 남은 입력 횟수를 보여준다", async () => {
     const user = userEvent.setup();
     renderPage(<ApproverLoginScreen />);

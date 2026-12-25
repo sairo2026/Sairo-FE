@@ -583,6 +583,14 @@ async function impactOf(approvalId: number, request: Request) {
 
 function approverHandlers(prefix: string, resolver: ApproverResolver) {
   return [
+    /**
+     * 필수 동의 상태. 지금 운영 서버에는 이 경로가 없어 404이며 화면은 필수 동의를 받지 않는 서버로 본다.
+     * (가정: BE 스키마 확정 전. 시험은 server.use로 이 경로를 덮어써 필수 동의 서버를 흉내 낸다.)
+     */
+    http.get(`${prefix}/consents`, () =>
+      errorResponse(404, "RESOURCE_NOT_FOUND", "필수 동의를 받지 않습니다."),
+    ),
+
     http.get(`${prefix}/conditions`, ({ params }) => {
       const resolved = resolver(params.token);
       if (resolved.kind === "error") return resolved.response;
