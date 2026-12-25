@@ -40,7 +40,6 @@ const RUN = Date.now().toString(36).slice(-5);
 const TAG = lettersOnly(RUN);
 const MAPPING_TABLE = "원본 열과 사이로 항목 연결";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const EXECUTIONS_NEEDED = 3;
 
 const EXTENSION_MESSAGE = "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.";
 const EMPTY_FILE_MESSAGE =
@@ -105,7 +104,7 @@ type BatchBody = {
     skippedDuplicate: number;
     unprocessed: number;
   } | null;
-  sheets: { name: string; rowCount: number }[];
+  sheets: { name: string; rowCount: number; columnCount: number }[];
   selectedSheetName: string;
   version: number;
 };
@@ -277,6 +276,9 @@ async function executeAndWait(page: Page, batchId: number) {
     )
     .toMatch(/^(COMPLETED|FAILED)$/);
   evidence("진행 상태", { batchId, statuses: seen });
+  // 관측하는 것은 실행 요청 응답의 상태(EXECUTING)와 폴링으로 본 끝 상태(COMPLETED)다. 폴링이 중간 진행률까지
+  // 잡는다고 보장하지 않으며, 실행 응답이 이미 COMPLETED로 오면(서버가 동기로 끝냄) 진행 중 상태는 관측하지 못한 것이다.
+  expect(seen[0], "실행 요청 응답의 상태").toBe("EXECUTING");
   expect(seen.at(-1)).toBe("COMPLETED");
   for (const status of seen) expect(["EXECUTING", "COMPLETED"]).toContain(status);
   return seen;
@@ -358,6 +360,14 @@ function expectCsvDownload(raw: Awaited<ReturnType<typeof rawFailedRows>>) {
   });
 }
 
+/**
+ * 브라우저가 저장하는 실패한 줄 파일 이름. 과거 결함(.htm으로 저장)을 막는 것이 목적이라 확장자는 .csv여야 하고,
+ * 현행 화면 이름(failed-rows.csv)이든 서버가 보낸 이름(이전_실패한_줄.csv)이든 받아들인다.
+ */
+function expectSavedCsvName(name: string) {
+  expect(name, "브라우저가 저장하는 파일 이름").toMatch(/^(failed-rows|이전_실패한_줄)\.csv$/);
+}
+
 /** UTF-8 BOM으로 시작하고, 글자가 깨지지 않으며(엄격 해석), HTML이 아닌 CSV를 표로 읽는다. */
 function decodeFailedRows(bytes: Buffer): string[][] {
   expect.soft(bytes.subarray(0, 3), "UTF-8 BOM").toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
@@ -367,8 +377,18 @@ function decodeFailedRows(bytes: Buffer): string[][] {
   return parseCsv(text);
 }
 
+/** 줄 번호로 찾되, Map으로 바꾸기 전에 같은 줄 번호의 중복 출력과 칸 수가 다른 줄을 먼저 잡는다. */
 function byRowNumber(table: string[][]): Map<number, string[]> {
-  return new Map(table.slice(1).map((row) => [Number(row[0]), row]));
+  const width = table[0]?.length ?? 0;
+  const body = table.slice(1);
+  const numbers = body.map((row) => Number(row[0]));
+  expect
+    .soft(new Set(numbers).size, `같은 줄 번호가 두 번 나옴 ${numbers.join(",")}`)
+    .toBe(numbers.length);
+  for (const row of body) {
+    expect.soft(row.length, `${row[0]}번 줄의 칸 수`).toBe(width);
+  }
+  return new Map(body.map((row) => [Number(row[0]), row]));
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -379,11 +399,8 @@ test.beforeAll(async ({ browser, request }) => {
     await ensureSubprocessingConsent(page, browser, request, `M${TAG}`, (step, status) =>
       evidence(`consent ${step}`, { status }),
     );
-    const remaining = await readQuota(page);
-    evidence("이전 실행 남은 횟수", { remaining, needed: EXECUTIONS_NEEDED });
-    // 시험이 실패하면 Playwright가 새 작업자로 이 beforeAll을 다시 돌린다. 앞선 시험이 쓴 횟수까지 합쳐
-    // 3회를 요구하면 뒤 시험이 전부 이 점검에 가려지므로, 여기서는 1회만 보고 각 시험이 시작할 때 점검한다.
-    expect(remaining, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
+    // 이전 실행 횟수는 실행하는 시험이 각자 시작할 때 점검한다. 시험이 실패하면 Playwright가 새 작업자로 이 훅을
+    // 다시 돌리므로, 여기서 횟수를 요구하면 실행이 필요 없는 시험까지 가려진다.
   } finally {
     await context.close();
   }
@@ -560,14 +577,18 @@ test("한도 경계: 자료 1만 행과 100열 CSV는 받아 준다", async ({ b
     });
     const tall = await readBatch(page, batchId);
     evidence("1만 행 업로드", { batchId, sheets: tall.sheets });
-    expect(tall.sheets).toEqual([expect.objectContaining({ rowCount: 10_000 })]);
+    expect(tall.sheets).toEqual([expect.objectContaining({ rowCount: 10_000, columnCount: 2 })]);
     const wide = await uploadToMapping(page, "CUSTOMER", {
       name: `백열경계-${TAG}.csv`,
       mimeType: "text/csv",
       buffer: wideCsv(100),
     });
     const wideBatch = await readBatch(page, wide.batchId);
-    expect(wideBatch.sheets).toHaveLength(1);
+    expect(wideBatch.sheets).toEqual([expect.objectContaining({ rowCount: 1, columnCount: 100 })]);
+    // 열이 잘리지 않고 100개 모두 매핑 표에 나온다(첫 열과 마지막 열 포함).
+    await expect(wide.table.locator("tbody tr")).toHaveCount(100);
+    await expect(mappingSelect(page, "열1")).toBeVisible();
+    await expect(mappingSelect(page, "열100")).toBeVisible();
     // 올리기만 하고 실행하지 않았으므로 이번 달 횟수는 줄지 않는다.
     expect(await readQuota(page)).toBe(quotaBefore);
   } finally {
@@ -726,7 +747,7 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
       page.waitForEvent("download"),
       page.getByRole("button", { name: FAILED_ROWS_BUTTON }).click(),
     ]);
-    expect(download.suggestedFilename(), "브라우저가 저장하는 파일 이름").toBe(FAILED_ROWS_FILE);
+    expectSavedCsvName(download.suggestedFilename());
     const savedBytes = readFileSync(await download.path());
     const raw = await rawFailedRows(page, batchId);
     expectCsvDownload(raw);
@@ -920,7 +941,7 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const fileName = `구글시트-${TAG}.xlsx`;
     const quotaBefore = await readQuota(page);
     expect(quotaBefore, "사무소 B의 이번 달 이전 실행 횟수가 없습니다").toBeGreaterThanOrEqual(1);
-    const { batchId, body } = await uploadToMapping(page, "CUSTOMER", {
+    const { batchId, body, table } = await uploadToMapping(page, "CUSTOMER", {
       name: fileName,
       mimeType: XLSX_MIME,
       buffer: xlsx,
@@ -941,12 +962,26 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     expect(sheetResponse.status()).toBe(200);
     expect(sheetResponse.request().headers()["if-match"]).toMatch(/^\d+$/);
     expect((await readBatch(page, batchId)).selectedSheetName).toBe(XLSX_DATA_SHEET);
-    // 시트를 바꾸면 서버 버전이 올라가 화면의 매핑 표는 지난 시트 열(안내 시트)을 든 채 낡은 것으로 표시된다.
-    // 제품이 의도한 동작(import-batch.test.tsx)이므로 새 시트 열을 보려면 '최신 매핑 불러오기'를 누른다.
-    await expect(page.getByText(/다른 곳에서 먼저 바뀌었습니다/)).toBeVisible({ timeout: 60_000 });
-    await page.getByRole("button", { name: "최신 매핑 불러오기" }).click();
-    await expect(mappingSelect(page, "손님표기")).toBeVisible({ timeout: 60_000 });
+    // 필수로 요구하는 것은 '새 시트의 열이 표시되고 그 열로 매핑을 확정할 수 있다'뿐이다.
+    // 관측한 현행 동작: 시트 변경 직후 매핑 표가 지난 시트(안내) 열을 든 채 '다른 곳에서 먼저 바뀌었습니다' 배너와
+    // '최신 매핑 불러오기' 버튼을 보인다(FE 개선 후보로 별도 보고). 그래서 버튼이 나타나면 눌러 진행하고, 성공 직후 새 열이
+    // 바로 보이도록 개선돼도 이 시험은 통과한다.
+    const newColumn = mappingSelect(page, "손님표기");
+    const reloadMapping = page.getByRole("button", { name: "최신 매핑 불러오기" });
+    await expect
+      .poll(async () => (await newColumn.count()) > 0 || (await reloadMapping.count()) > 0, {
+        message: "새 시트 열이 보이거나 '최신 매핑 불러오기'가 나타나야 한다",
+        timeout: 60_000,
+      })
+      .toBe(true);
+    const neededManualReload = (await newColumn.count()) === 0;
+    if (neededManualReload) await reloadMapping.click();
+    evidence("시트 변경 뒤 매핑 표", { neededManualReload });
+    await expect(newColumn).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(/다른 곳에서 먼저 바뀌었습니다/)).toHaveCount(0);
+    // 안내 시트의 열은 남지 않고, 새 시트의 열 5개만 표에 있다.
+    await expect(mappingSelect(page, "이 시트는 안내입니다.")).toHaveCount(0);
+    await expect(table.locator("tbody tr")).toHaveCount(XLSX_HEADERS.length);
 
     // 서버가 알아본 열은 그대로 두고, 알아보지 못한 열은 사람이 직접 연결한다.
     const defaults = await readMapping(page, XLSX_HEADERS);
@@ -991,12 +1026,13 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
       page.waitForEvent("download"),
       page.getByRole("button", { name: FAILED_ROWS_BUTTON }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe(FAILED_ROWS_FILE);
+    expectSavedCsvName(download.suggestedFilename());
     const raw = await rawFailedRows(page, batchId);
     expectCsvDownload(raw);
     expect.soft(readFileSync(await download.path()).equals(raw.bytes)).toBe(true);
     const csvTable = decodeFailedRows(raw.bytes);
     expect.soft(csvTable[0]).toEqual(["원본 행 번호", ...XLSX_HEADERS, "실패 원인", "고치는 방법"]);
+    expect.soft(csvTable, "제목 줄과 실패한 줄 1건").toHaveLength(2);
     const line = byRowNumber(csvTable).get(c.fileRow);
     expect.soft(line?.[1]).toBe(c.sourceId);
     expect.soft(line?.[2]).toBe(c.name);
