@@ -383,6 +383,12 @@ function useOwnSheetChangeVersion(batchId: number): number | undefined {
 export function MappingPanel({ batchId, version, isLocked }: Props) {
   const query = useMappingSuggestion(batchId, true);
   const ownSheetVersion = useOwnSheetChangeVersion(batchId);
+  // 패널이 열릴 때 이미 캐시에 있던 값(업로드 응답 등)은 이 화면의 시트 변경이 아니므로 기다리는 기준으로 쓰지 않는다.
+  const [openedWithSheetVersion] = useState(ownSheetVersion);
+  const sheetChangePending = (suggestionVersion: number) =>
+    ownSheetVersion !== undefined &&
+    ownSheetVersion !== openedWithSheetVersion &&
+    ownSheetVersion > suggestionVersion;
   const [sourceSystem, setSourceSystem] = useState("");
   return (
     <Card title="매핑 검토">
@@ -396,7 +402,7 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
           // 도착할 때까지 옛 열과 '다른 곳에서 먼저 바뀌었습니다' 안내를 보이지 않는다. 도착하면 이 화면이 바꾼 버전을
           // key로 삼아 그 제안으로 폼을 새로 세운다(중간 화면이 그려지지 않고 한꺼번에 도착해도 같다).
           // 입력 중에 다른 탭이 바꾼 충돌은 이 화면의 변경이 아니라 key가 그대로여서 기존대로 배너로 안내한다.
-          ownSheetVersion !== undefined && ownSheetVersion > initial.batch.version ? (
+          sheetChangePending(initial.batch.version) ? (
             query.isError ? (
               <p role="status" className="text-caption text-ink-2">
                 새 시트의 매핑 제안을 불러오지 못했습니다. 다시 불러오면 새 시트의 열이 나타납니다.

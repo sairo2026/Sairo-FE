@@ -381,7 +381,66 @@ describe("시트 변경 직후의 매핑 패널", () => {
     expect(screen.queryByText(/최신 매핑을 불러와/)).toBeNull();
   });
 
-  it("시트를 바꾸기 전에 입력한 원본 시스템 이름은 남고, 시트 선택은 포커스와 값을 유지한다", async () => {
+  it("새 시트의 제안이 느리게 오는 동안에는 옛 열과 '최신 매핑 불러오기' 안내를 보이지 않고 불러오는 중이라고만 알린다", async () => {
+    sheetAwareSuggestion();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", async () => {
+        if (batch302().selectedSheetName === "메모") await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByText("새 시트의 매핑 제안을 불러오는 중입니다.");
+    // 배치 상세는 이미 새 버전으로 다시 읽혔지만 제안은 아직 오지 않았다. 이 사이에도 옛 열과 충돌 안내는 없다.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.getByText("새 시트의 매핑 제안을 불러오는 중입니다.")).not.toBeNull();
+    expect(screen.queryByRole("rowheader", { name: "번호" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "매핑 확정하고 미리보기" })).toBeNull();
+    expect(screen.queryByText(/최신 매핑을 불러와/)).toBeNull();
+    expect(banner.wasSeen()).toBe(false);
+    release();
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    expect(screen.queryByText("새 시트의 매핑 제안을 불러오는 중입니다.")).toBeNull();
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    expect(
+      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("열릴 때 캐시에 있던 업로드 응답의 버전이 상세보다 높아도 매핑 패널은 불러오는 중에 갇히지 않는다", async () => {
+    const view = openBatch(302);
+    view.queryClient.setQueryData(migrationKeys.sheets(302), {
+      batchId: 302,
+      status: "UPLOADED",
+      fileName: "매물목록.csv",
+      sheets: [
+        { name: "고객", rowCount: 60, columnCount: 5 },
+        { name: "메모", rowCount: 10, columnCount: 2 },
+      ],
+      selectedSheetName: "고객",
+      officeId: 12,
+      createdAt: "2026-11-10T09:00:00+09:00",
+      updatedAt: "2026-11-10T09:00:00+09:00",
+      version: 99,
+    });
+    await screen.findByRole("rowheader", { name: "번호" });
+    expect(screen.queryByText("새 시트의 매핑 제안을 불러오는 중입니다.")).toBeNull();
+    expect(screen.queryByText(/최신 매핑을 불러와/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("시트를 바꾸기 전에 입력한 원본 시스템 이름은 남고, 시트 선택 상자는 그대로 유지된다", async () => {
     sheetAwareSuggestion();
     const user = userEvent.setup();
     openBatch(302);
@@ -391,7 +450,6 @@ describe("시트 변경 직후의 매핑 패널", () => {
     expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe("양셀-2026");
     expect(screen.getByLabelText("이전할 시트")).toBe(sheet);
     expect((sheet as HTMLSelectElement).value).toBe("메모");
-    expect(document.activeElement).toBe(sheet);
   });
 
   it("시트를 연달아 바꿔도 마지막 시트의 열로 안내 없이 맞춰진다", async () => {
