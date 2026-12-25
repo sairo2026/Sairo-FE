@@ -6,7 +6,7 @@ import type { ApiError } from "@/shared/api/api-error";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { searchPropertyAddresses } from "../api/address-search.api";
 import type { AddressSearchResponse } from "../api/address-search.api";
-import { useAddressRateLimit } from "../model/address-rate-limit";
+import { trackAddressSearch, useAddressRateLimit } from "../model/address-rate-limit";
 import { checkAddressQuery, describeAddressSearchFailure } from "../model/address-search";
 import type { AddressQueryCheck, AddressSearchFailure } from "../model/address-search";
 
@@ -41,12 +41,12 @@ export type AddressAutocomplete = {
 export function useAddressAutocomplete(term: string): AddressAutocomplete {
   const queryClient = useQueryClient();
   const trimmed = term.trim();
-  // 입력이 바뀔 때마다 새 표식을 만든다. 값이 같아도(A→B→A) 마지막 입력 뒤 디바운스 시간이 지나야 묻도록 표식으로 비교한다.
-  const [current, setCurrent] = useState({ text: trimmed });
-  if (current.text !== trimmed) setCurrent({ text: trimmed });
+  // 입력이 바뀔 때마다(끝 공백만 더해도, A→B→A로 돌아와도) 새 표식을 만들어 마지막 입력 뒤 디바운스 시간이 지나야 묻는다.
+  const [current, setCurrent] = useState({ text: term });
+  if (current.text !== term) setCurrent({ text: term });
   const settled = useDebouncedValue(current, ADDRESS_DEBOUNCE_MS);
-  const debounced = settled.text;
-  const isDebouncing = current !== settled || current.text !== trimmed;
+  const debounced = settled.text.trim();
+  const isDebouncing = current !== settled || current.text !== term;
   const check = checkAddressQuery(trimmed);
   const settledCheck = checkAddressQuery(debounced);
 
@@ -58,7 +58,8 @@ export function useAddressAutocomplete(term: string): AddressAutocomplete {
     retry: false,
     // 서버가 후보를 못 만든 응답(available:false)은 일시적일 수 있어 보관하지 않고 다음 입력에서 다시 묻는다.
     staleTime: (entry) => (entry.state.data?.available === false ? 0 : 30_000),
-    queryFn: ({ signal }) => searchPropertyAddresses(debounced, signal),
+    queryFn: ({ signal }) =>
+      trackAddressSearch(queryClient, () => searchPropertyAddresses(debounced, signal)),
   });
 
   // 입력이 바뀌는 즉시 이전 입력의 진행 중 요청을 취소한다(결과는 어차피 쓰지 않는다).

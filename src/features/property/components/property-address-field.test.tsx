@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,6 @@ import { setMockAddressSearchMode } from "@/mocks/handlers/address";
 import { getMockPropertyState, resetMockPropertyState } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { resetAddressRateLimitForTest } from "../model/address-rate-limit";
 import { PropertyCreateScreen, PropertyEditScreen } from "./property-form-screen";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -28,7 +27,6 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockPropertyState();
-  resetAddressRateLimitForTest();
   navigation.push.mockClear();
 });
 
@@ -386,6 +384,61 @@ describe("Enter와 한도와 디바운스 경계", () => {
     await waitFor(() => expect(arrivals).toHaveLength(2), WAIT);
     expect(arrivals[1]?.query).toBe("테헤란로 152");
     expect((arrivals[1]?.at ?? 0) - returnedAt).toBeGreaterThanOrEqual(350);
+  });
+
+  it("주소를 모두 지운 뒤 Enter를 눌러도 매물이 저장되지 않는다", async () => {
+    useSearch(() => HttpResponse.json({ available: true, items: [] }));
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await screen.findByRole("option", { name: "아파트" });
+    await user.type(screen.getByLabelText(/매물명/), "Enter 시험 매물");
+    await user.selectOptions(screen.getByLabelText(/카테고리/), "6");
+    const before = getMockPropertyState().properties.length;
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "없는길 999");
+    await user.clear(address);
+    await user.keyboard("{Enter}");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(getMockPropertyState().properties).toHaveLength(before);
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("검색어 끝에 공백만 더해도 마지막 입력 뒤 400ms가 지나야 묻는다", async () => {
+    const arrivals: number[] = [];
+    server.use(
+      http.post("/api/addresses/search", () => {
+        arrivals.push(performance.now());
+        return HttpResponse.json({ available: true, items: [GANGNAM] });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "테헤란로");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await user.type(address, " ");
+    const typedAt = performance.now();
+    await waitFor(() => expect(arrivals).toHaveLength(1), WAIT);
+    expect((arrivals[0] ?? 0) - typedAt).toBeGreaterThanOrEqual(350);
+  });
+
+  it("계정이 바뀌어 조회 결과를 비우면 이전 계정의 429 대기는 이어지지 않는다", async () => {
+    let limited = true;
+    const seen = useSearch(() =>
+      limited
+        ? mockErrors.rateLimited(60)
+        : HttpResponse.json({ available: true, items: [GANGNAM] }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "한누리대로");
+    await screen.findByText(/요청이 많아 잠시 쉬고 있습니다/, {}, WAIT);
+    limited = false;
+    act(() => queryClient.clear());
+    await user.type(address, " 1811");
+    expect(await screen.findByRole("option", { name: /테헤란로 152/ }, WAIT)).toBeTruthy();
+    expect(seen.at(-1)).toBe("한누리대로 1811");
   });
 });
 

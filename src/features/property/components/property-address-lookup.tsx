@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
@@ -17,6 +18,7 @@ import {
 import type { AddressSearchFailure } from "../model/address-search";
 import {
   ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS,
+  trackAddressSearch,
   useAddressRateLimit,
 } from "../model/address-rate-limit";
 
@@ -80,6 +82,7 @@ export function PropertyAddressLookup({
   const [failureError, setFailureError] = useState<unknown>();
   const [failureKey, setFailureKey] = useState(0);
   const rateLimit = useAddressRateLimit();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
 
@@ -120,7 +123,9 @@ export function PropertyAddressLookup({
     setResult(undefined);
     setBusy(true);
     try {
-      const response = await searchPropertyAddresses(term, controller.signal);
+      const response = await trackAddressSearch(queryClient, () =>
+        searchPropertyAddresses(term, controller.signal),
+      );
       if (request.current === controller) setResult(response);
     } catch (caught) {
       const described = describeAddressSearchFailure(caught);

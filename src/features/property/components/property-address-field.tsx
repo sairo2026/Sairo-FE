@@ -158,8 +158,7 @@ export function usePropertyAddressInput({
         if (
           event.key === "Enter" &&
           !event.defaultPrevented &&
-          event.target instanceof HTMLInputElement &&
-          isTypedValue
+          event.target instanceof HTMLInputElement
         ) {
           event.preventDefault();
         }
