@@ -1,10 +1,12 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -86,12 +88,18 @@ function MappingForm({
   version,
   isLocked,
   initial,
-}: Props & { initial: Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>> }) {
+  sourceSystem,
+  onSourceSystemChange,
+}: Props & {
+  initial: Awaited<ReturnType<typeof fetchVersionedMappingSuggestion>>;
+  /** 원본 시스템 이름은 시트와 상관없는 입력이라 시트를 바꿔 폼이 다시 만들어져도 남도록 위에서 들고 있다. */
+  sourceSystem: string;
+  onSourceSystemChange: (value: string) => void;
+}) {
   const queryClient = useQueryClient();
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(initial.batch.version);
   const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
-  const [sourceSystem, setSourceSystem] = useState("");
   const [errors, setErrors] = useState<MappingProblems>({});
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -143,7 +151,7 @@ function MappingForm({
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
       setState(initialState(latest.suggestion));
-      setSourceSystem("");
+      onSourceSystemChange("");
       setErrors({});
       lastSaved.current = null;
     } catch (caught) {
@@ -204,7 +212,7 @@ function MappingForm({
         label={IMPORT_COPY.sourceSystemLabel}
         value={sourceSystem}
         onValueChange={(value) => {
-          setSourceSystem(value);
+          onSourceSystemChange(value);
           setErrors((current) => ({ ...current, sourceSystem: undefined }));
         }}
         error={errors.sourceSystem}
@@ -359,8 +367,23 @@ function MappingForm({
   );
 }
 
+/**
+ * 이 화면이 시트를 바꿔 서버가 알려 준 새 배치 버전. 시트 변경 응답은 이 화면의 시트 선택기만 캐시에 남기므로
+ * 다른 탭·사용자의 변경과 구분된다. 업로드 직후의 버전(최초 값)도 같은 곳에 있지만 제안의 버전보다 높지는 않다.
+ */
+function useOwnSheetChangeVersion(batchId: number): number | undefined {
+  const query = useQuery<ImportBatchStatusResponse | undefined>({
+    queryKey: migrationKeys.sheets(batchId),
+    queryFn: () => undefined,
+    enabled: false,
+  });
+  return query.data?.version;
+}
+
 export function MappingPanel({ batchId, version, isLocked }: Props) {
   const query = useMappingSuggestion(batchId, true);
+  const ownSheetVersion = useOwnSheetChangeVersion(batchId);
+  const [sourceSystem, setSourceSystem] = useState("");
   return (
     <Card title="매핑 검토">
       <p className="mb-4 text-caption text-ink-2">
@@ -368,9 +391,31 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
         {IMPORT_COPY.mappingRequiredHint}
       </p>
       <QueryGate query={query} loadingLabel="매핑 제안을 불러오는 중입니다.">
-        {(initial) => (
-          <MappingForm batchId={batchId} version={version} isLocked={isLocked} initial={initial} />
-        )}
+        {(initial) =>
+          // 이 화면의 시트 변경이 성공한 직후에는 화면에 있는 제안이 옛 시트의 열이다. 새 시트의 제안이 새 배치 버전으로
+          // 도착할 때까지 옛 열과 '다른 곳에서 먼저 바뀌었습니다' 안내를 보이지 않는다. 도착하면 이 화면이 바꾼 버전을
+          // key로 삼아 그 제안으로 폼을 새로 세운다(중간 화면이 그려지지 않고 한꺼번에 도착해도 같다).
+          // 입력 중에 다른 탭이 바꾼 충돌은 이 화면의 변경이 아니라 key가 그대로여서 기존대로 배너로 안내한다.
+          ownSheetVersion !== undefined && ownSheetVersion > initial.batch.version ? (
+            query.isError ? (
+              <p role="status" className="text-caption text-ink-2">
+                새 시트의 매핑 제안을 불러오지 못했습니다. 다시 불러오면 새 시트의 열이 나타납니다.
+              </p>
+            ) : (
+              <PageSkeleton label="새 시트의 매핑 제안을 불러오는 중입니다." />
+            )
+          ) : (
+            <MappingForm
+              key={ownSheetVersion ?? 0}
+              batchId={batchId}
+              version={version}
+              isLocked={isLocked}
+              initial={initial}
+              sourceSystem={sourceSystem}
+              onSourceSystemChange={setSourceSystem}
+            />
+          )
+        }
       </QueryGate>
     </Card>
   );

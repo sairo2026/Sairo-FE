@@ -280,6 +280,253 @@ describe("시트 선택", () => {
   });
 });
 
+/** 시트마다 열이 다른 서버를 흉내 낸다. '메모' 시트는 첫 열 이름이 다르다. */
+function sheetAwareSuggestion() {
+  server.use(
+    http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
+      const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
+      const base = mockSuggestion("PROPERTY");
+      if (batch?.selectedSheetName !== "메모") return HttpResponse.json(base);
+      return HttpResponse.json({
+        ...base,
+        sourceColumns: base.sourceColumns.map((column) =>
+          column.name === "번호" ? { ...column, name: "관리번호" } : column,
+        ),
+        suggestedMappings: base.suggestedMappings.map((item) =>
+          item.sourceColumn === "번호" ? { ...item, sourceColumn: "관리번호" } : item,
+        ),
+      });
+    }),
+  );
+}
+
+/** 화면에 '최신 매핑 불러오기' 안내가 한 번이라도 나타났는지 DOM 변화를 지켜본다(잠깐 떴다 사라지는 것도 잡는다). */
+function watchStaleBanner() {
+  let seen = false;
+  const check = () => {
+    if (
+      screen.queryByText(/최신 매핑을 불러와 열 연결을 확인해 주세요/) ||
+      screen.queryByRole("button", { name: "최신 매핑 불러오기" })
+    ) {
+      seen = true;
+    }
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return {
+    wasSeen: () => {
+      check();
+      return seen;
+    },
+    stop: () => observer.disconnect(),
+  };
+}
+
+async function changeSheet(user: ReturnType<typeof userEvent.setup>, sheetName: string) {
+  const sheet = await screen.findByLabelText("이전할 시트");
+  await waitFor(() => expect(sheet.hasAttribute("disabled")).toBe(false));
+  await user.selectOptions(sheet, sheetName);
+  return sheet;
+}
+
+function batch302() {
+  const batch = migrationState.batches.find((item) => item.detail.batchId === 302);
+  if (!batch) throw new Error("배치 302가 없다");
+  return batch;
+}
+
+describe("시트 변경 직후의 매핑 패널", () => {
+  it("시트를 바꾸면 '다른 곳에서 먼저 바뀌었습니다' 안내 없이 새 시트의 열과 저장 버튼이 바로 나온다", async () => {
+    sheetAwareSuggestion();
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    expect(screen.queryByRole("rowheader", { name: "번호" })).toBeNull();
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    expect(screen.queryByText(/최신 매핑을 불러와/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "최신 매핑 불러오기" })).toBeNull();
+    const confirm = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("시트를 바꾼 뒤 저장하면 새 배치 버전과 새 시트의 열로 보낸다", async () => {
+    sheetAwareSuggestion();
+    const puts: Array<{ version: string | null; body: unknown }> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", async ({ request }) => {
+        puts.push({ version: request.headers.get("If-Match"), body: await request.clone().json() });
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    await fillSourceSystem(user);
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.version).toBe("2");
+    expect(puts[0]?.body).toMatchObject({
+      mappings: expect.arrayContaining([
+        { sourceColumn: "관리번호", targetField: "propertySourceId" },
+      ]),
+    });
+    expect(JSON.stringify(puts[0]?.body)).not.toContain('"sourceColumn":"번호"');
+    await screen.findByText("이 단계에서는 아무 데이터도 만들어지지 않습니다.");
+    expect(screen.queryByText(/최신 매핑을 불러와/)).toBeNull();
+  });
+
+  it("시트를 바꾸기 전에 입력한 원본 시스템 이름은 남고, 시트 선택은 포커스와 값을 유지한다", async () => {
+    sheetAwareSuggestion();
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const sheet = await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe("양셀-2026");
+    expect(screen.getByLabelText("이전할 시트")).toBe(sheet);
+    expect((sheet as HTMLSelectElement).value).toBe("메모");
+    expect(document.activeElement).toBe(sheet);
+  });
+
+  it("시트를 연달아 바꿔도 마지막 시트의 열로 안내 없이 맞춰진다", async () => {
+    sheetAwareSuggestion();
+    const puts: Array<string | null> = [];
+    server.use(
+      http.put("/api/import-batches/:batchId/sheet", ({ request }) => {
+        puts.push(request.headers.get("If-Match"));
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    await changeSheet(user, "고객");
+    await screen.findByRole("rowheader", { name: "번호" });
+    await waitFor(() => expect(screen.queryByRole("rowheader", { name: "관리번호" })).toBeNull());
+    expect(puts).toEqual(["1", "2"]);
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    const confirm = screen.getByRole("button", { name: "매핑 확정하고 미리보기" });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("시트 변경이 실패하면 옛 시트의 열과 입력을 그대로 두고 안내도 띄우지 않는다", async () => {
+    sheetAwareSuggestion();
+    server.use(
+      http.put("/api/import-batches/:batchId/sheet", () => errorResponse(400, "BAD_REQUEST", "x")),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByText("시트를 바꾸지 못했습니다.");
+    expect(screen.getByRole("rowheader", { name: "번호" })).not.toBeNull();
+    expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe("양셀-2026");
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    expect(
+      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("시트 변경은 성공했지만 새 시트의 제안을 받지 못하면 옛 열을 보이지 않고, 다시 불러오면 새 열로 이어진다", async () => {
+    sheetAwareSuggestion();
+    let failures = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
+        if (batch302().selectedSheetName === "메모" && failures === 0) {
+          failures += 1;
+          return errorResponse(500, "INTERNAL_ERROR", "일시적인 오류");
+        }
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByText(/새 시트의 매핑 제안을 불러오지 못했습니다/);
+    expect(screen.queryByRole("rowheader", { name: "번호" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "매핑 확정하고 미리보기" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+    expect(
+      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+    ).toBe(false);
+  });
+
+  it("시트를 바꾼 뒤에도 다른 탭이 매핑을 바꾼 진짜 충돌은 배너로 알리고 입력을 지키지 않고 덮지도 않는다", async () => {
+    sheetAwareSuggestion();
+    const user = userEvent.setup();
+    const view = openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    await user.type(await screen.findByLabelText(/원본 시스템 이름/), "입력중");
+    // 다른 탭이 같은 시트에서 매핑을 저장해 서버 버전이 올라갔다.
+    batch302().detail.version += 1;
+    await act(() => view.queryClient.invalidateQueries({ queryKey: migrationKeys.batch(302) }));
+    expect(await screen.findByRole("button", { name: "최신 매핑 불러오기" })).not.toBeNull();
+    expect(screen.getByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
+    expect((screen.getByLabelText(/원본 시스템 이름/) as HTMLInputElement).value).toBe("입력중");
+    expect(screen.getByRole("rowheader", { name: "관리번호" })).not.toBeNull();
+  });
+
+  it("시트를 바꾼 뒤 저장이 409 VERSION_CONFLICT로 거절되면 기존처럼 충돌을 알리고 최신 매핑 불러오기를 보인다", async () => {
+    sheetAwareSuggestion();
+    const user = userEvent.setup();
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "번호" });
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    await fillSourceSystem(user);
+    batch302().detail.version += 1;
+    await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
+    expect(await screen.findByRole("button", { name: "최신 매핑 불러오기" })).not.toBeNull();
+    expect(screen.getAllByText(/다른 곳에서 먼저 바뀌었습니다/).length).toBeGreaterThan(0);
+  });
+
+  it("매핑 저장 요청이 나가 있는 동안 시트를 바꾸면 늦게 온 저장 충돌이 새 시트 화면을 어지럽히지 않는다", async () => {
+    sheetAwareSuggestion();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.put("/api/import-batches/:batchId/mapping", async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(302);
+    await fillSourceSystem(user);
+    await user.click(await screen.findByRole("button", { name: "매핑 확정하고 미리보기" }));
+    const banner = watchStaleBanner();
+    await changeSheet(user, "메모");
+    await screen.findByRole("rowheader", { name: "관리번호" });
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText("매핑을 저장하지 못했습니다.")).toBeNull();
+    expect(screen.getByRole("rowheader", { name: "관리번호" })).not.toBeNull();
+    expect(banner.wasSeen()).toBe(false);
+    banner.stop();
+  });
+});
+
 describe("시트 선택 다시 들어오기", () => {
   it("업로드 응답 없이 다시 열어도 상세 응답의 시트 목록으로 시트를 고를 수 있다", async () => {
     openBatch(302);
