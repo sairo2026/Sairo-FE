@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockErrors } from "@/mocks/error-responses";
+import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
@@ -501,6 +501,36 @@ describe("사무소 이름 자동완성", () => {
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(calls).toBe(1);
   });
+
+  it("요청이 많다는 응답을 받은 뒤 검색어를 바꿔도 대기 안내가 이어지고 다시 시도로 대기를 건너뛰지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/offices/suggest", () => {
+        calls += 1;
+        return calls === 1 ? errorResponse(502, "BAD_GATEWAY", "x") : mockErrors.rateLimited(30);
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    // 첫 검색어는 502로 끝나 다시 시도가 보인다.
+    expect(await screen.findByRole("button", { name: "다시 시도" })).not.toBeNull();
+    expect(calls).toBe(1);
+    // 다른 검색어는 429를 받아 대기가 시작된다.
+    await user.type(input, "사무소");
+    const wait = await screen.findByRole("button", { name: /다시 검색/ });
+    expect(wait.getAttribute("aria-disabled")).toBe("true");
+    expect(calls).toBe(2);
+    // 대기 중에 처음 검색어로 돌아와도 502의 다시 시도가 아니라 대기 안내가 이어지고 새로 묻지 않는다.
+    for (let index = 0; index < 3; index += 1) await user.keyboard("{Backspace}");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    expect(screen.queryByText(/일치하는 사무소가 없습니다/)).toBeNull();
+    expect(screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(calls).toBe(2);
+  }, 30_000);
 
   it("이전 서버(/suggest 없음)에서는 이름과 지역으로 찾는 기존 검색으로 대신한다", async () => {
     setMockOfficeState({ searchServer: "legacy" });

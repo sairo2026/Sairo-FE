@@ -225,7 +225,17 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
     lengthUnsupported: !isDebouncing && (result.data?.lengthUnsupported ?? false),
     error,
     waitSeconds,
-    rateLimitError: error instanceof ApiError && error.status === 429 ? error : null,
-    retry: () => void result.refetch(),
+    // 대기 중에는 검색어를 바꿔도 받아 둔 429를 그대로 보인다(현재 입력의 오류가 아니어도 대기는 계속된다).
+    rateLimitError:
+      waitSeconds > 0
+        ? rateLimit
+        : error instanceof ApiError && error.status === 429
+          ? error
+          : null,
+    // 다시 시도도 대기와 입력 안정 조건을 지킨다(캐시된 다른 입력의 오류로 대기를 건너뛰지 않는다).
+    retry: () => {
+      if (waitSeconds > 0 || isDebouncing || !isQueryable) return;
+      void result.refetch();
+    },
   };
 }
