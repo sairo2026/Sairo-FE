@@ -481,13 +481,14 @@ export const workHandlers = [
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
-    const lookup = findForWrite(params.taskId);
-    if ("error" in lookup) return lookup.error;
-    const found = lookup.found;
+    // 백엔드 컨트롤러는 업무를 찾기 전에 If-Match 헤더부터 검증한다.
     const header = request.headers.get("If-Match");
     if (header === null) {
       return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
     }
+    const lookup = findForWrite(params.taskId);
+    if ("error" in lookup) return lookup.error;
+    const found = lookup.found;
     const body = (await request.json()) as Partial<MockTask>;
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
@@ -505,6 +506,21 @@ export const workHandlers = [
       return mockErrors.forbidden();
     }
     if (Number(header) !== found.version) return mockErrors.versionConflict(found.version);
+    // 백엔드는 바뀌는 담당자가 같은 사무소의 승인된 구성원이어야 한다고 검증한다.
+    if (
+      body.assigneeMembershipId !== undefined &&
+      body.assigneeMembershipId !== found.assigneeMembershipId &&
+      !getMockOfficeState().members.some(
+        (item) => item.membershipId === body.assigneeMembershipId && item.status === "APPROVED",
+      )
+    ) {
+      return mockErrors.validation([
+        {
+          field: "assigneeMembershipId",
+          message: "같은 사무소의 승인된 구성원이어야 합니다.",
+        },
+      ]);
+    }
     if (typeof body.memo === "string" && SENSITIVE.test(body.memo)) {
       return errorResponse(400, "SENSITIVE_DATA_DETECTED", "민감한 정보가 감지되었습니다.");
     }

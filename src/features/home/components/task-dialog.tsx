@@ -208,26 +208,20 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     }
   }
 
+  // 저장을 누른 때의 요청값과 안내에 쓸 내용을 함께 고정한다. 응답을 기다리는 사이 입력이 바뀌어도
+  // 성공 안내는 실제로 보낸 값(담당자·제목)을 말한다.
+  type SaveInput = {
+    request: ReturnType<typeof toCreateRequest>;
+    notify: TaskReassignment | null;
+  };
   const save = useMutation({
-    mutationFn: async () => {
-      const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
+    mutationFn: async ({ request }: SaveInput) => {
       if (!task) return createTask(request);
       if (auto) return updateTask(task.taskId, task.version, { memo: request.memo });
       return updateTask(task.taskId, task.version, request);
     },
-    onSuccess: async () => {
-      const name = memberOptions.find((item) => item.value === assignee)?.label ?? "";
-      const changed = task
-        ? !auto && assignee !== String(task.assigneeMembershipId)
-        : assignee !== myId;
-      if (changed && name !== "") {
-        onReassigned?.({
-          title: values.title.trim(),
-          assigneeMembershipId: Number(assignee),
-          assigneeName: name,
-          isCreated: task === null,
-        });
-      }
+    onSuccess: async (_result, { notify }) => {
+      if (notify) onReassigned?.(notify);
       await done();
     },
     onError: (error) => onFail(error, "업무를 저장하지 못했습니다."),
@@ -268,7 +262,23 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setFormError(undefined);
-    save.mutate();
+    const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
+    const name = memberOptions.find((item) => item.value === assignee)?.label ?? "";
+    const changed = task
+      ? !auto && assignee !== String(task.assigneeMembershipId)
+      : assignee !== myId;
+    save.mutate({
+      request,
+      notify:
+        changed && name !== ""
+          ? {
+              title: values.title.trim(),
+              assigneeMembershipId: Number(assignee),
+              assigneeName: name,
+              isCreated: task === null,
+            }
+          : null,
+    });
   }
 
   // 구성원 목록도 지금 받은 성공 응답일 때만 선택지로 쓴다.

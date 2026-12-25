@@ -802,6 +802,29 @@ describe("홈 대시보드", () => {
     });
   });
 
+  it("홈에서 복구 중 업무가 사라진 안내가 남아 있어도 다른 업무를 누르면 새 창이 열린다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 6003, title: "첫 업무" }),
+        buildMockTask({ taskId: 6004, title: "둘째 업무" }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<HomeDashboard />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 첫 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.patch("/api/tasks/:taskId", () => mockErrors.versionConflict(5)));
+    await user.click(within(dialog).getByRole("button", { name: "완료 처리" }));
+    await within(dialog).findByRole("button", { name: "최신 내용 불러오기" });
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 6004, title: "둘째 업무" })] });
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    expect(await screen.findByText(/이 업무가 삭제되었거나/)).not.toBeNull();
+    // 안내의 닫기를 누르지 않고 다른 업무를 연다.
+    await user.click(await screen.findByRole("button", { name: "업무 둘째 업무 열기" }));
+    const next = await screen.findByRole("dialog");
+    expect(within(next).getByDisplayValue("둘째 업무")).not.toBeNull();
+  });
+
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {
     server.use(http.get("/api/home", () => mockErrors.server()));
     const user = userEvent.setup();

@@ -794,6 +794,71 @@ describe("업무 목록과 업무 팝업", () => {
     expect(body.code ?? body.error?.code).toBe("AUTO_TASK_IMMUTABLE");
   });
 
+  it("저장 응답을 기다리는 사이 담당자 칸을 바꿔도 안내는 저장한 담당자를 말한다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 79, title: "저장 중 변경", assigneeMembershipId: 2 })],
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch("/api/tasks/:taskId", async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 저장 중 변경 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const assignee = within(dialog).getByLabelText(/담당자/) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(assignee).getByRole("option", { name: "김대표" })).not.toBeNull(),
+    );
+    await user.selectOptions(assignee, "김대표");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    // 응답 전에 다른 담당자로 바꾼다. 요청은 이미 김대표로 갔다.
+    await user.selectOptions(assignee, "이중개");
+    release();
+    expect(await screen.findByText(/담당자를 김대표님으로 바꿨습니다/)).not.toBeNull();
+    expect(getMockWorkState().tasks[0]?.assigneeMembershipId).toBe(1);
+  });
+
+  it("모의 업무 API는 헤더 검증을 먼저 하고 승인되지 않은 구성원에게는 재배정하지 않는다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 204, title: "재배정 검증", assigneeMembershipId: 2 })],
+    });
+    const base = getMockOfficeState().members;
+    setMockOfficeState({
+      members: base.map((item) =>
+        item.membershipId === 1 ? { ...item, status: "SUSPENDED" as const } : item,
+      ),
+    });
+    const origin = window.location.origin;
+    const patch = (id: number, body: unknown, ifMatch?: string) =>
+      fetch(`${origin}/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(ifMatch ? { "If-Match": ifMatch } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    // 헤더가 없으면 업무를 찾기 전에 요청 검증 오류(400)를 돌려준다.
+    expect((await patch(999, { memo: "x" })).status).toBe(400);
+    // 정지된 구성원은 승인된 구성원이 아니므로 배정할 수 없다.
+    const refused = await patch(204, { assigneeMembershipId: 1 }, "1");
+    expect(refused.status).toBe(400);
+    const refusedBody = (await refused.json()) as { fieldErrors?: Array<{ field: string }> };
+    expect(refusedBody.fieldErrors?.[0]?.field).toBe("assigneeMembershipId");
+    expect(getMockWorkState().tasks[0]?.assigneeMembershipId).toBe(2);
+    expect(getMockWorkState().tasks[0]?.version).toBe(1);
+    // 승인된 구성원에게는 이름과 함께 바뀐다.
+    const ok = await patch(204, { assigneeMembershipId: 2, memo: "확인" }, "1");
+    expect(ok.status).toBe(200);
+  });
+
   it("구성원 목록을 받지 못하면 담당자 선택에서 알리고 다시 불러올 수 있다", async () => {
     let failMembers = true;
     server.use(

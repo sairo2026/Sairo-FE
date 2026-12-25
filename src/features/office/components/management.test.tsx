@@ -580,7 +580,18 @@ describe("구성원 상세", () => {
     expect(await screen.findByRole("button", { name: "정지 해제" })).not.toBeNull();
   });
 
-  it("정지·내보내기가 끝나면 담당자 선택지와 업무 목록 캐시도 낡음으로 표시한다", async () => {
+  it("정지가 끝나면 상세 재조회가 늦어도 담당자 선택지와 업무 목록 캐시를 바로 낡음으로 표시한다", async () => {
+    let hold = false;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/memberships/:membershipId", async () => {
+        if (hold) await gate;
+        return undefined;
+      }),
+    );
     const user = userEvent.setup();
     const view = renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
     const keys = [approvedMembersKey, assignableMembersKey, homeKeys.taskLists];
@@ -588,11 +599,16 @@ describe("구성원 상세", () => {
     await user.click(await screen.findByRole("button", { name: "접근 정지" }));
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByLabelText("사유"), "규정 위반");
+    hold = true;
     await user.click(within(dialog).getByRole("button", { name: "정지" }));
     expect(await screen.findByText("접근을 정지했습니다.")).not.toBeNull();
-    for (const key of keys) {
-      expect(view.queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
-    }
+    // 상세 재조회 응답은 아직 오지 않았다.
+    await waitFor(() => {
+      for (const key of keys) {
+        expect(view.queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
+      }
+    });
+    release();
   });
 
   it("정지를 해제하면 확인 뒤 정상으로 돌아간다", async () => {

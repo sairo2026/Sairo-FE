@@ -482,7 +482,9 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
         <FormNotice>이 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
       ) : null}
       <TaskDialog isOpen={creating} task={null} onClose={closeCreating} />
-      {openTaskId !== null ? <TaskOpener taskId={openTaskId} onClose={closeTask} /> : null}
+      {openTaskId !== null ? (
+        <TaskOpener key={openTaskId} taskId={openTaskId} onClose={closeTask} />
+      ) : null}
     </div>
   );
 }

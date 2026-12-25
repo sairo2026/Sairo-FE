@@ -50,11 +50,14 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const counts = detail.assignedCounts;
 
   async function refreshAll() {
-    await queryClient.invalidateQueries({
-      queryKey: officeKeys.membershipDetail(detail.membershipId),
-    });
-    await invalidateAssignmentCaches(queryClient);
-    await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+    // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: officeKeys.membershipDetail(detail.membershipId),
+      }),
+      invalidateAssignmentCaches(queryClient),
+      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
+    ]);
   }
 
   function handleError(caught: unknown, fallback: string) {
