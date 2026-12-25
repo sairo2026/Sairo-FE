@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -202,6 +202,30 @@ describe("고객 입력 중 검색", () => {
     await user.keyboard("{Enter}");
     expect(onSelect.mock.calls[0]?.[0]).toMatchObject({ customerId: 2 });
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("한글 조합 중에 누른 Enter는 후보를 고르지 않는다", async () => {
+    useCustomerServer({ total: 3 });
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onSelect={onSelect} />);
+    await user.type(input(), "연결");
+    await screen.findByRole("listbox", { name: "고객 후보" });
+    await user.keyboard("{ArrowDown}");
+    fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("연결이 끊기면 서버 오류와 다른 연결 안내를 보이고 다시 시도할 수 있다", async () => {
+    server.use(http.post("/api/customers/slice", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(input(), "연결");
+    expect(await screen.findByText(/서버에 연결하지 못했습니다|인터넷 연결이 끊긴/)).toBeTruthy();
+    expect(screen.queryByText(/서버에서 고객 후보를 찾지 못했습니다/)).toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
   });
 
   it("후보 한 줄은 터치하기 충분한 높이를 갖는다", async () => {
