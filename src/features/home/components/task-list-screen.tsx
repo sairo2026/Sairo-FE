@@ -89,9 +89,16 @@ export function TaskListScreen() {
   // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
   const fresh = !waitingForMe && isFreshQuery(query);
   const queryFailed = !waitingForMe && query.isError && !query.isFetching;
-  const rows = fresh ? query.data.items : [];
-  const totalCount = fresh ? query.data.totalElements : undefined;
-  const isLoading = waitingForMe ? !meFailed : !fresh && !queryFailed;
+  // 재배정·완료·삭제·복구 재조회로 현재 쪽이 없어지면 서버는 items가 빈 채 totalElements만 돌려준다.
+  // 그 응답으로 빈 안내와 '총 N건'을 함께 보이지 않고, 남은 마지막 쪽으로 옮겨 다시 받는다.
+  const lastPage = fresh ? Math.max(1, Math.ceil(query.data.totalElements / size)) : 1;
+  const pageGone =
+    fresh && query.data.items.length === 0 && query.data.totalElements > 0 && page > lastPage;
+  const listFresh = fresh && !pageGone;
+  if (pageGone) setPage(lastPage);
+  const rows = listFresh ? query.data.items : [];
+  const totalCount = listFresh ? query.data.totalElements : undefined;
+  const isLoading = waitingForMe ? !meFailed : !listFresh && !queryFailed;
 
   const membersFresh = isFreshQuery(members);
   const membersFailed = canFilterAssignee && members.isError && !members.isFetching;
@@ -140,7 +147,7 @@ export function TaskListScreen() {
   // 창이 닫힌 뒤 목록 결과가 정해지면 포커스를 정리한다. 안내가 있으면 안내로, 없으면 눌렀던 행으로,
   // 그 행이 사라졌으면(완료·삭제·필터 제외) 목록 영역으로 옮겨 포커스가 문서 맨 위로 떨어지지 않게 한다.
   const dialogOpen = selected !== null || creating;
-  const listSettled = fresh || queryFailed || meFailed;
+  const listSettled = listFresh || queryFailed || meFailed;
   useEffect(() => {
     if (!focusPending.current || dialogOpen || !listSettled) return;
     focusPending.current = false;

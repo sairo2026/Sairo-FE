@@ -51,6 +51,33 @@ function mockMe(membershipId: number, role: "OWNER" | "AGENT" | "DEPUTY") {
   );
 }
 
+/** 같은 담당자(2번)의 미완료 업무 n건. 쪽당 25건이면 26건은 2쪽에 1건이 남는다. */
+function manyTasks(count: number) {
+  return Array.from({ length: count }, (_, index) =>
+    buildMockTask({
+      taskId: 3000 + index + 1,
+      title: `일감 ${index + 1}`,
+      assigneeMembershipId: 2,
+      dueDate: "2026-11-20",
+    }),
+  );
+}
+
+/** 빈 목록 안내와 '총 N건'(N>0)이 동시에 보이는 순간이 있었는지 지켜본다. */
+function watchEmptyWithCount() {
+  let bad = false;
+  const check = () => {
+    const empty =
+      screen.queryByText("표시할 업무가 없습니다.") !== null ||
+      screen.queryByText("선택한 담당자의 업무가 없습니다.") !== null;
+    const count = screen.queryByText(/^총 [1-9][\d,]*건$/) !== null;
+    if (empty && count) bad = true;
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return { bad: () => bad, stop: () => observer.disconnect() };
+}
+
 beforeEach(() => mockMe(2, "OWNER"));
 
 afterEach(() => {
@@ -936,6 +963,111 @@ describe("업무 목록과 업무 팝업", () => {
     // 이어서 연 다음 업무 창은 이전 저장의 뒤늦은 응답과 무관하게 열려 있다.
     await user.click(await screen.findByRole("button", { name: "업무 다음 업무 열기" }));
     expect(await screen.findByRole("dialog")).not.toBeNull();
+  });
+
+  it("마지막 쪽의 유일한 업무를 다른 사람에게 재배정하면 남은 마지막 쪽으로 옮기고 빈 안내를 보이지 않는다", async () => {
+    setMockWorkState({ tasks: manyTasks(26) });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const filter = await screen.findByRole("combobox", { name: "담당자" });
+    await waitFor(() =>
+      expect(within(filter).getByRole("option", { name: "이중개" })).not.toBeNull(),
+    );
+    await user.selectOptions(filter, "이중개");
+    expect(await screen.findByText("총 26건")).not.toBeNull();
+    await user.click(
+      within(screen.getByRole("navigation", { name: "업무 목록 페이지 이동" })).getByRole(
+        "button",
+        { name: "2쪽" },
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "업무 일감 26 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const assignee = within(dialog).getByLabelText(/담당자/) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(assignee).getByRole("option", { name: "김대표" })).not.toBeNull(),
+    );
+    await user.selectOptions(assignee, "김대표");
+    const seen = watchEmptyWithCount();
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("총 25건")).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "업무 일감 25 열기" })).not.toBeNull();
+    expect(screen.queryByText("선택한 담당자의 업무가 없습니다.")).toBeNull();
+    expect(seen.bad()).toBe(false);
+    seen.stop();
+  });
+
+  it("마지막 쪽의 유일한 업무를 완료하면 남은 마지막 쪽으로 옮긴다", async () => {
+    setMockWorkState({ tasks: manyTasks(26) });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("총 26건")).not.toBeNull();
+    await user.click(
+      within(screen.getByRole("navigation", { name: "업무 목록 페이지 이동" })).getByRole(
+        "button",
+        { name: "2쪽" },
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "업무 일감 26 열기" }));
+    const seen = watchEmptyWithCount();
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "완료 처리" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("총 25건")).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "업무 일감 25 열기" })).not.toBeNull();
+    expect(screen.queryByText("표시할 업무가 없습니다.")).toBeNull();
+    expect(seen.bad()).toBe(false);
+    seen.stop();
+  });
+
+  it("마지막 쪽의 유일한 업무를 삭제하면 남은 마지막 쪽으로 옮긴다", async () => {
+    setMockWorkState({ tasks: manyTasks(26) });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("총 26건")).not.toBeNull();
+    await user.click(
+      within(screen.getByRole("navigation", { name: "업무 목록 페이지 이동" })).getByRole(
+        "button",
+        { name: "2쪽" },
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "업무 일감 26 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+    await user.click(within(dialog).getByRole("button", { name: "삭제 확인" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("총 25건")).not.toBeNull();
+    expect(screen.queryByText("표시할 업무가 없습니다.")).toBeNull();
+  });
+
+  it("충돌 복구 재조회로 현재 쪽이 없어져도 남은 마지막 쪽으로 옮기고 빈 안내를 보이지 않는다", async () => {
+    setMockWorkState({ tasks: manyTasks(26) });
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    expect(await screen.findByText("총 26건")).not.toBeNull();
+    await user.click(
+      within(screen.getByRole("navigation", { name: "업무 목록 페이지 이동" })).getByRole(
+        "button",
+        { name: "2쪽" },
+      ),
+    );
+    await user.click(await screen.findByRole("button", { name: "업무 일감 26 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    server.use(http.patch("/api/tasks/:taskId", () => mockErrors.versionConflict(5)));
+    await user.click(within(dialog).getByRole("button", { name: "완료 처리" }));
+    await within(dialog).findByRole("button", { name: "최신 내용 불러오기" });
+    // 다른 사용자가 그 업무를 지워 마지막 쪽 자체가 없어진 상황이다.
+    setMockWorkState({ tasks: manyTasks(25) });
+    const seen = watchEmptyWithCount();
+    await user.click(within(dialog).getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("총 25건")).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "업무 일감 25 열기" })).not.toBeNull();
+    expect(screen.queryByText("표시할 업무가 없습니다.")).toBeNull();
+    expect(seen.bad()).toBe(false);
+    seen.stop();
   });
 
   it("구성원 목록을 받지 못하면 담당자 선택에서 알리고 다시 불러올 수 있다", async () => {
