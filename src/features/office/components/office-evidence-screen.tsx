@@ -7,6 +7,10 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { FieldLabel } from "@/shared/components/ui/field-label";
 import { RadioGroup } from "@/shared/components/ui/select-field";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { LEGAL_NOTICE_MODE } from "@/shared/legal-notices/mode";
+import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
 import { useRefreshOfficeState } from "../hooks/office-queries";
@@ -132,6 +136,10 @@ export function OfficeEvidenceScreen({
   const [errors, setErrors] = useState<Partial<Record<EvidenceType, string>>>({});
   const [formError, setFormError] = useState<string>();
   const [reviewLink, setReviewLink] = useState(false);
+  // 증빙 제출은 신청이 방금 만들어졌든 보완·재제출이든 항상 ②를 확인받고 세 값을 함께 보낸다. 주소의 힌트로는
+  // 확인을 건너뛰지 않는다. 서버는 이미 현행 확인과 연결된 신청이면 받은 값을 무시하므로 중복 확인은 안전하다.
+  const noticeGate = useLegalNoticeGate(OFFICE_REGISTER_NOTICE);
+  const showNotice = noticeGate.mode === LEGAL_NOTICE_MODE.CONFIRM_REQUIRED;
 
   const mutation = useMutation({
     mutationFn: (form: FormData) => {
@@ -143,6 +151,7 @@ export function OfficeEvidenceScreen({
       router.replace("/office/review");
     },
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       const mapped = fieldErrorMap(caught);
       const next: Partial<Record<EvidenceType, string>> = {};
       for (const item of requiredEvidenceTypes(entityType)) {
@@ -195,6 +204,7 @@ export function OfficeEvidenceScreen({
   }
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     setReviewLink(false);
     const missing = missingEvidence(entityType, files);
@@ -215,6 +225,13 @@ export function OfficeEvidenceScreen({
       if (!file) continue;
       form.append("evidenceType", item.type);
       form.append("file", file);
+    }
+    // 서버가 카탈로그에서 준 값을 그대로 돌려보낸다. 이미 연결된 신청이면 서버가 무시한다.
+    const confirmation = noticeGate.requireConfirmation();
+    if (confirmation) {
+      form.append("legalNoticeItemCode", confirmation.itemCode);
+      form.append("legalNoticeVersion", confirmation.version);
+      form.append("legalNoticeContentHash", confirmation.contentHash);
     }
     mutation.mutate(form);
   }
@@ -269,6 +286,7 @@ export function OfficeEvidenceScreen({
               onSelect={(file) => select(item.type, file)}
             />
           ))}
+          {showNotice ? <LegalNoticeBox {...noticeGate.boxProps} /> : null}
           {warning === "DUPLICATE_BUSINESS_NUMBER" ? (
             <FormNotice>
               같은 사업자등록번호의 사무소가 이미 있습니다. 신청은 계속 진행되며 운영자가
@@ -286,7 +304,7 @@ export function OfficeEvidenceScreen({
           <Button variant="cancel" onClick={() => router.push("/office/review")}>
             나중에 하기
           </Button>
-          <Button type="submit" isLoading={mutation.isPending}>
+          <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>
             등록
           </Button>
         </ButtonRow>

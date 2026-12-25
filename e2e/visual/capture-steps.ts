@@ -72,6 +72,17 @@ export async function agreeAllTerms(page: Page): Promise<void> {
   await expect(checkbox).toBeChecked();
 }
 
+/** 법적 고지 확인 체크박스(기본 해제). 확인 전에는 다음 단계 버튼이 비활성이다. */
+export async function confirmLegalNotice(
+  page: Page,
+  label: string = "위 내용을 확인했습니다.",
+): Promise<void> {
+  const checkbox = page.getByRole("checkbox", { name: label });
+  // 체크박스는 서버 카탈로그를 받은 뒤에야 활성화된다.
+  await expect(checkbox).toBeEnabled();
+  await checkbox.check({ force: true });
+}
+
 export async function openTermsPopup(page: Page): Promise<void> {
   await page
     .getByRole("button", { name: /전문 보기/ })
@@ -82,6 +93,7 @@ export async function openTermsPopup(page: Page): Promise<void> {
 export async function toPasswordStep(page: Page): Promise<void> {
   await emailAndPhoneVerified(page);
   await agreeAllTerms(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await page.getByPlaceholder(PASSWORD_PLACEHOLDER).waitFor();
 }
@@ -99,6 +111,7 @@ export const passwordTooShort = (page: Page) => submitPasswords(page, "abc12", "
 export async function kakaoDuplicate(page: Page): Promise<void> {
   await verifyPhone(page, "010-1111-1111");
   await agreeAllTerms(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "회원가입하기" }).click();
   await page.getByText("이미 가입된 계정이 있습니다").waitFor();
 }
@@ -147,6 +160,7 @@ export async function openJoinForm(page: Page): Promise<void> {
 
 export async function joinRequested(page: Page): Promise<void> {
   await openJoinForm(page);
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "참여 요청", exact: true }).click();
   await page.getByRole("dialog").waitFor();
 }
@@ -169,9 +183,13 @@ export async function fillRegisterDetails(page: Page): Promise<void> {
   await page.getByPlaceholder("예시: 김땡땡", { exact: true }).fill("김땡땡");
   await page.getByPlaceholder("예시: 010-0000-0000").fill("01058153333");
   await page.getByPlaceholder("예시: 서울시 땡땡구 땡땡동").fill("서울시 땡땡구 땡땡동");
+  // 입력 후 화면은 다음 단계로 넘어갈 수 있는 상태를 보여 주므로 사무소 대표 확인도 체크해 둔다.
+  await confirmLegalNotice(page, "사무소 대표로서 위 내용을 확인했습니다.");
 }
 
 export async function attachEvidence(page: Page): Promise<void> {
+  // 증빙 화면을 주소로 바로 열면 방금 만든 신청이 아니므로 사무소 대표 안내를 다시 확인해야 등록할 수 있다.
+  await confirmLegalNotice(page, "사무소 대표로서 위 내용을 확인했습니다.");
   const inputs = page.locator('input[type="file"]');
   const count = await inputs.count();
   for (let index = 0; index < count; index += 1) {

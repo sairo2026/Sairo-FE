@@ -352,7 +352,7 @@ function RosterTab() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <FormNotice>
-          {`고용명부는 대표가 소속공인중개사로 확인한 직원의 고용 기록이며 방문 중개보조원 고지 감독 확인에 필요합니다. 명부에 없는 직원은 이 기록으로 확인되지 않습니다. ${ROSTER_NOTICE_COPY.roster}`}
+          {`고용명부는 대표가 소속공인중개사로 확인한 직원의 고용 기록이며 방문 중개보조원 고지 감독 확인에 필요합니다. 명부에 없는 직원은 이 기록으로 확인되지 않습니다. ${ROSTER_NOTICE_COPY.roster} 이 표는 계정 역할(대표·직원)과 별개인 법적 신분 기록이며, 대표만 입력·확인합니다.`}
         </FormNotice>
       </div>
       {!isReadOnly ? (

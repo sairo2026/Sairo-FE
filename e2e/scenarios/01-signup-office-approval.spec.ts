@@ -29,6 +29,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByLabel(/^휴대폰 번호/).fill("01012345678");
       await expect(page.getByText(/이메일로 본인을 확인하며/)).toBeVisible();
       await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
+      await page.getByRole("checkbox", { name: "위 내용을 확인했습니다." }).check({ force: true });
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page.getByText("비밀번호 설정").first()).toBeVisible();
       await page.getByLabel(/^비밀번호 설정\*?$/).fill("abcd1234!");
@@ -50,6 +51,9 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByLabel("사무소 대표 연락처").fill("01011112222");
       await page.getByLabel("중개사무소 주소").fill("서울시 종로구 1");
       await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
+      await page
+        .getByRole("checkbox", { name: "사무소 대표로서 위 내용을 확인했습니다." })
+        .check({ force: true });
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=31/);
     });
@@ -66,6 +70,12 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
           buffer: Buffer.from("e2e"),
         });
       }
+      // 증빙 제출도 사무소 대표 안내를 확인해야 열린다(카탈로그를 받은 뒤 활성화).
+      const evidenceNotice = page.getByRole("checkbox", {
+        name: "사무소 대표로서 위 내용을 확인했습니다.",
+      });
+      await expect(evidenceNotice).toBeEnabled();
+      await evidenceNotice.check({ force: true });
       await page.getByRole("button", { name: "등록", exact: true }).click();
       await expect(page).toHaveURL(/\/office\/review/);
       await expect(page.getByText("신규 사무소 등록 심사 진행 중입니다.")).toBeVisible();
@@ -117,6 +127,9 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
     await page.getByLabel("사무소 대표 연락처").fill("01011112222");
     await page.getByLabel("중개사무소 주소").fill("서울시 종로구 1");
     await page.getByLabel("신청자의 등록관계").selectOption({ label: "대표 본인" });
+    await page
+      .getByRole("checkbox", { name: "사무소 대표로서 위 내용을 확인했습니다." })
+      .check({ force: true });
     await page.getByRole("button", { name: "다음" }).click();
     await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=31/);
     for (const type of [
@@ -130,6 +143,11 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
         buffer: Buffer.from("e2e"),
       });
     }
+    const evidenceNotice = page.getByRole("checkbox", {
+      name: "사무소 대표로서 위 내용을 확인했습니다.",
+    });
+    await expect(evidenceNotice).toBeEnabled();
+    await evidenceNotice.check({ force: true });
     await page.getByRole("button", { name: "등록", exact: true }).click();
     await expect(page).toHaveURL(/\/office\/review/);
 

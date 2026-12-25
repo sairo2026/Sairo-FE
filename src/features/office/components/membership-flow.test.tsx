@@ -12,6 +12,7 @@ import {
   MembershipStatusScreen,
   OfficeSearchScreen,
 } from "./membership-screens";
+import { confirmLegalNotice, catalogConfirmation } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -208,9 +209,10 @@ describe("참여 요청", () => {
     );
     const user = userEvent.setup();
     renderOffice(<MembershipRequestForm officeId={5} />);
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     await screen.findByRole("alert");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("STAFF_REQUEST") });
   });
 
   it("요청을 보내고 승인 대기 화면으로 이동한다", async () => {
@@ -223,9 +225,10 @@ describe("참여 요청", () => {
     );
     const user = userEvent.setup();
     renderOffice(<MembershipRequestForm officeId={5} />);
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     expect((await screen.findByRole("alert")).textContent).toContain("진행 중인 참여 요청");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("STAFF_REQUEST") });
     server.resetHandlers();
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     const dialog = await screen.findByRole("dialog");
@@ -242,6 +245,7 @@ describe("참여 요청", () => {
   it("완료 창에서 요청 취소를 누르면 참여 요청을 철회하고 시작 화면으로 돌아간다", async () => {
     const user = userEvent.setup();
     renderOffice(<MembershipRequestForm officeId={5} />);
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "요청 취소" }));
@@ -251,6 +255,7 @@ describe("참여 요청", () => {
   it("인증되지 않은 사무소는 찾을 수 없다고 안내한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MembershipRequestForm officeId={99} />);
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "참여 요청" }));
     expect((await screen.findByRole("alert")).textContent).toContain("대상을 찾을 수 없습니다");
   });
@@ -328,6 +333,7 @@ describe("승인 대기와 초대 수락", () => {
     const form = await screen.findByRole("form", { name: "재신청" });
     expect(within(form).queryByRole("radio")).toBeNull();
     expect(within(form).queryByLabelText(/^자격증 번호/)).toBeNull();
+    await confirmLegalNotice(user, undefined, form);
     await user.click(within(form).getByRole("button", { name: "재신청" }));
     expect(await screen.findByText("대표의 승인을 기다리고 있습니다.")).not.toBeNull();
   });
@@ -340,6 +346,7 @@ describe("승인 대기와 초대 수락", () => {
     const form = screen.getByRole("form", { name: "초대 수락" });
     expect(within(form).queryByRole("radio")).toBeNull();
     expect(within(form).queryByLabelText(/^자격증 번호/)).toBeNull();
+    await confirmLegalNotice(user, undefined, form);
     await user.click(within(form).getByRole("button", { name: "초대 수락" }));
     expect(
       await screen.findByText(
@@ -391,9 +398,10 @@ describe("승인 대기와 초대 수락", () => {
     const user = userEvent.setup();
     renderOffice(<MembershipStatusScreen />);
     const form = await screen.findByRole("form", { name: "초대 수락" });
+    await confirmLegalNotice(user, undefined, form);
     await user.click(within(form).getByRole("button", { name: "초대 수락" }));
     await screen.findByRole("alert");
-    expect(sent).toEqual({});
+    expect(sent).toEqual({ legalNoticeConfirmation: await catalogConfirmation("INVITE_ACCEPT") });
   });
 
   it("기한이 지난 초대를 서버가 거부하면 상태 변경 안내를 보여준다", async () => {
@@ -408,6 +416,7 @@ describe("승인 대기와 초대 수락", () => {
     const form = await screen.findByRole("form", { name: "초대 수락" });
     expect(within(form).queryByRole("radio")).toBeNull();
     expect(within(form).queryByLabelText(/^자격증 번호/)).toBeNull();
+    await confirmLegalNotice(user, undefined, form);
     await user.click(within(form).getByRole("button", { name: "초대 수락" }));
     expect((await screen.findByRole("alert")).textContent).toContain("이미 처리되었거나");
   });

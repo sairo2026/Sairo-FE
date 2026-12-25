@@ -347,6 +347,9 @@ test.describe("공개 화면의 법적 고지와 필수·선택 표시", () => {
       await settle(page);
       const unmarkedConsents = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))
+          // 법적 고지 확인("위 내용을 확인했습니다.")은 확정 문구를 그대로 써야 해서 (필수) 표기를 붙이지 않는다.
+          // 대신 확인 전에는 다음 단계 버튼이 비활성이다(단위 시험에서 검증).
+          .filter((el) => !el.closest("[data-legal-notice-path]"))
           .map((el) =>
             (el.labels?.[0]?.textContent ?? el.closest("li, div")?.textContent ?? "").trim(),
           )

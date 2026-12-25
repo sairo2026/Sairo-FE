@@ -77,6 +77,7 @@ export const BACKEND_ERROR_CODES: ReadonlyArray<readonly [code: string, status: 
   ["CUSTOMER_ARCHIVED", 409],
   ["CUSTOMER_NOT_ARCHIVED", 409],
   ["DOCUMENT_VERSION_CONFLICT", 409],
+  ["LEGAL_NOTICE_STALE", 409], // BE #798: 확인한 법적 고지 버전·해시가 현행과 다름
   ["EMAIL_ALREADY_REGISTERED", 409],
   ["PHONE_ALREADY_REGISTERED", 409],
   ["FIELD_INACTIVE", 409],
@@ -174,4 +175,5 @@ export const BACKEND_FIELD_ERROR_CODES: readonly string[] = [
   "TYPE_MISMATCH",
   "HTML_NOT_ALLOWED",
   "INVALID_VALUE",
+  "NOT_APPLICABLE", // BE #798
 ];

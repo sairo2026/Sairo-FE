@@ -16,6 +16,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
 import { SignupEmailFlow } from "./signup-email-flow";
+import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 import { useState } from "react";
 
@@ -63,6 +64,7 @@ async function fillInfoStep(user: ReturnType<typeof userEvent.setup>) {
   await verifyPhone(user);
   await waitFor(() => expect(screen.getAllByText("인증이 완료되었습니다.")).toHaveLength(2));
   await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+  await confirmLegalNotice(user);
 }
 
 describe("이메일 가입 기본 정보", () => {
@@ -75,6 +77,7 @@ describe("이메일 가입 기본 정보", () => {
       "disabled",
       true,
     );
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getAllByText(/약관 버전이 갱신되었습니다/).length).toBeGreaterThan(0);
     expect(screen.queryByText("이용약관에 동의해야 가입할 수 있습니다.")).toBeNull();
@@ -146,6 +149,7 @@ describe("이메일 가입 기본 정보", () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("이메일 인증을 완료해 주세요.")).not.toBeNull();
     expect(
@@ -290,6 +294,7 @@ describe("이메일 가입 기본 정보", () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
     await screen.findByText("기본 가입 정보 입력");
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText(/이름을 1자 이상/)).not.toBeNull();
     expect(screen.getByText("이메일 인증을 완료해 주세요.")).not.toBeNull();
@@ -585,6 +590,7 @@ describe("이메일 가입 완료", () => {
     await user.click(screen.getByRole("button", { name: "확인" }));
     await screen.findAllByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.type(await screen.findByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
@@ -608,6 +614,7 @@ describe("이메일 가입 완료", () => {
     await user.click(screen.getByRole("button", { name: "확인" }));
     await screen.findAllByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.type(await screen.findByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
     await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
@@ -677,6 +684,7 @@ describe("카카오 가입 보완 입력", () => {
       "disabled",
       true,
     );
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(screen.getAllByText(/약관 버전이 갱신되었습니다/).length).toBeGreaterThan(0);
     expect(screen.queryByText("이용약관에 동의해야 가입할 수 있습니다.")).toBeNull();
@@ -717,6 +725,7 @@ describe("카카오 가입 보완 입력", () => {
     const user = userEvent.setup();
     renderWithQuery(<KakaoSignupForm />);
     await screen.findByRole("heading", { name: "카카오 회원가입" });
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(await screen.findByText("휴대폰 번호 인증을 완료해 주세요.")).not.toBeNull();
     expect(screen.getByText("이용약관에 동의해야 가입할 수 있습니다.")).not.toBeNull();
@@ -727,6 +736,7 @@ describe("카카오 가입 보완 입력", () => {
     renderWithQuery(<KakaoSignupForm />);
     await screen.findByRole("heading", { name: "카카오 회원가입" });
     await user.type(screen.getByLabelText(/^참고 이메일/), "nope");
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(await screen.findByText("이메일 주소를 올바르게 입력해 주세요.")).not.toBeNull();
   });
@@ -738,6 +748,7 @@ describe("카카오 가입 보완 입력", () => {
     await verifyPhone(user);
     await screen.findByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/office/start"));
   });
@@ -750,6 +761,7 @@ describe("카카오 가입 보완 입력", () => {
     await screen.findByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
     setMockTermsVersion("1.1");
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/아직 가입되지 않았습니다/)).not.toBeNull();
@@ -769,6 +781,7 @@ describe("카카오 가입 보완 입력", () => {
     await user.click(screen.getByRole("button", { name: "확인" }));
     await screen.findByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(await screen.findByText("이미 가입된 계정이 있습니다.")).not.toBeNull();
     expect(screen.getByRole("link", { name: "카카오로 로그인" })).not.toBeNull();
@@ -782,6 +795,7 @@ describe("카카오 가입 보완 입력", () => {
     await verifyPhone(user);
     await screen.findByText("인증이 완료되었습니다.");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "회원가입하기" }));
     expect(
       (await screen.findAllByRole("alert")).some((el) =>
