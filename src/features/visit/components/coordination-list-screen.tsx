@@ -157,16 +157,16 @@ export function CoordinationListScreen({
       {errorText ? null : (
         <>
           <div className={LIST_CARD_CLASS}>
-            {refreshing ? (
-              <p role="status" className="text-caption text-ink-2">
-                목록을 다시 불러오는 중입니다.
-              </p>
-            ) : (
+            {counts ? (
               <CoordinationStatusTiles
-                countFor={(key) => counts?.[key] ?? 0}
+                countFor={(key) => counts[key]}
                 selected={status}
                 onSelect={select}
               />
+            ) : (
+              <p role="status" className="text-caption text-ink-2">
+                {refreshing ? "목록을 다시 불러오는 중입니다." : "상태별 건수를 불러오는 중입니다."}
+              </p>
             )}
           </div>
           <div className={LIST_CARD_CLASS}>

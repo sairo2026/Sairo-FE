@@ -112,7 +112,7 @@ describe("방문 조율 목록", () => {
     expect(navigation.push).toHaveBeenCalledWith("/coordinations/801#schedule");
   });
 
-  it("상태 카드를 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
+  it("조건(페이지당 건수)을 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
     let firstSignal: AbortSignal | undefined;
     server.use(
       http.get("/api/visit-coordinations", async ({ request }) => {
@@ -127,7 +127,8 @@ describe("방문 조율 목록", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationListScreen />, { role: "OWNER" });
     await waitFor(() => expect(firstSignal).toBeDefined());
-    await user.click(screen.getByRole("button", { name: /^조율 가능/ }));
+    // 첫 응답 전에는 상태 타일을 보이지 않으므로(건수를 모름) 같은 쪽 하단의 페이지당 건수를 바꿔 조건을 바꾼다.
+    await user.selectOptions(screen.getByLabelText("페이지당"), "50");
     await waitFor(() => expect(firstSignal?.aborted).toBe(true));
     expect(await screen.findByText("김수요")).not.toBeNull();
   });
@@ -320,6 +321,32 @@ describe("방문 조율 목록", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("첫 조회 응답 전에는 상태 타일 건수를 0건으로 보이지 않고 불러오는 중으로 표시하며, 응답 뒤에는 응답의 건수만 보인다", async () => {
+      seedTwoCustomers();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      server.use(
+        http.get("/api/visit-coordinations", async () => {
+          await gate;
+        }),
+      );
+      renderOffice(<CoordinationListScreen customerId={301} />, { role: "OWNER" });
+      expect(await screen.findByText("상태별 건수를 불러오는 중입니다.")).not.toBeNull();
+      expect(screen.queryByRole("group", { name: "상태별 건수" })).toBeNull();
+      expect(screen.queryByText(/총 \d+건|현재 화면/)).toBeNull();
+      release();
+      const group = await screen.findByRole("group", { name: "상태별 건수" });
+      expect(screen.queryByText("상태별 건수를 불러오는 중입니다.")).toBeNull();
+      // 응답이 알린 건수만 보인다: 시간 수집 중 2건, 취소 1건, 응답이 0이라고 알린 방문 완료는 0건.
+      const counts = Array.from(group.querySelectorAll("li")).map((item) => item.textContent ?? "");
+      expect(counts.some((text) => text.includes("시간 수집 중") && text.includes("2건"))).toBe(
+        true,
+      );
+      expect(counts.some((text) => text.includes("방문 완료") && text.includes("0건"))).toBe(true);
     });
 
     it("같은 조건을 다시 받는 동안에는 캐시된 배너·고객명·건수·행 이동을 보이지 않고, 받은 뒤에 돌아온다", async () => {
