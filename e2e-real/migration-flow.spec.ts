@@ -183,7 +183,7 @@ async function uploadToMapping(page: Page, target: Target, file: UploadFile | st
 }
 
 function mappingSelect(page: Page, column: string) {
-  return page.getByLabel(`${column} 열에 연결할 사이로 항목`);
+  return page.getByLabel(`${column} 열에 연결할 사이로 항목`, { exact: true });
 }
 
 /** 서버가 정한 기본 연결을 그대로 읽는다. 열 이름 → 사이로 항목 값. */
@@ -939,8 +939,13 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const sheetResponse = await sheetChanged;
     expect(sheetResponse.status()).toBe(200);
     expect(sheetResponse.request().headers()["if-match"]).toMatch(/^\d+$/);
-    await expect(mappingSelect(page, "손님표기")).toBeVisible({ timeout: 60_000 });
     expect((await readBatch(page, batchId)).selectedSheetName).toBe(XLSX_DATA_SHEET);
+    // 시트를 바꾸면 서버 버전이 올라가 화면의 매핑 표는 지난 시트 열(안내 시트)을 든 채 낡은 것으로 표시된다.
+    // 제품이 의도한 동작(import-batch.test.tsx)이므로 새 시트 열을 보려면 '최신 매핑 불러오기'를 누른다.
+    await expect(page.getByText(/다른 곳에서 먼저 바뀌었습니다/)).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "최신 매핑 불러오기" }).click();
+    await expect(mappingSelect(page, "손님표기")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/다른 곳에서 먼저 바뀌었습니다/)).toHaveCount(0);
 
     // 서버가 알아본 열은 그대로 두고, 알아보지 못한 열은 사람이 직접 연결한다.
     const defaults = await readMapping(page, XLSX_HEADERS);
