@@ -37,7 +37,7 @@ export function invalidateVisitSchedule(queryClient: QueryClient) {
 export function useCoordinationList(params: VisitListParams, enabled = true) {
   return useQuery({
     queryKey: visitKeys.list(params),
-    queryFn: () => listCoordinations(params),
+    queryFn: ({ signal }) => listCoordinations(params, signal),
     enabled,
   });
 }

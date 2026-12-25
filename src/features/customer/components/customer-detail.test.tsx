@@ -258,6 +258,14 @@ describe("고객 상세 연결 링크", () => {
     expect(link.getAttribute("href")).toBe("/coordinations/new?customerId=301");
   });
 
+  it("방문 탭에서 그 고객의 방문 조율 전체 보기로 갈 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await openTab(user, "방문·업무");
+    const link = await screen.findByRole("link", { name: "이 고객의 방문 조율 전체 보기" });
+    expect(link.getAttribute("href")).toBe("/coordinations?customerId=301");
+  });
+
   it("방문 이력과 계약 항목이 상세 화면으로 가는 링크가 된다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });

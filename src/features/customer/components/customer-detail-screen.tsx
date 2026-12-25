@@ -22,6 +22,7 @@ import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
+import { coordinationListPath } from "@/features/visit/model/visit-routes";
 import { deleteCustomer, restoreCustomer } from "../api/customer.api";
 import { customerKeys, useCustomerDetail } from "../hooks/customer-queries";
 import {
@@ -165,7 +166,15 @@ function ActivityPanel({ customer }: { customer: CustomerDetail }) {
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
-        <h3 className="text-body font-semibold text-ink">방문</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-body font-semibold text-ink">방문</h3>
+          <Link
+            href={coordinationListPath(undefined, customer.customerId)}
+            className="text-caption font-semibold text-primary hover:underline"
+          >
+            이 고객의 방문 조율 전체 보기
+          </Link>
+        </div>
         {customer.visits.length === 0 ? (
           <MutedNote>방문 조율 이력이 없습니다.</MutedNote>
         ) : (

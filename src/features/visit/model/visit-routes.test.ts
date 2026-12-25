@@ -30,6 +30,10 @@ describe("방문 조율 쿼리 규칙", () => {
   it("주소 생성 함수가 규칙대로 쿼리를 만든다", () => {
     expect(coordinationListPath()).toBe("/coordinations");
     expect(coordinationListPath("APPLYING")).toBe("/coordinations?status=APPLYING");
+    expect(coordinationListPath(undefined, 301)).toBe("/coordinations?customerId=301");
+    expect(coordinationListPath("APPLYING", 301)).toBe(
+      "/coordinations?status=APPLYING&customerId=301",
+    );
     expect(coordinationCreatePath()).toBe("/coordinations/new");
     expect(coordinationCreatePath({ propertyId: 5 })).toBe("/coordinations/new?propertyId=5");
     expect(coordinationCreatePath({ propertyId: 5, customerId: 9 })).toBe(

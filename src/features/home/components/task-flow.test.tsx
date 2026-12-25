@@ -59,6 +59,26 @@ async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("dialog");
 }
 
+describe("업무 목록 요청 취소", () => {
+  it("상태 칩을 바꾸면 아직 끝나지 않은 이전 목록 요청을 취소한다", async () => {
+    let firstSignal: AbortSignal | undefined;
+    server.use(
+      http.get("/api/tasks", async ({ request }) => {
+        firstSignal ??= request.signal;
+        await new Promise<void>((resolve) => {
+          if (request.signal.aborted) resolve();
+          else request.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await waitFor(() => expect(firstSignal).toBeDefined());
+    await user.click(screen.getByRole("button", { name: "완료" }));
+    await waitFor(() => expect(firstSignal?.aborted).toBe(true));
+  });
+});
+
 describe("업무 목록과 업무 팝업", () => {
   it("로딩 뒤 미완료 업무를 보여주고 완료 탭으로 바꾼다", async () => {
     setMockWorkState({
