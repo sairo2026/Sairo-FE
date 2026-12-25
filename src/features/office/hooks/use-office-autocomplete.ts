@@ -17,6 +17,8 @@ const SEARCH_REQUEST_SIZE = 25;
 /** 후보로 보이는 최대 건수. */
 const CANDIDATE_LIMIT = 10;
 
+/** 이름 자동완성이 받는 최대 글자 수(공백 정리 후). 서버가 이보다 길면 400으로 거절한다. */
+const NAME_QUERY_MAX_LENGTH = 50;
 const BUSINESS_DIGITS_SHAPE = /^\d{10}$/;
 const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
 const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
@@ -24,6 +26,8 @@ const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
 export type OfficeQueryKind =
   /** 아직 글자가 모자라 묻지 않는다. */
   | { kind: "short" }
+  /** 이름 자동완성(/suggest)이 받는 길이(공백 정리 후 50자)를 넘는다. 서버가 400으로 거절하므로 묻지 않는다. */
+  | { kind: "too-long" }
   /** 숫자만 있는데 사업자등록번호(10자리)도 개설등록번호(하이픈 포함)도 아니다. 서버 자동완성은 숫자만 받지 않는다. */
   | { kind: "numeric-incomplete" }
   | { kind: "business"; value: string }
@@ -45,6 +49,7 @@ export function classifyOfficeQuery(raw: string): OfficeQueryKind {
     if (LICENSE_NUMBER_SHAPE.test(text)) return { kind: "license", value: text };
     return { kind: "numeric-incomplete" };
   }
+  if ([...text.replace(/\s+/g, " ")].length > NAME_QUERY_MAX_LENGTH) return { kind: "too-long" };
   return { kind: "name", value: text };
 }
 

@@ -7,7 +7,7 @@ import { mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { resetSuggestSupportForTest } from "../hooks/use-office-autocomplete";
+import { classifyOfficeQuery, resetSuggestSupportForTest } from "../hooks/use-office-autocomplete";
 import {
   OfficeSearchItemSchema,
   maskedLicenseFromLegacy,
@@ -271,6 +271,25 @@ describe("사무소 이름 자동완성", () => {
     } finally {
       server.events.removeListener("request:start", onStart);
     }
+  });
+
+  it("자동완성이 받는 길이(50자)를 넘는 이름은 묻지 않아 400을 만들지 않는다", async () => {
+    expect(classifyOfficeQuery("가".repeat(50)).kind).toBe("name");
+    expect(classifyOfficeQuery("가".repeat(51)).kind).toBe("too-long");
+    const calls: string[] = [];
+    server.use(
+      http.get("/api/offices/suggest", ({ request }) => {
+        calls.push(request.url);
+        return HttpResponse.json([]);
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.click(input);
+    await user.paste("가".repeat(60));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(calls).toEqual([]);
+    expect(screen.queryByText(/일치하는 사무소가 없습니다/)).toBeNull();
   });
 
   it("개설등록번호를 치는 중 10자리가 되어도 사업자등록번호로 묻지 않는다", async () => {

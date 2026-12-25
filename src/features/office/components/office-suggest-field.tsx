@@ -40,7 +40,8 @@ export function OfficeSuggestField({
   }));
 
   const typed = classifyOfficeQuery(value).kind;
-  const isTyping = typed !== "short" && typed !== "numeric-incomplete";
+  // 후보를 고르면 입력칸에 정식 상호가 채워지는데, 50자를 넘는 상호는 자동완성이 받지 않으므로 묻지도 안내하지도 않는다.
+  const isTyping = typed !== "short" && typed !== "numeric-incomplete" && typed !== "too-long";
   let statusContent: ReactNode = null;
   let liveMessage = "";
   if (typed === "numeric-incomplete") {

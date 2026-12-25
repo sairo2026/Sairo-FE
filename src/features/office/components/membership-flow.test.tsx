@@ -118,6 +118,17 @@ describe("사무소 검색", () => {
     server.events.removeAllListeners();
   });
 
+  it("지역을 함께 입력하면 사무소명 한 글자로도 찾는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeSearchScreen />);
+    await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+    await user.type(screen.getByLabelText("사무소명"), "땡");
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect((await screen.findAllByText("땡땡사무소")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/2자 이상/)).toBeNull();
+  });
+
   it("결과가 없으면 빈 결과 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeSearchScreen />);
