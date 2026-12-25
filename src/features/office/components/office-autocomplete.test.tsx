@@ -561,6 +561,25 @@ describe("사무소 이름 자동완성", () => {
     expect(calls).toBe(2);
   }, 30_000);
 
+  it("대기 시간이 끝나 다시 검색 단추가 사라져도 초점이 그 단추에 있었다면 검색 입력으로 돌아온다", async () => {
+    server.use(http.get("/api/offices/suggest", () => mockErrors.rateLimited(2)));
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    const wait = await screen.findByRole("button", { name: /다시 검색/ });
+    // 번호를 입력하는 중으로 바꾸면 대기가 끝난 뒤 이 단추는 사라진다.
+    await user.clear(input);
+    await user.type(input, "123");
+    const stillWaiting = screen.getByRole("button", { name: /다시 검색/ });
+    expect(stillWaiting).toBe(wait);
+    stillWaiting.focus();
+    expect(document.activeElement).toBe(stillWaiting);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /다시 검색/ })).toBeNull(), {
+      timeout: 6000,
+    });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  }, 30_000);
+
   it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
     let calls = 0;
     server.use(

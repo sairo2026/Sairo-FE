@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
@@ -40,6 +40,17 @@ export function OfficeSuggestField({
     auto.retry();
     rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
   }
+  // 초점이 있던 상태 단추(다시 시도·다시 검색)가 사라지면(대기 끝, 자동 재조회 등) 키보드 초점이 body로 버려지지 않게
+  // 검색 입력으로 되돌린다. 마지막으로 초점을 받은 요소를 기억해 두었다가, 그 요소가 사라졌고 초점이 갈 곳이 없을 때만 되돌린다.
+  const lastFocused = useRef<Element | null>(null);
+  useEffect(() => {
+    const last = lastFocused.current;
+    if (last === null || last.isConnected) return;
+    lastFocused.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+    }
+  });
   // 대기 중에는 입력이 바뀌거나 이전에 받은 후보가 있어도 대기 안내가 목록에 가려지지 않게 후보를 비운다.
   const isWaiting = auto.rateLimitError !== null;
   const options: ComboboxOption[] = (isWaiting ? [] : auto.items).map((office) => ({
@@ -101,7 +112,16 @@ export function OfficeSuggestField({
   }
 
   return (
-    <div ref={rootRef}>
+    <div
+      ref={rootRef}
+      onFocusCapture={(event) => {
+        lastFocused.current = event.target;
+      }}
+      onBlurCapture={(event) => {
+        // 초점이 다른 곳으로 옮겨 간 경우에는 되돌릴 필요가 없다(요소가 사라져서 잃은 경우는 relatedTarget이 없다).
+        if (event.relatedTarget !== null) lastFocused.current = null;
+      }}
+    >
       <Combobox
         label={label}
         value={value}
