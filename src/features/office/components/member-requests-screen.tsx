@@ -11,6 +11,7 @@ import { useLaunchAvailability } from "@/shared/components/feedback/launch-avail
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -200,7 +201,7 @@ function PendingTable({
 
   async function refresh() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: officeKeys.memberships }),
+      invalidateAssignmentCaches(queryClient),
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
     ]);
   }

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -52,7 +53,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
     await queryClient.invalidateQueries({
       queryKey: officeKeys.membershipDetail(detail.membershipId),
     });
-    await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
+    await invalidateAssignmentCaches(queryClient);
     await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
   }
 

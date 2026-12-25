@@ -489,19 +489,20 @@ export const workHandlers = [
       return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
     }
     const body = (await request.json()) as Partial<MockTask>;
-    if (
-      state.callerRole === "DEPUTY" &&
-      body.assigneeMembershipId !== undefined &&
-      body.assigneeMembershipId !== state.callerMembershipId
-    ) {
-      return mockErrors.forbidden();
-    }
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
       const allowed = Object.keys(body).every((key) => key === "memo" || key === "status");
       if (!allowed || body.status === "CANCELLED") {
         return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 고칠 수 없습니다.");
       }
+    }
+    // 백엔드는 자동 업무 제한을 본 뒤에 보조 계정의 타인 담당자 지정을 막는다.
+    if (
+      state.callerRole === "DEPUTY" &&
+      body.assigneeMembershipId !== undefined &&
+      body.assigneeMembershipId !== state.callerMembershipId
+    ) {
+      return mockErrors.forbidden();
     }
     if (Number(header) !== found.version) return mockErrors.versionConflict(found.version);
     if (typeof body.memo === "string" && SENSITIVE.test(body.memo)) {

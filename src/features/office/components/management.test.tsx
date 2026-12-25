@@ -12,6 +12,8 @@ import {
 } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
 import { setStepUpHandler } from "@/shared/api/auth-events";
+import { approvedMembersKey, assignableMembersKey } from "@/shared/session/assignable-members";
+import { homeKeys } from "@/features/home/hooks/home-queries";
 import { MemberDetailScreen } from "./member-detail-screen";
 import { MemberRequestsScreen } from "./member-requests-screen";
 import { MembersScreen } from "./members-screen";
@@ -578,6 +580,21 @@ describe("구성원 상세", () => {
     expect(await screen.findByRole("button", { name: "정지 해제" })).not.toBeNull();
   });
 
+  it("정지·내보내기가 끝나면 담당자 선택지와 업무 목록 캐시도 낡음으로 표시한다", async () => {
+    const user = userEvent.setup();
+    const view = renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+    const keys = [approvedMembersKey, assignableMembersKey, homeKeys.taskLists];
+    for (const key of keys) view.queryClient.setQueryData(key, []);
+    await user.click(await screen.findByRole("button", { name: "접근 정지" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("사유"), "규정 위반");
+    await user.click(within(dialog).getByRole("button", { name: "정지" }));
+    expect(await screen.findByText("접근을 정지했습니다.")).not.toBeNull();
+    for (const key of keys) {
+      expect(view.queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
+    }
+  });
+
   it("정지를 해제하면 확인 뒤 정상으로 돌아간다", async () => {
     setMockOfficeState({
       detail: { ...getMockOfficeState().detail, status: "SUSPENDED" },
@@ -845,6 +862,22 @@ describe("참여 요청과 초대 관리", () => {
     await user.click(within(dialog).getByRole("button", { name: "승인" }));
     expect(await screen.findByText("참여를 승인했습니다.")).not.toBeNull();
     await waitFor(() => expect(screen.queryByRole("button", { name: "신청자 승인" })).toBeNull());
+  });
+
+  it("참여 요청을 승인하면 담당자 선택지와 업무 목록 캐시도 낡음으로 표시한다", async () => {
+    setMockOfficeState({ members: [pendingMember({ membershipId: 21, displayName: "새직원" })] });
+    const user = userEvent.setup();
+    const view = renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    const keys = [approvedMembersKey, assignableMembersKey, homeKeys.taskLists];
+    for (const key of keys) view.queryClient.setQueryData(key, []);
+    await user.click(await screen.findByRole("button", { name: "새직원 승인" }));
+    const dialog = await screen.findByRole("dialog", { name: "새직원님의 참여를 승인합니다." });
+    await confirmLegalNotice(user, undefined, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText("참여를 승인했습니다.")).not.toBeNull();
+    for (const key of keys) {
+      expect(view.queryClient.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true);
+    }
   });
 
   it("서버가 직원 승인을 막으면 한도·자격 언급 없이 안내한다", async () => {

@@ -134,6 +134,32 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const myId = meFresh && me.data ? String(me.data.membershipId) : "";
   const assignee = values.assigneeMembershipId || (isEdit ? "" : myId);
 
+  // 선택지를 다시 받는 동안에도 사용자가 고른 값이 화면에서 사라지거나 다른 값으로 바뀌어 보이지 않게,
+  // 고를 때의 이름을 기억해 두었다가 선택지에 없으면 그 값을 선택지로 이어 둔다.
+  const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({});
+
+  function choose(
+    key: "assigneeMembershipId" | "relatedCustomerId" | "relatedPropertyId",
+    value: string,
+    options: Array<{ value: string; label: string }>,
+  ) {
+    const label = options.find((item) => item.value === value)?.label;
+    if (label !== undefined) {
+      setChosenLabels((current) => ({ ...current, [`${key}:${value}`]: label }));
+    }
+    set(key, value);
+  }
+
+  function keepSelected(
+    options: Array<{ value: string; label: string }>,
+    key: "assigneeMembershipId" | "relatedCustomerId" | "relatedPropertyId",
+    value: string,
+    fallbackLabel: string,
+  ) {
+    if (value === "" || options.some((item) => item.value === value)) return options;
+    return [...options, { value, label: chosenLabels[`${key}:${value}`] ?? fallbackLabel }];
+  }
+
   function set<K extends keyof TaskFormValues>(key: K, value: TaskFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: "" }));
@@ -248,27 +274,39 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   // 구성원 목록도 지금 받은 성공 응답일 때만 선택지로 쓴다.
   const membersFresh = isFreshQuery(members);
   const membersFailed = !isDeputy && members.isError && !members.isFetching;
-  const memberOptions = (membersFresh ? members.data : []).map((item) => ({
+  const baseMemberOptions = (membersFresh ? members.data : []).map((item) => ({
     value: String(item.membershipId),
     label: item.displayName,
   }));
-  if (meFresh && !memberOptions.some((item) => item.value === myId)) {
-    memberOptions.unshift({ value: myId, label: "나" });
+  if (meFresh && !baseMemberOptions.some((item) => item.value === myId)) {
+    baseMemberOptions.unshift({ value: myId, label: "나" });
   }
-  if (task && !memberOptions.some((item) => item.value === String(task.assigneeMembershipId))) {
-    memberOptions.push({ value: String(task.assigneeMembershipId), label: task.assigneeName });
+  if (task && !baseMemberOptions.some((item) => item.value === String(task.assigneeMembershipId))) {
+    baseMemberOptions.push({ value: String(task.assigneeMembershipId), label: task.assigneeName });
   }
-  const customerOptions = (isFreshQuery(customers) ? (customers.data?.items ?? []) : []).map(
-    (item) => ({
+  const memberOptions = keepSelected(
+    baseMemberOptions,
+    "assigneeMembershipId",
+    assignee,
+    "선택한 담당자",
+  );
+  const customerOptions = keepSelected(
+    (isFreshQuery(customers) ? (customers.data?.items ?? []) : []).map((item) => ({
       value: String(item.customerId),
       label: item.name,
-    }),
+    })),
+    "relatedCustomerId",
+    values.relatedCustomerId,
+    "선택한 고객",
   );
-  const propertyOptions = (isFreshQuery(properties) ? (properties.data?.items ?? []) : []).map(
-    (item) => ({
+  const propertyOptions = keepSelected(
+    (isFreshQuery(properties) ? (properties.data?.items ?? []) : []).map((item) => ({
       value: String(item.propertyId),
       label: item.name,
-    }),
+    })),
+    "relatedPropertyId",
+    values.relatedPropertyId,
+    "선택한 매물",
   );
   const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
   // 낡은 version으로는 저장해도 다시 거절된다. 최신 내용을 불러오거나 창을 닫을 때까지 막는다.
@@ -363,7 +401,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
               options={memberOptions}
               placeholder="담당자 선택"
               layout="block"
-              onValueChange={(v) => set("assigneeMembershipId", v)}
+              onValueChange={(v) => choose("assigneeMembershipId", v, memberOptions)}
               error={errors.assigneeMembershipId}
               disabled={auto || isDeputy}
             />
@@ -404,7 +442,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
               options={customerOptions}
               placeholder="선택 안 함"
               layout="block"
-              onValueChange={(v) => set("relatedCustomerId", v)}
+              onValueChange={(v) => choose("relatedCustomerId", v, customerOptions)}
               disabled={auto}
             />
           )}
@@ -418,7 +456,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
             options={propertyOptions}
             placeholder="선택 안 함"
             layout="block"
-            onValueChange={(v) => set("relatedPropertyId", v)}
+            onValueChange={(v) => choose("relatedPropertyId", v, propertyOptions)}
             disabled={auto}
           />
         )}

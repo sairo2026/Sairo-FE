@@ -18,6 +18,7 @@ import {
 } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
 import { homeKeys } from "../hooks/home-queries";
+import { assignableMembersKey } from "@/shared/session/assignable-members";
 import { renderOffice } from "@/shared/testing/office-render";
 import { TaskListScreen } from "./task-list-screen";
 
@@ -690,6 +691,107 @@ describe("업무 목록과 업무 팝업", () => {
     expect((await call("PATCH", 999)).status).toBe(404);
     expect((await call("DELETE", 999)).status).toBe(404);
     expect(getMockWorkState().tasks).toHaveLength(2);
+  });
+
+  it("구성원 목록을 다시 받는 동안에도 고른 담당자가 그대로 보이고 그 번호로 저장된다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 77, title: "넘길 업무", assigneeMembershipId: 2 })],
+    });
+    let hold = false;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let patchBody: Record<string, unknown> | null = null;
+    server.use(
+      http.get("/api/offices/current/memberships", async () => {
+        if (hold) await gate;
+        return undefined;
+      }),
+      http.patch("/api/tasks/:taskId", async ({ request }) => {
+        patchBody = (await request.clone().json()) as Record<string, unknown>;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const view = renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 넘길 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const assignee = within(dialog).getByLabelText(/담당자/) as HTMLSelectElement;
+    await waitFor(() =>
+      expect(within(assignee).getByRole("option", { name: "김대표" })).not.toBeNull(),
+    );
+    await user.selectOptions(assignee, "김대표");
+    hold = true;
+    void view.queryClient.invalidateQueries({ queryKey: assignableMembersKey });
+    await waitFor(() =>
+      expect(view.queryClient.isFetching({ queryKey: assignableMembersKey })).toBe(1),
+    );
+    const shown = within(dialog).getByLabelText(/담당자/) as HTMLSelectElement;
+    expect(shown.value).toBe("1");
+    expect(shown.selectedOptions[0]?.textContent).toBe("김대표");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(patchBody).not.toBeNull());
+    expect(patchBody).toMatchObject({ assigneeMembershipId: 1 });
+    release();
+  });
+
+  it("고객 목록을 다시 받는 동안에도 고른 관련 고객이 그대로 보인다", async () => {
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 78, title: "고객 연결 업무" })] });
+    let hold = false;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/customers/slice", async () => {
+        if (hold) await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const view = renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 고객 연결 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    const customer = within(dialog).getByLabelText(/관련 고객/) as HTMLSelectElement;
+    await waitFor(() => expect(customer.options.length).toBeGreaterThan(1));
+    const pick = customer.options[1];
+    if (!pick) throw new Error("고를 고객이 없습니다.");
+    const pickedName = pick.textContent;
+    await user.selectOptions(customer, pick.value);
+    hold = true;
+    void view.queryClient.invalidateQueries({ queryKey: homeKeys.taskCustomers });
+    await waitFor(() =>
+      expect(view.queryClient.isFetching({ queryKey: homeKeys.taskCustomers })).toBe(1),
+    );
+    const shown = within(dialog).getByLabelText(/관련 고객/) as HTMLSelectElement;
+    expect(shown.value).toBe(pick.value);
+    expect(shown.selectedOptions[0]?.textContent).toBe(pickedName);
+    release();
+  });
+
+  it("보조 계정이 자기 방문 자동 업무의 담당자를 바꾸려 하면 모의 서버도 자동 업무 제한으로 답한다", async () => {
+    setMockWorkState({
+      callerRole: "DEPUTY",
+      callerMembershipId: 7,
+      tasks: [
+        buildMockTask({
+          taskId: 203,
+          title: "보조 방문",
+          assigneeMembershipId: 7,
+          sourceType: "VISIT",
+          sourceId: 9,
+        }),
+      ],
+    });
+    const response = await fetch(`${window.location.origin}/api/tasks/203`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "If-Match": "1" },
+      body: JSON.stringify({ assigneeMembershipId: 1 }),
+    });
+    expect(response.status).toBe(403);
+    const body = (await response.json()) as { code?: string; error?: { code?: string } };
+    expect(body.code ?? body.error?.code).toBe("AUTO_TASK_IMMUTABLE");
   });
 
   it("구성원 목록을 받지 못하면 담당자 선택에서 알리고 다시 불러올 수 있다", async () => {
