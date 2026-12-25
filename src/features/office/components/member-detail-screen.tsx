@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -49,11 +50,14 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const counts = detail.assignedCounts;
 
   async function refreshAll() {
-    await queryClient.invalidateQueries({
-      queryKey: officeKeys.membershipDetail(detail.membershipId),
-    });
-    await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
-    await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+    // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: officeKeys.membershipDetail(detail.membershipId),
+      }),
+      invalidateAssignmentCaches(queryClient),
+      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
+    ]);
   }
 
   function handleError(caught: unknown, fallback: string) {
@@ -98,7 +102,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       이 구성원이 맡던 진행 고객 {counts.customers}건, 매물 {counts.properties}건, 업무{" "}
       {counts.tasks}건, 계약 {counts.contracts}건의 담당은 대표에게 넘어갑니다.
       {counts.confirmedVisits > 0
-        ? ` 확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.`
+        ? ` 확정된 방문 ${counts.confirmedVisits}건은 대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면 재조율 필요로 바뀝니다.`
         : ""}
     </>
   );
@@ -199,7 +203,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       <ReasonDialog
         isOpen={dialog === "suspend"}
         title="접근 정지"
-        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.` : ""}`}
+        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면 재조율 필요로 바뀝니다.` : ""}`}
         confirmLabel="정지"
         isPending={suspendMutation.isPending}
         validate={(value) => validateReason(value)}
