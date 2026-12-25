@@ -11,6 +11,7 @@ import {
   setMockContractState,
 } from "@/mocks/handlers/contract";
 import { server, startMockServer } from "@/mocks/server";
+import { ENTITY_SEARCH_LIMIT } from "@/shared/hooks/use-entity-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import { listRevisions } from "../api/contract.api";
 import { describeRevisionChanges } from "./contract-history";
@@ -506,7 +507,62 @@ describe("효력시각별 이력과 정정 버전", () => {
   });
 });
 
+/** 중복 대상 계약을 매물 주소로 찾아 9101번을 고른다. */
+async function pickDuplicateTarget(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  await user.type(within(dialog).getByRole("combobox", { name: /중복 대상 계약/ }), "정릉로");
+  const listbox = await within(dialog).findByRole("listbox", { name: "계약 후보" });
+  const options = within(listbox).getAllByRole("option");
+  // 지금 보고 있는 계약(9102)은 후보에서 빠진다.
+  expect(options.map((option) => option.textContent)).toEqual([expect.stringContaining("#9101")]);
+  await user.click(options[0] as HTMLElement);
+}
+
 describe("중복 제외와 접근 제한", () => {
+  it("중복 제외 창은 열 때 계약 목록을 받아 오지 않고 주소 검색 결과가 한도를 넘어도 찾을 수 있다", async () => {
+    const contracts = Array.from({ length: 130 }, (_, index) =>
+      buildMockContract({ contractId: 9200 + index }),
+    );
+    setMockContractState({ contracts: [...contracts, buildMockContract({ contractId: 9102 })] });
+    let calls = 0;
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/api/contracts/search", async ({ request }) => {
+        calls += 1;
+        bodies.push(await request.clone().json());
+        expect(new URL(request.url).search).toBe("");
+        return undefined;
+      }),
+      http.get("/api/contracts", () => {
+        calls += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
+    const dialog = await screen.findByRole("dialog");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(calls).toBe(0);
+    await user.type(within(dialog).getByRole("combobox", { name: /중복 대상 계약/ }), "정릉로");
+    const listbox = await within(dialog).findByRole("listbox", { name: "계약 후보" });
+    const options = within(listbox).getAllByRole("option");
+    expect(options).toHaveLength(ENTITY_SEARCH_LIMIT);
+    expect(within(dialog).getByText(/후보가 더 있습니다/)).not.toBeNull();
+    expect(bodies).toEqual([
+      { criteria: { propertyAddress: "정릉로" }, page: 0, size: ENTITY_SEARCH_LIMIT },
+    ]);
+  });
+
+  it("검색 결과에 없는 계약이면 찾을 수 없다고 안내하고 오류와 구분한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("combobox", { name: /중복 대상 계약/ }), "없는주소");
+    expect(await within(dialog).findByText(/일치하는 계약 후보가 없습니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/매물명이나 연락처로는 찾을 수 없습니다/)).not.toBeNull();
+  });
+
   it("대표만 중복 제외 버튼을 보고 제외하면 제외 정보가 표시된다", async () => {
     setMockContractState({
       contracts: [buildMockContract({ contractId: 9101 }), buildMockContract({ contractId: 9102 })],
@@ -515,12 +571,7 @@ describe("중복 제외와 접근 제한", () => {
     renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        (within(dialog).getByLabelText(/중복 대상 계약/) as HTMLSelectElement).options.length,
-      ).toBeGreaterThan(1),
-    );
-    await user.selectOptions(within(dialog).getByLabelText(/중복 대상 계약/), "9101");
+    await pickDuplicateTarget(user, dialog);
     await user.type(within(dialog).getByLabelText("사유"), "같은 계약을 두 번 입력");
     await user.click(within(dialog).getByRole("button", { name: "중복 제외" }));
     expect(await screen.findByText(/중복 제외된 계약입니다/)).not.toBeNull();
@@ -556,12 +607,7 @@ describe("중복 제외와 접근 제한", () => {
     renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        (within(dialog).getByLabelText(/중복 대상 계약/) as HTMLSelectElement).options.length,
-      ).toBeGreaterThan(1),
-    );
-    await user.selectOptions(within(dialog).getByLabelText(/중복 대상 계약/), "9101");
+    await pickDuplicateTarget(user, dialog);
     await user.type(within(dialog).getByLabelText("사유"), "중복");
     await user.click(within(dialog).getByRole("button", { name: "중복 제외" }));
     expect(
