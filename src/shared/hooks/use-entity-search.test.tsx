@@ -113,6 +113,42 @@ describe("useEntitySearch", () => {
     expect(result.current.items).toEqual(["국민대 앞 아파트"]);
   });
 
+  it("검색어를 바꿨다가 되돌려도 마지막 입력 뒤 디바운스를 다시 기다린다", async () => {
+    const { result, calls, type } = setup();
+    type("국민");
+    await settleDebounce();
+    expect(calls).toHaveLength(1);
+    await act(async () => calls[0]?.resolve(page(["국민대 앞 아파트"])));
+    expect(result.current.items).toEqual(["국민대 앞 아파트"]);
+    // 요청이 오가는 동안 국민대로 바꿨다가 디바운스가 끝나기 전에 국민으로 되돌린다.
+    type("국민대");
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS - 100));
+    type("국민");
+    expect(result.current.status).toBe("waiting");
+    expect(result.current.items).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS - 100));
+    expect(result.current.status).toBe("waiting");
+    expect(calls).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.status).not.toBe("waiting");
+  });
+
+  it("검색 요청이 진행 중일 때 바꿨다가 되돌려도 디바운스 전에는 다시 묻지 않는다", async () => {
+    const { result, calls, type } = setup();
+    type("국민");
+    await settleDebounce();
+    expect(calls).toHaveLength(1);
+    type("국민대");
+    type("국민");
+    expect(result.current.status).toBe("waiting");
+    expect(calls[0]?.signal.aborted).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS - 100));
+    expect(calls).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.keyword).toBe("국민");
+  });
+
   it("입력이 멈추길 기다리는 동안과 새 결과를 기다리는 동안에는 이전 후보를 내보내지 않는다", async () => {
     const { result, calls, type } = setup();
     type("국민");

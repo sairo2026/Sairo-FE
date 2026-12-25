@@ -122,6 +122,10 @@ describe("고객 입력 중 검색", () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(seen).toHaveLength(0);
     expect(await screen.findByText("두 글자 이상 입력하면 고객 후보를 찾습니다.")).toBeTruthy();
+    // 눈으로 보이는 안내를 스크린리더 영역도 그대로 읽는다.
+    expect(screen.getByRole("status").textContent).toBe(
+      "두 글자 이상 입력하면 고객 후보를 찾습니다.",
+    );
     await user.type(input(), "결");
     await screen.findByRole("listbox", { name: "고객 후보" });
     expect(seen.map((call) => call.keyword)).toEqual(["연결"]);
@@ -204,6 +208,28 @@ describe("고객 입력 중 검색", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("화살표로 옮긴 후보가 보이는 곳까지 목록을 움직인다", async () => {
+    useCustomerServer({ total: 30 });
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this.textContent ?? "");
+    };
+    try {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(input(), "연결");
+      await screen.findByRole("listbox", { name: "고객 후보" });
+      await user.keyboard("{ArrowUp}");
+      const options = screen.getAllByRole("option");
+      const last = options[options.length - 1] as HTMLElement;
+      expect(input().getAttribute("aria-activedescendant")).toBe(last.id);
+      expect(scrolled).toEqual([last.textContent]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it("한글 조합 중에 누른 Enter는 후보를 고르지 않는다", async () => {
     useCustomerServer({ total: 3 });
     const onSelect = vi.fn();
@@ -245,7 +271,9 @@ describe("고객 입력 중 검색", () => {
     expect(await screen.findByText(/일치하는 고객 후보가 없습니다/)).toBeTruthy();
     expect(screen.getByText(/고객 관리에서 먼저 등록/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("고객 검색 결과 0건");
+    expect(screen.getByRole("status").textContent).toBe(
+      "일치하는 고객 후보가 없습니다. 고객 관리에서 먼저 등록한 뒤 연결해 주세요.",
+    );
   });
 
   it("실패하면 한국어 오류와 다시 시도를 보이고 다시 시도하면 결과를 보인다", async () => {
@@ -309,8 +337,10 @@ describe("고객 입력 중 검색", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.type(input(), "연결");
-    expect(await screen.findByText(/권한/)).toBeTruthy();
+    const visible = await screen.findByText(/권한/);
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    // 권한 사유를 스크린리더 영역도 그대로 읽는다.
+    expect(screen.getByRole("status").textContent).toBe(visible.textContent);
   });
 
   it("이미 고른 고객은 새로 검색하는 동안에도 남고, 해제하면 비워 알린다", async () => {
@@ -344,7 +374,12 @@ describe("고객 입력 중 검색", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.type(input(), "연결");
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("고객 검색 오류"));
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    const visible = retry.previousElementSibling?.textContent ?? "";
+    expect(visible).not.toBe("");
+    // 보이는 오류 사유를 스크린리더 영역도 읽고, 다시 시도할 수 있다는 것도 알린다.
+    expect(screen.getByRole("status").textContent).toContain(visible);
+    expect(screen.getByRole("status").textContent).toContain("다시 시도");
     expect(document.body.textContent).not.toContain("keyword too long");
   });
 

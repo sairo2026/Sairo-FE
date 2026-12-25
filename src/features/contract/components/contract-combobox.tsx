@@ -3,12 +3,17 @@
 import type { ContractListResponse } from "@/lib/api/contracts/contract.schema";
 import { EntityCombobox } from "@/shared/components/ui/entity-combobox";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
-import { ENTITY_SEARCH_LIMIT } from "@/shared/hooks/use-entity-search";
 import type { EntitySearchPage } from "@/shared/hooks/use-entity-search";
 import { listContracts } from "../api/contract.api";
 import { CONTRACT_STATUS_LABEL, DEAL_TYPE_LABEL, labelOf } from "../model/labels";
 
 export type ContractCandidate = ContractListResponse["items"][number];
+
+/**
+ * 한 번에 받는 계약 수. 같은 주소(같은 매물)의 계약은 주소를 더 입력해도 구분되지 않으므로, 서버가 받는 가장
+ * 큰 크기(25, 50, 100 중 100)로 요청해 같은 주소의 계약이 한도에 걸려 가려지는 일을 줄인다.
+ */
+export const CONTRACT_SEARCH_SIZE = 100;
 
 /**
  * 매물 주소로 계약을 찾는다. 주소는 개인정보라 요청 본문(POST /api/contracts/search)으로만 보낸다.
@@ -20,7 +25,7 @@ export async function searchContractsByAddress(
   excludeContractId?: number,
 ): Promise<EntitySearchPage<ContractCandidate>> {
   const page = await listContracts(
-    { propertyAddress: address, page: 0, size: ENTITY_SEARCH_LIMIT },
+    { propertyAddress: address, page: 0, size: CONTRACT_SEARCH_SIZE },
     signal,
   );
   return {
@@ -63,6 +68,7 @@ export function ContractCombobox({ excludeContractId, ...props }: ContractCombob
     <EntityCombobox<ContractCandidate>
       {...props}
       noun="계약"
+      moreGuide="주소를 동·호수까지 자세히 입력해 좁혀 주세요."
       placeholder="매물 주소로 찾기"
       search={(keyword, signal) => searchContractsByAddress(keyword, signal, excludeContractId)}
       toChoice={contractChoice}

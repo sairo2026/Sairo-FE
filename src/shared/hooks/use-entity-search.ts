@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { useCountdown } from "@/shared/components/feedback/wait-button";
-import { useDebouncedValue } from "./use-debounced-value";
 
 /** 입력을 멈추고 이 시간이 지나야 서버에 묻는다. */
 export const ENTITY_SEARCH_DEBOUNCE_MS = 300;
@@ -63,7 +62,18 @@ export function useEntitySearch<T>({
   enabled?: boolean;
 }): EntitySearch<T> {
   const term = query.trim();
-  const settledTerm = useDebouncedValue(term, ENTITY_SEARCH_DEBOUNCE_MS);
+  // 입력이 바뀔 때마다 번호를 올리고, 그 번호가 300ms 동안 그대로여야 "멈췄다"고 본다. 값만 비교하면
+  // 국민 -> 국민대 -> 국민으로 빠르게 되돌릴 때 값이 같아 보여 기다림 없이 바로 묻게 된다.
+  const [typed, setTyped] = useState({ term, version: 0 });
+  if (typed.term !== term) setTyped({ term, version: typed.version + 1 });
+  const [settledInput, setSettledInput] = useState(typed);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettledInput((current) => (current.version === typed.version ? current : typed));
+    }, ENTITY_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const settledTerm = settledInput.term;
   const [epoch, setEpoch] = useState(0);
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [rateLimit, setRateLimit] = useState<ApiError | null>(null);
@@ -82,7 +92,7 @@ export function useEntitySearch<T>({
     setEpoch((current) => current + 1);
   }
 
-  const isWaiting = term !== settledTerm;
+  const isWaiting = settledInput.version !== typed.version;
   const isBlocked = rateLimit !== null && waitSeconds > 0;
   const key = `${epoch}:${settledTerm}`;
   const canFetch = isQueryable && !isWaiting && !isBlocked;

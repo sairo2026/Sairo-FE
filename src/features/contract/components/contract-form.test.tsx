@@ -525,7 +525,9 @@ describe("계약 등록 매물 검색", () => {
     expect(optionLabels()).toEqual([]);
     expectNoStaleOption(staleLabel);
     // 이전 응답은 화면에 없으므로 그것을 가리키는 문구 없이 입력 안내만 보인다.
-    expect(screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.")).toBeTruthy();
+    const hint = screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.");
+    // 안내는 스크린리더가 읽는 영역에도 그대로 나온다(처음 시험의 영역 단언 유지).
+    expect(hint.closest("[role=status]")?.textContent).toBe(hint.textContent);
     expect(screen.queryByText(/이전 검색어의 결과/)).toBeNull();
   });
 
@@ -640,7 +642,14 @@ describe("계약 등록 매물 검색", () => {
     recordSlice();
     const user = userEvent.setup({ delay: null });
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
-    await user.type(await screen.findByRole("combobox", { name: /매물 선택/ }), "국민");
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국");
+    // 두 글자 안내가 눈에 보이는 문구 그대로 스크린리더 영역에 나온다.
+    const hint = screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.");
+    expect(
+      screen.getAllByRole("status").some((node) => node.textContent === hint.textContent),
+    ).toBe(true);
+    await user.type(field, "민");
     await waitFor(() =>
       expect(
         screen.getAllByRole("status").some((node) => node.textContent?.includes("매물 후보 1건")),

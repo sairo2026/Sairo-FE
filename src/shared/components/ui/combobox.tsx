@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { FocusEvent, KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { TextField } from "./text-field";
@@ -66,6 +66,13 @@ export function Combobox({
   const isListOpen = expanded && hasOptions;
   const activeOption = options.find((option) => option.id === activeId) ?? null;
   const optionDomId = (id: string) => `${baseId}-opt-${id}`;
+  const activeDomId = isListOpen && activeOption ? optionDomId(activeOption.id) : null;
+
+  // 화살표로 옮긴 후보가 스크롤 영역 밖에 숨지 않도록 보이는 곳까지 목록을 움직인다.
+  useEffect(() => {
+    if (activeDomId === null) return;
+    document.getElementById(activeDomId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeDomId]);
 
   function select(option: ComboboxOption) {
     setExpanded(false);
@@ -133,9 +140,7 @@ export function Combobox({
         aria-autocomplete="list"
         aria-expanded={isListOpen}
         aria-controls={isListOpen ? listId : undefined}
-        aria-activedescendant={
-          isListOpen && activeOption ? optionDomId(activeOption.id) : undefined
-        }
+        aria-activedescendant={activeDomId ?? undefined}
         autoComplete="off"
       />
       {isListOpen ? (
@@ -178,14 +183,20 @@ export function Combobox({
             <p className="border-t border-line px-4 py-2 text-caption text-ink-2">{listFooter}</p>
           ) : null}
         </div>
-      ) : expanded && statusContent ? (
-        <div className="absolute left-0 right-0 z-20 mt-1 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2 shadow-lg">
-          {statusContent}
-        </div>
       ) : null}
-      <span role="status" className="sr-only">
-        {liveMessage ?? ""}
-      </span>
+      {/*
+        알림 영역은 항상 있어야 바뀐 내용이 읽힌다. 눈에 보이는 상태 안내가 있으면 그 안내 자체가 알림 내용이고
+        (같은 글이 두 번 읽히지 않게), 없을 때만 화면 밖 문구(후보 N건 등)를 둔다.
+      */}
+      <div role="status">
+        {!isListOpen && expanded && statusContent ? (
+          <div className="absolute left-0 right-0 z-20 mt-1 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2 shadow-lg">
+            {statusContent}
+          </div>
+        ) : (
+          <span className="sr-only">{liveMessage ?? ""}</span>
+        )}
+      </div>
     </div>
   );
 }

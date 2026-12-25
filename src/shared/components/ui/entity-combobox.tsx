@@ -42,6 +42,8 @@ export type EntityComboboxProps<T> = {
   enabled?: boolean;
   /** 선택값 줄 맨 앞에 붙는 말. 기본은 "선택한 ○○". */
   selectedPrefix?: string;
+  /** 후보가 한도를 넘을 때 좁히는 방법. 기본은 이름을 더 입력하라는 안내. */
+  moreGuide?: string;
 };
 
 /**
@@ -101,6 +103,7 @@ export function EntityCombobox<T>({
   maxLength = 100,
   enabled = true,
   selectedPrefix,
+  moreGuide = "이름을 더 입력해 좁혀 주세요.",
 }: EntityComboboxProps<T>) {
   const [text, setText] = useState("");
   const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
@@ -117,15 +120,17 @@ export function EntityCombobox<T>({
   let statusContent: ReactNode = null;
   let liveMessage = "";
   if (result.status === "short") {
-    statusContent = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
+    liveMessage = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
+    statusContent = liveMessage;
   } else if (result.status === "waiting" || result.status === "loading") {
     statusContent = `${noun} 후보를 찾는 중입니다.`;
     liveMessage = `${noun} 검색 중`;
   } else if (result.status === "rate-limited") {
     const rateLimited = result.rateLimitError;
+    const rateLimitText = describeApiError(rateLimited, "요청이 많아 잠시 후 다시 검색해 주세요.");
     statusContent = (
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{describeApiError(rateLimited, "요청이 많아 잠시 후 다시 검색해 주세요.")}</span>
+        <span>{rateLimitText}</span>
         <WaitButton
           waitSeconds={result.waitSeconds}
           error={rateLimited ?? undefined}
@@ -136,12 +141,13 @@ export function EntityCombobox<T>({
         />
       </div>
     );
-    liveMessage = "요청이 많아 대기 중입니다.";
+    liveMessage = rateLimitText;
   } else if (result.status === "error") {
     const forbidden = result.error instanceof ApiError && result.error.status === 403;
+    const errorText = describeSearchError(result.error, noun);
     statusContent = (
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span>{describeSearchError(result.error, noun)}</span>
+        <span>{errorText}</span>
         {forbidden ? null : (
           <Button type="button" size="sm" variant="outlined" onClick={result.retry}>
             다시 시도
@@ -149,17 +155,19 @@ export function EntityCombobox<T>({
         )}
       </div>
     );
-    liveMessage = `${noun} 검색 오류`;
+    liveMessage = forbidden
+      ? errorText
+      : `${errorText} 다시 시도 버튼으로 다시 검색할 수 있습니다.`;
   } else if (result.status === "success" && result.items.length === 0) {
-    statusContent = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
-    liveMessage = `${noun} 검색 결과 0건`;
+    liveMessage = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
+    statusContent = liveMessage;
   } else if (result.status === "success") {
     liveMessage = `${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
   }
 
   const moreNotice =
     result.status === "success" && result.hasMore
-      ? `후보가 더 있습니다. 앞의 ${result.items.length}건만 보입니다. 이름을 더 입력해 좁혀 주세요.`
+      ? `후보가 더 있습니다. 앞의 ${result.items.length}건만 보입니다. ${moreGuide}`
       : undefined;
 
   return (

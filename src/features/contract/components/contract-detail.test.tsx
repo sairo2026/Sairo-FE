@@ -11,7 +11,7 @@ import {
   setMockContractState,
 } from "@/mocks/handlers/contract";
 import { server, startMockServer } from "@/mocks/server";
-import { ENTITY_SEARCH_LIMIT } from "@/shared/hooks/use-entity-search";
+import { CONTRACT_SEARCH_SIZE } from "./contract-combobox";
 import { renderOffice } from "@/shared/testing/office-render";
 import { listRevisions } from "../api/contract.api";
 import { describeRevisionChanges } from "./contract-history";
@@ -546,11 +546,40 @@ describe("중복 제외와 접근 제한", () => {
     await user.type(within(dialog).getByRole("combobox", { name: /중복 대상 계약/ }), "정릉로");
     const listbox = await within(dialog).findByRole("listbox", { name: "계약 후보" });
     const options = within(listbox).getAllByRole("option");
-    expect(options).toHaveLength(ENTITY_SEARCH_LIMIT);
+    expect(options).toHaveLength(CONTRACT_SEARCH_SIZE);
+    // 서버가 받는 크기(25, 50, 100)를 지킨다.
+    expect([25, 50, 100]).toContain(CONTRACT_SEARCH_SIZE);
     expect(within(dialog).getByText(/후보가 더 있습니다/)).not.toBeNull();
+    // 같은 주소의 계약은 이름처럼 더 입력해도 구분되지 않으므로 주소를 자세히 쓰라고 안내한다.
+    expect(within(dialog).getByText(/주소를 동·호수까지 자세히 입력/)).not.toBeNull();
     expect(bodies).toEqual([
-      { criteria: { propertyAddress: "정릉로" }, page: 0, size: ENTITY_SEARCH_LIMIT },
+      { criteria: { propertyAddress: "정릉로" }, page: 0, size: CONTRACT_SEARCH_SIZE },
     ]);
+  });
+
+  it("같은 주소의 계약이 25건을 넘어도 뒤쪽 계약까지 모두 후보로 보이고 고를 수 있다", async () => {
+    const contracts = Array.from({ length: 60 }, (_, index) =>
+      buildMockContract({ contractId: 9200 + index }),
+    );
+    setMockContractState({ contracts: [...contracts, buildMockContract({ contractId: 9102 })] });
+    const user = userEvent.setup();
+    renderOffice(<ContractDetailScreen contractId={9102} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "중복 계약으로 제외" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByRole("combobox", { name: /중복 대상 계약/ }),
+      "서울특별시 성북구 정릉로 77",
+    );
+    const listbox = await within(dialog).findByRole("listbox", { name: "계약 후보" });
+    const options = within(listbox).getAllByRole("option");
+    expect(options).toHaveLength(60);
+    expect(within(dialog).queryByText(/후보가 더 있습니다/)).toBeNull();
+    const lastId = /#(\d+)/.exec(options[59]?.textContent ?? "")?.[1];
+    expect(lastId).toBeDefined();
+    await user.click(options[59] as HTMLElement);
+    expect(within(dialog).getByText("선택한 계약").parentElement?.textContent).toContain(
+      `#${lastId}`,
+    );
   });
 
   it("검색 결과에 없는 계약이면 찾을 수 없다고 안내하고 오류와 구분한다", async () => {
