@@ -798,4 +798,57 @@ describe("최신성·복구", () => {
     await waitFor(() => expect(headers).toHaveLength(2));
     expect(headers[1]).toBe(String((before ?? 0) + 1));
   });
+
+  it("조건 조회가 '조건 미등록'(404)으로 바뀌고 신청 조회가 새 고지 버전을 주면 요청에는 신청 응답의 버전을 보낸다", async () => {
+    setMockApproverConsent(buildMockGuestLinkConsent("approver"));
+    let conditionsMissing = false;
+    const selects: Record<string, unknown>[] = [];
+    server.use(
+      http.get("*/api/public/approver-property-links/:token/conditions", () =>
+        conditionsMissing
+          ? errorResponse(404, "RESOURCE_NOT_FOUND", "활성 조건이 없습니다.")
+          : undefined,
+      ),
+      http.post(
+        "*/api/public/approver-property-links/:token/visit-requests/:requestId/select",
+        async ({ request }) => {
+          selects.push((await request.clone().json()) as Record<string, unknown>);
+          return errorResponse(500, "INTERNAL", "stop");
+        },
+      ),
+    );
+    const client = createQueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverLinkScreen token={MOCK_PRIMARY_TOKEN} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("region", REGION);
+    await user.click(await screen.findByRole("tab", { name: "신청 비교·선택" }));
+    await user.click(await screen.findByRole("button", { name: "김중개 신청 선택" }));
+    const dialog = await screen.findByRole("dialog");
+    // 그 사이 서버가 고지 1.1로 올라가고 조건은 미등록 상태가 된다.
+    conditionsMissing = true;
+    setMockApproverState({ noticeVersion: "1.1" });
+    void client.invalidateQueries();
+    const checkbox = within(within(dialog).getByRole("region", REGION)).getByRole(
+      "checkbox",
+    ) as HTMLInputElement;
+    await waitFor(async () => {
+      if (!checkbox.checked) await user.click(checkbox);
+      expect(checkbox.checked).toBe(true);
+    });
+    await waitFor(() =>
+      expect(
+        isDisabled(within(screen.getByRole("dialog")).getByRole("button", { name: "선택하기" })),
+      ).toBe(false),
+    );
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "선택하기" }));
+    await waitFor(() => expect(selects).toHaveLength(1));
+    expect(selects[0]).toMatchObject({
+      acknowledgedNoticeVersion: "1.1",
+      privacyConsent: { copyVersion: "1.0", accepted: true },
+    });
+  });
 });

@@ -134,6 +134,11 @@ export function ApproverWorkspace({
   // 두 응답이 서로 다른 고지·동의 버전을 주면 섞인 상태라 제출하지 않고 "다시 시도"로 복구한다.
   const conditionConsent = conditionsData?.privacyNotice.consent;
   const requestConsent = requestsData?.privacyNotice.consent;
+  // 검증을 통과한 응답만 쓰는 단일 출처. 고지 버전·보관 기간·동의 문구, 저장·선택 요청에 보내는 버전,
+  // 표시와 제출 가드가 모두 이 값만 본다(캐시에 남은 이전 응답의 버전을 섞어 보내지 않는다).
+  const verified = conditionsData ?? requestsData;
+  const noticeVersion = verified?.privacyNotice.noticeVersion;
+  const retentionDays = verified?.privacyNotice.retentionDays;
   const versionsAgree =
     !conditionsData ||
     !requestsData ||
@@ -142,7 +147,7 @@ export function ApproverWorkspace({
       conditionConsent?.contentHash === requestConsent?.contentHash);
   const consent = useRequiredConsent(
     "approver",
-    conditionConsent ?? requestConsent,
+    verified?.privacyNotice.consent,
     {
       // 승인자 응답에는 사무소가 하나로 정해지지 않는다. 신청을 허용한 사무소 이름으로 채우고 연락처는 값이 없다.
       officeName: requestsData?.grantedOfficeNames.join(", ") || null,
@@ -182,11 +187,9 @@ export function ApproverWorkspace({
   const linkError = [conditions.error, requests.error, confirmed.error].find(isLinkError);
   if (mode === "link" && linkError) return <LinkProblem error={linkError} />;
 
-  const pendingCount = requests.data?.items.length ?? 0;
+  const pendingCount = requestsData?.items.length ?? 0;
   const readOnly = isApiCode(requests.error, "APPROVER_READ_ONLY");
   const noConditionYet = isApiCode(conditions.error, "RESOURCE_NOT_FOUND");
-  const noticeVersion =
-    conditions.data?.privacyNotice.noticeVersion ?? requests.data?.privacyNotice.noticeVersion;
 
   const failures = [
     { error: noConditionYet ? null : conditions.error, query: conditions },
@@ -224,9 +227,6 @@ export function ApproverWorkspace({
     );
   }
 
-  const retentionDays =
-    conditions.data?.privacyNotice.retentionDays ?? requests.data?.privacyNotice.retentionDays;
-
   const rightsTarget: GuestRightsTarget | undefined =
     noticeVersion === undefined
       ? undefined
@@ -237,13 +237,13 @@ export function ApproverWorkspace({
           : undefined;
 
   const conditionPanel =
-    readOnly && !conditions.data ? (
+    readOnly && !conditionsData ? (
       <FormNotice>대표 승인자가 아직 조건을 등록하지 않았습니다.</FormNotice>
     ) : noticeVersion === undefined ? (
       <FormNotice>개인정보 안내를 불러오지 못했습니다. 화면을 새로 고쳐 주세요.</FormNotice>
     ) : (
       <ConditionEditor
-        initial={conditions.data ?? null}
+        initial={conditionsData ?? null}
         noticeVersion={noticeVersion}
         readOnly={readOnly}
         submitLabel="조건 저장"
@@ -334,17 +334,17 @@ export function ApproverWorkspace({
                 key: "requests",
                 label: "신청 비교·선택",
                 panel:
-                  requests.data && noticeVersion ? (
+                  requestsData && noticeVersion ? (
                     <div className="flex flex-col gap-3">
                       <p className="text-caption text-ink-2">
-                        {requests.data.propertyAddress} · 대표 승인자 출입승인
-                        {requests.data.grantedOfficeNames.length > 0
-                          ? ` · 이 매물을 허용한 사무소: ${requests.data.grantedOfficeNames.join(", ")}`
+                        {requestsData.propertyAddress} · 대표 승인자 출입승인
+                        {requestsData.grantedOfficeNames.length > 0
+                          ? ` · 이 매물을 허용한 사무소: ${requestsData.grantedOfficeNames.join(", ")}`
                           : ""}
                       </p>
                       <ApproverRequestList
                         base={base}
-                        data={requests.data}
+                        data={requestsData}
                         kind="NEW"
                         readOnly={false}
                         noticeVersion={noticeVersion}
@@ -361,7 +361,7 @@ export function ApproverWorkspace({
                   <ApproverConfirmed
                     base={base}
                     data={confirmed.data}
-                    changeData={requests.data ?? null}
+                    changeData={requestsData ?? null}
                     readOnly={readOnly}
                     noticeVersion={noticeVersion ?? null}
                   />
