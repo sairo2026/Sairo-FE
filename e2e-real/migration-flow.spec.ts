@@ -1,0 +1,1104 @@
+import { readFileSync } from "node:fs";
+import type { Page, Response } from "@playwright/test";
+import { expect, test } from "./support/test";
+import { pageApi } from "./support/flows";
+import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+import {
+  CP949_CSV,
+  EMAIL_FIX,
+  EMAIL_MESSAGE,
+  PHONE_FIX,
+  PHONE_MESSAGE,
+  SHEETS_HEADERS,
+  XLSX_DATA_SHEET,
+  XLSX_HEADERS,
+  bulkCsv,
+  googleSheetsCustomers,
+  googleSheetsXlsx,
+  lettersOnly,
+  manySheetsXlsx,
+  wideCsv,
+} from "./support/migration-fixtures";
+import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
+import { parseCsv } from "./support/tabular-files";
+
+/**
+ * 자료 이전 전체 흐름을 실제 BE와 실제 화면으로 확인한다. 합성 자료만 쓰고 격리 사무소(B)에서만 돈다.
+ * 올릴 수 있는 파일(구글 시트 CSV·xlsx·엑셀 CP949 CSV·제품 샘플), 올릴 수 없는 파일, 자동·직접 매핑, 미리보기, 실행,
+ * 건수 대사, 실패한 줄 내려받기(응답 헤더·BOM·한글·행별 사유), 실패 줄 수정·재처리, 새로고침 뒤 조회, 고객·매물 상세 이동을 본다.
+ * 이전 실행은 월 5회 한도가 있어 이 파일은 사무소 B에서 3회만 쓴다(올리기·매핑·미리보기·재처리는 한도를 쓰지 않는다).
+ * E2E_VERIFY_MIGRATION_PRESERVE=1 로 명시했을 때만 돈다.
+ */
+test.skip(
+  process.env.E2E_VERIFY_MIGRATION_PRESERVE !== "1",
+  "E2E_VERIFY_MIGRATION_PRESERVE=1 이 필요하다",
+);
+test.describe.configure({ timeout: 300_000 });
+test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
+
+const RUN = Date.now().toString(36).slice(-5);
+const TAG = lettersOnly(RUN);
+const MAPPING_TABLE = "원본 열과 사이로 항목 연결";
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const EXECUTIONS_NEEDED = 3;
+
+const EXTENSION_MESSAGE = "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다.";
+const EMPTY_FILE_MESSAGE =
+  "내용이 없는 파일입니다. 고객 또는 매물 자료가 들어 있는 파일을 올려 주세요.";
+const TOO_LARGE_MESSAGE =
+  "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.";
+const LIMIT_MESSAGE =
+  "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.";
+const FAILED_ROWS_BUTTON = "실패한 줄 내려받기 (CSV)";
+const FAILED_ROWS_FILE = "failed-rows.csv";
+const SERVER_FAILED_ROWS_FILE = "이전_실패한_줄.csv";
+
+let world: JourneyWorld;
+
+function evidence(name: string, detail: Record<string, unknown> = {}) {
+  console.log(`SAIRO-EVIDENCE MIGRATION-FLOW ${name} ${JSON.stringify(detail)}`);
+}
+
+/** 있어야 하는 값이 없으면 어느 값인지 밝혀 시험을 실패시킨다. */
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`${what}이(가) 없습니다.`);
+  return value;
+}
+
+function six<T>(items: T[]): [T, T, T, T, T, T] {
+  expect(items).toHaveLength(6);
+  return [
+    must(items[0], "1번"),
+    must(items[1], "2번"),
+    must(items[2], "3번"),
+    must(items[3], "4번"),
+    must(items[4], "5번"),
+    must(items[5], "6번"),
+  ];
+}
+
+function three<T>(items: T[]): [T, T, T] {
+  expect(items).toHaveLength(3);
+  return [must(items[0], "1번"), must(items[1], "2번"), must(items[2], "3번")];
+}
+
+type UploadFile = { name: string; mimeType: string; buffer: Buffer };
+type Target = "CUSTOMER" | "PROPERTY";
+type Issue = { code: string; message: string; fix: string; field: string | null };
+type ApiRow = {
+  rowNumber: number;
+  label: string | null;
+  sourceId: string | null;
+  targetId: number | null;
+  issues: Issue[];
+  fields: { field: string; value: string | null; corrected: boolean }[];
+  readyToRetry: boolean;
+};
+type RowsBody = { rows: ApiRow[]; totalElements: number };
+type BatchBody = {
+  status: string;
+  rowCount: number | null;
+  counts: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    skippedDuplicate: number;
+    unprocessed: number;
+  } | null;
+  sheets: { name: string; rowCount: number }[];
+  selectedSheetName: string;
+  version: number;
+};
+
+const isUploadPost = (r: Response) =>
+  r.request().method() === "POST" && new URL(r.url()).pathname === "/api/import-batches";
+
+async function readQuota(page: Page): Promise<number> {
+  const quota = await pageApi<{ remainingThisMonth: number; items: unknown[] }>(
+    page,
+    "GET",
+    "/api/import-batches",
+  );
+  expect(quota.status).toBe(200);
+  return quota.body.remainingThisMonth;
+}
+
+async function readBatch(page: Page, batchId: number): Promise<BatchBody> {
+  const detail = await pageApi<BatchBody>(page, "GET", `/api/import-batches/${batchId}`);
+  expect(detail.status).toBe(200);
+  return detail.body;
+}
+
+async function readRows(
+  page: Page,
+  batchId: number,
+  outcome: "SUCCEEDED" | "FAILED" | "SKIPPED",
+): Promise<RowsBody> {
+  const rows = await pageApi<RowsBody>(
+    page,
+    "GET",
+    `/api/import-batches/${batchId}/rows?outcome=${outcome}&page=0&size=25`,
+  );
+  expect(rows.status).toBe(200);
+  return rows.body;
+}
+
+async function findCustomers(page: Page, name: string) {
+  const found = await pageApi<{ items: { customerId: number; name: string }[] }>(
+    page,
+    "GET",
+    `/api/customers?keyword=${encodeURIComponent(name)}`,
+  );
+  expect(found.status).toBe(200);
+  return found.body.items.filter((item) => item.name === name);
+}
+
+/** 업로드 화면에서 자료 종류와 파일을 고른다. 올리기 버튼은 누르지 않는다. */
+async function chooseFile(page: Page, target: Target, file: UploadFile | string) {
+  await page.goto("/import");
+  await page.getByLabel("이전할 자료").selectOption(target);
+  await page.locator("#import-file").setInputFiles(file);
+}
+
+async function submitUpload(page: Page): Promise<Response> {
+  const uploaded = page.waitForResponse(isUploadPost, { timeout: 60_000 });
+  await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+  return uploaded;
+}
+
+/** 업로드가 성공해야 하고, 서버가 준 batchId의 매핑 화면까지 가야 한다. */
+async function uploadToMapping(page: Page, target: Target, file: UploadFile | string) {
+  await chooseFile(page, target, file);
+  const response = await submitUpload(page);
+  expect(response.status(), "업로드 응답").toBeLessThan(300);
+  const body = (await response.json()) as {
+    batchId: number;
+    sheets?: { name: string; rowCount: number }[];
+    selectedSheetName?: string;
+  };
+  await expect(page).toHaveURL(new RegExp(`/import/${body.batchId}$`), { timeout: 60_000 });
+  const table = page.getByRole("table", { name: MAPPING_TABLE });
+  await expect(table).toBeVisible({ timeout: 60_000 });
+  return { batchId: body.batchId, body, table };
+}
+
+function mappingSelect(page: Page, column: string) {
+  return page.getByLabel(`${column} 열에 연결할 사이로 항목`);
+}
+
+/** 서버가 정한 기본 연결을 그대로 읽는다. 열 이름 → 사이로 항목 값. */
+async function readMapping(
+  page: Page,
+  columns: readonly string[],
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  for (const column of columns) result[column] = await mappingSelect(page, column).inputValue();
+  return result;
+}
+
+/** 매핑을 확정하고 미리보기 표가 보일 때까지 기다린다. */
+async function confirmMapping(page: Page, batchId: number, sourceSystem: string) {
+  await page.getByLabel("원본 시스템 이름").fill(sourceSystem);
+  const mapped = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      new URL(r.url()).pathname === `/api/import-batches/${batchId}/mapping`,
+    { timeout: 60_000 },
+  );
+  await page.getByRole("button", { name: "매핑 확정하고 미리보기" }).click();
+  expect((await mapped).status()).toBe(200);
+  await expect(page.getByRole("table", { name: "미리보기 행" })).toBeVisible({ timeout: 60_000 });
+}
+
+/** 미리보기 요약 칸(dt 이름 → dd 숫자)의 값. */
+async function summaryCount(page: Page, label: string): Promise<number> {
+  const value = page
+    .locator("dt")
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator("xpath=following-sibling::dd");
+  await expect(value).toHaveCount(1);
+  return Number((await value.innerText()).trim());
+}
+
+/** 실행 결과 칸(전체·성공·실패·중복 제외·미처리)의 글자. */
+async function resultCell(page: Page, label: string): Promise<string> {
+  const value = page
+    .locator("dt")
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator("xpath=following-sibling::dd");
+  await expect(value).toHaveCount(1);
+  return (await value.innerText()).trim();
+}
+
+type PreviewBody = {
+  rows: { sourceRowNumber: number; warnings: { code: string; severity: string }[] }[];
+};
+
+async function readPreviewErrors(page: Page, batchId: number): Promise<Record<number, string[]>> {
+  const preview = await pageApi<PreviewBody>(
+    page,
+    "GET",
+    `/api/import-batches/${batchId}/preview?page=0&size=25`,
+  );
+  expect(preview.status).toBe(200);
+  const result: Record<number, string[]> = {};
+  for (const row of preview.body.rows) {
+    result[row.sourceRowNumber] = row.warnings
+      .filter((w) => w.severity === "ERROR")
+      .map((w) => w.code)
+      .sort();
+  }
+  return result;
+}
+
+/** 이전 실행을 누르고 확인한 뒤 서버가 완료(또는 실패)로 끝낼 때까지 상태를 읽는다. 지나간 상태 순서를 돌려준다. */
+async function executeAndWait(page: Page, batchId: number) {
+  await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
+  await page.getByRole("button", { name: "이전 실행" }).click();
+  const executed = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === `/api/import-batches/${batchId}/execute`,
+    { timeout: 60_000 },
+  );
+  await page.getByRole("dialog").getByRole("button", { name: "실행", exact: true }).click();
+  const response = await executed;
+  expect(response.status(), "실행 응답").toBeLessThan(300);
+  const started = (await response.json()) as { status: string };
+  const seen: string[] = [started.status];
+  await expect
+    .poll(
+      async () => {
+        const status = (await readBatch(page, batchId)).status;
+        if (seen.at(-1) !== status) seen.push(status);
+        return status;
+      },
+      { timeout: 120_000, intervals: [200, 500, 1000] },
+    )
+    .toMatch(/^(COMPLETED|FAILED)$/);
+  evidence("진행 상태", { batchId, statuses: seen });
+  expect(seen.at(-1)).toBe("COMPLETED");
+  for (const status of seen) expect(["EXECUTING", "COMPLETED"]).toContain(status);
+  return seen;
+}
+
+/** 결과 문장과 건수 칸이 서버 건수와 같은지 확인한다(건수 대사). */
+async function expectCounts(
+  page: Page,
+  batchId: number,
+  expected: { total: number; succeeded: number; failed: number; skipped: number },
+) {
+  await expect(
+    page.getByText(
+      `전체 ${expected.total}건 중 성공 ${expected.succeeded}건, 실패 ${expected.failed}건, 제외 ${expected.skipped}건입니다.`,
+    ),
+  ).toBeVisible({ timeout: 60_000 });
+  expect(await resultCell(page, "전체")).toBe(`${expected.total}건`);
+  expect(await resultCell(page, "성공")).toBe(`${expected.succeeded}건`);
+  expect(await resultCell(page, "실패")).toBe(`${expected.failed}건`);
+  expect(await resultCell(page, "중복 제외")).toBe(`${expected.skipped}건`);
+  expect(await resultCell(page, "미처리")).toBe("0건");
+  const batch = await readBatch(page, batchId);
+  expect(batch.status).toBe("COMPLETED");
+  expect(batch.counts).toMatchObject({
+    total: expected.total,
+    succeeded: expected.succeeded,
+    failed: expected.failed,
+    skippedDuplicate: expected.skipped,
+    unprocessed: 0,
+  });
+  const counts = must(batch.counts, "건수");
+  expect(counts.succeeded + counts.failed + counts.skippedDuplicate + counts.unprocessed).toBe(
+    counts.total,
+  );
+  expect((await readRows(page, batchId, "SUCCEEDED")).totalElements).toBe(expected.succeeded);
+  expect((await readRows(page, batchId, "FAILED")).totalElements).toBe(expected.failed);
+  expect((await readRows(page, batchId, "SKIPPED")).totalElements).toBe(expected.skipped);
+}
+
+function failedItems(page: Page) {
+  return page.getByRole("list", { name: "실패한 줄" }).locator(":scope > li");
+}
+
+/** 실패한 줄 파일을 서버에서 있는 그대로(바이트) 받는다. 화면과 같은 주소·같은 로그인으로 받는다. */
+async function rawFailedRows(page: Page, batchId: number) {
+  const response = await page
+    .context()
+    .request.get(`/api/import-batches/${batchId}/failed-rows.csv`);
+  return { status: response.status(), headers: response.headers(), bytes: await response.body() };
+}
+
+function dispositionFileName(disposition: string): string {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (encoded) return decodeURIComponent(must(encoded[1], "파일 이름"));
+  const plain = /filename="([^"]*)"/i.exec(disposition);
+  return plain ? must(plain[1], "파일 이름") : "";
+}
+
+/** 응답 헤더와 파일 바이트가 '파일로 저장할 CSV'의 조건을 지키는지 본다. 어긋나도 다음 단계는 이어서 본다. */
+function expectCsvDownload(raw: Awaited<ReturnType<typeof rawFailedRows>>) {
+  expect.soft(raw.status, "failed-rows.csv 응답 상태").toBe(200);
+  const [media, ...params] = (raw.headers["content-type"] ?? "")
+    .split(";")
+    .map((part) => part.trim().toLowerCase());
+  expect.soft(media, "Content-Type").toBe("text/csv");
+  expect.soft(params, "Content-Type 문자 집합").toContain("charset=utf-8");
+  const disposition = raw.headers["content-disposition"] ?? "";
+  expect
+    .soft(disposition.startsWith("attachment"), `Content-Disposition ${disposition}`)
+    .toBe(true);
+  expect
+    .soft(dispositionFileName(disposition), "Content-Disposition 파일 이름")
+    .toBe(SERVER_FAILED_ROWS_FILE);
+  expect.soft(raw.headers["cache-control"] ?? "", "Cache-Control").toContain("no-store");
+  evidence("failed-rows.csv 응답 헤더", {
+    contentType: raw.headers["content-type"],
+    contentDisposition: disposition,
+    bytes: raw.bytes.length,
+  });
+}
+
+/** UTF-8 BOM으로 시작하고, 글자가 깨지지 않으며(엄격 해석), HTML이 아닌 CSV를 표로 읽는다. */
+function decodeFailedRows(bytes: Buffer): string[][] {
+  expect.soft(bytes.subarray(0, 3), "UTF-8 BOM").toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+  expect.soft(bytes.subarray(0, 1).toString("latin1"), "HTML이 아니어야 한다").not.toBe("<");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(3));
+  expect.soft(text.includes("�"), "깨진 글자(U+FFFD)").toBe(false);
+  return parseCsv(text);
+}
+
+function byRowNumber(table: string[][]): Map<number, string[]> {
+  return new Map(table.slice(1).map((row) => [Number(row[0]), row]));
+}
+
+test.beforeAll(async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  world = await ensureWorld(browser, request);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    await ensureSubprocessingConsent(page, browser, request, `M${TAG}`, (step, status) =>
+      evidence(`consent ${step}`, { status }),
+    );
+    const remaining = await readQuota(page);
+    evidence("이전 실행 남은 횟수", { remaining, needed: EXECUTIONS_NEEDED });
+    expect(
+      remaining,
+      `사무소 B의 이번 달 이전 실행 횟수가 모자랍니다(필요 ${EXECUTIONS_NEEDED}회)`,
+    ).toBeGreaterThanOrEqual(EXECUTIONS_NEEDED);
+  } finally {
+    await context.close();
+  }
+});
+
+test("올릴 수 없는 파일: 확장자·빈 파일·용량은 보내기 전에 막고, 손상·형식·한도는 서버가 거절해 안내한다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const historyBefore = (await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches"))
+      .body.items.length;
+
+    // 1) 화면이 보내기 전에 막는다: 요청이 한 건도 나가지 않아야 한다.
+    const blocked: { label: string; file: UploadFile; message: string }[] = [
+      ...["고객목록.pdf", "고객목록.txt", "고객목록.xlsm", "고객목록.csv.exe"].map((name) => ({
+        label: `지원하지 않는 확장자 ${name}`,
+        file: { name, mimeType: "application/octet-stream", buffer: Buffer.from("a,b\n1,2\n") },
+        message: EXTENSION_MESSAGE,
+      })),
+      {
+        label: "빈 CSV",
+        file: { name: "빈파일.csv", mimeType: "text/csv", buffer: Buffer.alloc(0) },
+        message: EMPTY_FILE_MESSAGE,
+      },
+      {
+        label: "4MB 초과 CSV",
+        file: {
+          name: "너무큼.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.alloc(4_000_001, "a"),
+        },
+        message: TOO_LARGE_MESSAGE,
+      },
+    ];
+    for (const item of blocked) {
+      const posts: string[] = [];
+      const onRequest = (request: { method(): string; url(): string }) => {
+        if (
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/api/import-batches"
+        )
+          posts.push(request.url());
+      };
+      page.on("request", onRequest);
+      await chooseFile(page, "CUSTOMER", item.file);
+      await page.getByRole("button", { name: "올리고 매핑하러 가기" }).click();
+      await expect(
+        page.getByRole("alert").filter({ hasText: item.message }),
+        item.label,
+      ).toBeVisible();
+      expect(posts, `${item.label}: 서버로 보낸 요청`).toHaveLength(0);
+      page.off("request", onRequest);
+      evidence("보내기 전 차단", { label: item.label });
+    }
+
+    // 2) 화면을 통과하지만 서버가 읽을 수 없다고 거절한다: 코드와 화면 문구를 함께 본다.
+    const xlsxBytes = googleSheetsXlsx(TAG).xlsx;
+    const rejected: {
+      label: string;
+      file: UploadFile;
+      code: string;
+      message?: string;
+    }[] = [
+      {
+        label: "엑셀이 아니라 글자만 든 .xlsx",
+        file: {
+          name: "손상파일.xlsx",
+          mimeType: XLSX_MIME,
+          buffer: Buffer.from("엑셀이 아니라 글자만 들어 있는 파일입니다."),
+        },
+        code: "UNSUPPORTED_FILE_TYPE",
+        message: EXTENSION_MESSAGE,
+      },
+      {
+        label: "압축 머리만 있고 내용이 잘린 .xlsx",
+        file: {
+          name: "잘린파일.xlsx",
+          mimeType: XLSX_MIME,
+          buffer: Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("잘린 파일")]),
+        },
+        code: "UNSUPPORTED_FILE_TYPE",
+        message: EXTENSION_MESSAGE,
+      },
+      {
+        label: "엑셀 파일 이름만 .csv로 바꾼 파일",
+        file: { name: "이름만바꿈.csv", mimeType: "text/csv", buffer: xlsxBytes },
+        code: "UNSUPPORTED_FILE_TYPE",
+        message: EXTENSION_MESSAGE,
+      },
+      {
+        label: "NUL 바이트가 든 CSV",
+        file: {
+          name: "이진파일.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from([0x61, 0x2c, 0x62, 0x0a, 0x00, 0x00, 0x01]),
+        },
+        code: "UNSUPPORTED_FILE_TYPE",
+        message: EXTENSION_MESSAGE,
+      },
+      {
+        label: "UTF-8도 한글 엑셀(CP949)도 아닌 CSV",
+        file: {
+          name: "알수없는인코딩.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from([0x61, 0x2c, 0x62, 0x0a, 0x63, 0x2c, 0xff]),
+        },
+        code: "UNSUPPORTED_FILE_TYPE",
+        message: EXTENSION_MESSAGE,
+      },
+      {
+        label: "자료 줄이 1만 행을 넘는 CSV",
+        file: { name: "만행초과.csv", mimeType: "text/csv", buffer: bulkCsv(10_001, TAG) },
+        code: "IMPORT_LIMIT_EXCEEDED",
+        message: LIMIT_MESSAGE,
+      },
+      {
+        label: "열이 100개를 넘는 CSV",
+        file: { name: "백열초과.csv", mimeType: "text/csv", buffer: wideCsv(101) },
+        code: "IMPORT_LIMIT_EXCEEDED",
+        message: LIMIT_MESSAGE,
+      },
+      {
+        label: "시트가 50개를 넘는 xlsx",
+        file: { name: "시트오십초과.xlsx", mimeType: XLSX_MIME, buffer: manySheetsXlsx(51) },
+        code: "IMPORT_LIMIT_EXCEEDED",
+        message: LIMIT_MESSAGE,
+      },
+      {
+        label: "공백 줄뿐이라 읽을 자료가 없는 CSV",
+        file: { name: "공백뿐.csv", mimeType: "text/csv", buffer: Buffer.from(" \n\n  \n") },
+        code: "INVALID_REQUEST",
+      },
+    ];
+    for (const item of rejected) {
+      await chooseFile(page, "CUSTOMER", item.file);
+      const response = await submitUpload(page);
+      const body = (await response.json()) as { code?: string };
+      evidence("서버 거절", { label: item.label, status: response.status(), code: body.code });
+      expect(response.status(), `${item.label}: 응답 상태`).toBe(400);
+      expect(body.code, `${item.label}: 오류 코드`).toBe(item.code);
+      const alert = page.getByRole("alert");
+      if (item.message) {
+        await expect(alert.filter({ hasText: item.message }), item.label).toBeVisible();
+      } else {
+        // 서버가 필드 오류로만 알리는 경우 화면이 어떤 안내를 주는지 기록한다(빈 안내여서는 안 된다).
+        await expect(alert.first(), item.label).toBeVisible();
+        expect((await alert.first().innerText()).trim().length).toBeGreaterThan(0);
+        evidence("서버 거절 화면 문구", {
+          label: item.label,
+          text: await alert.first().innerText(),
+        });
+      }
+      await expect(page).toHaveURL(/\/import$/);
+    }
+
+    // 거절된 파일은 이전 이력에 남지 않는다.
+    const historyAfter = (await pageApi<{ items: unknown[] }>(page, "GET", "/api/import-batches"))
+      .body.items.length;
+    expect(historyAfter, "거절한 파일이 이력에 남음").toBe(historyBefore);
+  } finally {
+    await context.close();
+  }
+});
+
+test("한도 경계: 자료 1만 행과 100열 CSV는 받아 준다", async ({ browser }) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const quotaBefore = await readQuota(page);
+    const { batchId } = await uploadToMapping(page, "CUSTOMER", {
+      name: `만행경계-${TAG}.csv`,
+      mimeType: "text/csv",
+      buffer: bulkCsv(10_000, TAG),
+    });
+    const tall = await readBatch(page, batchId);
+    evidence("1만 행 업로드", { batchId, sheets: tall.sheets });
+    expect(tall.sheets).toEqual([expect.objectContaining({ rowCount: 10_000 })]);
+    const wide = await uploadToMapping(page, "CUSTOMER", {
+      name: `백열경계-${TAG}.csv`,
+      mimeType: "text/csv",
+      buffer: wideCsv(100),
+    });
+    const wideBatch = await readBatch(page, wide.batchId);
+    expect(wideBatch.sheets).toHaveLength(1);
+    // 올리기만 하고 실행하지 않았으므로 이번 달 횟수는 줄지 않는다.
+    expect(await readQuota(page)).toBe(quotaBefore);
+  } finally {
+    await context.close();
+  }
+});
+
+test("한글 엑셀 CSV(CP949)와 제품 샘플 고객 CSV: 한글이 깨지지 않고 자동 매핑·미리보기까지 간다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    // 한글 엑셀의 'CSV(쉼표로 분리)'는 CP949로 저장된다.
+    const cp949 = await uploadToMapping(page, "CUSTOMER", {
+      name: `한글엑셀-${TAG}.csv`,
+      mimeType: "text/csv",
+      buffer: CP949_CSV.bytes,
+    });
+    const defaults = await readMapping(page, ["고객번호", "고객명", "연락처"]);
+    expect(defaults).toEqual({
+      고객번호: "customerSourceId",
+      고객명: "customerName",
+      연락처: "customerPhone",
+    });
+    await confirmMapping(page, cp949.batchId, `cp949-${TAG}`);
+    const previewTable = page.getByRole("table", { name: "미리보기 행" });
+    for (const name of CP949_CSV.names) await expect(previewTable).toContainText(name);
+    expect(await summaryCount(page, "행 수")).toBe(2);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(2);
+    evidence("CP949 CSV", { batchId: cp949.batchId });
+
+    // 제품이 내려 주는 샘플 CSV를 그대로 올린다.
+    await page.goto("/import");
+    await page.getByLabel("이전할 자료").selectOption("CUSTOMER");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: "샘플 파일 내려받기 (CSV)" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("사이로_고객_이전_샘플.csv");
+    const sample = readFileSync(await download.path());
+    expect(sample.subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+    const sampleRows = parseCsv(
+      new TextDecoder("utf-8", { fatal: true }).decode(sample.subarray(3)),
+    );
+    expect(sampleRows[0]).toEqual(["고객번호", "고객명", "연락처", "이메일", "메모"]);
+    expect(sampleRows).toHaveLength(4);
+    const sampleUpload = await uploadToMapping(page, "CUSTOMER", {
+      name: "사이로_고객_이전_샘플.csv",
+      mimeType: "text/csv",
+      buffer: sample,
+    });
+    const sampleDefaults = await readMapping(page, must(sampleRows[0], "제목 줄"));
+    evidence("샘플 고객 CSV 자동 매핑", sampleDefaults);
+    expect(sampleDefaults["고객번호"]).toBe("customerSourceId");
+    expect(sampleDefaults["고객명"]).toBe("customerName");
+    expect(sampleDefaults["연락처"]).toBe("customerPhone");
+    expect(sampleDefaults["이메일"]).toBe("customerEmail");
+    await confirmMapping(page, sampleUpload.batchId, `sample-${TAG}`);
+    expect(await summaryCount(page, "행 수")).toBe(3);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(3);
+  } finally {
+    await context.close();
+  }
+});
+
+test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패한 줄 내려받기·수정·재처리 → 새로고침 뒤 조회 → 고객 상세 이동", async ({
+  browser,
+}) => {
+  test.setTimeout(480_000);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const { csv, rows } = googleSheetsCustomers(TAG);
+    const [first, second, third, fourth, fifth, sixth] = six(rows);
+    const fileName = `구글시트-${TAG}.csv`;
+    const sourceSystem = `google-sheets-${TAG}`;
+    const quotaBefore = await readQuota(page);
+
+    // 업로드와 자동 매핑: 서버가 이름으로 알아본 연결을 사람이 건드리지 않고 그대로 쓴다.
+    const { batchId, table } = await uploadToMapping(page, "CUSTOMER", {
+      name: fileName,
+      mimeType: "text/csv",
+      buffer: csv,
+    });
+    await expect(table).not.toContainText(/\d+\s*%/);
+    expect(await readMapping(page, SHEETS_HEADERS)).toEqual({
+      고객번호: "customerSourceId",
+      고객명: "customerName",
+      연락처: "customerPhone",
+      이메일: "customerEmail",
+      고객메모: "customerMemo",
+    });
+    await confirmMapping(page, batchId, sourceSystem);
+
+    // 미리보기: 줄 번호는 따옴표 안의 줄바꿈이 아니라 레코드 순서를 따른다(2~7행).
+    expect(await summaryCount(page, "행 수")).toBe(6);
+    expect(await summaryCount(page, "오류 행")).toBe(3);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(3);
+    expect(await summaryCount(page, "중복 제외")).toBe(0);
+    expect(await readPreviewErrors(page, batchId)).toEqual({
+      2: [],
+      3: ["INVALID_EMAIL_FORMAT"],
+      4: ["INVALID_PHONE_FORMAT"],
+      5: ["INVALID_EMAIL_FORMAT", "INVALID_PHONE_FORMAT"],
+      6: [],
+      7: [],
+    });
+
+    // 실행과 진행 상태, 건수 대사.
+    await executeAndWait(page, batchId);
+    await expectCounts(page, batchId, { total: 6, succeeded: 3, failed: 3, skipped: 0 });
+    expect(await readQuota(page), "직접 실행은 이번 달 횟수를 1회 쓴다").toBe(quotaBefore - 1);
+    const succeededRows = await readRows(page, batchId, "SUCCEEDED");
+    expect(succeededRows.rows.map((r) => r.rowNumber).sort((a, b) => a - b)).toEqual([2, 6, 7]);
+    for (const row of [first, fifth, sixth]) {
+      const created = await findCustomers(page, row.name);
+      expect(created, `${row.name} 이전 결과`).toHaveLength(1);
+    }
+    for (const row of [second, third, fourth]) {
+      expect(
+        await findCustomers(page, row.name),
+        `${row.name} 실패한 줄은 만들지 않는다`,
+      ).toHaveLength(0);
+    }
+    const firstId = must((await findCustomers(page, first.name))[0], "고객").customerId;
+    const firstCustomer = await pageApi<{ memo?: string }>(
+      page,
+      "GET",
+      `/api/customers/${firstId}`,
+    );
+    expect(
+      firstCustomer.body.memo,
+      '따옴표 안의 쉼표·줄바꿈·"" 이스케이프가 메모에 그대로 남는다',
+    ).toBe(first.memo);
+
+    // 실패한 줄: 화면 목록과 서버 원인(코드·문장·고치는 방법).
+    const failedApi = await readRows(page, batchId, "FAILED");
+    const failedByRow = new Map(failedApi.rows.map((row) => [row.rowNumber, row]));
+    expect([...failedByRow.keys()].sort((a, b) => a - b)).toEqual([3, 4, 5]);
+    const codes = (row: number) =>
+      must(failedByRow.get(row), `${row}행`)
+        .issues.map((issue) => issue.code)
+        .sort();
+    expect(codes(3)).toEqual(["INVALID_EMAIL_FORMAT"]);
+    expect(codes(4)).toEqual(["INVALID_PHONE_FORMAT"]);
+    expect(codes(5)).toEqual(["INVALID_EMAIL_FORMAT", "INVALID_PHONE_FORMAT"]);
+    await expect(failedItems(page)).toHaveCount(3);
+    for (const row of [3, 4, 5]) {
+      await expect(failedItems(page).filter({ hasText: `파일 ${row}행` })).toHaveCount(1);
+    }
+
+    // 실패한 줄 내려받기: 서버 응답(헤더·바이트)과 브라우저가 저장한 파일을 따로 확인한다.
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: FAILED_ROWS_BUTTON }).click(),
+    ]);
+    expect(download.suggestedFilename(), "브라우저가 저장하는 파일 이름").toBe(FAILED_ROWS_FILE);
+    const savedBytes = readFileSync(await download.path());
+    const raw = await rawFailedRows(page, batchId);
+    expectCsvDownload(raw);
+    expect.soft(savedBytes.equals(raw.bytes), "저장된 파일이 서버 응답과 같은 바이트").toBe(true);
+    const table1 = decodeFailedRows(raw.bytes);
+    expect
+      .soft(table1[0], "제목 줄")
+      .toEqual(["원본 행 번호", ...SHEETS_HEADERS, "실패 원인", "고치는 방법"]);
+    const csvRows = byRowNumber(table1);
+    expect
+      .soft(
+        [...csvRows.keys()].sort((a, b) => a - b),
+        "내려받은 줄 번호",
+      )
+      .toEqual([3, 4, 5]);
+    const joinedApi = (row: number, key: "message" | "fix") =>
+      must(failedByRow.get(row), `${row}행`)
+        .issues.map((issue) => issue[key])
+        .join(" / ");
+    for (const source of [second, third, fourth]) {
+      const line = csvRows.get(source.fileRow);
+      expect
+        .soft(line?.slice(0, 6), `${source.fileRow}행 원본 값`)
+        .toEqual([
+          String(source.fileRow),
+          source.sourceId,
+          source.name,
+          source.phone,
+          source.email,
+          source.memo,
+        ]);
+      expect
+        .soft(line?.[6], `${source.fileRow}행 실패 원인`)
+        .toBe(joinedApi(source.fileRow, "message"));
+      expect
+        .soft(line?.[7], `${source.fileRow}행 고치는 방법`)
+        .toBe(joinedApi(source.fileRow, "fix"));
+    }
+    expect.soft(csvRows.get(3)?.[6]).toBe(EMAIL_MESSAGE);
+    expect.soft(csvRows.get(3)?.[7]).toBe(EMAIL_FIX);
+    expect.soft(csvRows.get(4)?.[6]).toBe(PHONE_MESSAGE);
+    expect.soft(csvRows.get(4)?.[7]).toBe(PHONE_FIX);
+    expect
+      .soft((csvRows.get(5)?.[6] ?? "").split(" / ").sort())
+      .toEqual([EMAIL_MESSAGE, PHONE_MESSAGE].sort());
+    expect
+      .soft((csvRows.get(5)?.[7] ?? "").split(" / ").sort())
+      .toEqual([EMAIL_FIX, PHONE_FIX].sort());
+    evidence("실패한 줄 내려받기", { rows: [...csvRows.keys()], bytes: raw.bytes.length });
+
+    // 고쳐서 새 파일로 올릴 때 쓰는 파일이므로, 내려받은 CSV를 그대로 올려 매핑·미리보기가 되는지 본다(실행하지 않는다).
+    const reupload = await uploadToMapping(page, "CUSTOMER", {
+      name: FAILED_ROWS_FILE,
+      mimeType: "text/csv",
+      buffer: raw.bytes,
+    });
+    const reuploadDefaults = await readMapping(page, must(table1[0], "제목 줄"));
+    evidence("실패한 줄 CSV 다시 올리기 매핑", reuploadDefaults);
+    for (const column of SHEETS_HEADERS) {
+      expect(reuploadDefaults[column], `${column} 열`).toBe(
+        {
+          고객번호: "customerSourceId",
+          고객명: "customerName",
+          연락처: "customerPhone",
+          이메일: "customerEmail",
+          고객메모: "customerMemo",
+        }[column],
+      );
+    }
+    for (const column of ["원본 행 번호", "실패 원인", "고치는 방법"]) {
+      expect(reuploadDefaults[column], `${column} 열은 표준 항목이 아니다`).not.toMatch(
+        /^customer/,
+      );
+    }
+    await confirmMapping(page, reupload.batchId, `google-sheets-${TAG}-retry-file`);
+    expect(await summaryCount(page, "행 수")).toBe(3);
+    expect(await summaryCount(page, "오류 행")).toBe(3);
+
+    // 실패한 줄만 고친다: 3행·4행은 모두, 5행은 이메일만 고쳐 일부 실패가 남게 한다.
+    await page.goto(`/import/${batchId}`);
+    await expect(failedItems(page)).toHaveCount(3);
+    const fixedEmail3 = `gs${TAG}fix3@example.com`;
+    const fixedPhone4 = "010-3100-1004";
+    const fixedEmail5 = `gs${TAG}fix5@example.com`;
+    const item3 = failedItems(page).filter({ hasText: "파일 3행" });
+    await item3.getByLabel("이메일").fill(fixedEmail3);
+    await item3.getByRole("button", { name: "고친 값 저장" }).click();
+    await expect(item3.getByText("고침 저장됨")).toBeVisible();
+    const item4 = failedItems(page).filter({ hasText: "파일 4행" });
+    await item4.getByLabel("연락처").fill(fixedPhone4);
+    await item4.getByRole("button", { name: "고친 값 저장" }).click();
+    await expect(item4.getByText("고침 저장됨")).toBeVisible();
+    const item5 = failedItems(page).filter({ hasText: "파일 5행" });
+    await item5.getByLabel("이메일").fill(fixedEmail5);
+    await item5.getByRole("button", { name: "고친 값 저장" }).click();
+    await expect
+      .poll(async () => {
+        const row = (await readRows(page, batchId, "FAILED")).rows.find((r) => r.rowNumber === 5);
+        return row?.fields.find((field) => field.field === "customerEmail");
+      })
+      .toMatchObject({ value: fixedEmail5, corrected: true });
+
+    // 고친 값이 내려받는 파일에도 반영되고, 아직 처리 전이라 세 줄이 그대로 있다.
+    const corrected = await rawFailedRows(page, batchId);
+    expectCsvDownload(corrected);
+    const correctedRows = byRowNumber(decodeFailedRows(corrected.bytes));
+    expect.soft([...correctedRows.keys()].sort((a, b) => a - b)).toEqual([3, 4, 5]);
+    expect.soft(correctedRows.get(3)?.[4], "3행 이메일(고친 값)").toBe(fixedEmail3);
+    expect.soft(correctedRows.get(4)?.[3], "4행 연락처(고친 값)").toBe(fixedPhone4);
+    expect.soft(correctedRows.get(5)?.[4], "5행 이메일(고친 값)").toBe(fixedEmail5);
+
+    // 실패한 줄만 다시 처리: 이번 달 횟수를 더 쓰지 않는다.
+    const quotaBeforeRetry = await readQuota(page);
+    await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
+    await expectCounts(page, batchId, { total: 6, succeeded: 5, failed: 1, skipped: 0 });
+    expect(await readQuota(page), "재처리는 횟수를 쓰지 않는다").toBe(quotaBeforeRetry);
+    for (const row of [first, second, third, fifth, sixth]) {
+      expect(await findCustomers(page, row.name), `${row.name} 이전 결과`).toHaveLength(1);
+    }
+    expect(await findCustomers(page, fourth.name), "5행은 연락처가 틀려 아직 실패").toHaveLength(0);
+    const secondId = must((await findCustomers(page, second.name))[0], "고객").customerId;
+    const secondCustomer = await pageApi<{ memo?: string; email?: string }>(
+      page,
+      "GET",
+      `/api/customers/${secondId}`,
+    );
+    expect(secondCustomer.body.memo).toBe(second.memo);
+    expect(secondCustomer.body.email).toBe(fixedEmail3);
+
+    // 남은 실패는 5행 하나이고 원인은 연락처뿐이다. 내려받는 파일도 한 줄만 남는다.
+    const remaining = await readRows(page, batchId, "FAILED");
+    expect(remaining.rows.map((row) => row.rowNumber)).toEqual([5]);
+    expect(must(remaining.rows[0], "남은 실패 줄").issues.map((issue) => issue.code)).toEqual([
+      "INVALID_PHONE_FORMAT",
+    ]);
+    await expect(failedItems(page)).toHaveCount(1);
+    const afterRetry = await rawFailedRows(page, batchId);
+    expectCsvDownload(afterRetry);
+    const afterRows = byRowNumber(decodeFailedRows(afterRetry.bytes));
+    expect.soft([...afterRows.keys()]).toEqual([5]);
+    expect.soft(afterRows.get(5)?.[6], "남은 5행의 실패 원인").toBe(PHONE_MESSAGE);
+
+    // 새로고침해도 작업 결과를 다시 읽는다.
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
+    await expectCounts(page, batchId, { total: 6, succeeded: 5, failed: 1, skipped: 0 });
+    await expect(failedItems(page)).toHaveCount(1);
+    await expect(failedItems(page).filter({ hasText: "파일 5행" })).toHaveCount(1);
+
+    // 이전 이력에서 다시 열 수 있다.
+    await page.goto("/import");
+    const history = page.getByRole("table", { name: "이전 이력" });
+    await expect(history).toBeVisible();
+    await history.getByRole("link", { name: fileName }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
+    await expectCounts(page, batchId, { total: 6, succeeded: 5, failed: 1, skipped: 0 });
+
+    // 성공한 줄에서 만들어진 고객의 상세로 이동한다.
+    await page.getByRole("tab", { name: "성공 5건" }).click();
+    const successItems = page.getByRole("list", { name: "성공한 줄" }).locator(":scope > li");
+    await expect(successItems).toHaveCount(5);
+    const apiRow = must(
+      (await readRows(page, batchId, "SUCCEEDED")).rows.find(
+        (row) => row.rowNumber === first.fileRow,
+      ),
+      "첫 줄 결과",
+    );
+    expect(apiRow.targetId).toBe(firstId);
+    await successItems
+      .filter({ hasText: first.name })
+      .getByRole("link", { name: "고객 보기" })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/customers/${firstId}$`));
+    await expect(page.getByText(first.name).first()).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
+    await page.getByRole("link", { name: "고객 목록 보기" }).click();
+    await expect(page).toHaveURL(/\/customers$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자리 0이 빠진 번호는 실패 → 고쳐 재처리", async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const { xlsx, rows } = googleSheetsXlsx(TAG);
+    const fileName = `구글시트-${TAG}.xlsx`;
+    const quotaBefore = await readQuota(page);
+    const { batchId, body } = await uploadToMapping(page, "CUSTOMER", {
+      name: fileName,
+      mimeType: XLSX_MIME,
+      buffer: xlsx,
+    });
+    evidence("xlsx 업로드", { batchId, sheets: body.sheets, selected: body.selectedSheetName });
+    expect(body.sheets?.map((sheet) => sheet.name)).toEqual(["안내", XLSX_DATA_SHEET]);
+    expect(body.selectedSheetName).toBe("안내");
+
+    // 안내 시트가 앞에 있으므로 자료가 든 시트로 바꾼다. 버전을 If-Match로 보낸다.
+    const sheetChanged = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        new URL(r.url()).pathname === `/api/import-batches/${batchId}/sheet`,
+      { timeout: 60_000 },
+    );
+    await page.getByLabel("이전할 시트").selectOption(XLSX_DATA_SHEET);
+    const sheetResponse = await sheetChanged;
+    expect(sheetResponse.status()).toBe(200);
+    expect(sheetResponse.request().headers()["if-match"]).toMatch(/^\d+$/);
+    await expect(mappingSelect(page, "손님표기")).toBeVisible({ timeout: 60_000 });
+    expect((await readBatch(page, batchId)).selectedSheetName).toBe(XLSX_DATA_SHEET);
+
+    // 서버가 알아본 열은 그대로 두고, 알아보지 못한 열은 사람이 직접 연결한다.
+    const defaults = await readMapping(page, XLSX_HEADERS);
+    evidence("xlsx 기본 매핑", defaults);
+    expect(defaults["고객번호"]).toBe("customerSourceId");
+    expect(defaults["휴대폰"]).toBe("customerPhone");
+    expect(defaults["이메일"]).toBe("customerEmail");
+    expect(defaults["손님표기"], "서버가 알아보지 못한 열은 기본으로 추가 정보 보존").toBe(
+      "EXTRA_INFO",
+    );
+    await mappingSelect(page, "손님표기").selectOption("customerName");
+    await mappingSelect(page, "참고").selectOption("customerMemo");
+    await confirmMapping(page, batchId, `google-xlsx-${TAG}`);
+    expect(await summaryCount(page, "행 수")).toBe(3);
+    expect(await summaryCount(page, "오류 행")).toBe(1);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(2);
+    expect(await readPreviewErrors(page, batchId)).toEqual({
+      2: [],
+      3: [],
+      4: ["PHONE_LEADING_ZERO_MISSING"],
+    });
+
+    await executeAndWait(page, batchId);
+    await expectCounts(page, batchId, { total: 3, succeeded: 2, failed: 1, skipped: 0 });
+    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    const [a, b, c] = three(rows);
+    expect(await findCustomers(page, a.name)).toHaveLength(1);
+    expect(await findCustomers(page, b.name)).toHaveLength(1);
+    expect(await findCustomers(page, c.name)).toHaveLength(0);
+    const aId = must((await findCustomers(page, a.name))[0], "고객").customerId;
+    expect((await pageApi<{ memo?: string }>(page, "GET", `/api/customers/${aId}`)).body.memo).toBe(
+      a.note,
+    );
+
+    // 실패한 줄 파일(xlsx에서 나온 줄): 줄 번호는 시트의 행 번호다.
+    const failedApi = await readRows(page, batchId, "FAILED");
+    expect(failedApi.rows).toHaveLength(1);
+    const failedRow = must(failedApi.rows[0], "실패한 줄");
+    expect(failedRow.rowNumber).toBe(c.fileRow);
+    expect(failedRow.issues.map((issue) => issue.code)).toEqual(["PHONE_LEADING_ZERO_MISSING"]);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: FAILED_ROWS_BUTTON }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(FAILED_ROWS_FILE);
+    const raw = await rawFailedRows(page, batchId);
+    expectCsvDownload(raw);
+    expect.soft(readFileSync(await download.path()).equals(raw.bytes)).toBe(true);
+    const csvTable = decodeFailedRows(raw.bytes);
+    expect.soft(csvTable[0]).toEqual(["원본 행 번호", ...XLSX_HEADERS, "실패 원인", "고치는 방법"]);
+    const line = byRowNumber(csvTable).get(c.fileRow);
+    expect.soft(line?.[1]).toBe(c.sourceId);
+    expect.soft(line?.[2]).toBe(c.name);
+    expect.soft(line?.[6]).toBe(c.note);
+    expect.soft(line?.[7]).toBe(failedRow.issues.map((issue) => issue.message).join(" / "));
+    expect.soft(line?.[8]).toBe(failedRow.issues.map((issue) => issue.fix).join(" / "));
+    evidence("xlsx 실패한 줄", { phoneCell: line?.[3], cause: line?.[7] });
+
+    // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 이전된다.
+    const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
+    await item.getByLabel("연락처").fill("010-3200-2003");
+    await item.getByRole("button", { name: "고친 값 저장" }).click();
+    await expect(item.getByText("고침 저장됨")).toBeVisible();
+    await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
+    await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
+    expect(await findCustomers(page, c.name)).toHaveLength(1);
+    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매핑 → 실행 → 매물 상세 이동", async ({
+  browser,
+}) => {
+  test.setTimeout(360_000);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const quotaBefore = await readQuota(page);
+    await page.goto("/import");
+    await page.getByLabel("이전할 자료").selectOption("PROPERTY");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("link", { name: "샘플 파일 내려받기 (CSV)" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("사이로_매물_이전_샘플.csv");
+    const sample = readFileSync(await download.path());
+    expect(sample.subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+    const sampleRows = parseCsv(
+      new TextDecoder("utf-8", { fatal: true }).decode(sample.subarray(3)),
+    );
+    const headers = [
+      "매물번호",
+      "매물명",
+      "주소",
+      "상세주소",
+      "전용면적(㎡)",
+      "입주 가능일",
+      "관리비(원)",
+      "점유상태",
+    ];
+    expect(sampleRows[0]).toEqual(headers);
+    expect(sampleRows.map((row) => row[1])).toEqual(["매물명", "해든빌", "서울타워", "한강뷰"]);
+
+    const { batchId } = await uploadToMapping(page, "PROPERTY", {
+      name: "사이로_매물_이전_샘플.csv",
+      mimeType: "text/csv",
+      buffer: sample,
+    });
+    const defaults = await readMapping(page, headers);
+    evidence("샘플 매물 CSV 자동 매핑", defaults);
+    expect(defaults["매물번호"]).toBe("propertySourceId");
+    expect(defaults["매물명"]).toBe("propertyName");
+    expect(defaults["주소"]).toBe("propertyAddress");
+    expect(defaults["상세주소"]).toBe("propertyAddressDetail");
+    expect(defaults["점유상태"]).toBe("occupancyStatus");
+    expect.soft(defaults["전용면적(㎡)"]).toBe("exclusiveAreaSqm");
+    expect.soft(defaults["입주 가능일"]).toBe("moveInDate");
+    expect.soft(defaults["관리비(원)"]).toBe("maintenanceFeeAmount");
+    await confirmMapping(page, batchId, `sample-property-${TAG}`);
+    expect(await summaryCount(page, "행 수")).toBe(3);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(3);
+
+    await executeAndWait(page, batchId);
+    await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
+    expect(await readQuota(page)).toBe(quotaBefore - 1);
+    await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
+
+    // 성공한 줄마다 만들어진 매물이 있고, 상세로 이동하면 같은 이름이다.
+    const succeeded = await readRows(page, batchId, "SUCCEEDED");
+    const names = succeeded.rows.map((row) => row.label).sort();
+    expect(names).toEqual(["서울타워", "한강뷰", "해든빌"]);
+    const ids = succeeded.rows.map((row) => row.targetId);
+    expect(new Set(ids).size).toBe(3);
+    for (const row of succeeded.rows) {
+      const property = await pageApi<{ name?: string; propertyName?: string }>(
+        page,
+        "GET",
+        `/api/properties/${row.targetId}`,
+      );
+      expect(property.status).toBe(200);
+      expect(property.body.name ?? property.body.propertyName).toBe(row.label);
+    }
+    const items = page.getByRole("list", { name: "성공한 줄" }).locator(":scope > li");
+    await expect(items).toHaveCount(3);
+    const target = must(
+      succeeded.rows.find((row) => row.label === "해든빌"),
+      "해든빌 줄",
+    );
+    await items.filter({ hasText: "해든빌" }).getByRole("link", { name: "매물 보기" }).click();
+    await expect(page).toHaveURL(new RegExp(`/properties/${target.targetId}$`));
+    await expect(page.getByText("해든빌").first()).toBeVisible();
+    await page.goBack();
+    await page.getByRole("link", { name: "매물 목록 보기" }).click();
+    await expect(page).toHaveURL(/\/properties$/);
+  } finally {
+    await context.close();
+  }
+});
