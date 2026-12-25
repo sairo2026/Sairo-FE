@@ -906,6 +906,7 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     expect(screen.queryByText(FAILED_CHECKING)).toBeNull();
   });
 
+  const RECHECKING = "이전 결과를 다시 확인하고 있습니다. 확인되기 전에는 완료라고 할 수 없습니다.";
   const regionText = (region: Element) => (region.textContent ?? "").replace(/\s+/g, " ").trim();
 
   /** 처음부터 마운트된 하나의 상태 영역. 보존 조회 안내는 이 영역의 글만 바뀌어야 한다. */
@@ -917,65 +918,152 @@ describe("배치 상태 x 보존 조회 상태 조합", () => {
     return region;
   };
 
-  it("FAILED: 처음부터 409여도 처음부터 있던 상태 영역의 글이 바뀌고 안에 새 role=status가 끼어들지 않는다", async () => {
-    failedBatch();
-    server.use(fileDeleted());
-    open();
+  const errorReply = (status: number, code: string) => () =>
+    HttpResponse.json({ code, message: "x", traceId: "t" }, { status });
+  const okReply = () => HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+
+  /** 요청마다 응답을 보류하고, 테스트가 풀어 줄 때만 돌려준다. 조회 중·재확인 중 상태를 관찰하게 한다. */
+  function deferredPreservation(replies: Array<() => Response>) {
+    const gates = replies.map(() => {
+      let release: () => void = () => {};
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    });
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        const index = Math.min(calls, replies.length - 1);
+        calls += 1;
+        await gates[index].promise;
+        return replies[index]();
+      }),
+    );
+    return {
+      calls: () => calls,
+      release: (index: number) => gates[index].release(),
+    };
+  }
+
+  /** 조회 요청이 실제로 나가 응답을 기다리는 중임을 확인하고, 그때의 상태 영역을 돌려준다. */
+  async function regionWhileRequestPending(
+    server_: { calls: () => number },
+    expectedCalls: number,
+  ) {
     const region = await waitFor(() => liveRegion());
-    expect(region.isConnected).toBe(true);
+    await waitFor(() => expect(server_.calls()).toBe(expectedCalls));
+    return region;
+  }
+
+  it("FAILED: 처음 조회 중에는 확인 중 안내, 응답이 즉시 409면 같은 상태 영역의 글이 삭제 안내로 갱신된다", async () => {
+    failedBatch();
+    const gate = deferredPreservation([errorReply(409, "IMPORT_FILE_DELETED")]);
+    open();
+    const region = await regionWhileRequestPending(gate, 1);
+    expect(regionText(region)).toBe(FAILED_CHECKING);
+    expect(screen.queryByText(FAILED_FILE_DELETED)).toBeNull();
+    gate.release(0);
     await screen.findByText(FAILED_FILE_DELETED);
     expect(liveRegion()).toBe(region);
-    expect(regionText(region)).toContain(FAILED_FILE_DELETED);
+    expect(regionText(region)).toBe(FAILED_FILE_DELETED);
+    expect(region.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it("COMPLETED: 처음 조회 중에는 영역이 비어 있고(배지가 확인 중), 응답이 409면 같은 영역의 글이 삭제 안내로 갱신된다", async () => {
+    completeWithoutFailures();
+    const gate = deferredPreservation([errorReply(409, "IMPORT_FILE_DELETED")]);
+    open();
+    const region = await regionWhileRequestPending(gate, 1);
+    expect(regionText(region)).toBe("");
+    expect(screen.getByText("결과 확인 중")).not.toBeNull();
+    gate.release(0);
+    await screen.findByText(FILE_DELETED_NOTICE);
+    expect(liveRegion()).toBe(region);
+    expect(regionText(region)).toBe(FILE_DELETED_NOTICE);
     expect(region.querySelector('[role="status"]')).toBeNull();
   });
 
   it.each([
-    ["FAILED", FAILED_FILE_DELETED],
-    ["COMPLETED", FILE_DELETED_NOTICE],
+    ["FAILED", FAILED_CHECKING, FAILED_FILE_DELETED],
+    ["COMPLETED", "", FILE_DELETED_NOTICE],
   ] as const)(
-    "%s: 500 뒤 다시 확인으로 409를 받아도 같은 상태 영역의 글이 실패 안내에서 삭제 안내로 갱신된다",
-    async (status, deletedNotice) => {
+    "%s: 500 뒤 다시 확인으로 409를 받는 동안 같은 상태 영역이 조회 중 -> 실패 -> 재확인 중 -> 삭제 안내로 갱신된다",
+    async (status, firstPendingText, deletedNotice) => {
       if (status === "FAILED") failedBatch();
       else completeWithoutFailures();
-      let calls = 0;
-      server.use(
-        http.get("/api/import-batches/:batchId/preservation", () => {
-          calls += 1;
-          return calls === 1
-            ? HttpResponse.json(
-                { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
-                { status: 500 },
-              )
-            : HttpResponse.json(
-                { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
-                { status: 409 },
-              );
-        }),
-      );
+      const gate = deferredPreservation([
+        errorReply(500, "INTERNAL_ERROR"),
+        errorReply(409, "IMPORT_FILE_DELETED"),
+      ]);
       open();
-      const region = await waitFor(() => liveRegion());
+      // 1) 첫 조회 중
+      const region = await regionWhileRequestPending(gate, 1);
+      expect(regionText(region)).toBe(firstPendingText);
+      gate.release(0);
+      // 2) 실패 안내와 다시 확인 버튼
       await screen.findByText(CHECK_FAILED_NOTICE);
       expect(liveRegion()).toBe(region);
       expect(regionText(region)).toContain(CHECK_FAILED_NOTICE);
-      await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+      const button = screen.getByRole("button", { name: "다시 확인" });
+      expect(region.contains(button)).toBe(true);
+      // 3) 다시 확인 중: 같은 영역, 재확인 안내, 같은 버튼(처리 중)
+      await userEvent.click(button);
+      await waitFor(() => expect(gate.calls()).toBe(2));
+      expect(liveRegion()).toBe(region);
+      await waitFor(() => expect(regionText(region)).toContain(RECHECKING));
+      expect(regionText(region)).not.toContain(CHECK_FAILED_NOTICE);
+      expect(screen.getByRole("button", { name: "다시 확인" })).toBe(button);
+      expect(button.getAttribute("aria-busy")).toBe("true");
+      // 4) 409 응답: 같은 영역의 글이 삭제 안내로 바뀌고 버튼이 사라진다
+      gate.release(1);
       await screen.findByText(deletedNotice);
       expect(liveRegion()).toBe(region);
       expect(regionText(region)).toContain(deletedNotice);
-      expect(regionText(region)).not.toContain(CHECK_FAILED_NOTICE);
+      expect(regionText(region)).not.toContain(RECHECKING);
       expect(region.querySelector("button")).toBeNull();
       expect(region.querySelector('[role="status"]')).toBeNull();
     },
   );
 
-  it("COMPLETED: 조회 중 -> 성공 전환에서도 상태 영역은 그대로이고 안내가 비어 자리를 차지하지 않는다", async () => {
+  it.each([
+    ["FAILED", FAILED_CHECKING, UNMIGRATED_NOTICE],
+    ["COMPLETED", "", "원본의 업무정보를 모두 이전했습니다."],
+  ] as const)(
+    "%s: 조회 중 -> 성공에서 같은 상태 영역이 유지되고 안내가 비어 자리를 차지하지 않는다",
+    async (status, pendingText, finalNotice) => {
+      if (status === "FAILED") failedBatch();
+      else completeWithoutFailures();
+      const gate = deferredPreservation([
+        status === "FAILED"
+          ? () => HttpResponse.json({ completeness: "INCOMPLETE_FAILED_ROWS", columns: [column()] })
+          : okReply,
+      ]);
+      open();
+      const region = await regionWhileRequestPending(gate, 1);
+      expect(regionText(region)).toBe(pendingText);
+      gate.release(0);
+      await screen.findByText(finalNotice);
+      expect(liveRegion()).toBe(region);
+      expect(regionText(region)).toBe("");
+      expect(region.className).toContain("empty:absolute");
+    },
+  );
+
+  it("COMPLETED: 500 뒤 다시 확인이 성공해도 같은 상태 영역이 실패 -> 재확인 중 -> 빈 안내로 갱신된다", async () => {
     completeWithoutFailures();
-    server.use(
-      http.get("/api/import-batches/:batchId/preservation", () =>
-        HttpResponse.json({ completeness: "COMPLETE", columns: [column()] }),
-      ),
-    );
+    const gate = deferredPreservation([errorReply(500, "INTERNAL_ERROR"), okReply]);
     open();
-    const region = await waitFor(() => liveRegion());
+    const region = await regionWhileRequestPending(gate, 1);
+    gate.release(0);
+    await screen.findByText(CHECK_FAILED_NOTICE);
+    const button = screen.getByRole("button", { name: "다시 확인" });
+    await userEvent.click(button);
+    await waitFor(() => expect(gate.calls()).toBe(2));
+    await waitFor(() => expect(regionText(region)).toContain(RECHECKING));
+    expect(liveRegion()).toBe(region);
+    expect(screen.getByRole("button", { name: "다시 확인" })).toBe(button);
+    gate.release(1);
     await screen.findByText("원본의 업무정보를 모두 이전했습니다.");
     expect(liveRegion()).toBe(region);
     expect(regionText(region)).toBe("");
