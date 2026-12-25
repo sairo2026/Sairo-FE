@@ -178,6 +178,28 @@ describe("고객 등록 중 같은 고객 안내", () => {
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
+  it("후보를 찾았던 쌍으로 되돌아오면 다시 묻지 않고 안내를 그대로 보여 주며 결과는 화면을 쓰는 동안 남는다", async () => {
+    const seen = watchDuplicates([EXISTING]);
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    const name = screen.getByLabelText(/^이름/);
+    await user.type(name, "중복고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await screen.findByText("같은 이름·연락처의 고객이 있습니다", {}, WAIT);
+    await user.type(name, "2");
+    await waitFor(() => expect(seen).toHaveLength(2), WAIT);
+    await user.type(name, "{Backspace}");
+    expect(await screen.findByText("같은 이름·연락처의 고객이 있습니다", {}, WAIT)).toBeTruthy();
+    await sleep(1200);
+    expect(seen).toHaveLength(2);
+    const cached = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["customer", "duplicate-hint"] });
+    expect(cached.length).toBeGreaterThan(0);
+    // 같은 쌍을 다시 묻지 않으므로 결과를 시간이 지났다고 지우지 않는다.
+    expect(cached.every((query) => query.gcTime === Number.POSITIVE_INFINITY)).toBe(true);
+  });
+
   it("확인에 실패한 쌍으로 되돌아와도 자동으로 다시 묻지 않는다", async () => {
     let calls = 0;
     server.use(

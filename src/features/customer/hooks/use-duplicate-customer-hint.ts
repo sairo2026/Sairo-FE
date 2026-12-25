@@ -57,8 +57,9 @@ export function useDuplicateCustomerHint(
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Number.POSITIVE_INFINITY,
-    // 고객 이름이 담긴 응답이라 화면을 떠난 뒤 오래 들고 있지 않는다.
-    gcTime: 60_000,
+    // 같은 쌍을 다시 묻지 않으므로 결과도 이 화면을 쓰는 동안은 지우지 않는다. 고객 이름이 담긴 응답이라 화면을 열 때와
+    // 닫을 때 직접 비운다(아래 effect).
+    gcTime: Number.POSITIVE_INFINITY,
     queryFn: async ({ signal }) => {
       try {
         return await findDuplicateCustomers(candidate?.name ?? "", candidate?.phone ?? "", signal);
