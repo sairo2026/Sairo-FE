@@ -26,6 +26,7 @@ import type {
   VisitCoordinationCloneRequest,
   VisitScheduleItemResultRequest,
 } from "@/lib/api/contracts/visit.schema";
+import { consentField } from "../model/guest-link-consent";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { z } from "zod";
 
@@ -37,7 +38,11 @@ import { z } from "zod";
 const ManagerLegalRoleSchema = PublicVisitLinkResponseSchema.shape.managerLegalRole.catch("STAFF");
 const CustomerLinkResponseSchema = PublicVisitLinkResponseSchema.extend({
   managerLegalRole: ManagerLegalRoleSchema,
+  privacyNotice: PublicVisitLinkResponseSchema.shape.privacyNotice.extend(consentField),
 });
+
+/** 링크 응답(필수 동의 문구 포함). 고객 링크 화면과 포털 요청 화면이 같은 모양을 쓴다. */
+export type CustomerLinkResponse = z.infer<typeof CustomerLinkResponseSchema>;
 const CustomerConfirmedResponseSchema = PublicConfirmedVisitResponseSchema.extend({
   managerLegalRole: ManagerLegalRoleSchema,
 });

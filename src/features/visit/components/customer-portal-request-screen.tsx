@@ -8,6 +8,7 @@ import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { ButtonLink } from "@/shared/components/ui/button";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { fetchCustomerPortalRequest } from "../api/follow.api";
+import { keepsFormOnRefetchError, queryFreshness } from "../hooks/required-consent";
 import { CandidateSummary, ManagerLine, TimeForm } from "./customer-link-screen";
 import {
   CustomerLinkPrivacyNotice,
@@ -28,7 +29,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
   if (!Number.isSafeInteger(coordinationId) || coordinationId <= 0)
     return <ErrorScreen kind="not-found" />;
   if (request.isPending) return <PageSkeleton />;
-  if (request.isError) {
+  if ((request.isError && !keepsFormOnRefetchError(request)) || request.data === undefined) {
     if (request.error instanceof ApiError && [404, 410].includes(request.error.status)) {
       return (
         <ErrorScreen
@@ -79,8 +80,14 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}
         retentionDays={data.privacyNotice.retentionDays}
+        noticeVersion={data.privacyNotice.noticeVersion}
       />
-      <TimeForm key={coordinationId} portalCoordinationId={coordinationId} link={data} />
+      <TimeForm
+        key={coordinationId}
+        portalCoordinationId={coordinationId}
+        link={data}
+        linkState={queryFreshness(request)}
+      />
       <LinkCommonNotices
         audience="customer"
         rightsFallback={

@@ -63,7 +63,7 @@ on:
         default: false
         type: boolean
       verify_migration_preserve:
-        description: "격리 BE의 합성 사무소에서 자료 이전의 미연결 열 보존(추가 정보)을 실제 화면으로 검증한다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
+        description: "격리 BE의 합성 사무소에서 자료 이전의 미연결 열 보존(추가 정보)과 전체 흐름(파일 형식·잘못된 파일·매핑·실행·건수 대사·실패한 줄 내려받기·수정·재처리·새로고침·상세 이동)을 실제 화면으로 검증한다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
         required: false
         default: false
         type: boolean

@@ -21,6 +21,8 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/legal/refund-policy",
       "/legal/policies/TERMS/1.0",
       "/legal/link-notice/customer",
+      "/legal/link-consent/customer",
+      "/legal/link-consent/approver",
       "/unsubscribe",
     ],
   },

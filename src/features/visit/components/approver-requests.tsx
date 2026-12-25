@@ -15,6 +15,8 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { trackConsentRequest, useRequiredConsentGate } from "../hooks/required-consent";
+import { RequiredConsentBox } from "./required-consent-box";
 import { APPLICANT_RELATION_LABEL, labelOf } from "../model/labels";
 import { describeVisitError, isApiCode } from "../model/messages";
 import { ENDED_REQUEST_LABEL } from "../model/request-labels";
@@ -117,42 +119,58 @@ export function ApproverRequestList({
   noticeVersion: string;
 }) {
   const queryClient = useQueryClient();
+  const consent = useRequiredConsentGate();
   const items = data.items.filter((item) => item.requestKind === kind);
-  const [target, setTarget] = useState<ApproverCompareItem>();
+  // 선택 대상은 번호만 기억하고 항목(버전 포함)은 매번 최신 목록에서 다시 찾는다.
+  // 409 뒤 재조회로 신청 버전이 바뀌어도 이전 버전을 If-Match로 섞어 보내지 않는다.
+  const [targetId, setTargetId] = useState<number>();
+  const target =
+    targetId === undefined ? undefined : data.items.find((entry) => entry.requestId === targetId);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<ApproverSelectionResponse>();
 
   const mutation = useMutation({
-    mutationFn: (item: ApproverCompareItem) =>
-      selectApproverRequest(
-        base,
-        item.requestId,
-        {
-          comparedRequestIds: data.items.map((entry) => entry.requestId),
-          selectionNote: note.trim() === "" ? null : note.trim(),
-          acknowledgedNoticeVersion: noticeVersion,
-        },
-        item.version,
-      ),
+    mutationFn: (item: ApproverCompareItem) => {
+      const body = {
+        comparedRequestIds: data.items.map((entry) => entry.requestId),
+        selectionNote: note.trim() === "" ? null : note.trim(),
+        acknowledgedNoticeVersion: noticeVersion,
+        ...consent?.submitFields,
+      };
+      return trackConsentRequest(body, () =>
+        selectApproverRequest(base, item.requestId, body, item.version),
+      );
+    },
     onSuccess: async (response) => {
       setResult(response);
-      setTarget(undefined);
+      setTargetId(undefined);
       setNote("");
       setError(undefined);
       await queryClient.invalidateQueries({ queryKey: approverKeys.all });
     },
     onError: async (caught) => {
-      setError(describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."));
+      // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      const rejected = consent?.recoverFrom(caught) === true;
+      setError(
+        rejected
+          ? undefined
+          : describeVisitError(caught, "신청을 선택하지 못했습니다. 다시 시도해 주세요."),
+      );
       if (
         isApiCode(caught, "VERSION_CONFLICT") ||
         isApiCode(caught, "VISIT_REQUEST_INVALID_STATE")
       ) {
-        setTarget(undefined);
+        setTargetId(undefined);
         await queryClient.invalidateQueries({ queryKey: approverKeys.all });
       }
     },
   });
+  // 재조회로 대상 신청이 목록에서 사라졌으면 모달을 닫고 알린다(최신 목록을 받은 뒤에만 판단한다).
+  if (targetId !== undefined && target === undefined && (consent?.fresh ?? true)) {
+    setTargetId(undefined);
+    setError("선택하려던 신청이 최신 목록에 없습니다. 목록을 확인한 뒤 다시 선택해 주세요.");
+  }
 
   const preferMutation = useMutation({
     mutationFn: (item: ApproverCompareItem) =>
@@ -218,7 +236,7 @@ export function ApproverRequestList({
               key={item.requestId}
               item={item}
               readOnly={readOnly}
-              onSelect={setTarget}
+              onSelect={(entry) => setTargetId(entry.requestId)}
               onPrefer={(entry) => preferMutation.mutate(entry)}
               isPreferPending={
                 preferMutation.isPending && preferMutation.variables?.requestId === item.requestId
@@ -235,12 +253,12 @@ export function ApproverRequestList({
       <Modal
         isOpen={target !== undefined}
         title="이 신청을 선택하시겠습니까"
-        onClose={() => setTarget(undefined)}
+        onClose={() => setTargetId(undefined)}
         footer={
           <>
             <Button
               variant="cancel"
-              onClick={() => setTarget(undefined)}
+              onClick={() => setTargetId(undefined)}
               disabled={mutation.isPending}
             >
               취소
@@ -248,7 +266,8 @@ export function ApproverRequestList({
             <Button
               guardDoubleClick
               isLoading={mutation.isPending}
-              onClick={() => target && mutation.mutate(target)}
+              disabled={consent !== null && !consent.canSubmit}
+              onClick={() => target && consent?.canSubmit !== false && mutation.mutate(target)}
             >
               선택하기
             </Button>
@@ -256,6 +275,8 @@ export function ApproverRequestList({
         }
       >
         <div className="flex flex-col gap-3">
+          {/* 모달이 열려 있는 동안 배경은 조작할 수 없으므로 동의 박스도 모달 안에 둔다. */}
+          {consent ? <RequiredConsentBox consent={consent} /> : null}
           <p>
             {kind === "CHANGE"
               ? "변경 신청을 선택하면 재승인으로 처리되며 별도의 거절 버튼은 없습니다. "

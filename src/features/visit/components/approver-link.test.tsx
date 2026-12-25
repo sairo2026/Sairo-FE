@@ -64,6 +64,17 @@ async function pickRequest(user: ReturnType<typeof userEvent.setup>, name: strin
 }
 
 describe("승인자 링크 화면 조건 등록", () => {
+  it("조건 입력란보다 개인정보 수집 안내를 먼저 보여준다", async () => {
+    renderLink();
+    const input = await screen.findByDisplayValue("30");
+    const notice = screen.getByRole("region", { name: "개인정보 수집 안내" });
+    expect(notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      notice.compareDocumentPosition(screen.getByRole("tablist", { name: "승인자 링크 화면" })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("로딩 뒤 적용 중인 조건과 개인정보 안내와 계정 안내를 보여준다", async () => {
     renderLink();
     expect(screen.getByRole("status")).not.toBeNull();
