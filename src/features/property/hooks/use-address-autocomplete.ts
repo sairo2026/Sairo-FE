@@ -6,7 +6,11 @@ import type { ApiError } from "@/shared/api/api-error";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { searchPropertyAddresses } from "../api/address-search.api";
 import type { AddressSearchResponse } from "../api/address-search.api";
-import { trackAddressSearch, useAddressRateLimit } from "../model/address-rate-limit";
+import {
+  trackAddressSearch,
+  useAddressRateLimit,
+  useAddressSession,
+} from "../model/address-rate-limit";
 import { checkAddressQuery, describeAddressSearchFailure } from "../model/address-search";
 import type { AddressQueryCheck, AddressSearchFailure } from "../model/address-search";
 
@@ -42,8 +46,11 @@ export function useAddressAutocomplete(term: string): AddressAutocomplete {
   const queryClient = useQueryClient();
   const trimmed = term.trim();
   // 입력이 바뀔 때마다(끝 공백만 더해도, A→B→A로 돌아와도) 새 표식을 만들어 마지막 입력 뒤 디바운스 시간이 지나야 묻는다.
-  const [current, setCurrent] = useState({ text: term });
-  if (current.text !== term) setCurrent({ text: term });
+  // 입력한 때의 세션 표식도 함께 기억한다. 조회 캐시가 비워져(계정 전환) 표식이 바뀌면 그 입력은 이전 계정의 것이라 다시 입력하기 전까지 보내지 않는다.
+  const session = useAddressSession();
+  const [current, setCurrent] = useState({ text: term, session });
+  if (current.text !== term) setCurrent({ text: term, session });
+  const sessionChanged = current.session !== null && session !== current.session;
   const settled = useDebouncedValue(current, ADDRESS_DEBOUNCE_MS);
   const debounced = settled.text.trim();
   const isDebouncing = current !== settled || current.text !== term;
@@ -54,7 +61,7 @@ export function useAddressAutocomplete(term: string): AddressAutocomplete {
 
   const query = useQuery<AddressSearchResponse>({
     queryKey: [...ADDRESS_QUERY_KEY, debounced],
-    enabled: settledCheck === "ok" && !isDebouncing && waitSeconds === 0,
+    enabled: settledCheck === "ok" && !isDebouncing && waitSeconds === 0 && !sessionChanged,
     retry: false,
     // 서버가 후보를 못 만든 응답(available:false)은 일시적일 수 있어 보관하지 않고 다음 입력에서 다시 묻는다.
     staleTime: (entry) => (entry.state.data?.available === false ? 0 : 30_000),
@@ -68,7 +75,7 @@ export function useAddressAutocomplete(term: string): AddressAutocomplete {
   }, [isDebouncing, queryClient]);
 
   const error = query.error;
-  const isCurrent = !isDebouncing && settledCheck === "ok";
+  const isCurrent = !isDebouncing && settledCheck === "ok" && !sessionChanged;
   const data = isCurrent && query.data?.available === true ? query.data : undefined;
   return {
     check,

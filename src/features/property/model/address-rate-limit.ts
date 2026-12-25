@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { errorObservedAt } from "@/shared/api/error-kind";
 import { useCountdown } from "@/shared/components/feedback/wait-button";
@@ -80,4 +80,21 @@ export function useAddressRateLimit(): { waitSeconds: number; error: ApiError | 
     error ?? undefined,
   );
   return { waitSeconds, error: waitSeconds > 0 ? error : null };
+}
+
+/**
+ * 지금 화면이 속한 세션의 표식. 조회 캐시가 비워지면(로그인·로그아웃·계정 전환) 다른 표식으로 바뀐다.
+ * 입력한 뒤 표식이 바뀌었다면 그 입력은 이전 계정의 것이므로 새 세션에서 서버로 보내지 않는다.
+ */
+export function useAddressSession(): object | null {
+  const queryClient = useQueryClient();
+  const marker = useSyncExternalStore(
+    (onChange) => queryClient.getQueryCache().subscribe(onChange),
+    () => queryClient.getQueryData<object>(SESSION_KEY) ?? null,
+    () => null,
+  );
+  useEffect(() => {
+    if (marker === null) sessionMarker(queryClient);
+  }, [marker, queryClient]);
+  return marker;
 }

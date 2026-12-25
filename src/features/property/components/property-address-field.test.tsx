@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -411,15 +411,29 @@ describe("Enter와 한도와 디바운스 경계", () => {
         return HttpResponse.json({ available: true, items: [GANGNAM] });
       }),
     );
-    const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
     const address = screen.getByLabelText("매물 주소");
-    await user.type(address, "테헤란로");
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await user.type(address, " ");
+    // 타이밍을 입력 도구의 지연에 맡기지 않도록 입력 이벤트를 직접 보낸다.
+    fireEvent.change(address, { target: { value: "테헤란로" } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    fireEvent.change(address, { target: { value: "테헤란로 " } });
     const typedAt = performance.now();
     await waitFor(() => expect(arrivals).toHaveLength(1), WAIT);
     expect((arrivals[0] ?? 0) - typedAt).toBeGreaterThanOrEqual(350);
+  });
+  it("계정이 바뀌어 조회 결과를 비운 뒤에는 이전 계정에서 입력한 검색어를 다시 보내지 않는다", async () => {
+    const seen = useSearch(() => HttpResponse.json({ available: true, items: [GANGNAM] }));
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    const address = screen.getByLabelText("매물 주소");
+    await user.type(address, "테헤란로");
+    await screen.findByRole("option", { name: /테헤란로 152/ }, WAIT);
+    expect(seen).toEqual(["테헤란로"]);
+    act(() => queryClient.clear());
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(seen).toEqual(["테헤란로"]);
+    await user.type(address, " 152");
+    await waitFor(() => expect(seen).toEqual(["테헤란로", "테헤란로 152"]), WAIT);
   });
 
   it("계정이 바뀌어 조회 결과를 비우면 이전 계정의 429 대기는 이어지지 않는다", async () => {

@@ -152,7 +152,7 @@ export function usePropertyAddressInput({
 
   const field = (
     <div
-      className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
       onKeyDown={(event) => {
         // 입력 중인 주소 칸의 Enter가 매물 저장으로 이어지지 않게 한다. 후보를 고르는 Enter는 콤보박스가 이미 처리했다.
         if (
@@ -164,22 +164,25 @@ export function usePropertyAddressInput({
         }
       }}
     >
-      <Combobox
-        label="매물 주소"
-        placeholder="도로명 또는 지번 주소"
-        hint={inlineHint ?? STATIC_HINT}
-        value={value}
-        onValueChange={handleValueChange}
-        options={options}
-        listLabel="주소 후보"
-        onSelect={(option) => {
-          const item = auto.items[Number(option.id)];
-          if (item) pick(item.roadAddress, isTypedValue ? baseline : value);
-        }}
-        statusContent={statusContent}
-        liveMessage={liveMessage}
-        error={error}
-      />
+      {/* 공용 콤보박스의 바깥 요소는 최소 너비 제한이 없어 좁은 화면에서 칸 폭을 키우므로 한 번 감싼다. */}
+      <div className="min-w-0">
+        <Combobox
+          label="매물 주소"
+          placeholder="도로명 또는 지번 주소"
+          hint={inlineHint ?? STATIC_HINT}
+          value={value}
+          onValueChange={handleValueChange}
+          options={options}
+          listLabel="주소 후보"
+          onSelect={(option) => {
+            const item = auto.items[Number(option.id)];
+            if (item) pick(item.roadAddress, isTypedValue ? baseline : value);
+          }}
+          statusContent={statusContent}
+          liveMessage={liveMessage}
+          error={error}
+        />
+      </div>
       <Button
         className="w-fit sm:mt-7"
         variant="outlined"
