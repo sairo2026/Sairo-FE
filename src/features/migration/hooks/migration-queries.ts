@@ -12,7 +12,7 @@ import {
   listImportBatches,
 } from "../api/migration.api";
 import type { PageParams, RowOutcome } from "../api/migration.api";
-import type { ImportBatchDetail } from "../api/wire";
+import type { ImportBatchDetail, PreservationResponse } from "../api/wire";
 
 export const migrationKeys = {
   batches: ["migration", "batches"] as const,
@@ -61,11 +61,11 @@ export function useMappingSuggestion(batchId: number, enabled: boolean) {
 
 /**
  * 보존 현황 조회 결과. 원본 보관 기간이 지나 서버가 판정할 수 없다고 답한 경우(fileDeleted)와
- * 일시 오류·시간 초과 등으로 조회 자체가 실패한 경우(failed)를 구분한다.
- * 둘 다 판정을 얻지 못한 것이므로 화면은 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버만 response가 null이고 둘 다 false다.
+ * 조회 자체가 실패했거나 판정(completeness)이 빠진 응답을 받은 경우(failed)를 구분한다.
+ * 둘 다 판정을 얻지 못한 것이므로 화면은 완료라고 하지 않는다. 정상일 때만 response가 있다.
  */
 export type PreservationOutcome = {
-  response: Awaited<ReturnType<typeof fetchImportPreservation>>;
+  response: PreservationResponse | null;
   fileDeleted: boolean;
   failed: boolean;
 };
@@ -75,11 +75,10 @@ function preservationOutcomeQuery(batchId: number, enabled: boolean) {
     queryKey: migrationKeys.preservation(batchId),
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PreservationOutcome> => {
       try {
-        return {
-          response: await fetchImportPreservation(batchId, signal),
-          fileDeleted: false,
-          failed: false,
-        };
+        const response = await fetchImportPreservation(batchId, signal);
+        // 판정이 없는 응답은 완료인지 알 수 없으므로 실패로 본다.
+        if (!response.completeness) return { response: null, fileDeleted: false, failed: true };
+        return { response, fileDeleted: false, failed: false };
       } catch (caught) {
         const fileDeleted = caught instanceof ApiError && caught.code === "IMPORT_FILE_DELETED";
         return { response: null, fileDeleted, failed: !fileDeleted };

@@ -305,13 +305,17 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
     open();
     expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
     expect(
-      screen.getByText(/원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다/),
+      screen.getByText(
+        "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.",
+      ),
     ).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
     expect(screen.queryByText("서버 문장")).toBeNull();
   });
 
-  it("보존 필드를 주는 서버에서 보존 현황이 404면 완료 대신 확인 불가로 알린다", async () => {
+  // 의도된 변경(PR #939): 서버가 보존 현황 404를 '구버전 서버'와 '배치 없음'에서 같은 응답으로 주므로
+  // 404를 구버전으로 보고 완료/확인 불가로 처리하던 단언을 '결과 확인 실패 + 다시 확인'으로 바꾼다.
+  it("보존 현황이 404면(구버전과 구별할 수 없으므로) 완료 대신 결과 확인 실패로 알리고 다시 확인할 수 있다", async () => {
     const batch = completeWithoutFailures();
     batch.detail.preservation = { columns: [] };
     server.use(
@@ -323,18 +327,24 @@ describe("보존 판정을 얻지 못한 완료 배치", () => {
       ),
     );
     open();
-    expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
-    expect(screen.getByText(/보존 여부를 확인하지 못했습니다/)).not.toBeNull();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    expect(
+      screen.getByText(
+        "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+      ),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 확인" })).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
   });
 
-  it("보존 기능이 없는 구버전 서버는 기존대로 완료 배지를 유지한다", async () => {
+  // 의도된 변경(PR #939): 구버전 서버는 이미 운영에 없고 404로 구별할 수 없어 '기존 완료 유지'를 없앤다.
+  it("보존 현황을 못 받는 서버(모의 구버전)에서도 녹색 완료로 보이지 않는다", async () => {
     completeWithoutFailures();
     migrationState.extraInfoSupported = false;
     open();
-    expect(await screen.findByText("완료")).not.toBeNull();
-    expect(screen.queryByText("보존 여부 확인 불가")).toBeNull();
-    expect(screen.queryByText(/보존 여부를 확인/)).toBeNull();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    expect(screen.queryByText("완료")).toBeNull();
+    expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
   });
 });
 

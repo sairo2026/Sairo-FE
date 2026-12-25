@@ -75,9 +75,7 @@ describe("confirmImportMapping", () => {
 });
 
 describe("fetchImportPreservation", () => {
-  const apiError = (status: number) => new ApiError(status, { code: "X", message: "m" });
-
-  it("원본을 다시 읽어 대사하므로 기본 10초보다 길게 기다리고 시간 초과 뒤에는 다시 보내지 않는다", async () => {
+  it("원본을 다시 읽어 대사하므로 기본 10초보다 길게 기다리고 어떤 경우에도 자동으로 다시 보내지 않는다", async () => {
     vi.mocked(apiFetch).mockClear();
     vi.mocked(apiFetch).mockResolvedValue({});
 
@@ -86,16 +84,13 @@ describe("fetchImportPreservation", () => {
     const [path, options] = vi.mocked(apiFetch).mock.calls[0] ?? [];
     expect(path).toBe("/api/import-batches/7/preservation");
     expect(options).toMatchObject({ timeoutMs: IMPORT_SLOW_TIMEOUT_MS });
-    expect(options?.retry).toEqual({ onTimeout: false });
+    // 연결 오류·502/503/504 재시도도 끈다(onTimeout만 끄면 공통 클라이언트가 최대 2회 더 보낸다).
+    expect(options?.retry).toBe(false);
   });
 
-  it("보존 기능이 없는 구버전 서버(404·405)만 null이고 권한 오류·서버 오류·시간 초과는 던진다", async () => {
-    for (const status of [404, 405]) {
-      vi.mocked(apiFetch).mockRejectedValueOnce(apiError(status));
-      await expect(fetchImportPreservation(7)).resolves.toBeNull();
-    }
-    for (const status of [403, 409, 500, 503]) {
-      vi.mocked(apiFetch).mockRejectedValueOnce(apiError(status));
+  it("404·405·403을 포함해 모든 오류를 삼키지 않고 던진다", async () => {
+    for (const status of [403, 404, 405, 409, 500, 503]) {
+      vi.mocked(apiFetch).mockRejectedValueOnce(new ApiError(status, { code: "X", message: "m" }));
       await expect(fetchImportPreservation(7)).rejects.toBeInstanceOf(ApiError);
     }
     vi.mocked(apiFetch).mockRejectedValueOnce(new Error("timeout"));

@@ -57,8 +57,8 @@ export function hasUnmigratedInfo(
 /**
  * 제외한 열을 뺀 모든 열에서 값이 있는데 보존되지 않은 행의 합. 서버가 notPreservedRows를 주면 그 값을, 아니면
  * 값이 있는 행과 보존된 행의 차이를 쓴다. 서버가 완료 판정(제외한 열만 있음, 중복으로 건너뜀)을 준 경우
- * 열마다 건너뛴 줄 수(skipped)까지는 값 손실이 아니므로 빼고 센다. 건너뛴 줄이 없는데 남는 건수와 판정이 없는
- * 구버전 서버의 건수는 그대로 경고 대상이다.
+ * 열마다 건너뛴 줄 수(skipped)까지는 값 손실이 아니므로 빼고 센다. 건너뛴 줄이 없거나 그 수를 모르는 채 남는 건수와
+ * 판정이 없는 응답의 건수는 안전하게 경고 대상으로 둔다.
  */
 export function notPreservedTotal(
   preservation: Preservation | null | undefined,
@@ -66,9 +66,7 @@ export function notPreservedTotal(
   skipped?: number | null,
 ): number {
   const allowance =
-    completeness && DUPLICATE_SHORTFALL_COMPLETENESS.includes(completeness)
-      ? (skipped ?? (completeness === SKIPPED_DUPLICATES_COMPLETE ? Number.POSITIVE_INFINITY : 0))
-      : 0;
+    completeness && DUPLICATE_SHORTFALL_COMPLETENESS.includes(completeness) ? (skipped ?? 0) : 0;
   return (preservation?.columns ?? [])
     .filter((column) => column.disposition !== "EXCLUDED")
     .reduce((sum, column) => {
@@ -79,6 +77,17 @@ export function notPreservedTotal(
           : 0;
       return sum + Math.max(0, Math.max(reported, derived) - allowance);
     }, 0);
+}
+
+/** 완료이면서 중복으로 건너뛴 줄이 있는지. 요약 문구·열별 문구·배지가 같은 근거를 쓰도록 한다. */
+export function completedWithSkippedRows(
+  completeness: string | null | undefined,
+  skipped: number | null,
+): boolean {
+  return (
+    completeness === SKIPPED_DUPLICATES_COMPLETE ||
+    (completeness === "COMPLETE_WITH_EXCLUDED_COLUMNS" && (skipped ?? 0) > 0)
+  );
 }
 
 /** 중복으로 건너뛴 줄 수. 서버 보존 응답의 skippedRows를 우선하고 없으면 배치 건수를 쓴다. 모르면 null. */
@@ -175,8 +184,9 @@ export function PreservationSummary({
           </p>
         ) : completeness === "COMPLETE_WITH_EXCLUDED_COLUMNS" ? (
           <p role="status" className="text-caption font-semibold text-primary">
-            제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지
-            않았습니다.
+            {skipped && skipped > 0
+              ? IMPORT_COPY.excludedAndSkippedComplete(skipped)
+              : "제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았습니다."}
           </p>
         ) : null
       ) : null}

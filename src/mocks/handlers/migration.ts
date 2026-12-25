@@ -322,11 +322,14 @@ function isExcluded(item: { targetField: string }) {
 }
 
 /** 저장한 매핑으로 원본 열별 보존 현황을 만든다. 구버전 서버처럼 보존을 모르면 null이다. */
-function mockPreservation(batch: MockBatch): (Preservation & { completeness: string }) | null {
+function mockPreservation(
+  batch: MockBatch,
+): (Preservation & { completeness: string; skippedRows: number }) | null {
   if (!migrationState.extraInfoSupported || !batch.mapping) return null;
   const rows = migrationState.previewRowCount;
   const failed = batch.detail.counts?.failed ?? 0;
   const unprocessed = batch.detail.counts?.unprocessed ?? 0;
+  const skipped = batch.detail.counts?.skippedDuplicate ?? 0;
   const columns = mockSuggestionBase(batch.detail.targetType).sourceColumns.map((column) => {
     const mapped = batch.mapping?.mappings.find((item) => item.sourceColumn === column.name);
     if (mapped && isExcluded(mapped)) {
@@ -346,22 +349,33 @@ function mockPreservation(batch: MockBatch): (Preservation & { completeness: str
       disposition: asExtra ? "EXTRA_INFO" : "MAPPED",
       targetField: asExtra ? null : mapped.targetField,
       nonEmptyRows: rows,
-      preservedRows: rows - failed,
-      notPreservedRows: failed,
+      // BE는 성공한 줄만 보존으로 세므로 실패·중복으로 건너뛴 줄의 값은 보존되지 않은 줄로 센다.
+      preservedRows: rows - failed - skipped,
+      notPreservedRows: failed + skipped,
       excludedReason: null,
     };
   });
   const hasExcluded = columns.some((column) => column.disposition === "EXCLUDED");
-  const completeness = migrationState.incompleteValues
-    ? "INCOMPLETE_VALUES_NOT_PRESERVED"
-    : failed > 0
+  // BE ImportPreservationService.completeness()와 같은 우선순위: 실패 → 미처리 → 값 손실 → 제외 열 → 중복 건너뜀 → 완료.
+  const completeness =
+    failed > 0
       ? "INCOMPLETE_FAILED_ROWS"
       : unprocessed > 0
         ? "INCOMPLETE_UNPROCESSED"
-        : hasExcluded
-          ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
-          : "COMPLETE";
-  return { columns, extraInfoRows: rows - failed, reviewRows: failed, completeness };
+        : migrationState.incompleteValues
+          ? "INCOMPLETE_VALUES_NOT_PRESERVED"
+          : hasExcluded
+            ? "COMPLETE_WITH_EXCLUDED_COLUMNS"
+            : skipped > 0
+              ? "COMPLETE_WITH_SKIPPED_DUPLICATES"
+              : "COMPLETE";
+  return {
+    columns,
+    extraInfoRows: rows - failed,
+    reviewRows: failed,
+    completeness,
+    skippedRows: skipped,
+  };
 }
 
 function findBatch(id: string | readonly string[] | undefined): MockBatch | undefined {

@@ -141,25 +141,20 @@ export function confirmImportMapping(request: {
 }
 
 /**
- * 열별 보존 현황(대표만). 보존 기능이 없는 구버전 서버(경로 없음 404, 405)만 null이라 화면이 보존 현황을 그리지 않는다.
- * 보존 기능이 있는 서버의 일시 오류(500·시간 초과·네트워크 단절)와 권한 오류(403)는 던져서
- * 호출한 쪽이 '확인 실패'로 다루게 한다. 실패를 구버전 서버로 오인해 완료로 보이게 하지 않는다.
+ * 열별 보존 현황(대표만). 실패는 모두 던진다. 호출한 쪽이 '확인 실패'로 다뤄 완료로 보이게 하지 않는다.
+ * 404를 보존 기능이 없는 구버전 서버로 보고 되돌아가지 않는다. 운영 BE는 라우트가 없을 때의 404와
+ * 배치를 못 찾았을 때의 404가 같은 코드(RESOURCE_NOT_FOUND)·같은 문구라 구별할 수 없고, 구버전 서버는 이미 운영에 없다.
+ * 서버가 호출마다 원본 파일을 다시 읽어 대사하므로 30초까지 기다리고, 시간 초과·연결 오류·502/503/504 뒤에도
+ * 자동으로 다시 보내지 않는다(같은 계산을 겹쳐 시키지 않는다). 다시 확인은 사용자가 버튼으로 한다.
  */
-export async function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
-  try {
-    return await apiFetch(`/api/import-batches/${batchId}/preservation`, {
-      schema: PreservationResponseSchema,
-      cache: "no-store",
-      signal,
-      // 서버가 원본 파일을 다시 읽어 대사하므로 큰 파일은 미리보기처럼 오래 걸린다. 기본 10초에서 끊어
-      // 정상 응답을 조회 실패로 보이게 하지 않고, 시간 초과 뒤에는 같은 계산을 반복시키지 않는다.
-      timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
-      retry: SLOW_IMPORT_READ_RETRY,
-    });
-  } catch (caught) {
-    if (caught instanceof ApiError && [404, 405].includes(caught.status)) return null;
-    throw caught;
-  }
+export function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/import-batches/${batchId}/preservation`, {
+    schema: PreservationResponseSchema,
+    cache: "no-store",
+    signal,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: false,
+  });
 }
 
 export const PREVIEW_TIMEOUT_MS = IMPORT_SLOW_TIMEOUT_MS;

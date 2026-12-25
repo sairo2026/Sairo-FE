@@ -33,7 +33,7 @@ import { MappingPanel } from "./mapping-panel";
 import { PreviewPanel } from "./preview-panel";
 import {
   LEGACY_UNVERIFIED,
-  SKIPPED_DUPLICATES_COMPLETE,
+  completedWithSkippedRows,
   hasUnmigratedInfo,
   notPreservedTotal,
   skippedDuplicateCount,
@@ -92,50 +92,39 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isManaged = isActiveSupportLink(linked?.supportRequestStatus);
   const isLocked = isReadOnly || isManaged;
   const isInputLocked = isLocked || !intake.allowed;
-  const outcome = useImportPreservationOutcome(batch.batchId, batch.status === "COMPLETED");
+  const isFinished = batch.status === "COMPLETED" || batch.status === "FAILED";
+  const outcome = useImportPreservationOutcome(batch.batchId, isFinished);
   const preservationData = outcome.data?.response ?? null;
   const completeness = preservationData?.completeness ?? batch.completeness;
   const fileDeleted = outcome.data?.fileDeleted === true;
-  // 보존 기능을 가진 서버(보존 현황이 원본 보관 기간 경과를 알렸거나 상세 응답에 보존 필드가 있음)에서만
-  // 판정을 얻지 못한 완료 배치를 완료라고 하지 않는다. 보존 기능이 없는 구버전 서버는 기존대로 둔다.
-  const preservationCapable =
-    fileDeleted || Boolean(batch.preservation) || Boolean(batch.completeness);
-  // 보존 현황 조회가 일시 오류로 실패한 경우는 보존 기능이 있는 서버인지 알 수 없으므로 완료라고 하지 않는다.
-  const lookupFailed =
-    batch.status === "COMPLETED" && !completeness && outcome.data?.failed === true;
-  const verdictMissing =
-    batch.status === "COMPLETED" &&
-    !completeness &&
-    !lookupFailed &&
-    !outcome.isPending &&
-    preservationCapable;
+  const isCompleted = batch.status === "COMPLETED";
+  // 보존 현황 조회가 실패했거나 판정이 빠진 응답이면 완료인지 알 수 없다. 서버가 구버전인지도 알 수 없으므로
+  // (404가 구버전과 배치 없음에서 같다) 완료라고 하지 않고 다시 확인하게 한다.
+  const lookupFailed = isFinished && !completeness && outcome.data?.failed === true;
+  // 처음 조회 중이거나, 실패 뒤 '다시 확인'을 누른 동안.
+  const checking =
+    isCompleted && !completeness && (outcome.isPending || (lookupFailed && outcome.isFetching));
+  // 원본 보관 기간이 지나 서버가 판정할 수 없다고 답했다.
+  const verdictMissing = isCompleted && !completeness && fileDeleted;
+  const skipped = skippedDuplicateCount(preservationData, batch.counts);
   // 서버가 completeness를 준 경우, 전체 이전이 아니면 녹색 '완료' 대신 중립 배지를 보인다.
   const needsReview =
-    batch.status === "COMPLETED" &&
+    isCompleted &&
     Boolean(completeness) &&
     (hasUnmigratedInfo(null, completeness, null) ||
-      notPreservedTotal(
-        preservationData ?? batch.preservation,
-        completeness,
-        skippedDuplicateCount(preservationData, batch.counts),
-      ) > 0);
-  const skippedComplete =
-    batch.status === "COMPLETED" && completeness === SKIPPED_DUPLICATES_COMPLETE;
-  // 실서버는 배치 상세에 completeness를 주지 않으므로 보존 현황 응답이 오기 전에는 완료 여부를 알 수 없다.
-  const checking = batch.status === "COMPLETED" && !completeness && outcome.isPending;
+      notPreservedTotal(preservationData ?? batch.preservation, completeness, skipped) > 0);
+  const skippedComplete = isCompleted && completedWithSkippedRows(completeness, skipped);
   const status = checking
     ? { label: IMPORT_COPY.preservationChecking, tone: "gray" as const }
-    : lookupFailed
+    : lookupFailed && isCompleted
       ? { label: IMPORT_COPY.preservationCheckFailedBadge, tone: "gray" as const }
-      : verdictMissing || (batch.status === "COMPLETED" && completeness === LEGACY_UNVERIFIED)
+      : verdictMissing || (isCompleted && completeness === LEGACY_UNVERIFIED)
         ? { label: "보존 여부 확인 불가", tone: "gray" as const }
         : needsReview
           ? { label: "일부 확인 필요", tone: "gray" as const }
           : skippedComplete
             ? {
-                label: IMPORT_COPY.skippedDuplicatesBadge(
-                  skippedDuplicateCount(preservationData, batch.counts),
-                ),
+                label: IMPORT_COPY.skippedDuplicatesBadge(skipped),
                 tone: "green" as const,
               }
             : BATCH_STATUS[batch.status];
@@ -149,17 +138,16 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         description={`${targetTypeLabel(batch.targetType)} 자료 이전`}
         actions={
           <>
-            <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? batch.status} />
+            {/* 조회 상태가 바뀌면 보조 기기가 읽도록 항상 그려 두는 상태 영역 안에 배지를 둔다. */}
+            <span role="status">
+              <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? batch.status} />
+            </span>
             <TextLink href="/import">이전 이력</TextLink>
           </>
         }
       />
       <DataMigrationUploadNotice />
-      {verdictMissing ? (
-        <FormNotice>
-          {fileDeleted ? IMPORT_COPY.preservationFileDeleted : IMPORT_COPY.preservationUnknown}
-        </FormNotice>
-      ) : null}
+      {verdictMissing ? <FormNotice>{IMPORT_COPY.preservationFileDeleted}</FormNotice> : null}
       {lookupFailed ? (
         <div className="flex flex-wrap items-center gap-3">
           <FormNotice>{IMPORT_COPY.preservationCheckFailed}</FormNotice>

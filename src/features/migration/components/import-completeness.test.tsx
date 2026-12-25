@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ImportBatchScreen } from "./import-batch-screen";
 import {
+  completedWithSkippedRows,
   hasUnmigratedInfo,
   notPreservedTotal,
   skippedDuplicateCount,
@@ -28,21 +29,40 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMigrationState();
+  vi.restoreAllMocks();
 });
 
 afterAll(() => stopServer());
 
-function completeWithoutFailures(skippedDuplicate = 0) {
+const NAME_LINE = "성명: 고객명 항목에 연결";
+const UNMIGRATED_NOTICE =
+  "아직 이전되지 않은 정보가 남아 있어 전체 이전이 끝난 것이 아닙니다. 실패한 줄은 아래에서 고친 뒤 '실패한 줄만 다시 처리'로 이어서 이전할 수 있습니다.";
+const CHECK_FAILED_NOTICE =
+  "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.";
+const FILE_DELETED_NOTICE =
+  "원본 파일 보관 기간이 지나 보존 여부를 확인할 수 없습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다.";
+const notPreservedNotice = (count: number) =>
+  `제외한 열을 뺀 열 중 ${count}건의 값이 아직 보존되지 않아 전체 이전이 끝난 것이 아닙니다. 중복으로 건너뛴 줄 등이 원인일 수 있으니 열별 현황을 확인해 주세요.`;
+
+function batchWith(
+  counts: { succeeded: number; failed: number; skippedDuplicate: number; unprocessed: number },
+  status: "COMPLETED" | "FAILED" = "COMPLETED",
+) {
   const batch = migrationState.batches.find((item) => item.detail.batchId === 301);
   if (!batch) throw new Error("모의 배치 301이 없습니다.");
-  batch.detail.counts = {
-    total: 60,
+  batch.detail.status = status;
+  batch.detail.counts = { total: 60, ...counts };
+  batch.failedRows = [];
+  return batch;
+}
+
+function completeWithoutFailures(skippedDuplicate = 0) {
+  return batchWith({
     succeeded: 60 - skippedDuplicate,
     failed: 0,
     skippedDuplicate,
     unprocessed: 0,
-  };
-  return batch;
+  });
 }
 
 function column(overrides: Record<string, unknown> = {}) {
@@ -76,6 +96,15 @@ function serve(completeness: string, columns: unknown[], skippedRows = 0) {
   );
 }
 
+/** 열별 현황 목록에서 원본 열 이름으로 한 줄을 찾아 전체 글자를 돌려준다(부분 일치로 넘어가지 않게). */
+function columnLine(name: string): string {
+  const item = screen
+    .getAllByRole("listitem")
+    .find((li) => li.querySelector("span.font-semibold")?.textContent === name);
+  if (!item) throw new Error(`열 '${name}' 항목이 없습니다.`);
+  return item.textContent ?? "";
+}
+
 function open() {
   return renderOffice(<ImportBatchScreen batchId={301} />, { role: "OWNER" });
 }
@@ -101,16 +130,17 @@ describe("완료 판정 보조 함수", () => {
     ).toBe(true);
   });
 
-  it("건너뛴 줄 수까지의 notPreservedRows는 완료 판정에서 경고하지 않고, 그 밖의 건수는 센다", () => {
+  it("건너뛴 줄 수까지의 notPreservedRows만 허용하고 수를 모르거나 넘는 건수는 경고로 센다", () => {
     const preservation = { columns: [column({ preservedRows: 58, notPreservedRows: 2 })] };
     expect(notPreservedTotal(preservation, "COMPLETE_WITH_SKIPPED_DUPLICATES", 2)).toBe(0);
-    expect(notPreservedTotal(preservation, "COMPLETE_WITH_SKIPPED_DUPLICATES", null)).toBe(0);
     expect(notPreservedTotal(preservation, "COMPLETE_WITH_EXCLUDED_COLUMNS", 2)).toBe(0);
     // 건너뛴 줄보다 많이 남으면 그 차이는 값 손실일 수 있어 경고한다.
     expect(notPreservedTotal(preservation, "COMPLETE_WITH_SKIPPED_DUPLICATES", 1)).toBe(1);
-    // 건너뛴 줄이 없는데 남는 건수, 판정 없음, 순수 COMPLETE는 그대로 센다.
-    expect(notPreservedTotal(preservation, "COMPLETE_WITH_EXCLUDED_COLUMNS", 0)).toBe(2);
+    // 건너뛴 줄 수를 모르면 어느 완료 판정에서도 안전하게 전부 경고한다.
+    expect(notPreservedTotal(preservation, "COMPLETE_WITH_SKIPPED_DUPLICATES", null)).toBe(2);
     expect(notPreservedTotal(preservation, "COMPLETE_WITH_EXCLUDED_COLUMNS", null)).toBe(2);
+    expect(notPreservedTotal(preservation, "COMPLETE_WITH_EXCLUDED_COLUMNS", 0)).toBe(2);
+    // 순수 COMPLETE와 판정 없음은 건너뛴 줄이 있어도 허용하지 않는다.
     expect(notPreservedTotal(preservation, "COMPLETE", 2)).toBe(2);
     expect(notPreservedTotal(preservation, null, 2)).toBe(2);
     expect(notPreservedTotal(preservation)).toBe(2);
@@ -129,14 +159,32 @@ describe("완료 판정 보조 함수", () => {
     expect(skippedDuplicateCount(null, counts)).toBe(3);
     expect(skippedDuplicateCount(null, null)).toBeNull();
   });
+
+  it("건너뜀 완료 표시는 중복 건너뜀 판정이거나 제외 열 판정에 건너뛴 줄이 있을 때다", () => {
+    expect(completedWithSkippedRows("COMPLETE_WITH_SKIPPED_DUPLICATES", null)).toBe(true);
+    expect(completedWithSkippedRows("COMPLETE_WITH_EXCLUDED_COLUMNS", 2)).toBe(true);
+    expect(completedWithSkippedRows("COMPLETE_WITH_EXCLUDED_COLUMNS", 0)).toBe(false);
+    expect(completedWithSkippedRows("COMPLETE_WITH_EXCLUDED_COLUMNS", null)).toBe(false);
+    expect(completedWithSkippedRows("COMPLETE", 2)).toBe(false);
+  });
 });
 
 describe("COMPLETE_WITH_SKIPPED_DUPLICATES", () => {
-  it("완료(중복 N줄은 건너뜀)로 보이고 미이전 경고를 중복으로 띄우지 않는다", async () => {
+  it("완료(중복 N줄은 건너뜀)로 보이고 열마다 건너뛴 줄 몫만 설명하며 경고를 중복하지 않는다", async () => {
     completeWithoutFailures(2);
     serve(
       "COMPLETE_WITH_SKIPPED_DUPLICATES",
-      [column({ preservedRows: 58, notPreservedRows: 2 })],
+      [
+        column({ preservedRows: 58, notPreservedRows: 2 }),
+        column({
+          sourceColumn: "메모",
+          disposition: "EXTRA_INFO",
+          targetField: null,
+          nonEmptyRows: 40,
+          preservedRows: 39,
+          notPreservedRows: 1,
+        }),
+      ],
       2,
     );
     open();
@@ -146,14 +194,18 @@ describe("COMPLETE_WITH_SKIPPED_DUPLICATES", () => {
         "건너뛴 줄을 뺀 원본의 업무정보를 모두 이전했습니다. 중복으로 확인된 2줄은 새로 만들지 않고 건너뛰었습니다.",
       ),
     ).not.toBeNull();
-    expect(screen.queryByText(/아직 이전되지 않은 정보가 남아 있어/)).toBeNull();
-    expect(screen.queryByText(/아직 보존되지 않아/)).toBeNull();
+    expect(screen.queryByText(UNMIGRATED_NOTICE)).toBeNull();
+    expect(screen.queryByText(/값이 아직 보존되지 않아/)).toBeNull();
     expect(screen.queryByText("일부 확인 필요")).toBeNull();
-    expect(screen.getByText(/2행은 중복으로 건너뛴 줄이라 새로 만들지 않음/)).not.toBeNull();
-    expect(screen.queryByText(/아직 보존되지 않음/)).toBeNull();
+    expect(columnLine("성명")).toBe(
+      `${NAME_LINE} — 값이 있는 60행 중 58행 보존, 2행은 중복으로 건너뛴 줄이라 새로 만들지 않음`,
+    );
+    expect(columnLine("메모")).toBe(
+      "메모: 추가 정보로 보존 — 값이 있는 40행 중 39행 보존, 1행은 중복으로 건너뛴 줄이라 새로 만들지 않음",
+    );
   });
 
-  it("건너뛴 줄 수를 응답이 주지 않아도 배치 건수로 보여 준다", async () => {
+  it("응답이 건너뛴 줄 수를 주지 않아도 배치 건수로 같은 근거를 쓴다", async () => {
     completeWithoutFailures(4);
     server.use(
       http.get("/api/import-batches/:batchId/preservation", () =>
@@ -165,30 +217,112 @@ describe("COMPLETE_WITH_SKIPPED_DUPLICATES", () => {
     );
     open();
     expect(await screen.findByText("완료(중복 4줄은 건너뜀)")).not.toBeNull();
+    expect(columnLine("성명")).toBe(
+      `${NAME_LINE} — 값이 있는 60행 중 56행 보존, 4행은 중복으로 건너뛴 줄이라 새로 만들지 않음`,
+    );
   });
 
-  it("제외한 열이 있어도 건너뛴 줄 때문에 남는 건수로 경고하지 않는다", async () => {
+  it("건너뛴 줄 수를 알 수 없으면 남는 건수를 안전하게 경고한다", async () => {
+    completeWithoutFailures(0);
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json({
+          completeness: "COMPLETE_WITH_SKIPPED_DUPLICATES",
+          columns: [column({ preservedRows: 58, notPreservedRows: 2 })],
+        }),
+      ),
+    );
+    open();
+    expect(await screen.findByText(notPreservedNotice(2))).not.toBeNull();
+    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+    expect(columnLine("성명")).toBe(
+      `${NAME_LINE} — 값이 있는 60행 중 58행 보존, 2행은 아직 보존되지 않음`,
+    );
+  });
+
+  it("한 열에서 건너뛴 줄 수를 넘게 남은 건수는 초과분만 경고한다", async () => {
     completeWithoutFailures(2);
     serve(
-      "COMPLETE_WITH_EXCLUDED_COLUMNS",
-      [
-        column({ preservedRows: 58, notPreservedRows: 2 }),
-        column({
-          sourceColumn: "주민번호",
-          disposition: "EXCLUDED",
-          targetField: null,
-          preservedRows: 0,
-          notPreservedRows: 60,
-          excludedReason: "NOT_NEEDED",
-        }),
-      ],
+      "COMPLETE_WITH_SKIPPED_DUPLICATES",
+      [column({ preservedRows: 55, notPreservedRows: 5 })],
       2,
     );
     open();
-    expect(await screen.findByText(/나머지 업무정보는 모두 이전했습니다/)).not.toBeNull();
-    expect(screen.queryByText(/아직 보존되지 않아/)).toBeNull();
+    expect(await screen.findByText(notPreservedNotice(3))).not.toBeNull();
+    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+    expect(screen.queryByText("완료(중복 2줄은 건너뜀)")).toBeNull();
+  });
+});
+
+describe("COMPLETE_WITH_EXCLUDED_COLUMNS와 중복 건너뜀이 함께 있을 때", () => {
+  const excluded = column({
+    sourceColumn: "주민번호",
+    disposition: "EXCLUDED",
+    targetField: null,
+    preservedRows: 0,
+    notPreservedRows: 60,
+    excludedReason: "NOT_NEEDED",
+  });
+
+  it("요약·열별 문구·배지가 모두 건너뛴 줄을 함께 알린다", async () => {
+    completeWithoutFailures(2);
+    serve(
+      "COMPLETE_WITH_EXCLUDED_COLUMNS",
+      [column({ preservedRows: 58, notPreservedRows: 2 }), excluded],
+      2,
+    );
+    open();
+    expect(
+      await screen.findByText(
+        "제외한 열과 중복으로 건너뛴 2줄을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았고, 건너뛴 줄은 새로 만들지 않았습니다.",
+      ),
+    ).not.toBeNull();
+    expect(screen.getByText("완료(중복 2줄은 건너뜀)")).not.toBeNull();
+    expect(screen.queryByText(/값이 아직 보존되지 않아/)).toBeNull();
     expect(screen.queryByText("일부 확인 필요")).toBeNull();
+    expect(columnLine("성명")).toBe(
+      `${NAME_LINE} — 값이 있는 60행 중 58행 보존, 2행은 중복으로 건너뛴 줄이라 새로 만들지 않음`,
+    );
+    expect(columnLine("주민번호")).toBe("주민번호: 제외 — 사유: 이전할 필요 없음");
+  });
+
+  it("건너뛴 줄이 없으면 기존 문구와 '완료' 배지를 그대로 쓴다", async () => {
+    completeWithoutFailures(0);
+    serve("COMPLETE_WITH_EXCLUDED_COLUMNS", [column(), excluded], 0);
+    open();
+    expect(
+      await screen.findByText(
+        "제외한 열을 뺀 나머지 업무정보는 모두 이전했습니다. 제외한 열의 내용은 이전되지 않았습니다.",
+      ),
+    ).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
+  });
+
+  it("건너뛴 줄 수를 알 수 없는데 남는 건수가 있으면 경고한다", async () => {
+    completeWithoutFailures(0);
+    serve(
+      "COMPLETE_WITH_EXCLUDED_COLUMNS",
+      [column({ preservedRows: 58, notPreservedRows: 2 }), excluded],
+      0,
+    );
+    open();
+    expect(await screen.findByText(notPreservedNotice(2))).not.toBeNull();
+    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+  });
+});
+
+describe("실패 줄과 중복 건너뜀이 함께 있을 때", () => {
+  it("INCOMPLETE_FAILED_ROWS가 우선해 완료 문구 없이 미완료 안내를 보인다", async () => {
+    batchWith({ succeeded: 53, failed: 5, skippedDuplicate: 2, unprocessed: 0 });
+    serve("INCOMPLETE_FAILED_ROWS", [column({ preservedRows: 53, notPreservedRows: 7 })], 2);
+    open();
+    expect(await screen.findByText(UNMIGRATED_NOTICE)).not.toBeNull();
+    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+    expect(screen.queryByText(/건너뛴 줄을 뺀/)).toBeNull();
+    expect(screen.queryByText(/완료\(중복/)).toBeNull();
+    expect(columnLine("성명")).toBe(
+      `${NAME_LINE} — 값이 있는 60행 중 53행 보존, 7행은 아직 보존되지 않음`,
+    );
   });
 });
 
@@ -199,17 +333,16 @@ describe("INCOMPLETE_LEGACY_UNVERIFIED", () => {
     open();
     expect(
       await screen.findByText(
-        /원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다/,
+        "원본과 대조하는 기능이 생기기 전에 만든 이전이라 원본의 값이 모두 옮겨졌는지 확인할 수 없습니다. 모두 이전됐다고 확인된 것은 아니니, 중요한 값은 원본 파일과 비교해 주세요.",
       ),
     ).not.toBeNull();
     expect(screen.getByText("보존 여부 확인 불가")).not.toBeNull();
     expect(screen.queryByText(/실패한 줄은 아래에서/)).toBeNull();
-    expect(screen.queryByText(/아직 이전되지 않은 정보가 남아 있어/)).toBeNull();
+    expect(screen.queryByText(UNMIGRATED_NOTICE)).toBeNull();
     expect(screen.queryByText("일부 확인 필요")).toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
     // 서버가 보존 건수를 확인하지 못한 이전이므로 열별로 '보존 0행'이라고 단정하지 않는다.
-    expect(screen.getByText(/값이 있는 60행\(보존 여부는 확인할 수 없음\)/)).not.toBeNull();
-    expect(screen.queryByText(/0행 보존/)).toBeNull();
+    expect(columnLine("성명")).toBe(`${NAME_LINE} — 값이 있는 60행(보존 여부는 확인할 수 없음)`);
   });
 });
 
@@ -235,18 +368,21 @@ describe("NOT_PRESERVED 열", () => {
       }),
     ]);
     open();
-    expect(
-      await screen.findByText(
-        /보존되지 않음 — 이전할 항목에 연결되지 않아 값이 있는 12행의 내용이 옮겨지지 않았습니다/,
-      ),
-    ).not.toBeNull();
-    expect(screen.getByText(/값이 있는 행이 없습니다/)).not.toBeNull();
-    expect(screen.queryByText(/확인 필요:/)).toBeNull();
-    expect(screen.getByText("일부 확인 필요")).not.toBeNull();
+    expect(await screen.findByText("일부 확인 필요")).not.toBeNull();
+    expect(columnLine("비고")).toBe(
+      "비고: 보존되지 않음 — 이전할 항목에 연결되지 않아 값이 있는 12행의 내용이 옮겨지지 않았습니다",
+    );
+    expect(columnLine("빈열")).toBe("빈열: 보존되지 않음 — 값이 있는 행이 없습니다");
   });
 });
 
 describe("보존 현황 조회 실패", () => {
+  const notFound = () =>
+    HttpResponse.json(
+      { code: "RESOURCE_NOT_FOUND", message: "요청한 리소스를 찾을 수 없습니다.", traceId: "t" },
+      { status: 404 },
+    );
+
   it.each([
     [
       "500",
@@ -258,22 +394,35 @@ describe("보존 현황 조회 실패", () => {
       () =>
         HttpResponse.json({ code: "ACCESS_DENIED", message: "x", traceId: "t" }, { status: 403 }),
     ],
+    // 구버전 서버의 경로 없음 404와 배치 없음 404는 BE에서 같은 RESOURCE_NOT_FOUND 응답이라 구별하지 않는다.
+    ["404", notFound],
+    [
+      "405",
+      () =>
+        HttpResponse.json({ code: "INVALID_REQUEST", message: "x", traceId: "t" }, { status: 405 }),
+    ],
     ["네트워크 끊김", () => HttpResponse.error()],
-  ])("%s로 실패하면 완료로 보이지 않고 다시 확인할 수 있다", async (_name, respond) => {
+    // 판정(completeness)이 빠진 200 응답은 완료인지 알 수 없다.
+    ["판정 없는 200", () => HttpResponse.json({ columns: [column()] })],
+  ])("%s이면 완료로 보이지 않고 다시 확인할 수 있다", async (_name, respond) => {
     completeWithoutFailures();
     let failing = true;
     server.use(
-      http.get("/api/import-batches/:batchId/preservation", ({ request }) => {
-        if (failing) return respond();
-        void request;
-        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
-      }),
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        failing ? respond() : HttpResponse.json({ completeness: "COMPLETE", columns: [column()] }),
+      ),
     );
     open();
     expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
-    expect(screen.getByText(/이전 결과를 확인하지 못했습니다/)).not.toBeNull();
+    expect(
+      screen.getByText(
+        "이전 결과를 확인하지 못했습니다. 모든 값이 이전됐다고 확인된 것은 아닙니다. '다시 확인'을 눌러 주세요.",
+      ),
+    ).not.toBeNull();
     expect(screen.queryByText("완료")).toBeNull();
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
+    // 배지는 조회 상태를 보조 기기에 알리는 상태 영역 안에 있다.
+    expect(screen.getByText("결과 확인 실패").closest('[role="status"]')).not.toBeNull();
 
     failing = false;
     await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
@@ -283,35 +432,42 @@ describe("보존 현황 조회 실패", () => {
     expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
   });
 
-  it("보존 기능이 없는 구버전 서버(경로 없음 404)만 기존 완료 표시로 되돌아간다", async () => {
+  it("처음 조회하는 동안과 '다시 확인' 진행 중에는 '결과 확인 중'을 보인다", async () => {
     completeWithoutFailures();
-    migrationState.extraInfoSupported = false;
-    open();
-    expect(await screen.findByText("완료")).not.toBeNull();
-    expect(screen.queryByText("결과 확인 실패")).toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
-  });
-
-  it("원본 보관 기간 경과(IMPORT_FILE_DELETED 409)는 조회 실패가 아니라 기존 확인 불가 안내다", async () => {
-    completeWithoutFailures();
+    let calls = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
-      http.get("/api/import-batches/:batchId/preservation", () =>
-        HttpResponse.json(
-          { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
-          { status: 409 },
-        ),
-      ),
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        if (calls === 1) {
+          return HttpResponse.json(
+            { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+            { status: 500 },
+          );
+        }
+        await gate;
+        return HttpResponse.json({ completeness: "COMPLETE", columns: [column()] });
+      }),
     );
     open();
-    expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
-    expect(screen.getByText(/원본 파일 보관 기간이 지나/)).not.toBeNull();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByText("결과 확인 중")).not.toBeNull();
     expect(screen.queryByText("결과 확인 실패")).toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
+    expect(screen.getByText("결과 확인 중").closest('[role="status"]')).not.toBeNull();
+    expect((screen.getByRole("button", { name: /다시 확인/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    release();
+    expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
+    expect(screen.getByText("완료")).not.toBeNull();
+    expect(calls).toBe(2);
   });
-});
 
-describe("보존 현황 응답을 기다리는 동안", () => {
-  it("응답이 오기 전에는 녹색 '완료' 대신 '결과 확인 중'을 보이고 응답 뒤 완료로 바뀐다", async () => {
+  it("응답이 오기 전에는 녹색 '완료' 대신 '결과 확인 중'을 보인다", async () => {
     completeWithoutFailures();
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -330,5 +486,107 @@ describe("보존 현황 응답을 기다리는 동안", () => {
     expect(await screen.findByText("원본의 업무정보를 모두 이전했습니다.")).not.toBeNull();
     expect(screen.getByText("완료")).not.toBeNull();
     expect(screen.queryByText("결과 확인 중")).toBeNull();
+  });
+
+  it("실행 실패(FAILED) 배치도 조회에 실패하면 안내와 다시 확인 버튼을 보이고 실패 배지는 그대로 둔다", async () => {
+    batchWith({ succeeded: 50, failed: 10, skippedDuplicate: 0, unprocessed: 0 }, "FAILED");
+    let failing = true;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        failing
+          ? HttpResponse.json(
+              { code: "INTERNAL_ERROR", message: "x", traceId: "t" },
+              { status: 500 },
+            )
+          : HttpResponse.json({ completeness: "INCOMPLETE_FAILED_ROWS", columns: [column()] }),
+      ),
+    );
+    open();
+    expect(await screen.findByText(CHECK_FAILED_NOTICE)).not.toBeNull();
+    // 상단 배지(상태 영역 안)는 조회 실패 때문에 '결과 확인 실패'로 바뀌지 않고 '실패' 그대로다.
+    expect(
+      screen.getAllByText("실패").some((element) => element.closest('[role="status"]') !== null),
+    ).toBe(true);
+    expect(screen.queryByText("결과 확인 실패")).toBeNull();
+    failing = false;
+    await userEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByText(UNMIGRATED_NOTICE)).not.toBeNull();
+    expect(screen.queryByText(CHECK_FAILED_NOTICE)).toBeNull();
+  });
+
+  it("502여도 자동으로 다시 보내지 않고 한 번만 요청한 뒤 확인 실패로 바뀐다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () => {
+        calls += 1;
+        return HttpResponse.json(
+          { code: "BAD_GATEWAY", message: "x", traceId: "t" },
+          { status: 502 },
+        );
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    // 공통 클라이언트의 재시도 간격(300ms, 600ms)보다 길게 기다려도 요청이 늘지 않는다.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(calls).toBe(1);
+  });
+
+  it("연결이 끊겨도 한 번만 요청한다", async () => {
+    completeWithoutFailures();
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () => {
+        calls += 1;
+        return HttpResponse.error();
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(calls).toBe(1);
+  });
+
+  it("30초 제한에 걸린 시간 초과도 다시 보내지 않고 확인 실패로 바뀐다", async () => {
+    completeWithoutFailures();
+    const requested: number[] = [];
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    // 30초 제한만 80ms로 줄여 시간 초과 경로를 빠르게 지난다(다른 제한은 그대로).
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      requested.push(ms);
+      return realTimeout(ms === 30_000 ? 80 : ms);
+    });
+    let calls = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", async () => {
+        calls += 1;
+        await delay("infinite");
+        return HttpResponse.json({});
+      }),
+    );
+    open();
+    expect(await screen.findByText("결과 확인 실패")).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(requested).toContain(30_000);
+    expect(calls).toBe(1);
+    expect(screen.queryByText("완료")).toBeNull();
+  });
+
+  it("원본 보관 기간 경과(IMPORT_FILE_DELETED 409)는 조회 실패가 아니라 기존 확인 불가 안내다", async () => {
+    completeWithoutFailures();
+    server.use(
+      http.get("/api/import-batches/:batchId/preservation", () =>
+        HttpResponse.json(
+          { code: "IMPORT_FILE_DELETED", message: "x", traceId: "t" },
+          { status: 409 },
+        ),
+      ),
+    );
+    open();
+    expect(await screen.findByText("보존 여부 확인 불가")).not.toBeNull();
+    expect(screen.getByText(FILE_DELETED_NOTICE)).not.toBeNull();
+    expect(screen.queryByText("결과 확인 실패")).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 확인" })).toBeNull();
   });
 });
