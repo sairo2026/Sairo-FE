@@ -224,6 +224,34 @@ describe("고객 등록 중 같은 고객 안내", () => {
     expect(calls).toBe(2);
   });
 
+  it("입력 중 확인이 진행되는 동안 등록을 눌렀다가 그 확인이 한도로 실패하면 같은 쌍을 곧바로 다시 보내지 않는다", async () => {
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/api/customers/duplicate-candidates", async () => {
+        calls += 1;
+        await gate;
+        return errorResponse(429, "RATE_LIMITED", "한도");
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    await user.type(screen.getByLabelText(/^이름/), "중복고객");
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    await waitFor(() => expect(calls).toBe(1), WAIT);
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    await sleep(200);
+    release();
+    await sleep(800);
+    expect(calls).toBe(1);
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }, 30_000);
+
   it("등록할 때 직접 확인한 쌍은 확인 창에서 돌아와도 자동으로 다시 묻지 않는다", async () => {
     let calls = 0;
     server.use(

@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { ApiError } from "@/shared/api/client";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { findDuplicateCustomers } from "../api/customer.api";
@@ -96,7 +97,11 @@ export function useDuplicateCustomerHint(
             queryFn: ({ signal: own }) => findDuplicateCustomers(name, phone, own),
             staleTime: DUPLICATE_RESULT_FRESH_MS,
           })
-          .then(resolve, () => resolve(undefined))
+          .then(resolve, (caught: unknown) => {
+            // 합류한 요청이 한도(429)로 실패했다면 같은 쌍을 곧바로 다시 보내지 않고 등록 화면의 오류로 알린다.
+            if (caught instanceof ApiError && caught.status === 429) reject(caught);
+            else resolve(undefined);
+          })
           .finally(() => signal.removeEventListener("abort", abort));
       });
     }
