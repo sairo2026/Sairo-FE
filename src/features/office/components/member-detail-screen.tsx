@@ -98,7 +98,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       이 구성원이 맡던 진행 고객 {counts.customers}건, 매물 {counts.properties}건, 업무{" "}
       {counts.tasks}건, 계약 {counts.contracts}건의 담당은 대표에게 넘어갑니다.
       {counts.confirmedVisits > 0
-        ? ` 확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.`
+        ? ` 확정된 방문 ${counts.confirmedVisits}건은 대표의 다른 확정 방문과 겹치면 재조율 필요로 바뀝니다.`
         : ""}
     </>
   );
@@ -199,7 +199,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       <ReasonDialog
         isOpen={dialog === "suspend"}
         title="접근 정지"
-        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.` : ""}`}
+        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 대표의 다른 확정 방문과 겹치면 재조율 필요로 바뀝니다.` : ""}`}
         confirmLabel="정지"
         isPending={suspendMutation.isPending}
         validate={(value) => validateReason(value)}

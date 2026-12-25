@@ -539,7 +539,7 @@ describe("구성원 상세", () => {
     renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
     expect(await screen.findByText("이중개")).not.toBeNull();
     expect(screen.getByText(/진행 고객 4건, 매물 7건, 업무 2건, 계약 1건/)).not.toBeNull();
-    expect(screen.getByText(/확정된 방문 3건은 재조율 필요로 바뀝니다/)).not.toBeNull();
+    expect(screen.getByText(/확정된 방문 3건은 대표의 다른 확정 방문과 겹치면 재조율 필요로 바뀝니다/)).not.toBeNull();
   });
 
   it("구성원 상세에는 자격 구분·자격번호·역할 변경이 없다", async () => {
