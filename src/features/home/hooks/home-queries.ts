@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
 import { listCustomerSlice } from "@/features/customer/api/customer.api";
@@ -46,6 +46,25 @@ async function getCalendarPage(date: string, offset: number) {
     anchorId: page.visits[0]?.scheduleItemId ?? null,
     visits: page.visits.slice(1),
   };
+}
+
+/** 서울 기준 오늘 날짜(YYYY-MM-DD). 홈 캘린더가 처음 여는 날과 같다. */
+function seoulTodayDate(): string {
+  return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * 홈 요약을 기다리지 않고 오늘 캘린더의 첫 쪽을 미리 받는다. 캘린더는 요약이 온 뒤에야 그려지므로 그때 시작하면
+ * 두 요청이 차례로 끝난다. 같은 쿼리 키를 쓰므로 캘린더가 그려질 때는 받아 둔 값(또는 진행 중인 요청)을 이어 쓴다.
+ * 이미 받은 지 30초가 안 됐으면 다시 받지 않고, 실패하면 캘린더가 그려질 때 기존처럼 다시 시도한다.
+ */
+export function prefetchTodayHomeCalendar(client: QueryClient) {
+  const date = seoulTodayDate();
+  return client.prefetchInfiniteQuery({
+    queryKey: homeKeys.calendar(date),
+    queryFn: ({ pageParam }) => getCalendarPage(date, pageParam),
+    initialPageParam: 0,
+  });
 }
 
 /**

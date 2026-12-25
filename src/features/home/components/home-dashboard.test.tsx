@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,12 @@ import { resetMockCustomerState, setMockCustomerState } from "@/mocks/handlers/c
 import { resetMockPropertyState, setMockPropertyState } from "@/mocks/handlers/property";
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
-import { renderOffice } from "@/shared/testing/office-render";
+import { ApiError } from "@/shared/api/client";
+import { createQueryClient } from "@/shared/api/query-client";
+import { ToastProvider } from "@/shared/components/ui/toast";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { accessContext, renderOffice } from "@/shared/testing/office-render";
+import { homeKeys } from "../hooks/home-queries";
 import { COORDINATION_STATUSES, statusLabel } from "@/features/visit/model/labels";
 import { HomeDashboard } from "./home-dashboard";
 
@@ -740,6 +746,84 @@ describe("홈 대시보드", () => {
     expect(within(dialog).getByDisplayValue("계약서 준비")).not.toBeNull();
     expect(within(dialog).getByDisplayValue("도장 챙기기")).not.toBeNull();
     expect(within(dialog).getByRole("button", { name: "완료 처리" })).not.toBeNull();
+  });
+
+  it("요약 응답을 기다리지 않고 본문이 쓸 요청을 함께 보내며 같은 요청을 되풀이하지 않는다", async () => {
+    const started: string[] = [];
+    const summaryAnsweredAfter: string[] = [];
+    let summaryAnswered = false;
+    const onStart = ({ request }: { request: Request }) => {
+      const { pathname } = new URL(request.url);
+      started.push(`${request.method} ${pathname}`);
+      if (summaryAnswered) summaryAnsweredAfter.push(`${request.method} ${pathname}`);
+    };
+    const onResponse = ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname === "/api/home") summaryAnswered = true;
+    };
+    server.events.on("request:start", onStart);
+    server.events.on("response:mocked", onResponse);
+    try {
+      renderOffice(<HomeDashboard />, { role: "OWNER" });
+      await screen.findByRole("region", { name: "오늘 업무 리스트" });
+      await screen.findByRole("region", { name: "캘린더" });
+    } finally {
+      server.events.removeListener("request:start", onStart);
+      server.events.removeListener("response:mocked", onResponse);
+    }
+    const count = (key: string) => started.filter((entry) => entry === key).length;
+    const firstIndex = (key: string) => started.indexOf(key);
+    // 요약과 함께 시작해야 하는 요청은 요약 응답이 오기 전에 이미 나가 있다.
+    for (const key of [
+      "GET /api/home/calendar",
+      "POST /api/customers/slice",
+      "POST /api/properties/slice",
+      "GET /api/subscriptions/current",
+    ]) {
+      expect(firstIndex(key), key).toBeGreaterThanOrEqual(0);
+      expect(summaryAnsweredAfter.includes(key), key).toBe(false);
+      // 본문이 그려질 때 같은 요청을 다시 보내지 않는다.
+      expect(count(key), key).toBe(1);
+    }
+  });
+
+  it("서버가 기다리라고 한 요약 실패 상태로 다시 들어오면 본문 요청을 미리 보내지 않는다", async () => {
+    const queryClient = createQueryClient();
+    const waiting = new ApiError(429, {
+      code: "RATE_LIMITED",
+      message: "x",
+      retryAfterSeconds: 60,
+    });
+    await queryClient
+      .fetchQuery({ queryKey: homeKeys.summary, queryFn: () => Promise.reject(waiting) })
+      .catch(() => undefined);
+    const started: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      started.push(`${request.method} ${new URL(request.url).pathname}`);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <OfficeAccessProvider
+            value={{
+              context: accessContext({ accessCondition: "ACTIVE", officeId: 12, role: "OWNER" }),
+              role: "OWNER",
+              isReadOnly: false,
+            }}
+          >
+            <ToastProvider>
+              <HomeDashboard />
+            </ToastProvider>
+          </OfficeAccessProvider>
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("요청이 너무 많습니다")).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+    // 대기 시간 안이라 요약도 다시 받지 않고, 본문이 쓸 요청도 미리 보내지 않는다.
+    expect(started.filter((entry) => !entry.endsWith("/api/terms"))).toEqual([]);
   });
 
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {
