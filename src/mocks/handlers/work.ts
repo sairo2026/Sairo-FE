@@ -240,6 +240,47 @@ function isOverdue(task: MockTask): boolean {
   return task.status === "TODO" && task.dueDate < todayKst();
 }
 
+/**
+ * 백엔드 IfMatchVersion.parse와 같다. 비었으면 REQUIRED, 큰따옴표로 감싼 값은 벗기고,
+ * 십진수가 아니면 INVALID_FORMAT, 1 미만이면 OUT_OF_RANGE로 400을 돌려준다.
+ */
+function parseIfMatch(header: string | null): number | Response {
+  const fail = (code: "REQUIRED" | "INVALID_FORMAT" | "OUT_OF_RANGE", message: string) =>
+    mockErrors.validation([{ field: "If-Match", code, message }]);
+  if (header === null || header.trim() === "") {
+    return fail("REQUIRED", "If-Match 헤더에 현재 version을 보내야 합니다.");
+  }
+  let value = header.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    value = value.slice(1, -1);
+  }
+  if (!/^[+-]?\d+$/.test(value)) return fail("INVALID_FORMAT", "If-Match 값은 십진수여야 합니다.");
+  const parsed = Number(value);
+  if (parsed < 1) return fail("OUT_OF_RANGE", "If-Match 값은 1 이상의 십진수여야 합니다.");
+  return parsed;
+}
+
+/**
+ * 담당자는 같은 사무소의 승인된 구성원이어야 한다(백엔드 validateReferences).
+ * 호출한 본인은 항상 승인된 구성원이므로, 구성원 목록 모의에 없더라도 허용한다.
+ */
+function isApprovedAssignee(membershipId: number): boolean {
+  if (membershipId === state.callerMembershipId) return true;
+  return getMockOfficeState().members.some(
+    (item) => item.membershipId === membershipId && item.status === "APPROVED",
+  );
+}
+
+function notApprovedAssignee() {
+  return mockErrors.validation([
+    {
+      field: "assigneeMembershipId",
+      code: "INVALID_VALUE",
+      message: "같은 사무소의 승인된 구성원이어야 합니다.",
+    },
+  ]);
+}
+
 /** 백엔드처럼 존재하지만 이 계정에게 보이지 않는 업무는 404가 아니라 403으로 답하게 한다. */
 function findForWrite(taskId: string | readonly string[] | undefined) {
   const exists = state.tasks.find((task) => String(task.taskId) === taskId);
@@ -467,6 +508,9 @@ export const workHandlers = [
     if (state.callerRole === "DEPUTY" && body.assigneeMembershipId !== state.callerMembershipId) {
       return mockErrors.forbidden();
     }
+    if (body.assigneeMembershipId !== undefined && !isApprovedAssignee(body.assigneeMembershipId)) {
+      return notApprovedAssignee();
+    }
     const created = buildMockTask({
       taskId: state.nextId++,
       title: body.title,
@@ -481,11 +525,9 @@ export const workHandlers = [
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
-    // 백엔드 컨트롤러는 업무를 찾기 전에 If-Match 헤더부터 검증한다.
-    const header = request.headers.get("If-Match");
-    if (header === null) {
-      return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
-    }
+    // 백엔드 컨트롤러는 업무를 찾기 전에 If-Match 헤더부터 파싱한다.
+    const expectedVersion = parseIfMatch(request.headers.get("If-Match"));
+    if (typeof expectedVersion !== "number") return expectedVersion;
     const lookup = findForWrite(params.taskId);
     if ("error" in lookup) return lookup.error;
     const found = lookup.found;
@@ -505,21 +547,14 @@ export const workHandlers = [
     ) {
       return mockErrors.forbidden();
     }
-    if (Number(header) !== found.version) return mockErrors.versionConflict(found.version);
+    if (expectedVersion !== found.version) return mockErrors.versionConflict(found.version);
     // 백엔드는 바뀌는 담당자가 같은 사무소의 승인된 구성원이어야 한다고 검증한다.
     if (
       body.assigneeMembershipId !== undefined &&
       body.assigneeMembershipId !== found.assigneeMembershipId &&
-      !getMockOfficeState().members.some(
-        (item) => item.membershipId === body.assigneeMembershipId && item.status === "APPROVED",
-      )
+      !isApprovedAssignee(body.assigneeMembershipId)
     ) {
-      return mockErrors.validation([
-        {
-          field: "assigneeMembershipId",
-          message: "같은 사무소의 승인된 구성원이어야 합니다.",
-        },
-      ]);
+      return notApprovedAssignee();
     }
     if (typeof body.memo === "string" && SENSITIVE.test(body.memo)) {
       return errorResponse(400, "SENSITIVE_DATA_DETECTED", "민감한 정보가 감지되었습니다.");

@@ -327,7 +327,9 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
       isOpen
       size="form"
       title={isEdit ? "업무 수정" : "오늘의 업무 생성"}
-      onClose={isReloading ? () => undefined : onClose}
+      // 저장·완료·삭제·불러오기 응답을 기다리는 동안에는 Esc나 바깥 누름으로 닫지 못하게 한다.
+      // 닫으면 늦게 온 응답이 그 뒤에 연 다른 창을 닫을 수 있다.
+      onClose={busy ? () => undefined : onClose}
       footer={
         <>
           {task && !auto ? (

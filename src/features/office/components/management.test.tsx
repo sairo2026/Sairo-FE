@@ -542,7 +542,9 @@ describe("구성원 상세", () => {
     expect(await screen.findByText("이중개")).not.toBeNull();
     expect(screen.getByText(/진행 고객 4건, 매물 7건, 업무 2건, 계약 1건/)).not.toBeNull();
     expect(
-      screen.getByText(/확정된 방문 3건은 대표의 다른 확정 방문과 겹치면 재조율 필요로 바뀝니다/),
+      screen.getByText(
+        /확정된 방문 3건은 대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면 재조율 필요로 바뀝니다/,
+      ),
     ).not.toBeNull();
   });
 
@@ -598,6 +600,9 @@ describe("구성원 상세", () => {
     for (const key of keys) view.queryClient.setQueryData(key, []);
     await user.click(await screen.findByRole("button", { name: "접근 정지" }));
     const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(/대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면/),
+    ).not.toBeNull();
     await user.type(within(dialog).getByLabelText("사유"), "규정 위반");
     hold = true;
     await user.click(within(dialog).getByRole("button", { name: "정지" }));

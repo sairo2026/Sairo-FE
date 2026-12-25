@@ -859,6 +859,85 @@ describe("업무 목록과 업무 팝업", () => {
     expect(ok.status).toBe(200);
   });
 
+  it("모의 업무 API는 백엔드처럼 If-Match 형식을 먼저 검증하고 따옴표 값도 받아들인다", async () => {
+    setMockWorkState({
+      tasks: [buildMockTask({ taskId: 205, title: "형식 검증", assigneeMembershipId: 2 })],
+    });
+    const origin = window.location.origin;
+    const patch = (id: number, ifMatch: string | null, body: unknown) =>
+      fetch(`${origin}/api/tasks/${id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(ifMatch === null ? {} : { "If-Match": ifMatch }),
+        },
+        body: JSON.stringify(body),
+      });
+    // 없는 업무라도 형식이 틀린 헤더는 업무를 찾기 전에 400이다.
+    expect((await patch(999, "abc", { memo: "x" })).status).toBe(400);
+    expect((await patch(205, "0", { memo: "x" })).status).toBe(400);
+    expect((await patch(205, "1.5", { memo: "x" })).status).toBe(400);
+    // 따옴표로 감싼 값은 벗겨서 읽는다(버전 1이므로 409가 아니라 성공).
+    const quoted = await patch(205, '"1"', { assigneeMembershipId: 1 });
+    expect(quoted.status).toBe(200);
+    const body = (await quoted.json()) as { assigneeMembershipId: number; assigneeName: string };
+    // 실제 재배정과 이름 갱신까지 확인한다.
+    expect(body.assigneeMembershipId).toBe(1);
+    expect(body.assigneeName).toBe("김대표");
+  });
+
+  it("모의 업무 생성도 정지된 구성원에게는 배정하지 않는다", async () => {
+    const base = getMockOfficeState().members;
+    setMockOfficeState({
+      members: base.map((item) =>
+        item.membershipId === 1 ? { ...item, status: "SUSPENDED" as const } : item,
+      ),
+    });
+    const post = (assigneeMembershipId: number) =>
+      fetch(`${window.location.origin}/api/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "배정 검증", assigneeMembershipId, dueDate: "2026-11-20" }),
+      });
+    const before = getMockWorkState().tasks.length;
+    const refused = await post(1);
+    expect(refused.status).toBe(400);
+    expect(getMockWorkState().tasks).toHaveLength(before);
+    expect((await post(2)).status).toBe(201);
+  });
+
+  it("저장 응답을 기다리는 동안 Esc로는 닫히지 않아 다음 창이 닫히는 일이 없다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 80, title: "저장하는 업무" }),
+        buildMockTask({ taskId: 81, title: "다음 업무" }),
+      ],
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch("/api/tasks/:taskId", async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 저장하는 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await user.keyboard("{Escape}");
+    // 응답 전에는 창이 그대로 남는다.
+    expect(screen.getByRole("dialog")).not.toBeNull();
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // 이어서 연 다음 업무 창은 이전 저장의 뒤늦은 응답과 무관하게 열려 있다.
+    await user.click(await screen.findByRole("button", { name: "업무 다음 업무 열기" }));
+    expect(await screen.findByRole("dialog")).not.toBeNull();
+  });
+
   it("구성원 목록을 받지 못하면 담당자 선택에서 알리고 다시 불러올 수 있다", async () => {
     let failMembers = true;
     server.use(

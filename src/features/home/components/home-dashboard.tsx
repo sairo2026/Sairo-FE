@@ -118,7 +118,9 @@ function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }
   if (opened !== null && !gone) {
     return <TaskDialog isOpen task={opened} onClose={onClose} onReload={reload} />;
   }
-  if (opened === null && !gone && !query.isError && !(fresh && found === undefined)) return null;
+  // 실패 안내는 조회가 끝난 오류에만 보인다. 다시 조회하는 중에는 이전 실패 상태가 남아 있어도 보이지 않는다.
+  const failed = query.isError && !query.isFetching;
+  if (opened === null && !gone && !failed && !(fresh && found === undefined)) return null;
   return (
     <TaskOpenerAlert>
       {gone

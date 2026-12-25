@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
+import { homeKeys } from "../hooks/home-queries";
 import { billingState, buildSubscription, resetBillingState } from "@/mocks/handlers/billing";
 import { resetMockCustomerState, setMockCustomerState } from "@/mocks/handlers/customer";
 import { resetMockPropertyState, setMockPropertyState } from "@/mocks/handlers/property";
@@ -823,6 +824,48 @@ describe("홈 대시보드", () => {
     await user.click(await screen.findByRole("button", { name: "업무 둘째 업무 열기" }));
     const next = await screen.findByRole("dialog");
     expect(within(next).getByDisplayValue("둘째 업무")).not.toBeNull();
+  });
+
+  it("홈에서 업무를 다시 조회하는 동안에는 이전 실패 안내를 보이지 않는다", async () => {
+    setMockWorkState({
+      tasks: [
+        buildMockTask({ taskId: 6005, title: "첫 업무" }),
+        buildMockTask({ taskId: 6006, title: "실패 업무" }),
+        buildMockTask({ taskId: 6007, title: "다시 열 업무" }),
+      ],
+    });
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/tasks", async () => {
+        calls += 1;
+        if (calls === 2) return mockErrors.server();
+        if (calls === 3) await gate;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const view = renderOffice(<HomeDashboard />, { role: "OWNER" });
+    const refreshLists = () => view.queryClient.invalidateQueries({ queryKey: homeKeys.taskLists });
+    // 1) 성공해서 데이터를 쥔 뒤 닫는다.
+    await user.click(await screen.findByRole("button", { name: "업무 첫 업무 열기" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "취소" }),
+    );
+    // 2) 낡음 표시 후 다시 열면 재조회가 실패하고, 데이터가 남은 채 오류 상태가 된다.
+    await refreshLists();
+    await user.click(await screen.findByRole("button", { name: "업무 실패 업무 열기" }));
+    await user.click(await screen.findByRole("button", { name: "닫기" }));
+    // 3) 다시 열어 재조회가 진행되는 동안에는 이전 실패 안내가 보이지 않는다.
+    await refreshLists();
+    await user.click(await screen.findByRole("button", { name: "업무 다시 열 업무 열기" }));
+    await waitFor(() => expect(calls).toBe(3));
+    expect(screen.queryByText("업무 정보를 불러오지 못했습니다.")).toBeNull();
+    release();
+    expect(await screen.findByRole("dialog")).not.toBeNull();
   });
 
   it("서버 오류는 다시 시도 버튼으로 복구한다", async () => {
