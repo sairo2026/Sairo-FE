@@ -65,11 +65,15 @@ export function googleSheetsCustomers(tag: string): { csv: Buffer; rows: SheetsC
 
 export const XLSX_HEADERS = ["고객번호", "손님표기", "휴대폰", "이메일", "참고"] as const;
 export const XLSX_DATA_SHEET = "고객목록";
+/** 엑셀이 숫자로 저장해 앞자리 0이 사라진 010-3200-2003. */
+export const XLSX_NUMERIC_PHONE = "1032002003";
 
 export type XlsxCustomer = {
   fileRow: number;
   sourceId: string;
   name: string;
+  /** 파일에 적힌 연락처. 마지막 줄은 앞자리 0이 사라진 숫자 칸이라 '1032002003'이다. */
+  phone: string;
   email: string;
   note: string;
 };
@@ -85,6 +89,7 @@ export function googleSheetsXlsx(tag: string): { xlsx: Buffer; rows: XlsxCustome
       fileRow: 2,
       sourceId: `XL-${tag}-가`,
       name: `엑셀이전고객가${tag}`,
+      phone: "010-3200-2001",
       email: `xl${tag}a@example.com`,
       note: "구글 시트 참고 가",
     },
@@ -92,6 +97,7 @@ export function googleSheetsXlsx(tag: string): { xlsx: Buffer; rows: XlsxCustome
       fileRow: 3,
       sourceId: `XL-${tag}-나`,
       name: `엑셀이전고객나${tag}`,
+      phone: "010-3200-2002",
       email: "",
       note: "구글 시트 참고 나",
     },
@@ -99,11 +105,14 @@ export function googleSheetsXlsx(tag: string): { xlsx: Buffer; rows: XlsxCustome
       fileRow: 4,
       sourceId: `XL-${tag}-다`,
       name: `엑셀이전고객다${tag}`,
+      phone: XLSX_NUMERIC_PHONE,
       email: `xl${tag}c@example.com`,
       note: "구글 시트 참고 다",
     },
   ];
-  const phones: XlsxCell[] = ["010-3200-2001", "010-3200-2002", 1032002003];
+  const phones: XlsxCell[] = rows.map((r) =>
+    r.phone === XLSX_NUMERIC_PHONE ? Number(r.phone) : r.phone,
+  );
   const data: XlsxCell[][] = [
     [...XLSX_HEADERS],
     ...rows.map((r, index) => [r.sourceId, r.name, phones[index] ?? null, r.email || null, r.note]),

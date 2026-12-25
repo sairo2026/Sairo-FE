@@ -181,6 +181,30 @@ async function uploadToMapping(page: Page, target: Target, file: UploadFile | st
   return { batchId: body.batchId, body, table };
 }
 
+type StoredCustomer = {
+  name?: string;
+  phone?: string | null;
+  email?: string | null;
+  memo?: string | null;
+};
+
+/** 고객 상세 API로 실제 저장된 값을 읽어 기대값과 맞춘다. 비어 있는 값은 ''로 본다(null·누락 모두). */
+async function expectStoredCustomer(
+  page: Page,
+  customerId: number,
+  expected: { name: string; phone: string; email: string; memo: string },
+) {
+  const detail = await pageApi<StoredCustomer>(page, "GET", `/api/customers/${customerId}`);
+  expect(detail.status, `${expected.name} 상세 조회`).toBe(200);
+  const stored = {
+    name: detail.body.name ?? "",
+    phone: detail.body.phone ?? "",
+    email: detail.body.email ?? "",
+    memo: detail.body.memo ?? "",
+  };
+  expect(stored, `${expected.name} 저장된 값`).toEqual(expected);
+}
+
 function mappingSelect(page: Page, column: string) {
   return page.getByLabel(`${column} 열에 연결할 사이로 항목`, { exact: true });
 }
@@ -716,15 +740,16 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
       ).toHaveLength(0);
     }
     const firstId = must((await findCustomers(page, first.name))[0], "고객").customerId;
-    const firstCustomer = await pageApi<{ memo?: string }>(
-      page,
-      "GET",
-      `/api/customers/${firstId}`,
-    );
-    expect(
-      firstCustomer.body.memo,
-      '따옴표 안의 쉼표·줄바꿈·"" 이스케이프가 메모에 그대로 남는다',
-    ).toBe(first.memo);
+    // 성공한 줄은 연락처·이메일·메모가 원본 그대로 저장된다(메모는 따옴표 안의 쉼표·줄바꿈·"" 이스케이프 포함).
+    for (const row of [first, fifth, sixth]) {
+      const id = must((await findCustomers(page, row.name))[0], "고객").customerId;
+      await expectStoredCustomer(page, id, {
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        memo: row.memo,
+      });
+    }
 
     // 실패한 줄: 화면 목록과 서버 원인(코드·문장·고치는 방법).
     const failedApi = await readRows(page, batchId, "FAILED");
@@ -869,13 +894,29 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     }
     expect(await findCustomers(page, fourth.name), "5행은 연락처가 틀려 아직 실패").toHaveLength(0);
     const secondId = must((await findCustomers(page, second.name))[0], "고객").customerId;
-    const secondCustomer = await pageApi<{ memo?: string; email?: string }>(
-      page,
-      "GET",
-      `/api/customers/${secondId}`,
-    );
-    expect(secondCustomer.body.memo).toBe(second.memo);
-    expect(secondCustomer.body.email).toBe(fixedEmail3);
+    // 재처리로 만들어진 고객에는 고친 값이 저장되고, 고치지 않은 칸은 원본 그대로다.
+    await expectStoredCustomer(page, secondId, {
+      name: second.name,
+      phone: second.phone,
+      email: fixedEmail3,
+      memo: second.memo,
+    });
+    const thirdId = must((await findCustomers(page, third.name))[0], "고객").customerId;
+    await expectStoredCustomer(page, thirdId, {
+      name: third.name,
+      phone: fixedPhone4,
+      email: third.email,
+      memo: third.memo,
+    });
+    for (const row of [first, fifth, sixth]) {
+      const id = must((await findCustomers(page, row.name))[0], "고객").customerId;
+      await expectStoredCustomer(page, id, {
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        memo: row.memo,
+      });
+    }
 
     // 남은 실패는 5행 하나이고 원인은 연락처뿐이다. 내려받는 파일도 한 줄만 남는다.
     const remaining = await readRows(page, batchId, "FAILED");
@@ -947,7 +988,10 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
       buffer: xlsx,
     });
     evidence("xlsx 업로드", { batchId, sheets: body.sheets, selected: body.selectedSheetName });
-    expect(body.sheets?.map((sheet) => sheet.name)).toEqual(["안내", XLSX_DATA_SHEET]);
+    expect(body.sheets).toEqual([
+      expect.objectContaining({ name: "안내", rowCount: 1, columnCount: 1 }),
+      expect.objectContaining({ name: XLSX_DATA_SHEET, rowCount: 3, columnCount: 5 }),
+    ]);
     expect(body.selectedSheetName).toBe("안내");
 
     // 안내 시트가 앞에 있으므로 자료가 든 시트로 바꾼다. 버전을 If-Match로 보낸다.
@@ -1011,10 +1055,15 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     expect(await findCustomers(page, a.name)).toHaveLength(1);
     expect(await findCustomers(page, b.name)).toHaveLength(1);
     expect(await findCustomers(page, c.name)).toHaveLength(0);
-    const aId = must((await findCustomers(page, a.name))[0], "고객").customerId;
-    expect((await pageApi<{ memo?: string }>(page, "GET", `/api/customers/${aId}`)).body.memo).toBe(
-      a.note,
-    );
+    for (const row of [a, b]) {
+      const id = must((await findCustomers(page, row.name))[0], "고객").customerId;
+      await expectStoredCustomer(page, id, {
+        name: row.name,
+        phone: row.phone,
+        email: row.email,
+        memo: row.note,
+      });
+    }
 
     // 실패한 줄 파일(xlsx에서 나온 줄): 줄 번호는 시트의 행 번호다.
     const failedApi = await readRows(page, batchId, "FAILED");
@@ -1036,19 +1085,30 @@ test("구글 시트·엑셀 xlsx: 시트 고르기 → 직접 매핑 → 앞자�
     const line = byRowNumber(csvTable).get(c.fileRow);
     expect.soft(line?.[1]).toBe(c.sourceId);
     expect.soft(line?.[2]).toBe(c.name);
+    expect.soft(line?.[3], "실패한 줄 파일의 연락처는 원본 숫자 값 그대로").toBe(c.phone);
+    expect.soft(line?.[4]).toBe(c.email);
     expect.soft(line?.[5]).toBe(c.note);
     expect.soft(line?.[6]).toBe(failedRow.issues.map((issue) => issue.message).join(" / "));
     expect.soft(line?.[7]).toBe(failedRow.issues.map((issue) => issue.fix).join(" / "));
-    evidence("xlsx 실패한 줄", { phoneCell: line?.[3], cause: line?.[6] });
+    evidence("xlsx 실패한 줄", { cause: line?.[6] });
 
     // 앞자리 0을 되살려 고치고 재처리하면 3건 모두 이전된다.
     const item = failedItems(page).filter({ hasText: `파일 ${c.fileRow}행` });
-    await item.getByLabel("연락처").fill("010-3200-2003");
+    const fixedPhone = "010-3200-2003";
+    await item.getByLabel("연락처").fill(fixedPhone);
     await item.getByRole("button", { name: "고친 값 저장" }).click();
     await expect(item.getByText("고침 저장됨")).toBeVisible();
     await page.getByRole("button", { name: "실패한 줄만 다시 처리" }).click();
     await expectCounts(page, batchId, { total: 3, succeeded: 3, failed: 0, skipped: 0 });
     expect(await findCustomers(page, c.name)).toHaveLength(1);
+    // 재처리로 만들어진 고객에 고친 연락처가 저장된다(BE 정규화: 휴대전화는 010-0000-0000 형식).
+    const cId = must((await findCustomers(page, c.name))[0], "고객").customerId;
+    await expectStoredCustomer(page, cId, {
+      name: c.name,
+      phone: fixedPhone,
+      email: c.email,
+      memo: c.note,
+    });
     expect(await readQuota(page)).toBe(quotaBefore - 1);
     await expect(page.getByRole("button", { name: FAILED_ROWS_BUTTON })).toHaveCount(0);
   } finally {
@@ -1101,9 +1161,9 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(defaults["주소"]).toBe("propertyAddress");
     expect(defaults["상세주소"]).toBe("propertyAddressDetail");
     expect(defaults["점유상태"]).toBe("occupancyStatus");
-    expect.soft(defaults["전용면적(㎡)"]).toBe("exclusiveAreaSqm");
-    expect.soft(defaults["입주 가능일"]).toBe("moveInDate");
-    expect.soft(defaults["관리비(원)"]).toBe("maintenanceFeeAmount");
+    expect(defaults["전용면적(㎡)"]).toBe("exclusiveAreaSqm");
+    expect(defaults["입주 가능일"]).toBe("moveInDate");
+    expect(defaults["관리비(원)"]).toBe("maintenanceFeeAmount");
     await confirmMapping(page, batchId, `sample-property-${TAG}`);
     expect(await summaryCount(page, "행 수")).toBe(3);
     expect(await summaryCount(page, "오류 행")).toBe(0);
@@ -1120,14 +1180,43 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(names).toEqual(["서울타워", "한강뷰", "해든빌"]);
     const ids = succeeded.rows.map((row) => row.targetId);
     expect(new Set(ids).size).toBe(3);
+    // 저장된 매물이 샘플 파일의 값과 같다(이름·주소·상세주소·면적·입주일·관리비·점유상태).
+    const occupancy: Record<string, string> = { 공실: "VACANT", 임차인: "TENANT_OCCUPIED" };
     for (const row of succeeded.rows) {
-      const property = await pageApi<{ name?: string; propertyName?: string }>(
-        page,
-        "GET",
-        `/api/properties/${row.targetId}`,
-      );
+      const property = await pageApi<{
+        name?: string;
+        address?: string | null;
+        addressDetail?: string | null;
+        exclusiveAreaSqm?: number | null;
+        moveInDate?: string | null;
+        maintenanceFeeAmount?: number | null;
+        occupancyStatus?: string;
+      }>(page, "GET", `/api/properties/${row.targetId}`);
       expect(property.status).toBe(200);
-      expect(property.body.name ?? property.body.propertyName).toBe(row.label);
+      const source = must(
+        sampleRows.find((line) => line[1] === row.label),
+        `${row.label} 샘플 줄`,
+      );
+      expect(
+        {
+          name: property.body.name,
+          address: property.body.address,
+          addressDetail: property.body.addressDetail,
+          exclusiveAreaSqm: Number(property.body.exclusiveAreaSqm),
+          moveInDate: property.body.moveInDate,
+          maintenanceFeeAmount: Number(property.body.maintenanceFeeAmount),
+          occupancyStatus: property.body.occupancyStatus,
+        },
+        `${row.label} 저장된 값`,
+      ).toEqual({
+        name: source[1],
+        address: source[2],
+        addressDetail: source[3],
+        exclusiveAreaSqm: Number(source[4]),
+        moveInDate: source[5],
+        maintenanceFeeAmount: Number(source[6]),
+        occupancyStatus: occupancy[source[7] ?? ""],
+      });
     }
     const items = page.getByRole("list", { name: "성공한 줄" }).locator(":scope > li");
     await expect(items).toHaveCount(3);
