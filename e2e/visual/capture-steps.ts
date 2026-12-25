@@ -322,6 +322,90 @@ export async function pendingRequestsListed(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: /승인$|거절$/ })).toHaveCount(4);
 }
 
+const APPROVE_NOTICE_BODY =
+  "승인하면 이 직원은 사무소의 고객·매물 정보를 이용할 수 있고 사무소 등록 정보도 볼 수 있습니다. 직원의 자격, 고용 신고, 업무 범위를 관리할 책임은 사무소에 있으며 사이로는 이를 확인하지 않습니다.";
+const ROLE_CHANGE_NOTICE_BODY =
+  "사이로의 계정 역할이 대표와 직원 두 가지로 단순해졌습니다. 기존에 입력된 자격·고용 관련 기록은 삭제되지 않으며 대표만 볼 수 있습니다. 사이로의 계정 역할은 소프트웨어 이용 권한이며 법적 자격이나 중개행위 권한과 별개입니다.";
+
+/**
+ * ⑤ 대표의 직원 승인 대화상자를 '최직원' 행에서 열어 체크 전 상태를 확인한다(체크 전에는 승인 버튼이 비활성).
+ * 승인 요청은 보내지 않으며, 보내려는 시도가 있으면 실패하도록 승인 주소로 가는 요청을 기록해 마지막에 단언한다.
+ */
+export async function approveDialogBeforeCheck(page: Page): Promise<void> {
+  const approvals: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && /\/memberships\/\d+\/approve/.test(request.url())) {
+      approvals.push(request.url());
+    }
+  });
+  await pendingRequestsListed(page);
+  await page.getByRole("button", { name: "최직원 승인", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "최직원님의 참여를 승인합니다." });
+  await expect(dialog).toBeVisible();
+  const notice = dialog.getByRole("group", { name: "직원 승인 안내" });
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(APPROVE_NOTICE_BODY);
+  const checkbox = dialog.getByRole("checkbox", { name: "위 내용을 확인했습니다.", exact: true });
+  // 체크박스는 서버 카탈로그를 받은 뒤에야 활성화되고, 늘 해제된 채로 시작한다.
+  await expect(checkbox).toBeEnabled();
+  await expect(checkbox).not.toBeChecked();
+  await expect(dialog.getByRole("button", { name: "승인", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "취소", exact: true })).toBeEnabled();
+  expect(approvals).toEqual([]);
+}
+
+/** ⑤ 승인 대화상자에서 확인 체크박스를 체크한 상태(승인 버튼 활성). 승인은 누르지 않고 멈춘다. */
+export async function approveDialogChecked(page: Page): Promise<void> {
+  await approveDialogBeforeCheck(page);
+  const dialog = page.getByRole("dialog", { name: "최직원님의 참여를 승인합니다." });
+  await confirmLegalNotice(page, "위 내용을 확인했습니다.");
+  await expect(
+    dialog.getByRole("checkbox", { name: "위 내용을 확인했습니다.", exact: true }),
+  ).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "승인", exact: true })).toBeEnabled();
+}
+
+/**
+ * ⑥ 기존 이용자 변경 고지가 뜨도록 화면 안 fetch를 가로채 법적 고지 상태를 '확인 대기'로 바꾼다.
+ * 모의 서버 상태는 브라우저 번들 안에 있어 시험에서 바꿀 수 없다. 화면이 열리기 전에 적용해야 한다.
+ */
+export async function seedLegalNoticePending(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (method === "GET" && url.pathname === "/api/legal-notices/status") {
+        return Promise.resolve(Response.json({ legalNoticePending: true, routes: [] }));
+      }
+      return originalFetch(input, init);
+    };
+  });
+}
+
+/** ⑥ '계정 역할 변경 안내' 대화상자(체크박스 없이 확인 버튼 하나). 확인은 누르지 않고 멈춘다. */
+export async function roleChangeNoticeShown(page: Page): Promise<void> {
+  const confirmations: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/api/legal-notices/confirmations")) {
+      confirmations.push(request.url());
+    }
+  });
+  const dialog = page.getByRole("dialog", { name: "계정 역할 변경 안내" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(ROLE_CHANGE_NOTICE_BODY);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "확인", exact: true })).toBeEnabled();
+  // 문구를 정상으로 받은 상태에서는 '나중에 다시 확인'이나 오류 안내가 없다.
+  await expect(dialog.getByRole("button", { name: "나중에 다시 확인", exact: true })).toHaveCount(
+    0,
+  );
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  expect(confirmations).toEqual([]);
+}
+
 /** 참여 요청 완료 팝업에서 '확인'을 눌러 '승인 대기' 상태 화면으로 넘어간 모습이다. */
 export async function joinRequestConfirmed(page: Page): Promise<void> {
   await joinRequested(page);

@@ -272,6 +272,27 @@ const SHOTS: readonly Shot[] = [
     role: "AGENT_UNPAID",
     act: step.accessNoticeShown,
   },
+  {
+    name: "69-구성원-승인-대화상자-체크전",
+    path: "/members/requests",
+    role: "OWNER",
+    prepare: step.seedPendingJoinRequests,
+    act: step.approveDialogBeforeCheck,
+  },
+  {
+    name: "70-구성원-승인-대화상자-체크후",
+    path: "/members/requests",
+    role: "OWNER",
+    prepare: step.seedPendingJoinRequests,
+    act: step.approveDialogChecked,
+  },
+  {
+    name: "71-기존-이용자-역할-변경-안내",
+    path: "/home",
+    role: "OWNER",
+    prepare: step.seedLegalNoticePending,
+    act: step.roleChangeNoticeShown,
+  },
 ];
 
 test.describe("화면 캡처(디자인 비교용)", () => {
