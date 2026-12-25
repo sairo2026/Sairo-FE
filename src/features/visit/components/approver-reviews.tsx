@@ -1,6 +1,7 @@
 "use client";
 
 import type { ApproverAccess } from "../api/guest-link.api";
+import { ApproverReviewAccountHint } from "./approver-review-account-hint";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ApproverVisitReviewListResponse } from "@/lib/api/contracts/visit.schema";
@@ -247,8 +248,8 @@ export function ApproverReviewPanel({
       <FormNotice>
         이 응답은 중개사의 신뢰 요약에 반영되고 중개사 본인과 운영자가 볼 수 있습니다. 승인자 이름과
         연락처는 중개사에게 전달되지 않습니다. 응답은 선택 사항이며 하지 않아도 이후
-        신청·선택·확정에 영향이 없고, 평가가 없는 중개사는 낮은 평가를 받은 것이 아닙니다. 링크가
-        만료되어도 번호 인증 계정으로 같은 평가를 입력할 수 있습니다.
+        신청·선택·확정에 영향이 없고, 평가가 없는 중개사는 낮은 평가를 받은 것이 아닙니다.
+        <ApproverReviewAccountHint />
       </FormNotice>
       {data.items.length === 0 ? (
         <EmptyState

@@ -170,7 +170,30 @@ export function ContactChangeScreen() {
             {
               key: "phone",
               label: "휴대폰",
-              panel: (
+              panel: !termsQuery.isSuccess ? (
+                // 서버가 휴대폰 인증을 쓰는지 확인되기 전(조회 중·실패 포함)에는 인증번호 입력을 보여 주지 않는다.
+                <div className="flex flex-col gap-3">
+                  <p className="text-caption text-ink-2">
+                    현재 휴대폰 {me.phone ?? "등록되지 않음"}
+                  </p>
+                  {termsQuery.isError ? (
+                    <>
+                      <FormAlert>
+                        휴대폰 번호 변경 방식을 확인하지 못했습니다. 다시 시도해 주세요.
+                      </FormAlert>
+                      <div className="flex justify-center">
+                        <Button variant="outlined" onClick={() => void termsQuery.refetch()}>
+                          다시 시도
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <p role="status" className="text-caption text-ink-2">
+                      휴대폰 번호 변경 방식을 확인하는 중입니다.
+                    </p>
+                  )}
+                </div>
+              ) : (
                 <div className="flex flex-col gap-4">
                   <p className="text-caption text-ink-2">
                     현재 휴대폰 {me.phone ?? "등록되지 않음"}

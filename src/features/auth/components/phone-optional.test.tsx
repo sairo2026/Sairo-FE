@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMockAccountState } from "@/mocks/handlers/account";
+import { mockErrors } from "@/mocks/error-responses";
 import { resetMockAuthState } from "@/mocks/handlers/auth";
 import { server, startMockServer } from "@/mocks/server";
 import { ContactChangeScreen } from "./contact-change-screen";
@@ -190,11 +191,65 @@ describe("휴대폰 번호를 인증 없이 저장할 때 휴대폰 변경", () 
     );
     renderWithQuery(<ContactChangeScreen />);
     await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    await screen.findByLabelText(/^새 휴대폰 번호/);
     expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
     expect(screen.queryByText(/이메일로 본인을 확인하며/)).toBeNull();
     await user.type(screen.getByLabelText(/^새 휴대폰 번호/), "01099990000");
     await user.click(screen.getByRole("button", { name: "휴대폰 번호 변경" }));
     await screen.findByText("휴대폰 번호를 바꿨습니다.");
     expect(captured.body).toEqual({ phone: "010-9999-0000" });
+  });
+});
+
+describe("서버 설정을 확인하기 전 휴대폰 변경", () => {
+  it("설정 조회에 실패하면 인증번호 입력을 보여 주지 않고 다시 시도로 복구한다", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    server.use(
+      http.get("/api/terms", () => {
+        calls += 1;
+        if (calls === 1) {
+          return mockErrors.server();
+        }
+        return HttpResponse.json({ items: [], phoneVerificationRequired: false });
+      }),
+    );
+    renderWithQuery(<ContactChangeScreen />);
+    await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+    expect(await screen.findByText(/휴대폰 번호 변경 방식을 확인하지 못했습니다/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
+    expect(screen.queryByLabelText(/^새 휴대폰 번호/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await screen.findByLabelText(/^새 휴대폰 번호/);
+    expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
+    expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+  });
+
+  it("설정을 받아 오는 동안에는 인증번호 입력을 보여 주지 않는다", async () => {
+    // CSRF 쿠키가 없으면 같은 주소(/api/terms)를 먼저 받아 오므로, 붙잡아 둔 응답이 다른 요청까지 막지 않게 쿠키를 둔다.
+    document.cookie = "XSRF-TOKEN=test-token; path=/";
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/terms", async () => {
+        await gate;
+        return HttpResponse.json({ items: [], phoneVerificationRequired: false });
+      }),
+    );
+    try {
+      renderWithQuery(<ContactChangeScreen />);
+      await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
+      expect(await screen.findByText(/휴대폰 번호 변경 방식을 확인하는 중입니다/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
+      release();
+      await screen.findByLabelText(/^새 휴대폰 번호/);
+      expect(screen.queryByText(/확인하는 중입니다/)).toBeNull();
+    } finally {
+      release();
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
   });
 });
