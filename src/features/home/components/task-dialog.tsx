@@ -15,6 +15,11 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
+import {
+  blockHeldKeyRepeat,
+  describeWriteOutcomeUnknown,
+  isWriteOutcomeUnknown,
+} from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createTask, deleteTask, updateTask } from "../api/home.api";
@@ -110,6 +115,10 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
+  // 새 업무 저장의 응답을 받지 못해 서버가 만들었는지 모르는 상태. 같은 내용을 다시 저장하면 업무와 배정 알림이 중복될 수 있다.
+  const [isCreateUnconfirmed, setIsCreateUnconfirmed] = useState(false);
+  // 저장 중 다시 눌러도 요청이 한 번만 나가게 하는 즉시 잠금. 시간 기준 잠금(guardDoubleClick)은 충돌 복구 뒤 바로 다시 저장하는 정상 입력까지 삼켜 쓰지 않는다.
+  const saving = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isConflict, setIsConflict] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
@@ -216,6 +225,8 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     notify: TaskReassignment | null;
   };
   const save = useMutation({
+    // 업무 생성은 같은 요청을 알아보는 키가 없어 자동으로 다시 보내면 업무가 하나 더 만들어진다.
+    retry: false,
     mutationFn: async ({ request }: SaveInput) => {
       if (!task) return createTask(request);
       if (auto) return updateTask(task.taskId, task.version, { memo: request.memo });
@@ -225,7 +236,20 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
       if (notify) onReassigned?.(notify);
       await done();
     },
-    onError: (error) => onFail(error, "업무를 저장하지 못했습니다."),
+    onError: (error) => {
+      if (!task && isWriteOutcomeUnknown(error)) {
+        // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록을 먼저 새로 받아 두고 확인하게 한다.
+        setErrors({});
+        setIsCreateUnconfirmed(true);
+        setFormError(describeWriteOutcomeUnknown("업무 목록", error));
+        void queryClient.invalidateQueries({ queryKey: homeKeys.taskLists });
+        return;
+      }
+      onFail(error, "업무를 저장하지 못했습니다.");
+    },
+    onSettled: () => {
+      saving.current = false;
+    },
   });
 
   const toggle = useMutation({
@@ -253,7 +277,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   });
 
   function submit() {
-    if (isConflict) return;
+    if (isConflict || saving.current) return;
     const next = validateTaskForm({ ...values, assigneeMembershipId: assignee });
     if (auto) {
       delete next.title;
@@ -263,6 +287,8 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setFormError(undefined);
+    setIsCreateUnconfirmed(false);
+    saving.current = true;
     const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
     const name = memberOptions.find((item) => item.value === assignee)?.label ?? "";
     const changed = task
@@ -351,7 +377,12 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           <Button variant="cancel" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button onClick={submit} isLoading={save.isPending} disabled={locked}>
+          <Button
+            onClick={submit}
+            onKeyDown={blockHeldKeyRepeat}
+            isLoading={save.isPending}
+            disabled={locked}
+          >
             {isEdit ? "저장" : "업무 생성"}
           </Button>
         </>
@@ -359,6 +390,13 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
     >
       <div className="flex flex-col gap-8">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {isCreateUnconfirmed ? (
+          <div>
+            <Button variant="outlined" size="sm" onClick={() => void done()} disabled={busy}>
+              목록에서 확인하기
+            </Button>
+          </div>
+        ) : null}
         {isConflict && task ? (
           <div ref={recoveryRef} className="flex flex-col items-start gap-2">
             <p className="text-caption text-ink-2">
