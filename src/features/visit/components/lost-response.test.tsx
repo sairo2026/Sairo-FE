@@ -77,8 +77,10 @@ function retryingClient() {
 
 describe("방문 조율 생성 응답이 유실됐을 때", () => {
   async function pickBasics(user: ReturnType<typeof userEvent.setup>) {
-    await user.click((await screen.findAllByRole("radio", { name: /김수요/ }))[0] as HTMLElement);
-    await user.click(await screen.findByRole("checkbox", { name: "국민대 앞 아파트 선택" }));
+    await user.type(screen.getByRole("combobox", { name: "고객 검색" }), "김수요");
+    await user.click((await screen.findAllByRole("option", { name: /김수요/ }))[0] as HTMLElement);
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "국민대");
+    await user.click(await screen.findByRole("option", { name: /국민대 앞 아파트/ }));
   }
 
   it.each(LOST_RESPONSES)(
