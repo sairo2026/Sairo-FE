@@ -202,6 +202,11 @@ describe("failedRowsFileName", () => {
       "attachment; filename*=UTF-8''이전.csv; filename=next.csv",
       "attachment; filename*=UTF-8''a\"b\".csv",
       'attachment; filename=a"b".csv; filename=next.csv',
+      "attachment; filename=report.csv, attachment",
+      "attachment; filename=report.csv, attachment; filename=next.csv",
+      "attachment; filename=a b.csv",
+      "attachment; filename=",
+      "attachment; filename=a(b).csv",
       'attachment; filename="a.csv"b"',
       "attachment; filename=\"broken.csv; filename*=UTF-8''%EA%B0%80.csv",
     ]) {

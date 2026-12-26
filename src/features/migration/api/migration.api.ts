@@ -246,6 +246,8 @@ export class FailedRowsDownloadError extends Error {
 export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
 
 const FILE_NAME_MAX_STEM = 100;
+/** 따옴표 없는 매개변수 값으로 쓸 수 있는 HTTP 토큰(RFC 9110). */
+const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 /** filename*의 확장 값(RFC 8187): 문자셋'언어'값. 값은 퍼센트 인코딩 또는 허용된 기호·영숫자만 쓴다(퍼센트 인코딩이 깨졌는지는 풀 때 따로 본다). */
 const EXT_VALUE = /^([A-Za-z0-9!#$%&+\-^_`{}~]+)'([A-Za-z0-9-]*)'([A-Za-z0-9!#$%&+\-.^_`|~]+)$/;
 /** 윈도우가 장치 이름으로 예약해 파일로 저장할 수 없는 이름(확장자가 붙어도 마찬가지). */
@@ -311,9 +313,10 @@ function parseDispositionParams(header: string): Map<string, string> | null {
     const key = segment.slice(0, equals).trim().toLowerCase();
     let value = segment.slice(equals + 1).trim();
     const isFileNameKey = key === "filename" || key === "filename*";
-    // 따옴표 없는 값에는 따옴표가 들어갈 수 없다. filename*(RFC 8187 확장 값)은 따옴표로 감쌀 수 없다.
-    if (isFileNameKey && !value.startsWith('"') && value.includes('"')) return null;
-    if (key === "filename*" && value.startsWith('"')) return null;
+    // 따옴표 없는 filename은 HTTP 토큰이어야 한다(공백·쉼표·따옴표가 섞이면 헤더를 믿지 않는다).
+    // filename*(RFC 8187 확장 값)은 따옴표로 감쌀 수 없다.
+    if (key === "filename" && !value.startsWith('"') && !HTTP_TOKEN.test(value)) return null;
+    if (key === "filename*" && value.includes('"')) return null;
     if (value.startsWith('"')) {
       const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
       // 따옴표 값 전체가 문법에 맞지 않으면(뒤에 글자가 남음) 파일 이름 매개변수일 때 헤더를 믿지 않는다.
