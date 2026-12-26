@@ -168,11 +168,13 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
     if (Object.keys(next).length > 0) return;
     setPicked(null);
     setPage(0);
+    // 서버는 이름·지역의 양끝만 정리하고 안쪽 공백은 그대로 비교하므로, 보내는 값은 안쪽 공백을 건드리지 않는다.
+    // 보이지 않는 문자뿐인 지역은 지역이 없는 것으로 보고 보내지 않는다.
     setSubmitted({
       mode,
       businessNumber,
-      name: normalizeKeyword(name),
-      region: normalizeKeyword(region),
+      name: name.trim(),
+      region: normalizeKeyword(region) === "" ? "" : region.trim(),
     });
   }
 

@@ -93,6 +93,25 @@ describe("사무소 검색", () => {
     expect(await screen.findByText("땡땡사무소")).not.toBeNull();
   });
 
+  it("이름 안쪽의 연속 공백은 서버가 그대로 비교하므로 바꾸지 않고 보낸다", async () => {
+    const seen: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") seen.push(url.searchParams.get("name") ?? "");
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      renderOffice(<OfficeSearchScreen />);
+      await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+      await user.type(screen.getByLabelText("사무소명"), "  땡땡  사무소 ");
+      await user.click(screen.getByRole("button", { name: "검색" }));
+      await waitFor(() => expect(seen).toEqual(["땡땡  사무소"]));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  });
+
   it("보이지 않는 제어 문자뿐인 지역은 서버처럼 지역이 없는 것으로 보고 한 글자 이름을 막는다", async () => {
     const seen: string[] = [];
     const onStart = ({ request }: { request: Request }) => {

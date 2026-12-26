@@ -612,6 +612,35 @@ describe("사무소 이름 자동완성", () => {
     }
   }, 30_000);
 
+  it("끝난 예전 429가 캐시에 남아 있어도 더 긴 현재 대기를 일찍 풀지 않는다", async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get("/api/offices/suggest", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        seen.push(q);
+        return mockErrors.rateLimited(q === "땡땡" ? 2 : 60);
+      }),
+    );
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    await screen.findByRole("button", { name: /다시 검색/ });
+    // 첫 검색어의 짧은 대기 중에 다른 검색어를 입력해 두면, 대기가 끝난 뒤 그 검색어가 더 긴 대기를 받는다.
+    await user.type(input, "사");
+    await waitFor(() => expect(seen).toContain("땡땡사"), { timeout: 15000 });
+    // 응답을 받아 긴 대기가 시작되도록 잠시 기다린다(검색어를 바꾸면 진행 중인 요청은 취소된다).
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const asked = seen.length;
+    expect(await screen.findByRole("button", { name: /다시 검색/ })).not.toBeNull();
+    // 끝난 429가 남은 첫 검색어로 돌아와도 긴 대기는 이어지고 새로 묻지 않는다.
+    await user.keyboard("{Backspace}");
+    await new Promise((resolve) => setTimeout(resolve, 2800));
+    expect(seen).toHaveLength(asked);
+    expect(screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+  }, 40_000);
+
   it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
     let calls = 0;
     server.use(

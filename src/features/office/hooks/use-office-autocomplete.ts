@@ -21,6 +21,8 @@ const CANDIDATE_LIMIT = 10;
 const NAME_QUERY_MAX_LENGTH = 50;
 /** 자동완성 조회는 자동으로 다시 보내지 않는다(한도 보호). 오류는 화면의 다시 시도 단추로 받는다. */
 const NO_RETRY = { retry: false } as const;
+/** 한도 응답을 받은 지 이 시간 안이면 새 대기로 본다. */
+const RATE_LIMIT_FRESH_MS = 3000;
 const BUSINESS_DIGITS_SHAPE = /^\d{10}$/;
 const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
 const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
@@ -208,12 +210,16 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   });
 
   const error = result.error;
+  const errorUpdatedAt = result.errorUpdatedAt;
   useEffect(() => {
     if (!(error instanceof ApiError) || error.status !== 429) return;
+    // 방금 받은 한도 응답만 새 대기로 삼는다. 예전 검색어로 돌아오며 보이는 캐시된 429가 진행 중인 더 긴 대기를 덮어써
+    // 대기를 일찍 풀지 않게 한다.
+    if (new Date().getTime() - errorUpdatedAt > RATE_LIMIT_FRESH_MS) return;
     // 렌더 중 상태를 바꾸지 않도록 한 틱 뒤에 반영한다.
     const timer = setTimeout(() => setRateLimit(error), 0);
     return () => clearTimeout(timer);
-  }, [error]);
+  }, [error, errorUpdatedAt]);
 
   // 입력이나 지역이 바뀐 뒤 조회가 시작되기 전까지는 이전 입력의 후보를 보이지도 고르지도 못하게 한다.
   const isDebouncing = trimmed !== debounced || (!isNumber && regionTrimmed !== regionValue);
