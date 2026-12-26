@@ -452,6 +452,12 @@ export function SignupEmailFlow({
                   링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
                 </p>
               ) : null}
+              {emailTicket || emailRequestAccepted ? (
+                <p className="text-caption text-ink-2">
+                  입력한 내용은 기기에 저장하지 않습니다. 링크를 새 탭이나 새 화면으로 열면 이름과
+                  휴대폰 번호를 다시 입력해 주세요.
+                </p>
+              ) : null}
             </div>
             <PhoneVerificationField
               verificationRequired={phoneRequired}

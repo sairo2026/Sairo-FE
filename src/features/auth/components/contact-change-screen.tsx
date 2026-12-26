@@ -344,7 +344,7 @@ export function ContactEmailVerify({ token }: { token: string | null }) {
   return (
     <AuthFrame
       title="이메일 변경 확인"
-      description="새 주소 인증을 마쳤습니다. 변경할 주소를 확인해 주세요."
+      description="새 주소 인증을 마쳤습니다. 인증한 새 이메일 주소를 다시 입력해 주세요."
       width="sm"
     >
       <form

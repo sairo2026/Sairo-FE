@@ -1,150 +1,117 @@
 import { useSyncExternalStore } from "react";
 
-const KEY = "sairo.signup.draft";
-
 export type SignupDraft = { name: string; email: string; phone: string };
 
 const EMPTY: SignupDraft = { name: "", email: "", phone: "" };
 
 /**
- * 가입 중 입력은 이 기기의 브라우저에 잠시만 둔다. 공용 PC에 이름·이메일·휴대폰 번호가 남지 않도록
- * 저장 시각을 함께 두고 이 시간 이상 지나면 읽지 않고 지운다(정확히 2시간이 되는 순간부터 만료). 저장 시각이 없는
- * 이전 형식도 만료로 본다. 만료는 값을 읽는 때(훅이 마운트되거나 스냅샷을 다시 읽는 때)마다 확인하므로, 같은
- * 탭에서 이미 읽어 둔 초안도 시간이 지난 뒤 다시 열면 복원되지 않고 저장소에서 지워진다. 가입 화면을 다시 열지
- * 않으면 값은 localStorage에 남아 있을 수 있으며 다음에 읽을 때 지워진다.
+ * 가입 중 입력(이름·이메일·휴대폰 번호)과 이메일 변경 중인 새 이메일은 개인정보이고 공용 PC에서 쓰는 서비스이므로
+ * localStorage·sessionStorage·IndexedDB·쿠키 어디에도 쓰지 않고 이 탭의 메모리에만 둔다.
+ * 같은 탭 안에서 화면을 오가거나 오류·인터넷 단절 뒤 다시 시도할 때만 입력이 이어지고, 새로고침하거나 탭을 닫거나
+ * 메일 링크를 새 탭으로 열면 비어 있다(다시 입력). 가입 초안은 마지막 저장 뒤 아래 시간이 지나면 같은 탭에서도 읽지 않고 버린다.
  */
 export const SIGNUP_DRAFT_TTL_MS = 2 * 60 * 60 * 1000;
 
-function isExpired(record: Record<string, unknown>, now: number): boolean {
-  const savedAt = record.savedAt;
-  return typeof savedAt !== "number" || now - savedAt >= SIGNUP_DRAFT_TTL_MS || savedAt > now;
+/** 예전 버전이 localStorage에 남겨 둔 값의 키. 앱이 처음 읽을 때 한 번 지운다. */
+const LEGACY_STORAGE_KEYS = ["sairo.signup.draft", "sairo.contact.pendingEmail"] as const;
+
+type StoredDraft = { draft: SignupDraft; savedAt: number };
+
+let stored: StoredDraft | null = null;
+let pendingContactEmail = "";
+let legacyPurged = false;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const listener of [...listeners]) listener();
 }
 
-function removeStoredDraft(): void {
-  try {
-    window.localStorage.removeItem(KEY);
-  } catch {
-    return;
+function subscribe(onChange: () => void): () => void {
+  purgeLegacySignupStorage();
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
+/** 예전 localStorage 값을 한 번만 지운다(이 페이지 로드 동안 이미 지웠으면 아무것도 하지 않는다). */
+export function purgeLegacySignupStorage(): void {
+  if (legacyPurged || typeof window === "undefined") return;
+  legacyPurged = true;
+  for (const key of LEGACY_STORAGE_KEYS) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      continue;
+    }
   }
+}
+
+function isExpired(entry: StoredDraft, now: number): boolean {
+  return now - entry.savedAt >= SIGNUP_DRAFT_TTL_MS || entry.savedAt > now;
+}
+
+function readDraft(): SignupDraft {
+  if (stored === null) return EMPTY;
+  if (isExpired(stored, new Date().getTime())) {
+    stored = null;
+    return EMPTY;
+  }
+  return stored.draft;
 }
 
 export function loadSignupDraft(): SignupDraft {
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    if (!raw) return EMPTY;
-    return parseDraft(raw);
-  } catch {
-    return EMPTY;
-  }
+  purgeLegacySignupStorage();
+  return readDraft();
 }
 
 export function saveSignupDraft(draft: SignupDraft): void {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify({ ...draft, savedAt: new Date().getTime() }));
-  } catch {
-    return;
-  }
+  purgeLegacySignupStorage();
+  const current = readDraft();
+  const unchanged =
+    current.name === draft.name && current.email === draft.email && current.phone === draft.phone;
+  stored = {
+    draft: unchanged ? current : { name: draft.name, email: draft.email, phone: draft.phone },
+    savedAt: new Date().getTime(),
+  };
+  if (!unchanged) emit();
 }
 
 export function clearSignupDraft(): void {
-  try {
-    window.localStorage.removeItem(KEY);
-  } catch {
-    return;
-  }
+  purgeLegacySignupStorage();
+  if (stored === null) return;
+  stored = null;
+  emit();
 }
 
-const CONTACT_KEY = "sairo.contact.pendingEmail";
-
 export function loadPendingContactEmail(): string {
-  try {
-    return window.localStorage.getItem(CONTACT_KEY) ?? "";
-  } catch {
-    return "";
-  }
+  purgeLegacySignupStorage();
+  return pendingContactEmail;
 }
 
 export function savePendingContactEmail(email: string): void {
-  try {
-    if (email === "") window.localStorage.removeItem(CONTACT_KEY);
-    else window.localStorage.setItem(CONTACT_KEY, email);
-  } catch {
-    return;
-  }
+  purgeLegacySignupStorage();
+  if (pendingContactEmail === email) return;
+  pendingContactEmail = email;
+  emit();
 }
 
-function subscribeStorage(onChange: () => void): () => void {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
-}
-
-function readRaw(key: string): string {
-  try {
-    return window.localStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function parseDraft(raw: string): SignupDraft {
-  if (raw === "") return EMPTY;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return EMPTY;
-    const record = parsed as Record<string, unknown>;
-    if (isExpired(record, new Date().getTime())) {
-      removeStoredDraft();
-      return EMPTY;
-    }
-    return {
-      name: typeof record.name === "string" ? record.name : "",
-      email: typeof record.email === "string" ? record.email : "",
-      phone: typeof record.phone === "string" ? record.phone : "",
-    };
-  } catch {
-    return EMPTY;
-  }
-}
-
-let cachedRaw = "";
-let cachedDraft: SignupDraft = EMPTY;
-
-function readDraftSnapshot(): SignupDraft {
-  const raw = readRaw(KEY);
-  // 같은 문자열이라도 읽을 때마다 만료를 다시 확인한다. 값이 같다는 이유로 캐시를 돌려주면
-  // 시간이 지난 초안이 복원되고, 복원 직후 저장 효과가 저장 시각을 새로 써서 보관 시간이 늘어난다.
-  if (raw === "") {
-    cachedRaw = "";
-    cachedDraft = EMPTY;
-    return EMPTY;
-  }
-  if (raw === cachedRaw && !isStoredDraftExpired(raw)) return cachedDraft;
-  cachedRaw = raw;
-  cachedDraft = parseDraft(raw);
-  return cachedDraft;
-}
-
-function isStoredDraftExpired(raw: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      isExpired(parsed as Record<string, unknown>, new Date().getTime())
-    );
-  } catch {
-    return true;
-  }
+/** 메모리 보관값을 모두 비우고 예전 값 정리도 다시 한 번 하게 한다(새로고침한 것과 같은 상태). */
+export function resetSignupDraftMemory(): void {
+  stored = null;
+  pendingContactEmail = "";
+  legacyPurged = false;
+  emit();
 }
 
 export function useSignupDraft(): SignupDraft {
-  return useSyncExternalStore(subscribeStorage, readDraftSnapshot, () => EMPTY);
+  return useSyncExternalStore(subscribe, readDraft, () => EMPTY);
 }
 
 export function usePendingContactEmail(): string {
   return useSyncExternalStore(
-    subscribeStorage,
-    () => readRaw(CONTACT_KEY),
+    subscribe,
+    () => pendingContactEmail,
     () => "",
   );
 }

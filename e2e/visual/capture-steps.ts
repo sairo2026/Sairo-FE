@@ -41,23 +41,13 @@ export async function verifyPhone(page: Page, phone = PHONE): Promise<void> {
 }
 
 /**
- * 메일 링크를 연 것처럼 이메일 인증을 마친 가입 화면으로 다시 연다.
- * 가입 초안은 저장 시각(savedAt)이 없거나 2시간이 지나면 버려지므로, 고정한 모의 시계와 같은 시각을 화면 안에서 읽어 함께 저장한다.
+ * 메일 링크를 새 탭으로 연 것처럼 이메일 인증을 마친 가입 화면으로 다시 연다.
+ * 가입 입력은 저장소에 남기지 않으므로 새로 연 화면에서는 이름을 다시 입력한다.
  */
 export async function openEmailVerified(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    window.localStorage.setItem(
-      "sairo.signup.draft",
-      JSON.stringify({
-        name: "김이름",
-        email: "email@email.com",
-        phone: "",
-        savedAt: new Date().getTime(),
-      }),
-    ),
-  );
   await page.goto("/signup/verify-email?token=valid-token-0000000000");
   await settle(page);
+  await page.getByLabel(/^이름/).fill("김이름");
 }
 
 export async function emailAndPhoneVerified(page: Page): Promise<void> {

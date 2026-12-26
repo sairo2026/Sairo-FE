@@ -16,6 +16,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
 import { SignupEmailFlow } from "./signup-email-flow";
+import { resetSignupDraftMemory } from "../model/signup-draft";
 import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 import { useState } from "react";
@@ -36,6 +37,7 @@ beforeAll(() => {
 beforeEach(() => {
   setMockPhoneVerificationRequired(true);
   window.localStorage.clear();
+  resetSignupDraftMemory();
   window.history.replaceState(null, "", "/");
 });
 
@@ -65,6 +67,11 @@ async function fillInfoStep(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(screen.getAllByText("인증이 완료되었습니다.")).toHaveLength(2));
   await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
   await confirmLegalNotice(user);
+}
+
+/** setup.ts가 대체한 localStorage 인스턴스의 프로토타입(전역 Storage.prototype과 다를 수 있다). */
+function storagePrototype(): Storage {
+  return Object.getPrototypeOf(window.localStorage) as Storage;
 }
 
 describe("이메일 가입 기본 정보", () => {
@@ -261,6 +268,40 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByRole("button", { name: "인증 링크 받기" }).hasAttribute("disabled")).toBe(
       true,
     );
+  });
+
+  it("가입 입력은 저장소에 쓰지 않고 같은 탭에서 화면을 다시 열면 이어지며 새로고침하면 비어 있다", async () => {
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify({ name: "옛값", savedAt: 1 }));
+    const setItem = vi.spyOn(storagePrototype(), "setItem");
+    const user = userEvent.setup();
+    try {
+      const first = renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
+      await user.type(screen.getByLabelText(/^이름/), "김중개");
+      await user.type(screen.getByLabelText(/^이메일 인증/), "memory@example.com");
+      await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+      expect(setItem).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
+      expect(window.sessionStorage.length).toBe(0);
+      first.unmount();
+
+      renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("김중개");
+      expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe(
+        "memory@example.com",
+      );
+      cleanup();
+
+      resetSignupDraftMemory();
+      renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
+      expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe("");
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   it("인증 링크로 열면 토큰을 확인해 인증 완료로 표시하고 주소에서 토큰을 지운다", async () => {
