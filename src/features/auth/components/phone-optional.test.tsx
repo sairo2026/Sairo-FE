@@ -238,7 +238,11 @@ describe("서버 설정을 확인하기 전 휴대폰 변경", () => {
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     await screen.findByLabelText(/^새 휴대폰 번호/);
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-    expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
   });
 
   it("설정을 받아 오는 동안에는 인증번호 입력을 보여 주지 않는다", async () => {
@@ -306,7 +310,11 @@ describe("이전에 받은 설정 값으로는 휴대폰 변경에서 인증번�
       release();
       await screen.findByLabelText(/^새 휴대폰 번호/);
       expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-      expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+        ),
+      ).toBeTruthy();
     } finally {
       release();
       document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
