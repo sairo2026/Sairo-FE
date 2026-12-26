@@ -247,7 +247,8 @@ export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
 
 const FILE_NAME_MAX_STEM = 100;
 /** 윈도우가 장치 이름으로 예약해 파일로 저장할 수 없는 이름(확장자가 붙어도 마찬가지). */
-const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+const WINDOWS_RESERVED_NAME =
+  /^(?:con|conin\$|conout\$|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 
 function trimTrailingDotsAndSpaces(value: string): string {
   let end = value.length;

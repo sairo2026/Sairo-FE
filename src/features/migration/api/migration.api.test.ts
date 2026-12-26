@@ -171,7 +171,19 @@ describe("failedRowsFileName", () => {
   });
 
   it("윈도우 예약 이름과 방향 제어 문자를 막는다", () => {
-    for (const reserved of ["CON.csv", "nul.csv", "Com1.csv", "LPT9", "aux.txt.csv", "PRN . csv"]) {
+    for (const reserved of [
+      "CON.csv",
+      "nul.csv",
+      "Com1.csv",
+      "LPT9",
+      "aux.txt.csv",
+      "PRN . csv",
+      "COM\u00b9.csv",
+      "LPT\u00b2",
+      "com\u00b3.txt.csv",
+      "CONIN$.csv",
+      "conout$",
+    ]) {
       expect(failedRowsFileName(`attachment; filename="${reserved}"`)).toBe(
         FAILED_ROWS_DEFAULT_FILE_NAME,
       );
