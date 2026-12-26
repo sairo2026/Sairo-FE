@@ -11,6 +11,7 @@ import {
   CONTACT_RECORD_KINDS,
 } from "@/lib/api/contracts/visit-contact.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { FieldLabel } from "@/shared/components/ui/field-label";
@@ -101,12 +102,17 @@ export function ContactRecordFormModal({
   const [values, setValues] = useState<ContactFormValues>(EMPTY_CONTACT_FORM);
   const [errors, setErrors] = useState<ContactFormErrors>({});
   const [saveError, setSaveError] = useState<string>();
+  // 응답을 받지 못해 서버가 기록을 남겼는지 모르는 상태. 같은 내용을 다시 저장하면 기록이 중복될 수 있다.
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  const saving = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [openedAt] = useState(() => Date.now());
   const bodyRef = useRef<HTMLDivElement>(null);
   const range = contactVisitDateRange(openedAt);
 
   const mutation = useMutation({
+    // 연락 기록은 같은 요청을 알아보는 키가 없어 자동으로 다시 보내면 기록이 하나 더 남는다.
+    retry: false,
     mutationFn: () => createContactRecord(detail.coordinationId, buildContactRequest(values)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -115,12 +121,25 @@ export function ContactRecordFormModal({
       onSaved();
     },
     onError: async (caught) => {
+      if (isWriteOutcomeUnknown(caught)) {
+        // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 기록 목록을 먼저 새로 받아 두고 확인하게 한다.
+        setErrors({});
+        setIsUnconfirmed(true);
+        setSaveError(describeWriteOutcomeUnknown("연락 기록 목록", caught));
+        await queryClient.invalidateQueries({
+          queryKey: contactRecordKeys.list(detail.coordinationId),
+        });
+        return;
+      }
       setErrors(contactFieldErrors(caught));
       setSaveError(describeContactSaveError(caught));
       // 이미 취소된 조율이면 상세를 새로 불러와 추가 버튼이 사라지게 한다.
       if (isApiCode(caught, "INVALID_TRANSITION")) {
         await queryClient.invalidateQueries({ queryKey: visitKeys.all });
       }
+    },
+    onSettled: () => {
+      saving.current = false;
     },
   });
 
@@ -175,13 +194,16 @@ export function ContactRecordFormModal({
   }
 
   function submit() {
+    if (saving.current) return;
     const found = validateContactForm(values, Date.now());
     setErrors(found);
     setSaveError(undefined);
+    setIsUnconfirmed(false);
     if (Object.keys(found).length > 0) {
       setAttempt((current) => current + 1);
       return;
     }
+    saving.current = true;
     mutation.mutate(undefined, { onError: () => setAttempt((current) => current + 1) });
   }
 
@@ -336,6 +358,13 @@ export function ContactRecordFormModal({
           </p>
         </div>
         {saveError ? <FormAlert>{saveError}</FormAlert> : null}
+        {isUnconfirmed ? (
+          <div>
+            <Button variant="outlined" size="sm" onClick={onClose} disabled={mutation.isPending}>
+              목록에서 확인하기
+            </Button>
+          </div>
+        ) : null}
       </div>
     </Modal>
   );

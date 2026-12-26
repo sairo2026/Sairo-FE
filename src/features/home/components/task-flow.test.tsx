@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { delay, http } from "msw";
 import { HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
@@ -1455,5 +1455,125 @@ describe("업무 목록과 업무 팝업", () => {
         .disabled,
     ).toBe(true);
     void user;
+  });
+});
+
+describe("업무 생성 응답이 유실됐을 때", () => {
+  const UNKNOWN_COPY =
+    /저장 결과를 확인하지 못했습니다\. 같은 내용을 다시 저장하기 전에 업무 목록에서/;
+
+  async function fillAndSave(user: ReturnType<typeof userEvent.setup>) {
+    const dialog = await openCreate(user);
+    await user.type(within(dialog).getByLabelText(/제목/), "응답 유실 업무");
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).value).not.toBe(""),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "업무 생성" }));
+    return dialog;
+  }
+
+  const lostResponses: Array<[string, () => Response]> = [
+    ["연결 끊김", () => HttpResponse.error()],
+    ["서버 오류 500", () => mockErrors.server()],
+    ["서버 응답 불가 503", () => mockErrors.maintenance()],
+    ["게이트웨이 시간 초과 504", () => errorResponse(504, "GATEWAY_TIMEOUT", "게이트웨이")],
+    ["요청 시간 초과 408", () => errorResponse(408, "TEMPORARY_ERROR", "시간 초과")],
+  ];
+
+  it.each(lostResponses)(
+    "%s이면 저장 여부를 먼저 확인하라는 안내를 한 번만 보이고 자동으로 다시 보내지 않는다",
+    async (_name, respond) => {
+      let posts = 0;
+      server.use(
+        http.post("/api/tasks", () => {
+          posts += 1;
+          return respond();
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<TaskListScreen />, { role: "OWNER" });
+      const dialog = await fillAndSave(user);
+      expect(await within(dialog).findByText(UNKNOWN_COPY)).not.toBeNull();
+      // 자동 재전송이 있다면 대기 시간 안에 두 번째 요청이 나갔을 것이다.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(posts).toBe(1);
+      expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getAllByText(/저장 결과를 확인하지 못했습니다/)).toHaveLength(1);
+      expect(document.body.textContent).not.toMatch(
+        /Failed to fetch|서버에 연결하지 못했습니다|인터넷 연결/,
+      );
+      expect(getMockWorkState().tasks).toHaveLength(1);
+    },
+  );
+
+  it("'목록에서 확인하기'는 업무 목록을 다시 받고 창을 닫아 이미 만들어진 업무를 보여준다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/tasks", () => {
+        posts += 1;
+        // 서버는 업무를 만들었지만 응답이 끊긴 상황이다.
+        setMockWorkState({
+          tasks: [
+            ...getMockWorkState().tasks,
+            buildMockTask({ taskId: 777, title: "응답 유실 업무", assigneeMembershipId: 2 }),
+          ],
+        });
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await fillAndSave(user);
+    await within(dialog).findByText(UNKNOWN_COPY);
+    await user.click(within(dialog).getByRole("button", { name: "목록에서 확인하기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("응답 유실 업무")).not.toBeNull();
+    expect(posts).toBe(1);
+  });
+
+  it("서버가 분명히 거절한 409에는 미확정 안내와 확인 버튼을 보이지 않는다", async () => {
+    server.use(
+      http.post("/api/tasks", () => errorResponse(409, "ASSIGNEE_NOT_ELIGIBLE", "담당자 불가")),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await fillAndSave(user);
+    expect(await within(dialog).findByRole("alert")).not.toBeNull();
+    expect(within(dialog).queryByText(/저장 결과를 확인하지 못했습니다/)).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "목록에서 확인하기" })).toBeNull();
+  });
+
+  it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/tasks", async () => {
+        posts += 1;
+        await delay(150);
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await openCreate(user);
+    await user.type(within(dialog).getByLabelText(/제목/), "더블 클릭 업무");
+    await waitFor(() =>
+      expect((within(dialog).getByLabelText(/담당자/) as HTMLSelectElement).value).not.toBe(""),
+    );
+    await user.dblClick(within(dialog).getByRole("button", { name: "업무 생성" }));
+    await within(dialog).findByText(UNKNOWN_COPY);
+    expect(posts).toBe(1);
+  });
+
+  it("업무 수정은 버전을 함께 보내 재전송해도 중복되지 않으므로 생성용 안내를 쓰지 않는다", async () => {
+    setMockWorkState({ tasks: [buildMockTask({ taskId: 9, title: "수정할 업무" })] });
+    server.use(http.patch("/api/tasks/:taskId", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "업무 수정할 업무 열기" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/메모/), "수정");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await within(dialog).findByRole("alert")).not.toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "목록에서 확인하기" })).toBeNull();
   });
 });
