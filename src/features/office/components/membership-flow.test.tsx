@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +91,29 @@ describe("사무소 검색", () => {
     await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(await screen.findByText("땡땡사무소")).not.toBeNull();
+  });
+
+  it("보이지 않는 제어 문자뿐인 지역은 서버처럼 지역이 없는 것으로 보고 한 글자 이름을 막는다", async () => {
+    const seen: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") seen.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      renderOffice(<OfficeSearchScreen />);
+      await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+      await user.type(screen.getByLabelText("사무소명"), "땡");
+      fireEvent.change(screen.getByLabelText("지역 (시·군·구)"), { target: { value: "\u001f" } });
+      await user.click(screen.getByRole("button", { name: "검색" }));
+      expect(
+        screen.getByText("지역 없이 찾으려면 사무소명을 2자 이상 입력해 주세요."),
+      ).not.toBeNull();
+      expect(seen).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
   });
 
   it("지역 없이도 사무소명 두 글자 이상이면 찾고, 후보가 많을 수 있다고 안내한다", async () => {

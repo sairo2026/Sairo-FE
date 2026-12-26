@@ -30,6 +30,7 @@ import {
   useRefreshOfficeState,
   useRequesterName,
 } from "../hooks/office-queries";
+import { keywordLength, normalizeKeyword } from "../hooks/use-office-autocomplete";
 import { ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
@@ -152,9 +153,13 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
         next.businessNumber = "사업자등록번호 10자리를 입력해 주세요.";
       }
     } else {
-      const trimmedName = name.trim();
+      // 서버와 같은 기준(보이지 않는 제어 문자·연속 공백 정리)으로 이름과 지역이 비었는지, 몇 글자인지 센다.
+      const trimmedName = normalizeKeyword(name);
       if (trimmedName === "") next.name = "사무소명을 입력해 주세요.";
-      else if (region.trim() === "" && [...trimmedName].length < NAME_ONLY_MIN_LENGTH) {
+      else if (
+        normalizeKeyword(region) === "" &&
+        keywordLength(trimmedName) < NAME_ONLY_MIN_LENGTH
+      ) {
         // 서버는 지역 없이 찾을 때 사무소명 2자 이상을 요구한다. 지역이 있으면 1자도 된다.
         next.name = `지역 없이 찾으려면 사무소명을 ${NAME_ONLY_MIN_LENGTH}자 이상 입력해 주세요.`;
       }
@@ -163,7 +168,12 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
     if (Object.keys(next).length > 0) return;
     setPicked(null);
     setPage(0);
-    setSubmitted({ mode, businessNumber, name: name.trim(), region: region.trim() });
+    setSubmitted({
+      mode,
+      businessNumber,
+      name: normalizeKeyword(name),
+      region: normalizeKeyword(region),
+    });
   }
 
   const isBlocked =

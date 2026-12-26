@@ -7,7 +7,11 @@ import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { Button } from "@/shared/components/ui/button";
 import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
-import { classifyOfficeQuery, useOfficeAutocomplete } from "../hooks/use-office-autocomplete";
+import {
+  classifyOfficeQuery,
+  normalizeKeyword,
+  useOfficeAutocomplete,
+} from "../hooks/use-office-autocomplete";
 import { describeOfficeCandidate } from "../model/candidate";
 import { describeOfficeError } from "../model/messages";
 
@@ -64,7 +68,7 @@ export function OfficeSuggestField({
   const isTyping =
     typed !== "short" &&
     typed !== "numeric-incomplete" &&
-    !(typed === "single-char" && region.trim() === "");
+    !(typed === "single-char" && normalizeKeyword(region) === "");
   let statusContent: ReactNode = null;
   let statusAction: ReactNode = null;
   let liveMessage = "";

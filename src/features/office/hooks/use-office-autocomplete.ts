@@ -37,11 +37,11 @@ export type OfficeQueryKind =
   | { kind: "name"; value: string };
 
 /** 서버(OfficeSearchFormats.normalizeKeyword)와 같이 제어·서식·구분 문자와 공백의 연속을 공백 하나로 바꾸고 양끝을 뗀다. */
-function normalizeKeyword(raw: string): string {
+export function normalizeKeyword(raw: string): string {
   return raw.replace(/[\p{Cc}\p{Cf}\p{Z}\s]+/gu, " ").trim();
 }
 
-function keywordLength(normalized: string): number {
+export function keywordLength(normalized: string): number {
   return [...normalized].length;
 }
 
@@ -182,7 +182,8 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   const trimmed = rawQuery.trim();
   const debounced = useDebouncedValue(trimmed, AUTOCOMPLETE_DEBOUNCE_MS);
   const query = classifyOfficeQuery(debounced);
-  const regionTrimmed = region.trim();
+  // 지역도 서버와 같은 기준으로 비었는지 판단한다(보이지 않는 제어 문자만 있으면 서버는 지역이 없다고 본다).
+  const regionTrimmed = normalizeKeyword(region);
   const regionValue = useDebouncedValue(regionTrimmed, AUTOCOMPLETE_DEBOUNCE_MS);
   const [rateLimit, setRateLimit] = useState<ApiError | null>(null);
   const waitSeconds = useCountdown(rateLimit?.retryAfterSeconds ?? 0, rateLimit ?? undefined);

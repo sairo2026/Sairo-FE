@@ -593,6 +593,25 @@ describe("사무소 이름 자동완성", () => {
     expect(document.activeElement).not.toBe(input);
   }, 30_000);
 
+  it("보이지 않는 제어 문자뿐인 지역은 서버처럼 지역이 없는 것으로 보고 한 글자 이름을 묻지 않는다", async () => {
+    const searches: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") searches.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      const input = await openNameSearch(user);
+      fireEvent.change(screen.getByLabelText("지역 (시·군·구)"), { target: { value: "\u001f" } });
+      fireEvent.change(input, { target: { value: "땡" } });
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      expect(searches).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  }, 30_000);
+
   it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
     let calls = 0;
     server.use(
