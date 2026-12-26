@@ -15,10 +15,16 @@ import { REQUIRED_CONSENT_COPY as COPY } from "../model/legal-copy";
 export function RequiredConsentBox({
   consent,
   rightsAction,
+  rightsFallback,
 }: {
   consent: RequiredConsent;
-  /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 열람·정정·삭제 안내 한 줄과 함께 보여 준다. */
+  /** 이 화면의 실제 접수 단추(내 정보 요청하기). 있으면 열람·정정·삭제 안내 한 줄과 함께 보여 준다. */
   rightsAction?: ReactNode;
+  /**
+   * 접수 단추가 없는 화면의 대체 경로(예: 사무소 전화 링크). 단추가 아니므로 "이 화면의 「내 정보 요청하기」"
+   * 문장을 쓰지 않고 이 경로만 보여 준다. rightsAction이 있으면 쓰지 않는다.
+   */
+  rightsFallback?: ReactNode;
 }) {
   const reason = consent.blockReason;
   if (consent.phase === "absent" && reason !== "failed" && !consent.demanded) {
@@ -93,7 +99,7 @@ export function RequiredConsentBox({
             {COPY.rightsGuide} {rightsAction}
           </>
         ) : (
-          COPY.rightsGuideElsewhere
+          (rightsFallback ?? COPY.rightsGuideElsewhere)
         )}
       </p>
     </section>

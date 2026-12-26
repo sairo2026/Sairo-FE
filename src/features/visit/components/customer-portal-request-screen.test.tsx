@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildMockGuestLinkConsent } from "@/mocks/guest-link-consent-fixture";
 import { getMockVisitFollowState } from "@/mocks/handlers/visit-follow";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
@@ -111,6 +112,27 @@ describe("고객 포털 방문 요청", () => {
     expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
     expect(screen.queryByText("[내 정보 요청하기]")).toBeNull();
+  });
+
+  it("포털의 필수 동의 박스는 없는 접수 단추를 가리키지 않고 사무소 전화 경로만 보여 준다", async () => {
+    const link = getMockVisitFollowState().customerLink;
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/requests/:id", () =>
+        HttpResponse.json({
+          ...link,
+          privacyNotice: { ...link.privacyNotice, consent: buildMockGuestLinkConsent("customer") },
+        }),
+      ),
+      http.get("*/api/public/customer-visit-links/portal/requests/:id/reusable-times", () =>
+        HttpResponse.json({ timeSlots: [] }),
+      ),
+    );
+    renderRequest(71);
+    const box = await screen.findByRole("region", { name: "개인정보 수집·이용 동의" });
+    expect(within(box).getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
+    expect(within(box).queryByText(/이 화면의/)).toBeNull();
+    expect(within(box).queryByText(/철회/)).toBeNull();
+    expect(within(box).queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();
   });
 
   it.each([
