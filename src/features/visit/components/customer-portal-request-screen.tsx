@@ -91,12 +91,14 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
       <LinkCommonNotices
         audience="customer"
         rightsFallback={
-          <a
-            href={`tel:${data.officeContactPhone}`}
-            className="font-semibold text-primary underline clickable-link"
-          >
-            사무소에 전화해 요청하기
-          </a>
+          data.officeContactPhone.trim() ? (
+            <a
+              href={`tel:${data.officeContactPhone}`}
+              className="font-semibold text-primary underline clickable-link"
+            >
+              사무소에 전화해 요청하기
+            </a>
+          ) : undefined
         }
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}

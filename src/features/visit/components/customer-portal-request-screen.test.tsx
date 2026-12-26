@@ -134,7 +134,8 @@ describe("고객 포털 방문 요청", () => {
     useConsentPortal("");
     renderRequest(71);
     const box = await screen.findByRole("region", { name: "개인정보 수집·이용 동의" });
-    expect(within(box).queryByRole("link", { name: "사무소에 전화해 요청하기" })).toBeNull();
+    // 화면 어디에도 번호 없는 전화 요청 링크가 남지 않는다(하단 안내 포함).
+    expect(screen.queryByRole("link", { name: "사무소에 전화해 요청하기" })).toBeNull();
     expect(within(box).queryByText(/열람·정정·삭제/)).toBeNull();
     expect(within(box).queryByText(/이 화면의|승인자 링크 화면/)).toBeNull();
   });
