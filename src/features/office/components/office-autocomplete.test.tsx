@@ -580,6 +580,19 @@ describe("사무소 이름 자동완성", () => {
     await waitFor(() => expect(document.activeElement).toBe(input));
   }, 30_000);
 
+  it("대기 단추에서 사용자가 초점을 다른 곳으로 옮겼다면 대기가 끝나도 초점을 검색 입력으로 되가져오지 않는다", async () => {
+    server.use(http.get("/api/offices/suggest", () => mockErrors.rateLimited(2)));
+    const user = userEvent.setup();
+    const input = await openNameSearch(user);
+    await user.type(input, "땡땡");
+    const wait = await screen.findByRole("button", { name: /다시 검색/ });
+    wait.focus();
+    // 초점을 받을 수 없는 영역을 눌러 초점을 버린다.
+    await user.click(document.body);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(document.activeElement).not.toBe(input);
+  }, 30_000);
+
   it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
     let calls = 0;
     server.use(

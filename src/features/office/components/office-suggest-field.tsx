@@ -118,8 +118,9 @@ export function OfficeSuggestField({
         lastFocused.current = event.target;
       }}
       onBlurCapture={(event) => {
-        // 초점이 다른 곳으로 옮겨 간 경우에는 되돌릴 필요가 없다(요소가 사라져서 잃은 경우는 relatedTarget이 없다).
-        if (event.relatedTarget !== null) lastFocused.current = null;
+        // 사용자가 초점을 다른 곳(초점을 못 받는 빈 영역 포함)으로 옮긴 경우에는 되돌릴 필요가 없다.
+        // 요소가 사라져서 잃은 경우는 이미 DOM에서 떨어져 있고 relatedTarget도 없다.
+        if (event.relatedTarget !== null || event.target.isConnected) lastFocused.current = null;
       }}
     >
       <Combobox
