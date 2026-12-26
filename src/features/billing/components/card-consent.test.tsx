@@ -413,6 +413,27 @@ describe("카드 등록", () => {
     );
   });
 
+  it("카드 등록창을 열기 전 세션 발급에서 결제 시스템이 응답하지 못하면 아직 등록되지 않았다고 안내한다", async () => {
+    server.use(
+      http.post("/api/subscriptions/billing-key/session", () =>
+        errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    await user.click(screen.getByRole("button", { name: "카드 등록" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("카드 등록창을 열지 못했습니다");
+    expect(alert.textContent).toContain("아직 카드는 등록되지 않았");
+    expect(alert.textContent).not.toContain("점검");
+  });
+
   it("등록창 호출이 실패하면 오류를 보여준다", async () => {
     const launcher = fakeLauncher({
       requestBillingAuth: vi.fn().mockRejectedValue(new PaymentWidgetUnavailableError()),
@@ -682,6 +703,37 @@ describe("카드 등록 결과", () => {
       expect(await screen.findByText(/현재 등록된 카드 신한카드 끝자리 1234/)).not.toBeNull();
       expect(screen.queryByText(/이번 등록으로 결제된 금액은 없습니다/)).toBeNull();
       expect(registrations).toBe(1);
+    },
+  );
+
+  it.each([
+    ["연결 끊김", () => HttpResponse.error()],
+    [
+      "결제 시스템 응답 불가 503",
+      () => errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류"),
+    ],
+  ])(
+    "카드 등록 요청에서 %s이면 카드가 저장되지 않았다고 단정하지 않고 같은 등록을 다시 보내지 않는다",
+    async (_name, respond) => {
+      let registrations = 0;
+      server.use(
+        http.post("/api/subscriptions/billing-key", () => {
+          registrations += 1;
+          return respond();
+        }),
+      );
+      renderOffice(
+        <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+        { role: "OWNER" },
+      );
+      expect(await screen.findByText(/카드 등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+      expect(screen.getByRole("button", { name: "카드 상태 다시 확인" })).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(registrations).toBe(1);
+      expect(document.body.textContent).not.toMatch(
+        /카드 정보는 저장되지 않았|결제된 금액은 없습니다|Failed to fetch|서버에 연결하지 못했습니다/,
+      );
+      expect(screen.queryByRole("link", { name: "카드 등록으로 돌아가기" })).toBeNull();
     },
   );
 

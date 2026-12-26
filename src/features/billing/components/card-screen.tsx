@@ -75,6 +75,7 @@ function CardView({
 
   const opening = useRef(false);
   const open = useMutation({
+    retry: false,
     mutationFn: async () => {
       const session = await openBillingKeySession();
       // 키는 세션 뒤에 확인한다. live 환경에서 서버 공개 키가 없으면 준비 중 안내로 돌아간다.
@@ -107,6 +108,13 @@ function CardView({
       }
       if (!(caught instanceof ApiError) && !(caught instanceof ApiNetworkError)) {
         setError(tossRegistrationError(code));
+        return;
+      }
+      // 이 단계는 카드 등록창을 열기 전이라 아직 카드가 등록되거나 결제되지 않았다. 등록 결과를 받는 단계의 오류와 문구가 다르다.
+      if (caught instanceof ApiError && caught.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
+        setError(
+          "지금 결제 시스템이 응답하지 못해 카드 등록창을 열지 못했습니다. 아직 카드는 등록되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
+        );
         return;
       }
       setError(
@@ -262,6 +270,8 @@ export function CardResultScreen({
   const router = useRouter();
   const started = useRef(false);
   const register = useMutation({
+    // 카드 등록은 같은 요청을 알아보는 키가 없다. 자동으로 다시 보내지 않고 응답이 유실되면 현재 카드 상태를 먼저 확인하게 한다.
+    retry: false,
     mutationFn: () =>
       registerBillingKey({
         authKey: authKey ?? "",

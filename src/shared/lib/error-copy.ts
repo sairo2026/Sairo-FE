@@ -311,7 +311,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   INTERNAL_ERROR: SERVER_ERROR_COPY,
   SMS_UNAVAILABLE: "지금은 인증번호를 문자로 보낼 수 없습니다. 잠시 뒤에 다시 시도해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:
-    "지금 결제 시스템을 점검하고 있습니다. 카드 정보는 저장되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
+    "지금 결제 시스템이 응답하지 못하고 있습니다. 카드 등록이나 결제가 처리되었는지는 아직 확인되지 않았으니, 다시 요청하기 전에 카드와 결제 상태를 먼저 확인해 주세요.",
   SESSION_STORE_UNAVAILABLE:
     "로그인 상태를 잠시 확인할 수 없습니다. 몇 초 뒤에 다시 시도해 주세요.",
 };
