@@ -903,6 +903,31 @@ describe("⑥ 재조회 실패와 나중에 다시 확인", () => {
     );
   }
 
+  it("항목 코드가 다르다는 400(itemCode INVALID_VALUE)이면 안내 문구를 보이고 카탈로그를 다시 받는다", async () => {
+    let catalogCalls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        catalogCalls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+      http.post("/api/legal-notices/confirmations", () =>
+        errorResponse(400, "INVALID_REQUEST", "검증 실패", {
+          fieldErrors: [{ field: "itemCode", code: "INVALID_VALUE", message: "검증 실패" }],
+        }),
+      ),
+    );
+    const onConfirmed = vi.fn();
+    renderDialogWith(freshClient(), { onConfirmed });
+    const button = screen.getByRole("button", { name: "확인" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    expect(
+      await screen.findByText("화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요."),
+    ).toBeTruthy();
+    await waitFor(() => expect(catalogCalls).toBe(2));
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
   it("문구가 바뀌었다는 409 뒤 재조회가 실패하면 이전 문구로 확인할 수 없고 다시 시도·나중에 다시 확인이 나온다", async () => {
     let catalogCalls = 0;
     server.use(
