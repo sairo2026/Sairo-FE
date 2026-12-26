@@ -34,7 +34,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
-import { PropertyAddressLookup } from "./property-address-lookup";
+import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -404,7 +404,6 @@ export function PropertyForm(props: FormProps) {
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
-  const [isAddressLookupOpen, setIsAddressLookupOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const [scope, setScope] = useState<InputScope>("all");
@@ -766,6 +765,12 @@ export function PropertyForm(props: FormProps) {
   }
 
   const isBusy = checkingDuplicate || saveMutation.isPending;
+  const address = usePropertyAddressInput({
+    value: values.address,
+    onValueChange: updateAddress,
+    error: errors.address,
+    disabled: isReadOnly || isBusy,
+  });
   const title = isEdit ? "매물 수정" : "매물 등록";
   const isDraft = !isEdit || current?.registrationStage === "DRAFT";
   const requiredFields = [
@@ -858,24 +863,7 @@ export function PropertyForm(props: FormProps) {
                 error={errors.name}
               />
               <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_220px]">
-                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-                  <TextField
-                    label="매물 주소"
-                    placeholder="도로명 또는 지번 주소"
-                    value={values.address}
-                    onValueChange={updateAddress}
-                    error={errors.address}
-                  />
-                  <Button
-                    className="w-fit sm:mt-7"
-                    variant="outlined"
-                    aria-haspopup="dialog"
-                    disabled={isReadOnly || isBusy}
-                    onClick={() => setIsAddressLookupOpen(true)}
-                  >
-                    주소 검색
-                  </Button>
-                </div>
+                {address.field}
                 <TextField
                   label="상세 주소 (선택)"
                   placeholder="동·호수"
@@ -1306,15 +1294,7 @@ export function PropertyForm(props: FormProps) {
           />
         ) : null}
       </form>
-      {isAddressLookupOpen ? (
-        <PropertyAddressLookup
-          onSelect={(address) => {
-            updateAddress(address);
-            setIsAddressLookupOpen(false);
-          }}
-          onClose={() => setIsAddressLookupOpen(false)}
-        />
-      ) : null}
+      {address.dialogs}
     </OfficeFieldScope>
   );
 }
