@@ -174,10 +174,14 @@ describe("failedRowsFileName", () => {
     for (const header of [
       'attachment; filename="broken.csv',
       'attachment; filename="broken.csv; filename=next.csv',
+      'attachment; filename="broken.csv; filename="next.csv"',
+      'attachment; filename="a.csv"b"',
       "attachment; filename=\"broken.csv; filename*=UTF-8''%EA%B0%80.csv",
     ]) {
       expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
     }
+    // 앞의 값이 문법에 맞지 않으면 건너뛰고, 뒤에 문법에 맞는 값이 있으면 그것을 쓴다.
+    expect(failedRowsFileName('attachment; filename="a.csv"x; filename=next.csv')).toBe("next.csv");
     expect(failedRowsFileName('attachment; filename="closed.csv"; filename=next.csv')).toBe(
       "closed.csv",
     );

@@ -307,8 +307,8 @@ function parseDispositionParams(header: string): Map<string, string> {
     const key = segment.slice(0, equals).trim().toLowerCase();
     let value = segment.slice(equals + 1).trim();
     if (value.startsWith('"')) {
-      const closing = /^"((?:[^"\\]|\\.)*)"/.exec(value);
-      // 닫는 따옴표가 없으면 읽을 수 없는 값이므로 건너뛴다.
+      const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
+      // 따옴표 값 전체가 문법에 맞지 않으면(닫는 따옴표 없음·뒤에 글자가 남음) 읽을 수 없는 값이므로 건너뛴다.
       if (!closing) continue;
       value = (closing[1] ?? "").replace(/\\(["\\])/g, "$1");
     }
