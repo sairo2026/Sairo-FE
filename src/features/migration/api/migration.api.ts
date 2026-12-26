@@ -308,11 +308,14 @@ function parseDispositionParams(header: string): Map<string, string> | null {
     if (equals < 0) continue;
     const key = segment.slice(0, equals).trim().toLowerCase();
     let value = segment.slice(equals + 1).trim();
+    const isFileNameKey = key === "filename" || key === "filename*";
+    // 따옴표 없는 값에는 따옴표가 들어갈 수 없다.
+    if (isFileNameKey && !value.startsWith('"') && value.includes('"')) return null;
     if (value.startsWith('"')) {
       const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
       // 따옴표 값 전체가 문법에 맞지 않으면(뒤에 글자가 남음) 파일 이름 매개변수일 때 헤더를 믿지 않는다.
       if (!closing) {
-        if (key === "filename" || key === "filename*") return null;
+        if (isFileNameKey) return null;
         continue;
       }
       value = (closing[1] ?? "").replace(/\\(["\\])/g, "$1");
