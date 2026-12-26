@@ -6,7 +6,8 @@ import type { ApproverPropertyLinkStatusResponse } from "@/lib/api/contracts/vis
 import { ApiError } from "@/shared/api/client";
 import { issueApproverLink, reissueApproverLink } from "../api/visit.api";
 import type { IssuedLink } from "../components/issued-link-dialog";
-import { describeVisitError } from "../model/messages";
+import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
+import { describeLinkIssueOutcomeUnknown, describeVisitError } from "../model/messages";
 import { visitKeys } from "./visit-queries";
 
 export function approverLinkActions(status: ApproverPropertyLinkStatusResponse | undefined) {
@@ -40,10 +41,10 @@ export function useApproverLinkIssue(propertyId: number, approvalId: number) {
     },
     onSuccess: refresh,
     onError: async (caught, expectedLinkId) => {
-      if (!(caught instanceof ApiError) || caught.status >= 500) {
-        setError("링크 발급 결과를 확인하지 못했습니다. 최신 링크 상태를 확인해 주세요.");
+      if (isWriteOutcomeUnknown(caught)) {
+        setError(describeLinkIssueOutcomeUnknown(expectedLinkId !== null, caught));
         await refresh();
-      } else if (caught.status === 409) {
+      } else if (caught instanceof ApiError && caught.status === 409) {
         setError(
           expectedLinkId === null
             ? describeVisitError(caught, "링크를 발급하지 못했습니다.")

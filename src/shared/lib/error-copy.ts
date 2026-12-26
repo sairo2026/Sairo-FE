@@ -357,7 +357,35 @@ export const FIELD_ERROR_OVERRIDES: Record<string, string> = {
   "newPassword.TOO_SHORT": "비밀번호는 8자 이상이어야 합니다.",
   "newPassword.TOO_LONG": "비밀번호는 12자 이하여야 합니다.",
   "newPassword.NOT_ALLOWED": "안전성이 낮은 비밀번호입니다. 다른 비밀번호를 입력해 주세요.",
+  // 법적 고지 확인 값을 서버가 거절한 경우(400). 버전·해시 불일치는 409 LEGAL_NOTICE_STALE로 따로 온다.
+  "legalNoticeConfirmation.REQUIRED": "고지 내용을 확인해 주세요.",
+  "itemCode.INVALID_VALUE": "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
 };
+
+/** 법적 고지 확인 값 거절을 알리는 필드 오류. 이 필드가 오면 포괄 코드 대신 위 문구를 보인다. */
+const LEGAL_NOTICE_FIELD_ERRORS = [
+  { field: "legalNoticeConfirmation", code: "REQUIRED" },
+  { field: "itemCode", code: "INVALID_VALUE" },
+] as const;
+
+function legalNoticeFieldError(error: ApiError) {
+  if (error.status !== 400 || error.code !== "INVALID_REQUEST") return undefined;
+  return LEGAL_NOTICE_FIELD_ERRORS.find((target) =>
+    error.fieldErrors?.some((item) => item.field === target.field && item.code === target.code),
+  );
+}
+
+/** 400 INVALID_REQUEST가 법적 고지 확인 값 거절이면 그 안내 문구를, 아니면 undefined를 돌려준다. */
+export function describeLegalNoticeRejection(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const target = legalNoticeFieldError(error);
+  return target ? describeFieldError(target) : undefined;
+}
+
+/** 서버가 요청의 고지 항목 코드가 이 경로와 다르다고(400 itemCode INVALID_VALUE) 거절했는지. */
+export function isLegalNoticeItemMismatch(error: unknown): boolean {
+  return error instanceof ApiError && legalNoticeFieldError(error)?.field === "itemCode";
+}
 
 /** 필드 오류 하나를 입력 칸 아래에 보일 문구로 바꾼다. 서버가 준 문장은 쓰지 않는다. */
 export function describeFieldError(item: Pick<FieldError, "field" | "code">): string {
@@ -415,6 +443,8 @@ export function describeApiError(
   if (error.code === "LOGIN_LOCKED") {
     return describeRateLimit(error.retryAfterSeconds, "로그인이 일시적으로 제한되었습니다.");
   }
+  const legalNoticeCopy = describeLegalNoticeRejection(error);
+  if (legalNoticeCopy) return legalNoticeCopy;
   if (error.code === "INVALID_REQUEST" && fallback !== undefined && !overrides.INVALID_REQUEST) {
     return fallback;
   }

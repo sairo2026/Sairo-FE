@@ -68,6 +68,30 @@ const APPROVE_BODY =
   "승인하면 이 직원은 사무소의 고객·매물 정보를 이용할 수 있고 사무소 등록 정보도 볼 수 있습니다. 직원의 자격, 고용 신고, 업무 범위를 관리할 책임은 사무소에 있으며 사이로는 이를 확인하지 않습니다.";
 const CHECK = "위 내용을 확인했습니다.";
 
+// 격리 환경에서 확인한 BE 400 계약: 확인 값 누락은 legalNoticeConfirmation REQUIRED, 항목 코드 불일치는 itemCode INVALID_VALUE.
+const REJECTIONS = [
+  {
+    name: "확인 값이 없다",
+    field: "legalNoticeConfirmation",
+    code: "REQUIRED",
+    copy: "고지 내용을 확인해 주세요.",
+    stillChecked: true,
+  },
+  {
+    name: "항목 코드가 다르다",
+    field: "itemCode",
+    code: "INVALID_VALUE",
+    copy: "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
+    stillChecked: false,
+  },
+] as const;
+
+function rejection(field: string, code: string) {
+  return errorResponse(400, "INVALID_REQUEST", "검증 실패", {
+    fieldErrors: [{ field, code, message: "검증 실패" }],
+  });
+}
+
 async function waitNoticeReady(scope?: HTMLElement) {
   await waitFor(() =>
     expect((legalNoticeCheckbox(CHECK, scope) as HTMLInputElement).disabled).toBe(false),
@@ -615,5 +639,109 @@ describe("② 증빙 제출(보완·재제출) 사무소 대표 안내", () => {
     expect(isDisabled(screen.getByRole("button", { name: "등록" }))).toBe(true);
     expect(screen.getByText("a.png")).not.toBeNull();
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(REJECTIONS)("서버가 고지 확인 값을 거절하면($name)", (item) => {
+  it("사무소 등록 신청은 입력을 보존하고 안내 문구를 보이며 증빙으로 이동하지 않는다", async () => {
+    server.use(http.post("/api/office-registrations", () => rejection(item.field, item.code)));
+    const user = userEvent.setup();
+    await reachDetailsStep(user);
+    await confirmLegalNotice(user, OFFICE_CHECK);
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByText(item.copy)).not.toBeNull();
+    await waitFor(() =>
+      expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).disabled).toBe(false),
+    );
+    expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).checked).toBe(item.stillChecked);
+    expect((screen.getByLabelText("사무소명") as HTMLInputElement).value).toBe("새사무소");
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("증빙 제출은 선택한 파일을 그대로 두고 안내 문구를 보인다", async () => {
+    server.use(
+      http.post("/api/office-registrations/:registrationId/evidence", () =>
+        rejection(item.field, item.code),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    for (const [label, name] of [
+      ["중개사무소 개설등록증", "a.png"],
+      ["중개사무소 사업자등록증", "b.png"],
+      ["공인중개사 자격증", "c.png"],
+    ] as const) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([new Uint8Array(10)], name, { type: "image/png" }),
+      );
+    }
+    await confirmLegalNotice(user, OFFICE_CHECK);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    expect(await screen.findByText(item.copy)).not.toBeNull();
+    await waitFor(() =>
+      expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).disabled).toBe(false),
+    );
+    expect((legalNoticeCheckbox(OFFICE_CHECK) as HTMLInputElement).checked).toBe(item.stillChecked);
+    expect(screen.getByText("a.png")).not.toBeNull();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("참여 신청은 안내 문구를 보인다", async () => {
+    server.use(
+      http.post("/api/offices/:officeId/memberships", () => rejection(item.field, item.code)),
+    );
+    const user = userEvent.setup();
+    renderOffice(<MembershipRequestForm officeId={5} />);
+    await confirmLegalNotice(user);
+    await user.click(screen.getByRole("button", { name: "참여 요청" }));
+    expect(await screen.findByText(item.copy)).not.toBeNull();
+    await waitNoticeReady();
+    expect((legalNoticeCheckbox() as HTMLInputElement).checked).toBe(item.stillChecked);
+  });
+
+  it("초대 수락은 안내 문구를 보인다", async () => {
+    server.use(
+      http.post("/api/memberships/:membershipId/accept-invitation", () =>
+        rejection(item.field, item.code),
+      ),
+    );
+    setMockOfficeState({ myMembership: membership({ requestSource: "INVITE" }) });
+    renderOffice(<MembershipStatusScreen />);
+    const form = await screen.findByRole("form", { name: "초대 수락" });
+    const user = userEvent.setup();
+    await confirmLegalNotice(user, CHECK, form);
+    await user.click(within(form).getByRole("button", { name: "초대 수락" }));
+    expect(await screen.findByText(item.copy)).not.toBeNull();
+    const again = screen.getByRole("form", { name: "초대 수락" });
+    await waitNoticeReady(again);
+    expect((legalNoticeCheckbox(CHECK, again) as HTMLInputElement).checked).toBe(item.stillChecked);
+  });
+
+  it("직원 승인은 안내 문구를 보이고 승인하지 않는다", async () => {
+    server.use(
+      http.post("/api/memberships/:membershipId/approve", () => rejection(item.field, item.code)),
+    );
+    setMockOfficeState({
+      members: [
+        buildMockMember({
+          membershipId: 20,
+          displayName: "신청자",
+          status: "PENDING",
+          approvedAt: null,
+          expiresAt: "2099-12-10T09:00:00+09:00",
+        }),
+      ],
+    });
+    renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "신청자 승인" }));
+    const dialog = await screen.findByRole("dialog", { name: "신청자님의 참여를 승인합니다." });
+    await confirmLegalNotice(user, CHECK, dialog);
+    await user.click(within(dialog).getByRole("button", { name: "승인" }));
+    expect(await screen.findByText(item.copy)).not.toBeNull();
+    expect(getMockOfficeState().members.find((member) => member.membershipId === 20)?.status).toBe(
+      "PENDING",
+    );
   });
 });

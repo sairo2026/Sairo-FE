@@ -1,7 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiError } from "@/shared/api/api-error";
-import { describeApiError } from "@/shared/lib/error-copy";
+import {
+  describeApiError,
+  describeLegalNoticeRejection,
+  isLegalNoticeItemMismatch,
+} from "@/shared/lib/error-copy";
 import { legalNoticeQueryKeys, resolveCatalogState, useLegalNoticeCatalog } from "./catalog";
 import { toConfirmationInput } from "./confirmation-port";
 import type { LegalNoticeConfirmationInput } from "./confirmation-port";
@@ -37,6 +41,8 @@ export const LEGAL_NOTICE_MISMATCH_COPY =
  * - 확인 상태는 화면 안의 메모리에만 둔다(저장소·초안에 남기지 않는다). 확인은 (버전, 내용 해시)에 묶이므로
  *   카탈로그가 바뀌면 이전 확인은 자동으로 풀린다.
  * - 서버가 409 LEGAL_NOTICE_STALE로 답하면 `onSubmitError`가 확인을 풀고 카탈로그를 다시 받는다.
+ * - 400으로 확인 값이 없다(legalNoticeConfirmation REQUIRED)고 하면 입력과 확인 체크를 그대로 두고 안내만 보인다.
+ *   고지 항목 코드가 이 경로와 다르다(itemCode INVALID_VALUE)고 하면 확인을 풀고 카탈로그를 다시 받는다.
  * - SHOW_ONLY에서는 카탈로그를 부르지 않고 확인 없이 진행한다. 이때 요청에는 확인 값을 싣지 않으며,
  *   화면은 법적 확인 기록이 아니다.
  */
@@ -74,15 +80,25 @@ export function useLegalNoticeGate(notice: LegalNotice, modeOverride?: LegalNoti
   }
 
   /**
-   * 제출이 실패했을 때 부른다. 서버가 확인한 문구가 현행과 다르다고(409 LEGAL_NOTICE_STALE) 답했으면
-   * 확인을 풀고 카탈로그를 다시 받은 뒤 true를 돌려준다. 입력한 값은 건드리지 않는다.
+   * 제출이 실패했을 때 부른다. 서버가 확인한 문구가 현행과 다르다고(409 LEGAL_NOTICE_STALE) 답했거나 고지 확인 값을
+   * 거절했으면(400 legalNoticeConfirmation REQUIRED, itemCode INVALID_VALUE) 위 규칙대로 처리하고 true를 돌려준다.
+   * 입력한 값은 건드리지 않는다.
    */
   function onSubmitError(error: unknown): boolean {
-    if (!(error instanceof ApiError) || error.code !== "LEGAL_NOTICE_STALE") return false;
-    setConfirmedKey(null);
-    setStaleNotice(true);
-    void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
-    return true;
+    if (error instanceof ApiError && error.code === "LEGAL_NOTICE_STALE") {
+      setConfirmedKey(null);
+      setStaleNotice(true);
+      void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      return true;
+    }
+    // 항목 코드가 경로와 다르면 화면이 오래된 것이다. 문구가 바뀐 것은 아니므로 "문구가 바뀌었습니다" 안내는 켜지 않는다.
+    if (isLegalNoticeItemMismatch(error)) {
+      setConfirmedKey(null);
+      void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      return true;
+    }
+    // 확인 값이 요청에 없다는 거절. 확인 체크는 건드리지 않고, 호출부가 안내 문구를 보이게 한다.
+    return describeLegalNoticeRejection(error) !== undefined;
   }
 
   const displayNotice = ready ? ready.notice : notice;
