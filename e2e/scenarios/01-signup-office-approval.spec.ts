@@ -18,11 +18,13 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
     });
 
-    await test.step("메일의 인증 링크로 돌아오면 이메일 인증이 완료된다", async () => {
+    await test.step("메일의 인증 링크를 새로 열면 이메일 인증이 완료되고 이름은 다시 입력한다", async () => {
       await page.goto("/signup/verify-email?token=valid-token-0000000000");
       await expect(page.getByText("기본 가입 정보 입력")).toBeVisible();
       await expect(page.getByText("인증이 완료되었습니다.")).toBeVisible();
-      await expect(page.getByLabel(/^이름/)).toHaveValue("김중개");
+      // 가입 입력은 저장소에 남기지 않으므로 새로 연 화면에서는 비어 있다.
+      await expect(page.getByLabel(/^이름/)).toHaveValue("");
+      await page.getByLabel(/^이름/).fill("김중개");
     });
 
     await test.step("휴대폰 번호 입력과 필수 약관 동의 뒤 비밀번호를 정해 가입한다", async () => {

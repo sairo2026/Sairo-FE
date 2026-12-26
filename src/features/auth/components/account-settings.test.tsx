@@ -21,6 +21,11 @@ import {
   LoginMethodsScreen,
 } from "./login-methods-screen";
 import { ReconsentNotice } from "./reconsent-notice";
+import {
+  loadPendingContactEmail,
+  resetSignupDraftMemory,
+  savePendingContactEmail,
+} from "../model/signup-draft";
 import { renderWithQuery } from "./test-utils";
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -39,6 +44,7 @@ beforeAll(() => {
 beforeEach(() => {
   setMockPhoneVerificationRequired(true);
   window.localStorage.clear();
+  resetSignupDraftMemory();
   window.history.replaceState(null, "", "/");
 });
 
@@ -280,7 +286,10 @@ describe("이메일·휴대폰 변경", () => {
     expect(screen.getByText(/이전 이메일로 변경 알림을 보냅니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
     expect(await screen.findByText(/새 주소로 인증 링크를 보냈습니다/)).not.toBeNull();
-    expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBe("next@example.com");
+    expect(loadPendingContactEmail()).toBe("next@example.com");
+    expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
   });
 
   it("카카오 전용 계정은 이메일 로그인 연결을 먼저 안내한다", async () => {
@@ -333,7 +342,7 @@ describe("이메일·휴대폰 변경", () => {
   });
 
   it("새 이메일 링크를 열면 확인하고 변경을 마친 뒤 이전 주소 알림을 알린다", async () => {
-    window.localStorage.setItem("sairo.contact.pendingEmail", "next@example.com");
+    savePendingContactEmail("next@example.com");
     const user = userEvent.setup();
     renderWithQuery(<ContactEmailVerify token="valid-token-0000000000" />);
     await waitFor(() =>
@@ -344,6 +353,20 @@ describe("이메일·휴대폰 변경", () => {
     await user.click(screen.getByRole("button", { name: "이메일 변경" }));
     expect(await screen.findByText("이메일을 바꿨습니다")).not.toBeNull();
     expect(screen.getByRole("status").textContent).toContain("이전 이메일로 변경 알림");
+    expect(loadPendingContactEmail()).toBe("");
+    expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
+  });
+
+  it("메일 링크를 새 탭에서 열어 보관값이 없으면 새 이메일을 다시 입력받아 변경한다", async () => {
+    window.localStorage.setItem("sairo.contact.pendingEmail", "old-leftover@example.com");
+    const user = userEvent.setup();
+    renderWithQuery(<ContactEmailVerify token="valid-token-0000000000" />);
+    const input = (await screen.findByLabelText("새 이메일")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(screen.getByText(/인증한 새 이메일 주소를 다시 입력해 주세요/)).not.toBeNull();
+    await user.type(input, "next@example.com");
+    await user.click(screen.getByRole("button", { name: "이메일 변경" }));
+    expect(await screen.findByText("이메일을 바꿨습니다")).not.toBeNull();
     expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
   });
 

@@ -11,6 +11,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { confirmLegalNotice, legalNoticeCheckbox } from "@/shared/testing/legal-notice";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { SignupEmailFlow } from "./signup-email-flow";
+import { resetSignupDraftMemory } from "../model/signup-draft";
 import { renderWithQuery } from "./test-utils";
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -28,6 +29,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetSignupDraftMemory();
   window.history.replaceState(null, "", "/");
 });
 
