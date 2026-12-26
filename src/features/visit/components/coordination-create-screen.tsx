@@ -329,7 +329,6 @@ export function CoordinationCreateScreen({
             <Button
               size="form"
               fullWidth
-              guardDoubleClick
               isLoading={mutation.isPending}
               disabled={isReadOnly}
               onClick={submit}

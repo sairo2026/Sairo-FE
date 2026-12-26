@@ -113,6 +113,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   const [formError, setFormError] = useState<string>();
   // 새 업무 저장의 응답을 받지 못해 서버가 만들었는지 모르는 상태. 같은 내용을 다시 저장하면 업무와 배정 알림이 중복될 수 있다.
   const [isCreateUnconfirmed, setIsCreateUnconfirmed] = useState(false);
+  // 저장 중 다시 눌러도 요청이 한 번만 나가게 하는 즉시 잠금. 시간 기준 잠금(guardDoubleClick)은 충돌 복구 뒤 바로 다시 저장하는 정상 입력까지 삼켜 쓰지 않는다.
   const saving = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isConflict, setIsConflict] = useState(false);
@@ -372,7 +373,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           <Button variant="cancel" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button guardDoubleClick onClick={submit} isLoading={save.isPending} disabled={locked}>
+          <Button onClick={submit} isLoading={save.isPending} disabled={locked}>
             {isEdit ? "저장" : "업무 생성"}
           </Button>
         </>
