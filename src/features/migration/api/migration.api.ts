@@ -279,8 +279,9 @@ function sanitizeFileName(raw: string): string {
 /**
  * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 건너뛴다).
  * 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
+ * 따옴표가 짝이 맞지 않거나 filename 값의 따옴표 문법이 틀리면 헤더 전체를 믿을 수 없다고 보고 null을 돌려준다(복구를 시도하지 않는다).
  */
-function parseDispositionParams(header: string): Map<string, string> {
+function parseDispositionParams(header: string): Map<string, string> | null {
   const params = new Map<string, string>();
   const segments: string[] = [];
   let current = "";
@@ -300,6 +301,7 @@ function parseDispositionParams(header: string): Map<string, string> {
     }
     current += char;
   }
+  if (quoted) return null;
   segments.push(current);
   for (const segment of segments.slice(1)) {
     const equals = segment.indexOf("=");
@@ -308,8 +310,11 @@ function parseDispositionParams(header: string): Map<string, string> {
     let value = segment.slice(equals + 1).trim();
     if (value.startsWith('"')) {
       const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
-      // 따옴표 값 전체가 문법에 맞지 않으면(닫는 따옴표 없음·뒤에 글자가 남음) 읽을 수 없는 값이므로 건너뛴다.
-      if (!closing) continue;
+      // 따옴표 값 전체가 문법에 맞지 않으면(뒤에 글자가 남음) 파일 이름 매개변수일 때 헤더를 믿지 않는다.
+      if (!closing) {
+        if (key === "filename" || key === "filename*") return null;
+        continue;
+      }
       value = (closing[1] ?? "").replace(/\\(["\\])/g, "$1");
     }
     if (key !== "" && !params.has(key)) params.set(key, value);
@@ -325,6 +330,7 @@ function parseDispositionParams(header: string): Map<string, string> {
 export function failedRowsFileName(contentDisposition: string | null): string {
   if (!contentDisposition) return FAILED_ROWS_DEFAULT_FILE_NAME;
   const params = parseDispositionParams(contentDisposition);
+  if (!params) return FAILED_ROWS_DEFAULT_FILE_NAME;
   const extended = params.get("filename*");
   if (extended) {
     const parts = /^([^']*)'[^']*'(.*)$/.exec(extended);

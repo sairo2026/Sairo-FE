@@ -170,7 +170,7 @@ describe("failedRowsFileName", () => {
     );
   });
 
-  it("닫는 따옴표가 없는 값은 읽지 않고 기본 이름을 쓴다", () => {
+  it("따옴표 문법이 틀린 파일 이름은 읽지 않고 기본 이름을 쓴다", () => {
     for (const header of [
       'attachment; filename="broken.csv',
       'attachment; filename="broken.csv; filename=next.csv',
@@ -180,8 +180,15 @@ describe("failedRowsFileName", () => {
     ]) {
       expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
     }
-    // 앞의 값이 문법에 맞지 않으면 건너뛰고, 뒤에 문법에 맞는 값이 있으면 그것을 쓴다.
-    expect(failedRowsFileName('attachment; filename="a.csv"x; filename=next.csv')).toBe("next.csv");
+    // 파일 이름 값의 따옴표 문법이 틀리면 헤더 전체를 믿지 않고 복구하지 않는다.
+    expect(failedRowsFileName('attachment; filename="a.csv"x; filename=next.csv')).toBe(
+      FAILED_ROWS_DEFAULT_FILE_NAME,
+    );
+    expect(failedRowsFileName('attachment; filename="a.csv"x"; filename=next.csv')).toBe(
+      FAILED_ROWS_DEFAULT_FILE_NAME,
+    );
+    // 파일 이름과 무관한 매개변수의 문법 오류는 따옴표 짝만 맞으면 영향을 주지 않는다.
+    expect(failedRowsFileName('attachment; foo="x"y; filename=next.csv')).toBe("next.csv");
     expect(failedRowsFileName('attachment; filename="closed.csv"; filename=next.csv')).toBe(
       "closed.csv",
     );
