@@ -75,6 +75,12 @@ describe("휴대폰 번호를 인증 없이 저장할 때 이메일 가입", () 
     expect(verifiedEmail.hasAttribute("required")).toBe(false);
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
     expect(screen.getByText(/이메일로 본인을 확인하며/)).not.toBeNull();
+    // 문자 인증이 꺼진 가입은 번호를 어디에 쓰는지도 함께 알린다.
+    expect(
+      screen.getByText(
+        "이메일로 본인을 확인하며 휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).not.toBeNull();
     await user.type(screen.getByLabelText(/^이름/), "김중개");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
     await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
@@ -142,7 +148,11 @@ describe("휴대폰 번호를 인증 없이 저장할 때 카카오 가입", () 
     renderWithQuery(<KakaoSignupForm />);
     await screen.findByRole("heading", { name: "카카오 회원가입" });
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-    expect(screen.getByText(/카카오 계정 확인으로 가입하며/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "카카오 계정 확인으로 가입하며 휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/이메일로 본인을 확인하며/)).toBeNull();
     expect(screen.getByText("인증하지 않으며 로그인에는 쓰이지 않습니다.")).toBeTruthy();
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
@@ -194,7 +204,11 @@ describe("휴대폰 번호를 인증 없이 저장할 때 휴대폰 변경", () 
     renderWithQuery(<ContactChangeScreen />);
     await user.click(await screen.findByRole("tab", { name: "휴대폰" }));
     await screen.findByLabelText(/^새 휴대폰 번호/);
-    expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/이메일로 본인을 확인하며/)).toBeNull();
     await user.type(screen.getByLabelText(/^새 휴대폰 번호/), "01099990000");
     await user.click(screen.getByRole("button", { name: "휴대폰 번호 변경" }));
@@ -224,7 +238,11 @@ describe("서버 설정을 확인하기 전 휴대폰 변경", () => {
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     await screen.findByLabelText(/^새 휴대폰 번호/);
     expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-    expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+      ),
+    ).toBeTruthy();
   });
 
   it("설정을 받아 오는 동안에는 인증번호 입력을 보여 주지 않는다", async () => {
@@ -292,7 +310,11 @@ describe("이전에 받은 설정 값으로는 휴대폰 변경에서 인증번�
       release();
       await screen.findByLabelText(/^새 휴대폰 번호/);
       expect(screen.queryByRole("button", { name: "인증번호 받기" })).toBeNull();
-      expect(screen.getByText("휴대폰 번호는 문자 인증 없이 저장됩니다.")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "휴대폰 번호는 인증 없이 저장됩니다. 계정 담당자 연락과 이후 계정 소유 확인에만 사용합니다.",
+        ),
+      ).toBeTruthy();
     } finally {
       release();
       document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
