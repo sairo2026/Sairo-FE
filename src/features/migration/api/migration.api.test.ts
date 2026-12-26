@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/api-error";
 import { apiFetch } from "@/shared/api/client";
 import {
+  FAILED_ROWS_DEFAULT_FILE_NAME,
+  FailedRowsDownloadError,
   IMPORT_SLOW_TIMEOUT_MS,
   PREVIEW_TIMEOUT_MS,
   SLOW_IMPORT_READ_RETRY,
+  failedRowsFileName,
+  fetchFailedRowsCsv,
   fetchImportPreservation,
   fetchImportPreview,
   confirmImportMapping,
@@ -95,5 +99,133 @@ describe("fetchImportPreservation", () => {
     }
     vi.mocked(apiFetch).mockRejectedValueOnce(new Error("timeout"));
     await expect(fetchImportPreservation(7)).rejects.toThrow("timeout");
+  });
+});
+
+describe("failedRowsFileName", () => {
+  const encoded = encodeURIComponent("이전_실패한_줄.csv");
+
+  it("filename*(UTF-8)를 풀어 한글 이름을 쓴다", () => {
+    expect(failedRowsFileName(`attachment; filename*=UTF-8''${encoded}`)).toBe(
+      "이전_실패한_줄.csv",
+    );
+    expect(failedRowsFileName(`attachment; filename*=utf-8'ko'${encoded}`)).toBe(
+      "이전_실패한_줄.csv",
+    );
+  });
+
+  it("filename*가 filename보다 먼저다", () => {
+    expect(failedRowsFileName(`attachment; filename="old.csv"; filename*=UTF-8''${encoded}`)).toBe(
+      "이전_실패한_줄.csv",
+    );
+  });
+
+  it("filename만 있어도 읽고 따옴표 안의 이스케이프를 푼다", () => {
+    expect(failedRowsFileName('attachment; filename="failed rows.csv"')).toBe("failed rows.csv");
+    expect(failedRowsFileName("attachment; filename=plain.csv")).toBe("plain.csv");
+    expect(failedRowsFileName('attachment; filename="a\\"b.csv"')).toBe("ab.csv");
+  });
+
+  it("filename*를 읽을 수 없으면 filename을 쓴다", () => {
+    expect(
+      failedRowsFileName(`attachment; filename="fallback.csv"; filename*=UTF-8''%E0%A4%A`),
+    ).toBe("fallback.csv");
+    expect(
+      failedRowsFileName(`attachment; filename="fallback.csv"; filename*=ISO-8859-1''${encoded}`),
+    ).toBe("fallback.csv");
+  });
+
+  it("경로 문자와 제어 문자를 지운다", () => {
+    expect(failedRowsFileName('attachment; filename="../../etc/passwd.csv"')).toBe("passwd.csv");
+    expect(failedRowsFileName('attachment; filename="C:\\Users\\a\\x.csv"')).toBe("x.csv");
+    expect(
+      failedRowsFileName(`attachment; filename*=UTF-8''${encodeURIComponent("a/b\\c.csv")}`),
+    ).toBe("c.csv");
+    expect(failedRowsFileName(`attachment; filename*=UTF-8''a%00b%0D%0A%1Fc.csv`)).toBe("abc.csv");
+    expect(
+      failedRowsFileName(`attachment; filename*=UTF-8''${encodeURIComponent("a\u202Etxt.csv")}`),
+    ).toBe("atxt.csv");
+    expect(failedRowsFileName('attachment; filename="a<b>:c|d?e*.csv"')).toBe("abcde.csv");
+  });
+
+  it("확장자가 없거나 다르면 .csv를 붙이고 .CSV는 .csv로 맞춘다", () => {
+    expect(failedRowsFileName('attachment; filename="결과"')).toBe("결과.csv");
+    expect(failedRowsFileName('attachment; filename="결과.txt"')).toBe("결과.txt.csv");
+    expect(failedRowsFileName('attachment; filename="결과."')).toBe("결과.csv");
+    expect(failedRowsFileName('attachment; filename="결과.CSV"')).toBe("결과.csv");
+  });
+
+  it("이름이 너무 길면 줄인다", () => {
+    const name = failedRowsFileName(`attachment; filename="${"가".repeat(300)}.csv"`);
+    expect(name).toBe(`${"가".repeat(100)}.csv`);
+  });
+
+  it("없거나 쓸 수 없으면 기본 이름을 쓴다", () => {
+    expect(FAILED_ROWS_DEFAULT_FILE_NAME).toBe("이전_실패한_줄.csv");
+    for (const header of [
+      null,
+      "",
+      "attachment",
+      'attachment; filename=""',
+      'attachment; filename="..."',
+      'attachment; filename="/"',
+      'attachment; filename=".csv"',
+      "attachment; filename*=UTF-8''%00",
+      "attachment; filename*=UTF-8''%E0%A4%A",
+    ]) {
+      expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
+    }
+  });
+});
+
+describe("fetchFailedRowsCsv", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(response: Response | Error) {
+    const fetchMock = vi.fn(() =>
+      response instanceof Error ? Promise.reject(response) : Promise.resolve(response),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("서버가 알려 준 파일 이름과 원본 바이트를 함께 돌려준다", async () => {
+    const fetchMock = stubFetch(
+      new Response("\uFEFFa,b", {
+        headers: {
+          "Content-Type": "text/csv; charset=UTF-8",
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("이전_실패한_줄.csv")}`,
+        },
+      }),
+    );
+    const { blob, fileName } = await fetchFailedRowsCsv(301);
+    expect(fetchMock).toHaveBeenCalledWith("/api/import-batches/301/failed-rows.csv", {
+      credentials: "include",
+    });
+    expect(fileName).toBe("이전_실패한_줄.csv");
+    expect([...new Uint8Array(await blob.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
+  it("Content-Disposition이 없으면 기본 이름을 쓴다", async () => {
+    stubFetch(new Response("a,b", { headers: { "Content-Type": "text/csv" } }));
+    expect((await fetchFailedRowsCsv(1)).fileName).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
+  });
+
+  it("CSV가 아니거나 오류 상태이면 이름을 읽기 전에 오류로 알린다", async () => {
+    stubFetch(
+      new Response("<html>", {
+        headers: {
+          "Content-Type": "text/html",
+          "Content-Disposition": 'attachment; filename="x.csv"',
+        },
+      }),
+    );
+    await expect(fetchFailedRowsCsv(1)).rejects.toMatchObject({ reason: "not-csv" });
+    stubFetch(new Response("{}", { status: 404, headers: { "Content-Type": "text/csv" } }));
+    await expect(fetchFailedRowsCsv(1)).rejects.toMatchObject({ reason: "status", status: 404 });
+    stubFetch(new TypeError("offline"));
+    await expect(fetchFailedRowsCsv(1)).rejects.toBeInstanceOf(FailedRowsDownloadError);
   });
 });

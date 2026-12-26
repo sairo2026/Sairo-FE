@@ -582,6 +582,12 @@ describe("파일 준비 안내", () => {
       screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
     ).not.toBeNull();
     expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
+    // 실패한 줄 파일을 다시 올리는 경우: 보조 3열은 서버가 자동 제외하고, 원래 열이 98개 이상일 때만 지운다.
+    const resubmitTip = screen.getByText(/실패한 줄 파일을 다시 올릴 때 맨 앞/);
+    expect(resubmitTip.textContent).toBe(
+      "실패한 줄 파일을 다시 올릴 때 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열은 지우지 않아도 자동으로 제외됩니다. 단, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
+    );
+    expect(screen.getAllByText(/실패한 줄 파일을 다시 올릴 때/)).toHaveLength(1);
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });

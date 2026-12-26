@@ -168,7 +168,7 @@ describe("이전 결과 줄별 구분", () => {
 
   // 링크 이동(<a href download>)은 시연의 모의 서버가 가로채지 못해 HTML이 .htm 파일로 저장됐다.
   // 요청으로 받아 파일로 저장하므로 링크가 아니라 버튼이다.
-  it("실패한 줄을 CSV 파일로 저장한다(UTF-8 BOM 보존, 파일 이름 failed-rows.csv)", async () => {
+  it("실패한 줄을 CSV 파일로 저장한다(UTF-8 BOM 보존, 서버가 알려 준 파일 이름 이전_실패한_줄.csv)", async () => {
     const user = userEvent.setup();
     openBatch();
     const button = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
@@ -176,7 +176,7 @@ describe("이전 결과 줄별 구분", () => {
     await user.click(button);
     await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
     const [blob, fileName] = vi.mocked(saveBlob).mock.calls[0] as [Blob, string];
-    expect(fileName).toBe("failed-rows.csv");
+    expect(fileName).toBe("이전_실패한_줄.csv");
     const bytes = await readBytes(blob);
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toContain("원본 행 번호,고객번호,성명,실패 원인");

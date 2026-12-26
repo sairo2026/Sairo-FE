@@ -300,9 +300,6 @@ function OutcomeList({
   );
 }
 
-/** 이전 결과를 성공·실패·제외로 나누어 줄 단위로 보여 주고 실패한 줄은 앱에서 고치게 한다. */
-const FAILED_ROWS_FILE_NAME = "failed-rows.csv";
-
 function FailedRowsDownload({ batchId }: { batchId: number }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -310,7 +307,8 @@ function FailedRowsDownload({ batchId }: { batchId: number }) {
     setPending(true);
     setError("");
     try {
-      saveBlob(await fetchFailedRowsCsv(batchId), FAILED_ROWS_FILE_NAME);
+      const { blob, fileName } = await fetchFailedRowsCsv(batchId);
+      saveBlob(blob, fileName);
     } catch (caught) {
       setError(describeFailedRowsDownloadError(caught));
     } finally {
@@ -333,6 +331,7 @@ function FailedRowsDownload({ batchId }: { batchId: number }) {
   );
 }
 
+/** 이전 결과를 성공·실패·제외로 나누어 줄 단위로 보여 주고 실패한 줄은 앱에서 고치게 한다. */
 export function RowResults({
   batch,
   counts,

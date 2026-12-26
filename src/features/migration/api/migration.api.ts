@@ -242,12 +242,64 @@ export class FailedRowsDownloadError extends Error {
   }
 }
 
+/** 서버가 파일 이름을 주지 않았거나 쓸 수 없을 때 저장하는 이름. 서버가 보내는 기본 이름과 같다. */
+export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
+
+const FILE_NAME_MAX_STEM = 100;
+
+function sanitizeFileName(raw: string): string {
+  const lastSegment = raw.split(/[\\/]/).pop() ?? "";
+  const cleaned = lastSegment
+    // 제어 문자와 글자 방향을 바꾸는 보이지 않는 문자(확장자 위장 방지)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+    // 윈도우에서 파일 이름으로 쓸 수 없는 문자
+    .replace(/[<>:"|?*]/g, "")
+    .trim()
+    .replace(/[. ]+$/, "");
+  const stem = (/\.csv$/i.test(cleaned) ? cleaned.slice(0, -4) : cleaned).replace(/^\.+/, "");
+  const trimmedStem = Array.from(stem).slice(0, FILE_NAME_MAX_STEM).join("").trim();
+  return trimmedStem === "" ? "" : `${trimmedStem}.csv`;
+}
+
+/**
+ * 응답의 Content-Disposition에서 저장할 파일 이름을 안전하게 읽는다.
+ * filename*(UTF-8 퍼센트 인코딩)을 먼저, 없으면 filename을 쓴다. 경로·제어 문자는 지우고 .csv 확장자를 보장하며,
+ * 읽을 수 없으면 기본 이름을 돌려준다.
+ */
+export function failedRowsFileName(contentDisposition: string | null): string {
+  if (!contentDisposition) return FAILED_ROWS_DEFAULT_FILE_NAME;
+  const extended = /(?:^|;)\s*filename\*\s*=\s*([^;]*)/i.exec(contentDisposition);
+  if (extended?.[1]) {
+    const parts = /^\s*([^']*)'[^']*'(.*)$/.exec(extended[1]);
+    if (parts && /^utf-?8$/i.test(parts[1] ?? "")) {
+      try {
+        const decoded = sanitizeFileName(decodeURIComponent((parts[2] ?? "").trim()));
+        if (decoded !== "") return decoded;
+      } catch {
+        // 잘못된 퍼센트 인코딩이면 filename을 본다.
+      }
+    }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(
+    contentDisposition,
+  );
+  if (plain) {
+    const value = plain[1] !== undefined ? plain[1].replace(/\\(["\\])/g, "$1") : (plain[2] ?? "");
+    const fileName = sanitizeFileName(value);
+    if (fileName !== "") return fileName;
+  }
+  return FAILED_ROWS_DEFAULT_FILE_NAME;
+}
+
 /**
  * 실패한 줄 CSV를 받아 원본 바이트 그대로 돌려준다(UTF-8 BOM 보존을 위해 글자로 해석하지 않는다).
+ * 저장할 파일 이름은 서버가 알려 준 이름을 안전하게 걸러 쓴다.
  * 링크 이동이 아니라 요청으로 받는 이유: 시연의 모의 서버는 주소창 이동을 가로채지 못해 HTML 페이지가 .htm 파일로 저장됐다.
  * 응답이 CSV가 아니면(HTML·JSON 오류 페이지 등) 파일로 저장하지 않도록 오류로 알린다.
  */
-export async function fetchFailedRowsCsv(batchId: number): Promise<Blob> {
+export async function fetchFailedRowsCsv(
+  batchId: number,
+): Promise<{ blob: Blob; fileName: string }> {
   let response: Response;
   try {
     response = await fetch(failedRowsCsvUrl(batchId), { credentials: "include" });
@@ -257,5 +309,6 @@ export async function fetchFailedRowsCsv(batchId: number): Promise<Blob> {
   if (!response.ok) throw new FailedRowsDownloadError("status", response.status);
   const type = (response.headers.get("content-type") ?? "").toLowerCase();
   if (!type.startsWith("text/csv")) throw new FailedRowsDownloadError("not-csv");
-  return response.blob();
+  const fileName = failedRowsFileName(response.headers.get("content-disposition"));
+  return { blob: await response.blob(), fileName };
 }
