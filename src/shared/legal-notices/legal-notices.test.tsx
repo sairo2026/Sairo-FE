@@ -516,6 +516,72 @@ describe("useLegalNoticeGate", () => {
     ).toBe(false);
   });
 
+  it("서버가 확인 값이 없다(400 legalNoticeConfirmation REQUIRED)고 하면 확인 체크를 그대로 두고 처리했다고 알린다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    let handled = false;
+    act(() => {
+      handled = result.current.onSubmitError(
+        new ApiError(400, {
+          code: "INVALID_REQUEST",
+          message: "x",
+          fieldErrors: [{ field: "legalNoticeConfirmation", code: "REQUIRED", message: "x" }],
+        }),
+      );
+    });
+    expect(handled).toBe(true);
+    expect(result.current.confirmed).toBe(true);
+    expect(result.current.boxProps.staleNotice).toBe(false);
+    expect(calls).toBe(1);
+  });
+
+  it("서버가 항목 코드가 다르다(400 itemCode INVALID_VALUE)고 하면 확인을 풀고 카탈로그를 다시 받는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/legal-notices/catalog", async () => {
+        calls += 1;
+        return HttpResponse.json(await catalogJson());
+      }),
+    );
+    const { result } = renderGate();
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    act(() => result.current.boxProps.onConfirmedChange(true));
+    let handled = false;
+    act(() => {
+      handled = result.current.onSubmitError(
+        new ApiError(400, {
+          code: "INVALID_REQUEST",
+          message: "x",
+          fieldErrors: [{ field: "itemCode", code: "INVALID_VALUE", message: "x" }],
+        }),
+      );
+    });
+    expect(handled).toBe(true);
+    expect(result.current.confirmed).toBe(false);
+    await waitFor(() => expect(calls).toBe(2));
+    await waitFor(() => expect(result.current.state).toBe("ready"));
+    // 문구가 바뀐 것이 아니므로 "문구가 바뀌었습니다" 안내는 켜지 않는다.
+    expect(result.current.boxProps.staleNotice).toBe(false);
+    // 다른 필드의 400은 건드리지 않는다.
+    expect(
+      result.current.onSubmitError(
+        new ApiError(400, {
+          code: "INVALID_REQUEST",
+          message: "x",
+          fieldErrors: [{ field: "title", code: "REQUIRED", message: "x" }],
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("SHOW_ONLY는 카탈로그를 부르지 않고 확인 없이 진행하며 확인 값을 싣지 않는다", async () => {
     let calls = 0;
     server.use(
