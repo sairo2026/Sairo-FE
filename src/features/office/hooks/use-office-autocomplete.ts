@@ -21,8 +21,6 @@ const CANDIDATE_LIMIT = 10;
 const NAME_QUERY_MAX_LENGTH = 50;
 /** 자동완성 조회는 자동으로 다시 보내지 않는다(한도 보호). 오류는 화면의 다시 시도 단추로 받는다. */
 const NO_RETRY = { retry: false } as const;
-/** 한도 응답을 받은 지 이 시간 안이면 새 대기로 본다. */
-const RATE_LIMIT_FRESH_MS = 3000;
 const BUSINESS_DIGITS_SHAPE = /^\d{10}$/;
 const BUSINESS_NUMBER_SHAPE = /^\d{3}-\d{2}-\d{5}$/;
 const LICENSE_NUMBER_SHAPE = /^\d{5}-\d{4}-\d{5}$/;
@@ -187,7 +185,9 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   // 지역도 서버와 같은 기준으로 비었는지 판단한다(보이지 않는 제어 문자만 있으면 서버는 지역이 없다고 본다).
   const regionTrimmed = normalizeKeyword(region);
   const regionValue = useDebouncedValue(regionTrimmed, AUTOCOMPLETE_DEBOUNCE_MS);
-  const [rateLimit, setRateLimit] = useState<ApiError | null>(null);
+  // 진행 중인 대기와 그 종료 시각. 새 한도 응답이 와도 더 긴 대기를 짧게 만들지 않는다.
+  const [rateLimitState, setRateLimit] = useState<{ error: ApiError; endsAt: number } | null>(null);
+  const rateLimit = rateLimitState?.error ?? null;
   const waitSeconds = useCountdown(rateLimit?.retryAfterSeconds ?? 0, rateLimit ?? undefined);
 
   // 번호 검색은 지역을 쓰지 않는다. 번호를 넣은 뒤 지역만 고쳐도 같은 번호로 다시 묻지 않도록 조회 키에서도 뺀다(번호 검색 한도 보호).
@@ -213,11 +213,20 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   const errorUpdatedAt = result.errorUpdatedAt;
   useEffect(() => {
     if (!(error instanceof ApiError) || error.status !== 429) return;
-    // 방금 받은 한도 응답만 새 대기로 삼는다. 예전 검색어로 돌아오며 보이는 캐시된 429가 진행 중인 더 긴 대기를 덮어써
-    // 대기를 일찍 풀지 않게 한다.
-    if (new Date().getTime() - errorUpdatedAt > RATE_LIMIT_FRESH_MS) return;
+    // 이미 끝난 응답은 대기로 삼지 않고, 예전 검색어로 돌아오며 다시 보이는 캐시된 429가 진행 중인 더 긴 대기를 덮어써
+    // 대기를 일찍 풀지 않게 종료 시각이 더 늦은 대기만 받아들인다.
+    const endsAt = errorUpdatedAt + (error.retryAfterSeconds ?? 0) * 1000;
+    if (endsAt <= new Date().getTime()) return;
     // 렌더 중 상태를 바꾸지 않도록 한 틱 뒤에 반영한다.
-    const timer = setTimeout(() => setRateLimit(error), 0);
+    const timer = setTimeout(
+      () =>
+        setRateLimit((previous) =>
+          previous !== null && previous.error !== error && previous.endsAt >= endsAt
+            ? previous
+            : { error, endsAt },
+        ),
+      0,
+    );
     return () => clearTimeout(timer);
   }, [error, errorUpdatedAt]);
 
