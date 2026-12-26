@@ -31,6 +31,13 @@ import {
 import type { ConditionErrors, ConditionFormValues } from "../model/conditions";
 import { BULK_FAILURE_LABEL, labelOf } from "../model/labels";
 import { describeVisitError } from "../model/messages";
+import {
+  keepsFormOnRefetchError,
+  queryFreshness,
+  trackConsentRequest,
+  useRequiredConsent,
+} from "../hooks/required-consent";
+import { RequiredConsentBox } from "./required-consent-box";
 import { SessionExpiredScreen } from "./approver-account-screen";
 import { ConditionForm } from "./condition-form";
 
@@ -50,7 +57,13 @@ function conditionBody(values: ConditionFormValues, noticeVersion: string) {
 }
 
 export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
-  const query = usePortalApprovals();
+  const query = usePortalApprovals({ fresh: true });
+  const consent = useRequiredConsent(
+    "approver",
+    query.data?.privacyNotice.consent,
+    { officeName: null, officeContactPhone: null },
+    { ...queryFreshness(query), refetch: () => void query.refetch() },
+  );
   const [selected, setSelected] = useState<number[]>(initialIds.slice(0, BULK_MAX));
   const [values, setValues] = useState<ConditionFormValues>(() => emptyConditionForm());
   const [errors, setErrors] = useState<ConditionErrors>({});
@@ -94,30 +107,36 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
   });
 
   const apply = useMutation({
-    mutationFn: () =>
-      applyBulkConditions({
+    mutationFn: () => {
+      const body = {
         approvalIds: selected,
         condition: conditionBody(values, noticeVersion),
         impactAcknowledgedApprovalIds: acknowledged,
         acknowledgedNoticeVersion: noticeVersion,
-      }),
+        ...consent.submitFields,
+      };
+      return trackConsentRequest(body, () => applyBulkConditions(body));
+    },
     onSuccess: (response) => {
       setResults(response.items);
       setFormError(undefined);
     },
-    onError: (caught) =>
-      setFormError(describeVisitError(caught, "조건을 적용하지 못했습니다. 다시 시도해 주세요.")),
+    onError: (caught) => {
+      // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      if (consent.recoverFrom(caught)) return;
+      setFormError(describeVisitError(caught, "조건을 적용하지 못했습니다. 다시 시도해 주세요."));
+    },
   });
 
   if (query.isPending) return <PageSkeleton label="연결된 매물을 불러오는 중입니다." />;
-  if (query.isError) {
+  if ((query.isError && !keepsFormOnRefetchError(query)) || query.data === undefined) {
     const failure = query.error;
     if (failure instanceof ApiError && failure.status === 401) return <SessionExpiredScreen />;
     return (
       <ErrorScreen
         kind={toErrorScreenKind(failure)}
-        traceId={failure instanceof ApiError ? failure.traceId : undefined}
-        retryAfterSeconds={failure instanceof ApiError ? failure.retryAfterSeconds : undefined}
+        error={failure}
+
         onRetry={() => void query.refetch()}
       />
     );
@@ -280,8 +299,13 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
               </li>
             ))}
           </ul>
-          <div className="mt-4">
-            <Button isLoading={apply.isPending} disabled={!canApply} onClick={() => apply.mutate()}>
+          <div className="mt-4 flex flex-col gap-3">
+            <RequiredConsentBox consent={consent} />
+            <Button
+              isLoading={apply.isPending}
+              disabled={!canApply || !consent.canSubmit}
+              onClick={() => apply.mutate()}
+            >
               선택한 출입승인에 적용
             </Button>
           </div>

@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
+import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -33,7 +34,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
-import { PropertyAddressLookup } from "./property-address-lookup";
+import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -403,7 +404,6 @@ export function PropertyForm(props: FormProps) {
   const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [duplicateError, setDuplicateError] = useState<string>();
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] = useState(false);
-  const [isAddressLookupOpen, setIsAddressLookupOpen] = useState(false);
   const [isCategoryEntryOpen, setIsCategoryEntryOpen] = useState(false);
   const [isManagerEntryOpen, setIsManagerEntryOpen] = useState(false);
   const [scope, setScope] = useState<InputScope>("all");
@@ -413,6 +413,10 @@ export function PropertyForm(props: FormProps) {
   const canInviteManager = role === "OWNER" && !isReadOnly && admissionsOpen;
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
+  // 소유자·점유자 선택도 저장되는 입력이므로 바뀌면 경고 대상에 포함한다.
+  const guardSnapshot = { values, fieldRaw, photos: queued.length, owner, occupant };
+  const { markSaved } = useUnsavedChangesGuard(guardSnapshot);
+  const submittedSnapshot = useRef(guardSnapshot);
   const pendingActivate = useRef(false);
   const submissionInProgress = useRef(false);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
@@ -494,6 +498,7 @@ export function PropertyForm(props: FormProps) {
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
     mutationFn: async (input: { activate: boolean; overrideReason: string }) => {
+      submittedSnapshot.current = guardSnapshot;
       const writes = changedFieldWrites();
       const submitValues = { ...values, duplicateOverrideReason: input.overrideReason };
       if (detail) {
@@ -556,6 +561,8 @@ export function PropertyForm(props: FormProps) {
       return { propertyId: created.propertyId, partial: false };
     },
     onSuccess: async (result) => {
+      // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
+      markSaved(submittedSnapshot.current);
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       router.push(`/properties/${result.propertyId}`);
     },
@@ -758,6 +765,12 @@ export function PropertyForm(props: FormProps) {
   }
 
   const isBusy = checkingDuplicate || saveMutation.isPending;
+  const address = usePropertyAddressInput({
+    value: values.address,
+    onValueChange: updateAddress,
+    error: errors.address,
+    disabled: isReadOnly || isBusy,
+  });
   const title = isEdit ? "매물 수정" : "매물 등록";
   const isDraft = !isEdit || current?.registrationStage === "DRAFT";
   const requiredFields = [
@@ -850,24 +863,7 @@ export function PropertyForm(props: FormProps) {
                 error={errors.name}
               />
               <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_220px]">
-                <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-                  <TextField
-                    label="매물 주소"
-                    placeholder="도로명 또는 지번 주소"
-                    value={values.address}
-                    onValueChange={updateAddress}
-                    error={errors.address}
-                  />
-                  <Button
-                    className="w-fit sm:mt-7"
-                    variant="outlined"
-                    aria-haspopup="dialog"
-                    disabled={isReadOnly || isBusy}
-                    onClick={() => setIsAddressLookupOpen(true)}
-                  >
-                    주소 검색
-                  </Button>
-                </div>
+                {address.field}
                 <TextField
                   label="상세 주소 (선택)"
                   placeholder="동·호수"
@@ -933,7 +929,7 @@ export function PropertyForm(props: FormProps) {
                 )}
                 <div className="flex min-w-0 flex-col gap-2">
                   <SelectField
-                    label="담당 공인중개사"
+                    label="담당자"
                     value={
                       isManagerEntryOpen && canInviteManager
                         ? DIRECT_ENTRY
@@ -959,8 +955,8 @@ export function PropertyForm(props: FormProps) {
                   {role === "OWNER" && !isReadOnly && !admissionsOpen ? (
                     <p className="text-caption text-ink-2" role="status">
                       {launch.isFetching
-                        ? "공인중개사 초대 가능 여부를 확인하고 있습니다."
-                        : "공인중개사 초대는 현재 이용할 수 없습니다. 이미 소속된 공인중개사는 담당자로 선택할 수 있습니다."}
+                        ? "직원 초대 가능 여부를 확인하고 있습니다."
+                        : "직원 초대는 현재 이용할 수 없습니다. 이미 소속된 직원은 담당자로 선택할 수 있습니다."}
                     </p>
                   ) : null}
                   <ManagerInviteAdd
@@ -1109,7 +1105,7 @@ export function PropertyForm(props: FormProps) {
               <div className={FORM_GRID_CLASS}>
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OWNER}
-                  placeholder="이름으로 검색"
+                  placeholder="이름이나 연락처로 검색"
                   selected={owner}
                   existingNames={linkedNames("OWNER")}
                   disabled={isReadOnly || !intake.allowed}
@@ -1117,7 +1113,7 @@ export function PropertyForm(props: FormProps) {
                 />
                 <CustomerNamePicker
                   label={OWNER_OCCUPANT_ROLE_LABEL.OCCUPANT}
-                  placeholder="이름으로 검색"
+                  placeholder="이름이나 연락처로 검색"
                   selected={occupant}
                   existingNames={linkedNames("OCCUPANT")}
                   disabled={isReadOnly || !intake.allowed}
@@ -1260,7 +1256,7 @@ export function PropertyForm(props: FormProps) {
               {isDraft ? (
                 <p className="text-caption text-ink-2">
                   {isEdit ? "" : "필수 항목 2개를 채우면 임시저장할 수 있습니다. "}
-                  활성 등록에는 주소와 담당 공인중개사도 필요합니다.
+                  활성 등록에는 주소와 담당자도 필요합니다.
                 </p>
               ) : null}
             </section>
@@ -1298,15 +1294,7 @@ export function PropertyForm(props: FormProps) {
           />
         ) : null}
       </form>
-      {isAddressLookupOpen ? (
-        <PropertyAddressLookup
-          onSelect={(address) => {
-            updateAddress(address);
-            setIsAddressLookupOpen(false);
-          }}
-          onClose={() => setIsAddressLookupOpen(false)}
-        />
-      ) : null}
+      {address.dialogs}
     </OfficeFieldScope>
   );
 }

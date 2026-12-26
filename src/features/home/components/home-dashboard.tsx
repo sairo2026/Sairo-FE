@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useNeedsCardNotice } from "@/features/billing/hooks/billing-queries";
 import { SubprocessingBanner } from "@/features/subprocessing/components/subprocessing-banner";
 import { CoordinationStatusTiles } from "@/features/visit/components/coordination-status-tiles";
@@ -15,6 +16,9 @@ import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { HomeSummary } from "../api/wire";
 import { useHomeSummary, useIsEmptyOffice, useTasks } from "../hooks/home-queries";
+import { settleFocus } from "@/shared/lib/settle-focus";
+import { judgeTaskReload } from "../model/task-reload";
+import type { TaskReload } from "../model/task-reload";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem } from "./task-dialog";
 import { MiniCalendar } from "./mini-calendar";
@@ -95,19 +99,51 @@ function StatCard({
 
 function TaskOpener({ taskId, onClose }: { taskId: number; onClose: () => void }) {
   const query = useTasks({ status: "TODO", page: 0, size: 100 });
-  const found: TaskItem | undefined = query.data?.items.find((item) => item.taskId === taskId);
-  if (query.isPending) return null;
-  if (!found) {
-    return (
-      <FormAlert>
-        업무 정보를 불러오지 못했습니다.{" "}
-        <button type="button" className="underline clickable-link" onClick={onClose}>
-          닫기
-        </button>
-      </FormAlert>
-    );
+  // 처음 연 뒤에는 창이 업무를 직접 쥔다. 목록이 다시 받아져도 사용자 동작 없이 입력이 바뀌지 않는다.
+  const [opened, setOpened] = useState<TaskItem | null>(null);
+  const [gone, setGone] = useState(false);
+  const fresh = query.isSuccess && !query.isFetching && !query.isPlaceholderData;
+  const found: TaskItem | undefined = fresh
+    ? query.data.items.find((item) => item.taskId === taskId)
+    : undefined;
+  if (opened === null && found !== undefined) setOpened(found);
+
+  async function reload(id: number, knownVersion: number): Promise<TaskReload> {
+    const result = await query.refetch();
+    const judged = judgeTaskReload(result, id, knownVersion);
+    if (judged.status === "gone") setGone(true);
+    return judged;
   }
-  return <TaskDialog isOpen task={found} onClose={onClose} />;
+
+  if (opened !== null && !gone) {
+    return <TaskDialog isOpen task={opened} onClose={onClose} onReload={reload} />;
+  }
+  // 실패 안내는 조회가 끝난 오류에만 보인다. 다시 조회하는 중에는 이전 실패 상태가 남아 있어도 보이지 않는다.
+  const failed = query.isError && !query.isFetching;
+  if (opened === null && !gone && !failed && !(fresh && found === undefined)) return null;
+  return (
+    <TaskOpenerAlert>
+      {gone
+        ? "이 업무가 삭제되었거나 더 이상 미완료 목록에 없어 창을 닫았습니다."
+        : "업무 정보를 불러오지 못했습니다."}{" "}
+      <button type="button" className="underline clickable-link" onClick={onClose}>
+        닫기
+      </button>
+    </TaskOpenerAlert>
+  );
+}
+
+/** 업무 창을 열지 못했거나 복구 중 사라졌을 때의 안내. 창이 사라진 자리에서 포커스가 끊기지 않게 닫기 버튼이 받는다. */
+function TaskOpenerAlert({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector("button")?.focus();
+  }, []);
+  return (
+    <div ref={ref}>
+      <FormAlert>{children}</FormAlert>
+    </div>
+  );
 }
 
 /** 계약 ID가 있으면 그 계약의 후속업무 확인 화면으로, 없는 응답이면 만기 계약 목록으로 보낸다. */
@@ -171,6 +207,7 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
   const needsCard = useNeedsCardNotice(isOwner);
   const [creating, setCreating] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   // 캘린더에서 다른 날을 보고 있어도 "오늘 방문 전체" 링크는 오늘 일정을 보여 주도록 캘린더를 새로 연다.
   const [calendarKey, setCalendarKey] = useState(0);
   const overdue = summary.openTasks.filter((task) => task.overdue);
@@ -179,8 +216,19 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
   const todayVisitTotal = summary.todayScheduledVisitCount ?? summary.todayScheduledVisits.length;
   const counts = new Map(summary.coordinationStatusCounts.map((item) => [item.status, item.count]));
 
+  // 업무 창이 닫힌 뒤 눌렀던 줄이 없어졌으면(완료·삭제) 화면 영역으로 포커스를 옮긴다.
+  function closeTask() {
+    setOpenTaskId(null);
+    settleFocus({ fallbacks: [() => rootRef.current] });
+  }
+
+  function closeCreating() {
+    setCreating(false);
+    settleFocus({ fallbacks: [() => rootRef.current] });
+  }
+
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={rootRef} tabIndex={-1} className="flex flex-col gap-6 outline-none">
       <div className="sr-only">
         <PageHeader
           title="오늘 할 일"
@@ -433,13 +481,11 @@ function HomeBody({ summary }: { summary: HomeSummary }) {
         </div>
       </div>
       {isDeputy ? (
-        <FormNotice>
-          자격번호가 없는 직원(중개보조원) 홈은 본인 일반서무와 담당 현장안내만 집계합니다.
-        </FormNotice>
+        <FormNotice>이 홈은 본인 일반서무와 담당 현장안내만 집계합니다.</FormNotice>
       ) : null}
-      <TaskDialog isOpen={creating} task={null} onClose={() => setCreating(false)} />
+      <TaskDialog isOpen={creating} task={null} onClose={closeCreating} />
       {openTaskId !== null ? (
-        <TaskOpener taskId={openTaskId} onClose={() => setOpenTaskId(null)} />
+        <TaskOpener key={openTaskId} taskId={openTaskId} onClose={closeTask} />
       ) : null}
     </div>
   );

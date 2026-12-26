@@ -258,6 +258,14 @@ describe("고객 상세 연결 링크", () => {
     expect(link.getAttribute("href")).toBe("/coordinations/new?customerId=301");
   });
 
+  it("방문 탭에서 그 고객의 방문 조율 전체 보기로 갈 수 있다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
+    await openTab(user, "방문·업무");
+    const link = await screen.findByRole("link", { name: "이 고객의 방문 조율 전체 보기" });
+    expect(link.getAttribute("href")).toBe("/coordinations?customerId=301");
+  });
+
   it("방문 이력과 계약 항목이 상세 화면으로 가는 링크가 된다", async () => {
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
@@ -365,6 +373,16 @@ describe("고객 보관·삭제·복원", () => {
   });
 });
 
+/** 매물 후보 목록(listbox)에서 이름이 맞는 후보. 다른 <select>의 <option>과 섞이지 않게 목록 안에서만 찾는다. */
+async function pickCandidate(name: RegExp) {
+  const listbox = await screen.findByRole("listbox", { name: "매물 후보" });
+  const found = within(listbox)
+    .getAllByRole("option")
+    .find((option) => name.test(option.textContent ?? ""));
+  if (!found) throw new Error("후보가 없습니다.");
+  return found;
+}
+
 describe("관련 매물", () => {
   it("관심·소유 관계를 매물 링크와 기간으로 보여준다", async () => {
     const user = userEvent.setup();
@@ -424,9 +442,11 @@ describe("관련 매물", () => {
     await openTab(user, "관련 매물");
     await user.click(screen.getByRole("button", { name: "연결 추가" }));
     expect(await screen.findByText("연결할 매물을 선택해 주세요.")).not.toBeNull();
-    await user.type(screen.getByLabelText("매물 검색"), "국민대");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    await user.click(await screen.findByRole("radio", { name: /국민대 앞 아파트/ }));
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "국민대");
+    await user.click(await pickCandidate(/국민대 앞 아파트/));
+    expect(screen.getByText("선택한 매물").parentElement?.textContent).toContain(
+      "국민대 앞 아파트",
+    );
     await user.click(screen.getByRole("button", { name: "연결 추가" }));
     expect(await screen.findByText("관계를 추가했습니다.")).not.toBeNull();
     expect(
@@ -442,9 +462,8 @@ describe("관련 매물", () => {
     await openTab(user, "관련 매물");
     await user.selectOptions(screen.getByLabelText("관계"), "OCCUPANT");
     expect(screen.getByText(/계약 체결이 자동으로 바꾸지 않습니다/)).not.toBeNull();
-    await user.type(screen.getByLabelText("매물 검색"), "정릉");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    await user.click(await screen.findByRole("radio", { name: /정릉 상가/ }));
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "정릉");
+    await user.click(await pickCandidate(/정릉 상가/));
     await user.click(screen.getByRole("button", { name: "연결 추가" }));
     expect(await screen.findByText("관계를 추가했습니다.")).not.toBeNull();
   });
@@ -453,9 +472,9 @@ describe("관련 매물", () => {
     const user = userEvent.setup();
     renderOffice(<CustomerDetailScreen customerId={301} />, { role: "AGENT" });
     await openTab(user, "관련 매물");
-    await user.type(screen.getByLabelText("매물 검색"), "없는이름");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    expect(await screen.findByText("검색 결과가 없습니다.")).not.toBeNull();
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "없는이름");
+    expect(await screen.findByText(/일치하는 매물 후보가 없습니다/)).not.toBeNull();
+    expect(screen.getByText(/매물 관리에서 먼저 등록한 뒤 연결해 주세요/)).not.toBeNull();
   });
 });
 

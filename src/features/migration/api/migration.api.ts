@@ -4,11 +4,9 @@ import {
   ImportCancelResponseSchema,
   ImportExecuteResponseSchema,
   ImportMappingConfirmResponseSchema,
-  ImportMappingSuggestionResponseSchema,
   ImportRetryFailedResponseSchema,
   ImportSheetSelectResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
-import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
 import { fetchUploadSubprocessingStatus } from "@/features/subprocessing/api/subprocessing-consent.api";
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { fetchLaunchAvailability } from "@/shared/api/launch-availability";
@@ -16,8 +14,11 @@ import {
   BatchDetailWireSchema,
   ImportRowResultsSchema,
   ImportRowSchema,
+  MappingSuggestionWireSchema,
+  PreservationResponseSchema,
   PreviewWireSchema,
 } from "./wire";
+import type { MappingConfirmWire } from "./wire";
 import { ApiError } from "@/shared/api/api-error";
 
 export type PageParams = { page: number; size: number };
@@ -104,7 +105,7 @@ export const IMPORT_SLOW_TIMEOUT_MS = 30_000;
 
 export function fetchMappingSuggestion(batchId: number) {
   return apiFetch(`/api/import-batches/${batchId}/mapping-suggestion`, {
-    schema: ImportMappingSuggestionResponseSchema,
+    schema: MappingSuggestionWireSchema,
     cache: "no-store",
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
     retry: SLOW_IMPORT_READ_RETRY,
@@ -128,7 +129,7 @@ export async function fetchVersionedMappingSuggestion(batchId: number) {
 export function confirmImportMapping(request: {
   batchId: number;
   version: number;
-  body: ImportMappingConfirmRequest;
+  body: MappingConfirmWire;
 }) {
   return apiFetch(`/api/import-batches/${request.batchId}/mapping`, {
     method: "PUT",
@@ -136,6 +137,23 @@ export function confirmImportMapping(request: {
     body: request.body,
     schema: ImportMappingConfirmResponseSchema,
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+  });
+}
+
+/**
+ * 열별 보존 현황(대표만). 실패는 모두 던진다. 호출한 쪽이 '확인 실패'로 다뤄 완료로 보이게 하지 않는다.
+ * 구 서버 폴백은 없다(404·405도 던진다). 운영 BE는 경로가 없을 때의 404와 배치를 못 찾았을 때의 404가
+ * 같은 코드(RESOURCE_NOT_FOUND)·같은 문구라 구별할 수 없고, 보존 조회 경로가 있는 BE(1390fcc7 이상)만 운영한다.
+ * 서버가 호출마다 원본 파일을 다시 읽어 대사하므로 30초까지 기다리고, 시간 초과·연결 오류·502/503/504 뒤에도
+ * 자동으로 다시 보내지 않는다(같은 계산을 겹쳐 시키지 않는다). 다시 확인은 사용자가 버튼으로 한다.
+ */
+export function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/import-batches/${batchId}/preservation`, {
+    schema: PreservationResponseSchema,
+    cache: "no-store",
+    signal,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: false,
   });
 }
 
@@ -211,4 +229,164 @@ export function correctImportRow(request: {
 
 export function failedRowsCsvUrl(batchId: number): string {
   return `/api/import-batches/${batchId}/failed-rows.csv`;
+}
+
+/** 실패한 줄 파일을 받지 못했을 때의 원인. 서버 문장은 읽지 않고 상태 번호와 연결 여부만 쓴다. */
+export class FailedRowsDownloadError extends Error {
+  constructor(
+    readonly reason: "status" | "not-csv" | "network",
+    readonly status?: number,
+  ) {
+    super("failed-rows-download");
+    this.name = "FailedRowsDownloadError";
+  }
+}
+
+/** 서버가 파일 이름을 주지 않았거나 쓸 수 없을 때 저장하는 이름. 서버가 보내는 기본 이름과 같다. */
+export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
+
+const FILE_NAME_MAX_STEM = 100;
+/** 따옴표 없는 매개변수 값으로 쓸 수 있는 HTTP 토큰(RFC 9110). */
+const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** filename*의 확장 값(RFC 8187): 문자셋'언어'값. 값은 퍼센트 인코딩 또는 허용된 기호·영숫자만 쓴다(퍼센트 인코딩이 깨졌는지는 풀 때 따로 본다). */
+const EXT_VALUE = /^([A-Za-z0-9!#$%&+\-^_`{}~]+)'([A-Za-z0-9-]*)'([A-Za-z0-9!#$%&+\-.^_`|~]+)$/;
+/** 윈도우가 장치 이름으로 예약해 파일로 저장할 수 없는 이름(확장자가 붙어도 마찬가지). */
+const WINDOWS_RESERVED_NAME =
+  /^(?:con|conin\$|conout\$|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
+
+function trimTrailingDotsAndSpaces(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "." || value[end - 1] === " ")) end -= 1;
+  return value.slice(0, end);
+}
+
+function sanitizeFileName(raw: string): string {
+  const lastSegment = raw.split(/[\\/]/).pop() ?? "";
+  const cleaned = trimTrailingDotsAndSpaces(
+    lastSegment
+      // 제어 문자와 글자 방향을 바꾸는 보이지 않는 문자(확장자 위장 방지)
+      .replace(
+        /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        "",
+      )
+      // 윈도우에서 파일 이름으로 쓸 수 없는 문자
+      .replace(/[<>:"|?*]/g, "")
+      .trim(),
+  );
+  const stem = (/\.csv$/i.test(cleaned) ? cleaned.slice(0, -4) : cleaned).replace(/^\.+/, "");
+  const trimmedStem = Array.from(stem).slice(0, FILE_NAME_MAX_STEM).join("").trim();
+  if (trimmedStem === "") return "";
+  if (WINDOWS_RESERVED_NAME.test((trimmedStem.split(".")[0] ?? "").trim())) return "";
+  return `${trimmedStem}.csv`;
+}
+
+/**
+ * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 토큰인지만 본다).
+ * 파일 이름과 무관한 매개변수는 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
+ * 따옴표가 짝이 맞지 않거나 filename 값의 따옴표 문법이 틀리면 헤더 전체를 믿을 수 없다고 보고 null을 돌려준다(복구를 시도하지 않는다).
+ */
+function parseDispositionParams(header: string): Map<string, string> | null {
+  const params = new Map<string, string>();
+  const segments: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let index = 0; index < header.length; index += 1) {
+    const char = header[index] ?? "";
+    if (quoted && char === "\\" && index + 1 < header.length) {
+      current += char + (header[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
+    if (char === '"') quoted = !quoted;
+    // 따옴표 밖의 쉼표는 헤더 값 여러 개가 합쳐진 것이므로 믿지 않는다.
+    if (char === "," && !quoted) return null;
+    if (char === ";" && !quoted) {
+      segments.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (quoted) return null;
+  segments.push(current);
+  // 첫 조각은 disposition 종류(attachment·inline 같은 토큰)여야 한다.
+  if (!HTTP_TOKEN.test((segments[0] ?? "").trim())) return null;
+  for (const segment of segments.slice(1)) {
+    const equals = segment.indexOf("=");
+    if (equals < 0) continue;
+    const key = segment.slice(0, equals).trim().toLowerCase();
+    let value = segment.slice(equals + 1).trim();
+    const isFileNameKey = key === "filename" || key === "filename*";
+    // 따옴표 없는 filename은 HTTP 토큰이어야 한다(공백·쉼표·따옴표가 섞이면 헤더를 믿지 않는다).
+    // filename*(RFC 8187 확장 값)은 따옴표로 감쌀 수 없다.
+    if (key === "filename" && !value.startsWith('"') && !HTTP_TOKEN.test(value)) return null;
+    if (key === "filename*" && value.includes('"')) return null;
+    if (value.startsWith('"')) {
+      const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
+      // 따옴표 값 전체가 문법에 맞지 않으면(뒤에 글자가 남음) 파일 이름 매개변수일 때 헤더를 믿지 않는다.
+      if (!closing) {
+        if (isFileNameKey) return null;
+        continue;
+      }
+      value = (closing[1] ?? "").replace(/\\(["\\])/g, "$1");
+    }
+    // filename·filename*이 두 번 나오면 어느 쪽도 믿지 않는다(RFC 6266: 같은 매개변수는 한 번만).
+    if (isFileNameKey && params.has(key)) return null;
+    if (key !== "" && !params.has(key)) params.set(key, value);
+  }
+  return params;
+}
+
+/**
+ * 응답의 Content-Disposition에서 저장할 파일 이름을 안전하게 읽는다.
+ * filename*(UTF-8 퍼센트 인코딩)을 먼저, 없으면 filename을 쓴다. 경로·제어 문자와 윈도우 예약 이름은 쓰지 않고
+ * .csv 확장자를 보장하며, 읽을 수 없으면 기본 이름을 돌려준다.
+ */
+export function failedRowsFileName(contentDisposition: string | null): string {
+  if (!contentDisposition) return FAILED_ROWS_DEFAULT_FILE_NAME;
+  const params = parseDispositionParams(contentDisposition);
+  if (!params) return FAILED_ROWS_DEFAULT_FILE_NAME;
+  const extended = params.get("filename*");
+  if (extended !== undefined) {
+    const parts = EXT_VALUE.exec(extended);
+    // 문법(문자셋'언어'값)이 틀리거나 빈 확장 값은 헤더를 믿지 않는다. UTF-8이 아닌 문자셋은 읽지 않고 filename을 본다.
+    if (!parts) return FAILED_ROWS_DEFAULT_FILE_NAME;
+    if (/^utf-?8$/i.test((parts[1] ?? "").trim())) {
+      try {
+        const decoded = sanitizeFileName(decodeURIComponent(parts[3] ?? ""));
+        // 문법이 맞고 풀렸는데 쓸 수 있는 이름이 남지 않으면 헤더를 믿지 않는다.
+        return decoded !== "" ? decoded : FAILED_ROWS_DEFAULT_FILE_NAME;
+      } catch {
+        // 잘못된 퍼센트 인코딩이면 filename을 본다.
+      }
+    }
+  }
+  const plain = params.get("filename");
+  if (plain !== undefined) {
+    const fileName = sanitizeFileName(plain);
+    if (fileName !== "") return fileName;
+  }
+  return FAILED_ROWS_DEFAULT_FILE_NAME;
+}
+
+/**
+ * 실패한 줄 CSV를 받아 원본 바이트 그대로 돌려준다(UTF-8 BOM 보존을 위해 글자로 해석하지 않는다).
+ * 저장할 파일 이름은 서버가 알려 준 이름을 안전하게 걸러 쓴다.
+ * 링크 이동이 아니라 요청으로 받는 이유: 시연의 모의 서버는 주소창 이동을 가로채지 못해 HTML 페이지가 .htm 파일로 저장됐다.
+ * 응답이 CSV가 아니면(HTML·JSON 오류 페이지 등) 파일로 저장하지 않도록 오류로 알린다.
+ */
+export async function fetchFailedRowsCsv(
+  batchId: number,
+): Promise<{ blob: Blob; fileName: string }> {
+  let response: Response;
+  try {
+    response = await fetch(failedRowsCsvUrl(batchId), { credentials: "include" });
+  } catch {
+    throw new FailedRowsDownloadError("network");
+  }
+  if (!response.ok) throw new FailedRowsDownloadError("status", response.status);
+  const type = (response.headers.get("content-type") ?? "").toLowerCase();
+  if (!type.startsWith("text/csv")) throw new FailedRowsDownloadError("not-csv");
+  const fileName = failedRowsFileName(response.headers.get("content-disposition"));
+  return { blob: await response.blob(), fileName };
 }

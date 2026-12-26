@@ -89,6 +89,9 @@ const CHANGE_FIELD_LABELS: Record<string, string> = {
   representativePhone: "연락처",
 };
 
+/** 서버가 중개보조원에게 숨기는 값(등록번호)을 대신 보여 주는 말이다. */
+const OWNER_ONLY_VALUE = "대표만 볼 수 있습니다.";
+
 function PhoneEditor({ office }: { office: OfficeDetailResponse }) {
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
@@ -393,8 +396,14 @@ export function OfficeInfoScreen() {
                   { label: "사무소명", value: office.name },
                   { label: "사업자 구분", value: labelOf(ENTITY_TYPE_LABEL, office.entityType) },
                   { label: "등록관청", value: office.registrationAuthority },
-                  { label: "개설등록번호", value: office.realEstateLicenseNumber },
-                  { label: "사업자등록번호", value: office.businessRegistrationNumber },
+                  {
+                    label: "개설등록번호",
+                    value: office.realEstateLicenseNumber ?? OWNER_ONLY_VALUE,
+                  },
+                  {
+                    label: "사업자등록번호",
+                    value: office.businessRegistrationNumber ?? OWNER_ONLY_VALUE,
+                  },
                   { label: "대표자", value: office.representativeName },
                   {
                     label: "대표 연락처",

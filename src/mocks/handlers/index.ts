@@ -5,7 +5,9 @@ import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
+import { addressHandlers } from "./address";
 import { propertyHandlers } from "./property";
 import { settingsHandlers } from "./settings";
 import { subprocessingConsentHandlers } from "./subprocessing-consent";
@@ -52,10 +54,12 @@ export const handlers = [
   ...accountHandlers,
   ...settingsHandlers,
   ...officeHandlers,
+  ...legalNoticeHandlers,
   ...subprocessingConsentHandlers,
   ...migrationHandlers,
   ...migrationSupportHandlers,
   ...supportHandlers,
+  ...addressHandlers,
   ...propertyHandlers,
   ...customerHandlers,
   ...visitHandlers,

@@ -3,7 +3,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
-import { searchOffices } from "@/features/office/api/office.api";
+import { OfficeRegionField } from "@/features/office/components/office-region-field";
+import { OfficeSuggestField } from "@/features/office/components/office-suggest-field";
+import { describeOfficeCandidate } from "@/features/office/model/candidate";
+import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { GRANT_NOTICE_COPY } from "@/shared/legal/notice-copy";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -15,7 +18,6 @@ import { Card } from "@/shared/components/ui/card";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
-import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -28,7 +30,7 @@ import { GRANT_SCOPE_LABEL } from "../model/request-labels";
 import { toKstIso } from "../model/time";
 
 type Grant = NonNullable<ReturnType<typeof useApplyGrants>["data"]>["items"][number];
-type OfficeHit = { officeId: number; name: string; address: string };
+type OfficeHit = OfficeSearchItem;
 
 function AddGrantModal({
   propertyId,
@@ -44,25 +46,12 @@ function AddGrantModal({
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [region, setRegion] = useState("");
-  const [hits, setHits] = useState<OfficeHit[] | null>(null);
   const [picked, setPicked] = useState<OfficeHit | null>(null);
   const [membershipId, setMembershipId] = useState("");
   const [expiresDate, setExpiresDate] = useState("");
   const [expiresTime, setExpiresTime] = useState("");
-  const [searchError, setSearchError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  const search = useMutation({
-    mutationFn: () =>
-      searchOffices({ name: name.trim(), region: region.trim(), page: 0, size: 25 }),
-    onSuccess: (data) => {
-      setSearchError(undefined);
-      setHits(data.items);
-    },
-    onError: (caught) =>
-      setSearchError(describeVisitError(caught, "사무소를 검색하지 못했습니다.")),
-  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -83,7 +72,8 @@ function AddGrantModal({
 
   function submit() {
     const nextErrors: Record<string, string> = {};
-    if (!picked) nextErrors.office = "허용할 사무소를 검색해 선택해 주세요.";
+    if (!picked || picked.officeId <= 0)
+      nextErrors.office = "허용할 사무소를 입력해 후보에서 선택해 주세요.";
     if (membershipId.trim() !== "" && !/^[1-9]\d*$/.test(membershipId.trim())) {
       nextErrors.membership = "중개사 번호는 숫자로 입력해 주세요.";
     }
@@ -93,7 +83,6 @@ function AddGrantModal({
     create.mutate();
   }
 
-  const canSearch = name.trim() !== "" && region.trim() !== "";
   return (
     <Modal
       isOpen
@@ -117,40 +106,47 @@ function AddGrantModal({
           허용에 포함되지 않습니다.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <TextField label="사무소명" value={name} onValueChange={setName} />
-          <TextField label="지역" value={region} onValueChange={setRegion} />
+          <OfficeSuggestField
+            label="사무소명"
+            value={name}
+            onValueChange={(next) => {
+              setName(next);
+              // 입력이 바뀌면 이전에 고른 사무소로 허용되지 않도록 선택을 푼다.
+              setPicked(null);
+            }}
+            region={region}
+            onSelect={(office) => {
+              setName(office.name);
+              setPicked(office);
+              setFieldErrors((current) => ({ ...current, office: "" }));
+            }}
+            placeholder="사무소명 일부를 입력하면 후보가 나타납니다."
+            // 이름 자동완성이 받는 길이(공백 정리 후 50자)까지만 입력받는다.
+            maxLength={50}
+          />
+          <OfficeRegionField
+            mode="region"
+            label="지역 (선택)"
+            value={region}
+            onValueChange={(next) => {
+              setRegion(next);
+              setPicked(null);
+            }}
+            placeholder="종로구"
+            hint="지역을 함께 입력하면 같은 이름의 사무소를 줄일 수 있습니다."
+            maxLength={50}
+          />
         </div>
-        <Button
-          variant="outlined"
-          size="sm"
-          disabled={!canSearch}
-          isLoading={search.isPending}
-          onClick={() => search.mutate()}
-        >
-          사무소 검색
-        </Button>
-        {searchError ? <FormAlert>{searchError}</FormAlert> : null}
-        {hits && hits.length === 0 ? (
-          <p className="text-caption text-ink-2">검색 결과가 없습니다.</p>
-        ) : null}
-        {hits && hits.length > 0 ? (
-          <ul className="flex flex-col gap-1" aria-label="검색 결과">
-            {hits.map((hit) => (
-              <li key={hit.officeId}>
-                <SelectableCard
-                  isSelected={picked?.officeId === hit.officeId}
-                  onClick={() => {
-                    setPicked(hit);
-                    setFieldErrors((current) => ({ ...current, office: "" }));
-                  }}
-                  className="min-h-11 w-full rounded-control px-3 py-2 text-left text-caption"
-                >
-                  <span className="font-semibold text-ink">{hit.name}</span>
-                  <span className="block text-ink-2">{hit.address}</span>
-                </SelectableCard>
-              </li>
-            ))}
-          </ul>
+        {picked ? (
+          <div
+            aria-label="허용할 사무소"
+            role="group"
+            className="flex flex-col gap-1 rounded-control border border-primary bg-primary-soft px-4 py-3"
+          >
+            <span className="text-caption text-ink-2">허용할 사무소</span>
+            <span className="text-body font-semibold text-ink">{picked.name}</span>
+            <span className="text-caption text-ink-2">{describeOfficeCandidate(picked)}</span>
+          </div>
         ) : null}
         {fieldErrors.office ? (
           <p role="alert" className="text-caption text-danger">
@@ -254,8 +250,8 @@ export function ApplyGrantsScreen({
   if (role === "DEPUTY") {
     return (
       <EmptyState
-        title="이 화면은 자격번호가 없는 직원(중개보조원)에게 제공되지 않습니다."
-        description="신청 허용은 승인된 대표와 자격번호가 있는 직원(소속공인중개사)가 관리합니다."
+        title="이 화면은 이 계정에는 제공되지 않습니다."
+        description="신청 허용은 대표 또는 권한이 있는 직원이 관리합니다."
       />
     );
   }

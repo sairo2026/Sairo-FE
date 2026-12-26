@@ -22,6 +22,8 @@ export type LinkNoticeInput = {
   officeName?: string | null;
   officeContactPhone?: string | null;
   retentionDays?: number | null;
+  /** 링크 응답의 privacyNotice.noticeVersion. 고지 문구 버전을 고른다. */
+  noticeVersion?: string | null;
 };
 
 export function useLinkNoticeContext(input: LinkNoticeInput): LinkNoticeContext {
@@ -30,6 +32,7 @@ export function useLinkNoticeContext(input: LinkNoticeInput): LinkNoticeContext 
     officeName: input.officeName ?? null,
     officeContactPhone: input.officeContactPhone ?? null,
     retentionDays: input.retentionDays ?? null,
+    noticeVersion: input.noticeVersion ?? null,
     operatorName: company.data?.businessName ?? null,
     privacyContact: company.data?.privacyContact ?? null,
   };
@@ -94,21 +97,36 @@ export function PublicPrivacyContactLink() {
   );
 }
 
+/** 개인정보 요청(내 정보 요청하기) 접수 경로. 링크 하단 안내와 필수 동의 박스가 같은 경로를 쓴다. */
+export function LinkRightsAction({
+  rightsTarget,
+  rightsFallback,
+  ...input
+}: LinkNoticeInput & { rightsTarget?: GuestRightsTarget; rightsFallback?: ReactNode }) {
+  const context = useLinkNoticeContext(input);
+  if (rightsTarget) return <GuestRightsRequestButton target={rightsTarget} context={context} />;
+  if (rightsFallback) return <>{rightsFallback}</>;
+  return <>[{LINK_COMMON_COPY.rightsRequestLabel}]</>;
+}
+
 export function LinkCommonNotices({
   audience,
   rightsTarget,
   rightsFallback,
+  hideSubmitAck = false,
   ...input
 }: LinkNoticeInput & {
   audience: "approver" | "customer";
   rightsTarget?: GuestRightsTarget;
   rightsFallback?: ReactNode;
+  /** 필수 동의 체크가 있으면 "안내를 확인한 것으로 처리" 문구를 두지 않는다. */
+  hideSubmitAck?: boolean;
 }) {
   const context = useLinkNoticeContext(input);
   return (
     <section aria-label="링크 이용 안내" className="flex flex-col gap-2 text-caption text-ink-2">
       <p>{LINK_COMMON_COPY.sharing}</p>
-      {audience === "approver" ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
+      {audience === "approver" && !hideSubmitAck ? <p>{LINK_COMMON_COPY.aboveSubmit}</p> : null}
       {audience === "approver" ? <p>{LINK_COMMON_COPY.approvalWithdrawal}</p> : null}
       {audience === "approver" && rightsTarget ? (
         <p>이전에 제출한 평가의 확인이나 철회는 내 정보 요청하기에서 신청할 수 있습니다.</p>

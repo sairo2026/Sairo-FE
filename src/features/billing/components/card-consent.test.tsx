@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -10,10 +11,13 @@ import {
   buildSubscription,
   MOCK_LAUNCH_OFFER,
   MOCK_PUBLIC_PRICING,
+  openMockPaidPromotion,
   resetBillingState,
 } from "@/mocks/handlers/billing";
+import type { PaidPromotionMock } from "@/mocks/handlers/launch-paid-promotion";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { readLaunchPaidPromotion } from "../api/launch-paid-promotion.api";
 import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { PaymentWidgetUnavailableError, tossBillingAuthLauncher } from "../lib/payment-widget";
 import { CardGuideScreen, CARD_GUIDE_SKIP_KEY } from "./card-guide-screen";
@@ -89,7 +93,7 @@ describe("카드 등록 전 안내", () => {
     vi.stubEnv("NEXT_PUBLIC_SAIRO_TOSS_LIVE", "enabled");
     server.use(
       http.get("/api/public/launch-offer", () =>
-        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, purchaseEnabled: true }),
+        HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true, quoteAcceptanceEnabled: true }),
       ),
     );
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
@@ -102,6 +106,174 @@ describe("카드 등록 전 안내", () => {
     expect(screen.queryByText(/현재 카드 등록창은 테스트용/)).toBeNull();
     expect(screen.queryByText(/삼성카드는 현재 사용할 수 없습니다/)).toBeNull();
     expect(button).not.toBeNull();
+  });
+
+  describe("열림 판단은 purchaseEnabled가 아니라 정상 구매·프로모션 접수 필드를 따른다", () => {
+    const closedText = /일반 신규 유료 구매는 아직 열리지 않았습니다/;
+    const openPromotion = {
+      status: "OPEN",
+      applicationOpen: true,
+      applicationEnabled: true,
+      programCode: "LAUNCH_PAID_TEST",
+      applicationStartsAt: "2031-03-02T00:00:00+09:00",
+      applicationEndsAt: "2031-04-01T00:00:00+09:00",
+      firstPaymentDeadlineAt: null,
+      firstPaymentDiscountPercent: 50,
+      freeMonthsAfterFirstPayment: 3,
+      remainingCapacity: null,
+      title: null,
+      description: null,
+      plans: [],
+    };
+    const activeContract: NonNullable<PaidPromotionMock["contract"]> = {
+      contractId: "2f83e704-1c91-4ddb-9545-49fc85aa4595",
+      policyRevisionId: 7,
+      planCode: "PRO",
+      planName: "프로",
+      memberLimit: 3,
+      monthlyAmountWon: 59000,
+      vatAmountWon: 5364,
+      vatIncluded: true,
+      discountPercent: 50,
+      firstPaymentAmountWon: 29500,
+      firstPaymentVatAmountWon: 2682,
+      discountAmountWon: 29500,
+      freeMonths: 3,
+      freeBenefitAmountWon: 177000,
+      termsVersion: "1.1",
+      statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
+      statement: "서버 신청 확정 문구",
+      statementHash: "contract-hash",
+      confirmedAt: "2026-12-12T12:00:00+09:00",
+      firstPaymentDeadlineAt: null,
+      withdrawnAt: null,
+    };
+    const withdrawnContract = { ...activeContract, withdrawnAt: "2026-12-13T12:00:00+09:00" };
+    const serveOffer = (body: Record<string, unknown>) =>
+      server.use(
+        http.get("/api/public/launch-offer", () =>
+          HttpResponse.json({ ...MOCK_LAUNCH_OFFER, published: true, ...body }),
+        ),
+      );
+
+    it("purchaseEnabled가 true여도 정상 구매·프로모션 접수 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
+      serveOffer({ purchaseEnabled: true, quoteAcceptanceEnabled: false });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+    });
+
+    it("purchaseEnabled가 false여도 quoteAcceptanceEnabled가 true이면 닫힘 안내가 나오지 않는다", async () => {
+      serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: true });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+      );
+      expect(screen.queryByText(closedText)).toBeNull();
+    });
+
+    it("purchaseEnabled가 false여도 프로모션 접수가 열려 있으면 닫힘 안내가 나오지 않는다", async () => {
+      serveOffer({ purchaseEnabled: false, launchPaidPromotion: openPromotion });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByRole("button", { name: "카드 등록" })).not.toBeNull();
+      await waitFor(() =>
+        expect(screen.queryByText(/일반 신규 구매 가능 여부를 확인하는 중/)).toBeNull(),
+      );
+      expect(screen.queryByText(closedText)).toBeNull();
+    });
+
+    it("프로모션 접수 필드가 닫혀 있으면 닫힘 안내를 보인다", async () => {
+      serveOffer({
+        purchaseEnabled: false,
+        launchPaidPromotion: {
+          ...openPromotion,
+          applicationOpen: false,
+          applicationEnabled: false,
+        },
+      });
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+    });
+
+    /** 사무소 단위 프로모션 응답을 풀어 줄 때까지 붙잡고, 응답이 끝난 시점을 센다. */
+    function holdOfficePromotion() {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const served = { count: 0 };
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", async () => {
+          await gate;
+          served.count += 1;
+          // 응답은 기본 모의 핸들러가 이어서 만든다.
+          return undefined;
+        }),
+      );
+      return { release, served };
+    }
+
+    it("공개 응답은 닫혀 있어도 사무소 단위로 프로모션이 열린 사무소에는 조회가 끝나면 닫힘 안내가 사라진다", async () => {
+      serveOffer({ purchaseEnabled: false });
+      openMockPaidPromotion();
+      const office = holdOfficePromotion();
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      // 공개 응답만 닫혀 있는 동안에는 닫힘 안내가 보인다. 이 시점이 있어야 아래 사라짐이 실제 전환이다.
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      office.release();
+      await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+    });
+
+    it("사무소 신청을 철회해 닫힌 사무소는 공개 열림 필드가 닫혀 있으면 닫힘 안내를 유지한다", async () => {
+      serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: false });
+      openMockPaidPromotion(Date.now(), { contract: withdrawnContract });
+      const office = holdOfficePromotion();
+      renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+      expect(await screen.findByText(closedText)).not.toBeNull();
+      office.release();
+      await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+      // 응답이 화면에 반영될 시간을 준 뒤에도 닫힘 안내가 그대로여야 한다.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(screen.getByText(closedText)).not.toBeNull();
+    });
+    const DAY = 86_400_000;
+    // 사무소 단위 응답의 BE 상태별로, 공개 열림 필드가 모두 닫힌 때 닫힘 안내가 어떻게 되는지 확인한다.
+    it.each([
+      ["ELIGIBLE", { contract: null }, false],
+      ["CARD_REQUIRED", { contract: activeContract }, false],
+      ["PAYMENT_VERIFYING", { contract: activeContract, verifying: true }, false],
+      ["PAID_PERIOD", { contract: activeContract, paidAtMs: Date.now() - DAY }, true],
+      ["FREE_PERIOD", { contract: activeContract, paidAtMs: Date.now() - 45 * DAY }, true],
+      ["NORMAL_BILLING", { contract: activeContract, paidAtMs: Date.now() - 400 * DAY }, true],
+    ] as const)(
+      "사무소 프로모션이 %s 단계이면 공개 열림 필드가 닫혀 있을 때 닫힘 안내 유지 여부는 %s",
+      async (state, mock, closedStays) => {
+        serveOffer({ purchaseEnabled: false, quoteAcceptanceEnabled: false });
+        billingState.subscription = buildSubscription({
+          status: state === "PAID_PERIOD" || state === "FREE_PERIOD" ? "ACTIVE" : "PRE_PAYMENT",
+          readiness: { hasValidConsent: false, hasBillingKey: false },
+        });
+        openMockPaidPromotion(Date.now(), mock);
+        // 시험이 가정한 BE 상태가 실제로 내려오는지 먼저 확인한다.
+        expect((await readLaunchPaidPromotion(null))?.state).toBe(state);
+        const office = holdOfficePromotion();
+        renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+        expect(await screen.findByText(closedText)).not.toBeNull();
+        office.release();
+        await waitFor(() => expect(office.served.count).toBeGreaterThan(0));
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        });
+        if (closedStays) {
+          expect(screen.getByText(closedText)).not.toBeNull();
+        } else {
+          await waitFor(() => expect(screen.queryByText(closedText)).toBeNull());
+        }
+      },
+    );
   });
 
   it("구매 개방 조회에 실패하면 확인 실패를 표시한다", async () => {
@@ -238,8 +410,29 @@ describe("카드 등록", () => {
     );
     await user.click(screen.getByRole("button", { name: "카드 등록" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
+  });
+
+  it("카드 등록창을 열기 전 세션 발급에서 결제 시스템이 응답하지 못하면 아직 등록되지 않았다고 안내한다", async () => {
+    server.use(
+      http.post("/api/subscriptions/billing-key/session", () =>
+        errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류"),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("checkbox"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "카드 등록" }).getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    await user.click(screen.getByRole("button", { name: "카드 등록" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("카드 등록창을 열지 못했습니다");
+    expect(alert.textContent).toContain("아직 카드는 등록되지 않았");
+    expect(alert.textContent).not.toContain("점검");
   });
 
   it("등록창 호출이 실패하면 오류를 보여준다", async () => {
@@ -330,7 +523,9 @@ describe("카드 등록", () => {
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "해제" }),
     );
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("조회 실패(500)와 권한 없음(403)을 구분해 보여준다", async () => {
@@ -511,6 +706,62 @@ describe("카드 등록 결과", () => {
       expect(registrations).toBe(1);
     },
   );
+
+  it.each([
+    ["연결 끊김", () => HttpResponse.error()],
+    [
+      "결제 시스템 응답 불가 503",
+      () => errorResponse(503, "PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템 오류"),
+    ],
+  ])(
+    "카드 등록 요청에서 %s이면 카드가 저장되지 않았다고 단정하지 않고 같은 등록을 다시 보내지 않는다",
+    async (_name, respond) => {
+      let registrations = 0;
+      server.use(
+        http.post("/api/subscriptions/billing-key", () => {
+          registrations += 1;
+          return respond();
+        }),
+      );
+      renderOffice(
+        <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+        { role: "OWNER" },
+      );
+      expect(await screen.findByText(/카드 등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+      expect(screen.getByRole("button", { name: "카드 상태 다시 확인" })).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(registrations).toBe(1);
+      expect(document.body.textContent).not.toMatch(
+        /카드 정보는 저장되지 않았|결제된 금액은 없습니다|Failed to fetch|서버에 연결하지 못했습니다/,
+      );
+      expect(screen.queryByRole("link", { name: "카드 등록으로 돌아가기" })).toBeNull();
+    },
+  );
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 카드 등록 요청은 한 번만 나간다", async () => {
+    let registrations = 0;
+    server.use(
+      http.post("/api/subscriptions/billing-key", () => {
+        registrations += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderOffice(
+      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+      {
+        role: "OWNER",
+        queryClient: new QueryClient({
+          defaultOptions: {
+            queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false },
+            mutations: { retry: 3, retryDelay: 1, networkMode: "always" },
+          },
+        }),
+      },
+    );
+    expect(await screen.findByText(/카드 등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(registrations).toBe(1);
+  });
 
   it("등록 결과 확인 주소로 재접속해도 카드 인증 요청을 만들지 않는다", async () => {
     const register = vi.fn(() => mockErrors.server());
@@ -872,7 +1123,7 @@ describe("구독 구매 동의", () => {
     renderOffice(<ConsentScreen />, { role: "OWNER" });
     for (const box of await screen.findAllByRole("checkbox")) await user.click(box);
     await user.click(screen.getByRole("button", { name: "동의하고 확인 완료" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(screen.getAllByRole<HTMLInputElement>("checkbox").every((box) => box.checked)).toBe(
       true,
     );
@@ -904,7 +1155,7 @@ describe("구독 구매 동의", () => {
       fireEvent.click(save);
       fireEvent.click(save);
     });
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(received).toHaveLength(1);
     expect(received[0]?.key).toBeTruthy();
 

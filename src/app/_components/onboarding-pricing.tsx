@@ -1,6 +1,9 @@
 "use client";
 
-import { LaunchOfferCatalog } from "@/features/billing/components/launch-offer-catalog";
+import {
+  LaunchOfferCatalog,
+  approvedOfficesOnly,
+} from "@/features/billing/components/launch-offer-catalog";
 import { LaunchPromotionPreview } from "@/features/billing/components/launch-promotion-preview";
 import { usePublicLaunchOffer } from "@/features/billing/hooks/billing-queries";
 import { TextLink } from "@/shared/components/feedback/page-parts";
@@ -16,6 +19,8 @@ export function LaunchOnboardingPricing({
   const query = usePublicLaunchOffer();
   const offer = query.isSuccess && query.data?.published ? query.data : null;
   const hasPlans = offer && (offer.plans.length > 0 || offer.businessMaxAvailableForInquiry);
+  // 승인된 사무소만 이용하는 초기 도입 상태면 '접수 준비 중' 대신 그 상태를 알린다.
+  const limitedIntroduction = offer ? approvedOfficesOnly(offer) : false;
 
   return (
     <Card
@@ -45,7 +50,12 @@ export function LaunchOnboardingPricing({
           </p>
         ) : null}
         {!(showPlans && hasPlans) ? (
-          <LaunchPromotionPreview officeAdmission={officeAdmission} />
+          // 이 카드는 가입·사무소 접수가 닫혔거나 확인하지 못한 화면에서만 나온다. 정책이 열려 있어도 이 화면에서 '신청 가능'으로 보이지 않는다.
+          <LaunchPromotionPreview
+            officeAdmission={officeAdmission}
+            entryClosed
+            limitedIntroduction={limitedIntroduction}
+          />
         ) : null}
         <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
           요금 자세히 보기
@@ -71,7 +81,7 @@ export function SignupPricingNote() {
 export function OfficeSetupPricingNote() {
   return (
     <p className="break-keep text-caption text-ink-2">
-      요금과 출시 혜택은 사무소 등록 후 구독·결제 화면에서 확인하고 신청합니다.{" "}
+      요금과 출시 혜택의 신청 가능 여부는 사무소 등록 후 구독·결제 화면에서 확인할 수 있습니다.{" "}
       <TextLink href="/pricing" className="inline-flex min-h-8 items-center clickable-link">
         요금 안내
       </TextLink>

@@ -19,12 +19,13 @@ export const contractKeys = {
   history: (contractId: number, page: number, size: number) =>
     ["contract", "history", contractId, page, size] as const,
   property: (propertyId: number) => ["contract", "property", propertyId] as const,
-  duplicateCandidates: ["contract", "duplicate-candidates"] as const,
-  customerOptions: ["contract", "customers"] as const,
 };
 
 export function useContractList(params: ContractListParams) {
-  return useQuery({ queryKey: contractKeys.list(params), queryFn: () => listContracts(params) });
+  return useQuery({
+    queryKey: contractKeys.list(params),
+    queryFn: ({ signal }) => listContracts(params, signal),
+  });
 }
 
 export function useContract(contractId: number, enabled = true) {

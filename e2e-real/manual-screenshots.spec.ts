@@ -5,6 +5,9 @@ import { expect, test } from "./support/test";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import {
   answerLicenseQuestion,
+  approveMemberViaDialog,
+  confirmLegalNotice,
+  OFFICE_OWNER_NOTICE_CHECK,
   loginViaUi,
   newMember,
   openPublicPage,
@@ -207,6 +210,8 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       `EX-005,예시고객005,${SYNTHETIC_PHONE(5)},형식오류`,
       // 전화번호 앞 0이 빠진 합성 값(엑셀·시트가 앞 0을 지운 경우). 사이로는 앞 0을 임의로 되살리지 않고 오류로 안내한다.
       `EX-006,예시고객006,${SYNTHETIC_PHONE(6).replace(/^0/, "")},`,
+      // 주민등록번호 모양의 명백한 합성 숫자(실제 번호 아님). 사이로가 전화번호가 아니면 지우라고 안내하는지 보여 준다.
+      `EX-007,예시고객007,000000-0000000,`,
     ];
     let batchId = 0;
     await shot("SS-10", "import-mapping", async () => {
@@ -267,7 +272,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await page.getByLabel(/^매물명/).fill(`예시매물${RUN}`);
       await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
       await page.getByLabel("매물 주소").fill("서울특별시 종로구 예시로 1");
-      await page.getByLabel("담당 공인중개사").selectOption({ label: world.a.owner.name });
+      await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
       const created = responseFor(page, "POST", "/api/properties");
       await page.getByRole("button", { name: "활성 등록" }).click();
       expect((await created).status()).toBe(201);
@@ -288,7 +293,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     });
     await shot("SS-18", "contract-documents", async () => {
       await page.getByLabel(/거래 유형/).selectOption("SALE");
-      await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+      await page.getByLabel(/담당자/).selectOption({ label: world.a.owner.name });
       const draft = responseFor(page, "POST", `/api/properties/${ids.property}/contracts/drafts`);
       await page.getByRole("button", { name: "초안 저장" }).click();
       const draftResponse = await draft;
@@ -449,7 +454,19 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       },
       onRegisterForm: async (current) => {
         await once("SS-28", "office-register-form", async () => {
-          await snap(current, "SS-28", "office-register-form");
+          // 두 번호는 시간과 난수로 만든 합성값이지만 우연히 실제 번호와 같을 수 있다. 촬영하는 동안만 고정 가짜값으로 바꾸고 원래 값으로 되돌린다.
+          const business = current.getByLabel("중개사무소 사업자등록번호");
+          const license = current.getByLabel("개설등록번호");
+          const originalBusiness = await business.inputValue();
+          const originalLicense = await license.inputValue();
+          await business.fill("0000000000");
+          await license.fill("00000-0000-00000");
+          try {
+            await snap(current, "SS-28", "office-register-form");
+          } finally {
+            await business.fill(originalBusiness);
+            await license.fill(originalLicense);
+          }
         });
       },
       onOfficeInfo: async (current) => {
@@ -490,6 +507,8 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
             buffer: PNG_BYTES,
           });
         }
+        // 증빙 제출도 사무소 대표 안내를 확인해야 열린다.
+        await confirmLegalNotice(current, OFFICE_OWNER_NOTICE_CHECK);
       },
       onReview: async (current) => {
         await once("SS-30", "office-review", async () => {
@@ -529,10 +548,10 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await expect(staffPage).toHaveURL(/\/office\/join\/\d+$/);
     await once("SS-32", "membership-request-no-license", async () => {
       activePage = staffPage;
-      await answerLicenseQuestion(staffPage, "DEPUTY");
-      await expect(staffPage.getByRole("radio", { name: "없음", exact: true })).toBeVisible();
+      await answerLicenseQuestion(staffPage);
       await snap(staffPage, "SS-32", "membership-request-no-license");
     });
+    await confirmLegalNotice(staffPage);
     await staffPage.getByRole("button", { name: "참여 요청", exact: true }).click();
     await expect(staffPage.getByRole("dialog")).toBeVisible();
     await staffPage.getByRole("button", { name: "확인", exact: true }).click();
@@ -544,15 +563,15 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       await expect(page.getByRole("button", { name: `${staff.name} 승인` })).toBeVisible();
       await snap(page, "SS-33", "members-pending-list");
     });
-    await page.getByRole("button", { name: `${staff.name} 승인` }).click();
+    await approveMemberViaDialog(page, staff.name);
     await expect(page.getByText("참여를 승인했습니다.")).toBeVisible();
     if (OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
 
-    // 자격번호 없는 직원: 고객 화면은 권한 없음, 홈은 허용 메뉴만 보인다.
+    // 직원: 고객 화면도 열 수 있다(대표와 직원 두 역할).
     activePage = staffPage;
     await once("SS-34", "staff-customers-forbidden", async () => {
       await staffPage.goto("/customers");
-      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toBeVisible();
+      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toHaveCount(0);
       await snap(staffPage, "SS-34", "staff-customers-forbidden");
     });
     await once("SS-36", "staff-home", async () => {

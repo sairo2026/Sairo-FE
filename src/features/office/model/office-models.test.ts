@@ -6,17 +6,18 @@ import {
   hasFinalConsonant,
   missingEvidence,
   objectParticle,
-  qualificationBody,
+  membershipAcceptBody,
+  membershipInviteBody,
+  membershipRequestBody,
   requiredEvidenceTypes,
   validateChangeRequest,
   evidenceTotalProblem,
   validateEvidenceFile,
   validateInvite,
   validateLookup,
-  validateQualification,
   validateReason,
-  validateRegistration,
   validateRoster,
+  validateRegistration,
   isValidPhone,
 } from "./validation";
 
@@ -111,36 +112,10 @@ describe("증빙 검증", () => {
 });
 
 describe("참여 입력 검증", () => {
-  const base = {
-    qualificationNumber: "",
-    employmentReportConfirmed: true,
-    trainingConfirmed: true,
-  };
-
-  it("앞뒤 공백을 제외한 자격증 번호의 30자 경계를 검사한다", () => {
-    const agent = { ...base, role: "AGENT" as const };
-    const limit = "1".repeat(30);
-    expect(validateQualification({ ...agent, qualificationNumber: ` ${limit} ` })).toEqual({});
-    expect(validateQualification({ ...agent, qualificationNumber: `${limit}2` })).toEqual({
-      qualificationNumber: "자격증 번호는 30자 이하로 입력해 주세요.",
-    });
-  });
-
-  it("중개보조원으로 역할을 바꾸면 이전 자격증 번호 입력을 사용하지 않는다", () => {
-    const deputy = { ...base, role: "DEPUTY" as const, qualificationNumber: "1".repeat(51) };
-    expect(validateQualification(deputy)).toEqual({});
-    expect(qualificationBody(deputy)).not.toHaveProperty("qualificationNumber");
-  });
-
-  it("소속공인중개사는 자격번호가 필요하고 중개보조원은 필요 없다", () => {
-    expect(validateQualification({ ...base, role: "AGENT" }).qualificationNumber).toBeDefined();
-    expect(validateQualification({ ...base, role: "DEPUTY" })).toEqual({});
-    expect(qualificationBody({ ...base, role: "DEPUTY" })).not.toHaveProperty(
-      "qualificationNumber",
-    );
-    expect(
-      qualificationBody({ ...base, role: "AGENT", qualificationNumber: " A1 " }),
-    ).toMatchObject({ qualificationNumber: "A1" });
+  it("참여·수락·초대 요청은 자격 정보를 싣지 않는다", () => {
+    expect(membershipRequestBody()).toEqual({});
+    expect(membershipAcceptBody()).toEqual({});
+    expect(membershipInviteBody("a@b.co")).toEqual({ email: "a@b.co" });
   });
 
   it("초대는 이메일 형식만 검사한다", () => {
@@ -181,7 +156,9 @@ describe("오류 문구", () => {
 
   it("사무소 오류 코드를 안내 문구로 바꾼다", () => {
     expect(describeOfficeError(apiError(409, "LAST_OWNER"), "x")).toContain("유일한 대표");
-    expect(describeOfficeError(apiError(409, "DEPUTY_QUOTA_EXCEEDED"), "x")).toContain("5배");
+    expect(describeOfficeError(apiError(409, "DEPUTY_QUOTA_EXCEEDED"), "x")).toContain(
+      "지금은 더 승인할 수 없습니다",
+    );
     expect(describeOfficeError(apiError(403, "FORBIDDEN"), "x")).toContain("권한");
   });
 
@@ -189,7 +166,9 @@ describe("오류 문구", () => {
     expect(
       describeOfficeError(apiError(429, "RATE_LIMITED", { retryAfterSeconds: 60 }), "x"),
     ).toContain("1분");
-    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain("일시적인 오류");
+    expect(describeOfficeError(apiError(500, "INTERNAL_ERROR"), "x")).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
     expect(describeOfficeError(apiError(400, "WHATEVER"), "기본")).toBe("기본");
     expect(describeOfficeError(new Error("x"), "기본")).toBe("기본");
   });

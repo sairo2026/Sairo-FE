@@ -192,8 +192,8 @@ export function CustomerListScreen() {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        traceId={query.error.traceId}
-        retryAfterSeconds={query.error.retryAfterSeconds}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );
@@ -209,7 +209,7 @@ export function CustomerListScreen() {
         <div className="min-w-[260px] max-w-[856px] flex-1">
           <SearchField
             label="고객 검색"
-            placeholder="이름이나 연락처를 입력해 주세요."
+            placeholder="이름이나 연락처 일부를 입력해 주세요."
             value={draftKeyword}
             onValueChange={setDraftKeyword}
             onSearch={() => {

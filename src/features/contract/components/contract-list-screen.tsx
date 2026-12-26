@@ -66,7 +66,8 @@ function ContractTable({ tab }: { tab: string }) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
-        retryAfterSeconds={query.error.retryAfterSeconds}
+        error={query.error}
+
         onRetry={() => void query.refetch()}
       />
     );
@@ -153,7 +154,7 @@ function ContractTable({ tab }: { tab: string }) {
         onRetry={() => void query.refetch()}
         emptyMessage={
           applied.partyName !== "" || applied.propertyAddress !== ""
-            ? "검색어에 맞는 계약이 없습니다. 당사자 이름이나 주소를 바꿔 주세요."
+            ? "검색어에 맞는 계약이 없습니다. 당사자 이름이나 주소를 바꿔 주세요. 매물명과 연락처로는 찾을 수 없습니다."
             : tab === "maturity"
               ? "임대 만기가 90일 안에 오는 계약이 없습니다."
               : tab === "draft"

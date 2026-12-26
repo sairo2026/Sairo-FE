@@ -288,7 +288,7 @@ describe("파기 큐", () => {
     let fail = true;
     server.use(http.get("/api/ops/deletion-queue", () => (fail ? mockErrors.server() : undefined)));
     renderQueue();
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "701" })).toBeTruthy();
@@ -334,7 +334,7 @@ describe("파기 미리보기와 실행", () => {
     server.use(http.get("/api/ops/deletion-queue/:id/preview", () => mockErrors.server()));
     const user = await openDetail(701);
     await user.click(screen.getByRole("button", { name: "미리보기 조회" }));
-    expect(await screen.findByText(/일시적인 오류/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
     expect(isDisabled("파기 실행")).toBe(true);
   });
 

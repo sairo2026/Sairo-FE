@@ -6,7 +6,17 @@ export type LinkNoticeContext = {
   operatorName: string | null;
   privacyContact: string | null;
   retentionDays: number | null;
+  /** 링크 응답의 고지 버전. 1.1 이상이면 개정된 고지 문구(보관·문의 줄)를 보여 준다. 없으면 1.0 문구다. */
+  noticeVersion?: string | null;
 };
+
+/** 고지 1.1부터 보관 줄과 승인자 문의 줄이 바뀌었다. 숫자 버전이 아니면(시험·구 값) 1.0 문구로 본다. */
+export function usesNotice11(version: string | null | undefined): boolean {
+  const match = /^(\d+)\.(\d+)$/.exec(version ?? "");
+  if (!match) return false;
+  const major = Number(match[1]);
+  return major > 1 || (major === 1 && Number(match[2]) >= 1);
+}
 
 const FALLBACK_OFFICE = "방문을 조율하는 사무소";
 
@@ -24,19 +34,30 @@ function inquiry(context: LinkNoticeContext): string[] {
   return context.officeContactPhone ? [`문의: ${context.officeContactPhone}`] : [];
 }
 
+const APPROVER_INQUIRY_11 = "문의: 링크를 보내 준 사무소에 문의해 주세요.";
+
+function approverRetentionLine(days: number | null, notice11: boolean): string {
+  if (notice11) {
+    return days === null
+      ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다."
+      : `보관: 출입승인 기간이 끝난 뒤 ${days}일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.`;
+  }
+  return days === null
+    ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간 동안 보관하고 삭제합니다."
+    : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`;
+}
+
 export function approverNoticeLines(context: LinkNoticeContext): string[] {
   const days = context.retentionDays;
   return [
     `${subjectParticle(officeOf(context))} 방문 일정을 조율하기 위해 아래 조건을 받습니다.`,
     "받는 항목: 방문 가능한 시간과 방문 조건",
     "이용 목적: 방문 신청을 받을지 판단하고 방문 일정을 확정하는 일",
-    days === null
-      ? "보관: 출입승인 기간이 끝난 뒤 정해진 기간 동안 보관하고 삭제합니다."
-      : `보관: 출입승인 기간이 끝난 뒤 ${days}일 동안 보관하고 삭제합니다.`,
+    approverRetentionLine(days, usesNotice11(context.noticeVersion)),
     `관리 주체: ${managedBy(context)}`,
     "입력하지 않으면 방문 조율에 참여할 수 없습니다.",
     APPROVER_CONSENT_SEPARATION_NOTICE,
-    ...inquiry(context),
+    ...(usesNotice11(context.noticeVersion) ? [APPROVER_INQUIRY_11] : inquiry(context)),
   ];
 }
 
@@ -52,15 +73,20 @@ export function approverPreRegisteredNotice(context: LinkNoticeContext): string 
 export const APPROVER_VISIBLE_INFO_NOTICE =
   "승인자는 자신의 매물만 볼 수 있습니다. 신청한 중개사의 소속과 이름, 희망 시간, 예상 소요 시간, 인원, 요청사항, 이력이 보이며 고객의 이름과 연락처는 보이지 않습니다.";
 
+function customerRetentionLine(days: number | null, notice11: boolean): string {
+  const span = days === null ? "정해진 기간" : `${days}일`;
+  return notice11
+    ? `보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 ${span}이 지나면 삭제합니다.`
+    : `보관: 조율이 끝난 뒤 ${span}이 지나면 삭제합니다.`;
+}
+
 export function customerNoticeLines(context: LinkNoticeContext): string[] {
   const days = context.retentionDays;
   return [
     `방문 가능한 시간을 제출하면 ${subjectParticle(officeOf(context))} 일정 조율을 위해 제출한 시간을 받습니다.`,
     "받는 항목: 방문 가능한 시간",
     "이용 목적: 방문 일정 조율과 확정 안내",
-    days === null
-      ? "보관: 조율이 끝난 뒤 정해진 기간이 지나면 삭제합니다."
-      : `보관: 조율이 끝난 뒤 ${days}일이 지나면 삭제합니다.`,
+    customerRetentionLine(days, usesNotice11(context.noticeVersion)),
     `관리 주체: ${managedBy(context)}`,
     "시간을 입력하지 않으면 방문 조율에 참여할 수 없습니다.",
     ...inquiry(context),
@@ -159,6 +185,9 @@ export const GUEST_CONSENT_COPY = {
     WITHDRAWN: "철회함",
     RECONSENT_REQUIRED: "안내가 바뀌어 다시 동의가 필요합니다",
   },
+  /** 필수 동의가 함께 있을 때의 선택 동의 안내(DOCS 확정). 위 필수 동의가 있어야 이 링크를 쓸 수 있다는 점을 밝힌다. */
+  optionalNoticeWithRequired:
+    "아래 항목은 선택입니다. 동의하지 않아도 위 필수 동의만 하면 이 링크를 이용할 수 있습니다.",
   recordedAt: (at: string) => `마지막 기록 ${at}`,
   agree: "동의 저장",
   withdraw: "동의 철회",
@@ -253,3 +282,33 @@ export const EXPIRED_LINK_WITHDRAWAL_GUIDE =
 
 export const CONSENT_WITHDRAWAL_UNAVAILABLE =
   "동의 철회 요청은 지금 접수하지 않습니다. 링크 화면의 선택 동의에서 직접 철회하거나 사무소에 문의해 주세요.";
+
+/**
+ * 필수 동의 박스의 화면 문구. 동의 문구 본문은 서버가 준 원문(FE 게시 원문과 대조)만 쓰고 여기에 쓰지 않는다.
+ * 아래 문장은 DOCS 내부 확정안이다(대표의 법률 문구 승인 전, 외부 법률 검토 전).
+ */
+export const REQUIRED_CONSENT_COPY = {
+  title: "개인정보 수집·이용 동의",
+  viewFull: "동의 내용 전문 보기",
+  needCheck: "동의에 체크해야 저장·제출할 수 있습니다.",
+  blockedMismatch:
+    "동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 화면을 새로 고친 뒤에도 같으면 사무소에 문의해 주세요.",
+  blockedUnresolved:
+    "동의 문구를 완성하지 못해 지금은 저장·제출할 수 없습니다. 사무소에 문의해 주세요.",
+  retry: "다시 시도",
+  loadFailed: "최신 동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 다시 시도해 주세요.",
+  demandedMissing:
+    "동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다. 입력한 내용은 그대로이니 다시 시도해 주세요.",
+  /**
+   * 필수 동의에는 철회 절차가 없다. 입력한 정보의 열람·정정·삭제는 "내 정보 요청하기"에서 접수한다(대표 승인 SD-128).
+   * 접수 단추가 있는 화면은 이 문장 뒤에 단추를 붙이고, 없는 화면(일괄 저장·모달 안 박스)은 아래 변형 문장 하나만 쓴다.
+   */
+  rightsGuide: "입력하신 정보의 열람·정정·삭제는 이 화면의 「내 정보 요청하기」에서 접수해 주세요.",
+  /** 접수 단추 없이 사무소 전화 링크만 있는 화면(고객 포털·토큰 없는 고객 링크). 전화 링크가 보일 때만 쓴다. */
+  rightsGuidePhone: "입력하신 정보의 열람·정정·삭제는 사무소에 전화로 요청해 주세요.",
+  rightsGuideElsewhere:
+    "입력하신 정보의 열람·정정·삭제는 승인자 링크 화면 아래의 「내 정보 요청하기」에서 접수해 주세요.",
+  consentRequired: "동의 상태를 다시 확인했습니다. 동의에 체크한 뒤 다시 저장·제출해 주세요.",
+  consentChanged:
+    "동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다. 입력한 내용은 그대로이니 새 문구를 확인하고 다시 동의해 주세요.",
+} as const;

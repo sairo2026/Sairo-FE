@@ -12,10 +12,11 @@ import {
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
+  isPromotionCardActionable,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -37,6 +38,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   cancelSubscription,
   fetchInvoice,
+  fetchSubscription,
   listInvoices,
   requestFirstPayment,
   requestRetryPayment,
@@ -83,6 +85,10 @@ const IMMEDIATE_END_STATUSES = ["PRE_PAYMENT", "PAST_DUE_GRACE", "PAST_DUE_RESTR
 
 /** 결제 전 출시 프로모션 조회 상태. null이면 조회가 끝나 실제 청구액을 알 수 있다. */
 type PromotionCheck = "pending" | "error" | null;
+
+/** 응답이 유실된 결제 요청의 확인 대기 표시. baseline은 요청 직전의 최신 청구서다. */
+type PaymentBaseline = { invoiceId: number; status: string } | null;
+type PendingPayment = { invoiceId: number | null; baseline: PaymentBaseline };
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
 function cardText(subscription: SubscriptionCurrent): string | null {
@@ -509,10 +515,12 @@ function SubscriptionActions({
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // 결제 요청은 같은 요청을 알아보는 키가 없다. 응답을 기다리는 사이 다시 눌러도 요청을 한 번만 보낸다.
+  const paymentSending = useRef(false);
   const { context } = useOfficeAccess();
   const pendingPaymentKey = billingKeys.pendingPaymentCheck(context.officeId);
   // 조회 실패로 화면이 교체돼도 같은 사무소의 결제 확인 상태를 탭 메모리에 유지한다.
-  const { data: pendingPayment } = useQuery<{ invoiceId: number | null } | null>({
+  const { data: pendingPayment } = useQuery<PendingPayment | null>({
     queryKey: pendingPaymentKey,
     queryFn: skipToken,
     gcTime: Infinity,
@@ -538,38 +546,85 @@ function SubscriptionActions({
     setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
   };
 
-  const onPaymentError = async (caught: unknown, invoiceId: number | null) => {
+  const onPaymentError = async (
+    caught: unknown,
+    invoiceId: number | null,
+    baseline: PaymentBaseline,
+  ) => {
     if (!isPaymentResultUnknown(caught)) return onError(caught);
     setDialog(null);
     setError(undefined);
     setNotice(undefined);
-    queryClient.setQueryData(pendingPaymentKey, { invoiceId });
+    // 기준은 요청을 보내는 순간(버튼을 누른 시점)의 최신 청구서다. 오류 콜백 시점의 값은 응답을 기다리는 사이 갱신됐을 수 있다.
+    queryClient.setQueryData<PendingPayment>(pendingPaymentKey, { invoiceId, baseline });
     await refresh();
   };
+  const currentBaseline = (): PaymentBaseline =>
+    subscription.latestInvoice
+      ? {
+          invoiceId: subscription.latestInvoice.invoiceId,
+          status: subscription.latestInvoice.status,
+        }
+      : null;
 
-  const firstPayment = useMutation({
-    mutationFn: requestFirstPayment,
+  const firstPayment = useMutation<
+    PaymentAttempt,
+    unknown,
+    { confirmation?: FirstPaymentRequest; baseline: PaymentBaseline }
+  >({
+    // 결제 요청은 자동으로 다시 보내지 않는다. 응답이 유실되면 결제 상태를 먼저 확인하게 한다.
+    retry: false,
+    mutationFn: ({ confirmation }) => requestFirstPayment(confirmation),
     onSuccess: onPaid,
-    onError: (caught) => onPaymentError(caught, null),
+    onError: (caught, { baseline }) => onPaymentError(caught, null, baseline),
+    onSettled: () => {
+      paymentSending.current = false;
+    },
   });
-  const retry = useMutation<PaymentAttempt, unknown, number | null>({
-    mutationFn: requestRetryPayment,
+  const retry = useMutation<
+    PaymentAttempt,
+    unknown,
+    { invoiceId: number | null; baseline: PaymentBaseline }
+  >({
+    retry: false,
+    mutationFn: () => requestRetryPayment(),
     onSuccess: onPaid,
-    onError: onPaymentError,
+    onError: (caught, { invoiceId, baseline }) => onPaymentError(caught, invoiceId, baseline),
+    onSettled: () => {
+      paymentSending.current = false;
+    },
   });
   const paymentOutcomeUncertain = Boolean(pendingPayment);
   const checkPayment = useMutation({
     mutationFn: async () => {
       const invoiceId = pendingPayment?.invoiceId ?? null;
       if (invoiceId === null) {
-        await Promise.all([
+        // 조회에 실패하면(오류가 던져져) 확인하지 못한 것으로 두고 확인 중 상태를 풀지 않는다. 캐시에 남은 예전 값으로 판정하지 않는다.
+        const [, fresh] = await Promise.all([
           refresh(),
+          queryClient.fetchQuery({
+            queryKey: billingKeys.subscription,
+            queryFn: fetchSubscription,
+            staleTime: 0,
+          }),
           queryClient.fetchQuery({
             queryKey: billingKeys.invoices({ page: 0, size: 25 }),
             queryFn: () => listInvoices({ page: 0, size: 25 }),
             staleTime: 0,
           }),
         ]);
+        // 요청 전 최신 청구서와 다른 청구서가 결제 완료가 됐거나, 같은 청구서가 미결제에서 결제 완료로 바뀐 경우에만 이번 결제가 승인된 것으로 본다.
+        // 요청 전에도 이미 결제 완료였던 청구서는 이번 결제의 증거가 아니므로 확인 중 상태를 풀지 않는다.
+        const latest = fresh.latestInvoice;
+        const baseline = pendingPayment?.baseline ?? null;
+        const changedSinceRequest =
+          baseline === null ||
+          latest?.invoiceId !== baseline.invoiceId ||
+          baseline.status !== "PAID";
+        if (latest?.status === "PAID" && changedSinceRequest) {
+          setNotice("청구서에서 결제 완료를 확인했습니다.");
+          queryClient.setQueryData(pendingPaymentKey, null);
+        }
         return;
       }
 
@@ -720,13 +775,19 @@ function SubscriptionActions({
         ) : null}
         {canRetry ? (
           <Button
+            guardDoubleClick
             isLoading={retry.isPending}
             disabled={
               !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
             }
             onClick={() => {
+              if (paymentSending.current) return;
+              paymentSending.current = true;
               const invoice = subscription.latestInvoice;
-              retry.mutate(invoice && invoice.status !== "PAID" ? invoice.invoiceId : null);
+              retry.mutate({
+                invoiceId: invoice && invoice.status !== "PAID" ? invoice.invoiceId : null,
+                baseline: currentBaseline(),
+              });
             }}
           >
             {status === "ENDED" ? "다시 구독하기" : "지금 재결제"}
@@ -776,13 +837,19 @@ function SubscriptionActions({
         }
         confirmLabel="결제하기"
         isPending={firstPayment.isPending}
+        guardConfirm
         onConfirm={() => {
+          if (paymentSending.current) return;
           if (!canStartPayment || paymentReview !== paymentReviewKey) {
             setDialog(null);
             setError("결제 조건이 바뀌었습니다. 최신 금액과 조건을 확인해 주세요.");
             return;
           }
-          firstPayment.mutate(flatRatePayment ?? undefined);
+          paymentSending.current = true;
+          firstPayment.mutate({
+            confirmation: flatRatePayment ?? undefined,
+            baseline: currentBaseline(),
+          });
         }}
         onCancel={() => setDialog(null)}
       />
@@ -943,6 +1010,9 @@ function SubscriptionView({
       : legacyClosed
         ? "none"
         : "legacy";
+  // 출시 프로모션 카드가 신청·진행 단계를 안내할 때만 옛 일반 혜택 안내와의 중복·모순을 막는다. 다른 혜택을 이용 중이라 카드가 이용 불가 이유만 보이는 사무소는 옛 안내를 계속 본다.
+  const hidesGeneralBenefit =
+    paidPromotion.isPending || isPromotionCardActionable(paidPromotion.data);
   return (
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
@@ -991,7 +1061,7 @@ function SubscriptionView({
       </Card>
       <LaunchPaidPromotionCard subscription={subscription} />
       <FlatRatePaidConversionCard subscription={subscription} />
-      <LaunchPromotionStatus />
+      <LaunchPromotionStatus hideGeneralBenefit={hidesGeneralBenefit} />
       <UserSeatCapacity />
       <Card title="결제수단">
         {subscription.paymentMethod ? (

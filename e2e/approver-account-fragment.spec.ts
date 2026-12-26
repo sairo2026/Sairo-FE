@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { APPROVER_TOKEN } from "./support/visit-flow";
+import { APPROVER_TOKEN, enableApproverPhoneAccount } from "./support/visit-flow";
+
+test.beforeEach(async ({ page }) => {
+  await enableApproverPhoneAccount(page);
+});
 
 test("승인자 링크의 계정 생성은 토큰을 URL 요청과 로그에 남기지 않는다", async ({ page }) => {
   const requestUrls: string[] = [];

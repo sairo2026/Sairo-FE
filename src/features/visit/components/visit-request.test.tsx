@@ -113,7 +113,7 @@ describe("방문 신청", () => {
     await openForm(user);
     await pickSlot(user);
     await user.click(screen.getByRole("button", { name: "방문 신청 제출" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    await screen.findAllByText(/서버에서 요청을 처리하지 못했습니다/);
     expect(getMockVisitRequestState().requests).toHaveLength(0);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "방문 신청 제출" })).not.toBeNull();
@@ -340,7 +340,7 @@ describe("방문 신청", () => {
     setMockVisitState({ callerRole: "DEPUTY", deputyAssignedIds: [801] });
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "DEPUTY" });
     expect(
-      await screen.findByText("자격번호가 없는 직원(중개보조원)은 방문 신청을 낼 수 없습니다."),
+      await screen.findByText("방문 신청은 대표 또는 권한이 있는 직원만 낼 수 있습니다."),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "방문 신청" })).toBeNull();
   });

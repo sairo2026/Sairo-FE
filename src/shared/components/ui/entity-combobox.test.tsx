@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/api-error";
+import { ENTITY_SEARCH_DEBOUNCE_MS } from "@/shared/hooks/use-entity-search";
+import type { EntitySearchPage } from "@/shared/hooks/use-entity-search";
+import { EntityCombobox } from "./entity-combobox";
+
+type Item = { id: number; name: string };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+function renderWith(search: (keyword: string) => Promise<EntitySearchPage<Item>>) {
+  return render(
+    <EntityCombobox<Item>
+      label="관련 고객"
+      noun="고객"
+      value={null}
+      onSelect={() => undefined}
+      onClear={() => undefined}
+      search={(keyword) => search(keyword)}
+      toChoice={(item) => ({ id: String(item.id), label: item.name })}
+    />,
+  );
+}
+
+describe("EntityCombobox 429 대기", () => {
+  it("알려 준 대기 시간이 모두 지나기 전에는 다시 검색 버튼이 풀리지 않는다", async () => {
+    const waits = 30;
+    let calls = 0;
+    renderWith(() => {
+      calls += 1;
+      return Promise.reject(
+        new ApiError(429, { code: "RATE_LIMITED", message: "많음", retryAfterSeconds: waits }),
+      );
+    });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "김민" } });
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS + 10));
+    const button = screen.getByRole("button", { name: /다시 검색/ });
+    expect(calls).toBe(1);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    // 대기의 절반이 지나도 버튼은 잠겨 있고 검색도 다시 나가지 않는다(남은 초를 또 한 번 더해 일찍 풀리던 결함).
+    await act(() => vi.advanceTimersByTimeAsync((waits / 2 + 1) * 1000));
+    expect(screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    await act(() => vi.advanceTimersByTimeAsync((waits / 2 - 2) * 1000));
+    expect(screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    // 대기가 끝나면 풀린다.
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(
+      screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled"),
+    ).toBeNull();
+  });
+
+  it("대기 시간은 문구 영역에 넣지 않고 버튼은 알림 영역 밖에 둔다", async () => {
+    renderWith(() =>
+      Promise.reject(
+        new ApiError(429, { code: "RATE_LIMITED", message: "많음", retryAfterSeconds: 30 }),
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "김민" } });
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS + 10));
+    const button = screen.getByRole("button", { name: /다시 검색/ });
+    const statuses = screen.getAllByRole("status");
+    const copy = statuses.find((node) => node.textContent?.includes("요청이 너무 많습니다"));
+    expect(copy).toBeDefined();
+    expect(copy?.textContent).not.toMatch(/\d+초/);
+    expect(copy?.contains(button)).toBe(false);
+  });
+});

@@ -12,6 +12,10 @@ import {
   CARD_REGISTRATION_NOTICE_1_0,
   GUEST_LINK_NOTICE_APPROVER_1_0,
   GUEST_LINK_NOTICE_CUSTOMER_1_0,
+  GUEST_LINK_NOTICE_APPROVER_1_1,
+  GUEST_LINK_NOTICE_CUSTOMER_1_1,
+  GUEST_LINK_CONSENT_APPROVER_1_0,
+  GUEST_LINK_CONSENT_CUSTOMER_1_0,
 } from "@/shared/legal/documents/notices";
 import { PRIVACY_BODY_1_0 } from "@/shared/legal/documents/previous/privacy-1-0";
 import { PRIVACY_BODY_1_1 } from "@/shared/legal/documents/previous/privacy-1-1";
@@ -56,6 +60,26 @@ const CATALOG = [
     "GUEST_LINK_NOTICE_CUSTOMER",
     "1.0",
     "fb1a6aa110bb820e403d6544b105c4f6c8f5e59ccfaf800c2de2b68c0f595d50",
+  ],
+  [
+    "GUEST_LINK_NOTICE_APPROVER",
+    "1.1",
+    "10fd213a95e4d61999e791d20f5b1569dfd145ac7f5bbb36bacd2ce3d047d7b5",
+  ],
+  [
+    "GUEST_LINK_NOTICE_CUSTOMER",
+    "1.1",
+    "1e3f9990f0299cc67d14c4b5e9c3acdc948267caee1eec8ec2655433af01b850",
+  ],
+  [
+    "GUEST_LINK_CONSENT_APPROVER",
+    "1.0",
+    "70aa3fecc09f3284aecdc51d9a13843d91624a092449f72158b44044ea782f74",
+  ],
+  [
+    "GUEST_LINK_CONSENT_CUSTOMER",
+    "1.0",
+    "edcee8229218fa31a5ec467e25221fcc3788e0273d04d5d0b30cb0a30336d734",
   ],
 ] as const;
 
@@ -102,6 +126,10 @@ describe("약관 원문 해시 점검용 원문", () => {
     ["CARD_REGISTRATION", "1.0", CARD_REGISTRATION_NOTICE_1_0],
     ["GUEST_LINK_NOTICE_APPROVER", "1.0", GUEST_LINK_NOTICE_APPROVER_1_0],
     ["GUEST_LINK_NOTICE_CUSTOMER", "1.0", GUEST_LINK_NOTICE_CUSTOMER_1_0],
+    ["GUEST_LINK_NOTICE_APPROVER", "1.1", GUEST_LINK_NOTICE_APPROVER_1_1],
+    ["GUEST_LINK_NOTICE_CUSTOMER", "1.1", GUEST_LINK_NOTICE_CUSTOMER_1_1],
+    ["GUEST_LINK_CONSENT_APPROVER", "1.0", GUEST_LINK_CONSENT_APPROVER_1_0],
+    ["GUEST_LINK_CONSENT_CUSTOMER", "1.0", GUEST_LINK_CONSENT_CUSTOMER_1_0],
   ])("%s %s는 화면 값을 채우지 않은 원문 상수를 그대로 돌려준다", async (code, version, body) => {
     const response = await get(code, version);
     expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");

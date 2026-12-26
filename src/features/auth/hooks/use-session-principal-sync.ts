@@ -1,13 +1,16 @@
 "use client";
 
 import type { Query, QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/shared/api/client";
 import { useEffect, useRef } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import type { OpsMeResponse } from "@/lib/api/contracts/ops-session.schema";
 import { announceDetectedSignIn } from "@/shared/session/session-broadcast";
 import type { SessionScope } from "@/shared/session/session-broadcast";
 import {
+  confirmSessionPrincipalInTab,
   consumeSessionChangeAnnounced,
+  forgetConfirmedSessionPrincipalInTab,
   isDifferentPrincipal,
   rememberSessionPrincipal,
 } from "@/shared/session/session-principal";
@@ -61,9 +64,17 @@ export function useSessionPrincipalSync(
   useEffect(() => {
     const cache = queryClient.getQueryCache();
     const checked = new WeakMap<Query, string>();
+    // 주체 확인은 비동기라, 확인하는 사이 세션이 바뀌었다면 늦게 도착한 결과를 버리기 위한 세대 번호다.
+    const generation: Record<SessionScope, number> = { member: 0, operator: 0 };
     let isActive = true;
 
+    function invalidateTabPrincipal(scope: SessionScope) {
+      generation[scope] += 1;
+      forgetConfirmedSessionPrincipalInTab(scope);
+    }
+
     function apply(scope: SessionScope, principal: SessionPrincipal) {
+      confirmSessionPrincipalInTab(scope, principal);
       const isAnnounced = consumeSessionChangeAnnounced(scope);
       const previousInBrowser = rememberSessionPrincipal(scope, principal);
       const previousInTab = inTab.current[scope];
@@ -81,11 +92,16 @@ export function useSessionPrincipalSync(
       const scope = scopeOf(query);
       if (!scope || query.state.status !== "success" || query.state.data === undefined) return;
       const fingerprint = fingerprintOf(scope, query.state.data);
-      if (checked.get(query) === fingerprint) return;
+      const previousFingerprint = checked.get(query);
+      if (previousFingerprint === fingerprint) return;
+      // 같은 조회가 다른 값으로 바뀌었다면 새 주체의 확인이 끝나기 전에는 이전 주체를 이 탭의 확인값으로 쓰지 않는다.
+      if (previousFingerprint !== undefined) invalidateTabPrincipal(scope);
       checked.set(query, fingerprint);
+      generation[scope] += 1;
+      const startedAt = generation[scope];
       principalOf(scope, query.state.data)
         .then((principal) => {
-          if (isActive) apply(scope, principal);
+          if (isActive && generation[scope] === startedAt) apply(scope, principal);
         })
         .catch(() => {
           // 내 정보를 읽지 못하면 이번에는 비교하지 않는다. 다음 세션 조회에서 다시 확인한다.
@@ -98,6 +114,27 @@ export function useSessionPrincipalSync(
       if (query) check(query);
     }
     const unsubscribe = cache.subscribe((event) => {
+      if (event.type === "removed") {
+        // 로그아웃·세션 만료·다른 탭의 세션 변경으로 조회가 비워지면 이 탭이 확인한 주체도 함께 지운다.
+        const scope = scopeOf(event.query);
+        if (scope) invalidateTabPrincipal(scope);
+        return;
+      }
+      if (event.type === "updated") {
+        // 접근 상태 조회가 401로 끝나 오류 상태로 캐시에 남는 경로(전역 만료 처리를 건너뛴다)에서도 이전 주체를 쓰지 않는다.
+        const scope = scopeOf(event.query);
+        if (
+          scope &&
+          event.query.state.status === "error" &&
+          event.query.state.error instanceof ApiError &&
+          event.query.state.error.status === 401
+        ) {
+          invalidateTabPrincipal(scope);
+          // 같은 값으로 회복해도 다음 성공에서 주체를 다시 읽도록 이전 확인 기록을 지운다.
+          checked.delete(event.query);
+          return;
+        }
+      }
       if (event.type === "added" || event.type === "updated") check(event.query);
     });
     return () => {

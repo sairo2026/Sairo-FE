@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -99,6 +100,15 @@ export function buildMockNotification(
     createdAt: NOW,
     ...partial,
   };
+}
+
+/**
+ * 업무 담당자 이름은 서버가 구성원에서 읽어 돌려준다. 모의 서버도 구성원 목록 응답과 같은
+ * 구성원 상태(office 핸들러, 시연 데이터 포함)에서 읽는다. 상태에 없는 번호는 fallback을 쓴다.
+ */
+export function mockMemberName(membershipId: number, fallback: string): string {
+  const found = getMockOfficeState().members.find((item) => item.membershipId === membershipId);
+  return found?.displayName ?? fallback;
 }
 
 function todayKst(): string {
@@ -228,6 +238,56 @@ export function setMockWorkState(partial: Partial<WorkMockState>): void {
 
 function isOverdue(task: MockTask): boolean {
   return task.status === "TODO" && task.dueDate < todayKst();
+}
+
+/**
+ * 백엔드 IfMatchVersion.parse와 같다. 비었으면 REQUIRED, 큰따옴표로 감싼 값은 벗기고,
+ * 십진수가 아니면 INVALID_FORMAT, 1 미만이면 OUT_OF_RANGE로 400을 돌려준다.
+ */
+function parseIfMatch(header: string | null): number | Response {
+  const fail = (code: "REQUIRED" | "INVALID_FORMAT" | "OUT_OF_RANGE", message: string) =>
+    mockErrors.validation([{ field: "If-Match", code, message }]);
+  if (header === null || header.trim() === "") {
+    return fail("REQUIRED", "If-Match 헤더에 현재 version을 보내야 합니다.");
+  }
+  let value = header.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    value = value.slice(1, -1);
+  }
+  if (!/^[+-]?\d+$/.test(value)) return fail("INVALID_FORMAT", "If-Match 값은 십진수여야 합니다.");
+  const parsed = Number(value);
+  if (parsed < 1) return fail("OUT_OF_RANGE", "If-Match 값은 1 이상의 십진수여야 합니다.");
+  return parsed;
+}
+
+/**
+ * 담당자는 같은 사무소의 승인된 구성원이어야 한다(백엔드 validateReferences).
+ * 호출한 본인은 항상 승인된 구성원이므로, 구성원 목록 모의에 없더라도 허용한다.
+ */
+function isApprovedAssignee(membershipId: number): boolean {
+  if (membershipId === state.callerMembershipId) return true;
+  return getMockOfficeState().members.some(
+    (item) => item.membershipId === membershipId && item.status === "APPROVED",
+  );
+}
+
+function notApprovedAssignee() {
+  return mockErrors.validation([
+    {
+      field: "assigneeMembershipId",
+      code: "INVALID_VALUE",
+      message: "같은 사무소의 승인된 구성원이어야 합니다.",
+    },
+  ]);
+}
+
+/** 백엔드처럼 존재하지만 이 계정에게 보이지 않는 업무는 404가 아니라 403으로 답하게 한다. */
+function findForWrite(taskId: string | readonly string[] | undefined) {
+  const exists = state.tasks.find((task) => String(task.taskId) === taskId);
+  if (!exists) return { error: mockErrors.notFound() } as const;
+  const visible = visibleTasks().find((task) => task === exists);
+  if (!visible) return { error: mockErrors.forbidden() } as const;
+  return { found: visible } as const;
 }
 
 function visibleTasks(): MockTask[] {
@@ -414,6 +474,14 @@ export const workHandlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status");
     const assignee = url.searchParams.get("assigneeMembershipId");
+    // 백엔드 TaskService는 본인 업무만 보는 계정이 다른 담당자를 물으면 403을 돌려준다.
+    if (
+      state.callerRole === "DEPUTY" &&
+      assignee !== null &&
+      assignee !== String(state.callerMembershipId)
+    ) {
+      return mockErrors.forbidden();
+    }
     const rows = visibleTasks()
       .filter((task) => (status ? status.split(",").includes(task.status) : true))
       .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true));
@@ -440,11 +508,14 @@ export const workHandlers = [
     if (state.callerRole === "DEPUTY" && body.assigneeMembershipId !== state.callerMembershipId) {
       return mockErrors.forbidden();
     }
+    if (body.assigneeMembershipId !== undefined && !isApprovedAssignee(body.assigneeMembershipId)) {
+      return notApprovedAssignee();
+    }
     const created = buildMockTask({
       taskId: state.nextId++,
       title: body.title,
       assigneeMembershipId: body.assigneeMembershipId ?? state.callerMembershipId,
-      assigneeName: "담당자",
+      assigneeName: mockMemberName(body.assigneeMembershipId ?? state.callerMembershipId, "담당자"),
       dueDate: body.dueDate ?? todayKst(),
       dueTime: body.dueTime ?? null,
       memo: body.memo ?? null,
@@ -454,12 +525,12 @@ export const workHandlers = [
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
-    const found = visibleTasks().find((task) => String(task.taskId) === params.taskId);
-    if (!found) return mockErrors.notFound();
-    const header = request.headers.get("If-Match");
-    if (header === null) {
-      return mockErrors.validation([{ field: "If-Match", message: "업무 버전이 필요합니다." }]);
-    }
+    // 백엔드 컨트롤러는 업무를 찾기 전에 If-Match 헤더부터 파싱한다.
+    const expectedVersion = parseIfMatch(request.headers.get("If-Match"));
+    if (typeof expectedVersion !== "number") return expectedVersion;
+    const lookup = findForWrite(params.taskId);
+    if ("error" in lookup) return lookup.error;
+    const found = lookup.found;
     const body = (await request.json()) as Partial<MockTask>;
     // 백엔드 TaskService는 자동 업무 제한을 버전 비교보다 먼저 본다.
     if (found.sourceType !== "MANUAL") {
@@ -468,13 +539,33 @@ export const workHandlers = [
         return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 고칠 수 없습니다.");
       }
     }
-    if (Number(header) !== found.version) return mockErrors.versionConflict(found.version);
+    // 백엔드는 자동 업무 제한을 본 뒤에 보조 계정의 타인 담당자 지정을 막는다.
+    if (
+      state.callerRole === "DEPUTY" &&
+      body.assigneeMembershipId !== undefined &&
+      body.assigneeMembershipId !== state.callerMembershipId
+    ) {
+      return mockErrors.forbidden();
+    }
+    if (expectedVersion !== found.version) return mockErrors.versionConflict(found.version);
+    // 백엔드는 바뀌는 담당자가 같은 사무소의 승인된 구성원이어야 한다고 검증한다.
+    if (
+      body.assigneeMembershipId !== undefined &&
+      body.assigneeMembershipId !== found.assigneeMembershipId &&
+      !isApprovedAssignee(body.assigneeMembershipId)
+    ) {
+      return notApprovedAssignee();
+    }
     if (typeof body.memo === "string" && SENSITIVE.test(body.memo)) {
       return errorResponse(400, "SENSITIVE_DATA_DETECTED", "민감한 정보가 감지되었습니다.");
     }
     const next: MockTask = {
       ...found,
       ...body,
+      assigneeName:
+        body.assigneeMembershipId === undefined
+          ? found.assigneeName
+          : mockMemberName(body.assigneeMembershipId, found.assigneeName),
       version: found.version + 1,
       completedAt: body.status === "DONE" ? NOW : body.status === "TODO" ? null : found.completedAt,
     };
@@ -483,8 +574,9 @@ export const workHandlers = [
   }),
 
   http.delete("/api/tasks/:taskId", ({ params }) => {
-    const found = visibleTasks().find((task) => String(task.taskId) === params.taskId);
-    if (!found) return mockErrors.notFound();
+    const lookup = findForWrite(params.taskId);
+    if ("error" in lookup) return lookup.error;
+    const found = lookup.found;
     if (found.sourceType !== "MANUAL") {
       return errorResponse(403, "AUTO_TASK_IMMUTABLE", "자동 생성 업무는 삭제할 수 없습니다.");
     }

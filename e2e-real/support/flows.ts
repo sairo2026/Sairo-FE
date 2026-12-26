@@ -63,6 +63,7 @@ export async function signupViaUi(
   await page.getByRole("button", { name: "확인", exact: true }).click();
   await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
   await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
+  await confirmLegalNotice(page);
   await page.getByRole("button", { name: "다음" }).click();
   await page.getByLabel(/^비밀번호 설정/).fill(PASSWORD);
   await page.getByLabel(/^비밀번호 확인/).fill(PASSWORD);
@@ -70,26 +71,35 @@ export async function signupViaUi(
   await expect(page).toHaveURL(/\/office\/start$/, { timeout: 20_000 });
 }
 
-/**
- * 참여 요청·초대 수락 화면의 "공인중개사 자격증을 가지고 계신가요?" 질문에 답하고 이어지는 확인 항목을 채운다.
- * 있음은 자격증 번호와 필요한 교육, 없음은 번호 없이 직무교육을 확인한다. 사무소 역할은 대표와 직원 둘뿐이고
- * 서버가 이 답으로 내부 자격 구분(AGENT·DEPUTY)을 정한다.
- */
-export async function answerLicenseQuestion(
-  scope: Pick<Page, "getByRole" | "getByLabel">,
-  license: "AGENT" | "DEPUTY",
-  qualificationNumber = `E2E-AGENT-${Date.now().toString().slice(-6)}`,
+/** 법적 고지 확인 체크박스(기본 해제)를 눌러 확인한다. 확인 전에는 다음 단계 버튼이 비활성이다. */
+export const LEGAL_NOTICE_CHECK = "위 내용을 확인했습니다.";
+export const OFFICE_OWNER_NOTICE_CHECK = "사무소 대표로서 위 내용을 확인했습니다.";
+
+export async function confirmLegalNotice(
+  scope: Pick<Page, "getByRole">,
+  label: string = LEGAL_NOTICE_CHECK,
 ) {
-  await scope
-    .getByRole("radio", { name: license === "AGENT" ? "있음" : "없음", exact: true })
-    .click();
-  if (license === "AGENT") await scope.getByLabel("자격증 번호").fill(qualificationNumber);
-  await forceCheck(scope.getByLabel("고용신고를 확인했습니다"));
-  await forceCheck(
-    scope.getByLabel(
-      license === "AGENT" ? "필요한 교육을 이수했습니다" : "직무교육을 이수했습니다",
-    ),
-  );
+  const checkbox = scope.getByRole("checkbox", { name: label });
+  // 체크박스는 서버 카탈로그를 받은 뒤에야 활성화된다.
+  await expect(checkbox).toBeEnabled();
+  await checkbox.check({ force: true });
+}
+
+/** 대표가 대기 목록에서 직원 한 명을 승인한다. 직원 승인 안내를 확인해야 승인 버튼이 열린다. */
+export async function approveMemberViaDialog(ownerPage: Page, memberName: string) {
+  await ownerPage.getByRole("button", { name: `${memberName} 승인` }).click();
+  const dialog = ownerPage.getByRole("dialog");
+  await confirmLegalNotice(dialog);
+  await dialog.getByRole("button", { name: "승인", exact: true }).click();
+}
+
+/**
+ * 참여 요청·초대 수락 화면에는 자격 질문이 없다. 사무소 역할은 대표와 직원 둘뿐이므로
+ * 이 함수는 화면에 자격 입력이 남아 있지 않은지만 확인한다. 직원 계정 안내 확인은 confirmLegalNotice로 따로 한다.
+ */
+export async function answerLicenseQuestion(scope: Pick<Page, "getByRole" | "getByLabel">) {
+  await expect(scope.getByRole("radio")).toHaveCount(0);
+  await expect(scope.getByLabel("자격증 번호")).toHaveCount(0);
 }
 
 export async function loginViaUi(page: Page, email: string, expectedPath: RegExp = /\/home$/) {
@@ -108,9 +118,10 @@ export async function pageApi<T = unknown>(
   method: string,
   path: string,
   body?: unknown,
+  extraHeaders: Record<string, string> = {},
 ): Promise<ApiResult<T>> {
   return page.evaluate(
-    async ({ method, path, body }) => {
+    async ({ method, path, body, extraHeaders }) => {
       const xsrf = document.cookie
         .split("; ")
         .find((entry) => entry.startsWith("XSRF-TOKEN="))
@@ -121,6 +132,7 @@ export async function pageApi<T = unknown>(
         headers: {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+          ...extraHeaders,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -133,7 +145,7 @@ export async function pageApi<T = unknown>(
       }
       return { status: response.status, body: parsed };
     },
-    { method, path, body },
+    { method, path, body, extraHeaders },
   ) as Promise<ApiResult<T>>;
 }
 

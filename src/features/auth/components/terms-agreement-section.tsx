@@ -4,11 +4,19 @@ import { useState } from "react";
 import type { TermsCatalogResponse } from "@/lib/api/contracts/auth.schema";
 import { Checkbox, TermsItem } from "@/shared/components/ui/select-field";
 import { TableScroll } from "@/shared/components/ui/table-scroll";
-import { LegalDocumentModal } from "@/shared/legal/legal-document-view";
-import { findLegalDocumentByTermsCode, findCatalogLegalDocument } from "@/shared/legal/registry";
+import {
+  hasLegalCatalogVersion,
+  isKnownLegalTermsCode,
+  legalCatalogTitle,
+} from "@/shared/legal/catalog";
+import type { LegalDocumentModal as LegalDocumentModalType } from "@/shared/legal/legal-document-view";
 import type { LegalDocument } from "@/shared/legal/registry";
 import { COLLECTION_TABLE_COPY, PRIVACY_NOTICE_COPY, SIGNUP_TERMS_COPY } from "../model/legal-copy";
 import { breakSentences } from "@/shared/lib/sentences";
+
+// 약관 전문 보기 창은 열 때만 불러온다. 본문(registry)과 마크다운 렌더러가 가입 화면의 첫 번들에 들어가지 않게 한다.
+// next/dynamic 대신 직접 불러와 두 묶음(본문·보기 창) 중 어느 쪽이 실패해도 같은 실패 안내(다시 불러오기·원문 링크)를 보인다.
+type LegalDocumentModalComponent = typeof LegalDocumentModalType;
 
 export type TermsCatalogItem = TermsCatalogResponse["items"][number];
 export type TermsSelection = Record<string, boolean>;
@@ -61,8 +69,7 @@ export function hasBlockingTermsVersionMismatch(
 
 function isLocalVersionUnavailable(item: TermsCatalogItem): boolean {
   return (
-    findLegalDocumentByTermsCode(item.termsCode) !== undefined &&
-    findCatalogLegalDocument(item.termsCode, item.version) === undefined
+    isKnownLegalTermsCode(item.termsCode) && !hasLegalCatalogVersion(item.termsCode, item.version)
   );
 }
 
@@ -89,7 +96,7 @@ function labelFor(item: TermsCatalogItem): string {
 }
 
 function fullTextName(item: TermsCatalogItem): string {
-  return findLegalDocumentByTermsCode(item.termsCode)?.title ?? item.title;
+  return legalCatalogTitle(item.termsCode) ?? item.title;
 }
 
 function ChangedBadge() {
@@ -116,10 +123,25 @@ export function TermsAgreementSection({
   hasLoginEmail?: boolean;
 }) {
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
+  const [Modal, setModal] = useState<LegalDocumentModalComponent | null>(null);
+  const [loadingCode, setLoadingCode] = useState<string | null>(null);
+  const [failedItem, setFailedItem] = useState<TermsCatalogItem | null>(null);
 
   function openFullText(item: TermsCatalogItem) {
-    const document = findCatalogLegalDocument(item.termsCode, item.version);
-    if (document) setOpenDocument(document);
+    if (!hasLegalCatalogVersion(item.termsCode, item.version)) return;
+    setFailedItem(null);
+    setLoadingCode(item.termsCode);
+    // 본문은 전문 보기를 열 때 처음 불러온다. 불러오지 못하면 다시 시도하거나 원문 링크로 볼 수 있게 안내한다.
+    Promise.all([import("@/shared/legal/registry"), import("@/shared/legal/legal-document-view")])
+      .then(([{ findCatalogLegalDocument }, { LegalDocumentModal }]) => {
+        const document = findCatalogLegalDocument(item.termsCode, item.version);
+        if (document) {
+          setModal(() => LegalDocumentModal);
+          setOpenDocument(document);
+        } else setFailedItem(item);
+      })
+      .catch(() => setFailedItem(item))
+      .finally(() => setLoadingCode(null));
   }
 
   const visibleItems = visibleTerms(items, hasLoginEmail);
@@ -158,7 +180,7 @@ export function TermsAgreementSection({
           />
         ) : null}
         {visibleItems.map((item) => {
-          const hasBody = findCatalogLegalDocument(item.termsCode, item.version) !== undefined;
+          const hasBody = hasLegalCatalogVersion(item.termsCode, item.version);
           const versionUnavailable = isLocalVersionUnavailable(item);
           const isChanged = changedCodes.includes(item.termsCode) && !selection[item.termsCode];
           if (!isAgreementItem(item)) {
@@ -220,8 +242,37 @@ export function TermsAgreementSection({
           {error}
         </p>
       ) : null}
-      {openDocument ? (
-        <LegalDocumentModal
+      {loadingCode !== null ? (
+        <p role="status" className="text-caption text-ink-2">
+          {SIGNUP_TERMS_COPY.fullTextLoading}
+        </p>
+      ) : null}
+      {failedItem ? (
+        <div role="alert" className="flex flex-col gap-1 text-caption text-danger">
+          <p>{SIGNUP_TERMS_COPY.fullTextLoadFailed}</p>
+          <div className="flex gap-4">
+            <button
+              type="button"
+              className="font-semibold text-primary hover:underline"
+              onClick={() => openFullText(failedItem)}
+            >
+              {SIGNUP_TERMS_COPY.fullTextRetry}
+            </button>
+            {failedItem.documentUrl ? (
+              <a
+                href={failedItem.documentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-primary hover:underline"
+              >
+                {SIGNUP_TERMS_COPY.fullTextOriginalLink}
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {openDocument && Modal ? (
+        <Modal
           document={openDocument}
           title={openDocument.slug === "terms" ? "서비스 이용 약관 동의" : undefined}
           isOpen

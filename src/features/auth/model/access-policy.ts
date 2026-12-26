@@ -26,7 +26,7 @@ const ROUTE_AREA_PREFIXES: ReadonlyArray<readonly [string, RouteArea]> = [
   [AUTH_ROUTES.billing, "billing"],
 ];
 
-/** 대표만 열 수 있는 업무 화면과 중개보조원에게 닫힌 업무 화면. */
+/** 대표만 열 수 있는 업무 화면과 권한이 제한된 직원에게 닫힌 업무 화면. */
 const BUSINESS_ROUTE_ROLES: ReadonlyArray<readonly [string, readonly OfficeRole[]]> = [
   ["/office", ["OWNER"]],
   ["/import", ["OWNER"]],

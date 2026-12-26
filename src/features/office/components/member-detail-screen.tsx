@@ -7,31 +7,25 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
-import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
+import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
-import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import {
-  reinstateMembership,
-  revokeMembership,
-  suspendMembership,
-  updateMembershipRole,
-} from "../api/office.api";
+import { reinstateMembership, revokeMembership, suspendMembership } from "../api/office.api";
 import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
-  QUALIFICATION_LABEL,
   REQUEST_SOURCE_LABEL,
   ROLE_LABEL,
   labelOf,
 } from "../model/labels";
-import { describeOfficeError, describeRoleChangeError } from "../model/messages";
+import { describeOfficeError } from "../model/messages";
 import { validateReason } from "../model/validation";
 import {
   DetailList,
@@ -40,21 +34,13 @@ import {
   StatusBadge,
 } from "@/shared/components/feedback/page-parts";
 
-type Dialog = "role" | "suspend" | "reinstate" | "revoke" | null;
-
-function yesNo(value: boolean | null | undefined) {
-  if (value === null || value === undefined) return "-";
-  return value ? "확인" : "미확인";
-}
+type Dialog = "suspend" | "reinstate" | "revoke" | null;
 
 function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { isReadOnly } = useOfficeAccess();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [role, setRole] = useState<"AGENT" | "DEPUTY">(
-    detail.role === "DEPUTY" ? "DEPUTY" : "AGENT",
-  );
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
@@ -64,30 +50,20 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const counts = detail.assignedCounts;
 
   async function refreshAll() {
-    await queryClient.invalidateQueries({
-      queryKey: officeKeys.membershipDetail(detail.membershipId),
-    });
-    await queryClient.invalidateQueries({ queryKey: officeKeys.memberships });
-    await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+    // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: officeKeys.membershipDetail(detail.membershipId),
+      }),
+      invalidateAssignmentCaches(queryClient),
+      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
+    ]);
   }
 
   function handleError(caught: unknown, fallback: string) {
     setDialog(null);
     setError(describeOfficeError(caught, fallback));
   }
-
-  const roleMutation = useMutation({
-    mutationFn: () => updateMembershipRole(detail.membershipId, role, detail.version),
-    onSuccess: async () => {
-      setDialog(null);
-      setNotice("역할을 변경했습니다.");
-      await refreshAll();
-    },
-    onError: (caught) => {
-      setDialog(null);
-      setError(describeRoleChangeError(caught, "역할을 변경하지 못했습니다. 다시 시도해 주세요."));
-    },
-  });
 
   const suspendMutation = useMutation({
     mutationFn: (reason: string) => suspendMembership(detail.membershipId, reason),
@@ -126,7 +102,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       이 구성원이 맡던 진행 고객 {counts.customers}건, 매물 {counts.properties}건, 업무{" "}
       {counts.tasks}건, 계약 {counts.contracts}건의 담당은 대표에게 넘어갑니다.
       {counts.confirmedVisits > 0
-        ? ` 확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.`
+        ? ` 확정된 방문 ${counts.confirmedVisits}건은 대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면 재조율 필요로 바뀝니다.`
         : ""}
     </>
   );
@@ -135,7 +111,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={detail.displayName}
-        description="구성원의 역할을 바꾸거나 접근을 정지하거나 내보냅니다."
+        description="구성원의 접근을 정지하거나 내보냅니다."
         actions={
           <Link
             href="/members"
@@ -153,9 +129,6 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         <DetailList
           items={[
             { label: "역할", value: labelOf(ROLE_LABEL, detail.role) },
-            ...(detail.role === "OWNER"
-              ? []
-              : [{ label: "자격 구분", value: labelOf(QUALIFICATION_LABEL, detail.role) }]),
             {
               label: "접근 상태",
               value: (
@@ -166,9 +139,6 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
               ),
             },
             { label: "참여 경로", value: labelOf(REQUEST_SOURCE_LABEL, detail.requestSource) },
-            { label: "자격번호", value: detail.qualificationNumber ?? "-" },
-            { label: "고용신고 확인", value: yesNo(detail.employmentReportConfirmed) },
-            { label: "교육 이수 확인", value: yesNo(detail.trainingConfirmed) },
             { label: "과금 대상", value: detail.billable ? "대상" : "아님" },
             {
               label: "승인 시각",
@@ -213,11 +183,6 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
       {!isOwnerTarget && !isReadOnly ? (
         <div className="flex flex-wrap gap-3">
           {isApproved ? (
-            <Button variant="outlined" onClick={() => setDialog("role")}>
-              역할 변경
-            </Button>
-          ) : null}
-          {isApproved ? (
             <Button variant="outlined" onClick={() => setDialog("suspend")}>
               접근 정지
             </Button>
@@ -235,50 +200,10 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         </div>
       ) : null}
 
-      <Modal
-        isOpen={dialog === "role"}
-        title="역할 변경"
-        onClose={() => setDialog(null)}
-        footer={
-          <>
-            <Button
-              variant="cancel"
-              disabled={roleMutation.isPending}
-              onClick={() => setDialog(null)}
-            >
-              취소
-            </Button>
-            <Button
-              isLoading={roleMutation.isPending}
-              disabled={role === detail.role}
-              onClick={() => roleMutation.mutate()}
-            >
-              변경
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          <SelectField
-            label="새 자격 구분"
-            value={role}
-            options={[
-              { value: "AGENT", label: QUALIFICATION_LABEL.AGENT },
-              { value: "DEPUTY", label: QUALIFICATION_LABEL.DEPUTY },
-            ]}
-            onValueChange={(next) => setRole(next === "DEPUTY" ? "DEPUTY" : "AGENT")}
-          />
-          <MutedNote>
-            역할을 바꾸기 전에 본인 확인을 한 번 더 합니다. 변경에는 사유가 필요하지 않습니다.
-          </MutedNote>
-          <MutedNote>{handoverNote}</MutedNote>
-        </div>
-      </Modal>
-
       <ReasonDialog
         isOpen={dialog === "suspend"}
         title="접근 정지"
-        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 재조율 필요로 바뀝니다.` : ""}`}
+        description={`정지하면 즉시 사무소 데이터를 볼 수 없습니다. ${counts.confirmedVisits > 0 ? `확정된 방문 ${counts.confirmedVisits}건은 대표에게 이미 배정된 다른 방문 일정과 이동 시간까지 겹치면 재조율 필요로 바뀝니다.` : ""}`}
         confirmLabel="정지"
         isPending={suspendMutation.isPending}
         validate={(value) => validateReason(value)}

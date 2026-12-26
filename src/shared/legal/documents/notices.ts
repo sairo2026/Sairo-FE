@@ -47,10 +47,82 @@ export const GUEST_LINK_NOTICE_CUSTOMER_1_0 = `### 2. 고객 링크 개인정보
 - 문의: {사무소 업무 연락처}
 `;
 
+/**
+ * 링크 고지 1.1. 보관 줄을 필수 동의 문구와 같은 문장으로 바꾸고 승인자 고지의 문의 줄을 사무소 안내로 바꿨다.
+ * 1.0 상수는 그대로 두고 서버가 요구하는 고지 버전(링크 응답의 noticeVersion)에 맞는 쪽을 게시·표시한다.
+ */
+export const GUEST_LINK_NOTICE_APPROVER_1_1 = `### 1. 승인자 링크 개인정보 안내(GUEST_LINK_NOTICE_APPROVER)
+
+{사무소명}이 방문 일정을 조율하기 위해 아래 조건을 받습니다.
+
+- 받는 항목: 방문 가능한 시간과 방문 조건
+- 이용 목적: 방문 신청을 받을지 판단하고 방문 일정을 확정하는 일
+- 보관: 출입승인 기간이 끝난 뒤 {보관 일수}일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.
+- 관리 주체: 이 정보는 {사무소명}이 관리하며 {운영사 상호}가 사무소의 위탁을 받아 보관합니다.
+- 입력하지 않으면 방문 조율에 참여할 수 없습니다.
+- 문의: 링크를 보내 준 사무소에 문의해 주세요.
+
+사무소가 미리 등록한 정보 안내
+{사무소명}은 이 매물의 출입 승인을 위해 승인자 이름과 연락처를 미리 등록했을 수 있습니다. 등록한 정보는 사무소가 관리하며 방문 조율 외 목적으로 사용하지 않습니다. 같은 정보는 출입승인이 끝난 뒤 {보관 일수}일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.
+
+승인자에게 보이는 정보 안내
+승인자는 자신의 매물만 볼 수 있습니다. 신청한 중개사의 소속과 이름, 희망 시간, 예상 소요 시간, 인원, 요청사항, 이력이 보이며 고객의 이름과 연락처는 보이지 않습니다.
+`;
+
+export const GUEST_LINK_NOTICE_CUSTOMER_1_1 = `### 2. 고객 링크 개인정보 안내(GUEST_LINK_NOTICE_CUSTOMER)
+
+{사무소명}이 방문 일정을 조율하기 위해 아래 정보를 받습니다.
+
+- 받는 항목: 방문 가능한 시간
+- 이용 목적: 방문 일정 조율과 확정 안내
+- 보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 {보관 일수}일이 지나면 삭제합니다.
+- 관리 주체: 이 정보는 {사무소명}이 관리하며 {운영사 상호}가 사무소의 위탁을 받아 보관합니다.
+- 시간을 입력하지 않으면 방문 조율에 참여할 수 없습니다.
+- 문의: {사무소 업무 연락처}
+`;
+
+/** 서버 카탈로그 content_hash(위 원문의 UTF-8 SHA-256, 끝 개행 포함). */
+export const GUEST_LINK_NOTICE_APPROVER_1_1_SHA256 =
+  "10fd213a95e4d61999e791d20f5b1569dfd145ac7f5bbb36bacd2ce3d047d7b5";
+export const GUEST_LINK_NOTICE_CUSTOMER_1_1_SHA256 =
+  "1e3f9990f0299cc67d14c4b5e9c3acdc948267caee1eec8ec2655433af01b850";
+
+/**
+ * 비회원 링크 입력 전 필수 동의 문구 원문(1.0). 서버의 동의 문구와 한 글자도 다르지 않아야 하며 변수는 채우기 전 모양이다.
+ * 체크 문구 한 줄과 "라벨: 문구" 줄을 LF로 이어 붙였고 끝에 줄바꿈이 없다. 바꾸려면 새 버전 상수를 추가한다.
+ */
+export const GUEST_LINK_CONSENT_CUSTOMER_1_0 = [
+  "방문 일정 조율을 위해 아래와 같이 개인정보를 수집·이용하는 데 동의합니다. (필수)",
+  "받는 항목: 방문 가능한 시간과 입력하신 방문 관련 조건",
+  "이용 목적: 방문 일정 조율과 확정 안내",
+  "보관: 이 링크의 사용 기한이 끝나거나 링크가 폐기된 날부터 {보관 일수}일이 지나면 삭제합니다.",
+  "관리 주체: {사무소명}이 관리하며 {운영사 상호}가 사무소의 위탁을 받아 보관합니다.",
+  "거부 안내: 동의하지 않으실 수 있으나, 동의하지 않으면 이 링크로 시간을 입력할 수 없습니다. 이 경우 {사무소 업무 연락처}로 문의해 주세요.",
+].join("\n");
+
+export const GUEST_LINK_CONSENT_APPROVER_1_0 = [
+  "방문 신청 검토와 방문 일정 확정을 위해 아래와 같이 개인정보를 수집·이용하는 데 동의합니다. (필수)",
+  "받는 항목: 방문 가능한 시간과 방문 조건",
+  "이용 목적: 방문 신청을 받을지 판단하고 방문 일정을 확정하는 일",
+  "보관: 출입승인 기간이 끝난 뒤 {보관 일수}일이 지나면 삭제하거나 개인을 알아볼 수 없게 처리합니다.",
+  "관리 주체: {사무소명}이 관리하며 {운영사 상호}가 사무소의 위탁을 받아 보관합니다.",
+  "거부 안내: 동의하지 않으실 수 있으나, 동의하지 않으면 이 링크로 승인 응답을 할 수 없습니다. 이 경우 링크를 보내 준 사무소에 문의해 주세요.",
+].join("\n");
+
+/** 서버 카탈로그 content_hash(위 원문의 UTF-8 SHA-256). 서버가 보낸 원문·해시와 대조하는 기준이며 시험이 원문과 맞춘다. */
+export const GUEST_LINK_CONSENT_CUSTOMER_1_0_SHA256 =
+  "edcee8229218fa31a5ec467e25221fcc3788e0273d04d5d0b30cb0a30336d734";
+export const GUEST_LINK_CONSENT_APPROVER_1_0_SHA256 =
+  "70aa3fecc09f3284aecdc51d9a13843d91624a092449f72158b44044ea782f74";
+
 const NOTICE_SOURCES: ReadonlyMap<string, string> = new Map([
   ["CARD_REGISTRATION:1.0", CARD_REGISTRATION_NOTICE_1_0],
   ["GUEST_LINK_NOTICE_APPROVER:1.0", GUEST_LINK_NOTICE_APPROVER_1_0],
   ["GUEST_LINK_NOTICE_CUSTOMER:1.0", GUEST_LINK_NOTICE_CUSTOMER_1_0],
+  ["GUEST_LINK_NOTICE_APPROVER:1.1", GUEST_LINK_NOTICE_APPROVER_1_1],
+  ["GUEST_LINK_NOTICE_CUSTOMER:1.1", GUEST_LINK_NOTICE_CUSTOMER_1_1],
+  ["GUEST_LINK_CONSENT_CUSTOMER:1.0", GUEST_LINK_CONSENT_CUSTOMER_1_0],
+  ["GUEST_LINK_CONSENT_APPROVER:1.0", GUEST_LINK_CONSENT_APPROVER_1_0],
 ]);
 
 /** 약관 코드와 버전으로 등록된 고지 원문을 찾는다. */

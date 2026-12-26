@@ -285,7 +285,7 @@ describe("연결 검사", () => {
     server.use(http.post("/api/ops/integrations/:id/check", () => mockErrors.server()));
     await renderList();
     await userEvent.setup().click(screen.getByRole("button", { name: "연동 1 연결 검사" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).toBeTruthy();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).toBeTruthy();
   });
 });
 

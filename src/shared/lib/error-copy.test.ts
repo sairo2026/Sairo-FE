@@ -12,6 +12,7 @@ import {
   FIELD_ERROR_CODE_COPY,
   GENERIC_ERROR_COPY,
   NETWORK_ERROR_COPY,
+  SERVER_ERROR_COPY,
   describeApiError,
   describeFieldError,
 } from "./error-copy";
@@ -23,6 +24,7 @@ function apiError(
   code: string,
   extra: {
     retryAfterSeconds?: number;
+    traceId?: string;
     fieldErrors?: Array<{ field: string; code?: string; message: string }>;
   } = {},
 ) {
@@ -118,12 +120,27 @@ describe("describeApiError", () => {
       "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.",
     );
     expect(describeApiError(apiError(429, "NOT_IN_DICTIONARY"))).toContain("요청이 너무 많습니다.");
-    expect(describeApiError(apiError(500, "NOT_IN_DICTIONARY"))).toBe(
-      "일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요.",
-    );
+    expect(describeApiError(apiError(500, "NOT_IN_DICTIONARY"))).toBe(SERVER_ERROR_COPY);
     expect(describeApiError(apiError(429, "MFA_LOCKED"))).toBe(ERROR_CODE_COPY.MFA_LOCKED);
     expect(describeApiError(apiError(503, "PAYMENT_SYSTEM_UNAVAILABLE"))).toBe(
       ERROR_CODE_COPY.PAYMENT_SYSTEM_UNAVAILABLE,
+    );
+  });
+
+  it("503은 원인을 단정하지 않고 Retry-After를 알리며, 참조번호는 형식이 맞을 때만 붙인다", () => {
+    const reference = "00000000-0000-4000-8000-000000000004";
+    const message = describeApiError(
+      apiError(503, "SERVICE_UNAVAILABLE", { retryAfterSeconds: 5, traceId: reference }),
+    );
+    expect(message).toContain("원인은 아직 확인되지 않았습니다.");
+    expect(message).toContain("5초 뒤에 다시 시도해 주세요.");
+    expect(message).toContain(`(오류 참조번호: ${reference})`);
+    expect(message).not.toContain("점검");
+    expect(
+      describeApiError(apiError(500, "X", { traceId: "Internal diagnostic information" })),
+    ).toBe(SERVER_ERROR_COPY);
+    expect(describeApiError(apiError(502, "X", { traceId: reference }))).toBe(
+      `${SERVER_ERROR_COPY} (오류 참조번호: ${reference})`,
     );
   });
 
@@ -183,5 +200,45 @@ describe("서버 message 사용 금지", () => {
       .filter((file) => LEAK.test(readFileSync(file, "utf8")))
       .map((file) => path.relative(ROOT, file));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("법적 고지 확인 값 거절 문구", () => {
+  const required = () =>
+    apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [
+        { field: "legalNoticeConfirmation", code: "REQUIRED", message: SERVER_MESSAGE },
+      ],
+    });
+  const itemMismatch = () =>
+    apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [{ field: "itemCode", code: "INVALID_VALUE", message: SERVER_MESSAGE }],
+    });
+
+  it("확인 값이 없으면 고지 확인 안내를, 항목 코드가 다르면 화면 새로고침 안내를 쓴다", () => {
+    expect(describeApiError(required(), "가입하지 못했습니다.")).toBe("고지 내용을 확인해 주세요.");
+    expect(describeAuthError(itemMismatch(), "가입하지 못했습니다.")).toBe(
+      "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
+    );
+    expect(describeApiError(itemMismatch())).not.toContain(SERVER_MESSAGE);
+  });
+
+  it("다른 400 필드 오류나 409 LEGAL_NOTICE_STALE는 기존 문구를 그대로 쓴다", () => {
+    const other = apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [{ field: "title", code: "REQUIRED", message: SERVER_MESSAGE }],
+    });
+    expect(describeApiError(other, "가입하지 못했습니다.")).toBe("가입하지 못했습니다.");
+    expect(describeApiError(apiError(409, "LEGAL_NOTICE_STALE"))).toBe(
+      ERROR_CODE_COPY.LEGAL_NOTICE_STALE,
+    );
+    // 같은 필드 이름이라도 400 INVALID_REQUEST가 아니면 고지 문구로 바꾸지 않는다.
+    const wrongStatus = apiError(422, "INVALID_REQUEST", {
+      fieldErrors: [
+        { field: "legalNoticeConfirmation", code: "REQUIRED", message: SERVER_MESSAGE },
+      ],
+    });
+    expect(describeApiError(wrongStatus, "가입하지 못했습니다.")).not.toBe(
+      "고지 내용을 확인해 주세요.",
+    );
   });
 });

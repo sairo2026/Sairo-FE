@@ -12,6 +12,7 @@ import {
   resetMigrationState,
 } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
+import { formatSeoulDateTime } from "@/shared/lib/format";
 import { renderOffice } from "@/shared/testing/office-render";
 import { migrationKeys } from "../hooks/migration-queries";
 import { ImportBatchScreen } from "./import-batch-screen";
@@ -74,17 +75,25 @@ describe("매핑 검토", () => {
     expect(mapping.hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("link", { name: "이전 이력" }).getAttribute("href")).toBe("/import");
   });
-  it("추천 매핑과 샘플 값, 연결 안 된 열을 보여준다", async () => {
+  it("추천 점수 퍼센트 대신 상태를 보여 주고, 연결 안 된 열은 추가 정보로 보존한다고 알린다", async () => {
     openBatch(302);
     const row = (await screen.findByRole("rowheader", { name: "번호" })).closest(
       "tr",
     ) as HTMLElement;
     expect(within(row).getByText("P-1, P-2")).not.toBeNull();
-    expect(within(row).getByText("95%")).not.toBeNull();
+    // 의도된 변경: 규칙 기반 헤더 일치 점수(95% 등)는 성공 확률로 오해되므로 화면에 쓰지 않는다.
+    expect(screen.queryByText(/\d+%/)).toBeNull();
+    expect(within(row).getByText("직접 확인 필요")).not.toBeNull();
     expect((screen.getByLabelText("번호 열에 연결할 사이로 항목") as HTMLSelectElement).value).toBe(
       "propertySourceId",
     );
-    expect(screen.getByText("연결되지 않은 열은 이전되지 않습니다.")).not.toBeNull();
+    expect((screen.getByLabelText("급매 열에 연결할 사이로 항목") as HTMLSelectElement).value).toBe(
+      "EXTRA_INFO",
+    );
+    expect(screen.queryByText("연결되지 않은 열은 이전되지 않습니다.")).toBeNull();
+    expect(
+      screen.getByText(/AI가 맞다고 보증하는 것도, 이전이 성공할 확률도 아니니/),
+    ).not.toBeNull();
   });
 
   it("행 수를 아직 모를 때에는 읽는 중이라고 하지 않고 확인 방법을 알려 준다", async () => {
@@ -115,7 +124,11 @@ describe("매핑 검토", () => {
     const user = userEvent.setup();
     openBatch(302);
     await fillSourceSystem(user);
-    await user.selectOptions(await screen.findByLabelText("건물명 열에 연결할 사이로 항목"), "");
+    // 의도된 변경: 보존을 지원하는 서버에는 '연결 안 함'이 없고 '추가 정보로 보존'이 대신 있다.
+    await user.selectOptions(
+      await screen.findByLabelText("건물명 열에 연결할 사이로 항목"),
+      "EXTRA_INFO",
+    );
     await user.click(screen.getByRole("button", { name: "매핑 확정하고 미리보기" }));
     expect(screen.getByText("매물명 항목을 한 열에 연결해 주세요.")).not.toBeNull();
   });
@@ -838,6 +851,32 @@ describe("미리보기와 실행", () => {
     expect(await screen.findByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).not.toBeNull();
   });
 
+  it("실행 응답을 받지 못하면 결과를 알 수 없다고 알리고 서버 상태를 다시 읽는다", async () => {
+    let batchReads = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId", ({ params }) => {
+        batchReads += 1;
+        return HttpResponse.json(
+          migrationState.batches.find((item) => item.detail.batchId === Number(params.batchId))
+            ?.detail,
+        );
+      }),
+      http.post("/api/import-batches/:batchId/execute", () => HttpResponse.error()),
+    );
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    const readsBefore = batchReads;
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    expect(
+      await screen.findByText(/이전 실행 요청의 처리 결과를 확인하지 못했습니다/),
+    ).not.toBeNull();
+    expect(screen.queryByText(/시작하지 못했습니다/)).toBeNull();
+    await waitFor(() => expect(batchReads).toBeGreaterThan(readsBefore));
+  });
+
   it("지원에 연결돼 거절되면 연결 안내를 보여준다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>
@@ -861,8 +900,8 @@ describe("실행 결과", () => {
     closeCustomerIntake();
     openBatch(301);
     await screen.findByText(/데이터 가져오기도 제한됩니다/);
-    const report = await screen.findByRole("link", { name: "실패한 줄 내려받기 (CSV)" });
-    expect(report.hasAttribute("download")).toBe(true);
+    const report = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
+    expect(report.hasAttribute("disabled")).toBe(false);
     expect(screen.queryByRole("button", { name: "고친 값 저장" })).toBeNull();
     const retry = screen.getByRole("button", { name: "실패한 줄만 다시 처리" });
     expect(retry.hasAttribute("disabled")).toBe(true);
@@ -904,6 +943,84 @@ describe("실행 결과", () => {
     );
   });
 
+  it("실행 중 진행 건수가 오래 바뀌지 않으면 멈췄을 수 있다고 알린다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const executing = buildMockBatch({
+        batchId: 305,
+        status: "EXECUTING",
+        counts: { total: 100, succeeded: 30, failed: 0, skippedDuplicate: 0, unprocessed: 70 },
+      });
+      server.use(
+        http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
+      );
+      openBatch(305);
+      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      // 정상적으로 오래 걸리는 구간에서는 아직 알리지 않는다.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000 + 31_000);
+      });
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+      });
+      expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+      expect(screen.getByText(/진행 건수가 마지막으로 바뀐 것을 확인한 시각은/)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20000);
+
+  it("탭을 잠깐 가렸다 돌아와도 정체 시간과 마지막 변화 시각을 처음부터 다시 세지 않는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const executing = buildMockBatch({
+        batchId: 306,
+        status: "EXECUTING",
+        counts: { total: 100, succeeded: 30, failed: 0, skippedDuplicate: 0, unprocessed: 70 },
+      });
+      server.use(
+        http.get("/api/import-batches/:batchId", () => HttpResponse.json(executing.detail)),
+      );
+      openBatch(306);
+      await screen.findByRole("progressbar", { name: "이전 진행률" });
+      const openedAt = new Date().getTime();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9 * 60_000);
+      });
+      // 탭을 가린 3분은 조회가 멈춰 있던 시간이라 멈춘 시간으로 세지 않지만, 돌아온 시각을 변화 시각으로 쓰지도 않는다.
+      visibility = "hidden";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(3 * 60_000);
+      });
+      visibility = "visible";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(31_000);
+      });
+      // 화면을 본 시간은 9분 31초라 아직 10분이 되지 않았다(복귀로 0이 되어 있다면 이 값도 0분대).
+      expect(screen.queryByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      // 화면을 본 시간이 10분을 넘으면 알린다. 복귀 시각으로 덮어썼다면 아직 1분 31초라 알리지 못한다.
+      expect(screen.getByText(/한동안 진행 상황이 바뀌지 않고 있습니다/)).not.toBeNull();
+      // 표시된 마지막 변화 시각도 처음 화면을 연 시각 그대로다(복귀 시각이 아니다).
+      const shown = screen.getByText(/진행 건수가 마지막으로 바뀐 것을 확인한 시각은/).textContent;
+      expect(shown).toContain(formatSeoulDateTime(new Date(openedAt).toISOString()));
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  }, 30000);
+
   it("실행 중 진행률은 중복 제외 건수까지 처리로 센다", async () => {
     const executing = buildMockBatch({
       batchId: 304,
@@ -935,6 +1052,102 @@ describe("실행 결과", () => {
     expect(screen.getByText(/고객 9001: 외부 연결이 생긴 항목/)).not.toBeNull();
   });
 
+  it("실패한 줄 다시 처리의 응답을 받지 못하면 결과를 알 수 없다고 알리고 상태를 다시 읽는다", async () => {
+    server.use(http.post("/api/import-batches/:batchId/retry-failed", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    openBatch(301);
+    const retry = await screen.findByRole("button", { name: "실패한 줄만 다시 처리" });
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    await user.click(retry);
+    expect(
+      await screen.findByText(/실패한 줄 다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
+    ).not.toBeNull();
+  });
+
+  it("취소 요청을 보낸 순간부터 응답을 기다리는 동안 같은 요청을 다시 보내지 못하게 막는다", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let submissions = 0;
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", async () => {
+        submissions += 1;
+        await gate;
+        return mockErrors.server();
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await waitFor(() => expect(submissions).toBe(1));
+    // 응답이 오기 전에 이미 캐시에 대기 중 잠금이 있어, 화면이 교체돼도 같은 요청이 새로 나가지 않는다.
+    expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+      action: "이전 취소",
+      phase: "pending",
+    });
+    release?.();
+    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
+    expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+      phase: "uncertain",
+    });
+    expect(submissions).toBe(1);
+  });
+
+  it("취소가 성공해도 최신 상태 조회가 끝나기 전과 실패했을 때는 같은 요청을 다시 보내지 못한다", async () => {
+    let cancels = 0;
+    let releaseDetail: (() => void) | undefined;
+    const holdDetail = new Promise<void>((resolve) => {
+      releaseDetail = resolve;
+    });
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", () => {
+        cancels += 1;
+        // 취소는 성공했지만 그 뒤 최신 상태 조회가 한동안 늦다가 실패하는 상황.
+        server.use(
+          http.get("/api/import-batches/:batchId", async () => {
+            await holdDetail;
+            return mockErrors.server();
+          }),
+        );
+        return HttpResponse.json({
+          batchId: 301,
+          officeId: 12,
+          status: "CANCELLED",
+          cancelledCount: 55,
+          notCancelled: [],
+          rowCount: null,
+          executedAt: null,
+          cancellableUntil: null,
+          cancelledAt: "2026-12-24T00:00:00+09:00",
+          createdAt: "2026-12-24T00:00:00+09:00",
+          updatedAt: "2026-12-24T00:00:00+09:00",
+          version: 9,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    await waitFor(() => expect(cancels).toBe(1));
+    // 성공 응답을 받았어도 최신 상태를 읽어 확인하는 동안은 계속 막는다.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+        phase: "confirming",
+      }),
+    );
+    releaseDetail?.();
+    // 재조회가 실패하면 결과 미확정으로 이어지고 "상태 다시 확인"으로만 풀 수 있다.
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["migration", "uncertain", 301])).toMatchObject({
+        phase: "uncertain",
+      }),
+    );
+    expect(cancels).toBe(1);
+  });
+
   it("취소 요청이 실패하면 완료 기록을 유지하고 자동으로 다시 취소하지 않는다", async () => {
     let submissions = 0;
     server.use(
@@ -947,10 +1160,46 @@ describe("실행 결과", () => {
     openBatch(301);
     await user.click(await screen.findByRole("button", { name: "이전 취소" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
-    await screen.findAllByText(/일시적인 오류가 발생했습니다/);
+    // 서버 오류로 끝나면 취소가 처리됐는지 알 수 없으므로 "취소하지 못했다"고 단정하지 않고 결과 미확정으로 알린다.
+    await screen.findByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/);
     expect(screen.getByText("실행 결과")).not.toBeNull();
     expect(screen.queryByText("55건을 취소했습니다.")).toBeNull();
     expect(submissions).toBe(1);
+    // 상태를 다시 읽은 뒤에도 같은 요청이 다시 나가지 않는다.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(submissions).toBe(1);
+    // 다시 읽은 상태가 그대로여도 결과를 알 수 없는 동안에는 취소를 다시 보낼 수 없다.
+    expect(screen.getByText(/같은 요청을 다시 보내지 않습니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "이전 취소" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "이전 취소" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(submissions).toBe(1);
+  });
+
+  it("취소 응답을 잃었어도 다시 읽은 상태가 취소됨이면 확인하지 못했다는 안내를 거둔다", async () => {
+    const cancelled = buildMockBatch({
+      batchId: 301,
+      status: "CANCELLED",
+      counts: { total: 60, succeeded: 0, failed: 0, skippedDuplicate: 0, unprocessed: 0 },
+      cancelSummary: { cancelledCount: 55, notCancelled: [] },
+    });
+    server.use(
+      http.post("/api/import-batches/:batchId/cancel", () => {
+        // 서버는 취소를 끝냈지만 응답이 오지 않은 상황.
+        server.use(
+          http.get("/api/import-batches/:batchId", () => HttpResponse.json(cancelled.detail)),
+        );
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }));
+    expect(await screen.findByText("55건을 취소했습니다.")).not.toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText(/이전 취소 요청의 처리 결과를 확인하지 못했습니다/)).toBeNull(),
+    );
   });
 
   it("취소할 수 없으면 사유 문구를 보여준다", async () => {

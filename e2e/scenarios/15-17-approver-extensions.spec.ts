@@ -10,6 +10,7 @@ import {
   createCoordinationWithTimes,
   detailOf,
   detailSlot,
+  enableApproverPhoneAccount,
   grantOffice,
   noticesOf,
   registerApprovalWithPhone,
@@ -40,11 +41,10 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
       await page.getByRole("button", { name: "허용 추가" }).click();
       const dialog = page.getByRole("dialog", { name: "신청 허용 추가" });
       await dialog.getByLabel("사무소명").fill("땡땡");
-      await dialog.getByLabel("지역").fill("성북구");
-      await dialog.getByRole("button", { name: "사무소 검색" }).click();
       await dialog
-        .getByRole("list", { name: "검색 결과" })
-        .getByRole("button", { name: /땡땡사무소/ })
+        .getByRole("listbox", { name: "사무소 후보" })
+        .getByRole("option", { name: /땡땡사무소/ })
+        .filter({ hasText: "성북구" })
         .click();
       await dialog.getByRole("button", { name: "허용 추가" }).click();
       await expect(page.getByText("신청 허용을 추가했습니다.")).toBeVisible();
@@ -233,6 +233,10 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
 
 // 개발플로우 4장 시나리오 16: 승인자 번호 인증 계정 → 연결 제안 → 일괄 적용 → 공동 승인자 403 → 해지
 test.describe("시나리오 16 승인자 계정", () => {
+  test.beforeEach(async ({ page }) => {
+    await enableApproverPhoneAccount(page);
+  });
+
   test("승인자 링크에서 번호 인증으로 계정을 만들고 다시 인증해 해지한다", async ({ page }) => {
     await test.step("승인자 링크에서 번호 인증 계정 만들기로 계정을 만든다", async () => {
       await page.goto(APPROVER_LINK);

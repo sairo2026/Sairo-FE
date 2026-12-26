@@ -45,7 +45,7 @@ type User = ReturnType<typeof userEvent.setup>;
 async function fillRequired(user: User, name = "신규고객") {
   await screen.findByRole("option", { name: "이중개" });
   await user.type(screen.getByLabelText(/^이름/), name);
-  await user.selectOptions(screen.getByLabelText(/담당 공인중개사/), "2");
+  await user.selectOptions(screen.getByLabelText(/담당자/), "2");
   await user.type(screen.getByLabelText(/수집 경로/), "전화 문의");
   await user.selectOptions(screen.getByLabelText(/처리 근거/), "CONSENT");
   await user.type(screen.getByLabelText(/수집 목적/), "매물 상담");
@@ -83,7 +83,7 @@ describe("고객 등록", () => {
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(await screen.findByText("이름을 입력해 주세요.")).not.toBeNull();
     const alerts = screen.getAllByRole("alert").map((item) => item.textContent);
-    expect(alerts).toContain("담당 공인중개사를 선택해 주세요.");
+    expect(alerts).toContain("담당자를 선택해 주세요.");
     expect(alerts).toContain("처리 근거를 선택해 주세요.");
     expect(getMockCustomerState().customers).toHaveLength(3);
   });
@@ -154,6 +154,23 @@ describe("고객 등록", () => {
     expect(created?.name).toBe("신규고객");
     expect(created?.phone).toBe("010-9999-8888");
     expect(navigation.push).toHaveBeenCalledWith(`/customers/${created?.customerId}`);
+  });
+
+  it("입력 중에는 떠나기 전에 확인을 요구하고 저장에 성공한 뒤에는 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<CustomerCreateScreen />, { role: "AGENT" });
+    expect(leave()).toBe(false);
+    await fillRequired(user);
+    await user.type(screen.getByLabelText("연락처"), "01099998888");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "등록" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(leave()).toBe(false);
   });
 
   it("중복 후보 확인과 등록이 진행 중이면 다음 제출을 무시한다", async () => {
@@ -288,7 +305,9 @@ describe("고객 등록", () => {
 
     await user.click(button);
     expect(
-      await screen.findByText("일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요."),
+      await screen.findByText(
+        "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.",
+      ),
     ).not.toBeNull();
     await user.click(button);
 

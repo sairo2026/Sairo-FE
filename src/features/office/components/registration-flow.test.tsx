@@ -10,6 +10,7 @@ import { OfficeEvidenceScreen } from "./office-evidence-screen";
 import { OfficeRegistrationForm } from "./office-registration-form";
 import { OfficeReviewScreen } from "./office-review-screen";
 import { OfficeStartScreen } from "./office-start-screen";
+import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderOffice } from "@/shared/testing/office-render";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -124,6 +125,7 @@ async function fillDetails(
   await user.type(screen.getByLabelText("사무소 대표 연락처"), "01011112222");
   await user.type(screen.getByLabelText("중개사무소 주소"), overrides.address ?? "서울시 종로구 1");
   await user.selectOptions(screen.getByLabelText("신청자의 등록관계"), "대표 본인");
+  await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
 }
 
 describe("사무소 등록 신청", () => {
@@ -181,7 +183,9 @@ describe("사무소 등록 신청", () => {
     const user = userEvent.setup();
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
-    expect((await screen.findByRole("alert")).textContent).toContain("일시적인 오류");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "서버에서 요청을 처리하지 못했습니다",
+    );
   });
 
   it("조회 서버가 응답하지 못하면 정보를 직접 입력해 이어 갈 수 있다", async () => {
@@ -202,6 +206,7 @@ describe("사무소 등록 신청", () => {
     renderOffice(<OfficeRegistrationForm />);
     await fillLookup(user);
     await screen.findByLabelText("사무소명");
+    await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(screen.getByText("사무소명을 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("연락처는 숫자 7~15자리로 입력해 주세요.")).not.toBeNull();
@@ -287,10 +292,16 @@ function pngFile(name = "file.png", size = 10) {
   return new File([new Uint8Array(size)], name, { type: "image/png" });
 }
 
+/** 증빙 제출은 사무소 대표 안내(②)를 확인해야 열린다. */
+async function confirmEvidenceNotice(user: ReturnType<typeof userEvent.setup>) {
+  await confirmLegalNotice(user, "사무소 대표로서 위 내용을 확인했습니다.");
+}
+
 async function selectAllIndividual(user: ReturnType<typeof userEvent.setup>) {
   await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png"));
   await user.upload(screen.getByLabelText("중개사무소 사업자등록증"), pngFile("b.png"));
   await user.upload(screen.getByLabelText("공인중개사 자격증"), pngFile("c.png"));
+  await confirmEvidenceNotice(user);
 }
 
 describe("증빙 업로드", () => {
@@ -312,6 +323,7 @@ describe("증빙 업로드", () => {
   it("개인 신청은 세 종류를 받고 선택하지 않으면 칸마다 사유를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    await confirmEvidenceNotice(user);
     expect(screen.queryByLabelText("법인 대표권한 확인자료")).toBeNull();
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(screen.getAllByText("파일을 선택해 주세요.")).toHaveLength(3);
@@ -357,6 +369,7 @@ describe("증빙 업로드", () => {
   it("파일 한 장은 4MB 이하여도 선택한 파일의 합이 4MB를 넘으면 사유를 표시하고 그 파일을 받지 않는다", async () => {
     const user = userEvent.setup();
     renderOffice(<OfficeEvidenceScreen registrationId={31} entity="INDIVIDUAL" />);
+    await confirmEvidenceNotice(user);
     await user.upload(screen.getByLabelText("중개사무소 개설등록증"), pngFile("a.png", 2_500_000));
     expect(screen.queryByText(/선택한 파일을 모두 합해 4MB/)).toBeNull();
     await user.upload(

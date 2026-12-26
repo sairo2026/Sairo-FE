@@ -1,6 +1,7 @@
 import { ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import type { NetworkErrorKind } from "@/shared/api/api-error";
 import type { FieldError } from "@/lib/api/contracts/errors";
+import { isSupportReference } from "./error-reference";
 
 /**
  * 서버 오류 응답을 사용자 화면 문구로 바꾸는 단일 사전이다.
@@ -13,13 +14,18 @@ export const GENERIC_ERROR_COPY = "요청을 처리하지 못했습니다. 잠�
 export const NETWORK_ERROR_COPY: Record<NetworkErrorKind, string> = {
   timeout:
     "요청이 오래 걸리고 있습니다. 같은 요청이 이미 처리되었을 수 있으니 목록을 확인한 뒤 다시 시도해 주세요.",
-  offline: "인터넷 연결을 확인해 주세요.",
-  network: "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.",
+  offline:
+    "인터넷 연결이 끊긴 것으로 보입니다. 연결을 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
+  network:
+    "서버에 연결하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도하고, 저장하던 내용은 저장되었는지 확인해 주세요.",
   aborted: "요청이 취소되었습니다.",
 };
 
 export const RATE_LIMITED_COPY = "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.";
-export const SERVER_ERROR_COPY = "일시적인 오류가 발생했습니다. 잠시 뒤에 다시 시도해 주세요.";
+export const SERVER_ERROR_COPY =
+  "서버에서 요청을 처리하지 못했습니다. 원인은 아직 확인되지 않았으며, 저장하던 내용이 있었다면 저장되었는지 확인한 뒤 다시 시도해 주세요.";
+export const SERVICE_UNAVAILABLE_COPY =
+  "서비스가 일시적으로 응답하지 못하고 있습니다. 원인은 아직 확인되지 않았습니다.";
 
 export function formatWait(totalSeconds: number): string {
   const seconds = Math.max(0, Math.ceil(totalSeconds));
@@ -44,7 +50,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "파일의 행·열·시트 수나 내용 크기가 허용 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
   FEE_AMOUNT_MISMATCH: "공급가액과 세액의 합이 합계와 맞지 않습니다. 금액을 다시 확인해 주세요.",
   INCOMPLETE_FOR_ACTIVATION:
-    "활성 등록으로 바꾸려면 주소와 담당 공인중개사가 필요합니다. 빠진 항목을 입력해 주세요.",
+    "활성 등록으로 바꾸려면 주소와 담당자가 필요합니다. 빠진 항목을 입력해 주세요.",
   INCOMPLETE_FOR_SIGNING: "체결에 필요한 항목이 비어 있습니다. 계약 정보를 확인해 주세요.",
   INVALID_CONTRACT_PARTY:
     "선택한 계약 당사자를 사용할 수 없습니다. 당사자 정보를 다시 확인해 주세요.",
@@ -80,8 +86,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "반환 권한이 만료되었거나 회수되어 진행할 수 없습니다. 고객지원에 문의해 주세요.",
   ARCHIVE_GRANT_INVALID:
     "보관 자료 열람 권한이 만료되었거나 종료되어 진행할 수 없습니다. 고객지원에 문의해 주세요.",
-  DEPUTY_VISIT_LOCKED:
-    "자격번호가 없는 직원(중개보조원) 인원이 허용 범위를 넘어 방문 업무를 만들거나 확정할 수 없습니다. 인원 구성을 바로잡은 뒤 다시 시도해 주세요.",
+  DEPUTY_VISIT_LOCKED: "지금은 방문 업무를 만들거나 확정할 수 없습니다. 고객지원에 문의해 주세요.",
   REVIEW_CHECKLIST_INCOMPLETE: "필수 확인 항목을 모두 확인한 뒤 승인할 수 있습니다.",
   SELF_APPROVAL_FORBIDDEN:
     "본인이 요청했거나 수혜하는 건은 직접 승인할 수 없습니다. 다른 담당자에게 승인을 요청해 주세요.",
@@ -121,8 +126,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   LAST_OWNER:
     "사무소의 유일한 대표라서 처리할 수 없습니다. 다른 구성원에게 대표를 넘긴 뒤 진행해 주세요.",
   LAST_LOGIN_METHOD: "마지막 남은 로그인 방식은 해제할 수 없습니다.",
-  DEPUTY_QUOTA_EXCEEDED:
-    "자격번호가 없는 직원(중개보조원)은 개업·소속공인중개사 수의 5배까지 합류할 수 있어, 지금은 더 승인할 수 없습니다. 인원 구성을 확인해 주세요.",
+  DEPUTY_QUOTA_EXCEEDED: "지금은 더 승인할 수 없습니다. 고객지원에 문의해 주세요.",
   TRANSFER_IN_PROGRESS: "이미 진행 중인 대표 이전이 있습니다. 진행 상태를 확인해 주세요.",
   TRANSFER_PRECONDITION_FAILED:
     "대표 이전에 필요한 조건이 맞지 않습니다. 조건을 확인한 뒤 다시 시도해 주세요.",
@@ -163,6 +167,8 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   CUSTOMER_ARCHIVED: "보관된 고객은 수정할 수 없습니다. 복원한 뒤 수정해 주세요.",
   CUSTOMER_NOT_ARCHIVED: "복원할 수 있는 고객이 아닙니다. 화면을 새로 고쳐 상태를 확인해 주세요.",
   DOCUMENT_VERSION_CONFLICT: "이미 등록된 버전입니다. 새 버전으로 다시 등록해 주세요.",
+  LEGAL_NOTICE_STALE:
+    "안내 문구가 바뀌었습니다. 입력한 내용은 그대로 두었으니 최신 안내를 읽고 다시 확인해 주세요.",
   EMAIL_ALREADY_REGISTERED: "이미 가입된 이메일입니다.",
   PHONE_ALREADY_REGISTERED: "이미 가입된 휴대폰 번호입니다.",
   FIELD_INACTIVE: "사용을 중지한 입력 항목에는 값을 저장할 수 없습니다. 항목 상태를 확인해 주세요.",
@@ -305,7 +311,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   INTERNAL_ERROR: SERVER_ERROR_COPY,
   SMS_UNAVAILABLE: "지금은 인증번호를 문자로 보낼 수 없습니다. 잠시 뒤에 다시 시도해 주세요.",
   PAYMENT_SYSTEM_UNAVAILABLE:
-    "지금 결제 시스템을 점검하고 있습니다. 카드 정보는 저장되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
+    "지금 결제 시스템이 응답하지 못하고 있습니다. 카드 등록이나 결제가 처리되었는지는 아직 확인되지 않았으니, 다시 요청하기 전에 카드와 결제 상태를 먼저 확인해 주세요.",
   SESSION_STORE_UNAVAILABLE:
     "로그인 상태를 잠시 확인할 수 없습니다. 몇 초 뒤에 다시 시도해 주세요.",
 };
@@ -321,6 +327,7 @@ export const FIELD_ERROR_CODE_COPY: Record<string, string> = {
   TYPE_MISMATCH: "입력 형식이 맞지 않습니다. 항목에 맞는 값을 입력해 주세요.",
   HTML_NOT_ALLOWED: "특수한 태그 문자는 쓸 수 없습니다. 일반 글자로 입력해 주세요.",
   INVALID_VALUE: "올바르지 않은 값입니다. 입력한 내용을 확인해 주세요.",
+  NOT_APPLICABLE: "이 항목은 이 계정에 적용되지 않습니다. 화면을 새로 고쳐 확인해 주세요.",
 };
 
 export const FIELD_ERROR_FALLBACK_COPY = "입력한 내용을 확인해 주세요.";
@@ -350,7 +357,35 @@ export const FIELD_ERROR_OVERRIDES: Record<string, string> = {
   "newPassword.TOO_SHORT": "비밀번호는 8자 이상이어야 합니다.",
   "newPassword.TOO_LONG": "비밀번호는 12자 이하여야 합니다.",
   "newPassword.NOT_ALLOWED": "안전성이 낮은 비밀번호입니다. 다른 비밀번호를 입력해 주세요.",
+  // 법적 고지 확인 값을 서버가 거절한 경우(400). 버전·해시 불일치는 409 LEGAL_NOTICE_STALE로 따로 온다.
+  "legalNoticeConfirmation.REQUIRED": "고지 내용을 확인해 주세요.",
+  "itemCode.INVALID_VALUE": "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
 };
+
+/** 법적 고지 확인 값 거절을 알리는 필드 오류. 이 필드가 오면 포괄 코드 대신 위 문구를 보인다. */
+const LEGAL_NOTICE_FIELD_ERRORS = [
+  { field: "legalNoticeConfirmation", code: "REQUIRED" },
+  { field: "itemCode", code: "INVALID_VALUE" },
+] as const;
+
+function legalNoticeFieldError(error: ApiError) {
+  if (error.status !== 400 || error.code !== "INVALID_REQUEST") return undefined;
+  return LEGAL_NOTICE_FIELD_ERRORS.find((target) =>
+    error.fieldErrors?.some((item) => item.field === target.field && item.code === target.code),
+  );
+}
+
+/** 400 INVALID_REQUEST가 법적 고지 확인 값 거절이면 그 안내 문구를, 아니면 undefined를 돌려준다. */
+export function describeLegalNoticeRejection(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const target = legalNoticeFieldError(error);
+  return target ? describeFieldError(target) : undefined;
+}
+
+/** 서버가 요청의 고지 항목 코드가 이 경로와 다르다고(400 itemCode INVALID_VALUE) 거절했는지. */
+export function isLegalNoticeItemMismatch(error: unknown): boolean {
+  return error instanceof ApiError && legalNoticeFieldError(error)?.field === "itemCode";
+}
 
 /** 필드 오류 하나를 입력 칸 아래에 보일 문구로 바꾼다. 서버가 준 문장은 쓰지 않는다. */
 export function describeFieldError(item: Pick<FieldError, "field" | "code">): string {
@@ -366,6 +401,21 @@ function describeRateLimit(retryAfterSeconds: number | undefined, lead: string):
   return retryAfterSeconds
     ? `${lead} ${formatWait(retryAfterSeconds)} 뒤에 다시 시도해 주세요.`
     : `${lead} 잠시 뒤에 다시 시도해 주세요.`;
+}
+
+function describeServerError(error: ApiError): string {
+  if (error.status !== 503) return SERVER_ERROR_COPY;
+  const wait = error.retryAfterSeconds
+    ? ` ${formatWait(error.retryAfterSeconds)} 뒤에 다시 시도해 주세요.`
+    : " 잠시 뒤에 다시 시도해 주세요.";
+  return `${SERVICE_UNAVAILABLE_COPY}${wait} 저장하던 내용이 있었다면 저장되었는지 확인해 주세요.`;
+}
+
+/** 서버가 알려 준 추적 번호가 있으면 문의할 때 쓰도록 문구 끝에 붙인다. */
+function withReference(message: string, error: ApiError): string {
+  return isSupportReference(error.traceId)
+    ? `${message} (오류 참조번호: ${error.traceId})`
+    : message;
 }
 
 /**
@@ -385,7 +435,7 @@ export function describeApiError(
     if (error.code === "SMS_UNAVAILABLE" || error.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
       return overrides[error.code] ?? ERROR_CODE_COPY[error.code] ?? SERVER_ERROR_COPY;
     }
-    return SERVER_ERROR_COPY;
+    return withReference(describeServerError(error), error);
   }
   if (error.code === "RATE_LIMITED") {
     return describeRateLimit(error.retryAfterSeconds, "요청이 너무 많습니다.");
@@ -393,6 +443,8 @@ export function describeApiError(
   if (error.code === "LOGIN_LOCKED") {
     return describeRateLimit(error.retryAfterSeconds, "로그인이 일시적으로 제한되었습니다.");
   }
+  const legalNoticeCopy = describeLegalNoticeRejection(error);
+  if (legalNoticeCopy) return legalNoticeCopy;
   if (error.code === "INVALID_REQUEST" && fallback !== undefined && !overrides.INVALID_REQUEST) {
     return fallback;
   }

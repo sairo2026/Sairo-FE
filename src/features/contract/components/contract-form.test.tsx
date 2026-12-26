@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within as inside } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
   setMockContractState,
 } from "@/mocks/handlers/contract";
 import { server, startMockServer } from "@/mocks/server";
+import { mockPropertyListItems } from "@/mocks/handlers/property";
 import { renderOffice } from "@/shared/testing/office-render";
 import { ContractCreateScreen, ContractDraftEditScreen } from "./contract-form-screen";
 
@@ -40,7 +41,7 @@ afterAll(() => stopServer());
 type User = ReturnType<typeof userEvent.setup>;
 
 async function pickManager(user: User) {
-  const select = await screen.findByLabelText(/담당 공인중개사/);
+  const select = await screen.findByLabelText(/담당자/);
   await waitFor(() => expect(within(select).length).toBeGreaterThan(1));
   await user.selectOptions(select, "2");
 }
@@ -51,6 +52,17 @@ function within(select: HTMLElement) {
 
 function setDate(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+/** 열려 있는 후보 목록(listbox)의 후보들. 거래 유형·담당자의 <option>과 섞이지 않게 목록 안에서만 찾는다. */
+function candidates() {
+  const listbox = screen.queryByRole("listbox");
+  return listbox ? inside(listbox).queryAllByRole("option") : [];
+}
+
+async function firstCandidate() {
+  const listbox = await screen.findByRole("listbox");
+  return inside(listbox).getAllByRole("option")[0] as HTMLElement;
 }
 
 async function fillLease(user: User) {
@@ -88,19 +100,80 @@ describe("계약 등록", () => {
     );
     const user = userEvent.setup();
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
-    const label = "매도·임대인 1 고객 연결";
-    const field = await screen.findByLabelText(`${label} 검색`);
+    const field = await screen.findByRole("combobox", { name: "매도·임대인 1 고객 연결" });
     await user.type(field, "먼저");
     await waitFor(() => expect(terms).toEqual(["먼저"]));
     await user.clear(field);
     await user.type(field, "나중");
     await waitFor(() => expect(firstSignal?.aborted).toBe(true));
-    expect(await screen.findByText("고객을 찾는 중 문제가 발생했습니다.")).toBeTruthy();
+    expect(await screen.findByText(/서버에서 고객 후보를 찾지 못했습니다/)).toBeTruthy();
     expect(terms).toEqual(["먼저", "나중"]);
-    expect(screen.queryByText("검색 결과 없음")).toBeNull();
-    await user.click(screen.getByRole("button", { name: `${label} 다시 검색` }));
-    expect(await screen.findByText("검색 결과 없음")).toBeTruthy();
+    expect(screen.queryByText(/일치하는 고객 후보가 없습니다/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(await screen.findByText(/일치하는 고객 후보가 없습니다/)).toBeTruthy();
     expect(terms).toEqual(["먼저", "나중", "나중"]);
+  });
+
+  it("열 때는 고객 목록을 받아 오지 않고, 고른 고객의 이름과 연락처가 빈 당사자 칸에 채워지며 연결 번호가 저장된다", async () => {
+    setMockContractState({ contracts: [] });
+    let customerCalls = 0;
+    server.use(
+      http.post("/api/customers/slice", () => {
+        customerCalls += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
+    await screen.findByLabelText(/거래 유형/);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(customerCalls).toBe(0);
+    await pickManager(user);
+    await fillLease(user);
+    // 임대인은 이름을 직접 입력했으므로 연결해도 그 이름과 연락처를 덮어쓰지 않는다.
+    const landlord = await screen.findByRole("combobox", { name: "매도·임대인 1 고객 연결" });
+    await user.type(landlord, "김수요");
+    await screen.findByRole("listbox", { name: "고객 후보" });
+    const landlordOptions = candidates();
+    expect(landlordOptions).toHaveLength(2);
+    // 같은 이름은 연락처 끝 네 자리를 함께 보이며 전체 번호는 보이지 않는다.
+    expect(landlordOptions.map((option) => option.textContent).join("|")).toContain("끝자리 5678");
+    expect(document.body.textContent).not.toContain("010-1234-5678");
+    await user.click(landlordOptions[1] as HTMLElement);
+    expect((screen.getByLabelText("매도·임대인 1 이름") as HTMLInputElement).value).toBe("박임대");
+    // 임차인은 이름이 비어 있으므로 고른 고객의 이름과 연락처가 채워진다.
+    await user.clear(screen.getByLabelText("매수·임차인 1 이름"));
+    const tenant = screen.getByRole("combobox", { name: "매수·임차인 1 고객 연결" });
+    await user.type(tenant, "박법인");
+    await user.click(await firstCandidate());
+    expect((screen.getByLabelText("매수·임차인 1 이름") as HTMLInputElement).value).toBe("박법인");
+    expect((screen.getByLabelText("매수·임차인 1 연락처") as HTMLInputElement).value).toBe(
+      "02-123-4567",
+    );
+    await user.click(screen.getByRole("button", { name: "체결 등록" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    const created = getMockContractState().contracts.at(-1)?.detail;
+    expect(created?.sellerLandlordParties[0]).toMatchObject({ name: "박임대", customerId: 302 });
+    expect(created?.buyerTenantParties[0]).toMatchObject({ name: "박법인", customerId: 303 });
+  });
+
+  it("연결한 고객을 해제하면 연결 번호 없이 저장된다", async () => {
+    setMockContractState({ contracts: [] });
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
+    await screen.findByLabelText(/거래 유형/);
+    await pickManager(user);
+    await fillLease(user);
+    await user.type(screen.getByRole("combobox", { name: "매도·임대인 1 고객 연결" }), "박법인");
+    await user.click(await firstCandidate());
+    await user.click(screen.getByRole("button", { name: /매도·임대인 1 고객 연결 선택 해제/ }));
+    expect(screen.queryByText("선택한 고객")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "체결 등록" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    expect(getMockContractState().contracts.at(-1)?.detail.sellerLandlordParties[0]).toMatchObject({
+      name: "박임대",
+      customerId: null,
+    });
   });
 
   it("매물 이름을 보여주고 거래유형에 따라 입력 항목이 바뀐다", async () => {
@@ -121,7 +194,7 @@ describe("계약 등록", () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "체결 등록" }));
     expect(await screen.findByText("거래유형을 선택해 주세요.")).not.toBeNull();
-    expect(screen.getByText("담당 공인중개사를 선택해 주세요.")).not.toBeNull();
+    expect(screen.getByText("담당자를 선택해 주세요.")).not.toBeNull();
     expect(screen.getByText("체결일을 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("매도·임대인을 한 명 이상 입력해 주세요.")).not.toBeNull();
     expect(screen.getByText("매수·임차인을 한 명 이상 입력해 주세요.")).not.toBeNull();
@@ -251,10 +324,24 @@ describe("계약 등록", () => {
   it("매물 없이 들어오면 매물을 고르게 하고 고르지 않으면 오류를 보인다", async () => {
     const user = userEvent.setup();
     renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
-    const picker = await screen.findByLabelText(/매물 선택/);
-    await waitFor(() => expect((picker as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    await screen.findByRole("combobox", { name: /매물 선택/ });
     await user.click(screen.getByRole("button", { name: "초안 저장" }));
     expect(await screen.findByText("매물을 선택해 주세요.")).not.toBeNull();
+  });
+
+  it("매물 선택만 바꿔도 떠나기 전에 확인을 요구한다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    expect(leave()).toBe(false);
+    await user.type(field, "국민");
+    await user.click(await firstCandidate());
+    expect(leave()).toBe(true);
   });
 
   it("중개보조원은 접근 권한 화면을 본다", async () => {
@@ -267,6 +354,390 @@ describe("계약 등록", () => {
     renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER", isReadOnly: true });
     const button = await screen.findByRole("button", { name: "체결 등록" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("계약 등록 매물 검색", () => {
+  type SliceCall = { keyword: string | undefined; signal: AbortSignal; search: string };
+
+  function recordSlice(onCall?: (call: SliceCall) => Promise<void> | void) {
+    const calls: SliceCall[] = [];
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { criteria } = (await request.clone().json()) as { criteria: { keyword?: string } };
+        const call = {
+          keyword: criteria.keyword,
+          signal: request.signal,
+          search: new URL(request.url).search,
+        };
+        calls.push(call);
+        await onCall?.(call);
+      }),
+    );
+    return calls;
+  }
+
+  const keywords = (calls: SliceCall[]) => calls.map((call) => call.keyword);
+  const settle = (ms = 500) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** 목록에 보이는 후보 한 줄 한 줄의 글자. */
+  function optionLabels() {
+    return candidates().map((option) => option.textContent ?? "");
+  }
+
+  /** 입력칸 아래에 남아 있는 선택한 매물 줄. */
+  function pickedSummary() {
+    return screen.queryByText("선택한 매물")?.parentElement?.textContent ?? null;
+  }
+
+  // 이전 응답의 매물명·주소는 후보에도 화면 어디에도 남지 않아야 한다.
+  function expectNoStaleOption(label: string) {
+    expect(document.body.textContent ?? "").not.toContain(label);
+  }
+
+  it("열 때는 매물 목록을 받아 오지 않고 입력하기 전에는 요청하지 않는다", async () => {
+    const calls = recordSlice();
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await screen.findByRole("combobox", { name: /매물 선택/ });
+    await settle();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("연속으로 입력해도 입력이 멈춘 뒤 한 번만 본문으로 검색한다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민대");
+    await waitFor(() => expect(keywords(calls)).toEqual(["국민대"]));
+    await settle();
+    expect(keywords(calls)).toEqual(["국민대"]);
+    expect(calls[0]?.search).toBe("");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+  });
+
+  it("한 글자만 입력하면 검색하지 않고 두 글자 이상 안내를 보인다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국");
+    await settle();
+    expect(calls).toHaveLength(0);
+    expect(screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.")).toBeTruthy();
+    await user.type(field, "민");
+    await waitFor(() => expect(keywords(calls)).toEqual(["국민"]));
+    expect(screen.queryByText("두 글자 이상 입력하면 매물 후보를 찾습니다.")).toBeNull();
+  });
+
+  it("검색어를 지우거나 한 글자로 줄여도 한 글자 요청은 보내지 않고 후보도 비운다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await waitFor(() => expect(optionLabels()).toHaveLength(1));
+    await user.type(field, "{Backspace}");
+    await settle();
+    expect(keywords(calls)).toEqual(["국민"]);
+    expect(optionLabels()).toEqual([]);
+    await user.clear(field);
+    await settle();
+    expect(keywords(calls).filter((keyword) => keyword?.length === 1)).toEqual([]);
+    expect(keywords(calls)).toEqual(["국민"]);
+    expect(optionLabels()).toEqual([]);
+  });
+
+  it("이전 검색 요청을 취소하고 늦게 도착한 응답이 최신 결과를 덮지 못한다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "상가");
+    await waitFor(() => expect(keywords(calls)).toEqual(["상가"]));
+    await user.clear(field);
+    await user.type(field, "국민");
+    await waitFor(() => expect(keywords(calls)).toEqual(["상가", "국민"]));
+    await waitFor(() => expect(calls[0]?.signal.aborted).toBe(true));
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    release();
+    await settle(200);
+    expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]);
+  });
+
+  it("입력이 멈추길 기다리는 동안과 새 결과를 기다리는 동안에는 이전 결과의 매물을 보이지 않고 틀린 안내도 띄우지 않는다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    const staleLabel = optionLabels()[0] ?? "";
+    expect(staleLabel).not.toBe("");
+    // 검색어를 바꾼 직후(입력이 멈추길 기다리는 중)
+    fireEvent.change(field, { target: { value: "상가" } });
+    expect(optionLabels()).toEqual([]);
+    expectNoStaleOption(staleLabel);
+    // 새 요청이 진행 중인 동안
+    await waitFor(() => expect(keywords(calls)).toContain("상가"));
+    expect(optionLabels()).toEqual([]);
+    expectNoStaleOption(staleLabel);
+    expect(screen.getByText("매물 후보를 찾는 중입니다.")).toBeTruthy();
+    expect(screen.queryByText(/일치하는 매물 후보가 없습니다/)).toBeNull();
+    release();
+    await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
+    // 후보를 눌러 고를 수 있다.
+    await user.click(await firstCandidate());
+    expect(pickedSummary()).toContain("정릉 상가");
+  });
+
+  it("한 글자로 줄이면 이전 검색어의 매물은 보이지 않고 두 글자 이상 입력 안내만 보인다", async () => {
+    const calls = recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    const staleLabel = optionLabels()[0] ?? "";
+    fireEvent.change(field, { target: { value: "국" } });
+    await settle();
+    expect(keywords(calls)).toEqual(["국민"]);
+    expect(optionLabels()).toEqual([]);
+    expectNoStaleOption(staleLabel);
+    // 이전 응답은 화면에 없으므로 그것을 가리키는 문구 없이 입력 안내만 보인다.
+    const hint = screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.");
+    // 안내는 스크린리더가 읽는 영역에도 그대로 나온다(처음 시험의 영역 단언 유지).
+    expect(hint.closest("[role=status]")?.textContent).toBe(hint.textContent);
+    expect(screen.queryByText(/이전 검색어의 결과/)).toBeNull();
+  });
+
+  it("이미 고른 매물은 새 결과를 기다리는 동안에도 그대로 유지되고 다른 매물은 보이지 않는다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    recordSlice(async (call) => {
+      if (call.keyword === "상가") await gate;
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await user.click(await firstCandidate());
+    expect(pickedSummary()).toContain("국민대 앞 아파트");
+    fireEvent.change(field, { target: { value: "상가" } });
+    await waitFor(() => expect(screen.getByText("매물 후보를 찾는 중입니다.")).toBeTruthy());
+    expect(optionLabels()).toEqual([]);
+    expect(pickedSummary()).toContain("국민대 앞 아파트");
+    release();
+    await waitFor(() => expect(optionLabels()).toEqual([expect.stringContaining("정릉 상가")]));
+    expect(pickedSummary()).toContain("국민대 앞 아파트");
+    // 해제하면 선택이 비워진다.
+    await user.click(screen.getByRole("button", { name: /선택 해제/ }));
+    expect(pickedSummary()).toBeNull();
+  });
+
+  it("같은 검색어 재조회가 실패해 오류를 보이는 동안에는 이전에 받은 매물을 보이지 않고, 다시 시도에 성공하면 보인다", async () => {
+    let failNext = false;
+    const calls = recordSlice((call) => {
+      if (failNext && call.keyword === "국민") throw mockErrors.server();
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    const staleLabel = optionLabels()[0] ?? "";
+    // 검색어를 지웠다가 같은 검색어를 다시 입력하면 새로 받는다(이전 응답을 쌓아 두지 않는다). 이번에는 실패한다.
+    failNext = true;
+    await user.clear(field);
+    await user.type(field, "국민");
+    expect(await screen.findByRole("button", { name: "다시 시도" })).not.toBeNull();
+    expect(optionLabels()).toEqual([]);
+    expectNoStaleOption(staleLabel);
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    expect(keywords(calls)).toEqual(["국민", "국민", "국민"]);
+  });
+
+  it("요청 중에 한 글자로 줄였다가 그 요청이 실패해도 오류와 다시 시도 대신 두 글자 안내를 보이고 후보는 막혀 있다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = recordSlice(async (call) => {
+      if (call.keyword === "국민") {
+        await gate;
+        throw mockErrors.server();
+      }
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await waitFor(() => expect(keywords(calls)).toContain("국민"));
+    fireEvent.change(field, { target: { value: "국" } });
+    release();
+    await settle();
+    expect(screen.getByText(/두 글자 이상 입력하면 매물 후보를 찾습니다/)).not.toBeNull();
+    expect(screen.queryByText(/서버에서 매물 후보를 찾지 못했습니다/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    expect(optionLabels()).toEqual([]);
+    // 다시 두 글자를 입력하면 그 검색어 기준으로 오류와 다시 시도가 나온다.
+    fireEvent.change(field, { target: { value: "국민" } });
+    expect(await screen.findByRole("button", { name: "다시 시도" })).not.toBeNull();
+    const before = calls.length;
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+    expect(calls.slice(before).every((call) => call.keyword === "국민")).toBe(true);
+  });
+
+  it("실패 화면에서 입력을 바꾸면 다시 시도 버튼이 사라지고 새 검색어로만 요청한다", async () => {
+    const calls = recordSlice((call) => {
+      if (call.keyword === "국민") throw mockErrors.server();
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    expect(await screen.findByRole("button", { name: "다시 시도" })).not.toBeNull();
+    // 입력이 멈추길 기다리는 동안에는 이전 검색어의 오류와 다시 시도를 보이지 않는다.
+    fireEvent.change(field, { target: { value: "상가" } });
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    await waitFor(() => expect(keywords(calls)).toContain("상가"));
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    // 앞뒤 공백은 같은 검색어로 본다.
+    const before = calls.length;
+    fireEvent.change(field, { target: { value: " 상가 " } });
+    await settle();
+    expect(calls.length).toBe(before);
+  });
+
+  it("검색 상태 안내는 스크린리더에 알리는 영역에 나온다", async () => {
+    recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국");
+    // 두 글자 안내가 눈에 보이는 문구 그대로 스크린리더 영역에 나온다.
+    const hint = screen.getByText("두 글자 이상 입력하면 매물 후보를 찾습니다.");
+    expect(
+      screen.getAllByRole("status").some((node) => node.textContent === hint.textContent),
+    ).toBe(true);
+    await user.type(field, "민");
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("status").some((node) => node.textContent?.includes("매물 후보 1건")),
+      ).toBe(true),
+    );
+  });
+
+  it("검색 결과가 없으면 없다고 안내하고 오류와 구분한다", async () => {
+    recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await user.type(await screen.findByRole("combobox", { name: /매물 선택/ }), "없는이름");
+    expect(await screen.findByText(/일치하는 매물 후보가 없습니다/)).toBeTruthy();
+    expect(screen.getByText(/매물 관리에서 먼저 등록한 뒤 선택해 주세요/)).toBeTruthy();
+    expect(screen.queryByText(/서버에서 매물 후보를 찾지 못했습니다/)).toBeNull();
+  });
+
+  it("이미 고른 매물이 있어도 검색 결과가 없으면 없다고 안내한다", async () => {
+    recordSlice();
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    const field = await screen.findByRole("combobox", { name: /매물 선택/ });
+    await user.type(field, "국민");
+    await user.click(await firstCandidate());
+    await user.type(field, "없는이름");
+    expect(await screen.findByText(/일치하는 매물 후보가 없습니다/)).toBeTruthy();
+    expect(pickedSummary()).toContain("국민대 앞 아파트");
+  });
+
+  it("검색이 실패하면 오류와 다시 시도 버튼을 보이고 다시 시도하면 결과를 보인다", async () => {
+    let fail = true;
+    const calls = recordSlice((call) => {
+      if (call.keyword === "국민" && fail) throw mockErrors.server();
+    });
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await user.type(await screen.findByRole("combobox", { name: /매물 선택/ }), "국민");
+    expect(await screen.findByText(/서버에서 매물 후보를 찾지 못했습니다/)).toBeTruthy();
+    expect(screen.queryByText(/일치하는 매물 후보가 없습니다/)).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([expect.stringContaining("국민대 앞 아파트")]),
+    );
+    expect(screen.queryByText(/서버에서 매물 후보를 찾지 못했습니다/)).toBeNull();
+    expect(keywords(calls).filter((keyword) => keyword === "국민")).toHaveLength(2);
+  });
+
+  it("101번째 이후 매물도 이름으로 찾아 골라 그 매물로 초안을 저장한다", async () => {
+    const template = mockPropertyListItems()[0];
+    if (!template) throw new Error("모의 매물이 없습니다.");
+    const all = Array.from({ length: 150 }, (_, index) => ({
+      ...template,
+      propertyId: 8000 + index + 1,
+      name: `계약후보 ${String(index + 1).padStart(3, "0")}`,
+      address: `서울 성북구 정릉로 ${index + 1}`,
+    }));
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { criteria, size } = (await request.clone().json()) as {
+          criteria: { keyword?: string };
+          size: number;
+        };
+        const matched = all.filter((item) => item.name.includes(criteria.keyword ?? ""));
+        return HttpResponse.json({
+          items: matched.slice(0, size),
+          page: 0,
+          size,
+          hasNext: matched.length > size,
+        });
+      }),
+    );
+    let savedPropertyId = 0;
+    server.use(
+      http.post("/api/properties/:propertyId/contracts/drafts", ({ params }) => {
+        savedPropertyId = Number(params.propertyId);
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup({ delay: null });
+    renderOffice(<ContractCreateScreen propertyId={null} />, { role: "OWNER" });
+    await pickManager(user);
+    await user.selectOptions(screen.getByLabelText(/거래 유형/), "SALE");
+    await user.type(screen.getByRole("combobox", { name: /매물 선택/ }), "계약후보 137");
+    await user.click(await firstCandidate());
+    expect(pickedSummary()).toContain("계약후보 137");
+    await user.click(screen.getByRole("button", { name: "초안 저장" }));
+    await waitFor(() => expect(savedPropertyId).toBe(8137));
   });
 });
 
@@ -314,6 +785,26 @@ describe("계약 초안 수정", () => {
     await user.click(await screen.findByRole("button", { name: "삭제" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/contracts"));
     expect(getMockContractState().contracts).toHaveLength(0);
+  });
+
+  it("초안은 저장됐지만 체결이 실패하면 저장된 값에는 떠나기 전 확인을 요구하지 않는다", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true }) as BeforeUnloadEvent;
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    setMockContractState({ contracts: [draft()] });
+    server.use(http.post("/api/contracts/9300/sign", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<ContractDraftEditScreen contractId={9300} />, { role: "OWNER" });
+    await screen.findByDisplayValue("박임대");
+    await user.clear(screen.getByLabelText("업무 메모"));
+    await user.type(screen.getByLabelText("업무 메모"), "고친 메모");
+    expect(leave()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "체결 등록" }));
+    expect(await screen.findByText(/초안은 저장했습니다/)).not.toBeNull();
+    expect(getMockContractState().contracts[0]?.detail.memo).toBe("고친 메모");
+    expect(leave()).toBe(false);
   });
 
   it("다른 사용자가 먼저 고쳤으면 버전 충돌 안내를 보여준다", async () => {

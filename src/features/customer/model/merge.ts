@@ -19,7 +19,7 @@ export const MERGE_FIELD_LABEL: Record<MergeField, string> = {
   secondaryPhone: "보조 연락처",
   email: "이메일",
   memo: "업무 메모",
-  managingMembershipId: "담당 공인중개사",
+  managingMembershipId: "담당자",
 };
 
 /** 먼저 등록된 고객을 남는 고객으로 삼는다. 등록 시각이 같으면 고객 ID가 작은 쪽이다. */

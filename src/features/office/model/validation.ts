@@ -119,68 +119,21 @@ export function missingEvidence(
     .map((item) => item.type);
 }
 
-export type MembershipRole = "AGENT" | "DEPUTY";
-
-export const QUALIFICATION_NUMBER_MAX_LENGTH = 30;
-
-export const LICENSE_CHOICE_REQUIRED = "공인중개사 자격증 보유 여부를 선택해 주세요.";
-
-export type QualificationValues = {
-  role: MembershipRole;
-  qualificationNumber: string;
-  employmentReportConfirmed: boolean;
-  trainingConfirmed: boolean;
-};
-
-export type QualificationField =
-  "qualificationNumber" | "employmentReportConfirmed" | "trainingConfirmed";
-
-export function validateQualification(
-  values: QualificationValues,
-): FieldErrors<QualificationField> {
-  const errors: FieldErrors<QualificationField> = {};
-  if (values.role === "AGENT") {
-    const number = values.qualificationNumber.trim();
-    if (number === "") {
-      errors.qualificationNumber = "자격증 번호를 입력해 주세요.";
-    } else if (number.length > QUALIFICATION_NUMBER_MAX_LENGTH) {
-      errors.qualificationNumber = `자격증 번호는 ${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`;
-    }
-  }
-  if (!values.employmentReportConfirmed) {
-    errors.employmentReportConfirmed = "고용신고 확인에 체크해 주세요.";
-  }
-  if (!values.trainingConfirmed) {
-    errors.trainingConfirmed =
-      values.role === "AGENT"
-        ? "필요 교육 이수 확인에 체크해 주세요."
-        : "직무교육 이수 확인에 체크해 주세요.";
-  }
-  return errors;
+/**
+ * 화면에는 대표와 직원 둘뿐이라 참여 요청·초대 수락·초대 요청에 자격 정보를 싣지 않는다.
+ * 새 서버 계약은 역할과 자격번호·고용신고·교육 확인을 선택으로 받으므로 아무 것도 보내지 않는다.
+ * (서버가 예전 계약을 요구하는 동안에는 이 화면을 배포하지 않는다. 확인하지 않은 값을 대신 채워 보내지 않는다.)
+ */
+export function membershipRequestBody(): Record<string, never> {
+  return {};
 }
 
-export function qualificationBody(values: QualificationValues) {
-  return {
-    ...(values.role === "AGENT" ? { qualificationNumber: values.qualificationNumber.trim() } : {}),
-    employmentReportConfirmed: values.employmentReportConfirmed,
-    trainingConfirmed: values.trainingConfirmed,
-  };
+export function membershipAcceptBody(): Record<string, never> {
+  return {};
 }
 
-export function validateInvite(values: { email: string }): FieldErrors<"email"> {
-  const errors: FieldErrors<"email"> = {};
-  if (!EMAIL_PATTERN.test(values.email.trim())) {
-    errors.email = "이메일 주소를 올바르게 입력해 주세요.";
-  }
-  return errors;
-}
-
-export function validateReason(value: string, label = "사유"): string | undefined {
-  if (value.trim() === "") return `${objectParticle(label)} 입력해 주세요.`;
-  if (countCodePoints(value.trim()) > 500) {
-    return `${topicParticle(label)} 500자 이하로 입력해 주세요.`;
-  }
-  return undefined;
+export function membershipInviteBody(email: string) {
+  return { email };
 }
 
 export type RosterValues = {
@@ -209,6 +162,22 @@ export function validateRoster(values: RosterValues): FieldErrors<RosterField> {
     errors.confirmationSource = "확인 출처를 선택해 주세요.";
   }
   return errors;
+}
+
+export function validateInvite(values: { email: string }): FieldErrors<"email"> {
+  const errors: FieldErrors<"email"> = {};
+  if (!EMAIL_PATTERN.test(values.email.trim())) {
+    errors.email = "이메일 주소를 올바르게 입력해 주세요.";
+  }
+  return errors;
+}
+
+export function validateReason(value: string, label = "사유"): string | undefined {
+  if (value.trim() === "") return `${objectParticle(label)} 입력해 주세요.`;
+  if (countCodePoints(value.trim()) > 500) {
+    return `${topicParticle(label)} 500자 이하로 입력해 주세요.`;
+  }
+  return undefined;
 }
 
 export function validateChangeRequest(

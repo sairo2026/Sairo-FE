@@ -162,7 +162,8 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
       </QueryClientProvider>,
     );
     await userEvent.click(screen.getByRole("button", { name: /이용약관 전문 보기/ }));
-    const dialog = screen.getByRole("dialog");
+    // 전문 보기 창과 본문은 처음 열 때 불러온다.
+    const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("시행 버전 1.0");
     expect(dialog.textContent).not.toContain("이전 시행 버전");
     expect(dialog.querySelector('a[href="/legal/previous/terms/1.0"]')).not.toBeNull();

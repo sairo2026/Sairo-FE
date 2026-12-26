@@ -75,6 +75,25 @@ describe("데이터 이전 업로드 화면", () => {
     ).toEqual(["CUSTOMER", "PROPERTY"]);
   });
 
+  it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
+    const release = Promise.withResolvers<void>();
+    server.use(
+      http.get("/api/public/launch-availability", async () => {
+        await release.promise;
+        return HttpResponse.json(launchAvailabilityFixture);
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    // 이력 응답은 이미 왔지만 가능 범위는 아직이므로 이력·양식·확인 중 안내를 보이지 않고 불러오는 중 표시를 유지한다.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(screen.queryByText("자료 입력 가능 범위를 확인하고 있습니다.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => release.resolve());
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(screen.getByLabelText("이전할 자료")).not.toBeNull();
+  });
+
   it("접수가 닫혀도 기존 자료를 확인할 수 있습니다", async () => {
     server.use(
       http.get("/api/public/launch-availability", () =>
@@ -435,6 +454,42 @@ describe("데이터 이전 업로드 화면", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("자료 종류가 거절되면(400 INVALID_REQUEST, targetType NOT_ALLOWED) 원인 모를 실패가 아닌 안내를 보여준다", async () => {
+    // 서버 ImportUploadService가 계약 등 업로드할 수 없는 종류에 돌려주는 응답 형태다.
+    server.use(
+      http.post("/api/import-batches", () =>
+        mockErrors.validation([
+          { field: "targetType", code: "NOT_ALLOWED", message: "허용되지 않는 값입니다." },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "x.xlsx"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(
+      await screen.findByText((content) =>
+        content.includes("이 종류의 자료는 자동으로 옮길 수 없습니다"),
+      ),
+    ).not.toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("계약 등록 화면에서 직접 입력");
+    expect(screen.queryByText("파일을 올리지 못했습니다.")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("targetType과 무관한 입력 오류는 기존 대체 문구를 그대로 쓴다", async () => {
+    server.use(
+      http.post("/api/import-batches", () =>
+        mockErrors.validation([{ field: "file", code: "REQUIRED", message: "필수 입력입니다." }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "x.xlsx"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText("파일을 올리지 못했습니다.")).not.toBeNull();
+  });
+
   it("429를 받으면 기다리라는 안내를 보여준다", async () => {
     server.use(http.post("/api/import-batches", () => mockErrors.rateLimited(30)));
     const user = userEvent.setup();
@@ -527,6 +582,13 @@ describe("파일 준비 안내", () => {
       screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
     ).not.toBeNull();
     expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
+    // 실패한 줄 파일에는 보조 3열이 붙어 있고, 열 한도(100개) 때문에 원래 열이 98개 이상이면 지워야 한다. 자동 제외·자동 처리는 약속하지 않는다.
+    const resubmitTip = screen.getByText(/실패한 줄 파일에는 맨 앞/);
+    expect(resubmitTip.textContent).toBe(
+      "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
+    );
+    expect(screen.getAllByText(/실패한 줄 파일에는 맨 앞/)).toHaveLength(1);
+    expect(resubmitTip.textContent).not.toMatch(/자동/);
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });

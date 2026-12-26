@@ -23,7 +23,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   CATEGORY_NAME_DUPLICATED: "같은 이름의 카테고리가 이미 있습니다.",
   FIELD_NAME_DUPLICATED: "같은 이름의 입력 항목이 이미 있습니다.",
   SYSTEM_CATEGORY_IMMUTABLE: "기본 카테고리는 수정하거나 비활성화할 수 없습니다.",
-  INCOMPLETE_FOR_ACTIVATION: "활성 등록에는 주소와 담당 공인중개사가 필요합니다.",
+  INCOMPLETE_FOR_ACTIVATION: "활성 등록에는 주소와 담당자가 필요합니다.",
   VERSION_CONFLICT: "다른 사용자가 먼저 수정했습니다. 최신 내용을 불러온 뒤 다시 시도해 주세요.",
   FORBIDDEN: "이 작업을 할 권한이 없습니다.",
   RESOURCE_NOT_FOUND: "대상을 찾을 수 없습니다.",

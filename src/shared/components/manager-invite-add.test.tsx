@@ -29,7 +29,7 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-const MANAGER_LABEL = "담당 공인중개사";
+const MANAGER_LABEL = "담당자";
 const DIRECT_ENTRY = "direct-entry";
 
 function directEntryOption() {
@@ -37,10 +37,10 @@ function directEntryOption() {
     (option) => option.value === DIRECT_ENTRY,
   );
 }
-const EMAIL_LABEL = "초대할 공인중개사 이메일";
+const EMAIL_LABEL = "초대할 직원 이메일";
 
-describe("공인중개사 초대로 추가", () => {
-  it("대표가 이메일만 입력하면 소속공인중개사 초대를 보내고 승인 전까지 지정할 수 없다고 안내한다", async () => {
+describe("직원 초대로 추가", () => {
+  it("대표가 이메일만 입력하면 역할 없이 초대를 보내고 승인 전까지 지정할 수 없다고 안내한다", async () => {
     const user = userEvent.setup();
     let sent: { email?: string; role?: string } | undefined;
     server.use(
@@ -64,10 +64,8 @@ describe("공인중개사 초대로 추가", () => {
     await user.selectOptions(manager, DIRECT_ENTRY);
     await user.type(screen.getByLabelText(EMAIL_LABEL), " new.agent@example.com ");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
-    expect(
-      await screen.findByText(/수락하고 대표가 승인하면 담당 공인중개사로 지정/),
-    ).not.toBeNull();
-    expect(sent).toEqual({ email: "new.agent@example.com", role: "AGENT" });
+    expect(await screen.findByText(/수락하고 대표가 승인하면 담당자로 지정/)).not.toBeNull();
+    expect(sent).toEqual({ email: "new.agent@example.com" });
     expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
     expect(screen.queryByRole("option", { name: "초대받은분" })).toBeNull();
   });
@@ -108,7 +106,7 @@ describe("공인중개사 초대로 추가", () => {
 
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
 
-    await screen.findByText(/공인중개사 초대는 현재 이용할 수 없습니다/);
+    await screen.findByText(/직원 초대는 현재 이용할 수 없습니다/);
     const member = await screen.findByRole<HTMLOptionElement>("option", { name: "이중개" });
     expect(directEntryOption()).toBeUndefined();
     expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
@@ -152,13 +150,13 @@ describe("공인중개사 초대로 추가", () => {
         fireEvent.keyDown(email, { key: "Enter" });
         fireEvent.click(submitButton);
       });
-      await screen.findByText("공인중개사 초대 가능 여부를 확인하고 있습니다.");
+      await screen.findByText("직원 초대 가능 여부를 확인하고 있습니다.");
       expect(directEntryOption()).toBeUndefined();
       expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
     } finally {
       releaseResponse.resolve();
     }
-    await screen.findByText(/공인중개사 초대는 현재 이용할 수 없습니다/);
+    await screen.findByText(/직원 초대는 현재 이용할 수 없습니다/);
     expect(directEntryOption()).toBeUndefined();
     expect(screen.queryByLabelText(EMAIL_LABEL)).toBeNull();
     expect(invite).not.toHaveBeenCalled();
@@ -176,7 +174,7 @@ describe("공인중개사 초대로 추가", () => {
     await within(manager).findByRole("option", { name: "+ 직접 입력" });
     await user.selectOptions(manager, DIRECT_ENTRY);
     await user.type(screen.getByLabelText(EMAIL_LABEL), "new.agent@example.com{Enter}");
-    expect(await screen.findByText("현재 공인중개사를 초대할 수 없습니다.")).not.toBeNull();
+    expect(await screen.findByText("현재 직원을 초대할 수 없습니다.")).not.toBeNull();
   });
 
   it("대표가 아니면 직접 추가 입구를 보이지 않는다", async () => {

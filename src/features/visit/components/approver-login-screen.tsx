@@ -65,6 +65,8 @@ function ApproverLoginWorkspace({ token: normalized }: { token: string | null })
         마지막 네 자리만 저장하고 이름, 이메일, 비밀번호는 받지 않습니다.
         {isClaim ? " 링크의 출입승인에 등록된 번호와 같아야 인증할 수 있습니다." : ""}
       </FormNotice>
+      {/* 휴대폰 번호를 입력하기 전에 수집 안내를 먼저 보여 준다. */}
+      <ApproverPrivacyNotice retentionDays={conditions.data?.privacyNotice.retentionDays} />
       <Card>
         <ApproverOtpForm
           purpose={isClaim ? "CLAIM" : "LOGIN"}
@@ -77,7 +79,6 @@ function ApproverLoginWorkspace({ token: normalized }: { token: string | null })
           }}
         />
       </Card>
-      <ApproverPrivacyNotice retentionDays={conditions.data?.privacyNotice.retentionDays} />
     </div>
   );
 }

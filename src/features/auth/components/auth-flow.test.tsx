@@ -2,19 +2,30 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
+import { StrictMode } from "react";
 import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
+import { MOCK_ME } from "@/mocks/handlers/account";
 import { MOCK_ACTIVE_CONTEXT, resetMockAuthState, setMockAuthContext } from "@/mocks/handlers/auth";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState } from "@/mocks/handlers/office";
 import { resetMockOpsSession, setMockOperator } from "@/mocks/handlers/ops-session";
 import { server, startMockServer } from "@/mocks/server";
 import { getStepUpHandler } from "@/shared/api/auth-events";
-import { apiFetch } from "@/shared/api/client";
+import { ApiError, apiFetch } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+  readConfirmedSessionPrincipal,
+  rememberSessionPrincipal,
+  resetConfirmedSessionPrincipalsForTest,
+} from "@/shared/session/session-principal";
 import * as AuthContextApi from "../api/auth-context.api";
+import { authContextQueryKey } from "../hooks/use-auth-context";
+import { saveReturnPath } from "../model/return-path";
 import { AccessNoticeScreen } from "./access-notice-screen";
 import { AuthEventsProvider } from "./auth-events-provider";
 import { OfficeAccessGate, OfficeAccessShell } from "./office-access-gate";
@@ -45,6 +56,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   navigation.pathname = "/properties";
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  resetConfirmedSessionPrincipalsForTest();
 });
 
 afterEach(() => {
@@ -96,6 +110,182 @@ describe("OfficeAccessGate", () => {
     );
     await waitFor(() => expect(screen.getByText("업무 화면 AGENT 쓰기가능")).not.toBeNull());
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  describe("세션 만료 뒤 복귀", () => {
+    const SAME = { userId: 7, officeId: 12 };
+    const storedReturn = () => window.sessionStorage.getItem("sairo.login.return");
+
+    function renderGate(strict = false) {
+      const gate = (
+        <OfficeAccessGate>
+          <AccessProbe />
+        </OfficeAccessGate>
+      );
+      return renderWithQuery(strict ? <StrictMode>{gate}</StrictMode> : gate);
+    }
+
+    /** 내 정보 조회가 실제로 끝난 뒤에 복귀 여부를 확인하도록 조회 횟수를 센다. */
+    function countMeRequests() {
+      const counter = { calls: 0 };
+      server.use(
+        http.get("/api/me", () => {
+          counter.calls += 1;
+          return HttpResponse.json({ ...MOCK_ME });
+        }),
+      );
+      return counter;
+    }
+
+    it("같은 계정이 다시 로그인하면 처음 열린 기본 화면에서 저장해 둔 경로로 한 번만 돌아간다", async () => {
+      navigation.pathname = "/home";
+      saveReturnPath("/customers/12", SAME);
+      const { unmount } = renderGate(true);
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/customers/12"));
+      // StrictMode에서 효과가 다시 실행되어도 이동은 정확히 한 번이다.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).toHaveBeenCalledTimes(1);
+      expect(storedReturn()).toBeNull();
+      unmount();
+      navigation.replace.mockClear();
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("다른 계정이 같은 탭에서 로그인하면 이전 계정의 화면으로 가지 않고 저장 값을 버린다", async () => {
+      navigation.pathname = "/home";
+      const me = countMeRequests();
+      saveReturnPath("/customers/12", { userId: 99, officeId: 12 });
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      await waitFor(() => expect(me.calls).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(storedReturn()).toBeNull();
+    });
+
+    it("같은 사용자라도 다른 사무소로 로그인하면 돌아가지 않는다", async () => {
+      navigation.pathname = "/home";
+      const me = countMeRequests();
+      saveReturnPath("/customers/12", { userId: 7, officeId: 13 });
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      await waitFor(() => expect(me.calls).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("복귀 직전 내 정보를 확인하는 사이 세션이 바뀌었다면 늦게 온 응답으로 이동하지 않는다", async () => {
+      navigation.pathname = "/home";
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started = false;
+      server.use(
+        http.get("/api/me", async () => {
+          started = true;
+          await held;
+          return HttpResponse.json({ ...MOCK_ME });
+        }),
+      );
+      saveReturnPath("/customers/12", SAME);
+      renderGate();
+      await waitFor(() => expect(started).toBe(true));
+      // 다른 탭의 로그인·로그아웃으로 이 탭이 확인한 주체가 무효화된다.
+      forgetConfirmedSessionPrincipalInTab("member");
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("내 정보를 읽지 못하면 같은 계정인지 알 수 없으므로 돌아가지 않는다", async () => {
+      navigation.pathname = "/home";
+      let calls = 0;
+      server.use(
+        http.get("/api/me", () => {
+          calls += 1;
+          return mockErrors.server();
+        }),
+      );
+      saveReturnPath("/customers/12", SAME);
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      await waitFor(() => expect(calls).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
+
+    it("기본 화면이 아닌 곳에서 열리면 복귀하지 않고 저장된 경로를 버린다", async () => {
+      navigation.pathname = "/properties";
+      saveReturnPath("/customers/12", SAME);
+      renderGate();
+      await screen.findByText(/업무 화면/);
+      expect(navigation.replace).not.toHaveBeenCalled();
+      expect(storedReturn()).toBeNull();
+    });
+
+    it("접근 판정이 정상 진입이 아니면 저장된 복귀 경로를 쓰지 않는다", async () => {
+      // 미납 대표가 업무 홈을 열면 안내 화면으로 가는(정상 진입이 아닌) 판정이다.
+      navigation.pathname = "/home";
+      setMockAuthContext(contextOf({ accessCondition: "VERIFIED_UNPAID", role: "OWNER" }));
+      saveReturnPath("/customers/12", SAME);
+      renderGate();
+      await waitFor(() => expect(storedReturn()).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(navigation.replace).not.toHaveBeenCalledWith("/customers/12");
+      expect(storedReturn()).toBeNull();
+    });
+
+    it("저장소에 인증·콜백 하위 경로가 들어 있어도 복귀하지 않는다", async () => {
+      navigation.pathname = "/home";
+      for (const path of [
+        "/settings/contact/verify-email",
+        "/settings/login-methods/kakao-callback",
+        "/billing/card/result",
+      ]) {
+        window.sessionStorage.setItem(
+          "sairo.login.return",
+          JSON.stringify({ path, savedAt: new Date().getTime(), ...SAME }),
+        );
+        const { unmount } = renderGate();
+        await screen.findByText(/업무 화면/);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(navigation.replace).not.toHaveBeenCalled();
+        expect(storedReturn()).toBeNull();
+        unmount();
+      }
+    });
+  });
+
+  it("확인한 접근 상태가 있으면 재확인이 일시적으로 실패해도 화면을 그대로 둔다", async () => {
+    const { queryClient } = renderWithQuery(
+      <OfficeAccessGate>
+        <input aria-label="작성 중" />
+      </OfficeAccessGate>,
+    );
+    const input = (await screen.findByLabelText("작성 중")) as HTMLInputElement;
+    await userEvent.type(input, "입력 내용");
+    server.use(http.get("/api/auth/context", () => mockErrors.server()));
+    await queryClient.refetchQueries({ queryKey: authContextQueryKey });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(authContextQueryKey)?.status).toBe("error"),
+    );
+    expect((screen.getByLabelText("작성 중") as HTMLInputElement).value).toBe("입력 내용");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("재확인이 403으로 실패하면 기존 화면을 막는다", async () => {
+    const { queryClient } = renderWithQuery(
+      <OfficeAccessGate>
+        <input aria-label="작성 중" />
+      </OfficeAccessGate>,
+    );
+    await screen.findByLabelText("작성 중");
+    server.use(http.get("/api/auth/context", () => mockErrors.forbidden()));
+    await queryClient.refetchQueries({ queryKey: authContextQueryKey });
+    await waitFor(() => expect(screen.queryByLabelText("작성 중")).toBeNull());
   });
 
   it("미납이 길어진 상태는 읽기 전용으로 알린다", async () => {
@@ -188,7 +378,7 @@ describe("OfficeAccessGate", () => {
       () => expect(screen.getByRole("heading", { name: "문제가 발생했습니다" })).not.toBeNull(),
       { timeout: 4000 },
     );
-    expect(screen.getByText(`문의 번호: ${reference}`)).not.toBeNull();
+    expect(screen.getByText(`오류 참조번호: ${reference}`)).not.toBeNull();
     expect(screen.queryByText("Internal diagnostic information")).toBeNull();
     shouldFail = false;
     await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
@@ -253,15 +443,22 @@ describe("OfficeAccessGate", () => {
   });
 
   it("429는 대기 시간을 보여준다", async () => {
-    server.use(http.get("/api/auth/context", () => mockErrors.rateLimited(30)));
-    renderWithQuery(
-      <OfficeAccessGate>
-        <AccessProbe />
-      </OfficeAccessGate>,
-    );
-    await waitFor(() =>
-      expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
-    );
+    // 남은 초는 시계에서 계산하므로 부하로 렌더가 늦어도 30초로 보이도록 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    try {
+      server.use(http.get("/api/auth/context", () => mockErrors.rateLimited(30)));
+      renderWithQuery(
+        <OfficeAccessGate>
+          <AccessProbe />
+        </OfficeAccessGate>,
+      );
+      await waitFor(() =>
+        expect(screen.getByText("30초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull(),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -837,6 +1034,130 @@ describe("AuthEventsProvider", () => {
     await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("세션 만료 때 보던 회원 화면의 경로만 복귀용으로 저장한다(쿼리·링크 토큰 경로 제외)", async () => {
+    navigation.pathname = "/customers/12";
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    window.history.replaceState(null, "", "/customers/12?token=secret-one-time#frag");
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await userEvent.click(await screen.findByRole("button", { name: "로그인하기" }));
+    expect(navigation.replace).toHaveBeenCalledWith("/login");
+    const saved = window.sessionStorage.getItem("sairo.login.return") ?? "";
+    expect(saved).toContain("/customers/12");
+    expect(saved).not.toContain("secret-one-time");
+    // 세션이 끝난 주체의 번호만 함께 저장되고 이메일 같은 개인정보는 없다.
+    expect(JSON.parse(saved)).toMatchObject({ userId: 7, officeId: 12 });
+    expect(saved).not.toContain("@");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("다른 탭이 브라우저 저장소의 주체를 바꿔도 이 탭이 확인한 주체로만 저장한다", async () => {
+    navigation.pathname = "/customers/12";
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    // 다른 탭이 새 계정으로 로그인해 공유 저장소에 새 주체를 기록한 상황이다.
+    rememberSessionPrincipal("member", { userId: 99, officeId: 40 });
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    const saved = JSON.parse(window.sessionStorage.getItem("sairo.login.return") ?? "{}");
+    expect(saved).toMatchObject({ path: "/customers/12", userId: 7, officeId: 12 });
+  });
+
+  it("이 탭이 확인한 주체가 없으면 다른 탭이 기록한 저장소 값이 있어도 저장하지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    rememberSessionPrincipal("member", { userId: 99, officeId: 40 });
+    // 이 탭의 내 정보 조회가 끝나지 않는 상황을 만들어 확인값이 생기지 않게 한다.
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
+  it("같은 탭에서 다른 계정으로 바뀐 뒤 새 주체를 확인하기 전에 만료되면 이전 계정으로 저장하지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => HttpResponse.json({ userId: 7, id: 7 })));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    // 이 탭에서 로그아웃·재로그인으로 조회가 비워지고 새 계정(B)의 내 정보 확인은 끝나지 않는 상황이다.
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
+    queryClient.clear();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
+  it("접근 상태 조회가 401로 끝나 오류 상태로 남아도 이 탭이 확인한 이전 주체를 쓰지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => HttpResponse.json({ userId: 7, id: 7 })));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    expect(readConfirmedSessionPrincipal("member")).toEqual({ userId: 7, officeId: 12 });
+    await queryClient
+      .fetchQuery({
+        queryKey: ["auth", "context"],
+        queryFn: () => Promise.reject(new ApiError(401, { code: "UNAUTHENTICATED", message: "x" })),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toBeNull());
+  });
+
+  it("401 뒤 같은 접근 상태로 회복하면 이 탭의 주체를 다시 확인한다", async () => {
+    navigation.pathname = "/customers/12";
+    // 내 정보 응답은 모의 서버의 기본 응답을 쓴다(계약 스키마를 모두 채운 값).
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).not.toBeNull());
+    const confirmed = readConfirmedSessionPrincipal("member");
+    await queryClient
+      .fetchQuery({
+        queryKey: ["auth", "context"],
+        queryFn: () => Promise.reject(new ApiError(401, { code: "UNAUTHENTICATED", message: "x" })),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toBeNull());
+    // 같은 값으로 성공해도 확인 기록이 남아 있으면 주체를 다시 읽지 않아 비어 있게 된다.
+    await queryClient.fetchQuery({
+      queryKey: ["auth", "context"],
+      queryFn: () => Promise.resolve(MOCK_ACTIVE_CONTEXT),
+      staleTime: 0,
+    });
+    await waitFor(() => expect(readConfirmedSessionPrincipal("member")).toEqual(confirmed));
+  });
+
+  it("세션이 끝난 주체를 알 수 없으면 복귀 경로를 저장하지 않는다", async () => {
+    navigation.pathname = "/customers/12";
+    server.use(http.get("/api/me", () => new Promise<never>(() => {})));
+    const { queryClient } = renderProvider();
+    queryClient.setQueryData(["auth", "context"], MOCK_ACTIVE_CONTEXT);
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await screen.findByRole("button", { name: "로그인하기" });
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
+  });
+
+  it("경로에 링크 토큰이 든 공개 링크는 복귀 경로로 저장하지 않는다", async () => {
+    navigation.pathname = "/visit-responses/one-time-token";
+    confirmSessionPrincipalInTab("member", { userId: 7, officeId: 12 });
+    renderProvider();
+    server.use(http.get("/api/work", () => mockErrors.unauthenticated()));
+    await expect(apiFetch("/api/work")).rejects.toMatchObject({ status: 401 });
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    expect(window.sessionStorage.getItem("sairo.login.return")).toBeNull();
   });
 
   it("403 RECONSENT_REQUIRED를 받으면 재동의 화면으로 보낸다", async () => {

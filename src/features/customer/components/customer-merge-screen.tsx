@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { CustomerDetail } from "../api/wire";
-import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { CUSTOMER_MERGE_NOTICE_COPY } from "@/shared/legal/notice-copy";
@@ -344,8 +343,8 @@ export function CustomerMergeScreen({
     return (
       <ErrorScreen
         kind={toErrorScreenKind(error)}
-        traceId={error instanceof ApiError ? error.traceId : undefined}
-        retryAfterSeconds={error instanceof ApiError ? error.retryAfterSeconds : undefined}
+        error={error}
+
         onRetry={() => void failed.refetch()}
       />
     );

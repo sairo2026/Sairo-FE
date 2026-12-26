@@ -18,7 +18,7 @@ test("시나리오 2 매물을 활성 등록하고 커스텀 카테고리와 입
     ).toHaveCount(1);
     await page.getByLabel(/^건물 카테고리/).selectOption({ label: "아파트" });
     await page.getByLabel("매물 주소").fill("서울특별시 종로구 시험로 1");
-    await page.getByLabel("담당 공인중개사").selectOption("2");
+    await page.getByLabel("담당자").selectOption("2");
     await page.getByRole("button", { name: "활성 등록" }).click();
     await expect(page).toHaveURL(/\/properties\/9\d\d$/);
     await expect(page.getByRole("heading", { level: 1, name: "E2E 아파트" })).toBeVisible();
@@ -59,14 +59,12 @@ test("매물 등록에서 목록에 없는 담당자는 초대로 추가하고 �
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/properties/new");
   await expect(page.getByRole("heading", { name: "매물 등록" })).toBeVisible();
-  const group = page.getByRole("group", { name: "공인중개사 초대로 추가" });
-  await page.getByLabel("담당 공인중개사", { exact: true }).selectOption("direct-entry");
-  await group.getByLabel("초대할 공인중개사 이메일").fill("new.agent@example.com");
+  const group = page.getByRole("group", { name: "직원 초대로 추가" });
+  await page.getByLabel("담당자", { exact: true }).selectOption("direct-entry");
+  await group.getByLabel("초대할 직원 이메일").fill("new.agent@example.com");
   await group.getByRole("button", { name: "초대 보내기" }).click();
-  await expect(group.getByText(/수락하고 대표가 승인하면 담당 공인중개사로 지정/)).toBeVisible();
+  await expect(group.getByText(/수락하고 대표가 승인하면 담당자로 지정/)).toBeVisible();
   await expect(
-    page
-      .getByLabel("담당 공인중개사", { exact: true })
-      .locator("option", { hasText: "초대받은분" }),
+    page.getByLabel("담당자", { exact: true }).locator("option", { hasText: "초대받은분" }),
   ).toHaveCount(0);
 });

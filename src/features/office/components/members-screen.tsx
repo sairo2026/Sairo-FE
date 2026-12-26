@@ -28,7 +28,7 @@ import {
   CONFIRMATION_SOURCE_LABEL,
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
-  QUALIFICATION_LABEL,
+  ROSTER_LEGAL_STATUS_LABEL,
   ROLE_LABEL,
   labelOf,
 } from "../model/labels";
@@ -37,41 +37,9 @@ import { validateRoster } from "../model/validation";
 import type { RosterField } from "../model/validation";
 import { MutedNote } from "@/shared/components/feedback/page-parts";
 
-function yesNo(value: boolean | null | undefined): string {
-  if (value === null || value === undefined) return "-";
-  return value ? "확인" : "미확인";
-}
-
 function billableLabel(value: boolean | null | undefined): string {
   if (value === null || value === undefined) return "-";
   return value ? "대상" : "아님";
-}
-
-export function QuotaBanner() {
-  const query = useRoster(0, 25);
-  if (!query.data) return null;
-  const { quota } = query.data;
-  return (
-    <div
-      role={quota.exceeded ? "alert" : "status"}
-      className={
-        quota.exceeded
-          ? "rounded-control border border-status-error bg-status-danger-bg px-5 py-4 text-caption text-status-danger-text"
-          : "rounded-control bg-primary-soft px-4 py-3 text-caption text-ink-2"
-      }
-    >
-      <p>
-        자격번호가 없는 직원(중개보조원) {quota.deputyCount}명 / 한도 {quota.deputyLimit}명
-        (개업·소속공인중개사 {quota.qualifiedCount}명의 5배)
-      </p>
-      {quota.exceeded ? (
-        <p className="mt-1 font-semibold">
-          한도를 넘었습니다. 시정하기 전까지 자격번호가 없는 직원(중개보조원) 모두의 신규 방문
-          업무와 확정이 제한됩니다. 고용명부를 확인해 주세요.
-        </p>
-      ) : null}
-    </div>
-  );
 }
 
 function useTableState() {
@@ -109,29 +77,8 @@ function MemberListTab({ status, isOwner }: { status?: "SUSPENDED"; isOwner: boo
         ),
     },
     { key: "role", header: "역할", render: (row: MemberRow) => labelOf(ROLE_LABEL, row.role) },
-    {
-      key: "qualificationType",
-      header: "자격 구분",
-      render: (row: MemberRow) =>
-        row.role === "OWNER" ? "-" : labelOf(QUALIFICATION_LABEL, row.role),
-    },
   ];
   const ownerColumns = [
-    {
-      key: "qualification",
-      header: "자격번호",
-      render: (row: MemberRow) => row.qualificationNumber ?? "-",
-    },
-    {
-      key: "employment",
-      header: "고용신고 확인",
-      render: (row: MemberRow) => yesNo(row.employmentReportConfirmed),
-    },
-    {
-      key: "training",
-      header: "교육 이수 확인",
-      render: (row: MemberRow) => yesNo(row.trainingConfirmed),
-    },
     {
       key: "status",
       header: "접근 상태",
@@ -266,8 +213,8 @@ function RosterCreateDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () 
           value={legalQualification}
           placeholder="선택해 주세요"
           options={[
-            { value: "AGENT", label: QUALIFICATION_LABEL.AGENT },
-            { value: "DEPUTY", label: QUALIFICATION_LABEL.DEPUTY },
+            { value: "AGENT", label: ROSTER_LEGAL_STATUS_LABEL.AGENT },
+            { value: "DEPUTY", label: ROSTER_LEGAL_STATUS_LABEL.DEPUTY },
           ]}
           onValueChange={(next) => {
             setLegalQualification(next);
@@ -331,9 +278,7 @@ function RosterEndDialog({ row, onClose }: { row: RosterRow | null; onClose: () 
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: officeKeys.roster });
       if (result.warning === "DEPUTY_QUOTA_EXCEEDED") {
-        setWarning(
-          "저장했습니다. 자격번호가 없는 직원(중개보조원) 한도를 넘어 신규 방문 업무가 제한됩니다.",
-        );
+        setWarning("저장했습니다. 방문 업무가 제한될 수 있습니다. 고객지원에 문의해 주세요.");
         return;
       }
       onClose();
@@ -407,7 +352,7 @@ function RosterTab() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <FormNotice>
-          {`계정이 없는 고용인까지 포함한 실제 고용명부 기준으로 한도를 계산합니다. ${ROSTER_NOTICE_COPY.roster}`}
+          {`고용명부는 대표가 소속공인중개사로 확인한 직원의 고용 기록이며 방문 중개보조원 고지 감독 확인에 필요합니다. 명부에 없는 직원은 이 기록으로 확인되지 않습니다. ${ROSTER_NOTICE_COPY.roster} 이 표는 계정 역할(대표·직원)과 별개인 법적 신분 기록이며, 대표만 입력·확인합니다.`}
         </FormNotice>
       </div>
       {!isReadOnly ? (
@@ -422,7 +367,7 @@ function RosterTab() {
           {
             key: "qualification",
             header: "법적 신분",
-            render: (row) => labelOf(QUALIFICATION_LABEL, row.legalQualification),
+            render: (row) => labelOf(ROSTER_LEGAL_STATUS_LABEL, row.legalQualification),
           },
           {
             key: "start",
@@ -508,7 +453,6 @@ export function MembersScreen() {
           <FormNotice>
             {`${MEMBERSHIP_NOTICE_COPY.ownerResponsibility} ${MEMBERSHIP_NOTICE_COPY.withdrawnMember}`}
           </FormNotice>
-          <QuotaBanner />
           <UserSeatCapacity />
           <Tabs
             label="구성원 보기"
@@ -529,7 +473,7 @@ export function MembersScreen() {
         <MemberListTab isOwner={false} />
       )}
       {isOwner ? null : (
-        <FormNotice>자격과 접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다.</FormNotice>
+        <FormNotice>접근 상태 같은 자세한 정보는 대표만 볼 수 있습니다.</FormNotice>
       )}
     </div>
   );

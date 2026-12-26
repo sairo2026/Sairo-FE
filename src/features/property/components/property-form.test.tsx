@@ -162,13 +162,13 @@ describe("매물 등록", () => {
     expect(getMockPropertyState().properties).toHaveLength(2);
   });
 
-  it("활성 등록에는 주소와 담당 공인중개사가 필요하다고 알린다", async () => {
+  it("활성 등록에는 주소와 담당자가 필요하다고 알린다", async () => {
     const user = userEvent.setup();
     renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
     await fillBasics(user);
     await user.click(screen.getByRole("button", { name: "활성 등록" }));
     expect(await screen.findByText("활성 등록에는 주소가 필요합니다.")).not.toBeNull();
-    expect(screen.getByText("활성 등록에는 담당 공인중개사가 필요합니다.")).not.toBeNull();
+    expect(screen.getByText("활성 등록에는 담당자가 필요합니다.")).not.toBeNull();
   });
 
   it("매물명과 카테고리만으로 임시저장하고 상세로 이동한다", async () => {
@@ -384,7 +384,7 @@ describe("매물 수정", () => {
     await user.clear(name);
     await user.type(name, "이름 바꾼 아파트");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    expect(await screen.findByText(/일시적인 오류가 발생했습니다/)).not.toBeNull();
+    expect(await screen.findByText(/서버에서 요청을 처리하지 못했습니다/)).not.toBeNull();
     expect(ifMatch).toBe("1");
   });
 
@@ -419,7 +419,7 @@ describe("매물 수정", () => {
     expect(await screen.findByText("활성 등록에는 주소가 필요합니다.")).not.toBeNull();
     await user.type(screen.getByLabelText("매물 주소"), "서울특별시 성북구 정릉로 1");
     await screen.findByRole("option", { name: "이중개" });
-    await user.selectOptions(screen.getByLabelText("담당 공인중개사"), "2");
+    await user.selectOptions(screen.getByLabelText("담당자"), "2");
     await user.click(screen.getByRole("button", { name: "활성 등록으로 전환" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/502"));
     expect(
@@ -590,11 +590,9 @@ describe("매물 등록 요청 멱등 키", () => {
       const owner = screen.getByLabelText("소유자 (선택)");
       await waitFor(() => expect(owner.hasAttribute("disabled")).toBe(false));
       await user.type(owner, "김수요");
-      await user.click(screen.getAllByRole("button", { name: "검색" })[0] as HTMLElement);
-      await user.click(
-        (await screen.findAllByRole("button", { name: /^김수요/ }))[0] as HTMLElement,
-      );
-      expect((screen.getByLabelText("소유자 (선택)") as HTMLInputElement).value).toBe("김수요");
+      const listbox = await screen.findByRole("listbox", { name: "고객 후보" });
+      await user.click(within(listbox).getAllByRole("option")[0] as HTMLElement);
+      expect(screen.getByText("선택한 고객").parentElement?.textContent).toContain("김수요");
       await user.click(screen.getByRole("button", { name: "임시저장" }));
       await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
       const created = getMockPropertyState().properties[0];
@@ -612,8 +610,8 @@ describe("매물 등록 요청 멱등 키", () => {
       const occupant = screen.getByLabelText("점유자 (선택)");
       await waitFor(() => expect(occupant.hasAttribute("disabled")).toBe(false));
       await user.type(occupant, "없는사람");
-      await user.click(screen.getAllByRole("button", { name: "검색" })[1] as HTMLElement);
       expect(await screen.findByText(/고객 관리에서 먼저 등록한 뒤 연결해 주세요/)).not.toBeNull();
+      expect(screen.getByText(/일치하는 고객 후보가 없습니다/)).not.toBeNull();
     });
 
     it("진행 중인 거래 제안이 있으면 수정 화면에서 거래 유형과 가격을 잠그고 안내한다", async () => {

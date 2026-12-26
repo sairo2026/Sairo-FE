@@ -9,6 +9,7 @@ import { errorResponse, mockErrors } from "../error-responses";
 import { mockCountJobHandlers, resetMockCountJobs } from "../count-jobs";
 import { mockSliceResponse } from "../slice-cursor";
 import { resetMockIdempotency, withIdempotency } from "../idempotency";
+import { resetMockAddressSearch } from "./address";
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -184,6 +185,7 @@ export function resetMockPropertyState(): void {
   state = initialState();
   resetMockIdempotency();
   resetMockCountJobs();
+  resetMockAddressSearch();
 }
 
 export function getMockPropertyState(): PropertyMockState {

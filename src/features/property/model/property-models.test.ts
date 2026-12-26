@@ -99,7 +99,7 @@ describe("매물 입력 검증", () => {
     expect(errors.categoryId).toBe("카테고리를 선택해 주세요.");
   });
 
-  it("활성 등록에는 주소와 담당 공인중개사가 필요하다", () => {
+  it("활성 등록에는 주소와 담당자가 필요하다", () => {
     const errors = validatePropertyForm(base, { ...create, activate: true });
     expect(errors.address).toBeDefined();
     expect(errors.managingMembershipId).toBeDefined();

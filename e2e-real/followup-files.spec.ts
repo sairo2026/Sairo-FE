@@ -202,7 +202,7 @@ test("3-2 계약 서류: 체결 계약에 PDF 올리기 → 다운로드 링크 
   const propertyId = Number(ids.property);
   await page.goto(`/contracts/new?propertyId=${propertyId}`);
   await page.getByLabel(/거래 유형/).selectOption("SALE");
-  await page.getByLabel(/담당 공인중개사/).selectOption({ label: world.a.owner.name });
+  await page.getByLabel(/담당자/).selectOption({ label: world.a.owner.name });
   const draft = responseFor(page, "POST", `/api/properties/${propertyId}/contracts/drafts`);
   await page.getByRole("button", { name: "초안 저장" }).click();
   const contractId = ((await (await draft).json()) as { contractId: number }).contractId;

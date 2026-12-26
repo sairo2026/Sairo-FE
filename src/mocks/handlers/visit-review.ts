@@ -11,6 +11,7 @@ import { getMockPropertyState } from "./property";
 import { getMockVisitState } from "./visit";
 import {
   createVersion,
+  getMockApproverConsentNotice,
   getMockApproverState,
   linkResolver,
   portalResolver,
@@ -158,6 +159,7 @@ function notice() {
     noticeCode: "GUEST_LINK_NOTICE_APPROVER",
     noticeVersion: getMockApproverState().noticeVersion,
     retentionDays: 365,
+    ...getMockApproverConsentNotice(),
   };
 }
 

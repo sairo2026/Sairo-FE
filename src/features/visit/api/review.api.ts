@@ -27,6 +27,7 @@ import type {
   VisitReviewDisputeCreateRequest,
 } from "@/lib/api/contracts/visit.schema";
 import { apiFetch, withQuery } from "@/shared/api/client";
+import { consentField } from "../model/guest-link-consent";
 
 const GUEST = { skipAuthEvents: true } as const;
 const PORTAL = { skipAuthEvents: true, skipStepUp: true } as const;
@@ -35,12 +36,20 @@ export function portalApprovalBase(approvalId: number): string {
   return `/api/approver-portal/approvals/${approvalId}`;
 }
 
+/** 평가·계정 승인 목록 응답. 안내에 필수 동의 문구(consent)가 오면 함께 읽는다. */
+const ApproverReviewListSchema = ApproverVisitReviewListResponseSchema.extend({
+  privacyNotice: ApproverVisitReviewListResponseSchema.shape.privacyNotice.extend(consentField),
+});
+const ApproverPortalApprovalListSchema = ApproverPortalApprovalListResponseSchema.extend({
+  privacyNotice: ApproverPortalApprovalListResponseSchema.shape.privacyNotice.extend(consentField),
+});
+
 export function fetchApproverReviews(base: ApproverAccess, signal?: AbortSignal) {
   return approverAccessFetch(base, "/visit-reviews", {
     ...GUEST,
     signal,
     retry: false,
-    schema: ApproverVisitReviewListResponseSchema,
+    schema: ApproverReviewListSchema,
   });
 }
 
@@ -167,7 +176,7 @@ export function fetchPortalApprovals(signal?: AbortSignal) {
     ...PORTAL,
     signal,
     retry: false,
-    schema: ApproverPortalApprovalListResponseSchema,
+    schema: ApproverPortalApprovalListSchema,
   });
 }
 

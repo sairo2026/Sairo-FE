@@ -1,9 +1,79 @@
 import { z } from "zod";
 import {
   ImportBatchDetailResponseSchema,
+  ImportMappingSuggestionResponseSchema,
   ImportPreviewResponseSchema,
   ImportSupportRequestDetailResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
+import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+
+/** 서버가 원본 열을 어떻게 다루는지(연결됨·추가 정보로 보존·제외). 구버전 서버는 보내지 않는다. */
+export const ColumnDispositionSchema = z.enum(["MAPPED", "EXTRA_INFO", "EXCLUDED"]);
+
+/** 제외 사유 코드. 매핑 요청의 targetField를 "EXCLUDED:사유코드"로 보낸다. */
+export const EXCLUDE_REASON_CODES = ["EMPTY", "DUPLICATE", "NOT_NEEDED", "SENSITIVE"] as const;
+export type ExcludeReasonCode = (typeof EXCLUDE_REASON_CODES)[number];
+
+/**
+ * 매핑 제안 응답. 추천 점수(confidence)는 AI 정확도나 이전 성공 확률이 아니라 열 이름이 사이로 항목과
+ * 규칙상 얼마나 비슷한지를 나타내는 값이다. 새 서버가 주는 항목은 모두 선택값이라 구버전 서버 응답도 읽힌다.
+ */
+export const MappingSuggestionWireSchema = ImportMappingSuggestionResponseSchema.extend({
+  sourceColumns: z.array(
+    ImportMappingSuggestionResponseSchema.shape.sourceColumns.element.extend({
+      disposition: ColumnDispositionSchema.nullish(),
+      excludedReason: z.string().nullish(),
+    }),
+  ),
+  suggestedMappings: z.array(
+    ImportMappingSuggestionResponseSchema.shape.suggestedMappings.element.extend({
+      reason: z.string().nullish(),
+      needsConfirmation: z.boolean().nullish(),
+    }),
+  ),
+  /** 서버가 지원하는 기능. 이 값이 없으면 구버전 서버로 본다. */
+  capabilities: z
+    .object({
+      extraInfo: z.boolean().nullish(),
+      excludeReasons: z.array(z.string()).nullish(),
+      multiColumnTargets: z.union([z.boolean(), z.array(z.string())]).nullish(),
+      memoMaxLength: z.number().nullish(),
+    })
+    .nullish(),
+});
+export type MappingSuggestionWire = z.infer<typeof MappingSuggestionWireSchema>;
+
+/**
+ * 매핑 확정 요청. 보존은 targetField="EXTRA_INFO", 제외는 "EXCLUDED:사유코드"로 mappings에 담는다.
+ * 구버전 서버에는 이 값들을 보내지 않는다.
+ */
+export type MappingConfirmWire = ImportMappingConfirmRequest;
+
+/** 원본 열별 보존 현황. 서버가 알려 주는 항목만 보이고, 없으면 화면에 그리지 않는다. */
+export const PreservationSchema = z.object({
+  columns: z
+    .array(
+      z.object({
+        sourceColumn: z.string(),
+        disposition: z.string().nullish(),
+        targetField: z.string().nullish(),
+        nonEmptyRows: z.number().nullish(),
+        preservedRows: z.number().nullish(),
+        notPreservedRows: z.number().nullish(),
+        excludedReason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+});
+export type Preservation = z.infer<typeof PreservationSchema>;
+
+/** GET /api/import-batches/{id}/preservation (대표만). completeness가 COMPLETE일 때만 전체 이전 완료라고 말한다. */
+export const PreservationResponseSchema = PreservationSchema.extend({
+  completeness: z.string().nullish(),
+  /** 실행 결과의 줄 수. 중복으로 건너뛴 줄 수(skippedRows)를 완료 문구에 쓴다. 구버전 서버는 보내지 않는다. */
+  skippedRows: z.number().nullish(),
+});
+export type PreservationResponse = z.infer<typeof PreservationResponseSchema>;
 
 const PreviewRowSchema = z.object({
   sourceRowNumber: z.number(),
@@ -53,6 +123,8 @@ const PreviewSummaryWireSchema = ImportPreviewResponseSchema.shape.summary.exten
 export const PreviewWireSchema = ImportPreviewResponseSchema.extend({
   rows: z.array(PreviewRowSchema),
   summary: PreviewSummaryWireSchema,
+  preservation: PreservationSchema.nullish(),
+  completeness: z.string().nullish(),
   duplicateWarnings: z
     .array(
       z.object({
@@ -77,6 +149,9 @@ const SkippedByReasonWireSchema = z.object({
 });
 
 export const BatchDetailWireSchema = ImportBatchDetailResponseSchema.extend({
+  preservation: PreservationSchema.nullish(),
+  /** 미처리 업무정보가 있으면 COMPLETE가 아니다. 구버전 서버는 보내지 않는다. */
+  completeness: z.string().nullish(),
   counts: z
     .object({
       total: z.number(),

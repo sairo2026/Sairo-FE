@@ -7,12 +7,20 @@ import { ApiError } from "@/shared/api/client";
 import { createQueryClient } from "@/shared/api/query-client";
 import { normalizeLinkToken } from "@/shared/lib/link-token";
 import { EmptyState } from "./empty-state";
-import { audienceForPath } from "./error-audience";
+import { OfficeAccessProvider } from "@/shared/session/office-access-context";
+import { ErrorAudienceProvider, audienceForPath } from "./error-audience";
 import { ERROR_SCREEN_COPY, ErrorScreen } from "./error-screen";
 import { DetailList, StatusBadge } from "./page-parts";
 import { ListSkeleton, PageSkeleton } from "./skeleton";
 import { TokenResourceView } from "./token-resource-view";
 import type { ErrorScreenKind } from "@/shared/api/error-kind";
+import type { OfficeAccess } from "@/shared/session/office-access-context";
+
+const memberAccess = {
+  context: { accessCondition: "ACTIVE", officeId: 12, role: "AGENT" },
+  role: "AGENT",
+  isReadOnly: false,
+} as unknown as OfficeAccess;
 
 afterEach(() => {
   cleanup();
@@ -45,7 +53,8 @@ const KINDS: ErrorScreenKind[] = [
   "not-found",
   "rate-limited",
   "server",
-  "maintenance",
+  "unavailable",
+  "rejected",
   "network",
   "timeout",
 ];
@@ -72,10 +81,107 @@ describe("ErrorScreen", () => {
     expect(screen.getByRole("link", { name: "홈으로" }).getAttribute("href")).toBe("/home");
   });
 
-  it("추적 번호를 문의 번호로 보여준다", () => {
+  it("추적 번호를 오류 참조번호로 보여주고 복사할 수 있다", async () => {
     const reference = "00000000-0000-4000-8000-000000000001";
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<ErrorScreen kind="server" traceId={reference} />);
-    expect(screen.getByText(`문의 번호: ${reference}`)).not.toBeNull();
+    expect(screen.getByText(`오류 참조번호: ${reference}`)).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "복사" }));
+    expect(writeText).toHaveBeenCalledWith(reference);
+    expect(await screen.findByText("복사했습니다.")).not.toBeNull();
+  });
+
+  it("클립보드를 쓸 수 없으면 복사하지 못했다고 알린다", async () => {
+    const reference = "00000000-0000-4000-8000-000000000001";
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+      configurable: true,
+    });
+    render(<ErrorScreen kind="server" traceId={reference} />);
+    await userEvent.click(screen.getByRole("button", { name: "복사" }));
+    expect(await screen.findByText(/복사하지 못했습니다/)).not.toBeNull();
+  });
+
+  it("서버 오류 객체에서 참조번호를 읽고, 같은 요청이 소용없다고 알리면 다시 시도를 숨긴다", () => {
+    const error = new ApiError(409, {
+      code: "VERSION_CONFLICT",
+      message: "x",
+      traceId: "00000000-0000-4000-8000-000000000002",
+      retryable: false,
+    });
+    render(<ErrorScreen kind="server" error={error} onRetry={vi.fn()} />);
+    expect(screen.getByText(/오류 참조번호: 00000000-0000-4000-8000-000000000002/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  it("503은 점검이라고 단정하지 않고 Retry-After만큼 기다린 뒤 다시 시도할 수 있다", () => {
+    // 남은 초는 시계에서 계산해 렌더 중 1ms만 지나도 5초가 6초로 보이므로 시험 중 Date만 멈춘다.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
+    const error = new ApiError(503, {
+      code: "SERVICE_UNAVAILABLE",
+      message: "x",
+      retryAfterSeconds: 5,
+    });
+    render(
+      <OfficeAccessProvider value={memberAccess}>
+        <ErrorScreen kind="unavailable" error={error} onRetry={vi.fn()} />
+      </OfficeAccessProvider>,
+    );
+    expect(screen.queryByText(/점검/)).toBeNull();
+    expect(screen.getByText("5초 뒤에 다시 시도할 수 있습니다.")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("link", { name: "고객지원 문의" }).getAttribute("href")).toBe(
+      "/support",
+    );
+  });
+
+  it("입력이나 상태 때문에 거절된 요청에는 다시 시도를 보이지 않는다", () => {
+    render(<ErrorScreen kind="rejected" onRetry={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
+  it("서버가 다시 시도해도 된다고 알리면 거절 분류여도 다시 시도를 보인다", () => {
+    const error = new ApiError(423, { code: "LOCKED", message: "x", retryable: true });
+    render(<ErrorScreen kind="rejected" error={error} onRetry={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "다시 시도" })).not.toBeNull();
+    expect(screen.queryByText(/결과는 같습니다/)).toBeNull();
+  });
+
+  it("고객지원 문의는 사무소 접근 확인을 통과한 화면에서만 보이고 운영·비회원 화면에는 없다", () => {
+    const { unmount } = render(<ErrorScreen kind="server" />);
+    expect(screen.queryByRole("link", { name: "고객지원 문의" })).toBeNull();
+    unmount();
+    const member = render(
+      <OfficeAccessProvider value={memberAccess}>
+        <ErrorScreen kind="server" />
+      </OfficeAccessProvider>,
+    );
+    expect(screen.getByRole("link", { name: "고객지원 문의" })).not.toBeNull();
+    member.unmount();
+    for (const audience of ["ops", "guest"] as const) {
+      const view = render(
+        <ErrorAudienceProvider audience={audience}>
+          <OfficeAccessProvider value={memberAccess}>
+            <ErrorScreen kind="server" />
+          </OfficeAccessProvider>
+        </ErrorAudienceProvider>,
+      );
+      expect(screen.queryByRole("link", { name: "고객지원 문의" })).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("비회원 링크 화면의 거절은 링크를 다시 확인하라고 안내한다", () => {
+    render(
+      <ErrorAudienceProvider audience="guest">
+        <ErrorScreen kind="rejected" />
+      </ErrorAudienceProvider>,
+    );
+    expect(screen.getByText(/링크를 보낸 중개사무소에 오류 참조번호와 함께 문의/)).not.toBeNull();
   });
 
   it("추적 번호 자리에 진단 문구가 들어와도 화면에 표시하지 않는다", () => {
@@ -210,6 +316,9 @@ describe("TokenResourceView", () => {
   });
 
   it("429는 대기 시간을 알리고 그 밖의 오류는 오류 화면으로 보여준다", async () => {
+    // 실행 속도와 무관하게 남은 시간이 정확히 30초로 나오도록 시계만 고정한다(타이머는 그대로 둔다).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T00:00:00Z"));
     renderView("abcdEFGH12345678", () =>
       Promise.reject(
         new ApiError(429, { code: "RATE_LIMITED", message: "많음", retryAfterSeconds: 30 }),

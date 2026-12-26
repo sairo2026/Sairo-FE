@@ -65,9 +65,7 @@ describe("임대 만기 알림 카드", () => {
       "만기 7일 전",
     ]);
     expect(
-      screen.getByText(
-        "만기 알림은 설정한 날짜에 담당 중개사와 대표에게 계약마다 한 번씩 보냅니다.",
-      ),
+      screen.getByText("만기 알림은 설정한 날짜에 담당자와 대표에게 계약마다 한 번씩 보냅니다."),
     ).not.toBeNull();
     expect(screen.queryByRole("button", { name: "기본값으로 되돌리기" })).toBeNull();
   });
@@ -246,7 +244,7 @@ describe("임대 만기 알림 카드", () => {
     await user.click(await screen.findByRole("button", { name: "알림 기간 변경" }));
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
     expect(screen.getByRole("button", { name: "저장" })).not.toBeNull();
   });
@@ -273,7 +271,7 @@ describe("임대 만기 알림 카드", () => {
     const user = userEvent.setup();
     renderOffice(<ExpiryNoticeCard />, { role: "OWNER" });
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "일시적인 오류가 발생했습니다",
+      "서버에서 요청을 처리하지 못했습니다",
     );
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByText("만기 90일 전")).not.toBeNull();

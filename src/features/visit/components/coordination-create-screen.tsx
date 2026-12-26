@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCustomerDetail } from "@/features/customer/hooks/customer-queries";
 import { usePropertyDetail } from "@/features/property/hooks/property-queries";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -12,6 +12,11 @@ import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
+import {
+  blockHeldKeyRepeat,
+  describeWriteOutcomeUnknown,
+  isWriteOutcomeUnknown,
+} from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createCoordination } from "../api/visit.api";
@@ -102,8 +107,13 @@ export function CoordinationCreateScreen({
   const [manager, setManager] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string>();
+  // 응답을 받지 못해 서버가 조율을 만들었는지 모르는 상태. 같은 내용을 다시 만들면 조율이 중복될 수 있다.
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  const submitting = useRef(false);
 
   const mutation = useMutation({
+    // 조율 생성은 같은 요청을 알아보는 키가 없어 자동으로 다시 보내면 조율이 하나 더 만들어진다.
+    retry: false,
     mutationFn: () =>
       createCoordination({
         customerId: customer?.customerId ?? 0,
@@ -117,8 +127,18 @@ export function CoordinationCreateScreen({
       router.push(`/coordinations/${created.coordinationId}`);
     },
     onError: (caught) => {
+      if (isWriteOutcomeUnknown(caught)) {
+        // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록과 이 고객의 진행 중 조율 수를 새로 받아 두고 확인하게 한다.
+        setIsUnconfirmed(true);
+        setFormError(describeWriteOutcomeUnknown("방문 조율 목록", caught));
+        void queryClient.invalidateQueries({ queryKey: visitKeys.all });
+        return;
+      }
       if (isApiCode(caught, "CUSTOMER_ARCHIVED")) setCustomer(null);
       setFormError(describeVisitError(caught, "조율을 만들지 못했습니다. 다시 시도해 주세요."));
+    },
+    onSettled: () => {
+      submitting.current = false;
     },
   });
 
@@ -134,6 +154,7 @@ export function CoordinationCreateScreen({
   }
 
   function submit() {
+    if (submitting.current) return;
     const period = validatePeriod(start, end, today);
     const next: Errors = {
       customer: customer ? undefined : "고객을 선택해 주세요.",
@@ -142,7 +163,9 @@ export function CoordinationCreateScreen({
     };
     setErrors(next);
     setFormError(undefined);
+    setIsUnconfirmed(false);
     if (Object.values(next).some(Boolean)) return;
+    submitting.current = true;
     mutation.mutate();
   }
 
@@ -211,9 +234,15 @@ export function CoordinationCreateScreen({
             {ongoing > 0 ? (
               <FormNotice>
                 {`이 고객의 진행 중인 조율이 ${ongoing}건 있습니다. 새로 만들기 전에 기존 조율에 후보 매물을 추가할 수 있는지 확인해 주세요.`}{" "}
-                <Link href="/coordinations" className="font-semibold underline underline-offset-2">
-                  기존 조율 보기
-                </Link>
+                {isUnconfirmed ? null : (
+                  // 응답을 받지 못한 뒤에는 같은 탭으로 나가면 입력이 사라지므로 아래 새 탭 확인 링크 하나만 둔다.
+                  <Link
+                    href="/coordinations"
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    기존 조율 보기
+                  </Link>
+                )}
               </FormNotice>
             ) : null}
           </section>
@@ -254,9 +283,7 @@ export function CoordinationCreateScreen({
               {`방문 가능 기간은 오늘부터 30일 안으로 정해 주세요. 종료일은 ${maxEnd}까지 고를 수 있습니다. ${CUSTOMER_LINK_EXPIRY_RULE}${startsSoon ? ` ${CUSTOMER_LINK_SHORT_EXPIRY_NOTICE}` : ""}`}
             </FormNotice>
             {isDeputy ? (
-              <FormNotice>
-                자격번호가 없는 직원(중개보조원)은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.
-              </FormNotice>
+              <FormNotice>이 계정은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.</FormNotice>
             ) : (
               <SelectField
                 label="담당자"
@@ -292,12 +319,24 @@ export function CoordinationCreateScreen({
             </dl>
             <div aria-hidden="true" className="h-px bg-line" />
             {formError ? <FormAlert>{formError}</FormAlert> : null}
+            {isUnconfirmed ? (
+              // 같은 화면에서 이동하면 고른 내용이 사라지므로, 저장되지 않았을 때 그대로 다시 저장할 수 있게 새 탭으로 연다.
+              <Link
+                href="/coordinations"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-caption font-semibold underline underline-offset-2"
+              >
+                목록에서 확인하기 (새 탭)
+              </Link>
+            ) : null}
             <Button
               size="form"
               fullWidth
               isLoading={mutation.isPending}
               disabled={isReadOnly}
               onClick={submit}
+              onKeyDown={blockHeldKeyRepeat}
             >
               조율 만들기
             </Button>

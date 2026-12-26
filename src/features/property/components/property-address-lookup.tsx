@@ -1,12 +1,73 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { searchPropertyAddresses, type AddressSearchResponse } from "../api/address-search.api";
+import {
+  ADDRESS_EMPTY_COPY,
+  ADDRESS_SEARCH_CHECK_COPY,
+  ADDRESS_UNAVAILABLE_COPY,
+  checkAddressQuery,
+  describeAddressSearchFailure,
+} from "../model/address-search";
+import type { AddressSearchFailure } from "../model/address-search";
+import {
+  ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS,
+  trackAddressSearch,
+  useAddressRateLimit,
+} from "../model/address-rate-limit";
 
+function FailureNotice({
+  failure,
+  error,
+  failureKey,
+  busy,
+  onRetry,
+}: {
+  failure: AddressSearchFailure;
+  /** 대기를 알려 준 429 오류. 있으면 처음 본 시각부터 남은 초를 센다. */
+  error: unknown;
+  failureKey: number;
+  busy: boolean;
+  onRetry: () => Promise<void>;
+}) {
+  const content = (
+    <span className="flex flex-wrap items-center justify-between gap-3">
+      <span>{failure.message}</span>
+      {failure.retryable ? (
+        <WaitButton
+          key={failureKey}
+          waitSeconds={
+            failure.kind === "rate-limited"
+              ? (failure.retryAfterSeconds ?? ADDRESS_RATE_LIMIT_DEFAULT_WAIT_SECONDS)
+              : 0
+          }
+          error={failure.kind === "rate-limited" ? error : undefined}
+          busy={busy}
+          label="다시 검색"
+          busyLabel="검색 중"
+          onClick={() => void onRetry()}
+        />
+      ) : null}
+    </span>
+  );
+  // 요청이 많아 기다리는 안내는 입력 잘못이 아니므로 경고가 아닌 안내로 보인다.
+  return failure.kind === "rate-limited" ? (
+    <FormNotice>{content}</FormNotice>
+  ) : (
+    <FormAlert>{content}</FormAlert>
+  );
+}
+
+/**
+ * 버튼으로 주소를 찾는 대화상자. 입력 중 자동 추천이 없거나 쓸 수 없을 때도 같은 후보를 고를 수 있게 남겨 둔다.
+ * 후보는 서버 주소 목록에서 온 도로명·지번 기본 주소뿐이며, 고른다고 주소가 검증된 것은 아니다.
+ */
 export function PropertyAddressLookup({
   onSelect,
   onClose,
@@ -16,7 +77,12 @@ export function PropertyAddressLookup({
 }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<AddressSearchResponse>();
-  const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<AddressSearchFailure>();
+  const [rejection, setRejection] = useState<string>();
+  const [failureError, setFailureError] = useState<unknown>();
+  const [failureKey, setFailureKey] = useState(0);
+  const rateLimit = useAddressRateLimit();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
 
@@ -27,28 +93,46 @@ export function PropertyAddressLookup({
     request.current = null;
     setQuery(value);
     setResult(undefined);
-    setError(undefined);
+    setFailure(undefined);
+    setRejection(undefined);
     setBusy(false);
   }
 
   async function search() {
     const term = query.trim();
-    if (!term || term.length > 100) {
-      setError("도로명이나 지번을 100자 이내로 입력해 주세요.");
+    const check = checkAddressQuery(term);
+    if (check !== "ok") {
+      setRejection(ADDRESS_SEARCH_CHECK_COPY[check]);
+      return;
+    }
+    // 입력 중 추천이나 앞선 검색이 429를 받았다면 서버가 알려 준 시간 동안은 다시 묻지 않는다.
+    const waiting = rateLimit.error ? describeAddressSearchFailure(rateLimit.error) : null;
+    if (rateLimit.error && waiting) {
+      setRejection(undefined);
+      setResult(undefined);
+      setFailure(waiting);
+      setFailureError(rateLimit.error);
+      setFailureKey((key) => key + 1);
       return;
     }
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setError(undefined);
+    setRejection(undefined);
+    setFailure(undefined);
     setResult(undefined);
     setBusy(true);
     try {
-      const response = await searchPropertyAddresses(term, controller.signal);
+      const response = await trackAddressSearch(queryClient, () =>
+        searchPropertyAddresses(term, controller.signal),
+      );
       if (request.current === controller) setResult(response);
-    } catch {
-      if (request.current === controller) {
-        setError("지금은 주소를 검색할 수 없습니다. 매물 주소를 직접 입력해 주세요.");
+    } catch (caught) {
+      const described = describeAddressSearchFailure(caught);
+      if (request.current === controller && described) {
+        setFailure(described);
+        setFailureError(caught);
+        setFailureKey((key) => key + 1);
       }
     } finally {
       if (request.current === controller) {
@@ -81,12 +165,19 @@ export function PropertyAddressLookup({
           onSearch={() => void search()}
         />
         {busy ? <p role="status">주소를 찾는 중입니다.</p> : null}
-        {error ? <FormAlert>{error}</FormAlert> : null}
-        {result && !result.available ? (
-          <FormNotice>지금은 주소를 검색할 수 없습니다. 매물 주소를 직접 입력해 주세요.</FormNotice>
+        {rejection ? <FormAlert>{rejection}</FormAlert> : null}
+        {failure ? (
+          <FailureNotice
+            failure={failure}
+            error={failureError}
+            failureKey={failureKey}
+            busy={busy}
+            onRetry={search}
+          />
         ) : null}
+        {result && !result.available ? <FormNotice>{ADDRESS_UNAVAILABLE_COPY}</FormNotice> : null}
         {result?.available && result.items.length === 0 ? (
-          <FormNotice>검색 결과가 없습니다. 다른 주소를 찾거나 직접 입력해 주세요.</FormNotice>
+          <FormNotice>{ADDRESS_EMPTY_COPY}</FormNotice>
         ) : null}
         {result?.available && result.items.length > 0 ? (
           <ul aria-label="주소 검색 결과" className="flex flex-col gap-3">

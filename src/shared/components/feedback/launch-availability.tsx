@@ -8,9 +8,12 @@ import {
   fetchLaunchAvailability,
   type LaunchAvailabilityState,
 } from "@/shared/api/launch-availability";
+import { ApiError } from "@/shared/api/api-error";
+import { isTemporaryFailure, isWithinServerWait } from "@/shared/api/error-kind";
+import { ErrorReference } from "./error-reference";
 import { FormNotice } from "./form-frame";
+import { WaitButton } from "./wait-button";
 import { PageSkeleton } from "./skeleton";
-import { Button } from "../ui/button";
 
 type LaunchFeature = keyof LaunchAvailabilityState;
 
@@ -48,7 +51,8 @@ export function useLaunchAvailability({
     queryFn: ({ signal }) => fetchLaunchAvailability(signal),
     enabled,
     retry: false,
-    retryOnMount,
+    // 서버가 기다리라고 한 시간 안에는 화면에 다시 들어와도 확인 요청을 보내지 않는다.
+    retryOnMount: (query) => retryOnMount && !isWithinServerWait(query.state),
   });
 }
 
@@ -57,6 +61,8 @@ export function useCustomerIntake() {
   const allowed = !availability.isError && availability.data?.customerIntake === true;
   return {
     allowed,
+    /** 서버 확인이 끝나기 전. 이 동안의 안내 문구는 확인이 끝나면 사라지거나 바뀌어 아래 내용을 밀어낸다. */
+    isPending: availability.isPending,
     notice: availability.isPending
       ? "자료 입력 가능 범위를 확인하고 있습니다."
       : availability.isError
@@ -90,28 +96,51 @@ export function LaunchAvailability({
     );
   }
   if (!availability.isError && availability.data?.[feature]) return <>{children}</>;
+  // 이미 이용 가능을 확인한 뒤 다시 확인하다 일시 오류가 났다면 화면(작성 중인 입력 포함)을 유지한다.
+  // 저장 가능 여부는 서버가 요청마다 다시 판정한다.
+  if (
+    availability.isError &&
+    availability.data?.[feature] &&
+    isTemporaryFailure(availability.error)
+  ) {
+    return <>{children}</>;
+  }
 
   return (
     <LaunchUnavailable
       feature={feature}
       failed={availability.isError}
+      error={availability.error}
       back={back}
       withinMain={withinMain}
       details={unavailableDetails}
       retry={
-        availability.isError ? (
-          <Button variant="ghost" size="sm" onClick={() => void availability.refetch()}>
-            다시 확인
-          </Button>
+        availability.isError &&
+        !(availability.error instanceof ApiError && availability.error.retryable === false) ? (
+          <WaitButton
+            variant="ghost"
+            waitSeconds={waitSecondsOf(availability.error)}
+            error={availability.error}
+            busy={availability.isFetching}
+            label="다시 확인"
+            busyLabel="확인하는 중"
+            onClick={() => void availability.refetch()}
+          />
         ) : undefined
       }
     />
   );
 }
 
+/** 서버가 알려 준 대기 시간(초). 상태와 관계없이 값이 있으면 따른다. 없으면 0. */
+function waitSecondsOf(error: unknown): number {
+  return error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
+}
+
 export function LaunchUnavailable({
   feature,
   failed,
+  error,
   back,
   withinMain,
   details,
@@ -119,6 +148,8 @@ export function LaunchUnavailable({
 }: {
   feature: LaunchFeature;
   failed: boolean;
+  /** 확인에 실패한 이유. 있으면 문의에 쓸 오류 참조번호를 보인다. */
+  error?: unknown;
   back: { href: string; label: string };
   withinMain?: boolean;
   details?: ReactNode;
@@ -135,9 +166,12 @@ export function LaunchUnavailable({
       </h1>
       <FormNotice>
         {failed
-          ? "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
+          ? error instanceof ApiError && error.retryable === false
+            ? "이용 가능 범위를 확인하지 못했습니다. 계속되면 오류 참조번호와 함께 문의해 주세요."
+            : "이용 가능 범위를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요."
           : LAUNCH_NOTICE[feature]}
       </FormNotice>
+      {failed && error instanceof ApiError ? <ErrorReference traceId={error.traceId} /> : null}
       {details}
       <div className="flex flex-wrap items-center gap-4">
         <Link href={back.href} className="font-semibold text-primary clickable-link">

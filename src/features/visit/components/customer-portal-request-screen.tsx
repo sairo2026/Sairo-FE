@@ -8,6 +8,7 @@ import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { ButtonLink } from "@/shared/components/ui/button";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { fetchCustomerPortalRequest } from "../api/follow.api";
+import { keepsFormOnRefetchError, queryFreshness } from "../hooks/required-consent";
 import { CandidateSummary, ManagerLine, TimeForm } from "./customer-link-screen";
 import {
   CustomerLinkPrivacyNotice,
@@ -28,7 +29,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
   if (!Number.isSafeInteger(coordinationId) || coordinationId <= 0)
     return <ErrorScreen kind="not-found" />;
   if (request.isPending) return <PageSkeleton />;
-  if (request.isError) {
+  if ((request.isError && !keepsFormOnRefetchError(request)) || request.data === undefined) {
     if (request.error instanceof ApiError && [404, 410].includes(request.error.status)) {
       return (
         <ErrorScreen
@@ -40,7 +41,11 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
       );
     }
     return (
-      <ErrorScreen kind={toErrorScreenKind(request.error)} onRetry={() => void request.refetch()} />
+      <ErrorScreen
+        kind={toErrorScreenKind(request.error)}
+        error={request.error}
+        onRetry={() => void request.refetch()}
+      />
     );
   }
 
@@ -60,32 +65,45 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         <p className="font-semibold text-ink">{data.officeName}</p>
         <ManagerLine name={data.managerDisplayName} role={data.managerLegalRole} />
         <p>응답 마감 {formatSeoulDateTime(data.linkExpiresAt)}</p>
-        <p>
-          문의{" "}
-          <a
-            href={`tel:${data.officeContactPhone}`}
-            className="font-semibold text-primary underline clickable-link"
-          >
-            {data.officeContactPhone}
-          </a>
-        </p>
+        {data.officeContactPhone.trim() ? (
+          <p>
+            문의{" "}
+            <a
+              href={`tel:${data.officeContactPhone}`}
+              className="font-semibold text-primary underline clickable-link"
+            >
+              {data.officeContactPhone}
+            </a>
+          </p>
+        ) : null}
       </section>
       <CandidateSummary link={data} />
       <CustomerLinkPrivacyNotice
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}
         retentionDays={data.privacyNotice.retentionDays}
+        noticeVersion={data.privacyNotice.noticeVersion}
       />
-      <TimeForm key={coordinationId} portalCoordinationId={coordinationId} link={data} />
+      <TimeForm
+        key={coordinationId}
+        portalCoordinationId={coordinationId}
+        link={data}
+        linkState={queryFreshness(request)}
+      />
       <LinkCommonNotices
         audience="customer"
         rightsFallback={
-          <a
-            href={`tel:${data.officeContactPhone}`}
-            className="font-semibold text-primary underline clickable-link"
-          >
-            사무소에 전화해 요청하기
-          </a>
+          data.officeContactPhone.trim() ? (
+            <a
+              href={`tel:${data.officeContactPhone}`}
+              className="font-semibold text-primary underline clickable-link"
+            >
+              사무소에 전화해 요청하기
+            </a>
+          ) : (
+            // 번호가 없으면 접수 단추가 없는데도 "[내 정보 요청하기]" 표기가 나오지 않게 빈 자리로 둔다.
+            <></>
+          )
         }
         officeName={data.officeName}
         officeContactPhone={data.officeContactPhone}

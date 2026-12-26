@@ -11,9 +11,11 @@ import { useLaunchAvailability } from "@/shared/components/feedback/launch-avail
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { Modal } from "@/shared/components/ui/modal";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -28,23 +30,25 @@ import {
 } from "../api/office.api";
 import type { OfficeMembershipListWire } from "../api/office.api";
 import { officeKeys, useMemberships } from "../hooks/office-queries";
-import { QUALIFICATION_LABEL, REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
+import { REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import {
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
   fieldErrorMap,
+  isApiCode,
   isApiStatus,
 } from "../model/messages";
-import { validateInvite, validateReason } from "../model/validation";
+import { membershipInviteBody, validateInvite, validateReason } from "../model/validation";
 import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
+import { legalNoticeQueryKeys } from "@/shared/legal-notices/catalog";
+import { isLegalNoticeItemMismatch } from "@/shared/lib/error-copy";
+import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 type PendingRow = OfficeMembershipListWire["items"][number];
 type SentInvitation = { membershipId: number; expiresAt: string };
-
-function yesNo(value: boolean | null | undefined) {
-  if (value === null || value === undefined) return "-";
-  return value ? "확인" : "미확인";
-}
 
 function InviteForm({
   sentInvitation,
@@ -60,8 +64,7 @@ function InviteForm({
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    // 직원의 자격 구분은 초대를 받은 사람이 수락할 때 자격증 번호 유무로 정해진다.
-    mutationFn: () => inviteMember({ email: email.trim() }),
+    mutationFn: () => inviteMember(membershipInviteBody(email.trim())),
     onSuccess: async (result) => {
       onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
       setEmail("");
@@ -98,8 +101,8 @@ function InviteForm({
       >
         <MutedNote>
           사이로에 가입한 이메일만 초대할 수 있습니다. 초대는 발송 후 7일 안에 수락해야 하며
-          취소하거나 다시 보낼 수 있습니다. 초대받은 분은 수락할 때 공인중개사 자격증 보유 여부를
-          답하고, 수락하면 사무소 대표가 그 분의 이름과 역할, 자격 확인 상태를 볼 수 있습니다.
+          취소하거나 다시 보낼 수 있습니다. 초대받은 분이 수락하면 사무소 대표가 그 분의 이름과
+          역할을 볼 수 있습니다.
         </MutedNote>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
@@ -131,6 +134,52 @@ function InviteForm({
   );
 }
 
+/**
+ * ⑤ 직원 승인 안내. 승인 버튼을 누르면 이 대화상자가 열리고 안내를 확인해야 승인할 수 있다.
+ * 서버는 이 사무소에서 처음 승인할 때만 확인을 요구하고 이미 확인한 뒤에는 본문 없이도 받지만, 화면은
+ * 승인할 때마다 안내를 보이고 확인 값을 함께 보낸다(서버는 같은 버전이면 기존 기록을 그대로 둔다).
+ * 대화상자는 열 때마다 새로 마운트되어 확인 상태가 이어지지 않는다.
+ */
+function ApproveMemberDialog({
+  row,
+  onConfirm,
+  onCancel,
+}: {
+  row: PendingRow;
+  onConfirm: (confirmation: LegalNoticeConfirmationInput | undefined) => void;
+  onCancel: () => void;
+}) {
+  const noticeGate = useLegalNoticeGate(STAFF_APPROVE_NOTICE);
+
+  function confirm() {
+    if (!noticeGate.canProceed) return;
+    onConfirm(noticeGate.requireConfirmation());
+  }
+
+  return (
+    <Modal
+      isOpen
+      title={`${row.displayName}님의 참여를 승인합니다.`}
+      size="form"
+      onClose={onCancel}
+      footer={
+        <>
+          <Button variant="cancel" onClick={onCancel}>
+            취소
+          </Button>
+          <Button disabled={!noticeGate.canProceed} onClick={confirm}>
+            승인
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <LegalNoticeBox {...noticeGate.boxProps} />
+      </div>
+    </Modal>
+  );
+}
+
 function PendingTable({
   admissionsOpen,
   onInvitationChanged,
@@ -146,26 +195,37 @@ function PendingTable({
   const capacity = useSeatCapacity();
   const seatLimitReached = seatsRequireAdjustment(capacity.data);
   const [rejecting, setRejecting] = useState<PendingRow | null>(null);
+  const [approving, setApproving] = useState<PendingRow | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
   async function refresh() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: officeKeys.memberships }),
+      invalidateAssignmentCaches(queryClient),
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
     ]);
   }
 
   const approve = useMutation({
-    mutationFn: (id: number) => approveMembership(id),
-    onMutate: (id) => setBusyId(id),
-    onSuccess: async (_, id) => {
+    mutationFn: ({
+      id,
+      confirmation,
+    }: {
+      id: number;
+      confirmation: LegalNoticeConfirmationInput | undefined;
+    }) => approveMembership(id, confirmation),
+    onMutate: ({ id }) => setBusyId(id),
+    onSuccess: async (_, { id }) => {
       onInvitationChanged(id);
       setNotice("참여를 승인했습니다.");
       await refresh();
     },
     onError: async (caught) => {
+      // 안내 문구가 바뀌었다고 답하면 다음 승인 대화상자가 최신 문구를 받도록 카탈로그를 다시 받게 한다.
+      if (isApiCode(caught, "LEGAL_NOTICE_STALE") || isLegalNoticeItemMismatch(caught)) {
+        void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
+      }
       setError(describeOfficeError(caught, "승인하지 못했습니다. 다시 시도해 주세요."));
       await refresh();
     },
@@ -241,15 +301,6 @@ function PendingTable({
           { key: "name", header: "이름", render: (row) => row.displayName },
           { key: "role", header: "역할", render: (row) => labelOf(ROLE_LABEL, row.role) },
           {
-            key: "qualificationType",
-            header: "자격 구분",
-            // 초대 응답의 역할은 수락 전 임시 값이라, 수락하기 전에는 자격 구분을 단정하지 않는다.
-            render: (row) =>
-              row.requestSource === "INVITE" && !row.invitationAcceptedAt
-                ? "수락 후 확인"
-                : labelOf(QUALIFICATION_LABEL, row.role),
-          },
-          {
             key: "source",
             header: "경로",
             render: (row) => labelOf(REQUEST_SOURCE_LABEL, row.requestSource),
@@ -259,17 +310,6 @@ function PendingTable({
             header: "만료 시각",
             render: (row) => (row.expiresAt ? formatSeoulDateTime(row.expiresAt) : "-"),
           },
-          {
-            key: "qualification",
-            header: "자격번호",
-            render: (row) => row.qualificationNumber ?? "-",
-          },
-          {
-            key: "employment",
-            header: "고용신고",
-            render: (row) => yesNo(row.employmentReportConfirmed),
-          },
-          { key: "training", header: "교육 이수", render: (row) => yesNo(row.trainingConfirmed) },
           {
             key: "actions",
             header: "처리",
@@ -289,7 +329,7 @@ function PendingTable({
                     onClick={() => {
                       setError(undefined);
                       setNotice(undefined);
-                      approve.mutate(row.membershipId);
+                      setApproving(row);
                     }}
                   >
                     승인
@@ -345,6 +385,17 @@ function PendingTable({
           },
         ]}
       />
+      {approving ? (
+        <ApproveMemberDialog
+          key={approving.membershipId}
+          row={approving}
+          onCancel={() => setApproving(null)}
+          onConfirm={(confirmation) => {
+            approve.mutate({ id: approving.membershipId, confirmation });
+            setApproving(null);
+          }}
+        />
+      ) : null}
       <ReasonDialog
         isOpen={rejecting !== null}
         title="참여 요청 거절"

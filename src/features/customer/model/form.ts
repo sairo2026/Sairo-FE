@@ -115,7 +115,7 @@ export function validateCustomerForm(
   errors.memo =
     lengthError("메모", values.memo, TEXT_LIMITS.bodyMemo) ?? sensitiveError(values.memo);
   if (values.managingMembershipId === "") {
-    errors.managingMembershipId = "담당 공인중개사를 선택해 주세요.";
+    errors.managingMembershipId = "담당자를 선택해 주세요.";
   }
   const source = values.dataSource.trim();
   if (source === "") errors.dataSource = `${objectParticle("수집 경로")} 입력해 주세요.`;
@@ -137,6 +137,23 @@ export function validateCustomerForm(
   return Object.fromEntries(
     Object.entries(errors).filter(([, message]) => message !== undefined),
   ) as CustomerFormErrors;
+}
+
+/**
+ * 이름과 연락처가 둘 다 저장할 수 있는 값일 때만 중복 후보를 물을 수 있다. 서버에 보내는 값(앞뒤 공백을 뺀 이름과
+ * 저장 표기로 맞춘 연락처)을 돌려주고, 하나라도 비었거나 형식이 틀리면 null이다.
+ */
+export function duplicateCandidate(
+  values: Pick<CustomerFormValues, "name" | "phone">,
+): { name: string; phone: string } | null {
+  const name = values.name.trim();
+  if (name === "" || lengthError("이름", name, TEXT_LIMITS.title) || sensitiveError(name)) {
+    return null;
+  }
+  const phone = trimContactNumber(values.phone);
+  if (phone === null || !isContactNumber(phone)) return null;
+  const normalized = normalizeContactNumber(phone);
+  return normalized === null ? null : { name, phone: normalized };
 }
 
 function nullable(value: string): string | null {

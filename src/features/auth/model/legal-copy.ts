@@ -2,6 +2,11 @@ import { CONSENT_HISTORY_COPY } from "@/shared/consent/consent-copy";
 
 export const SIGNUP_TERMS_COPY = {
   sectionTitle: "약관 동의",
+  fullTextLoading: "약관 전문을 불러오는 중입니다.",
+  fullTextLoadFailed:
+    "약관 전문을 불러오지 못했습니다. 다시 시도하거나 원문 링크에서 확인해 주세요.",
+  fullTextRetry: "다시 불러오기",
+  fullTextOriginalLink: "원문 보기",
   selectAllRequiredLabel: "필수 약관 전체 동의",
   tosLabel: "만 14세 이상이며 사이로 이용약관에 동의합니다.",
   privacyLabel: "개인정보처리방침을 확인했습니다.",

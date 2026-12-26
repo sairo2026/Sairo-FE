@@ -27,7 +27,7 @@ import {
 } from "../hooks/office-queries";
 import { TRANSFER_STATUS_LABEL, labelOf } from "../model/labels";
 import { OWNER_TRANSFER_COPY } from "../model/legal-copy";
-import { describeOfficeError } from "../model/messages";
+import { describeOfficeError, fieldErrorMap } from "../model/messages";
 import { MutedNote, ReasonDialog, StatusBadge } from "@/shared/components/feedback/page-parts";
 
 type TransferView = {
@@ -134,9 +134,14 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
       onCreated(result.transferId);
     },
     onError: (caught) =>
-      setError(describeOfficeError(caught, "대표 이전을 시작하지 못했습니다. 다시 시도해 주세요.")),
+      setError(
+        fieldErrorMap(caught).toUserId
+          ? "이 직원은 지금 대표 이전 대상이 될 수 없습니다. 다른 직원을 고르거나 고객지원에 문의해 주세요."
+          : describeOfficeError(caught, "대표 이전을 시작하지 못했습니다. 다시 시도해 주세요."),
+      ),
   });
 
+  // 후보는 승인된 직원까지만 거르고, 새 대표가 될 수 있는지는 서버가 정한다(거절 응답을 안내로 보여 준다).
   const candidates = (query.data?.items ?? []).filter(
     (item) => item.role === "AGENT" && item.userId !== null,
   );
@@ -162,16 +167,15 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
           }}
         >
           <MutedNote>
-            승인된 자격번호가 있는 직원(소속공인중개사) 중에서만 고를 수 있습니다. 시작하기 전에
-            본인 확인을 한 번 더 합니다.
+            승인된 직원 중에서 고를 수 있으며 새 대표가 될 수 있는지는 신청할 때 확인합니다.
+            시작하기 전에 본인 확인을 한 번 더 합니다.
           </MutedNote>
           {candidates.length === 0 ? (
             <p
               role="status"
               className="rounded-control bg-surface px-4 py-3 text-caption text-ink-2"
             >
-              넘길 수 있는 자격번호가 있는 직원(소속공인중개사)이 없습니다. 먼저 직원을 초대해
-              승인해 주세요.
+              넘길 수 있는 직원이 없습니다. 먼저 직원을 초대해 승인해 주세요.
             </p>
           ) : (
             <SelectField
@@ -267,7 +271,7 @@ export function OwnerTransferScreen() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="대표 이전"
-        description="자격번호가 있는 다른 직원(소속공인중개사)에게 대표 권한을 넘깁니다."
+        description="승인된 다른 직원에게 대표 권한을 넘깁니다."
         actions={
           <Link
             href="/members"

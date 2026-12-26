@@ -33,7 +33,7 @@ import type {
   SignupKakaoRequest,
 } from "@/lib/api/contracts/auth.schema";
 import { CurrentSessionResponseSchema } from "@/lib/api/contracts/common.schema";
-import { apiFetch, withQuery } from "@/shared/api/client";
+import { ApiError, apiFetch, withQuery } from "@/shared/api/client";
 import { getStepUpHandler } from "@/shared/api/auth-events";
 
 const PUBLIC_FLOW = { skipAuthEvents: true, skipStepUp: true } as const;
@@ -229,6 +229,37 @@ export async function ensureStepUp(): Promise<boolean> {
 
 export function fetchWithdrawalPreview() {
   return apiFetch("/api/me/withdrawal-preview", { schema: WithdrawalPreviewResponseSchema });
+}
+
+export type SessionProbe = "active" | "ended" | "unknown";
+
+/**
+ * 탈퇴 요청을 보내기 전후에 세션 상태를 본다. 조회가 성공하면 세션이 살아 있다(active),
+ * 로그인 필요(401 UNAUTHENTICATED)면 로그인이 끝난 것(ended)이다. 탈퇴 처리와 세션 만료를 구분할 수 없으므로
+ * ended만으로 탈퇴가 처리됐다고 단정하지 않는다(탈퇴 완료는 DELETE의 성공 응답으로만 인정한다).
+ * 연결 실패·5xx·추가 인증 요구·코드 없는 401은 어느 쪽의 증거도 아니므로 확인하지 못한 것(unknown)으로 둔다.
+ */
+export async function probeSession(): Promise<SessionProbe> {
+  return (await probeSessionAccount()).state;
+}
+
+export type SessionAccountProbe = { state: SessionProbe; accountId?: string | number };
+
+/** probeSession과 같지만 세션이 살아 있으면 지금 로그인한 계정의 ID도 함께 돌려준다(응답에 없으면 생략). */
+export async function probeSessionAccount(): Promise<SessionAccountProbe> {
+  try {
+    const me = await apiFetch<unknown>("/api/me", { skipAuthEvents: true, retry: false });
+    const id =
+      typeof me === "object" && me !== null && "userId" in me
+        ? (me as { userId: unknown }).userId
+        : undefined;
+    return {
+      state: "active",
+      accountId: typeof id === "string" || typeof id === "number" ? id : undefined,
+    };
+  } catch (error) {
+    return { state: error instanceof ApiError && error.isSessionExpired ? "ended" : "unknown" };
+  }
 }
 
 export function withdrawAccount() {

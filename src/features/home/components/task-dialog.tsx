@@ -1,24 +1,32 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
-import { listCustomerSlice } from "@/features/customer/api/customer.api";
-import { usePropertySlice } from "@/features/property/hooks/property-queries";
+import { CustomerCombobox } from "@/features/customer/components/customer-combobox";
+import { PropertyCombobox } from "@/features/property/components/property-combobox";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { Modal } from "@/shared/components/ui/modal";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
-import { fieldErrorMap } from "@/shared/lib/api-messages";
+import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
+import { isFreshQuery } from "@/shared/lib/query-fresh";
+import {
+  blockHeldKeyRepeat,
+  describeWriteOutcomeUnknown,
+  isWriteOutcomeUnknown,
+} from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
 import { describeWorkError } from "../model/messages";
+import type { TaskReload } from "../model/task-reload";
 import {
   TASK_MEMO_LIMIT,
   emptyTaskForm,
@@ -28,6 +36,26 @@ import {
 import type { TaskFormValues } from "../model/task-form";
 
 export type TaskItem = TaskListResponse["items"][number];
+
+/** 자동으로 만들어진 업무의 담당자를 바꾸려면 어디를 고쳐야 하는지. 계약 업무는 체결 뒤 바꾸는 화면이 없다. */
+function autoAssigneeGuide(sourceType: string, isDeputy: boolean): string | null {
+  if (sourceType === "VISIT") {
+    // 방문 조율의 담당자 변경은 대표와 직원만 쓸 수 있다. 본인 업무만 보는 계정에는 그 칸이 없다.
+    return isDeputy
+      ? "담당자 변경은 대표에게 요청해 주세요."
+      : "담당자를 바꾸려면 방문 조율 상세의 '담당자 변경'에서 바꿔 주세요.";
+  }
+  if (sourceType === "CONTRACT_BALANCE" || sourceType === "CONTRACT_MATURITY") {
+    return "담당자는 계약의 담당자를 따르며 이 화면에서 바꿀 수 없습니다.";
+  }
+  return null;
+}
+
+/** 폼의 id와 표시 이름으로 선택값 한 줄을 만든다. id가 비어 있으면 선택하지 않은 것이다. */
+function relatedChoice(id: string, label: string | null | undefined, fallback: string) {
+  if (id === "") return null;
+  return { id, label: label ?? fallback } satisfies EntityChoice;
+}
 
 function seoulToday(): string {
   return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -45,26 +73,41 @@ function fromTask(task: TaskItem): TaskFormValues {
   };
 }
 
-export type TaskDialogProps = { task: TaskItem | null; isOpen: boolean; onClose: () => void };
+/** 저장한 업무가 다른 사람에게 배정되었을 때 목록 화면이 안내하려고 받는 정보. */
+export type TaskReassignment = {
+  title: string;
+  assigneeMembershipId: number;
+  assigneeName: string;
+  /** 새로 만든 업무이면 참, 기존 업무의 담당자를 바꾼 것이면 거짓이다. */
+  isCreated: boolean;
+};
+
+export type TaskDialogProps = {
+  task: TaskItem | null;
+  isOpen: boolean;
+  onClose: () => void;
+  /**
+   * 다른 사용자가 먼저 고쳐 저장이 거절되었을 때, 목록을 다시 받아 이 업무의 최신 상태를 판정한다.
+   * 판정이 gone이면 부르는 쪽이 창을 닫고 이유를 알린다.
+   */
+  onReload?: (taskId: number, knownVersion: number) => Promise<TaskReload>;
+  onReassigned?: (change: TaskReassignment) => void;
+};
 
 export function TaskDialog(props: TaskDialogProps) {
   if (!props.isOpen) return null;
   return <TaskDialogBody key={props.task?.taskId ?? "new"} {...props} />;
 }
 
-function TaskDialogBody({ task, onClose }: TaskDialogProps) {
+function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: TaskDialogProps) {
+  // 창이 열린 뒤에는 이 창이 업무를 쥔다. 밖에서 목록이 다시 받아져도 사용자 동작 없이 입력이 지워지지 않는다.
+  const [task, setTask] = useState(initialTask);
   const deleteMessageId = useId();
   const queryClient = useQueryClient();
   const { role, isReadOnly } = useOfficeAccess();
   const isDeputy = role === "DEPUTY";
   const members = useAssignableMembers();
   const me = useMyMembership();
-  const customers = useQuery({
-    queryKey: homeKeys.taskCustomers,
-    queryFn: () => listCustomerSlice({ page: 0, size: 100 }),
-    enabled: !isDeputy,
-  });
-  const properties = usePropertySlice({ page: 0, size: 100 }, !isDeputy);
   const isEdit = task !== null;
   const auto = task ? isAutoTask(task.sourceType) : false;
   const [values, setValues] = useState<TaskFormValues>(() =>
@@ -72,12 +115,60 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string>();
+  // 새 업무 저장의 응답을 받지 못해 서버가 만들었는지 모르는 상태. 같은 내용을 다시 저장하면 업무와 배정 알림이 중복될 수 있다.
+  const [isCreateUnconfirmed, setIsCreateUnconfirmed] = useState(false);
+  // 저장 중 다시 눌러도 요청이 한 번만 나가게 하는 즉시 잠금. 시간 기준 잠금(guardDoubleClick)은 충돌 복구 뒤 바로 다시 저장하는 정상 입력까지 삼켜 쓰지 않는다.
+  const saving = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isConflict, setIsConflict] = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const recoveryRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  // 최신 내용을 불러온 직후, 사라진 복구 버튼 대신 갱신된 내용으로 포커스를 옮기려는 표시.
+  const [reloadedAt, setReloadedAt] = useState(0);
   const closeConfirmDelete = useCallback(() => setConfirmDelete(false), []);
   const confirmDeleteRef = useInlineAlertDialog(confirmDelete, closeConfirmDelete);
 
-  const myId = me.data ? String(me.data.membershipId) : "";
+  // 충돌로 저장·완료·삭제가 잠기면 포커스가 사라지지 않도록 복구 버튼으로 옮긴다.
+  useEffect(() => {
+    if (isConflict && !isReloading) recoveryRef.current?.querySelector("button")?.focus();
+  }, [isConflict, isReloading, reloadFailed]);
+
+  useEffect(() => {
+    if (reloadedAt > 0) statusRef.current?.focus();
+  }, [reloadedAt]);
+
+  // 내 번호도 지금 받은 성공 응답일 때만 기본 담당자로 쓴다. 조회 중이거나 실패한 뒤의 캐시는 쓰지 않는다.
+  const meFresh = isFreshQuery(me);
+  const myId = meFresh && me.data ? String(me.data.membershipId) : "";
   const assignee = values.assigneeMembershipId || (isEdit ? "" : myId);
+
+  // 선택지를 다시 받는 동안에도 사용자가 고른 값이 화면에서 사라지거나 다른 값으로 바뀌어 보이지 않게,
+  // 고를 때의 이름을 기억해 두었다가 선택지에 없으면 그 값을 선택지로 이어 둔다.
+  const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({});
+
+  function choose(
+    key: "assigneeMembershipId" | "relatedCustomerId" | "relatedPropertyId",
+    value: string,
+    options: Array<{ value: string; label: string }>,
+  ) {
+    const label = options.find((item) => item.value === value)?.label;
+    if (label !== undefined) {
+      setChosenLabels((current) => ({ ...current, [`${key}:${value}`]: label }));
+    }
+    set(key, value);
+  }
+
+  function keepSelected(
+    options: Array<{ value: string; label: string }>,
+    key: "assigneeMembershipId" | "relatedCustomerId" | "relatedPropertyId",
+    value: string,
+    fallbackLabel: string,
+  ) {
+    if (value === "" || options.some((item) => item.value === value)) return options;
+    return [...options, { value, label: chosenLabels[`${key}:${value}`] ?? fallbackLabel }];
+  }
 
   function set<K extends keyof TaskFormValues>(key: K, value: TaskFormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }));
@@ -92,17 +183,73 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   function onFail(error: unknown, fallback: string) {
     setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
     setFormError(describeWorkError(error, fallback));
+    if (isApiCode(error, "VERSION_CONFLICT")) {
+      // 이 창이 쥔 version은 낡았다. 그대로 다시 저장하면 같은 거절이 반복되므로 최신 내용을 확인하게 한다.
+      setIsConflict(true);
+      // 이미 열어 둔 삭제 확인으로도 서버 삭제는 버전을 보지 않아 그대로 지워지므로 닫는다.
+      setConfirmDelete(false);
+      void queryClient.invalidateQueries({ queryKey: homeKeys.taskLists });
+    }
   }
 
+  async function reload() {
+    if (!task || !onReload) return;
+    setIsReloading(true);
+    setReloadFailed(false);
+    try {
+      const result = await onReload(task.taskId, task.version);
+      if (result.status === "updated") {
+        // 사용자가 불러오기를 눌렀으므로 입력을 최신 내용으로 되돌린다.
+        setTask(result.task);
+        setValues(fromTask(result.task));
+        setErrors({});
+        setFormError(undefined);
+        setIsConflict(false);
+        setConfirmDelete(false);
+        setReloadedAt((count) => count + 1);
+        return;
+      }
+      // 삭제·조건 제외는 부르는 쪽이 창을 닫는다. 그 밖에는 최신 내용을 확인하지 못한 것이므로 잠금을 유지한다.
+      if (result.status !== "gone") setReloadFailed(true);
+    } catch {
+      setReloadFailed(true);
+    } finally {
+      setIsReloading(false);
+    }
+  }
+
+  // 저장을 누른 때의 요청값과 안내에 쓸 내용을 함께 고정한다. 응답을 기다리는 사이 입력이 바뀌어도
+  // 성공 안내는 실제로 보낸 값(담당자·제목)을 말한다.
+  type SaveInput = {
+    request: ReturnType<typeof toCreateRequest>;
+    notify: TaskReassignment | null;
+  };
   const save = useMutation({
-    mutationFn: async () => {
-      const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
+    // 업무 생성은 같은 요청을 알아보는 키가 없어 자동으로 다시 보내면 업무가 하나 더 만들어진다.
+    retry: false,
+    mutationFn: async ({ request }: SaveInput) => {
       if (!task) return createTask(request);
       if (auto) return updateTask(task.taskId, task.version, { memo: request.memo });
       return updateTask(task.taskId, task.version, request);
     },
-    onSuccess: done,
-    onError: (error) => onFail(error, "업무를 저장하지 못했습니다."),
+    onSuccess: async (_result, { notify }) => {
+      if (notify) onReassigned?.(notify);
+      await done();
+    },
+    onError: (error) => {
+      if (!task && isWriteOutcomeUnknown(error)) {
+        // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록을 먼저 새로 받아 두고 확인하게 한다.
+        setErrors({});
+        setIsCreateUnconfirmed(true);
+        setFormError(describeWriteOutcomeUnknown("업무 목록", error));
+        void queryClient.invalidateQueries({ queryKey: homeKeys.taskLists });
+        return;
+      }
+      onFail(error, "업무를 저장하지 못했습니다.");
+    },
+    onSettled: () => {
+      saving.current = false;
+    },
   });
 
   const toggle = useMutation({
@@ -119,6 +266,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   const remove = useMutation({
     mutationFn: () => {
       if (!task) throw new Error("대상 업무가 없습니다.");
+      if (isConflict) throw new Error("충돌을 해소하기 전에는 삭제할 수 없습니다.");
       return deleteTask(task.taskId, task.version);
     },
     onSuccess: done,
@@ -129,6 +277,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
   });
 
   function submit() {
+    if (isConflict || saving.current) return;
     const next = validateTaskForm({ ...values, assigneeMembershipId: assignee });
     if (auto) {
       delete next.title;
@@ -138,43 +287,80 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setFormError(undefined);
-    save.mutate();
+    setIsCreateUnconfirmed(false);
+    saving.current = true;
+    const request = toCreateRequest({ ...values, assigneeMembershipId: assignee });
+    const name = memberOptions.find((item) => item.value === assignee)?.label ?? "";
+    const changed = task
+      ? !auto && assignee !== String(task.assigneeMembershipId)
+      : assignee !== myId;
+    save.mutate({
+      request,
+      notify:
+        changed && name !== ""
+          ? {
+              title: values.title.trim(),
+              assigneeMembershipId: Number(assignee),
+              assigneeName: name,
+              isCreated: task === null,
+            }
+          : null,
+    });
   }
 
-  const memberOptions = (members.data ?? []).map((item) => ({
+  // 구성원 목록도 지금 받은 성공 응답일 때만 선택지로 쓴다.
+  const membersFresh = isFreshQuery(members);
+  const membersFailed = !isDeputy && members.isError && !members.isFetching;
+  const baseMemberOptions = (membersFresh ? members.data : []).map((item) => ({
     value: String(item.membershipId),
     label: item.displayName,
   }));
-  if (me.data && !memberOptions.some((item) => item.value === myId)) {
-    memberOptions.unshift({ value: myId, label: "나" });
+  if (meFresh && !baseMemberOptions.some((item) => item.value === myId)) {
+    baseMemberOptions.unshift({ value: myId, label: "나" });
   }
-  if (task && !memberOptions.some((item) => item.value === String(task.assigneeMembershipId))) {
-    memberOptions.push({ value: String(task.assigneeMembershipId), label: task.assigneeName });
+  if (task && !baseMemberOptions.some((item) => item.value === String(task.assigneeMembershipId))) {
+    baseMemberOptions.push({ value: String(task.assigneeMembershipId), label: task.assigneeName });
   }
-  const customerOptions = (customers.data?.items ?? []).map((item) => ({
-    value: String(item.customerId),
-    label: item.name,
-  }));
-  const propertyOptions = (properties.data?.items ?? []).map((item) => ({
-    value: String(item.propertyId),
-    label: item.name,
-  }));
-  const busy = save.isPending || toggle.isPending || remove.isPending;
+  const memberOptions = keepSelected(
+    baseMemberOptions,
+    "assigneeMembershipId",
+    assignee,
+    "선택한 담당자",
+  );
+  // 관련 고객·매물은 입력 중 검색으로 고른다. 선택값의 이름은 고를 때 기억해 두거나 업무가 가진 이름을 쓰며,
+  // 검색 결과와는 따로 두어 다시 검색하는 동안에도 사라지지 않는다.
+  const customerValue = relatedChoice(
+    values.relatedCustomerId,
+    chosenLabels[`relatedCustomerId:${values.relatedCustomerId}`] ??
+      (task && String(task.relatedCustomerId) === values.relatedCustomerId
+        ? task.relatedCustomerName
+        : null),
+    "선택한 고객",
+  );
+  const propertyValue = relatedChoice(
+    values.relatedPropertyId,
+    chosenLabels[`relatedPropertyId:${values.relatedPropertyId}`] ??
+      (task && String(task.relatedPropertyId) === values.relatedPropertyId
+        ? task.relatedPropertyName
+        : null),
+    "선택한 매물",
+  );
+  const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
+  // 낡은 version으로는 저장해도 다시 거절된다. 최신 내용을 불러오거나 창을 닫을 때까지 막는다.
+  const locked = busy || isReadOnly || isConflict;
 
   return (
     <Modal
       isOpen
       size="form"
       title={isEdit ? "업무 수정" : "오늘의 업무 생성"}
-      onClose={onClose}
+      // 저장·완료·삭제·불러오기 응답을 기다리는 동안에는 Esc나 바깥 누름으로 닫지 못하게 한다.
+      // 닫으면 늦게 온 응답이 그 뒤에 연 다른 창을 닫을 수 있다.
+      onClose={busy ? () => undefined : onClose}
       footer={
         <>
           {task && !auto ? (
-            <Button
-              variant="ghost"
-              onClick={() => setConfirmDelete(true)}
-              disabled={busy || isReadOnly}
-            >
+            <Button variant="ghost" onClick={() => setConfirmDelete(true)} disabled={locked}>
               삭제
             </Button>
           ) : null}
@@ -183,7 +369,7 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
               variant="outlined"
               onClick={() => toggle.mutate()}
               isLoading={toggle.isPending}
-              disabled={busy || isReadOnly}
+              disabled={locked}
             >
               {task.status === "DONE" ? "완료 취소" : "완료 처리"}
             </Button>
@@ -191,7 +377,12 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
           <Button variant="cancel" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button onClick={submit} isLoading={save.isPending} disabled={busy || isReadOnly}>
+          <Button
+            onClick={submit}
+            onKeyDown={blockHeldKeyRepeat}
+            isLoading={save.isPending}
+            disabled={locked}
+          >
             {isEdit ? "저장" : "업무 생성"}
           </Button>
         </>
@@ -199,15 +390,46 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
     >
       <div className="flex flex-col gap-8">
         {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {isCreateUnconfirmed ? (
+          <div>
+            <Button variant="outlined" size="sm" onClick={() => void done()} disabled={busy}>
+              목록에서 확인하기
+            </Button>
+          </div>
+        ) : null}
+        {isConflict && task ? (
+          <div ref={recoveryRef} className="flex flex-col items-start gap-2">
+            <p className="text-caption text-ink-2">
+              최신 내용을 불러오면 지금 입력한 내용은 사라지고, 다른 사용자가 바꾼 내용이 그대로
+              보입니다. 확인한 뒤 필요한 부분을 다시 고쳐 저장해 주세요.
+            </p>
+            {reloadFailed ? (
+              <p role="alert" className="text-caption text-status-danger-text">
+                최신 내용을 불러오지 못했습니다. 다시 시도해 주세요.
+              </p>
+            ) : null}
+            <Button
+              variant="outlined"
+              size="sm"
+              onClick={() => void reload()}
+              isLoading={isReloading}
+            >
+              {reloadFailed ? "다시 시도" : "최신 내용 불러오기"}
+            </Button>
+          </div>
+        ) : null}
         {task && auto ? (
           <FormNotice>
             {TASK_SOURCE_LABEL[task.sourceType] ?? "자동 생성"} 업무입니다. 제목·예정일·담당자는
             원천이 바뀌면 함께 갱신되어 고칠 수 없고 삭제할 수 없습니다. 완료 처리와 완료 취소, 메모
             입력만 가능합니다.
+            {autoAssigneeGuide(task.sourceType, isDeputy)
+              ? ` ${autoAssigneeGuide(task.sourceType, isDeputy)}`
+              : ""}
           </FormNotice>
         ) : null}
         {task ? (
-          <p className="text-caption text-ink-2">
+          <p ref={statusRef} tabIndex={-1} className="text-caption text-ink-2 outline-none">
             현재 상태: {TASK_STATUS_LABEL[task.status] ?? task.status}
           </p>
         ) : null}
@@ -222,17 +444,31 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
           maxLength={100}
         />
         <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2">
-          <SelectField
-            label="담당자"
-            required
-            value={assignee}
-            options={memberOptions}
-            placeholder="담당자 선택"
-            layout="block"
-            onValueChange={(v) => set("assigneeMembershipId", v)}
-            error={errors.assigneeMembershipId}
-            disabled={auto || isDeputy}
-          />
+          <div className="flex min-w-0 flex-col gap-2">
+            <SelectField
+              label="담당자"
+              required
+              value={assignee}
+              options={memberOptions}
+              placeholder="담당자 선택"
+              layout="block"
+              onValueChange={(v) => choose("assigneeMembershipId", v, memberOptions)}
+              error={errors.assigneeMembershipId}
+              disabled={auto || isDeputy}
+            />
+            {membersFailed ? (
+              <p role="status" className="text-caption text-ink-2">
+                구성원 목록을 불러오지 못해 다른 담당자를 고를 수 없습니다.{" "}
+                <button
+                  type="button"
+                  className="underline clickable-link"
+                  onClick={() => void members.refetch()}
+                >
+                  구성원 목록 다시 불러오기
+                </button>
+              </p>
+            ) : null}
+          </div>
           <DateTimeField
             label="예정일"
             kind="date"
@@ -251,29 +487,33 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
             disabled={auto}
           />
           {isDeputy ? null : (
-            <SelectField
+            <CustomerCombobox
               label="관련 고객(선택)"
-              value={values.relatedCustomerId}
-              options={customerOptions}
-              placeholder="선택 안 함"
-              layout="block"
-              onValueChange={(v) => set("relatedCustomerId", v)}
+              value={customerValue}
+              onSelect={(item) =>
+                choose("relatedCustomerId", String(item.customerId), [
+                  { value: String(item.customerId), label: item.name },
+                ])
+              }
+              onClear={() => set("relatedCustomerId", "")}
+              emptyGuide="관련 고객 없이 저장할 수 있습니다. 새 고객은 고객 관리에서 먼저 등록해 주세요."
               disabled={auto}
             />
           )}
         </div>
         {isDeputy ? (
-          <FormNotice>
-            자격번호가 없는 직원(중개보조원)은 본인 업무만 만들고 고칠 수 있습니다.
-          </FormNotice>
+          <FormNotice>이 계정은 본인 업무만 만들고 고칠 수 있습니다.</FormNotice>
         ) : (
-          <SelectField
+          <PropertyCombobox
             label="관련 매물(선택)"
-            value={values.relatedPropertyId}
-            options={propertyOptions}
-            placeholder="선택 안 함"
-            layout="block"
-            onValueChange={(v) => set("relatedPropertyId", v)}
+            value={propertyValue}
+            onSelect={(item) =>
+              choose("relatedPropertyId", String(item.propertyId), [
+                { value: String(item.propertyId), label: item.name },
+              ])
+            }
+            onClear={() => set("relatedPropertyId", "")}
+            emptyGuide="관련 매물 없이 저장할 수 있습니다. 새 매물은 매물 관리에서 먼저 등록해 주세요."
             disabled={auto}
           />
         )}
@@ -301,7 +541,12 @@ function TaskDialogBody({ task, onClose }: TaskDialogProps) {
               <Button variant="cancel" size="sm" onClick={() => setConfirmDelete(false)}>
                 취소
               </Button>
-              <Button size="sm" onClick={() => remove.mutate()} isLoading={remove.isPending}>
+              <Button
+                size="sm"
+                onClick={() => remove.mutate()}
+                isLoading={remove.isPending}
+                disabled={locked}
+              >
                 삭제 확인
               </Button>
             </div>

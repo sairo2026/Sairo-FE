@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { describeAuthError, formatWait } from "@/shared/lib/api-messages";
 import { landingPathFor, safeNextPath } from "./landing";
@@ -9,6 +10,8 @@ import {
   loadPendingContactEmail,
   loadSignupDraft,
   saveSignupDraft,
+  SIGNUP_DRAFT_TTL_MS,
+  useSignupDraft,
 } from "./signup-draft";
 import { areRequiredTermsAgreed, visibleTerms } from "../components/terms-agreement-section";
 import type { TermsCatalogItem } from "../components/terms-agreement-section";
@@ -131,7 +134,7 @@ describe("오류 문구", () => {
 
   it("서버 오류와 연결 실패를 구분한다", () => {
     expect(describeAuthError(new ApiError(503, { code: "X", message: "m" }), "기본")).toContain(
-      "일시적인 오류",
+      "서비스가 일시적으로 응답하지 못하고 있습니다",
     );
     expect(describeAuthError(new ApiNetworkError("offline"), "기본")).toContain("인터넷 연결");
     expect(describeAuthError(new ApiNetworkError("timeout"), "기본")).toContain(
@@ -183,6 +186,66 @@ describe("가입 입력 보관", () => {
     expect(loadSignupDraft()).toEqual({ name: "김중개", email: "a@b.co", phone: "010-1234-5678" });
     clearSignupDraft();
     expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+  });
+
+  it("보관 시간이 지났거나 저장 시각이 없는 가입 입력은 읽지 않고 지운다", () => {
+    const stored = { name: "김중개", email: "a@b.co", phone: "010-1234-5678" };
+    const old = new Date().getTime() - SIGNUP_DRAFT_TTL_MS - 1000;
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify({ ...stored, savedAt: old }));
+    expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify(stored));
+    expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+    const fresh = new Date().getTime() - 60_000;
+    window.localStorage.setItem(
+      "sairo.signup.draft",
+      JSON.stringify({ ...stored, savedAt: fresh }),
+    );
+    expect(loadSignupDraft()).toEqual(stored);
+  });
+
+  it("정확히 보관 시간이 되는 순간부터 만료이고 만료·옛 형식 값은 저장소 키도 지운다", () => {
+    const stored = { name: "김중개", email: "a@b.co", phone: "010-1234-5678" };
+    const now = new Date().getTime();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    try {
+      window.localStorage.setItem(
+        "sairo.signup.draft",
+        JSON.stringify({ ...stored, savedAt: now - SIGNUP_DRAFT_TTL_MS + 1 }),
+      );
+      expect(loadSignupDraft()).toEqual(stored);
+      window.localStorage.setItem(
+        "sairo.signup.draft",
+        JSON.stringify({ ...stored, savedAt: now - SIGNUP_DRAFT_TTL_MS }),
+      );
+      expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+      expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
+      window.localStorage.setItem("sairo.signup.draft", JSON.stringify(stored));
+      expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+      expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("같은 탭에서 읽어 둔 초안도 시간이 지난 뒤 훅으로 다시 읽으면 복원하지 않고 지운다", () => {
+    const stored = { name: "김중개", email: "a@b.co", phone: "010-1234-5678" };
+    const savedAt = new Date().getTime();
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify({ ...stored, savedAt }));
+    const first = renderHook(() => useSignupDraft());
+    expect(first.result.current).toEqual(stored);
+    first.unmount();
+    const later = savedAt + SIGNUP_DRAFT_TTL_MS + 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(later);
+    try {
+      const second = renderHook(() => useSignupDraft());
+      expect(second.result.current).toEqual({ name: "", email: "", phone: "" });
+      expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
+      second.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("깨진 보관값은 비어 있는 것으로 본다", () => {

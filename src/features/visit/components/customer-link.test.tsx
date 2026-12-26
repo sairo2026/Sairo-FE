@@ -15,7 +15,7 @@ import {
 } from "@/mocks/handlers/visit-follow";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
-import { CustomerLinkScreen } from "./customer-link-screen";
+import { CustomerLinkScreen, ManagerLine } from "./customer-link-screen";
 import {
   acceptsCustomerResponse,
   blocksToDrafts,
@@ -316,6 +316,142 @@ describe("verified customer request view", () => {
     await waitFor(() => expect(screen.queryByText(/2026-11-11 ~ 2026-11-20/)).toBeNull());
   });
 
+  describe("이메일 인증번호 안내와 오류 구분", () => {
+    function useEmailCodeHandlers(handlers: { otp?: () => Response; verify?: () => Response }) {
+      server.use(
+        http.get("*/api/public/customer-visit-links/:token/portal", () =>
+          HttpResponse.json({ available: true, verified: false, items: [] }),
+        ),
+        http.post(
+          "*/api/public/customer-visit-links/:token/portal/otp",
+          handlers.otp ??
+            (() =>
+              HttpResponse.json({
+                accepted: true,
+                maskedEmail: "p***@example.test",
+                expiresInSeconds: 300,
+              })),
+        ),
+        http.post(
+          "*/api/public/customer-visit-links/:token/portal/verify",
+          handlers.verify ?? (() => errorResponse(422, "TOKEN_INVALID", "invalid code")),
+        ),
+      );
+    }
+
+    async function requestCodeAndSubmit(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      await user.type(await screen.findByLabelText("인증번호"), "123456");
+      await user.click(screen.getByRole("button", { name: "내 방문 요청 확인하기" }));
+    }
+
+    it("서버가 준 유효시간을 분으로 안내한다", async () => {
+      useEmailCodeHandlers({});
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/인증번호는 5분 동안 사용할 수 있습니다/)).not.toBeNull();
+      // 서버가 재발송 대기 값을 주지 않으면 숫자를 지어내지 않는다.
+      expect(screen.queryByText(/번 더 받을 수 있습니다/)).toBeNull();
+      expect(screen.getByRole("button", { name: "인증번호 다시 받기" })).not.toBeNull();
+    });
+
+    it("서버가 재발송 대기 시간과 남은 횟수를 주면 그 값만 보여 주고 버튼을 잠근다", async () => {
+      useEmailCodeHandlers({
+        otp: () =>
+          HttpResponse.json({
+            accepted: true,
+            maskedEmail: "p***@example.test",
+            expiresInSeconds: 300,
+            resendAvailableInSeconds: 60,
+            remainingSendsThisHour: 4,
+          }),
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/1시간 안에 4번 더 받을 수 있습니다/)).not.toBeNull();
+      const waiting = screen.getByRole("button", { name: /초 뒤 다시 받기/ });
+      expect((waiting as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("재발송이 실패해도 이미 받은 번호를 입력할 수 있다", async () => {
+      let calls = 0;
+      useEmailCodeHandlers({
+        otp: () => {
+          calls += 1;
+          return calls === 1
+            ? HttpResponse.json({
+                accepted: true,
+                maskedEmail: "p***@example.test",
+                expiresInSeconds: 300,
+              })
+            : mockErrors.rateLimited(30);
+        },
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByLabelText("인증번호")).not.toBeNull();
+      await user.click(screen.getByRole("button", { name: "인증번호 다시 받기" }));
+      expect(await screen.findByText(/30초 뒤에 다시 시도해 주세요/)).not.toBeNull();
+      expect(screen.getByLabelText("인증번호")).not.toBeNull();
+      expect(screen.getByRole("button", { name: /초 뒤 다시 받기/ })).not.toBeNull();
+    });
+
+    it("90초 유효시간은 1분으로 내림해 실제보다 길게 말하지 않는다", async () => {
+      useEmailCodeHandlers({
+        otp: () =>
+          HttpResponse.json({
+            accepted: true,
+            maskedEmail: "p***@example.test",
+            expiresInSeconds: 90,
+          }),
+      });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/인증번호는 1분 동안 사용할 수 있습니다/)).not.toBeNull();
+    });
+
+    it("발송 횟수 제한이면 서버가 준 대기 시간을 알리고 버튼을 잠근다", async () => {
+      useEmailCodeHandlers({ otp: () => mockErrors.rateLimited(30) });
+      const user = userEvent.setup();
+      renderLink();
+      await user.click(await screen.findByRole("button", { name: "인증번호 받기" }));
+      expect(await screen.findByText(/30초 뒤에 다시 시도해 주세요/)).not.toBeNull();
+      expect(
+        (screen.getByRole("button", { name: /초 뒤 다시 받기/ }) as HTMLButtonElement).disabled,
+      ).toBe(true);
+    });
+
+    it("번호 불일치·이미 사용은 같은 한 문구로 안내한다", async () => {
+      useEmailCodeHandlers({});
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(
+        await screen.findByText(/번호가 다르거나 이미 사용·폐기되었을 수 있습니다/),
+      ).not.toBeNull();
+    });
+
+    it("유효시간이 지난 번호는 새 번호를 받으라고 안내한다", async () => {
+      useEmailCodeHandlers({ verify: () => errorResponse(422, "TOKEN_EXPIRED", "expired") });
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(await screen.findByText(/인증번호의 유효시간이 지났습니다/)).not.toBeNull();
+    });
+
+    it("확인 횟수 제한이면 대기 시간을 분 단위로 알린다", async () => {
+      useEmailCodeHandlers({ verify: () => mockErrors.rateLimited(120) });
+      const user = userEvent.setup();
+      renderLink();
+      await requestCodeAndSubmit(user);
+      expect(await screen.findByText(/2분 뒤에 다시 시도해 주세요/)).not.toBeNull();
+    });
+  });
+
   it("keeps the existing guest link flow when a customer has no saved email", async () => {
     server.use(
       http.get("*/api/public/customer-visit-links/:token/portal", () =>
@@ -445,7 +581,7 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(document.querySelector('[role="status"], [aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByText("사이로 공인중개사사무소")).not.toBeNull();
-    expect(screen.getByText(/담당 이중개 \(소속공인중개사\)/)).not.toBeNull();
+    expect(screen.getByText("담당 이중개 (소속공인중개사)")).not.toBeNull();
     expect(screen.getByText(/국민대 앞 아파트/)).not.toBeNull();
     expect(screen.getByText("개인정보 수집 안내")).not.toBeNull();
     expect(screen.getByText("받는 항목: 방문 가능한 시간")).not.toBeNull();
@@ -463,6 +599,88 @@ describe("고객 공개 링크 화면", () => {
     renderLink();
     expect(await screen.findByText(/중개보조원은 공인중개사가 아니며/)).not.toBeNull();
     expect(screen.getByText("중개보조원 신분 안내")).not.toBeNull();
+    // 확정 문구(정책안 §3.0 ⑦): "담당 {이름}은 중개보조원입니다". 괄호 표기는 쓰지 않는다.
+    expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
+    expect(screen.queryByText(/\(중개보조원\)/)).toBeNull();
+  });
+
+  it("담당자 표시 문구는 신분 값별 확정 원문과 같다", () => {
+    const cases: Array<[string, string]> = [
+      ["REPRESENTATIVE_AGENT", "담당 대표 이중개"],
+      ["AFFILIATED_AGENT", "담당 이중개 (소속공인중개사)"],
+      ["ASSISTANT", "담당 이중개은 중개보조원입니다"],
+      ["STAFF", "담당 직원 이중개"],
+    ];
+    for (const [role, expected] of cases) {
+      const { unmount } = render(<ManagerLine name="이중개" role={role} />);
+      expect(screen.getByText(expected)).not.toBeNull();
+      unmount();
+    }
+  });
+
+  it.each(["NOT_ASSISTANT", "UNCONFIRMED", "constructor", "", null, undefined])(
+    "알 수 없거나 없는 담당자 신분 값(%s)은 자격을 단정하지 않고 담당 직원으로 안내한다",
+    (unknownRole) => {
+      // 응답 계약(zod 열거형)이 새 값을 받게 되기 전에도 화면 쪽 폴백이 안전한지 렌더러를 직접 확인한다.
+      render(<ManagerLine name="이중개" role={unknownRole} />);
+      expect(screen.getByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
+
+  // 응답 파싱부터 화면까지: 알 수 없는 문자열·null·누락 응답도 계약 오류 없이 "담당 직원"으로 보인다.
+  const UNKNOWN_ROLE_RESPONSES: Array<[string, (base: Record<string, unknown>) => void]> = [
+    ["알 수 없는 문자열", (base) => (base.managerLegalRole = "NOT_ASSISTANT")],
+    ["null", (base) => (base.managerLegalRole = null)],
+    ["누락", (base) => delete base.managerLegalRole],
+  ];
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "방문 안내 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const link = { ...getMockVisitFollowState().customerLink } as Record<string, unknown>;
+      mutate(link);
+      setMockVisitFollowState({ customerLink: link as never });
+      renderLink();
+      expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원|공인중개사\)/)).toBeNull();
+    },
+  );
+
+  it.each(UNKNOWN_ROLE_RESPONSES)(
+    "확정 조회 응답의 담당자 신분이 %s이면 담당 직원으로 안내한다",
+    async (_label, mutate) => {
+      const confirmed: Record<string, unknown> = {
+        state: "VALID",
+        scheduleVersion: 2,
+        managerDisplayName: "이중개",
+        managerLegalRole: "ASSISTANT",
+        officeContactPhone: "02-1234-5678",
+        items: [],
+      };
+      mutate(confirmed);
+      setMockVisitFollowState({
+        customerLink: {
+          ...getMockVisitFollowState().customerLink,
+          coordinationStatus: "CONFIRMED",
+        },
+        customerConfirmed: confirmed as never,
+      });
+      renderLink();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("tab", { name: "확정 일정" }));
+      expect(await screen.findAllByText("담당 직원 이중개")).not.toBeNull();
+      expect(screen.queryByText(/중개보조원/)).toBeNull();
+    },
+  );
+
+  it("담당자 법적 신분이 확인되지 않은 직원(STAFF)이면 자격을 단정하지 않고 담당 직원으로만 안내한다", async () => {
+    setMockVisitFollowState({
+      customerLink: { ...getMockVisitFollowState().customerLink, managerLegalRole: "STAFF" },
+    });
+    renderLink();
+    expect(await screen.findByText("담당 직원 이중개")).not.toBeNull();
+    expect(screen.queryByText(/공인중개사\)|소속공인중개사|중개보조원/)).toBeNull();
   });
 
   it("날짜 칩은 방문 가능 기간 안의 날짜만 보여준다", async () => {

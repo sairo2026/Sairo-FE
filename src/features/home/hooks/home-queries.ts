@@ -21,7 +21,8 @@ export const homeKeys = {
   summary: ["home", "summary"] as const,
   calendar: (date: string) => ["home", "calendar", date] as const,
   myMembership: ["home", "my-membership"] as const,
-  taskCustomers: ["home", "task-customers"] as const,
+  /** 모든 업무 목록 조회의 공통 접두어. 어떤 조건의 목록이든 한 번에 다시 받는다. */
+  taskLists: ["home", "tasks"] as const,
   tasks: (params: TaskListParams) => ["home", "tasks", params] as const,
   notifications: (params: NotificationListParams) => ["home", "notifications", params] as const,
   unreadNotificationCount: ["home", "notifications", "unread-count"] as const,
@@ -126,7 +127,7 @@ export function useHomeCalendar(date: string, available = true) {
 export function useTasks(params: TaskListParams, enabled = true) {
   return useQuery({
     queryKey: homeKeys.tasks(params),
-    queryFn: () => listTasks(params),
+    queryFn: ({ signal }) => listTasks(params, signal),
     enabled,
   });
 }
@@ -153,10 +154,11 @@ export function useUnreadNotificationCount() {
   return query.data ?? 0;
 }
 
-export function useMyMembership() {
+export function useMyMembership(enabled = true) {
   return useQuery({
     queryKey: homeKeys.myMembership,
     queryFn: () => apiFetch("/api/memberships/me", { schema: MembershipStatusResponseSchema }),
+    enabled,
   });
 }
 

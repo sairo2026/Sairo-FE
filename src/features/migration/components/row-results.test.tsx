@@ -7,7 +7,10 @@ import { mockErrors } from "@/mocks/error-responses";
 import { migrationState, resetMigrationState } from "@/mocks/handlers/migration";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { saveBlob } from "@/shared/lib/save-blob";
 import { ImportBatchScreen } from "./import-batch-screen";
+
+vi.mock("@/shared/lib/save-blob", () => ({ saveBlob: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
@@ -22,6 +25,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.mocked(saveBlob).mockClear();
   server.resetHandlers();
   resetMigrationState();
 });
@@ -30,6 +34,15 @@ afterAll(() => stopServer());
 
 function openBatch(batchId = 301) {
   return renderOffice(<ImportBatchScreen batchId={batchId} />, { role: "OWNER" });
+}
+
+function readBytes(blob: Blob): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
 }
 
 async function firstFailedRow(): Promise<HTMLElement> {
@@ -153,10 +166,128 @@ describe("이전 결과 줄별 구분", () => {
     expect(await within(first).findByRole("alert")).not.toBeNull();
   });
 
-  it("실패한 줄을 CSV로 내려받는 링크를 준다", async () => {
+  // 링크 이동(<a href download>)은 시연의 모의 서버가 가로채지 못해 HTML이 .htm 파일로 저장됐다.
+  // 요청으로 받아 파일로 저장하므로 링크가 아니라 버튼이다.
+  it("실패한 줄을 CSV 파일로 저장한다(UTF-8 BOM 보존, 서버가 알려 준 파일 이름 이전_실패한_줄.csv)", async () => {
+    const user = userEvent.setup();
     openBatch();
-    const link = await screen.findByRole("link", { name: "실패한 줄 내려받기 (CSV)" });
-    expect(link.getAttribute("href")).toBe("/api/import-batches/301/failed-rows.csv");
+    const button = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
+    expect(screen.queryByRole("link", { name: "실패한 줄 내려받기 (CSV)" })).toBeNull();
+    await user.click(button);
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    const [blob, fileName] = vi.mocked(saveBlob).mock.calls[0] as [Blob, string];
+    expect(fileName).toBe("이전_실패한_줄.csv");
+    const bytes = await readBytes(blob);
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(bytes)).toContain("원본 행 번호,고객번호,성명,실패 원인");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("서버가 다른 파일 이름을 알려 주면 그 이름으로 저장한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(
+        "/api/import-batches/:batchId/failed-rows.csv",
+        () =>
+          new HttpResponse("\uFEFFa,b", {
+            headers: {
+              "Content-Type": "text/csv; charset=UTF-8",
+              "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("실패한_줄_20261226.csv")}`,
+            },
+          }),
+      ),
+    );
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveBlob).mock.calls[0]?.[1]).toBe("실패한_줄_20261226.csv");
+  });
+
+  it("받은 내용이 HTML이면 파일로 저장하지 않고 안내한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(
+        "/api/import-batches/:batchId/failed-rows.csv",
+        () =>
+          new HttpResponse("<!doctype html><title>404</title>", {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          }),
+      ),
+    );
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "받은 내용이 CSV 파일이 아니어서 저장하지 않았습니다. 잠시 후 다시 눌러 주세요.",
+    );
+    expect(saveBlob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, "내려받을 권한이 없거나 로그인이 끝났습니다. 다시 로그인한 뒤 눌러 주세요."],
+    [
+      404,
+      "이 이전 작업의 실패한 줄 파일을 찾을 수 없습니다. 화면을 새로 고친 뒤 다시 눌러 주세요.",
+    ],
+    [500, "실패한 줄 파일을 내려받지 못했습니다. 잠시 후 다시 눌러 주세요."],
+  ])(
+    "상태 %i로 실패하면 서버 문장 대신 앱 안내를 보이고 다시 누를 수 있다",
+    async (status, text) => {
+      const user = userEvent.setup();
+      server.use(
+        http.get("/api/import-batches/:batchId/failed-rows.csv", () =>
+          HttpResponse.json({ code: "X", message: "서버 원문" }, { status }),
+        ),
+      );
+      openBatch();
+      await user.click(await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(text);
+      expect(screen.queryByText("서버 원문")).toBeNull();
+      expect(saveBlob).not.toHaveBeenCalled();
+      server.use(
+        http.get(
+          "/api/import-batches/:batchId/failed-rows.csv",
+          () =>
+            new HttpResponse("﻿a,b", { headers: { "Content-Type": "text/csv; charset=UTF-8" } }),
+        ),
+      );
+      // 연속 클릭 잠금(300ms)이 풀린 뒤에 다시 누른다.
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await user.click(screen.getByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+      await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    },
+  );
+
+  it("연결이 끊기면 연결 안내를 보인다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/import-batches/:batchId/failed-rows.csv", () => HttpResponse.error()),
+    );
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "인터넷 연결을 확인한 뒤 다시 눌러 주세요.",
+    );
+  });
+
+  it("연타해도 요청은 한 번만 보낸다", async () => {
+    const user = userEvent.setup();
+    let requests = 0;
+    server.use(
+      http.get("/api/import-batches/:batchId/failed-rows.csv", async () => {
+        requests += 1;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return new HttpResponse("﻿a,b", {
+          headers: { "Content-Type": "text/csv; charset=UTF-8" },
+        });
+      }),
+    );
+    openBatch();
+    const button = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
+    await user.dblClick(button);
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(requests).toBe(1);
   });
 
   it("실패가 없으면 성공 탭을 먼저 보여 주고 내려받기 안내를 숨긴다", async () => {
@@ -174,7 +305,7 @@ describe("이전 결과 줄별 구분", () => {
     expect(screen.getByRole("tab", { name: "성공 60건" }).getAttribute("aria-selected")).toBe(
       "true",
     );
-    expect(screen.queryByRole("link", { name: "실패한 줄 내려받기 (CSV)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "실패한 줄 내려받기 (CSV)" })).toBeNull();
   });
 
   it("줄별 결과를 불러오지 못하면 오류 화면을 보여 준다", async () => {

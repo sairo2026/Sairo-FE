@@ -1,4 +1,5 @@
 import { ApiError } from "@/shared/api/client";
+import { withWriteReference } from "@/shared/lib/write-outcome";
 import {
   describeAuthError,
   fieldErrorMap,
@@ -15,8 +16,7 @@ const MESSAGE_BY_CODE: Record<string, string> = {
     "신청 권한이 없는 매물이 포함되어 있습니다. 허용이 없거나 회수된 매물은 후보로 고를 수 없습니다.",
   PERIOD_TOO_LONG: "방문 가능 기간은 오늘부터 30일 안으로 정해 주세요.",
   CUSTOMER_ARCHIVED: "보관된 고객은 선택할 수 없습니다. 고객을 복원한 뒤 다시 시도해 주세요.",
-  DEPUTY_VISIT_LOCKED:
-    "자격번호가 없는 직원(중개보조원) 인원 한도를 넘어 방문 업무가 잠겼습니다. 한도를 시정한 뒤 다시 시도해 주세요.",
+  DEPUTY_VISIT_LOCKED: "지금은 이 방문 업무를 진행할 수 없습니다. 고객지원에 문의해 주세요.",
   INVALID_TRANSITION:
     "지금 상태에서는 처리할 수 없습니다. 화면을 새로 고쳐 현재 상태를 확인해 주세요.",
   SCHEDULE_CONFLICT:
@@ -75,6 +75,20 @@ export function describeVisitError(error: unknown, fallback: string): string {
     if (known) return known;
   }
   return describeAuthError(error, fallback);
+}
+
+/**
+ * 링크 발급·재발급의 응답을 받지 못했을 때의 안내. 링크 주소는 발급 응답에만 있어 놓치면 다시 볼 수 없고,
+ * 재발급은 이전 링크를 바로 쓸 수 없게 만든다. 그래서 상태를 먼저 확인하고 재발급은 한 번만 하도록 알린다.
+ */
+export function describeLinkIssueOutcomeUnknown(isReissue: boolean, error?: unknown): string {
+  const lead = isReissue
+    ? "링크 재발급 결과를 확인하지 못했습니다. 새 링크가 이미 만들어졌다면 이전 링크는 사용할 수 없고, 새 링크 주소는 다시 볼 수 없습니다."
+    : "링크 발급 결과를 확인하지 못했습니다. 링크가 이미 만들어졌을 수 있지만 주소는 다시 볼 수 없습니다.";
+  return withWriteReference(
+    `${lead} 링크 상태를 다시 확인한 뒤, 새 링크를 받지 못했다면 ‘링크 재발급’을 한 번만 눌러 주세요.`,
+    error,
+  );
 }
 
 export function describeRequestQuota(error: unknown): string | undefined {

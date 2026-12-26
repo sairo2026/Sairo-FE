@@ -17,7 +17,13 @@ import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { normalizeContactNumber } from "@/shared/lib/format";
 import { TextField } from "@/shared/components/ui/text-field";
 import { REGISTRATION_NOTICE_COPY } from "../model/legal-copy";
+import { OfficeRegionField } from "./office-region-field";
+import { SameOfficeNameNotice } from "./same-office-name-notice";
 import { ButtonRow, FlowFrame, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { OFFICE_REGISTER_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
 const ENTITY_OPTIONS = (Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((value) => ({
   value,
@@ -50,6 +56,8 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   const [existingOffice, setExistingOffice] = useState(false);
   const [conflictLink, setConflictLink] = useState<string>();
   const [lookupFailed, setLookupFailed] = useState(false);
+  // ② 사무소 대표 안내 확인. 등록 신청을 제출하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(OFFICE_REGISTER_NOTICE);
 
   const lookupMutation = useMutation({
     mutationFn: lookupOffice,
@@ -70,7 +78,8 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   });
 
   const createMutation = useMutation({
-    mutationFn: createRegistration,
+    mutationFn: async (request: Parameters<typeof createRegistration>[0]) =>
+      createRegistration(withLegalNotice(request, noticeGate.requireConfirmation())),
     onSuccess: async (result) => {
       await refresh();
       const params = new URLSearchParams({
@@ -81,6 +90,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
       router.push(`/office/register/evidence?${params.toString()}`);
     },
     onError: (caught) => {
+      noticeGate.onSubmitError(caught);
       const mapped = fieldErrorMap(caught);
       setErrors(mapped);
       if (isApiCode(caught, "PENDING_REGISTRATION_EXISTS")) setConflictLink("/office/review");
@@ -110,6 +120,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
   }
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
     setConflictLink(undefined);
     const values = {
@@ -163,14 +174,16 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
               placeholder="중개사무소의 사업자등록번호를 입력해 주세요."
               error={errors.businessRegistrationNumber}
             />
-            <TextField
+            <OfficeRegionField
+              mode="authority"
               label="중개사무소 등록관청"
               value={authority}
               onValueChange={(next) => {
                 setAuthority(next);
                 clear("registrationAuthority");
               }}
-              placeholder="중개사무소를 등록한 관청을 입력해 주세요."
+              placeholder="지역 이름(예: 성북)을 입력해 고르거나 직접 입력해 주세요."
+              hint="목록에서 고르면 해당 구청·시청·군청 이름이 채워집니다. 등록증과 다르면 직접 고쳐 주세요."
               error={errors.registrationAuthority}
               maxLength={100}
             />
@@ -278,6 +291,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             error={errors.requestedOfficeName}
             maxLength={100}
           />
+          <SameOfficeNameNotice name={officeName} />
           <TextField
             label="사무소 대표자명"
             value={representativeName}
@@ -339,6 +353,7 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
             <FormNotice>신청을 만들었습니다. 이동하는 중입니다.</FormNotice>
           ) : null}
         </div>
+        <LegalNoticeBox {...noticeGate.boxProps} />
         <div className="flex flex-col gap-2">
           <MutedNote>{REGISTRATION_NOTICE_COPY.intro}</MutedNote>
           <div className="text-caption text-ink-2">
@@ -362,7 +377,11 @@ export function OfficeRegistrationForm({ pricingDetails }: { pricingDetails?: Re
           >
             이전
           </Button>
-          <Button type="submit" isLoading={createMutation.isPending}>
+          <Button
+            type="submit"
+            isLoading={createMutation.isPending}
+            disabled={!noticeGate.canProceed}
+          >
             다음
           </Button>
         </ButtonRow>

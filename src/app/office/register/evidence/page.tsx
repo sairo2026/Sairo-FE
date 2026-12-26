@@ -6,7 +6,11 @@ import { OfficeEvidenceScreen } from "@/features/office/components/office-eviden
 export const metadata: Metadata = { title: "증빙 업로드" };
 
 type Props = {
-  searchParams: Promise<{ registrationId?: string; entity?: string; warning?: string }>;
+  searchParams: Promise<{
+    registrationId?: string;
+    entity?: string;
+    warning?: string;
+  }>;
 };
 
 function parseId(value: string | undefined): number | null {

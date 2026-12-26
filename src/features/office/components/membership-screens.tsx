@@ -3,7 +3,7 @@
 import { MEMBERSHIP_NOTICE_COPY } from "../model/legal-copy";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import type { OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
+import type { OfficeSearchItem, OfficeSearchResponse } from "@/lib/api/contracts/office.schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -12,7 +12,6 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
-import { FIELD_LABEL_CLASS } from "@/shared/components/ui/field-label";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -31,18 +30,15 @@ import {
   useRefreshOfficeState,
   useRequesterName,
 } from "../hooks/office-queries";
-import { ENTITY_TYPE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
+import { keywordLength, normalizeKeyword } from "../hooks/use-office-autocomplete";
+import { ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
   formatBusinessNumber,
-  LICENSE_CHOICE_REQUIRED,
-  qualificationBody,
-  QUALIFICATION_NUMBER_MAX_LENGTH,
-  validateQualification,
+  membershipAcceptBody,
+  membershipRequestBody,
 } from "../model/validation";
-import type { FieldErrors, MembershipRole, QualificationField } from "../model/validation";
 import {
-  Checklist,
   ButtonRow,
   FlowFrame,
   MutedNote,
@@ -50,12 +46,24 @@ import {
   TextLink,
 } from "@/shared/components/feedback/page-parts";
 import { ROSTER_NOTICE_COPY } from "@/shared/legal/notice-copy";
+import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
+import { INVITE_ACCEPT_NOTICE, STAFF_REQUEST_NOTICE } from "@/shared/legal-notices/notices";
+import { withLegalNotice } from "@/shared/legal-notices/confirmation-port";
+import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 import { cn } from "@/shared/lib/cn";
+import { describeOfficeCandidate } from "../model/candidate";
+import { OfficeSuggestField } from "./office-suggest-field";
+import { OfficeRegionField } from "./office-region-field";
+import { PickedOfficeCard } from "./picked-office-card";
 
 const SELECTED_OFFICE_KEY = "sairo.office.join-target";
 const SEARCH_PAGE_SIZE = 25;
 
-type SelectedOffice = { officeId: number; name: string; address: string };
+/**
+ * 참여 신청 화면으로 넘기는 사무소. `detail`은 지역·등록관청·마스킹한 번호처럼 공개해도 되는 구분 정보뿐이다.
+ * 이전 서버가 주는 전체 주소·전체 개설등록번호는 저장하지 않는다.
+ */
+type SelectedOffice = { officeId: number; name: string; detail?: string };
 
 function saveSelectedOffice(office: SelectedOffice) {
   try {
@@ -81,12 +89,13 @@ function parseSelectedOffice(raw: string | null, officeId: number): SelectedOffi
   try {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SelectedOffice>;
-    if (
-      parsed.officeId === officeId &&
-      typeof parsed.name === "string" &&
-      typeof parsed.address === "string"
-    ) {
-      return { officeId, name: parsed.name, address: parsed.address };
+    // 예전 버전이 저장한 주소(address)는 읽지 않는다.
+    if (parsed.officeId === officeId && typeof parsed.name === "string") {
+      return {
+        officeId,
+        name: parsed.name,
+        ...(typeof parsed.detail === "string" ? { detail: parsed.detail } : {}),
+      };
     }
   } catch {
     return null;
@@ -95,6 +104,9 @@ function parseSelectedOffice(raw: string | null, officeId: number): SelectedOffi
 }
 
 type SearchMode = "business" | "name";
+
+/** 지역 없이 사무소명으로만 찾을 때 서버가 요구하는 최소 글자 수. */
+const NAME_ONLY_MIN_LENGTH = 2;
 
 type SubmittedSearch = { mode: SearchMode; businessNumber: string; name: string; region: string };
 
@@ -108,6 +120,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [submitted, setSubmitted] = useState<SubmittedSearch | null>(null);
   const [page, setPage] = useState(0);
+  const [picked, setPicked] = useState<OfficeSearchItem | null>(null);
 
   const resultQuery = useQuery({
     queryKey: officeKeys.search(submitted, page),
@@ -116,11 +129,22 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
       searchOffices({
         ...(submitted?.mode === "business"
           ? { businessRegistrationNumber: submitted.businessNumber }
-          : { name: submitted?.name, region: submitted?.region }),
+          : {
+              name: submitted?.name,
+              // 지역은 선택이다. 비어 있으면 조건으로 보내지 않는다.
+              ...(submitted?.region ? { region: submitted.region } : {}),
+            }),
         page,
         size: SEARCH_PAGE_SIZE,
       }),
   });
+
+  /** 검색 조건(방식·이름·지역·번호)이 바뀌면 이전 결과와 고른 사무소를 함께 버려 이전 결과의 신청 버튼이 남지 않게 한다. */
+  function invalidateSearch() {
+    setPicked(null);
+    setSubmitted(null);
+    setPage(0);
+  }
 
   function search() {
     const next: Record<string, string | undefined> = {};
@@ -129,13 +153,29 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
         next.businessNumber = "사업자등록번호 10자리를 입력해 주세요.";
       }
     } else {
-      if (name.trim() === "") next.name = "사무소명을 입력해 주세요.";
-      if (region.trim() === "") next.region = "지역(시·군·구)을 입력해 주세요.";
+      // 서버와 같은 기준(보이지 않는 제어 문자·연속 공백 정리)으로 이름과 지역이 비었는지, 몇 글자인지 센다.
+      const trimmedName = normalizeKeyword(name);
+      if (trimmedName === "") next.name = "사무소명을 입력해 주세요.";
+      else if (
+        normalizeKeyword(region) === "" &&
+        keywordLength(trimmedName) < NAME_ONLY_MIN_LENGTH
+      ) {
+        // 서버는 지역 없이 찾을 때 사무소명 2자 이상을 요구한다. 지역이 있으면 1자도 된다.
+        next.name = `지역 없이 찾으려면 사무소명을 ${NAME_ONLY_MIN_LENGTH}자 이상 입력해 주세요.`;
+      }
     }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
+    setPicked(null);
     setPage(0);
-    setSubmitted({ mode, businessNumber, name: name.trim(), region: region.trim() });
+    // 서버는 이름·지역의 양끝만 정리하고 안쪽 공백은 그대로 비교하므로, 보내는 값은 안쪽 공백을 건드리지 않는다.
+    // 보이지 않는 문자뿐인 지역은 지역이 없는 것으로 보고 보내지 않는다.
+    setSubmitted({
+      mode,
+      businessNumber,
+      name: name.trim(),
+      region: normalizeKeyword(region) === "" ? "" : region.trim(),
+    });
   }
 
   const isBlocked =
@@ -166,7 +206,10 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               key={key}
               selectionRole="radio"
               isSelected={mode === key}
-              onClick={() => setMode(key)}
+              onClick={() => {
+                if (mode !== key) invalidateSearch();
+                setMode(key);
+              }}
               className={cn(
                 "h-9 rounded-control px-3.5 text-caption",
                 mode === key ? "font-semibold text-primary" : "text-ink-2",
@@ -192,6 +235,7 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
               value={businessNumber}
               onValueChange={(next) => {
                 setBusinessNumber(formatBusinessNumber(next));
+                invalidateSearch();
                 setErrors({});
               }}
               placeholder="000-00-00000"
@@ -199,24 +243,39 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
             />
           ) : (
             <div className="flex flex-col gap-8">
-              <TextField
+              <OfficeSuggestField
                 label="사무소명"
                 value={name}
                 onValueChange={(next) => {
                   setName(next);
+                  invalidateSearch();
                   setErrors((current) => ({ ...current, name: undefined }));
                 }}
+                region={region}
+                onSelect={(office) => {
+                  setName(office.name);
+                  setSubmitted(null);
+                  setPicked(office);
+                }}
                 error={errors.name ?? searchError.name}
+                placeholder="사무소명 일부를 입력하면 후보가 나타납니다."
                 maxLength={100}
               />
-              <TextField
+              <OfficeRegionField
+                mode="region"
                 label="지역 (시·군·구)"
                 value={region}
                 onValueChange={(next) => {
                   setRegion(next);
+                  invalidateSearch();
                   setErrors((current) => ({ ...current, region: undefined }));
                 }}
                 placeholder="종로구"
+                hint={
+                  region.trim() === ""
+                    ? "지역은 선택입니다. 지역 없이 찾으면 같은 이름의 사무소가 많이 나올 수 있으니 시·군·구를 함께 입력하면 후보를 줄일 수 있습니다."
+                    : "목록에서 고르거나 직접 입력할 수 있습니다."
+                }
                 error={errors.region ?? searchError.region}
                 maxLength={50}
               />
@@ -238,7 +297,24 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
           </FormNotice>
         ) : null}
 
-        {submitted !== null ? (
+        {picked !== null ? (
+          <PickedOfficeCard
+            office={picked}
+            isBlocked={isBlocked}
+            onConfirm={() => {
+              saveSelectedOffice({
+                officeId: picked.officeId,
+                name: picked.name,
+                detail: describeOfficeCandidate(picked),
+              });
+              router.push(`/office/join/${picked.officeId}`);
+            }}
+            onReset={() => {
+              invalidateSearch();
+              setName("");
+            }}
+          />
+        ) : submitted !== null ? (
           <SearchResults
             query={resultQuery}
             isBlocked={isBlocked}
@@ -319,17 +395,18 @@ function SearchResults({
           >
             <div className="min-w-0">
               <p className="text-body font-semibold text-ink">{office.name}</p>
-              <p className="text-caption text-ink-2">
-                {labelOf(ENTITY_TYPE_LABEL, office.entityType)} · {office.registrationAuthority} ·{" "}
-                {office.address}
-              </p>
+              <p className="text-caption text-ink-2">{describeOfficeCandidate(office)}</p>
             </div>
             <Button
               size="sm"
               variant="outlined"
               disabled={isBlocked}
               onClick={() =>
-                onSelect({ officeId: office.officeId, name: office.name, address: office.address })
+                onSelect({
+                  officeId: office.officeId,
+                  name: office.name,
+                  detail: describeOfficeCandidate(office),
+                })
               }
               aria-label={`${office.name} 참여 신청`}
             >
@@ -368,106 +445,6 @@ function SearchResults({
   );
 }
 
-const LICENSE_CHOICES: Array<{ role: MembershipRole; label: string }> = [
-  { role: "AGENT", label: "있음" },
-  { role: "DEPUTY", label: "없음" },
-];
-
-/** 가입자가 고르는 것은 역할이 아니라 자격증 보유 여부 하나다. 사무소에서의 역할은 대표와 직원 둘뿐이다. */
-function LicenseQuestion({
-  labelId,
-  role,
-  error,
-  onSelect,
-}: {
-  labelId: string;
-  role: MembershipRole | null;
-  error?: string;
-  onSelect: (role: MembershipRole) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <p id={labelId} className={FIELD_LABEL_CLASS}>
-        공인중개사 자격증을 가지고 계신가요?
-      </p>
-      <div
-        role="radiogroup"
-        aria-labelledby={labelId}
-        aria-required="true"
-        aria-invalid={error ? true : undefined}
-        className="flex gap-3"
-      >
-        {LICENSE_CHOICES.map((choice) => (
-          <SelectableCard
-            key={choice.role}
-            selectionRole="radio"
-            variant="option"
-            isSelected={role === choice.role}
-            onClick={() => onSelect(choice.role)}
-            className="h-[58px] flex-1 rounded-control px-6 text-body"
-          >
-            {choice.label}
-          </SelectableCard>
-        ))}
-      </div>
-      {error ? <FormAlert>{error}</FormAlert> : null}
-      <MutedNote>{MEMBERSHIP_NOTICE_COPY.licenseGuide}</MutedNote>
-    </div>
-  );
-}
-
-function QualificationFields({
-  role,
-  qualificationNumber,
-  employmentReportConfirmed,
-  trainingConfirmed,
-  errors,
-  onChange,
-}: {
-  role: MembershipRole | null;
-  qualificationNumber: string;
-  employmentReportConfirmed: boolean;
-  trainingConfirmed: boolean;
-  errors: FieldErrors<QualificationField>;
-  onChange: (patch: {
-    qualificationNumber?: string;
-    employmentReportConfirmed?: boolean;
-    trainingConfirmed?: boolean;
-  }) => void;
-}) {
-  if (role === null) return null;
-  return (
-    <div className="flex flex-col gap-4">
-      {role === "AGENT" ? (
-        <TextField
-          label="자격증 번호"
-          required
-          value={qualificationNumber}
-          onValueChange={(next) => onChange({ qualificationNumber: next })}
-          error={errors.qualificationNumber}
-          hint={`${QUALIFICATION_NUMBER_MAX_LENGTH}자 이하로 입력해 주세요.`}
-        />
-      ) : null}
-      <Checklist
-        id="employment-report"
-        label="고용신고를 확인했습니다"
-        requirement="required"
-        checked={employmentReportConfirmed}
-        onChange={(value) => onChange({ employmentReportConfirmed: value })}
-        error={errors.employmentReportConfirmed}
-      />
-      <Checklist
-        id="training-confirmed"
-        label={role === "AGENT" ? "필요한 교육을 이수했습니다" : "직무교육을 이수했습니다"}
-        requirement="required"
-        checked={trainingConfirmed}
-        onChange={(value) => onChange({ trainingConfirmed: value })}
-        error={errors.trainingConfirmed}
-      />
-    </div>
-  );
-}
-
 export function MembershipRequestForm({
   officeId,
   pricingNote,
@@ -486,35 +463,21 @@ export function MembershipRequestForm({
     () => parseSelectedOffice(storedOffice, officeId),
     [storedOffice, officeId],
   );
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
   const [completedId, setCompletedId] = useState<number | null>(null);
   const [completeError, setCompleteError] = useState<string>();
+  // ③ 직원 계정 안내 확인. 참여 요청을 제출하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
-      createMembership(officeId, {
-        role: selected,
-        ...qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
-      }),
+    mutationFn: async () =>
+      createMembership(
+        officeId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: (result) => setCompletedId(result.membershipId),
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "참여를 요청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -537,16 +500,9 @@ export function MembershipRequestForm({
   }
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const values = { role, qualificationNumber, employmentReportConfirmed, trainingConfirmed };
-    const problems = validateQualification(values);
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -573,42 +529,18 @@ export function MembershipRequestForm({
               onValueChange={() => undefined}
               readOnly
             />
-            <TextField
-              label="중개사무소 주소"
-              value={office.address}
-              onValueChange={() => undefined}
-              readOnly
-            />
+            {office.detail ? (
+              <TextField
+                label="지역·등록관청"
+                value={office.detail}
+                onValueChange={() => undefined}
+                readOnly
+              />
+            ) : null}
           </>
         ) : null}
-        <LicenseQuestion
-          labelId="membership-role-label"
-          role={role}
-          error={licenseError}
-          onSelect={(next) => {
-            setRole(next);
-            setLicenseError(undefined);
-            setErrors({});
-          }}
-        />
-        <QualificationFields
-          role={role}
-          qualificationNumber={qualificationNumber}
-          employmentReportConfirmed={employmentReportConfirmed}
-          trainingConfirmed={trainingConfirmed}
-          errors={errors}
-          onChange={(patch) => {
-            if (patch.qualificationNumber !== undefined)
-              setQualificationNumber(patch.qualificationNumber);
-            if (patch.employmentReportConfirmed !== undefined) {
-              setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-            }
-            if (patch.trainingConfirmed !== undefined)
-              setTrainingConfirmed(patch.trainingConfirmed);
-            setErrors({});
-          }}
-        />
         <MutedNote>{MEMBERSHIP_NOTICE_COPY.join}</MutedNote>
+        <LegalNoticeBox {...noticeGate.boxProps} />
         {pricingNote}
         {formError ? (
           <div className="flex flex-col gap-2">
@@ -620,7 +552,11 @@ export function MembershipRequestForm({
           <Button variant="cancel" onClick={() => router.push("/office/join")}>
             이전
           </Button>
-          <Button type="submit" isLoading={mutation.isPending} disabled={completedId !== null}>
+          <Button
+            type="submit"
+            isLoading={mutation.isPending}
+            disabled={completedId !== null || !noticeGate.canProceed}
+          >
             참여 요청
           </Button>
         </ButtonRow>
@@ -885,52 +821,27 @@ function ReapplicationForm({
   onCancel: () => void;
   onDone: () => void;
 }) {
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
+  // ③ 재신청도 참여 요청이므로 같은 직원 계정 안내를 확인해야 한다.
+  const noticeGate = useLegalNoticeGate(STAFF_REQUEST_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
-      startMembershipReapplication(membership.membershipId, {
-        role: selected,
-        ...qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
-      }),
+    mutationFn: async () =>
+      startMembershipReapplication(
+        membership.membershipId,
+        withLegalNotice(membershipRequestBody(), noticeGate.requireConfirmation()),
+      ),
     onSuccess: onDone,
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "재신청하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const problems = validateQualification({
-      role,
-      qualificationNumber,
-      employmentReportConfirmed,
-      trainingConfirmed,
-    });
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -945,40 +856,15 @@ function ReapplicationForm({
     >
       <p className="text-body font-semibold text-ink">재신청</p>
       <MutedNote>
-        재신청하려면 자격증 보유 여부와 교육, 고용신고 확인을 다시 입력해야 합니다.
+        같은 사무소에 다시 참여를 요청합니다. 대표가 승인하면 참여할 수 있습니다.
       </MutedNote>
-      <LicenseQuestion
-        labelId="reapply-role-label"
-        role={role}
-        error={licenseError}
-        onSelect={(next) => {
-          setRole(next);
-          setLicenseError(undefined);
-          setErrors({});
-        }}
-      />
-      <QualificationFields
-        role={role}
-        qualificationNumber={qualificationNumber}
-        employmentReportConfirmed={employmentReportConfirmed}
-        trainingConfirmed={trainingConfirmed}
-        errors={errors}
-        onChange={(patch) => {
-          if (patch.qualificationNumber !== undefined)
-            setQualificationNumber(patch.qualificationNumber);
-          if (patch.employmentReportConfirmed !== undefined) {
-            setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-          }
-          if (patch.trainingConfirmed !== undefined) setTrainingConfirmed(patch.trainingConfirmed);
-          setErrors({});
-        }}
-      />
+      <LegalNoticeBox {...noticeGate.boxProps} />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <ButtonRow>
         <Button variant="cancel" onClick={onCancel}>
           취소
         </Button>
-        <Button type="submit" isLoading={mutation.isPending}>
+        <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>
           재신청
         </Button>
       </ButtonRow>
@@ -993,53 +879,27 @@ function InvitationAcceptForm({
   membership: MembershipStatus;
   onDone: () => void;
 }) {
-  // 초대 응답의 역할은 수락 전 임시 값이라 기본값으로 쓰지 않고, 수락하는 사람이 직접 답한다.
-  const [role, setRole] = useState<MembershipRole | null>(null);
-  const [licenseError, setLicenseError] = useState<string>();
-  const [qualificationNumber, setQualificationNumber] = useState("");
-  const [employmentReportConfirmed, setEmploymentReportConfirmed] = useState(false);
-  const [trainingConfirmed, setTrainingConfirmed] = useState(false);
-  const [errors, setErrors] = useState<FieldErrors<QualificationField>>({});
   const [formError, setFormError] = useState<string>();
+  // ④ 직원 계정 안내 확인. 초대를 수락하기 전에 필요하다.
+  const noticeGate = useLegalNoticeGate(INVITE_ACCEPT_NOTICE);
 
   const mutation = useMutation({
-    mutationFn: (selected: MembershipRole) =>
+    mutationFn: async () =>
       acceptInvitation(
         membership.membershipId,
-        qualificationBody({
-          role: selected,
-          qualificationNumber,
-          employmentReportConfirmed,
-          trainingConfirmed,
-        }),
+        withLegalNotice(membershipAcceptBody(), noticeGate.requireConfirmation()),
       ),
     onSuccess: onDone,
     onError: (caught) => {
-      const mapped = fieldErrorMap(caught);
-      setErrors({
-        qualificationNumber: mapped.qualificationNumber,
-        employmentReportConfirmed: mapped.employmentReportConfirmed,
-        trainingConfirmed: mapped.trainingConfirmed,
-      });
+      noticeGate.onSubmitError(caught);
       setFormError(describeOfficeError(caught, "초대를 수락하지 못했습니다. 다시 시도해 주세요."));
     },
   });
 
   function submit() {
+    if (!noticeGate.canProceed) return;
     setFormError(undefined);
-    if (role === null) {
-      setLicenseError(LICENSE_CHOICE_REQUIRED);
-      return;
-    }
-    const problems = validateQualification({
-      role,
-      qualificationNumber,
-      employmentReportConfirmed,
-      trainingConfirmed,
-    });
-    setErrors(problems);
-    if (Object.keys(problems).length > 0) return;
-    mutation.mutate(role);
+    mutation.mutate();
   }
 
   return (
@@ -1053,37 +913,11 @@ function InvitationAcceptForm({
       }}
     >
       <p className="text-body font-semibold text-ink">초대 수락</p>
-      <MutedNote>초대로 들어와도 자격, 교육, 고용신고 확인은 다시 입력해야 합니다.</MutedNote>
       <MutedNote>{ROSTER_NOTICE_COPY.acceptDisclosure}</MutedNote>
-      <LicenseQuestion
-        labelId="accept-role-label"
-        role={role}
-        error={licenseError}
-        onSelect={(next) => {
-          setRole(next);
-          setLicenseError(undefined);
-          setErrors({});
-        }}
-      />
-      <QualificationFields
-        role={role}
-        qualificationNumber={qualificationNumber}
-        employmentReportConfirmed={employmentReportConfirmed}
-        trainingConfirmed={trainingConfirmed}
-        errors={errors}
-        onChange={(patch) => {
-          if (patch.qualificationNumber !== undefined)
-            setQualificationNumber(patch.qualificationNumber);
-          if (patch.employmentReportConfirmed !== undefined) {
-            setEmploymentReportConfirmed(patch.employmentReportConfirmed);
-          }
-          if (patch.trainingConfirmed !== undefined) setTrainingConfirmed(patch.trainingConfirmed);
-          setErrors({});
-        }}
-      />
+      <LegalNoticeBox {...noticeGate.boxProps} />
       {formError ? <FormAlert>{formError}</FormAlert> : null}
       <div>
-        <Button type="submit" isLoading={mutation.isPending}>
+        <Button type="submit" isLoading={mutation.isPending} disabled={!noticeGate.canProceed}>
           초대 수락
         </Button>
       </div>
