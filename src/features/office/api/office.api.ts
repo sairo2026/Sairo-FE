@@ -193,10 +193,16 @@ export type OfficeSearchParams = {
   size: number;
 };
 
-export function searchOffices(params: OfficeSearchParams, signal?: AbortSignal) {
+export function searchOffices(
+  params: OfficeSearchParams,
+  signal?: AbortSignal,
+  /** 입력마다 호출되는 자동완성은 한도(번호 10분에 10번, 이름 분당 30번)를 아끼려고 자동 재전송을 끈다. */
+  options?: { retry?: false },
+) {
   return apiFetch(withQuery("/api/offices/search", { ...params }), {
     schema: OfficeSearchResponseSchema,
     signal,
+    ...(options?.retry === false ? { retry: false as const } : {}),
   });
 }
 

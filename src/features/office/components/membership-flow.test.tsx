@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,11 +86,89 @@ describe("사무소 검색", () => {
     await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(screen.getByText("사무소명을 입력해 주세요.")).not.toBeNull();
-    expect(screen.getByText("지역(시·군·구)을 입력해 주세요.")).not.toBeNull();
+    expect(screen.queryByText("지역(시·군·구)을 입력해 주세요.")).toBeNull();
     await user.type(screen.getByLabelText("사무소명"), "땡땡");
     await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
     await user.click(screen.getByRole("button", { name: "검색" }));
     expect(await screen.findByText("땡땡사무소")).not.toBeNull();
+  });
+
+  it("이름 안쪽의 연속 공백은 서버가 그대로 비교하므로 바꾸지 않고 보낸다", async () => {
+    const seen: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") seen.push(url.searchParams.get("name") ?? "");
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      renderOffice(<OfficeSearchScreen />);
+      await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+      await user.type(screen.getByLabelText("사무소명"), "  땡땡  사무소 ");
+      await user.click(screen.getByRole("button", { name: "검색" }));
+      await waitFor(() => expect(seen).toEqual(["땡땡  사무소"]));
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  });
+
+  it("보이지 않는 제어 문자뿐인 지역은 서버처럼 지역이 없는 것으로 보고 한 글자 이름을 막는다", async () => {
+    const seen: string[] = [];
+    const onStart = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") seen.push(url.search);
+    };
+    server.events.on("request:start", onStart);
+    try {
+      const user = userEvent.setup();
+      renderOffice(<OfficeSearchScreen />);
+      await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+      await user.type(screen.getByLabelText("사무소명"), "땡");
+      fireEvent.change(screen.getByLabelText("지역 (시·군·구)"), { target: { value: "\u001f" } });
+      await user.click(screen.getByRole("button", { name: "검색" }));
+      expect(
+        screen.getByText("지역 없이 찾으려면 사무소명을 2자 이상 입력해 주세요."),
+      ).not.toBeNull();
+      expect(seen).toEqual([]);
+    } finally {
+      server.events.removeListener("request:start", onStart);
+    }
+  });
+
+  it("지역 없이도 사무소명 두 글자 이상이면 찾고, 후보가 많을 수 있다고 안내한다", async () => {
+    const seen: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/search") seen.push(url.search);
+    });
+    const user = userEvent.setup();
+    renderOffice(<OfficeSearchScreen />);
+    await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+    expect(screen.getByText(/지역은 선택입니다.*많이 나올 수 있으니/)).not.toBeNull();
+    await user.type(screen.getByLabelText("사무소명"), "땡");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect(
+      screen.getByText("지역 없이 찾으려면 사무소명을 2자 이상 입력해 주세요."),
+    ).not.toBeNull();
+    expect(seen).toEqual([]);
+    await user.type(screen.getByLabelText("사무소명"), "땡");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect((await screen.findAllByText("땡땡사무소")).length).toBeGreaterThan(0);
+    // 비어 있는 지역은 조건으로 보내지 않는다(`region=`로 보내지 않는다).
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((search) => !search.includes("region="))).toBe(true);
+    server.events.removeAllListeners();
+  });
+
+  it("지역을 함께 입력하면 사무소명 한 글자로도 찾는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<OfficeSearchScreen />);
+    await user.click(screen.getByRole("radio", { name: "사무소명과 지역" }));
+    await user.type(screen.getByLabelText("사무소명"), "땡");
+    await user.type(screen.getByLabelText("지역 (시·군·구)"), "성북구");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    expect((await screen.findAllByText("땡땡사무소")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/2자 이상/)).toBeNull();
   });
 
   it("결과가 없으면 빈 결과 안내를 보여준다", async () => {

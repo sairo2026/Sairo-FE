@@ -1,12 +1,17 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
 import { Button } from "@/shared/components/ui/button";
 import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
-import { classifyOfficeQuery, useOfficeAutocomplete } from "../hooks/use-office-autocomplete";
+import {
+  classifyOfficeQuery,
+  normalizeKeyword,
+  useOfficeAutocomplete,
+} from "../hooks/use-office-autocomplete";
 import { describeOfficeCandidate } from "../model/candidate";
 import { describeOfficeError } from "../model/messages";
 
@@ -32,21 +37,42 @@ export function OfficeSuggestField({
   maxLength?: number;
   disabled?: boolean;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const auto = useOfficeAutocomplete(value, region);
-  const options: ComboboxOption[] = auto.items.map((office) => ({
+  // 다시 시도 버튼은 누르면 사라지므로(로딩 안내로 바뀜) 키보드 초점이 버려지지 않게 검색 입력으로 되돌린다.
+  function retrySearch() {
+    auto.retry();
+    rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+  }
+  // 초점이 있던 상태 단추(다시 시도·다시 검색)가 사라지면(대기 끝, 자동 재조회 등) 키보드 초점이 body로 버려지지 않게
+  // 검색 입력으로 되돌린다. 마지막으로 초점을 받은 요소를 기억해 두었다가, 그 요소가 사라졌고 초점이 갈 곳이 없을 때만 되돌린다.
+  const lastFocused = useRef<Element | null>(null);
+  useEffect(() => {
+    const last = lastFocused.current;
+    if (last === null || last.isConnected) return;
+    lastFocused.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+    }
+  });
+  // 대기 중에는 입력이 바뀌거나 이전에 받은 후보가 있어도 대기 안내가 목록에 가려지지 않게 후보를 비운다.
+  const isWaiting = auto.rateLimitError !== null;
+  const options: ComboboxOption[] = (isWaiting ? [] : auto.items).map((office) => ({
     id: String(office.officeId),
     label: office.name,
     description: describeOfficeCandidate(office),
   }));
 
   const typed = classifyOfficeQuery(value).kind;
-  const isTyping = typed !== "short" && typed !== "numeric-incomplete";
+  // 한 글자 이름은 지역이 있을 때만 찾으므로 지역이 없으면 입력 중이라는 안내를 보이지 않는다.
+  const isTyping =
+    typed !== "short" &&
+    typed !== "numeric-incomplete" &&
+    !(typed === "single-char" && normalizeKeyword(region) === "");
   let statusContent: ReactNode = null;
   let statusAction: ReactNode = null;
   let liveMessage = "";
-  if (typed === "numeric-incomplete") {
-    statusContent = "사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요.";
-  } else if (isTyping && auto.rateLimitError !== null) {
+  if (auto.rateLimitError !== null) {
     // 대기 시간은 버튼이 한 곳에서만 알리므로 문구에는 넣지 않는다. 버튼은 알림 영역 밖에 둔다.
     liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
     statusContent = liveMessage;
@@ -54,12 +80,14 @@ export function OfficeSuggestField({
       <WaitButton
         waitSeconds={auto.rateLimitError.retryAfterSeconds ?? 0}
         error={auto.rateLimitError}
-        busy={auto.isLoading}
+        busy={auto.isLoading && auto.waitSeconds === 0}
         label="다시 검색"
         busyLabel="검색 중"
-        onClick={auto.retry}
+        onClick={retrySearch}
       />
     );
+  } else if (typed === "numeric-incomplete") {
+    statusContent = "사업자등록번호 10자리 또는 개설등록번호 전체를 입력해 주세요.";
   } else if (isTyping && auto.isLoading) {
     statusContent = "사무소를 찾는 중입니다.";
     liveMessage = "검색 중";
@@ -67,10 +95,13 @@ export function OfficeSuggestField({
     liveMessage = describeOfficeError(auto.error, "사무소를 찾지 못했습니다. 다시 시도해 주세요.");
     statusContent = liveMessage;
     statusAction = (
-      <Button size="sm" variant="outlined" onClick={auto.retry}>
+      <Button size="sm" variant="outlined" onClick={retrySearch}>
         다시 시도
       </Button>
     );
+  } else if (isTyping && auto.lengthUnsupported) {
+    // 후보를 고르면 입력칸에 정식 상호가 채워지는데, 50자를 넘는 상호는 자동완성이 받지 않으므로 묻지도 안내하지도 않는다.
+    statusContent = null;
   } else if (isTyping && auto.licenseUnsupported) {
     statusContent =
       "개설등록번호로는 바로 찾을 수 없습니다. 사업자등록번호로 찾거나 사무소명과 지역을 입력해 주세요.";
@@ -85,23 +116,35 @@ export function OfficeSuggestField({
   }
 
   return (
-    <Combobox
-      label={label}
-      value={value}
-      onValueChange={onValueChange}
-      options={options}
-      listLabel="사무소 후보"
-      onSelect={(option) => {
-        const picked = auto.items.find((office) => String(office.officeId) === option.id);
-        if (picked) onSelect(picked);
+    <div
+      ref={rootRef}
+      onFocusCapture={(event) => {
+        lastFocused.current = event.target;
       }}
-      statusContent={statusContent}
-      statusAction={statusAction}
-      liveMessage={liveMessage}
-      error={error}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      disabled={disabled}
-    />
+      onBlurCapture={(event) => {
+        // 사용자가 초점을 다른 곳(초점을 못 받는 빈 영역 포함)으로 옮긴 경우에는 되돌릴 필요가 없다.
+        // 요소가 사라져서 잃은 경우는 이미 DOM에서 떨어져 있고 relatedTarget도 없다.
+        if (event.relatedTarget !== null || event.target.isConnected) lastFocused.current = null;
+      }}
+    >
+      <Combobox
+        label={label}
+        value={value}
+        onValueChange={onValueChange}
+        options={options}
+        listLabel="사무소 후보"
+        onSelect={(option) => {
+          const picked = auto.items.find((office) => String(office.officeId) === option.id);
+          if (picked) onSelect(picked);
+        }}
+        statusContent={statusContent}
+        statusAction={statusAction}
+        liveMessage={liveMessage}
+        error={error}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        disabled={disabled}
+      />
+    </div>
   );
 }
