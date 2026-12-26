@@ -247,7 +247,7 @@ export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
 
 const FILE_NAME_MAX_STEM = 100;
 /** filename*의 확장 값(RFC 8187): 문자셋'언어'값. 값은 퍼센트 인코딩 또는 허용된 기호·영숫자만 쓴다(퍼센트 인코딩이 깨졌는지는 풀 때 따로 본다). */
-const EXT_VALUE = /^([A-Za-z0-9!#$%&+\-^_`{}~]+)'([A-Za-z0-9-]*)'([A-Za-z0-9!#$%&+\-.^_`|~]*)$/;
+const EXT_VALUE = /^([A-Za-z0-9!#$%&+\-^_`{}~]+)'([A-Za-z0-9-]*)'([A-Za-z0-9!#$%&+\-.^_`|~]+)$/;
 /** 윈도우가 장치 이름으로 예약해 파일로 저장할 수 없는 이름(확장자가 붙어도 마찬가지). */
 const WINDOWS_RESERVED_NAME =
   /^(?:con|conin\$|conout\$|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
@@ -345,7 +345,8 @@ export function failedRowsFileName(contentDisposition: string | null): string {
     if (/^utf-?8$/i.test((parts[1] ?? "").trim())) {
       try {
         const decoded = sanitizeFileName(decodeURIComponent(parts[3] ?? ""));
-        if (decoded !== "") return decoded;
+        // 문법이 맞고 풀렸는데 쓸 수 있는 이름이 남지 않으면 헤더를 믿지 않는다.
+        return decoded !== "" ? decoded : FAILED_ROWS_DEFAULT_FILE_NAME;
       } catch {
         // 잘못된 퍼센트 인코딩이면 filename을 본다.
       }
