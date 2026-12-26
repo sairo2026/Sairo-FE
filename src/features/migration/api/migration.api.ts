@@ -309,8 +309,9 @@ function parseDispositionParams(header: string): Map<string, string> | null {
     const key = segment.slice(0, equals).trim().toLowerCase();
     let value = segment.slice(equals + 1).trim();
     const isFileNameKey = key === "filename" || key === "filename*";
-    // 따옴표 없는 값에는 따옴표가 들어갈 수 없다.
+    // 따옴표 없는 값에는 따옴표가 들어갈 수 없다. filename*(RFC 8187 확장 값)은 따옴표로 감쌀 수 없다.
     if (isFileNameKey && !value.startsWith('"') && value.includes('"')) return null;
+    if (key === "filename*" && value.startsWith('"')) return null;
     if (value.startsWith('"')) {
       const closing = /^"((?:[^"\\]|\\.)*)"$/.exec(value);
       // 따옴표 값 전체가 문법에 맞지 않으면(뒤에 글자가 남음) 파일 이름 매개변수일 때 헤더를 믿지 않는다.
@@ -337,7 +338,9 @@ export function failedRowsFileName(contentDisposition: string | null): string {
   const extended = params.get("filename*");
   if (extended) {
     const parts = /^([^']*)'[^']*'(.*)$/.exec(extended);
-    if (parts && /^utf-?8$/i.test((parts[1] ?? "").trim())) {
+    // 문법(문자셋'언어'값)이 틀린 확장 값은 헤더를 믿지 않는다. UTF-8이 아닌 문자셋은 읽지 않고 filename을 본다.
+    if (!parts) return FAILED_ROWS_DEFAULT_FILE_NAME;
+    if (/^utf-?8$/i.test((parts[1] ?? "").trim())) {
       try {
         const decoded = sanitizeFileName(decodeURIComponent(parts[2] ?? ""));
         if (decoded !== "") return decoded;
