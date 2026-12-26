@@ -16,7 +16,7 @@ import {
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CurrentPromotion, PaymentAttempt, SubscriptionCurrent } from "../api/wire";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
@@ -515,6 +515,8 @@ function SubscriptionActions({
   const [paymentReview, setPaymentReview] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // 결제 요청은 같은 요청을 알아보는 키가 없다. 응답을 기다리는 사이 다시 눌러도 요청을 한 번만 보낸다.
+  const paymentSending = useRef(false);
   const { context } = useOfficeAccess();
   const pendingPaymentKey = billingKeys.pendingPaymentCheck(context.officeId);
   // 조회 실패로 화면이 교체돼도 같은 사무소의 결제 확인 상태를 탭 메모리에 유지한다.
@@ -570,18 +572,27 @@ function SubscriptionActions({
     unknown,
     { confirmation?: FirstPaymentRequest; baseline: PaymentBaseline }
   >({
+    // 결제 요청은 자동으로 다시 보내지 않는다. 응답이 유실되면 결제 상태를 먼저 확인하게 한다.
+    retry: false,
     mutationFn: ({ confirmation }) => requestFirstPayment(confirmation),
     onSuccess: onPaid,
     onError: (caught, { baseline }) => onPaymentError(caught, null, baseline),
+    onSettled: () => {
+      paymentSending.current = false;
+    },
   });
   const retry = useMutation<
     PaymentAttempt,
     unknown,
     { invoiceId: number | null; baseline: PaymentBaseline }
   >({
+    retry: false,
     mutationFn: () => requestRetryPayment(),
     onSuccess: onPaid,
     onError: (caught, { invoiceId, baseline }) => onPaymentError(caught, invoiceId, baseline),
+    onSettled: () => {
+      paymentSending.current = false;
+    },
   });
   const paymentOutcomeUncertain = Boolean(pendingPayment);
   const checkPayment = useMutation({
@@ -764,11 +775,14 @@ function SubscriptionActions({
         ) : null}
         {canRetry ? (
           <Button
+            guardDoubleClick
             isLoading={retry.isPending}
             disabled={
               !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
             }
             onClick={() => {
+              if (paymentSending.current) return;
+              paymentSending.current = true;
               const invoice = subscription.latestInvoice;
               retry.mutate({
                 invoiceId: invoice && invoice.status !== "PAID" ? invoice.invoiceId : null,
@@ -823,12 +837,15 @@ function SubscriptionActions({
         }
         confirmLabel="결제하기"
         isPending={firstPayment.isPending}
+        guardConfirm
         onConfirm={() => {
+          if (paymentSending.current) return;
           if (!canStartPayment || paymentReview !== paymentReviewKey) {
             setDialog(null);
             setError("결제 조건이 바뀌었습니다. 최신 금액과 조건을 확인해 주세요.");
             return;
           }
+          paymentSending.current = true;
           firstPayment.mutate({
             confirmation: flatRatePayment ?? undefined,
             baseline: currentBaseline(),
