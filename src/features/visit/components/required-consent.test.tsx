@@ -128,9 +128,10 @@ describe("DOCS 확정 화면 문구(내부 확정안)", () => {
         "최신 동의 문구를 확인하지 못해 지금은 저장·제출할 수 없습니다. 다시 시도해 주세요.",
       demandedMissing:
         "동의 문구를 받지 못해 지금은 저장·제출할 수 없습니다. 입력한 내용은 그대로이니 다시 시도해 주세요.",
-      withdrawalGuide: '동의 철회와 입력한 정보의 삭제는 개인정보 요청에서 "삭제"로 접수해 주세요.',
-      withdrawalGuideElsewhere:
-        "이 화면에는 접수 단추가 없으니 승인자 링크 화면 아래의 '내 정보 요청하기'를 이용해 주세요.",
+      rightsGuide:
+        "입력하신 정보의 열람·정정·삭제는 이 화면의 「내 정보 요청하기」에서 접수해 주세요.",
+      rightsGuideElsewhere:
+        "입력하신 정보의 열람·정정·삭제는 승인자 링크 화면 아래의 「내 정보 요청하기」에서 접수해 주세요.",
       consentRequired: "동의 상태를 다시 확인했습니다. 동의에 체크한 뒤 다시 저장·제출해 주세요.",
       consentChanged:
         "동의 문구가 바뀌어 최신 내용을 다시 불러왔습니다. 입력한 내용은 그대로이니 새 문구를 확인하고 다시 동의해 주세요.",
@@ -142,15 +143,19 @@ describe("DOCS 확정 화면 문구(내부 확정안)", () => {
 });
 
 describe("고객 링크 필수 동의", () => {
-  it("동의 박스에 철회·삭제 안내 한 줄과 개인정보 요청 접수 경로(내 정보 요청하기)가 함께 있다", async () => {
+  it("동의 박스에 열람·정정·삭제 안내 한 줄과 개인정보 요청 접수 경로(내 정보 요청하기)가 함께 있다", async () => {
     setCustomerConsent(buildMockGuestLinkConsent("customer"));
     withClient(<CustomerLinkScreen token={MOCK_CUSTOMER_TOKEN} />);
     const box = await screen.findByRole("region", REGION);
     expect(
       within(box).getByText(
-        /동의 철회와 입력한 정보의 삭제는 개인정보 요청에서 "삭제"로 접수해 주세요\./,
+        /입력하신 정보의 열람·정정·삭제는 이 화면의 「내 정보 요청하기」에서 접수해 주세요\./,
       ),
     ).not.toBeNull();
+    // 필수 동의에는 철회 절차가 없으므로 철회 안내를 하지 않고, 같은 안내가 두 번 나오지 않는다.
+    expect(within(box).queryByText(/철회/)).toBeNull();
+    expect(within(box).queryByText(/삭제로 접수/)).toBeNull();
+    expect(within(box).getAllByText(/열람·정정·삭제/)).toHaveLength(1);
     expect(within(box).getByRole("button", { name: "내 정보 요청하기" })).not.toBeNull();
   });
 
@@ -1004,9 +1009,13 @@ describe("접수 단추가 없는 모달 안 동의 박스에서 접수 화면�
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByText(
-        /이 화면에는 접수 단추가 없으니 승인자 링크 화면 아래의 '내 정보 요청하기'를 이용해 주세요\./,
+        /입력하신 정보의 열람·정정·삭제는 승인자 링크 화면 아래의 「내 정보 요청하기」에서 접수해 주세요\./,
       ),
     ).not.toBeNull();
+    // 접수 단추가 없는 모달 안 박스에는 "이 화면의" 표현과 철회 안내가 없고 문장은 하나뿐이다.
+    expect(within(dialog).queryByText(/이 화면의/)).toBeNull();
+    expect(within(dialog).queryByText(/철회/)).toBeNull();
+    expect(within(dialog).getAllByText(/열람·정정·삭제/)).toHaveLength(1);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(trigger);

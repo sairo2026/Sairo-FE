@@ -17,7 +17,7 @@ export function RequiredConsentBox({
   rightsAction,
 }: {
   consent: RequiredConsent;
-  /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 철회·삭제 안내 한 줄과 함께 보여 준다. */
+  /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 열람·정정·삭제 안내 한 줄과 함께 보여 준다. */
   rightsAction?: ReactNode;
 }) {
   const reason = consent.blockReason;
@@ -88,7 +88,13 @@ export function RequiredConsentBox({
       )}
       {consent.notice ? <FormAlert>{consent.notice}</FormAlert> : null}
       <p className="text-caption text-ink-2">
-        {COPY.withdrawalGuide} {rightsAction ?? COPY.withdrawalGuideElsewhere}
+        {rightsAction ? (
+          <>
+            {COPY.rightsGuide} {rightsAction}
+          </>
+        ) : (
+          COPY.rightsGuideElsewhere
+        )}
       </p>
     </section>
   );
