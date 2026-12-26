@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { resetMockOfficeState, setMockOfficeState } from "@/mocks/handlers/office";
 import { server, startMockServer } from "@/mocks/server";
+import { createQueryClient } from "@/shared/api/query-client";
 import { renderOffice } from "@/shared/testing/office-render";
 import { classifyOfficeQuery, resetSuggestSupportForTest } from "../hooks/use-office-autocomplete";
 import {
@@ -15,6 +18,7 @@ import {
 } from "@/lib/api/contracts/office.schema";
 import { searchOffices } from "../api/office.api";
 import { OfficeSearchScreen } from "./membership-screens";
+import { OfficeSuggestField } from "./office-suggest-field";
 import { OfficeRegistrationForm } from "./office-registration-form";
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -640,6 +644,50 @@ describe("사무소 이름 자동완성", () => {
       "true",
     );
   }, 40_000);
+
+  it("대기 중에 필드를 닫았다 다시 열어 같은 검색어를 입력해도 캐시된 대기를 지켜 새로 묻지 않는다", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/offices/suggest", () => {
+        calls += 1;
+        return mockErrors.rateLimited(30);
+      }),
+    );
+    function Field() {
+      const [value, setValue] = useState("");
+      return (
+        <OfficeSuggestField
+          label="사무소명"
+          value={value}
+          onValueChange={setValue}
+          region=""
+          onSelect={() => undefined}
+        />
+      );
+    }
+    const queryClient = createQueryClient();
+    const user = userEvent.setup();
+    const first = render(
+      <QueryClientProvider client={queryClient}>
+        <Field />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByRole("combobox", { name: "사무소명" }), "땡땡");
+    await screen.findByRole("button", { name: /다시 검색/ });
+    expect(calls).toBe(1);
+    first.unmount();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Field />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByRole("combobox", { name: "사무소명" }), "땡땡");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(calls).toBe(1);
+    expect(screen.getByRole("button", { name: /다시 검색/ }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+  }, 30_000);
 
   it("오류 뒤 다시 시도를 키보드로 눌러도 초점이 검색 입력으로 돌아온다", async () => {
     let calls = 0;

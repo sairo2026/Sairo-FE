@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { OfficeSearchItem } from "@/lib/api/contracts/office.schema";
 import { ApiError } from "@/shared/api/client";
+import { noteErrorObservedAt } from "@/shared/api/error-kind";
 import { useCountdown } from "@/shared/components/feedback/wait-button";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import { searchOffices, suggestOffices } from "../api/office.api";
@@ -185,18 +186,36 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
   // 지역도 서버와 같은 기준으로 비었는지 판단한다(보이지 않는 제어 문자만 있으면 서버는 지역이 없다고 본다).
   const regionTrimmed = normalizeKeyword(region);
   const regionValue = useDebouncedValue(regionTrimmed, AUTOCOMPLETE_DEBOUNCE_MS);
-  // 진행 중인 대기와 그 종료 시각. 새 한도 응답이 와도 더 긴 대기를 짧게 만들지 않는다.
-  const [rateLimitState, setRateLimit] = useState<{ error: ApiError; endsAt: number } | null>(null);
-  const rateLimit = rateLimitState?.error ?? null;
-  const waitSeconds = useCountdown(rateLimit?.retryAfterSeconds ?? 0, rateLimit ?? undefined);
-
   // 번호 검색은 지역을 쓰지 않는다. 번호를 넣은 뒤 지역만 고쳐도 같은 번호로 다시 묻지 않도록 조회 키에서도 뺀다(번호 검색 한도 보호).
   const isNumber = query.kind === "business" || query.kind === "license";
   const queryRegion = isNumber ? "" : regionValue;
   const isQueryable =
     isNumber || query.kind === "name" || (query.kind === "single-char" && queryRegion !== "");
+  const queryKey = ["office", "autocomplete", query, queryRegion] as const;
+
+  // 진행 중인 대기와 그 종료 시각. 새 한도 응답이 와도 더 긴 대기를 짧게 만들지 않는다.
+  const [rateLimitState, setRateLimit] = useState<{ error: ApiError; endsAt: number } | null>(null);
+  // 지금 검색어의 캐시에 남은 429도 대기로 본다(창을 닫았다 다시 열어 같은 검색어로 돌아와도, 효과가 대기를 복원하기 전에
+  // 묻지 않도록 조회 켜짐 조건보다 먼저 읽는다). 오류를 받은 시각을 대기의 기준 시각으로 삼아 비교·잠금·버튼이 같은 시계를 쓴다.
+  const queryClient = useQueryClient();
+  const cached = queryClient.getQueryState<AutocompleteData>(queryKey);
+  let cachedLimit: { error: ApiError; endsAt: number } | null = null;
+  if (cached?.error instanceof ApiError && cached.error.status === 429) {
+    noteErrorObservedAt(cached.error, cached.errorUpdatedAt);
+    cachedLimit = {
+      error: cached.error,
+      endsAt: cached.errorUpdatedAt + (cached.error.retryAfterSeconds ?? 0) * 1000,
+    };
+  }
+  const limit =
+    cachedLimit !== null && cachedLimit.endsAt > (rateLimitState?.endsAt ?? 0)
+      ? cachedLimit
+      : rateLimitState;
+  const rateLimit = limit?.error ?? null;
+  const waitSeconds = useCountdown(rateLimit?.retryAfterSeconds ?? 0, rateLimit ?? undefined);
+
   const result = useQuery<AutocompleteData>({
-    queryKey: ["office", "autocomplete", query, queryRegion],
+    queryKey,
     // 이름과 지역은 각각 디바운스되므로, 둘이 모두 안정된 뒤에만 묻는다(먼저 안정된 쪽과 이전 값으로 한 번 더 묻지 않도록).
     enabled:
       isQueryable &&
@@ -215,6 +234,7 @@ export function useOfficeAutocomplete(rawQuery: string, region: string): OfficeA
     if (!(error instanceof ApiError) || error.status !== 429) return;
     // 이미 끝난 응답은 대기로 삼지 않고, 예전 검색어로 돌아오며 다시 보이는 캐시된 429가 진행 중인 더 긴 대기를 덮어써
     // 대기를 일찍 풀지 않게 종료 시각이 더 늦은 대기만 받아들인다.
+    noteErrorObservedAt(error, errorUpdatedAt);
     const endsAt = errorUpdatedAt + (error.retryAfterSeconds ?? 0) * 1000;
     if (endsAt <= new Date().getTime()) return;
     // 렌더 중 상태를 바꾸지 않도록 한 틱 뒤에 반영한다.

@@ -72,7 +72,8 @@ function AddGrantModal({
 
   function submit() {
     const nextErrors: Record<string, string> = {};
-    if (!picked) nextErrors.office = "허용할 사무소를 입력해 후보에서 선택해 주세요.";
+    if (!picked || picked.officeId <= 0)
+      nextErrors.office = "허용할 사무소를 입력해 후보에서 선택해 주세요.";
     if (membershipId.trim() !== "" && !/^[1-9]\d*$/.test(membershipId.trim())) {
       nextErrors.membership = "중개사 번호는 숫자로 입력해 주세요.";
     }
