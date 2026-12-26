@@ -296,7 +296,7 @@ describe("fetchFailedRowsCsv", () => {
       new Response("\uFEFFa,b", {
         headers: {
           "Content-Type": "text/csv; charset=UTF-8",
-          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("이전_실패한_줄.csv")}`,
+          "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("실패한_줄_20261226.csv")}`,
         },
       }),
     );
@@ -304,7 +304,8 @@ describe("fetchFailedRowsCsv", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/import-batches/301/failed-rows.csv", {
       credentials: "include",
     });
-    expect(fileName).toBe("이전_실패한_줄.csv");
+    // 기본 이름과 다른 이름으로 서버가 알려 준 이름이 그대로 넘어오는지 본다.
+    expect(fileName).toBe("실패한_줄_20261226.csv");
     expect([...new Uint8Array(await blob.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   });
 

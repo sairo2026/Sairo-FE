@@ -183,6 +183,26 @@ describe("이전 결과 줄별 구분", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("서버가 다른 파일 이름을 알려 주면 그 이름으로 저장한다", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(
+        "/api/import-batches/:batchId/failed-rows.csv",
+        () =>
+          new HttpResponse("\uFEFFa,b", {
+            headers: {
+              "Content-Type": "text/csv; charset=UTF-8",
+              "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("실패한_줄_20261226.csv")}`,
+            },
+          }),
+      ),
+    );
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(saveBlob).mock.calls[0]?.[1]).toBe("실패한_줄_20261226.csv");
+  });
+
   it("받은 내용이 HTML이면 파일로 저장하지 않고 안내한다", async () => {
     const user = userEvent.setup();
     server.use(
