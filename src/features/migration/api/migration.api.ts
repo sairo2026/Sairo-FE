@@ -246,46 +246,97 @@ export class FailedRowsDownloadError extends Error {
 export const FAILED_ROWS_DEFAULT_FILE_NAME = "이전_실패한_줄.csv";
 
 const FILE_NAME_MAX_STEM = 100;
+/** 윈도우가 장치 이름으로 예약해 파일로 저장할 수 없는 이름(확장자가 붙어도 마찬가지). */
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+
+function trimTrailingDotsAndSpaces(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "." || value[end - 1] === " ")) end -= 1;
+  return value.slice(0, end);
+}
 
 function sanitizeFileName(raw: string): string {
   const lastSegment = raw.split(/[\\/]/).pop() ?? "";
-  const cleaned = lastSegment
-    // 제어 문자와 글자 방향을 바꾸는 보이지 않는 문자(확장자 위장 방지)
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
-    // 윈도우에서 파일 이름으로 쓸 수 없는 문자
-    .replace(/[<>:"|?*]/g, "")
-    .trim()
-    .replace(/[. ]+$/, "");
+  const cleaned = trimTrailingDotsAndSpaces(
+    lastSegment
+      // 제어 문자와 글자 방향을 바꾸는 보이지 않는 문자(확장자 위장 방지)
+      .replace(
+        /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        "",
+      )
+      // 윈도우에서 파일 이름으로 쓸 수 없는 문자
+      .replace(/[<>:"|?*]/g, "")
+      .trim(),
+  );
   const stem = (/\.csv$/i.test(cleaned) ? cleaned.slice(0, -4) : cleaned).replace(/^\.+/, "");
   const trimmedStem = Array.from(stem).slice(0, FILE_NAME_MAX_STEM).join("").trim();
-  return trimmedStem === "" ? "" : `${trimmedStem}.csv`;
+  if (trimmedStem === "") return "";
+  if (WINDOWS_RESERVED_NAME.test((trimmedStem.split(".")[0] ?? "").trim())) return "";
+  return `${trimmedStem}.csv`;
+}
+
+/**
+ * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 건너뛴다).
+ * 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
+ */
+function parseDispositionParams(header: string): Map<string, string> {
+  const params = new Map<string, string>();
+  const segments: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let index = 0; index < header.length; index += 1) {
+    const char = header[index] ?? "";
+    if (quoted && char === "\\" && index + 1 < header.length) {
+      current += char + (header[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
+    if (char === '"') quoted = !quoted;
+    if (char === ";" && !quoted) {
+      segments.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  segments.push(current);
+  for (const segment of segments.slice(1)) {
+    const equals = segment.indexOf("=");
+    if (equals < 0) continue;
+    const key = segment.slice(0, equals).trim().toLowerCase();
+    let value = segment.slice(equals + 1).trim();
+    if (value.startsWith('"')) {
+      const closing = /^"((?:[^"\\]|\\.)*)"/.exec(value);
+      value = closing ? (closing[1] ?? "").replace(/\\(["\\])/g, "$1") : value.slice(1);
+    }
+    if (key !== "" && !params.has(key)) params.set(key, value);
+  }
+  return params;
 }
 
 /**
  * 응답의 Content-Disposition에서 저장할 파일 이름을 안전하게 읽는다.
- * filename*(UTF-8 퍼센트 인코딩)을 먼저, 없으면 filename을 쓴다. 경로·제어 문자는 지우고 .csv 확장자를 보장하며,
- * 읽을 수 없으면 기본 이름을 돌려준다.
+ * filename*(UTF-8 퍼센트 인코딩)을 먼저, 없으면 filename을 쓴다. 경로·제어 문자와 윈도우 예약 이름은 쓰지 않고
+ * .csv 확장자를 보장하며, 읽을 수 없으면 기본 이름을 돌려준다.
  */
 export function failedRowsFileName(contentDisposition: string | null): string {
   if (!contentDisposition) return FAILED_ROWS_DEFAULT_FILE_NAME;
-  const extended = /(?:^|;)\s*filename\*\s*=\s*([^;]*)/i.exec(contentDisposition);
-  if (extended?.[1]) {
-    const parts = /^\s*([^']*)'[^']*'(.*)$/.exec(extended[1]);
-    if (parts && /^utf-?8$/i.test(parts[1] ?? "")) {
+  const params = parseDispositionParams(contentDisposition);
+  const extended = params.get("filename*");
+  if (extended) {
+    const parts = /^([^']*)'[^']*'(.*)$/.exec(extended);
+    if (parts && /^utf-?8$/i.test((parts[1] ?? "").trim())) {
       try {
-        const decoded = sanitizeFileName(decodeURIComponent((parts[2] ?? "").trim()));
+        const decoded = sanitizeFileName(decodeURIComponent(parts[2] ?? ""));
         if (decoded !== "") return decoded;
       } catch {
         // 잘못된 퍼센트 인코딩이면 filename을 본다.
       }
     }
   }
-  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(
-    contentDisposition,
-  );
-  if (plain) {
-    const value = plain[1] !== undefined ? plain[1].replace(/\\(["\\])/g, "$1") : (plain[2] ?? "");
-    const fileName = sanitizeFileName(value);
+  const plain = params.get("filename");
+  if (plain !== undefined) {
+    const fileName = sanitizeFileName(plain);
     if (fileName !== "") return fileName;
   }
   return FAILED_ROWS_DEFAULT_FILE_NAME;

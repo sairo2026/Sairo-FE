@@ -155,6 +155,33 @@ describe("failedRowsFileName", () => {
     expect(failedRowsFileName('attachment; filename="결과.CSV"')).toBe("결과.csv");
   });
 
+  it("따옴표 안의 세미콜론과 filename* 모양의 글자를 매개변수로 읽지 않는다", () => {
+    expect(failedRowsFileName("attachment; filename=\"a; filename*=UTF-8''evil.csv\"")).toBe(
+      "a; filename=UTF-8''evil.csv",
+    );
+    expect(failedRowsFileName('attachment; filename="x;filename=bad.csv"')).toBe(
+      "x;filename=bad.csv",
+    );
+    expect(failedRowsFileName('attachment; foo="a;filename=bad.csv"; filename=good.csv')).toBe(
+      "good.csv",
+    );
+    expect(failedRowsFileName("attachment; filename=first.csv; filename=second.csv")).toBe(
+      "first.csv",
+    );
+  });
+
+  it("윈도우 예약 이름과 방향 제어 문자를 막는다", () => {
+    for (const reserved of ["CON.csv", "nul.csv", "Com1.csv", "LPT9", "aux.txt.csv", "PRN . csv"]) {
+      expect(failedRowsFileName(`attachment; filename="${reserved}"`)).toBe(
+        FAILED_ROWS_DEFAULT_FILE_NAME,
+      );
+    }
+    expect(failedRowsFileName('attachment; filename="console.csv"')).toBe("console.csv");
+    expect(
+      failedRowsFileName(`attachment; filename*=UTF-8''${encodeURIComponent("a\u061Cb.csv")}`),
+    ).toBe("ab.csv");
+  });
+
   it("이름이 너무 길면 줄인다", () => {
     const name = failedRowsFileName(`attachment; filename="${"가".repeat(300)}.csv"`);
     expect(name).toBe(`${"가".repeat(100)}.csv`);
