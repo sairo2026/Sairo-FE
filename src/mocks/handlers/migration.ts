@@ -817,7 +817,7 @@ export const migrationHandlers = [
     return new HttpResponse(lines.join("\r\n"), {
       headers: {
         "Content-Type": "text/csv; charset=UTF-8",
-        "Content-Disposition": 'attachment; filename="failed-rows.csv"',
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent("이전_실패한_줄.csv")}`,
       },
     });
   }),
