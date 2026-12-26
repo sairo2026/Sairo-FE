@@ -418,7 +418,10 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     await user.click(within(fieldset).getByRole("radio", { name: option }));
   }
 
-  async function fillAndSave(user: ReturnType<typeof userEvent.setup>, double = false) {
+  async function fillAndSave(
+    user: ReturnType<typeof userEvent.setup>,
+    mode: "click" | "double" | "none" = "click",
+  ) {
     await user.click(await screen.findByRole("button", { name: "방문 연락 기록 추가" }));
     const dialog = screen.getByRole("dialog", { name: "방문 연락 기록 남기기" });
     await pick(user, "방문 종류", "예약 없는 방문");
@@ -429,8 +432,8 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     });
     fireEvent.change(screen.getByLabelText("방문 예정 시각"), { target: { value: "10:30" } });
     const save = within(dialog).getByRole("button", { name: "연락 기록 저장" });
-    if (double) await user.dblClick(save);
-    else await user.click(save);
+    if (mode === "double") await user.dblClick(save);
+    else if (mode === "click") await user.click(save);
     return dialog;
   }
 
@@ -520,6 +523,44 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("저장을 누른 바로 그 순간 Esc나 취소를 눌러도 창이 닫히지 않아 같은 기록을 또 보내지 못한다", async () => {
+    prepare();
+    let posts = 0;
+    server.use(
+      http.post(CONTACT_PATH, async () => {
+        posts += 1;
+        await delay(200);
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const dialog = await fillAndSave(user, "none");
+    // 다음 렌더를 기다리지 않고 같은 순간에 누른다.
+    fireEvent.click(within(dialog).getByRole("button", { name: "연락 기록 저장" }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog", { name: "방문 연락 기록 남기기" })).not.toBeNull();
+    await within(dialog).findByText(UNKNOWN);
+    expect(posts).toBe(1);
+  });
+
+  it("미확정 안내가 뜬 뒤에는 기록 목록 조회가 끝나지 않아도 목록 확인 버튼으로 창을 닫을 수 있다", async () => {
+    prepare();
+    server.use(http.post(CONTACT_PATH, () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    await screen.findByRole("button", { name: "방문 연락 기록 추가" });
+    // 저장 뒤 목록 조회가 끝나지 않는 상황을 만든다.
+    server.use(http.get(CONTACT_PATH, () => delay("infinite")));
+    const dialog = await fillAndSave(user);
+    await within(dialog).findByText(UNKNOWN);
+    const check = within(dialog).getByRole("button", { name: "목록에서 확인하기" });
+    expect(check.hasAttribute("disabled")).toBe(false);
+    await user.click(check);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
     prepare();
     let posts = 0;
@@ -532,7 +573,7 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     );
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
-    const dialog = await fillAndSave(user, true);
+    const dialog = await fillAndSave(user, "double");
     await within(dialog).findByText(UNKNOWN);
     expect(posts).toBe(1);
     expect(getMockVisitState().coordinations).toHaveLength(1);
