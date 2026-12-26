@@ -230,9 +230,15 @@ export function CoordinationCreateScreen({
             {ongoing > 0 ? (
               <FormNotice>
                 {`이 고객의 진행 중인 조율이 ${ongoing}건 있습니다. 새로 만들기 전에 기존 조율에 후보 매물을 추가할 수 있는지 확인해 주세요.`}{" "}
-                <Link href="/coordinations" className="font-semibold underline underline-offset-2">
-                  기존 조율 보기
-                </Link>
+                {isUnconfirmed ? null : (
+                  // 응답을 받지 못한 뒤에는 같은 탭으로 나가면 입력이 사라지므로 아래 새 탭 확인 링크 하나만 둔다.
+                  <Link
+                    href="/coordinations"
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    기존 조율 보기
+                  </Link>
+                )}
               </FormNotice>
             ) : null}
           </section>

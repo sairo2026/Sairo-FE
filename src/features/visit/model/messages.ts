@@ -86,7 +86,7 @@ export function describeLinkIssueOutcomeUnknown(isReissue: boolean, error?: unkn
     ? "링크 재발급 결과를 확인하지 못했습니다. 새 링크가 이미 만들어졌다면 이전 링크는 사용할 수 없고, 새 링크 주소는 다시 볼 수 없습니다."
     : "링크 발급 결과를 확인하지 못했습니다. 링크가 이미 만들어졌을 수 있지만 주소는 다시 볼 수 없습니다.";
   return withWriteReference(
-    `${lead} 링크 상태를 새로 불러왔으니 확인한 뒤, 새 링크를 받지 못했다면 ‘링크 재발급’을 한 번만 눌러 주세요.`,
+    `${lead} 링크 상태를 다시 확인한 뒤, 새 링크를 받지 못했다면 ‘링크 재발급’을 한 번만 눌러 주세요.`,
     error,
   );
 }

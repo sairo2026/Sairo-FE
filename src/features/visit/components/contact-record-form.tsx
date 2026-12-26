@@ -224,10 +224,11 @@ export function ContactRecordFormModal({
       size="form"
       title="방문 연락 기록 남기기"
       compactTitleGap
-      onClose={onClose}
+      // 저장 응답을 기다리는 동안에는 닫지 못하게 한다. 닫고 다시 열면 앞선 요청이 끝나기 전에 같은 기록을 또 보낼 수 있다.
+      onClose={mutation.isPending ? () => undefined : onClose}
       footer={
         <>
-          <Button variant="cancel" onClick={onClose}>
+          <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
             취소
           </Button>
           <Button guardDoubleClick isLoading={mutation.isPending} onClick={submit}>

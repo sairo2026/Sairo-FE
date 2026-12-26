@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, delay, http } from "msw";
@@ -64,6 +65,16 @@ function expectNoDeveloperCopy() {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** 변경 요청의 자동 재시도가 켜진 클라이언트. 각 화면의 mutation이 스스로 재시도를 끄는지 확인하는 데 쓴다. */
+function retryingClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false },
+      mutations: { retry: 3, retryDelay: 1, networkMode: "always" },
+    },
+  });
+}
+
 describe("방문 조율 생성 응답이 유실됐을 때", () => {
   async function pickBasics(user: ReturnType<typeof userEvent.setup>) {
     await user.click((await screen.findAllByRole("radio", { name: /김수요/ }))[0] as HTMLElement);
@@ -97,6 +108,35 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
       expect(navigation.push).not.toHaveBeenCalled();
     },
   );
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 한 번만 보낸다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/visit-coordinations", () => {
+        posts += 1;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER", queryClient: retryingClient() });
+    await pickBasics(user);
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    await screen.findByText(UNKNOWN);
+    await sleep(300);
+    expect(posts).toBe(1);
+  });
+
+  it("진행 중인 조율 안내가 있어도 목록 확인 동작은 새 탭 링크 하나만 보인다", async () => {
+    server.use(http.post("/api/visit-coordinations", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    await pickBasics(user);
+    expect(await screen.findByRole("link", { name: "기존 조율 보기" })).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    await screen.findByText(UNKNOWN);
+    expect(screen.queryByRole("link", { name: "기존 조율 보기" })).toBeNull();
+    expect(screen.getAllByRole("link", { name: /목록에서 확인하기/ })).toHaveLength(1);
+  });
 
   it("서버가 분명히 거절하면(409) 미확정 안내와 확인 링크를 보이지 않는다", async () => {
     server.use(
@@ -212,6 +252,38 @@ describe("고객 링크 발급·재발급 응답이 유실됐을 때", () => {
     },
   );
 
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 발급과 재발급은 한 번만 보낸다", async () => {
+    for (const [withLink, path, button] of [
+      [false, "/api/visit-coordinations/801/customer-link", "고객 링크 발급"],
+      [true, "/api/visit-coordinations/801/customer-link/reissue", "링크 재발급"],
+    ] as const) {
+      prepare(withLink);
+      let posts = 0;
+      server.use(
+        http.post(path, () => {
+          posts += 1;
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+        role: "OWNER",
+        queryClient: retryingClient(),
+      });
+      await user.click(await screen.findByRole("button", { name: button }));
+      if (withLink) {
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("button", { name: "재발급" }),
+        );
+      }
+      await screen.findByText(/링크 (재)?발급 결과를 확인하지 못했습니다/);
+      await sleep(300);
+      expect(posts).toBe(1);
+      cleanup();
+      server.resetHandlers();
+    }
+  });
+
   it("재발급 확인 창에서 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
     prepare(true);
     let posts = 0;
@@ -291,6 +363,41 @@ describe("승인자 링크 발급·재발급 응답이 유실됐을 때", () => 
   );
 });
 
+describe("승인자 링크 자동 재시도 방지", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-10T09:00:00+09:00"));
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 한 번만 보낸다", async () => {
+    let posts = 0;
+    server.use(
+      http.post(
+        "/api/properties/:propertyId/access-approvals/:approvalId/approver-property-link",
+        () => {
+          posts += 1;
+          return HttpResponse.error();
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "OWNER",
+      queryClient: retryingClient(),
+    });
+    const title = await screen.findByRole("heading", { level: 2, name: "링크 전달" });
+    const delivery = title.closest("section") as HTMLElement;
+    await user.click(
+      await within(delivery).findByRole("button", { name: "박점유 승인자 링크 발급" }),
+    );
+    await within(delivery).findByText(/링크 발급 결과를 확인하지 못했습니다/);
+    await sleep(300);
+    expect(posts).toBe(1);
+  });
+});
+
 describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
   const CONTACT_PATH = "/api/visit-coordinations/:id/contact-records";
 
@@ -366,6 +473,51 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     expect(await within(dialog).findByRole("alert")).not.toBeNull();
     expect(within(dialog).queryByText(/저장 결과를 확인하지 못했습니다/)).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "목록에서 확인하기" })).toBeNull();
+  });
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 한 번만 보낸다", async () => {
+    prepare();
+    let posts = 0;
+    server.use(
+      http.post(CONTACT_PATH, () => {
+        posts += 1;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, {
+      role: "OWNER",
+      queryClient: retryingClient(),
+    });
+    const dialog = await fillAndSave(user);
+    await within(dialog).findByText(UNKNOWN);
+    await sleep(300);
+    expect(posts).toBe(1);
+  });
+
+  it("저장 응답을 기다리는 동안에는 창을 닫을 수 없어 다시 열어 같은 기록을 또 보내지 못한다", async () => {
+    prepare();
+    let posts = 0;
+    server.use(
+      http.post(CONTACT_PATH, async () => {
+        posts += 1;
+        await delay(200);
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    const dialog = await fillAndSave(user);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "방문 연락 기록 남기기" })).not.toBeNull();
+    expect(within(dialog).getByRole("button", { name: "취소" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    await within(dialog).findByText(UNKNOWN);
+    expect(posts).toBe(1);
+    // 응답이 끝나면 다시 닫을 수 있다.
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {

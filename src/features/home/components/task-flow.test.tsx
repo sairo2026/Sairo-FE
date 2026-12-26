@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http } from "msw";
@@ -1505,6 +1506,30 @@ describe("업무 생성 응답이 유실됐을 때", () => {
       expect(getMockWorkState().tasks).toHaveLength(1);
     },
   );
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 업무 생성 요청은 한 번만 나간다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/tasks", () => {
+        posts += 1;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, {
+      role: "OWNER",
+      queryClient: new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false },
+          mutations: { retry: 3, retryDelay: 1, networkMode: "always" },
+        },
+      }),
+    });
+    const dialog = await fillAndSave(user);
+    await within(dialog).findByText(UNKNOWN_COPY);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(posts).toBe(1);
+  });
 
   it("'목록에서 확인하기'는 업무 목록을 다시 받고 창을 닫아 이미 만들어진 업무를 보여준다", async () => {
     let posts = 0;
