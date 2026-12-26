@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http } from "msw";
 import { HttpResponse } from "msw";
@@ -1506,6 +1506,17 @@ describe("업무 생성 응답이 유실됐을 때", () => {
       expect(getMockWorkState().tasks).toHaveLength(1);
     },
   );
+
+  it("응답을 받지 못한 뒤에도 Enter를 누른 채 두는 반복 입력은 받지 않는다", async () => {
+    server.use(http.post("/api/tasks", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "OWNER" });
+    const dialog = await fillAndSave(user);
+    await within(dialog).findByText(UNKNOWN_COPY);
+    const create = within(dialog).getByRole("button", { name: "업무 생성" });
+    expect(fireEvent.keyDown(create, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(create, { key: "Enter", repeat: false })).toBe(true);
+  });
 
   it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 업무 생성 요청은 한 번만 나간다", async () => {
     let posts = 0;

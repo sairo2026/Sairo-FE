@@ -1,5 +1,15 @@
+import type { KeyboardEvent } from "react";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { isSupportReference } from "./error-reference";
+
+/**
+ * Enter나 Space를 누른 채 두면 브라우저가 반복 keydown마다 클릭을 만든다. 응답을 받지 못해 저장 잠금이 풀린 뒤에도
+ * 같은 내용이 다시 나가지 않도록, 저장 버튼의 keydown에 연결해 반복 입력만 버린다(처음 누른 입력은 그대로 받는다).
+ * 시간 기준 잠금과 달리 정당한 재시도 클릭은 막지 않는다.
+ */
+export function blockHeldKeyRepeat(event: KeyboardEvent<HTMLElement>) {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+}
 
 /**
  * 저장 요청이 서버에서 처리됐는지 알 수 없는 실패인지 가른다.

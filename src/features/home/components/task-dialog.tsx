@@ -15,7 +15,11 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
-import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
+import {
+  blockHeldKeyRepeat,
+  describeWriteOutcomeUnknown,
+  isWriteOutcomeUnknown,
+} from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createTask, deleteTask, updateTask } from "../api/home.api";
@@ -373,7 +377,12 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
           <Button variant="cancel" onClick={onClose} disabled={busy}>
             취소
           </Button>
-          <Button onClick={submit} isLoading={save.isPending} disabled={locked}>
+          <Button
+            onClick={submit}
+            onKeyDown={blockHeldKeyRepeat}
+            isLoading={save.isPending}
+            disabled={locked}
+          >
             {isEdit ? "저장" : "업무 생성"}
           </Button>
         </>

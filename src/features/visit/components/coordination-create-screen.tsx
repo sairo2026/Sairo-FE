@@ -12,7 +12,11 @@ import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { SelectField } from "@/shared/components/ui/select-field";
-import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
+import {
+  blockHeldKeyRepeat,
+  describeWriteOutcomeUnknown,
+  isWriteOutcomeUnknown,
+} from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { createCoordination } from "../api/visit.api";
@@ -332,6 +336,7 @@ export function CoordinationCreateScreen({
               isLoading={mutation.isPending}
               disabled={isReadOnly}
               onClick={submit}
+              onKeyDown={blockHeldKeyRepeat}
             >
               조율 만들기
             </Button>

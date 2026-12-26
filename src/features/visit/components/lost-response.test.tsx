@@ -126,6 +126,20 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
     expect(posts).toBe(1);
   });
 
+  it("응답을 받지 못한 뒤에도 Enter를 누른 채 두는 반복 입력은 받지 않는다", async () => {
+    server.use(http.post("/api/visit-coordinations", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    await pickBasics(user);
+    const create = screen.getByRole("button", { name: "조율 만들기" });
+    await user.click(create);
+    await screen.findByText(UNKNOWN);
+    // 반복 keydown은 취소되어 브라우저가 클릭을 만들지 못하고, 처음 누른 입력은 그대로 받는다.
+    expect(fireEvent.keyDown(create, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(create, { key: " ", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(create, { key: "Enter", repeat: false })).toBe(true);
+  });
+
   it("진행 중인 조율 안내가 있어도 목록 확인 동작은 새 탭 링크 하나만 보인다", async () => {
     server.use(http.post("/api/visit-coordinations", () => HttpResponse.error()));
     const user = userEvent.setup();
