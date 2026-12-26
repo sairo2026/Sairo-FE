@@ -170,6 +170,19 @@ describe("failedRowsFileName", () => {
     );
   });
 
+  it("닫는 따옴표가 없는 값은 읽지 않고 기본 이름을 쓴다", () => {
+    for (const header of [
+      'attachment; filename="broken.csv',
+      'attachment; filename="broken.csv; filename=next.csv',
+      "attachment; filename=\"broken.csv; filename*=UTF-8''%EA%B0%80.csv",
+    ]) {
+      expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
+    }
+    expect(failedRowsFileName('attachment; filename="closed.csv"; filename=next.csv')).toBe(
+      "closed.csv",
+    );
+  });
+
   it("윈도우 예약 이름과 방향 제어 문자를 막는다", () => {
     for (const reserved of [
       "CON.csv",
