@@ -454,8 +454,8 @@ export function SignupEmailFlow({
               ) : null}
               {emailTicket || emailRequestAccepted ? (
                 <p className="text-caption text-ink-2">
-                  입력한 내용은 기기에 저장하지 않습니다. 링크를 새 탭이나 새 화면으로 열면 이름과
-                  휴대폰 번호를 다시 입력해 주세요.
+                  입력한 내용은 이 화면의 메모리에만 두고 저장소에는 남기지 않습니다. 링크를 새
+                  탭이나 새 화면으로 열면 이름과 휴대폰 번호를 다시 입력해 주세요.
                 </p>
               ) : null}
             </div>

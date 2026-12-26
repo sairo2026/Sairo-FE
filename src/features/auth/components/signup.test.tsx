@@ -134,6 +134,7 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
     expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
+    expect(screen.getByText(/이 화면의 메모리에만 두고 저장소에는 남기지 않습니다/)).not.toBeNull();
     expect(
       screen.getByText(
         "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
