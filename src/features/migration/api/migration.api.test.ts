@@ -165,8 +165,22 @@ describe("failedRowsFileName", () => {
     expect(failedRowsFileName('attachment; foo="a;filename=bad.csv"; filename=good.csv')).toBe(
       "good.csv",
     );
-    expect(failedRowsFileName("attachment; filename=first.csv; filename=second.csv")).toBe(
-      "first.csv",
+  });
+
+  it("filename이나 filename*가 두 번 나오면 어느 쪽도 믿지 않고 기본 이름을 쓴다", () => {
+    for (const header of [
+      "attachment; filename=first.csv; filename=second.csv",
+      'attachment; filename="first.csv"; filename="second.csv"',
+      "attachment; filename*=UTF-8''first.csv; filename*=UTF-8''second.csv",
+      "attachment; filename*=UTF-8''first.csv; filename*=UTF-8''",
+      "attachment; filename*=UTF-8''first.csv; filename*=",
+      "attachment; filename=first.csv; filename=",
+    ]) {
+      expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
+    }
+    // 서로 다른 두 매개변수(filename과 filename*)는 정상이며 filename*가 먼저다.
+    expect(failedRowsFileName("attachment; filename=old.csv; filename*=UTF-8''new.csv")).toBe(
+      "new.csv",
     );
   });
 
@@ -202,9 +216,7 @@ describe("failedRowsFileName", () => {
     );
     // 파일 이름과 무관한 매개변수의 문법 오류는 따옴표 짝만 맞으면 영향을 주지 않는다.
     expect(failedRowsFileName('attachment; foo="x"y; filename=next.csv')).toBe("next.csv");
-    expect(failedRowsFileName('attachment; filename="closed.csv"; filename=next.csv')).toBe(
-      "closed.csv",
-    );
+    expect(failedRowsFileName('attachment; filename="closed.csv"; foo=bar')).toBe("closed.csv");
   });
 
   it("윈도우 예약 이름과 방향 제어 문자를 막는다", () => {

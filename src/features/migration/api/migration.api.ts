@@ -280,7 +280,7 @@ function sanitizeFileName(raw: string): string {
 
 /**
  * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 건너뛴다).
- * 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
+ * 파일 이름과 무관한 매개변수는 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
  * 따옴표가 짝이 맞지 않거나 filename 값의 따옴표 문법이 틀리면 헤더 전체를 믿을 수 없다고 보고 null을 돌려준다(복구를 시도하지 않는다).
  */
 function parseDispositionParams(header: string): Map<string, string> | null {
@@ -323,6 +323,8 @@ function parseDispositionParams(header: string): Map<string, string> | null {
       }
       value = (closing[1] ?? "").replace(/\\(["\\])/g, "$1");
     }
+    // filename·filename*이 두 번 나오면 어느 쪽도 믿지 않는다(RFC 6266: 같은 매개변수는 한 번만).
+    if (isFileNameKey && params.has(key)) return null;
     if (key !== "" && !params.has(key)) params.set(key, value);
   }
   return params;
