@@ -18,6 +18,8 @@ export type EntitySearchPage<T> = {
   items: readonly T[];
   /** 서버에 후보가 더 있다. 이름 끝의 몇 글자를 더 입력하면 줄어든다. */
   hasMore: boolean;
+  /** 여러 곳을 합쳐 찾을 때 일부만 찾았다는 안내(예: 한 곳의 오류). 결과는 보이되 완전하지 않음을 알린다. */
+  notice?: string;
 };
 
 export type EntitySearchStatus =
@@ -38,6 +40,8 @@ export type EntitySearch<T> = {
   /** 지금 입력에 대해 방금 성공적으로 받은 후보. 그 밖의 상태에서는 비어 있다. */
   items: readonly T[];
   hasMore: boolean;
+  /** 후보는 받았지만 일부를 찾지 못했다는 안내. 없으면 undefined. */
+  notice: string | undefined;
   error: unknown;
   /** 429 응답에서 남은 대기 초. 0이면 대기가 없다. */
   waitSeconds: number;
@@ -140,6 +144,7 @@ export function useEntitySearch<T>({
     status,
     items: page?.items ?? [],
     hasMore: page?.hasMore ?? false,
+    notice: page?.notice,
     error: failure ?? (status === "rate-limited" ? rateLimit : undefined),
     waitSeconds,
     rateLimitError: status === "rate-limited" ? rateLimit : null,

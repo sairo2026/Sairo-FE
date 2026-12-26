@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { API_ORIGIN, FRONT_ORIGIN } from "./env";
+import { pickVisitCandidate, pickVisitCustomer } from "./flows";
 import { sqlValue } from "./tenancy-db";
 
 /**
@@ -96,11 +97,8 @@ export async function createCustomer(
 
 export async function createCoordination(page: Page, customer: string, property: string) {
   await page.goto("/coordinations/new");
-  await page
-    .getByRole("radio", { name: new RegExp(customer) })
-    .first()
-    .check({ force: true });
-  await page.getByRole("checkbox", { name: `${property} 선택` }).check({ force: true });
+  await pickVisitCustomer(page, customer);
+  await pickVisitCandidate(page, property);
   await page.getByRole("button", { name: "조율 만들기" }).click();
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   const path = new URL(page.url()).pathname;

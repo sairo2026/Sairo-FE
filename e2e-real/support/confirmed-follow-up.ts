@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { VisitCoordinationDetailResponse } from "../../src/lib/api/contracts/visit.schema";
-import { forceCheck, loginViaUi, pageApi, type Member } from "./flows";
+import { forceCheck, loginViaUi, pageApi, pickVisitCandidate, type Member } from "./flows";
 import { expect } from "./test";
 
 export async function verifyFollowUpForConfirmedVisit(
@@ -45,7 +45,7 @@ export async function verifyFollowUpForConfirmedVisit(
   await expect(broker).toHaveURL(
     new RegExp(`/coordinations/new\\?customerId=${confirmed.body.customerId}$`),
   );
-  await broker.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+  await pickVisitCandidate(broker, propertyName);
   await broker.getByLabel("방문 가능 시작일").fill(day);
   await broker.getByLabel("방문 가능 종료일").fill(day);
   await broker.getByRole("button", { name: "조율 만들기" }).click();

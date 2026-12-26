@@ -15,6 +15,10 @@ export type ComboboxOption = {
   description?: ReactNode;
   /** 목록의 첫 줄을 `label` 대신 이 내용으로 그린다(검색어 강조 등). 스크린리더 이름은 그대로 `label`이다. */
   labelContent?: ReactNode;
+  /** 여러 개를 고르는 목록(`multiple`)에서 이미 고른 항목. 스크린리더에는 선택됨으로 읽힌다. */
+  selected?: boolean;
+  /** 고를 수 없는 항목(이미 담김, 한도 도달 등). 방향키로는 지나갈 수 있지만 선택되지 않는다. */
+  disabled?: boolean;
 };
 
 export type ComboboxProps = Omit<
@@ -39,7 +43,27 @@ export type ComboboxProps = Omit<
   listLabel: string;
   /** 후보 목록 아래에 붙는 안내(후보가 더 있음 등). 후보가 아니므로 목록 밖에 둔다. */
   listFooter?: ReactNode;
+  /**
+   * 여러 개를 고르는 목록. 항목을 골라도 목록과 입력어가 그대로 남고, 같은 항목을 다시 고르면 `onSelect`가 다시
+   * 불린다(해제는 호출한 쪽이 정한다). 이때 `aria-selected`는 고른 항목(`option.selected`)을 뜻한다.
+   */
+  multiple?: boolean;
+  /** popover는 입력칸 아래에 겹쳐 뜨고, inline은 흐름 안에 놓인다(스크롤되는 모달 안처럼 겹침이 잘리는 곳). */
+  listPosition?: "popover" | "inline";
 };
+
+function optionText(option: ComboboxOption) {
+  return (
+    <>
+      <span className="text-body font-semibold text-ink">
+        {option.labelContent ?? option.label}
+      </span>
+      {option.description ? (
+        <span className="text-caption text-ink-2">{option.description}</span>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * 입력 중에 후보를 보여 주는 콤보박스(ARIA 1.2 목록형 자동완성). ↑↓로 후보를 고르고 Enter로 선택하며
@@ -54,6 +78,8 @@ export function Combobox({
   liveMessage,
   listLabel,
   listFooter,
+  multiple = false,
+  listPosition = "popover",
   value,
   onValueChange,
   onKeyDown,
@@ -79,10 +105,15 @@ export function Combobox({
   }, [activeDomId]);
 
   function select(option: ComboboxOption) {
-    setExpanded(false);
-    setActiveId(null);
+    if (option.disabled) return;
+    if (!multiple) {
+      setExpanded(false);
+      setActiveId(null);
+    }
     onSelect(option);
   }
+
+  const isInline = listPosition === "inline";
 
   function move(delta: 1 | -1) {
     if (!hasOptions) return;
@@ -148,11 +179,17 @@ export function Combobox({
         autoComplete="off"
       />
       {isListOpen ? (
-        <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-control border border-line bg-white shadow-lg">
+        <div
+          className={cn(
+            "overflow-hidden rounded-control border border-line bg-white",
+            isInline ? "mt-1" : "absolute left-0 right-0 z-20 mt-1 shadow-lg",
+          )}
+        >
           <ul
             id={listId}
             role="listbox"
             aria-label={listLabel}
+            aria-multiselectable={multiple ? true : undefined}
             className="flex max-h-72 flex-col overflow-y-auto py-1"
           >
             {options.map((option) => {
@@ -162,23 +199,40 @@ export function Combobox({
                   key={option.id}
                   id={optionDomId(option.id)}
                   role="option"
-                  aria-selected={isActive}
+                  aria-selected={multiple ? Boolean(option.selected) : isActive}
+                  aria-disabled={option.disabled ? true : undefined}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => select(option)}
                   onMouseMove={() => {
                     if (!isActive) setActiveId(option.id);
                   }}
                   className={cn(
-                    "flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 px-4 py-2.5",
-                    isActive ? "bg-primary-soft" : "hover:bg-surface",
+                    "flex min-h-11 px-4 py-2.5",
+                    multiple ? "items-center gap-3" : "flex-col justify-center gap-0.5",
+                    option.disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
+                    isActive ? "bg-primary-soft" : option.disabled ? "" : "hover:bg-surface",
                   )}
                 >
-                  <span className="text-body font-semibold text-ink">
-                    {option.labelContent ?? option.label}
-                  </span>
-                  {option.description ? (
-                    <span className="text-caption text-ink-2">{option.description}</span>
-                  ) : null}
+                  {multiple ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "flex size-5 shrink-0 items-center justify-center rounded-small border text-caption font-bold",
+                          option.selected
+                            ? "border-primary bg-primary text-white"
+                            : "border-line bg-white",
+                        )}
+                      >
+                        {option.selected ? "✓" : ""}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        {optionText(option)}
+                      </span>
+                    </>
+                  ) : (
+                    optionText(option)
+                  )}
                 </li>
               );
             })}
@@ -195,7 +249,10 @@ export function Combobox({
       <div
         className={
           showStatusPanel
-            ? "absolute left-0 right-0 z-20 mt-1 flex flex-col gap-2 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2 shadow-lg"
+            ? cn(
+                "flex flex-col gap-2 rounded-control border border-line bg-white px-4 py-3 text-caption text-ink-2",
+                isInline ? "mt-1" : "absolute left-0 right-0 z-20 mt-1 shadow-lg",
+              )
             : undefined
         }
       >

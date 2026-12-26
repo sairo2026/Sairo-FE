@@ -4,7 +4,14 @@ import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { capturedMessage } from "./support/messages";
 import { FRONT_ORIGIN } from "./support/env";
-import { openPublicPage, pageApi, PASSWORD, type Member } from "./support/flows";
+import {
+  openPublicPage,
+  pageApi,
+  PASSWORD,
+  pickVisitCandidate,
+  pickVisitCustomer,
+  type Member,
+} from "./support/flows";
 import { addMember, readyOffice } from "./support/office-setup";
 import {
   adminSession,
@@ -212,11 +219,8 @@ async function createCustomer(
 
 async function createCoordination(page: Page, customer: string, property: string) {
   await page.goto("/coordinations/new");
-  await page
-    .getByRole("radio", { name: new RegExp(customer) })
-    .first()
-    .check({ force: true });
-  await page.getByRole("checkbox", { name: `${property} 선택` }).check({ force: true });
+  await pickVisitCustomer(page, customer);
+  await pickVisitCandidate(page, property);
   await page.getByRole("button", { name: "조율 만들기" }).click();
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   await page.getByRole("button", { name: "고객 링크 발급" }).click();
