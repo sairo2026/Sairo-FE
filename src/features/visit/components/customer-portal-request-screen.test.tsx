@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildMockGuestLinkConsent } from "@/mocks/guest-link-consent-fixture";
 import { getMockVisitFollowState } from "@/mocks/handlers/visit-follow";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
@@ -111,6 +112,51 @@ describe("고객 포털 방문 요청", () => {
     expect(screen.getByText("담당 이중개은 중개보조원입니다")).not.toBeNull();
     expect(screen.getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
     expect(screen.queryByText("[내 정보 요청하기]")).toBeNull();
+  });
+
+  function useConsentPortal(officeContactPhone?: string) {
+    const link = getMockVisitFollowState().customerLink;
+    server.use(
+      http.get("*/api/public/customer-visit-links/portal/requests/:id", () =>
+        HttpResponse.json({
+          ...link,
+          ...(officeContactPhone === undefined ? {} : { officeContactPhone }),
+          privacyNotice: { ...link.privacyNotice, consent: buildMockGuestLinkConsent("customer") },
+        }),
+      ),
+      http.get("*/api/public/customer-visit-links/portal/requests/:id/reusable-times", () =>
+        HttpResponse.json({ timeSlots: [] }),
+      ),
+    );
+  }
+
+  it("사무소 전화 링크가 없으면 포털의 필수 동의 박스는 접수 안내 문장을 숨긴다", async () => {
+    useConsentPortal("");
+    renderRequest(71);
+    const box = await screen.findByRole("region", { name: "개인정보 수집·이용 동의" });
+    // 화면 어디에도 번호 없는 전화 요청 링크가 남지 않는다(하단 안내 포함).
+    expect(screen.queryByRole("link", { name: "사무소에 전화해 요청하기" })).toBeNull();
+    // 번호 없는 전화 링크와 접수 단추 없는 "[내 정보 요청하기]" 표기도 화면에 남지 않는다.
+    expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href") === "tel:")).toEqual(
+      [],
+    );
+    expect(screen.queryByText(/\[내 정보 요청하기\]/)).toBeNull();
+    expect(within(box).queryByText(/열람·정정·삭제/)).toBeNull();
+    expect(within(box).queryByText(/이 화면의|승인자 링크 화면/)).toBeNull();
+  });
+
+  it("포털의 필수 동의 박스는 없는 접수 단추를 가리키지 않고 전화 요청 문장과 사무소 전화 링크를 보여 준다", async () => {
+    useConsentPortal();
+    renderRequest(71);
+    const box = await screen.findByRole("region", { name: "개인정보 수집·이용 동의" });
+    expect(
+      within(box).getByText(/입력하신 정보의 열람·정정·삭제는 사무소에 전화로 요청해 주세요\./),
+    ).not.toBeNull();
+    expect(within(box).getAllByText(/열람·정정·삭제/)).toHaveLength(1);
+    expect(within(box).getByRole("link", { name: "사무소에 전화해 요청하기" })).not.toBeNull();
+    expect(within(box).queryByText(/이 화면의/)).toBeNull();
+    expect(within(box).queryByText(/철회/)).toBeNull();
+    expect(within(box).queryByRole("button", { name: "내 정보 요청하기" })).toBeNull();
   });
 
   it.each([

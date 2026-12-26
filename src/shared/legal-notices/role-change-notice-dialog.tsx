@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
-import { describeApiError } from "@/shared/lib/error-copy";
+import { describeApiError, isLegalNoticeItemMismatch } from "@/shared/lib/error-copy";
 import { legalNoticeQueryKeys, resolveCatalogState, useLegalNoticeCatalog } from "./catalog";
 import {
   confirmExistingUserNotice,
@@ -70,7 +70,11 @@ export function RoleChangeNoticeDialog({
           return;
         }
       }
-      if (error instanceof ApiError && error.code === "LEGAL_NOTICE_STALE") {
+      // 문구가 바뀌었거나(409) 항목 코드가 달라(400 itemCode INVALID_VALUE) 화면이 오래된 경우 최신 문구를 다시 받는다.
+      if (
+        (error instanceof ApiError && error.code === "LEGAL_NOTICE_STALE") ||
+        isLegalNoticeItemMismatch(error)
+      ) {
         void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
       }
       setMessage(describeApiError(error, CONFIRM_FAILURE_COPY));

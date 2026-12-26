@@ -917,25 +917,29 @@ export function TimeForm({
         <RequiredConsentBox
           consent={consent}
           rightsAction={
-            <LinkRightsAction
-              rightsTarget={
-                token
-                  ? { kind: "CUSTOMER", token, noticeVersion: link.privacyNotice.noticeVersion }
-                  : undefined
-              }
-              rightsFallback={
-                <a
-                  href={`tel:${link.officeContactPhone}`}
-                  className="font-semibold text-primary underline clickable-link"
-                >
-                  사무소에 전화해 요청하기
-                </a>
-              }
-              officeName={link.officeName}
-              officeContactPhone={link.officeContactPhone}
-              retentionDays={link.privacyNotice.retentionDays}
-              noticeVersion={link.privacyNotice.noticeVersion}
-            />
+            token ? (
+              <LinkRightsAction
+                rightsTarget={{
+                  kind: "CUSTOMER",
+                  token,
+                  noticeVersion: link.privacyNotice.noticeVersion,
+                }}
+                officeName={link.officeName}
+                officeContactPhone={link.officeContactPhone}
+                retentionDays={link.privacyNotice.retentionDays}
+                noticeVersion={link.privacyNotice.noticeVersion}
+              />
+            ) : undefined
+          }
+          rightsFallback={
+            link.officeContactPhone.trim() ? (
+              <a
+                href={`tel:${link.officeContactPhone}`}
+                className="font-semibold text-primary underline clickable-link"
+              >
+                사무소에 전화해 요청하기
+              </a>
+            ) : null
           }
         />
       )}
