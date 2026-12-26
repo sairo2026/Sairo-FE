@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/api-error";
 import { WaitButton } from "@/shared/components/feedback/wait-button";
@@ -8,7 +8,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
 import { useEntitySearch } from "@/shared/hooks/use-entity-search";
-import type { EntitySearchPage } from "@/shared/hooks/use-entity-search";
+import type { EntitySearch, EntitySearchPage } from "@/shared/hooks/use-entity-search";
 import { describeApiError } from "@/shared/lib/error-copy";
 
 /** 폼이 쥐고 있는 선택값. 검색 결과와 따로 두므로 새 검색 중에도 사라지지 않는다. */
@@ -81,6 +81,63 @@ export function highlightTerm(text: string, term: string): ReactNode {
   return <>{parts}</>;
 }
 
+export type EntitySearchStatusView = {
+  statusContent: ReactNode;
+  statusAction: ReactNode;
+  liveMessage: string;
+};
+
+/**
+ * 검색 상태(글자 부족·검색 중·요청 제한·오류·결과 없음·성공)를 입력칸 아래 안내와 스크린리더 문구로 바꾼다.
+ * 단일 선택(EntityCombobox)과 다중 선택(EntityMultiCombobox)이 같은 문구와 재시도 동작을 쓴다.
+ */
+export function describeEntitySearchStatus<T>(
+  result: EntitySearch<T>,
+  { noun, emptyGuide, onRetry }: { noun: string; emptyGuide?: string; onRetry: () => void },
+): EntitySearchStatusView {
+  let statusContent: ReactNode = null;
+  let statusAction: ReactNode = null;
+  let liveMessage = "";
+  if (result.status === "short") {
+    liveMessage = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
+    statusContent = liveMessage;
+  } else if (result.status === "waiting" || result.status === "loading") {
+    statusContent = `${noun} 후보를 찾는 중입니다.`;
+    liveMessage = `${noun} 검색 중`;
+  } else if (result.status === "rate-limited") {
+    const rateLimited = result.rateLimitError;
+    // 대기 시간은 버튼이 알리므로 문구에는 넣지 않는다(두 곳에서 읽히지 않게).
+    liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
+    statusContent = liveMessage;
+    statusAction = (
+      <WaitButton
+        waitSeconds={rateLimited?.retryAfterSeconds ?? 0}
+        error={rateLimited ?? undefined}
+        busy={false}
+        label="다시 검색"
+        busyLabel="검색 중"
+        onClick={onRetry}
+      />
+    );
+  } else if (result.status === "error") {
+    const forbidden = result.error instanceof ApiError && result.error.status === 403;
+    const errorText = describeSearchError(result.error, noun);
+    statusContent = errorText;
+    liveMessage = errorText;
+    statusAction = forbidden ? null : (
+      <Button type="button" size="sm" variant="outlined" onClick={onRetry}>
+        다시 시도
+      </Button>
+    );
+  } else if (result.status === "success" && result.items.length === 0) {
+    liveMessage = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
+    statusContent = liveMessage;
+  } else if (result.status === "success") {
+    liveMessage = `${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
+  }
+  return { statusContent, statusAction, liveMessage };
+}
+
 /**
  * 입력하는 동안 서버에서 이름으로 찾아 고르는 콤보박스. 처음부터 목록을 내려받지 않으므로 몇 건이 있든
  * 두 글자 이상 입력하면 끝까지 찾을 수 있고, 결과가 한도를 넘으면 더 입력하도록 안내한다.
@@ -106,7 +163,8 @@ export function EntityCombobox<T>({
   moreGuide = "이름을 더 입력해 좁혀 주세요.",
 }: EntityComboboxProps<T>) {
   const [text, setText] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
+  // 렌더 중에 ref를 건드리지 않도록 요소를 상태로 쥔다(다시 시도 때 초점을 입력칸으로 돌리는 데만 쓴다).
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
   const term = text.trim();
 
@@ -121,49 +179,14 @@ export function EntityCombobox<T>({
   // 다시 시도 버튼은 누르면 사라지므로(로딩 안내로 바뀜) 키보드 초점이 버려지지 않게 검색 입력으로 되돌린다.
   function retrySearch() {
     result.retry();
-    rootRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+    root?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
   }
 
-  let statusContent: ReactNode = null;
-  let statusAction: ReactNode = null;
-  let liveMessage = "";
-  if (result.status === "short") {
-    liveMessage = `두 글자 이상 입력하면 ${noun} 후보를 찾습니다.`;
-    statusContent = liveMessage;
-  } else if (result.status === "waiting" || result.status === "loading") {
-    statusContent = `${noun} 후보를 찾는 중입니다.`;
-    liveMessage = `${noun} 검색 중`;
-  } else if (result.status === "rate-limited") {
-    const rateLimited = result.rateLimitError;
-    // 대기 시간은 버튼이 알리므로 문구에는 넣지 않는다(두 곳에서 읽히지 않게).
-    liveMessage = "요청이 너무 많습니다. 잠시 기다린 뒤 다시 검색해 주세요.";
-    statusContent = liveMessage;
-    statusAction = (
-      <WaitButton
-        waitSeconds={rateLimited?.retryAfterSeconds ?? 0}
-        error={rateLimited ?? undefined}
-        busy={false}
-        label="다시 검색"
-        busyLabel="검색 중"
-        onClick={retrySearch}
-      />
-    );
-  } else if (result.status === "error") {
-    const forbidden = result.error instanceof ApiError && result.error.status === 403;
-    const errorText = describeSearchError(result.error, noun);
-    statusContent = errorText;
-    liveMessage = errorText;
-    statusAction = forbidden ? null : (
-      <Button type="button" size="sm" variant="outlined" onClick={retrySearch}>
-        다시 시도
-      </Button>
-    );
-  } else if (result.status === "success" && result.items.length === 0) {
-    liveMessage = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
-    statusContent = liveMessage;
-  } else if (result.status === "success") {
-    liveMessage = `${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
-  }
+  const { statusContent, statusAction, liveMessage } = describeEntitySearchStatus(result, {
+    noun,
+    emptyGuide,
+    onRetry: retrySearch,
+  });
 
   const moreNotice =
     result.status === "success" && result.hasMore
@@ -171,7 +194,7 @@ export function EntityCombobox<T>({
       : undefined;
 
   return (
-    <div ref={rootRef} className="flex min-w-0 flex-col gap-2">
+    <div ref={setRoot} className="flex min-w-0 flex-col gap-2">
       <Combobox
         label={label}
         required={required}

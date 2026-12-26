@@ -31,7 +31,7 @@ import { prefillNoticeMessages } from "../model/prefill-notices";
 import { addDays, todayKst, validatePeriod } from "../model/time";
 import { CoordinationStepper } from "./coordination-stepper";
 import { CandidatePicker, CustomerPicker } from "./pickers";
-import type { CandidateChoice } from "./pickers";
+import type { CandidateChoice, PickedCustomer } from "./pickers";
 
 type Errors = {
   customer?: string;
@@ -81,9 +81,11 @@ export function CoordinationCreateScreen({
     preCustomer.data && preCustomer.data.status === "ACTIVE"
       ? { customerId: preCustomer.data.customerId, name: preCustomer.data.name }
       : null;
-  const [pickedCustomer, setCustomer] = useState<{ customerId: number; name: string } | null>(null);
+  // undefined는 아직 손대지 않음(주소로 미리 고른 고객을 쓴다), null은 사용자가 해제했거나 서버가 거절한 상태다.
+  const [pickedCustomer, setCustomer] = useState<PickedCustomer | null | undefined>(undefined);
   const [pickedCandidates, setCandidates] = useState<CandidateChoice[] | null>(null);
-  const customer = pickedCustomer ?? preselectedCustomer;
+  const customer: PickedCustomer | null =
+    pickedCustomer === undefined ? preselectedCustomer : pickedCustomer;
   const existing = useCoordinationList(
     {
       page: 0,
@@ -188,7 +190,7 @@ export function CoordinationCreateScreen({
     customerLoading: initialCustomerId !== undefined && preCustomer.isPending,
     customerFailed: preCustomer.isError,
     customerInactive: preCustomer.data !== undefined && preselectedCustomer === null,
-    customerName: preselectedCustomer?.name,
+    customerName: pickedCustomer === undefined ? preselectedCustomer?.name : undefined,
   });
 
   const periodReady = start !== "" && end !== "";
@@ -228,6 +230,7 @@ export function CoordinationCreateScreen({
                 setCustomer(next);
                 setErrors((current) => ({ ...current, customer: undefined }));
               }}
+              onClear={() => setCustomer(null)}
               error={errors.customer}
               titleClassName={CARD_TITLE_CLASS}
             />

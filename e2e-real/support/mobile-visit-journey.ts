@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { APIRequestContext, Browser, Locator, Page } from "@playwright/test";
 import { FRONT_ORIGIN } from "./env";
-import { forceCheck, loginViaUi, newMember, type Member } from "./flows";
+import { forceCheck, loginViaUi, newMember, pickVisitCandidate, type Member } from "./flows";
 import { protectLocalContext } from "./isolation";
 import { capturedMessage } from "./messages";
 import { expect } from "./test";
@@ -148,7 +148,7 @@ export async function verifyMobileVisitFollowUp(
   async function createRequest(propertyName: string) {
     await staff.goto(customerPath);
     await staff.getByRole("link", { name: "방문 조율 시작" }).click();
-    await staff.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+    await pickVisitCandidate(staff, propertyName);
     await staff.getByLabel("방문 가능 시작일").fill(day);
     await staff.getByLabel("방문 가능 종료일").fill(day);
     await staff.getByRole("button", { name: "조율 만들기" }).click();

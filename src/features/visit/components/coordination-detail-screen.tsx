@@ -317,6 +317,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
         <CandidatePicker
           selected={picked}
           max={remaining}
+          inlineList
           excludedIds={detail.candidateProperties.map((item) => item.propertyId)}
           onToggle={(choice) =>
             setPicked((current) =>

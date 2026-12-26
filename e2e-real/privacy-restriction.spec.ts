@@ -1,7 +1,14 @@
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, issueApproval, phoneOf } from "./support/followup";
-import { forceCheck, openPublicPage, pageApi, PASSWORD } from "./support/flows";
+import {
+  forceCheck,
+  openPublicPage,
+  pageApi,
+  PASSWORD,
+  pickVisitCandidate,
+  pickVisitCustomer,
+} from "./support/flows";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { sqlExec } from "./support/tenancy-db";
@@ -344,11 +351,8 @@ test("제한 전: 서버가 restricted=false면 동의가 없어도 제한 안�
     );
     evidence("제한 전 고객 저장", (await customerSaved).status());
     await page.goto("/coordinations/new");
-    await page
-      .getByRole("radio", { name: new RegExp(customerName) })
-      .first()
-      .check({ force: true });
-    await page.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+    await pickVisitCustomer(page, customerName);
+    await pickVisitCandidate(page, propertyName);
     const coordinationSaved = observe(page, "POST", /^\/api\/visit-coordinations$/);
     await page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);
@@ -616,9 +620,8 @@ test("제한 중(신규 승인 사무소): 서버 값으로 제한 안내를 보
 
     // 새 방문 링크: 같은 코드, 종류만 NEW_VISIT_LINK.
     await page.goto("/coordinations/new");
-    await forceCheck(page.getByRole("radio", { name: new RegExp(customerName) }).first());
-    const propertyCheckbox = page.getByRole("checkbox", { name: `${propertyName} 선택` });
-    await forceCheck(propertyCheckbox);
+    await pickVisitCustomer(page, customerName);
+    await pickVisitCandidate(page, propertyName);
     const savedCoordination = waitForPost(page, /^\/api\/visit-coordinations$/);
     await page.getByRole("button", { name: "조율 만들기" }).click();
     const coordinationResponse = await savedCoordination;
