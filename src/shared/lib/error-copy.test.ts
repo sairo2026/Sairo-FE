@@ -202,3 +202,43 @@ describe("서버 message 사용 금지", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("법적 고지 확인 값 거절 문구", () => {
+  const required = () =>
+    apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [
+        { field: "legalNoticeConfirmation", code: "REQUIRED", message: SERVER_MESSAGE },
+      ],
+    });
+  const itemMismatch = () =>
+    apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [{ field: "itemCode", code: "INVALID_VALUE", message: SERVER_MESSAGE }],
+    });
+
+  it("확인 값이 없으면 고지 확인 안내를, 항목 코드가 다르면 화면 새로고침 안내를 쓴다", () => {
+    expect(describeApiError(required(), "가입하지 못했습니다.")).toBe("고지 내용을 확인해 주세요.");
+    expect(describeAuthError(itemMismatch(), "가입하지 못했습니다.")).toBe(
+      "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
+    );
+    expect(describeApiError(itemMismatch())).not.toContain(SERVER_MESSAGE);
+  });
+
+  it("다른 400 필드 오류나 409 LEGAL_NOTICE_STALE는 기존 문구를 그대로 쓴다", () => {
+    const other = apiError(400, "INVALID_REQUEST", {
+      fieldErrors: [{ field: "title", code: "REQUIRED", message: SERVER_MESSAGE }],
+    });
+    expect(describeApiError(other, "가입하지 못했습니다.")).toBe("가입하지 못했습니다.");
+    expect(describeApiError(apiError(409, "LEGAL_NOTICE_STALE"))).toBe(
+      ERROR_CODE_COPY.LEGAL_NOTICE_STALE,
+    );
+    // 같은 필드 이름이라도 400 INVALID_REQUEST가 아니면 고지 문구로 바꾸지 않는다.
+    const wrongStatus = apiError(422, "INVALID_REQUEST", {
+      fieldErrors: [
+        { field: "legalNoticeConfirmation", code: "REQUIRED", message: SERVER_MESSAGE },
+      ],
+    });
+    expect(describeApiError(wrongStatus, "가입하지 못했습니다.")).not.toBe(
+      "고지 내용을 확인해 주세요.",
+    );
+  });
+});
