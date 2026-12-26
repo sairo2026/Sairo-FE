@@ -932,12 +932,14 @@ export function TimeForm({
             ) : undefined
           }
           rightsFallback={
-            <a
-              href={`tel:${link.officeContactPhone}`}
-              className="font-semibold text-primary underline clickable-link"
-            >
-              사무소에 전화해 요청하기
-            </a>
+            link.officeContactPhone.trim() ? (
+              <a
+                href={`tel:${link.officeContactPhone}`}
+                className="font-semibold text-primary underline clickable-link"
+              >
+                사무소에 전화해 요청하기
+              </a>
+            ) : null
           }
         />
       )}
