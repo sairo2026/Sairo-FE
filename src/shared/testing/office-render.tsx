@@ -1,4 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
@@ -28,10 +29,12 @@ export type RenderOptions = {
   role?: OfficeRole | null;
   isReadOnly?: boolean;
   context?: Partial<AuthContextResponse>;
+  /** 기본 설정을 바꿔 시험할 때 쓴다(예: 변경 요청의 자동 재시도가 켜진 클라이언트). */
+  queryClient?: QueryClient;
 };
 
 export function renderOffice(ui: ReactNode, options: RenderOptions = {}) {
-  const queryClient = createQueryClient();
+  const queryClient = options.queryClient ?? createQueryClient();
   const role = options.role ?? null;
   const context = accessContext({
     ...(role ? { accessCondition: "ACTIVE" as const, officeId: 12, role } : {}),

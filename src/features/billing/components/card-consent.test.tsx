@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -736,6 +737,31 @@ describe("카드 등록 결과", () => {
       expect(screen.queryByRole("link", { name: "카드 등록으로 돌아가기" })).toBeNull();
     },
   );
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 카드 등록 요청은 한 번만 나간다", async () => {
+    let registrations = 0;
+    server.use(
+      http.post("/api/subscriptions/billing-key", () => {
+        registrations += 1;
+        return HttpResponse.error();
+      }),
+    );
+    renderOffice(
+      <CardResultScreen authKey="auth-ok" customerKey="customer-key-0001" version="1.0" />,
+      {
+        role: "OWNER",
+        queryClient: new QueryClient({
+          defaultOptions: {
+            queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false },
+            mutations: { retry: 3, retryDelay: 1, networkMode: "always" },
+          },
+        }),
+      },
+    );
+    expect(await screen.findByText(/카드 등록 결과를 아직 확인하지 못했습니다/)).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(registrations).toBe(1);
+  });
 
   it("등록 결과 확인 주소로 재접속해도 카드 인증 요청을 만들지 않는다", async () => {
     const register = vi.fn(() => mockErrors.server());

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
@@ -41,8 +42,18 @@ afterEach(() => {
 
 afterAll(() => stopServer());
 
-function show() {
-  return renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+function show(queryClient?: QueryClient) {
+  return renderOffice(<SubscriptionScreen />, { role: "OWNER", queryClient });
+}
+
+/** 변경 요청의 자동 재시도가 켜진 클라이언트. 결제 mutation이 스스로 재시도를 끄는지 확인하는 데 쓴다. */
+function retryingClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, networkMode: "always", refetchOnWindowFocus: false },
+      mutations: { retry: 3, retryDelay: 1, networkMode: "always" },
+    },
+  });
 }
 
 describe("구독 현황", () => {
@@ -589,6 +600,49 @@ describe("구독 현황", () => {
     );
     expect(screen.getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
     expect(screen.getAllByRole("link", { name: "결제 내역" }).length).toBeGreaterThan(0);
+  });
+
+  it("변경 요청의 자동 재시도가 켜진 클라이언트에서도 첫 결제와 재결제 요청은 한 번만 나간다", async () => {
+    for (const [path, subscription, open] of [
+      [
+        "/api/subscriptions/first-payment",
+        buildSubscription({
+          status: "PRE_PAYMENT",
+          readiness: { hasBillingKey: true, hasValidConsent: true },
+        }),
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(await screen.findByRole("button", { name: "지금 결제" }));
+          await user.click(
+            within(await screen.findByRole("dialog")).getByRole("button", { name: "결제하기" }),
+          );
+        },
+      ],
+      [
+        "/api/subscriptions/retry-payment",
+        buildSubscription({ status: "PAST_DUE_GRACE", canRetryPayment: true }),
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
+        },
+      ],
+    ] as const) {
+      billingState.subscription = subscription;
+      let attempts = 0;
+      server.use(
+        http.post(path, () => {
+          attempts += 1;
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      show(retryingClient());
+      await open(user);
+      expect(await screen.findByText(/결제 결과를 확인하고 있습니다/)).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(attempts).toBe(1);
+      cleanup();
+      server.resetHandlers();
+      resetBillingState();
+    }
   });
 
   it("결제 확인 창에서 결제하기를 빠르게 두 번 눌러도 결제 요청은 한 번만 나간다", async () => {
