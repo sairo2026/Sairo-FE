@@ -178,6 +178,8 @@ describe("failedRowsFileName", () => {
     ]) {
       expect(failedRowsFileName(header)).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
     }
+    // 따옴표 안의 쉼표는 이름의 일부로 둔다.
+    expect(failedRowsFileName('attachment; filename="a, b.csv"')).toBe("a, b.csv");
     // 서로 다른 두 매개변수(filename과 filename*)는 정상이며 filename*가 먼저다.
     expect(failedRowsFileName("attachment; filename=old.csv; filename*=UTF-8''new.csv")).toBe(
       "new.csv",
@@ -203,6 +205,11 @@ describe("failedRowsFileName", () => {
       "attachment; filename*=UTF-8''a\"b\".csv",
       'attachment; filename=a"b".csv; filename=next.csv',
       "attachment; filename=report.csv, attachment",
+      "attachment, attachment; filename=report.csv",
+      'attachment; filename="a.csv", inline; filename="b.csv"',
+      "; filename=report.csv",
+      "filename=report.csv",
+      "attach ment; filename=report.csv",
       "attachment; filename=report.csv, attachment; filename=next.csv",
       "attachment; filename=a b.csv",
       "attachment; filename=",

@@ -281,7 +281,7 @@ function sanitizeFileName(raw: string): string {
 }
 
 /**
- * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 건너뛴다).
+ * Content-Disposition의 매개변수를 따옴표 밖의 세미콜론으로만 나누어 읽는다(앞의 disposition 종류는 토큰인지만 본다).
  * 파일 이름과 무관한 매개변수는 같은 이름이 여러 번 나오면 첫 값만 쓴다. 따옴표 안의 값은 \" 와 \\ 만 풀어 준다.
  * 따옴표가 짝이 맞지 않거나 filename 값의 따옴표 문법이 틀리면 헤더 전체를 믿을 수 없다고 보고 null을 돌려준다(복구를 시도하지 않는다).
  */
@@ -298,6 +298,8 @@ function parseDispositionParams(header: string): Map<string, string> | null {
       continue;
     }
     if (char === '"') quoted = !quoted;
+    // 따옴표 밖의 쉼표는 헤더 값 여러 개가 합쳐진 것이므로 믿지 않는다.
+    if (char === "," && !quoted) return null;
     if (char === ";" && !quoted) {
       segments.push(current);
       current = "";
@@ -307,6 +309,8 @@ function parseDispositionParams(header: string): Map<string, string> | null {
   }
   if (quoted) return null;
   segments.push(current);
+  // 첫 조각은 disposition 종류(attachment·inline 같은 토큰)여야 한다.
+  if (!HTTP_TOKEN.test((segments[0] ?? "").trim())) return null;
   for (const segment of segments.slice(1)) {
     const equals = segment.indexOf("=");
     if (equals < 0) continue;
