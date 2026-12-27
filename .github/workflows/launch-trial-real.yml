@@ -67,6 +67,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_retry_csv:
+        description: "합성 100열 파일의 실패 행을 내려받고 수정 후 다시 올린다. retry=true를 지원하는 BE의 전체 SHA가 필요하다."
+        required: false
+        default: false
+        type: boolean
       manual_screenshots:
         description: "격리 BE의 합성 사무소에서 현장 매뉴얼 화면(SS-01~SS-36)을 촬영해 산출물로 올린다. 합성 자료만 쓴다. be_ref 지정이 필요하다."
         required: false
@@ -95,7 +100,8 @@ jobs:
       E2E_ENTERPRISE_LEAD_NOTICE: ${{ inputs.enterprise_lead_notice && '1' || '0' }}
       E2E_BROWSER_SCALE: ${{ inputs.browser_scale && '1' || '0' }}
       E2E_MANUAL_SCREENSHOTS: ${{ inputs.manual_screenshots && '1' || '0' }}
-      E2E_VERIFY_MIGRATION_PRESERVE: ${{ inputs.verify_migration_preserve && '1' || '0' }}
+      E2E_VERIFY_MIGRATION_PRESERVE: ${{ (inputs.verify_migration_preserve || inputs.verify_retry_csv) && '1' || '0' }}
+      NEXT_PUBLIC_IMPORT_RETRY_CSV: ${{ inputs.verify_retry_csv && 'enabled' || 'disabled' }}
       E2E_BROWSER_SCALE_ROWS: ${{ inputs.browser_scale_rows || '200000' }}
       API_PROXY_TARGET: http://127.0.0.1:8080
       NEXT_PUBLIC_API_MOCKING: disabled
@@ -185,6 +191,15 @@ jobs:
 
       - name: Run isolated real BE browser journey
         run: bash scripts/launch-trial-real-ci.sh
+
+      - name: Upload verified synthetic download samples for Excel
+        if: success() && inputs.verify_retry_csv
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-retry-csv
+          path: frontend/synthetic-retry/*.csv
+          if-no-files-found: error
+          retention-days: 1
 
       # 합성 격리 스택에서 촬영한 매뉴얼 화면만 올린다(실제 고객 자료·비밀 없음). 촬영 목록과 못 찍은 사유는 manifest.json에 있다.
       - name: Upload synthetic manual screenshots

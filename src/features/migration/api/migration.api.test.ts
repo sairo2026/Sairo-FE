@@ -303,6 +303,7 @@ describe("fetchFailedRowsCsv", () => {
     const { blob, fileName } = await fetchFailedRowsCsv(301);
     expect(fetchMock).toHaveBeenCalledWith("/api/import-batches/301/failed-rows.csv", {
       credentials: "include",
+      cache: "no-store",
     });
     // 기본 이름과 다른 이름으로 서버가 알려 준 이름이 그대로 넘어오는지 본다.
     expect(fileName).toBe("실패한_줄_20261226.csv");
@@ -313,6 +314,22 @@ describe("fetchFailedRowsCsv", () => {
     stubFetch(new Response("a,b", { headers: { "Content-Type": "text/csv" } }));
     expect((await fetchFailedRowsCsv(1)).fileName).toBe(FAILED_ROWS_DEFAULT_FILE_NAME);
   });
+
+  it.each([null, "이전_실패한_줄.csv"])(
+    "구 서버의 확인용 응답(%s)을 재업로드 파일로 저장하지 않는다",
+    async (name) => {
+      const headers = new Headers({ "Content-Type": "text/csv" });
+      if (name)
+        headers.set(
+          "Content-Disposition",
+          `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        );
+      stubFetch(new Response("a,b", { headers }));
+      await expect(fetchFailedRowsCsv(1, "retry")).rejects.toMatchObject({
+        reason: "retry-unavailable",
+      });
+    },
+  );
 
   it("CSV가 아니거나 오류 상태이면 이름을 읽기 전에 오류로 알린다", async () => {
     stubFetch(

@@ -450,9 +450,12 @@ describe("⑤ 대표의 직원 승인 안내", () => {
     const sent = recordRequests("POST", /^\/api\/memberships\/20\/approve$/);
     const user = userEvent.setup();
     const dialog = await openApproval(user);
-    expect(within(dialog).getByRole("group", { name: APPROVE_TITLE }).textContent).toBe(
-      `${APPROVE_TITLE}${APPROVE_BODY}${CHECK}`,
-    );
+    // 문구 검증 중에는 같은 그룹에 진행 안내가 붙는다. 검증 후 원문 전체를 대조한다.
+    await waitFor(() => {
+      expect(within(dialog).getByRole("group", { name: APPROVE_TITLE }).textContent).toBe(
+        `${APPROVE_TITLE}${APPROVE_BODY}${CHECK}`,
+      );
+    });
     expect((legalNoticeCheckbox(CHECK, dialog) as HTMLInputElement).checked).toBe(false);
     expect(isDisabled(within(dialog).getByRole("button", { name: "승인" }))).toBe(true);
     expect(statusOf()).toBe("PENDING");

@@ -2,6 +2,11 @@ import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-er
 import { describeApiError } from "@/shared/lib/error-copy";
 import { FailedRowsDownloadError, ImportUploadAccessError } from "../api/migration.api";
 
+// 후보 서버와 함께 검증한 빌드에서만 노출한다. 기존 서버는 retry 쿼리를 무시한다.
+export function importRetryCsvEnabled() {
+  return process.env.NEXT_PUBLIC_IMPORT_RETRY_CSV === "enabled";
+}
+
 const UPLOAD_ACCESS_MESSAGE = {
   unavailable:
     "파일을 보내기 전 사무소의 자료 이전 권한을 확인하지 못했습니다. 다시 시도해 주세요.",
@@ -39,7 +44,9 @@ export const IMPORT_COPY = {
     "이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다.",
     "숫자로 저장된 010 번호는 앞자리 0이 없어져 오류 행으로 표시될 수 있습니다.",
     "첫 줄은 열 이름이어야 하고 둘째 줄부터 자료로 읽습니다. 시트 하나에 최대 1만 줄, 100열까지 올릴 수 있습니다.",
-    "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
+    importRetryCsvEnabled()
+      ? "실패한 줄을 파일로 고쳐서 올릴 때는 ‘재업로드용 내려받기’를 사용하세요. 원래 열만 담겨 있어 보조 열을 지울 필요가 없습니다. 실패 원인은 ‘실패한 줄 내려받기’에서 확인하세요."
+      : "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
     "CSV는 UTF-8과 엑셀 기본 한글 형식(EUC-KR) 모두 읽습니다. 엑셀 파일은 수식이 아니라 저장된 값만 읽습니다.",
     "이전은 새로 만들거나 이미 이전한 자료와 연결하는 것만 하며 기존 자료를 덮어쓰지 않습니다. 이전을 실행한 뒤 같은 파일을 통째로 다시 올리면 이미 이전된 고객·매물이 중복될 수 있으니, 실패한 줄은 결과 화면에서 고쳐 다시 처리해 주세요.",
   ],
@@ -209,6 +216,9 @@ export function describeMigrationError(error: unknown, fallback: string): string
 /** 실패한 줄 파일 내려받기 실패 안내. 서버 문장은 읽지 않는다. */
 export function describeFailedRowsDownloadError(error: unknown): string {
   if (error instanceof FailedRowsDownloadError) {
+    if (error.reason === "retry-unavailable") {
+      return "지금은 재업로드용 파일을 받을 수 없습니다. 이 화면에서 실패한 줄을 고쳐 다시 처리해 주세요.";
+    }
     if (error.reason === "network") {
       return "인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
     }

@@ -13,7 +13,7 @@ import { saveBlob } from "@/shared/lib/save-blob";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { correctImportRow, fetchFailedRowsCsv } from "../api/migration.api";
-import type { RowOutcome } from "../api/migration.api";
+import type { FailedRowsPurpose, RowOutcome } from "../api/migration.api";
 import type { ImportBatchDetail, ImportRow } from "../api/wire";
 import { migrationKeys, useImportRows } from "../hooks/migration-queries";
 import { ROW_SKIP_REASON_LABEL } from "../model/labels";
@@ -23,6 +23,7 @@ import {
   IMPORT_COPY,
   correctionFieldLabel,
   describeFailedRowsDownloadError,
+  importRetryCsvEnabled,
   describeMigrationError,
   isExtraField,
 } from "../model/messages";
@@ -301,18 +302,18 @@ function OutcomeList({
 }
 
 function FailedRowsDownload({ batchId }: { batchId: number }) {
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<FailedRowsPurpose>();
   const [error, setError] = useState("");
-  async function download() {
-    setPending(true);
+  async function download(purpose: FailedRowsPurpose) {
+    setPending(purpose);
     setError("");
     try {
-      const { blob, fileName } = await fetchFailedRowsCsv(batchId);
+      const { blob, fileName } = await fetchFailedRowsCsv(batchId, purpose);
       saveBlob(blob, fileName);
     } catch (caught) {
       setError(describeFailedRowsDownloadError(caught));
     } finally {
-      setPending(false);
+      setPending(undefined);
     }
   }
   return (
@@ -320,12 +321,31 @@ function FailedRowsDownload({ batchId }: { batchId: number }) {
       <Button
         variant="ghost"
         size="sm"
-        isLoading={pending}
+        isLoading={pending === "report"}
+        disabled={pending !== undefined}
         guardDoubleClick
-        onClick={() => void download()}
+        onClick={() => void download("report")}
       >
         실패한 줄 내려받기 (CSV)
       </Button>
+      {importRetryCsvEnabled() ? (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            isLoading={pending === "retry"}
+            disabled={pending !== undefined}
+            guardDoubleClick
+            onClick={() => void download("retry")}
+          >
+            재업로드용 내려받기 (CSV)
+          </Button>
+          <p className="text-caption text-ink-2">
+            재업로드용 파일에는 실패한 줄의 원래 열만 담깁니다. 가려진 값과 전화번호 앞자리 0을
+            확인하세요. 새 파일로 이전한 줄은 여기서 다시 처리하지 마세요.
+          </p>
+        </>
+      ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
     </div>
   );

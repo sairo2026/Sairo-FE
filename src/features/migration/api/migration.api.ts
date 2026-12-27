@@ -227,14 +227,17 @@ export function correctImportRow(request: {
   });
 }
 
-export function failedRowsCsvUrl(batchId: number): string {
-  return `/api/import-batches/${batchId}/failed-rows.csv`;
+export type FailedRowsPurpose = "report" | "retry";
+
+export function failedRowsCsvUrl(batchId: number, purpose: FailedRowsPurpose = "report"): string {
+  const url = `/api/import-batches/${batchId}/failed-rows.csv`;
+  return purpose === "retry" ? `${url}?retry=true` : url;
 }
 
 /** 실패한 줄 파일을 받지 못했을 때의 원인. 서버 문장은 읽지 않고 상태 번호와 연결 여부만 쓴다. */
 export class FailedRowsDownloadError extends Error {
   constructor(
-    readonly reason: "status" | "not-csv" | "network",
+    readonly reason: "status" | "not-csv" | "network" | "retry-unavailable",
     readonly status?: number,
   ) {
     super("failed-rows-download");
@@ -377,16 +380,28 @@ export function failedRowsFileName(contentDisposition: string | null): string {
  */
 export async function fetchFailedRowsCsv(
   batchId: number,
+  purpose: FailedRowsPurpose = "report",
 ): Promise<{ blob: Blob; fileName: string }> {
   let response: Response;
   try {
-    response = await fetch(failedRowsCsvUrl(batchId), { credentials: "include" });
+    response = await fetch(failedRowsCsvUrl(batchId, purpose), {
+      credentials: "include",
+      cache: "no-store",
+    });
   } catch {
     throw new FailedRowsDownloadError("network");
   }
   if (!response.ok) throw new FailedRowsDownloadError("status", response.status);
   const type = (response.headers.get("content-type") ?? "").toLowerCase();
-  if (!type.startsWith("text/csv")) throw new FailedRowsDownloadError("not-csv");
+  if (type.split(";")[0]?.trim() !== "text/csv") throw new FailedRowsDownloadError("not-csv");
   const fileName = failedRowsFileName(response.headers.get("content-disposition"));
-  return { blob: await response.blob(), fileName };
+  // 구 서버는 retry 쿼리를 무시하고 확인용 보조 열 3개가 있는 파일을 보낸다.
+  if (purpose === "retry" && fileName !== "이전_재업로드.csv") {
+    throw new FailedRowsDownloadError("retry-unavailable");
+  }
+  try {
+    return { blob: await response.blob(), fileName };
+  } catch {
+    throw new FailedRowsDownloadError("network");
+  }
 }
