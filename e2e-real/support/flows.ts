@@ -57,14 +57,7 @@ export async function signupViaUi(
   await expect(page.getByLabel(/^이름/)).toHaveValue("");
   await page.getByLabel(/^이름/).fill(member.name);
 
-  await page.getByLabel(/^휴대폰 번호 인증/).fill(member.phone);
-  await page.getByRole("button", { name: "인증번호 받기" }).click();
-  const sms = await capturedMessage(request, "sms", member.phone);
-  const code = sms.body.match(/\b\d{6}\b/)?.[0];
-  if (!code) throw new Error("issued phone code is missing");
-  await page.getByLabel(/^인증번호/).fill(code);
-  await page.getByRole("button", { name: "확인", exact: true }).click();
-  await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
+  await enterSignupPhone(page, request, member.phone);
   await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
   await confirmLegalNotice(page);
   await page.getByRole("button", { name: "다음" }).click();
@@ -72,6 +65,34 @@ export async function signupViaUi(
   await page.getByLabel(/^비밀번호 확인/).fill(PASSWORD);
   await page.getByRole("button", { name: "회원가입하기" }).click();
   await expect(page).toHaveURL(/\/office\/start$/, { timeout: 20_000 });
+}
+
+/** 일회용 백엔드가 공개한 이메일 가입의 휴대폰 인증 설정대로 입력한다. */
+export async function enterSignupPhone(page: Page, request: APIRequestContext, phone: string) {
+  const terms = await pageApi<{ phoneVerificationRequired: boolean }>(
+    page,
+    "GET",
+    "/api/terms?context=SIGNUP",
+  );
+  expect(terms.status).toBe(200);
+  expect(typeof terms.body.phoneVerificationRequired).toBe("boolean");
+  if (process.env.E2E_EXPECT_EMAIL_ONLY_SIGNUP === "1") {
+    expect(terms.body.phoneVerificationRequired).toBe(false);
+  }
+  if (!terms.body.phoneVerificationRequired) {
+    await page.getByLabel(/^휴대폰 번호$/).fill(phone);
+    await expect(page.getByRole("button", { name: "인증번호 받기" })).toHaveCount(0);
+    await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(1);
+    return;
+  }
+  await page.getByLabel(/^휴대폰 번호 인증/).fill(phone);
+  await page.getByRole("button", { name: "인증번호 받기" }).click();
+  const sms = await capturedMessage(request, "sms", phone);
+  const code = sms.body.match(/\b\d{6}\b/)?.[0];
+  if (!code) throw new Error("issued phone code is missing");
+  await page.getByLabel(/^인증번호/).fill(code);
+  await page.getByRole("button", { name: "확인", exact: true }).click();
+  await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
 }
 
 /** 법적 고지 확인 체크박스(기본 해제)를 눌러 확인한다. 확인 전에는 다음 단계 버튼이 비활성이다. */

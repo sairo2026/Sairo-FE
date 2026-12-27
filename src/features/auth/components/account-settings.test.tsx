@@ -21,11 +21,7 @@ import {
   LoginMethodsScreen,
 } from "./login-methods-screen";
 import { ReconsentNotice } from "./reconsent-notice";
-import {
-  loadPendingContactEmail,
-  resetSignupDraftMemory,
-  savePendingContactEmail,
-} from "../model/signup-draft";
+import { resetSignupDraftMemory } from "../model/signup-draft";
 import { renderWithQuery } from "./test-utils";
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -286,7 +282,6 @@ describe("이메일·휴대폰 변경", () => {
     expect(screen.getByText(/이전 이메일로 변경 알림을 보냅니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
     expect(await screen.findByText(/새 주소로 인증 링크를 보냈습니다/)).not.toBeNull();
-    expect(loadPendingContactEmail()).toBe("next@example.com");
     expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
@@ -341,19 +336,21 @@ describe("이메일·휴대폰 변경", () => {
     expect(await screen.findByRole("button", { name: /다시 시도/ })).not.toBeNull();
   });
 
-  it("새 이메일 링크를 열면 확인하고 변경을 마친 뒤 이전 주소 알림을 알린다", async () => {
-    savePendingContactEmail("next@example.com");
+  it("같은 탭에서도 새 이메일을 다시 입력받고 변경 후 이전 주소 알림을 알린다", async () => {
     const user = userEvent.setup();
+    const first = renderWithQuery(<ContactChangeScreen />);
+    await user.type(await screen.findByLabelText("새 이메일"), "next@example.com");
+    await user.click(screen.getByRole("button", { name: "인증 링크 받기" }));
+    await screen.findByText(/새 주소로 인증 링크를 보냈습니다/);
+    first.unmount();
+
     renderWithQuery(<ContactEmailVerify token="valid-token-0000000000" />);
-    await waitFor(() =>
-      expect((screen.getByLabelText("새 이메일") as HTMLInputElement).value).toBe(
-        "next@example.com",
-      ),
-    );
+    const input = (await screen.findByLabelText("새 이메일")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    await user.type(input, "next@example.com");
     await user.click(screen.getByRole("button", { name: "이메일 변경" }));
     expect(await screen.findByText("이메일을 바꿨습니다")).not.toBeNull();
     expect(screen.getByRole("status").textContent).toContain("이전 이메일로 변경 알림");
-    expect(loadPendingContactEmail()).toBe("");
     expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
   });
 

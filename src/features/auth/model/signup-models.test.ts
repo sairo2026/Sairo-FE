@@ -7,13 +7,10 @@ import { landingPathFor, safeNextPath } from "./landing";
 import { passwordStrength, validatePasswordInput } from "./password-policy";
 import {
   clearSignupDraft,
-  loadPendingContactEmail,
   loadSignupDraft,
   resetSignupDraftMemory,
   saveSignupDraft,
-  savePendingContactEmail,
   SIGNUP_DRAFT_TTL_MS,
-  usePendingContactEmail,
   useSignupDraft,
 } from "./signup-draft";
 import { areRequiredTermsAgreed, visibleTerms } from "../components/terms-agreement-section";
@@ -203,12 +200,10 @@ describe("가입 입력 보관", () => {
     const setItem = vi.spyOn(storagePrototype(), "setItem");
     try {
       saveSignupDraft({ name: "김중개", email: "a@b.co", phone: "010-1234-5678" });
-      savePendingContactEmail("next@example.com");
       expect(setItem).not.toHaveBeenCalled();
       expect(window.localStorage.length).toBe(0);
       expect(window.sessionStorage.length).toBe(0);
       expect(loadSignupDraft().name).toBe("김중개");
-      expect(loadPendingContactEmail()).toBe("next@example.com");
     } finally {
       setItem.mockRestore();
     }
@@ -293,13 +288,10 @@ describe("가입 입력 보관", () => {
     window.localStorage.setItem("sairo.contact.pendingEmail", "next@example.com");
     resetSignupDraftMemory();
     const draft = renderHook(() => useSignupDraft());
-    const pending = renderHook(() => usePendingContactEmail());
     expect(draft.result.current).toEqual({ name: "", email: "", phone: "" });
-    expect(pending.result.current).toBe("");
     expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
     expect(window.localStorage.getItem("sairo.contact.pendingEmail")).toBeNull();
     draft.unmount();
-    pending.unmount();
   });
 
   it("예전 값 정리는 한 번만 하고 localStorage를 사용할 수 없어도 오류 없이 넘어간다", () => {
@@ -314,16 +306,5 @@ describe("가입 입력 보관", () => {
     } finally {
       removeItem.mockRestore();
     }
-  });
-
-  it("이메일 변경 중인 새 이메일도 메모리에만 두고 비우면 사라진다", () => {
-    expect(loadPendingContactEmail()).toBe("");
-    savePendingContactEmail("next@example.com");
-    const hook = renderHook(() => usePendingContactEmail());
-    expect(hook.result.current).toBe("next@example.com");
-    act(() => savePendingContactEmail(""));
-    expect(hook.result.current).toBe("");
-    expect(loadPendingContactEmail()).toBe("");
-    hook.unmount();
   });
 });

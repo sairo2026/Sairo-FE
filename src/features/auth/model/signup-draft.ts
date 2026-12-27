@@ -5,7 +5,7 @@ export type SignupDraft = { name: string; email: string; phone: string };
 const EMPTY: SignupDraft = { name: "", email: "", phone: "" };
 
 /**
- * 가입 중 입력(이름·이메일·휴대폰 번호)과 이메일 변경 중인 새 이메일은 개인정보이고 공용 PC에서 쓰는 서비스이므로
+ * 가입 중 입력(이름·이메일·휴대폰 번호)은 개인정보이고 공용 PC에서 쓰는 서비스이므로
  * localStorage·sessionStorage·IndexedDB·쿠키 어디에도 쓰지 않고 이 탭의 메모리에만 둔다.
  * 같은 탭 안에서 화면을 오가거나 오류·인터넷 단절 뒤 다시 시도할 때만 입력이 이어지고, 새로고침하거나 탭을 닫거나
  * 메일 링크를 새 탭으로 열면 비어 있다(다시 입력). 가입 초안은 마지막 저장 뒤 아래 시간이 지나면 같은 탭에서도 읽지 않고 버린다.
@@ -18,7 +18,6 @@ const LEGACY_STORAGE_KEYS = ["sairo.signup.draft", "sairo.contact.pendingEmail"]
 type StoredDraft = { draft: SignupDraft; savedAt: number };
 
 let stored: StoredDraft | null = null;
-let pendingContactEmail = "";
 let legacyPurged = false;
 const listeners = new Set<() => void>();
 
@@ -84,34 +83,13 @@ export function clearSignupDraft(): void {
   emit();
 }
 
-export function loadPendingContactEmail(): string {
-  purgeLegacySignupStorage();
-  return pendingContactEmail;
-}
-
-export function savePendingContactEmail(email: string): void {
-  purgeLegacySignupStorage();
-  if (pendingContactEmail === email) return;
-  pendingContactEmail = email;
-  emit();
-}
-
 /** 메모리 보관값을 모두 비우고 예전 값 정리도 다시 한 번 하게 한다(새로고침한 것과 같은 상태). */
 export function resetSignupDraftMemory(): void {
   stored = null;
-  pendingContactEmail = "";
   legacyPurged = false;
   emit();
 }
 
 export function useSignupDraft(): SignupDraft {
   return useSyncExternalStore(subscribe, readDraft, () => EMPTY);
-}
-
-export function usePendingContactEmail(): string {
-  return useSyncExternalStore(
-    subscribe,
-    () => pendingContactEmail,
-    () => "",
-  );
 }
