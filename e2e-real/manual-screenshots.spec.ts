@@ -1,8 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
-import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
+import { loginAs, type JourneyWorld } from "./support/journey-world";
 import {
   answerLicenseQuestion,
   approveMemberViaDialog,
@@ -15,11 +15,11 @@ import {
 } from "./support/flows";
 import { PNG_BYTES } from "./support/files";
 import { ensureSubprocessingConsent } from "./support/subprocessing-consent";
-import { activateSubscription, approveRegistration, registerOffice } from "./support/office-setup";
+import { approveRegistration, registerOffice } from "./support/office-setup";
 
 /**
  * 현장 내부 매뉴얼 부록 A(스크린샷 촬영 목록 SS-01~SS-36)를 합성 격리 스택에서 촬영한다.
- * SS-01~SS-24는 기존 합성 사무소, SS-25~SS-36은 이 시험이 새로 만드는 '시험 사무소'(신규 대표 가입·직원 합류)에서 찍는다.
+ * SS-01~SS-24는 기존 합성 사무소, 가입·승인은 신규 시험 사무소에서, 직원의 권한과 홈은 기존 0원 사무소에서 찍는다.
  * 합성 계정·합성 자료만 쓰고 실제 고객 값은 없다. 이메일·전화번호처럼 보이는 값은 촬영 직전에 합성 값으로 바꾼다.
  * 한 장이 실패해도 나머지를 계속 찍고, 찍은 것·못 찍은 것(사유)을 manifest.json과 SAIRO-EVIDENCE 줄에 남긴다.
  */
@@ -147,9 +147,15 @@ function responseFor(page: Page, method: string, path: RegExp | string) {
   );
 }
 
-test.beforeAll(async ({ browser, request }) => {
+test.beforeAll(() => {
   test.setTimeout(900_000);
-  world = await ensureWorld(browser, request);
+  // 촬영 중 유료 시험 사무소를 새로 만들지 않는다.
+  const file = process.env.E2E_JOURNEY_WORLD;
+  if (!file) throw new Error("촬영에는 사전에 준비한 0원 사무소가 필요합니다.");
+  const saved = JSON.parse(readFileSync(file, "utf8")) as Partial<JourneyWorld>;
+  if (!saved.a || !saved.b || !saved.deputy)
+    throw new Error("촬영용 합성 사무소가 준비되지 않았습니다.");
+  world = { ...saved, a: saved.a, b: saved.b, deputy: saved.deputy };
 });
 
 test.afterAll(() => {
@@ -160,6 +166,19 @@ test.afterAll(() => {
   console.log(
     `SAIRO-EVIDENCE MANUAL-SCREENSHOT total ${JSON.stringify({ captured, skipped: manifest.length - captured })}`,
   );
+  expect(manifest.filter((entry) => entry.status === "skipped").map((entry) => entry.id)).toEqual(
+    [],
+  );
+  for (const entry of manifest) {
+    expect(existsSync(join(evidenceDir(), entry.file)), entry.file).toBe(true);
+  }
+  for (let i = 1; i <= 36; i++) {
+    const id = "SS-" + String(i).padStart(2, "0");
+    expect(
+      manifest.some((entry) => entry.id === id && entry.status === "captured"),
+      id,
+    ).toBe(true);
+  }
 });
 
 test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async ({ browser, request }) => {
@@ -267,7 +286,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     });
 
     // 매물 등록 → 목록·상세(제안 패널)
-    await shot("SS-16", "properties-list-detail", async () => {
+    await shot("SS-16", "property-detail", async () => {
       await page.goto("/properties/new");
       await page.getByLabel(/^매물명/).fill(`예시매물${RUN}`);
       await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
@@ -279,6 +298,8 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
       ids.property = Number(new URL(page.url()).pathname.split("/").at(-1));
       await snap(page, "SS-16", "property-detail");
+    });
+    await shot("SS-16", "properties-list", async () => {
       await page.goto("/properties");
       await expect(page.locator("main a[href^='/properties/']").first()).toBeVisible();
       await snap(page, "SS-16", "properties-list");
@@ -367,12 +388,6 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
   }
 });
 
-/**
- * 결제 전(구독 '결제 전') 대표가 /members에서 직원 참여 요청을 승인할 수 있는지는 FE 접근 판정(#883)에 달려 있다.
- * 그 변경이 배포되기 전에는 결제 전 대표가 /members로 가면 /access로 되돌려지므로, 기본은 결제를 먼저 끝낸 뒤
- * 승인 대기 목록(SS-33)을 찍는다. #883 배포 뒤 결제 전 승인 순서로 찍으려면 true로 바꾼다.
- */
-const OWNER_REVIEWS_BEFORE_PAYMENT = true;
 const SHOT_OFFICE_NAME = "시험 사무소";
 
 test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬영한다", async ({
@@ -403,22 +418,12 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await shot(id, slug, run);
   };
   try {
-    // SS-26: 운영 BE는 휴대폰 문자 인증이 꺼져 있다(가입 설정 응답 phoneVerificationRequired=false).
-    // 시험 스택은 문자 인증이 켜져 있어 운영과 다르게 보이므로, 이 장만 가입 설정 응답 값을 운영과 같게 바꿔 찍는다.
-    // 화면은 실제 FE 그대로이고 서버 응답의 이 값 하나만 바꾼다. 가입은 이 화면에서 끝내지 않는다.
+    // 이메일 전용 가입은 격리 서버에서 설정한다. 화면에서 실제 가입 설정과 응답을 확인한다.
     await once("SS-26", "signup-email-requested", async () => {
       const shotContext = await openPublicPage(browser);
       try {
         const shotPage = shotContext.page;
         activePage = shotPage;
-        await shotPage.route(/\/api\/terms\?/, async (route) => {
-          const response = await route.fetch();
-          const body = (await response.json()) as Record<string, unknown>;
-          await route.fulfill({
-            response,
-            json: { ...body, phoneVerificationRequired: false },
-          });
-        });
         const preview = newMember("시험대표");
         await shotPage.goto("/signup");
         await shotPage.getByRole("link", { name: "이메일로 회원가입하기" }).click();
@@ -533,7 +538,6 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
       await expect(page.locator("main").first()).toBeVisible();
       await snap(page, "SS-35", "billing-before-payment");
     });
-    if (!OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
 
     // 신규 가입한 직원: 자격증 '없음'으로 참여를 요청한다.
     const staff = newMember("시험직원");
@@ -565,20 +569,26 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     });
     await approveMemberViaDialog(page, staff.name);
     await expect(page.getByText("참여를 승인했습니다.")).toBeVisible();
-    if (OWNER_REVIEWS_BEFORE_PAYMENT) await activateSubscription(page);
-
-    // 직원: 고객 화면도 열 수 있다(대표와 직원 두 역할).
-    activePage = staffPage;
-    await once("SS-34", "staff-customers-forbidden", async () => {
-      await staffPage.goto("/customers");
-      await expect(staffPage.getByRole("heading", { name: "접근 권한이 없습니다" })).toHaveCount(0);
-      await snap(staffPage, "SS-34", "staff-customers-forbidden");
-    });
-    await once("SS-36", "staff-home", async () => {
-      await staffPage.goto("/home");
-      await expect(staffPage.locator("main").first()).toBeVisible();
-      await snap(staffPage, "SS-36", "staff-home");
-    });
+    // 새 사무소는 결제 전 상태로 둔다. 승인 후 실제 업무는 기존 0원 사무소의 중개보조원으로 촬영한다.
+    const deputy = await loginAs(browser, world.deputy.email);
+    try {
+      activePage = deputy.page;
+      await once("SS-34", "staff-customers-forbidden", async () => {
+        await deputy.page.goto("/customers");
+        await expect(
+          deputy.page.getByRole("heading", { name: "접근 권한이 없습니다" }),
+        ).toBeVisible();
+        await snap(deputy.page, "SS-34", "staff-customers-forbidden");
+      });
+      await once("SS-36", "staff-home", async () => {
+        await deputy.page.goto("/home");
+        await expect(deputy.page).toHaveURL(/\/home$/);
+        await expect(deputy.page.getByRole("link", { name: "업무 전체 보기" })).toBeVisible();
+        await snap(deputy.page, "SS-36", "staff-home");
+      });
+    } finally {
+      await deputy.context.close();
+    }
   } catch (caught) {
     // 앞 단계가 실패하면 아직 시도하지 않은 장은 사유와 함께 건너뛴 것으로 남긴다.
     const reason = (caught instanceof Error ? caught.message : String(caught))
