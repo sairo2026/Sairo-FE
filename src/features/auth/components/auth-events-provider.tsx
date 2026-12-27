@@ -29,7 +29,7 @@ import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context
 import { useSessionPrincipalSync } from "../hooks/use-session-principal-sync";
 import { saveReturnPath } from "../model/return-path";
 import { AUTH_ROUTES } from "../model/routes";
-import { clearSignupDraft } from "../model/signup-draft";
+import { clearSignupDraftForSessionChange } from "../model/signup-draft";
 import { SessionExpiredDialog } from "./session-expired-dialog";
 import { StepUpDialog } from "./step-up-dialog";
 
@@ -82,7 +82,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
     return subscribeApiAuthEvents((event) => {
       const isOps = isOpsPath(pathnameRef.current);
       if (event.type === "session-expired") {
-        if (!isOps) clearSignupDraft();
+        if (!isOps) clearSignupDraftForSessionChange();
         if (sessionExpiryRef.current) return;
         const loginRoute = isOps ? AUTH_ROUTES.opsLogin : AUTH_ROUTES.login;
         const wasSignedIn =
@@ -130,7 +130,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       subscribeLocalSessionChanges((change) => {
-        if (change.scope === "member") clearSignupDraft();
+        if (change.scope === "member") clearSignupDraftForSessionChange();
       }),
     [],
   );
@@ -139,7 +139,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   // 로그아웃 시 로그인 화면으로 보내고, 나머지는 첫 화면에서 현재 서버 권한을 다시 확인한다.
   useEffect(() => {
     return subscribeSessionChanges((change) => {
-      if (change.scope === "member") clearSignupDraft();
+      if (change.scope === "member") clearSignupDraftForSessionChange();
       const isOps = isOpsPath(pathnameRef.current);
       if ((change.scope === "operator") !== isOps) return;
       const wasSignedIn =
@@ -168,7 +168,7 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   // 이 탭이 이전 주체의 화면을 띄운 채로 새 주체를 알게 되면 이 탭의 조회 결과도 지우고 첫 화면으로 보낸다.
   const resetForNewPrincipal = useCallback(
     (scope: SessionScope) => {
-      if (scope === "member") clearSignupDraft();
+      if (scope === "member") clearSignupDraftForSessionChange();
       const isOps = isOpsPath(pathnameRef.current);
       if ((scope === "operator") !== isOps) return;
       const destination = isOps ? AUTH_ROUTES.opsHome : WORK_HOME_PATH;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,11 @@ import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
 import { SignupEmailFlow } from "./signup-email-flow";
-import { resetSignupDraftMemory } from "../model/signup-draft";
+import {
+  clearSignupDraftForSessionChange,
+  loadSignupDraft,
+  resetSignupDraftMemory,
+} from "../model/signup-draft";
 import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 import { useState } from "react";
@@ -75,6 +79,25 @@ function storagePrototype(): Storage {
 }
 
 describe("이메일 가입 기본 정보", () => {
+  it("회원 세션이 바뀌면 열린 가입 폼의 이전 인증과 입력을 폐기한다", async () => {
+    setMockPhoneVerificationRequired(false);
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    await screen.findByText("인증이 완료되었습니다.");
+    await user.type(screen.getByLabelText(/^이름/), "이전 가입자");
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    expect(loadSignupDraft().name).toBe("이전 가입자");
+    expect(loadSignupDraft().phone).toBe("010-1234-5678");
+
+    act(clearSignupDraftForSessionChange);
+
+    expect(screen.queryByText("인증이 완료되었습니다.")).toBeNull();
+    expect(screen.getByLabelText(/^휴대폰 번호/)).toHaveProperty("value", "");
+    expect(screen.getByLabelText(/^이메일 인증/)).toHaveProperty("value", "");
+    await user.type(screen.getByLabelText(/^이름/), "새 가입자");
+    expect(loadSignupDraft()).toEqual({ name: "새 가입자", email: "", phone: "" });
+  });
+
   it("서버 약관의 원문 버전이 없으면 전체 동의를 막고 정확한 오류를 안내한다", async () => {
     setMockTermsVersion("9.9");
     const user = userEvent.setup();

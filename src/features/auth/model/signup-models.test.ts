@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { describeAuthError, formatWait } from "@/shared/lib/api-messages";

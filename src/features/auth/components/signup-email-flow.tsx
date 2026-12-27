@@ -27,7 +27,12 @@ import {
   passwordStrength,
   validatePasswordInput,
 } from "../model/password-policy";
-import { clearSignupDraft, saveSignupDraft, useSignupDraft } from "../model/signup-draft";
+import {
+  clearSignupDraft,
+  saveSignupDraft,
+  useSignupDraft,
+  useSignupDraftSessionVersion,
+} from "../model/signup-draft";
 import { AuthFrame, FormAlert } from "@/shared/components/feedback/form-frame";
 import { ExistingAccountNotice } from "./existing-account-notice";
 import { PHONE_PATTERN, PhoneVerificationField } from "./phone-verification-field";
@@ -76,13 +81,21 @@ function readChangedTerms(error: ApiError, titles: Record<string, string>): Chan
   });
 }
 
-export function SignupEmailFlow({
-  token,
-  pricingNote,
-}: {
-  token?: string;
-  pricingNote?: ReactNode;
-}) {
+export function SignupEmailFlow(props: Parameters<typeof SignupEmailForm>[0]) {
+  const version = useSignupDraftSessionVersion();
+  const [initialVersion] = useState(version);
+  // 계정이 바뀌면 이전 화면에 남았던 입력과 인증 티켓을 버린다.
+  // 이전 가입 흐름에서 이미 소비한 링크도 새 폼에 넘기지 않는다.
+  return (
+    <SignupEmailForm
+      key={version}
+      {...props}
+      token={version === initialVersion ? props.token : undefined}
+    />
+  );
+}
+
+function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const termsQuery = useQuery({

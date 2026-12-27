@@ -19,6 +19,7 @@ type StoredDraft = { draft: SignupDraft; savedAt: number };
 
 let stored: StoredDraft | null = null;
 let legacyPurged = false;
+let signupSessionVersion = 0;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -81,6 +82,22 @@ export function clearSignupDraft(): void {
   if (stored === null) return;
   stored = null;
   emit();
+}
+
+/** 계정이나 로그인 상태가 바뀌면 보관값을 지우고 열린 가입 폼도 새로 시작한다. */
+export function clearSignupDraftForSessionChange(): void {
+  purgeLegacySignupStorage();
+  stored = null;
+  signupSessionVersion++;
+  emit();
+}
+
+export function useSignupDraftSessionVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => signupSessionVersion,
+    () => 0,
+  );
 }
 
 /** 메모리 보관값을 모두 비우고 예전 값 정리도 다시 한 번 하게 한다(새로고침한 것과 같은 상태). */
