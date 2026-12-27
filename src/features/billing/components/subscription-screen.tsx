@@ -957,9 +957,11 @@ function SubscriptionActions({
 
 function SubscriptionView({
   subscription,
+  subscriptionReadConfirmed,
   promotion,
 }: {
   subscription: SubscriptionCurrent;
+  subscriptionReadConfirmed: boolean;
   promotion: CurrentPromotion;
 }) {
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
@@ -1006,6 +1008,7 @@ function SubscriptionView({
   // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
   const latest = subscription.latestInvoice;
   const retryId =
+    subscriptionReadConfirmed &&
     ended &&
     subscription.canRetryPayment &&
     !legacyClosed &&
@@ -1286,16 +1289,27 @@ function SubscriptionView({
 export function SubscriptionScreen() {
   const query = useSubscription();
   const promotion = useCurrentPromotion();
+  const subscriptionReadConfirmed = query.isSuccess && query.fetchStatus === "idle";
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="구독·결제" description="구독 상태와 결제수단, 결제 내역을 확인합니다." />
       <QueryGate query={query} loadingLabel="구독 현황을 불러오는 중입니다.">
         {(subscription) =>
           promotion.isError ? (
-            <SubscriptionView subscription={subscription} promotion={null} />
+            <SubscriptionView
+              subscriptionReadConfirmed={subscriptionReadConfirmed}
+              subscription={subscription}
+              promotion={null}
+            />
           ) : (
             <QueryGate query={promotion} loadingLabel="프로모션 상태를 불러오는 중입니다.">
-              {(current) => <SubscriptionView subscription={subscription} promotion={current} />}
+              {(current) => (
+                <SubscriptionView
+                  subscriptionReadConfirmed={subscriptionReadConfirmed}
+                  subscription={subscription}
+                  promotion={current}
+                />
+              )}
             </QueryGate>
           )
         }
