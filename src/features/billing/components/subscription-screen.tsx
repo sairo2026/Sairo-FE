@@ -453,7 +453,7 @@ function StatusBody({
           <TextLink href="/support">다시 이용하는 방법 문의하기</TextLink>
         ) : subscription.isInReturnPeriod ? (
           <>
-            <MutedNote>다시 구독하려면 아래 준비를 마친 뒤 결제해 주세요.</MutedNote>
+            <MutedNote>다시 이용하기 전에 결제 준비 상태와 이용 조건을 확인해 주세요.</MutedNote>
             <ReadinessList subscription={subscription} consentPath={consentPath} />
           </>
         ) : null}
@@ -515,6 +515,7 @@ function SubscriptionActions({
   renewalConsentMissed = false,
   promotionCheck = null,
   onRecheckPromotion,
+  allowEndedRetry,
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
@@ -527,6 +528,7 @@ function SubscriptionActions({
   /** 결제 전 출시 프로모션 조회가 끝나지 않았거나 실패했으면 일반 결제를 막는다. */
   promotionCheck?: PromotionCheck;
   onRecheckPromotion?: () => void;
+  allowEndedRetry: boolean;
 }) {
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<"pay" | "cancel" | "withdraw" | null>(null);
@@ -798,7 +800,13 @@ function SubscriptionActions({
             결제 결과 다시 확인
           </Button>
         ) : null}
-        {canRetry ? (
+        {canRetry && status === "ENDED" && !allowEndedRetry ? (
+          <MutedNote>
+            재구독 금액과 동의 내역이 확인되기 전에는 결제할 수 없습니다.{" "}
+            <TextLink href="/support">재구독 조건 문의하기</TextLink>
+          </MutedNote>
+        ) : null}
+        {canRetry && (status !== "ENDED" || allowEndedRetry) ? (
           <Button
             guardDoubleClick
             isLoading={retry.isPending}
@@ -938,7 +946,13 @@ function SubscriptionView({
   promotion: CurrentPromotion;
 }) {
   const status = labelOf(SUBSCRIPTION_STATUS, subscription.status);
-  const preview = useConsentPreview(undefined, undefined, subscription.status === "PRE_PAYMENT");
+  const ended = subscription.status === "ENDED" && subscription.isInReturnPeriod;
+  const preview = useConsentPreview(
+    undefined,
+    undefined,
+    subscription.status === "PRE_PAYMENT" ||
+      (ended && subscription.canRetryPayment && subscription.readiness.hasValidConsent),
+  );
   // 출시 유료 프로모션 계약이 첫 결제를 기다리면 서버의 다음 청구액(정상가) 대신 계약의 할인된 첫 결제액을 보인다.
   const paidPromotion = useLaunchPaidPromotion(null);
   const promotionContract =
@@ -967,9 +981,25 @@ function SubscriptionView({
   const conversion = useFlatRatePaidConversion();
   const rate = conversion.data;
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
+  const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
   const legacyClosed =
+    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.isFetching)) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
+  // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
+  const allowEndedRetry =
+    ended &&
+    !legacyClosed &&
+    subscription.readiness.hasBillingKey &&
+    subscription.readiness.hasValidConsent &&
+    conversion.isSuccess &&
+    !conversion.isFetching &&
+    preview.isSuccess &&
+    !preview.isFetching &&
+    subscription.outstandingAmount > 0 &&
+    subscription.outstandingAmount === preview.data.totalAmountInclVat &&
+    (typeof subscription.nextChargeAmount !== "number" ||
+      subscription.nextChargeAmount === subscription.outstandingAmount);
   const amountMatchesContract =
     rate &&
     (typeof subscription.nextChargeAmount !== "number" ||
@@ -1102,6 +1132,7 @@ function SubscriptionView({
         />
         <div className="mt-5">
           <SubscriptionActions
+            allowEndedRetry={allowEndedRetry}
             subscription={subscription}
             chargeAmount={chargeAmount}
             promotion={promotion}

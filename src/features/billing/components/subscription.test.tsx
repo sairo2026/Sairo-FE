@@ -892,10 +892,47 @@ describe("구독 현황", () => {
     });
     show();
     expect(await screen.findByText("2027-04-10까지 자료를 내보낼 수 있습니다.")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "다시 구독하기" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
     expect(screen.queryByRole("button", { name: "지금 재결제" })).toBeNull();
     expect(screen.getByRole("list", { name: "결제 준비 상태" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "자료 내보내기 안내 보기" })).not.toBeNull();
+  });
+
+  it.each([
+    { hasValidConsent: false, outstandingAmount: 39900 },
+    { hasValidConsent: true, outstandingAmount: 39000 },
+  ])(
+    "종료 후 동의 또는 금액이 맞지 않으면 재구독 청구를 막는다 (%j)",
+    async ({ hasValidConsent, outstandingAmount }) => {
+      billingState.subscription = buildSubscription({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        outstandingAmount,
+        readiness: { hasBillingKey: true, hasValidConsent },
+      });
+      const { queryClient } = show();
+      await screen.findByText("구독이 종료됐습니다.");
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+      expect(screen.getByRole("link", { name: "재구독 조건 문의하기" })).not.toBeNull();
+    },
+  );
+
+  it("종료된 체험의 미납액이 유효한 구매 동의 금액과 같을 때만 재시도할 수 있다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      nextChargeAmount: null,
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    show();
+    expect(await screen.findByRole("button", { name: "다시 구독하기" })).toHaveProperty(
+      "disabled",
+      false,
+    );
   });
 
   it("해지를 예약하면 종료 시각을 알리고 예약 취소 버튼으로 바뀐다", async () => {

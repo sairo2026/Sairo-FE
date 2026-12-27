@@ -465,12 +465,21 @@ describe("출시 유료 프로모션 카드", () => {
     await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
     cleanup();
     setMockPaidPromotion({ paidAtMs: Date.now() - 40 * DAY_MS, closedByRefund: true });
-    billingState.subscription = { ...billingState.subscription, status: "ENDED" };
+    billingState.subscription = {
+      ...billingState.subscription,
+      status: "ENDED",
+      isInReturnPeriod: true,
+      canRetryPayment: true,
+      readiness: { hasValidConsent: false, hasBillingKey: true },
+    };
     show();
     const card = await promotionCard();
     expect(
       await within(card).findByText(must(PROMOTION_UNAVAILABLE_COPY.CLOSED_BY_REFUND)),
     ).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
     expect(within(card).queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
     expect(within(card).queryByText(/예정된 자동결제는 진행되지 않습니다/)).toBeNull();
     expect(within(card).queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
