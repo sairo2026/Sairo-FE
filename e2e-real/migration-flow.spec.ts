@@ -347,10 +347,10 @@ function failedItems(page: Page) {
 }
 
 /** 실패한 줄 파일을 서버에서 있는 그대로(바이트) 받는다. 화면과 같은 주소·같은 로그인으로 받는다. */
-async function rawFailedRows(page: Page, batchId: number) {
+async function rawFailedRows(page: Page, batchId: number, retry = false) {
   const response = await page
     .context()
-    .request.get(`/api/import-batches/${batchId}/failed-rows.csv`);
+    .request.get(`/api/import-batches/${batchId}/failed-rows.csv${retry ? "?retry=true" : ""}`);
   return { status: response.status(), headers: response.headers(), bytes: await response.body() };
 }
 
@@ -1011,7 +1011,7 @@ test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 �
     const reportTable = decodeFailedRows(report.bytes);
     expect(reportTable[0]).toEqual(["원본 행 번호", ...headers, "실패 원인", "고치는 방법"]);
     expect(reportTable[1]?.slice(1, 101)).toEqual(bad);
-    const [download, response] = await Promise.all([
+    const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.waitForResponse((r) =>
         r.url().endsWith(`/api/import-batches/${batchId}/failed-rows.csv?retry=true`),
@@ -1021,9 +1021,10 @@ test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 �
     const name = "이전_재업로드.csv";
     expect(download.suggestedFilename()).toBe(name);
     const saved = readFileSync(await download.path());
-    const bytes = await response.body();
-    expectCsvDownload({ status: response.status(), headers: response.headers(), bytes }, name);
-    expect(saved.equals(bytes)).toBe(true);
+    // 브라우저의 텍스트 응답은 디버깅 프로토콜에서 BOM이 빠질 수 있어 같은 로그인으로 원본 바이트를 받는다.
+    const raw = await rawFailedRows(page, batchId, true);
+    expectCsvDownload(raw, name);
+    expect(saved.equals(raw.bytes), "재업로드용 저장 파일과 서버 원본의 바이트 일치").toBe(true);
     expect(decodeFailedRows(saved)).toEqual([headers, bad]);
     const corrected = Buffer.from(saved.toString("utf8").replace("형식오류", "b@example.com"));
     const retry = await uploadToMapping(page, "CUSTOMER", {
