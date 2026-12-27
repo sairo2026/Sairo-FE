@@ -111,6 +111,9 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect(ok.status()).toBe(200);
     expect(await ok.json()).toHaveProperty("verifiedEmailTicket");
     await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
+    // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 다시 입력한다.
+    await expect(page.getByLabel(/^이름/)).toHaveValue("");
+    await page.getByLabel(/^이름/).fill(member.name);
 
     const { context, page: other } = await openPublicPage(browser);
     try {

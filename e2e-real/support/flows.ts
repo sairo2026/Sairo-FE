@@ -53,6 +53,9 @@ export async function signupViaUi(
   const verification = new URL(link);
   await page.goto(verification.pathname + verification.search);
   await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
+  // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 다시 입력한다.
+  await expect(page.getByLabel(/^이름/)).toHaveValue("");
+  await page.getByLabel(/^이름/).fill(member.name);
 
   await page.getByLabel(/^휴대폰 번호 인증/).fill(member.phone);
   await page.getByRole("button", { name: "인증번호 받기" }).click();
