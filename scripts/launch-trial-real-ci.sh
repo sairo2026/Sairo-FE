@@ -145,6 +145,11 @@ if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
 fi
+if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
+  # 공개 온보딩 시험은 운영의 이메일 인증 경로를 재현한다.
+  export E2E_EXPECT_EMAIL_ONLY_SIGNUP=1 SAIRO_DELIVERY_SMS_PROVIDER=none
+fi
+
 mapfile -t boot_jars < <(find "$backend_path/build/libs" -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
 [[ "${#boot_jars[@]}" == 1 ]]
 
@@ -322,11 +327,17 @@ run_browser_specs() {
 }
 
 status=0
-run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
-baseline_status=$status
-if ((baseline_status == 0)) && [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
+if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
+  # 가입만 보는 공개 여정은 no-SMS에서 먼저 실행한다. 기본 PR CI는 기존 0원 가입·사무소·결제 여정을 독립 실행한다.
   run_browser_specs e2e-real/journeys-signup.spec.ts e2e-real/public-pages.spec.ts \
     e2e-real/mobile-public-link-error.spec.ts || status=$?
+fi
+public_entry_status=$status
+status=0
+run_browser_specs e2e-real/launch-trial.spec.ts || status=$?
+baseline_status=$status
+if ((status == 0 && public_entry_status != 0)); then
+  status=$public_entry_status
 fi
 if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }

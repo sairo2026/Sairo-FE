@@ -3,6 +3,7 @@ import { expect, test } from "./support/test";
 import { capturedMessage } from "./support/messages";
 import {
   confirmLegalNotice,
+  enterSignupPhone,
   loginViaUi,
   newMember,
   openPublicPage,
@@ -111,6 +112,9 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect(ok.status()).toBe(200);
     expect(await ok.json()).toHaveProperty("verifiedEmailTicket");
     await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
+    // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 다시 입력한다.
+    await expect(page.getByLabel(/^이름/)).toHaveValue("");
+    await page.getByLabel(/^이름/).fill(member.name);
 
     const { context, page: other } = await openPublicPage(browser);
     try {
@@ -129,15 +133,8 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     }
   });
 
-  await test.step("휴대폰 인증과 약관·비밀번호로 가입을 마친다", async () => {
-    await page.getByLabel(/^휴대폰 번호 인증/).fill(member.phone);
-    await page.getByRole("button", { name: "인증번호 받기" }).click();
-    const sms = await capturedMessage(request, "sms", member.phone);
-    const code = sms.body.match(/\b\d{6}\b/)?.[0];
-    if (!code) throw new Error("issued phone code is missing");
-    await page.getByLabel(/^인증번호/).fill(code);
-    await page.getByRole("button", { name: "확인", exact: true }).click();
-    await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(2);
+  await test.step("현재 가입 설정에 따라 휴대폰을 입력하고 약관·비밀번호로 가입을 마친다", async () => {
+    await enterSignupPhone(page, request, member.phone);
     await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
     await confirmLegalNotice(page);
     await page.getByRole("button", { name: "다음" }).click();

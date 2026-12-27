@@ -19,7 +19,7 @@ import {
 } from "../api/account.api";
 import { useCountdown } from "../hooks/use-countdown";
 import { describeAuthError } from "@/shared/lib/api-messages";
-import { savePendingContactEmail, usePendingContactEmail } from "../model/signup-draft";
+import { purgeLegacySignupStorage } from "../model/signup-draft";
 import { AuthFrame, FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { PHONE_PATTERN, PhoneVerificationField } from "./phone-verification-field";
 
@@ -80,7 +80,6 @@ export function ContactChangeScreen() {
     setEmailError(undefined);
     try {
       const result = await sendContactEmailVerification(newEmail.trim());
-      savePendingContactEmail(newEmail.trim());
       setIsLinkSent(true);
       resend.start(result.resendAfterSeconds);
     } catch (caught) {
@@ -151,7 +150,7 @@ export function ContactChangeScreen() {
                     error={emailError}
                     statusText={
                       isLinkSent
-                        ? "새 주소로 인증 링크를 보냈습니다. 링크를 열어 변경을 마쳐 주세요."
+                        ? "새 주소로 인증 링크를 보냈습니다. 링크를 열고 새 주소를 다시 입력해 주세요."
                         : undefined
                     }
                     hint="변경하려면 본인 확인을 한 번 더 합니다."
@@ -247,13 +246,15 @@ export function ContactEmailVerify({ token }: { token: string | null }) {
   const [failMessage, setFailMessage] = useState(
     "인증 링크가 올바르지 않습니다. 설정에서 새 링크를 받아 주세요.",
   );
-  const pendingEmail = usePendingContactEmail();
-  const [emailInput, setEmail] = useState<string | null>(null);
-  const email = emailInput ?? pendingEmail;
+  const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const [isBusy, setIsBusy] = useState(false);
   const verified = useRef<string | null>(null);
+
+  useEffect(() => {
+    purgeLegacySignupStorage();
+  }, []);
 
   useEffect(() => {
     if (!token || verified.current === token) return;
@@ -319,7 +320,6 @@ export function ContactEmailVerify({ token }: { token: string | null }) {
     setFormError(undefined);
     try {
       await changeContact({ email: email.trim(), verifiedTicket: ticket });
-      savePendingContactEmail("");
       await queryClient.invalidateQueries({ queryKey: meQueryKey });
       setStatus("done");
     } catch (caught) {
@@ -344,7 +344,7 @@ export function ContactEmailVerify({ token }: { token: string | null }) {
   return (
     <AuthFrame
       title="이메일 변경 확인"
-      description="새 주소 인증을 마쳤습니다. 변경할 주소를 확인해 주세요."
+      description="새 주소 인증을 마쳤습니다. 인증한 새 이메일 주소를 다시 입력해 주세요."
       width="sm"
     >
       <form

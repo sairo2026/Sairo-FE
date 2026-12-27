@@ -27,7 +27,12 @@ import {
   passwordStrength,
   validatePasswordInput,
 } from "../model/password-policy";
-import { clearSignupDraft, saveSignupDraft, useSignupDraft } from "../model/signup-draft";
+import {
+  clearSignupDraft,
+  saveSignupDraft,
+  useSignupDraft,
+  useSignupDraftSessionVersion,
+} from "../model/signup-draft";
 import { AuthFrame, FormAlert } from "@/shared/components/feedback/form-frame";
 import { ExistingAccountNotice } from "./existing-account-notice";
 import { PHONE_PATTERN, PhoneVerificationField } from "./phone-verification-field";
@@ -76,13 +81,21 @@ function readChangedTerms(error: ApiError, titles: Record<string, string>): Chan
   });
 }
 
-export function SignupEmailFlow({
-  token,
-  pricingNote,
-}: {
-  token?: string;
-  pricingNote?: ReactNode;
-}) {
+export function SignupEmailFlow(props: Parameters<typeof SignupEmailForm>[0]) {
+  const version = useSignupDraftSessionVersion();
+  const [initialVersion] = useState(version);
+  // 계정이 바뀌면 이전 화면에 남았던 입력과 인증 티켓을 버린다.
+  // 이전 가입 흐름에서 이미 소비한 링크도 새 폼에 넘기지 않는다.
+  return (
+    <SignupEmailForm
+      key={version}
+      {...props}
+      token={version === initialVersion ? props.token : undefined}
+    />
+  );
+}
+
+function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const termsQuery = useQuery({
@@ -450,6 +463,12 @@ export function SignupEmailFlow({
               ) : emailRequestAccepted ? (
                 <p className="text-caption text-ink-2">
                   링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
+                </p>
+              ) : null}
+              {emailTicket || emailRequestAccepted ? (
+                <p className="text-caption text-ink-2">
+                  사이로는 가입 입력을 이 탭에서 잠시만 유지합니다. 링크를 새 탭이나 새 화면으로
+                  열거나 화면을 새로고침하면 이름과 휴대폰 번호를 다시 입력해 주세요.
                 </p>
               ) : null}
             </div>
