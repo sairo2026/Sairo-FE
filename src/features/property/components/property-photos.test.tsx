@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
+import { selectPhotoFiles, validatePhotoFile } from "./photo-section";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
@@ -156,5 +157,115 @@ describe("매물 사진 관리", () => {
       new File(["x"], "주방.png", { type: "image/png" }),
     );
     expect(await screen.findByText("사진을 처리하지 못했습니다.")).not.toBeNull();
+  });
+});
+
+function sample(name: string) {
+  return new File(["synthetic"], name, { type: "image/png" });
+}
+
+describe("매물 사진 전송 복구", () => {
+  it("빈 파일과 지원하지 않는 형식은 건너뛰고 프록시와 매물별 잔여 한도를 적용한다", () => {
+    const atLimit = sample("A.png");
+    Object.defineProperty(atLimit, "size", { value: 4_000_000 });
+    const above = sample("B.png");
+    Object.defineProperty(above, "size", { value: 4_000_001 });
+    expect(validatePhotoFile(atLimit, 19)).toBeUndefined();
+    expect(validatePhotoFile(above, 0)).toContain("4MB");
+    expect(validatePhotoFile(new File([], "empty.png"), 0)).toContain("빈 파일");
+    expect(
+      validatePhotoFile(new File(["x"], "mixed.jpg", { type: "application/pdf" }), 0),
+    ).toContain("WebP");
+    expect(selectPhotoFiles([atLimit, sample("C.png")], 19).accepted).toEqual([atLimit]);
+    expect(selectPhotoFiles([atLimit, atLimit], 0).accepted).toHaveLength(1);
+    expect(validatePhotoFile(atLimit, 20)).toContain("20장");
+  });
+
+  it("여러 장을 선택하면 유효한 사진을 모두 올리고 제외된 파일도 안내한다", async () => {
+    withPhoto();
+    const user = userEvent.setup({ applyAccept: false });
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.upload(await screen.findByLabelText("사진 파일 선택"), [
+      sample("1.png"),
+      new File(["bad"], "skip.pdf", { type: "application/pdf" }),
+      sample("2.png"),
+    ]);
+    expect(await screen.findByText(/1장 제외/)).not.toBeNull();
+    await waitFor(() => expect(screen.getAllByLabelText("사진 설명")).toHaveLength(3));
+    expect(getMockPropertyState().properties[0]?.photos.map((p) => p.sortOrder)).toEqual([1, 2, 3]);
+  });
+
+  it("응답을 잃으면 다음 파일을 전송하지 않고 재조회와 확인 전까지 업로드를 막는다", async () => {
+    withPhoto();
+    let posts = 0;
+    server.use(
+      http.post("/api/properties/501/photos", () => {
+        posts++;
+        return posts === 2 ? HttpResponse.error() : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const input = await screen.findByLabelText<HTMLInputElement>("사진 파일 선택");
+    await user.upload(input, [sample("1.png"), sample("2.png"), sample("3.png")]);
+    expect(await screen.findByText(/2번째 사진의 저장 여부가 확인되지 않았습니다/)).not.toBeNull();
+    expect(input.disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "사진 목록 다시 조회" }));
+    const confirm = await screen.findByRole("button", { name: "등록된 사진을 확인했습니다" });
+    expect(screen.getAllByLabelText("사진 설명")).toHaveLength(2);
+    expect(input.disabled).toBe(true);
+    await user.click(confirm);
+    expect(input.disabled).toBe(false);
+    expect(posts).toBe(2);
+  });
+
+  it("전송 중단은 이후 사진을 올리지 않고 저장 여부 확인을 안내한다", async () => {
+    withPhoto();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let posts = 0;
+    server.use(
+      http.post("/api/properties/501/photos", async () => {
+        posts++;
+        await gate;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.upload(await screen.findByLabelText("사진 파일 선택"), [
+      sample("1.png"),
+      sample("2.png"),
+    ]);
+    try {
+      await waitFor(() => expect(posts).toBe(1));
+      await user.click(screen.getByRole("button", { name: "사진 전송 중단" }));
+    } finally {
+      release();
+    }
+    expect(await screen.findByText(/사진 전송을 중단했습니다/)).not.toBeNull();
+    expect(posts).toBe(1);
+  });
+
+  it("만료된 주소를 다시 조회하되 편집 중인 설명을 유지하고 무한 요청을 막는다", async () => {
+    withPhoto();
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const original = await screen.findByAltText("거실");
+    expect(original.getAttribute("loading")).toBe("lazy");
+    await user.type(screen.getByDisplayValue("거실"), " 변경");
+    const property = getMockPropertyState().properties[0]!;
+    const renewed = "https://storage.example.com/signed/new.png";
+    setMockPropertyState({
+      properties: [{ ...property, photos: property.photos.map((p) => ({ ...p, url: renewed })) }],
+    });
+    fireEvent.error(original);
+    await waitFor(() => expect(screen.getByAltText("거실").getAttribute("src")).toBe(renewed));
+    expect(screen.getByDisplayValue("거실 변경")).not.toBeNull();
+    fireEvent.error(screen.getByAltText("거실"));
+    await user.click(await screen.findByRole("button", { name: "사진 다시 불러오기" }));
+    expect(await screen.findByAltText("거실")).not.toBeNull();
   });
 });

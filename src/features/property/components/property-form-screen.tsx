@@ -9,7 +9,8 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PhotoUploadStopped, uncertainPhotoWrite, usePhotoUpload } from "./use-photo-upload";
 import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
@@ -48,7 +49,6 @@ import {
   putFieldValue,
   updatePhoto,
   updateProperty,
-  uploadPhoto,
 } from "../api/property.api";
 import {
   propertyKeys,
@@ -96,7 +96,7 @@ import {
   QueuedPhotoList,
   SavedPhotoList,
   toQueuedPhoto,
-  validatePhotoFile,
+  selectPhotoFiles,
 } from "./photo-section";
 import type { PhotoPart, QueuedPhoto } from "./photo-section";
 
@@ -422,6 +422,18 @@ export function PropertyForm(props: FormProps) {
   const submissionInProgress = useRef(false);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const photoSeq = useRef(0);
+  const previewUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+  const photoUpload = usePhotoUpload();
+  const [photoDraftId, setPhotoDraftId] = useState<number>();
+  const [photoCheck, setPhotoCheck] = useState<"reload" | "review">();
+  const [selectionError, setSelectionError] = useState<string>();
 
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
@@ -542,12 +554,7 @@ export function PropertyForm(props: FormProps) {
           );
           version = written.version;
         }
-        for (const photo of queued) {
-          const form = new FormData();
-          form.append("file", photo.file);
-          if (photo.description.trim() !== "") form.append("description", photo.description.trim());
-          await uploadPhoto(created.propertyId, form);
-        }
+        if (queued.length) await photoUpload.upload(created.propertyId, queued);
         await saveDealAndParties(created.propertyId);
         if (input.activate) {
           const latest = await fetchProperty(created.propertyId);
@@ -571,6 +578,14 @@ export function PropertyForm(props: FormProps) {
       const partial = caught as { propertyId?: number; cause?: unknown };
       if (partial.propertyId !== undefined) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+        if (partial.cause instanceof PhotoUploadStopped) {
+          setPhotoDraftId(partial.propertyId);
+          setPhotoError(partial.cause.message);
+          setFormError(
+            "매물은 임시저장되었습니다. 매물 수정 화면에서 사진을 확인하고 거래 제안과 소유·점유 연결을 이어서 입력해 주세요.",
+          );
+          return;
+        }
         if (isEdit) {
           setFormError(
             `${describePropertyError(partial.cause, "일부 내용을 저장하지 못했습니다.")} 매물 정보는 저장되었습니다. 거래 제안과 소유·점유 연결은 매물 상세에서 확인한 뒤 다시 시도해 주세요.`,
@@ -601,17 +616,56 @@ export function PropertyForm(props: FormProps) {
   });
 
   const photoMutation = useMutation({
+    networkMode: "always",
+    retry: false,
     mutationFn: async (action: () => Promise<unknown>) => action(),
     onSuccess: async () => {
       setPhotoError(undefined);
-      await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+      if (!detail) return;
+      try {
+        await queryClient.invalidateQueries(
+          { queryKey: propertyKeys.detail(detail.propertyId) },
+          { throwOnError: true },
+        );
+      } catch {
+        setPhotoCheck("reload");
+        setPhotoError(
+          "저장됐지만 사진 목록을 불러오지 못했습니다. 다시 올리지 말고 목록을 확인해 주세요.",
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
     },
-    onError: (caught) =>
-      setPhotoError(describePropertyError(caught, "사진을 처리하지 못했습니다.")),
+    onError: (caught) => {
+      const stopped = caught instanceof PhotoUploadStopped;
+      const uncertain = stopped ? caught.uncertain : uncertainPhotoWrite(caught);
+      if (uncertain) setPhotoCheck("reload");
+      else if (stopped && detail)
+        void queryClient.invalidateQueries({ queryKey: propertyKeys.detail(detail.propertyId) });
+      setPhotoError(
+        stopped
+          ? caught.message
+          : uncertain
+            ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
+            : describePropertyError(caught, "사진을 처리하지 못했습니다."),
+      );
+    },
   });
 
+  async function reloadPhotos() {
+    const result = await live.refetch();
+    if (result.isSuccess && !result.isFetching) setPhotoCheck("review");
+  }
+
   async function submit(activate: boolean) {
-    if (submissionInProgress.current || isReadOnly || duplicates) return;
+    if (
+      submissionInProgress.current ||
+      isReadOnly ||
+      duplicates ||
+      photoMutation.isPending ||
+      photoDraftId !== undefined ||
+      photoCheck
+    )
+      return;
     setFormError(undefined);
     setIsConflict(false);
     setNotice(undefined);
@@ -679,35 +733,42 @@ export function PropertyForm(props: FormProps) {
   }
 
   function addQueuedPhotos(files: File[]) {
-    let count = queued.length;
-    const accepted: QueuedPhoto[] = [];
-    for (const file of files) {
-      const problem = validatePhotoFile(file, count);
-      if (problem) {
-        setPhotoError(problem);
-        continue;
-      }
-      photoSeq.current += 1;
-      accepted.push(toQueuedPhoto(file, `queued-${photoSeq.current}`));
-      count += 1;
-    }
-    if (accepted.length > 0) setPhotoError(undefined);
-    setQueued((existing) => [...existing, ...accepted]);
+    const { accepted, error } = selectPhotoFiles(files, queued.length);
+    setPhotoError(error);
+    const photos = accepted.map((file) => {
+      const photo = toQueuedPhoto(file, `queued-${++photoSeq.current}`);
+      if (photo.previewUrl) previewUrls.current.add(photo.previewUrl);
+      return photo;
+    });
+    setQueued((existing) => [...existing, ...photos]);
+  }
+
+  function removeQueuedPhoto(key: string) {
+    const url = queued.find((item) => item.key === key)?.previewUrl;
+    if (url && previewUrls.current.delete(url)) URL.revokeObjectURL(url);
+    setQueued((existing) => existing.filter((photo) => photo.key !== key));
   }
 
   function uploadSaved(files: File[]) {
-    if (!detail) return;
-    const existingCount = current?.photos.length ?? 0;
-    const first = files[0];
-    if (!first) return;
-    const problem = validatePhotoFile(first, existingCount);
-    if (problem) {
-      setPhotoError(problem);
+    if (
+      !detail ||
+      isReadOnly ||
+      photoMutation.isPending ||
+      photoCheck ||
+      submissionInProgress.current
+    )
       return;
+    const { accepted, error } = selectPhotoFiles(files, current?.photos.length ?? 0);
+    setSelectionError(error);
+    setPhotoError(undefined);
+    if (accepted.length) {
+      photoMutation.mutate(() =>
+        photoUpload.upload(
+          detail.propertyId,
+          accepted.map((file) => ({ file })),
+        ),
+      );
     }
-    const form = new FormData();
-    form.append("file", first);
-    photoMutation.mutate(() => uploadPhoto(detail.propertyId, form));
   }
 
   function renderPhotos(part: PhotoPart) {
@@ -715,14 +776,17 @@ export function PropertyForm(props: FormProps) {
       return (
         <SavedPhotoList
           part={part}
-          photos={(current?.photos ?? []).map((photo) => ({
-            photoId: photo.photoId,
-            url: photo.url,
-            description: photo.description,
-            sortOrder: photo.sortOrder,
-          }))}
+          photos={[...(current?.photos ?? [])]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((photo) => ({
+              propertyId: detail.propertyId,
+              photoId: photo.photoId,
+              url: photo.url,
+              description: photo.description,
+              sortOrder: photo.sortOrder,
+            }))}
           error={photoError}
-          isBusy={photoMutation.isPending}
+          isBusy={isBusy || isReadOnly || !!photoCheck}
           onAdd={uploadSaved}
           onSave={(photoId, description, sortOrder) =>
             photoMutation.mutate(() =>
@@ -746,6 +810,7 @@ export function PropertyForm(props: FormProps) {
     return (
       <QueuedPhotoList
         part={part}
+        isBusy={isBusy || isReadOnly || photoDraftId !== undefined}
         photos={queued}
         error={photoError}
         onAdd={addQueuedPhotos}
@@ -754,7 +819,7 @@ export function PropertyForm(props: FormProps) {
             existing.map((photo) => (photo.key === key ? { ...photo, description } : photo)),
           )
         }
-        onRemove={(key) => setQueued((existing) => existing.filter((photo) => photo.key !== key))}
+        onRemove={removeQueuedPhoto}
       />
     );
   }
@@ -765,7 +830,7 @@ export function PropertyForm(props: FormProps) {
       .map((item) => item.customerName);
   }
 
-  const isBusy = checkingDuplicate || saveMutation.isPending;
+  const isBusy = checkingDuplicate || saveMutation.isPending || photoMutation.isPending;
   const lookupAvailable = launch.isSuccess && launch.data.buildingLookupAvailable === true;
   const building = usePropertyBuildingLookup({
     values,
@@ -1214,6 +1279,51 @@ export function PropertyForm(props: FormProps) {
                 </span>
               </div>
               {renderPhotos("picker")}
+              {selectionError ? (
+                <p role="alert" className="text-caption text-danger">
+                  {selectionError}
+                </p>
+              ) : null}
+              {photoUpload.progress ? (
+                <div className="flex flex-col gap-2">
+                  <p role="status" className="text-caption">
+                    {photoUpload.progress}
+                  </p>
+                  <Button variant="outlined" size="sm" onClick={photoUpload.cancel}>
+                    사진 전송 중단
+                  </Button>
+                </div>
+              ) : null}
+              {photoDraftId !== undefined ? (
+                <Link
+                  className="text-caption font-semibold text-primary underline"
+                  href={`/properties/${photoDraftId}/edit`}
+                >
+                  임시저장된 매물에서 사진 확인하기
+                </Link>
+              ) : null}
+              {photoCheck === "reload" ? (
+                <Button
+                  size="sm"
+                  variant="outlined"
+                  isLoading={live.isFetching}
+                  onClick={() => void reloadPhotos()}
+                >
+                  사진 목록 다시 조회
+                </Button>
+              ) : null}
+              {photoCheck === "review" ? (
+                <Button
+                  size="sm"
+                  variant="outlined"
+                  onClick={() => {
+                    setPhotoCheck(undefined);
+                    setPhotoError(undefined);
+                  }}
+                >
+                  등록된 사진을 확인했습니다
+                </Button>
+              ) : null}
               {detail || queued.length > 0 ? (
                 <div className="min-w-0 min-[1200px]:max-h-[min(15rem,25dvh)] min-[1200px]:overflow-auto">
                   {renderPhotos("list")}
@@ -1245,7 +1355,7 @@ export function PropertyForm(props: FormProps) {
                   size="form"
                   fullWidth
                   isLoading={isBusy}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
                   onClick={() => void submit(true)}
                 >
                   {isEdit ? "활성 등록으로 전환" : "활성 등록"}
@@ -1257,7 +1367,7 @@ export function PropertyForm(props: FormProps) {
                   variant={isDraft ? "neutral" : "submit"}
                   size="action"
                   isLoading={isBusy}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
                 >
                   {isEdit ? "저장" : "임시저장"}
                 </Button>

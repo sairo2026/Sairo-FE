@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { PhotoPreview } from "./photo-preview";
 import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import { useId, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
@@ -14,21 +14,35 @@ const PHOTO_EXTENSION = /\.(jpe?g|png|webp)$/i;
 
 export function validatePhotoFile(file: File, currentCount: number): string | undefined {
   if (currentCount >= PHOTO_MAX_COUNT) return `사진은 ${PHOTO_MAX_COUNT}장까지 올릴 수 있습니다.`;
-  const isAllowedType = PHOTO_MIME.includes(file.type) || PHOTO_EXTENSION.test(file.name);
+  if (file.size === 0) return "빈 파일은 올릴 수 없습니다. 사진을 다시 선택해 주세요.";
+  const isAllowedType = file.type
+    ? PHOTO_MIME.includes(file.type)
+    : PHOTO_EXTENSION.test(file.name);
   if (!isAllowedType) return "JPG, PNG, WebP 형식의 사진만 올릴 수 있습니다.";
   if (file.size > PHOTO_MAX_BYTES) return "사진은 한 장에 4MB 이하여야 합니다.";
   return undefined;
 }
 
-export type PhotoCard = {
-  key: string;
-  previewUrl: string | null;
-  description: string;
-  sortOrder: number;
-};
+export function selectPhotoFiles(files: File[], count: number) {
+  const accepted: File[] = [];
+  let error: string | undefined;
+  for (const file of files) {
+    const problem = validatePhotoFile(file, count + accepted.length);
+    if (problem) error ??= problem;
+    else if (accepted.includes(file)) error ??= "같은 파일은 한 번만 선택해 주세요.";
+    else accepted.push(file);
+  }
+  const skipped = files.length - accepted.length;
+  if (error && files.length > 1) error = `${skipped}장 제외. ${error}`;
+  return { accepted, error };
+}
 
 function createPreviewUrl(file: File): string | null {
-  return typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+  try {
+    return typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+  } catch {
+    return null;
+  }
 }
 
 export type QueuedPhoto = {
@@ -99,16 +113,7 @@ function Thumb({ url, alt }: { url: string | null; alt: string }) {
       </div>
     );
   }
-  return (
-    <Image
-      src={url}
-      alt={alt}
-      width={320}
-      height={192}
-      unoptimized
-      className="h-32 w-full rounded-small object-cover"
-    />
-  );
+  return <PhotoPreview url={url} alt={alt} />;
 }
 
 /** picker는 업로드 상자와 오류만, list는 올린 사진 목록만 그린다. 기본값 all은 둘 다 그린다. */
@@ -117,12 +122,14 @@ export type PhotoPart = "all" | "picker" | "list";
 export function QueuedPhotoList({
   photos,
   error,
+  isBusy,
   onAdd,
   onChange,
   onRemove,
   part = "all",
 }: {
   photos: QueuedPhoto[];
+  isBusy?: boolean;
   error?: string;
   onAdd: (files: File[]) => void;
   onChange: (key: string, description: string) => void;
@@ -131,7 +138,9 @@ export function QueuedPhotoList({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      {part !== "list" ? <PhotoPicker count={photos.length} onPick={onAdd} /> : null}
+      {part !== "list" ? (
+        <PhotoPicker count={photos.length} isBusy={isBusy} onPick={onAdd} />
+      ) : null}
       {error && part !== "list" ? (
         <p role="alert" className="text-caption text-danger">
           {error}
@@ -151,10 +160,16 @@ export function QueuedPhotoList({
               <TextField
                 label="사진 설명"
                 value={photo.description}
-                maxLength={100}
+                disabled={isBusy}
+                maxLength={500}
                 onValueChange={(value) => onChange(photo.key, value)}
               />
-              <Button variant="ghost" size="sm" onClick={() => onRemove(photo.key)}>
+              <Button
+                disabled={isBusy}
+                variant="ghost"
+                size="sm"
+                onClick={() => onRemove(photo.key)}
+              >
                 목록에서 빼기
               </Button>
             </li>
@@ -166,6 +181,7 @@ export function QueuedPhotoList({
 }
 
 export type SavedPhoto = {
+  propertyId: number;
   photoId: number;
   url: string;
   description: string | null;
@@ -233,14 +249,19 @@ function SavedPhotoItem({
   const [sortOrder, setSortOrder] = useState(String(photo.sortOrder));
   const isChanged =
     description !== (photo.description ?? "") || sortOrder !== String(photo.sortOrder);
-  const isOrderValid = /^\d+$/.test(sortOrder) && Number(sortOrder) > 0;
+  const isOrderValid =
+    /^\d+$/.test(sortOrder) && Number(sortOrder) > 0 && Number(sortOrder) <= 2147483647;
   return (
     <li className="flex flex-col gap-2 rounded-card-flat border border-line p-3">
-      <Thumb url={photo.url} alt={photo.description ?? `매물 사진 ${photo.sortOrder}`} />
+      <PhotoPreview
+        url={photo.url}
+        saved={{ propertyId: photo.propertyId, photoId: photo.photoId }}
+        alt={photo.description ?? `매물 사진 ${photo.sortOrder}`}
+      />
       <TextField
         label="사진 설명"
         value={description}
-        maxLength={100}
+        maxLength={500}
         onValueChange={setDescription}
       />
       <TextField
@@ -248,14 +269,19 @@ function SavedPhotoItem({
         kind="number"
         value={sortOrder}
         onValueChange={setSortOrder}
-        error={isOrderValid ? undefined : "1 이상의 숫자로 입력해 주세요."}
+        error={
+          isOrderValid
+            ? undefined
+            : Number(sortOrder) > 2147483647
+              ? "정렬 순서는 2147483647 이하여야 합니다."
+              : "1 이상의 숫자로 입력해 주세요."
+        }
       />
       <div className="flex gap-2">
         <Button
           size="sm"
           variant="outlined"
-          disabled={!isChanged || !isOrderValid}
-          isLoading={isBusy}
+          disabled={isBusy || !isChanged || !isOrderValid}
           onClick={() => onSave(photo.photoId, description, Number(sortOrder))}
         >
           설명·순서 저장

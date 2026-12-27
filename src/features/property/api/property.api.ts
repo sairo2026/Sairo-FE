@@ -206,10 +206,12 @@ export function putFieldValue(
   });
 }
 
-export function uploadPhoto(propertyId: number, form: FormData) {
+export function uploadPhoto(propertyId: number, form: FormData, signal?: AbortSignal) {
   return apiFetch(`/api/properties/${propertyId}/photos`, {
     method: "POST",
     body: form,
+    signal,
+    timeoutMs: 90_000,
     schema: PropertyPhotoResponseSchema,
   });
 }
