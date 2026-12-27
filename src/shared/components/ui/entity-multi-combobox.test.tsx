@@ -18,7 +18,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Search = (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<Item>>;
+type Search = (
+  keyword: string,
+  signal: AbortSignal,
+  page?: number,
+) => Promise<EntitySearchPage<Item>>;
 
 function Harness({
   search,
@@ -440,4 +444,35 @@ describe("EntityMultiCombobox 검색", () => {
     await settle();
     expect((screen.getAllByRole("option")[0] as HTMLElement).className).toContain("min-h-11");
   });
+});
+
+it("두 번째 쪽에서 일부 실패 후 다시 찾아 고른 매물을 첫 쪽으로 돌아가도 유지한다", async () => {
+  let attempts = 0;
+  render(
+    <Harness
+      search={async (_term, _signal, page) => {
+        if (!page) return { items: [{ id: 1, name: "가나 1" }], hasMore: true };
+        attempts++;
+        return {
+          items: [{ id: 26, name: "가나 26" }],
+          hasMore: false,
+          notice: attempts === 1 ? "허용받은 매물만 보입니다." : undefined,
+        };
+      }}
+    />,
+  );
+  await type("가나");
+  await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS + 10));
+  const press = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+  };
+  await press("다음 후보");
+  await press("다시 시도");
+  expect(attempts).toBe(2);
+  fireEvent.click(screen.getByRole("option"));
+  await press("이전 후보");
+  expect(screen.getByRole("option").textContent).toContain("가나 1");
+  expect(screen.getByRole("list", { name: "선택한 매물" }).textContent).toContain("가나 26");
 });

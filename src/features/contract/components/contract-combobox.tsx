@@ -23,14 +23,15 @@ export async function searchContractsByAddress(
   address: string,
   signal: AbortSignal,
   excludeContractId?: number,
+  pageIndex = 0,
 ): Promise<EntitySearchPage<ContractCandidate>> {
   const page = await listContracts(
-    { propertyAddress: address, page: 0, size: CONTRACT_SEARCH_SIZE },
+    { propertyAddress: address, page: pageIndex, size: CONTRACT_SEARCH_SIZE },
     signal,
   );
   return {
     items: page.items.filter((item) => item.contractId !== excludeContractId),
-    hasMore: page.totalElements > page.items.length,
+    hasMore: page.totalElements > pageIndex * CONTRACT_SEARCH_SIZE + page.items.length,
   };
 }
 
@@ -70,7 +71,9 @@ export function ContractCombobox({ excludeContractId, ...props }: ContractCombob
       noun="계약"
       moreGuide="주소의 다른 부분이나 동·호수 중 한쪽만 입력해 좁혀 보세요."
       placeholder="매물 주소로 찾기"
-      search={(keyword, signal) => searchContractsByAddress(keyword, signal, excludeContractId)}
+      search={(keyword, signal, page) =>
+        searchContractsByAddress(keyword, signal, excludeContractId, page)
+      }
       toChoice={contractChoice}
     />
   );

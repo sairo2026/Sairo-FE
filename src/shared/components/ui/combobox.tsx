@@ -199,8 +199,14 @@ export function Combobox({
           onFocus?.(event);
         }}
         onKeyDown={handleKeyDown}
-        onCompositionStart={() => onComposingChange?.(true)}
-        onCompositionEnd={() => onComposingChange?.(false)}
+        onCompositionStart={(event) => {
+          onComposingChange?.(true);
+          fieldProps.onCompositionStart?.(event);
+        }}
+        onCompositionEnd={(event) => {
+          onComposingChange?.(false);
+          fieldProps.onCompositionEnd?.(event);
+        }}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={isListOpen}

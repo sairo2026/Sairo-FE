@@ -181,3 +181,15 @@ describe("방문 후보 매물 합친 검색", () => {
     expect(signals).toHaveLength(2);
   });
 });
+
+it("허용받은 매물만 26번째 후보가 있으면 양쪽에 두 번째 쪽을 요청하고 끝을 알린다", async () => {
+  const seen = mockServers(
+    { items: [], hasNext: false },
+    { items: [grantItem(52, 26, "가나")], total: 26 },
+  );
+  const page = await searchVisitCandidates("가나", new AbortController().signal, 1);
+  expect(seen.sliceBody?.page).toBe(1);
+  expect(new URLSearchParams(seen.grantSearch).get("page")).toBe("1");
+  expect(page.items.map((item) => item.propertyId)).toEqual([26]);
+  expect(page.hasMore).toBe(false);
+});

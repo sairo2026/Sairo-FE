@@ -28,7 +28,7 @@ export type EntityComboboxProps<T> = {
   onSelect: (item: T) => void;
   /** 선택을 해제했을 때. */
   onClear: () => void;
-  search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
+  search: (keyword: string, signal: AbortSignal, page: number) => Promise<EntitySearchPage<T>>;
   toChoice: (item: T) => EntityChoice;
   placeholder?: string;
   hint?: string;
@@ -79,6 +79,41 @@ export function highlightTerm(text: string, term: string): ReactNode {
   }
   if (cursor < text.length) parts.push(text.slice(cursor));
   return <>{parts}</>;
+}
+
+export function SearchPages<T>({
+  result,
+  root,
+}: {
+  result: EntitySearch<T>;
+  root: HTMLDivElement | null;
+}) {
+  if (result.status !== "success" || (!result.pageIndex && !result.hasMore)) return null;
+  function go(direction: -1 | 1) {
+    result.movePage(direction);
+    root?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+  }
+  return (
+    <span className="flex items-center justify-between gap-2">
+      <button
+        type="button"
+        className="min-h-11 px-2 font-semibold text-primary disabled:text-ink-2"
+        disabled={!result.pageIndex}
+        onClick={() => go(-1)}
+      >
+        이전 후보
+      </button>
+      <span>{result.pageIndex + 1}쪽</span>
+      <button
+        type="button"
+        className="min-h-11 px-2 font-semibold text-primary disabled:text-ink-2"
+        disabled={!result.hasMore}
+        onClick={() => go(1)}
+      >
+        다음 후보
+      </button>
+    </span>
+  );
 }
 
 export type EntitySearchStatusView = {
@@ -133,7 +168,7 @@ export function describeEntitySearchStatus<T>(
     liveMessage = `일치하는 ${noun} 후보가 없습니다.${emptyGuide ? ` ${emptyGuide}` : ""}`;
     statusContent = liveMessage;
   } else if (result.status === "success") {
-    liveMessage = `${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
+    liveMessage = `${result.pageIndex ? result.pageIndex + 1 + "쪽 " : ""}${noun} 후보 ${result.items.length}건${result.hasMore ? " 이상" : ""}. 위아래 화살표로 고르고 Enter로 선택합니다.`;
   }
   return { statusContent, statusAction, liveMessage };
 }
@@ -196,7 +231,7 @@ export function EntityCombobox<T>({
 
   const moreNotice =
     result.status === "success" && result.hasMore
-      ? `후보가 더 있습니다. 앞의 ${result.items.length}건만 보입니다. ${moreGuide}`
+      ? `후보가 더 있습니다. ${result.pageIndex + 1}쪽에 ${result.items.length}건을 표시합니다. ${moreGuide}`
       : undefined;
 
   return (
@@ -209,7 +244,14 @@ export function EntityCombobox<T>({
         onComposingChange={setComposing}
         options={options}
         listLabel={`${noun} 후보`}
-        listFooter={moreNotice}
+        listFooter={
+          result.pageIndex || result.hasMore ? (
+            <>
+              {moreNotice && <span>{moreNotice}</span>}
+              <SearchPages result={result} root={root} />
+            </>
+          ) : undefined
+        }
         onSelect={(option) => {
           const picked = choices.find(({ choice }) => choice.id === option.id);
           if (!picked) return;
@@ -217,7 +259,13 @@ export function EntityCombobox<T>({
           onSelect(picked.item);
         }}
         statusContent={statusContent}
-        statusAction={statusAction}
+        statusAction={
+          result.status === "success" && !result.items.length ? (
+            <SearchPages result={result} root={root} />
+          ) : (
+            statusAction
+          )
+        }
         liveMessage={liveMessage}
         error={error}
         hint={hint}
