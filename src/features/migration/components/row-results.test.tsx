@@ -24,6 +24,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   vi.mocked(saveBlob).mockClear();
   server.resetHandlers();
@@ -172,6 +173,7 @@ describe("이전 결과 줄별 구분", () => {
     const user = userEvent.setup();
     openBatch();
     const button = await screen.findByRole("button", { name: "실패한 줄 내려받기 (CSV)" });
+    expect(screen.queryByRole("button", { name: /재업로드용/ })).toBeNull();
     expect(screen.queryByRole("link", { name: "실패한 줄 내려받기 (CSV)" })).toBeNull();
     await user.click(button);
     await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
@@ -181,6 +183,41 @@ describe("이전 결과 줄별 구분", () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toContain("원본 행 번호,고객번호,성명,실패 원인");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("재업로드용은 retry=true로 요청하고 확인용 열 없이 서버 바이트 그대로 저장한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_IMPORT_RETRY_CSV", "enabled");
+    const user = userEvent.setup();
+    const csv = "\uFEFF고객번호,실패 원인,고치는 방법\r\nA,원본값,업무메모\r\n";
+    const name = "이전_재업로드.csv";
+    server.use(
+      http.get("/api/import-batches/:batchId/failed-rows.csv", ({ request }) => {
+        if (new URL(request.url).search !== "?retry=true") return HttpResponse.error();
+        return new HttpResponse(csv, {
+          headers: {
+            "Content-Type": "text/csv; charset=UTF-8",
+            "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+          },
+        });
+      }),
+    );
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "재업로드용 내려받기 (CSV)" }));
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    const [blob, fileName] = vi.mocked(saveBlob).mock.calls[0] as [Blob, string];
+    expect(fileName).toBe(name);
+    expect(Array.from(await readBytes(blob))).toEqual(Array.from(new TextEncoder().encode(csv)));
+  });
+
+  it("구 서버가 확인용 파일을 돌려주면 재업로드 대신 화면 수정을 안내한다", async () => {
+    vi.stubEnv("NEXT_PUBLIC_IMPORT_RETRY_CSV", "enabled");
+    const user = userEvent.setup();
+    openBatch();
+    await user.click(await screen.findByRole("button", { name: "재업로드용 내려받기 (CSV)" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "이 화면에서 실패한 줄을 고쳐",
+    );
+    expect(saveBlob).not.toHaveBeenCalled();
   });
 
   it("서버가 다른 파일 이름을 알려 주면 그 이름으로 저장한다", async () => {

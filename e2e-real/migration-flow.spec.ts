@@ -26,7 +26,7 @@ import { parseCsv } from "./support/tabular-files";
  * 자료 이전 전체 흐름을 실제 BE와 실제 화면으로 확인한다. 합성 자료만 쓰고 격리 사무소(B)에서만 돈다.
  * 올릴 수 있는 파일(구글 시트 CSV·xlsx·엑셀 CP949 CSV·제품 샘플), 올릴 수 없는 파일, 자동·직접 매핑, 미리보기, 실행,
  * 건수 대사, 실패한 줄 내려받기(응답 헤더·BOM·한글·행별 사유), 실패 줄 수정·재처리, 새로고침 뒤 조회, 고객·매물 상세 이동을 본다.
- * 이전 실행은 월 5회 한도가 있어 이 파일은 사무소 B에서 3회만 쓴다(올리기·매핑·미리보기·재처리는 한도를 쓰지 않는다).
+ * 사무소 B에서 3회 실행한다. 별도 재업로드 시험을 켜면 100열 파일과 수정본까지 총 5회다.
  * E2E_VERIFY_MIGRATION_PRESERVE=1 로 명시했을 때만 돈다.
  */
 test.skip(
@@ -362,7 +362,10 @@ function dispositionFileName(disposition: string): string {
 }
 
 /** 응답 헤더와 파일 바이트가 '파일로 저장할 CSV'의 조건을 지키는지 본다. 어긋나도 다음 단계는 이어서 본다. */
-function expectCsvDownload(raw: Awaited<ReturnType<typeof rawFailedRows>>) {
+function expectCsvDownload(
+  raw: Awaited<ReturnType<typeof rawFailedRows>>,
+  expectedName = SERVER_FAILED_ROWS_FILE,
+) {
   expect.soft(raw.status, "failed-rows.csv 응답 상태").toBe(200);
   const [media, ...params] = (raw.headers["content-type"] ?? "")
     .split(";")
@@ -373,9 +376,7 @@ function expectCsvDownload(raw: Awaited<ReturnType<typeof rawFailedRows>>) {
   expect
     .soft(disposition.startsWith("attachment"), `Content-Disposition ${disposition}`)
     .toBe(true);
-  expect
-    .soft(dispositionFileName(disposition), "Content-Disposition 파일 이름")
-    .toBe(SERVER_FAILED_ROWS_FILE);
+  expect.soft(dispositionFileName(disposition), "Content-Disposition 파일 이름").toBe(expectedName);
   expect.soft(raw.headers["cache-control"] ?? "", "Cache-Control").toContain("no-store");
   evidence("failed-rows.csv 응답 헤더", {
     contentType: raw.headers["content-type"],
@@ -384,12 +385,9 @@ function expectCsvDownload(raw: Awaited<ReturnType<typeof rawFailedRows>>) {
   });
 }
 
-/**
- * 브라우저가 저장하는 실패한 줄 파일 이름. 과거 결함(.htm으로 저장)을 막는 것이 목적이라 확장자는 .csv여야 하고,
- * 현행 화면 이름(failed-rows.csv)이든 서버가 보낸 이름(이전_실패한_줄.csv)이든 받아들인다.
- */
+/** 서버의 한글 이름과 확장자를 브라우저에서도 유지한다. */
 function expectSavedCsvName(name: string) {
-  expect(name, "브라우저가 저장하는 파일 이름").toMatch(/^(failed-rows|이전_실패한_줄)\.csv$/);
+  expect(name, "브라우저가 저장하는 파일 이름").toBe(SERVER_FAILED_ROWS_FILE);
 }
 
 /** UTF-8 BOM으로 시작하고, 글자가 깨지지 않으며(엄격 해석), HTML이 아닌 CSV를 표로 읽는다. */
@@ -967,6 +965,89 @@ test("구글 시트 CSV: 자동 매핑 → 실행 → 건수 대사 → 실패�
     await expect(page).toHaveURL(new RegExp(`/import/${batchId}$`));
     await page.getByRole("link", { name: "고객 목록 보기" }).click();
     await expect(page).toHaveURL(/\/customers$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 한 번만 이전한다", async ({
+  browser,
+}) => {
+  test.skip(process.env.NEXT_PUBLIC_IMPORT_RETRY_CSV !== "enabled", "재업로드용 CSV 미개방");
+  test.setTimeout(480_000);
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const headers = [
+      ...SHEETS_HEADERS,
+      "원본 행 번호",
+      "실패 원인",
+      "고치는 방법",
+      ...Array.from({ length: 92 }, (_, i) => `사용자열${i + 1}`),
+    ];
+    const values = (tag: string, phone: string, email: string) => [
+      `원본-${TAG}-${tag}`,
+      `재업로드${tag}${TAG}`,
+      phone,
+      email,
+      "현장메모",
+      "원래번호",
+      "업무사유",
+      "업무방법",
+      ...Array.from({ length: 92 }, (_, i) => `내용${i + 1}`),
+    ];
+    const good = values("가", "010-3900-0001", "a@example.com");
+    const bad = values("나", "010-3900-0002", "형식오류");
+    const source = `wide-${TAG}`;
+    const { batchId } = await uploadToMapping(page, "CUSTOMER", {
+      name: "원본100열.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from([headers, good, bad].map((row) => row.join(",")).join("\r\n")),
+    });
+    await confirmMapping(page, batchId, source);
+    await executeAndWait(page, batchId);
+    await expectCounts(page, batchId, { total: 2, succeeded: 1, failed: 1, skipped: 0 });
+    const report = await rawFailedRows(page, batchId);
+    expectCsvDownload(report);
+    const reportTable = decodeFailedRows(report.bytes);
+    expect(reportTable[0]).toEqual(["원본 행 번호", ...headers, "실패 원인", "고치는 방법"]);
+    expect(reportTable[1]?.slice(1, 101)).toEqual(bad);
+    const [download, response] = await Promise.all([
+      page.waitForEvent("download"),
+      page.waitForResponse((r) =>
+        r.url().endsWith(`/api/import-batches/${batchId}/failed-rows.csv?retry=true`),
+      ),
+      page.getByRole("button", { name: "재업로드용 내려받기 (CSV)" }).click(),
+    ]);
+    const name = "이전_재업로드.csv";
+    expect(download.suggestedFilename()).toBe(name);
+    const saved = readFileSync(await download.path());
+    const bytes = await response.body();
+    expectCsvDownload({ status: response.status(), headers: response.headers(), bytes }, name);
+    expect(saved.equals(bytes)).toBe(true);
+    expect(decodeFailedRows(saved)).toEqual([headers, bad]);
+    const corrected = Buffer.from(saved.toString("utf8").replace("형식오류", "b@example.com"));
+    const retry = await uploadToMapping(page, "CUSTOMER", {
+      name,
+      mimeType: "text/csv",
+      buffer: corrected,
+    });
+    await expect(retry.table.locator("tbody tr")).toHaveCount(100);
+    await confirmMapping(page, retry.batchId, source);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    await executeAndWait(page, retry.batchId);
+    await expectCounts(page, retry.batchId, { total: 1, succeeded: 1, failed: 0, skipped: 0 });
+    expect(await findCustomers(page, must(good[1], "성공 고객"))).toHaveLength(1);
+    const customers = await findCustomers(page, must(bad[1], "수정 고객"));
+    expect(customers).toHaveLength(1);
+    await expectStoredCustomer(page, must(customers[0], "고객").customerId, {
+      name: must(bad[1], "이름"),
+      phone: must(bad[2], "연락처"),
+      email: "b@example.com",
+      memo: "현장메모",
+    });
+    // 합성 원본과 모든 칸이 정확히 일치한 파일만 Excel 대사용으로 남긴다.
+    await download.saveAs(`synthetic-retry/${name}`);
+    evidence("100열 재업로드 후 고객 대사", { rows: 1, columns: headers.length });
   } finally {
     await context.close();
   }
