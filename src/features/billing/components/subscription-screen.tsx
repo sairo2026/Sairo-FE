@@ -986,6 +986,27 @@ function SubscriptionView({
     (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.isFetching)) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
+  // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
+  const latest = subscription.latestInvoice;
+  const retryId =
+    ended &&
+    subscription.canRetryPayment &&
+    !legacyClosed &&
+    subscription.readiness.hasBillingKey &&
+    subscription.readiness.hasValidConsent &&
+    latest &&
+    (latest.status === "FAILED" || latest.status === "UNBILLED") &&
+    Number.isSafeInteger(latest.invoiceId) &&
+    latest.invoiceId > 0
+      ? latest.invoiceId
+      : null;
+  const retryDetail = useQuery({
+    queryKey: retryId === null ? ["billing", "ended-retry", null] : billingKeys.invoice(retryId),
+    queryFn: retryId === null ? skipToken : () => fetchInvoice(retryId),
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
   // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
   const allowEndedRetry =
     ended &&
@@ -996,6 +1017,14 @@ function SubscriptionView({
     !conversion.isFetching &&
     preview.isSuccess &&
     !preview.isFetching &&
+    retryId !== null &&
+    retryDetail.isSuccess &&
+    retryDetail.fetchStatus === "idle" &&
+    retryDetail.data.invoiceId === retryId &&
+    retryDetail.data.status === latest?.status &&
+    retryDetail.data.refundedAmount === 0 &&
+    retryDetail.data.amount === subscription.outstandingAmount &&
+    retryDetail.data.amount <= retryDetail.data.consentAmountLimit &&
     subscription.outstandingAmount > 0 &&
     subscription.outstandingAmount === preview.data.totalAmountInclVat &&
     (typeof subscription.nextChargeAmount !== "number" ||

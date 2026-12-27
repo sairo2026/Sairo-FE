@@ -919,21 +919,119 @@ describe("구독 현황", () => {
     },
   );
 
-  it("종료된 체험의 미납액이 유효한 구매 동의 금액과 같을 때만 재시도할 수 있다", async () => {
+  it.each([
+    {
+      reason: "미납 합계만 있음",
+      status: null,
+      amount: 59900,
+      detailStatus: "FAILED",
+      refundedAmount: 0,
+    },
+    {
+      reason: "청구서 금액 불일치",
+      status: "FAILED",
+      amount: 39000,
+      detailStatus: "FAILED",
+      refundedAmount: 0,
+    },
+    {
+      reason: "이미 납부함",
+      status: "FAILED",
+      amount: 59900,
+      detailStatus: "PAID",
+      refundedAmount: 0,
+    },
+    {
+      reason: "다른 청구서",
+      status: "FAILED",
+      amount: 59900,
+      detailStatus: "FAILED",
+      refundedAmount: 0,
+      wrongId: true,
+    },
+    {
+      reason: "처리 중",
+      status: "PROCESSING",
+      amount: 59900,
+      detailStatus: "PROCESSING",
+      refundedAmount: 0,
+    },
+    {
+      reason: "환불 이력",
+      status: "FAILED",
+      amount: 59900,
+      detailStatus: "FAILED",
+      refundedAmount: 1000,
+    },
+  ])("종료 후 $reason 상태에서는 재청구 요청을 보내지 않는다", async (item) => {
+    const invoiceId = 501;
+    const posts = vi.fn();
     billingState.subscription = buildSubscription({
       status: "ENDED",
       isInReturnPeriod: true,
       canRetryPayment: true,
       outstandingAmount: 59900,
       nextChargeAmount: null,
+      latestInvoice: item.status ? { invoiceId, status: item.status } : null,
       readiness: { hasBillingKey: true, hasValidConsent: true },
     });
-    show();
-    expect(await screen.findByRole("button", { name: "다시 구독하기" })).toHaveProperty(
-      "disabled",
-      false,
+    billingState.invoices = [
+      buildInvoiceItem({
+        invoiceId,
+        status: item.detailStatus,
+        amount: item.amount,
+        refundedAmount: item.refundedAmount,
+      }),
+    ];
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        posts();
+        return HttpResponse.error();
+      }),
     );
+    if ("wrongId" in item && item.wrongId) {
+      server.use(
+        http.get("/api/billing/invoices/501", async ({ request }) => {
+          const response = await fetch(new URL("/api/billing/invoices/502", request.url));
+          return HttpResponse.json(await response.json());
+        }),
+      );
+      billingState.invoices = [buildInvoiceItem({ invoiceId: 502, status: "FAILED" })];
+    }
+    const { queryClient } = show();
+    await screen.findByRole("link", { name: "재구독 조건 문의하기" });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const action = screen.queryByRole("button", { name: "다시 구독하기" });
+    if (action) await userEvent.setup().click(action);
+    expect(action).toBeNull();
+    expect(posts).not.toHaveBeenCalled();
   });
+
+  it.each(["FAILED", "UNBILLED"])(
+    "현재 구독의 미납 청구와 유효한 구매 동의 금액이 같을 때만 재시도한다 (%s)",
+    async (status) => {
+      const posts = vi.fn();
+      billingState.subscription = buildSubscription({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+        nextChargeAmount: null,
+        latestInvoice: { invoiceId: 501, status },
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status })];
+      server.use(
+        http.post("/api/subscriptions/retry-payment", () => {
+          posts();
+          return HttpResponse.json({ status: "ACTIVE", invoiceId: 501, paymentStatus: "PAID" });
+        }),
+      );
+      show();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "다시 구독하기" }));
+      await waitFor(() => expect(posts).toHaveBeenCalledTimes(1));
+    },
+  );
 
   it("해지를 예약하면 종료 시각을 알리고 예약 취소 버튼으로 바뀐다", async () => {
     billingState.subscription = buildSubscription({

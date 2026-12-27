@@ -565,6 +565,7 @@ function settleTrialEnd(): void {
       isInReturnPeriod: true,
       returnPeriodEndsAt: returnEnds,
       outstandingAmount: 59900,
+      latestInvoice: { invoiceId, status: "FAILED" },
     };
     const context = getMockAuthContext();
     if (context?.accessCondition === "ACTIVE") {

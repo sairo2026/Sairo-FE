@@ -9,6 +9,7 @@ import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
   buildSubscription,
+  buildInvoiceItem,
   openMockPaidPromotion,
   resetBillingState,
   setMockPaidPromotion,
@@ -470,14 +471,28 @@ describe("출시 유료 프로모션 카드", () => {
       status: "ENDED",
       isInReturnPeriod: true,
       canRetryPayment: true,
-      readiness: { hasValidConsent: false, hasBillingKey: true },
+      readiness: { hasValidConsent: true, hasBillingKey: true },
+      latestInvoice: { invoiceId: 501, status: "FAILED" },
+      outstandingAmount: 59900,
+      nextChargeAmount: null,
     };
+    billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
+    const posts = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/retry-payment", () => {
+        posts();
+        return HttpResponse.error();
+      }),
+    );
     show();
     const card = await promotionCard();
     expect(
       await within(card).findByText(must(PROMOTION_UNAVAILABLE_COPY.CLOSED_BY_REFUND)),
     ).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    const retryButton = screen.queryByRole("button", { name: "다시 구독하기" });
+    if (retryButton) await userEvent.setup().click(retryButton);
+    expect(retryButton).toBeNull();
+    expect(posts).not.toHaveBeenCalled();
     expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
     expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
     expect(within(card).queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
