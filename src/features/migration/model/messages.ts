@@ -19,8 +19,8 @@ export const IMPORT_COPY = {
   uploadTitle: "데이터 이전",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
   uploadDescription: "대표가 고객과 매물 자료를 파일로 옮깁니다.",
-  quota: (remaining: number, limit: number) =>
-    `이번 달 직접 실행 ${remaining}회 남음 (월 ${limit}회)`,
+  // 구·신 서버의 월 한도가 다르며 목록 응답에는 이 사무소의 잔여 횟수만 있다.
+  quota: (remaining: number) => `이번 달 직접 실행 ${remaining}회 남음`,
   quotaExhausted: "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
   ownerOnly: "데이터 이전은 사무소 대표만 할 수 있습니다.",
   fileRequired: "올릴 파일을 선택해 주세요.",
@@ -43,7 +43,7 @@ export const IMPORT_COPY = {
     "전화번호 열은 엑셀에서 텍스트 서식으로 저장하면 앞자리 0이 그대로 옮겨집니다. 미리보기에서 앞자리 0을 확인해 주세요. 행을 직접 고치거나 실패 목록 CSV를 다시 올릴 때도 앞자리 0을 확인해 주세요.",
     "이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다.",
     "숫자로 저장된 010 번호는 앞자리 0이 없어져 오류 행으로 표시될 수 있습니다.",
-    "첫 줄은 열 이름이어야 하고 둘째 줄부터 자료로 읽습니다. 시트 하나에 최대 1만 줄, 100열까지 올릴 수 있습니다.",
+    "첫 줄은 열 이름이어야 하고 둘째 줄부터 자료로 읽습니다. 파일 한 개에 최대 50개 시트, 시트 하나에 자료 1만 줄, 100열, 한 칸에 32,767자까지 올릴 수 있습니다.",
     importRetryCsvEnabled()
       ? "실패한 줄을 파일로 고쳐서 올릴 때는 ‘재업로드용 내려받기’를 사용하세요. 원래 열만 담겨 있어 보조 열을 지울 필요가 없습니다. 실패 원인은 ‘실패한 줄 내려받기’에서 확인하세요."
       : "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
@@ -174,7 +174,7 @@ export const MIGRATION_ERROR_BY_CODE: Record<string, string> = {
   FILE_TOO_LARGE:
     "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
   IMPORT_LIMIT_EXCEEDED:
-    "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.",
+    "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요.",
   IMPORT_QUOTA_EXCEEDED:
     "이번 달 직접 실행 횟수를 모두 사용했습니다. 다음 달에 다시 실행할 수 있습니다.",
   IMPORT_MANAGED_BY_SUPPORT: "유료 이전 지원에 연결된 파일이라 직접 매핑과 실행을 할 수 없습니다.",
@@ -211,6 +211,14 @@ export function describeMigrationError(error: unknown, fallback: string): string
     return IMPORT_COPY.targetNotAllowed;
   }
   return describeApiError(error, fallback, MIGRATION_ERROR_BY_CODE);
+}
+
+/** 실행과 재처리는 사무소의 실행 자리를 공유한다. 미리보기 등 다른 429에는 이 설명을 쓰지 않는다. */
+export function describeExecutionError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.status === 429 && error.code === "RATE_LIMITED") {
+    return "잠시 실행할 수 없습니다. 이전 이력에서 진행 중인 작업을 확인하고, 작업이 끝나거나 잠시 지난 뒤 다시 시도해 주세요.";
+  }
+  return describeMigrationError(error, fallback);
 }
 
 /** 실패한 줄 파일 내려받기 실패 안내. 서버 문장은 읽지 않는다. */

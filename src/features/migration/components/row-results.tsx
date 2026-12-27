@@ -1,7 +1,14 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
+import {
+  subscribeLocalSessionChanges,
+  subscribeSessionChanges,
+  type SessionChange,
+} from "@/shared/session/session-broadcast";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { ApiError } from "@/shared/api/api-error";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -304,16 +311,56 @@ function OutcomeList({
 function FailedRowsDownload({ batchId }: { batchId: number }) {
   const [pending, setPending] = useState<FailedRowsPurpose>();
   const [error, setError] = useState("");
+  // 새 계정 또는 다른 이전 작업에서 직전 요청의 개인정보 파일이 저장되는 것을 막는다.
+  const active = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    function stop() {
+      active.current?.abort();
+      active.current = null;
+    }
+    function cancel() {
+      if (!active.current) return;
+      stop();
+      setPending(undefined);
+      setError(
+        "로그인이나 접근 권한이 바뀌어 파일을 저장하지 않았습니다. 계정과 사무소를 확인해 주세요.",
+      );
+    }
+    function onSession(change: SessionChange) {
+      if (change.scope === "member") cancel();
+    }
+    const unsubscribeLocal = subscribeLocalSessionChanges(onSession);
+    const unsubscribeTabs = subscribeSessionChanges(onSession);
+    const unsubscribeAuth = subscribeApiAuthEvents(cancel);
+    return () => {
+      stop();
+      unsubscribeLocal();
+      unsubscribeTabs();
+      unsubscribeAuth();
+    };
+  }, []);
   async function download(purpose: FailedRowsPurpose) {
+    if (active.current) return;
+    const controller = new AbortController();
+    const epoch = readTabPrincipalEpoch("member");
+    active.current = controller;
     setPending(purpose);
     setError("");
     try {
-      const { blob, fileName } = await fetchFailedRowsCsv(batchId, purpose);
+      const { blob, fileName } = await fetchFailedRowsCsv(batchId, purpose, controller.signal);
+      if (controller.signal.aborted) return;
+      if (epoch !== readTabPrincipalEpoch("member")) {
+        setError("로그인 정보가 바뀌어 파일을 저장하지 않았습니다. 계정과 사무소를 확인해 주세요.");
+        return;
+      }
       saveBlob(blob, fileName);
     } catch (caught) {
-      setError(describeFailedRowsDownloadError(caught));
+      if (!controller.signal.aborted) setError(describeFailedRowsDownloadError(caught));
     } finally {
-      setPending(undefined);
+      if (active.current === controller) {
+        active.current = null;
+        setPending(undefined);
+      }
     }
   }
   return (
@@ -383,7 +430,7 @@ export function RowResults({
       {counts.failed > 0 ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-surface p-4">
           <p className="text-caption text-ink">{IMPORT_COPY.failedGuide}</p>
-          <FailedRowsDownload batchId={batch.batchId} />
+          <FailedRowsDownload key={batch.batchId} batchId={batch.batchId} />
         </div>
       ) : null}
       <Tabs

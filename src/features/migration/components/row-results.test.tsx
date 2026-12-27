@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,8 @@ import { migrationState, resetMigrationState } from "@/mocks/handlers/migration"
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { saveBlob } from "@/shared/lib/save-blob";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
+import * as migrationApi from "../api/migration.api";
 import { ImportBatchScreen } from "./import-batch-screen";
 
 vi.mock("@/shared/lib/save-blob", () => ({ saveBlob: vi.fn() }));
@@ -25,6 +27,7 @@ beforeAll(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   cleanup();
   vi.mocked(saveBlob).mockClear();
   server.resetHandlers();
@@ -184,6 +187,30 @@ describe("이전 결과 줄별 구분", () => {
     expect(new TextDecoder().decode(bytes)).toContain("원본 행 번호,고객번호,성명,실패 원인");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it.each(["report", "retry"] as const)(
+    "계정이 바뀌면 늦게 도착한 %s 파일을 저장하지 않는다",
+    async (purpose) => {
+      vi.stubEnv("NEXT_PUBLIC_IMPORT_RETRY_CSV", "enabled");
+      const deferred = Promise.withResolvers<{ blob: Blob; fileName: string }>();
+      const fetchFile = vi
+        .spyOn(migrationApi, "fetchFailedRowsCsv")
+        .mockReturnValue(deferred.promise);
+      const user = userEvent.setup();
+      openBatch();
+      const name = purpose === "retry" ? "재업로드용 내려받기 (CSV)" : "실패한 줄 내려받기 (CSV)";
+      await user.click(await screen.findByRole("button", { name }));
+      const signal = fetchFile.mock.calls[0]?.[2];
+      expect(signal?.aborted).toBe(false);
+      act(() => announceSessionChange({ type: "signed-out", scope: "member" }));
+      expect(signal?.aborted).toBe(true);
+      await act(async () => {
+        deferred.resolve({ blob: new Blob(["test"]), fileName: "synthetic.csv" });
+        await deferred.promise;
+      });
+      expect(saveBlob).not.toHaveBeenCalled();
+    },
+  );
 
   it("재업로드용은 retry=true로 요청하고 확인용 열 없이 서버 바이트 그대로 저장한다", async () => {
     vi.stubEnv("NEXT_PUBLIC_IMPORT_RETRY_CSV", "enabled");

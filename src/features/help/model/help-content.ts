@@ -1,11 +1,7 @@
 import { RETURN_COPY } from "@/features/billing/model/legal-copy";
 import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { EXPORT_COPY } from "@/features/migration/model/support-copy";
-import {
-  EXPORT_TABLES,
-  IMPORT_ACCEPTED_EXTENSIONS,
-  IMPORT_MONTHLY_LIMIT,
-} from "@/features/migration/model/labels";
+import { EXPORT_TABLES, IMPORT_ACCEPTED_EXTENSIONS } from "@/features/migration/model/labels";
 import { IMPORT_COPY } from "@/features/migration/model/messages";
 
 /**
@@ -103,7 +99,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       `데이터 관리의 '데이터 이전'에서 이전할 자료(고객 또는 매물)를 고르고 파일을 올립니다. 파일은 ${IMPORT_EXTENSIONS} 형식이며 최대 ${IMPORT_MAX_MB}입니다.`,
       "파일의 열을 사이로 항목에 연결합니다. (필수) 표시 항목은 꼭 연결해야 합니다.",
       `미리보기에서 어떤 줄이 새로 만들어지고 어떤 줄이 오류인지 먼저 확인합니다. ${IMPORT_COPY.previewIntro}`,
-      `대표가 확인하고 이전을 실행합니다. 직접 실행은 한 달에 ${IMPORT_MONTHLY_LIMIT}회까지입니다.`,
+      "대표가 확인하고 이전을 실행합니다. 사무소의 이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인하세요.",
       "결과에서 성공·실패·제외 건수를 확인합니다. 실패한 줄은 결과 화면에서 값을 고쳐 다시 처리합니다. 파일 전체를 다시 올리면 이미 이전된 고객·매물이 중복될 수 있습니다.",
     ],
     notes: [

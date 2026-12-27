@@ -3,7 +3,6 @@ import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 
 type Labeled = { label: string; tone: BadgeTone };
 
-export const IMPORT_MONTHLY_LIMIT = 5;
 export const IMPORT_MAX_FILE_BYTES = UPLOAD_MAX_BYTES;
 export const IMPORT_UPLOAD_RECEIPT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const IMPORT_ACCEPTED_EXTENSIONS = [".xls", ".xlsx", ".csv"] as const;

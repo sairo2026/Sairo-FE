@@ -19,7 +19,9 @@ describe("데이터 이전과 내보내기 안내", () => {
     expect(
       screen.getByText(/원본 파일은 이전 업무를 위해 보관하며, 현재는 자동으로 삭제되지 않습니다/),
     ).not.toBeNull();
-    expect(screen.getByText(/직접 실행은 매월 5회까지 할 수 있습니다/)).not.toBeNull();
+    expect(
+      screen.getByText(/이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인/),
+    ).not.toBeNull();
   });
 
   it("내보내기 안내는 만료 시간과 탈퇴한 구성원 표시를 알린다", () => {

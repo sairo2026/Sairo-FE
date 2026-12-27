@@ -9,6 +9,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { UPLOAD_MAX_LABEL } from "@/shared/lib/upload-limit";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
@@ -555,7 +556,9 @@ function ScanReview({
         },
       );
       if (file.size > IMPORT_MAX_FILE_BYTES) {
-        setUploadError("정형 가져오기 파일의 20MB 한도를 넘었습니다. 묶음을 나누어 올려 주세요.");
+        setUploadError(
+          `검수한 CSV 파일이 ${UPLOAD_MAX_LABEL}를 넘었습니다. 묶음을 나누어 올려 주세요.`,
+        );
         return;
       }
       const attempt = {
