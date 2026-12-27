@@ -479,7 +479,7 @@ describe("출시 유료 프로모션 카드", () => {
     billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
     const posts = vi.fn();
     server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
+      http.post(/\/api\/subscriptions\/retry-payment(?:\/confirmed)?$/, () => {
         posts();
         return HttpResponse.error();
       }),

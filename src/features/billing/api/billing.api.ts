@@ -146,6 +146,16 @@ export function requestFirstPayment(confirmation?: FirstPaymentRequest) {
   });
 }
 
+export function requestConfirmedRetryPayment(invoiceId: number, amount: number) {
+  return apiFetch("/api/subscriptions/retry-payment/confirmed", {
+    method: "POST",
+    body: { invoiceId, amount },
+    retry: false,
+    timeoutMs: PAYMENT_REQUEST_TIMEOUT_MS,
+    schema: PaymentAttemptWireSchema,
+  });
+}
+
 export function requestRetryPayment() {
   return apiFetch("/api/subscriptions/retry-payment", {
     method: "POST",

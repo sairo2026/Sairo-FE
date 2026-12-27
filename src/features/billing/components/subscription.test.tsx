@@ -920,91 +920,98 @@ describe("구독 현황", () => {
   );
 
   it.each([
+    { label: "청구서 번호 없음", latest: null, detail: null },
+    { label: "청구서 상세 없음", latest: "FAILED", detail: null },
+    { label: "청구서 처리 중", latest: "FAILED", detail: { status: "VERIFYING" } },
+    { label: "청구서 금액 불일치", latest: "FAILED", detail: { status: "FAILED", amount: 39_900 } },
     {
-      reason: "미납 합계만 있음",
-      status: null,
-      amount: 59900,
-      detailStatus: "FAILED",
-      refundedAmount: 0,
+      label: "부분 환불 기록이 있는 청구서",
+      latest: "FAILED",
+      detail: { status: "FAILED", refundedAmount: 19_500 },
     },
     {
-      reason: "청구서 금액 불일치",
-      status: "FAILED",
-      amount: 39000,
-      detailStatus: "FAILED",
-      refundedAmount: 0,
+      label: "구독기간 없는 일회성 청구",
+      latest: "FAILED",
+      detail: { status: "FAILED", periodStart: null },
     },
-    {
-      reason: "이미 납부함",
-      status: "FAILED",
-      amount: 59900,
-      detailStatus: "PAID",
-      refundedAmount: 0,
+  ])(
+    "$label: 미납 합계만 동의 금액과 같으면 종료 후 재결제를 보내지 않는다",
+    async ({ latest, detail }) => {
+      const invoiceId = 47;
+      billingState.subscription = buildSubscription({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        outstandingAmount: 59_900,
+        latestInvoice: latest ? { invoiceId, status: latest } : null,
+        nextChargeAmount: null,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      billingState.invoices = detail ? [buildInvoiceItem({ invoiceId, ...detail })] : [];
+      const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
+      server.use(http.post(/\/api\/subscriptions\/retry-payment(?:\/confirmed)?$/, retryPayment));
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      await screen.findByText("구독이 종료됐습니다.");
+      if (latest) {
+        await waitFor(() =>
+          expect(queryClient.getQueryState(billingKeys.invoice(invoiceId))?.status).toBe(
+            detail ? "success" : "error",
+          ),
+        );
+      }
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const retry = screen.queryByRole("button", { name: "다시 구독하기" });
+      if (retry) await user.click(retry);
+      expect(retry).toBeNull();
+      expect(retryPayment).not.toHaveBeenCalled();
+      expect(screen.getByRole("link", { name: "재구독 조건 문의하기" })).not.toBeNull();
     },
-    {
-      reason: "다른 청구서",
-      status: "FAILED",
-      amount: 59900,
-      detailStatus: "FAILED",
-      refundedAmount: 0,
-      wrongId: true,
-    },
-    {
-      reason: "처리 중",
-      status: "PROCESSING",
-      amount: 59900,
-      detailStatus: "PROCESSING",
-      refundedAmount: 0,
-    },
-    {
-      reason: "환불 이력",
-      status: "FAILED",
-      amount: 59900,
-      detailStatus: "FAILED",
-      refundedAmount: 1000,
-    },
-  ])("종료 후 $reason 상태에서는 재청구 요청을 보내지 않는다", async (item) => {
-    const invoiceId = 501;
-    const posts = vi.fn();
+  );
+
+  it("캐시에 남은 청구서를 검증하는 중과 다른 청구서가 반환된 뒤에는 재결제할 수 없다", async () => {
+    const invoiceId = 47;
     billingState.subscription = buildSubscription({
       status: "ENDED",
       isInReturnPeriod: true,
       canRetryPayment: true,
-      outstandingAmount: 59900,
-      nextChargeAmount: null,
-      latestInvoice: item.status ? { invoiceId, status: item.status } : null,
+      outstandingAmount: 59_900,
+      latestInvoice: { invoiceId, status: "FAILED" },
       readiness: { hasBillingKey: true, hasValidConsent: true },
     });
-    billingState.invoices = [
-      buildInvoiceItem({
-        invoiceId,
-        status: item.detailStatus,
-        amount: item.amount,
-        refundedAmount: item.refundedAmount,
-      }),
-    ];
-    server.use(
-      http.post("/api/subscriptions/retry-payment", () => {
-        posts();
-        return HttpResponse.error();
-      }),
+    const queryClient = retryingClient();
+    queryClient.setQueryData(
+      billingKeys.invoice(invoiceId),
+      buildInvoiceItem({ invoiceId, status: "FAILED" }),
     );
-    if ("wrongId" in item && item.wrongId) {
-      server.use(
-        http.get("/api/billing/invoices/501", async ({ request }) => {
-          const response = await fetch(new URL("/api/billing/invoices/502", request.url));
-          return HttpResponse.json(await response.json());
-        }),
-      );
-      billingState.invoices = [buildInvoiceItem({ invoiceId: 502, status: "FAILED" })];
-    }
-    const { queryClient } = show();
-    await screen.findByRole("link", { name: "재구독 조건 문의하기" });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    const action = screen.queryByRole("button", { name: "다시 구독하기" });
-    if (action) await userEvent.setup().click(action);
-    expect(action).toBeNull();
-    expect(posts).not.toHaveBeenCalled();
+    const fetchInvoice = vi.fn(async () => {
+      await delay(200);
+      return HttpResponse.json({
+        ...buildInvoiceItem({ invoiceId: invoiceId + 1, status: "FAILED" }),
+        supplyAmount: 54_455,
+        vatAmount: 5_445,
+        vatRateBp: 1_000,
+        supplier: null,
+        attempts: [],
+        taxDocuments: [],
+      });
+    });
+    const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
+    server.use(
+      http.get(`/api/billing/invoices/${invoiceId}`, fetchInvoice),
+      http.post(/\/api\/subscriptions\/retry-payment(?:\/confirmed)?$/, retryPayment),
+    );
+    const user = userEvent.setup();
+    show(queryClient);
+    await waitFor(() => expect(fetchInvoice).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(billingKeys.invoice(invoiceId))?.fetchStatus).toBe("idle"),
+    );
+    const retry = screen.queryByRole("button", { name: "다시 구독하기" });
+    if (retry) await user.click(retry);
+    expect(retry).toBeNull();
+    expect(retryPayment).not.toHaveBeenCalled();
   });
 
   it.each(["FAILED", "UNBILLED"])(
@@ -1022,14 +1029,48 @@ describe("구독 현황", () => {
       });
       billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status })];
       server.use(
-        http.post("/api/subscriptions/retry-payment", () => {
-          posts();
+        http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+          posts(await request.json());
           return HttpResponse.json({ status: "ACTIVE", invoiceId: 501, paymentStatus: "PAID" });
         }),
       );
       show();
       await userEvent.setup().click(await screen.findByRole("button", { name: "다시 구독하기" }));
       await waitFor(() => expect(posts).toHaveBeenCalledTimes(1));
+      expect(posts).toHaveBeenCalledWith({ invoiceId: 501, amount: 59900 });
+    },
+  );
+
+  it.each([404, 409])(
+    "종료 구독 재결제 %s 응답에도 구 결제 경로로 돌아가지 않는다",
+    async (code) => {
+      billingState.subscription = buildSubscription({
+        status: "ENDED",
+        isInReturnPeriod: true,
+        canRetryPayment: true,
+        outstandingAmount: 59900,
+        nextChargeAmount: null,
+        latestInvoice: { invoiceId: 501, status: "FAILED" },
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
+      const legacy = vi.fn(() => HttpResponse.error());
+      const confirmed = vi.fn(() =>
+        errorResponse(
+          code,
+          code === 409 ? "INVALID_TRANSITION" : "RESOURCE_NOT_FOUND",
+          "확인 필요",
+        ),
+      );
+      server.use(
+        http.post("/api/subscriptions/retry-payment", legacy),
+        http.post("/api/subscriptions/retry-payment/confirmed", confirmed),
+      );
+      const { queryClient } = show();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "다시 구독하기" }));
+      await waitFor(() => expect(confirmed).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(legacy).not.toHaveBeenCalled();
     },
   );
 

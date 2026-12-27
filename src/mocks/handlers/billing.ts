@@ -928,6 +928,45 @@ export const billingHandlers = [
     };
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
   }),
+  http.post("/api/subscriptions/retry-payment/confirmed", async ({ request }) => {
+    settleTrialEnd();
+    const { invoiceId, amount } = (await request.json()) as { invoiceId: number; amount: number };
+    const current = billingState.subscription;
+    const invoice = billingState.invoices.find((row) => row.invoiceId === invoiceId);
+    if (
+      current.status !== "ENDED" ||
+      !current.isInReturnPeriod ||
+      !current.canRetryPayment ||
+      !current.readiness.hasValidConsent ||
+      !current.readiness.hasBillingKey ||
+      !invoice ||
+      current.latestInvoice?.invoiceId !== invoiceId ||
+      current.latestInvoice.status !== invoice.status ||
+      !["UNBILLED", "FAILED"].includes(invoice.status) ||
+      invoice.amount !== amount ||
+      amount <= 0 ||
+      invoice.refundedAmount !== 0 ||
+      amount !== current.outstandingAmount
+    ) {
+      return errorResponse(409, "INVALID_TRANSITION", "선택한 미납 청구서가 변경됐습니다.");
+    }
+    if (billingState.cardDeclines)
+      return errorResponse(402, "PAYMENT_FAILED", "결제가 승인되지 않았습니다.");
+    invoice.status = "PAID";
+    invoice.refundableAmount = amount;
+    billingState.subscription = {
+      ...current,
+      status: "ACTIVE",
+      canRetryPayment: false,
+      outstandingAmount: 0,
+      isInReturnPeriod: false,
+      returnPeriodEndsAt: null,
+      pastDueSince: null,
+      latestInvoice: { invoiceId, status: "PAID" },
+    };
+    resumeAccess();
+    return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
+  }),
   http.post("/api/subscriptions/retry-payment", () => {
     settleTrialEnd();
     const subscription = billingState.subscription;

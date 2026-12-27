@@ -42,6 +42,7 @@ import {
   listInvoices,
   requestFirstPayment,
   requestRetryPayment,
+  requestConfirmedRetryPayment,
   withdrawCancellation,
 } from "../api/billing.api";
 import {
@@ -607,7 +608,18 @@ function SubscriptionActions({
     { invoiceId: number | null; baseline: PaymentBaseline }
   >({
     retry: false,
-    mutationFn: () => requestRetryPayment(),
+    mutationFn: ({ invoiceId }) => {
+      if (subscription.status !== "ENDED") return requestRetryPayment();
+      // 종료 계정은 고른 청구서가 사라져도 새 청구서를 만들 수 있는 구 경로로 보내지 않는다.
+      if (
+        !allowEndedRetry ||
+        invoiceId === null ||
+        invoiceId !== subscription.latestInvoice?.invoiceId
+      ) {
+        throw new Error("청구서를 다시 확인해 주세요.");
+      }
+      return requestConfirmedRetryPayment(invoiceId, subscription.outstandingAmount);
+    },
     onSuccess: onPaid,
     onError: (caught, { invoiceId, baseline }) => onPaymentError(caught, invoiceId, baseline),
     onSettled: () => {
@@ -730,6 +742,13 @@ function SubscriptionActions({
     !renewalConsentMissed &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
+  const canSubmitRetry =
+    canRetry &&
+    (status !== "ENDED" || allowEndedRetry) &&
+    subscription.canRetryPayment &&
+    !isPaying &&
+    !verifying &&
+    !paymentOutcomeUncertain;
   const canCancel = CANCELLABLE_STATUSES.includes(status) && !subscription.cancellationEffectiveAt;
   const endDate = subscription.cancellationEffectiveAt ?? subscription.currentPeriodEnd;
 
@@ -810,11 +829,9 @@ function SubscriptionActions({
           <Button
             guardDoubleClick
             isLoading={retry.isPending}
-            disabled={
-              !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
-            }
+            disabled={!canSubmitRetry}
             onClick={() => {
-              if (paymentSending.current) return;
+              if (!canSubmitRetry || paymentSending.current) return;
               paymentSending.current = true;
               const invoice = subscription.latestInvoice;
               retry.mutate({
@@ -1022,6 +1039,8 @@ function SubscriptionView({
     retryDetail.fetchStatus === "idle" &&
     retryDetail.data.invoiceId === retryId &&
     retryDetail.data.status === latest?.status &&
+    retryDetail.data.periodStart !== null &&
+    Number.isSafeInteger(retryDetail.data.amount) &&
     retryDetail.data.refundedAmount === 0 &&
     retryDetail.data.amount === subscription.outstandingAmount &&
     retryDetail.data.amount <= retryDetail.data.consentAmountLimit &&
