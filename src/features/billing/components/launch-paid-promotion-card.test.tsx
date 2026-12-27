@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import {
   billingState,
+  buildInvoiceItem,
   buildSubscription,
   openMockPaidPromotion,
   resetBillingState,
@@ -465,19 +466,29 @@ describe("출시 유료 프로모션 카드", () => {
     await within(await promotionCard()).findByRole("button", { name: "결제 조건 동의 기록" });
     cleanup();
     setMockPaidPromotion({ paidAtMs: Date.now() - 40 * DAY_MS, closedByRefund: true });
+    const invoiceId = 47;
     billingState.subscription = {
       ...billingState.subscription,
       status: "ENDED",
       isInReturnPeriod: true,
       canRetryPayment: true,
-      readiness: { hasValidConsent: false, hasBillingKey: true },
+      outstandingAmount: 59_900,
+      nextChargeAmount: 59_900,
+      latestInvoice: { invoiceId, status: "FAILED" },
+      readiness: { hasValidConsent: true, hasBillingKey: true },
     };
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "FAILED" })];
+    const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
+    server.use(http.post("/api/subscriptions/retry-payment", retryPayment));
     show();
     const card = await promotionCard();
     expect(
       await within(card).findByText(must(PROMOTION_UNAVAILABLE_COPY.CLOSED_BY_REFUND)),
     ).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    const retry = screen.queryByRole("button", { name: "다시 구독하기" });
+    if (retry) await user.click(retry);
+    expect(retry).toBeNull();
+    expect(retryPayment).not.toHaveBeenCalled();
     expect(screen.queryByRole("link", { name: "구독 구매 동의하기" })).toBeNull();
     expect(screen.queryByRole("link", { name: "구독 구매 동의" })).toBeNull();
     expect(within(card).queryByText(/전환 동의를 기록해 주세요/)).toBeNull();

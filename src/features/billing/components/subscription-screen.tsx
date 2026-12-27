@@ -730,6 +730,13 @@ function SubscriptionActions({
     !renewalConsentMissed &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
+  const canSubmitRetry =
+    canRetry &&
+    (status !== "ENDED" || allowEndedRetry) &&
+    subscription.canRetryPayment &&
+    !isPaying &&
+    !verifying &&
+    !paymentOutcomeUncertain;
   const canCancel = CANCELLABLE_STATUSES.includes(status) && !subscription.cancellationEffectiveAt;
   const endDate = subscription.cancellationEffectiveAt ?? subscription.currentPeriodEnd;
 
@@ -810,11 +817,9 @@ function SubscriptionActions({
           <Button
             guardDoubleClick
             isLoading={retry.isPending}
-            disabled={
-              !subscription.canRetryPayment || isPaying || verifying || paymentOutcomeUncertain
-            }
+            disabled={!canSubmitRetry}
             onClick={() => {
-              if (paymentSending.current) return;
+              if (!canSubmitRetry || paymentSending.current) return;
               paymentSending.current = true;
               const invoice = subscription.latestInvoice;
               retry.mutate({
@@ -986,20 +991,41 @@ function SubscriptionView({
     (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.isFetching)) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
-  // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
-  const allowEndedRetry =
+  const canCheckEndedInvoice =
     ended &&
     !legacyClosed &&
+    subscription.canRetryPayment &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
     conversion.isSuccess &&
-    !conversion.isFetching &&
+    !conversion.isFetching;
+  const latestInvoice = subscription.latestInvoice;
+  const retryInvoiceId =
+    canCheckEndedInvoice &&
+    (latestInvoice?.status === "FAILED" || latestInvoice?.status === "UNBILLED")
+      ? latestInvoice.invoiceId
+      : null;
+  const retryInvoice = useQuery({
+    queryKey: billingKeys.invoice(retryInvoiceId ?? 0),
+    queryFn: retryInvoiceId === null ? skipToken : () => fetchInvoice(retryInvoiceId),
+    staleTime: 0,
+  });
+  // 미납 합계에는 다른 청구서도 포함될 수 있다. 재결제 전에 해당 청구서와 동의 금액을 대조한다.
+  const allowEndedRetry =
+    retryInvoiceId !== null &&
+    retryInvoice.isSuccess &&
+    !retryInvoice.isFetching &&
+    retryInvoice.data.invoiceId === retryInvoiceId &&
+    retryInvoice.data.status === latestInvoice?.status &&
+    retryInvoice.data.periodStart !== null &&
+    retryInvoice.data.amount > 0 &&
+    retryInvoice.data.refundedAmount === 0 &&
     preview.isSuccess &&
     !preview.isFetching &&
-    subscription.outstandingAmount > 0 &&
-    subscription.outstandingAmount === preview.data.totalAmountInclVat &&
+    retryInvoice.data.amount === preview.data.totalAmountInclVat &&
+    retryInvoice.data.amount === subscription.outstandingAmount &&
     (typeof subscription.nextChargeAmount !== "number" ||
-      subscription.nextChargeAmount === subscription.outstandingAmount);
+      subscription.nextChargeAmount === retryInvoice.data.amount);
   const amountMatchesContract =
     rate &&
     (typeof subscription.nextChargeAmount !== "number" ||
