@@ -1,12 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, ApiError, withQuery } from "@/shared/api/client";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
 import { Button } from "@/shared/components/ui/button";
 import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
+import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
+import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 
 type Target = { targetType: "CUSTOMER" | "PROPERTY" | "TASK"; targetId: number };
@@ -67,15 +70,43 @@ export function WorkShares(props: Target & { disabled?: boolean }) {
   const { role, context, isReadOnly } = useOfficeAccess();
   const allowed = !!context.officeId && (role === "OWNER" || role === "AGENT");
   const availability = useLaunchAvailability({ enabled: allowed });
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    const reset = () => setGeneration((previous) => previous + 1);
+    const unsubscribe = subscribeSessionChanges((event) => {
+      if (event.scope === "member") reset();
+    });
+    const unsubscribeAuth = subscribeApiAuthEvents((event) => {
+      if (event.type === "session-expired" || event.type === "office-restricted") reset();
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeAuth();
+    };
+  }, []);
+  if (!context.officeId || !allowed || !availability.isSuccess) return null;
+  if (availability.data.workSharingAvailable !== true) return null;
+  return (
+    <SharePanel
+      key={[generation, context.officeId, role, props.targetType, props.targetId].join(":")}
+      target={props}
+      office={context.officeId}
+      locked={isReadOnly || !!props.disabled}
+    />
+  );
+}
+
+function SharePanel({
+  target,
+  office,
+  locked,
+}: {
+  target: Target;
+  office: number;
+  locked: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  if (
-    !context.officeId ||
-    !allowed ||
-    !availability.isSuccess ||
-    availability.data.workSharingAvailable !== true
-  )
-    return null;
   return (
     <section
       aria-label="공동 담당자"
@@ -91,13 +122,7 @@ export function WorkShares(props: Target & { disabled?: boolean }) {
         {open ? "공동 담당자 접기" : "공동 담당자 보기"}
       </Button>
       {open ? (
-        <ShareEditor
-          key={[context.officeId, props.targetType, props.targetId].join(":")}
-          onSaving={setSaving}
-          target={props}
-          office={context.officeId}
-          locked={isReadOnly || !!props.disabled}
-        />
+        <ShareEditor onSaving={setSaving} target={target} office={office} locked={locked} />
       ) : null}
     </section>
   );
@@ -114,9 +139,17 @@ function ShareEditor({
   office: number;
   locked: boolean;
 }) {
+  const [epoch] = useState(() => readTabPrincipalEpoch("member"));
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const roster = useAllApprovedMemberships();
   const query = useQuery({
-    queryKey: ["work-shares", office, target.targetType, target.targetId],
+    queryKey: ["work-shares", epoch, office, target.targetType, target.targetId],
     queryFn: ({ signal }) => readShares(target, signal),
     gcTime: 0,
     retry: false,
@@ -159,6 +192,11 @@ function ShareEditor({
 
   async function save() {
     if (disabled || !draft || sending.current || !changed || selected.length > 20) return;
+    if (epoch !== readTabPrincipalEpoch("member")) {
+      setReview(true);
+      setMessage("계정이 변경되었습니다. 화면을 닫고 다시 열어 주세요.");
+      return;
+    }
     sending.current = true;
     onSaving(true);
     setPending(true);
@@ -180,13 +218,15 @@ function ShareEditor({
       }
       setReview(true);
       setMessage(
-        error instanceof ApiError && error.status === 409
+        error instanceof ApiError && error.code === "VERSION_CONFLICT"
           ? "다른 곳에서 먼저 변경했습니다. 현재 담당자와 내 선택을 비교해 주세요."
-          : "저장 결과가 미확정입니다. 다시 저장하기 전에 현재 담당자를 확인해 주세요.",
+          : error instanceof ApiError && error.status === 409
+            ? "현재 상태에서는 변경할 수 없습니다. 목록에서 보관 또는 완료 여부를 확인해 주세요."
+            : "저장 결과가 미확정입니다. 다시 저장하기 전에 현재 담당자를 확인해 주세요.",
       );
     } finally {
       try {
-        await query.refetch();
+        if (active.current && epoch === readTabPrincipalEpoch("member")) await query.refetch();
       } finally {
         setPending(false);
         onSaving(false);
