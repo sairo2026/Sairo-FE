@@ -998,7 +998,7 @@ function SubscriptionView({
     !preview.isFetching &&
     subscription.outstandingAmount > 0 &&
     subscription.outstandingAmount === preview.data.totalAmountInclVat &&
-    (subscription.nextChargeAmount == null ||
+    (typeof subscription.nextChargeAmount !== "number" ||
       subscription.nextChargeAmount === subscription.outstandingAmount);
   const amountMatchesContract =
     rate &&
