@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,11 @@ import { server, startMockServer } from "@/mocks/server";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { PhoneVerificationField } from "./phone-verification-field";
 import { SignupEmailFlow } from "./signup-email-flow";
+import {
+  clearSignupDraftForSessionChange,
+  loadSignupDraft,
+  resetSignupDraftMemory,
+} from "../model/signup-draft";
 import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 import { useState } from "react";
@@ -36,6 +41,7 @@ beforeAll(() => {
 beforeEach(() => {
   setMockPhoneVerificationRequired(true);
   window.localStorage.clear();
+  resetSignupDraftMemory();
   window.history.replaceState(null, "", "/");
 });
 
@@ -67,7 +73,31 @@ async function fillInfoStep(user: ReturnType<typeof userEvent.setup>) {
   await confirmLegalNotice(user);
 }
 
+/** setup.ts가 대체한 localStorage 인스턴스의 프로토타입(전역 Storage.prototype과 다를 수 있다). */
+function storagePrototype(): Storage {
+  return Object.getPrototypeOf(window.localStorage) as Storage;
+}
+
 describe("이메일 가입 기본 정보", () => {
+  it("회원 세션이 바뀌면 열린 가입 폼의 이전 인증과 입력을 폐기한다", async () => {
+    setMockPhoneVerificationRequired(false);
+    const user = userEvent.setup();
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    await screen.findByText("인증이 완료되었습니다.");
+    await user.type(screen.getByLabelText(/^이름/), "이전 가입자");
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    expect(loadSignupDraft().name).toBe("이전 가입자");
+    expect(loadSignupDraft().phone).toBe("010-1234-5678");
+
+    act(clearSignupDraftForSessionChange);
+
+    expect(screen.queryByText("인증이 완료되었습니다.")).toBeNull();
+    expect(screen.getByLabelText(/^휴대폰 번호/)).toHaveProperty("value", "");
+    expect(screen.getByLabelText(/^이메일 인증/)).toHaveProperty("value", "");
+    await user.type(screen.getByLabelText(/^이름/), "새 가입자");
+    expect(loadSignupDraft()).toEqual({ name: "새 가입자", email: "", phone: "" });
+  });
+
   it("서버 약관의 원문 버전이 없으면 전체 동의를 막고 정확한 오류를 안내한다", async () => {
     setMockTermsVersion("9.9");
     const user = userEvent.setup();
@@ -127,6 +157,7 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
     expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
+    expect(screen.getByText(/사이로는 가입 입력을 이 탭에서 잠시만 유지합니다/)).not.toBeNull();
     expect(
       screen.getByText(
         "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
@@ -261,6 +292,40 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByRole("button", { name: "인증 링크 받기" }).hasAttribute("disabled")).toBe(
       true,
     );
+  });
+
+  it("가입 입력은 저장소에 쓰지 않고 같은 탭에서 화면을 다시 열면 이어지며 새로고침하면 비어 있다", async () => {
+    window.localStorage.setItem("sairo.signup.draft", JSON.stringify({ name: "옛값", savedAt: 1 }));
+    const setItem = vi.spyOn(storagePrototype(), "setItem");
+    const user = userEvent.setup();
+    try {
+      const first = renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
+      await user.type(screen.getByLabelText(/^이름/), "김중개");
+      await user.type(screen.getByLabelText(/^이메일 인증/), "memory@example.com");
+      await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+      expect(setItem).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
+      expect(window.sessionStorage.length).toBe(0);
+      first.unmount();
+
+      renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("김중개");
+      expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe(
+        "memory@example.com",
+      );
+      cleanup();
+
+      resetSignupDraftMemory();
+      renderWithQuery(<SignupEmailFlow />);
+      await screen.findByText("기본 가입 정보 입력");
+      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
+      expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe("");
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   it("인증 링크로 열면 토큰을 확인해 인증 완료로 표시하고 주소에서 토큰을 지운다", async () => {

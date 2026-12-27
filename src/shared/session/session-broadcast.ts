@@ -14,6 +14,17 @@ export type SessionChange = {
   scope: SessionScope;
 };
 
+const localSessionListeners = new Set<(change: SessionChange) => void>();
+
+export function subscribeLocalSessionChanges(
+  listener: (change: SessionChange) => void,
+): () => void {
+  localSessionListeners.add(listener);
+  return () => {
+    localSessionListeners.delete(listener);
+  };
+}
+
 type SessionMessage = SessionChange & { source: string; at: number };
 
 export const SESSION_CHANNEL_NAME = "sairo-session";
@@ -56,6 +67,7 @@ export function announceDetectedSignIn(scope: SessionScope): void {
 }
 
 function postSessionChange(change: SessionChange): void {
+  for (const listener of localSessionListeners) listener(change);
   const message: SessionMessage = { ...change, source: TAB_ID, at: Date.now() };
   try {
     if (hasBroadcastChannel()) {

@@ -13,8 +13,12 @@ export type PropertyCandidate = PropertyListResponse["items"][number];
 export async function searchProperties(
   keyword: string,
   signal: AbortSignal,
+  pageIndex = 0,
 ): Promise<EntitySearchPage<PropertyCandidate>> {
-  const page = await listPropertySlice({ keyword, page: 0, size: ENTITY_SEARCH_LIMIT }, signal);
+  const page = await listPropertySlice(
+    { keyword, page: pageIndex, size: ENTITY_SEARCH_LIMIT },
+    signal,
+  );
   return { items: page.items, hasMore: page.hasNext };
 }
 

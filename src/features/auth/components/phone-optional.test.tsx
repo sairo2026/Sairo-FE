@@ -12,6 +12,7 @@ import { createQueryClient } from "@/shared/api/query-client";
 import { ContactChangeScreen } from "./contact-change-screen";
 import { KakaoSignupForm } from "./kakao-signup-form";
 import { SignupEmailFlow } from "./signup-email-flow";
+import { resetSignupDraftMemory } from "../model/signup-draft";
 import { confirmLegalNotice } from "@/shared/testing/legal-notice";
 import { renderWithQuery } from "./test-utils";
 
@@ -30,6 +31,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   window.localStorage.clear();
+  resetSignupDraftMemory();
   window.history.replaceState(null, "", "/");
 });
 

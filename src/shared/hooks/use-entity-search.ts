@@ -9,7 +9,7 @@ export const ENTITY_SEARCH_DEBOUNCE_MS = 300;
 /** 이보다 짧은 검색어는 서버에 묻지 않는다(한 글자는 결과가 너무 넓다). */
 export const ENTITY_SEARCH_MIN_LENGTH = 2;
 /**
- * 후보로 보여 주는 최대 건수. 서버에도 이 크기만 요청하며, 더 있으면 더 입력하도록 안내한다.
+ * 한 번에 조회하는 출처별 후보 수.
  * 서버가 받는 크기는 25, 50, 100뿐이라 그중 가장 작은 값을 쓴다(그 밖의 값은 400).
  */
 export const ENTITY_SEARCH_LIMIT = 25;
@@ -47,6 +47,8 @@ export type EntitySearch<T> = {
   waitSeconds: number;
   rateLimitError: ApiError | null;
   retry: () => void;
+  pageIndex: number;
+  movePage: (direction: -1 | 1) => void;
 };
 
 type Settled<T> = { key: string; page: EntitySearchPage<T> } | { key: string; error: unknown };
@@ -63,7 +65,7 @@ export function useEntitySearch<T>({
   paused = false,
 }: {
   query: string;
-  search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
+  search: (keyword: string, signal: AbortSignal, page: number) => Promise<EntitySearchPage<T>>;
   enabled?: boolean;
   /**
    * 한글 같은 조합 입력 중이면 true. 조합 중의 글자는 아직 확정되지 않았으므로 묻지 않고(이미 나간 요청은 취소),
@@ -84,6 +86,11 @@ export function useEntitySearch<T>({
     return () => clearTimeout(timer);
   }, [typed]);
   const settledTerm = settledInput.term;
+  const [cursor, setCursor] = useState({ version: typed.version, pageIndex: 0 });
+  if (cursor.version !== typed.version || (!enabled && cursor.pageIndex !== 0)) {
+    setCursor({ version: typed.version, pageIndex: 0 });
+  }
+  const { pageIndex } = cursor;
   const [epoch, setEpoch] = useState(0);
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [rateLimit, setRateLimit] = useState<ApiError | null>(null);
@@ -104,13 +111,13 @@ export function useEntitySearch<T>({
 
   const isWaiting = paused || settledInput.version !== typed.version;
   const isBlocked = rateLimit !== null && waitSeconds > 0;
-  const key = `${epoch}:${settledTerm}`;
+  const key = `${epoch}:${typed.version}:${pageIndex}:${settledTerm}`;
   const canFetch = isQueryable && !isWaiting && !isBlocked;
 
   useEffect(() => {
     if (!canFetch || resolvedKey.current === key) return;
     const controller = new AbortController();
-    latestSearch.current(settledTerm, controller.signal).then(
+    latestSearch.current(settledTerm, controller.signal, pageIndex).then(
       (page) => {
         if (controller.signal.aborted) return;
         resolvedKey.current = key;
@@ -125,7 +132,7 @@ export function useEntitySearch<T>({
       },
     );
     return () => controller.abort();
-  }, [canFetch, key, settledTerm]);
+  }, [canFetch, key, settledTerm, pageIndex]);
 
   function retry() {
     resolvedKey.current = null;
@@ -155,5 +162,10 @@ export function useEntitySearch<T>({
     waitSeconds,
     rateLimitError: status === "rate-limited" ? rateLimit : null,
     retry,
+    pageIndex,
+    movePage(direction) {
+      if (status !== "success" || (direction === 1 ? !page?.hasMore : pageIndex === 0)) return;
+      setCursor({ version: typed.version, pageIndex: pageIndex + direction });
+    },
   };
 }

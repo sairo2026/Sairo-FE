@@ -12,6 +12,7 @@ import {
 } from "@/shared/session/session-principal";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import type * as AccountApi from "../api/account.api";
+import { loadSignupDraft, saveSignupDraft } from "../model/signup-draft";
 import { AuthEventsProvider } from "./auth-events-provider";
 
 const navigation = vi.hoisted(() => ({
@@ -105,6 +106,40 @@ function seedMember(client: ReturnType<typeof createQueryClient>) {
   client.setQueryData(authContextQueryKey, { userId: 1 });
   client.setQueryData(["properties", "list"], { items: [{ propertyId: 7 }] });
 }
+
+describe("가입 입력의 세션 경계", () => {
+  const draft = { name: "가입 시험", email: "signup@example.com", phone: "010-1234-5678" };
+
+  it.each(["signed-in", "signed-out"] as const)(
+    "이 탭의 회원 %s 후 입력을 다시 쓰지 않는다",
+    (type) => {
+      renderProvider(() => {});
+      saveSignupDraft(draft);
+      expect(loadSignupDraft()).toEqual(draft);
+      act(() => announceSessionChange({ type, scope: "member" }));
+      expect(loadSignupDraft()).toEqual({ name: "", email: "", phone: "" });
+    },
+  );
+
+  it("다른 탭에서 회원 계정이 바뀌면 아직 비회원인 이 탭의 가입 입력도 지운다", async () => {
+    renderProvider(() => {});
+    saveSignupDraft(draft);
+    sendFromOtherTab("signed-in", "member");
+    await vi.waitFor(() => expect(loadSignupDraft().name).toBe(""));
+  });
+
+  it("회원 세션이 만료되면 입력을 지운다", () => {
+    renderProvider(seedMember);
+    saveSignupDraft(draft);
+    act(() =>
+      emitApiAuthEvent({
+        type: "session-expired",
+        error: new ApiError(401, { code: "UNAUTHENTICATED", message: "로그인 필요" }),
+      }),
+    );
+    expect(loadSignupDraft().name).toBe("");
+  });
+});
 
 describe("다른 탭의 로그인·로그아웃 반영", () => {
   it("만료된 홈에서 다른 탭의 로그인을 받아도 이후 만료를 다시 처리한다", async () => {

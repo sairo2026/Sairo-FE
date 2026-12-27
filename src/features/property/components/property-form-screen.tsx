@@ -34,6 +34,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
+import { usePropertyBuildingLookup } from "./property-building-lookup";
 import { usePropertyAddressInput } from "./property-address-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -765,6 +766,19 @@ export function PropertyForm(props: FormProps) {
   }
 
   const isBusy = checkingDuplicate || saveMutation.isPending;
+  const lookupAvailable = launch.isSuccess && launch.data.buildingLookupAvailable === true;
+  const building = usePropertyBuildingLookup({
+    values,
+    disabled: isReadOnly || isBusy,
+    onApply: (patch) => {
+      setScope("all");
+      if (patch.address || patch.addressDetail) setField("duplicateOverrideReason", "");
+      for (const key of Object.keys(patch) as (keyof typeof patch)[]) {
+        const value = patch[key];
+        if (value) setField(key, value);
+      }
+    },
+  });
   const address = usePropertyAddressInput({
     value: values.address,
     onValueChange: updateAddress,
@@ -872,6 +886,7 @@ export function PropertyForm(props: FormProps) {
                   error={errors.addressDetail}
                 />
               </div>
+              {lookupAvailable ? <div>{building.button}</div> : null}
               <div className={FORM_GRID_CLASS}>
                 {isEdit ? (
                   <div className={cn("flex flex-col", OFFICE_FIELD_GAP_CLASS)}>
@@ -1295,6 +1310,7 @@ export function PropertyForm(props: FormProps) {
         ) : null}
       </form>
       {address.dialogs}
+      {lookupAvailable ? building.dialog : null}
     </OfficeFieldScope>
   );
 }
