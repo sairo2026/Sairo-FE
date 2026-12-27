@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
@@ -169,6 +169,9 @@ test.afterAll(() => {
   expect(manifest.filter((entry) => entry.status === "skipped").map((entry) => entry.id)).toEqual(
     [],
   );
+  for (const entry of manifest) {
+    expect(existsSync(join(evidenceDir(), entry.file)), entry.file).toBe(true);
+  }
   for (let i = 1; i <= 36; i++) {
     const id = "SS-" + String(i).padStart(2, "0");
     expect(
@@ -283,7 +286,7 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
     });
 
     // 매물 등록 → 목록·상세(제안 패널)
-    await shot("SS-16", "properties-list-detail", async () => {
+    await shot("SS-16", "property-detail", async () => {
       await page.goto("/properties/new");
       await page.getByLabel(/^매물명/).fill(`예시매물${RUN}`);
       await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
@@ -295,6 +298,8 @@ test("합성 격리 스택에서 현장 매뉴얼 화면을 촬영한다", async
       await expect(page).toHaveURL(/\/properties\/\d+$/, { timeout: 20_000 });
       ids.property = Number(new URL(page.url()).pathname.split("/").at(-1));
       await snap(page, "SS-16", "property-detail");
+    });
+    await shot("SS-16", "properties-list", async () => {
       await page.goto("/properties");
       await expect(page.locator("main a[href^='/properties/']").first()).toBeVisible();
       await snap(page, "SS-16", "properties-list");
@@ -413,22 +418,12 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
     await shot(id, slug, run);
   };
   try {
-    // SS-26: 운영 BE는 휴대폰 문자 인증이 꺼져 있다(가입 설정 응답 phoneVerificationRequired=false).
-    // 시험 스택은 문자 인증이 켜져 있어 운영과 다르게 보이므로, 이 장만 가입 설정 응답 값을 운영과 같게 바꿔 찍는다.
-    // 화면은 실제 FE 그대로이고 서버 응답의 이 값 하나만 바꾼다. 가입은 이 화면에서 끝내지 않는다.
+    // 이메일 전용 가입은 격리 서버에서 설정한다. 화면에서 실제 가입 설정과 응답을 확인한다.
     await once("SS-26", "signup-email-requested", async () => {
       const shotContext = await openPublicPage(browser);
       try {
         const shotPage = shotContext.page;
         activePage = shotPage;
-        await shotPage.route(/\/api\/terms\?/, async (route) => {
-          const response = await route.fetch();
-          const body = (await response.json()) as Record<string, unknown>;
-          await route.fulfill({
-            response,
-            json: { ...body, phoneVerificationRequired: false },
-          });
-        });
         const preview = newMember("시험대표");
         await shotPage.goto("/signup");
         await shotPage.getByRole("link", { name: "이메일로 회원가입하기" }).click();
