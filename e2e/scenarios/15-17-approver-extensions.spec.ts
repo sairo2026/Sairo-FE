@@ -41,11 +41,10 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
       await page.getByRole("button", { name: "허용 추가" }).click();
       const dialog = page.getByRole("dialog", { name: "신청 허용 추가" });
       await dialog.getByLabel("사무소명").fill("땡땡");
-      await dialog.getByLabel("지역").fill("성북구");
-      await dialog.getByRole("button", { name: "사무소 검색" }).click();
       await dialog
-        .getByRole("list", { name: "검색 결과" })
-        .getByRole("button", { name: /땡땡사무소/ })
+        .getByRole("listbox", { name: "사무소 후보" })
+        .getByRole("option", { name: /땡땡사무소/ })
+        .filter({ hasText: "성북구" })
         .click();
       await dialog.getByRole("button", { name: "허용 추가" }).click();
       await expect(page.getByText("신청 허용을 추가했습니다.")).toBeVisible();

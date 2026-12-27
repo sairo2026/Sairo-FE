@@ -333,7 +333,6 @@ export function PreviewPanel({ batchId, version, isLocked }: Props) {
             variant="outlined"
             size="sm"
             isLoading={isRechecking}
-            disabled={isRechecking}
             onClick={() => void recheck()}
           >
             상태 다시 확인

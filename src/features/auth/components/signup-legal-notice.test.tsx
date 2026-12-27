@@ -49,6 +49,30 @@ const NOTICE_BODY =
 
 type Captured = { body?: Record<string, unknown> };
 
+// 격리 환경에서 확인한 BE 400 계약: 확인 값 누락은 legalNoticeConfirmation REQUIRED, 항목 코드 불일치는 itemCode INVALID_VALUE.
+const REJECTIONS = [
+  {
+    name: "확인 값이 없다",
+    field: "legalNoticeConfirmation",
+    code: "REQUIRED",
+    copy: "고지 내용을 확인해 주세요.",
+    stillChecked: true,
+  },
+  {
+    name: "항목 코드가 다르다",
+    field: "itemCode",
+    code: "INVALID_VALUE",
+    copy: "화면이 오래되었을 수 있습니다. 새로고침한 뒤 다시 시도해 주세요.",
+    stillChecked: false,
+  },
+] as const;
+
+function rejection(field: string, code: string) {
+  return errorResponse(400, "INVALID_REQUEST", "검증 실패", {
+    fieldErrors: [{ field, code, message: "검증 실패" }],
+  });
+}
+
 function captureBody(path: string): Captured {
   const captured: Captured = {};
   server.use(
@@ -288,5 +312,42 @@ describe("① 회원가입 서비스 이용 권한 안내(카카오 가입)", ()
     expect(
       (screen.getByRole("button", { name: "회원가입하기" }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+});
+
+describe.each(REJECTIONS)("서버가 고지 확인 값을 거절하면($name)", (item) => {
+  it("이메일 가입은 첫 단계로 돌아와 입력을 보존하고 안내 문구를 보인다", async () => {
+    const user = userEvent.setup();
+    server.use(http.post("/api/auth/signup/email", () => rejection(item.field, item.code)));
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    await fillEmailInfo(user);
+    await confirmLegalNotice(user);
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await screen.findByRole("heading", { name: "비밀번호 설정" });
+    await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "abcd1234!");
+    await user.type(screen.getByLabelText(/^비밀번호 확인/), "abcd1234!");
+    await user.click(screen.getByRole("button", { name: "회원가입하기" }));
+    await screen.findByText("기본 가입 정보 입력");
+    expect(await screen.findByText(item.copy)).toBeTruthy();
+    await waitForNoticeReady();
+    expect((legalNoticeCheckbox() as HTMLInputElement).checked).toBe(item.stillChecked);
+    expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("김중개");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("카카오 가입은 입력을 보존한 채 안내 문구를 보인다", async () => {
+    const user = userEvent.setup();
+    server.use(http.post("/api/auth/signup/kakao", () => rejection(item.field, item.code)));
+    renderWithQuery(<KakaoSignupForm />);
+    await screen.findByRole("heading", { name: "카카오 회원가입" });
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
+    await confirmLegalNotice(user);
+    await user.click(screen.getByRole("button", { name: "회원가입하기" }));
+    expect(await screen.findByText(item.copy)).toBeTruthy();
+    await waitForNoticeReady();
+    expect((legalNoticeCheckbox() as HTMLInputElement).checked).toBe(item.stillChecked);
+    expect((screen.getByLabelText(/^휴대폰 번호/) as HTMLInputElement).value).toBe("010-1234-5678");
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });

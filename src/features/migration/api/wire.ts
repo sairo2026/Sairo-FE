@@ -64,14 +64,14 @@ export const PreservationSchema = z.object({
       }),
     )
     .nullish(),
-  extraInfoRows: z.number().nullish(),
-  reviewRows: z.number().nullish(),
 });
 export type Preservation = z.infer<typeof PreservationSchema>;
 
 /** GET /api/import-batches/{id}/preservation (대표만). completeness가 COMPLETE일 때만 전체 이전 완료라고 말한다. */
 export const PreservationResponseSchema = PreservationSchema.extend({
   completeness: z.string().nullish(),
+  /** 실행 결과의 줄 수. 중복으로 건너뛴 줄 수(skippedRows)를 완료 문구에 쓴다. 구버전 서버는 보내지 않는다. */
+  skippedRows: z.number().nullish(),
 });
 export type PreservationResponse = z.infer<typeof PreservationResponseSchema>;
 

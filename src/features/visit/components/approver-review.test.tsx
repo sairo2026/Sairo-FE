@@ -3,8 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { guestLinkHttp as http } from "@/mocks/guest-link-http";
+import { HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
+import { resetMockAccountState, setMockPhoneVerificationRequired } from "@/mocks/handlers/account";
 import {
   MOCK_CO_APPROVER_TOKEN,
   MOCK_PRIMARY_TOKEN,
@@ -18,6 +20,7 @@ import {
 } from "@/mocks/handlers/visit-review";
 import { server, startMockServer } from "@/mocks/server";
 import { createQueryClient } from "@/shared/api/query-client";
+import { APPROVER_PHONE_ACCOUNT_QUERY_KEY } from "../hooks/approver-phone-account";
 
 import { ApproverLinkScreen } from "./approver-link-screen";
 import { allSkipped, ApproverReviewPanel } from "./approver-reviews";
@@ -33,6 +36,7 @@ afterEach(() => {
   server.resetHandlers();
   resetMockApproverState();
   resetMockVisitReviewState();
+  resetMockAccountState();
 });
 
 afterAll(() => stopServer());
@@ -366,5 +370,110 @@ describe("승인자 선호 중개사", () => {
     renderIsolatedReviews();
     await user.click(await screen.findByRole("button", { name: "선호 중개사로 지정" }));
     expect(await screen.findByText("선호 중개사로 지정했습니다.")).not.toBeNull();
+  });
+});
+
+describe("번호 인증 계정 안내는 서버가 휴대폰 인증을 쓸 때만 보인다", () => {
+  const SENTENCE = /번호 인증 계정으로 같은 평가를 입력할 수 있습니다/;
+  const KEY = APPROVER_PHONE_ACCOUNT_QUERY_KEY;
+
+  function renderReviews(client = createQueryClient()) {
+    render(
+      <QueryClientProvider client={client}>
+        <ApproverReviewPanel
+          base={{ token: MOCK_PRIMARY_TOKEN, scope: "approver-review-fixture" }}
+          readOnly={false}
+        />
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+
+  it("설정이 켜진 환경에서는 문장을 그대로 보여준다", async () => {
+    setMockPhoneVerificationRequired(true);
+    const client = renderReviews();
+    expect(await screen.findByText(SENTENCE)).not.toBeNull();
+    expect(client.getQueryData(KEY)).toMatchObject({ phoneVerificationRequired: true });
+    expect(screen.getByText(/낮은 평가를 받은 것이 아닙니다/)).not.toBeNull();
+  });
+
+  it("설정이 꺼진 환경에서는 문장을 숨기고 나머지 안내는 그대로 둔다", async () => {
+    setMockPhoneVerificationRequired(false);
+    const client = renderReviews();
+    expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+    await waitFor(() => expect(client.getQueryState(KEY)?.status).toBe("success"));
+    await waitFor(() => expect(client.getQueryState(KEY)?.fetchStatus).toBe("idle"));
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    expect(screen.getByText(/낮은 평가를 받은 것이 아닙니다/)).not.toBeNull();
+  });
+
+  it("설정 조회에 실패하면 문장을 숨긴다", async () => {
+    setMockPhoneVerificationRequired(true);
+    server.use(
+      http.get("/api/terms", () => errorResponse(400, "INVALID_REQUEST", "잘못된 요청입니다.")),
+    );
+    const client = renderReviews();
+    expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+    await waitFor(() => expect(client.getQueryState(KEY)?.status).toBe("error"));
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+  });
+
+  it("캐시에 true가 있어도 재조회가 끝나기 전과 새 조회가 false인 뒤에 모두 숨긴다", async () => {
+    // CSRF 쿠키가 없으면 같은 주소(/api/terms)를 먼저 받아 오므로, 붙잡아 둔 응답이 다른 요청까지 막지 않게 쿠키를 둔다.
+    document.cookie = "XSRF-TOKEN=test-token; path=/";
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/terms", async () => {
+        await gate;
+        return HttpResponse.json({ items: [], phoneVerificationRequired: false });
+      }),
+    );
+    const client = createQueryClient();
+    client.setQueryData(KEY, { items: [], phoneVerificationRequired: true });
+    try {
+      renderReviews(client);
+      expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+      // 새 응답이 도착하기 전(재조회 중)에는 캐시의 true로 문장을 보이지 않는다.
+      expect(client.getQueryState(KEY)?.fetchStatus).toBe("fetching");
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+      release();
+      await waitFor(() =>
+        expect(client.getQueryData(KEY)).toMatchObject({ phoneVerificationRequired: false }),
+      );
+      await waitFor(() => expect(client.getQueryState(KEY)?.fetchStatus).toBe("idle"));
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+    } finally {
+      release();
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
+  });
+
+  it("설정을 아직 모르는 조회 중에는 숨기다가 확인되면 보여준다", async () => {
+    // CSRF 쿠키가 없으면 첫 변경 요청 전에 같은 주소(/api/terms)를 먼저 받아 오므로 쿠키를 둔다.
+    document.cookie = "XSRF-TOKEN=test-token; path=/";
+    setMockPhoneVerificationRequired(true);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("/api/terms", async () => {
+        await gate;
+        return HttpResponse.json({ items: [], phoneVerificationRequired: true });
+      }),
+    );
+    try {
+      renderReviews();
+      expect(await screen.findByText("평가할 완료 방문이 없습니다")).not.toBeNull();
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+      release();
+      expect(await screen.findByText(SENTENCE)).not.toBeNull();
+    } finally {
+      release();
+      document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    }
   });
 });

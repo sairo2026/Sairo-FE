@@ -11,6 +11,7 @@ import { useLaunchAvailability } from "@/shared/components/feedback/launch-avail
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -42,6 +43,7 @@ import { MutedNote, ReasonDialog } from "@/shared/components/feedback/page-parts
 import { LegalNoticeBox } from "@/shared/legal-notices/legal-notice-box";
 import { STAFF_APPROVE_NOTICE } from "@/shared/legal-notices/notices";
 import { legalNoticeQueryKeys } from "@/shared/legal-notices/catalog";
+import { isLegalNoticeItemMismatch } from "@/shared/lib/error-copy";
 import type { LegalNoticeConfirmationInput } from "@/shared/legal-notices/confirmation-port";
 import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate";
 
@@ -200,7 +202,7 @@ function PendingTable({
 
   async function refresh() {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: officeKeys.memberships }),
+      invalidateAssignmentCaches(queryClient),
       queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
     ]);
   }
@@ -221,7 +223,7 @@ function PendingTable({
     },
     onError: async (caught) => {
       // 안내 문구가 바뀌었다고 답하면 다음 승인 대화상자가 최신 문구를 받도록 카탈로그를 다시 받게 한다.
-      if (isApiCode(caught, "LEGAL_NOTICE_STALE")) {
+      if (isApiCode(caught, "LEGAL_NOTICE_STALE") || isLegalNoticeItemMismatch(caught)) {
         void queryClient.invalidateQueries({ queryKey: legalNoticeQueryKeys.catalog });
       }
       setError(describeOfficeError(caught, "승인하지 못했습니다. 다시 시도해 주세요."));

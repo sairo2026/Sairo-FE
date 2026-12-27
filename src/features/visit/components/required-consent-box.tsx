@@ -15,10 +15,18 @@ import { REQUIRED_CONSENT_COPY as COPY } from "../model/legal-copy";
 export function RequiredConsentBox({
   consent,
   rightsAction,
+  rightsFallback,
 }: {
   consent: RequiredConsent;
-  /** 개인정보 요청 접수 경로(내 정보 요청하기). 있으면 철회·삭제 안내 한 줄과 함께 보여 준다. */
+  /** 이 화면의 실제 접수 단추(내 정보 요청하기). 있으면 열람·정정·삭제 안내 한 줄과 함께 보여 준다. */
   rightsAction?: ReactNode;
+  /**
+   * 접수 단추가 없는 화면의 대체 경로(사무소 전화 링크). 단추가 아니므로 "이 화면의 「내 정보 요청하기」"
+   * 문장 대신 전화 요청 문장과 이 링크를 보여 준다. rightsAction이 있으면 쓰지 않는다.
+   * null이면 대체 경로도 없는 화면이라 안내 문장을 숨긴다(없는 접수 경로를 안내하지 않는다).
+   * 생략(undefined)하면 일괄 저장·모달처럼 다른 화면 아래의 접수 단추를 가리키는 문장을 보여 준다.
+   */
+  rightsFallback?: ReactNode | null;
 }) {
   const reason = consent.blockReason;
   if (consent.phase === "absent" && reason !== "failed" && !consent.demanded) {
@@ -87,9 +95,17 @@ export function RequiredConsentBox({
         </>
       )}
       {consent.notice ? <FormAlert>{consent.notice}</FormAlert> : null}
-      <p className="text-caption text-ink-2">
-        {COPY.withdrawalGuide} {rightsAction ?? COPY.withdrawalGuideElsewhere}
-      </p>
+      {rightsAction ? (
+        <p className="text-caption text-ink-2">
+          {COPY.rightsGuide} {rightsAction}
+        </p>
+      ) : rightsFallback ? (
+        <p className="text-caption text-ink-2">
+          {COPY.rightsGuidePhone} {rightsFallback}
+        </p>
+      ) : rightsFallback === null ? null : (
+        <p className="text-caption text-ink-2">{COPY.rightsGuideElsewhere}</p>
+      )}
     </section>
   );
 }

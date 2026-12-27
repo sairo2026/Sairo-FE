@@ -1,8 +1,8 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { listCustomerSlice } from "@/features/customer/api/customer.api";
+import { CustomerCombobox } from "@/features/customer/components/customer-combobox";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -19,8 +19,6 @@ import { DEAL_TYPES, DEAL_TYPE_LABEL } from "../model/labels";
 import { describePropertyError } from "../model/messages";
 
 export type PartyPick = { customerId: number; name: string };
-
-const NAME_SEARCH_SIZE = 5;
 
 function amountHint(value: string): string | undefined {
   return /^\d+$/.test(value.trim()) ? formatWonCompact(Number(value)) : undefined;
@@ -113,7 +111,7 @@ export function DealTypeChips({
   );
 }
 
-/** 소유자·점유자 이름으로 등록된 고객을 찾아 연결한다. 새 개인정보는 여기서 만들지 않는다. */
+/** 소유자·점유자 이름으로 등록된 고객을 입력 중에 찾아 연결한다. 새 개인정보는 여기서 만들지 않는다. */
 export function CustomerNamePicker({
   label,
   placeholder,
@@ -129,81 +127,19 @@ export function CustomerNamePicker({
   disabled: boolean;
   onSelect: (pick: PartyPick | null) => void;
 }) {
-  const [text, setText] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const search = useQuery({
-    queryKey: ["property", "party-search", keyword],
-    queryFn: ({ signal }) =>
-      listCustomerSlice({ keyword, page: 0, size: NAME_SEARCH_SIZE }, signal),
-    enabled: keyword !== "",
-  });
   const hint =
     existingNames.length > 0 ? `현재 연결된 고객: ${existingNames.join(", ")}` : undefined;
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <TextField
-        label={`${label} (선택)`}
-        placeholder={placeholder}
-        disabled={disabled}
-        value={selected ? selected.name : text}
-        readOnly={selected !== null}
-        maxLength={TEXT_LIMITS.title}
-        hint={hint}
-        actionLabel={selected ? "변경" : "검색"}
-        actionVariant="secondary"
-        isActionDisabled={disabled || (selected === null && text.trim() === "")}
-        onValueChange={(value) => {
-          setText(value);
-          setKeyword("");
-        }}
-        onAction={() => {
-          if (selected) {
-            onSelect(null);
-            setText("");
-            setKeyword("");
-            return;
-          }
-          setKeyword(text.trim());
-        }}
-      />
-      {selected === null && keyword !== "" ? (
-        <div className="rounded-control border border-line bg-white p-3 text-caption text-ink-2">
-          {search.isPending ? (
-            <p role="status">고객을 찾는 중입니다.</p>
-          ) : search.isError ? (
-            <p role="alert" className="text-danger">
-              {describePropertyError(search.error, "고객을 찾지 못했습니다.")}
-            </p>
-          ) : search.data.items.length === 0 ? (
-            <p>
-              등록된 고객 중에 일치하는 이름이 없습니다. 고객 관리에서 먼저 등록한 뒤 연결해 주세요.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-1" aria-label={`${label} 검색 결과`}>
-              {search.data.items.map((item) => (
-                <li key={item.customerId}>
-                  <button
-                    type="button"
-                    className="w-full rounded-small px-2 py-1.5 text-left text-body text-ink clickable-control"
-                    onClick={() => {
-                      onSelect({ customerId: item.customerId, name: item.name });
-                      setKeyword("");
-                    }}
-                  >
-                    {item.name}
-                    {item.phone ? (
-                      <span className="ml-2 text-caption text-muted">
-                        끝자리 {item.phone.replace(/\D/g, "").slice(-4)}
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
-    </div>
+    <CustomerCombobox
+      label={`${label} (선택)`}
+      placeholder={placeholder}
+      hint={hint}
+      disabled={disabled}
+      value={selected ? { id: String(selected.customerId), label: selected.name } : null}
+      onSelect={(item) => onSelect({ customerId: item.customerId, name: item.name })}
+      onClear={() => onSelect(null)}
+      emptyGuide="고객 관리에서 먼저 등록한 뒤 연결해 주세요."
+    />
   );
 }
 

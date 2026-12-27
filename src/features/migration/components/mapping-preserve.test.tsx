@@ -360,7 +360,9 @@ describe("이전 결과의 보존 현황", () => {
     await screen.findByText(/전체 이전이 끝난 것이 아닙니다/);
     expect(screen.queryByText("원본의 업무정보를 모두 이전했습니다.")).toBeNull();
     expect(screen.getByText(/사유: 이전할 필요 없음/)).not.toBeNull();
-    expect(screen.getByText("확인이 필요한 행")).not.toBeNull();
+    // 운영 BE 보존 응답에는 extraInfoRows·reviewRows가 없으므로 화면도 '확인이 필요한 행' 요약을 만들지 않는다(의도된 변경).
+    expect(screen.queryByText("확인이 필요한 행")).toBeNull();
+    expect(screen.queryByText("추가 정보를 남기는 행")).toBeNull();
     expect(screen.getByRole("button", { name: "실패한 줄만 다시 처리" })).not.toBeNull();
   });
 
@@ -385,8 +387,6 @@ describe("이전 결과의 보존 현황", () => {
       http.get("/api/import-batches/:batchId/preservation", () =>
         HttpResponse.json({
           completeness: "COMPLETE_WITH_EXCLUDED_COLUMNS",
-          extraInfoRows: 60,
-          reviewRows: 0,
           columns: [
             {
               sourceColumn: "건물명",

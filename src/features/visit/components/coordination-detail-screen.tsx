@@ -16,6 +16,7 @@ import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { cn } from "@/shared/lib/cn";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
+import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
@@ -48,7 +49,7 @@ import {
 import { ApiError } from "@/shared/api/client";
 import { CUSTOMER_LINK_EXPIRY_RULE } from "../model/customer-link-rules";
 import { DETAIL_STAGES, type DetailStage, openDetailStages } from "../model/coordination-tasks";
-import { describeVisitError, isApiCode } from "../model/messages";
+import { describeLinkIssueOutcomeUnknown, describeVisitError, isApiCode } from "../model/messages";
 import { SCHEDULE_BLOCKED_COPY, blockedCandidateIds } from "../model/schedule-blocked";
 import { formatVisitRange, minutesBetween } from "../model/time";
 import { CoordinationStatusBadge } from "./coordination-status-badge";
@@ -344,6 +345,8 @@ function CustomerTimePanel({ detail, isReadOnly }: { detail: Detail; isReadOnly:
   const linkBlocked = !LINK_ISSUABLE.includes(detail.status);
 
   const issue = useMutation({
+    // 재발급은 직전 링크를 바로 쓸 수 없게 하고 새 링크 주소는 응답에만 있어, 자동으로 다시 보내면 방금 받을 링크를 잃는다.
+    retry: false,
     mutationFn: () =>
       isActive
         ? reissueCustomerLink(detail.coordinationId)
@@ -354,8 +357,14 @@ function CustomerTimePanel({ detail, isReadOnly }: { detail: Detail; isReadOnly:
       setIssued({ publicUrl: result.publicUrl, expiresAt: result.expiresAt });
       await refresh();
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       setIsConfirmingReissue(false);
+      if (isWriteOutcomeUnknown(caught)) {
+        setError(describeLinkIssueOutcomeUnknown(isActive, caught));
+        // 링크가 만들어졌는지 확인할 수 있도록 상태를 새로 불러온다.
+        await refresh();
+        return;
+      }
       setError(describeVisitError(caught, "링크를 발급하지 못했습니다."));
     },
   });

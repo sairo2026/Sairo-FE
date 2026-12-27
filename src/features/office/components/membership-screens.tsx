@@ -30,6 +30,7 @@ import {
   useRefreshOfficeState,
   useRequesterName,
 } from "../hooks/office-queries";
+import { keywordLength, normalizeKeyword } from "../hooks/use-office-autocomplete";
 import { ROLE_LABEL, labelOf } from "../model/labels";
 import { describeOfficeError, describeRemaining, fieldErrorMap } from "../model/messages";
 import {
@@ -104,6 +105,9 @@ function parseSelectedOffice(raw: string | null, officeId: number): SelectedOffi
 
 type SearchMode = "business" | "name";
 
+/** 지역 없이 사무소명으로만 찾을 때 서버가 요구하는 최소 글자 수. */
+const NAME_ONLY_MIN_LENGTH = 2;
+
 type SubmittedSearch = { mode: SearchMode; businessNumber: string; name: string; region: string };
 
 export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode }) {
@@ -125,7 +129,11 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
       searchOffices({
         ...(submitted?.mode === "business"
           ? { businessRegistrationNumber: submitted.businessNumber }
-          : { name: submitted?.name, region: submitted?.region }),
+          : {
+              name: submitted?.name,
+              // 지역은 선택이다. 비어 있으면 조건으로 보내지 않는다.
+              ...(submitted?.region ? { region: submitted.region } : {}),
+            }),
         page,
         size: SEARCH_PAGE_SIZE,
       }),
@@ -145,14 +153,29 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
         next.businessNumber = "사업자등록번호 10자리를 입력해 주세요.";
       }
     } else {
-      if (name.trim() === "") next.name = "사무소명을 입력해 주세요.";
-      if (region.trim() === "") next.region = "지역(시·군·구)을 입력해 주세요.";
+      // 서버와 같은 기준(보이지 않는 제어 문자·연속 공백 정리)으로 이름과 지역이 비었는지, 몇 글자인지 센다.
+      const trimmedName = normalizeKeyword(name);
+      if (trimmedName === "") next.name = "사무소명을 입력해 주세요.";
+      else if (
+        normalizeKeyword(region) === "" &&
+        keywordLength(trimmedName) < NAME_ONLY_MIN_LENGTH
+      ) {
+        // 서버는 지역 없이 찾을 때 사무소명 2자 이상을 요구한다. 지역이 있으면 1자도 된다.
+        next.name = `지역 없이 찾으려면 사무소명을 ${NAME_ONLY_MIN_LENGTH}자 이상 입력해 주세요.`;
+      }
     }
     setErrors(next);
     if (Object.keys(next).length > 0) return;
     setPicked(null);
     setPage(0);
-    setSubmitted({ mode, businessNumber, name: name.trim(), region: region.trim() });
+    // 서버는 이름·지역의 양끝만 정리하고 안쪽 공백은 그대로 비교하므로, 보내는 값은 안쪽 공백을 건드리지 않는다.
+    // 보이지 않는 문자뿐인 지역은 지역이 없는 것으로 보고 보내지 않는다.
+    setSubmitted({
+      mode,
+      businessNumber,
+      name: name.trim(),
+      region: normalizeKeyword(region) === "" ? "" : region.trim(),
+    });
   }
 
   const isBlocked =
@@ -248,7 +271,11 @@ export function OfficeSearchScreen({ pricingNote }: { pricingNote?: ReactNode })
                   setErrors((current) => ({ ...current, region: undefined }));
                 }}
                 placeholder="종로구"
-                hint="목록에서 고르거나 직접 입력할 수 있습니다."
+                hint={
+                  region.trim() === ""
+                    ? "지역은 선택입니다. 지역 없이 찾으면 같은 이름의 사무소가 많이 나올 수 있으니 시·군·구를 함께 입력하면 후보를 줄일 수 있습니다."
+                    : "목록에서 고르거나 직접 입력할 수 있습니다."
+                }
                 error={errors.region ?? searchError.region}
                 maxLength={50}
               />

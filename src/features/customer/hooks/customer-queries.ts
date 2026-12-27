@@ -9,7 +9,6 @@ import {
   listConsultations,
   listCustomerSlice,
   listPropertyCategories,
-  searchPropertiesByKeyword,
 } from "../api/customer.api";
 import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
 
@@ -22,7 +21,6 @@ export const customerKeys = {
   consultations: (customerId: number) => ["customer", "consultations", customerId] as const,
   revisions: (consultationId: number) => ["customer", "revisions", consultationId] as const,
   candidates: (conditionId: number) => ["customer", "candidates", conditionId] as const,
-  propertySearch: (keyword: string) => ["customer", "property-search", keyword] as const,
   categories: ["customer", "property-categories"] as const,
 };
 
@@ -69,14 +67,6 @@ export function useCandidateProperties(conditionId: number, enabled: boolean) {
     queryKey: customerKeys.candidates(conditionId),
     queryFn: () => fetchCandidateProperties(conditionId),
     enabled,
-  });
-}
-
-export function usePropertySearch(keyword: string) {
-  return useQuery({
-    queryKey: customerKeys.propertySearch(keyword),
-    queryFn: ({ signal }) => searchPropertiesByKeyword(keyword, signal),
-    enabled: keyword.trim() !== "",
   });
 }
 

@@ -7,9 +7,11 @@ import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
+import { PropertyCombobox, propertyChoice } from "@/features/property/components/property-combobox";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
-import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
+import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
+import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatSeoulDate } from "@/shared/lib/format";
 import {
@@ -18,7 +20,7 @@ import {
   updateOwnerOccupant,
   updatePropertyInterest,
 } from "../api/customer.api";
-import { customerKeys, usePropertySearch } from "../hooks/customer-queries";
+import { customerKeys } from "../hooks/customer-queries";
 import { RELATION_ROLE_LABEL } from "../model/labels";
 import { describeCustomerError, isApiCode } from "../model/messages";
 
@@ -163,14 +165,13 @@ function AddRelationForm({
 }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState("INTEREST");
-  const [searchText, setSearchText] = useState("");
-  const [keyword, setKeyword] = useState("");
   const [propertyId, setPropertyId] = useState("");
+  // 고른 매물의 표시 이름. 검색 결과와 따로 쥐고 있어 다시 검색하는 동안에도 사라지지 않는다.
+  const [pickedProperty, setPickedProperty] = useState<EntityChoice | null>(null);
   const [startDate, setStartDate] = useState(todayInSeoul());
   const [endDate, setEndDate] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string>();
-  const search = usePropertySearch(keyword);
 
   const mutation = useMutation({
     mutationFn: async (): Promise<void> => {
@@ -192,6 +193,7 @@ function AddRelationForm({
     },
     onSuccess: async () => {
       setPropertyId("");
+      setPickedProperty(null);
       setNote("");
       setEndDate("");
       setError(undefined);
@@ -224,44 +226,19 @@ function AddRelationForm({
         ]}
         onValueChange={setKind}
       />
-      <TextField
+      <PropertyCombobox
         label="매물 검색"
-        value={searchText}
-        actionLabel="검색"
-        onAction={() => setKeyword(searchText)}
-        isActionDisabled={searchText.trim() === ""}
-        onValueChange={setSearchText}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            setKeyword(searchText);
-          }
+        value={pickedProperty}
+        onSelect={(item) => {
+          setPropertyId(String(item.propertyId));
+          setPickedProperty(propertyChoice(item));
         }}
+        onClear={() => {
+          setPropertyId("");
+          setPickedProperty(null);
+        }}
+        emptyGuide="매물 관리에서 먼저 등록한 뒤 연결해 주세요."
       />
-      {keyword.trim() !== "" ? (
-        search.isPending ? (
-          <p role="status" className="text-caption text-ink-2">
-            매물을 검색하는 중입니다.
-          </p>
-        ) : search.isError ? (
-          <FormAlert>
-            {describeCustomerError(search.error, "매물을 검색하지 못했습니다.")}
-          </FormAlert>
-        ) : search.data.items.length === 0 ? (
-          <p className="text-caption text-ink-2">검색 결과가 없습니다.</p>
-        ) : (
-          <RadioGroup
-            legend="연결할 매물"
-            name="relation-property"
-            value={propertyId}
-            options={search.data.items.map((item) => ({
-              value: String(item.propertyId),
-              label: `${item.name}${item.address ? ` · ${item.address}` : ""}`,
-            }))}
-            onValueChange={setPropertyId}
-          />
-        )
-      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <DateTimeField label="시작일" kind="date" value={startDate} onValueChange={setStartDate} />
         {kind === "INTEREST" ? (

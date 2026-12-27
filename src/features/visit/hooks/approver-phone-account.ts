@@ -28,6 +28,6 @@ export function useApproverPhoneAccountAvailability(
     enabled,
   });
   // 재조회가 실패하면 status가 error가 되므로 이전 데이터가 남아 있어도 쓰지 않는다.
-  if (!terms.isSuccess || terms.isFetching) return "unknown";
+  if (!terms.isSuccess || terms.isFetching || terms.isPlaceholderData) return "unknown";
   return terms.data.phoneVerificationRequired ? "available" : "unavailable";
 }

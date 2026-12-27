@@ -582,6 +582,13 @@ describe("파일 준비 안내", () => {
       screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
     ).not.toBeNull();
     expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
+    // 실패한 줄 파일에는 보조 3열이 붙어 있고, 열 한도(100개) 때문에 원래 열이 98개 이상이면 지워야 한다. 자동 제외·자동 처리는 약속하지 않는다.
+    const resubmitTip = screen.getByText(/실패한 줄 파일에는 맨 앞/);
+    expect(resubmitTip.textContent).toBe(
+      "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
+    );
+    expect(screen.getAllByText(/실패한 줄 파일에는 맨 앞/)).toHaveLength(1);
+    expect(resubmitTip.textContent).not.toMatch(/자동/);
     expect(screen.getByText(/이전할 자료를 선택하면 필요한 열과 샘플 파일/)).not.toBeNull();
     expect(screen.queryByRole("link", { name: "샘플 파일 내려받기 (CSV)" })).toBeNull();
   });

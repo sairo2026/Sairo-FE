@@ -107,14 +107,17 @@ export function FormAlert({
 export function FormNotice({
   children,
   variant = "boxed",
+  announce = true,
 }: {
   children: ReactNode;
   /** inline은 박스 없이 파란 캡션만 둔다. 메일 발송 직후 안내에 쓴다. */
   variant?: "boxed" | "inline";
+  /** false면 스스로 알리지 않는다. 이미 마운트된 상태 영역 안에서 글만 갱신할 때 쓴다(안에서 새로 생기는 role=status는 낭독되지 않을 수 있다). */
+  announce?: boolean;
 }) {
   return (
     <p
-      role="status"
+      role={announce ? "status" : undefined}
       className={
         variant === "inline"
           ? "whitespace-pre-line text-caption text-primary"
