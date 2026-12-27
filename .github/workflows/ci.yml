@@ -6,12 +6,18 @@ on:
       - dev
       - main
   workflow_dispatch:
+    inputs:
+      visit_screenshots:
+        type: boolean
+        default: false
+        description: '?? ?? ?? ?? ?? ?? ??'
 
 permissions:
   contents: read
 
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch' || !inputs.visit_screenshots
     runs-on: ubuntu-24.04
     # 참고용 분석 단계(최대 8분)가 앞 단계의 남은 시간을 빼앗지 않도록 그만큼 여유를 둔다.
     timeout-minutes: 28
@@ -54,6 +60,7 @@ jobs:
           node scripts/chunk-composition.mjs "$RUNNER_TEMP/analyze.jsonl"
 
   e2e:
+    if: github.event_name != 'workflow_dispatch' || !inputs.visit_screenshots
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     container:
@@ -94,6 +101,7 @@ jobs:
           retention-days: 7
 
   browser-smoke:
+    if: github.event_name != 'workflow_dispatch' || !inputs.visit_screenshots
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
@@ -131,4 +139,45 @@ jobs:
         with:
           name: playwright-browser-smoke-report
           path: playwright-report
+          retention-days: 7
+
+  synthetic-visit-evidence:
+    if: github.event_name == 'workflow_dispatch' && inputs.visit_screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build with mock API
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_MOCKING: enabled
+
+      - name: Verify the bundle check detects the mock API build
+        run: npm run check:bundle -- --expect-mock
+
+      - name: Run browser tests
+        run: npm run e2e -- e2e/scenarios/04-05-visit-coordination.spec.ts --project=desktop --project=mobile --timeout=120000
+        env:
+          HOME: /root
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visit-evidence
+          path: visit-evidence
           retention-days: 7
