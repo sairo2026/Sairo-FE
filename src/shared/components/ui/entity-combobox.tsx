@@ -163,9 +163,15 @@ export function EntityCombobox<T>({
   moreGuide = "이름을 더 입력해 좁혀 주세요.",
 }: EntityComboboxProps<T>) {
   const [text, setText] = useState("");
+  const [composing, setComposing] = useState(false);
   // 렌더 중에 ref를 건드리지 않도록 요소를 상태로 쥔다(다시 시도 때 초점을 입력칸으로 돌리는 데만 쓴다).
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
+  const result = useEntitySearch<T>({
+    query: text,
+    search,
+    enabled: enabled && !disabled,
+    paused: composing,
+  });
   const term = text.trim();
 
   const choices = result.items.map((item) => ({ item, choice: toChoice(item) }));
@@ -200,6 +206,7 @@ export function EntityCombobox<T>({
         required={required}
         value={text}
         onValueChange={setText}
+        onComposingChange={setComposing}
         options={options}
         listLabel={`${noun} 후보`}
         listFooter={moreNotice}

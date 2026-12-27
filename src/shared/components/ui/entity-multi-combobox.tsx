@@ -86,9 +86,15 @@ export function EntityMultiCombobox<T>({
   listPosition,
 }: EntityMultiComboboxProps<T>) {
   const [text, setText] = useState("");
+  const [composing, setComposing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const result = useEntitySearch<T>({ query: text, search, enabled: enabled && !disabled });
+  const result = useEntitySearch<T>({
+    query: text,
+    search,
+    enabled: enabled && !disabled,
+    paused: composing,
+  });
   const term = text.trim();
 
   const choices = result.items.map((item) => ({ item, option: toOption(item) }));
@@ -166,6 +172,7 @@ export function EntityMultiCombobox<T>({
         label={label}
         value={text}
         onValueChange={setText}
+        onComposingChange={setComposing}
         options={options}
         listLabel={`${noun} 후보`}
         listFooter={listFooter}

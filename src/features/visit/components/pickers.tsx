@@ -5,6 +5,7 @@ import { CustomerCombobox, customerChoice } from "@/features/customer/components
 import { FieldLabel } from "@/shared/components/ui/field-label";
 import { Badge } from "@/shared/components/ui/badge";
 import { EntityMultiCombobox } from "@/shared/components/ui/entity-multi-combobox";
+import { useOptionalOfficeAccess } from "@/shared/session/office-access-context";
 import type {
   MultiChoiceOption,
   MultiChosenItem,
@@ -45,6 +46,8 @@ export function CustomerPicker({
   /** 카드 제목처럼 보이게 할 때 제목 글자 규격을 덧입힌다. 지정하지 않으면 기존 라벨 규격이다. */
   titleClassName?: string;
 }) {
+  // 미납으로 읽기만 가능한 상태에서는 새 고객 등록으로 이어지는 링크를 두지 않는다.
+  const readOnly = useOptionalOfficeAccess()?.isReadOnly ?? false;
   return (
     <fieldset className="min-w-0 flex flex-col gap-3">
       <FieldLabel as="legend" className={titleClassName}>
@@ -70,12 +73,14 @@ export function CustomerPicker({
         error={error}
         emptyGuide="찾는 고객이 없으면 아래에서 고객을 등록해 주세요."
       />
-      <p className="text-caption text-ink-2">
-        찾는 고객이 없나요?{" "}
-        <Link href="/customers/new" className={EMPTY_LINK_CLASS}>
-          고객 등록하기
-        </Link>
-      </p>
+      {readOnly ? null : (
+        <p className="text-caption text-ink-2">
+          찾는 고객이 없나요?{" "}
+          <Link href="/customers/new" className={EMPTY_LINK_CLASS}>
+            고객 등록하기
+          </Link>
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -127,6 +132,7 @@ export function CandidatePicker({
   /** 스크롤되는 모달 안처럼 겹쳐 뜨는 목록이 잘리는 곳에서는 후보 목록을 흐름 안에 둔다. */
   inlineList?: boolean;
 }) {
+  const readOnly = useOptionalOfficeAccess()?.isReadOnly ?? false;
   const isFull = selected.length >= max;
   const chosen: MultiChosenItem[] = selected.map((item) => ({
     id: String(item.propertyId),
@@ -151,8 +157,8 @@ export function CandidatePicker({
       <EntityMultiCombobox<VisitCandidate>
         label="매물 검색"
         noun="매물"
-        placeholder="매물 이름이나 주소를 입력해 주세요."
-        hint="두 글자 이상 입력하면 우리 사무소 매물과 허용받은 매물을 함께 찾습니다."
+        placeholder="매물 이름을 입력해 주세요."
+        hint="두 글자 이상 입력하면 우리 사무소 매물과 허용받은 매물을 함께 찾습니다. 허용받은 매물은 이름으로만 찾을 수 있습니다."
         selected={chosen}
         selectedListLabel="선택한 후보 매물"
         removeLabel={(item) => `${item.label} 선택 해제`}
@@ -181,12 +187,14 @@ export function CandidatePicker({
         listPosition={inlineList ? "inline" : "popover"}
         error={error}
       />
-      <p className="text-caption text-ink-2">
-        찾는 매물이 없나요?{" "}
-        <Link href="/properties/new" className={EMPTY_LINK_CLASS}>
-          매물 등록하기
-        </Link>
-      </p>
+      {readOnly ? null : (
+        <p className="text-caption text-ink-2">
+          찾는 매물이 없나요?{" "}
+          <Link href="/properties/new" className={EMPTY_LINK_CLASS}>
+            매물 등록하기
+          </Link>
+        </p>
+      )}
     </fieldset>
   );
 }

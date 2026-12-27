@@ -60,10 +60,16 @@ export function useEntitySearch<T>({
   query,
   search,
   enabled = true,
+  paused = false,
 }: {
   query: string;
   search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
   enabled?: boolean;
+  /**
+   * 한글 같은 조합 입력 중이면 true. 조합 중의 글자는 아직 확정되지 않았으므로 묻지 않고(이미 나간 요청은 취소),
+   * 조합이 끝나 false가 되면 그때의 값으로 묻는다.
+   */
+  paused?: boolean;
 }): EntitySearch<T> {
   const term = query.trim();
   // 입력이 바뀔 때마다 번호를 올리고, 그 번호가 300ms 동안 그대로여야 "멈췄다"고 본다. 값만 비교하면
@@ -96,7 +102,7 @@ export function useEntitySearch<T>({
     setEpoch((current) => current + 1);
   }
 
-  const isWaiting = settledInput.version !== typed.version;
+  const isWaiting = paused || settledInput.version !== typed.version;
   const isBlocked = rateLimit !== null && waitSeconds > 0;
   const key = `${epoch}:${settledTerm}`;
   const canFetch = isQueryable && !isWaiting && !isBlocked;

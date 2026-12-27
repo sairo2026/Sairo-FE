@@ -50,6 +50,11 @@ export type ComboboxProps = Omit<
   multiple?: boolean;
   /** popover는 입력칸 아래에 겹쳐 뜨고, inline은 흐름 안에 놓인다(스크롤되는 모달 안처럼 겹침이 잘리는 곳). */
   listPosition?: "popover" | "inline";
+  /**
+   * 한글 같은 조합 입력이 시작·끝날 때 불린다(true=조합 중). 조합 중의 값은 아직 확정되지 않았으므로 검색처럼
+   * 값마다 서버에 묻는 쪽이 조합이 끝날 때까지 기다리는 데 쓴다.
+   */
+  onComposingChange?: (composing: boolean) => void;
 };
 
 function optionText(option: ComboboxOption) {
@@ -80,6 +85,7 @@ export function Combobox({
   listFooter,
   multiple = false,
   listPosition = "popover",
+  onComposingChange,
   value,
   onValueChange,
   onKeyDown,
@@ -153,6 +159,7 @@ export function Combobox({
     if (!event.currentTarget.contains(event.relatedTarget)) {
       setExpanded(false);
       setActiveId(null);
+      onComposingChange?.(false);
     }
   }
 
@@ -171,6 +178,8 @@ export function Combobox({
           onFocus?.(event);
         }}
         onKeyDown={handleKeyDown}
+        onCompositionStart={() => onComposingChange?.(true)}
+        onCompositionEnd={() => onComposingChange?.(false)}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={isListOpen}

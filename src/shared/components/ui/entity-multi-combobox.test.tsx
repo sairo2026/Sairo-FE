@@ -142,6 +142,83 @@ describe("EntityMultiCombobox 검색", () => {
     expect(screen.getByRole("option", { name: /다라 매물/ })).toBeTruthy();
   });
 
+  it("한글 조합 중에는 300ms가 지나도 묻지 않고 조합이 끝나면 확정된 값으로 한 번만 묻는다", async () => {
+    const calls: { keyword: string; signal: AbortSignal }[] = [];
+    render(
+      <Harness
+        search={(keyword, signal) => {
+          calls.push({ keyword, signal });
+          return Promise.resolve({ items: [{ id: 1, name: keyword }], hasMore: false });
+        }}
+      />,
+    );
+    fireEvent.compositionStart(input());
+    await type("국미");
+    await settle(ENTITY_SEARCH_DEBOUNCE_MS * 3);
+    expect(calls).toHaveLength(0);
+    // 조합이 이어져 글자가 바뀌어도 묻지 않는다.
+    await type("국민");
+    await settle(ENTITY_SEARCH_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(0);
+    fireEvent.compositionEnd(input());
+    await settle();
+    expect(calls.map((call) => call.keyword)).toEqual(["국민"]);
+    expect(screen.getByRole("option", { name: /국민/ })).toBeTruthy();
+  });
+
+  it("이미 나간 요청은 조합이 시작되면 취소하고 그 응답은 쓰지 않는다", async () => {
+    let resolveFirst: ((page: EntitySearchPage<Item>) => void) | undefined;
+    const calls: { keyword: string; signal: AbortSignal }[] = [];
+    render(
+      <Harness
+        search={(keyword, signal) => {
+          calls.push({ keyword, signal });
+          if (calls.length === 1) {
+            return new Promise((resolve) => {
+              resolveFirst = resolve;
+            });
+          }
+          return Promise.resolve({ items: [{ id: 2, name: "국민대 아파트" }], hasMore: false });
+        }}
+      />,
+    );
+    await type("국민");
+    await settle();
+    expect(calls).toHaveLength(1);
+    fireEvent.compositionStart(input());
+    await type("국민대");
+    expect(calls[0]?.signal.aborted).toBe(true);
+    // 취소된 요청의 늦은 응답이 도착해도 목록에 나오지 않는다.
+    await act(async () =>
+      resolveFirst?.({ items: [{ id: 1, name: "늦은 응답" }], hasMore: false }),
+    );
+    await settle(ENTITY_SEARCH_DEBOUNCE_MS * 2);
+    expect(screen.queryByRole("option", { name: /늦은 응답/ })).toBeNull();
+    expect(calls).toHaveLength(1);
+    fireEvent.compositionEnd(input());
+    await settle();
+    expect(calls.map((call) => call.keyword)).toEqual(["국민", "국민대"]);
+    expect(screen.getByRole("option", { name: /국민대 아파트/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /늦은 응답/ })).toBeNull();
+  });
+
+  it("조합 중 입력칸을 벗어나 조합 끝 신호가 없어도 다시 입력하면 묻는다", async () => {
+    const calls: string[] = [];
+    render(
+      <Harness
+        search={(keyword) => {
+          calls.push(keyword);
+          return Promise.resolve({ items: [], hasMore: false });
+        }}
+      />,
+    );
+    fireEvent.compositionStart(input());
+    await type("국민");
+    fireEvent.blur(input());
+    await settle();
+    expect(calls).toEqual(["국민"]);
+  });
+
   it("한글 조합 중에 누른 Enter는 후보를 고르지 않고 조합이 끝난 Enter만 고른다", async () => {
     const onToggle = vi.fn();
     render(<Harness search={okSearch(["국민대 매물", "정릉 매물"])} onToggle={onToggle} />);

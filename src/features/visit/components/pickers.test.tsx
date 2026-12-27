@@ -56,7 +56,7 @@ function grantRow(grantId: number, propertyId: number, name: string) {
 }
 
 /** 자사 매물 own개와 허용받은 매물 granted개를 서버에 두고 키워드로 걸러 돌려준다. 요청 본문과 주소를 기록한다. */
-function useCandidateServer(own: number, granted: number) {
+function mockCandidateServer(own: number, granted: number) {
   const bodies: SliceBody[] = [];
   const urls: string[] = [];
   const ownRows = Array.from({ length: own }, (_, index) =>
@@ -213,9 +213,25 @@ describe("방문 조율 고객 선택", () => {
   });
 });
 
+describe("읽기만 가능한 상태의 등록 링크", () => {
+  it("고객·매물 등록 링크를 보이지 않고 검색은 그대로 된다", () => {
+    renderOffice(
+      <>
+        <CustomerHarness />
+        <CandidateHarness />
+      </>,
+      { role: "OWNER", isReadOnly: true },
+    );
+    expect(screen.queryByRole("link", { name: "고객 등록하기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "매물 등록하기" })).toBeNull();
+    expect(customerInput()).toBeTruthy();
+    expect(candidateInput()).toBeTruthy();
+  });
+});
+
 describe("방문 조율 후보 매물 선택", () => {
   it("우리 사무소 매물과 허용받은 매물을 한 목록으로 합쳐 출처를 구분하고 본문으로만 묻는다", async () => {
-    const { bodies, urls } = useCandidateServer(2, 2);
+    const { bodies, urls } = mockCandidateServer(2, 2);
     const user = userEvent.setup();
     renderOffice(<CandidateHarness />, { role: "OWNER" });
     await user.type(candidateInput(), "매물");
@@ -243,7 +259,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("처음 몇 건만 보이고 못 찾는 일이 없도록 더 있으면 더 입력하도록 안내한다", async () => {
-    useCandidateServer(60, 60);
+    mockCandidateServer(60, 60);
     const user = userEvent.setup();
     renderOffice(<CandidateHarness />, { role: "OWNER" });
     await user.type(candidateInput(), "매물");
@@ -260,8 +276,34 @@ describe("방문 조율 후보 매물 선택", () => {
     expect(screen.queryByText("더 많은 결과가 있습니다. 검색어를 더 입력해 주세요.")).toBeNull();
   });
 
+  it("합친 목록이 한 출처의 상한을 넘어도 끝까지 보이면 안내하지 않고, 어느 출처든 더 있으면 안내한다", async () => {
+    const notice = "더 많은 결과가 있습니다. 검색어를 더 입력해 주세요.";
+    const optionCount = async (own: number, granted: number) => {
+      server.resetHandlers();
+      mockCandidateServer(own, granted);
+      const user = userEvent.setup();
+      const view = renderOffice(<CandidateHarness />, { role: "OWNER" });
+      await user.type(candidateInput(), "매물");
+      const listbox = await screen.findByRole("listbox", { name: "매물 후보" });
+      const count = within(listbox).getAllByRole("option").length;
+      const hasNotice = screen.queryByText(notice) !== null;
+      view.unmount();
+      return { count, hasNotice };
+    };
+    // 두 출처가 정확히 한 쪽(25건)씩 가득 차고 더 없다: 50건 모두 보이고 안내는 없다.
+    expect(await optionCount(25, 25)).toEqual({ count: 50, hasNotice: false });
+    // 합쳐서 30건이고 더 없다: 안내가 없다.
+    expect(await optionCount(15, 15)).toEqual({ count: 30, hasNotice: false });
+    // 자사만 한 쪽을 넘는다: 안내가 있다.
+    expect(await optionCount(26, 3)).toEqual({ count: 28, hasNotice: true });
+    // 허용받은 쪽만 한 쪽을 넘는다: 안내가 있다.
+    expect(await optionCount(3, 26)).toEqual({ count: 28, hasNotice: true });
+    // 둘 다 한 쪽을 넘는다: 50건이 보이고 안내가 있다.
+    expect(await optionCount(40, 40)).toEqual({ count: 50, hasNotice: true });
+  });
+
   it("고른 매물은 다른 검색을 하거나 검색이 실패해도 남고 해제 버튼으로 뺀다", async () => {
-    useCandidateServer(5, 5);
+    mockCandidateServer(5, 5);
     const user = userEvent.setup();
     renderOffice(<CandidateHarness />, { role: "OWNER" });
     await user.type(candidateInput(), "자사매물 001");
@@ -288,7 +330,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("목록에서 이미 고른 항목을 다시 고르면 해제되고 선택 상태가 aria-selected로 읽힌다", async () => {
-    useCandidateServer(3, 0);
+    mockCandidateServer(3, 0);
     const user = userEvent.setup();
     renderOffice(<CandidateHarness />, { role: "OWNER" });
     await user.type(candidateInput(), "자사매물");
@@ -306,7 +348,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("후보 한도에 닿으면 나머지 후보를 비활성으로 두고 담은 항목만 뺄 수 있다", async () => {
-    useCandidateServer(4, 0);
+    mockCandidateServer(4, 0);
     const onToggle = vi.fn();
     const user = userEvent.setup();
     renderOffice(<CandidateHarness max={2} onToggle={onToggle} />, { role: "OWNER" });
@@ -328,7 +370,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("이미 조율에 담긴 매물은 담김으로 표시하고 고를 수 없다", async () => {
-    useCandidateServer(2, 0);
+    mockCandidateServer(2, 0);
     const onToggle = vi.fn();
     const user = userEvent.setup();
     renderOffice(<CandidateHarness excludedIds={[1000]} onToggle={onToggle} />, { role: "OWNER" });
@@ -343,7 +385,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("이미 정해진 선택이 있어도 후보 목록이 바뀌면 그 선택을 지우지 않는다", async () => {
-    useCandidateServer(3, 0);
+    mockCandidateServer(3, 0);
     const user = userEvent.setup();
     renderOffice(
       <CandidateHarness
@@ -392,7 +434,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("한쪽 출처만 실패하면 받은 후보를 보이며 일부만 찾았다고 알리고 다시 시도할 수 있다", async () => {
-    useCandidateServer(2, 2);
+    mockCandidateServer(2, 2);
     let failGrants = true;
     server.use(
       http.get("/api/apply-grants/received", () =>
@@ -422,7 +464,7 @@ describe("방문 조율 후보 매물 선택", () => {
 
   it("연결이 끊기면 개발용 문구 없이 안내하고 다시 시도하면 후보를 보인다", async () => {
     let offline = true;
-    useCandidateServer(2, 0);
+    mockCandidateServer(2, 0);
     server.use(
       http.post("/api/properties/slice", () =>
         offline
@@ -449,7 +491,7 @@ describe("방문 조율 후보 매물 선택", () => {
   });
 
   it("키보드만으로 방향키와 Enter로 담고 Esc로 목록을 닫는다", async () => {
-    useCandidateServer(3, 0);
+    mockCandidateServer(3, 0);
     const user = userEvent.setup();
     renderOffice(<CandidateHarness />, { role: "OWNER" });
     await user.type(candidateInput(), "자사매물");
