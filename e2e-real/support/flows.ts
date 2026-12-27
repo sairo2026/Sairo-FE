@@ -80,7 +80,9 @@ export async function enterSignupPhone(page: Page, request: APIRequestContext, p
     expect(terms.body.phoneVerificationRequired).toBe(false);
   }
   if (!terms.body.phoneVerificationRequired) {
-    await page.getByLabel(/^휴대폰 번호$/).fill(phone);
+    const field = page.getByRole("textbox", { name: /^휴대폰 번호/ });
+    await expect(field).toBeVisible({ timeout: 12_000 });
+    await field.fill(phone, { timeout: 12_000 });
     await expect(page.getByRole("button", { name: "인증번호 받기" })).toHaveCount(0);
     await expect(page.getByText("인증이 완료되었습니다.")).toHaveCount(1);
     return;
