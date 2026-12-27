@@ -42,6 +42,7 @@ import {
   listInvoices,
   requestFirstPayment,
   requestRetryPayment,
+  requestConfirmedRetryPayment,
   withdrawCancellation,
 } from "../api/billing.api";
 import {
@@ -607,7 +608,18 @@ function SubscriptionActions({
     { invoiceId: number | null; baseline: PaymentBaseline }
   >({
     retry: false,
-    mutationFn: () => requestRetryPayment(),
+    mutationFn: ({ invoiceId }) => {
+      if (subscription.status !== "ENDED") return requestRetryPayment();
+      // 종료 계정은 고른 청구서가 사라져도 새 청구서를 만들 수 있는 구 경로로 보내지 않는다.
+      if (
+        !allowEndedRetry ||
+        invoiceId === null ||
+        invoiceId !== subscription.latestInvoice?.invoiceId
+      ) {
+        throw new Error("청구서를 다시 확인해 주세요.");
+      }
+      return requestConfirmedRetryPayment(invoiceId, subscription.outstandingAmount);
+    },
     onSuccess: onPaid,
     onError: (caught, { invoiceId, baseline }) => onPaymentError(caught, invoiceId, baseline),
     onSettled: () => {
@@ -990,45 +1002,57 @@ function SubscriptionView({
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
   const legacyClosed =
-    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.isFetching)) ||
+    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.fetchStatus !== "idle")) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
-  const canCheckEndedInvoice =
-    ended &&
+  // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
+  const latest = subscription.latestInvoice;
+  const retryId =
     subscriptionReadConfirmed &&
-    !legacyClosed &&
+    ended &&
     subscription.canRetryPayment &&
+    !legacyClosed &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
     conversion.isSuccess &&
-    !conversion.isFetching;
-  const latestInvoice = subscription.latestInvoice;
-  const retryInvoiceId =
-    canCheckEndedInvoice &&
-    (latestInvoice?.status === "FAILED" || latestInvoice?.status === "UNBILLED")
-      ? latestInvoice.invoiceId
+    conversion.fetchStatus === "idle" &&
+    latest &&
+    (latest.status === "FAILED" || latest.status === "UNBILLED") &&
+    Number.isSafeInteger(latest.invoiceId) &&
+    latest.invoiceId > 0
+      ? latest.invoiceId
       : null;
-  const retryInvoice = useQuery({
-    queryKey: billingKeys.invoice(retryInvoiceId ?? 0),
-    queryFn: retryInvoiceId === null ? skipToken : () => fetchInvoice(retryInvoiceId),
+  const retryDetail = useQuery({
+    queryKey: retryId === null ? ["billing", "ended-retry", null] : billingKeys.invoice(retryId),
+    queryFn: retryId === null ? skipToken : () => fetchInvoice(retryId),
+    retry: false,
     staleTime: 0,
+    refetchOnMount: "always",
   });
-  // 미납 합계에는 다른 청구서도 포함될 수 있다. 재결제 전에 해당 청구서와 동의 금액을 대조한다.
+  // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
   const allowEndedRetry =
-    retryInvoiceId !== null &&
-    retryInvoice.isSuccess &&
-    !retryInvoice.isFetching &&
-    retryInvoice.data.invoiceId === retryInvoiceId &&
-    retryInvoice.data.status === latestInvoice?.status &&
-    retryInvoice.data.periodStart !== null &&
-    retryInvoice.data.amount > 0 &&
-    retryInvoice.data.refundedAmount === 0 &&
+    ended &&
+    !legacyClosed &&
+    subscription.readiness.hasBillingKey &&
+    subscription.readiness.hasValidConsent &&
+    conversion.isSuccess &&
+    conversion.fetchStatus === "idle" &&
     preview.isSuccess &&
-    !preview.isFetching &&
-    retryInvoice.data.amount === preview.data.totalAmountInclVat &&
-    retryInvoice.data.amount === subscription.outstandingAmount &&
+    preview.fetchStatus === "idle" &&
+    retryId !== null &&
+    retryDetail.isSuccess &&
+    retryDetail.fetchStatus === "idle" &&
+    retryDetail.data.invoiceId === retryId &&
+    retryDetail.data.status === latest?.status &&
+    retryDetail.data.periodStart !== null &&
+    Number.isSafeInteger(retryDetail.data.amount) &&
+    retryDetail.data.refundedAmount === 0 &&
+    retryDetail.data.amount === subscription.outstandingAmount &&
+    retryDetail.data.amount <= retryDetail.data.consentAmountLimit &&
+    subscription.outstandingAmount > 0 &&
+    subscription.outstandingAmount === preview.data.totalAmountInclVat &&
     (typeof subscription.nextChargeAmount !== "number" ||
-      subscription.nextChargeAmount === retryInvoice.data.amount);
+      subscription.nextChargeAmount === subscription.outstandingAmount);
   const amountMatchesContract =
     rate &&
     (typeof subscription.nextChargeAmount !== "number" ||
@@ -1267,7 +1291,7 @@ function SubscriptionView({
 export function SubscriptionScreen() {
   const query = useSubscription();
   const promotion = useCurrentPromotion();
-  const subscriptionReadConfirmed = query.isSuccess && !query.isFetching;
+  const subscriptionReadConfirmed = query.isSuccess && query.fetchStatus === "idle";
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="구독·결제" description="구독 상태와 결제수단, 결제 내역을 확인합니다." />
@@ -1275,16 +1299,16 @@ export function SubscriptionScreen() {
         {(subscription) =>
           promotion.isError ? (
             <SubscriptionView
-              subscription={subscription}
               subscriptionReadConfirmed={subscriptionReadConfirmed}
+              subscription={subscription}
               promotion={null}
             />
           ) : (
             <QueryGate query={promotion} loadingLabel="프로모션 상태를 불러오는 중입니다.">
               {(current) => (
                 <SubscriptionView
-                  subscription={subscription}
                   subscriptionReadConfirmed={subscriptionReadConfirmed}
+                  subscription={subscription}
                   promotion={current}
                 />
               )}
