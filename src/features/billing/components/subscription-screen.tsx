@@ -57,6 +57,7 @@ import {
   useLaunchPromotion,
   useSubscription,
 } from "../hooks/billing-queries";
+import { amountWithSplitText, serverSplitOf, type AmountSplit } from "../model/amount-breakdown";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { COPY, describeBillingError, describePaymentResult } from "../model/messages";
@@ -166,6 +167,7 @@ function RowLink({ href, children }: { href: string; children: ReactNode }) {
 function StatusBody({
   subscription,
   chargeAmount,
+  chargeSplit = null,
   promotion,
   freeUseActive,
   freeChecking,
@@ -177,6 +179,8 @@ function StatusBody({
 }: {
   subscription: SubscriptionCurrent;
   chargeAmount: number | null;
+  /** chargeAmount의 공급가액·부가세 분해. 서버가 믿을 수 있는 분해를 준 경우에만 있다. */
+  chargeSplit?: AmountSplit | null;
   promotion: CurrentPromotion;
   /** 다음 결제일이 없는 무료 기간에 서버 날짜로 만든 정상 요금 전환 동의 안내. */
   normalPaymentNotice?: string | null;
@@ -309,7 +313,12 @@ function StatusBody({
             확인하고 새로 동의해 주세요.
           </p>
           {chargeAmount === null ? null : (
-            <p>현재 요금 기준 예상 금액: {formatKrw(chargeAmount)}</p>
+            <p>
+              현재 요금 기준 예상 금액:{" "}
+              {chargeSplit
+                ? amountWithSplitText(chargeAmount, chargeSplit)
+                : formatKrw(chargeAmount)}
+            </p>
           )}
           <ReadinessList subscription={subscription} consentPath={consentPath} />
           <TextLink href="/billing/promotion-periods">무료 이용내역 확인</TextLink>
@@ -329,7 +338,7 @@ function StatusBody({
               value:
                 chargeAmount === null
                   ? "요금제와 결제 조건을 확인하면 금액이 표시됩니다."
-                  : `${formatKrw(chargeAmount)} (부가세 포함)`,
+                  : amountWithSplitText(chargeAmount, chargeSplit),
             },
             { label: "결제 카드", value: cardText(subscription) ?? "등록 전" },
             ...(subscription.currentPeriodEnd
@@ -452,6 +461,15 @@ function StatusBody({
     );
   }
   if (renewalConsentMissed) return null;
+  // 다음 결제 금액의 분해는 서버가 믿을 수 있는 값을 줄 때만 붙이고, 아니면 기존 문구를 그대로 쓴다.
+  const nextSplit =
+    typeof subscription.nextChargeAmount === "number"
+      ? serverSplitOf(subscription.nextChargeAmount, subscription.nextChargeBreakdown)
+      : null;
+  const nextChargeText =
+    nextSplit && typeof subscription.nextChargeAmount === "number"
+      ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
+      : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -461,7 +479,7 @@ function StatusBody({
       ) : (
         <p className="text-body text-ink">
           {subscription.nextChargeAt
-            ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`
+            ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${nextChargeText}`
             : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
@@ -677,6 +695,13 @@ function SubscriptionActions({
   });
 
   const isReady = subscription.readiness.hasBillingKey && subscription.readiness.hasValidConsent;
+  // 결제 확인 문구의 분해는 서버가 믿을 수 있는 값을 줄 때만 붙인다.
+  const flatRateSplit =
+    flatRate?.vatIncluded === true
+      ? serverSplitOf(flatRate.monthlyAmountWon, flatRate.amountBreakdown, {
+          vat: flatRate.vatAmountWon,
+        })
+      : null;
   const isPaying = firstPayment.isPending || retry.isPending;
   const verifying = isPaymentInFlight(subscription);
   const canStartPayment =
@@ -818,9 +843,14 @@ function SubscriptionActions({
               </p>
               <p>
                 {cardText(subscription) ? `${cardText(subscription)}로 ` : ""}
-                {formatKrw(flatRate.monthlyAmountWon)}
-                {flatRate.vatIncluded ? `(부가세 ${formatKrw(flatRate.vatAmountWon)} 포함)` : ""}을
-                지금 결제합니다.
+                {flatRateSplit
+                  ? amountWithSplitText(flatRate.monthlyAmountWon, flatRateSplit)
+                  : `${formatKrw(flatRate.monthlyAmountWon)}${
+                      flatRate.vatIncluded
+                        ? `(부가세 ${formatKrw(flatRate.vatAmountWon)} 포함)`
+                        : ""
+                    }`}
+                을 지금 결제합니다.
               </p>
               <p className="text-caption text-ink-2">
                 결제가 승인되면 유료 이용이 시작되고 이후 매월 같은 금액이 자동결제됩니다. 다음
@@ -977,6 +1007,30 @@ function SubscriptionView({
           ? rate.monthlyAmountWon
           : null
         : (subscription.nextChargeAmount ?? preview.data?.totalAmountInclVat ?? null));
+  // chargeAmount와 같은 출처의 공급가액·부가세 분해. 서버가 믿을 수 있는 값을 줄 때만 있고, FE가 계산하지 않는다.
+  const previewData = preview.data;
+  let chargeSplit: AmountSplit | null = null;
+  if (promotionContract) {
+    chargeSplit = serverSplitOf(
+      promotionContract.firstPaymentAmountWon,
+      promotionContract.firstPaymentBreakdown,
+      { vat: promotionContract.firstPaymentVatAmountWon },
+    );
+  } else if (promotionCheck === null) {
+    if (subscription.status === "PRE_PAYMENT" && flatRatePayment !== undefined) {
+      if (rate?.contractId && rate.monthlyAmountWon > 0 && rate.vatIncluded) {
+        chargeSplit = serverSplitOf(rate.monthlyAmountWon, rate.amountBreakdown, {
+          vat: rate.vatAmountWon,
+        });
+      }
+    } else if (typeof subscription.nextChargeAmount === "number") {
+      chargeSplit = serverSplitOf(subscription.nextChargeAmount, subscription.nextChargeBreakdown);
+    } else if (previewData) {
+      chargeSplit = serverSplitOf(previewData.totalAmountInclVat, previewData.amountBreakdown, {
+        vat: previewData.vatAmount,
+      });
+    }
+  }
   // 자격 확인 중 안내(NOT_AVAILABLE)는 동의를 기록할 수 있는 단계가 아니므로 동의 안내 경로에 포함하지 않고 기존처럼 계산한다.
   const visibleConversion = visiblePaidConversion(conversion.data, subscription);
   // 정액 계약(요금제·정원)이 확정된 사무소만 새 표현을 쓴다. 정원이 없으면 구 표현으로 돌아간다.
@@ -1037,6 +1091,7 @@ function SubscriptionView({
           consentPath={consentPath}
           subscription={subscription}
           chargeAmount={chargeAmount}
+          chargeSplit={chargeSplit}
           promotion={promotion}
           freeUseActive={freeUseActive}
           freeChecking={freeChecking}

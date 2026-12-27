@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OptionalAmountBreakdownSchema } from "@/lib/api/contracts/billing.schema";
 import { apiFetch } from "@/shared/api/client";
 import { FlatRateCheckItemsSchema, type FlatRateAcknowledgement } from "./flat-rate-check-items";
 
@@ -21,6 +22,8 @@ const OfferSchema = z.object({
   occupiedSeats: z.number().int().nonnegative(),
   monthlyAmountWon: won,
   vatAmountWon: won,
+  // monthlyAmountWon의 공급가액·부가세 분해. 서버가 주지 않으면 없다.
+  amountBreakdown: OptionalAmountBreakdownSchema,
   vatIncluded: z.boolean(),
   termsVersion: z.string(),
   termsContentHash: z.string(),
@@ -46,6 +49,7 @@ const ContractSchema = z.object({
   occupiedSeats: z.number().int().nonnegative(),
   monthlyAmountWon: won,
   vatAmountWon: won,
+  amountBreakdown: OptionalAmountBreakdownSchema,
   vatIncluded: z.boolean(),
   termsVersion: z.string(),
   termsContentHash: z.string(),

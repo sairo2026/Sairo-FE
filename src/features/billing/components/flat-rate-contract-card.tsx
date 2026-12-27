@@ -16,6 +16,7 @@ import {
   type FlatRateContractOffer,
   type FlatRateContractStatus,
 } from "../api/flat-rate-contract.api";
+import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { quoteTermsPath } from "./flat-rate-quote-card";
@@ -55,11 +56,16 @@ function terms(
     | "occupiedSeats"
     | "monthlyAmountWon"
     | "vatAmountWon"
+    | "amountBreakdown"
     | "vatIncluded"
     | "termsVersion"
     | "firstChargeEligibleAt"
   >,
 ) {
+  // 서버 분해가 믿을 수 있을 때만 공급가액 줄을 더한다. 없거나 어긋나면 기존 줄만 보인다.
+  const split = value.vatIncluded
+    ? serverSplitOf(value.monthlyAmountWon, value.amountBreakdown, { vat: value.vatAmountWon })
+    : null;
   return [
     { label: "요금제", value: PLAN_LABEL[value.planCode] ?? value.planCode },
     { label: "전체 사용자", value: `현재 ${value.occupiedSeats}명 · 최대 ${value.memberLimit}명` },
@@ -68,6 +74,7 @@ function terms(
       value: `${formatKrw(value.monthlyAmountWon)} (${value.vatIncluded ? "부가세 포함" : "부가세 별도 표시 없음"})`,
       emphasis: true,
     },
+    ...(split ? [{ label: "공급가액", value: formatKrw(split.supply) }] : []),
     { label: "부가세", value: formatKrw(value.vatAmountWon) },
     {
       label: "첫 청구 가능일",

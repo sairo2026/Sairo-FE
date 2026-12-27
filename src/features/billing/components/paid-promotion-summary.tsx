@@ -2,7 +2,7 @@ import type { PublicLaunchPaidPromotion } from "@/lib/api/contracts/billing.sche
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
 import { formatKrw } from "@/shared/lib/format";
-import { vatBreakdownText } from "../model/vat-breakdown";
+import { resolveAmountSplit, splitText } from "../model/amount-breakdown";
 
 const longDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 
@@ -106,34 +106,41 @@ export function PaidPromotionSummary({
           ) : null}
           {promotion.plans.length > 0 ? (
             <ul aria-label="출시 프로모션 요금제별 금액" className="grid gap-2 sm:grid-cols-3">
-              {promotion.plans.map((plan) => (
-                <li key={plan.planCode} className="rounded-xl bg-white px-4 py-3">
-                  <p className="text-caption font-semibold text-ink">{plan.displayName}</p>
-                  <p className="mt-1 text-body font-bold text-ink">
-                    첫 달 {formatKrw(plan.firstPaymentAmountWon)}
-                  </p>
-                  {vatBreakdownText(plan.firstPaymentAmountWon) ? (
-                    <p className="text-caption text-ink-2">
-                      {vatBreakdownText(plan.firstPaymentAmountWon)}
+              {promotion.plans.map((plan) => {
+                // 첫 결제 금액과 정상 월 금액을 각자의 서버 분해로 나눈다. 서버 분해가 없거나 어긋나면 승인된 금액 대비 값을, 표에 없으면 합계만 보인다.
+                const firstSplit = resolveAmountSplit(
+                  plan.firstPaymentAmountWon,
+                  plan.firstPaymentBreakdown,
+                );
+                const monthlySplit = resolveAmountSplit(
+                  plan.monthlyAmountWon,
+                  plan.amountBreakdown,
+                );
+                return (
+                  <li key={plan.planCode} className="rounded-xl bg-white px-4 py-3">
+                    <p className="text-caption font-semibold text-ink">{plan.displayName}</p>
+                    <p className="mt-1 text-body font-bold text-ink">
+                      첫 달 {formatKrw(plan.firstPaymentAmountWon)}
                     </p>
-                  ) : null}
-                  <p className="text-caption text-ink-2">
-                    정상 월 {formatKrw(plan.monthlyAmountWon)}에서{" "}
-                    {formatKrw(plan.discountAmountWon)} 할인
-                  </p>
-                  {plan.freeMonths > 0 ? (
+                    {firstSplit ? (
+                      <p className="text-caption text-ink-2">{splitText(firstSplit)}</p>
+                    ) : null}
                     <p className="text-caption text-ink-2">
-                      이후 {plan.freeMonths}개월 {formatKrw(0)}
+                      정상 월 {formatKrw(plan.monthlyAmountWon)}에서{" "}
+                      {formatKrw(plan.discountAmountWon)} 할인
                     </p>
-                  ) : null}
-                  <p className="text-caption text-ink-2">
-                    그다음 달부터 월 {formatKrw(plan.monthlyAmountWon)}
-                    {vatBreakdownText(plan.monthlyAmountWon)
-                      ? ` (${vatBreakdownText(plan.monthlyAmountWon)})`
-                      : ""}
-                  </p>
-                </li>
-              ))}
+                    {plan.freeMonths > 0 ? (
+                      <p className="text-caption text-ink-2">
+                        이후 {plan.freeMonths}개월 {formatKrw(0)}
+                      </p>
+                    ) : null}
+                    <p className="text-caption text-ink-2">
+                      그다음 달부터 월 {formatKrw(plan.monthlyAmountWon)}
+                      {monthlySplit ? ` (${splitText(monthlySplit)})` : ""}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           <p className="text-caption text-ink-2">

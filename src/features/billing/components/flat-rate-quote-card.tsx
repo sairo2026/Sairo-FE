@@ -15,6 +15,7 @@ import {
   type FlatRateQuote,
 } from "../api/flat-rate-quote.api";
 import { usePublicLaunchOffer } from "../hooks/billing-queries";
+import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
 import { LaunchTrialApplication } from "./launch-trial-application";
@@ -69,6 +70,11 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
       quote.vatAmountWon > quote.totalAmountWon ||
       !quote.vatIncluded ||
       !currentPlan.vatIncluded);
+  // 서버 분해가 믿을 수 있을 때만 공급가액 줄을 더한다. 없거나 어긋나면 기존 줄만 보인다.
+  const quoteSplit =
+    quote?.vatIncluded === true
+      ? serverSplitOf(quote.totalAmountWon, quote.amountBreakdown, { vat: quote.vatAmountWon })
+      : null;
   const canAccept = Boolean(
     !quoteMismatch &&
     offer.isSuccess &&
@@ -133,6 +139,7 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
                   value: `${formatKrw(quote.totalAmountWon)} (${quote.vatIncluded ? "부가세 포함" : "부가세 포함 최종 금액"})`,
                   emphasis: true,
                 },
+                ...(quoteSplit ? [{ label: "공급가액", value: formatKrw(quoteSplit.supply) }] : []),
                 { label: "부가세", value: formatKrw(quote.vatAmountWon) },
                 { label: "가격 버전", value: quote.priceRevision },
                 { label: "견적 유효 시각", value: formatSeoulDateTime(quote.expiresAt) },

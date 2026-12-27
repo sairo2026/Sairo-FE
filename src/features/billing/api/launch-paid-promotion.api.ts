@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OptionalAmountBreakdownSchema } from "@/lib/api/contracts/billing.schema";
 import { ApiError, apiFetch } from "@/shared/api/client";
 
 const path = "/api/subscriptions/launch-paid-promotion";
@@ -57,6 +58,9 @@ const OfferSchema = z.object({
   discountPercent: count,
   firstPaymentAmountWon: won,
   firstPaymentVatAmountWon: won,
+  // 정상 월 금액과 첫 결제 금액의 공급가액·부가세 분해. 서버가 주지 않으면 없다.
+  amountBreakdown: OptionalAmountBreakdownSchema,
+  firstPaymentBreakdown: OptionalAmountBreakdownSchema,
   discountAmountWon: won,
   freeMonths: count,
   freeBenefitAmountWon: won,
@@ -83,6 +87,8 @@ const ContractSchema = z.object({
   discountPercent: count,
   firstPaymentAmountWon: won,
   firstPaymentVatAmountWon: won,
+  amountBreakdown: OptionalAmountBreakdownSchema,
+  firstPaymentBreakdown: OptionalAmountBreakdownSchema,
   discountAmountWon: won,
   freeMonths: count,
   freeBenefitAmountWon: won,

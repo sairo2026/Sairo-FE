@@ -49,7 +49,7 @@ import {
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
 import { describePaymentResult } from "../model/messages";
-import { amountWithVatText } from "../model/vat-breakdown";
+import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
 
@@ -229,12 +229,44 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
   );
 }
 
+/**
+ * 첫 결제 금액 문구. 서버의 첫 결제 분해가 믿을 수 있으면 그 값을, 아니면 같은 응답의 첫 결제 부가세를,
+ * 그것도 없으면 승인된 금액 대비 값을 쓴다. 분해할 수 없으면 "부가세 포함"만 붙인다.
+ */
+function firstPaymentText(terms: PromotionOffer | PromotionContract) {
+  const total = terms.firstPaymentAmountWon;
+  return amountWithSplitText(
+    total,
+    resolveAmountSplit(total, terms.firstPaymentBreakdown, { vat: terms.firstPaymentVatAmountWon }),
+  );
+}
+
+/** 정상 월 금액 문구. 첫 결제 금액과 같은 순서로 분해를 정한다. */
+function monthlyText(terms: PromotionOffer | PromotionContract) {
+  const total = terms.monthlyAmountWon;
+  return amountWithSplitText(
+    total,
+    resolveAmountSplit(total, terms.amountBreakdown, { vat: terms.vatAmountWon }),
+  );
+}
+
+/** 서버가 믿을 수 있는 분해를 줄 때만 분해를 붙이고, 아니면 호출한 쪽이 정한 기존 문구를 그대로 쓴다. */
+function withServerSplit(
+  total: number,
+  breakdown: PromotionContract["amountBreakdown"],
+  stored: { vat: number },
+  plain: string,
+) {
+  const split = serverSplitOf(total, breakdown, stored);
+  return split ? amountWithSplitText(total, split) : plain;
+}
+
 function amountItems(terms: PromotionOffer | PromotionContract) {
   return [
     { label: "요금제", value: `${terms.planName} · 전체 사용자 최대 ${terms.memberLimit}명` },
     {
       label: "첫 결제 금액",
-      value: amountWithVatText(terms.firstPaymentAmountWon, terms.firstPaymentVatAmountWon),
+      value: firstPaymentText(terms),
       emphasis: true,
     },
     {
@@ -248,7 +280,7 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
     },
     {
       label: "무료 기간 뒤 정상 요금",
-      value: `월 ${amountWithVatText(terms.monthlyAmountWon, terms.vatAmountWon)}`,
+      value: `월 ${monthlyText(terms)}`,
     },
   ];
 }
@@ -711,15 +743,20 @@ function FirstPaymentStep({
           </p>
           <p>
             {card ? `${card}로 ` : ""}
-            {amountWithVatText(contract.firstPaymentAmountWon, contract.firstPaymentVatAmountWon)}을
-            지금 결제합니다.
+            {firstPaymentText(contract)}을 지금 결제합니다.
           </p>
           <p className="text-caption text-ink-2">
             {contract.freeMonths > 0
               ? `결제가 승인되면 할인 결제 1개월이 시작되고, 이어서 ${contract.freeMonths}개월은 청구되지 않습니다. 혜택 기간은 총 ${1 + contract.freeMonths}개월입니다. `
               : "결제가 승인되면 할인 결제 1개월이 시작됩니다. "}
-            무료 기간 뒤 정상 요금은 월 {formatKrw(contract.monthlyAmountWon)}(부가세 포함)입니다.
-            정상 요금 자동결제 전 별도 전환 동의가 필요합니다.
+            무료 기간 뒤 정상 요금은 월{" "}
+            {withServerSplit(
+              contract.monthlyAmountWon,
+              contract.amountBreakdown,
+              { vat: contract.vatAmountWon },
+              `${formatKrw(contract.monthlyAmountWon)}(부가세 포함)`,
+            )}
+            입니다. 정상 요금 자동결제 전 별도 전환 동의가 필요합니다.
           </p>
           <p className="text-caption text-ink-2">
             {data.schedule
@@ -849,10 +886,23 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
             label: "요금제",
             value: `${contract.planName} · 전체 사용자 최대 ${contract.memberLimit}명`,
           },
-          { label: "첫 결제 금액", value: formatKrw(contract.firstPaymentAmountWon) },
+          {
+            label: "첫 결제 금액",
+            value: withServerSplit(
+              contract.firstPaymentAmountWon,
+              contract.firstPaymentBreakdown,
+              { vat: contract.firstPaymentVatAmountWon },
+              formatKrw(contract.firstPaymentAmountWon),
+            ),
+          },
           {
             label: "정상 월 이용료",
-            value: `${formatKrw(contract.monthlyAmountWon)} (부가세 포함)`,
+            value: withServerSplit(
+              contract.monthlyAmountWon,
+              contract.amountBreakdown,
+              { vat: contract.vatAmountWon },
+              `${formatKrw(contract.monthlyAmountWon)} (부가세 포함)`,
+            ),
           },
         ]}
       />
