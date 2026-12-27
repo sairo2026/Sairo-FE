@@ -69,6 +69,7 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
       await expect(
         page.getByText(/이미 처리되었거나 희망 시작 시각이 지난 신청입니다/),
       ).toBeVisible();
+      await capture(page, 36);
       const again = await callMockApi(
         page,
         "POST",
@@ -110,6 +111,7 @@ test.describe("시나리오 13 승인자 조건과 신청 선택", () => {
     await test.step("신청 현황 화면은 시간 마감 신청이 자동 승격되지 않음을 안내한다", async () => {
       await page.getByRole("link", { name: "신청 현황과 알림" }).click();
       await expect(page.getByText(/자동으로 승격되지 않습니다/).first()).toBeVisible();
+      await capture(page, 37);
     });
   });
 
@@ -236,6 +238,7 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
       await expect(dialog).toBeHidden();
       await page.getByRole("link", { name: "승인자 조건" }).first().click();
       await expect(page.getByText("등록된 조건 이력이 없습니다.")).toBeVisible();
+      await capture(page, 38);
     });
 
     await test.step("대리 입력으로 저장하면 출처가 중개사 대리 입력인 1번 버전이 적용된다", async () => {
@@ -245,11 +248,13 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
       await expect(page.getByText("1번 버전", { exact: true })).toBeVisible();
       await expect(page.getByText("중개사 대리 입력").first()).toBeVisible();
       await expect(page.getByText("적용 중").first()).toBeVisible();
+      await capture(page, 39);
     });
 
     await test.step("승인자 본인 입력이 적용 중인 7001은 대리 입력을 막고 API도 409를 돌려준다", async () => {
       await clientNavigate(page, "/properties/501/access-approvals/7001/conditions");
       await expect(page.getByText(/승인자 본인이 입력한 조건이 적용 중이라/)).toBeVisible();
+      await capture(page, 40);
       await expect(page.getByRole("button", { name: "대리 입력으로 저장" })).toHaveCount(0);
       const result = await callMockApi(
         page,
@@ -282,15 +287,19 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
     await page.getByRole("button", { name: "조율 전체 취소" }).click();
     const dialog = page.getByRole("dialog", { name: "조율 전체 취소" });
     await dialog.getByLabel("취소 사유 (선택)").fill("고객 일정 변경");
+    await capture(page, 41);
     await dialog.getByRole("button", { name: "전체 취소" }).click();
     await expect(page.getByText("취소", { exact: true }).first()).toBeVisible();
+    await capture(page, 42);
     await page.getByRole("button", { name: "새 기간으로 복제" }).click();
     const clone = page.getByRole("dialog", { name: "새 기간으로 복제" });
     await clone.getByLabel("방문 가능 시작일").fill("2026-11-20");
     await clone.getByLabel("방문 가능 종료일").fill("2026-11-27");
+    await capture(page, 43);
     await clone.getByRole("button", { name: "복제해서 새 조율 만들기" }).click();
     await expect(page.getByText("새 조율을 만들었습니다.")).toBeVisible();
     await expect(page.getByRole("link", { name: "새 조율 열기" })).toBeVisible();
+    await capture(page, 44);
   });
 
   test("재조율 필요 상태에서 변경 신청을 내도 상태가 유지되고 영향 방문이 해소되면 확정 완료로 돌아간다", async ({
@@ -423,6 +432,7 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
       await expireQueryCache(page);
       await clientNavigate(page, "/coordinations/801/requests");
       await expect(page.getByText("기간 만료").first()).toBeVisible();
+      await capture(page, 45);
     });
   });
 
@@ -484,6 +494,44 @@ test.describe("시나리오 14 대리 입력 조건과 신청 상태 전이", ()
       expect(detail.status).toBe("VISIT_INCOMPLETE");
       expect(detail.scheduleItems.map((item) => item.result)).toEqual(["CANCELLED", "CANCELLED"]);
       await expect(page.getByText("미방문 종료").first()).toBeVisible();
+      await capture(page, 46);
     });
   });
+});
+async function capture(page: import("@playwright/test").Page, index: number) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(360);
+  await page.screenshot({
+    path:
+      "visit-evidence/" + String(index).padStart(2, "0") + "-" + test.info().project.name + ".png",
+    fullPage: !(await page.getByRole("dialog").first().isVisible()),
+    maskColor: "#e1e6f2",
+    animations: "disabled",
+    caret: "hide",
+    mask: [
+      page.locator(
+        'input[autocomplete="one-time-code"],input[inputmode="numeric"],input[type="tel"],input[type="email"],input[type="password"],input[readonly],textarea[readonly]',
+      ),
+    ],
+  });
+}
+
+test("승인자 링크를 발급하면 승인자 전용 안내와 주소가 나오고 고객 링크와 섞이지 않는다", async ({
+  page,
+}) => {
+  await fixMockClock(page);
+  await useMockOfficeRole(page, "OWNER");
+
+  await page.goto("/coordinations/801");
+  await expect(page.getByRole("button", { name: "박점유 승인자 링크 발급" })).toBeVisible();
+  await capture(page, 31);
+
+  await page.getByRole("button", { name: "박점유 승인자 링크 발급" }).click();
+  const dialog = page.getByRole("dialog", { name: "승인자 링크 · 박점유" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/고객 링크가 아닙니다/)).toBeVisible();
+  const url = await dialog.getByLabel("발급된 링크").inputValue();
+  expect(url).toContain("/approver/");
+  expect(url).not.toContain("/visit-responses/");
+  await capture(page, 32);
 });

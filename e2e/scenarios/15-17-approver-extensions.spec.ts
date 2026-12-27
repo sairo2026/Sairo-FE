@@ -50,6 +50,7 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
       await expect(page.getByText("신청 허용을 추가했습니다.")).toBeVisible();
       await expect(page.getByText("사무소 5").first()).toBeVisible();
       await expect(page.getByText("적용 중").first()).toBeVisible();
+      await capture(page, 47);
     });
 
     await test.step("허용을 회수하면 신청 대기 신청은 기간 만료로 종결되고 확정 방문은 유지된다고 안내한다", async () => {
@@ -59,6 +60,7 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
       await dialog.getByRole("button", { name: "회수", exact: true }).click();
       await expect(page.getByText(/허용을 회수했습니다/)).toBeVisible();
       await expect(page.getByText(/기간 만료로 종결/)).toBeVisible();
+      await capture(page, 48);
       await expect(page.getByRole("listitem").filter({ hasText: "사무소 5" })).toContainText(
         "회수 사유 계약 종료",
       );
@@ -108,6 +110,7 @@ test.describe("시나리오 15 다른 사무소 신청 허용", () => {
     ).toBeVisible();
     await expect(page.getByRole("tab", { name: "신청" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "확정 방문" })).toBeVisible();
+    await capture(page, 49);
   });
 
   test("허용받은 사무소가 허용받은 매물을 자기 조율 건 후보로 담고 신청한다", async ({ page }) => {
@@ -478,6 +481,7 @@ test.describe("시나리오 17 날짜별 조건", () => {
       .selectOption({ label: "그 날짜는 제한 없음" });
     await page.getByRole("button", { name: "조건 저장" }).click();
     await expect(page.getByText("조건 2번 버전으로 저장했습니다.")).toBeVisible();
+    await capture(page, 50);
 
     await page.getByRole("tab", { name: "신청 비교·선택" }).click();
     await page.getByRole("tab", { name: "조건 등록" }).click();
@@ -630,3 +634,20 @@ test.describe("시나리오 17 날짜별 조건", () => {
     });
   });
 });
+async function capture(page: import("@playwright/test").Page, index: number) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(360);
+  await page.screenshot({
+    path:
+      "visit-evidence/" + String(index).padStart(2, "0") + "-" + test.info().project.name + ".png",
+    fullPage: !(await page.getByRole("dialog").first().isVisible()),
+    maskColor: "#e1e6f2",
+    animations: "disabled",
+    caret: "hide",
+    mask: [
+      page.locator(
+        'input[autocomplete="one-time-code"],input[inputmode="numeric"],input[type="tel"],input[type="email"],input[type="password"],input[readonly],textarea[readonly]',
+      ),
+    ],
+  });
+}

@@ -170,7 +170,7 @@ jobs:
         run: npm run check:bundle -- --expect-mock
 
       - name: Run browser tests
-        run: npm run e2e -- e2e/scenarios/04-05-visit-coordination.spec.ts --project=desktop --project=mobile --timeout=120000
+        run: npm run e2e -- e2e/scenarios/13-14-visit-request-rules.spec.ts e2e/scenarios/15-17-approver-extensions.spec.ts e2e/customer-time-reuse.spec.ts --project=desktop --project=mobile --timeout=120000
         env:
           HOME: /root
 

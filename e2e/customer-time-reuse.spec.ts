@@ -60,12 +60,16 @@ test("email verification restores prior time on another browser without submitti
   });
   await fixMockClock(page);
   await page.goto("/visit-responses#customer-token-0000001");
+  await expect(page.getByRole("button", { name: "인증번호 받기" })).toBeVisible();
+  await capture(page, 33);
   await page.getByRole("button", { name: "인증번호 받기" }).click();
   await expect(page.getByText(/p\*\*\*@example.test로 보낸/)).toBeVisible();
+  await capture(page, 34);
   await page.getByLabel("인증번호").fill("123456");
   await page.getByRole("button", { name: "내 방문 요청 확인하기" }).click();
   await expect(page.getByText(/2026-11-11 ~ 2026-11-20/)).toBeVisible();
   await expect(page.getByText(/10:00~11:00/)).toBeVisible();
+  await capture(page, 35);
   expect(submissions).toBe(0);
   await page.reload();
   await expect(page.getByText(/2026-11-11 ~ 2026-11-20/)).toBeVisible();
@@ -140,3 +144,20 @@ test("고객이 이전 링크의 시간을 불러와 제출 전에 직접 확인
   await page.reload();
   await expect(page.getByText("선택한 시간이 없습니다.")).toBeVisible();
 });
+async function capture(page: import("@playwright/test").Page, index: number) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(360);
+  await page.screenshot({
+    path:
+      "visit-evidence/" + String(index).padStart(2, "0") + "-" + test.info().project.name + ".png",
+    fullPage: !(await page.getByRole("dialog").first().isVisible()),
+    maskColor: "#e1e6f2",
+    animations: "disabled",
+    caret: "hide",
+    mask: [
+      page.locator(
+        'input[autocomplete="one-time-code"],input[inputmode="numeric"],input[type="tel"],input[type="email"],input[type="password"],input[readonly],textarea[readonly]',
+      ),
+    ],
+  });
+}
