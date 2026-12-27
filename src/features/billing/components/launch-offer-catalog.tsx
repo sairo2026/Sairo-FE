@@ -3,7 +3,7 @@ import type { PublicLaunchOffer } from "@/lib/api/contracts/billing.schema";
 import { cn } from "@/shared/lib/cn";
 import { formatKrw } from "@/shared/lib/format";
 import { isGeneralPurchaseOpen, isPromotionApplicationOpen } from "../model/launch-offer-state";
-import { vatBreakdownText } from "../model/vat-breakdown";
+import { resolveAmountSplit, splitText } from "../model/amount-breakdown";
 import { LaunchPromotionPreview } from "./launch-promotion-preview";
 
 /** 승인된 사무소만 이용하는 초기 도입 상태. 모드가 알려진 값일 때만 그 안내를 한다. */
@@ -32,23 +32,27 @@ export function LaunchOfferCatalog({
         aria-label="정액 요금제"
         className={cn("grid gap-4 sm:grid-cols-2", !compact && "xl:grid-cols-4")}
       >
-        {offer.plans.map((plan) => (
-          <li key={plan.planCode} className={planClass}>
-            <h3 className={titleClass}>{plan.displayName}</h3>
-            <p className="mt-1 text-caption text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
-            <div className="mt-4 flex flex-col gap-1">
-              <p className="text-body font-semibold text-ink">
-                월 {formatKrw(plan.monthlyAmountWon)}
-              </p>
-              <p className="text-caption text-ink-2">
-                {plan.vatIncluded ? "부가세 포함" : "부가세 별도"}
-              </p>
-              {plan.vatIncluded && vatBreakdownText(plan.monthlyAmountWon) ? (
-                <p className="text-caption text-ink-2">{vatBreakdownText(plan.monthlyAmountWon)}</p>
-              ) : null}
-            </div>
-          </li>
-        ))}
+        {offer.plans.map((plan) => {
+          // 서버 분해가 믿을 수 있을 때만 그 값을, 아니면 승인된 금액의 대비 값을 쓴다. 표에 없는 금액은 합계만 보인다.
+          const split = plan.vatIncluded
+            ? resolveAmountSplit(plan.monthlyAmountWon, plan.amountBreakdown)
+            : null;
+          return (
+            <li key={plan.planCode} className={planClass}>
+              <h3 className={titleClass}>{plan.displayName}</h3>
+              <p className="mt-1 text-caption text-ink-2">전체 사용자 {plan.memberLimit}명까지</p>
+              <div className="mt-4 flex flex-col gap-1">
+                <p className="text-body font-semibold text-ink">
+                  월 {formatKrw(plan.monthlyAmountWon)}
+                </p>
+                <p className="text-caption text-ink-2">
+                  {plan.vatIncluded ? "부가세 포함" : "부가세 별도"}
+                </p>
+                {split ? <p className="text-caption text-ink-2">{splitText(split)}</p> : null}
+              </div>
+            </li>
+          );
+        })}
         {offer.businessMaxAvailableForInquiry ? (
           <li className={planClass}>
             <h3 className={titleClass}>비즈니스 맥스</h3>

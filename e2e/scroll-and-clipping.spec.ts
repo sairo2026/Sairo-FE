@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settle, useMockOfficeRole } from "./support/app";
+import { settle, useMockBulkProperties, useMockOfficeRole } from "./support/app";
 import { fixMockClock } from "./support/scenario";
 
 // 컨트롤을 눌러도 스크롤 위치가 바뀌지 않고, 화면 맨 아래 요소가 잘리지 않는지 확인한다.
@@ -107,11 +107,15 @@ test.describe("컨트롤을 눌러도 스크롤 위치가 유지된다", () => {
     await shrinkViewport(page);
   });
 
-  test("방문 조율 만들기: 라디오와 체크박스", async ({ page }) => {
+  test("방문 조율 만들기: 고객과 후보 매물 검색 결과", async ({ page }) => {
     await page.goto("/coordinations/new");
     await settle(page);
-    await expectScrollUnchanged(page, 'input[type="radio"][name="visit-customer"]');
-    await expectScrollUnchanged(page, 'input[type="checkbox"][aria-label$=" 선택"]');
+    await page.getByRole("combobox", { name: "고객 검색" }).fill("김수요");
+    await expect(page.getByRole("listbox", { name: "고객 후보" })).toBeVisible();
+    await expectScrollUnchanged(page, '[role="listbox"][aria-label="고객 후보"] [role="option"]');
+    await page.getByRole("combobox", { name: "매물 검색" }).fill("국민대");
+    await expect(page.getByRole("listbox", { name: "매물 후보" })).toBeVisible();
+    await expectScrollUnchanged(page, '[role="listbox"][aria-label="매물 후보"] [role="option"]');
   });
 
   test("고객 목록: 선택 열 체크박스, 보관 토글", async ({ page }) => {
@@ -186,33 +190,57 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
     await expectFullyVisible(page, 'nav[aria-label$="페이지 이동"]');
   });
 
-  test("방문 조율 만들기: 후보 매물 목록과 다음 제목이 겹치지 않고 스크롤바가 보인다", async ({
+  test("방문 조율 만들기: 후보 목록은 목록 안에서 스크롤되고 고른 후보와 다음 안내가 겹치지 않는다", async ({
     page,
-    browserName,
   }) => {
+    // 후보가 목록 높이를 넘도록 모의 서버에 활성 매물 25건을 더한다(서비스 워커가 응답하므로 저장소 값으로 정한다).
+    await useMockBulkProperties(page, 25);
     await page.goto("/coordinations/new");
     await settle(page);
-    const list = page.getByRole("group", { name: "우리 사무소 매물 목록" });
+    await page.getByRole("combobox", { name: "매물 검색" }).fill("검색 후보");
+    const list = page.getByRole("listbox", { name: "매물 후보" });
     await expect(list).toBeVisible();
-    const gap = await page.evaluate(() => {
-      const listBox = document
-        .querySelector('[role="group"][aria-label="우리 사무소 매물 목록"]')
-        ?.getBoundingClientRect();
-      const heading = Array.from(document.querySelectorAll("h2")).find(
-        (element) => element.textContent?.trim() === "허용받은 매물",
-      );
-      if (!listBox || !heading) return null;
-      return heading.getBoundingClientRect().top - listBox.bottom;
-    });
-    if (gap === null) throw new Error("후보 매물 목록 또는 다음 제목을 찾지 못했습니다.");
-    expect(gap).toBeGreaterThanOrEqual(8);
-    // Playwright의 Firefox 빌드는 스크롤바를 숨기도록 설정되어 있어 인라인 지정값까지 모두 "none"으로 계산한다.
-    // 실제 Firefox는 scrollbar-width: thin을 그대로 적용하므로 이 엔진에서만 계산값 확인을 건너뛴다.
-    if (browserName === "firefox") return;
-    const scrollbarWidth = await list.evaluate(
-      (element) => getComputedStyle(element).scrollbarWidth,
+    await expect(list.getByRole("option")).toHaveCount(25);
+    // 후보가 많아도 화면 전체를 늘리지 않고 목록 안에서 실제로 스크롤된다.
+    const overflowY = await list.evaluate((element) => getComputedStyle(element).overflowY);
+    expect(overflowY).toBe("auto");
+    const scrollable = await list.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
     );
-    expect(scrollbarWidth).toBe("thin");
+    expect(scrollable).toBe(true);
+    // 마지막 후보까지 목록 안에서 닿고, 목록 영역에서 잘리지 않는다.
+    const last = list.getByRole("option").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const insideList = await page.evaluate(() => {
+      const box = document.querySelector('[role="listbox"][aria-label="매물 후보"]');
+      const options = box?.querySelectorAll('[role="option"]');
+      const lastOption = options?.[options.length - 1];
+      if (!box || !lastOption) return false;
+      const boxRect = box.getBoundingClientRect();
+      const rect = lastOption.getBoundingClientRect();
+      return rect.top >= boxRect.top - 1 && rect.bottom <= boxRect.bottom + 1;
+    });
+    expect(insideList).toBe(true);
+    await last.click();
+    await expect(page.getByRole("list", { name: "선택한 후보 매물" })).toContainText(
+      "검색 후보 25",
+    );
+    await list.getByRole("option").first().click();
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    const gap = await page.evaluate(() => {
+      const chosen = document
+        .querySelector('ul[aria-label="선택한 후보 매물"]')
+        ?.getBoundingClientRect();
+      const link = Array.from(document.querySelectorAll("a")).find(
+        (element) => element.textContent?.trim() === "매물 등록하기",
+      );
+      if (!chosen || !link) return null;
+      return link.getBoundingClientRect().top - chosen.bottom;
+    });
+    if (gap === null) throw new Error("고른 후보 목록 또는 매물 등록 안내를 찾지 못했습니다.");
+    expect(gap).toBeGreaterThanOrEqual(8);
   });
 });
 

@@ -9,6 +9,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatBillingPeriod, formatKrw } from "@/shared/lib/format";
 import type { InvoiceList } from "../api/wire";
 import { useInvoices } from "../hooks/billing-queries";
+import { serverSplitOf, splitText } from "../model/amount-breakdown";
 import { INVOICE_STATUS, labelOf } from "../model/labels";
 import { describeBillingError } from "../model/messages";
 
@@ -70,7 +71,18 @@ export function InvoicesScreen() {
             key: "amount",
             header: "금액(부가세 포함)",
             align: "right",
-            render: (row) => formatKrw(row.amount),
+            render: (row) => {
+              // 청구서에 저장된 분해가 있고 합계와 맞을 때만 분해 줄을 더한다. 과거 청구서(null)는 합계만 보인다.
+              const split = serverSplitOf(row.amount, row.amountBreakdown);
+              return split ? (
+                <>
+                  <span>{formatKrw(row.amount)}</span>
+                  <span className="block text-caption text-ink-2">{splitText(split)}</span>
+                </>
+              ) : (
+                formatKrw(row.amount)
+              );
+            },
           },
           {
             key: "limit",

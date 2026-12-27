@@ -20,6 +20,7 @@ import {
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
+import { serverSplitOf } from "../model/amount-breakdown";
 import type { SubscriptionCurrent } from "../api/wire";
 import { PLAN_LABEL } from "../model/labels";
 import { describeBillingError } from "../model/messages";
@@ -54,6 +55,10 @@ function failureCopy(error: unknown): string {
 function terms(value: FlatRatePaidConversion) {
   const planName =
     value.planName ?? (value.planCode ? (PLAN_LABEL[value.planCode] ?? value.planCode) : null);
+  // 서버 분해가 믿을 수 있을 때만 공급가액 줄을 더한다. 없거나 어긋나면 기존 줄만 보인다.
+  const split = value.vatIncluded
+    ? serverSplitOf(value.monthlyAmountWon, value.amountBreakdown, { vat: value.vatAmountWon })
+    : null;
   return [
     ...(planName ? [{ label: "요금제", value: planName }] : []),
     { label: "업무 이용 정원", value: `최대 ${value.memberLimit}명` },
@@ -62,6 +67,7 @@ function terms(value: FlatRatePaidConversion) {
       value: `${formatKrw(value.monthlyAmountWon)} (${value.vatIncluded ? "부가세 포함" : "부가세 별도 표시 없음"})`,
       emphasis: true,
     },
+    ...(split ? [{ label: "공급가액", value: formatKrw(split.supply) }] : []),
     { label: "부가세", value: formatKrw(value.vatAmountWon) },
     ...(value.termsVersion ? [{ label: "약관 버전", value: value.termsVersion }] : []),
   ];

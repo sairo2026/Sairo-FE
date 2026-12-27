@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OptionalAmountBreakdownSchema } from "@/lib/api/contracts/billing.schema";
 import { apiFetch } from "@/shared/api/client";
 
 const path = "/api/subscriptions/flat-rate-quotes";
@@ -15,6 +16,8 @@ const QuoteSchema = z.object({
   vatIncluded: z.boolean(),
   totalAmountWon: won,
   vatAmountWon: won,
+  // totalAmountWon의 공급가액·부가세 분해. 서버가 주지 않으면 없다.
+  amountBreakdown: OptionalAmountBreakdownSchema,
   termsVersion: z.string(),
   termsContentHash: z.string(),
   termsUrl: z.string(),

@@ -1,6 +1,19 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
 
+/**
+ * 공급가액·부가세·합계 분해. 서버가 계산해 응답에 싣는 표시용 값이며 합계는 같은 응답의 기존 금액 필드와 같다.
+ * 운영 서버가 아직 주지 않을 수 있으므로 필드는 모두 선택이고, 모양이 어긋난 값은 응답 전체를 거절하지 않고 없는 것으로 본다.
+ * 값이 서로 맞는지는 화면 쪽 `amount-breakdown` 헬퍼가 판단한다.
+ */
+export const AmountBreakdownSchema = z.object({
+  supplyAmount: z.number(),
+  vatAmount: z.number(),
+  totalAmount: z.number(),
+});
+export type AmountBreakdown = z.infer<typeof AmountBreakdownSchema>;
+export const OptionalAmountBreakdownSchema = AmountBreakdownSchema.nullish().catch(undefined);
+
 export const ReturnVisitResultRequestSchema = z.object({});
 export type ReturnVisitResultRequest = z.infer<typeof ReturnVisitResultRequestSchema>;
 
@@ -48,6 +61,8 @@ export const BillingInvoiceListResponseSchema = z.object({
       refundableAmount: z.number(),
       invoiceId: z.number(),
       amount: z.number(),
+      // 청구서에 저장된 분해. 분해가 저장되지 않은 과거 청구서는 null이다.
+      amountBreakdown: OptionalAmountBreakdownSchema,
       memberCount: z.number(),
       consentAmountLimit: z.number(),
       status: z.string(),
@@ -76,6 +91,7 @@ export const BillingInvoiceDetailResponseSchema = z.object({
   ),
   invoiceId: z.number(),
   amount: z.number(),
+  amountBreakdown: OptionalAmountBreakdownSchema,
   supplyAmount: z.number().nullable(),
   vatAmount: z.number().nullable(),
   vatRateBp: z.number().nullable(),
@@ -108,6 +124,8 @@ export const BillingPlanListResponseSchema = z.object({
       basePrice: z.number().nullable().optional(),
       perSeatPrice: z.number().nullable().optional(),
       estimatedAmount: z.number().nullable().optional(),
+      // 구형 규칙(내림)의 분해. 서버가 주지 않거나 ENTERPRISE면 없다.
+      estimatedAmountBreakdown: OptionalAmountBreakdownSchema,
       tiers: z.array(
         z.object({
           minMembers: z.number(),
@@ -254,6 +272,8 @@ export const SubscriptionCurrentResponseSchema = z.object({
   currentPeriodEnd: z.iso.datetime({ offset: true }).nullable(),
   nextChargeAt: z.iso.datetime({ offset: true }).nullable().optional(),
   nextChargeAmount: z.number().nullable().optional(),
+  // nextChargeAmount의 분해. 다음 결제 금액이 없으면 null이고, 값이 없는 이전 서버에서는 없는 것으로 본다.
+  nextChargeBreakdown: OptionalAmountBreakdownSchema,
   firstBillingScheduledAt: z.iso.datetime({ offset: true }).nullable().optional(),
   prePaymentSince: z.iso.datetime({ offset: true }).nullable().optional(),
   pastDueSince: z.iso.datetime({ offset: true }).nullable().optional(),
@@ -338,6 +358,7 @@ export const SubscriptionPurchaseConsentResponseSchema = z.object({
   termsVersion: z.string(),
   totalAmountInclVat: z.number(),
   vatAmount: z.number(),
+  amountBreakdown: OptionalAmountBreakdownSchema,
   amountLimit: z.number(),
   agreedAt: z.string(),
 });
@@ -384,6 +405,7 @@ export const PurchaseConsentPreviewResponseSchema = z.object({
   priceChangeNoticeId: z.number().nullable(),
   totalAmountInclVat: z.number(),
   vatAmount: z.number(),
+  amountBreakdown: OptionalAmountBreakdownSchema,
   amountLimit: z.number(),
   periodStart: z.iso.datetime({ offset: true }),
   periodEnd: z.iso.datetime({ offset: true }),
@@ -462,12 +484,19 @@ export const PublicPricingResponseSchema = z.object({
       minMembers: z.number(),
       maxMembers: z.number().nullable(),
       baseAmount: z.number(),
+      baseAmountBreakdown: OptionalAmountBreakdownSchema,
       includedMembers: z.number(),
       perSeatAmount: z.number().nullable(),
       imageUrl: z.string().nullable().optional(),
     }),
   ),
-  examples: z.array(z.object({ members: z.number(), monthlyAmount: z.number() })),
+  examples: z.array(
+    z.object({
+      members: z.number(),
+      monthlyAmount: z.number(),
+      monthlyAmountBreakdown: OptionalAmountBreakdownSchema,
+    }),
+  ),
   enterprise: z.object({ quotedByInquiry: z.boolean(), autoChargeBeforeApproval: z.boolean() }),
   refundPolicyVersion: z.string().nullable(),
   generalTrial: z
@@ -509,6 +538,9 @@ export const PublicLaunchPaidPromotionSchema = z.object({
       discountAmountWon: z.number().int().nonnegative(),
       freeMonths: z.number().int().nonnegative(),
       freeBenefitAmountWon: z.number().int().nonnegative(),
+      // 정상 월 금액과 첫 결제 금액의 공급가액·부가세 분해. 서버가 주지 않으면 없다.
+      amountBreakdown: OptionalAmountBreakdownSchema,
+      firstPaymentBreakdown: OptionalAmountBreakdownSchema,
     }),
   ),
 });
@@ -526,6 +558,7 @@ export const PublicLaunchOfferResponseSchema = z.object({
       memberLimit: z.number().int().positive(),
       monthlyAmountWon: z.number().int().nonnegative(),
       vatIncluded: z.boolean(),
+      amountBreakdown: OptionalAmountBreakdownSchema,
     }),
   ),
   businessMaxAvailableForInquiry: z.boolean(),

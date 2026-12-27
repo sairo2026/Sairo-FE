@@ -18,6 +18,8 @@ export type EntitySearchPage<T> = {
   items: readonly T[];
   /** 서버에 후보가 더 있다. 이름 끝의 몇 글자를 더 입력하면 줄어든다. */
   hasMore: boolean;
+  /** 여러 곳을 합쳐 찾을 때 일부만 찾았다는 안내(예: 한 곳의 오류). 결과는 보이되 완전하지 않음을 알린다. */
+  notice?: string;
 };
 
 export type EntitySearchStatus =
@@ -38,6 +40,8 @@ export type EntitySearch<T> = {
   /** 지금 입력에 대해 방금 성공적으로 받은 후보. 그 밖의 상태에서는 비어 있다. */
   items: readonly T[];
   hasMore: boolean;
+  /** 후보는 받았지만 일부를 찾지 못했다는 안내. 없으면 undefined. */
+  notice: string | undefined;
   error: unknown;
   /** 429 응답에서 남은 대기 초. 0이면 대기가 없다. */
   waitSeconds: number;
@@ -56,10 +60,16 @@ export function useEntitySearch<T>({
   query,
   search,
   enabled = true,
+  paused = false,
 }: {
   query: string;
   search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
   enabled?: boolean;
+  /**
+   * 한글 같은 조합 입력 중이면 true. 조합 중의 글자는 아직 확정되지 않았으므로 묻지 않고(이미 나간 요청은 취소),
+   * 조합이 끝나 false가 되면 그때의 값으로 묻는다.
+   */
+  paused?: boolean;
 }): EntitySearch<T> {
   const term = query.trim();
   // 입력이 바뀔 때마다 번호를 올리고, 그 번호가 300ms 동안 그대로여야 "멈췄다"고 본다. 값만 비교하면
@@ -92,7 +102,7 @@ export function useEntitySearch<T>({
     setEpoch((current) => current + 1);
   }
 
-  const isWaiting = settledInput.version !== typed.version;
+  const isWaiting = paused || settledInput.version !== typed.version;
   const isBlocked = rateLimit !== null && waitSeconds > 0;
   const key = `${epoch}:${settledTerm}`;
   const canFetch = isQueryable && !isWaiting && !isBlocked;
@@ -140,6 +150,7 @@ export function useEntitySearch<T>({
     status,
     items: page?.items ?? [],
     hasMore: page?.hasMore ?? false,
+    notice: page?.notice,
     error: failure ?? (status === "rate-limited" ? rateLimit : undefined),
     waitSeconds,
     rateLimitError: status === "rate-limited" ? rateLimit : null,

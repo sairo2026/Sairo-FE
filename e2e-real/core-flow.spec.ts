@@ -26,6 +26,8 @@ import {
   PASSWORD,
   pageApi,
   newMember,
+  pickVisitCandidate,
+  pickVisitCustomer,
   signupViaUi,
 } from "./support/flows";
 import { API_ORIGIN, FRONT_ORIGIN, requireEnv } from "./support/env";
@@ -360,11 +362,8 @@ test("매물에 출입승인을 등록하고 승인자 링크를 발급한다", 
 test("조율을 만든다", async ({ page }) => {
   await loginViaUi(page, owner.email, /\/(home|billing)$/);
   await page.goto("/coordinations/new");
-  await page
-    .getByRole("radio", { name: /실API고객/ })
-    .first()
-    .check({ force: true });
-  await page.getByRole("checkbox", { name: "실API 아파트 선택" }).check({ force: true });
+  await pickVisitCustomer(page, "실API고객");
+  await pickVisitCandidate(page, "실API 아파트");
   await page.getByRole("button", { name: "조율 만들기" }).click();
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   coordinationUrl = new URL(page.url()).pathname;
@@ -453,11 +452,8 @@ test("실제 이메일 인증 후 방문 요청 목록을 새로고침에도 유
   await staffPage.getByRole("button", { name: "활성 등록" }).click();
   await expect(staffPage).toHaveURL(/\/properties\/\d+$/);
   await staffPage.goto("/coordinations/new");
-  await staffPage
-    .getByRole("radio", { name: /실API고객/ })
-    .first()
-    .check({ force: true });
-  await staffPage.getByRole("checkbox", { name: "실API 추가 아파트 선택" }).check({ force: true });
+  await pickVisitCustomer(staffPage, "실API고객");
+  await pickVisitCandidate(staffPage, "실API 추가 아파트");
   await staffPage.getByRole("button", { name: "조율 만들기" }).click();
   await expect(staffPage).toHaveURL(/\/coordinations\/\d+$/);
   const secondCoordinationUrl = new URL(staffPage.url()).pathname;
@@ -555,8 +551,8 @@ test("서로 다른 중개사와 고객의 신청이 같은 매물 승인 대기
   await expect(page).toHaveURL(/\/customers\/\d+$/);
 
   await page.goto("/coordinations/new");
-  await page.getByRole("radio", { name: /실API경쟁고객/ }).check({ force: true });
-  await page.getByRole("checkbox", { name: "실API 아파트 선택" }).check({ force: true });
+  await pickVisitCustomer(page, "실API경쟁고객");
+  await pickVisitCandidate(page, "실API 아파트");
   await page.getByRole("button", { name: "조율 만들기" }).click();
   await expect(page).toHaveURL(/\/coordinations\/\d+$/);
   competingCoordinationUrl = new URL(page.url()).pathname;
@@ -741,12 +737,9 @@ test("가운데 방문만 재승인하고 양쪽 확정 방문과 홈 캘린더�
     }
 
     await page.goto("/coordinations/new");
-    await page
-      .getByRole("radio", { name: /실API고객/ })
-      .first()
-      .check({ force: true });
+    await pickVisitCustomer(page, "실API고객");
     for (const visit of visits) {
-      await page.getByRole("checkbox", { name: `${visit.name} 선택` }).check({ force: true });
+      await pickVisitCandidate(page, visit.name);
     }
     await page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);

@@ -149,6 +149,31 @@ export async function pageApi<T = unknown>(
   ) as Promise<ApiResult<T>>;
 }
 
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * 방문 조율 만들기의 고객 검색칸에 입력해 후보 가운데 이름이 맞는 첫 고객을 고른다.
+ * 검색어는 두 글자 이상이어야 서버에 묻는다(기본은 이름 전체).
+ */
+export async function pickVisitCustomer(page: Page, name: string, keyword: string = name) {
+  await page.getByRole("combobox", { name: "고객 검색" }).fill(keyword);
+  await page
+    .getByRole("option", { name: new RegExp(escapeForRegExp(name)) })
+    .first()
+    .click();
+}
+
+/** 방문 조율 만들기의 매물 검색칸에 입력해 이름이 맞는 매물을 후보로 담는다. 목록은 열려 있어 이어서 더 담을 수 있다. */
+export async function pickVisitCandidate(page: Page, name: string, keyword: string = name) {
+  await page.getByRole("combobox", { name: "매물 검색" }).fill(keyword);
+  await page
+    .getByRole("option", { name: new RegExp(escapeForRegExp(name)) })
+    .first()
+    .click();
+}
+
 export async function forceCheck(locator: Locator) {
   await expect(async () => {
     if (!(await locator.isChecked())) await locator.click({ force: true });

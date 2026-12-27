@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { MAX_MEMBER_COUNT, useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import {
   acceptTransfer,
   createTransfer,
@@ -22,7 +23,6 @@ import {
   officeKeys,
   useCurrentOffice,
   useCurrentTransfer,
-  useMemberships,
   useTransferStatus,
 } from "../hooks/office-queries";
 import { TRANSFER_STATUS_LABEL, labelOf } from "../model/labels";
@@ -121,7 +121,7 @@ function TransferTimeline({ view }: { view: TransferView }) {
 }
 
 function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => void }) {
-  const query = useMemberships({ status: "APPROVED", page: 0, size: 100 });
+  const query = useAllApprovedMemberships();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string>();
   const { isReadOnly } = useOfficeAccess();
@@ -142,6 +142,7 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
   });
 
   // 후보는 승인된 직원까지만 거르고, 새 대표가 될 수 있는지는 서버가 정한다(거절 응답을 안내로 보여 준다).
+  const isTruncated = query.data?.truncated === true;
   const candidates = (query.data?.items ?? []).filter(
     (item) => item.role === "AGENT" && item.userId !== null,
   );
@@ -170,6 +171,15 @@ function CandidatePicker({ onCreated }: { onCreated: (transferId: number) => voi
             승인된 직원 중에서 고를 수 있으며 새 대표가 될 수 있는지는 신청할 때 확인합니다.
             시작하기 전에 본인 확인을 한 번 더 합니다.
           </MutedNote>
+          {isTruncated ? (
+            <p
+              role="status"
+              className="rounded-control bg-surface px-4 py-3 text-caption text-ink-2"
+            >
+              승인된 구성원이 많아 앞쪽 {MAX_MEMBER_COUNT.toLocaleString("ko-KR")}명까지만 보입니다.
+              찾는 직원이 보이지 않으면 고객지원에 문의해 주세요.
+            </p>
+          ) : null}
           {candidates.length === 0 ? (
             <p
               role="status"

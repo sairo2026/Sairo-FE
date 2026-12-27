@@ -298,6 +298,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
       <Modal
         isOpen={isAdding}
         title="후보 매물 추가"
+        size="form"
         onClose={() => setIsAdding(false)}
         footer={
           <>
@@ -317,6 +318,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
         <CandidatePicker
           selected={picked}
           max={remaining}
+          inlineList
           excludedIds={detail.candidateProperties.map((item) => item.propertyId)}
           onToggle={(choice) =>
             setPicked((current) =>

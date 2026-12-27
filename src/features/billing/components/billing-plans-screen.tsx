@@ -14,6 +14,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { TextField } from "@/shared/components/ui/text-field";
 import { formatKrw } from "@/shared/lib/format";
 import { useBillingPlans, useSubscription } from "../hooks/billing-queries";
+import { serverSplitOf, splitText } from "../model/amount-breakdown";
 import { PLAN_LABEL, isMissing } from "../model/labels";
 import { COPY } from "../model/messages";
 import { estimateMonthly } from "../model/pricing";
@@ -28,6 +29,17 @@ function LegacyPlansView({ data }: { data: BillingPlanListResponse }) {
   const members = Number(input);
   const estimate = estimateMonthly(data.plans, members);
   const current = estimateMonthly(data.plans, data.memberCount);
+  // 현재 인원 기준 금액과 같은 서버 예상 금액에 실린 분해(구형 규칙, 내림)만 보인다. FE가 추정하지 않는다.
+  const currentSplit =
+    current === null
+      ? null
+      : (data.plans
+          .map((plan) =>
+            plan.estimatedAmount === current
+              ? serverSplitOf(current, plan.estimatedAmountBreakdown)
+              : null,
+          )
+          .find((split) => split !== null) ?? null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -71,6 +83,9 @@ function LegacyPlansView({ data }: { data: BillingPlanListResponse }) {
           현재 과금 인원 {data.memberCount}명 기준{" "}
           {current === null ? "미확인" : formatKrw(current)}(부가세 포함)
         </p>
+        {currentSplit ? (
+          <p className="mb-3 text-caption text-ink-2">{splitText(currentSplit)}</p>
+        ) : null}
         <TextField
           label="인원 수로 계산해 보기"
           kind="number"

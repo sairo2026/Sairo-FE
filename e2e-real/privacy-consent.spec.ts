@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import type { APIRequestContext, Browser, Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { createCustomer, createProperty, phoneOf } from "./support/followup";
-import { forceCheck, openPublicPage, pageApi } from "./support/flows";
+import {
+  forceCheck,
+  openPublicPage,
+  pageApi,
+  pickVisitCandidate,
+  pickVisitCustomer,
+} from "./support/flows";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import { capturedMessage } from "./support/messages";
 import { publishConsentDocuments } from "./support/consent-docs";
@@ -611,11 +617,8 @@ test("비회원 고객: 이메일 인증 선택 동의, 인증번호 요청, 철
     await createProperty(page, propertyName, manager);
     await createCustomer(page, customerName, customerEmail, manager, phoneOf(RUN));
     await page.goto("/coordinations/new");
-    await page
-      .getByRole("radio", { name: new RegExp(customerName) })
-      .first()
-      .check({ force: true });
-    await page.getByRole("checkbox", { name: `${propertyName} 선택` }).check({ force: true });
+    await pickVisitCustomer(page, customerName);
+    await pickVisitCandidate(page, propertyName);
     await page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(page).toHaveURL(/\/coordinations\/\d+$/);
     coordinationPath = new URL(page.url()).pathname;
