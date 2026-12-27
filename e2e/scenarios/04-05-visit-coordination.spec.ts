@@ -23,7 +23,8 @@ async function capture(page: Page, index: number) {
   await page.screenshot({
     path:
       "visit-evidence/" + String(index).padStart(2, "0") + "-" + test.info().project.name + ".png",
-    fullPage: true,
+    fullPage: !(await page.getByRole("dialog").first().isVisible()),
+    maskColor:"#e1e6f2",
     animations: "disabled",
     caret: "hide",
     mask: [
@@ -62,10 +63,14 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
       await page.goto("/coordinations");
       await capture(page, 1);
       await page.getByRole("link", { name: "조율 만들기" }).click();
+      const hint = page.locator('[data-scroll-hint="fixed"]');
       await page.getByRole("combobox", { name: "고객 검색" }).fill("김수요");
-      await expect(page.getByRole("option").first()).toBeVisible();
+      await expect(page.getByRole("option", { name: /김수요/ }).first()).toBeVisible();
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toBeHidden();
       await capture(page, 2);
       await pickVisitCustomer(page, "김수요");
+      await expect(hint).toHaveCSS("visibility", "visible");
       await expect(page.getByText("선택한 고객")).toBeVisible();
       await capture(page, 3);
       await page.getByRole("combobox", { name: "매물 검색" }).fill("국민대");

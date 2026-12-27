@@ -18,7 +18,7 @@ const GRADIENT: Record<HintTone, string> = {
 function HintPill() {
   return (
     <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-caption font-medium text-ink-2 shadow-popup">
-      {HINT_TEXT}
+      <span>{HINT_TEXT}</span>
       <svg
         viewBox="0 0 16 16"
         width="14"
@@ -52,6 +52,7 @@ export function MoreBelowHint({
     <div
       aria-hidden="true"
       data-testid="more-below-hint"
+      data-scroll-hint={placement}
       data-visible={isVisible}
       className={cn(
         // 인쇄할 때는 스크롤 영역을 모두 펼쳐 찍으므로 안내를 감춘다.

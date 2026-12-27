@@ -495,3 +495,25 @@ a:active > .clickable-tile {
     break-inside: avoid;
   }
 }
+
+/* 스크롤 안내가 검색 후보나 대화상자의 선택지를 가리지 않도록 한다. */
+body:has([role="combobox"][aria-expanded="true"]) [data-scroll-hint],
+body:has([role="dialog"]) [data-scroll-hint="fixed"] {
+  visibility: hidden;
+}
+
+@media (max-width: 640px) {
+  [role="dialog"] [data-scroll-hint="absolute"] {
+    justify-content: flex-end;
+    background-image: none;
+  }
+
+  [role="dialog"] [data-scroll-hint="absolute"] > span {
+    padding-inline: 4px;
+    margin-bottom: 0;
+  }
+
+  [role="dialog"] [data-scroll-hint="absolute"] > span > span {
+    display: none;
+  }
+}
