@@ -23,6 +23,7 @@ import {
   useOfficeName,
   useSubscription,
 } from "../hooks/billing-queries";
+import { serverSplitOf } from "../model/amount-breakdown";
 import { PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
 import { CONSENT_COPY, consentSummaryLine } from "../model/legal-copy";
@@ -147,6 +148,10 @@ function ConsentForm({
   }
 
   const card = subscription.data?.paymentMethod;
+  // 구형 규칙(내림)의 분해다. 서버가 합계·기존 부가세와 맞는 분해를 줄 때만 공급가액 줄을 더하고 FE가 추정하지 않는다.
+  const split = serverSplitOf(preview.totalAmountInclVat, preview.amountBreakdown, {
+    vat: preview.vatAmount,
+  });
   return (
     <div className="flex flex-col gap-6">
       <p className="text-body text-ink">{COPY.consentTop}</p>
@@ -176,6 +181,7 @@ function ConsentForm({
               label: "월 금액",
               value: `${formatKrw(preview.totalAmountInclVat)} (부가세 ${formatKrw(preview.vatAmount)} 포함)`,
             },
+            ...(split ? [{ label: "공급가액", value: formatKrw(split.supply) }] : []),
             { label: "동의 한도", value: formatKrw(preview.amountLimit) },
             {
               label: "이용 기간",

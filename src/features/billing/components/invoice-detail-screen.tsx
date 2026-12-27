@@ -21,6 +21,7 @@ import {
 import { createRefundRequest } from "../api/billing.api";
 import type { InvoiceDetail } from "../api/wire";
 import { billingKeys, useInvoice, useRefundRequestReasons } from "../hooks/billing-queries";
+import { serverSplitOf } from "../model/amount-breakdown";
 import {
   ATTEMPT_RESULT,
   FAILURE_CATEGORY,
@@ -167,6 +168,13 @@ function RefundDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: (
 function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
   const [refunding, setRefunding] = useState(false);
   const canRefund = invoice.refundableAmount > 0;
+  // 청구서에 저장된 분해가 합계와 기존 공급가액·세액과 맞으면 그 값을, 아니면 기존 필드를 그대로 보인다. 둘 다 없으면 "-"이다.
+  const split = serverSplitOf(invoice.amount, invoice.amountBreakdown, {
+    vat: invoice.vatAmount,
+    supply: invoice.supplyAmount,
+  });
+  const supplyAmount = split ? split.supply : invoice.supplyAmount;
+  const vatAmount = split ? split.vat : invoice.vatAmount;
   return (
     <div className="flex flex-col gap-6">
       <Card title="청구서">
@@ -181,11 +189,11 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
             { label: "금액", value: `${formatKrw(invoice.amount)} (부가세 포함)` },
             {
               label: "공급가액",
-              value: isMissing(invoice.supplyAmount) ? "-" : formatKrw(invoice.supplyAmount),
+              value: isMissing(supplyAmount) ? "-" : formatKrw(supplyAmount),
             },
             {
               label: "세액",
-              value: isMissing(invoice.vatAmount) ? "-" : formatKrw(invoice.vatAmount),
+              value: isMissing(vatAmount) ? "-" : formatKrw(vatAmount),
             },
             { label: "동의 한도", value: formatKrw(invoice.consentAmountLimit) },
             { label: "환불된 금액", value: formatKrw(invoice.refundedAmount) },
@@ -268,9 +276,9 @@ function InvoiceView({ invoice }: { invoice: InvoiceDetail }) {
         )}
         {invoice.supplier?.businessName ? (
           <p className="mt-3 text-caption text-ink-2">
-            {isMissing(invoice.vatAmount) || isMissing(invoice.supplyAmount)
+            {isMissing(vatAmount) || isMissing(supplyAmount)
               ? ""
-              : `${TAX_COPY.invoiceLine(formatKrw(invoice.amount), formatKrw(invoice.vatAmount), formatKrw(invoice.supplyAmount))} `}
+              : `${TAX_COPY.invoiceLine(formatKrw(invoice.amount), formatKrw(vatAmount), formatKrw(supplyAmount))} `}
             공급자 {invoice.supplier.businessName}
             {invoice.supplier.representativeName
               ? ` 대표 ${invoice.supplier.representativeName}`
