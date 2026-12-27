@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { server, startMockServer } from "@/mocks/server";
+import { renderOffice } from "@/shared/testing/office-render";
+import { PropertyCreateScreen } from "./property-form-screen";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/properties/new",
+}));
+let stop: () => void;
+beforeAll(() => {
+  stop = startMockServer();
+});
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+});
+afterAll(() => stop());
+
+const key = "1234567890123456789012345";
+const candidate = {
+  buildingKey: key,
+  buildingName: "테스트타워",
+  roadAddress: "가상로 23",
+  jibunAddress: "가상동 23",
+};
+const identity = { buildingName: "테스트타워", dongName: "101동", unitName: "503호" };
+const area = { sqm: 80, pyeong: 24.2 };
+const missing = { sqm: null, pyeong: null, reasonCode: "NOT_PROVIDED" };
+const WAIT = { timeout: 6000 };
+function mockLookup(mode: "ok" | "unavailable" | "ambiguous") {
+  const calls: unknown[] = [];
+  const send = (items: unknown[]) =>
+    HttpResponse.json({
+      available: true,
+      source: "OFFICIAL",
+      status: "OK",
+      complete: true,
+      items,
+      dongNames: ["101동"],
+    });
+  server.use(
+    http.post("/api/addresses/buildings/:action", async ({ params, request }) => {
+      expect(new URL(request.url).search).toBe("");
+      calls.push([params.action, await request.json()]);
+      if (mode === "unavailable")
+        return HttpResponse.json({
+          available: false,
+          source: "OFFICIAL",
+          status: "LOOKUP_UNAVAILABLE",
+          items: [],
+        });
+      switch (params.action) {
+        case "search":
+          return send([candidate]);
+        case "register":
+          return send([{ ...identity, landArea: area, grossFloorArea: missing }]);
+        case "units":
+          return send([{ ...identity, floorNames: ["5층"] }]);
+        case "unit-area": {
+          const result = { ...identity, exclusiveArea: area, supplyArea: missing };
+          return send(mode === "ok" ? [result] : [result, result]);
+        }
+        default:
+          return new HttpResponse(null, { status: 404 });
+      }
+    }),
+  );
+  return calls;
+}
+function input(label: string) {
+  return screen.getByLabelText<HTMLInputElement>(label);
+}
+async function open() {
+  const user = userEvent.setup({ delay: null });
+  renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+  fireEvent.change(input("전용면적"), { target: { value: "71" } });
+  fireEvent.change(input("공급면적"), { target: { value: "90" } });
+  await user.click(screen.getByRole("button", { name: "건물·면적 조회" }));
+  const query = screen.getByRole("combobox", { name: "주소 또는 건물명" });
+  await user.click(query);
+  fireEvent.compositionStart(query);
+  fireEvent.change(query, { target: { value: "테스트" } });
+  fireEvent.compositionEnd(query);
+  return user;
+}
+async function selectUnit() {
+  const user = await open();
+  await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
+  await user.keyboard("{ArrowDown}{Enter}");
+  await screen.findByRole("option", { name: /101동.*503호/ }, WAIT);
+  await user.selectOptions(input("건축물대장 동 선택"), "0");
+  await screen.findByRole("option", { name: /101동.*503호/ }, WAIT);
+  await user.selectOptions(input("호실 선택"), "0");
+  return user;
+}
+it("공식 자료를 확인하고 기존 값 교체에 동의할 때만 양식에 반영하며 미제공 면적은 유지한다", async () => {
+  const calls = mockLookup("ok");
+  const user = await selectUnit();
+  await waitFor(() => expect(screen.getAllByText(/24.2평/)).toHaveLength(2), WAIT);
+  expect(calls).toContainEqual(["search", { query: "테스트" }]);
+  expect(calls).toContainEqual(["unit-area", { buildingKey: key, ...identity }]);
+  const apply = screen.getByRole<HTMLButtonElement>("button", { name: "매물에 반영" });
+  expect(apply.disabled).toBe(true);
+  expect(input("전용면적").value).toBe("71");
+  await user.click(screen.getByRole("checkbox", { name: /기존 값/ }));
+  await user.click(apply);
+  expect(input("전용면적").value).toBe("80");
+  expect(input("대지면적").value).toBe("80");
+  expect(input("공급면적").value).toBe("90");
+  expect(input("연면적").value).toBe("");
+  expect(input("상세 주소 (선택)").value).toBe("101동 503호");
+  expect(input("매물 주소").value).toBe("가상로 23");
+});
+it("조회 불가 응답에서 직접 입력을 안내하고 닫아도 입력값을 지키며 저장하지 않는다", async () => {
+  mockLookup("unavailable");
+  const user = await open();
+  await screen.findByText(/지금은 공식 자료를 조회할 수 없습니다/, {}, WAIT);
+  await user.click(screen.getByRole("button", { name: "닫기" }));
+  expect(input("전용면적").value).toBe("71");
+  expect(input("매물 주소").value).toBe("");
+});
+it("호실을 하나로 특정할 수 없으면 전용면적을 가져오지 않는다", async () => {
+  mockLookup("ambiguous");
+  await selectUnit();
+  await screen.findByText(/호실을 하나로 확인할 수 없습니다/, {}, WAIT);
+  expect(screen.getAllByText(/24.2평/)).toHaveLength(1);
+  expect(input("전용면적").value).toBe("71");
+});
