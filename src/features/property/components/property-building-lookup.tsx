@@ -131,8 +131,8 @@ function Lookup(props: Props) {
           value={text}
           maxLength={100}
           hint="두 글자 이상 입력하고 건물을 선택해 주세요."
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
+          listPosition="inline"
+          onComposingChange={setComposing}
           onValueChange={(value) => {
             setText(value);
             setPage(0);
