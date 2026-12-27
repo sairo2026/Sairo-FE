@@ -133,9 +133,13 @@ export function Combobox({
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
     // 한글 조합 중의 Enter·방향키는 글자를 확정하는 키이므로 후보 선택으로 쓰지 않는다. 조합을 취소하는
-    // Esc가 바깥 모달까지 닫지 않도록 전파만 막는다.
+    // Esc는 입력기의 기본 동작은 그대로 두고, 바깥 모달까지 닫지 않도록 전파를 막으며 목록만 닫는다.
     if (event.nativeEvent.isComposing) {
-      if (event.key === "Escape") event.stopPropagation();
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setExpanded(false);
+        setActiveId(null);
+      }
       return;
     }
     if (event.key === "ArrowDown") {

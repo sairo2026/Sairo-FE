@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settle, useMockOfficeRole } from "./support/app";
+import { settle, useMockBulkProperties, useMockOfficeRole } from "./support/app";
 import { fixMockClock } from "./support/scenario";
 
 // 컨트롤을 눌러도 스크롤 위치가 바뀌지 않고, 화면 맨 아래 요소가 잘리지 않는지 확인한다.
@@ -193,22 +193,11 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
   test("방문 조율 만들기: 후보 목록은 목록 안에서 스크롤되고 고른 후보와 다음 안내가 겹치지 않는다", async ({
     page,
   }) => {
-    // 후보가 목록 높이를 넘도록 검색 결과를 25건으로 늘린다(실제 응답의 한 줄을 복제해 모양을 그대로 쓴다).
-    await page.route("**/api/properties/slice", async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { items: Array<Record<string, unknown>> };
-      const base = body.items[0];
-      if (!base) return route.fulfill({ response });
-      const items = Array.from({ length: 25 }, (_, index) => ({
-        ...base,
-        propertyId: 9000 + index,
-        name: `검색 후보 ${String(index + 1).padStart(2, "0")}`,
-      }));
-      return route.fulfill({ response, json: { ...body, items, hasNext: false } });
-    });
+    // 후보가 목록 높이를 넘도록 모의 서버에 활성 매물 25건을 더한다(서비스 워커가 응답하므로 저장소 값으로 정한다).
+    await useMockBulkProperties(page, 25);
     await page.goto("/coordinations/new");
     await settle(page);
-    await page.getByRole("combobox", { name: "매물 검색" }).fill("아파트");
+    await page.getByRole("combobox", { name: "매물 검색" }).fill("검색 후보");
     const list = page.getByRole("listbox", { name: "매물 후보" });
     await expect(list).toBeVisible();
     await expect(list.getByRole("option")).toHaveCount(25);

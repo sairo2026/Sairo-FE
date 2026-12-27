@@ -389,9 +389,20 @@ describe("EntityMultiCombobox 검색", () => {
       );
       await type("가나");
       await settle();
-      // 조합 중 Esc: 바깥 문서 리스너(모달 닫기)에 닿지 않는다.
-      fireEvent.keyDown(input(), { key: "Escape", isComposing: true });
+      // 조합 중 Esc: 바깥 문서 리스너(모달 닫기)에 닿지 않고 목록만 닫힌다. 조합이 끝나도 닫힌 채로 있다.
+      fireEvent.compositionStart(input());
+      const composingEsc = fireEvent.keyDown(input(), { key: "Escape", isComposing: true });
       expect(outside).not.toHaveBeenCalled();
+      // 입력기의 기본 동작(조합 취소)을 막지 않는다.
+      expect(composingEsc).toBe(true);
+      expect(screen.queryByRole("listbox")).toBeNull();
+      fireEvent.compositionEnd(input());
+      await settle();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      // 다시 입력하면 목록이 열린다.
+      await type("가나다");
+      await settle();
+      expect(screen.getByRole("listbox")).toBeTruthy();
       // 목록 안의 다시 시도 버튼에서 누른 Esc: 목록만 닫히고 초점은 입력칸으로 돌아온다.
       const retry = screen.getByRole("button", { name: "다시 시도" });
       retry.focus();

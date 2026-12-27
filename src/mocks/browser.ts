@@ -7,10 +7,12 @@ import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
+import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
+const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -79,6 +81,26 @@ function applyStoredTrustedDevice(): void {
   }
 }
 
+/**
+ * 검색 목록이 넘치는 화면을 점검할 때 쓴다. 값이 건수(1~100)이면 이름이 "검색 후보 01"처럼 이어지는 활성 매물을
+ * 그만큼 더한다. 기본은 더하지 않는다.
+ */
+function applyStoredBulkProperties(): void {
+  try {
+    const count = Number(window.localStorage.getItem(BULK_PROPERTIES_STORAGE_KEY));
+    if (!Number.isInteger(count) || count < 1 || count > 100) return;
+    const extra = Array.from({ length: count }, (_, index) =>
+      buildMockProperty({
+        propertyId: 9000 + index,
+        name: `검색 후보 ${String(index + 1).padStart(2, "0")}`,
+      }),
+    );
+    setMockPropertyState({ properties: [...getMockPropertyState().properties, ...extra] });
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -93,6 +115,7 @@ function applyStoredPhoneVerification(): void {
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
+applyStoredBulkProperties();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);
