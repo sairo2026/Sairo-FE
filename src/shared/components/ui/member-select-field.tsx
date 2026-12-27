@@ -34,19 +34,14 @@ export function MemberSelectField({
       /^[1-9]\d*$/.test(option.value) &&
       (!allowed || allowed.has(option.value)),
   );
-  if (props.disabled || members.length < 2) return <SelectField {...props} options={options} />;
-  return <MemberPicker {...props} options={options} members={members} />;
-}
-
-function MemberPicker({
-  members,
-  ...props
-}: SelectFieldProps & { members: SelectFieldProps["options"] }) {
+  // 조회 전후에도 선택칸을 교체하지 않아 포커스와 이미 선택한 값을 유지한다.
+  const searchable = !props.disabled && members.length >= 2;
   const [query, setQuery] = useState<string | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const term = normalizeName(query ?? "");
   const matches = members.filter((member) => normalizeName(member.label).includes(term));
-  const open = query !== null;
+  if (!searchable && query !== null) setQuery(null);
+  const open = searchable && query !== null;
 
   function close() {
     setQuery(null);
@@ -59,22 +54,25 @@ function MemberPicker({
         <div className="min-w-0 flex-1">
           <SelectField
             {...props}
+            options={options}
             onValueChange={(value) => {
               setQuery(null);
               props.onValueChange(value);
             }}
           />
         </div>
-        <button
-          type="button"
-          ref={toggle}
-          aria-expanded={open}
-          aria-label={open ? "구성원 이름 검색 닫기" : "구성원 이름 검색"}
-          className="min-h-[42px] shrink-0 text-caption font-semibold text-primary clickable-link"
-          onClick={() => setQuery(open ? null : "")}
-        >
-          {open ? "검색 닫기" : "이름 검색"}
-        </button>
+        {searchable ? (
+          <button
+            type="button"
+            ref={toggle}
+            aria-expanded={open}
+            aria-label={open ? "구성원 이름 검색 닫기" : "구성원 이름 검색"}
+            className="min-h-[42px] shrink-0 text-caption font-semibold text-primary clickable-link"
+            onClick={() => setQuery(open ? null : "")}
+          >
+            {open ? "검색 닫기" : "이름 검색"}
+          </button>
+        ) : null}
       </div>
       {open ? (
         <Combobox

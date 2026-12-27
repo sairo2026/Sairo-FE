@@ -100,3 +100,22 @@ it("동명이인을 구분하고 표시를 위해 남긴 이전 담당자는 검
   expect(list.getByText("김 가람 (구성원 번호 2)")).toBeTruthy();
   expect(list.queryByText("이전 직원")).toBeNull();
 });
+
+it("구성원 조회 전후로 처음 받은 선택칸과 키보드 초점을 유지한다", () => {
+  const props = { label: "담당자", value: "", onValueChange: vi.fn() };
+  const view = render(<MemberSelectField {...props} options={[]} />);
+  const select = screen.getByRole("combobox", { name: "담당자" });
+  select.focus();
+  view.rerender(
+    <MemberSelectField
+      {...props}
+      options={[
+        { value: "1", label: "첫 직원" },
+        { value: "2", label: "둘째 직원" },
+      ]}
+    />,
+  );
+  expect(screen.getByRole("combobox", { name: "담당자" })).toBe(select);
+  expect(document.activeElement).toBe(select);
+  expect(within(select).getAllByRole("option")).toHaveLength(2);
+});
