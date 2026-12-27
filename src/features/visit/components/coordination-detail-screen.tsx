@@ -298,6 +298,7 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
       <Modal
         isOpen={isAdding}
         title="후보 매물 추가"
+        size="form"
         onClose={() => setIsAdding(false)}
         footer={
           <>

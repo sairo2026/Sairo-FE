@@ -372,6 +372,41 @@ describe("EntityMultiCombobox 검색", () => {
     expect(search).toHaveBeenCalledTimes(2);
   });
 
+  it("조합 중이거나 목록 안의 다시 시도 버튼에서 누른 Esc는 목록만 닫고 바깥으로 전달하지 않는다", async () => {
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    try {
+      render(
+        <Harness
+          search={() =>
+            Promise.resolve({
+              items: [{ id: 1, name: "가나 매물" }],
+              hasMore: false,
+              notice: "한 곳을 불러오지 못했습니다.",
+            })
+          }
+        />,
+      );
+      await type("가나");
+      await settle();
+      // 조합 중 Esc: 바깥 문서 리스너(모달 닫기)에 닿지 않는다.
+      fireEvent.keyDown(input(), { key: "Escape", isComposing: true });
+      expect(outside).not.toHaveBeenCalled();
+      // 목록 안의 다시 시도 버튼에서 누른 Esc: 목록만 닫히고 초점은 입력칸으로 돌아온다.
+      const retry = screen.getByRole("button", { name: "다시 시도" });
+      retry.focus();
+      fireEvent.keyDown(retry, { key: "Escape" });
+      expect(outside).not.toHaveBeenCalled();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      expect(document.activeElement).toBe(input());
+      // 목록이 이미 닫힌 뒤의 Esc는 바깥(모달)으로 전달된다.
+      fireEvent.keyDown(input(), { key: "Escape" });
+      expect(outside).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("keydown", outside);
+    }
+  });
+
   it("일부 출처만 찾았고 후보가 없으면 결과 없음과 함께 안내를 보인다", async () => {
     render(
       <Harness

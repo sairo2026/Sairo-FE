@@ -132,8 +132,12 @@ export function Combobox({
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
-    // 한글 조합 중의 Enter·방향키는 글자를 확정하는 키이므로 후보 선택으로 쓰지 않는다.
-    if (event.nativeEvent.isComposing) return;
+    // 한글 조합 중의 Enter·방향키는 글자를 확정하는 키이므로 후보 선택으로 쓰지 않는다. 조합을 취소하는
+    // Esc가 바깥 모달까지 닫지 않도록 전파만 막는다.
+    if (event.nativeEvent.isComposing) {
+      if (event.key === "Escape") event.stopPropagation();
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       move(1);
@@ -155,6 +159,19 @@ export function Combobox({
     }
   }
 
+  /** 목록 안의 다시 시도 버튼 등 입력칸이 아닌 곳에서 누른 Esc도 목록만 닫고 바깥 모달은 닫지 않는다. */
+  function handleRootKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || !expanded) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // 입력칸에 초점을 돌리면 onFocus가 목록을 다시 여므로, 초점을 먼저 옮기고 그 뒤에 닫는다.
+    if (!(event.target instanceof HTMLInputElement)) {
+      event.currentTarget.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+    }
+    setExpanded(false);
+    setActiveId(null);
+  }
+
   function handleBlur(event: FocusEvent<HTMLDivElement>) {
     if (!event.currentTarget.contains(event.relatedTarget)) {
       setExpanded(false);
@@ -164,7 +181,7 @@ export function Combobox({
   }
 
   return (
-    <div className="relative" onBlur={handleBlur}>
+    <div className="relative" onBlur={handleBlur} onKeyDown={handleRootKeyDown}>
       <TextField
         {...fieldProps}
         value={value}

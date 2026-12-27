@@ -193,14 +193,50 @@ test.describe("화면 맨 아래 요소가 잘리지 않는다", () => {
   test("방문 조율 만들기: 후보 목록은 목록 안에서 스크롤되고 고른 후보와 다음 안내가 겹치지 않는다", async ({
     page,
   }) => {
+    // 후보가 목록 높이를 넘도록 검색 결과를 25건으로 늘린다(실제 응답의 한 줄을 복제해 모양을 그대로 쓴다).
+    await page.route("**/api/properties/slice", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+      const base = body.items[0];
+      if (!base) return route.fulfill({ response });
+      const items = Array.from({ length: 25 }, (_, index) => ({
+        ...base,
+        propertyId: 9000 + index,
+        name: `검색 후보 ${String(index + 1).padStart(2, "0")}`,
+      }));
+      return route.fulfill({ response, json: { ...body, items, hasNext: false } });
+    });
     await page.goto("/coordinations/new");
     await settle(page);
     await page.getByRole("combobox", { name: "매물 검색" }).fill("아파트");
     const list = page.getByRole("listbox", { name: "매물 후보" });
     await expect(list).toBeVisible();
-    // 후보가 많아도 화면 전체를 늘리지 않고 목록 안에서 스크롤된다.
+    await expect(list.getByRole("option")).toHaveCount(25);
+    // 후보가 많아도 화면 전체를 늘리지 않고 목록 안에서 실제로 스크롤된다.
     const overflowY = await list.evaluate((element) => getComputedStyle(element).overflowY);
     expect(overflowY).toBe("auto");
+    const scrollable = await list.evaluate(
+      (element) => element.scrollHeight > element.clientHeight,
+    );
+    expect(scrollable).toBe(true);
+    // 마지막 후보까지 목록 안에서 닿고, 목록 영역에서 잘리지 않는다.
+    const last = list.getByRole("option").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const insideList = await page.evaluate(() => {
+      const box = document.querySelector('[role="listbox"][aria-label="매물 후보"]');
+      const options = box?.querySelectorAll('[role="option"]');
+      const lastOption = options?.[options.length - 1];
+      if (!box || !lastOption) return false;
+      const boxRect = box.getBoundingClientRect();
+      const rect = lastOption.getBoundingClientRect();
+      return rect.top >= boxRect.top - 1 && rect.bottom <= boxRect.bottom + 1;
+    });
+    expect(insideList).toBe(true);
+    await last.click();
+    await expect(page.getByRole("list", { name: "선택한 후보 매물" })).toContainText(
+      "검색 후보 25",
+    );
     await list.getByRole("option").first().click();
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden();
