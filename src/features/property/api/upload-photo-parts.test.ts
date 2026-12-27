@@ -104,14 +104,21 @@ describe("매물 사진 분할 전송", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it.each([400, 404, 429])(
+  it.each([400, 404, 429, 408, 500, 503])(
     "완료 요청이 %i이면 재등록 없이 미완료 데이터 정리만 요청한다",
     async (status) => {
       const { send, request } = setup();
       request
         .mockResolvedValueOnce(empty())
         .mockResolvedValueOnce(empty())
-        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(
+          status === 408 || status >= 500
+            ? Response.json(
+                { code: "UPLOAD_FAILED", message: "사진 전송에 실패했습니다.", retryable: false },
+                { status },
+              )
+            : new Response(null, { status }),
+        )
         .mockResolvedValueOnce(empty());
       await expect(send()).rejects.toMatchObject({ status });
       expect(request.mock.calls.map(([url]) => url)).toEqual([

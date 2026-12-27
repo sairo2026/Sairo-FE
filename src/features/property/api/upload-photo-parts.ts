@@ -15,6 +15,7 @@ function canRecheck(error: unknown) {
   if (error instanceof ApiContractError) return true;
   return (
     error instanceof ApiError &&
+    error.retryable !== false &&
     !error.retryAfterSeconds &&
     (error.status === 408 || error.status >= 500)
   );
