@@ -330,6 +330,24 @@ describe("매물 등록", () => {
     expect(getMockPropertyState().properties[0]?.photos).toHaveLength(1);
   });
 
+  it("신규 매물 사진 응답 유실 뒤 새 매물을 중복 생성하지 않고 임시저장 건으로 연결한다", async () => {
+    server.use(http.post("/api/properties/:id/photos", () => mockErrors.server()));
+    const user = userEvent.setup();
+    renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await fillBasics(user, "사진 응답 유실");
+    await user.upload(
+      screen.getByLabelText("사진 파일 선택"),
+      new File(["x"], "가.png", { type: "image/png" }),
+    );
+    const save = screen.getByRole("button", { name: "임시저장" });
+    await user.click(save);
+    const link = await screen.findByRole("link", { name: "임시저장된 매물에서 사진 확인하기" });
+    const created = getMockPropertyState().properties.find((p) => p.name === "사진 응답 유실");
+    expect(link.getAttribute("href")).toBe(`/properties/${created?.propertyId}/edit`);
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
   it("생성 뒤 일부 단계가 실패하면 임시저장되었음을 알리고 수정 화면으로 보낸다", async () => {
     server.use(http.put("/api/properties/:id/fields/:fieldId", () => mockErrors.server()));
     const user = userEvent.setup();

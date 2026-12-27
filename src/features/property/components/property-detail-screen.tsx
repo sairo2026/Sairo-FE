@@ -2,7 +2,7 @@
 
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Image from "next/image";
+import { PhotoPreview } from "./photo-preview";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -353,13 +353,11 @@ function PhotosPanel({ property }: { property: PropertyDetailResponse }) {
     <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {sorted.map((photo) => (
         <li key={photo.photoId} className="flex flex-col gap-2">
-          <Image
-            src={photo.url}
+          <PhotoPreview
+            large
+            url={photo.url}
             alt={photo.description ?? `매물 사진 ${photo.sortOrder}`}
-            width={480}
-            height={320}
-            unoptimized
-            className="h-48 w-full rounded-card-flat object-cover"
+            saved={{ propertyId: property.propertyId, photoId: photo.photoId }}
           />
           {photo.description ? (
             <p className="text-caption text-ink-2">{photo.description}</p>

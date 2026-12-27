@@ -9,7 +9,8 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PhotoUploadStopped, uncertainPhotoWrite, usePhotoUpload } from "./use-photo-upload";
 import type { ReactNode } from "react";
 import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
@@ -49,7 +50,6 @@ import {
   putFieldValue,
   updatePhoto,
   updateProperty,
-  uploadPhoto,
 } from "../api/property.api";
 import {
   propertyKeys,
@@ -94,10 +94,11 @@ import type { PartyPick } from "./property-form-parts";
 import type { FieldValueMap } from "./custom-fields-section";
 import {
   PHOTO_MAX_COUNT,
+  canAppendPhotoOrder,
   QueuedPhotoList,
   SavedPhotoList,
   toQueuedPhoto,
-  validatePhotoFile,
+  selectPhotoFiles,
 } from "./photo-section";
 import type { PhotoPart, QueuedPhoto } from "./photo-section";
 
@@ -423,6 +424,20 @@ export function PropertyForm(props: FormProps) {
   const submissionInProgress = useRef(false);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const photoSeq = useRef(0);
+  const previewUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+  const photoUpload = usePhotoUpload();
+  // 목록을 다시 읽어도 사용자가 수정하기 시작한 시점의 버전은 보존한다.
+  const [editVersion, setEditVersion] = useState(detail?.version);
+  const [photoDraftId, setPhotoDraftId] = useState<number>();
+  const [photoCheck, setPhotoCheck] = useState<"reload" | "review">();
+  const [selectionError, setSelectionError] = useState<string>();
 
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
@@ -486,20 +501,27 @@ export function PropertyForm(props: FormProps) {
 
   async function saveDealAndParties(propertyId: number) {
     const offer = isOfferLocked ? null : toOfferRequest(values);
-    if (offer) await createOffer(propertyId, offer);
+    photoUpload.ensureCurrent();
+    if (offer) {
+      await createOffer(propertyId, offer);
+      photoUpload.ensureCurrent();
+    }
     const startDate = seoulToday(new Date());
     for (const [pick, role] of [
       [owner, "OWNER"],
       [occupant, "OCCUPANT"],
     ] as const) {
-      if (pick)
+      if (pick) {
         await createOwnerOccupant(propertyId, { customerId: pick.customerId, role, startDate });
+        photoUpload.ensureCurrent();
+      }
     }
   }
 
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
     mutationFn: async (input: { activate: boolean; overrideReason: string }) => {
+      photoUpload.ensureCurrent();
       submittedSnapshot.current = guardSnapshot;
       const writes = changedFieldWrites();
       const submitValues = { ...values, duplicateOverrideReason: input.overrideReason };
@@ -507,10 +529,11 @@ export function PropertyForm(props: FormProps) {
         const updated = await updateProperty(
           detail.propertyId,
           toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
-          current?.version ?? detail.version,
+          editVersion ?? detail.version,
         );
         let version = updated.version;
         for (const write of writes) {
+          photoUpload.ensureCurrent();
           const written = await putFieldValue(
             detail.propertyId,
             write.definition.fieldDefinitionId,
@@ -531,10 +554,12 @@ export function PropertyForm(props: FormProps) {
       }
       const request = toCreateRequest(submitValues);
       const created = await createProperty(request, createKeys.keyFor(request));
+      photoUpload.ensureCurrent();
       createKeys.discard();
       try {
         let version = created.version;
         for (const write of writes) {
+          photoUpload.ensureCurrent();
           const written = await putFieldValue(
             created.propertyId,
             write.definition.fieldDefinitionId,
@@ -543,15 +568,12 @@ export function PropertyForm(props: FormProps) {
           );
           version = written.version;
         }
-        for (const photo of queued) {
-          const form = new FormData();
-          form.append("file", photo.file);
-          if (photo.description.trim() !== "") form.append("description", photo.description.trim());
-          await uploadPhoto(created.propertyId, form);
-        }
+        if (queued.length) await photoUpload.upload(created.propertyId, queued);
         await saveDealAndParties(created.propertyId);
         if (input.activate) {
+          photoUpload.ensureCurrent();
           const latest = await fetchProperty(created.propertyId);
+          photoUpload.ensureCurrent();
           await updateProperty(created.propertyId, { registrationStage: "ACTIVE" }, latest.version);
         }
       } catch (caught) {
@@ -563,15 +585,29 @@ export function PropertyForm(props: FormProps) {
       return { propertyId: created.propertyId, partial: false };
     },
     onSuccess: async (result) => {
+      if (!photoUpload.isCurrent()) return;
       // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
       markSaved(submittedSnapshot.current);
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
-      router.push(`/properties/${result.propertyId}`);
+      if (photoUpload.isCurrent()) router.push(`/properties/${result.propertyId}`);
     },
     onError: async (caught) => {
+      if (!photoUpload.isCurrent()) {
+        setFormError("계정이나 권한이 변경되었습니다. 사무소와 저장 내역을 확인해 주세요.");
+        return;
+      }
       const partial = caught as { propertyId?: number; cause?: unknown };
       if (partial.propertyId !== undefined) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+        if (!photoUpload.isCurrent()) return;
+        if (partial.cause instanceof PhotoUploadStopped) {
+          setPhotoDraftId(partial.propertyId);
+          setPhotoError(partial.cause.notice);
+          setFormError(
+            "매물은 임시저장되었습니다. 매물 수정 화면에서 사진을 확인하고 거래 제안과 소유·점유 연결을 이어서 입력해 주세요.",
+          );
+          return;
+        }
         if (isEdit) {
           setFormError(
             `${describePropertyError(partial.cause, "일부 내용을 저장하지 못했습니다.")} 매물 정보는 저장되었습니다. 거래 제안과 소유·점유 연결은 매물 상세에서 확인한 뒤 다시 시도해 주세요.`,
@@ -602,17 +638,80 @@ export function PropertyForm(props: FormProps) {
   });
 
   const photoMutation = useMutation({
-    mutationFn: async (action: () => Promise<unknown>) => action(),
-    onSuccess: async () => {
-      setPhotoError(undefined);
-      await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+    networkMode: "always",
+    retry: false,
+    mutationFn: async (action: () => Promise<number>) => {
+      photoUpload.ensureCurrent();
+      return action();
     },
-    onError: (caught) =>
-      setPhotoError(describePropertyError(caught, "사진을 처리하지 못했습니다.")),
+    onSuccess: async (writes) => {
+      if (!photoUpload.isCurrent()) return;
+      setPhotoError(undefined);
+      if (!detail) return;
+      try {
+        const latest = await live.refetch({ throwOnError: true });
+        if (!photoUpload.isCurrent()) return;
+        // 사진 한 장의 변경마다 서버가 매물 버전을 하나씩 올린다.
+        // 다른 직원의 변경이나 미확정 전송이 섞이면 기존 버전으로 충돌 검사를 유지한다.
+        if (editVersion !== undefined && latest.data?.version === editVersion + writes) {
+          setEditVersion(latest.data.version);
+        } else {
+          setIsConflict(true);
+          setFormError("매물 버전이 변경되었습니다. 입력한 내용과 최신 정보를 확인해 주세요.");
+        }
+      } catch {
+        setPhotoCheck("reload");
+        setPhotoError(
+          "저장됐지만 사진 목록을 불러오지 못했습니다. 다시 올리지 말고 목록을 확인해 주세요.",
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
+    },
+    onError: (caught) => {
+      if (!photoUpload.isCurrent()) {
+        setPhotoError(
+          "계정이나 권한이 변경되어 사진 전송을 중지했습니다. 사무소와 저장 내역을 확인해 주세요.",
+        );
+        setPhotoCheck("reload");
+        return;
+      }
+      const stopped = caught instanceof PhotoUploadStopped;
+      const uncertain = stopped ? caught.uncertain : uncertainPhotoWrite(caught);
+      if (uncertain || (stopped && caught.completed > 0)) setPhotoCheck("reload");
+      setPhotoError(
+        stopped
+          ? caught.notice
+          : uncertain
+            ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
+            : describePropertyError(caught, "사진을 처리하지 못했습니다."),
+      );
+    },
   });
 
+  async function reloadPhotos() {
+    if (!photoUpload.isCurrent()) return;
+    const result = await live.refetch();
+    if (photoUpload.isCurrent() && result.isSuccess && !result.isFetching) {
+      setPhotoCheck("review");
+      if (result.data.version !== editVersion) {
+        setIsConflict(true);
+        setFormError(
+          "매물 버전이 변경되었습니다. 저장 전에 입력한 내용과 최신 정보를 대조해 주세요.",
+        );
+      }
+    }
+  }
+
   async function submit(activate: boolean) {
-    if (submissionInProgress.current || isReadOnly || duplicates) return;
+    if (
+      submissionInProgress.current ||
+      isReadOnly ||
+      duplicates ||
+      photoMutation.isPending ||
+      photoDraftId !== undefined ||
+      photoCheck
+    )
+      return;
     setFormError(undefined);
     setIsConflict(false);
     setNotice(undefined);
@@ -680,35 +779,48 @@ export function PropertyForm(props: FormProps) {
   }
 
   function addQueuedPhotos(files: File[]) {
-    let count = queued.length;
-    const accepted: QueuedPhoto[] = [];
-    for (const file of files) {
-      const problem = validatePhotoFile(file, count);
-      if (problem) {
-        setPhotoError(problem);
-        continue;
-      }
-      photoSeq.current += 1;
-      accepted.push(toQueuedPhoto(file, `queued-${photoSeq.current}`));
-      count += 1;
-    }
-    if (accepted.length > 0) setPhotoError(undefined);
-    setQueued((existing) => [...existing, ...accepted]);
+    const { accepted, error } = selectPhotoFiles(files, queued.length);
+    setPhotoError(error);
+    const photos = accepted.map((file) => {
+      const photo = toQueuedPhoto(file, `queued-${++photoSeq.current}`);
+      if (photo.previewUrl) previewUrls.current.add(photo.previewUrl);
+      return photo;
+    });
+    setQueued((existing) => [...existing, ...photos]);
+  }
+
+  function removeQueuedPhoto(key: string) {
+    const url = queued.find((item) => item.key === key)?.previewUrl;
+    if (url && previewUrls.current.delete(url)) URL.revokeObjectURL(url);
+    setQueued((existing) => existing.filter((photo) => photo.key !== key));
   }
 
   function uploadSaved(files: File[]) {
-    if (!detail) return;
-    const existingCount = current?.photos.length ?? 0;
-    const first = files[0];
-    if (!first) return;
-    const problem = validatePhotoFile(first, existingCount);
-    if (problem) {
-      setPhotoError(problem);
+    if (
+      !detail ||
+      isReadOnly ||
+      photoMutation.isPending ||
+      photoCheck ||
+      submissionInProgress.current
+    )
+      return;
+    const { accepted, error } = selectPhotoFiles(files, current?.photos.length ?? 0);
+    setSelectionError(error);
+    setPhotoError(undefined);
+    if (accepted.length && !canAppendPhotoOrder(current?.photos ?? [], accepted.length)) {
+      setPhotoError(
+        "기존 사진의 정렬 순서가 너무 큽니다. 작은 번호로 다시 저장한 뒤 사진을 추가해 주세요.",
+      );
       return;
     }
-    const form = new FormData();
-    form.append("file", first);
-    photoMutation.mutate(() => uploadPhoto(detail.propertyId, form));
+    if (accepted.length) {
+      photoMutation.mutate(() =>
+        photoUpload.upload(
+          detail.propertyId,
+          accepted.map((file) => ({ file })),
+        ),
+      );
+    }
   }
 
   function renderPhotos(part: PhotoPart) {
@@ -716,14 +828,17 @@ export function PropertyForm(props: FormProps) {
       return (
         <SavedPhotoList
           part={part}
-          photos={(current?.photos ?? []).map((photo) => ({
-            photoId: photo.photoId,
-            url: photo.url,
-            description: photo.description,
-            sortOrder: photo.sortOrder,
-          }))}
+          photos={[...(current?.photos ?? [])]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((photo) => ({
+              propertyId: detail.propertyId,
+              photoId: photo.photoId,
+              url: photo.url,
+              description: photo.description,
+              sortOrder: photo.sortOrder,
+            }))}
           error={photoError}
-          isBusy={photoMutation.isPending}
+          isBusy={isBusy || isReadOnly || !!photoCheck}
           onAdd={uploadSaved}
           onSave={(photoId, description, sortOrder) =>
             photoMutation.mutate(() =>
@@ -734,12 +849,12 @@ export function PropertyForm(props: FormProps) {
                   description: description.trim() === "" ? null : description.trim(),
                   sortOrder,
                 },
-                current?.version ?? detail.version,
-              ),
+                editVersion ?? detail.version,
+              ).then(() => 1),
             )
           }
           onDelete={(photoId) =>
-            photoMutation.mutate(() => deletePhoto(detail.propertyId, photoId))
+            photoMutation.mutate(() => deletePhoto(detail.propertyId, photoId).then(() => 1))
           }
         />
       );
@@ -747,6 +862,7 @@ export function PropertyForm(props: FormProps) {
     return (
       <QueuedPhotoList
         part={part}
+        isBusy={isBusy || isReadOnly || photoDraftId !== undefined}
         photos={queued}
         error={photoError}
         onAdd={addQueuedPhotos}
@@ -755,7 +871,7 @@ export function PropertyForm(props: FormProps) {
             existing.map((photo) => (photo.key === key ? { ...photo, description } : photo)),
           )
         }
-        onRemove={(key) => setQueued((existing) => existing.filter((photo) => photo.key !== key))}
+        onRemove={removeQueuedPhoto}
       />
     );
   }
@@ -766,7 +882,7 @@ export function PropertyForm(props: FormProps) {
       .map((item) => item.customerName);
   }
 
-  const isBusy = checkingDuplicate || saveMutation.isPending;
+  const isBusy = checkingDuplicate || saveMutation.isPending || photoMutation.isPending;
   const lookupAvailable = launch.isSuccess && launch.data.buildingLookupAvailable === true;
   const building = usePropertyBuildingLookup({
     values,
@@ -1215,6 +1331,51 @@ export function PropertyForm(props: FormProps) {
                 </span>
               </div>
               {renderPhotos("picker")}
+              {selectionError ? (
+                <p role="alert" className="text-caption text-danger">
+                  {selectionError}
+                </p>
+              ) : null}
+              {photoUpload.progress ? (
+                <div className="flex flex-col gap-2">
+                  <p role="status" className="text-caption">
+                    {photoUpload.progress}
+                  </p>
+                  <Button variant="outlined" size="sm" onClick={photoUpload.cancel}>
+                    사진 전송 중단
+                  </Button>
+                </div>
+              ) : null}
+              {photoDraftId !== undefined ? (
+                <Link
+                  className="text-caption font-semibold text-primary underline"
+                  href={`/properties/${photoDraftId}/edit`}
+                >
+                  임시저장된 매물에서 사진 확인하기
+                </Link>
+              ) : null}
+              {photoCheck === "reload" ? (
+                <Button
+                  size="sm"
+                  variant="outlined"
+                  isLoading={live.isFetching}
+                  onClick={() => void reloadPhotos()}
+                >
+                  사진 목록 다시 조회
+                </Button>
+              ) : null}
+              {photoCheck === "review" ? (
+                <Button
+                  size="sm"
+                  variant="outlined"
+                  onClick={() => {
+                    setPhotoCheck(undefined);
+                    setPhotoError(undefined);
+                  }}
+                >
+                  등록된 사진을 확인했습니다
+                </Button>
+              ) : null}
               {detail || queued.length > 0 ? (
                 <div className="min-w-0 min-[1200px]:max-h-[min(15rem,25dvh)] min-[1200px]:overflow-auto">
                   {renderPhotos("list")}
@@ -1246,7 +1407,7 @@ export function PropertyForm(props: FormProps) {
                   size="form"
                   fullWidth
                   isLoading={isBusy}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
                   onClick={() => void submit(true)}
                 >
                   {isEdit ? "활성 등록으로 전환" : "활성 등록"}
@@ -1258,7 +1419,7 @@ export function PropertyForm(props: FormProps) {
                   variant={isDraft ? "neutral" : "submit"}
                   size="action"
                   isLoading={isBusy}
-                  disabled={isReadOnly}
+                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
                 >
                   {isEdit ? "저장" : "임시저장"}
                 </Button>
@@ -1297,7 +1458,7 @@ export function PropertyForm(props: FormProps) {
           <CategoryChangeDialog
             propertyId={detail.propertyId}
             currentCategoryId={current?.categoryId ?? detail.categoryId}
-            version={current?.version ?? detail.version}
+            version={editVersion ?? detail.version}
             onClose={() => setIsCategoryDialogOpen(false)}
             onChanged={() => {
               setIsCategoryDialogOpen(false);
