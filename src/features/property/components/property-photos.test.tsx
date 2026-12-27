@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { selectPhotoFiles, validatePhotoFile } from "./photo-section";
@@ -13,6 +13,8 @@ import {
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { announceSessionChange } from "@/shared/session/session-broadcast";
+import { usePhotoUpload } from "./use-photo-upload";
 import { PropertyEditScreen } from "./property-form-screen";
 
 vi.mock("next/navigation", () => ({
@@ -268,5 +270,91 @@ describe("매물 사진 전송 복구", () => {
     fireEvent.error(screen.getByAltText("거실"));
     await user.click(await screen.findByRole("button", { name: "사진 다시 불러오기" }));
     expect(await screen.findByAltText("거실")).not.toBeNull();
+  });
+});
+
+describe("매물 사진 요청의 세션과 버전", () => {
+  it("화면을 떠난 뒤에는 선행 저장이 끝나도 사진을 전송하지 않는다", async () => {
+    const { result, unmount } = renderHook(() => usePhotoUpload());
+    const upload = result.current.upload;
+    unmount();
+    await expect(upload(501, [{ file: sample("1.png") }])).rejects.toMatchObject({
+      notice: expect.stringContaining("권한"),
+    });
+  });
+
+  it("사진 전송 중 계정이 바뀌면 남은 요청을 보내지 않는다", async () => {
+    withPhoto();
+    const gate = Promise.withResolvers<void>();
+    let posts = 0;
+    server.use(
+      http.post("/api/properties/501/photos", async () => {
+        posts++;
+        await gate.promise;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.upload(await screen.findByLabelText("사진 파일 선택"), [
+      sample("1.png"),
+      sample("2.png"),
+    ]);
+    try {
+      await waitFor(() => expect(posts).toBe(1));
+      act(() => announceSessionChange({ type: "signed-out", scope: "member" }));
+    } finally {
+      gate.resolve();
+    }
+    await waitFor(() =>
+      expect(screen.getAllByText(/계정이나 권한이 변경/).length).toBeGreaterThan(0),
+    );
+    expect(posts).toBe(1);
+  });
+
+  it("두 번째 장이 거절되면 앞서 저장된 사진을 확인하기 전까지 차단한다", async () => {
+    withPhoto();
+    let posts = 0;
+    server.use(
+      http.post("/api/properties/501/photos", () =>
+        ++posts === 2
+          ? mockErrors.validation([{ field: "file", message: "사진 형식" }])
+          : undefined,
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const input = await screen.findByLabelText<HTMLInputElement>("사진 파일 선택");
+    await user.upload(input, [sample("1.png"), sample("2.png"), sample("3.png")]);
+    await screen.findByRole("button", { name: "사진 목록 다시 조회" });
+    expect(input.disabled).toBe(true);
+    expect(posts).toBe(2);
+    expect(getMockPropertyState().properties[0]?.photos).toHaveLength(2);
+  });
+
+  it("사진 재조회 중 다른 직원이 바꾼 매물 버전을 기존 입력의 기준으로 삼지 않는다", async () => {
+    withPhoto();
+    const user = userEvent.setup();
+    const latest = getMockPropertyState().properties[0];
+    if (!latest) throw new Error("합성 매물 없음");
+    let match: string | null = null;
+    server.use(
+      http.post("/api/properties/501/photos", () => HttpResponse.error()),
+      http.patch("/api/properties/501", ({ request }) => {
+        match = request.headers.get("If-Match");
+        return mockErrors.versionConflict(latest.version + 1);
+      }),
+    );
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.upload(await screen.findByLabelText("사진 파일 선택"), sample("1.png"));
+    const reload = await screen.findByRole("button", { name: "사진 목록 다시 조회" });
+    setMockPropertyState({
+      properties: [{ ...latest, version: latest.version + 1, name: "다른 이름" }],
+    });
+    await user.click(reload);
+    await user.click(await screen.findByRole("button", { name: "등록된 사진을 확인했습니다" }));
+    expect(screen.getByDisplayValue("사진 매물")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(match).toBe(String(latest.version)));
   });
 });

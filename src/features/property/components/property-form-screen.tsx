@@ -431,6 +431,8 @@ export function PropertyForm(props: FormProps) {
     };
   }, []);
   const photoUpload = usePhotoUpload();
+  // 목록을 다시 읽어도 사용자가 수정하기 시작한 시점의 버전은 보존한다.
+  const [editVersion, setEditVersion] = useState(detail?.version);
   const [photoDraftId, setPhotoDraftId] = useState<number>();
   const [photoCheck, setPhotoCheck] = useState<"reload" | "review">();
   const [selectionError, setSelectionError] = useState<string>();
@@ -497,20 +499,27 @@ export function PropertyForm(props: FormProps) {
 
   async function saveDealAndParties(propertyId: number) {
     const offer = isOfferLocked ? null : toOfferRequest(values);
-    if (offer) await createOffer(propertyId, offer);
+    photoUpload.ensureCurrent();
+    if (offer) {
+      await createOffer(propertyId, offer);
+      photoUpload.ensureCurrent();
+    }
     const startDate = seoulToday(new Date());
     for (const [pick, role] of [
       [owner, "OWNER"],
       [occupant, "OCCUPANT"],
     ] as const) {
-      if (pick)
+      if (pick) {
         await createOwnerOccupant(propertyId, { customerId: pick.customerId, role, startDate });
+        photoUpload.ensureCurrent();
+      }
     }
   }
 
   const createKeys = useIdempotencyKeyHolder();
   const saveMutation = useMutation({
     mutationFn: async (input: { activate: boolean; overrideReason: string }) => {
+      photoUpload.ensureCurrent();
       submittedSnapshot.current = guardSnapshot;
       const writes = changedFieldWrites();
       const submitValues = { ...values, duplicateOverrideReason: input.overrideReason };
@@ -518,10 +527,11 @@ export function PropertyForm(props: FormProps) {
         const updated = await updateProperty(
           detail.propertyId,
           toUpdateRequest(submitValues, input.activate, detail.commonAreaSqm),
-          current?.version ?? detail.version,
+          editVersion ?? detail.version,
         );
         let version = updated.version;
         for (const write of writes) {
+          photoUpload.ensureCurrent();
           const written = await putFieldValue(
             detail.propertyId,
             write.definition.fieldDefinitionId,
@@ -542,10 +552,12 @@ export function PropertyForm(props: FormProps) {
       }
       const request = toCreateRequest(submitValues);
       const created = await createProperty(request, createKeys.keyFor(request));
+      photoUpload.ensureCurrent();
       createKeys.discard();
       try {
         let version = created.version;
         for (const write of writes) {
+          photoUpload.ensureCurrent();
           const written = await putFieldValue(
             created.propertyId,
             write.definition.fieldDefinitionId,
@@ -557,7 +569,9 @@ export function PropertyForm(props: FormProps) {
         if (queued.length) await photoUpload.upload(created.propertyId, queued);
         await saveDealAndParties(created.propertyId);
         if (input.activate) {
+          photoUpload.ensureCurrent();
           const latest = await fetchProperty(created.propertyId);
+          photoUpload.ensureCurrent();
           await updateProperty(created.propertyId, { registrationStage: "ACTIVE" }, latest.version);
         }
       } catch (caught) {
@@ -569,18 +583,24 @@ export function PropertyForm(props: FormProps) {
       return { propertyId: created.propertyId, partial: false };
     },
     onSuccess: async (result) => {
+      if (!photoUpload.isCurrent()) return;
       // 저장한 값이 새 기준이다. 목록을 갱신하고 이동하는 사이 새로고침해도 저장된 내용에 경고하지 않는다.
       markSaved(submittedSnapshot.current);
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
-      router.push(`/properties/${result.propertyId}`);
+      if (photoUpload.isCurrent()) router.push(`/properties/${result.propertyId}`);
     },
     onError: async (caught) => {
+      if (!photoUpload.isCurrent()) {
+        setFormError("계정이나 권한이 변경되었습니다. 사무소와 저장 내역을 확인해 주세요.");
+        return;
+      }
       const partial = caught as { propertyId?: number; cause?: unknown };
       if (partial.propertyId !== undefined) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+        if (!photoUpload.isCurrent()) return;
         if (partial.cause instanceof PhotoUploadStopped) {
           setPhotoDraftId(partial.propertyId);
-          setPhotoError(partial.cause.message);
+          setPhotoError(partial.cause.notice);
           setFormError(
             "매물은 임시저장되었습니다. 매물 수정 화면에서 사진을 확인하고 거래 제안과 소유·점유 연결을 이어서 입력해 주세요.",
           );
@@ -618,15 +638,25 @@ export function PropertyForm(props: FormProps) {
   const photoMutation = useMutation({
     networkMode: "always",
     retry: false,
-    mutationFn: async (action: () => Promise<unknown>) => action(),
-    onSuccess: async () => {
+    mutationFn: async (action: () => Promise<number>) => {
+      photoUpload.ensureCurrent();
+      return action();
+    },
+    onSuccess: async (writes) => {
+      if (!photoUpload.isCurrent()) return;
       setPhotoError(undefined);
       if (!detail) return;
       try {
-        await queryClient.invalidateQueries(
-          { queryKey: propertyKeys.detail(detail.propertyId) },
-          { throwOnError: true },
-        );
+        const latest = await live.refetch({ throwOnError: true });
+        if (!photoUpload.isCurrent()) return;
+        // 사진 한 장의 변경마다 서버가 매물 버전을 하나씩 올린다.
+        // 다른 직원의 변경이나 미확정 전송이 섞이면 기존 버전으로 충돌 검사를 유지한다.
+        if (editVersion !== undefined && latest.data?.version === editVersion + writes) {
+          setEditVersion(latest.data.version);
+        } else {
+          setIsConflict(true);
+          setFormError("매물 버전이 변경되었습니다. 입력한 내용과 최신 정보를 확인해 주세요.");
+        }
       } catch {
         setPhotoCheck("reload");
         setPhotoError(
@@ -636,14 +666,19 @@ export function PropertyForm(props: FormProps) {
       void queryClient.invalidateQueries({ queryKey: ["property", "slice"] });
     },
     onError: (caught) => {
+      if (!photoUpload.isCurrent()) {
+        setPhotoError(
+          "계정이나 권한이 변경되어 사진 전송을 중지했습니다. 사무소와 저장 내역을 확인해 주세요.",
+        );
+        setPhotoCheck("reload");
+        return;
+      }
       const stopped = caught instanceof PhotoUploadStopped;
       const uncertain = stopped ? caught.uncertain : uncertainPhotoWrite(caught);
-      if (uncertain) setPhotoCheck("reload");
-      else if (stopped && detail)
-        void queryClient.invalidateQueries({ queryKey: propertyKeys.detail(detail.propertyId) });
+      if (uncertain || (stopped && caught.completed > 0)) setPhotoCheck("reload");
       setPhotoError(
         stopped
-          ? caught.message
+          ? caught.notice
           : uncertain
             ? "사진 변경 결과가 확인되지 않았습니다. 목록을 확인한 뒤 진행해 주세요."
             : describePropertyError(caught, "사진을 처리하지 못했습니다."),
@@ -652,8 +687,17 @@ export function PropertyForm(props: FormProps) {
   });
 
   async function reloadPhotos() {
+    if (!photoUpload.isCurrent()) return;
     const result = await live.refetch();
-    if (result.isSuccess && !result.isFetching) setPhotoCheck("review");
+    if (photoUpload.isCurrent() && result.isSuccess && !result.isFetching) {
+      setPhotoCheck("review");
+      if (result.data.version !== editVersion) {
+        setIsConflict(true);
+        setFormError(
+          "매물 버전이 변경되었습니다. 저장 전에 입력한 내용과 최신 정보를 대조해 주세요.",
+        );
+      }
+    }
   }
 
   async function submit(activate: boolean) {
@@ -797,12 +841,12 @@ export function PropertyForm(props: FormProps) {
                   description: description.trim() === "" ? null : description.trim(),
                   sortOrder,
                 },
-                current?.version ?? detail.version,
-              ),
+                editVersion ?? detail.version,
+              ).then(() => 1),
             )
           }
           onDelete={(photoId) =>
-            photoMutation.mutate(() => deletePhoto(detail.propertyId, photoId))
+            photoMutation.mutate(() => deletePhoto(detail.propertyId, photoId).then(() => 1))
           }
         />
       );
@@ -1406,7 +1450,7 @@ export function PropertyForm(props: FormProps) {
           <CategoryChangeDialog
             propertyId={detail.propertyId}
             currentCategoryId={current?.categoryId ?? detail.categoryId}
-            version={current?.version ?? detail.version}
+            version={editVersion ?? detail.version}
             onClose={() => setIsCategoryDialogOpen(false)}
             onChanged={() => {
               setIsCategoryDialogOpen(false);
