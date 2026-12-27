@@ -1044,6 +1044,64 @@ describe("대표 이전", () => {
     );
   });
 
+  it("승인된 직원이 100명을 넘어도 뒤쪽 쪽의 직원까지 후보로 읽는다", async () => {
+    const pages: string[] = [];
+    const record = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/offices/current/memberships") {
+        pages.push(`${url.searchParams.get("status")}:${url.searchParams.get("page")}`);
+      }
+    };
+    server.events.on("request:start", record);
+    setMockOfficeState({
+      members: [
+        buildMockMember({ membershipId: 1, displayName: "김대표", role: "OWNER" }),
+        ...Array.from({ length: 130 }, (_, index) =>
+          buildMockMember({
+            membershipId: 200 + index,
+            displayName: `직원${String(index + 1).padStart(3, "0")}`,
+          }),
+        ),
+      ],
+    });
+    const user = userEvent.setup();
+    try {
+      renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
+      const select = await screen.findByLabelText("새 대표 후보");
+      const staff = () =>
+        within(select)
+          .getAllByRole("option")
+          .filter((option) => option.textContent?.startsWith("직원"));
+      expect(staff()).toHaveLength(130);
+      // 두 번째 쪽에만 있는 직원도 고를 수 있고, 일부만 보인다는 안내는 없다.
+      await user.selectOptions(select, String(200 + 129 + 100));
+      expect(screen.queryByText(/앞쪽 .*명까지만 보입니다/)).toBeNull();
+      expect(pages).toEqual(["APPROVED:0", "APPROVED:1"]);
+    } finally {
+      server.events.removeListener("request:start", record);
+    }
+  });
+
+  it("승인된 구성원이 읽기 상한을 넘으면 일부만 보인다고 알린다", async () => {
+    setMockOfficeState({
+      members: Array.from({ length: 2_050 }, (_, index) =>
+        buildMockMember({
+          membershipId: 200 + index,
+          displayName: `직원${String(index + 1).padStart(4, "0")}`,
+        }),
+      ),
+    });
+    renderOffice(<OwnerTransferScreen />, { role: "OWNER" });
+    const select = await screen.findByLabelText("새 대표 후보");
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .filter((option) => option.textContent?.startsWith("직원")),
+    ).toHaveLength(2_000);
+    expect(await screen.findByText(/앞쪽 2,000명까지만 보입니다/)).not.toBeNull();
+    expect(screen.getByText(/찾는 직원이 보이지 않으면 고객지원에 문의해 주세요/)).not.toBeNull();
+  });
+
   it("서버가 새 대표가 될 수 없는 직원이라고 거절하면 자격을 단정하지 않고 안내한다", async () => {
     server.use(
       http.post("/api/offices/current/owner-transfer", () =>

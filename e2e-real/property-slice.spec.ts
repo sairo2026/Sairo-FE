@@ -75,12 +75,11 @@ test("매물 목록과 건수, 각 매물 선택 화면은 사무소 범위의 �
     await page.getByLabel("관련 매물(선택)").selectOption(String(propertyId));
 
     await page.goto("/coordinations/new");
-    const visitSearch = page.getByRole("searchbox", { name: "매물 검색" });
-    await visitSearch.fill(name);
+    const visitSearch = page.getByRole("combobox", { name: "매물 검색" });
     const visit = expectResponse(page, SLICE, name);
-    await visitSearch.press("Enter");
+    await visitSearch.fill(name);
     expectPrivateRead(await visit);
-    await expect(page.getByRole("checkbox", { name: `${name} 선택` })).toBeVisible();
+    await expect(page.getByRole("option", { name: new RegExp(name) }).first()).toBeVisible();
 
     const suffix = String(Date.now()).slice(-8);
     await createCustomer(

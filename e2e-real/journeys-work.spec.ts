@@ -5,7 +5,7 @@ import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
 import { PNG_BYTES } from "./support/files";
-import { pageApi } from "./support/flows";
+import { pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 
 // 여정 10·28·29·33: 계약 초안·체결·상태 변경, 파일 올리기·내려받기와 다른 사무소 차단,
@@ -638,13 +638,8 @@ test("여정 33 다른 사무소 대표가 A의 상세 주소를 직접 열면 �
     ids.customer = Number(new URL(owner.page.url()).pathname.split("/").at(-1));
 
     await owner.page.goto("/coordinations/new");
-    await owner.page
-      .getByRole("radio", { name: new RegExp(CUSTOMER_NAME) })
-      .first()
-      .check({ force: true });
-    await owner.page
-      .getByRole("checkbox", { name: `${PROPERTY_NAME} 선택` })
-      .check({ force: true });
+    await pickVisitCustomer(owner.page, CUSTOMER_NAME);
+    await pickVisitCandidate(owner.page, PROPERTY_NAME);
     await owner.page.getByRole("button", { name: "조율 만들기" }).click();
     await expect(owner.page).toHaveURL(/\/coordinations\/\d+$/);
     ids.coordination = Number(new URL(owner.page.url()).pathname.split("/").at(-1));

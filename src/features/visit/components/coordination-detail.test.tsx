@@ -199,9 +199,57 @@ describe("방문 조율 상세", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "후보 추가" }));
-    await user.click(await screen.findByRole("checkbox", { name: "국민대 앞 아파트 선택" }));
+    await user.type(await screen.findByRole("combobox", { name: "매물 검색" }), "국민대");
+    await user.click(await screen.findByRole("option", { name: /국민대 앞 아파트/ }));
     await user.click(screen.getByRole("button", { name: "추가" }));
     await waitFor(() => expect(detail()?.candidateProperties).toHaveLength(1));
+  });
+
+  it("후보 추가 창에서 Esc는 열린 후보 목록만 닫고 한 번 더 누르면 창이 닫힌다", async () => {
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "TIME_COLLECTING",
+          candidateProperties: [],
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "후보 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("combobox", { name: "매물 검색" }), "국민대");
+    await within(dialog).findByRole("option", { name: /국민대 앞 아파트/ });
+    await user.keyboard("{Escape}");
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("이미 조율에 담긴 매물은 후보 추가 창에서 담김으로 보이고 고를 수 없다", async () => {
+    setMockVisitState({
+      coordinations: [
+        buildMockCoordination({
+          coordinationId: 801,
+          status: "TIME_COLLECTING",
+          candidateProperties: [buildMockCandidate({ candidatePropertyId: 1, propertyId: 501 })],
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "후보 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("combobox", { name: "매물 검색" }), "국민대");
+    const taken = await within(dialog).findByRole("option", { name: /국민대 앞 아파트/ });
+    expect(taken.textContent).toContain("이미 담김");
+    expect(taken.getAttribute("aria-disabled")).toBe("true");
+    await user.click(taken);
+    expect(within(dialog).getByRole("button", { name: "추가" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
   });
 
   it("후보 상한 오류와 허용 없음 오류를 안내한다", async () => {
@@ -216,7 +264,8 @@ describe("방문 조율 상세", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await user.click(await screen.findByRole("button", { name: "후보 추가" }));
-    await user.click(await screen.findByRole("checkbox", { name: "국민대 앞 아파트 선택" }));
+    await user.type(await screen.findByRole("combobox", { name: "매물 검색" }), "국민대");
+    await user.click(await screen.findByRole("option", { name: /국민대 앞 아파트/ }));
     await user.click(screen.getByRole("button", { name: "추가" }));
     expect(await screen.findByText(/신청 권한이 없는 매물이 포함/)).not.toBeNull();
   });

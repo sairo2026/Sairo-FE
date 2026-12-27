@@ -65,16 +65,33 @@ const grant = {
   conditionRegistered: true,
 };
 
-async function pickBasics(user: ReturnType<typeof userEvent.setup>) {
-  await user.click((await screen.findAllByRole("radio", { name: /김수요/ }))[0] as HTMLElement);
-  await user.click(await screen.findByRole("checkbox", { name: "국민대 앞 아파트 선택" }));
+type User = ReturnType<typeof userEvent.setup>;
+
+/** 고객 검색칸에 입력해 서버가 준 후보 가운데 index번째를 고른다. */
+async function pickCustomer(user: User, index = 0, keyword = "김수요") {
+  await user.type(screen.getByRole("combobox", { name: "고객 검색" }), keyword);
+  const options = await screen.findAllByRole("option", { name: /김수요/ });
+  await user.click(options[index] as HTMLElement);
+}
+
+/** 매물 검색칸에 입력해 이름이 맞는 후보를 담는다. 목록은 열려 있어 이어서 더 고를 수 있다. */
+async function pickCandidate(user: User, name = "국민대 앞 아파트", keyword = "국민대") {
+  const input = screen.getByRole("combobox", { name: "매물 검색" });
+  await user.clear(input);
+  await user.type(input, keyword);
+  await user.click(await screen.findByRole("option", { name: new RegExp(name) }));
+}
+
+async function pickBasics(user: User) {
+  await pickCustomer(user);
+  await pickCandidate(user);
 }
 
 describe("방문 조율 생성", () => {
   it("같은 고객 ID의 진행 중인 조율을 안내하고 기존 목록으로 이동할 수 있다", async () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    await user.click((await screen.findAllByRole("radio", { name: /김수요/ }))[0] as HTMLElement);
+    await pickCustomer(user);
     expect(await screen.findByText(/이 고객의 진행 중인 조율이 \d+건 있습니다/)).not.toBeNull();
     expect(screen.getByRole("link", { name: "기존 조율 보기" }).getAttribute("href")).toBe(
       "/coordinations",
@@ -95,10 +112,9 @@ describe("방문 조율 생성", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    const sameNameCustomers = await screen.findAllByRole("radio", { name: /김수요/ });
-    await user.click(sameNameCustomers[1] as HTMLElement);
+    await pickCustomer(user, 1);
     expect(await screen.findByRole("link", { name: "기존 조율 보기" })).not.toBeNull();
-    await user.click(sameNameCustomers[0] as HTMLElement);
+    await pickCustomer(user, 0);
     expect(screen.queryByRole("link", { name: "기존 조율 보기" })).toBeNull();
   });
 
@@ -117,7 +133,7 @@ describe("방문 조율 생성", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    await user.click((await screen.findAllByRole("radio", { name: /김수요/ }))[0] as HTMLElement);
+    await pickCustomer(user);
     expect(await screen.findByRole("link", { name: "기존 조율 보기" })).not.toBeNull();
   });
 
@@ -136,10 +152,9 @@ describe("방문 조율 생성", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    const sameNameCustomers = await screen.findAllByRole("radio", { name: /김수요/ });
-    await user.click(sameNameCustomers[1] as HTMLElement);
+    await pickCustomer(user, 1);
     expect(await screen.findByRole("link", { name: "기존 조율 보기" })).not.toBeNull();
-    await user.click(sameNameCustomers[0] as HTMLElement);
+    await pickCustomer(user, 0);
     expect(screen.queryByRole("link", { name: "기존 조율 보기" })).toBeNull();
   });
 
@@ -213,9 +228,14 @@ describe("방문 조율 생성", () => {
     setMockVisitState({ receivedGrants: [grant] });
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "AGENT" });
-    expect(await screen.findByText("행복공인중개사")).not.toBeNull();
-    await user.click(await screen.findByRole("checkbox", { name: "허용받은 오피스텔 선택" }));
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "허용받은");
+    const option = await screen.findByRole("option", { name: /허용받은 오피스텔/ });
+    expect(within(option).getByText("행복공인중개사")).not.toBeNull();
+    expect(within(option).getByText("허용받은 매물")).not.toBeNull();
+    await user.click(option);
     expect(screen.getByText(/후보 매물 선택 \(1\/20\)/)).not.toBeNull();
+    const chosen = screen.getByRole("list", { name: "선택한 후보 매물" });
+    expect(within(chosen).getByText("행복공인중개사")).not.toBeNull();
   });
 
   it("후보 상한을 넘기는 서버 오류를 안내한다", async () => {
@@ -253,7 +273,10 @@ describe("방문 조율 생성", () => {
     await pickBasics(user);
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     expect(await screen.findByText(/보관된 고객은 선택할 수 없습니다/)).not.toBeNull();
-    expect((screen.getAllByRole("radio")[0] as HTMLInputElement).checked).toBe(false);
+    // 거절된 고객은 선택이 풀려 선택 줄이 사라지고 만들기 전 확인도 다시 필수가 된다.
+    expect(screen.queryByRole("button", { name: /고객 검색 선택 해제/ })).toBeNull();
+    const check = screen.getByRole("complementary", { name: "조율 만들기 전 확인" });
+    expect(within(check).getByText("필수")).not.toBeNull();
   });
 
   it("방문업무가 잠긴 중개보조원의 생성은 안내로 막힌다", async () => {
@@ -277,10 +300,8 @@ describe("방문 조율 생성", () => {
   it("고객 검색 결과가 없으면 빈 안내를 보여준다", async () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
-    await screen.findAllByRole("radio", { name: /김수요/ });
     await user.type(screen.getByLabelText("고객 검색"), "없는이름");
-    await user.click(screen.getAllByRole("button", { name: "검색" })[0] as HTMLElement);
-    expect(await screen.findByText("검색된 고객이 없습니다.")).not.toBeNull();
+    expect(await screen.findByText(/일치하는 고객 후보가 없습니다/)).not.toBeNull();
   });
 
   it("시작일이 오늘이면 고객 링크가 6시간만 유효하다고 알리고 모레 이후로 바꾸면 알림이 사라진다", async () => {
@@ -301,7 +322,12 @@ describe("방문 조율 생성", () => {
   it("매물이나 고객이 없으면 등록 링크와 활성 등록 매물만 고를 수 있다는 안내를 보여준다", async () => {
     setMockPropertyState({ properties: [] });
     setMockCustomerState({ customers: [] });
+    const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    await user.type(screen.getByRole("combobox", { name: "매물 검색" }), "아무거나");
+    expect(await screen.findByText(/일치하는 매물 후보가 없습니다/)).not.toBeNull();
+    await user.type(screen.getByRole("combobox", { name: "고객 검색" }), "아무거나");
+    expect(await screen.findByText(/일치하는 고객 후보가 없습니다/)).not.toBeNull();
     expect(await screen.findByRole("link", { name: "매물 등록하기" })).not.toBeNull();
     expect(screen.getByRole("link", { name: "매물 등록하기" }).getAttribute("href")).toBe(
       "/properties/new",
@@ -330,13 +356,52 @@ describe("방문 조율 생성", () => {
     expect(created?.customerId).toBe(customerId);
   });
 
-  it("미리 고른 매물을 다시 누르면 후보에서 빠진다", async () => {
+  it("미리 고른 매물은 해제 버튼으로 후보에서 뺄 수 있다", async () => {
     const propertyId = getMockPropertyState().properties[0]?.propertyId ?? 0;
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen initialPropertyId={propertyId} />, { role: "OWNER" });
     expect(await screen.findByText(/후보 매물 선택 \(1\/20\)/)).not.toBeNull();
-    await user.click(await screen.findByRole("checkbox", { name: "국민대 앞 아파트 선택" }));
+    await user.click(screen.getByRole("button", { name: "국민대 앞 아파트 선택 해제" }));
     expect(screen.getByText(/후보 매물 선택 \(0\/20\)/)).not.toBeNull();
+  });
+
+  it("주소로 미리 고른 고객도 해제할 수 있고 해제하면 사전 선택으로 되돌아가지 않는다", async () => {
+    const customerId = getMockCustomerState().customers[0]?.customerId ?? 0;
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen initialCustomerId={customerId} />, { role: "OWNER" });
+    expect(await screen.findByText(/고객을 미리 골랐습니다/)).not.toBeNull();
+    const check = screen.getByRole("complementary", { name: "조율 만들기 전 확인" });
+    expect(within(check).getByText("선택됨")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: /고객 검색 선택 해제/ }));
+    expect(screen.queryByText(/고객을 미리 골랐습니다/)).toBeNull();
+    expect(within(check).queryByText("선택됨")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    expect(await screen.findByText("고객을 선택해 주세요.")).not.toBeNull();
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("미리 고른 매물과 고객은 다른 검색을 해도 그대로 남고 이어서 더 담을 수 있다", async () => {
+    const propertyId = getMockPropertyState().properties[0]?.propertyId ?? 0;
+    const customerId = getMockCustomerState().customers[0]?.customerId ?? 0;
+    setMockVisitState({ receivedGrants: [grant] });
+    const user = userEvent.setup();
+    renderOffice(
+      <CoordinationCreateScreen initialPropertyId={propertyId} initialCustomerId={customerId} />,
+      { role: "OWNER" },
+    );
+    expect(await screen.findByText(/후보 매물 선택 \(1\/20\)/)).not.toBeNull();
+    await pickCandidate(user, "허용받은 오피스텔", "허용받은");
+    expect(screen.getByText(/후보 매물 선택 \(2\/20\)/)).not.toBeNull();
+    await user.type(screen.getByRole("combobox", { name: "고객 검색" }), "없는이름");
+    await screen.findByText(/일치하는 고객 후보가 없습니다/);
+    const chosen = screen.getByRole("list", { name: "선택한 후보 매물" });
+    expect(within(chosen).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /고객 검색 선택 해제/ })).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+    const created = getMockVisitState().coordinations[0];
+    expect(created?.candidateProperties).toHaveLength(2);
+    expect(created?.customerId).toBe(customerId);
   });
 
   it("활성 등록이 아닌 매물이나 없는 매물은 미리 고르지 않고 이유를 알린다", async () => {
