@@ -39,12 +39,17 @@ export function usePropertyBuildingLookup({
   const close = () => setOpened(null);
   return {
     button: (
-      <Button variant="outlined" size="sm" disabled={disabled} onClick={() => setOpened(session)}>
+      <Button
+        variant="outlined"
+        size="sm"
+        disabled={disabled || !session}
+        onClick={() => setOpened(session)}
+      >
         건물·면적 조회
       </Button>
     ),
     dialog:
-      !disabled && opened === session ? (
+      !disabled && opened !== null && opened === session ? (
         <Lookup
           {...props}
           onClose={close}
@@ -208,6 +213,19 @@ function Units(props: BuildingProps & { ledger?: BuildingLedger }) {
       : undefined;
   return (
     <>
+      {!ledger?.dongName && !dong && units.result?.dongNames.length ? (
+        <SelectField
+          label="조회된 동"
+          value=""
+          onValueChange={(value) => {
+            setDong(value);
+            setUnit(undefined);
+            setManual("");
+          }}
+          placeholder="동 선택"
+          options={units.result.dongNames.map((name) => ({ value: name, label: name }))}
+        />
+      ) : null}
       {!ledger?.dongName && (
         <TextField
           label="동으로 좁히기"
@@ -270,7 +288,12 @@ function Units(props: BuildingProps & { ledger?: BuildingLedger }) {
           호실을 하나로 확인할 수 없습니다. 동·호를 확인하거나 면적을 직접 입력해 주세요.
         </p>
       ) : null}
-      <Preview key={JSON.stringify([dong, unit, confirmed])} {...props} area={confirmed} />
+      <Preview
+        key={JSON.stringify([dong, unit, confirmed])}
+        pending={area.pending}
+        {...props}
+        area={confirmed}
+      />
     </>
   );
 }
@@ -281,11 +304,14 @@ function Preview({
   building,
   ledger,
   area,
+  pending,
 }: BuildingProps & {
   ledger?: BuildingLedger;
+  pending: boolean;
   area?: BuildingUnit & { exclusiveArea: BuildingArea; supplyArea: BuildingArea };
 }) {
-  const [replace, setReplace] = useState(false);
+  const [approved, setApproved] = useState<Props["values"]>();
+  const replace = approved === values;
   const detail = [area?.dongName ?? ledger?.dongName, area?.unitName].filter(Boolean).join(" ");
   const fields: { field: Field; label: string; value?: string; display: string }[] = [
     { field: "address", label: "주소", value: building.roadAddress, display: building.roadAddress },
@@ -332,12 +358,12 @@ function Preview({
       {overwrite ? (
         <Checkbox
           checked={replace}
-          onCheckedChange={setReplace}
+          onCheckedChange={(checked) => setApproved(checked ? values : undefined)}
           label="위에 표시된 기존 값을 바꿉니다"
         />
       ) : null}
       <Button
-        disabled={!changes.length || (overwrite && !replace)}
+        disabled={pending || !changes.length || (overwrite && !replace)}
         onClick={() =>
           onApply(Object.fromEntries(changes.map(({ field, value }) => [field, value])))
         }

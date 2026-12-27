@@ -67,5 +67,5 @@ export function useBuildingLookup<T extends Result>(
       ) : null}
     </div>
   ) : null;
-  return { result, notice };
+  return { result, notice, pending: enabled && query.isPending };
 }

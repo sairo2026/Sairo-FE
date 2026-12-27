@@ -78,6 +78,7 @@ function input(label: string) {
 async function open() {
   const user = userEvent.setup({ delay: null });
   renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+  expect(screen.queryByRole("dialog", { name: "건물·면적 조회" })).toBeNull();
   fireEvent.change(input("전용면적"), { target: { value: "71" } });
   fireEvent.change(input("공급면적"), { target: { value: "90" } });
   await user.click(screen.getByRole("button", { name: "건물·면적 조회" }));
@@ -130,4 +131,39 @@ it("호실을 하나로 특정할 수 없으면 전용면적을 가져오지 않
   await screen.findByText(/호실을 하나로 확인할 수 없습니다/, {}, WAIT);
   expect(screen.getAllByText(/24.2평/)).toHaveLength(1);
   expect(input("전용면적").value).toBe("71");
+});
+
+it("검색어가 바뀌면 이전 후보를 제거하고 늦게 도착한 응답을 버린다", async () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first = false;
+  server.use(
+    http.post("/api/addresses/buildings/search", async ({ request }) => {
+      const { query } = (await request.json()) as { query: string };
+      if (query === "테스트") {
+        first = true;
+        await wait;
+      }
+      return HttpResponse.json({
+        available: true,
+        status: "OK",
+        source: "OFFICIAL",
+        items: [{ ...candidate, buildingName: query }],
+      });
+    }),
+  );
+  await open();
+  try {
+    await waitFor(() => expect(first).toBe(true), WAIT);
+    fireEvent.change(screen.getByRole("combobox", { name: "주소 또는 건물명" }), {
+      target: { value: "다른건물" },
+    });
+    await screen.findByRole("option", { name: /다른건물/ }, WAIT);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(screen.queryByRole("option", { name: /테스트/ })).toBeNull(), WAIT);
+  expect(screen.getByRole("option", { name: /다른건물/ })).toBeTruthy();
 });
