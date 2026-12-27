@@ -1,7 +1,7 @@
 "use client";
 
 import { PhotoPreview } from "./photo-preview";
-import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
+import { PHOTO_MAX_BYTES, PHOTO_MAX_LABEL } from "../model/photo-limit";
 import { useId, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -16,7 +16,7 @@ export function canAppendPhotoOrder(photos: readonly { sortOrder: number }[], co
   return photos.every((photo) => photo.sortOrder <= MAX_SERVER_ORDER - count);
 }
 
-export const PHOTO_MAX_BYTES = UPLOAD_MAX_BYTES;
+export { PHOTO_MAX_BYTES };
 const PHOTO_MIME = ["image/jpeg", "image/png", "image/webp"];
 const PHOTO_EXTENSION = /\.(jpe?g|png|webp)$/i;
 
@@ -27,7 +27,7 @@ export function validatePhotoFile(file: File, currentCount: number): string | un
     ? PHOTO_MIME.includes(file.type)
     : PHOTO_EXTENSION.test(file.name);
   if (!isAllowedType) return "JPG, PNG, WebP 형식의 사진만 올릴 수 있습니다.";
-  if (file.size > PHOTO_MAX_BYTES) return "사진은 한 장에 4MB 이하여야 합니다.";
+  if (file.size > PHOTO_MAX_BYTES) return `사진은 한 장에 ${PHOTO_MAX_LABEL} 이하여야 합니다.`;
   return undefined;
 }
 
@@ -93,7 +93,7 @@ function PhotoPicker({
         }}
       >
         클릭하거나 끌어다 놓아 올리기
-        <span className="font-normal text-ink-2">JPG, PNG, WebP · 장당 4MB 이하</span>
+        <span className="font-normal text-ink-2">JPG, PNG, WebP · 장당 {PHOTO_MAX_LABEL} 이하</span>
         <input
           type="file"
           accept="image/jpeg,image/png,image/webp"

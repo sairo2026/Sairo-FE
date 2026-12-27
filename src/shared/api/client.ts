@@ -235,11 +235,14 @@ async function sendOnce<T>(
   const csrfToken = isMutating ? await ensureCsrfToken() : null;
 
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
   let response: Response;
   try {
     const requestSignal = combineSignals(timeoutMs ?? DEFAULT_TIMEOUT_MS, signal);
     const requestHeaders: HeadersInit = {
-      ...(body !== undefined && !isFormData ? { "Content-Type": "application/json" } : {}),
+      ...(body !== undefined && !isFormData && !isBlob
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...(csrfToken !== null ? { [CSRF_HEADER_NAME]: csrfToken } : {}),
       ...(isMutating && idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       [REQUEST_ID_HEADER]: requestId,
@@ -266,7 +269,7 @@ async function sendOnce<T>(
         credentials: "include",
         signal: requestSignal,
         headers: requestHeaders,
-        body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+        body: body === undefined || isFormData || isBlob ? body : JSON.stringify(body),
       });
     }
   } catch (error) {

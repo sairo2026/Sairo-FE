@@ -107,6 +107,91 @@ class LaunchTrialBrowserClock {
 }
 JAVA
 
+# 합성 사진은 러너 전용 임시 디렉터리에만 둔다. 운영 저장소·서명 URL에는 접근하지 않는다.
+if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
+  [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 && "${NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED:-}" == true ]]
+  export E2E_PHOTO_DIR="$private_dir/photos"
+  mkdir "$E2E_PHOTO_DIR"
+  python3 - "$E2E_PHOTO_DIR" <<'PY'
+import hashlib, pathlib, struct, sys, zlib
+
+def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+root = pathlib.Path(sys.argv[1])
+for size in (4_000_001, 10 * 1024 * 1024):
+    # Most bytes are uncompressed RGB scanlines. A private ancillary chunk fills the exact boundary.
+    width = 2048
+    height = (size - 2048) // (1 + width * 3)
+    row = b"\x00" + b"\x1a\x77\xa6" * width
+    header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    tail = chunk(b"IDAT", zlib.compress(row * height, 0)) + chunk(b"IEND", b"")
+    # The smaller input has a removable text chunk. The 10 MiB image must survive byte for byte.
+    metadata = chunk(b"tEXt", b"Comment\x00Synthetic") if size == 4_000_001 else b""
+    filler = chunk(b"saIr", bytes(size - len(header + metadata + tail) - 12))
+    original = header + metadata + filler + tail
+    stored = header + filler + tail
+    assert len(original) == size
+    (root / f"{size}.png").write_bytes(original)
+    (root / f"{size}.expected").write_text(f"{len(stored)} {hashlib.sha256(stored).hexdigest()}")
+PY
+
+  # 완료 응답 직전에 실제 격리 저장소를 다시 읽는다. 새 API나 응답 헤더를 만들지 않는다.
+  cat >"$backend_path/src/test/java/com/sairo/be/e2e/LaunchPhotoObservation.java" <<'JAVA'
+package com.sairo.be.e2e;
+
+import com.sairo.be.domain.property.controller.PropertyPhotoUploadController;
+import com.sairo.be.domain.property.dto.response.PropertyPhotoResponse;
+import com.sairo.be.global.port.ObjectStorage;
+import com.sairo.be.global.port.stub.InMemoryObjectStorage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.ServerHttpRequest;
+import org.springframework.http.server.ServerHttpResponse;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+
+@Profile("local & local-e2e & !prod & !migrate")
+@RestControllerAdvice(assignableTypes = PropertyPhotoUploadController.class)
+class LaunchPhotoObservation implements ResponseBodyAdvice<Object> {
+  private final ObjectStorage storage;
+
+  LaunchPhotoObservation(ObjectStorage storage) {
+    if (!(storage instanceof InMemoryObjectStorage)) throw new IllegalStateException("Expected local storage");
+    this.storage = storage;
+  }
+
+  @Override
+  public boolean supports(MethodParameter type, Class<? extends HttpMessageConverter<?>> converter) {
+    return type.getParameterType() == PropertyPhotoResponse.class;
+  }
+
+  @Override
+  public Object beforeBodyWrite(Object body, MethodParameter type, MediaType media,
+      Class<? extends HttpMessageConverter<?>> converter, ServerHttpRequest request, ServerHttpResponse response) {
+    if (body instanceof PropertyPhotoResponse photo) {
+      byte[] bytes = storage.find(photo.objectKey()).orElseThrow();
+      try {
+        String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        Path file = Path.of(System.getenv("E2E_PHOTO_DIR"), "stored-" + photo.photoId());
+        Files.writeString(file, bytes.length + " " + digest, StandardOpenOption.CREATE_NEW);
+      } catch (java.io.IOException | java.security.NoSuchAlgorithmException e) {
+        throw new IllegalStateException("Failed to observe synthetic photo", e);
+      }
+    }
+    return body;
+  }
+}
+JAVA
+fi
+
 # Start the packaged application with the browser fixtures in a separate loader path. The full
 # Gradle test runtime contains unrelated Spring configurations and must stay out of the process.
 cat >"$private_dir/fixtures.init.gradle" <<'GRADLE'
@@ -120,6 +205,7 @@ gradle.projectsEvaluated {
             include 'com/sairo/be/e2e/E2EMessagesController.class'
             include 'com/sairo/be/e2e/E2EIntegrationIsolation.class'
             include 'com/sairo/be/e2e/LaunchTrialBrowserClock.class'
+            include 'com/sairo/be/e2e/LaunchPhotoObservation.class'
         }
         from(backend.sourceSets.test.output.resourcesDir) {
             include 'application-local-e2e.properties'
@@ -343,6 +429,10 @@ if ((baseline_status == 0)) && [[ "${E2E_VERIFY_WORK_JOURNEYS:-0}" == 1 ]]; then
   [[ -s "$E2E_JOURNEY_WORLD" ]] || { echo 'The disposable trial offices were not prepared.' >&2; exit 1; }
   run_browser_specs e2e-real/journeys-work.spec.ts e2e-real/journeys-roles.spec.ts \
     e2e-real/property-slice.spec.ts || status=$?
+  if [[ "${E2E_VERIFY_PHOTO_PARTS:-0}" == 1 ]]; then
+    jq -e '[.. | objects | .stdout[]?.text? | strings | select(startswith("SAIRO-EVIDENCE PHOTO-PARTS "))] | length == 1' \
+      "$private_dir/playwright.json" >/dev/null || { echo 'Missing isolated photo verification.' >&2; exit 1; }
+  fi
   run_browser_specs e2e-real/ops-legal-withdrawal-originals.spec.ts || status=$?
   # 합성 방문·알림을 넣고 지우므로 업무 여정의 맨 끝에 돌린다.
   run_browser_specs e2e-real/home-visit-limit.spec.ts || status=$?

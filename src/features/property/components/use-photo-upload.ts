@@ -9,7 +9,10 @@ import {
 } from "@/shared/session/session-broadcast";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { ApiError } from "@/shared/api/api-error";
+import { UPLOAD_MAX_BYTES } from "@/shared/lib/upload-limit";
 import { uploadPhoto } from "../api/property.api";
+import { uploadPhotoParts } from "../api/upload-photo-parts";
+import { PHOTO_MAX_BYTES, PHOTO_MAX_LABEL } from "../model/photo-limit";
 import { describePropertyError } from "../model/messages";
 
 export function uncertainPhotoWrite(error: unknown) {
@@ -30,12 +33,15 @@ export class PhotoUploadStopped extends Error {
 
 export function usePhotoUpload() {
   const active = useRef<AbortController | null>(null);
+  const session = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<string>();
   const epoch = useRef<number | null>(null);
   useLayoutEffect(() => {
+    session.current = new AbortController();
     epoch.current = readTabPrincipalEpoch("member");
     function stop() {
       epoch.current = null;
+      session.current?.abort();
       active.current?.abort();
     }
     function onSession(change: SessionChange) {
@@ -66,33 +72,51 @@ export function usePhotoUpload() {
 
   async function upload(propertyId: number, items: Upload[]) {
     ensureCurrent();
+    if (!session.current) throw new PhotoUploadStopped("사진 전송을 중단했습니다.", true);
+    const sessionSignal = session.current.signal;
+    if (items.some(({ file }) => file.size > PHOTO_MAX_BYTES)) {
+      throw new PhotoUploadStopped(`사진은 한 장에 ${PHOTO_MAX_LABEL} 이하여야 합니다.`, false);
+    }
     if (active.current) throw new PhotoUploadStopped("사진을 전송하고 있습니다.", false);
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
     let completed = 0;
+    let sendingParts = false;
     try {
-      // 서버가 한 장씩 정렬 순서를 배정한다. 업로드 요청은 자동 재전송하지 않는다.
+      // 서버가 한 장씩 정렬 순서를 배정한다. 다음 사진은 앞 사진의 저장을 확인한 뒤에만 보낸다.
       for (const item of items) {
         ensureCurrent();
         signal.throwIfAborted();
         setProgress(
           `사진 ${items.length}장 중 ${completed + 1}번째 전송 중 · ${completed}장 저장 확인`,
         );
-        const body = new FormData();
-        body.append("file", item.file);
-        if (item.description?.trim()) body.append("description", item.description.trim());
-        await uploadPhoto(propertyId, body, signal);
+        sendingParts = item.file.size > UPLOAD_MAX_BYTES;
+        if (sendingParts) {
+          await uploadPhotoParts(
+            propertyId,
+            item.file,
+            item.description,
+            signal,
+            sessionSignal,
+            isCurrent,
+          );
+        } else {
+          const body = new FormData();
+          body.append("file", item.file);
+          if (item.description?.trim()) body.append("description", item.description.trim());
+          await uploadPhoto(propertyId, body, signal);
+        }
         ensureCurrent();
         signal.throwIfAborted();
         completed++;
       }
       return completed;
     } catch (error) {
-      const uncertain = signal.aborted || uncertainPhotoWrite(error);
+      const uncertain = sendingParts || signal.aborted || uncertainPhotoWrite(error);
       const reason = signal.aborted
         ? "사진 전송을 중단했습니다."
-        : uncertain
+        : uncertainPhotoWrite(error)
           ? "사진 전송이 끊겼습니다."
           : describePropertyError(error, "사진을 처리하지 못했습니다.");
       const count =
