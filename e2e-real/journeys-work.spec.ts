@@ -4,6 +4,7 @@ import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
 import { publishConsentDocuments } from "./support/consent-docs";
 import { clockOffsetMs } from "./support/env";
+import { verifyPhotoParts } from "./support/photo-parts";
 import { PNG_BYTES } from "./support/files";
 import { pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
 import { captureEvidence, ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
@@ -226,6 +227,12 @@ test("여정 28 파일을 올리고 같은 바이트로 내려받으며 다른 �
       expect(JSON.stringify(detail.body)).toContain(String(body.photoId));
       console.log(`J28 photoId=${body.photoId} url host=${new URL(body.url).host}`);
     });
+
+    if (process.env.E2E_VERIFY_PHOTO_PARTS === "1") {
+      await test.step("분할 전송한 사진의 원본과 저장 결과를 대조한다", async () => {
+        await verifyPhotoParts(page, ids.property);
+      });
+    }
 
     await test.step("월 결산 CSV를 화면에서 내려받는다", async () => {
       await page.goto("/settlements");
