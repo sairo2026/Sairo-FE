@@ -47,7 +47,7 @@ const EMPTY_FILE_MESSAGE =
 const TOO_LARGE_MESSAGE =
   "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.";
 const LIMIT_MESSAGE =
-  "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요.";
+  "파일의 행·열·시트 수나 내용 크기가 올릴 수 있는 범위를 넘었습니다. 파일당 50개 시트, 시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요.";
 const FAILED_ROWS_BUTTON = "실패한 줄 내려받기 (CSV)";
 const FAILED_ROWS_FILE = "failed-rows.csv";
 const SERVER_FAILED_ROWS_FILE = "이전_실패한_줄.csv";
