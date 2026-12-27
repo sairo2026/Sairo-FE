@@ -21,7 +21,7 @@ afterEach(() => {
 type Search = (
   keyword: string,
   signal: AbortSignal,
-  page: number,
+  page?: number,
 ) => Promise<EntitySearchPage<Item>>;
 
 function Harness({
