@@ -1040,11 +1040,17 @@ test("원본 100열의 실패한 줄을 내려받아 고친 뒤 새 파일로 �
     expect(await findCustomers(page, must(good[1], "성공 고객"))).toHaveLength(1);
     const customers = await findCustomers(page, must(bad[1], "수정 고객"));
     expect(customers).toHaveLength(1);
+    // 표준 5열 밖의 원본 업무 값도 고객 메모에 한 번씩, 원래 열 이름과 순서로 보존된다.
+    const extras = headers.slice(SHEETS_HEADERS.length).map((column, index) => {
+      const value = must(bad[index + SHEETS_HEADERS.length], column);
+      return `${column}: ${value}`;
+    });
+    expect(extras).toHaveLength(95);
     await expectStoredCustomer(page, must(customers[0], "고객").customerId, {
       name: must(bad[1], "이름"),
       phone: must(bad[2], "연락처"),
       email: "b@example.com",
-      memo: "현장메모",
+      memo: ["현장메모", "", "[이전 자료 원본 열]", ...extras].join("\n"),
     });
     // 합성 원본과 모든 칸이 정확히 일치한 파일만 Excel 대사용으로 남긴다.
     await download.saveAs(`synthetic-retry/${name}`);
