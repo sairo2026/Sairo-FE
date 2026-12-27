@@ -15,7 +15,12 @@ import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { PreservationSummary } from "./preservation-summary";
 import { RowResults } from "./row-results";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
-import { IMPORT_COPY, describeMigrationError, isOutcomeUncertain } from "../model/messages";
+import {
+  IMPORT_COPY,
+  describeExecutionError,
+  describeMigrationError,
+  isOutcomeUncertain,
+} from "../model/messages";
 
 type Props = { batch: ImportBatchDetail; isLocked: boolean; isInputLocked: boolean };
 
@@ -181,7 +186,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
       setError(
         uncertain
           ? IMPORT_COPY.outcomeUnconfirmed("실패한 줄 다시 처리")
-          : describeMigrationError(caught, "실패한 줄을 다시 처리하지 못했습니다."),
+          : describeExecutionError(caught, "실패한 줄을 다시 처리하지 못했습니다."),
       );
       if (uncertain) await recheck();
     },

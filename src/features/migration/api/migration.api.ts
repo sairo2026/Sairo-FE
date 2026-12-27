@@ -381,12 +381,14 @@ export function failedRowsFileName(contentDisposition: string | null): string {
 export async function fetchFailedRowsCsv(
   batchId: number,
   purpose: FailedRowsPurpose = "report",
+  signal?: AbortSignal,
 ): Promise<{ blob: Blob; fileName: string }> {
   let response: Response;
   try {
     response = await fetch(failedRowsCsvUrl(batchId, purpose), {
       credentials: "include",
       cache: "no-store",
+      ...(signal ? { signal } : {}),
     });
   } catch {
     throw new FailedRowsDownloadError("network");

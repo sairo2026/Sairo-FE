@@ -33,7 +33,6 @@ import {
   BATCH_STATUS,
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
-  IMPORT_MONTHLY_LIMIT,
   IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
   TARGET_TYPES,
   targetTypeLabel,
@@ -185,7 +184,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       <FileField
         id="import-file"
         label="파일 (XLS, XLSX, CSV · 최대 4MB)"
-        hint={<span role="status">{IMPORT_COPY.quota(remaining, IMPORT_MONTHLY_LIMIT)}</span>}
+        hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
         accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
         file={file}
         onFileChange={(next) => {

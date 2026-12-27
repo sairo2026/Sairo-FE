@@ -1484,6 +1484,22 @@ describe("미리보기와 실행", () => {
     );
   });
 
+  it("실행 자리가 없으면 월 한도 초과와 구분해 이전 이력을 안내한다", async () => {
+    server.use(
+      http.post("/api/import-batches/:batchId/execute", () =>
+        errorResponse(429, "RATE_LIMITED", "요청 제한"),
+      ),
+    );
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "이전 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    expect(await screen.findByText(/이전 이력에서 진행 중인 작업을 확인/)).not.toBeNull();
+    expect(screen.queryByText(/이번 달 직접 실행 횟수를 모두 사용했습니다/)).toBeNull();
+  });
+
   it("실행 요청이 한도 초과로 거절되면 문구를 보여준다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>

@@ -65,7 +65,7 @@ describe("데이터 이전 업로드 화면", () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
-    expect(await screen.findByText("이번 달 직접 실행 3회 남음 (월 5회)")).not.toBeNull();
+    expect(await screen.findByText("이번 달 직접 실행 3회 남음")).not.toBeNull();
     expect(screen.getByText("데이터 이전 업로드 안내")).not.toBeNull();
     expect(screen.getByText("대표가 고객과 매물 자료를 파일로 옮깁니다.")).not.toBeNull();
     expect(
@@ -73,6 +73,13 @@ describe("데이터 이전 업로드 화면", () => {
         .map((option) => option.value)
         .filter(Boolean),
     ).toEqual(["CUSTOMER", "PROPERTY"]);
+  });
+
+  it("서버가 알려 준 사무소별 실행 잔여 횟수를 고정 상한 없이 표시한다", async () => {
+    migrationState.remainingThisMonth = 20;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByText("이번 달 직접 실행 20회 남음")).not.toBeNull();
+    expect(screen.queryByText(/매월 5회|월 5회/)).toBeNull();
   });
 
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
@@ -442,7 +449,11 @@ describe("데이터 이전 업로드 화면", () => {
       "FILE_TOO_LARGE",
       "이 화면은 4MB 이하 파일만 올릴 수 있습니다. 큰 자료는 시트를 나누어 올리거나 이전 지원을 요청해 주세요.",
     ],
-    [400, "IMPORT_LIMIT_EXCEEDED", "시트당 1만 행, 100열 이내로 줄이거나 나누어 올려 주세요"],
+    [
+      400,
+      "IMPORT_LIMIT_EXCEEDED",
+      "시트당 자료 1만 행과 100열, 칸당 32,767자 이내로 줄이거나 나누어 올려 주세요",
+    ],
     [400, "UNSUPPORTED_FILE_TYPE", "엑셀(XLS, XLSX) 또는 CSV 파일만 올릴 수 있습니다"],
   ])("서버가 %i %s로 거절하면 원인별 문구를 보여준다", async (status, code, text) => {
     server.use(http.post("/api/import-batches", () => errorResponse(status, code, "거절")));
@@ -583,6 +594,7 @@ describe("파일 준비 안내", () => {
     ).not.toBeNull();
     expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
     // 실패한 줄 파일에는 보조 3열이 붙어 있고, 열 한도(100개) 때문에 원래 열이 98개 이상이면 지워야 한다. 자동 제외·자동 처리는 약속하지 않는다.
+    expect(screen.getByText(/최대 50개 시트.*1만 줄.*100열.*32,767자/)).not.toBeNull();
     const resubmitTip = screen.getByText(/실패한 줄 파일에는 맨 앞/);
     expect(resubmitTip.textContent).toBe(
       "실패한 줄 파일에는 맨 앞 '원본 행 번호'와 맨 끝 '실패 원인'·'고치는 방법' 열 3개가 더 붙어 있습니다. 한 번에 올릴 수 있는 열은 100개까지라서, 원래 자료의 열이 98개 이상이면 이 3열을 지우고 올려 주세요.",
