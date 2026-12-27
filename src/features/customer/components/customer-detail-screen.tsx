@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkShares } from "@/shared/components/work-shares";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -370,6 +371,9 @@ function DetailBody({ customer }: { customer: CustomerDetail }) {
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 고객입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
+      ) : null}
+      {!isArchived ? (
+        <WorkShares targetType="CUSTOMER" targetId={customer.customerId} disabled={!canEdit} />
       ) : null}
       <Card>
         <Tabs

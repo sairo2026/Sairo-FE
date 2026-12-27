@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TaskListResponse } from "@/lib/api/contracts/work.schema";
@@ -389,6 +390,9 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
       }
     >
       <div className="flex flex-col gap-8">
+        {task && !auto && task.status === "TODO" ? (
+          <WorkShares targetType="TASK" targetId={task.taskId} disabled={locked} />
+        ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isCreateUnconfirmed ? (
           <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
@@ -564,6 +565,9 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 매물입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
+      ) : null}
+      {!isArchived && !isDraft ? (
+        <WorkShares targetType="PROPERTY" targetId={property.propertyId} />
       ) : null}
       {isDraft && !isArchived ? (
         <p className="text-caption text-ink-2">
