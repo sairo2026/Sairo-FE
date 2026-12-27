@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyCreateScreen } from "./property-form-screen";
+import { ADDRESS_DEBOUNCE_MS } from "../hooks/use-address-autocomplete";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -32,7 +33,7 @@ const identity = { buildingName: "테스트타워", dongName: "101동", unitName
 const area = { sqm: 80, pyeong: 24.2 };
 const missing = { sqm: null, pyeong: null, reasonCode: "NOT_PROVIDED" };
 const WAIT = { timeout: 6000 };
-function mockLookup(mode: "ok" | "unavailable" | "ambiguous") {
+function mockLookup(mode: "ok" | "unavailable" | "ambiguous" | "conflict") {
   const calls: unknown[] = [];
   const send = (items: unknown[]) =>
     HttpResponse.json({
@@ -58,7 +59,15 @@ function mockLookup(mode: "ok" | "unavailable" | "ambiguous") {
         case "search":
           return send([candidate]);
         case "register":
-          return send([{ ...identity, landArea: area, grossFloorArea: missing }]);
+          return send([
+            {
+              ...identity,
+              roadAddress: mode === "conflict" ? "가상로 52" : candidate.roadAddress,
+              jibunAddress: candidate.jibunAddress,
+              landArea: area,
+              grossFloorArea: missing,
+            },
+          ]);
         case "units":
           return send([{ ...identity, floorNames: ["5층"] }]);
         case "unit-area": {
@@ -75,7 +84,7 @@ function mockLookup(mode: "ok" | "unavailable" | "ambiguous") {
 function input(label: string) {
   return screen.getByLabelText<HTMLInputElement>(label);
 }
-async function open() {
+async function open(duringComposition?: () => Promise<void>) {
   const user = userEvent.setup({ delay: null });
   renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
   expect(screen.queryByRole("dialog", { name: "건물·면적 조회" })).toBeNull();
@@ -86,6 +95,7 @@ async function open() {
   await user.click(query);
   fireEvent.compositionStart(query);
   fireEvent.change(query, { target: { value: "테스트" } });
+  await duringComposition?.();
   fireEvent.compositionEnd(query);
   return user;
 }
@@ -166,4 +176,28 @@ it("검색어가 바뀌면 이전 후보를 제거하고 늦게 도착한 응답
   }
   await waitFor(() => expect(screen.queryByRole("option", { name: /테스트/ })).toBeNull(), WAIT);
   expect(screen.getByRole("option", { name: /다른건물/ })).toBeTruthy();
+});
+
+it("도로명 주소가 다른 대장 행은 같은 지번이라도 면적을 반영할 수 없다", async () => {
+  mockLookup("conflict");
+  const user = await open();
+  await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
+  await user.keyboard("{ArrowDown}{Enter}");
+  await screen.findByRole("option", { name: /가상로 52/ }, WAIT);
+  await user.selectOptions(input("건축물대장 동 선택"), "0");
+  expect(screen.getByText(/검색한 주소와 건축물대장 주소가 달라/)).toBeTruthy();
+  expect(screen.getByText(/건축물대장 주소 · 가상로 52/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "매물에 반영" })).toBeNull();
+  expect(input("전용면적").value).toBe("71");
+});
+it("한글 조합이 끝나기 전에는 디바운스 시간이 지나도 건물 검색을 보내지 않는다", async () => {
+  const calls = mockLookup("ok");
+  await open(async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ADDRESS_DEBOUNCE_MS + 250));
+    });
+    expect(calls).toEqual([]);
+  });
+  await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
+  expect(calls).toEqual([["search", { query: "테스트" }]]);
 });

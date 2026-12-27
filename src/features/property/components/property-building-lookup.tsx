@@ -124,6 +124,17 @@ function Lookup(props: Props) {
 }
 
 type BuildingProps = Props & { building: BuildingCandidate };
+function addressesConflict(building: BuildingCandidate, ledger: BuildingLedger) {
+  const normalize = (text: string) => text.normalize("NFKC").trim().replace(/\s+/gu, " ");
+  return (["roadAddress", "jibunAddress"] as const).some((field) => {
+    const candidateAddress = building[field];
+    const ledgerAddress = ledger[field];
+    return (
+      candidateAddress && ledgerAddress && normalize(candidateAddress) !== normalize(ledgerAddress)
+    );
+  });
+}
+
 function Register(props: BuildingProps) {
   const { building } = props;
   const [index, setIndex] = useState("");
@@ -162,7 +173,19 @@ function Register(props: BuildingProps) {
           ]}
         />
       ) : null}
-      <Units key={index} {...props} ledger={ledger} />
+      {ledger && (ledger.roadAddress || ledger.jibunAddress) ? (
+        <p className="text-caption text-ink-2">
+          건축물대장 주소 · {[ledger.roadAddress, ledger.jibunAddress].filter(Boolean).join(" · ")}
+        </p>
+      ) : null}
+      {ledger && addressesConflict(building, ledger) ? (
+        <p role="alert" className="text-caption text-danger">
+          검색한 주소와 건축물대장 주소가 달라 면적을 반영할 수 없습니다. 다른 동을 선택하거나 직접
+          입력해 주세요.
+        </p>
+      ) : (
+        <Units key={index} {...props} ledger={ledger} />
+      )}
     </>
   );
 }
