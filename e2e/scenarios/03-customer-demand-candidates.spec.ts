@@ -13,7 +13,13 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
       await expect(page.getByRole("heading", { name: "고객 등록" })).toBeVisible();
       await page.getByLabel(/^이름/).fill("신규고객");
       await page.getByLabel("연락처", { exact: true }).fill("01099998888");
-      await page.getByLabel(/^담당자/).selectOption("2");
+      await page.getByRole("button", { name: "구성원 이름 검색" }).click();
+      await page.getByRole("combobox", { name: "구성원 이름" }).fill("이 중개");
+      await page
+        .getByRole("listbox", { name: "담당자 후보" })
+        .getByRole("option", { name: "이중개" })
+        .click();
+      await expect(page.getByLabel(/^담당자/)).toHaveValue("2");
       await page.getByLabel(/^수집 경로/).fill("전화 문의");
       await page.getByLabel(/^처리 근거/).selectOption("CONSENT");
       await page.getByLabel(/^수집 목적/).fill("매물 상담");

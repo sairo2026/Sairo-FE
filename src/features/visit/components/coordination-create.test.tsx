@@ -212,9 +212,37 @@ describe("방문 조율 생성", () => {
     expect(await screen.findByText("종료일은 오늘부터 30일 안이어야 합니다.")).not.toBeNull();
   });
 
+  it("자정을 넘기면 이전 시작일로 제출하지 않고 선택한 고객과 매물을 유지한다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-27T23:59:59+09:00"));
+      const user = userEvent.setup();
+      renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+      await pickBasics(user);
+      vi.setSystemTime(new Date("2026-12-28T00:00:01+09:00"));
+      await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+      expect(await screen.findByText("시작일은 오늘 이후여야 합니다.")).not.toBeNull();
+      expect(navigation.push).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText("방문 가능 시작일"), {
+        target: { value: todayKst() },
+      });
+      await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+      await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+      const created = getMockVisitState().coordinations[0];
+      expect(created?.customerName).toBe("김수요");
+      expect(created?.candidateProperties).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("고객과 후보 매물을 골라 조율을 만들고 상세로 이동한다", async () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    // 성공 경로가 한국 시각 자정에 걸려도 선택한 날짜는 유효해야 한다.
+    fireEvent.change(screen.getByLabelText("방문 가능 시작일"), {
+      target: { value: addDays(todayKst(), 1) },
+    });
     await pickBasics(user);
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));

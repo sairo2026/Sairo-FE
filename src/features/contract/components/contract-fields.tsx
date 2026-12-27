@@ -7,6 +7,7 @@ import { Button } from "@/shared/components/ui/button";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { TextField } from "@/shared/components/ui/text-field";
@@ -178,7 +179,7 @@ export function ContractFields({
             disabled={lockDealType}
           />
           {hideManager ? null : (
-            <SelectField
+            <MemberSelectField
               label="담당자"
               required={!managerOptional}
               value={values.managingMembershipId}

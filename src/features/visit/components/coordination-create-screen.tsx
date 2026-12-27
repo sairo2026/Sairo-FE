@@ -11,7 +11,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
-import { SelectField } from "@/shared/components/ui/select-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import {
   blockHeldKeyRepeat,
   describeWriteOutcomeUnknown,
@@ -157,7 +157,7 @@ export function CoordinationCreateScreen({
 
   function submit() {
     if (submitting.current) return;
-    const period = validatePeriod(start, end, today);
+    const period = validatePeriod(start, end, todayKst());
     const next: Errors = {
       customer: customer ? undefined : "고객을 선택해 주세요.",
       candidates: candidates.length === 0 ? "후보 매물을 1개 이상 선택해 주세요." : undefined,
@@ -288,7 +288,7 @@ export function CoordinationCreateScreen({
             {isDeputy ? (
               <FormNotice>이 계정은 담당자를 바꿀 수 없어 본인이 담당자로 지정됩니다.</FormNotice>
             ) : (
-              <SelectField
+              <MemberSelectField
                 label="담당자"
                 value={manager}
                 options={memberOptions}
