@@ -33,6 +33,7 @@ export function isOfficeAdmissionOpen(
 }
 
 export const LAUNCH_NOTICE: Record<LaunchFeature, string> = {
+  workSharingAvailable: "공동 담당자 설정은 현재 사용할 수 없습니다.",
   memberSignup: "신규 회원가입을 아직 받지 않습니다. 기존 회원은 로그인할 수 있습니다.",
   officeAdmission:
     "신규 사무소 등록과 소속 신청을 아직 받지 않습니다. 진행 중인 심사와 기존 이용 내역은 확인할 수 있습니다.",
