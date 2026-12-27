@@ -596,47 +596,50 @@ describe("시트 변경 직후의 매핑 패널", () => {
     expect(screen.queryByRole("button", { name: "매핑 확정하고 미리보기" })).toBeNull();
   });
 
-  it("첫 제안을 받는 중에 시트를 바꿔 옛 버전의 응답이 성공으로 늦게 와도 자동으로 다시 읽어 새 시트의 열로 이어진다", async () => {
-    sheetAwareSuggestion();
-    let phase: "idle" | "afterSuggestion" | "held" = "idle";
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let suggestionGets = 0;
-    server.use(
-      http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
-        suggestionGets += 1;
-        if (phase === "idle") phase = "afterSuggestion";
-        return undefined;
-      }),
-      http.get("/api/import-batches/:batchId", async () => {
-        if (phase !== "afterSuggestion") return undefined;
-        phase = "held";
-        const batch = batch302();
-        const body = {
-          ...batch.detail,
-          sheets: batch.sheets,
-          selectedSheetName: batch.selectedSheetName,
-        };
-        await gate;
-        return HttpResponse.json(body);
-      }),
-    );
-    const user = userEvent.setup();
-    openBatch(302);
-    await waitFor(() => expect(phase).toBe("held"));
-    const banner = watchStaleBanner();
-    await changeSheet(user, "메모");
-    release();
-    await screen.findByRole("rowheader", { name: "관리번호" });
-    expect(suggestionGets).toBeGreaterThanOrEqual(2);
-    expect(banner.wasSeen()).toBe(false);
-    banner.stop();
-    expect(
-      screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
-    ).toBe(false);
-  });
+  it.each([false, true])(
+    "첫 제안 도중 시트를 바꾸면 다시 읽어 새 시트로 이어진다 (상세 버전 충돌 %s)",
+    async (conflict) => {
+      sheetAwareSuggestion();
+      let phase: "idle" | "afterSuggestion" | "held" = "idle";
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let suggestionGets = 0;
+      server.use(
+        http.get("/api/import-batches/:batchId/mapping-suggestion", () => {
+          suggestionGets += 1;
+          if (phase === "idle") phase = "afterSuggestion";
+          return undefined;
+        }),
+        http.get("/api/import-batches/:batchId", async () => {
+          if (phase !== "afterSuggestion") return undefined;
+          phase = "held";
+          const batch = batch302();
+          const body = {
+            ...batch.detail,
+            sheets: batch.sheets,
+            selectedSheetName: batch.selectedSheetName,
+          };
+          await gate;
+          return HttpResponse.json(conflict ? { ...body, version: body.version + 1 } : body);
+        }),
+      );
+      const user = userEvent.setup();
+      openBatch(302);
+      await waitFor(() => expect(phase).toBe("held"));
+      const banner = watchStaleBanner();
+      await changeSheet(user, "메모");
+      release();
+      await screen.findByRole("rowheader", { name: "관리번호" });
+      expect(suggestionGets).toBeGreaterThanOrEqual(2);
+      expect(banner.wasSeen()).toBe(false);
+      banner.stop();
+      expect(
+        screen.getByRole("button", { name: "매핑 확정하고 미리보기" }).hasAttribute("disabled"),
+      ).toBe(false);
+    },
+  );
 
   it("새 시트의 제안이 변경 버전에 못 미친 채 멈추면 로딩에 갇히지 않고 다시 불러오는 버튼을 보인다", async () => {
     const view = openBatch(302);
@@ -671,7 +674,11 @@ describe("시트 변경 직후의 매핑 패널", () => {
     expect(screen.queryByRole("rowheader", { name: "번호" })).toBeNull();
     await userEvent.setup().click(retry);
     await waitFor(() => expect(suggestionGets).toBe(2));
-    expect(screen.getByRole("button", { name: "새 시트 매핑 제안 다시 불러오기" })).not.toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "새 시트 매핑 제안 다시 불러오기" }),
+      ),
+    );
   });
 
   it.each([

@@ -479,15 +479,59 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
   // 그래도 못 미치면 버튼으로 다시 읽게 한다(로딩에 갇히지 않는다).
   const retriedFor = useRef<number | null>(null);
   const suggestionVersion = query.data?.batch.version;
-  const suggestionBehind =
-    sheetChanged && suggestionVersion !== undefined && suggestionVersion < ownSheetVersion;
-  const { isFetching, isError, refetch } = query;
+  const { isFetching, refetch } = query;
+  // 새 시트의 최초 제안만 최신 응답으로 제한한다. 이미 연 폼은 백그라운드 조회 중에도 유지한다.
+  const [openedVersion, setOpenedVersion] = useState(openedWithSheetVersion);
+  const awaitingSheet = sheetChanged && openedVersion !== ownSheetVersion;
+  const ready =
+    awaitingSheet &&
+    query.isSuccess &&
+    !isFetching &&
+    !query.isPlaceholderData &&
+    suggestionVersion !== undefined &&
+    suggestionVersion >= ownSheetVersion &&
+    !sheetChanging;
+  if (ready) setOpenedVersion(ownSheetVersion);
+  const conflict =
+    awaitingSheet && query.error instanceof ApiError && query.error.code === "VERSION_CONFLICT";
+  const shouldRefresh =
+    awaitingSheet && !ready && (conflict || (query.isSuccess && !query.isPlaceholderData));
   useEffect(() => {
-    if (!suggestionBehind || sheetChanging || isFetching || isError) return;
+    if (!shouldRefresh || sheetChanging || isFetching) return;
     if (retriedFor.current === ownSheetVersion) return;
     retriedFor.current = ownSheetVersion ?? null;
     void refetch();
-  }, [suggestionBehind, sheetChanging, isFetching, isError, refetch, ownSheetVersion]);
+  }, [shouldRefresh, sheetChanging, isFetching, refetch, ownSheetVersion]);
+
+  const manualRetry = useRef(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const retryRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!manualRetry.current || isFetching) return;
+    manualRetry.current = false;
+    if (document.activeElement === statusRef.current || document.activeElement === document.body) {
+      (retryRef.current?.querySelector("button") ?? statusRef.current)?.focus();
+    }
+  }, [isFetching, awaitingSheet, conflict, retryCount]);
+  const retryPanel =
+    isFetching || sheetChanging ? (
+      <PageSkeleton label="새 시트의 매핑 제안을 불러오는 중입니다." />
+    ) : (
+      <div ref={retryRef} className="flex flex-col items-start gap-3">
+        <p role="status" className="text-caption text-ink-2">
+          새 시트의 매핑 제안을 아직 받지 못했습니다.
+        </p>
+        <Button
+          onClick={() => {
+            manualRetry.current = true;
+            statusRef.current?.focus();
+            void refetch().finally(() => setRetryCount((count) => count + 1));
+          }}
+        >
+          새 시트 매핑 제안 다시 불러오기
+        </Button>
+      </div>
+    );
   return (
     <Card title="매핑 검토">
       <p className="mb-4 text-caption text-ink-2">
@@ -505,45 +549,40 @@ export function MappingPanel({ batchId, version, isLocked }: Props) {
             ? "시트를 바꾸는 중입니다. 새 시트의 열이 나타날 때까지 잠시 기다려 주세요."
             : ""}
         </p>
-        <QueryGate query={query} loadingLabel="매핑 제안을 불러오는 중입니다.">
-          {(initial) =>
-            // 이 화면의 시트 변경이 성공한 직후에는 화면에 있는 제안이 옛 시트의 열이다. 변경 응답이 알려 준 새 배치
-            // 버전에 이를 때까지(제안은 서버 버전이 올라간 뒤에 읽은 것만 그 버전 이상이 된다) 옛 열과 충돌 안내를 보이지
-            // 않는다. 도착하면 이 화면이 바꾼 버전을 key로 삼아 그 제안으로 폼을 새로 세운다. 그 사이 다른 탭이 버전을 더
-            // 올렸다면 폼은 변경 응답의 버전으로 시작해 기존 충돌 안내가 뜬다. 시트를 바꾸지 않은 입력 중의 충돌은 key가
-            // 그대로여서 기존대로 안내한다.
-            sheetChanged && initial.batch.version < ownSheetVersion ? (
-              query.isError ? (
-                <p role="status" className="text-caption text-ink-2">
-                  새 시트의 매핑 제안을 불러오지 못했습니다. 다시 불러오면 새 시트의 열이
-                  나타납니다.
-                </p>
-              ) : query.isFetching || sheetChanging ? (
-                <PageSkeleton label="새 시트의 매핑 제안을 불러오는 중입니다." />
-              ) : (
-                <div className="flex flex-col items-start gap-3">
+        {conflict ? (
+          retryPanel
+        ) : (
+          <QueryGate query={query} loadingLabel="매핑 제안을 불러오는 중입니다.">
+            {(initial) =>
+              // 이 화면의 시트 변경이 성공한 직후에는 화면에 있는 제안이 옛 시트의 열이다. 변경 응답이 알려 준 새 배치
+              // 버전에 이를 때까지(제안은 서버 버전이 올라간 뒤에 읽은 것만 그 버전 이상이 된다) 옛 열과 충돌 안내를 보이지
+              // 않는다. 도착하면 이 화면이 바꾼 버전을 key로 삼아 그 제안으로 폼을 새로 세운다. 그 사이 다른 탭이 버전을 더
+              // 올렸다면 폼은 변경 응답의 버전으로 시작해 기존 충돌 안내가 뜬다. 시트를 바꾸지 않은 입력 중의 충돌은 key가
+              // 그대로여서 기존대로 안내한다.
+              awaitingSheet ? (
+                query.isError ? (
                   <p role="status" className="text-caption text-ink-2">
-                    새 시트의 매핑 제안을 아직 받지 못했습니다.
+                    새 시트의 매핑 제안을 불러오지 못했습니다. 다시 불러오면 새 시트의 열이
+                    나타납니다.
                   </p>
-                  <Button onClick={() => void query.refetch()}>
-                    새 시트 매핑 제안 다시 불러오기
-                  </Button>
-                </div>
+                ) : (
+                  retryPanel
+                )
+              ) : (
+                <MappingForm
+                  key={ownSheetVersion ?? 0}
+                  batchId={batchId}
+                  version={version}
+                  isLocked={isLocked || sheetChanging}
+                  initial={initial}
+                  baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
+                  sourceSystem={sourceSystem}
+                  onSourceSystemChange={setSourceSystem}
+                />
               )
-            ) : (
-              <MappingForm
-                key={ownSheetVersion ?? 0}
-                batchId={batchId}
-                version={version}
-                isLocked={isLocked || sheetChanging}
-                initial={initial}
-                baseVersion={sheetChanged ? ownSheetVersion : initial.batch.version}
-                sourceSystem={sourceSystem}
-                onSourceSystemChange={setSourceSystem}
-              />
-            )
-          }
-        </QueryGate>
+            }
+          </QueryGate>
+        )}
       </div>
     </Card>
   );
