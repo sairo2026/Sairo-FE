@@ -84,13 +84,28 @@ function mockLookup(mode: "ok" | "unavailable" | "ambiguous" | "conflict") {
 function input(label: string) {
   return screen.getByLabelText<HTMLInputElement>(label);
 }
+function offerLookup(available?: unknown) {
+  server.use(
+    http.get("/api/public/launch-availability", () =>
+      HttpResponse.json({
+        memberSignup: true,
+        officeAdmission: true,
+        customerIntake: true,
+        customerEmailVerification: true,
+        buildingLookupAvailable: available,
+      }),
+    ),
+  );
+}
+
 async function open(duringComposition?: () => Promise<void>) {
+  offerLookup(true);
   const user = userEvent.setup({ delay: null });
   renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
   expect(screen.queryByRole("dialog", { name: "건물·면적 조회" })).toBeNull();
   fireEvent.change(input("전용면적"), { target: { value: "71" } });
   fireEvent.change(input("공급면적"), { target: { value: "90" } });
-  await user.click(screen.getByRole("button", { name: "건물·면적 조회" }));
+  await user.click(await screen.findByRole("button", { name: "건물·면적 조회" }, WAIT));
   const query = screen.getByRole("combobox", { name: "주소 또는 건물명" });
   await user.click(query);
   fireEvent.compositionStart(query);
@@ -201,3 +216,22 @@ it("한글 조합이 끝나기 전에는 디바운스 시간이 지나도 건물
   await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
   expect(calls).toEqual([["search", { query: "테스트" }]]);
 });
+
+it.each([undefined, false, "true"])(
+  "서버가 공식 조회를 개방하지 않으면(%s) 직접 입력과 주소 검색만 제공한다",
+  async (available) => {
+    offerLookup(available);
+    const { queryClient } = renderOffice(<PropertyCreateScreen />, { role: "OWNER" });
+    await waitFor(
+      () =>
+        expect(queryClient.getQueryState(["public", "launch-availability"])?.status).toBe(
+          "success",
+        ),
+      WAIT,
+    );
+    expect(screen.queryByRole("button", { name: "건물·면적 조회" })).toBeNull();
+    expect(screen.getByRole("button", { name: "주소 검색" })).toBeTruthy();
+    fireEvent.change(input("전용면적"), { target: { value: "71" } });
+    expect(input("전용면적").value).toBe("71");
+  },
+);

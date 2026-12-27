@@ -766,6 +766,7 @@ export function PropertyForm(props: FormProps) {
   }
 
   const isBusy = checkingDuplicate || saveMutation.isPending;
+  const lookupAvailable = launch.isSuccess && launch.data.buildingLookupAvailable === true;
   const building = usePropertyBuildingLookup({
     values,
     disabled: isReadOnly || isBusy,
@@ -885,7 +886,7 @@ export function PropertyForm(props: FormProps) {
                   error={errors.addressDetail}
                 />
               </div>
-              <div>{building.button}</div>
+              {lookupAvailable ? <div>{building.button}</div> : null}
               <div className={FORM_GRID_CLASS}>
                 {isEdit ? (
                   <div className={cn("flex flex-col", OFFICE_FIELD_GAP_CLASS)}>
@@ -1309,7 +1310,7 @@ export function PropertyForm(props: FormProps) {
         ) : null}
       </form>
       {address.dialogs}
-      {building.dialog}
+      {lookupAvailable ? building.dialog : null}
     </OfficeFieldScope>
   );
 }
