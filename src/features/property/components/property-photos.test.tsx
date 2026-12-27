@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { selectPhotoFiles, validatePhotoFile } from "./photo-section";
+import { canAppendPhotoOrder, selectPhotoFiles, validatePhotoFile } from "./photo-section";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import {
@@ -134,6 +134,20 @@ describe("매물 사진 관리", () => {
     expect(
       screen.getByRole("button", { name: "설명·순서 저장" }).getAttribute("aria-disabled"),
     ).toBe("true");
+  });
+
+  it("서버의 다음 정렬 순서가 범위를 넘지 않게 수동 입력과 여러 장 추가를 확인한다", async () => {
+    const nearLimit = [{ sortOrder: 2_147_483_646 }];
+    expect(canAppendPhotoOrder(nearLimit, 1)).toBe(true);
+    expect(canAppendPhotoOrder(nearLimit, 2)).toBe(false);
+    withPhoto();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const order = await screen.findByLabelText("정렬 순서");
+    fireEvent.change(order, { target: { value: "2147483647" } });
+    expect(screen.getByText(/정렬 순서가 너무 큽니다/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "설명·순서 저장" }).hasAttribute("disabled")).toBe(
+      true,
+    );
   });
 
   it("사진을 삭제한다", async () => {

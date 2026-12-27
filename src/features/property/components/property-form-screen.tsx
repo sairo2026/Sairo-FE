@@ -93,6 +93,7 @@ import type { PartyPick } from "./property-form-parts";
 import type { FieldValueMap } from "./custom-fields-section";
 import {
   PHOTO_MAX_COUNT,
+  canAppendPhotoOrder,
   QueuedPhotoList,
   SavedPhotoList,
   toQueuedPhoto,
@@ -805,6 +806,12 @@ export function PropertyForm(props: FormProps) {
     const { accepted, error } = selectPhotoFiles(files, current?.photos.length ?? 0);
     setSelectionError(error);
     setPhotoError(undefined);
+    if (accepted.length && !canAppendPhotoOrder(current?.photos ?? [], accepted.length)) {
+      setPhotoError(
+        "기존 사진의 정렬 순서가 너무 큽니다. 작은 번호로 다시 저장한 뒤 사진을 추가해 주세요.",
+      );
+      return;
+    }
     if (accepted.length) {
       photoMutation.mutate(() =>
         photoUpload.upload(

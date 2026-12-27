@@ -8,6 +8,14 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
 
 export const PHOTO_MAX_COUNT = 20;
+// 서버는 새 사진을 현재 최대 정렬 순서 + 1에 넣는다. 자동 배정할 자리를 남긴다.
+const MAX_SERVER_ORDER = 2_147_483_647;
+const MAX_MANUAL_ORDER = MAX_SERVER_ORDER - PHOTO_MAX_COUNT;
+
+export function canAppendPhotoOrder(photos: readonly { sortOrder: number }[], count: number) {
+  return photos.every((photo) => photo.sortOrder <= MAX_SERVER_ORDER - count);
+}
+
 export const PHOTO_MAX_BYTES = UPLOAD_MAX_BYTES;
 const PHOTO_MIME = ["image/jpeg", "image/png", "image/webp"];
 const PHOTO_EXTENSION = /\.(jpe?g|png|webp)$/i;
@@ -250,7 +258,7 @@ function SavedPhotoItem({
   const isChanged =
     description !== (photo.description ?? "") || sortOrder !== String(photo.sortOrder);
   const isOrderValid =
-    /^\d+$/.test(sortOrder) && Number(sortOrder) > 0 && Number(sortOrder) <= 2147483647;
+    /^\d+$/.test(sortOrder) && Number(sortOrder) > 0 && Number(sortOrder) <= MAX_MANUAL_ORDER;
   return (
     <li className="flex flex-col gap-2 rounded-card-flat border border-line p-3">
       <PhotoPreview
@@ -272,8 +280,8 @@ function SavedPhotoItem({
         error={
           isOrderValid
             ? undefined
-            : Number(sortOrder) > 2147483647
-              ? "정렬 순서는 2147483647 이하여야 합니다."
+            : Number(sortOrder) > MAX_MANUAL_ORDER
+              ? "정렬 순서가 너무 큽니다. 1부터 작은 번호로 다시 정해 주세요."
               : "1 이상의 숫자로 입력해 주세요."
         }
       />
