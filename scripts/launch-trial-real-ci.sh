@@ -145,8 +145,8 @@ if ! (cd "$backend_path" && ./gradlew -I "$private_dir/fixtures.init.gradle" \
   tail -n 30 "$private_dir/backend.log" | cut -c1-300 >&2 || true
   exit 1
 fi
-if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 ]]; then
-  # 공개 온보딩 시험은 운영의 이메일 인증 경로를 재현한다.
+if [[ "${E2E_VERIFY_PUBLIC_ENTRY:-0}" == 1 || "${E2E_MANUAL_SCREENSHOTS:-0}" == 1 ]]; then
+  # 공개 온보딩 시험과 매뉴얼 촬영은 운영의 이메일 인증 경로를 재현한다.
   export E2E_EXPECT_EMAIL_ONLY_SIGNUP=1 SAIRO_DELIVERY_SMS_PROVIDER=none
 fi
 

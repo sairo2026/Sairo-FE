@@ -988,6 +988,7 @@ export const billingHandlers = [
       isInReturnPeriod: false,
       returnPeriodEndsAt: null,
       pastDueSince: null,
+      latestInvoice: { invoiceId, status: "PAID" },
     };
     resumeAccess();
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });

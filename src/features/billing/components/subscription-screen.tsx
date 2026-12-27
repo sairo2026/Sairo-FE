@@ -1002,7 +1002,7 @@ function SubscriptionView({
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
   const legacyClosed =
-    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.isFetching)) ||
+    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.fetchStatus !== "idle")) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
   // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
@@ -1014,6 +1014,8 @@ function SubscriptionView({
     !legacyClosed &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
+    conversion.isSuccess &&
+    conversion.fetchStatus === "idle" &&
     latest &&
     (latest.status === "FAILED" || latest.status === "UNBILLED") &&
     Number.isSafeInteger(latest.invoiceId) &&
@@ -1034,9 +1036,9 @@ function SubscriptionView({
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&
     conversion.isSuccess &&
-    !conversion.isFetching &&
+    conversion.fetchStatus === "idle" &&
     preview.isSuccess &&
-    !preview.isFetching &&
+    preview.fetchStatus === "idle" &&
     retryId !== null &&
     retryDetail.isSuccess &&
     retryDetail.fetchStatus === "idle" &&

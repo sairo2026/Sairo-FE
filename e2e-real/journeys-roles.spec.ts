@@ -179,6 +179,55 @@ test("여정 7 중개보조원과 소속공인중개사는 대표 전용 화면�
   });
 });
 
+test("공동 담당을 지원하는 사무소에서 대표가 매물에 직원을 추가하고 회수한다", async ({
+  browser,
+}) => {
+  const { page, context } = await loginAs(browser, world.a.owner.email);
+  try {
+    const availability = await pageApi<{ workSharingAvailable?: boolean }>(
+      page,
+      "GET",
+      "/api/public/launch-availability",
+    );
+    expect(availability.status).toBe(200);
+    test.skip(
+      availability.body.workSharingAvailable !== true,
+      "이 서버는 공동 담당을 열지 않았습니다.",
+    );
+    await page.goto("/properties/new");
+    const name = "공동담당시험" + Date.now().toString(36);
+    await page.getByLabel(/^매물명/).fill(name);
+    await page.getByRole("combobox", { name: "건물 카테고리" }).selectOption({ label: "아파트" });
+    await page.getByLabel("매물 주소").fill("서울특별시 종로구 합성시험로");
+    await page.getByLabel("담당자").selectOption({ label: world.a.owner.name });
+    await page.getByRole("button", { name: "활성 등록" }).click();
+    await expect(page).toHaveURL(/\/properties\/\d+$/);
+    const id = Number(new URL(page.url()).pathname.split("/").at(-1));
+    const panel = page.getByRole("region", { name: "공동 담당자" });
+    const toggle = panel.getByRole("button", { name: "공동 담당자 보기" });
+    for (const add of [true, false]) {
+      await toggle.click();
+      await panel.getByRole("searchbox", { name: "담당자 검색" }).fill(agent.name);
+      const box = panel.getByRole("checkbox").filter({ visible: true });
+      await expect(box).toHaveCount(1);
+      await expect(box).toBeChecked({ checked: !add });
+      await box.setChecked(add);
+      const saved = responseFor(page, "PUT", "/api/work/shares/PROPERTY/" + id);
+      await panel.getByRole("button", { name: "공동 담당자 저장" }).click();
+      expect((await saved).status()).toBe(200);
+      await expect(panel.getByText("공동 담당자를 저장했습니다.")).toBeVisible();
+      await expect(
+        panel.getByText("현재 공동 담당자 · " + (add ? agent.name : "없음"), { exact: true }),
+      ).toBeVisible();
+      await page.reload();
+    }
+    await toggle.click();
+    await expect(panel.getByText("현재 공동 담당자 · 없음", { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test("여정 22 참여 요청 알림이 대표 알림함과 API에 나오고 읽음 처리된다", async ({ browser }) => {
   const { context, page } = await loginAs(browser, world.a.owner.email);
   try {
