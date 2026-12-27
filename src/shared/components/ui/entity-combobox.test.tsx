@@ -17,7 +17,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderWith(search: (keyword: string) => Promise<EntitySearchPage<Item>>) {
+function renderWith(
+  search: (keyword: string, signal: AbortSignal, page: number) => Promise<EntitySearchPage<Item>>,
+) {
   return render(
     <EntityCombobox<Item>
       label="관련 고객"
@@ -25,7 +27,7 @@ function renderWith(search: (keyword: string) => Promise<EntitySearchPage<Item>>
       value={null}
       onSelect={() => undefined}
       onClear={() => undefined}
-      search={(keyword) => search(keyword)}
+      search={search}
       toChoice={(item) => ({ id: String(item.id), label: item.name })}
     />,
   );
@@ -95,5 +97,39 @@ describe("EntityCombobox 429 대기", () => {
     expect(copy).toBeDefined();
     expect(copy?.textContent).not.toMatch(/\d+초/);
     expect(copy?.contains(button)).toBe(false);
+  });
+});
+
+describe("동명 후보 쪽 이동", () => {
+  it("다음 쪽과 이전 쪽을 조회하고 검색어가 바뀌면 첫 쪽으로 돌아간다", async () => {
+    const calls: [string, number][] = [];
+    renderWith(async (keyword, _signal, page) => {
+      calls.push([keyword, page]);
+      return { items: [{ id: page + 1, name: keyword + (page + 1) }], hasMore: page === 0 };
+    });
+    const input = screen.getByRole("combobox");
+    const type = async (value: string) => {
+      fireEvent.change(input, { target: { value } });
+      await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS + 5));
+    };
+    const move = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+      expect(document.activeElement).toBe(input);
+    };
+    await type("김민");
+    await move("다음 후보");
+    expect(screen.getByRole("option").textContent).toContain("김민2");
+    await move("이전 후보");
+    await move("다음 후보");
+    await type("이민");
+    expect(calls).toEqual([
+      ["김민", 0],
+      ["김민", 1],
+      ["김민", 0],
+      ["김민", 1],
+      ["이민", 0],
+    ]);
   });
 });

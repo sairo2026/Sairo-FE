@@ -26,13 +26,14 @@ export const PARTIAL_GRANT_FAILED_NOTICE =
 export async function searchVisitCandidates(
   keyword: string,
   signal: AbortSignal,
+  pageIndex = 0,
 ): Promise<EntitySearchPage<VisitCandidate>> {
   const [own, grants] = await Promise.allSettled([
     listPropertySlice(
-      { keyword, registrationStage: "ACTIVE", page: 0, size: ENTITY_SEARCH_LIMIT },
+      { keyword, registrationStage: "ACTIVE", page: pageIndex, size: ENTITY_SEARCH_LIMIT },
       signal,
     ),
-    listReceivedGrants({ keyword, page: 0, size: ENTITY_SEARCH_LIMIT }, signal),
+    listReceivedGrants({ keyword, page: pageIndex, size: ENTITY_SEARCH_LIMIT }, signal),
   ]);
   // 입력이 바뀌어 취소됐다면 어느 쪽 결과든 쓰지 않는다(훅이 취소된 요청의 응답을 버린다).
   if (own.status === "rejected" && grants.status === "rejected") throw own.reason;
@@ -67,7 +68,8 @@ export async function searchVisitCandidates(
 
   const hasMore =
     (own.status === "fulfilled" && own.value.hasNext) ||
-    (grants.status === "fulfilled" && grants.value.totalElements > grants.value.items.length);
+    (grants.status === "fulfilled" &&
+      grants.value.totalElements > pageIndex * ENTITY_SEARCH_LIMIT + grants.value.items.length);
   const notice =
     own.status === "rejected"
       ? PARTIAL_OWN_FAILED_NOTICE

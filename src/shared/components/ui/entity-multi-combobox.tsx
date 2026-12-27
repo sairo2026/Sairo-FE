@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Combobox } from "@/shared/components/ui/combobox";
 import type { ComboboxOption } from "@/shared/components/ui/combobox";
-import { describeEntitySearchStatus, highlightTerm } from "@/shared/components/ui/entity-combobox";
+import {
+  describeEntitySearchStatus,
+  highlightTerm,
+  SearchPages,
+} from "@/shared/components/ui/entity-combobox";
 import { useEntitySearch } from "@/shared/hooks/use-entity-search";
 import type { EntitySearchPage } from "@/shared/hooks/use-entity-search";
 
@@ -38,7 +42,7 @@ export type EntityMultiComboboxProps<T> = {
   onToggle: (item: T) => void;
   /** 고른 항목 줄의 해제 버튼을 눌렀을 때. */
   onRemove: (id: string) => void;
-  search: (keyword: string, signal: AbortSignal) => Promise<EntitySearchPage<T>>;
+  search: (keyword: string, signal: AbortSignal, page: number) => Promise<EntitySearchPage<T>>;
   toOption: (item: T) => MultiChoiceOption;
   /** 고른 항목 목록의 이름. */
   selectedListLabel: string;
@@ -160,6 +164,8 @@ export function EntityMultiCombobox<T>({
   if (result.status === "success" && result.hasMore) {
     footerParts.push(<span key="more">{MORE_RESULTS_NOTICE}</span>);
   }
+  if (result.pageIndex || result.hasMore)
+    footerParts.push(<SearchPages key="pages" result={result} root={root} />);
   if (listNotice) footerParts.push(<span key="extra">{listNotice}</span>);
   const listFooter =
     footerParts.length === 0 ? undefined : (
@@ -189,7 +195,13 @@ export function EntityMultiCombobox<T>({
           onToggle(picked.item);
         }}
         statusContent={statusContent}
-        statusAction={statusAction}
+        statusAction={
+          result.status === "success" && !result.items.length ? (
+            <SearchPages result={result} root={root} />
+          ) : (
+            statusAction
+          )
+        }
         liveMessage={liveMessage}
         error={error}
         hint={hint}

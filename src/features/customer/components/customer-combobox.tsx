@@ -15,8 +15,12 @@ export type CustomerCandidate = z.infer<typeof CustomerSliceWireSchema>["items"]
 export async function searchCustomers(
   keyword: string,
   signal: AbortSignal,
+  pageIndex = 0,
 ): Promise<EntitySearchPage<CustomerCandidate>> {
-  const page = await listCustomerSlice({ keyword, page: 0, size: ENTITY_SEARCH_LIMIT }, signal);
+  const page = await listCustomerSlice(
+    { keyword, page: pageIndex, size: ENTITY_SEARCH_LIMIT },
+    signal,
+  );
   return { items: page.items, hasMore: page.hasNext };
 }
 
