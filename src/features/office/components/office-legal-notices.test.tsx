@@ -330,6 +330,7 @@ describe("③ 거절 뒤 재신청도 같은 직원 계정 안내를 확인한�
     const sent = recordRequests("POST", /^\/api\/memberships\/41\/reapplication-start$/);
     const user = userEvent.setup();
     const form = await openReapplication(user);
+    await waitNoticeReady(form);
     expect(within(form).getByRole("group", { name: STAFF_TITLE }).textContent).toBe(
       `${STAFF_TITLE}${STAFF_BODY}${CHECK}`,
     );

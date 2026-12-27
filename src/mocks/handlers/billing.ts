@@ -565,6 +565,7 @@ function settleTrialEnd(): void {
       isInReturnPeriod: true,
       returnPeriodEndsAt: returnEnds,
       outstandingAmount: 59900,
+      latestInvoice: { invoiceId, status: "FAILED" },
     };
     const context = getMockAuthContext();
     if (context?.accessCondition === "ACTIVE") {
@@ -948,6 +949,7 @@ export const billingHandlers = [
       isInReturnPeriod: false,
       returnPeriodEndsAt: null,
       pastDueSince: null,
+      latestInvoice: { invoiceId, status: "PAID" },
     };
     resumeAccess();
     return HttpResponse.json({ status: "ACTIVE", invoiceId, paymentStatus: "PAID" });
