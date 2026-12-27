@@ -256,7 +256,8 @@ describe("매물 사진 전송 복구", () => {
     const original = await screen.findByAltText("거실");
     expect(original.getAttribute("loading")).toBe("lazy");
     await user.type(screen.getByDisplayValue("거실"), " 변경");
-    const property = getMockPropertyState().properties[0]!;
+    const property = getMockPropertyState().properties[0];
+    if (!property) throw new Error("합성 매물 없음");
     const renewed = "https://storage.example.com/signed/new.png";
     setMockPropertyState({
       properties: [{ ...property, photos: property.photos.map((p) => ({ ...p, url: renewed })) }],

@@ -56,8 +56,9 @@ test("합성 매물에서 두 번째 저장 응답이 유실되면 세 번째 �
     };
   });
   const png = await page.evaluate(
-    () => document.createElement("canvas").toDataURL().split(",")[1]!,
+    () => document.createElement("canvas").toDataURL().split(",")[1] ?? "",
   );
+  expect(png.length).toBeGreaterThan(0);
   await input.setInputFiles(
     [1, 2, 3].map((i) => ({
       name: `synthetic-${i}.png`,
