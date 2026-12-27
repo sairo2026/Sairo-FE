@@ -43,7 +43,13 @@ test.describe("시나리오 4 방문 조율 생성부터 결과 기록까지", (
     await test.step("/coordinations/new에서 고객과 후보 매물을 골라 조율을 만든다", async () => {
       await page.goto("/coordinations");
       await page.getByRole("link", { name: "조율 만들기" }).click();
+      const hint = page.locator('[data-scroll-hint="fixed"]');
+      await page.getByRole("combobox", { name: "고객 검색" }).fill("김수요");
+      await expect(page.getByRole("option", { name: /김수요/ }).first()).toBeVisible();
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toBeHidden();
       await pickVisitCustomer(page, "김수요");
+      await expect(hint).toHaveCSS("visibility", "visible");
       await expect(page.getByText("선택한 고객")).toBeVisible();
       await pickVisitCandidate(page, "국민대 앞 아파트", "국민대");
       await expect(page.getByText("후보 매물 선택 (1/20)", { exact: true })).toBeVisible();
