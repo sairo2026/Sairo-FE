@@ -157,7 +157,7 @@ export function CoordinationCreateScreen({
 
   function submit() {
     if (submitting.current) return;
-    const period = validatePeriod(start, end, today);
+    const period = validatePeriod(start, end, todayKst());
     const next: Errors = {
       customer: customer ? undefined : "고객을 선택해 주세요.",
       candidates: candidates.length === 0 ? "후보 매물을 1개 이상 선택해 주세요." : undefined,
