@@ -26,6 +26,7 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
     await test.step("희망조건 탭에서 월세 조건과 희망 지역을 저장한다", async () => {
       await page.getByRole("tab", { name: "희망조건" }).click();
       await expect(page.getByText("등록된 희망조건이 없습니다.")).toBeVisible();
+    await captureField(page, 12);
       await page.getByRole("button", { name: "희망조건 추가" }).click();
       await page.getByLabel("거래유형").selectOption("MONTHLY");
       await page.getByLabel("보증금 상한 (만원)").fill("3000");
@@ -33,6 +34,7 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
       await page.getByRole("button", { name: "저장", exact: true }).click();
       await expect(page.getByText("희망조건을 등록했습니다.")).toBeVisible();
       await expect(page.getByText("성북구, 종로구")).toBeVisible();
+    await captureField(page, 13);
     });
 
     await test.step("후보 매물 보기로 조건에 맞는 매물 목록을 연다", async () => {
@@ -40,6 +42,7 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
       await expect(page.getByText(/적합성을 보증하지 않습니다/)).toBeVisible();
       await expect(page.getByRole("link", { name: "국민대 앞 아파트" })).toBeVisible();
       await expect(page.getByRole("button", { name: "후보 매물 닫기" })).toBeVisible();
+    await captureField(page, 14);
     });
   });
 
@@ -143,3 +146,16 @@ test.describe("시나리오 3 고객 등록부터 후보 매물 조회까지", (
     });
   });
 });
+
+async function captureField(page: import('@playwright/test').Page, index: number) {
+  const link = new URL(page.url());
+  if (!['localhost','127.0.0.1'].includes(link.hostname)) throw new Error('Synthetic local only');
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({
+    path: 'visit-evidence/'+String(index).padStart(2,'0')+'-'+test.info().project.name+'.png',
+    animations:'disabled',
+    fullPage:true,
+    mask:[page.locator('input[type="password"]:visible,input[inputmode="tel"]:visible,input[inputmode="email"]:visible,input[type="tel"]:visible,input[type="email"]:visible')],
+    maskColor:'#E5E7EB',
+  });
+}

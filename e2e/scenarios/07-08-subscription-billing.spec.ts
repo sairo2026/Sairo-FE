@@ -91,6 +91,7 @@ test.describe("시나리오 7 체험부터 첫 결제 실패와 반환기간, �
       await fixMockClock(page, "2027-01-09T00:30:00+09:00");
       await clientNavigate(page, "/billing");
       await expect(page.getByText("구독이 종료됐습니다.")).toBeVisible();
+    await captureField(page, 19);
       await expect(page.getByText(/까지 자료를 내보낼 수 있습니다/)).toBeVisible();
       const ended = await callMockApi(page, "GET", "/api/subscriptions/current");
       expect(ended.body).toMatchObject({
@@ -108,6 +109,7 @@ test.describe("시나리오 7 체험부터 첫 결제 실패와 반환기간, �
     await test.step("같은 카드로 직접 재결제해도 승인되지 않아 종료 상태가 그대로다", async () => {
       await page.getByRole("button", { name: "다시 구독하기" }).click();
       await expect(page.getByText(/카드사에서 결제를 승인하지 않았습니다/)).toBeVisible();
+    await captureField(page, 20);
       expect((await callMockApi(page, "GET", "/api/subscriptions/current")).body).toMatchObject({
         status: "ENDED",
       });
@@ -246,3 +248,16 @@ test.describe("시나리오 8 갱신 결제 타임아웃과 결과 확인", () =
     });
   });
 });
+
+async function captureField(page: import('@playwright/test').Page, index: number) {
+  const link = new URL(page.url());
+  if (!['localhost','127.0.0.1'].includes(link.hostname)) throw new Error('Synthetic local only');
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({
+    path: 'visit-evidence/'+String(index).padStart(2,'0')+'-'+test.info().project.name+'.png',
+    animations:'disabled',
+    fullPage:true,
+    mask:[page.locator('input[type="password"]:visible,input[inputmode="tel"]:visible,input[inputmode="email"]:visible,input[type="tel"]:visible,input[type="email"]:visible')],
+    maskColor:'#E5E7EB',
+  });
+}

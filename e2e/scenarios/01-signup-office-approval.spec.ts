@@ -12,16 +12,19 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.goto("/signup");
       await page.getByRole("link", { name: "이메일로 회원가입하기" }).click();
       await expect(page.getByText("기본 가입 정보 입력")).toBeVisible();
+    await captureField(page, 1);
       await page.getByLabel(/^이름/).fill("김중개");
       await page.getByLabel(/^이메일 인증/).fill("new@example.com");
       await page.getByRole("button", { name: "인증 링크 받기" }).click();
       await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
+    await captureField(page, 2);
     });
 
     await test.step("메일의 인증 링크를 새로 열면 이메일 인증이 완료되고 이름은 다시 입력한다", async () => {
       await page.goto("/signup/verify-email?token=valid-token-0000000000");
       await expect(page.getByText("기본 가입 정보 입력")).toBeVisible();
       await expect(page.getByText("인증이 완료되었습니다.")).toBeVisible();
+    await captureField(page, 3);
       // 가입 입력은 저장소에 남기지 않으므로 새로 연 화면에서는 비어 있다.
       await expect(page.getByLabel(/^이름/)).toHaveValue("");
       await page.getByLabel(/^이름/).fill("김중개");
@@ -34,6 +37,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByRole("checkbox", { name: "위 내용을 확인했습니다." }).check({ force: true });
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page.getByText("비밀번호 설정").first()).toBeVisible();
+    await captureField(page, 4);
       await page.getByLabel(/^비밀번호 설정\*?$/).fill("abcd1234!");
       await page.getByLabel(/^비밀번호 확인/).fill("abcd1234!");
       await page.getByRole("button", { name: "회원가입하기" }).click();
@@ -42,8 +46,10 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
 
     await test.step("/office/start에서 새 사무소 생성을 고르고 등록번호와 기본 정보를 낸다", async () => {
       await page.getByRole("radio", { name: /새 사무소 생성/ }).click();
+    await captureField(page, 5);
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page).toHaveURL(/\/office\/register/);
+    await captureField(page, 6);
       await page.getByLabel("중개사무소 사업자등록번호").fill("1234567890");
       await page.getByLabel("중개사무소 등록관청").fill("서울특별시 종로구");
       await page.getByLabel("중개사무소 개설등록번호").fill("11110-2026-00099");
@@ -58,6 +64,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
         .check({ force: true });
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page).toHaveURL(/\/office\/register\/evidence\?registrationId=31/);
+    await captureField(page, 7);
     });
 
     await test.step("증빙 세 가지를 올려 등록하면 심사 중 상태가 된다", async () => {
@@ -82,6 +89,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await expect(page).toHaveURL(/\/office\/review/);
       await expect(page.getByText("신규 사무소 등록 심사 진행 중입니다.")).toBeVisible();
       await expect(page.getByText(/^서류를 확인하고 있습니다\./)).toBeVisible();
+    await captureField(page, 8);
       const notice = page.getByText(/^서류를 확인하고 있습니다\./);
       const confirm = page.getByRole("button", { name: "확인", exact: true });
       const noticeBox = await notice.boundingBox();
@@ -101,6 +109,7 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
     await settle(page);
     await page.getByRole("link", { name: "101", exact: true }).click();
     await expect(page.getByRole("heading", { name: "인증 신청 101" })).toBeVisible();
+    await captureField(page, 9);
     for (const item of [
       "제출 버전 확인",
       "확인 출처 조회",
@@ -111,9 +120,11 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByLabel(item).click({ force: true });
       await expect(page.getByLabel(item)).toBeChecked();
     }
+    await captureField(page, 10);
     await page.getByRole("button", { name: "승인", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "승인", exact: true }).click();
     await expect(page.getByText("인증 신청을 승인했습니다.")).toBeVisible();
+    await captureField(page, 11);
     await expect(page.getByRole("button", { name: "사무소 인증 회수" })).toBeVisible();
   });
 
@@ -207,3 +218,16 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
     await expect(page).toHaveURL((url) => url.pathname === "/home");
   });
 });
+
+async function captureField(page: import('@playwright/test').Page, index: number) {
+  const link = new URL(page.url());
+  if (!['localhost','127.0.0.1'].includes(link.hostname)) throw new Error('Synthetic local only');
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({
+    path: 'visit-evidence/'+String(index).padStart(2,'0')+'-'+test.info().project.name+'.png',
+    animations:'disabled',
+    fullPage:true,
+    mask:[page.locator('input[type="password"]:visible,input[inputmode="tel"]:visible,input[inputmode="email"]:visible,input[type="tel"]:visible,input[type="email"]:visible')],
+    maskColor:'#E5E7EB',
+  });
+}

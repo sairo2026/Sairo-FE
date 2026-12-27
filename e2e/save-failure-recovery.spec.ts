@@ -127,6 +127,7 @@ test.describe("저장 중 장애와 복구", () => {
     await expect(page.getByRole("alert").filter({ hasText: SERVER_ERROR })).toBeVisible();
     await expect(page).toHaveURL(/\/customers\/new$/);
     await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
+    await captureField(page, 15);
     await expect(page.getByLabel("연락처", { exact: true })).toHaveValue("01099998877");
     // 한 번 눌렀는데 저장 요청이 자동으로 다시 나가지 않는다.
     expect(await requestCount(page, "POST /api/customers")).toBe(1);
@@ -149,6 +150,7 @@ test.describe("저장 중 장애와 복구", () => {
     await expect(page.getByRole("alert").filter({ hasText: NETWORK_ERROR })).toBeVisible();
     await expect(page.getByText(/등록했습니다|저장했습니다/)).toHaveCount(0);
     await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
+    await captureField(page, 16);
     await expectRequestCountStays(page, "POST /api/customers", 1, NO_RETRY_WINDOW_MS);
   });
 
@@ -175,6 +177,7 @@ test.describe("저장 중 장애와 복구", () => {
       page.getByRole("alert").filter({ hasText: /요청이 너무 많습니다.*3초 뒤에 다시 시도/ }),
     ).toBeVisible();
     await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
+    await captureField(page, 17);
     await expectRequestCountStays(page, "POST /api/customers", 1, retryAfterWindowMs(3));
   });
 
@@ -239,6 +242,7 @@ test.describe("저장 중 장애와 복구", () => {
     await SAVE(page).click();
     await expect(page.getByRole("alert").filter({ hasText: FORBIDDEN_ERROR })).toBeVisible();
     await expect(page.getByLabel(/^이름/)).toHaveValue("장애시험고객");
+    await captureField(page, 18);
     await expectRequestCountStays(page, "POST /api/customers", 1, NO_RETRY_WINDOW_MS);
   });
 
@@ -272,3 +276,16 @@ test.describe("저장 중 장애와 복구", () => {
     });
   }
 });
+
+async function captureField(page: import('@playwright/test').Page, index: number) {
+  const link = new URL(page.url());
+  if (!['localhost','127.0.0.1'].includes(link.hostname)) throw new Error('Synthetic local only');
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({
+    path: 'visit-evidence/'+String(index).padStart(2,'0')+'-'+test.info().project.name+'.png',
+    animations:'disabled',
+    fullPage:true,
+    mask:[page.locator('input[type="password"]:visible,input[inputmode="tel"]:visible,input[inputmode="email"]:visible,input[type="tel"]:visible,input[type="email"]:visible')],
+    maskColor:'#E5E7EB',
+  });
+}

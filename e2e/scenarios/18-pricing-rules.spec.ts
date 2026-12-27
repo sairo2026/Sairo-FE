@@ -87,6 +87,7 @@ test.describe("시나리오 18 요금 규칙", () => {
     await page.goto("/pricing");
     await expect(page.getByRole("heading", { name: "사무소 단위 월 구독 요금" })).toBeVisible();
     await expect(page.getByText("새 요금제 안내")).toBeVisible();
+    await captureField(page, 21);
     await expect(page.getByText(/39,900원|69,900원|추가 1명당/)).toHaveCount(0);
     await expect(page.getByText(/시작 고객/)).toHaveCount(0);
     const promotion = page.getByRole("region", { name: "출시 프로모션 안내" });
@@ -185,3 +186,16 @@ test.describe("시나리오 18 요금 규칙", () => {
     });
   });
 });
+
+async function captureField(page: import('@playwright/test').Page, index: number) {
+  const link = new URL(page.url());
+  if (!['localhost','127.0.0.1'].includes(link.hostname)) throw new Error('Synthetic local only');
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  await page.screenshot({
+    path: 'visit-evidence/'+String(index).padStart(2,'0')+'-'+test.info().project.name+'.png',
+    animations:'disabled',
+    fullPage:true,
+    mask:[page.locator('input[type="password"]:visible,input[inputmode="tel"]:visible,input[inputmode="email"]:visible,input[type="tel"]:visible,input[type="email"]:visible')],
+    maskColor:'#E5E7EB',
+  });
+}
