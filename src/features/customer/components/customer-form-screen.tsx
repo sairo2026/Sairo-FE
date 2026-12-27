@@ -17,6 +17,7 @@ import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { Modal } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { RadioGroup, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
@@ -444,7 +445,7 @@ function CustomerFormFields(props: FormProps) {
               ]}
               onValueChange={(value) => setField("isCorporation", value === "corporation")}
             />
-            <SelectField
+            <MemberSelectField
               label="담당자"
               required
               value={values.managingMembershipId}

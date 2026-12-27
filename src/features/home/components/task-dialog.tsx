@@ -11,7 +11,7 @@ import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
 import { Modal } from "@/shared/components/ui/modal";
-import { SelectField } from "@/shared/components/ui/select-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { useInlineAlertDialog } from "@/shared/hooks/use-inline-alert-dialog";
 import { fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
@@ -449,7 +449,8 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
         />
         <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2">
-            <SelectField
+            <MemberSelectField
+              searchableMembers={membersFresh ? members.data : []}
               label="담당자"
               required
               value={assignee}

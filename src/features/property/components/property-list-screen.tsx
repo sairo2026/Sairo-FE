@@ -21,6 +21,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
 import { Button } from "@/shared/components/ui/button";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { Toggle } from "@/shared/components/ui/select-field";
@@ -449,7 +450,7 @@ export function PropertyListScreen() {
             </Button>
           </div>
         ) : null}
-        <SelectField
+        <MemberSelectField
           layout="inline"
           label="담당자"
           value={draft.managingMembershipId}

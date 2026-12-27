@@ -11,7 +11,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { SelectField } from "@/shared/components/ui/select-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
@@ -222,7 +222,8 @@ export function TaskListScreen() {
           ))}
         </div>
         {canFilterAssignee ? (
-          <SelectField
+          <MemberSelectField
+            searchableMembers={membersFresh ? members.data : []}
             layout="inline"
             label="담당자"
             value={assignee}

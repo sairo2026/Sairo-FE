@@ -21,6 +21,7 @@ import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ManagerInviteAdd } from "@/shared/components/manager-invite-add";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Checkbox, SelectField } from "@/shared/components/ui/select-field";
 import {
   FieldLabel,
@@ -943,7 +944,7 @@ export function PropertyForm(props: FormProps) {
                   </div>
                 )}
                 <div className="flex min-w-0 flex-col gap-2">
-                  <SelectField
+                  <MemberSelectField
                     label="담당자"
                     value={
                       isManagerEntryOpen && canInviteManager

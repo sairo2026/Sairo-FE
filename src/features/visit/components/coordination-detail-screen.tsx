@@ -12,7 +12,7 @@ import { Breadcrumb } from "@/shared/components/ui/breadcrumb";
 import { Button } from "@/shared/components/ui/button";
 import { CallLink } from "@/shared/components/ui/call-link";
 import { Modal } from "@/shared/components/ui/modal";
-import { SelectField } from "@/shared/components/ui/select-field";
+import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import { cn } from "@/shared/lib/cn";
 import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
@@ -735,7 +735,7 @@ function ManagerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: bool
           담당 변경은 대표 또는 권한이 있는 직원만 할 수 있습니다. 새 담당자의 확정 일정과 겹치면
           변경되지 않습니다.
         </p>
-        <SelectField
+        <MemberSelectField
           label="담당자"
           value={selected}
           options={(members.data ?? []).map((item) => ({
