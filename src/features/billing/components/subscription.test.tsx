@@ -1041,6 +1041,43 @@ describe("구독 현황", () => {
     },
   );
 
+  it("최신 구독을 다시 가져오는 중이거나 실패하면 이전 구독의 재결제를 보내지 않는다", async () => {
+    const invoiceId = 47;
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      canRetryPayment: true,
+      outstandingAmount: 59_900,
+      latestInvoice: { invoiceId, status: "FAILED" },
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId, status: "FAILED" })];
+    const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
+    server.use(http.post("/api/subscriptions/retry-payment", retryPayment));
+    const user = userEvent.setup();
+    const { queryClient } = show();
+    expect(await screen.findByRole("button", { name: "다시 구독하기" })).not.toBeNull();
+
+    server.use(
+      http.get("/api/subscriptions/current", async () => {
+        await delay(200);
+        return mockErrors.maintenance();
+      }),
+    );
+    const refresh = queryClient.refetchQueries({ queryKey: billingKeys.subscription });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(billingKeys.subscription)?.fetchStatus).toBe("fetching");
+      expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+    });
+    await refresh;
+    expect(await screen.findByText(/최신 내용을 불러오지 못했습니다/)).not.toBeNull();
+    expect(screen.getByText("구독이 종료됐습니다.")).not.toBeNull();
+    const retry = screen.queryByRole("button", { name: "다시 구독하기" });
+    if (retry) await user.click(retry);
+    expect(retry).toBeNull();
+    expect(retryPayment).not.toHaveBeenCalled();
+  });
+
   it("해지를 예약하면 종료 시각을 알리고 예약 취소 버튼으로 바뀐다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",
