@@ -29,6 +29,7 @@ const ledger = identity.extend({
   grossFloorArea: area,
 });
 const unit = identity.extend({ unitName: z.string().min(1) });
+export const LAST_BUILDING_PAGE = 99_999_999;
 const page = result.extend({ complete: z.boolean() });
 export type BuildingCandidate = z.infer<typeof candidate>;
 export type BuildingLedger = z.infer<typeof ledger>;
@@ -46,8 +47,19 @@ function post<T>(path: string, body: object, schema: z.ZodType<T>, signal: Abort
   });
 }
 export const buildingLookup = {
-  search: (query: string, signal: AbortSignal) =>
-    post("search", { query }, result.extend({ items: z.array(candidate) }), signal),
+  search: (query: string, page: number, signal: AbortSignal) =>
+    post(
+      "search",
+      { query, page },
+      result
+        .extend({
+          items: z.array(candidate),
+          page: z.number().int().nonnegative().max(LAST_BUILDING_PAGE).optional(),
+          hasNext: z.boolean().optional(),
+        })
+        .refine((data) => data.page === undefined || data.page === page),
+      signal,
+    ),
   register: (buildingKey: string, signal: AbortSignal) =>
     post("register", { buildingKey }, page.extend({ items: z.array(ledger) }), signal),
   units: (buildingKey: string, dongName: string | null | undefined, signal: AbortSignal) =>

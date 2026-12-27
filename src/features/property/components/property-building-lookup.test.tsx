@@ -128,7 +128,7 @@ it("공식 자료를 확인하고 기존 값 교체에 동의할 때만 양식�
   const calls = mockLookup("ok");
   const user = await selectUnit();
   await waitFor(() => expect(screen.getAllByText(/24.2평/)).toHaveLength(2), WAIT);
-  expect(calls).toContainEqual(["search", { query: "테스트" }]);
+  expect(calls).toContainEqual(["search", { query: "테스트", page: 0 }]);
   expect(calls).toContainEqual(["unit-area", { buildingKey: key, ...identity }]);
   const apply = screen.getByRole<HTMLButtonElement>("button", { name: "매물에 반영" });
   expect(apply.disabled).toBe(true);
@@ -214,7 +214,7 @@ it("한글 조합이 끝나기 전에는 디바운스 시간이 지나도 건물
     expect(calls).toEqual([]);
   });
   await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
-  expect(calls).toEqual([["search", { query: "테스트" }]]);
+  expect(calls).toEqual([["search", { query: "테스트", page: 0 }]]);
 });
 
 it.each([undefined, false, "true"])(
@@ -235,3 +235,32 @@ it.each([undefined, false, "true"])(
     expect(input("전용면적").value).toBe("71");
   },
 );
+
+it("첫 페이지가 비어도 hasNext로 다음 페이지에 이동하고 새 검색은 0쪽부터 시작한다", async () => {
+  const pages: number[] = [];
+  server.use(
+    http.post("/api/addresses/buildings/search", async ({ request }) => {
+      const { page } = (await request.json()) as { page: number };
+      pages.push(page);
+      return HttpResponse.json({
+        available: true,
+        source: "OFFICIAL",
+        status: "OK",
+        page,
+        hasNext: page === 0,
+        items: page === 0 ? [] : [candidate],
+      });
+    }),
+  );
+  const user = await open();
+  await screen.findByText(/이 페이지에는 표시할 후보가 없습니다/, {}, WAIT);
+  await user.click(screen.getByRole("button", { name: "다음" }));
+  await screen.findByRole("option", { name: /가상로 23/ }, WAIT);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "다음" }).disabled).toBe(true);
+  const query = screen.getByRole("combobox", { name: "주소 또는 건물명" });
+  expect(document.activeElement).toBe(query);
+  fireEvent.change(query, { target: { value: "다른타워" } });
+  expect(screen.queryByRole("option", { name: /가상로 23/ })).toBeNull();
+  await screen.findByText(/이 페이지에는 표시할 후보가 없습니다/, {}, WAIT);
+  expect(pages).toEqual([0, 1, 0]);
+});

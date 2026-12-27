@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Combobox } from "@/shared/components/ui/combobox";
 import { Modal } from "@/shared/components/ui/modal";
@@ -7,6 +7,7 @@ import { TextField } from "@/shared/components/ui/text-field";
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value";
 import {
   buildingLookup,
+  LAST_BUILDING_PAGE,
   type BuildingCandidate,
   type BuildingLedger,
   type BuildingUnit,
@@ -63,14 +64,20 @@ export function usePropertyBuildingLookup({
 }
 
 function Lookup(props: Props) {
+  const inputId = useId();
+  const [page, setPage] = useState(0);
+  function movePage(next: number) {
+    setPage(next);
+    document.getElementById(inputId)?.focus();
+  }
   const [text, setText] = useState(props.values.address);
   const [composing, setComposing] = useState(false);
   const [candidate, setCandidate] = useState<BuildingCandidate>();
   const term = composing || candidate ? "" : text.trim();
   const settled = useDebouncedValue(term, ADDRESS_DEBOUNCE_MS);
   const search = useBuildingLookup(
-    ["search", term],
-    (signal) => buildingLookup.search(term, signal),
+    ["search", term, page],
+    (signal) => buildingLookup.search(term, page, signal),
     term === settled && term.length >= 2 && term.length <= 100,
   );
   const options =
@@ -86,13 +93,39 @@ function Lookup(props: Props) {
       size="form"
       onClose={props.onClose}
       footer={
-        <Button variant="cancel" onClick={props.onClose}>
-          닫기
-        </Button>
+        <>
+          {!candidate && (page > 0 || search.hasNext) ? (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outlined"
+                disabled={page === 0 || search.pending}
+                onClick={() => movePage(page - 1)}
+              >
+                이전
+              </Button>
+              <span aria-live="polite" className="text-caption">
+                {page + 1}쪽
+              </span>
+              <Button
+                size="sm"
+                variant="outlined"
+                disabled={!search.hasNext || search.pending || page >= LAST_BUILDING_PAGE}
+                onClick={() => movePage(page + 1)}
+              >
+                다음
+              </Button>
+            </div>
+          ) : null}
+          <Button variant="cancel" onClick={props.onClose}>
+            닫기
+          </Button>
+        </>
       }
     >
       <div className="grid min-h-80 content-start gap-4 text-body text-ink">
         <Combobox
+          id={inputId}
           label="주소 또는 건물명"
           listLabel="공식 건물 후보"
           value={text}
@@ -102,6 +135,7 @@ function Lookup(props: Props) {
           onCompositionEnd={() => setComposing(false)}
           onValueChange={(value) => {
             setText(value);
+            setPage(0);
             setCandidate(undefined);
           }}
           onSelect={(option) => {

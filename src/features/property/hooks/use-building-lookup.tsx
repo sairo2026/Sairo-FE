@@ -9,6 +9,7 @@ type Result = {
   retryAfterSeconds?: number | null;
   items: unknown[];
   complete?: boolean;
+  hasNext?: boolean;
 };
 
 // 조회 키가 바뀌거나 대화상자가 닫히면 이전 요청을 중단하고 검색어·결과를 캐시에서 지운다.
@@ -29,6 +30,10 @@ export function useBuildingLookup<T extends Result>(
   });
   const data = enabled && !query.error && !query.isFetching ? query.data : undefined;
   const result = data?.available && data.status === "OK" ? data : undefined;
+  const hasNext =
+    data?.available === true &&
+    (data.status === "OK" || data.status === "NOT_FOUND") &&
+    data.hasNext === true;
   const failure = enabled && query.error ? describeAddressSearchFailure(query.error) : null;
   const rateLimited = data?.status === "RATE_LIMITED" || failure?.kind === "rate-limited";
   const unavailable = data && !result && data.status !== "NOT_FOUND";
@@ -43,7 +48,9 @@ export function useBuildingLookup<T extends Result>(
           : unavailable
             ? "지금은 공식 자료를 조회할 수 없습니다. 직접 입력해 주세요."
             : data?.status === "NOT_FOUND" || result?.items.length === 0
-              ? "일치하는 자료가 없습니다. 검색 조건을 바꾸거나 직접 입력해 주세요."
+              ? hasNext
+                ? "이 페이지에는 표시할 후보가 없습니다. 다음 페이지를 확인해 주세요."
+                : "일치하는 자료가 없습니다. 검색 조건을 바꾸거나 직접 입력해 주세요."
               : result?.complete === false
                 ? "일부 자료만 조회했습니다. 목록에 없는 동·호는 직접 입력해 주세요."
                 : null;
@@ -67,5 +74,5 @@ export function useBuildingLookup<T extends Result>(
       ) : null}
     </div>
   ) : null;
-  return { result, notice, pending: enabled && query.isPending };
+  return { result, notice, hasNext, pending: enabled && query.isPending };
 }
