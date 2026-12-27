@@ -42,10 +42,10 @@ export const MOCK_BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
 
 /** 모의 서버에 이름이 "검색 후보 01"부터 이어지는 활성 매물을 건수만큼 더한다. 첫 화면이 열리기 전에 적용한다. */
 export async function useMockBulkProperties(page: Page, count: number): Promise<void> {
-  await page.addInitScript(
-    ([key, value]) => window.localStorage.setItem(key, value),
-    [MOCK_BULK_PROPERTIES_STORAGE_KEY, String(count)] as const,
-  );
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [
+    MOCK_BULK_PROPERTIES_STORAGE_KEY,
+    String(count),
+  ] as const);
 }
 
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
