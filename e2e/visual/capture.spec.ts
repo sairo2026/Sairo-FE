@@ -1,7 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { MOCK_CUSTOMER_TOKEN } from "../../src/mocks/handlers/visit-follow";
 import { settle, useMockOfficeRole, type MockOfficeRole } from "../support/app";
 import { fixMockClock } from "../support/scenario";
+import { APPROVER_LINK } from "../support/visit-flow";
 import * as step from "./capture-steps";
 import { measureLayout } from "./measure-layout";
 
@@ -11,6 +13,9 @@ type Shot = {
   name: string;
   path: string;
   role: MockOfficeRole | null;
+  viewport?: { width: number; height: number };
+  /** 외부 링크는 레이아웃 자료에 실제 경로 인자 대신 경로 형태만 기록한다. */
+  routeTemplate?: string;
   /** 화면 전체 길이를 찍는다(긴 입력 화면). */
   full?: boolean;
   /** 화면을 열기 전에 하는 준비(합성 자료 주입 등). */
@@ -22,6 +27,40 @@ type Shot = {
   /** 휴대폰 인증을 요구하는 모의 설정으로 연다. */
   phoneRequired?: boolean;
 };
+
+const mobileVisitViewport = { width: 390, height: 844 };
+const customerVisitMobile = {
+  path: `/visit-responses/${MOCK_CUSTOMER_TOKEN}`,
+  routeTemplate: "/visit-responses/:token",
+  role: null,
+  viewport: mobileVisitViewport,
+};
+const approverVisitMobile = {
+  path: APPROVER_LINK,
+  routeTemplate: "/approver/:token",
+  role: null,
+  viewport: mobileVisitViewport,
+};
+
+async function selectCustomerTime(page: Page) {
+  await page.getByRole("button", { name: "11월 12일 (목)" }).click();
+  for (const time of ["10:00", "10:30", "11:00", "11:30"]) {
+    await page.getByRole("button", { name: time, exact: true }).click();
+  }
+  await expect(page.getByText("선택한 시간 · 11월 12일 10:00~12:00")).toBeVisible();
+}
+
+async function openApproverComparison(page: Page) {
+  await page.getByRole("tab", { name: "신청 비교·선택" }).click();
+  await expect(page.getByRole("button", { name: "김중개 신청 선택" })).toBeVisible();
+  await expect(page.getByText("정릉부동산 · 박중개")).toBeVisible();
+}
+
+async function openApproverConfirmation(page: Page) {
+  await openApproverComparison(page);
+  await page.getByRole("button", { name: "김중개 신청 선택" }).click();
+  await expect(page.getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })).toBeVisible();
+}
 
 const SHOTS: readonly Shot[] = [
   { name: "01-시작-로그인", path: "/login", role: null },
@@ -298,6 +337,60 @@ const SHOTS: readonly Shot[] = [
     act: step.roleChangeNoticeShown,
     after: step.roleChangeNoticeNotConfirmed,
   },
+  {
+    name: "72-모바일웹-비회원-방문시간-선택",
+    ...customerVisitMobile,
+    full: true,
+    act: selectCustomerTime,
+  },
+  {
+    name: "73-모바일웹-비회원-방문시간-제출완료",
+    ...customerVisitMobile,
+    full: true,
+    act: async (page) => {
+      await selectCustomerTime(page);
+      await page.getByRole("button", { name: "가능한 시간 제출" }).click();
+      await expect(page.getByText("가능한 시간을 제출했습니다.")).toBeVisible();
+    },
+  },
+  {
+    name: "74-모바일웹-승인자-신청비교",
+    ...approverVisitMobile,
+    full: true,
+    act: openApproverComparison,
+  },
+  {
+    name: "75-모바일웹-승인자-선택확인",
+    ...approverVisitMobile,
+    act: openApproverConfirmation,
+  },
+  {
+    name: "76-모바일웹-승인자-선택확정",
+    ...approverVisitMobile,
+    full: true,
+    act: async (page) => {
+      await openApproverConfirmation(page);
+      await page
+        .getByRole("dialog", { name: "이 신청을 선택하시겠습니까" })
+        .getByRole("button", { name: "선택하기" })
+        .click();
+      await expect(page.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
+      await page.getByRole("tab", { name: "확정 일정" }).click();
+      await expect(page.getByText("사이로공인중개사 · 김중개")).toBeVisible();
+    },
+  },
+  {
+    name: "77-모바일웹-비회원-방문링크-개인정보동의",
+    path: "/legal/link-consent/customer",
+    role: null,
+    viewport: mobileVisitViewport,
+    full: true,
+    act: async (page) => {
+      await expect(
+        page.getByRole("heading", { name: "고객 링크 개인정보 수집·이용 동의" }),
+      ).toBeVisible();
+    },
+  },
 ];
 
 test.describe("화면 캡처(디자인 비교용)", () => {
@@ -306,6 +399,7 @@ test.describe("화면 캡처(디자인 비교용)", () => {
 
   for (const shot of SHOTS) {
     test(shot.name, async ({ page }) => {
+      if (shot.viewport) await page.setViewportSize(shot.viewport);
       await fixMockClock(page);
       await useMockOfficeRole(page, shot.role);
       if (shot.phoneRequired) {
@@ -330,7 +424,11 @@ test.describe("화면 캡처(디자인 비교용)", () => {
       const layouts = await measureLayout(page);
       await writeFile(
         `visual-captures/${shot.name}.layout.json`,
-        JSON.stringify({ route: shot.path, role: shot.role, layouts }, null, 2) + "\n",
+        JSON.stringify(
+          { route: shot.routeTemplate ?? shot.path, role: shot.role, layouts },
+          null,
+          2,
+        ) + "\n",
       );
       if (shot.after) await shot.after(page);
     });
