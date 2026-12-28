@@ -1,5 +1,8 @@
 "use client";
 
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
+
+import { SearchableChoiceField } from "@/shared/components/ui/member-select-field";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
@@ -86,7 +89,16 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [localError, setLocalError] = useState<string>();
+  const deliveries = useConfirmationDeliveries(detail.coordinationId, true);
   const mutation = useMutation({
+    retry: false,
+    onError: async (caught) => {
+      if (isWriteOutcomeUnknown(caught)) {
+        const queryKey = followKeys.deliveries(detail.coordinationId);
+        await queryClient.cancelQueries({ queryKey });
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
     mutationFn: () =>
       createConfirmationDelivery(detail.coordinationId, {
         recipientType: recipient as "CUSTOMER" | "APPROVER",
@@ -99,9 +111,11 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: followKeys.deliveries(detail.coordinationId) }),
   });
+  const needsReview = mutation.isError && isWriteOutcomeUnknown(mutation.error);
   const approverCandidates = detail.candidateProperties.filter((entry) => !entry.crossOffice);
 
   function submit() {
+    if (mutation.isPending || needsReview) return;
     if (recipient === "APPROVER" && candidateId === "") {
       setLocalError("승인자에게 전달한 매물을 선택해 주세요.");
       return;
@@ -130,7 +144,8 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
             onValueChange={setRecipient}
           />
           {recipient === "APPROVER" ? (
-            <SelectField
+            <SearchableChoiceField
+              kind="property"
               label="매물"
               value={candidateId}
               className="lg:w-[160px]"
@@ -173,7 +188,13 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
               />
             </>
           ) : null}
-          <Button size="form" className="self-end" isLoading={mutation.isPending} onClick={submit}>
+          <Button
+            size="form"
+            className="self-end"
+            disabled={needsReview}
+            isLoading={mutation.isPending}
+            onClick={submit}
+          >
             기록 저장
           </Button>
         </div>
@@ -184,7 +205,26 @@ function DeliveryForm({ detail, scheduleVersion }: { detail: Detail; scheduleVer
           onCheckedChange={setDelivered}
         />
         {localError ? <FormAlert>{localError}</FormAlert> : null}
-        {mutation.isError ? (
+        {needsReview ? (
+          <>
+            <FormAlert>{describeWriteOutcomeUnknown("전달 기록", mutation.error)}</FormAlert>
+            <div className="flex flex-wrap items-center gap-3">
+              {deliveries.isError ? (
+                <Button size="sm" variant="neutral" onClick={() => void deliveries.refetch()}>
+                  전달 기록 다시 불러오기
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outlined"
+                disabled={!deliveries.isSuccess || deliveries.fetchStatus !== "idle"}
+                onClick={() => mutation.reset()}
+              >
+                최신 전달 기록을 확인했습니다
+              </Button>
+            </div>
+          </>
+        ) : mutation.isError ? (
           <FormAlert>
             {describeVisitError(mutation.error, "전달 기록을 저장하지 못했습니다.")}
           </FormAlert>

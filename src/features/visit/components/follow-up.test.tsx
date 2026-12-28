@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { ApiError } from "@/shared/api/client";
@@ -536,6 +536,36 @@ describe("확정 안내 전달", () => {
     await user.click(screen.getByRole("button", { name: "기록 저장" }));
     await waitFor(() => expect(getMockVisitFollowState().deliveries).toHaveLength(1));
     expect(await screen.findByText("전달함")).not.toBeNull();
+  });
+
+  it("전달 기록 저장 응답 유실 뒤 최신 조회 실패 시 재전송을 막는다", async () => {
+    prepare();
+    const path = "/api/visit-coordinations/:id/confirmation-deliveries";
+    let posts = 0;
+    server.use(
+      http.post(path, () => {
+        posts++;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
+    await screen.findByText("아직 남긴 전달 기록이 없습니다.");
+    server.use(http.get(path, () => HttpResponse.error(), { once: true }));
+    fireEvent.change(screen.getByLabelText("실제 전달 날짜"), { target: { value: "2026-11-10" } });
+    fireEvent.change(screen.getByLabelText("실제 전달 시각"), { target: { value: "09:30" } });
+    const save = screen.getByRole("button", { name: "기록 저장" });
+    await user.click(save);
+    const reload = await screen.findByRole("button", { name: "전달 기록 다시 불러오기" });
+    const confirm = screen.getByRole("button", { name: "최신 전달 기록을 확인했습니다" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    await user.click(save);
+    await user.click(reload);
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+    expect(save.hasAttribute("disabled")).toBe(true);
+    await user.click(confirm);
+    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(posts).toBe(1);
   });
 
   it("서버가 승인자 전달 기록을 거절하면 안내한다", async () => {

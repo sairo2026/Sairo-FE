@@ -1592,7 +1592,7 @@ describe("업무 생성 응답이 유실됐을 때", () => {
     const dialog = await fillAndSave(user);
     expect(await within(dialog).findByRole("alert")).not.toBeNull();
     expect(within(dialog).queryByText(/저장 결과를 확인하지 못했습니다/)).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "목록에서 확인하기" })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: /업무 목록에서 확인하기/ })).toBeNull();
   });
 
   it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
@@ -1626,6 +1626,6 @@ describe("업무 생성 응답이 유실됐을 때", () => {
     await user.type(within(dialog).getByLabelText(/메모/), "수정");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(await within(dialog).findByRole("alert")).not.toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "목록에서 확인하기" })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: /업무 목록에서 확인하기/ })).toBeNull();
   });
 });

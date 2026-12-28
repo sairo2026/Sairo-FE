@@ -515,6 +515,9 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
       const alert = await within(dialog).findByRole("alert");
       expect(alert.textContent).toMatch(UNKNOWN);
       expect(alert.textContent).toContain("연락 기록 목록에서");
+      const save = within(dialog).getByRole("button", { name: "연락 기록 저장" });
+      expect(save.hasAttribute("disabled")).toBe(true);
+      await user.click(save);
       await sleep(300);
       expect(posts).toBe(1);
       expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
@@ -620,6 +623,14 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     expect(check.hasAttribute("disabled")).toBe(false);
     await user.click(check);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: "방문 연락 기록 추가" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "최신 연락 기록을 확인했습니다" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {

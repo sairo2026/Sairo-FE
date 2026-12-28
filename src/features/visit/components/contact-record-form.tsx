@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableChoiceField } from "@/shared/components/ui/member-select-field";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -16,7 +17,7 @@ import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { FieldLabel } from "@/shared/components/ui/field-label";
 import { Modal } from "@/shared/components/ui/modal";
-import { Checkbox, RadioGroup, SelectField } from "@/shared/components/ui/select-field";
+import { Checkbox, RadioGroup } from "@/shared/components/ui/select-field";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
 import { createContactRecord } from "../api/contact-record.api";
 import { contactRecordKeys } from "../hooks/contact-record-queries";
@@ -93,10 +94,12 @@ export function ContactRecordFormModal({
   detail,
   onClose,
   onSaved,
+  onUnconfirmed,
 }: {
   detail: Detail;
   onClose: () => void;
   onSaved: () => void;
+  onUnconfirmed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [values, setValues] = useState<ContactFormValues>(EMPTY_CONTACT_FORM);
@@ -122,16 +125,17 @@ export function ContactRecordFormModal({
       });
       onSaved();
     },
-    onError: (caught) => {
+    onError: async (caught) => {
       if (isWriteOutcomeUnknown(caught)) {
         // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 기록 목록을 먼저 새로 받아 두고 확인하게 한다.
         setErrors({});
+        const queryKey = contactRecordKeys.list(detail.coordinationId);
+        await queryClient.cancelQueries({ queryKey });
         setIsUnconfirmed(true);
+        onUnconfirmed?.();
         setSaveError(describeWriteOutcomeUnknown("연락 기록 목록", caught));
         // 목록 조회를 기다리지 않는다. 조회가 느려도 안내를 읽은 사용자가 창을 닫을 수 있어야 한다.
-        void queryClient.invalidateQueries({
-          queryKey: contactRecordKeys.list(detail.coordinationId),
-        });
+        void queryClient.invalidateQueries({ queryKey });
         return;
       }
       setErrors(contactFieldErrors(caught));
@@ -202,7 +206,7 @@ export function ContactRecordFormModal({
   }
 
   function submit() {
-    if (saving.current) return;
+    if (saving.current || isUnconfirmed) return;
     const found = validateContactForm(values, Date.now());
     setErrors(found);
     setSaveError(undefined);
@@ -240,7 +244,12 @@ export function ContactRecordFormModal({
           <Button variant="cancel" onClick={closeUnlessSaving} disabled={isSaving}>
             취소
           </Button>
-          <Button guardDoubleClick isLoading={mutation.isPending} onClick={submit}>
+          <Button
+            guardDoubleClick
+            disabled={isUnconfirmed}
+            isLoading={mutation.isPending}
+            onClick={submit}
+          >
             연락 기록 저장
           </Button>
         </>
@@ -297,7 +306,8 @@ export function ContactRecordFormModal({
             onValueChange={(value) => update("visitTime", value, "visitStartsAt")}
           />
         </DateTimeGroup>
-        <SelectField
+        <SearchableChoiceField
+          kind="property"
           label="방문할 매물 (선택)"
           value={values.propertyId}
           options={propertyOptions}

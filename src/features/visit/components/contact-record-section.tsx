@@ -101,6 +101,8 @@ export function ContactRecordSection({
   isReadOnly: boolean;
 }) {
   const query = useContactRecords(detail.coordinationId);
+  const [uncertainId, setUncertainId] = useState<number>();
+  const needsReview = uncertainId === detail.coordinationId;
   const [isOpen, setIsOpen] = useState(false);
   const [notice, setNotice] = useState<string>();
   const isCancelled = detail.status === "CANCELLED";
@@ -123,7 +125,7 @@ export function ContactRecordSection({
           <Button
             variant="outlined"
             size="action"
-            disabled={isReadOnly}
+            disabled={isReadOnly || needsReview}
             onClick={() => {
               setNotice(undefined);
               setIsOpen(true);
@@ -172,10 +174,27 @@ export function ContactRecordSection({
           ))}
         </ul>
       )}
+      {needsReview && !isOpen ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="status" className="text-caption text-ink">
+            연락 기록의 저장 결과가 미확정입니다. 최신 목록에서 같은 기록이 보이면 다시 저장하지
+            마세요.
+          </p>
+          <Button
+            size="sm"
+            variant="outlined"
+            disabled={!query.isSuccess || query.fetchStatus !== "idle"}
+            onClick={() => setUncertainId(undefined)}
+          >
+            최신 연락 기록을 확인했습니다
+          </Button>
+        </div>
+      ) : null}
       {isOpen ? (
         <ContactRecordFormModal
           detail={detail}
           onClose={() => setIsOpen(false)}
+          onUnconfirmed={() => setUncertainId(detail.coordinationId)}
           onSaved={() => {
             setIsOpen(false);
             setNotice(SAVED_NOTICE);
