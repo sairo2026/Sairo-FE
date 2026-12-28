@@ -11,6 +11,7 @@ type DocumentBodyProps = {
   version: string;
   effectiveAt?: string | null;
   body: string;
+  businessName?: string | null;
 };
 
 /** 게시 원문은 그대로 두고 제목으로 시작하는 행만 표시용으로 구분한다. */
@@ -28,7 +29,7 @@ function DocumentText({ text }: { text: string }) {
   });
 }
 
-function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) {
+function DocumentBody({ title, version, effectiveAt, body, businessName }: DocumentBodyProps) {
   // 날짜를 읽지 못해 "-"가 나오면 본문에는 날짜를 지어내지 않고 "시행일 미정"으로 쓴다.
   const formattedDate = effectiveAt ? formatSeoulDate(effectiveAt) : null;
   const effectiveDate = formattedDate && formattedDate !== "-" ? formattedDate : null;
@@ -49,6 +50,7 @@ function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) 
           fillDocumentPlaceholders(body, {
             version,
             effectiveDate,
+            businessName,
           }),
         ).map((segment, index) =>
           segment.kind === "text" ? (
@@ -90,7 +92,13 @@ function DocumentBody({ title, version, effectiveAt, body }: DocumentBodyProps) 
   );
 }
 
-export function SubprocessingDocuments({ status }: { status: SubprocessingStatus }) {
+export function SubprocessingDocuments({
+  status,
+  businessName,
+}: {
+  status: SubprocessingStatus;
+  businessName?: string | null;
+}) {
   const current = status.current;
   return (
     <Card title={COPY.documentsCard}>
@@ -101,12 +109,14 @@ export function SubprocessingDocuments({ status }: { status: SubprocessingStatus
             version={current.noticeVersion}
             effectiveAt={current.noticeEffectiveAt}
             body={current.noticeBody}
+            businessName={businessName}
           />
           <DocumentBody
             title={COPY.providerListDocument}
             version={current.providerListVersion}
             effectiveAt={current.providerListEffectiveAt}
             body={current.providerListBody}
+            businessName={businessName}
           />
         </div>
       ) : (
