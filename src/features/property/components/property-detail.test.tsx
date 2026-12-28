@@ -451,6 +451,9 @@ describe("매물 보관과 복원", () => {
     await user.click(await screen.findByLabelText("더보기"));
     await user.click(await screen.findByRole("button", { name: "매물 보관" }));
     expect(screen.getByText(/완전히 삭제됩니다/)).not.toBeNull();
+    expect(screen.getByText(/백업에서 개별 복구도 보장되지 않습니다/)).not.toBeNull();
+    expect(screen.getByText(/‘보관된 매물만 보기’를 켜고 매물 상세에서 ‘복원’/)).not.toBeNull();
+    expect(screen.getByText(/체결 상태의 계약/)).not.toBeNull();
   });
 
   it("보관된 매물은 복원 버튼만 보이고 복원하면 안내를 보여준다", async () => {

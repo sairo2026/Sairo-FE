@@ -5,7 +5,7 @@ test("가입 안내는 접어 읽고 약관 상세에서 서버 동의 버전을
   page,
 }, testInfo) => {
   await useMockOfficeRole(page, "OWNER");
-  await page.goto("/signup/email");
+  await page.goto("/signup/verify-email?token=valid-token-0000000000");
   await settle(page);
 
   const notice = page.locator("details").filter({ hasText: "개인정보 수집·이용 안내 자세히 보기" });

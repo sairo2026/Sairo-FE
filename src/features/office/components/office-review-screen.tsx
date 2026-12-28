@@ -8,6 +8,7 @@ import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { OfficeRegistrationStatusResponse } from "@/lib/api/contracts/office.schema";
 import { cancelRegistration, startReapplication } from "../api/office.api";
 import { useLatestRegistration, useRefreshOfficeState } from "../hooks/office-queries";
@@ -20,7 +21,6 @@ import {
   FlowFrame,
   MutedNote,
   StatusBadge,
-  TextLink,
 } from "@/shared/components/feedback/page-parts";
 
 const REVIEW_TARGET_NOTE = REVIEW_STATUS_COPY.pending;
@@ -65,6 +65,7 @@ function evidenceHref(registrationId: number) {
 
 function StatusBody({ registration }: { registration: OfficeRegistrationStatusResponse }) {
   const router = useRouter();
+  const { role } = useOfficeAccess();
   const refresh = useRefreshOfficeState();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [error, setError] = useState<string>();
@@ -190,10 +191,11 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
       {status === "APPROVED" ? (
         <>
           <MutedNote>{REREVIEW_NOTE}</MutedNote>
-          <MutedNote>
-            <TextLink href="/billing">구독·결제</TextLink>에서 실제 적용 요금제와 출시 혜택, 무료
-            종료일을 확인할 수 있습니다.
-          </MutedNote>
+          {role === "OWNER" ? (
+            <MutedNote>
+              구독·결제에서 사무소 인원에 맞는 요금제와 출시 혜택을 확인해 주세요.
+            </MutedNote>
+          ) : null}
         </>
       ) : null}
 
@@ -219,7 +221,19 @@ function StatusBody({ registration }: { registration: OfficeRegistrationStatusRe
         {status === "REVOKED" || status === "CANCELLED" ? (
           <Button onClick={() => router.push("/office/start")}>새 신청 시작</Button>
         ) : null}
-        {status === "APPROVED" ? <Button onClick={() => router.push("/home")}>확인</Button> : null}
+        {status === "APPROVED" && role === "OWNER" ? (
+          <>
+            <ButtonLink href="/billing" variant="submit" size="form">
+              구독·결제 시작
+            </ButtonLink>
+            <ButtonLink href="/members/requests" variant="ghost" size="form">
+              직원 초대·참여 승인
+            </ButtonLink>
+          </>
+        ) : null}
+        {status === "APPROVED" && role !== "OWNER" ? (
+          <ButtonLink href="/access">이용 상태 확인</ButtonLink>
+        ) : null}
         {CANCELLABLE.includes(status) ? (
           <Button variant="cancel" onClick={() => setConfirmingCancel(true)}>
             신청 철회

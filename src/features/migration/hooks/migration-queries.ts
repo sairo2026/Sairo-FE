@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   fetchImportBatch,
@@ -28,10 +29,26 @@ export const migrationKeys = {
 };
 
 export function useImportBatches() {
-  const { context } = useOfficeAccess();
+  const { context, role } = useOfficeAccess();
+  const key = [...migrationKeys.batches, context.officeId];
   return useQuery({
-    queryKey: [...migrationKeys.batches, context.officeId],
-    queryFn: ({ signal }) => listImportBatches(signal),
+    queryKey: role === "AGENT" ? [...key, role, readTabPrincipalEpoch("member")] : key,
+    gcTime: role === "AGENT" ? 0 : undefined,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      const list = await listImportBatches(signal);
+      if (list.items.some((item) => item.officeId !== context.officeId)) {
+        throw new ApiError(403, { code: "FORBIDDEN", message: "다른 사무소의 이력입니다." });
+      }
+      return list;
+    },
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: (query) =>
+      query.state.status === "success" &&
+      query.state.data?.items.some((item) => item.status === "EXECUTING")
+        ? POLL_INTERVAL_MS
+        : false,
   });
 }
 
@@ -49,11 +66,17 @@ const FILE_READ_REFETCH = {
 } as const;
 
 export function useImportBatch(batchId: number) {
+  const { role } = useOfficeAccess();
   return useQuery({
+    refetchOnMount: role === "AGENT" ? "always" : true,
     queryKey: migrationKeys.batch(batchId),
     queryFn: () => fetchImportBatch(batchId),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
     refetchInterval: (query) =>
-      query.state.data?.status === "EXECUTING" ? POLL_INTERVAL_MS : false,
+      query.state.status === "success" && query.state.data?.status === "EXECUTING"
+        ? POLL_INTERVAL_MS
+        : false,
   });
 }
 

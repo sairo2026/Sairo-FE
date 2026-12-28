@@ -397,16 +397,30 @@ function Preview({
   add("grossFloorAreaSqm", "연면적", ledger?.grossFloorArea);
   add("exclusiveAreaSqm", "전용면적", area?.exclusiveArea);
   add("supplyAreaSqm", "공급면적", area?.supplyArea);
-  const changes = fields.filter(({ field, value }) => value && value !== values[field]);
+  const [excluded, setExcluded] = useState<Partial<Record<Field, boolean>>>({});
+  const changes = fields.filter(
+    ({ field, value }) => !excluded[field] && value && value !== values[field],
+  );
   const overwrite = changes.some(({ field }) => values[field].trim());
   return (
     <div className="grid gap-3 rounded-card-flat border border-line p-4">
       <h3 className="font-bold">반영할 공식 자료</h3>
       {fields.map(({ field, label, display, value }) => (
         <div key={field} className="grid grid-cols-[auto_1fr] gap-3 text-caption">
-          <span className="text-ink-2">{label}</span>
+          {field.endsWith("Sqm") && value && values[field] !== value ? (
+            <Checkbox
+              label={label + " 반영"}
+              checked={!excluded[field]}
+              onCheckedChange={(checked) => {
+                setApproved(undefined);
+                setExcluded((current) => ({ ...current, [field]: !checked }));
+              }}
+            />
+          ) : (
+            <span className="text-ink-2">{label}</span>
+          )}
           <span className="break-words text-right">
-            {values[field].trim() && value && values[field] !== value
+            {!excluded[field] && values[field].trim() && value && values[field] !== value
               ? values[field] + " → "
               : null}
             {display}

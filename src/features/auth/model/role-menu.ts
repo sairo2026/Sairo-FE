@@ -70,14 +70,14 @@ export const OFFICE_MENU_CONFIG: readonly MenuSectionConfig[] = [
     tabs: [
       {
         key: "import",
-        label: "데이터 이전",
+        label: "가져오기",
         href: "/import",
         roles: OWNER_ONLY,
         matchPrefixes: ["/import"],
       },
       {
         key: "exports",
-        label: "데이터 내보내기",
+        label: "내보내기",
         href: "/exports",
         roles: OWNER_AND_AGENT,
         matchPrefixes: ["/exports"],
@@ -145,15 +145,22 @@ function matchPrefixLength(pathname: string, prefix: string): number {
   return pathname === prefix || pathname.startsWith(`${prefix}/`) ? prefix.length : -1;
 }
 
-function visibleTabs(section: MenuSectionConfig, role: OfficeRole, canOpen?: CanOpen): MenuTab[] {
+function visibleTabs(
+  section: MenuSectionConfig,
+  role: OfficeRole,
+  canOpen?: CanOpen,
+  canImport = false,
+): MenuTab[] {
   return (section.tabs ?? [])
-    .filter((tab) => tab.roles.includes(role))
+    .filter(
+      (tab) => tab.roles.includes(role) || (role === "AGENT" && tab.key === "import" && canImport),
+    )
     .filter((tab) => (canOpen ? canOpen(tab.href) : true))
     .map(({ key, label, href }) => ({ key, label, href }));
 }
 
 /** 역할별 사무소 메뉴. 역할에 보이는 탭이 하나도 없는 부모 메뉴는 표시하지 않는다. */
-export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen): MenuItem[] {
+export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen, canImport = false): MenuItem[] {
   const items: MenuItem[] = [];
   for (const section of OFFICE_MENU_CONFIG) {
     if (!section.tabs) {
@@ -163,7 +170,7 @@ export function getOfficeMenu(role: OfficeRole, canOpen?: CanOpen): MenuItem[] {
       continue;
     }
     const roleTabs = visibleTabs(section, role);
-    const openTabs = visibleTabs(section, role, canOpen);
+    const openTabs = visibleTabs(section, role, canOpen, canImport);
     const entry = openTabs[0] ?? roleTabs[0];
     if (!entry) continue;
     items.push({ key: section.key, label: section.label, href: entry.href, tabs: openTabs });

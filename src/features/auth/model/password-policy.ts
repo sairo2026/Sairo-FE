@@ -35,12 +35,13 @@ export function validatePasswordInput(value: string): string | null {
   return null;
 }
 
-export function passwordStrength(value: string): PasswordStrength {
+export function passwordStrength(value: string): PasswordStrength | null {
+  if (validatePasswordInput(value)) return null;
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
     pattern.test(value),
   ).length;
   const length = countCodePoints(value);
-  if (length < PASSWORD_MIN || classes <= 1) return "weak";
+  if (classes <= 1) return "weak";
   if (classes >= 3 && length >= 10) return "strong";
   return "fair";
 }
@@ -50,3 +51,13 @@ export const PASSWORD_STRENGTH_LABEL: Record<PasswordStrength, string> = {
   fair: "보통",
   strong: "강함",
 };
+
+export const PASSWORD_REQUIREMENTS =
+  "8~12자로 입력해 주세요. 공백이나 흔한 비밀번호, 유출 이력이 있는 비밀번호는 사용할 수 없습니다. 영문 대소문자·숫자·특수문자 조합은 권장 사항입니다. 강도는 참고용이며 실제 사용 가능 여부는 서버에서 확인합니다.";
+
+export function passwordFeedback(value: string): string | undefined {
+  if (!value) return undefined;
+  const strength = passwordStrength(value);
+  if (!strength) return validatePasswordInput(value) ?? undefined;
+  return `강도 ${PASSWORD_STRENGTH_LABEL[strength]}`;
+}

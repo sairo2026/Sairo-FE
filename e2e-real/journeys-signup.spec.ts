@@ -58,8 +58,10 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
   let firstLink = "";
   let firstMailBody = "";
   await test.step("인증 링크를 받는다", async () => {
-    await page.getByLabel(/^이름/).fill(member.name);
     await page.getByLabel(/^이메일 인증/).fill(member.email);
+    await expect(page.getByLabel(/^이름/)).toHaveCount(0);
+    await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     const sent = page.waitForResponse(
       (r) =>
         new URL(r.url()).pathname === "/api/auth/signup/email/verification" &&
@@ -104,6 +106,9 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     await expect(
       page.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
     ).toBeVisible();
+    await expect(page.getByLabel(/^이름/)).toHaveCount(0);
+    await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     await captureEvidence(page, "j02-superseded-link.png");
   });
 
@@ -112,7 +117,7 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
     expect(ok.status()).toBe(200);
     expect(await ok.json()).toHaveProperty("verifiedEmailTicket");
     await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
-    // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 다시 입력한다.
+    // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 처음 입력한다.
     await expect(page.getByLabel(/^이름/)).toHaveValue("");
     await page.getByLabel(/^이름/).fill(member.name);
 
@@ -124,6 +129,9 @@ test("여정 1·2 첫 화면에서 가입으로 들어가 재발송·만료 링�
       await expect(
         other.getByText("인증 정보가 올바르지 않습니다. 다시 인증해 주세요."),
       ).toBeVisible();
+      await expect(other.getByLabel(/^이름/)).toHaveCount(0);
+      await expect(other.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+      await expect(other.getByRole("checkbox")).toHaveCount(0);
       await captureEvidence(other, "j02-reused-link.png");
       const forged = await openLink(other, "/signup/verify-email?token=forged-token-value-0000");
       expect(forged.status()).toBe(422);

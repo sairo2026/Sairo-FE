@@ -207,7 +207,7 @@ export function CoordinationListScreen({
                       href={`/coordinations/${row.coordinationId}`}
                       className="font-bold text-ink hover:text-primary hover:underline"
                     >
-                      {row.customerName}
+                      {row.customerName || "고객 미지정"}
                     </Link>
                   ),
                 },
@@ -247,7 +247,7 @@ export function CoordinationListScreen({
                     return (
                       <button
                         type="button"
-                        aria-label={`${row.customerName} ${statusLabel(row.status)} 상세로 이동`}
+                        aria-label={`${row.customerName || "고객 미지정"} ${statusLabel(row.status)} 상세로 이동`}
                         onClick={() =>
                           router.push(`/coordinations/${row.coordinationId}${hash ?? ""}`)
                         }

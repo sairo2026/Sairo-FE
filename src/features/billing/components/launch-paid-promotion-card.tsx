@@ -207,7 +207,7 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
   return (
     <section
       aria-label={schedule.confirmed ? "확정 일정" : "일정 미리보기"}
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-col gap-3 rounded-control border border-line px-4 py-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-caption font-semibold text-ink">
@@ -217,6 +217,11 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
           {schedule.confirmed ? "확정" : "미리보기"}
         </Badge>
       </div>
+      <p className="text-caption leading-6 text-ink-2">
+        {schedule.confirmed
+          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
+          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
+      </p>
       <DetailList
         layout="stacked"
         items={[
@@ -235,11 +240,12 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
           },
         ]}
       />
-      <p className="text-caption text-ink-2">
-        {schedule.confirmed
-          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
-          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
-      </p>
+      {!schedule.confirmed ? (
+        <p className="text-caption font-semibold leading-6 text-ink">
+          첫 결제는 대표가 직접 승인합니다. 정상 요금 자동결제를 시작하려면 별도로 전환에 동의해야
+          합니다.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -301,12 +307,16 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
 }
 
 function Statement({ label, text }: { label: string; text: string }) {
+  // 서버 문구의 공백·개행까지 보존한다. 동의 및 신청에는 응답에 실린 원래 해시를 쓴다.
+  const paragraphs = text.split(/(?<=[.!?]\s)(?=\S)|(?<=\n)(?=\S)/);
   return (
-    <section aria-label={label} className="flex flex-col gap-1">
+    <section aria-label={label} className="flex min-w-0 flex-col gap-2">
       <p className="text-caption font-semibold text-ink">{label}</p>
-      <p className="whitespace-pre-line rounded-control bg-surface px-4 py-3 text-caption text-ink-2">
-        {text}
-      </p>
+      <div className="flex flex-col gap-3 whitespace-pre-wrap rounded-control bg-surface p-4 text-body leading-7 text-ink [overflow-wrap:anywhere]">
+        {paragraphs.map((paragraph, index) => (
+          <p key={index}>{paragraph}</p>
+        ))}
+      </div>
     </section>
   );
 }
@@ -317,6 +327,7 @@ function useRefreshPromotion() {
     Promise.all([
       client.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }),
       client.invalidateQueries({ queryKey: billingKeys.subscription }),
+      client.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       client.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
     ]);
 }
@@ -509,6 +520,7 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
           </p>
           {preview ? <ScheduleView schedule={preview} monthly={offer.monthlyAmountWon} /> : null}
           <Statement label="신청 확정 문구" text={offer.statement} />
+          <PurchasePolicyLinks />
           {offer.termsUrl ? (
             <p className="text-caption text-ink-2">
               약관 버전 {offer.termsVersion} ·{" "}
@@ -594,7 +606,7 @@ function ConsentStep({
         주세요.
       </p>
       <Statement label="동의할 문구" text={terms.statement} />
-      {kind === "renewal" ? <PurchasePolicyLinks termsVersion={terms.termsVersion} /> : null}
+      <PurchasePolicyLinks termsVersion={terms.termsVersion} />
       {consent.error ? (
         <FormAlert variant="notice">{promotionErrorCopy(consent.error, "consent")}</FormAlert>
       ) : null}

@@ -4,7 +4,6 @@ import { SearchableChoiceField } from "@/shared/components/ui/member-select-fiel
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import {
   CONTACT_MEMO_MAX_LENGTH,
   CONTACT_METHODS,
@@ -46,7 +45,7 @@ import { isApiCode } from "../model/messages";
 import { todayKst } from "../model/time";
 import { LISTING_CLOSED_LABEL, isListingClosed } from "./listing-closed";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 
 const KIND_OPTIONS = CONTACT_RECORD_KINDS.map((value) => ({
   value,

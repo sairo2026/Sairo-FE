@@ -1,0 +1,194 @@
+// @vitest-environment jsdom
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { buildMockBatch, resetMigrationState, migrationState } from "@/mocks/handlers/migration";
+import { server, startMockServer } from "@/mocks/server";
+import { renderOffice } from "@/shared/testing/office-render";
+import { executeImport, retryFailedImport } from "../api/migration.api";
+import { sampleCsv } from "../model/import-guide";
+import { PropertyActivationPanel } from "./property-activation-panel";
+import { useImportExecutionOptions } from "./import-execution-options";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/import/302",
+}));
+let stop: () => void;
+beforeAll(() => {
+  stop = startMockServer();
+});
+afterEach(() => {
+  cleanup();
+  server.resetHandlers();
+  resetMigrationState();
+});
+afterAll(() => stop());
+const path = "/api/import-batches/302/property-activation";
+const batch = buildMockBatch({ batchId: 302, targetType: "PROPERTY", status: "COMPLETED" }).detail;
+const row = {
+  propertyId: 11,
+  name: "모의 상가",
+  address: null,
+  managingMembershipId: null,
+  version: 4,
+  registrationStage: "DRAFT",
+  reason: "ADDRESS_REQUIRED",
+};
+const existing = {
+  ...row,
+  propertyId: 12,
+  name: "모의 점포",
+  address: "가상길 1",
+  managingMembershipId: 2,
+  reason: "READY",
+};
+const data = {
+  defaultManagingMembershipId: 1,
+  page: 0,
+  size: 25,
+  totalElements: 2,
+  hasNext: false,
+  draftCount: 2,
+  activeCount: 0,
+  items: [row, existing],
+};
+function open() {
+  return renderOffice(<PropertyActivationPanel batch={batch} isLocked={false} />, {
+    role: "OWNER",
+  });
+}
+function Options({ retry = false }: { retry?: boolean }) {
+  const state = useImportExecutionOptions(302, true, retry, true);
+  return (
+    <>
+      {state.options}
+      <button disabled={!state.canRun}>실행 대상 {state.managingMembershipId ?? "미지정"}</button>
+    </>
+  );
+}
+
+it("대표 기본값을 바꾸고 실행·재처리에는 담당자와 확인한 버전만 전달한다", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  server.use(
+    http.get(path, () => HttpResponse.json(data)),
+    http.post("/api/import-batches/302/:operation", ({ request, params }) => {
+      calls.push(
+        [
+          params.operation,
+          new URL(request.url).searchParams.get("managingMembershipId"),
+          request.headers.get("If-Match"),
+        ].join("/"),
+      );
+      return HttpResponse.json({ ...batch, status: "EXECUTING" });
+    }),
+  );
+  renderOffice(<Options />, { role: "OWNER" });
+  const picker = await screen.findByLabelText("이전할 매물의 기본 담당자");
+  await waitFor(() => expect(picker).toHaveProperty("disabled", false));
+  expect(picker).toHaveProperty("value", "1");
+  await user.selectOptions(picker, "2");
+  expect(screen.getByText("실행 대상 2")).not.toBeNull();
+  await executeImport({ batchId: 302, version: 4, managingMembershipId: 2 });
+  await retryFailedImport(302, 6, 2);
+  expect(calls).toEqual(["execute/2/4", "retry-failed/2/6"]);
+});
+
+it("현재 페이지의 초안만 미리 보고 기존 담당자·주소를 보내지 않으며 통과한 행만 확정한다", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  let confirmed = false;
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json(
+        confirmed
+          ? {
+              ...data,
+              draftCount: 1,
+              activeCount: 1,
+              items: [
+                { ...row, registrationStage: "ACTIVE", address: "모의길 2", reason: null },
+                existing,
+              ],
+            }
+          : data,
+      ),
+    ),
+    http.post(path, async ({ request }) => {
+      const body = (await request.json()) as { confirm: boolean };
+      bodies.push(body);
+      confirmed = body.confirm;
+      return HttpResponse.json({
+        confirmed,
+        items: confirmed
+          ? [{ propertyId: 11, status: "ACTIVATED", version: 5 }]
+          : [
+              { propertyId: 11, status: "READY", version: 4 },
+              { propertyId: 12, status: "VERSION_CONFLICT", version: null },
+            ],
+      });
+    }),
+  );
+  open();
+  await user.click(
+    await screen.findByRole("checkbox", { name: "이 페이지 임시저장 매물 전체 선택" }),
+  );
+  await user.type(screen.getByLabelText("모의 상가 주소"), "모의길 2");
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  const ready = { propertyId: 11, version: 4, address: "모의길 2", managingMembershipId: 1 };
+  await user.click(await screen.findByRole("button", { name: "확인한 1건 활성 등록" }));
+  await screen.findByText("활성 등록 1건 · 임시저장 1건");
+  expect(bodies).toEqual([
+    { confirm: false, items: [ready, { propertyId: 12, version: 4 }] },
+    { confirm: true, items: [ready] },
+  ]);
+  expect(screen.queryByRole("checkbox", { name: "모의 상가" })).toBeNull();
+});
+
+it("404인 기존 서버에는 일괄 작업이나 자동 활성화 안내를 보이지 않는다", async () => {
+  open();
+  await screen.findByText(/매물 목록에서 이전된 매물/);
+  expect(screen.queryByText(/활성 등록됩니다/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "선택한 매물 미리보기" })).toBeNull();
+});
+
+it("사무소 또는 권한이 다르면 명단을 요청하지 않는다", () => {
+  const calls = vi.fn();
+  server.use(
+    http.get(path, () => {
+      calls();
+      return HttpResponse.json(data);
+    }),
+  );
+  renderOffice(<PropertyActivationPanel batch={batch} isLocked={false} />, { role: "AGENT" });
+  renderOffice(<PropertyActivationPanel batch={batch} isLocked={false} />, {
+    role: "OWNER",
+    context: { officeId: 15 },
+  });
+  expect(calls).not.toHaveBeenCalled();
+});
+
+it("이전 실행 중에는 월 잔여 횟수가 있어도 다른 실행을 막는다", async () => {
+  migrationState.batches[0].detail.status = "EXECUTING";
+  renderOffice(<Options />, { role: "OWNER" });
+  await screen.findByText(/다른 이전 작업이 진행 중입니다/);
+  expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
+});
+
+it("샘플 CSV의 다섯 면적은 소수와 빈칸을 보존한다", () => {
+  const [header, ...rows] = sampleCsv("PROPERTY")
+    .trim()
+    .split("\r\n")
+    .map((line) => line.split(","));
+  expect(header.slice(4, 9)).toEqual([
+    "전용면적(㎡)",
+    "공용면적(㎡)",
+    "공급면적(㎡)",
+    "대지면적(㎡)",
+    "연면적(㎡)",
+  ]);
+  expect(rows.every((row) => row.length === header.length)).toBe(true);
+  expect(rows[1].slice(4, 9)).toEqual(["59.9", "", "", "", ""]);
+});

@@ -8,7 +8,7 @@ import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
-import { Button } from "@/shared/components/ui/button";
+import { Button, ButtonLink } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { logout } from "../api/auth-context.api";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
@@ -82,15 +82,22 @@ export function AccessNoticeScreen() {
           </ul>
         ) : null}
         <div className="mt-6 flex flex-wrap gap-2">
-          {notice.actions.map((action) => (
-            <Link
-              key={action.href}
-              href={action.href}
-              className="inline-flex h-12 items-center rounded-control border border-line px-6 font-medium text-ink-2 clickable-control"
-            >
-              {action.label}
-            </Link>
-          ))}
+          {notice.actions.map((action) =>
+            query.data?.accessCondition === "VERIFIED_UNPAID" &&
+            action.href === AUTH_ROUTES.billing ? (
+              <ButtonLink key={action.href} href={action.href} variant="submit" size="form">
+                {action.label}
+              </ButtonLink>
+            ) : (
+              <Link
+                key={action.href}
+                href={action.href}
+                className="inline-flex h-12 items-center rounded-control border border-line px-6 font-medium text-ink-2 clickable-control"
+              >
+                {action.label}
+              </Link>
+            ),
+          )}
           <Button
             variant="cancel"
             isLoading={logoutMutation.isPending}

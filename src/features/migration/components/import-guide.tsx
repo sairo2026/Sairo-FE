@@ -27,11 +27,20 @@ export function ImportGuide({ targetType }: { targetType: string }) {
             </li>
           ))}
         </ol>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
-          {IMPORT_COPY.fileTips.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ul>
+        <p className="text-caption text-ink-2">
+          첫 줄은 열 이름으로 두세요. 고객명 또는 매물명이 필수입니다. 전화번호는 텍스트로 저장해 맨
+          앞 0을 지켜 주세요. 계약·사진·PDF는 표 파일로 가져올 수 없습니다.
+        </p>
+        <details>
+          <summary className="cursor-pointer text-caption font-semibold text-primary">
+            파일 제한과 실패한 줄 다시 올리기
+          </summary>
+          <ul className="mt-3 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
+            {IMPORT_COPY.fileTips.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+        </details>
         {target ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -34,7 +34,7 @@ function renderWith(
 }
 
 describe("EntityCombobox 한글 조합 입력", () => {
-  it("조합 중에는 300ms가 지나도 묻지 않고 조합이 끝나면 확정된 값으로 한 번만 묻는다", async () => {
+  it("한글 두 글자가 300ms 유지되면 조합 중에도 조회하고 같은 값으로 중복 조회하지 않는다", async () => {
     const keywords: string[] = [];
     renderWith((keyword) => {
       keywords.push(keyword);
@@ -43,12 +43,17 @@ describe("EntityCombobox 한글 조합 입력", () => {
     const field = screen.getByRole("combobox");
     fireEvent.compositionStart(field);
     fireEvent.change(field, { target: { value: "김수" } });
-    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS * 3));
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS - 1));
     expect(keywords).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(keywords).toEqual(["김수"]);
+    fireEvent.compositionEnd(field);
+    await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS));
+    expect(keywords).toEqual(["김수"]);
     fireEvent.change(field, { target: { value: "김수요" } });
     fireEvent.compositionEnd(field);
     await act(() => vi.advanceTimersByTimeAsync(ENTITY_SEARCH_DEBOUNCE_MS + 10));
-    expect(keywords).toEqual(["김수요"]);
+    expect(keywords).toEqual(["김수", "김수요"]);
   });
 });
 

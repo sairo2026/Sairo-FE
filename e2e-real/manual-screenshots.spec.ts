@@ -427,15 +427,13 @@ test("신규 대표 가입부터 직원 합류까지 화면(SS-25~SS-36)을 촬�
         const preview = newMember("시험대표");
         await shotPage.goto("/signup");
         await shotPage.getByRole("link", { name: "이메일로 회원가입하기" }).click();
-        await shotPage.getByLabel(/^이름/).fill(preview.name);
+        await expect(shotPage.getByLabel(/^이름/)).toHaveCount(0);
         await shotPage.getByLabel(/^이메일 인증/).fill(preview.email);
-        await expect(shotPage.getByLabel(/^휴대폰 번호/)).toBeVisible();
+        await expect(shotPage.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
         await expect(shotPage.getByRole("button", { name: "인증번호 받기" })).toHaveCount(0);
         await shotPage.getByRole("button", { name: "인증 링크 받기" }).click();
         await expect(shotPage.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
-        await expect(
-          shotPage.getByText("이메일로 본인을 확인하며 휴대폰 번호는 인증 없이 저장됩니다."),
-        ).toBeVisible();
+        await expect(shotPage.getByText(/링크를 연 화면에서 이어서 가입/)).toBeVisible();
         await snap(shotPage, "SS-26", "signup-email-requested");
       } finally {
         await shotContext.context.close();

@@ -264,6 +264,7 @@ function MappingForm({
     <div className="flex flex-col gap-5">
       <TextField
         label={IMPORT_COPY.sourceSystemLabel}
+        placeholder="예시 · 사무소 고객 장부"
         value={sourceSystem}
         onValueChange={(value) => {
           onSourceSystemChange(value);
@@ -275,6 +276,25 @@ function MappingForm({
         disabled={isLocked || isReloading}
         required
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-caption text-ink-2">
+          같은 장부의 파일에는 같은 출처를 사용하세요.
+        </span>
+        {["사무소 고객 장부", "사무소 매물 장부"].map((name) => (
+          <Button
+            key={name}
+            variant="outlined"
+            size="sm"
+            disabled={isLocked || isReloading || sourceSystem.trim() !== ""}
+            onClick={() => {
+              onSourceSystemChange(name);
+              setErrors((current) => ({ ...current, sourceSystem: undefined }));
+            }}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
       <p className="text-caption text-ink-2">{IMPORT_COPY.scoreMeaning}</p>
       <p className="text-caption text-ink-2">
         {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}

@@ -15,7 +15,7 @@ const EVIDENCE_FILE = {
 };
 
 export async function sendEmailLink(page: Page): Promise<void> {
-  await page.getByLabel(/^이름/).fill("김이름");
+  await expect(page.getByLabel(/^이름/)).toHaveCount(0);
   await page.getByLabel(/^이메일 인증/).fill("email@email.com");
   await page.getByRole("button", { name: "인증 링크 받기" }).click();
   await page.getByRole("button", { name: "재발송" }).waitFor();
@@ -42,7 +42,7 @@ export async function verifyPhone(page: Page, phone = PHONE): Promise<void> {
 
 /**
  * 메일 링크를 새 탭으로 연 것처럼 이메일 인증을 마친 가입 화면으로 다시 연다.
- * 가입 입력은 저장소에 남기지 않으므로 새로 연 화면에서는 이름을 다시 입력한다.
+ * 가입 입력은 저장소에 남기지 않으므로 새로 연 화면에서는 이름을 처음 입력한다.
  */
 export async function openEmailVerified(page: Page): Promise<void> {
   await page.goto("/signup/verify-email?token=valid-token-0000000000");
@@ -74,6 +74,7 @@ export async function confirmLegalNotice(
 }
 
 export async function openTermsPopup(page: Page): Promise<void> {
+  await openEmailVerified(page);
   await page
     .getByRole("button", { name: /전문 보기/ })
     .first()
@@ -219,7 +220,7 @@ export async function selectAllProperties(page: Page): Promise<void> {
 }
 
 export async function phoneCodeSent(page: Page): Promise<void> {
-  await sendEmailLink(page);
+  await openEmailVerified(page);
   await sendPhoneCode(page);
 }
 

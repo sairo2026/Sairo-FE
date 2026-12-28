@@ -3,10 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
-import type {
-  VisitCoordinationDetailResponse,
-  VisitCoordinationRescheduleResponse,
-} from "@/lib/api/contracts/visit.schema";
+import type { VisitCoordinationRescheduleResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
@@ -23,7 +20,7 @@ import { invalidateVisitSchedule } from "../hooks/visit-queries";
 import { describeVisitError } from "../model/messages";
 import { toKstIso, todayKst, validatePeriod } from "../model/time";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 
 const REASON_LIMIT = 500;
 

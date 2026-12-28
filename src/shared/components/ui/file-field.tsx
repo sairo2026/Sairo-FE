@@ -11,7 +11,8 @@ export type FileFieldProps = {
   hint?: ReactNode;
   accept?: string;
   file: File | null;
-  onFileChange: (file: File | null) => void;
+  onFileChange: (file: File | null, files: File[]) => void;
+  multiple?: boolean;
   placeholder?: string;
   error?: string;
   disabled?: boolean;
@@ -27,6 +28,7 @@ export function FileField({
   accept,
   file,
   onFileChange,
+  multiple = false,
   placeholder = "선택된 파일이 없습니다.",
   error,
   disabled,
@@ -54,12 +56,14 @@ export function FileField({
           ref={inputRef}
           id={inputId}
           type="file"
+          multiple={multiple}
           accept={accept}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? messageId : undefined}
           onChange={(event) => {
-            onFileChange(event.target.files?.[0] ?? null);
+            const files = Array.from(event.target.files ?? []);
+            onFileChange(files[0] ?? null, files);
             if (clearAfterSelect) event.target.value = "";
           }}
           className="sr-only"

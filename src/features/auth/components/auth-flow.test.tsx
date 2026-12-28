@@ -533,7 +533,45 @@ describe("OfficeAccessShell", () => {
       within(tabs)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["데이터 내보내기"]);
+    ).toEqual(["내보내기"]);
+  });
+
+  it("가져오기 권한이 확인된 직원만 메뉴와 상세를 열고 회수하면 차단한다", async () => {
+    navigation.pathname = "/import/301";
+    setMockAuthContext(contextOf({ role: "AGENT", officeId: 12 }));
+    let allowed = true;
+    server.use(http.get("/api/import-permissions/me", () => HttpResponse.json({ allowed })));
+    const { queryClient } = renderWithQuery(
+      <OfficeAccessShell activeKey="import">
+        <p>가져오기 본문</p>
+      </OfficeAccessShell>,
+    );
+    await screen.findByText("가져오기 본문");
+    const tabs = screen.getByRole("navigation", { name: "데이터 관리 탭" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["가져오기", "내보내기"]);
+    allowed = false;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["import-permission", "me"] });
+    });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(screen.queryByText("가져오기 본문")).toBeNull();
+  });
+
+  it("서버가 가져오기 권한을 지원하지 않으면 직원은 파일 정보를 볼 수 없다", async () => {
+    navigation.pathname = "/import";
+    setMockAuthContext(contextOf({ role: "AGENT", officeId: 12 }));
+    server.use(http.get("/api/import-permissions/me", () => mockErrors.notFound()));
+    renderWithQuery(
+      <OfficeAccessGate>
+        <p>가져오기 본문</p>
+      </OfficeAccessGate>,
+    );
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(screen.queryByText("가져오기 본문")).toBeNull();
   });
 
   it("중개보조원은 홈, 방문 조율, 읽기 전용 구성원이 있는 사무소 관리만 본다", async () => {
@@ -815,6 +853,25 @@ describe("OpsAccessGate", () => {
 });
 
 describe("AccessNoticeScreen", () => {
+  it("직원은 대표의 결제 후 접근 상태가 활성으로 바뀌면 자동으로 홈에 진입한다", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      setMockAuthContext(contextOf({ accessCondition: "VERIFIED_UNPAID", role: "AGENT" }));
+      renderWithQuery(<AccessNoticeScreen />);
+      await screen.findByRole("heading", { name: "대표의 이용 시작을 기다리고 있습니다" });
+      expect(screen.queryByRole("link", { name: "구독·결제 시작" })).toBeNull();
+      expect(navigation.replace).not.toHaveBeenCalled();
+      setMockAuthContext(contextOf({ accessCondition: "ACTIVE", role: "AGENT" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/home"));
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it("접근 상태에 맞는 안내와 허용 동작을 보여준다", async () => {
     setMockAuthContext(contextOf({ accessCondition: "VERIFIED_UNPAID", role: "OWNER" }));
     renderWithQuery(<AccessNoticeScreen />);
@@ -822,7 +879,12 @@ describe("AccessNoticeScreen", () => {
       expect(screen.getByRole("heading", { name: "사무소 인증을 완료했습니다" })).not.toBeNull(),
     );
     expect(screen.getByText(/출시 혜택 적용 여부, 무료 종료일/)).not.toBeNull();
-    expect(screen.getByRole("link", { name: "구독·결제" }).getAttribute("href")).toBe("/billing");
+    expect(screen.getByRole("link", { name: "구독·결제 시작" }).getAttribute("href")).toBe(
+      "/billing",
+    );
+    expect(screen.getByRole("link", { name: "직원 초대·참여 승인" }).getAttribute("href")).toBe(
+      "/members/requests",
+    );
     expect(screen.getByRole("link", { name: "내 계정" })).not.toBeNull();
   });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { isTransientGatewayError } from "@/shared/api/error-kind";
+import { isTransientGatewayError, isWithinServerWait } from "@/shared/api/error-kind";
 import { TRANSIENT_RETRY_OPTIONS } from "@/shared/api/query-client";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import type { OperatorMe } from "@/features/ops/model/operator-me";
@@ -16,6 +16,17 @@ export function useAuthContext() {
     queryKey: authContextQueryKey,
     queryFn: fetchAuthContext,
     ...TRANSIENT_RETRY_OPTIONS,
+    // 운영 심사와 대표 결제는 다른 세션에서 끝날 수 있다. 대기 중인 화면은 서버 판정으로만 연다.
+    refetchInterval: ({ state }) => {
+      if (state.status !== "success" || isWithinServerWait(state)) return false;
+      const access = state.data?.accessCondition;
+      return access === "OFFICE_UNDER_REVIEW" ||
+        access === "VERIFIED_UNPAID" ||
+        access === "PAYMENT_OVERDUE" ||
+        (access === "PRE_VERIFICATION" && state.data?.pendingMembershipId != null)
+        ? 15_000
+        : false;
+    },
   });
 }
 

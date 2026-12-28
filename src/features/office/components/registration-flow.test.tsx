@@ -667,7 +667,7 @@ describe("심사 상태", () => {
     expect(navigation.push).toHaveBeenCalledWith("/office/start");
   });
 
-  it("인증이 완료되면 확인 버튼으로 홈에 간다", async () => {
+  it("인증이 완료되면 대표는 구독·결제 또는 직원 요청으로 이동하고 직원은 상태만 확인한다", async () => {
     setMockOfficeState({
       registration: {
         registrationId: 31,
@@ -676,12 +676,19 @@ describe("심사 상태", () => {
         entityType: "INDIVIDUAL",
       },
     });
-    const user = userEvent.setup();
-    renderOffice(<OfficeReviewScreen />);
-    expect((await screen.findByRole("link", { name: "구독·결제" })).getAttribute("href")).toBe(
+    const view = renderOffice(<OfficeReviewScreen />, { role: "OWNER" });
+    expect((await screen.findByRole("link", { name: "구독·결제 시작" })).getAttribute("href")).toBe(
       "/billing",
     );
-    await user.click(await screen.findByRole("button", { name: "확인" }));
-    expect(navigation.push).toHaveBeenCalledWith("/home");
+    expect(screen.getByRole("link", { name: "직원 초대·참여 승인" }).getAttribute("href")).toBe(
+      "/members/requests",
+    );
+    view.unmount();
+    renderOffice(<OfficeReviewScreen />, { role: "AGENT" });
+    expect((await screen.findByRole("link", { name: "이용 상태 확인" })).getAttribute("href")).toBe(
+      "/access",
+    );
+    expect(screen.queryByRole("link", { name: "구독·결제 시작" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "직원 초대·참여 승인" })).toBeNull();
   });
 });

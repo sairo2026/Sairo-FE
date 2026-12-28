@@ -8,17 +8,21 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
     page,
   }, testInfo) => {
     await useMockOfficeRole(page, "OWNER");
-    await test.step("/signup/email에서 이름과 이메일을 넣고 인증 링크를 받는다", async () => {
+    await test.step("/signup/email에서 이메일을 넣고 인증 링크를 받는다", async () => {
       await page.goto("/signup");
       await page.getByRole("link", { name: "이메일로 회원가입하기" }).click();
       await expect(page.getByText("기본 가입 정보 입력")).toBeVisible();
-      await page.getByLabel(/^이름/).fill("김중개");
+      await expect(page.getByLabel(/^이름/)).toHaveCount(0);
       await page.getByLabel(/^이메일 인증/).fill("new@example.com");
       await page.getByRole("button", { name: "인증 링크 받기" }).click();
       await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
+      await expect(page.getByLabel(/^이름/)).toHaveCount(0);
+      await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "다음", exact: true })).toHaveCount(0);
     });
 
-    await test.step("메일의 인증 링크를 새로 열면 이메일 인증이 완료되고 이름은 다시 입력한다", async () => {
+    await test.step("메일의 인증 링크를 새로 열면 이메일 인증이 완료되고 이름을 처음 입력한다", async () => {
       await page.goto("/signup/verify-email?token=valid-token-0000000000");
       await expect(page.getByText("기본 가입 정보 입력")).toBeVisible();
       await expect(page.getByText("인증이 완료되었습니다.")).toBeVisible();
@@ -31,7 +35,9 @@ test.describe("시나리오 1 이메일 가입부터 사무소 승인 뒤 로그
       await page.getByLabel(/^휴대폰 번호/).fill("01012345678");
       await expect(page.getByText(/이메일로 본인을 확인하며/)).toBeVisible();
       await page.getByLabel(/이용약관에 동의합니다/).check({ force: true });
-      await page.getByRole("checkbox", { name: "위 내용을 확인했습니다." }).check({ force: true });
+      const notice = page.getByRole("checkbox", { name: "위 내용을 확인했습니다." });
+      await expect(notice).toBeEnabled();
+      await notice.check({ force: true });
       await page.getByRole("button", { name: "다음" }).click();
       await expect(page.getByText("비밀번호 설정").first()).toBeVisible();
       await page.getByLabel(/^비밀번호 설정\*?$/).fill("abcd1234!");

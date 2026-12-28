@@ -1,5 +1,5 @@
 export const EXPORT_COPY = {
-  title: "데이터 내보내기",
+  title: "내보내기",
   description: "사이로에 있는 데이터를 파일로 내려받습니다.",
   createTitle: "내보내기 만들기",
   scopeLabel: "내보낼 범위",

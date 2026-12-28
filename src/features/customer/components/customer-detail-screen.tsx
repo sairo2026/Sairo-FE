@@ -255,8 +255,16 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
       <div className="flex flex-col gap-3">
         <p>
           {customer.deletable
-            ? "참조하는 기록이 없어 완전히 삭제됩니다. 삭제하면 되돌릴 수 없습니다."
-            : "참조하는 기록이 있어 삭제하지 않고 보관합니다. 보관한 고객은 보관 고객 보기에서 복원할 수 있습니다."}
+            ? "현재 참조하는 기록이 없어 완전히 삭제됩니다. 삭제하면 되돌릴 수 없고, 백업에서 개별 복구도 보장되지 않습니다."
+            : "참조하는 기록이 있어 삭제하지 않고 보관합니다. 보관한 고객은 기본 목록에서 숨겨집니다."}
+        </p>
+        <p className="text-caption text-ink-2">
+          처리 시점에 병합한 고객을 포함해 소유·점유, 관심 매물, 수요 조건, 상담, 방문 조율, 계약,
+          업무 등 연결 기록을 다시 확인합니다. 연결 기록이 남아 있으면 보관하고, 없으면 영구
+          삭제합니다.
+        </p>
+        <p className="text-caption text-ink-2">
+          보관한 고객은 고객 목록에서 ‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’을 눌러 주세요.
         </p>
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>

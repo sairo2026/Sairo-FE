@@ -10,6 +10,32 @@ import type { PropertyArchiveResult } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
 import { describePropertyError } from "../model/messages";
 
+export function PropertyArchiveGuide({ draftCount }: { draftCount: number }) {
+  return (
+    <>
+      {draftCount > 0 ? (
+        <p>
+          임시저장 매물 {draftCount}건은 소유·점유, 관심 매물, 방문 후보, 계약, 승인 또는 신청 허용
+          등 참조가 없으면 사진과 함께 완전히 삭제됩니다. 삭제하면 되돌릴 수 없고 백업에서 개별
+          복구도 보장되지 않습니다.
+        </p>
+      ) : null}
+      <p>
+        활성 매물과 참조가 있는 임시저장 매물은 보관합니다. 기본 목록에서 숨겨지며, 방문 신청 허용은
+        회수됩니다.
+      </p>
+      <p className="text-caption text-ink-2">
+        진행 중인 방문 조율, 체결 상태의 계약 또는 다른 사무소를 포함해 예정된 확정 방문이 있으면
+        처리할 수 없습니다.
+      </p>
+      <p className="text-caption text-ink-2">
+        매물 목록에서 ‘보관된 매물만 보기’를 켜고 매물 상세에서 ‘복원’을 누르세요. 주소나 담당자가
+        유효하지 않으면 임시저장으로 돌아가며, 회수된 허용은 자동 복구되지 않습니다.
+      </p>
+    </>
+  );
+}
+
 export type ArchiveTarget = {
   propertyId: number;
   name: string;
@@ -140,19 +166,8 @@ export function BulkArchiveDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <p>
-          보관한 매물은 목록에서 숨겨지고 활성 신청 허용이 회수됩니다. 보관된 매물 보기에서 복원할
-          수 있습니다.
-        </p>
-        {draftCount > 0 ? (
-          <p>
-            임시저장 매물 {draftCount}건은 참조가 없으면 보관하지 않고 완전히 삭제되며 되돌릴 수
-            없습니다.
-          </p>
-        ) : null}
-        <p className="text-caption">
-          진행 중인 방문 조율이나 계약이 있는 매물은 보관되지 않고 결과에서 따로 알려 드립니다.
-        </p>
+        <PropertyArchiveGuide draftCount={draftCount} />
+        <p className="text-caption">처리하지 못한 매물은 결과에서 따로 알려 드립니다.</p>
       </div>
     </Modal>
   );

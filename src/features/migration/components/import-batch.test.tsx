@@ -204,6 +204,19 @@ describe("매핑 검토", () => {
     expect(await screen.findByText("문제가 발생했습니다")).not.toBeNull();
   });
 
+  it("동일 장부 예시는 비어 있을 때만 넣고 직접 입력을 덮어쓰지 않는다", async () => {
+    const user = userEvent.setup();
+    openBatch(302);
+    const input = await screen.findByLabelText(/원본 시스템 이름/);
+    const preset = screen.getByRole("button", { name: "사무소 매물 장부" });
+    await user.click(preset);
+    expect(input).toHaveProperty("value", "사무소 매물 장부");
+    await user.type(input, " ABC");
+    await user.click(preset);
+    expect(input).toHaveProperty("value", "사무소 매물 장부 ABC");
+    expect(screen.getByText(/원본 번호가 없거나 연결하지 않으면/)).not.toBeNull();
+  });
+
   it("대표가 아니면 권한 없음을 보여준다", () => {
     openBatch(302, { role: "AGENT" });
     expect(screen.getByText("접근 권한이 없습니다")).not.toBeNull();

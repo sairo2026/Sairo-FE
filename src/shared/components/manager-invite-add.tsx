@@ -6,6 +6,7 @@ import { MembershipInvitationResponseSchema } from "@/lib/api/contracts/office.s
 import { apiFetch } from "@/shared/api/client";
 import { describeAuthError, isApiCode } from "@/shared/lib/api-messages";
 import { cn } from "@/shared/lib/cn";
+import { INVITE_TARGET_NOT_FOUND_COPY } from "@/shared/lib/invite-copy";
 import {
   isOfficeAdmissionOpen,
   LAUNCH_AVAILABILITY_QUERY_KEY,
@@ -29,7 +30,7 @@ function inviteAgent(email: string) {
 
 function describeInviteError(error: unknown) {
   if (isApiCode(error, "RESOURCE_NOT_FOUND")) {
-    return "사이로에 가입한 이메일이 아닙니다. 가입한 이메일인지 확인해 주세요.";
+    return INVITE_TARGET_NOT_FOUND_COPY;
   }
   if (isApiCode(error, "PENDING_MEMBERSHIP_EXISTS")) {
     return "이미 소속되어 있거나 진행 중인 참여 요청·초대가 있습니다.";
@@ -106,6 +107,10 @@ export function ManagerInviteAdd({
       {isOpen ? (
         <>
           <p className={OFFICE_FIELD_LABEL_CLASS}>초대할 직원 이메일</p>
+          <p className="text-caption text-ink-2">
+            사이로에서 인증한 로그인 이메일로만 초대할 수 있습니다. 카카오 가입 때 입력한 참고
+            이메일과 구분해 주세요.
+          </p>
           <div className="flex flex-wrap items-center gap-3">
             <input
               aria-label="초대할 직원 이메일"
@@ -113,7 +118,10 @@ export function ManagerInviteAdd({
               inputMode="email"
               value={email}
               maxLength={254}
-              placeholder="사이로에 가입한 이메일"
+              placeholder="사이로에서 인증한 로그인 이메일"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={mutation.isPending}
               aria-invalid={error ? true : undefined}
               onChange={(event) => {
                 setEmail(event.target.value);

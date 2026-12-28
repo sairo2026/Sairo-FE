@@ -312,6 +312,31 @@ describe("카드 등록", () => {
     );
   });
 
+  it("사무소 카드 등록이 열리지 않았으면 사유와 문의 경로를 보이고 재요청을 막는다", async () => {
+    const launcher = fakeLauncher();
+    const user = userEvent.setup();
+    const requested = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/billing-key/session", () => {
+        requested();
+        return errorResponse(403, "FEATURE_NOT_OPEN", "미개방");
+      }),
+    );
+    renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    expect(await screen.findByText(/대표 본인 확인 후 사무소별 이용/)).not.toBeNull();
+    await user.click(await screen.findByRole("checkbox"));
+    const register = screen.getByRole("button", { name: "카드 등록" });
+    await waitFor(() => expect(register).toHaveProperty("disabled", false));
+    await user.click(register);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("카드 등록이 열려 있지 않습니다");
+    expect(within(alert).getByRole("link").getAttribute("href")).toBe("/support");
+    expect(register).toHaveProperty("disabled", true);
+    await user.click(register);
+    expect(requested).toHaveBeenCalledTimes(1);
+    expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+  });
+
   it("안내를 확인하면 세션을 발급받아 등록창을 연다", async () => {
     const launcher = fakeLauncher();
     const user = userEvent.setup();

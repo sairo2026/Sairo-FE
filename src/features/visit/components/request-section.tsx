@@ -3,7 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -33,7 +32,7 @@ import {
 } from "./listing-closed";
 import { RequestForm } from "./request-form";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 type Candidate = Detail["candidateProperties"][number];
 type ScheduleItem = NonNullable<Detail["scheduleItems"]>[number];
 type Alternative = Detail["alternatives"][number];

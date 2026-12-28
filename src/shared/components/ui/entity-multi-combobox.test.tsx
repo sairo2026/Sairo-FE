@@ -146,7 +146,7 @@ describe("EntityMultiCombobox 검색", () => {
     expect(screen.getByRole("option", { name: /다라 매물/ })).toBeTruthy();
   });
 
-  it("한글 조합 중에는 300ms가 지나도 묻지 않고 조합이 끝나면 확정된 값으로 한 번만 묻는다", async () => {
+  it("조합 중 낱자는 기다리고 두 음절은 조회한다. 조합 종료만으로 중복 요청하지 않는다", async () => {
     const calls: { keyword: string; signal: AbortSignal }[] = [];
     render(
       <Harness
@@ -157,13 +157,13 @@ describe("EntityMultiCombobox 검색", () => {
       />,
     );
     fireEvent.compositionStart(input());
-    await type("국미");
+    await type("국ㅁ");
     await settle(ENTITY_SEARCH_DEBOUNCE_MS * 3);
     expect(calls).toHaveLength(0);
-    // 조합이 이어져 글자가 바뀌어도 묻지 않는다.
+    // 마지막 음절이 완성된 채 조합 중이면 포커스를 옮기지 않아도 조회한다.
     await type("국민");
     await settle(ENTITY_SEARCH_DEBOUNCE_MS * 2);
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
     fireEvent.compositionEnd(input());
     await settle();
     expect(calls.map((call) => call.keyword)).toEqual(["국민"]);
@@ -198,7 +198,7 @@ describe("EntityMultiCombobox 검색", () => {
     );
     await settle(ENTITY_SEARCH_DEBOUNCE_MS * 2);
     expect(screen.queryByRole("option", { name: /늦은 응답/ })).toBeNull();
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     fireEvent.compositionEnd(input());
     await settle();
     expect(calls.map((call) => call.keyword)).toEqual(["국민", "국민대"]);

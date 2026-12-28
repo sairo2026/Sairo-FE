@@ -20,6 +20,7 @@ import {
 } from "./wire";
 import type { MappingConfirmWire } from "./wire";
 import { ApiError } from "@/shared/api/api-error";
+import { fetchImportPermission } from "./import-permission";
 
 export type PageParams = { page: number; size: number };
 
@@ -32,26 +33,35 @@ export function listImportBatches(signal?: AbortSignal) {
 }
 
 export class ImportUploadAccessError extends Error {
-  constructor(readonly reason: "unavailable" | "closed" | "office" | "consent") {
+  constructor(readonly reason: "unavailable" | "closed" | "office" | "staff" | "consent") {
     super("Import upload preflight rejected");
   }
 }
 
 export async function uploadImportFile(
-  request: { file: File; targetType: string; signal?: AbortSignal; idempotencyKey?: string },
+  request: {
+    file: File;
+    targetType: string;
+    signal?: AbortSignal;
+    idempotencyKey?: string;
+    asStaff?: boolean;
+  },
   onUploadProgress?: (loaded: number, total: number) => void,
 ) {
   const { signal } = request;
-  const [availability, office] = await Promise.all([
+  const [availability, office, permission] = await Promise.all([
     fetchLaunchAvailability(signal),
     fetchUploadSubprocessingStatus(signal),
+    request.asStaff ? fetchImportPermission("me", signal) : undefined,
   ]).catch(() => {
     signal?.throwIfAborted();
     throw new ImportUploadAccessError("unavailable");
   });
   signal?.throwIfAborted();
   if (!availability.customerIntake) throw new ImportUploadAccessError("closed");
-  if (!office.canManage) throw new ImportUploadAccessError("office");
+  if (request.asStaff ? !permission?.allowed : !office.canManage) {
+    throw new ImportUploadAccessError(request.asStaff ? "staff" : "office");
+  }
   if (office.restricted || (office.enabled && !office.open)) {
     throw new ImportUploadAccessError("consent");
   }
@@ -180,12 +190,22 @@ export function fetchImportPreview(request: { batchId: number } & PageParams) {
  * 사용자가 확인한 미리보기의 배치 버전을 If-Match로 보낸다. 그 사이 다른 탭·사용자가 매핑을 바꿨으면
  * 서버가 충돌(409)로 거절해, 화면에서 본 것과 다른 매핑으로 이전이 실행되지 않는다.
  */
-export function executeImport(request: { batchId: number; version: number }) {
-  return apiFetch(`/api/import-batches/${request.batchId}/execute`, {
-    method: "POST",
-    headers: { "If-Match": String(request.version) },
-    schema: ImportExecuteResponseSchema,
-  });
+export function executeImport(request: {
+  batchId: number;
+  version: number;
+  managingMembershipId?: number;
+}) {
+  return apiFetch(
+    withQuery(`/api/import-batches/${request.batchId}/execute`, {
+      managingMembershipId: request.managingMembershipId,
+    }),
+    {
+      method: "POST",
+      retry: false,
+      headers: { "If-Match": String(request.version) },
+      schema: ImportExecuteResponseSchema,
+    },
+  );
 }
 
 export function cancelImport(batchId: number) {
@@ -195,11 +215,20 @@ export function cancelImport(batchId: number) {
   });
 }
 
-export function retryFailedImport(batchId: number) {
-  return apiFetch(`/api/import-batches/${batchId}/retry-failed`, {
-    method: "POST",
-    schema: ImportRetryFailedResponseSchema,
-  });
+export function retryFailedImport(
+  batchId: number,
+  version?: number,
+  managingMembershipId?: number,
+) {
+  return apiFetch(
+    withQuery(`/api/import-batches/${batchId}/retry-failed`, { managingMembershipId }),
+    {
+      method: "POST",
+      retry: false,
+      ...(version === undefined ? {} : { headers: { "If-Match": String(version) } }),
+      schema: ImportRetryFailedResponseSchema,
+    },
+  );
 }
 
 export type RowOutcome = "SUCCEEDED" | "FAILED" | "SKIPPED";

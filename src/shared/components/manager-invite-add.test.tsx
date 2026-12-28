@@ -84,8 +84,15 @@ describe("직원 초대로 추가", () => {
     await user.type(screen.getByLabelText(EMAIL_LABEL), "unknown@example.com");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("사이로에 가입한 이메일이 아닙니다"),
+      expect(screen.getByRole("alert").textContent).toContain("같은 카카오 계정"),
     );
+    const message = screen.getByRole("alert").textContent;
+    expect(message).toContain("참고 이메일은 로그인 이메일로 자동 연결되지 않습니다");
+    expect(message).toContain("이메일 로그인 연결하기");
+    expect(message).toContain("직접 사무소 참여를 요청");
+    expect(message).toContain("대표가 구성원 화면에서 승인");
+    expect(message).not.toContain("unknown@example.com");
+    expect(message).not.toContain("가입한 이메일이 아닙니다");
   });
 
   it.each([

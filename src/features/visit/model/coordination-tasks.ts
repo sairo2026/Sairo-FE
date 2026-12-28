@@ -1,8 +1,7 @@
 import type { SemanticStatus } from "@/shared/components/ui/badge";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { LINK_VALIDITY_LABEL, linkValidity, statusStage } from "./labels";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 
 /** 지금 할 일 행이 가리키는 영역. 화면이 같은 이름의 구역으로 이어 준다. */
 export type TaskTarget =
@@ -98,6 +97,7 @@ export function coordinationTasks(
   requests: RequestSnapshot,
   now: number,
 ): CoordinationTasks | null {
+  if (detail.customerId == null) return null;
   const hasConfirmedVisit = (detail.scheduleItems ?? []).length > 0;
   const hint = statusStage(detail.status, hasConfirmedVisit).hint;
   switch (detail.status) {

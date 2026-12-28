@@ -14,6 +14,7 @@ import { migrationKeys, useImportPreservation } from "../hooks/migration-queries
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { PreservationSummary } from "./preservation-summary";
 import { RowResults } from "./row-results";
+import { useImportExecutionOptions } from "./import-execution-options";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
 import {
   IMPORT_COPY,
@@ -170,7 +171,16 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   });
 
   const retryMutation = useMutation({
-    mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => retryFailedImport(batchId),
+    mutationFn: ({
+      batchId,
+      version,
+      managingMembershipId,
+    }: {
+      batchId: number;
+      stateKey: string;
+      version: number;
+      managingMembershipId?: number;
+    }) => retryFailedImport(batchId, version, managingMembershipId),
     onMutate: (variables) => lock.markPending("실패한 줄 다시 처리", variables.stateKey),
     onSuccess: async (_result, variables) => {
       setError(undefined);
@@ -196,6 +206,16 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const isExecuting = batch.status === "EXECUTING";
   const isCompleted = batch.status === "COMPLETED";
   const isFailed = batch.status === "FAILED";
+  const canRetryRows =
+    !!counts &&
+    (isCompleted || isFailed) &&
+    (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+  const execution = useImportExecutionOptions(
+    batch.batchId,
+    batch.targetType === "PROPERTY",
+    true,
+    canRetryRows && !isInputLocked,
+  );
   // 열별 보존 현황은 대표만 읽을 수 있고 새 서버에만 있다. 없거나 못 읽으면 보존 현황과 완료 문구를 그리지 않는다.
   const preservation = useImportPreservation(batch.batchId, isCompleted || isFailed);
   // 배치 화면 상단 배지와 같은 기준: 조회가 끝나 있고 다시 읽는 중이 아닐 때만 보존 판정을 본문에 쓴다.
@@ -299,14 +319,24 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         {(isCompleted || isFailed) && createdLink && (counts?.succeeded ?? 0) > 0 ? (
           <TextLink href={createdLink.href}>{createdLink.label}</TextLink>
         ) : null}
+        {execution.options}
         {isCompleted || isFailed ? (
           <div className="flex flex-wrap gap-3">
-            {counts && (counts.failed > 0 || (isFailed && counts.unprocessed > 0)) ? (
+            {canRetryRows ? (
               <Button
                 variant="outlined"
-                disabled={isInputLocked || isActionBlocked}
+                disabled={isInputLocked || isActionBlocked || !execution.canRun}
+                guardDoubleClick
                 isLoading={retryMutation.isPending}
-                onClick={() => retryMutation.mutate({ batchId: batch.batchId, stateKey })}
+                onClick={() => {
+                  if (execution.canRun && !isActionBlocked)
+                    retryMutation.mutate({
+                      batchId: batch.batchId,
+                      stateKey,
+                      version: batch.version,
+                      managingMembershipId: execution.managingMembershipId,
+                    });
+                }}
               >
                 실패한 줄만 다시 처리
               </Button>

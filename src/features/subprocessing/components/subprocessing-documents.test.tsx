@@ -19,6 +19,27 @@ const TABLE_BODY = [
 ].join("\n");
 
 describe("서버 문서 본문의 표", () => {
+  it("게시 원문과 버전을 바꾸지 않고 제목과 표를 구분하며 본문 중간 기호는 보존한다", () => {
+    const noticeBody = "### 처리위탁 안내\r\n#### 처리 목적\r\n본문 ### 기호\r\n" + TABLE_BODY;
+    const status = {
+      current: {
+        noticeVersion: "N1",
+        noticeBody,
+        providerListVersion: "P1",
+        providerListBody: "### 제공 업체\n업무 범위",
+      },
+    } as unknown as SubprocessingStatus;
+    render(<SubprocessingDocuments status={status} />);
+    expect(screen.getByRole("heading", { name: "처리위탁 안내", level: 4 })).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "처리 목적", level: 5 })).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "제공 업체", level: 4 })).not.toBeNull();
+    expect(screen.getByText(/본문 ### 기호/)).not.toBeNull();
+    expect(screen.getByRole("table", { name: "처리위탁 안내 표" })).not.toBeNull();
+    expect(screen.getByText("버전 N1")).not.toBeNull();
+    expect(screen.getByText("버전 P1")).not.toBeNull();
+    expect(status.current?.noticeBody).toBe(noticeBody);
+  });
+
   it("표 줄만 표로 나누고 나머지 글자는 그대로 둔다", () => {
     const segments = splitDocumentTables(TABLE_BODY);
     expect(segments.map((segment) => segment.kind)).toEqual(["text", "table", "text"]);

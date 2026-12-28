@@ -2,9 +2,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Badge } from "@/shared/components/ui/badge";
@@ -22,6 +21,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   addCandidate,
   changeManager,
+  connectCustomer,
   checkScheduleConflicts,
   issueCustomerLink,
   reissueCustomerLink,
@@ -71,7 +71,7 @@ import {
 } from "./listing-closed";
 import { LifecycleSection } from "./lifecycle-section";
 import { LinkDeliverySection } from "./link-delivery-section";
-import { CandidatePicker } from "./pickers";
+import { CandidatePicker, CustomerPicker, type PickedCustomer } from "./pickers";
 import { CoordinationStepper, coordinationStepIndex } from "./coordination-stepper";
 import { ResultSection, hasResultSection, type VisitExclusion } from "./result-section";
 import { ChangeSection, RequestsSection } from "./request-section";
@@ -79,7 +79,7 @@ import { ScheduleBlockedCandidates } from "./schedule-blocked-candidates";
 import { useOpenStageOnHash } from "./stage-anchor";
 import type { CandidateChoice } from "./pickers";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 type Candidate = Detail["candidateProperties"][number];
 
 const SCHEDULABLE = ["COORDINATABLE", "FINAL_CONFIRMATION_REQUIRED", "RESCHEDULE_REQUIRED"];
@@ -126,7 +126,11 @@ function SectionTitle({ id, children }: { id?: string; children: string }) {
 }
 
 function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boolean }) {
-  const assistant = useAssistantCustomer(detail.customerId, isDeputy);
+  const assistant = useAssistantCustomer(
+    detail.customerId ?? 0,
+    isDeputy && detail.customerId !== null,
+  );
+  if (detail.customerId == null) return <span>미지정</span>;
   if (!isDeputy) {
     return (
       <Link
@@ -329,6 +333,71 @@ function CandidatesPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: b
           }
         />
       </Modal>
+    </section>
+  );
+}
+
+function ConnectCustomerPanel({ detail, isReadOnly }: { detail: Detail; isReadOnly: boolean }) {
+  const [picked, setPicked] = useState<PickedCustomer | null>(null);
+  const refresh = useRefresh();
+  const [locked, setLocked] = useState(false);
+  const [message, setMessage] = useState<string>();
+  const pending = useRef(false);
+  const connect = useMutation({
+    retry: false,
+    mutationFn: (customerId: number) =>
+      connectCustomer(detail.coordinationId, customerId, detail.version),
+    onSuccess: async () => {
+      setLocked(true);
+      setMessage("고객을 연결했습니다. 최신 정보를 불러오지 못하면 상세를 다시 열어 주세요.");
+      await refresh();
+    },
+    onError: async (error) => {
+      if (
+        isWriteOutcomeUnknown(error) ||
+        isApiCode(error, "VERSION_CONFLICT") ||
+        isApiCode(error, "INVALID_TRANSITION")
+      ) {
+        setLocked(true);
+        setMessage(
+          "다른 변경이 있거나 연결 결과를 확인할 수 없습니다. 상세를 다시 열어 연결 상태를 확인해 주세요.",
+        );
+        await refresh();
+      } else {
+        pending.current = false;
+        setMessage(
+          describeVisitError(
+            error,
+            "고객을 연결하지 못했습니다. 권한과 고객 상태를 확인해 주세요.",
+          ),
+        );
+      }
+    },
+  });
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-h3 font-semibold text-ink">고객 연결</h2>
+      <p>
+        집주인·세입자의 가능 시간을 먼저 받을 수 있습니다. 고객을 연결하면 변경할 수 없으며 이후
+        고객 링크를 발급할 수 있습니다.
+      </p>
+      {!isReadOnly && !locked && !CLOSED.includes(detail.status) ? (
+        <fieldset disabled={connect.isPending} className="flex min-w-0 flex-col gap-3">
+          <CustomerPicker value={picked} onChange={setPicked} onClear={() => setPicked(null)} />
+          <Button
+            disabled={!picked || connect.isPending}
+            onClick={() => {
+              if (!picked || pending.current) return;
+              pending.current = true;
+              setMessage(undefined);
+              connect.mutate(picked.customerId);
+            }}
+          >
+            선택한 고객 연결
+          </Button>
+        </fieldset>
+      ) : null}
+      {message ? <p role="status">{message}</p> : null}
     </section>
   );
 }
@@ -909,7 +978,16 @@ function DetailBody({ detail }: { detail: Detail }) {
   const requestPanel = <RequestsSection detail={detail} suggestedStarts={suggestedStarts} />;
   const stagePanels: Record<DetailStage, ReactNode> = {
     candidates: <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />,
-    "customer-time": <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />,
+    "customer-time":
+      detail.customerId == null ? (
+        <ConnectCustomerPanel
+          key={detail.coordinationId}
+          detail={detail}
+          isReadOnly={isReadOnly || isDeputy}
+        />
+      ) : (
+        <CustomerTimePanel detail={detail} isReadOnly={isReadOnly} />
+      ),
     schedule: (
       <SchedulePanel
         key={detail.candidateProperties.map((item) => item.candidatePropertyId).join("-")}
@@ -946,7 +1024,9 @@ function DetailBody({ detail }: { detail: Detail }) {
             key={key}
             id="stage-customer-time"
             title="고객 가능 시간"
-            summary={summarizeCustomerTimes(detail, now)}
+            summary={
+              detail.customerId == null ? "고객 미지정" : summarizeCustomerTimes(detail, now)
+            }
             isComplete={detail.customerTimeSlots.length > 0}
           >
             {stagePanels["customer-time"]}
@@ -1030,7 +1110,7 @@ function DetailBody({ detail }: { detail: Detail }) {
         />
         <div className="flex items-center justify-between gap-4">
           <h1 className="min-w-0 text-h1 font-bold text-ink">
-            {isDesignView ? `${detail.customerName} 고객 방문 조율` : "방문 조율 상세"}
+            {isDesignView ? `${detail.customerName || "미지정"} 고객 방문 조율` : "방문 조율 상세"}
           </h1>
           <Link
             href="/coordinations"

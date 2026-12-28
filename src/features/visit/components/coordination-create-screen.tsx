@@ -93,8 +93,9 @@ export function CoordinationCreateScreen({
       customerId: customer?.customerId,
       status: ONGOING_STATUSES.join(","),
     },
-    customer !== null,
+    true,
   );
+  const allowDeferred = existing.isSuccess && existing.data.deferredCustomerEnabled === true;
   const ongoing = customer
     ? existing.data?.filteredCustomerId === customer.customerId
       ? existing.data.totalElements
@@ -110,13 +111,14 @@ export function CoordinationCreateScreen({
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string>();
   // 응답을 받지 못해 서버가 조율을 만들었는지 모르는 상태. 같은 내용을 다시 만들면 조율이 중복될 수 있다.
-  const [unconfirmedCustomer, setUnconfirmedCustomer] = useState<number>();
+  const [unconfirmedCustomer, setUnconfirmedCustomer] = useState<number | null>();
   const isUnconfirmed = unconfirmedCustomer !== undefined;
   const [openedList, setOpenedList] = useState(false);
   const recheck = useMutation({
     retry: false,
     networkMode: "always",
-    mutationFn: (customerId: number) => listCoordinations({ customerId, page: 0, size: 25 }),
+    mutationFn: (customerId: number | null) =>
+      listCoordinations({ customerId: customerId ?? undefined, page: 0, size: 25 }),
   });
   const submitting = useRef(false);
 
@@ -131,7 +133,7 @@ export function CoordinationCreateScreen({
     onError: (caught, submitted) => {
       if (isWriteOutcomeUnknown(caught)) {
         // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록과 이 고객의 진행 중 조율 수를 새로 받아 두고 확인하게 한다.
-        const id = submitted.customerId;
+        const id = submitted.customerId ?? null;
         setUnconfirmedCustomer(id);
         setOpenedList(false);
         recheck.mutate(id);
@@ -161,7 +163,7 @@ export function CoordinationCreateScreen({
     if (submitting.current || isUnconfirmed || isReadOnly) return;
     const period = validatePeriod(start, end, todayKst());
     const next: Errors = {
-      customer: customer ? undefined : "고객을 선택해 주세요.",
+      customer: customer || allowDeferred ? undefined : "고객을 선택해 주세요.",
       candidates: candidates.length === 0 ? "후보 매물을 1개 이상 선택해 주세요." : undefined,
       ...period,
     };
@@ -170,7 +172,7 @@ export function CoordinationCreateScreen({
     if (Object.values(next).some(Boolean)) return;
     submitting.current = true;
     mutation.mutate({
-      customerId: customer?.customerId ?? 0,
+      ...(customer ? { customerId: customer.customerId } : {}),
       candidatePropertyIds: candidates.map((item) => item.propertyId),
       managerMembershipId: !isDeputy && manager !== "" ? Number(manager) : null,
       periodStartDate: start,
@@ -202,7 +204,11 @@ export function CoordinationCreateScreen({
 
   const periodReady = start !== "" && end !== "";
   const checks = [
-    { label: "고객", complete: customer !== null, text: customer ? "선택됨" : "필수" },
+    {
+      label: "고객",
+      complete: customer !== null || allowDeferred,
+      text: customer ? "선택됨" : allowDeferred ? "나중에 연결" : "필수",
+    },
     {
       label: "후보 매물",
       complete: candidates.length > 0,
@@ -219,7 +225,11 @@ export function CoordinationCreateScreen({
           items={[{ label: "방문 조율", href: "/coordinations" }, { label: "조율 생성" }]}
         />
         <h1 className="min-w-0 text-h1 font-bold text-ink">조율 만들기</h1>
-        <p className="text-caption text-ink-2">고객 한 명과 후보 매물을 골라 조율을 시작합니다.</p>
+        <p className="text-caption text-ink-2">
+          {allowDeferred
+            ? "후보 매물과 기간을 정하고 먼저 집주인·세입자에게 가능 시간을 받을 수 있습니다."
+            : "고객 한 명과 후보 매물을 골라 조율을 시작합니다."}
+        </p>
         <div className="pt-2">
           <CoordinationStepper current={0} />
         </div>
@@ -231,6 +241,11 @@ export function CoordinationCreateScreen({
       <div className="grid min-w-0 items-start gap-6 min-[1200px]:grid-cols-[minmax(0,2.044fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <section className={CARD_CLASS}>
+            {allowDeferred && !customer ? (
+              <FormNotice>
+                고객은 나중에 연결할 수 있습니다. 고객 링크는 연결 후에 발급합니다.
+              </FormNotice>
+            ) : null}
             <CustomerPicker
               value={customer}
               onChange={(next) => {

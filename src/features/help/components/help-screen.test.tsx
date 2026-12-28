@@ -142,8 +142,8 @@ describe("사용법 화면", () => {
 
   it("대표에게는 열 수 있는 모든 바로 가기가 보인다", () => {
     renderOffice(<HelpScreen />, { role: "OWNER" });
-    expect(hrefOf("데이터 이전 열기")).toBe("/import");
-    expect(hrefOf("데이터 내보내기 열기")).toBe("/exports");
+    expect(hrefOf("가져오기 열기")).toBe("/import");
+    expect(hrefOf("내보내기 열기")).toBe("/exports");
     expect(hrefOf("월말결산 열기")).toBe("/settlements");
     expect(hrefOf("임대 만기 90일 이내 계약")).toBe("/contracts?tab=maturity");
     expect(hrefOf("자료 반환 안내")).toBe("/billing/return-guide");
@@ -155,9 +155,9 @@ describe("사용법 화면", () => {
 
   it("소속공인중개사에게는 대표 전용 화면의 바로 가기를 숨긴다", () => {
     renderOffice(<HelpScreen />, { role: "AGENT" });
-    expect(hasLink("데이터 이전 열기")).toBe(false);
+    expect(hasLink("가져오기 열기")).toBe(false);
     expect(hasLink("자료 반환 안내")).toBe(false);
-    expect(hrefOf("데이터 내보내기 열기")).toBe("/exports");
+    expect(hrefOf("내보내기 열기")).toBe("/exports");
     expect(hrefOf("고객 등록")).toBe("/customers/new");
     expect(screen.getByRole("region", { name: /쓰던 엑셀 자료 옮기기/ })).not.toBeNull();
   });
@@ -168,8 +168,8 @@ describe("사용법 화면", () => {
       "고객 등록",
       "매물 등록",
       "계약 등록",
-      "데이터 이전 열기",
-      "데이터 내보내기 열기",
+      "가져오기 열기",
+      "내보내기 열기",
       "월말결산 열기",
       "임대 만기 90일 이내 계약",
       "자료 반환 안내",

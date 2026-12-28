@@ -243,6 +243,24 @@ describe("매물 목록", () => {
     });
   });
 
+  it("면적 검색은 소수 둘째 자리까지 유지하고 비워 둔 상한을 0으로 보내지 않는다", async () => {
+    const requests = captureSliceCriteria();
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await screen.findByText(/등록된 매물이 없습니다/);
+    await user.selectOptions(screen.getByLabelText("면적 종류"), "EXCLUSIVE");
+    const low = screen.getByLabelText("면적 하한(㎡)");
+    await user.type(low, "71.257");
+    await user.click(screen.getByRole("button", { name: "조건 적용" }));
+    expect(await screen.findByText(/면적 범위는 0부터/)).not.toBeNull();
+    expect(requests.at(-1)?.areaMin).toBeUndefined();
+    await user.clear(low);
+    await user.type(low, "71.25");
+    await user.click(screen.getByRole("button", { name: "조건 적용" }));
+    await waitFor(() => expect(requests.at(-1)?.areaMin).toBe(71.25));
+    expect(requests.at(-1)?.areaMax).toBeUndefined();
+  });
+
   it("공용면적 조건을 기존 범위와 함께 서버에 전달한다", async () => {
     const requests = captureSliceCriteria();
     const user = userEvent.setup();

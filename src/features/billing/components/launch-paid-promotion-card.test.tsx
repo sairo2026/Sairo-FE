@@ -134,7 +134,7 @@ describe("출시 유료 프로모션 카드", () => {
       freeBenefitAmountWon: 177000,
       termsVersion: "1.1",
       statementVersion: "LAUNCH_PAID_PROMOTION_CONTRACT_V2",
-      statement: "서버 신청 확정 문구",
+      statement: "서버 신청 확정 문구. 첫 달 할인입니다.\n정상 요금 전환 동의가 필요합니다.",
       statementHash: "contract-hash",
     };
     const checks = (label: string) => [
@@ -209,6 +209,10 @@ describe("출시 유료 프로모션 카드", () => {
     const card = within(await promotionCard());
     await user.click(card.getByRole("radio", { name: /프로/ }));
     const contractCheck = await card.findByRole("checkbox", { name: "서버 신청 조건 확인" });
+    const statement = card.getByLabelText("신청 확정 문구");
+    expect(statement.textContent).toBe("신청 확정 문구" + amount.statement);
+    expect(statement.querySelectorAll("div > p")).toHaveLength(3);
+    expect(card.getByRole("link", { name: "청약철회·해지·환불 기준" })).not.toBeNull();
     const confirm = card.getByRole("button", { name: "이 요금제로 신청 확정" });
     expect(contractCheck).toHaveProperty("checked", false);
     await user.click(contractCheck);
@@ -260,7 +264,10 @@ describe("출시 유료 프로모션 카드", () => {
     // 구독 현황은 정상가 대신 계약의 할인된 첫 결제액을 보이고 기존 "지금 결제"는 숨긴다.
     expect(await screen.findByText("출시 프로모션 첫 결제 금액")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "지금 결제" })).toBeNull();
-    expect(within(card).getByLabelText("일정 미리보기")).not.toBeNull();
+    const preview = within(card).getByLabelText("일정 미리보기");
+    expect(preview.textContent).toContain("대표가 직접 승인");
+    expect(preview.textContent).toContain("별도로 전환에 동의");
+    expect(within(card).queryByLabelText("확정 일정")).toBeNull();
 
     await user.click(
       within(card).getByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
@@ -287,6 +294,7 @@ describe("출시 유료 프로모션 카드", () => {
 
     expect(await within(card).findByText(/첫 할인 결제가 완료됐습니다/)).not.toBeNull();
     expect(within(card).getByLabelText("확정 일정")).not.toBeNull();
+    expect(within(card).queryByLabelText("일정 미리보기")).toBeNull();
     expect(billingState.invoices[0]?.amount).toBe(29500);
     expect(billingState.subscription.status).toBe("ACTIVE");
   });

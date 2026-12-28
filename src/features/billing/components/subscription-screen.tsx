@@ -32,6 +32,8 @@ import {
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ConfirmDialog, Modal } from "@/shared/components/ui/modal";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
@@ -325,8 +327,14 @@ function StatusBody({
       <div className="flex flex-col gap-3">
         <p className="text-body text-ink">
           결제 준비 중입니다. 실제 청구가 시작된 것이 아닙니다. 결제를 마치기 전에는 업무 화면을
-          사용할 수 없고, 요금·결제·사무소 설정은 대표가 계속 이용할 수 있습니다.
+          사용할 수 없습니다. 대표는 요금과 결제 조건을 확인하고 직원을 초대하거나 참여 요청을
+          검토할 수 있습니다.
         </p>
+        <div>
+          <SecondaryLink href="/members/requests" size="sm">
+            직원 초대·참여 승인
+          </SecondaryLink>
+        </div>
         <DetailList
           items={[
             {
@@ -377,6 +385,14 @@ function StatusBody({
     );
   }
   if (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED") {
+    if (subscription.outstandingAmount === 0) {
+      return (
+        <p role="status" className="text-body text-ink">
+          현재 미납 금액은 0원입니다. 다시 결제하지 마세요. 이용 제한이 계속되면{" "}
+          <TextLink href="/support">고객지원에 문의해 주세요.</TextLink>
+        </p>
+      );
+    }
     return (
       <div className="flex flex-col gap-3">
         <DetailList
@@ -437,6 +453,9 @@ function StatusBody({
     return (
       <div className="flex flex-col gap-2">
         <p className="text-body text-ink">구독이 종료됐습니다.</p>
+        {subscription.outstandingAmount === 0 ? (
+          <MutedNote>현재 미납 금액은 0원입니다. 별도로 납부할 금액이 없습니다.</MutedNote>
+        ) : null}
         {subscription.isInReturnPeriod && subscription.returnPeriodEndsAt ? (
           <p className="text-body text-ink-2">
             {formatSeoulDate(subscription.returnPeriodEndsAt)}까지 자료를 내보낼 수 있습니다.
@@ -539,6 +558,7 @@ function SubscriptionActions({
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: billingKeys.subscription }),
+      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       // 결제 결과가 바뀌면 유료 이어가기 안내도 같은 기준으로 다시 읽는다.
       queryClient.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
     ]);
@@ -662,6 +682,8 @@ function SubscriptionActions({
   ]);
   const canRetry =
     !renewalConsentMissed &&
+    Number.isSafeInteger(subscription.outstandingAmount) &&
+    subscription.outstandingAmount > 0 &&
     (status === "PAST_DUE_GRACE" || status === "PAST_DUE_RESTRICTED" || status === "ENDED") &&
     (subscription.isInReturnPeriod || status !== "ENDED");
   const canSubmitRetry =
@@ -917,7 +939,10 @@ function SubscriptionView({
     undefined,
     undefined,
     subscription.status === "PRE_PAYMENT" ||
-      (ended && subscription.canRetryPayment && subscription.readiness.hasValidConsent),
+      (ended &&
+        subscription.outstandingAmount > 0 &&
+        subscription.canRetryPayment &&
+        subscription.readiness.hasValidConsent),
   );
   // 출시 유료 프로모션 계약이 첫 결제를 기다리면 서버의 다음 청구액(정상가) 대신 계약의 할인된 첫 결제액을 보인다.
   const paidPromotion = useLaunchPaidPromotion(null);
@@ -949,7 +974,11 @@ function SubscriptionView({
   // 이전 구매 동의 경로가 열려 있는지는 서버가 구독 조회로 알려 준다. 값이 없는 이전 서버에서는 이어가기 응답으로 가늠한다.
   const refundClosed = paidPromotion.data?.unavailableReason === "CLOSED_BY_REFUND";
   const legacyClosed =
-    (ended && (refundClosed || !paidPromotion.isSuccess || paidPromotion.fetchStatus !== "idle")) ||
+    (ended &&
+      (refundClosed ||
+        isPromotionCardActionable(paidPromotion.data) ||
+        !paidPromotion.isSuccess ||
+        paidPromotion.fetchStatus !== "idle")) ||
     subscription.readiness.legacyPurchaseConsentAvailable === false ||
     (rate?.enabled === true && rate.state !== "NOT_AVAILABLE");
   // 사무소 미납 총액에는 다른 구독과 처리 중인 청구도 포함된다. 현재 구독의 단일 미납 청구를 확인한다.
@@ -957,6 +986,7 @@ function SubscriptionView({
   const retryId =
     subscriptionReadConfirmed &&
     ended &&
+    subscription.outstandingAmount > 0 &&
     subscription.canRetryPayment &&
     !legacyClosed &&
     subscription.readiness.hasBillingKey &&
@@ -1005,13 +1035,16 @@ function SubscriptionView({
     (typeof subscription.nextChargeAmount !== "number" ||
       subscription.nextChargeAmount === rate.monthlyAmountWon);
   const promotionEligible =
-    subscription.status === "PRE_PAYMENT" && paidPromotion.data?.state === "ELIGIBLE";
+    subscription.status === "PRE_PAYMENT" &&
+    paidPromotion.data?.state === "ELIGIBLE" &&
+    paidPromotion.data.enabled &&
+    !refundClosed;
   const renewalConsentMissed =
     paidPromotion.data?.state === "NORMAL_BILLING" &&
     paidPromotion.data.schedule?.confirmed === true &&
     paidPromotion.data.schedule.renewalConsentRecorded === false;
   let flatRatePayment: FirstPaymentRequest | null | undefined;
-  if (conversion.isPending || conversion.isError) {
+  if (conversion.isPending || conversion.isError || refundClosed) {
     flatRatePayment = null;
   } else if (legacyClosed || rate?.contractId || promotionEligible) {
     flatRatePayment =
@@ -1101,7 +1134,16 @@ function SubscriptionView({
     <div className="flex flex-col gap-6">
       <Card title="구독 현황">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <StatusBadge tone={status?.tone ?? "gray"} label={status?.label ?? subscription.status} />
+          {subscription.outstandingAmount === 0 &&
+          (subscription.status === "PAST_DUE_GRACE" ||
+            subscription.status === "PAST_DUE_RESTRICTED") ? (
+            <StatusBadge tone="gray" label="구독 상태 확인 필요" />
+          ) : (
+            <StatusBadge
+              tone={status?.tone ?? "gray"}
+              label={status?.label ?? subscription.status}
+            />
+          )}
           <span className="text-body text-ink-2">
             {seatPlanName ? (
               // 정액 계약이 있으면 사용자가 신청한 요금제와 정원으로 표시한다. 구 가격 버전·과금 인원 표현은 쓰지 않는다.
@@ -1243,6 +1285,19 @@ export function SubscriptionScreen() {
   const query = useSubscription();
   const promotion = useCurrentPromotion();
   const subscriptionReadConfirmed = query.isSuccess && query.fetchStatus === "idle";
+  const client = useQueryClient();
+  const { context } = useOfficeAccess();
+  const active = subscriptionReadConfirmed && query.data?.status === "ACTIVE";
+  useEffect(() => {
+    if (
+      active &&
+      (context.accessCondition === "VERIFIED_UNPAID" ||
+        context.accessCondition === "PAYMENT_OVERDUE")
+    ) {
+      // 구독이 활성화돼도 서버가 업무 권한을 다시 판정하기 전에는 화면을 열지 않는다.
+      void client.invalidateQueries({ queryKey: authContextQueryKey });
+    }
+  }, [active, client, context.accessCondition]);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="구독·결제" description="구독 상태와 결제수단, 결제 내역을 확인합니다." />

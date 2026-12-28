@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { fetchImportPermission } from "@/features/migration/api/import-permission";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +16,7 @@ import { isReconnecting, useAuthContext } from "../hooks/use-auth-context";
 import { describeGrace } from "../model/access-notice";
 import { landingPathFor } from "../model/landing";
 import { consumeReturnPath } from "../model/return-path";
-import { decideAccess, isOfficeRole } from "../model/access-policy";
+import { decideAccess, isOfficeRole, isStaffImportPath } from "../model/access-policy";
 import { getOfficeMenu, resolveActiveMenu } from "../model/role-menu";
 import { LinkTabs } from "@/shared/components/ui/link-tabs";
 import { RoleChangeNoticeHost } from "@/shared/legal-notices/role-change-notice-dialog";
@@ -34,10 +36,33 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const keepsLastState =
     query.isError && query.data !== undefined && isTemporaryFailure(query.error);
   const blocksOnError = query.isError && !isUnauthenticated && !keepsLastState;
+  // 미배포 서버·오류·권한 회수 시 내보내기 권한으로 가져오기를 열지 않는다.
+  const officeId = query.data?.officeId;
+  const staff =
+    query.isSuccess &&
+    query.data.role === "AGENT" &&
+    !!officeId &&
+    !query.data.reconsentRequired &&
+    (query.data.accessCondition === "ACTIVE" || query.data.accessCondition === "PAYMENT_OVERDUE");
+  const importPage = isStaffImportPath(pathname);
+  const epoch = readTabPrincipalEpoch("member");
+  const permission = useQuery({
+    queryKey: ["import-permission", "me", officeId, epoch, importPage],
+    queryFn: ({ signal }) => fetchImportPermission("me", signal),
+    enabled: staff,
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: (current) => (importPage && current.state.data?.allowed ? 30_000 : false),
+  });
+  const canImport =
+    staff && permission.isFetchedAfterMount && permission.isSuccess && permission.data.allowed;
   const decision =
     query.isPending || blocksOnError
       ? null
-      : decideAccess(isUnauthenticated ? null : (query.data ?? null), pathname);
+      : decideAccess(isUnauthenticated ? null : (query.data ?? null), pathname, canImport);
   const redirectTarget = decision?.kind === "redirect" ? decision.to : null;
 
   useEffect(() => {
@@ -104,12 +129,25 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   if (decision === null || decision.kind === "redirect") {
     return <PageSkeleton label="이동하는 중입니다." />;
   }
+  if (staff && importPage && permission.isPending)
+    return <PageSkeleton label="가져오기 권한을 확인하는 중입니다." />;
+  if (staff && importPage && permission.isError && isTemporaryFailure(permission.error)) {
+    return (
+      <ErrorScreen
+        kind={toErrorScreenKind(permission.error)}
+        error={permission.error}
+        onRetry={() => void permission.refetch()}
+      />
+    );
+  }
   if (decision.kind === "forbidden") return <ErrorScreen kind="forbidden" />;
   if (!query.data) return <PageSkeleton label="접근 상태를 확인하는 중입니다." />;
 
   const role = isOfficeRole(query.data.role) ? query.data.role : null;
   return (
-    <OfficeAccessProvider value={{ context: query.data, role, isReadOnly: decision.isReadOnly }}>
+    <OfficeAccessProvider
+      value={{ context: query.data, role, canImport, isReadOnly: decision.isReadOnly }}
+    >
       {children}
     </OfficeAccessProvider>
   );
@@ -161,10 +199,14 @@ function OptionalShellFrame({ children, activeKey }: { children: ReactNode; acti
 }
 
 function OfficeShellFrame({ children, activeKey }: { children: ReactNode; activeKey?: string }) {
-  const { context, role, isReadOnly } = useOfficeAccess();
+  const { context, role, isReadOnly, canImport } = useOfficeAccess();
   const pathname = usePathname();
   const menu = role
-    ? getOfficeMenu(role, (href) => decideAccess(context, href).kind === "allow")
+    ? getOfficeMenu(
+        role,
+        (href) => decideAccess(context, href, canImport).kind === "allow",
+        canImport,
+      )
     : undefined;
   const active = resolveActiveMenu(pathname, activeKey);
   const activeSection = menu?.find((item) => item.key === active?.sectionKey);
@@ -175,7 +217,7 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
   const isOverdue = context.accessCondition === "PAYMENT_OVERDUE";
   const banner =
     isReadOnly || isOverdue
-      ? "결제가 지연되어 읽기만 가능합니다. 대표가 결제를 마치면 다시 저장할 수 있습니다."
+      ? "현재 사무소 업무는 읽기만 가능합니다. 대표가 구독·결제에서 이용 상태를 확인해 주세요."
       : grace;
   return (
     <OfficeLayout

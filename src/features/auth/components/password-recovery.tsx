@@ -9,8 +9,8 @@ import { requestPasswordReset, resetPassword } from "../api/account.api";
 import { formatClock, useCountdown } from "../hooks/use-countdown";
 import { describeAuthError, fieldErrorMap } from "@/shared/lib/api-messages";
 import {
-  PASSWORD_STRENGTH_LABEL,
-  passwordStrength,
+  PASSWORD_REQUIREMENTS,
+  passwordFeedback,
   validatePasswordInput,
 } from "../model/password-policy";
 import { AuthFrame, FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -182,8 +182,6 @@ export function PasswordResetForm({ token }: { token: string | null }) {
     }
   }
 
-  const strength = passwordStrength(password);
-
   return (
     <AuthFrame
       title="새 비밀번호 설정"
@@ -210,8 +208,9 @@ export function PasswordResetForm({ token }: { token: string | null }) {
           autoComplete="new-password"
           placeholder="8~12자 이내의 비밀번호를 입력해 주세요."
           error={passwordError}
-          statusText={password ? `강도 ${PASSWORD_STRENGTH_LABEL[strength]}` : undefined}
+          statusText={passwordError ? undefined : passwordFeedback(password)}
         />
+        <p className="text-caption text-ink-2">{PASSWORD_REQUIREMENTS}</p>
         <TextField
           label="새 비밀번호 확인"
           kind="password"

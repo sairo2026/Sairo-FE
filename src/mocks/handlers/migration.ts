@@ -438,6 +438,7 @@ function advanceExecution(batch: MockBatch) {
 const EDITABLE = ["UPLOADED", "MAPPING", "PREVIEW"];
 
 export const migrationHandlers = [
+  http.get("/api/import-permissions/me", () => HttpResponse.json({ allowed: false })),
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
@@ -495,6 +496,7 @@ export const migrationHandlers = [
     });
   }),
 
+  http.get("/api/import-batches/:batchId/property-activation", () => mockErrors.notFound()),
   http.get("/api/import-batches/:batchId/preservation", ({ params }) => {
     const blocked = denied();
     if (blocked) return blocked;

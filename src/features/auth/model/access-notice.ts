@@ -130,14 +130,14 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       return {
         title: isOwner ? "사무소 인증을 완료했습니다" : "대표의 이용 시작을 기다리고 있습니다",
         description: isOwner
-          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 구독·결제에서 출시 혜택 적용 여부, 무료 종료일과 이용 시작 방법을 확인해 주세요. 직원의 참여 요청은 구성원 화면에서 미리 확인하고 승인할 수 있습니다."
-          : "사무소 인증은 끝났습니다. 대표가 사무소 이용을 시작하면 업무 화면을 사용할 수 있습니다.",
+          ? "아직 사무소 업무 화면을 사용할 수 없습니다. 요금제와 출시 혜택 적용 여부, 무료 종료일을 확인해 주세요. 직원 초대와 참여 승인도 미리 확인할 수 있습니다."
+          : "사무소 인증은 끝났습니다. 대표가 사무소 이용을 시작하면 업무 화면이 자동으로 열립니다.",
         details: [],
         actions: [
           ...(isOwner
             ? [
-                { label: "구독·결제", href: AUTH_ROUTES.billing },
-                { label: "직원 참여 요청 확인", href: "/members" },
+                { label: "구독·결제 시작", href: AUTH_ROUTES.billing },
+                { label: "직원 초대·참여 승인", href: "/members/requests" },
               ]
             : []),
           ...ACCOUNT_ACTIONS,
@@ -145,9 +145,10 @@ export function describeAccess(context: AuthContextResponse): AccessNotice | nul
       };
     case "PAYMENT_OVERDUE":
       return {
-        title: "결제가 지연되어 읽기만 가능합니다",
-        description:
-          "미납 기간이 길어져 새 내용을 저장할 수 없습니다. 기존 내용을 보고 허용된 내보내기를 할 수 있습니다. 대표는 결제와 해지를 할 수 있습니다.",
+        title: "사무소 업무는 읽기만 가능합니다",
+        description: isOwner
+          ? "기존 자료 조회와 허용된 내보내기가 가능합니다. 구독·결제에서 구독 종료 여부와 실제 미납 금액을 확인해 주세요."
+          : "기존 자료 조회와 허용된 내보내기가 가능합니다. 이용 상태는 사무소 대표에게 확인해 주세요.",
         details: context.returnPeriodEndsAt
           ? [`반환 기간 종료: ${formatSeoulDate(context.returnPeriodEndsAt)}`]
           : [],
