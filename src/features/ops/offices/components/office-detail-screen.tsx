@@ -259,15 +259,19 @@ function BasicInfo({ detail }: { detail: Detail }) {
         items={[
           { label: "사무소 ID", value: detail.officeId },
           { label: "사무소명", value: detail.name },
-          { label: "대표자", value: detail.representativeName },
-          { label: "사업자등록번호", value: detail.businessRegistrationNumber },
-          { label: "개설등록번호", value: detail.realEstateLicenseNumber },
-          { label: "연락처", value: detail.phone },
-          { label: "주소", value: detail.address },
-          { label: "등록관청", value: detail.registrationAuthority },
+          { label: "대표자", value: detail.representativeName ?? "해당 없음" },
+          { label: "사업자등록번호", value: detail.businessRegistrationNumber ?? "해당 없음" },
+          { label: "개설등록번호", value: detail.realEstateLicenseNumber ?? "해당 없음" },
+          { label: "연락처", value: detail.phone ?? "해당 없음" },
+          { label: "주소", value: detail.address ?? "해당 없음" },
+          { label: "등록관청", value: detail.registrationAuthority ?? "해당 없음" },
           {
             label: "인증 상태",
-            value: <OpsStatusBadge status={detail.registrationStatus} map={REGISTRATION_STATUS} />,
+            value: detail.internalTest ? (
+              "내부 시험"
+            ) : (
+              <OpsStatusBadge status={detail.registrationStatus} map={REGISTRATION_STATUS} />
+            ),
           },
           { label: "승인된 구성원", value: `${detail.approvedMembershipCount}명` },
           { label: "열린 문의", value: `${detail.openInquiryCount}건` },
@@ -341,7 +345,7 @@ function RevokeAction({ detail }: { detail: Detail }) {
   const revoke = useOfficeRevoke();
   const [isOpen, setOpen] = useState(false);
   const [done, setDone] = useState(false);
-  const canRevoke = canReview && detail.registrationStatus === "APPROVED";
+  const canRevoke = !detail.internalTest && canReview && detail.registrationStatus === "APPROVED";
   if (!canRevoke && !done) return null;
   return (
     <div className="flex flex-col gap-2">
@@ -391,7 +395,8 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
       panel: (
         <div className="flex flex-col gap-4">
           <OfficeBillingAccess
-            key={`${operatorId}:${officeId}`}
+            key={`${operatorId}:${officeId}:${!!detail.internalTest}`}
+            internalTest={!!detail.internalTest}
             officeId={officeId}
             name={detail.name}
             approved={detail.registrationStatus === "APPROVED"}

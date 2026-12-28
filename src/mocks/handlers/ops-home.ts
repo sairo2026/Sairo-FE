@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import type { OfficeDetail } from "@/features/ops/offices/api/wire";
+import type { OfficeDetail as WireDetail } from "@/features/ops/offices/api/wire";
 import type { RequestHandler } from "msw";
 import type { OperatorMemberDetailResponse, OpsHomeResponse } from "@/lib/api/contracts/ops.schema";
 import { OPS_ROLES, OPS_WORK_ROLES } from "@/features/ops/model/roles";
@@ -60,6 +60,8 @@ const MOCK_EXEC_SUMMARY = {
   netCollectedAmount: 4_250_000,
   asOf: "2026-11-10T09:00:00+09:00",
 };
+
+type OfficeDetail = Exclude<WireDetail, { internalTest: true }>;
 
 export function buildMockOffice(
   officeId: number,

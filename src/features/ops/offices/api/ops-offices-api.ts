@@ -2,12 +2,11 @@ import {
   OpsAuditLogResponseSchema,
   OpsImportSupportRequestListResponseSchema,
   OpsSupportInquiryListResponseSchema,
-  OperatorOfficeListResponseSchema,
 } from "@/lib/api/contracts/ops.schema";
 import { apiFetch } from "@/shared/api/client";
 import { opsKeys, opsPath } from "../../api/ops-api";
 import { OpsInvoiceListWireSchema } from "../../billing/invoice-wire";
-import { OfficeDetailWireSchema } from "./wire";
+import { OfficeDetailWireSchema, OfficeListWireSchema } from "./wire";
 import type { OpsListParams } from "../../api/ops-api";
 
 export type OfficeListFilter = {
@@ -43,7 +42,7 @@ export function fetchOfficeList(filter: OfficeListFilter, page: number, size: nu
       page,
       size,
     }),
-    { schema: OperatorOfficeListResponseSchema },
+    { schema: OfficeListWireSchema },
   );
 }
 

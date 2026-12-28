@@ -6,7 +6,7 @@ import { useState } from "react";
 import { SelectField } from "@/shared/components/ui/select-field";
 import { TextField } from "@/shared/components/ui/text-field";
 import type { DataTableColumn } from "@/shared/components/ui/data-table";
-import type { OperatorOfficeListResponse } from "@/lib/api/contracts/ops.schema";
+import type { OfficeList } from "../api/wire";
 import { OpsFilterBar } from "../../components/common/ops-filter-bar";
 import { OpsScreen } from "../../components/common/ops-screen";
 import { OpsStatusBadge } from "../../components/common/ops-status-badge";
@@ -22,7 +22,7 @@ import {
   SUBSCRIPTION_STATUS,
 } from "../model/office-status";
 
-type OfficeRow = OperatorOfficeListResponse["items"][number];
+type OfficeRow = OfficeList["items"][number];
 
 const EMPTY_FILTER: OfficeListFilter = {
   keyword: "",
@@ -57,13 +57,30 @@ export function OfficesListScreen() {
           row.name
         ),
     },
-    { key: "brn", header: "사업자등록번호", render: (row) => row.businessRegistrationNumber },
-    { key: "license", header: "개설등록번호", render: (row) => row.realEstateLicenseNumber },
-    { key: "authority", header: "등록관청", render: (row) => row.registrationAuthority },
+    {
+      key: "brn",
+      header: "사업자등록번호",
+      render: (row) => row.businessRegistrationNumber ?? "해당 없음",
+    },
+    {
+      key: "license",
+      header: "개설등록번호",
+      render: (row) => row.realEstateLicenseNumber ?? "해당 없음",
+    },
+    {
+      key: "authority",
+      header: "등록관청",
+      render: (row) => row.registrationAuthority ?? "해당 없음",
+    },
     {
       key: "registration",
       header: "인증 상태",
-      render: (row) => <OpsStatusBadge status={row.registrationStatus} map={REGISTRATION_STATUS} />,
+      render: (row) =>
+        row.internalTest ? (
+          "내부 시험"
+        ) : (
+          <OpsStatusBadge status={row.registrationStatus} map={REGISTRATION_STATUS} />
+        ),
     },
     {
       key: "subscription",

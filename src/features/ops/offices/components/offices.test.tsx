@@ -11,6 +11,7 @@ import { resetMockOpsSession, setMockOperatorRoles } from "@/mocks/handlers/ops-
 import { server, startMockServer } from "@/mocks/server";
 import { renderOpsScreen } from "../../home/testing/render-ops-screen";
 import type { OpsRole } from "../../model/roles";
+import { OfficeDetailWireSchema, OfficeListWireSchema } from "../api/wire";
 import { OfficeDetailScreen } from "./office-detail-screen";
 import { OfficesListScreen } from "./offices-list-screen";
 
@@ -659,4 +660,111 @@ describe("사무소별 실결제", () => {
       expect(screen.queryByText("개방 검토")).toBeNull();
     },
   );
+});
+
+describe("OPS 내부 시험 사무소 구분", () => {
+  const blank = {
+    representativeName: null,
+    phone: null,
+    businessRegistrationNumber: null,
+    realEstateLicenseNumber: null,
+    registrationAuthority: null,
+    address: null,
+  };
+  function fixtures() {
+    const example = mockOffices.items[0]?.detail;
+    if (!example) throw new Error("모의 사무소가 없습니다.");
+    return {
+      ordinary: example,
+      internal: {
+        ...example,
+        ...blank,
+        name: "합성 사무소",
+        internalTest: true,
+        registrationHistory: [],
+      },
+    };
+  }
+  it("한 페이지의 일반 사무소와 내부 시험을 구분하고 실제 등록번호로 표시하지 않는다", async () => {
+    const { ordinary, internal } = fixtures();
+    server.use(
+      http.get("/api/ops/offices", () =>
+        HttpResponse.json({
+          items: [ordinary, { ...internal, officeId: 911 }],
+          page: 0,
+          size: 25,
+          totalElements: 2,
+        }),
+      ),
+    );
+    renderList(["OPS"]);
+    const link = await screen.findByText(internal.name);
+    expect(screen.getByText(ordinary.name)).toBeTruthy();
+    const row = link.closest("tr");
+    expect(row?.textContent).toContain("내부 시험");
+    expect(row?.textContent).not.toContain("인증 완료");
+    expect(row?.textContent).not.toContain(ordinary.businessRegistrationNumber);
+  });
+  it("내부 시험의 기본 정보와 개별 결제 안내를 구분하고 일반 인증 회수를 제공하지 않는다", async () => {
+    const { internal } = fixtures();
+    server.use(
+      http.get("/api/ops/offices/501", () => HttpResponse.json(internal)),
+      http.get("/api/ops/billing/invoices", () => emptyPage()),
+    );
+    renderDetail(["BILLING", "REVIEW"]);
+    expect(await screen.findByText("내부 시험")).toBeTruthy();
+    expect(screen.getAllByText("해당 없음").length).toBeGreaterThanOrEqual(6);
+    expect(screen.queryByRole("button", { name: "사무소 인증 회수" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "청구" }));
+    expect(await screen.findByText(/별도 결제 허용과 개별 개방/)).toBeTruthy();
+  });
+  it.each([
+    [false, false],
+    [false, true],
+    [true, true],
+    [true, false],
+  ])("내부 시험 별도 결제 허용 %s, 개별 개방 %s 조합을 적용한다", async (allowed, open) => {
+    const { internal } = fixtures();
+    const path = "/api/ops/billing/live-billing-offices/501";
+    server.use(
+      http.get("/api/ops/offices/501", () => HttpResponse.json(internal)),
+      http.get("/api/ops/billing/invoices", () => emptyPage()),
+      http.get(path, () =>
+        HttpResponse.json({
+          officeId: 501,
+          officeName: internal.name,
+          open,
+          allowedByEnvironment: allowed,
+          firstPaymentCompleted: false,
+          lastAction: open ? "OPEN" : null,
+        }),
+      ),
+    );
+    renderDetail(["BILLING"]);
+    await userEvent.click(await screen.findByRole("tab", { name: "청구" }));
+    await userEvent.click(await screen.findByRole("button", { name: "실결제 상태 조회" }));
+    expect(await screen.findByText(/닫기 추가 확인/)).toBeTruthy();
+    expect(!!screen.queryByRole("button", { name: "개방 검토" })).toBe(allowed && !open);
+    expect(!!screen.queryByRole("button", { name: "닫기 검토" })).toBe(open);
+    expect(screen.queryByText(/닫아도 수동 결제가 가능/)).toBeNull();
+    if (!allowed) expect(screen.getByText(/별도 결제 허용이 없어/)).toBeTruthy();
+    if (open) expect(screen.getByText(/수동 결제가 중단됩니다/)).toBeTruthy();
+  });
+  it("표식이 없거나 거짓인 경우 필수 등록 정보를 생략할 수 없다", () => {
+    const { ordinary, internal } = fixtures();
+    for (const marker of [false, undefined, "true", null]) {
+      const invalid = { ...internal, internalTest: marker };
+      expect(OfficeDetailWireSchema.safeParse(invalid).success).toBe(false);
+      expect(
+        OfficeListWireSchema.safeParse({ items: [invalid], page: 0, size: 25, totalElements: 1 })
+          .success,
+      ).toBe(false);
+    }
+    expect(OfficeDetailWireSchema.safeParse({ ...ordinary, internalTest: false }).success).toBe(
+      true,
+    );
+    expect(OfficeDetailWireSchema.safeParse({ ...ordinary, internalTest: true }).success).toBe(
+      false,
+    );
+  });
 });
