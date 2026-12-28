@@ -419,6 +419,45 @@ describe("매물 수정", () => {
     );
   });
 
+  it("추가 항목 저장 실패 후 기본 정보와 입력을 보존하고 확인한 버전으로 다시 저장한다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const input = await screen.findByDisplayValue("12");
+    await user.clear(input);
+    await user.type(input, "17");
+    server.use(
+      http.put(
+        "/api/properties/501/fields/:fieldId",
+        () => errorResponse(422, "VALIDATION_ERROR", "확인"),
+        { once: true },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(/매물 기본 정보와 추가 항목 0건/)).not.toBeNull();
+    expect(screen.getByDisplayValue("17")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/properties/501"));
+  });
+
+  it("충돌 후 재조회가 실패해도 작성 중인 입력을 지운 채로 초기화하지 않는다", async () => {
+    server.use(http.patch("/api/properties/501", () => mockErrors.versionConflict(4)));
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.type(await screen.findByDisplayValue("국민대 앞 아파트"), " 변경");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await screen.findByText(/다른 사용자가 먼저 수정했습니다/);
+    let calls = 0;
+    server.use(
+      http.get("/api/properties/501", () => {
+        calls++;
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "최신 내용 불러오기" }));
+    await waitFor(() => expect(calls).toBeGreaterThan(0));
+    expect(screen.getByDisplayValue("국민대 앞 아파트 변경")).not.toBeNull();
+  });
+
   it("다른 사용자가 먼저 수정했으면 충돌을 알리고 최신 내용을 다시 불러온다", async () => {
     server.use(http.patch("/api/properties/501", () => mockErrors.versionConflict(4)));
     const user = userEvent.setup();

@@ -107,6 +107,16 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
       const check = screen.getByRole("link", { name: "목록에서 확인하기 (새 탭)" });
       expect(check.getAttribute("href")).toBe("/coordinations");
       expect(check.getAttribute("target")).toBe("_blank");
+      const retry = screen.getByRole("button", { name: "조율 만들기" });
+      expect(retry.hasAttribute("disabled")).toBe(true);
+      await user.click(retry);
+      expect(posts).toBe(1);
+      const confirmed = await screen.findByRole("button", { name: /목록에서 저장되지 않은/ });
+      expect(confirmed.hasAttribute("disabled")).toBe(true);
+      await user.click(check);
+      await user.click(confirmed);
+      expect(retry.hasAttribute("disabled")).toBe(false);
+      expect(posts).toBe(1);
       expect(navigation.push).not.toHaveBeenCalled();
     },
   );
@@ -167,16 +177,51 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
     expect(screen.queryByRole("link", { name: /목록에서 확인하기/ })).toBeNull();
   });
 
-  it("다시 눌러 성공하면 미확정 안내가 사라지고 조율 상세로 이동한다", async () => {
+  it("목록에서 미저장을 확인한 뒤 다시 눌러 성공하면 조율 상세로 이동한다", async () => {
     server.use(http.post("/api/visit-coordinations", () => HttpResponse.error(), { once: true }));
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
     await pickBasics(user);
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     await screen.findByText(UNKNOWN);
-    await sleep(350);
+    await user.click(screen.getByRole("link", { name: "목록에서 확인하기 (새 탭)" }));
+    await user.click(await screen.findByRole("button", { name: /목록에서 저장되지 않은/ }));
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
+  });
+
+  it("제출 후 고객을 해제해도 제출한 고객으로 결과를 조회한다", async () => {
+    const pending = Promise.withResolvers<void>();
+    const start = Promise.withResolvers<number>();
+    const queries: string[] = [];
+    server.use(
+      http.post("/api/visit-coordinations", async ({ request }) => {
+        const body = (await request.json()) as { customerId: number };
+        start.resolve(body.customerId);
+        await pending.promise;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    await pickBasics(user);
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    const customerId = await start.promise;
+    try {
+      await user.click(screen.getByRole("button", { name: /고객 검색 선택 해제/ }));
+      server.use(
+        http.get("/api/visit-coordinations", ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("customerId") ?? "");
+          return HttpResponse.error();
+        }),
+      );
+    } finally {
+      pending.resolve();
+    }
+    await screen.findByText(UNKNOWN);
+    await waitFor(() => expect(queries).toContain(String(customerId)));
+    expect(queries).not.toContain("0");
+    expect(screen.getByRole("button", { name: "조율 만들기" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("만들기 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
@@ -470,6 +515,9 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
       const alert = await within(dialog).findByRole("alert");
       expect(alert.textContent).toMatch(UNKNOWN);
       expect(alert.textContent).toContain("연락 기록 목록에서");
+      const save = within(dialog).getByRole("button", { name: "연락 기록 저장" });
+      expect(save.hasAttribute("disabled")).toBe(true);
+      await user.click(save);
       await sleep(300);
       expect(posts).toBe(1);
       expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
@@ -575,6 +623,14 @@ describe("방문 연락 기록 저장 응답이 유실됐을 때", () => {
     expect(check.hasAttribute("disabled")).toBe(false);
     await user.click(check);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: "방문 연락 기록 추가" }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "최신 연락 기록을 확인했습니다" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
   });
 
   it("저장 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {

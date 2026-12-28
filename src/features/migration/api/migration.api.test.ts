@@ -291,6 +291,46 @@ describe("fetchFailedRowsCsv", () => {
     return fetchMock;
   }
 
+  it.each(["report", "retry"] as const)("빈 CSV는 저장하지 않는다 (%s)", async (purpose) => {
+    stubFetch(
+      new Response("", {
+        headers: {
+          "Content-Type": "text/csv",
+          "Content-Disposition":
+            "attachment; filename*=UTF-8''" + encodeURIComponent("이전_재업로드.csv"),
+        },
+      }),
+    );
+    await expect(fetchFailedRowsCsv(1, purpose)).rejects.toMatchObject({ reason: "not-csv" });
+  });
+
+  it.each(["headers", "body"] as const)(
+    "응답 대기 제한은 본문 수신까지 적용한다 (%s)",
+    async (stage) => {
+      vi.useFakeTimers();
+      try {
+        vi.stubGlobal("fetch", (_url: string, { signal }: { signal: AbortSignal }) => {
+          const wait = () =>
+            new Promise((_, reject) =>
+              signal.addEventListener("abort", () => reject(signal.reason)),
+            );
+          return stage === "headers"
+            ? wait()
+            : Promise.resolve({
+                ok: true,
+                headers: new Headers({ "content-type": "text/csv" }),
+                blob: wait,
+              });
+        });
+        const check = expect(fetchFailedRowsCsv(1)).rejects.toMatchObject({ reason: "timeout" });
+        await vi.advanceTimersByTimeAsync(60_000);
+        await check;
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("서버가 알려 준 파일 이름과 원본 바이트를 함께 돌려준다", async () => {
     const fetchMock = stubFetch(
       new Response("\uFEFFa,b", {
@@ -302,6 +342,7 @@ describe("fetchFailedRowsCsv", () => {
     );
     const { blob, fileName } = await fetchFailedRowsCsv(301);
     expect(fetchMock).toHaveBeenCalledWith("/api/import-batches/301/failed-rows.csv", {
+      signal: expect.any(AbortSignal),
       credentials: "include",
       cache: "no-store",
     });

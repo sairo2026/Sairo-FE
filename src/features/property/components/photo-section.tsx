@@ -2,7 +2,7 @@
 
 import { PhotoPreview } from "./photo-preview";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_LABEL } from "../model/photo-limit";
-import { useId, useState } from "react";
+import { useId } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { TextField } from "@/shared/components/ui/text-field";
 import { PROPERTY_ENTRY_COPY } from "@/shared/legal/notice-copy";
@@ -196,7 +196,11 @@ export type SavedPhoto = {
   sortOrder: number;
 };
 
+export type PhotoEdit = { description: string; sortOrder: string };
+
 export function SavedPhotoList({
+  drafts,
+  onDraft,
   photos,
   error,
   isBusy,
@@ -205,6 +209,8 @@ export function SavedPhotoList({
   onDelete,
   part = "all",
 }: {
+  drafts: Record<number, PhotoEdit>;
+  onDraft: (id: number, draft: PhotoEdit | undefined) => void;
   photos: SavedPhoto[];
   error?: string;
   isBusy: boolean;
@@ -231,6 +237,8 @@ export function SavedPhotoList({
             <SavedPhotoItem
               key={`${photo.photoId}-${photo.description ?? ""}-${photo.sortOrder}`}
               photo={photo}
+              draft={drafts[photo.photoId]}
+              onDraft={onDraft}
               isBusy={isBusy}
               onSave={onSave}
               onDelete={onDelete}
@@ -243,18 +251,27 @@ export function SavedPhotoList({
 }
 
 function SavedPhotoItem({
+  draft,
+  onDraft,
   photo,
   isBusy,
   onSave,
   onDelete,
 }: {
+  draft?: PhotoEdit;
+  onDraft: (id: number, draft: PhotoEdit | undefined) => void;
   photo: SavedPhoto;
   isBusy: boolean;
   onSave: (photoId: number, description: string, sortOrder: number) => void;
   onDelete: (photoId: number) => void;
 }) {
-  const [description, setDescription] = useState(photo.description ?? "");
-  const [sortOrder, setSortOrder] = useState(String(photo.sortOrder));
+  const description = draft?.description ?? photo.description ?? "";
+  const sortOrder = draft?.sortOrder ?? String(photo.sortOrder);
+  function update(next: PhotoEdit) {
+    const restored =
+      next.description === (photo.description ?? "") && next.sortOrder === String(photo.sortOrder);
+    onDraft(photo.photoId, restored ? undefined : next);
+  }
   const isChanged =
     description !== (photo.description ?? "") || sortOrder !== String(photo.sortOrder);
   const isOrderValid =
@@ -270,13 +287,15 @@ function SavedPhotoItem({
         label="사진 설명"
         value={description}
         maxLength={500}
-        onValueChange={setDescription}
+        disabled={isBusy}
+        onValueChange={(description) => update({ description, sortOrder })}
       />
       <TextField
         label="정렬 순서"
         kind="number"
         value={sortOrder}
-        onValueChange={setSortOrder}
+        disabled={isBusy}
+        onValueChange={(sortOrder) => update({ description, sortOrder })}
         error={
           isOrderValid
             ? undefined
@@ -294,6 +313,16 @@ function SavedPhotoItem({
         >
           설명·순서 저장
         </Button>
+        {draft ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={isBusy}
+            onClick={() => onDraft(photo.photoId, undefined)}
+          >
+            사진 수정 취소
+          </Button>
+        ) : null}
         <Button size="sm" variant="ghost" disabled={isBusy} onClick={() => onDelete(photo.photoId)}>
           사진 삭제
         </Button>

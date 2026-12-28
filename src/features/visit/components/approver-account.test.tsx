@@ -914,6 +914,29 @@ describe("승인자 조건 일괄 적용", () => {
     expect(await screen.findAllByText("적용됨")).toHaveLength(2);
   });
 
+  it("주소의 알 수 없는 대상을 제외하고 적용 응답 유실 후 재전송을 막는다", async () => {
+    portal();
+    const user = userEvent.setup();
+    const sent: number[][] = [];
+    server.use(
+      http.post("/api/approver-portal/condition-bulk", async ({ request }) => {
+        sent.push(((await request.json()) as { approvalIds: number[] }).approvalIds);
+        return HttpResponse.error();
+      }),
+    );
+    renderPage(<ApproverBulkScreen initialIds={[1, 1, 999]} />);
+    await addWindow(user);
+    await user.click(screen.getByRole("button", { name: "영향 미리보기" }));
+    await user.click(await screen.findByRole("button", { name: "선택한 출입승인에 적용" }));
+    expect(await screen.findByText(/저장 결과를 확인하지 못했습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "선택한 출입승인에 적용" })).toBeNull();
+    const preview = screen.getByRole("button", { name: "영향 미리보기" });
+    expect(preview.hasAttribute("disabled")).toBe(true);
+    await user.click(preview);
+    expect(screen.queryByRole("button", { name: "선택한 출입승인에 적용" })).toBeNull();
+    expect(sent).toEqual([[1]]);
+  });
+
   it("영향이 있는 출입승인은 확인 체크 뒤에만 적용된다", async () => {
     portal();
     setMockVisitReviewState({ bulkImpactIds: [2] });
@@ -973,6 +996,31 @@ describe("승인자 조건 일괄 적용", () => {
     await user.click(await screen.findByRole("button", { name: "선택한 출입승인에 적용" }));
     expect(await screen.findByText("영향 확인 필요")).not.toBeNull();
     expect(screen.getByText(/영향을 확인한 뒤 다시 적용해 주세요/)).not.toBeNull();
+  });
+
+  it("승인된 매물 중에서만 검색하고 다른 조건을 불러오면 기존 영향 확인을 폐기한다", async () => {
+    login([
+      portalApproval({ approvalId: 7001 }),
+      portalApproval({ approvalId: 7002 }),
+      portalApproval({ approvalId: 7003, approvalRole: "CO_APPROVER" }),
+    ]);
+    const user = userEvent.setup();
+    renderPage(<ApproverBulkScreen initialIds={[7001]} />);
+    await addWindow(user);
+    await user.click(screen.getByRole("button", { name: "영향 미리보기" }));
+    await screen.findByText("미리보기 결과");
+    await user.click(screen.getByRole("button", { name: "매물 이름 검색" }));
+    const search = screen.getByRole("combobox", { name: "매물 이름" });
+    await user.type(search, "7003");
+    expect(screen.getByText("일치하는 매물이 없습니다.")).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, "매물 70 01");
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(screen.queryByText("미리보기 결과")).toBeNull());
+    expect(screen.queryByRole("button", { name: "선택한 출입승인에 적용" })).toBeNull();
+    expect((screen.getByLabelText("한 매물의 현재 조건 불러오기") as HTMLSelectElement).value).toBe(
+      "7001",
+    );
   });
 
   it("한 매물의 현재 조건을 불러와 폼에 채운다", async () => {

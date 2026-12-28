@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableChoiceField } from "@/shared/components/ui/member-select-field";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Button } from "@/shared/components/ui/button";
@@ -121,7 +122,8 @@ function RegisterCard({ cohorts }: { cohorts: Cohort[] }) {
             onValueChange={(value) => set("officeId", value)}
             error={errors.officeId}
           />
-          <SelectField
+          <SearchableChoiceField
+            kind="event"
             label="시작 고객 이벤트"
             value={form.trialEventId}
             placeholder="이벤트를 선택해 주세요"
@@ -339,7 +341,8 @@ export function AgreementsScreen() {
           options={STATUS_OPTIONS}
           onValueChange={(status) => setDraft({ ...draft, status })}
         />
-        <SelectField
+        <SearchableChoiceField
+          kind="event"
           label="이벤트"
           value={draft.trialEventId}
           options={[

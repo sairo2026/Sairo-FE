@@ -224,6 +224,9 @@ export function describeExecutionError(error: unknown, fallback: string) {
 /** 실패한 줄 파일 내려받기 실패 안내. 서버 문장은 읽지 않는다. */
 export function describeFailedRowsDownloadError(error: unknown): string {
   if (error instanceof FailedRowsDownloadError) {
+    if (error.reason === "timeout") {
+      return "파일을 받는 시간이 길어져 중단했습니다. 저장된 파일은 없습니다. 잠시 후 다시 내려받아 주세요.";
+    }
     if (error.reason === "retry-unavailable") {
       return "지금은 재업로드용 파일을 받을 수 없습니다. 이 화면에서 실패한 줄을 고쳐 다시 처리해 주세요.";
     }

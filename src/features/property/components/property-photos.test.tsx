@@ -78,6 +78,39 @@ describe("매물 사진 관리", () => {
     expect(await screen.findAllByLabelText("사진 설명")).toHaveLength(2);
   });
 
+  it("미저장 사진 설명을 매물 저장이나 Enter로 잃지 않는다", async () => {
+    withPhoto();
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    const description = await screen.findByDisplayValue("거실");
+    await user.type(description, " 변경{Enter}");
+    expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByDisplayValue("거실 변경")).toBe(description);
+    expect(getMockPropertyState().properties[0]?.version).toBe(1);
+    await user.click(screen.getByRole("button", { name: "사진 수정 취소" }));
+    expect(screen.getByDisplayValue("거실")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("편집 중 사라진 사진의 설명을 확인하고 해당 수정만 취소할 수 있다", async () => {
+    withPhoto();
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.type(await screen.findByDisplayValue("거실"), " 초안");
+    setMockPropertyState({
+      properties: [buildMockProperty({ propertyId: 501, name: "사진 매물", photos: [] })],
+    });
+    await user.upload(
+      screen.getByLabelText("사진 파일 선택"),
+      new File(["x"], "새사진.png", { type: "image/png" }),
+    );
+    expect(await screen.findByText(/사진 설명 거실 초안/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "이 사진의 수정 취소" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false),
+    );
+  });
+
   it("설명과 정렬 순서를 고쳐 저장한다", async () => {
     withPhoto();
     const user = userEvent.setup();

@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableChoiceField } from "@/shared/components/ui/member-select-field";
 import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,6 +8,7 @@ import type {
   ApproverConditionBulkApplyResponse,
   ApproverConditionBulkPreviewResponse,
 } from "@/lib/api/contracts/visit.schema";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -16,7 +18,6 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
-import { SelectField } from "@/shared/components/ui/select-field";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { fetchApproverConditions } from "../api/approver.api";
 import { applyBulkConditions, portalApprovalBase, previewBulkConditions } from "../api/review.api";
@@ -64,7 +65,12 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
     { officeName: null, officeContactPhone: null },
     { ...queryFreshness(query), refetch: () => void query.refetch() },
   );
-  const [selected, setSelected] = useState<number[]>(initialIds.slice(0, BULK_MAX));
+  const [requested, setSelected] = useState<number[]>(() =>
+    [...new Set(initialIds)].slice(0, BULK_MAX),
+  );
+  const linkedIds = new Set(query.data?.items.map((item) => item.approvalId));
+  // 현재 계정의 목록에 없는 주소 매개변수는 보내지 않는다. 연결된 대상의 부분 실패는 서버가 판정한다.
+  const selected = requested.filter((id) => linkedIds.has(id));
   const [values, setValues] = useState<ConditionFormValues>(() => emptyConditionForm());
   const [errors, setErrors] = useState<ConditionErrors>({});
   const [loadSource, setLoadSource] = useState("");
@@ -79,15 +85,18 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
     mutationFn: (approvalId: number) => fetchApproverConditions(portalApprovalBase(approvalId)),
     onSuccess: (condition) => {
       setValues(conditionToForm(condition));
+      setErrors({});
       setFormError(undefined);
     },
-    onError: (caught) =>
+    onError: (caught) => {
+      setLoadSource("");
       setFormError(
         describeVisitError(
           caught,
           "현재 조건을 불러오지 못했습니다. 조건이 없는 매물일 수 있습니다.",
         ),
-      ),
+      );
+    },
   });
 
   const preview = useMutation({
@@ -107,6 +116,7 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
   });
 
   const apply = useMutation({
+    retry: false,
     mutationFn: () => {
       const body = {
         approvalIds: selected,
@@ -118,11 +128,20 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
       return trackConsentRequest(body, () => applyBulkConditions(body));
     },
     onSuccess: (response) => {
+      setPreviews(undefined);
+      setAcknowledged([]);
       setResults(response.items);
       setFormError(undefined);
     },
     onError: (caught) => {
       // 동의 때문에 거절되면 체크를 풀고 최신 문구를 받으며, 안내는 동의 박스가 한다.
+      if (isWriteOutcomeUnknown(caught)) {
+        setPreviews(undefined);
+        setAcknowledged([]);
+        setFormError(describeWriteOutcomeUnknown("내 매물 모아보기", caught));
+        void query.refetch();
+        return;
+      }
       if (consent.recoverFrom(caught)) return;
       setFormError(describeVisitError(caught, "조건을 적용하지 못했습니다. 다시 시도해 주세요."));
     },
@@ -150,17 +169,25 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
     return found?.propertyDisplayName ?? found?.propertyAddress ?? `출입승인 ${approvalId}`;
   };
 
-  function toggle(approvalId: number) {
+  // 목록 재조회만으로 매물별 조건 버전 반영 여부를 알 수 없다. 각 매물에서 확인하기 전에는 이 화면에서 재전송하지 않는다.
+  const needsReview = apply.isError && isWriteOutcomeUnknown(apply.error);
+  const busy = needsReview || load.isPending || preview.isPending || apply.isPending;
+  function clearReview() {
     setPreviews(undefined);
     setResults(undefined);
-    setSelected((current) => {
-      if (current.includes(approvalId)) return current.filter((id) => id !== approvalId);
-      if (current.length >= BULK_MAX) return current;
-      return [...current, approvalId];
-    });
+    setAcknowledged([]);
+  }
+
+  function toggle(approvalId: number) {
+    if (busy) return;
+    clearReview();
+    if (selected.includes(approvalId)) setSelected(selected.filter((id) => id !== approvalId));
+    else if (selected.length < BULK_MAX) setSelected([...selected, approvalId]);
   }
 
   function runPreview() {
+    if (busy) return;
+    clearReview();
     setFormError(undefined);
     if (selected.length === 0) {
       setFormError("적용할 출입승인을 선택해 주세요.");
@@ -177,7 +204,12 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
 
   const needAck = previews?.filter((item) => item.eligible && item.hasImpact) ?? [];
   const canApply =
-    previews !== undefined && needAck.every((item) => acknowledged.includes(item.approvalId));
+    !needsReview &&
+    !query.isError &&
+    previews !== undefined &&
+    previews.length === selected.length &&
+    selected.every((id) => previews.some((item) => item.approvalId === id)) &&
+    needAck.every((item) => acknowledged.includes(item.approvalId));
 
   return (
     <div className="flex flex-col gap-6">
@@ -199,6 +231,9 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
         승인자로 연결된 출입승인만 선택할 수 있습니다.
       </FormNotice>
       <Card title={`대상 출입승인 ${selected.length}/${BULK_MAX}`}>
+        {selected.length !== requested.length ? (
+          <p role="status">현재 목록에서 확인할 수 없는 출입승인은 제외했습니다.</p>
+        ) : null}
         {eligible.length === 0 ? (
           <p className="text-body text-ink-2">선택할 수 있는 대표 승인자 출입승인이 없습니다.</p>
         ) : (
@@ -208,6 +243,7 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
                 <Checkbox
                   label={nameOf(item.approvalId)}
                   checked={selected.includes(item.approvalId)}
+                  disabled={busy}
                   onCheckedChange={() => toggle(item.approvalId)}
                 />
               </li>
@@ -217,9 +253,11 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
       </Card>
       <Card title="적용할 조건">
         <div className="flex flex-col gap-4">
-          <SelectField
+          <SearchableChoiceField
+            kind="property"
             label="한 매물의 현재 조건 불러오기"
             value={loadSource}
+            disabled={busy}
             options={[
               { value: "", label: "선택해 주세요" },
               ...eligible.map((item) => ({
@@ -228,6 +266,8 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
               })),
             ]}
             onValueChange={(value) => {
+              if (busy) return;
+              clearReview();
               setLoadSource(value);
               if (value !== "") load.mutate(Number(value));
             }}
@@ -235,18 +275,24 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
           <ConditionForm
             values={values}
             errors={errors}
-            disabled={preview.isPending || apply.isPending}
+            disabled={busy}
             onChange={(next) => {
+              if (busy) return;
               setValues(next);
-              setPreviews(undefined);
-              setResults(undefined);
+              clearReview();
             }}
           />
         </div>
       </Card>
       {formError ? <FormAlert>{formError}</FormAlert> : null}
+      {needsReview ? (
+        <FormNotice>
+          내 매물 모아보기에서 선택한 각 매물의 현재 조건을 확인해 주세요. 이미 반영된 매물은
+          제외하고, 반영되지 않은 매물만 새로 선택해 주세요.
+        </FormNotice>
+      ) : null}
       <div>
-        <Button isLoading={preview.isPending} onClick={runPreview}>
+        <Button isLoading={preview.isPending} disabled={busy} onClick={runPreview}>
           영향 미리보기
         </Button>
       </div>
@@ -303,7 +349,7 @@ export function ApproverBulkScreen({ initialIds }: { initialIds: number[] }) {
             <RequiredConsentBox consent={consent} />
             <Button
               isLoading={apply.isPending}
-              disabled={!canApply || !consent.canSubmit}
+              disabled={busy || !canApply || !consent.canSubmit}
               onClick={() => apply.mutate()}
             >
               선택한 출입승인에 적용

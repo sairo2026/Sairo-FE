@@ -253,50 +253,58 @@ describe("데이터 이전 업로드 화면", () => {
     expect(screen.getByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
   });
 
-  it("권한 확인 중 다른 탭에서 세션을 바꾸면 이 화면에 머물러도 파일을 보내지 않는다", async () => {
-    let notify: Parameters<typeof sessionBroadcast.subscribeSessionChanges>[0] | undefined;
-    vi.spyOn(sessionBroadcast, "subscribeSessionChanges").mockImplementation((listener) => {
-      notify = listener;
-      return () => undefined;
-    });
-    const release = Promise.withResolvers<void>();
-    const requests: AbortSignal[] = [];
-    let preflight = false;
-    server.use(
-      http.get("/api/public/launch-availability", async ({ request }) => {
-        if (preflight) {
+  it.each(["subscribeSessionChanges", "subscribeLocalSessionChanges"] as const)(
+    "권한 확인 중 세션을 바꾸면 파일을 보내지 않는다 (%s)",
+    async (channel) => {
+      let notify: Parameters<typeof sessionBroadcast.subscribeSessionChanges>[0] | undefined;
+      vi.spyOn(sessionBroadcast, channel).mockImplementation((listener) => {
+        notify = listener;
+        return () => undefined;
+      });
+      const release = Promise.withResolvers<void>();
+      const requests: AbortSignal[] = [];
+      let preflight = false;
+      server.use(
+        http.get("/api/public/launch-availability", async ({ request }) => {
+          if (preflight) {
+            requests.push(request.signal);
+            await release.promise;
+          }
+          return HttpResponse.json(launchAvailabilityFixture);
+        }),
+        http.get("/api/offices/current/subprocessing-consent", async ({ request }) => {
           requests.push(request.signal);
           await release.promise;
-        }
-        return HttpResponse.json(launchAvailabilityFixture);
-      }),
-      http.get("/api/offices/current/subprocessing-consent", async ({ request }) => {
-        requests.push(request.signal);
-        await release.promise;
-        return HttpResponse.json({ enabled: true, open: true, canManage: true, restricted: false });
-      }),
-    );
-    const user = userEvent.setup();
-    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
-    await choose(user, new File(["합성 파일"], "old-scope.csv"));
-    const append = vi.spyOn(FormData.prototype, "append");
-    preflight = true;
-    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
-    try {
-      await waitFor(() => expect(requests).toHaveLength(2));
-      expect(notify).toBeTypeOf("function");
-      await act(async () => notify?.({ type: "signed-in", scope: "member" }));
-      expect(requests.every((signal) => signal.aborted)).toBe(true);
-    } finally {
-      await act(async () => release.resolve());
-    }
-    expect(screen.getByText(/변경된 세션의 자료 이전 권한/)).not.toBeNull();
-    expect(screen.queryByRole("button", { name: "올리고 매핑하러 가기" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
-    expect(append.mock.calls.some(([key]) => key === "file")).toBe(false);
-    expect(sentBodies).toHaveLength(0);
-    expect(push).not.toHaveBeenCalled();
-  });
+          return HttpResponse.json({
+            enabled: true,
+            open: true,
+            canManage: true,
+            restricted: false,
+          });
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+      await choose(user, new File(["합성 파일"], "old-scope.csv"));
+      const append = vi.spyOn(FormData.prototype, "append");
+      preflight = true;
+      await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+      try {
+        await waitFor(() => expect(requests).toHaveLength(2));
+        expect(notify).toBeTypeOf("function");
+        await act(async () => notify?.({ type: "signed-in", scope: "member" }));
+        expect(requests.every((signal) => signal.aborted)).toBe(true);
+      } finally {
+        await act(async () => release.resolve());
+      }
+      expect(screen.getByText(/변경된 세션의 자료 이전 권한/)).not.toBeNull();
+      expect(screen.queryByRole("button", { name: "올리고 매핑하러 가기" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "고객목록.xlsx" })).toBeNull();
+      expect(append.mock.calls.some(([key]) => key === "file")).toBe(false);
+      expect(sentBodies).toHaveLength(0);
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["preflight", "upload"] as const)(
     "이력을 그대로 둔 채 파일 양식이 닫히면 %s를 중단한다",
