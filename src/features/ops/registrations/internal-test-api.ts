@@ -6,7 +6,7 @@ const id = z.int().positive();
 export const invitationSchema = z
   .object({
     applicantUserId: id,
-    staffUserId: id,
+    staffUserId: id.optional(),
     officeName: z
       .string()
       .min(1)
@@ -28,7 +28,7 @@ const pending = z
   .object({
     application: statusSchema.refine((v) => v.status === "PENDING_REVIEW"),
     applicantUserId: id,
-    staffUserId: id,
+    staffUserId: id.nullish().transform((value) => value ?? undefined),
   })
   .refine((v) => v.applicantUserId !== v.staffUserId);
 const queueSchema = z
@@ -63,7 +63,9 @@ export function isCurrent(decision: Decision, items: ReviewItem[]) {
   if (decision.kind === "invite") {
     const { applicantUserId, staffUserId } = decision.target;
     return !items.some((i) =>
-      [i.applicantUserId, i.staffUserId].some((n) => n === applicantUserId || n === staffUserId),
+      [i.applicantUserId, i.staffUserId].some(
+        (n) => n === applicantUserId || (staffUserId !== undefined && n === staffUserId),
+      ),
     );
   }
   const old = decision.item;

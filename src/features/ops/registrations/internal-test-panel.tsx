@@ -47,7 +47,7 @@ function Panel({ operatorId }: { operatorId: number }) {
   useEffect(() => () => running.current?.abort(), []);
   const invitation = invitationSchema.safeParse({
     applicantUserId: memberId(owner),
-    staffUserId: memberId(staff),
+    ...(staff ? { staffUserId: memberId(staff) } : {}),
     officeName: officeName.trim(),
   });
   const target =
@@ -112,7 +112,7 @@ function Panel({ operatorId }: { operatorId: number }) {
         );
       else if ([400, 404, 409, 422].includes(code))
         setProblem(
-          "처리할 수 없습니다. 두 회원의 가입·소속과 기존 초대 및 신청 상태를 확인하세요.",
+          "처리할 수 없습니다. 대상 회원의 가입·소속과 기존 초대 및 신청 상태를 확인하세요.",
         );
       else
         setProblem(
@@ -168,15 +168,17 @@ function Panel({ operatorId }: { operatorId: number }) {
         <Card title={action[decision.kind] + " 확인"} tone="flat">
           <div className="flex flex-col gap-3">
             <p>
-              [내부 시험] {target.officeName} · 대표 회원 ID {target.applicantUserId} · 직원 회원 ID{" "}
-              {target.staffUserId}
+              [내부 시험] {target.officeName} · 대표 회원 ID {target.applicantUserId} ·{" "}
+              {target.staffUserId ? `직원 회원 ID ${target.staffUserId}` : "대표 단독"}
             </p>
             {decision.kind !== "invite" && <p>신청 번호 {decision.item.application.id}</p>}
             <p>
               {decision.kind === "invite"
                 ? "대표가 본인 화면에서 고지를 확인하고 신청해야 합니다."
                 : decision.kind === "approve"
-                  ? "시험 사무소와 대표 소속을 만들며, 지정 직원의 참여는 대표가 별도로 승인합니다."
+                  ? target.staffUserId
+                    ? "시험 사무소와 대표 소속을 만들며, 지정 직원의 참여는 대표가 별도로 승인합니다."
+                    : "대표 한 명의 시험 사무소를 만듭니다. 직원 초대나 참여 요청은 생성되지 않습니다."
                   : "이 신청을 반려합니다. 같은 초대로 다시 신청할 수 없습니다."}
             </p>
             <label className="flex gap-2">
@@ -214,7 +216,8 @@ function Panel({ operatorId }: { operatorId: number }) {
                 >
                   <p>
                     [내부 시험] {item.application.officeName} · 신청 {item.application.id} · 대표
-                    회원 ID {item.applicantUserId} · 직원 회원 ID {item.staffUserId}
+                    회원 ID {item.applicantUserId} ·{" "}
+                    {item.staffUserId ? `직원 회원 ID ${item.staffUserId}` : "대표 단독"}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {(["approve", "reject"] as const).map((kind) => (
@@ -238,7 +241,7 @@ function Panel({ operatorId }: { operatorId: number }) {
             <Card
               title="사전 초대"
               tone="flat"
-              description="가입한 두 회원의 ID를 따로 대조하세요. 전화번호나 사업자등록번호를 입력하지 마세요."
+              description="대표 한 명만 신청할 때는 직원 ID를 비워 두세요. 전화번호나 사업자등록번호를 입력하지 마세요."
             >
               <div className="flex flex-col gap-3">
                 <div className="grid gap-3 md:grid-cols-2">
@@ -252,7 +255,7 @@ function Panel({ operatorId }: { operatorId: number }) {
                     onValueChange={setOwner}
                   />
                   <TextField
-                    label="지정 직원 회원 ID"
+                    label="지정 직원 회원 ID (선택)"
                     inputMode="numeric"
                     autoComplete="off"
                     maxLength={16}

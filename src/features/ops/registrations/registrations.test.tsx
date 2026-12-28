@@ -501,6 +501,46 @@ describe("내부 시험 사무소 관리", () => {
     expect(screen.queryByText("승인 검토")).toBeNull();
     expect(screen.queryByText("사전 초대 검토")).toBeNull();
   });
+  it("대표 단독이면 직원 키 없이 전송하고 다른 단독 신청과 충돌하지 않는다", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json([{ ...item, applicantUserId: 201, staffUserId: null }]),
+      ),
+      http.post(invite, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          ...application,
+          id: 36,
+          officeName: "가상 단독 사무소",
+          status: "INVITED",
+        });
+      }),
+    );
+    await list();
+    await userEvent.type(await screen.findByLabelText("대표 회원 ID"), "101");
+    await userEvent.type(screen.getByLabelText("내부 시험 사무소명"), "가상 단독 사무소");
+    await userEvent.click(screen.getByRole("button", { name: "사전 초대 검토" }));
+    expect(screen.getByText(/가상 단독 사무소.*대표 단독/)).toBeTruthy();
+    await confirm("사전 초대");
+    expect(await screen.findByText(/신청 기한/)).toBeTruthy();
+    expect(bodies).toEqual([{ applicantUserId: 101, officeName: "가상 단독 사무소" }]);
+  });
+  it("직원 미지정 신청은 대표만 승인한다", async () => {
+    const post = vi.fn(() =>
+      HttpResponse.json({ ...application, status: "APPROVED", officeId: 508 }),
+    );
+    server.use(
+      http.get(path, () => HttpResponse.json([{ application, applicantUserId: 101 }])),
+      http.post(path + "/35/approve", post),
+    );
+    await list();
+    await userEvent.click(await screen.findByRole("button", { name: "신청 35 승인 검토" }));
+    expect(screen.getByText(/대표 한 명의 시험 사무소/)).toBeTruthy();
+    await confirm("승인");
+    expect(await screen.findByText(/사무소 ID 508/)).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
   it("다른 두 회원과 확인한 사무소명만 담아 사전 초대한다", async () => {
     const bodies: unknown[] = [];
     server.use(
@@ -512,7 +552,7 @@ describe("내부 시험 사무소 관리", () => {
     );
     await list();
     await userEvent.type(await screen.findByLabelText("대표 회원 ID"), "101");
-    const staff = screen.getByLabelText("지정 직원 회원 ID");
+    const staff = screen.getByLabelText("지정 직원 회원 ID (선택)");
     await userEvent.type(staff, "101");
     await userEvent.type(screen.getByLabelText("내부 시험 사무소명"), "합성 시험 사무소");
     const review = screen.getByRole("button", { name: "사전 초대 검토" }) as HTMLButtonElement;
