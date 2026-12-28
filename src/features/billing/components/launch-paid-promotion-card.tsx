@@ -437,7 +437,7 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
     eligible.includes(plan) &&
     selected.isSuccess &&
     selected.fetchStatus === "idle" &&
-    selected.data.enabled &&
+    selected.data?.enabled &&
     selected.data.state === "ELIGIBLE" &&
     selected.data.offer?.planCode === plan
       ? selected.data.offer
