@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { clockOffsetMs } from "./support/env";
 import { pageApi } from "./support/flows";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import {
@@ -38,6 +39,8 @@ test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
 const RUN = Date.now().toString(36).slice(-5);
 const TAG = lettersOnly(RUN);
+/** 앞 시험이 가져온 자료다. 계약 시험이 화면에서 새로 만들지 않고 가져온 자료만 쓰는지 확인하기 위해 넘긴다. */
+let importedPropertyId: number | null = null;
 const MAPPING_TABLE = "원본 열과 사이로 항목 연결";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -1338,9 +1341,85 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     await items.filter({ hasText: "해든빌" }).getByRole("link", { name: "매물 보기" }).click();
     await expect(page).toHaveURL(new RegExp(`/properties/${target.targetId}$`));
     await expect(page.getByText("해든빌").first()).toBeVisible();
+    importedPropertyId = target.targetId;
     await page.goBack();
     await page.getByRole("link", { name: "매물 목록 보기" }).click();
     await expect(page).toHaveURL(/\/properties$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("가져온 매물과 고객으로 계약까지: 임시저장 매물의 담당자 보완 → 활성 등록 → 고객 연결 → 체결 등록", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const propertyId = must(importedPropertyId, "앞 시험에서 가져온 매물");
+  const customerName = six(googleSheetsCustomers(TAG).rows)[0].name;
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  const readProperty = async () => {
+    const found = await pageApi<{ registrationStage?: string; managingMembershipId?: number }>(
+      page,
+      "GET",
+      `/api/properties/${propertyId}`,
+    );
+    expect(found.status).toBe(200);
+    return found.body;
+  };
+  try {
+    await page.goto(`/properties/${propertyId}`);
+    const customerId = must(
+      (await findCustomers(page, customerName))[0],
+      "앞 시험에서 가져온 고객",
+    ).customerId;
+    const before = await readProperty();
+    evidence("가져온 매물의 처음 단계", { stage: before.registrationStage });
+    if (before.registrationStage === "DRAFT") {
+      await page.goto(`/properties/${propertyId}/edit`);
+      await page.getByLabel("담당자", { exact: true }).selectOption({ label: world.b.owner.name });
+      await page.getByRole("button", { name: "활성 등록으로 전환" }).click();
+      await expect(page).toHaveURL(new RegExp(`/properties/${propertyId}$`), { timeout: 30_000 });
+    }
+    expect((await readProperty()).registrationStage).toBe("ACTIVE");
+
+    await page.goto(`/contracts/new?propertyId=${propertyId}`);
+    await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
+    await page.getByLabel(/거래 유형/).selectOption("SALE");
+    await page.getByLabel(/담당자/).selectOption({ label: world.b.owner.name });
+    await page.getByLabel("매도·임대인 1 이름").fill("합성매도인");
+    await page.getByRole("combobox", { name: "매수·임차인 1 고객 연결" }).fill(customerName);
+    await page
+      .getByRole("listbox", { name: "고객 후보" })
+      .getByRole("option")
+      .filter({ hasText: customerName })
+      .first()
+      .click();
+    await expect(page.getByLabel("매수·임차인 1 이름")).toHaveValue(customerName);
+    const day = (offset: number) =>
+      new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+        new Date(Date.now() + clockOffsetMs() + offset * 86_400_000),
+      );
+    await page.getByLabel("체결일", { exact: true }).fill(day(-1));
+    await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
+    await page.getByLabel("잔금 예정일", { exact: true }).fill(day(30));
+    const signed = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname === `/api/properties/${propertyId}/contracts`,
+    );
+    await page.getByRole("button", { name: "체결 등록" }).click();
+    const response = await signed;
+    expect(response.status(), "체결 등록 응답").toBe(201);
+    await expect(page).toHaveURL(/\/contracts\/\d+$/, { timeout: 30_000 });
+    const contractId = Number(new URL(page.url()).pathname.split("/").at(-1));
+    const contract = await pageApi<{
+      contractStatus: string;
+      buyerTenantParties: { name: string; customerId?: number | null }[];
+    }>(page, "GET", `/api/contracts/${contractId}`);
+    expect(contract.status).toBe(200);
+    expect(contract.body.contractStatus).toBe("SIGNED");
+    expect(contract.body.buyerTenantParties[0]).toMatchObject({ name: customerName, customerId });
+    evidence("가져온 자료로 계약", { status: contract.body.contractStatus });
   } finally {
     await context.close();
   }
