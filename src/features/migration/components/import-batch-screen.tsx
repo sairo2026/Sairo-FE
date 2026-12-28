@@ -7,7 +7,7 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
-import { toErrorScreenKind } from "@/shared/api/error-kind";
+import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
@@ -268,6 +268,32 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
   // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
   if (role === "AGENT" && !query.isFetchedAfterMount) {
     return <PageSkeleton label="이전 정보를 불러오는 중입니다." />;
+  }
+  if (role === "AGENT" && query.data && (!query.isError || isTemporaryFailure(query.error))) {
+    if (query.data.officeId !== context.officeId || query.data.batchId !== batchId)
+      return <ErrorScreen kind="forbidden" />;
+    return (
+      <>
+        {query.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <FormAlert>
+              최신 상태를 확인하지 못했습니다. 다시 확인하면 이어서 볼 수 있습니다.
+            </FormAlert>
+            <Button
+              size="sm"
+              variant="outlined"
+              isLoading={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              다시 확인
+            </Button>
+          </div>
+        ) : null}
+        <div hidden={query.isError} inert={query.isError}>
+          <Body batch={query.data} />
+        </div>
+      </>
+    );
   }
   if (role === "AGENT" && query.isError) {
     return (

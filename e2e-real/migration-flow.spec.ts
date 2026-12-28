@@ -1230,6 +1230,10 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
       "주소",
       "상세주소",
       "전용면적(㎡)",
+      "공용면적(㎡)",
+      "공급면적(㎡)",
+      "대지면적(㎡)",
+      "연면적(㎡)",
       "입주 가능일",
       "관리비(원)",
       "점유상태",
@@ -1250,6 +1254,10 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(defaults["상세주소"]).toBe("propertyAddressDetail");
     expect(defaults["점유상태"]).toBe("occupancyStatus");
     expect(defaults["전용면적(㎡)"]).toBe("exclusiveAreaSqm");
+    expect(defaults["공용면적(㎡)"]).toBe("commonAreaSqm");
+    expect(defaults["공급면적(㎡)"]).toBe("supplyAreaSqm");
+    expect(defaults["대지면적(㎡)"]).toBe("landAreaSqm");
+    expect(defaults["연면적(㎡)"]).toBe("grossFloorAreaSqm");
     expect(defaults["입주 가능일"]).toBe("moveInDate");
     expect(defaults["관리비(원)"]).toBe("maintenanceFeeAmount");
     await confirmMapping(page, batchId, `sample-property-${TAG}`);
@@ -1270,12 +1278,19 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(new Set(ids).size).toBe(3);
     // 저장된 매물이 샘플 파일의 값과 같다(이름·주소·상세주소·면적·입주일·관리비·점유상태).
     const occupancy: Record<string, string> = { 공실: "VACANT", 임차인: "TENANT_OCCUPIED" };
+    // 모르는 면적은 빈칸으로 두며, 서버도 0이 아니라 값 없음으로 저장해야 한다.
+    const area = (value: unknown) =>
+      value === undefined || value === null || value === "" ? null : Number(value);
     for (const row of succeeded.rows) {
       const property = await pageApi<{
         name?: string;
         address?: string | null;
         addressDetail?: string | null;
         exclusiveAreaSqm?: number | null;
+        commonAreaSqm?: number | null;
+        supplyAreaSqm?: number | null;
+        landAreaSqm?: number | null;
+        grossFloorAreaSqm?: number | null;
         moveInDate?: string | null;
         maintenanceFeeAmount?: number | null;
         occupancyStatus?: string;
@@ -1290,7 +1305,11 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
           name: property.body.name,
           address: property.body.address,
           addressDetail: property.body.addressDetail,
-          exclusiveAreaSqm: Number(property.body.exclusiveAreaSqm),
+          exclusiveAreaSqm: area(property.body.exclusiveAreaSqm),
+          commonAreaSqm: area(property.body.commonAreaSqm),
+          supplyAreaSqm: area(property.body.supplyAreaSqm),
+          landAreaSqm: area(property.body.landAreaSqm),
+          grossFloorAreaSqm: area(property.body.grossFloorAreaSqm),
           moveInDate: property.body.moveInDate,
           maintenanceFeeAmount: Number(property.body.maintenanceFeeAmount),
           occupancyStatus: property.body.occupancyStatus,
@@ -1300,10 +1319,14 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
         name: source[1],
         address: source[2],
         addressDetail: source[3],
-        exclusiveAreaSqm: Number(source[4]),
-        moveInDate: source[5],
-        maintenanceFeeAmount: Number(source[6]),
-        occupancyStatus: occupancy[source[7] ?? ""],
+        exclusiveAreaSqm: area(source[4]),
+        commonAreaSqm: area(source[5]),
+        supplyAreaSqm: area(source[6]),
+        landAreaSqm: area(source[7]),
+        grossFloorAreaSqm: area(source[8]),
+        moveInDate: source[9],
+        maintenanceFeeAmount: Number(source[10]),
+        occupancyStatus: occupancy[source[11] ?? ""],
       });
     }
     const items = page.getByRole("list", { name: "성공한 줄" }).locator(":scope > li");
@@ -1318,6 +1341,71 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     await page.goBack();
     await page.getByRole("link", { name: "매물 목록 보기" }).click();
     await expect(page).toHaveURL(/\/properties$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("기존 8열 매물 CSV: 면적 열이 늘기 전에 내려받은 샘플 양식도 오류 없이 미리보기까지 간다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const quotaBefore = await readQuota(page);
+    const headers = [
+      "매물번호",
+      "매물명",
+      "주소",
+      "상세주소",
+      "전용면적(㎡)",
+      "입주 가능일",
+      "관리비(원)",
+      "점유상태",
+    ];
+    const lines = [
+      headers,
+      [
+        `OLD-${TAG}-1`,
+        "옛양식빌라",
+        "서울 강남구 테헤란로 1",
+        "101호",
+        "84.5",
+        "2026-03-05",
+        "50000",
+        "공실",
+      ],
+      [
+        `OLD-${TAG}-2`,
+        "옛양식타워",
+        "서울 중구 세종대로 2",
+        "502호",
+        "",
+        "2026-04-01",
+        "120000",
+        "임차인",
+      ],
+    ];
+    const { batchId } = await uploadToMapping(page, "PROPERTY", {
+      name: `기존8열-${TAG}.csv`,
+      mimeType: "text/csv",
+      buffer: Buffer.from(`\uFEFF${lines.map((line) => line.join(",")).join("\r\n")}\r\n`, "utf8"),
+    });
+    expect(await readMapping(page, headers)).toEqual({
+      매물번호: "propertySourceId",
+      매물명: "propertyName",
+      주소: "propertyAddress",
+      상세주소: "propertyAddressDetail",
+      "전용면적(㎡)": "exclusiveAreaSqm",
+      "입주 가능일": "moveInDate",
+      "관리비(원)": "maintenanceFeeAmount",
+      점유상태: "occupancyStatus",
+    });
+    await confirmMapping(page, batchId, `old-property-${TAG}`);
+    expect(await summaryCount(page, "행 수")).toBe(2);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(2);
+    // 미리보기까지만 확인하고 실행하지 않았으므로 이번 달 횟수는 줄지 않는다.
+    expect(await readQuota(page)).toBe(quotaBefore);
   } finally {
     await context.close();
   }

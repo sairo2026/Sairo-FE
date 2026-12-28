@@ -8,7 +8,9 @@ import type { ReactNode } from "react";
 import { ApiError } from "@/shared/api/client";
 import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
+import { Button } from "@/shared/components/ui/button";
 import { OfficeLayout } from "@/shared/layouts/layouts";
 import { ReconnectingScreen } from "@/shared/components/feedback/reconnecting-screen";
 import { fetchMe } from "../api/account.api";
@@ -169,17 +171,20 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
       }}
     >
       {pauseImport ? (
-        <div role="alert">
-          가져오기 권한을 확인하지 못했습니다. 입력한 내용은 이 창에 남아 있습니다.{" "}
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center gap-3">
+          <FormAlert>
+            가져오기 권한을 확인하지 못했습니다. 입력한 내용은 이 창에 남아 있습니다.
+          </FormAlert>
+          <Button
+            size="sm"
+            variant="outlined"
             onClick={() => {
               void query.refetch();
               void permission.refetch();
             }}
           >
             다시 확인
-          </button>
+          </Button>
         </div>
       ) : null}
       {staff && importPage ? (

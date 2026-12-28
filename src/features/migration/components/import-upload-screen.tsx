@@ -499,9 +499,9 @@ function History({ items }: { items: Item[] }) {
 }
 
 export function ImportUploadScreen() {
-  const { context, isReadOnly, role, canImport } = useOfficeAccess();
+  const { context, role, canImport } = useOfficeAccess();
   if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
-  return <ImportWorkspace key={`${context.officeId}:${role}:${isReadOnly}`} />;
+  return <ImportWorkspace key={`${context.officeId}:${role}:${context.accessCondition}`} />;
 }
 
 function ImportWorkspace() {

@@ -485,7 +485,8 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               disabled={confirm.isPending || !current}
               onClick={() => {
                 if (confirm.isPending || !current) return;
-                if (plan === code && selected.isError) void selected.refetch();
+                if (plan === code && (selected.isError || selected.data === null))
+                  void selected.refetch();
                 setPlan(code);
                 setCheckRevision((value) => value + 1);
                 confirm.reset();
@@ -513,7 +514,7 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
           선택한 요금제의 신청 조건을 불러오는 중입니다.
         </p>
       ) : null}
-      {plan !== null && selected.isError ? (
+      {plan !== null && (selected.isError || selected.data === null) ? (
         <FormAlert variant="notice">
           신청 조건을 불러오지 못했습니다. 잠시 뒤 다시 골라 주세요.
         </FormAlert>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/api-error";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
@@ -66,10 +66,14 @@ const FILE_READ_REFETCH = {
 } as const;
 
 export function useImportBatch(batchId: number) {
-  const { role } = useOfficeAccess();
+  const { role, context } = useOfficeAccess();
   return useQuery({
     refetchOnMount: role === "AGENT" ? "always" : true,
-    queryKey: migrationKeys.batch(batchId),
+    queryKey:
+      role === "AGENT"
+        ? [...migrationKeys.batch(batchId), role, context.officeId, readTabPrincipalEpoch("member")]
+        : migrationKeys.batch(batchId),
+    gcTime: role === "AGENT" ? 0 : undefined,
     queryFn: () => fetchImportBatch(batchId),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
@@ -137,9 +141,19 @@ export function useImportPreservationOutcome(batchId: number, enabled: boolean) 
   return useQuery(preservationOutcomeQuery(batchId, enabled));
 }
 
+/** 화면이 지금 보고 있는 배치 조회의 키. 직원은 사무소·세션별로 나눈 키를 쓰므로 고정 키만 보면 놓친다. */
+export function activeBatchKey(queryClient: QueryClient, batchId: number): QueryKey {
+  const queryKey = migrationKeys.batch(batchId);
+  return (
+    queryClient.getQueryCache().find({ queryKey, exact: false, type: "active" })?.queryKey ??
+    queryKey
+  );
+}
+
 export function adoptNewerBatch(queryClient: QueryClient, current: ImportBatchDetail) {
-  queryClient.setQueryData<ImportBatchDetail>(migrationKeys.batch(current.batchId), (previous) =>
-    previous && previous.version >= current.version ? previous : current,
+  queryClient.setQueryData<ImportBatchDetail>(
+    activeBatchKey(queryClient, current.batchId),
+    (previous) => (previous && previous.version >= current.version ? previous : current),
   );
 }
 

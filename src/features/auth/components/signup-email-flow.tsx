@@ -249,7 +249,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
         setEmailError(
-          "잠시 후 다시 요청해 주세요. 받은 메일이 여러 개라면 가장 최근 인증 링크를 열어 주세요.",
+          `${describeAuthError(error, EMAIL_REQUEST_FAILURE)} 받은 메일이 여러 개라면 가장 최근 인증 링크를 열어 주세요.`,
         );
         return;
       }

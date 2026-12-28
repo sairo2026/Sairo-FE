@@ -2,7 +2,7 @@
 
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { migrationKeys } from "./migration-queries";
+import { activeBatchKey } from "./migration-queries";
 
 /** 처리 결과를 모르는 요청을 다시 보내도록 풀어 주기 전에 기다리는 시간. 그 사이 상태가 바뀌면 바로 풀린다. */
 export const UNCERTAIN_HOLD_MS = 2 * 60_000;
@@ -80,7 +80,7 @@ export function useUncertainLock(batchId: number, stateKey: string) {
       } catch {
         // 조회 실패는 아래에서 확인한다.
       }
-      const state = queryClient.getQueryState(migrationKeys.batch(batchId));
+      const state = queryClient.getQueryState(activeBatchKey(queryClient, batchId));
       if (state?.status === "success" && state.dataUpdatedAt >= startedAt) {
         queryClient.setQueryData<UncertainRecord | null>(uncertainKey(batchId), null);
       } else {
