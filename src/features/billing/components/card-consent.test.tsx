@@ -357,6 +357,13 @@ describe("카드 등록", () => {
     const user = userEvent.setup();
     const requested = vi.fn();
     server.use(
+      // 카드 등록 가능 여부를 미리 알려 주지 않는 서버다.
+      http.get("/api/subscriptions/current", () =>
+        HttpResponse.json({
+          ...buildSubscription(),
+          readiness: { hasValidConsent: false, hasBillingKey: false },
+        }),
+      ),
       http.post("/api/subscriptions/billing-key/session", () => {
         requested();
         return errorResponse(403, "FEATURE_NOT_OPEN", "미개방");
