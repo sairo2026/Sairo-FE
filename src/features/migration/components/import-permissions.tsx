@@ -19,10 +19,11 @@ export function ImportPermissions() {
   const { role, context, isReadOnly } = useOfficeAccess();
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const usable = role === "OWNER" && !!context.officeId && !isReadOnly;
+  const officeId = context.officeId;
+  const usable = role === "OWNER" && !!officeId && !isReadOnly;
   // 직원 권한 기능이 없는 서버는 404로 답한다. 눌러도 쓸 수 없는 단추를 대표에게 보이지 않는다.
   const support = useQuery({
-    queryKey: ["import-permission", "support", context.officeId, readTabPrincipalEpoch("member")],
+    queryKey: ["import-permission", "support", officeId, readTabPrincipalEpoch("member")],
     queryFn: async ({ signal }) => {
       try {
         await fetchImportPermission("me", signal);
@@ -36,7 +37,7 @@ export function ImportPermissions() {
     retry: false,
     gcTime: 0,
   });
-  if (!usable || support.isPending || support.data === false) return null;
+  if (!usable || !officeId || support.isPending || support.data === false) return null;
   return (
     <section className="flex max-w-[640px] flex-col items-start gap-3">
       <Button
@@ -49,12 +50,7 @@ export function ImportPermissions() {
         직원 가져오기 권한
       </Button>
       {expanded && (
-        <StaffPicker
-          key={context.officeId}
-          officeId={context.officeId}
-          saving={saving}
-          setSaving={setSaving}
-        />
+        <StaffPicker key={officeId} officeId={officeId} saving={saving} setSaving={setSaving} />
       )}
     </section>
   );
