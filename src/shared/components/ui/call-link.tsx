@@ -12,11 +12,13 @@ export function CallLink({
   phone,
   name,
   via,
+  assistantContact = false,
   className,
 }: {
   phone: Phone;
   name?: string | null;
   via?: string;
+  assistantContact?: boolean;
   className?: string;
 }) {
   const access = useOptionalOfficeAccess();
@@ -24,7 +26,10 @@ export function CallLink({
   if (
     !dial ||
     (access &&
-      (access.context.officeId == null || (access.role !== "OWNER" && access.role !== "AGENT")))
+      (access.context.officeId == null ||
+        (assistantContact
+          ? access.role !== "DEPUTY"
+          : access.role !== "OWNER" && access.role !== "AGENT")))
   )
     return null;
   const target = name?.trim();
@@ -49,7 +54,7 @@ export function OfficePhoneLink({ phone, label }: { phone: Phone; label?: string
     <PhoneActions
       key={dial}
       dial={dial}
-      text={label ?? phone!.trim()}
+      text={label ?? phone?.trim() ?? "전화"}
       copyLabel="사무소 번호 복사"
     />
   );

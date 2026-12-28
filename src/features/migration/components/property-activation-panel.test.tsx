@@ -171,7 +171,9 @@ it("사무소 또는 권한이 다르면 명단을 요청하지 않는다", () =
 });
 
 it("이전 실행 중에는 월 잔여 횟수가 있어도 다른 실행을 막는다", async () => {
-  migrationState.batches[0].detail.status = "EXECUTING";
+  const batch = migrationState.batches[0];
+  if (!batch) throw new Error("합성 배치 누락");
+  batch.detail.status = "EXECUTING";
   renderOffice(<Options />, { role: "OWNER" });
   await screen.findByText(/다른 이전 작업이 진행 중입니다/);
   expect(screen.getByText("실행 대상 미지정")).toHaveProperty("disabled", true);
@@ -182,6 +184,7 @@ it("샘플 CSV의 다섯 면적은 소수와 빈칸을 보존한다", () => {
     .trim()
     .split("\r\n")
     .map((line) => line.split(","));
+  if (!header || !rows[1]) throw new Error("예시 데이터 누락");
   expect(header.slice(4, 9)).toEqual([
     "전용면적(㎡)",
     "공용면적(㎡)",

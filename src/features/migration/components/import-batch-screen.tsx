@@ -190,7 +190,11 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       {list.isSuccess ? (
         <p className="text-caption text-ink-2">{IMPORT_COPY.quota(list.data.remainingThisMonth)}</p>
       ) : list.isError ? (
-        <Button size="sm" variant="outlined" onClick={() => void list.refetch({ cancelRefetch: false })}>
+        <Button
+          size="sm"
+          variant="outlined"
+          onClick={() => void list.refetch({ cancelRefetch: false })}
+        >
           남은 실행 횟수 다시 확인
         </Button>
       ) : null}

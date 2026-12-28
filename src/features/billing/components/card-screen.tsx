@@ -64,7 +64,9 @@ function CardView({
   const notice = useCardNotice();
   const [confirmed, setConfirmed] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [registrationClosed, setRegistrationClosed] = useState(false);
+  const [registrationRejected, setRegistrationRejected] = useState(false);
+  const { cardRegistrationAvailable, cardRegistrationBlockedReason } = subscription.readiness;
+  const registrationClosed = registrationRejected || cardRegistrationAvailable === false;
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState<string>();
   const date = firstBillingText(subscription);
@@ -113,7 +115,7 @@ function CardView({
       }
       // 이 단계는 카드 등록창을 열기 전이라 아직 카드가 등록되거나 결제되지 않았다. 등록 결과를 받는 단계의 오류와 문구가 다르다.
       if (caught instanceof ApiError && caught.code === "FEATURE_NOT_OPEN") {
-        setRegistrationClosed(true);
+        setRegistrationRejected(true);
         setConfirmed(false);
         return;
       }
@@ -176,14 +178,22 @@ function CardView({
         <CardRegistrationNotice />
         {registrationClosed ? (
           <FormAlert>
-            지금은 이 사무소의 카드 등록이 열려 있지 않습니다. 등록이나 결제는 진행되지 않았습니다.{" "}
+            {registrationRejected || cardRegistrationBlockedReason === "FEATURE_NOT_OPEN"
+              ? "지금은 이 사무소의 카드 등록이 열려 있지 않습니다."
+              : cardRegistrationBlockedReason === "PAYMENT_SYSTEM_UNAVAILABLE"
+                ? "지금은 결제 시스템을 이용할 수 없습니다. 잠시 뒤 구독 현황에서 다시 시도해 주세요."
+                : "지금은 카드를 등록할 수 없습니다. 구독 현황을 확인해 주세요."}{" "}
             <TextLink href="/support">고객지원에 이용 가능 시점 문의하기</TextLink>
           </FormAlert>
+        ) : cardRegistrationAvailable === true ? (
+          <p className="mb-4 text-caption leading-6 text-ink-2">
+            이 사무소는 카드 등록이 가능합니다. 안내를 확인하고 대표 본인 확인을 진행해 주세요.
+          </p>
         ) : (
           <p className="mb-4 text-caption leading-6 text-ink-2">
-            사무소 승인과 카드 등록은 별도입니다. 등록을 요청하면 대표 본인 확인 후 사무소별 이용
-            가능 여부를 확인합니다. 등록창이 열리지 않으면 구독 현황을 확인하거나 고객지원에 문의해
-            주세요.
+            지금은 카드 등록 가능 여부를 미리 확인할 수 없습니다. 등록을 요청하면 대표 본인 확인 후
+            사무소별 이용 가능 여부를 확인합니다. 등록창이 열리지 않으면 구독 현황을 확인하거나
+            고객지원에 문의해 주세요.
           </p>
         )}
         {notice.isError ? (
@@ -214,6 +224,7 @@ function CardView({
             isLoading={open.isPending}
             disabled={!noticeItem || registrationClosed}
             onClick={() => {
+              if (registrationClosed) return;
               setInfo(undefined);
               if (!confirmed) {
                 setError(CARD_NOTICE_COPY.uncheckedError);

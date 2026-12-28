@@ -158,14 +158,15 @@ function Activation({
     preview?.items.filter((input) =>
       preview.result.items.some((i) => i.propertyId === input.propertyId && i.status === "READY"),
     ) ?? [];
-  const items: ActivationInput[] = chosen.map((row) => ({
-    propertyId: row.propertyId,
-    version: row.version,
-    ...(!row.address && selected[row.propertyId].address.trim()
-      ? { address: selected[row.propertyId].address.trim() }
-      : {}),
-    ...(row.managingMembershipId == null && managerId ? { managingMembershipId: managerId } : {}),
-  }));
+  const items: ActivationInput[] = chosen.map((row) => {
+    const address = selected[row.propertyId]?.address.trim();
+    return {
+      propertyId: row.propertyId,
+      version: row.version,
+      ...(!row.address && address ? { address } : {}),
+      ...(row.managingMembershipId == null && managerId ? { managingMembershipId: managerId } : {}),
+    };
+  });
   function edit(next: Selection) {
     setReview(undefined);
     setSelected(next);
@@ -232,7 +233,7 @@ function Activation({
                         drafts.map((row) => [
                           row.propertyId,
                           selected[row.propertyId]?.version === row.version
-                            ? selected[row.propertyId]
+                            ? (selected[row.propertyId] ?? { version: row.version, address: "" })
                             : { version: row.version, address: "" },
                         ]),
                       )

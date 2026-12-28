@@ -1,11 +1,32 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { CallLink } from "./call-link";
 
 afterEach(cleanup);
 
 describe("전화 연결", () => {
+  it("명시적으로 누를 때만 번호를 복사하고 거절 시 해결 방법을 안내한다", async () => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("denied"));
+    try {
+      render(<CallLink phone="+82 10-1234-5678" name="모의" />);
+      const copy = screen.getByRole("button", { name: "모의님 번호 복사" });
+      expect(write).not.toHaveBeenCalled();
+      await user.click(copy);
+      expect(write).toHaveBeenCalledWith("01012345678");
+      expect(await screen.findByText("번호를 복사했습니다.")).not.toBeNull();
+      await user.click(copy);
+      expect(await screen.findByText(/클립보드 권한/)).not.toBeNull();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("숫자만 남긴 tel: 주소와 대상 이름이 담긴 접근성 이름을 가진다", () => {
     render(<CallLink phone="010-1234-5678" name="김수요" />);
     const link = screen.getByRole("link", { name: "김수요님께 전화" });

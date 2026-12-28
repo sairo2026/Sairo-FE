@@ -154,7 +154,7 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
       <span>
         {assistant.data.name} · {assistant.data.phone ?? "연락처 없음"}
       </span>
-      <CallLink phone={assistant.data.phone} name={assistant.data.name} />
+      <CallLink assistantContact phone={assistant.data.phone} name={assistant.data.name} />
     </span>
   );
 }

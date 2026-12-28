@@ -148,7 +148,8 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         accepted.push({ name: file.name, batchId: batch.batchId });
         setReceipts([...previousReceipts, ...accepted]);
         setQueue((current) => current.filter((item) => item.file !== file));
-        if (files.length - accepted.length === 1) setTargetType(files[accepted.length].target);
+        const last = files[accepted.length];
+        if (files.length - accepted.length === 1 && last) setTargetType(last.target);
         discardAttempt();
       }
       return accepted;
@@ -157,7 +158,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       if (request.signal.aborted) return;
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       if (request.signal.aborted) return;
-      if (request.previousReceipts.length === 0 && accepted.length === 1) {
+      if (request.previousReceipts.length === 0 && accepted.length === 1 && accepted[0]) {
         router.push(`/import/${accepted[0].batchId}`);
       }
     },
@@ -363,7 +364,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
                   const next = queue.filter((item) => item.file !== file);
                   setQueue(next);
                   if (index === 0) discardAttempt();
-                  if (next.length === 1) setTargetType(next[0].target);
+                  if (next.length === 1 && next[0]) setTargetType(next[0].target);
                   setFileError(undefined);
                   setTargetError(undefined);
                 }}
