@@ -551,7 +551,8 @@ describe("확정 안내 전달", () => {
     const user = userEvent.setup();
     renderOffice(<CoordinationDetailScreen coordinationId={801} />, { role: "OWNER" });
     await screen.findByText("아직 남긴 전달 기록이 없습니다.");
-    server.use(http.get(path, () => HttpResponse.error(), { once: true }));
+    // 네트워크 오류와 502~504는 GET이 자동 재시도한다. 이번 조회가 실제로 실패하도록 500을 돌려준다.
+    server.use(http.get(path, () => HttpResponse.json({}, { status: 500 }), { once: true }));
     fireEvent.change(screen.getByLabelText("실제 전달 날짜"), { target: { value: "2026-11-10" } });
     fireEvent.change(screen.getByLabelText("실제 전달 시각"), { target: { value: "09:30" } });
     const save = screen.getByRole("button", { name: "기록 저장" });
