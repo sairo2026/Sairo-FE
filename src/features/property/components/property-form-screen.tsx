@@ -1459,6 +1459,24 @@ export function PropertyForm(props: FormProps) {
                 ))}
               </dl>
               <div aria-hidden="true" className="h-px bg-line" />
+              {Object.entries(photoDrafts).map(([id, draft]) =>
+                current?.photos.some((photo) => photo.photoId === Number(id)) ? null : (
+                  <div key={id} role="alert" className="break-words text-caption text-danger">
+                    목록에서 사라진 사진의 변경이 남아 있습니다. 설명과 순서를 확인하고 필요한
+                    내용을 복사해 주세요.
+                    <p>
+                      사진 설명 {draft.description || "없음"} · 정렬 순서 {draft.sortOrder}
+                    </p>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => changePhotoDraft(Number(id), undefined)}
+                    >
+                      이 사진의 수정 취소
+                    </Button>
+                  </div>
+                ),
+              )}
               {hasPhotoDraft ? (
                 <p role="status">사진 설명이나 순서를 먼저 저장하거나 사진 수정을 취소해 주세요.</p>
               ) : null}

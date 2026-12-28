@@ -190,6 +190,40 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
   });
 
+  it("제출 후 고객을 해제해도 제출한 고객으로 결과를 조회한다", async () => {
+    const pending = Promise.withResolvers<void>();
+    const start = Promise.withResolvers<number>();
+    const queries: string[] = [];
+    server.use(
+      http.post("/api/visit-coordinations", async ({ request }) => {
+        const body = (await request.json()) as { customerId: number };
+        start.resolve(body.customerId);
+        await pending.promise;
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
+    await pickBasics(user);
+    await user.click(screen.getByRole("button", { name: "조율 만들기" }));
+    const customerId = await start.promise;
+    try {
+      await user.click(screen.getByRole("button", { name: /고객 검색 선택 해제/ }));
+      server.use(
+        http.get("/api/visit-coordinations", ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("customerId") ?? "");
+          return HttpResponse.error();
+        }),
+      );
+    } finally {
+      pending.resolve();
+    }
+    await screen.findByText(UNKNOWN);
+    await waitFor(() => expect(queries).toContain(String(customerId)));
+    expect(queries).not.toContain("0");
+    expect(screen.getByRole("button", { name: "조율 만들기" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("만들기 버튼을 빠르게 두 번 눌러도 요청은 한 번만 나간다", async () => {
     let posts = 0;
     server.use(

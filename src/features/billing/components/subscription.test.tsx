@@ -872,6 +872,63 @@ describe("구독 현황", () => {
     timeoutSpy.mockRestore();
   });
 
+  it.each(["PRE_PAYMENT", "PAST_DUE_GRACE", "PAST_DUE_RESTRICTED"] as const)(
+    "청구서가 결제 완료로 바뀌어도 구독이 %s이면 결과 조회만 허용한다",
+    async (status) => {
+      const first = status === "PRE_PAYMENT";
+      const invoiceId = 47;
+      billingState.subscription = buildSubscription({
+        status,
+        canRetryPayment: !first,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+        latestInvoice: first ? null : { invoiceId, status: "FAILED" },
+      });
+      billingState.invoices = [buildInvoiceItem({ invoiceId, status: "PAID" })];
+      const posted = vi.fn();
+      server.use(
+        http.post(
+          first ? "/api/subscriptions/first-payment" : "/api/subscriptions/retry-payment",
+          () => {
+            posted();
+            billingState.subscription = {
+              ...billingState.subscription,
+              latestInvoice: { invoiceId, status: "PAID" },
+            };
+            return HttpResponse.error();
+          },
+        ),
+      );
+      const user = userEvent.setup();
+      show();
+      const label = first ? "지금 결제" : "지금 재결제";
+      const button = await screen.findByRole("button", { name: label });
+      await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+      await user.click(button);
+      if (first) {
+        const dialog = await screen.findByRole("dialog");
+        await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+      }
+
+      await user.click(await screen.findByRole("button", { name: "결제 결과 다시 확인" }));
+      await screen.findByText(/청구서는 결제 완료이지만/);
+      const again = screen.getByRole("button", { name: label });
+      expect(again.getAttribute("aria-disabled")).toBe("true");
+      await user.click(again);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(posted).toHaveBeenCalledTimes(1);
+
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        latestInvoice: { invoiceId, status: "PAID" },
+      });
+      const check = screen.getByRole("button", { name: "결제 결과 다시 확인" });
+      await waitFor(() => expect(check.getAttribute("aria-disabled")).toBeNull());
+      await user.click(check);
+      await screen.findByText("청구서에서 결제 완료를 확인했습니다.");
+      expect(posted).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("재결제 응답 유실 뒤 기존 청구서가 결제 완료됐는지 확인한다", async () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({

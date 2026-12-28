@@ -12,6 +12,7 @@ import {
 import {
   LaunchPaidPromotionCard,
   activePromotionContract,
+  hasPromotionPaymentStep,
   isPromotionCardActionable,
   useLaunchPaidPromotion,
 } from "./launch-paid-promotion-card";
@@ -577,7 +578,7 @@ function SubscriptionActions({
           latest?.invoiceId !== baseline.invoiceId ||
           baseline.status !== "PAID";
         if (latest?.status === "PAID" && changedSinceRequest) {
-          payment.confirm();
+          payment.confirm(fresh);
         }
         return;
       }
@@ -598,7 +599,7 @@ function SubscriptionActions({
         invoice.invoiceId === invoiceId &&
         invoice.status === "PAID"
       ) {
-        payment.confirm();
+        payment.confirm(current.data);
       }
     },
   });
@@ -1132,7 +1133,10 @@ function SubscriptionView({
         <div className="mt-5">
           <SubscriptionActions
             allowEndedRetry={allowEndedRetry}
-            promotionHasPaymentStep={paidPromotion.data?.state === "READY_FOR_FIRST_PAYMENT"}
+            promotionHasPaymentStep={hasPromotionPaymentStep(
+              subscription,
+              paidPromotion.isSuccess ? paidPromotion.data : null,
+            )}
             subscription={subscription}
             chargeAmount={chargeAmount}
             promotion={promotion}

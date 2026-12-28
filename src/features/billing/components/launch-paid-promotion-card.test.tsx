@@ -18,6 +18,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { ApiError } from "@/shared/api/api-error";
 import { renderOffice } from "@/shared/testing/office-render";
 import {
+  launchPaidPromotionKeys,
   LaunchPaidPromotionSchema,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
@@ -668,11 +669,14 @@ describe("결제 전 일반 결제와 프로모션 조회", () => {
 });
 
 describe("첫 결제 실패 안내", () => {
-  async function failFirstPayment(reply: Parameters<typeof http.post>[1]) {
+  async function submitFirstPayment(
+    reply: Parameters<typeof http.post>[1],
+    after?: (ready: LaunchPaidPromotion) => LaunchPaidPromotion,
+  ) {
     const user = userEvent.setup();
     prePayment(true);
     openMockPaidPromotion();
-    show();
+    const { queryClient } = show();
     await confirmPlan(user, "프로");
     const card = await promotionCard();
     await user.click(
@@ -680,11 +684,82 @@ describe("첫 결제 실패 안내", () => {
     );
     await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
     await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
+    if (after) {
+      const ready = must(
+        queryClient.getQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null)),
+      );
+      server.use(
+        http.get("/api/subscriptions/launch-paid-promotion", () => HttpResponse.json(after(ready))),
+      );
+    }
     server.use(http.post("/api/subscriptions/first-payment", reply));
     const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
-    return card;
+    return { card, queryClient };
   }
+
+  async function failFirstPayment(reply: Parameters<typeof http.post>[1]) {
+    return (await submitFirstPayment(reply)).card;
+  }
+
+  it("구독 활성화 뒤 프로모션이 여전히 첫 결제 대기여도 결제를 한 번만 보낸다", async () => {
+    const posted = vi.fn();
+    const { queryClient } = await submitFirstPayment(
+      () => {
+        posted();
+        billingState.subscription = buildSubscription({
+          status: "ACTIVE",
+          latestInvoice: { invoiceId: 47, status: "PAID" },
+        });
+        return HttpResponse.json({ status: "ACTIVE", invoiceId: 47, paymentStatus: "PAID" });
+      },
+      (ready) => ready,
+    );
+
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(queryClient.getQueryData(launchPaidPromotionKeys.status(null))).toMatchObject({
+      state: "READY_FOR_FIRST_PAYMENT",
+    });
+    expect(screen.queryByRole("button", { name: /결제하기$/ })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["환불 종료", "계약 없음", "철회"] as const)(
+    "프로모션 결제 응답 유실 뒤 %s 상태에서는 구독 화면에서 결과를 재조회한다",
+    async (reason) => {
+      const posted = vi.fn();
+      const { queryClient } = await submitFirstPayment(
+        () => {
+          posted();
+          return HttpResponse.error();
+        },
+        (ready) => {
+          if (reason === "환불 종료") return { ...ready, unavailableReason: "CLOSED_BY_REFUND" };
+          if (reason === "계약 없음") return { ...ready, contract: null };
+          return {
+            ...ready,
+            contract: { ...must(ready.contract), withdrawnAt: new Date().toISOString() },
+          };
+        },
+      );
+      await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+      expect(screen.queryByRole("button", { name: /결제하기$/ })).toBeNull();
+      const check = await screen.findByRole("button", { name: "결제 결과 다시 확인" });
+      const invoices = vi.fn();
+      server.use(
+        http.get("/api/billing/invoices", () => {
+          invoices();
+          return undefined;
+        }),
+      );
+      await userEvent.setup().click(check);
+      await waitFor(() => expect(invoices).toHaveBeenCalledTimes(1));
+      expect(posted).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("프로모션 결제 전송 중 화면을 다시 열어도 잠금과 응답 유실 확인을 이어 간다", async () => {
     const user = userEvent.setup();

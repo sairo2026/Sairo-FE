@@ -105,6 +105,21 @@ export function visibleLaunchPaidPromotion(
   return SHOWN_WITHOUT_CONTRACT.includes(data.unavailableReason ?? "") ? data : null;
 }
 
+/** 카드가 첫 결제 및 미확정 재조회를 직접 표시하는 조건. 나머지는 구독 화면이 재조회를 맡는다. */
+export function hasPromotionPaymentStep(
+  subscription: SubscriptionCurrent,
+  data: LaunchPaidPromotion | null | undefined,
+) {
+  const visible = visibleLaunchPaidPromotion(data);
+  return (
+    subscription.status === "PRE_PAYMENT" &&
+    visible?.state === "READY_FOR_FIRST_PAYMENT" &&
+    visible.unavailableReason !== "CLOSED_BY_REFUND" &&
+    !!visible.contract &&
+    !visible.contract.withdrawnAt
+  );
+}
+
 /**
  * 첫 결제 전에 신청·동의·첫 결제를 진행할 수 있는 단계인지. 첫 결제를 마친 이용 단계(유료·무료·정상 청구)와
  * 철회·환불 종료·이용 불가는 거짓이다. 카드 등록 화면이 일반 신규 구매 닫힘 안내를 거두는 조건이다.
@@ -638,14 +653,17 @@ function FirstPaymentStep({
         latest?.status === "PAID" &&
         (latest.invoiceId !== pending.baseline?.invoiceId || pending.baseline?.status !== "PAID")
       ) {
-        charge.confirm();
+        charge.confirm(fresh);
       }
     },
   });
   const contract = data.contract;
   if (!contract) return null;
   const priceRevision = contract.priceRevision;
-  const canReview = typeof priceRevision === "number" && contract.firstPaymentAmountWon > 0;
+  const canReview =
+    hasPromotionPaymentStep(subscription, data) &&
+    typeof priceRevision === "number" &&
+    contract.firstPaymentAmountWon > 0;
   const paymentCurrent =
     payment !== null &&
     payment.contractId === contract.contractId &&
@@ -657,6 +675,7 @@ function FirstPaymentStep({
   const submit = () => {
     if (
       charge.locked ||
+      !canReview ||
       !paymentCurrent ||
       !payment ||
       paymentUncertain ||
@@ -981,6 +1000,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
       ? "정상 요금 전환 동의 미완료"
       : STATE_LABEL[state];
   const canWithdraw =
+    subscription.status === "PRE_PAYMENT" &&
     contract !== null &&
     contract !== undefined &&
     !withdrawn &&
@@ -1045,7 +1065,7 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
         {state === "READY_FOR_CONSENT" ? (
           <ConsentStep key={data.consent?.statementHash} data={data} kind="first-payment" />
         ) : null}
-        {state === "READY_FOR_FIRST_PAYMENT" ? (
+        {hasPromotionPaymentStep(subscription, query.isSuccess ? data : null) ? (
           <FirstPaymentStep data={data} subscription={subscription} />
         ) : null}
         {state === "PAYMENT_VERIFYING" ? (

@@ -123,22 +123,15 @@ export function CoordinationCreateScreen({
   const mutation = useMutation({
     // 조율 생성은 같은 요청을 알아보는 키가 없어 자동으로 다시 보내면 조율이 하나 더 만들어진다.
     retry: false,
-    mutationFn: () =>
-      createCoordination({
-        customerId: customer?.customerId ?? 0,
-        candidatePropertyIds: candidates.map((item) => item.propertyId),
-        managerMembershipId: !isDeputy && manager !== "" ? Number(manager) : null,
-        periodStartDate: start,
-        periodEndDate: end,
-      }),
+    mutationFn: createCoordination,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: visitKeys.all });
       router.push(`/coordinations/${created.coordinationId}`);
     },
-    onError: (caught) => {
+    onError: (caught, submitted) => {
       if (isWriteOutcomeUnknown(caught)) {
         // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록과 이 고객의 진행 중 조율 수를 새로 받아 두고 확인하게 한다.
-        const id = customer?.customerId ?? 0;
+        const id = submitted.customerId;
         setUnconfirmedCustomer(id);
         setOpenedList(false);
         recheck.mutate(id);
@@ -147,7 +140,8 @@ export function CoordinationCreateScreen({
         return;
       }
       submitting.current = false;
-      if (isApiCode(caught, "CUSTOMER_ARCHIVED")) setCustomer(null);
+      if (isApiCode(caught, "CUSTOMER_ARCHIVED") && submitted.customerId === customer?.customerId)
+        setCustomer(null);
       setFormError(describeVisitError(caught, "조율을 만들지 못했습니다. 다시 시도해 주세요."));
     },
   });
@@ -175,7 +169,13 @@ export function CoordinationCreateScreen({
     setFormError(undefined);
     if (Object.values(next).some(Boolean)) return;
     submitting.current = true;
-    mutation.mutate();
+    mutation.mutate({
+      customerId: customer?.customerId ?? 0,
+      candidatePropertyIds: candidates.map((item) => item.propertyId),
+      managerMembershipId: !isDeputy && manager !== "" ? Number(manager) : null,
+      periodStartDate: start,
+      periodEndDate: end,
+    });
   }
 
   const memberOptions = [

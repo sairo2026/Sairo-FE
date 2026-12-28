@@ -121,6 +121,16 @@ export function useOfficePayment(source: PaymentSource) {
     refresh: Submission["refresh"],
   ) {
     // 렌더 시점의 값과 별개로 클릭 시 캐시를 동기적으로 점검하고, POST보다 먼저 잠근다.
+    if (source === "promotion") {
+      const current = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+      if (
+        subscription.status !== "PRE_PAYMENT" ||
+        current?.status !== "success" ||
+        current.data?.status !== "PRE_PAYMENT" ||
+        current.isInvalidated
+      )
+        return false;
+    }
     const existing = client.getQueryData<PaymentState | null>(key);
     if (existing && existing.phase !== "finished") return false;
     const latest = subscription.latestInvoice;
@@ -136,14 +146,18 @@ export function useOfficePayment(source: PaymentSource) {
     return true;
   }
 
-  function confirm() {
+  function confirm(subscription: SubscriptionCurrent) {
     if (!state || !owns(state, "checking")) return;
     client.setQueryData<PaymentState>(state.key, {
       ...state,
       source,
-      phase: "finished",
+      // 직전 달의 PAID일 수도 있으므로 구독이 여전히 결제 전·미납이면 다시 청구하지 않는다.
+      phase: subscription.status === "ACTIVE" ? "finished" : "checking",
       error: undefined,
-      notice: "청구서에서 결제 완료를 확인했습니다.",
+      notice:
+        subscription.status === "ACTIVE"
+          ? "청구서에서 결제 완료를 확인했습니다."
+          : "청구서는 결제 완료이지만 구독 상태에 아직 반영되지 않았습니다. 다시 결제하지 말고 잠시 뒤 결과를 확인해 주세요.",
     });
   }
 

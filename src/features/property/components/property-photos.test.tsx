@@ -92,6 +92,25 @@ describe("매물 사진 관리", () => {
     expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false);
   });
 
+  it("편집 중 사라진 사진의 설명을 확인하고 해당 수정만 취소할 수 있다", async () => {
+    withPhoto();
+    const user = userEvent.setup();
+    renderOffice(<PropertyEditScreen propertyId={501} />, { role: "OWNER" });
+    await user.type(await screen.findByDisplayValue("거실"), " 초안");
+    setMockPropertyState({
+      properties: [buildMockProperty({ propertyId: 501, name: "사진 매물", photos: [] })],
+    });
+    await user.upload(
+      screen.getByLabelText("사진 파일 선택"),
+      new File(["x"], "새사진.png", { type: "image/png" }),
+    );
+    expect(await screen.findByText(/사진 설명 거실 초안/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "이 사진의 수정 취소" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(false),
+    );
+  });
+
   it("설명과 정렬 순서를 고쳐 저장한다", async () => {
     withPhoto();
     const user = userEvent.setup();
