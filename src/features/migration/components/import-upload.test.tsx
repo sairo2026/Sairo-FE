@@ -762,6 +762,26 @@ describe("데이터 이전 업로드 화면", () => {
     expect(changes).toEqual([true, false]);
   });
 
+  it("직원 권한 기능이 없는 서버에서는 대표에게 권한 단추를 보이지 않는다", async () => {
+    let checks = 0;
+    server.use(
+      http.get("/api/import-permissions/me", () => {
+        checks++;
+        return HttpResponse.json(
+          { code: "RESOURCE_NOT_FOUND", message: "없는 주소", retryable: false },
+          { status: 404 },
+        );
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "고객목록.xlsx" });
+    await waitFor(() => expect(checks).toBe(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: "직원 가져오기 권한" })).toBeNull();
+  });
+
   it("응답이 다른 사무소의 이력을 포함하면 파일명을 노출하지 않는다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER", context: { officeId: 14 } });
     expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();

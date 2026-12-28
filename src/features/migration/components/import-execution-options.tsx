@@ -103,7 +103,8 @@ export function useImportExecutionOptions(
           />
         ) : (
           <FormNotice>
-            이 서버에서는 이전한 매물의 주소와 담당자를 매물 상세에서 확인해 주세요.
+            이전한 매물은 임시저장됩니다. 매물 상세에서 주소와 담당자를 확인한 뒤 활성 등록해
+            주세요.
           </FormNotice>
         )
       ) : null}

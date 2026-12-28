@@ -19,7 +19,24 @@ export function ImportPermissions() {
   const { role, context, isReadOnly } = useOfficeAccess();
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
-  if (role !== "OWNER" || !context.officeId || isReadOnly) return null;
+  const usable = role === "OWNER" && !!context.officeId && !isReadOnly;
+  // 직원 권한 기능이 없는 서버는 404로 답한다. 눌러도 쓸 수 없는 단추를 대표에게 보이지 않는다.
+  const support = useQuery({
+    queryKey: ["import-permission", "support", context.officeId, readTabPrincipalEpoch("member")],
+    queryFn: async ({ signal }) => {
+      try {
+        await fetchImportPermission("me", signal);
+        return true;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return false;
+        throw error;
+      }
+    },
+    enabled: usable,
+    retry: false,
+    gcTime: 0,
+  });
+  if (!usable || support.isPending || support.data === false) return null;
   return (
     <section className="flex max-w-[640px] flex-col items-start gap-3">
       <Button
