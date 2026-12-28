@@ -1,5 +1,6 @@
 "use client";
 
+import { OfficeBillingAccess } from "./office-billing-access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -15,7 +16,7 @@ import { OpsDetailList } from "../../components/common/ops-detail-list";
 import { OpsScreen } from "../../components/common/ops-screen";
 import { OpsStatusBadge } from "../../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../../components/common/ops-table";
-import { useHasOpsRole } from "../../model/ops-session";
+import { useHasOpsRole, useOpsSession } from "../../model/ops-session";
 import { OPS_WORK_ROLES } from "../../model/roles";
 import { useOfficeRevoke } from "../../registrations/registration-api";
 import type { OfficeDetail } from "../api/wire";
@@ -370,6 +371,7 @@ function RevokeAction({ detail }: { detail: Detail }) {
 }
 
 function OfficeDetailBody({ detail }: { detail: Detail }) {
+  const { operatorId } = useOpsSession();
   const canBilling = useHasOpsRole(["BILLING"]);
   const canSupport = useHasOpsRole(["SUPPORT"]);
   const canMigration = useHasOpsRole(["MIGRATION"]);
@@ -383,7 +385,21 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
     { key: "roster", label: "고용명부 현황", panel: <RosterTab detail={detail} /> },
   ];
   if (canBilling)
-    items.push({ key: "billing", label: "청구", panel: <BillingTab officeId={officeId} /> });
+    items.push({
+      key: "billing",
+      label: "청구",
+      panel: (
+        <div className="flex flex-col gap-4">
+          <OfficeBillingAccess
+            key={`${operatorId}:${officeId}`}
+            officeId={officeId}
+            name={detail.name}
+            approved={detail.registrationStatus === "APPROVED"}
+          />
+          <BillingTab officeId={officeId} />
+        </div>
+      ),
+    });
   if (canSupport)
     items.push({ key: "inquiries", label: "문의", panel: <InquiriesTab officeId={officeId} /> });
   if (canMigration)
