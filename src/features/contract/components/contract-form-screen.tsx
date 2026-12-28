@@ -8,16 +8,20 @@ import type { ContractDetailResponse } from "@/lib/api/contracts/contract.schema
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
+import { WriteReview } from "@/shared/components/feedback/write-review";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { FieldLabel, OfficeFieldScope } from "@/shared/components/ui/field-label";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
+import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { fieldErrorMap } from "@/shared/lib/api-messages";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import {
   createDraft,
+  listContracts,
+  fetchContract,
   createSignedContract,
   deleteDraft,
   signDraft,
@@ -67,7 +71,17 @@ function FormBody({
   const [reviewSavedDraft, setReviewSavedDraft] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const writing = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
+
   function fail(error: unknown, fallback: string) {
+    if (isWriteOutcomeUnknown(error)) {
+      setUncertain(true);
+      setFormError(describeWriteOutcomeUnknown(contract ? "계약 상세" : "계약 목록", error));
+      void queryClient.invalidateQueries({ queryKey: contractKeys.all });
+      return;
+    }
+    writing.current = false;
     setErrors((current) => ({ ...current, ...fieldErrorMap(error) }));
     setFormError(describeContractError(error, fallback));
   }
@@ -80,6 +94,7 @@ function FormBody({
   }
 
   const saveDraft = useMutation({
+    retry: false,
     mutationFn: async () => {
       submitted.current = formState;
       if (contract) {
@@ -97,6 +112,7 @@ function FormBody({
   });
 
   const sign = useMutation({
+    retry: false,
     mutationFn: async () => {
       submitted.current = formState;
       if (contract) {
@@ -124,6 +140,7 @@ function FormBody({
   });
 
   const remove = useMutation({
+    retry: false,
     mutationFn: () => deleteDraft(contract?.contractId ?? 0),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: contractKeys.all });
@@ -136,7 +153,7 @@ function FormBody({
   });
 
   function submit(mode: "draft" | "sign") {
-    if (reviewSavedDraft) return;
+    if (writeDisabled || writing.current) return;
     const next = validateContractForm(values, mode, {
       requireManager: contract === null,
       original: contract,
@@ -148,12 +165,13 @@ function FormBody({
       return;
     }
     setFormError(undefined);
+    writing.current = true;
     if (mode === "draft") saveDraft.mutate();
     else sign.mutate();
   }
 
   const busy = saveDraft.isPending || sign.isPending || remove.isPending;
-  const writeDisabled = busy || isReadOnly || reviewSavedDraft;
+  const writeDisabled = busy || isReadOnly || reviewSavedDraft || uncertain;
   return (
     <OfficeFieldScope>
       <div className="flex max-w-[1075px] flex-col gap-6">
@@ -163,6 +181,21 @@ function FormBody({
         />
         <FormNotice>{CONTRACT_ENTRY_COPY.parties}</FormNotice>
         {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {uncertain && !reviewSavedDraft ? (
+          <WriteReview
+            href={contract ? "/contracts/" + contract.contractId : "/contracts"}
+            label={contract ? "계약 상세" : "계약 목록"}
+            read={() =>
+              contract ? fetchContract(contract.contractId) : listContracts({ page: 0, size: 25 })
+            }
+            disabled={isReadOnly}
+            onConfirm={() => {
+              writing.current = false;
+              setUncertain(false);
+              setFormError(undefined);
+            }}
+          />
+        ) : null}
         {contract && reviewSavedDraft ? (
           <FormNotice>
             초안은 저장했습니다.{" "}
@@ -246,7 +279,11 @@ function FormBody({
           message="이 계약 초안을 삭제하시겠습니까? 당사자 입력값과 함께 완전히 삭제되며 되돌릴 수 없습니다."
           confirmLabel="삭제"
           isPending={remove.isPending}
-          onConfirm={() => remove.mutate()}
+          onConfirm={() => {
+            if (writeDisabled || writing.current) return;
+            writing.current = true;
+            remove.mutate();
+          }}
           onCancel={() => setConfirmDelete(false)}
         />
       </div>

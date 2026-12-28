@@ -1497,6 +1497,9 @@ describe("업무 생성 응답이 유실됐을 때", () => {
       expect(await within(dialog).findByText(UNKNOWN_COPY)).not.toBeNull();
       // 자동 재전송이 있다면 대기 시간 안에 두 번째 요청이 나갔을 것이다.
       await new Promise((resolve) => setTimeout(resolve, 300));
+      const create = within(dialog).getByRole("button", { name: "업무 생성" });
+      expect(create.hasAttribute("disabled")).toBe(true);
+      await user.click(create);
       expect(posts).toBe(1);
       expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
       expect(screen.getAllByText(/저장 결과를 확인하지 못했습니다/)).toHaveLength(1);
@@ -1542,7 +1545,7 @@ describe("업무 생성 응답이 유실됐을 때", () => {
     expect(posts).toBe(1);
   });
 
-  it("'목록에서 확인하기'는 업무 목록을 다시 받고 창을 닫아 이미 만들어진 업무를 보여준다", async () => {
+  it("업무 목록 확인은 입력을 보존하고 재조회에 실패하면 재전송을 막는다", async () => {
     let posts = 0;
     server.use(
       http.post("/api/tasks", () => {
@@ -1561,8 +1564,21 @@ describe("업무 생성 응답이 유실됐을 때", () => {
     renderOffice(<TaskListScreen />, { role: "OWNER" });
     const dialog = await fillAndSave(user);
     await within(dialog).findByText(UNKNOWN_COPY);
-    await user.click(within(dialog).getByRole("button", { name: "목록에서 확인하기" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const check = within(dialog).getByRole("link", { name: /업무 목록에서 확인하기/ });
+    expect(check.getAttribute("href")).toBe("/tasks");
+    expect(check.getAttribute("target")).toBe("_blank");
+    const confirm = within(dialog).getByRole("button", { name: /변경이 반영되지/ });
+    const create = within(dialog).getByRole("button", { name: "업무 생성" });
+    server.use(
+      http.get("/api/tasks", () => HttpResponse.json({}, { status: 403 }), { once: true }),
+    );
+    await user.click(check);
+    await within(dialog).findByText(/최신 내용을 불러오지 못했습니다/);
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByDisplayValue("응답 유실 업무")).not.toBeNull();
+    await user.click(check);
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+    expect(create.hasAttribute("disabled")).toBe(true);
     expect(await screen.findByText("응답 유실 업무")).not.toBeNull();
     expect(posts).toBe(1);
   });

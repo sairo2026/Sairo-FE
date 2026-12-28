@@ -40,6 +40,38 @@ afterAll(() => stopServer());
 
 type User = ReturnType<typeof userEvent.setup>;
 
+it.each([408, 503])(
+  "초안 응답이 미확정이면 목록 확인 전 다시 저장하거나 체결할 수 없다 (%i)",
+  async (status) => {
+    let posts = 0;
+    server.use(
+      http.post("/api/properties/501/contracts/drafts", () => {
+        posts++;
+        return new HttpResponse(null, { status });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ContractCreateScreen propertyId={501} />, { role: "OWNER" });
+    await pickManager(user);
+    await user.selectOptions(screen.getByLabelText(/거래 유형/), "SALE");
+    const save = screen.getByRole("button", { name: "초안 저장" });
+    await user.click(save);
+    await screen.findByText(/저장 결과를 확인하지 못했습니다.*계약 목록/);
+    await user.click(save);
+    expect(posts).toBe(1);
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "체결 등록" }).hasAttribute("disabled")).toBe(true);
+    const check = screen.getByRole("button", { name: /변경이 반영되지/ });
+    expect(check.hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("link", { name: /계약 목록에서 확인하기/ }));
+    await waitFor(() => expect(check.hasAttribute("disabled")).toBe(false));
+    await user.click(check);
+    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(posts).toBe(1);
+    expect((screen.getByLabelText(/거래 유형/) as HTMLSelectElement).value).toBe("SALE");
+  },
+);
+
 async function pickManager(user: User) {
   const select = await screen.findByLabelText(/담당자/);
   await waitFor(() => expect(within(select).length).toBeGreaterThan(1));

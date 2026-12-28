@@ -1,5 +1,6 @@
 "use client";
 
+import { WriteReview } from "@/shared/components/feedback/write-review";
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -23,7 +24,7 @@ import {
 } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { createTask, deleteTask, updateTask } from "../api/home.api";
+import { listTasks, createTask, deleteTask, updateTask } from "../api/home.api";
 import { homeKeys, useMyMembership } from "../hooks/home-queries";
 import { TASK_SOURCE_LABEL, TASK_STATUS_LABEL, isAutoTask } from "../model/labels";
 import { describeWorkError } from "../model/messages";
@@ -278,7 +279,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   });
 
   function submit() {
-    if (isConflict || saving.current) return;
+    if (isConflict || isCreateUnconfirmed || saving.current || isReadOnly) return;
     const next = validateTaskForm({ ...values, assigneeMembershipId: assignee });
     if (auto) {
       delete next.title;
@@ -348,7 +349,7 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
   );
   const busy = save.isPending || toggle.isPending || remove.isPending || isReloading;
   // 낡은 version으로는 저장해도 다시 거절된다. 최신 내용을 불러오거나 창을 닫을 때까지 막는다.
-  const locked = busy || isReadOnly || isConflict;
+  const locked = busy || isReadOnly || isConflict || isCreateUnconfirmed;
 
   return (
     <Modal
@@ -395,11 +396,16 @@ function TaskDialogBody({ task: initialTask, onClose, onReload, onReassigned }: 
         ) : null}
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {isCreateUnconfirmed ? (
-          <div>
-            <Button variant="outlined" size="sm" onClick={() => void done()} disabled={busy}>
-              목록에서 확인하기
-            </Button>
-          </div>
+          <WriteReview
+            href="/tasks"
+            label="업무 목록"
+            read={() => listTasks({ page: 0, size: 25 })}
+            disabled={busy || isReadOnly}
+            onConfirm={() => {
+              setIsCreateUnconfirmed(false);
+              setFormError(undefined);
+            }}
+          />
         ) : null}
         {isConflict && task ? (
           <div ref={recoveryRef} className="flex flex-col items-start gap-2">
