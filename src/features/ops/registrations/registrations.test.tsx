@@ -2,7 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
@@ -453,4 +453,181 @@ describe("보완 요청·반려·회수", () => {
     await screen.findByText("서촌부동산");
     expect(screen.getByRole("button", { name: "반려" }).hasAttribute("disabled")).toBe(true);
   });
+});
+
+describe("내부 시험 사무소 관리", () => {
+  const path = "/api/ops/internal-test-office-applications";
+  const invite = "/api/ops/internal-test-office-invitations";
+  const application = {
+    id: 35,
+    officeName: "합성 시험 사무소",
+    internalTest: true,
+    status: "PENDING_REVIEW",
+    officeId: null,
+    expiresAt: "2030-01-01T00:00:00Z",
+  };
+  const item = { application, applicantUserId: 101, staffUserId: 102 };
+  async function list() {
+    renderOps(<RegistrationQueueScreen />);
+    await userEvent.click(await screen.findByRole("tab", { name: "내부 시험" }));
+    await userEvent.click(await screen.findByRole("button", { name: "내부 시험 신청 조회" }));
+  }
+  async function confirm(name: string) {
+    const submit = (await screen.findByRole("button", {
+      name: name + " 확정",
+    })) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /승인 근거/ }));
+    await userEvent.click(submit);
+  }
+  it("서버 비활성 시 일반 신청으로 보내거나 초대 버튼을 열지 않는다", async () => {
+    server.use(http.get(path, () => mockErrors.notFound()));
+    await list();
+    expect(await screen.findByText(/일반 사무소 등록으로 진행하지/)).toBeTruthy();
+    expect(screen.queryByText("사전 초대 검토")).toBeNull();
+  });
+  it("심사 권한이 없으면 내부 시험 도구를 표시하지 않는다", () => {
+    renderOps(<RegistrationQueueScreen />, ["BILLING"]);
+    expect(screen.queryByRole("tab", { name: "내부 시험" })).toBeNull();
+  });
+  it("내부 시험 표시가 없는 응답은 처리하지 않는다", async () => {
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json([{ ...item, application: { ...application, internalTest: false } }]),
+      ),
+    );
+    await list();
+    expect(await screen.findByText(/대기 목록을 확인하지 못했습니다/)).toBeTruthy();
+    expect(screen.queryByText("승인 검토")).toBeNull();
+    expect(screen.queryByText("사전 초대 검토")).toBeNull();
+  });
+  it("대표 단독이면 직원 키 없이 전송하고 다른 단독 신청과 충돌하지 않는다", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json([{ ...item, applicantUserId: 201, staffUserId: null }]),
+      ),
+      http.post(invite, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({
+          ...application,
+          id: 36,
+          officeName: "가상 단독 사무소",
+          status: "INVITED",
+        });
+      }),
+    );
+    await list();
+    await userEvent.type(await screen.findByLabelText("대표 회원 ID"), "101");
+    await userEvent.type(screen.getByLabelText("내부 시험 사무소명"), "가상 단독 사무소");
+    await userEvent.click(screen.getByRole("button", { name: "사전 초대 검토" }));
+    expect(screen.getByText(/가상 단독 사무소.*대표 단독/)).toBeTruthy();
+    await confirm("사전 초대");
+    expect(await screen.findByText(/신청 기한/)).toBeTruthy();
+    expect(bodies).toEqual([{ applicantUserId: 101, officeName: "가상 단독 사무소" }]);
+  });
+  it("직원 미지정 신청은 대표만 승인한다", async () => {
+    const post = vi.fn(() =>
+      HttpResponse.json({ ...application, status: "APPROVED", officeId: 508 }),
+    );
+    server.use(
+      http.get(path, () => HttpResponse.json([{ application, applicantUserId: 101 }])),
+      http.post(path + "/35/approve", post),
+    );
+    await list();
+    await userEvent.click(await screen.findByRole("button", { name: "신청 35 승인 검토" }));
+    expect(screen.getByText(/대표 한 명의 시험 사무소/)).toBeTruthy();
+    await confirm("승인");
+    expect(await screen.findByText(/사무소 ID 508/)).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+  it("다른 두 회원과 확인한 사무소명만 담아 사전 초대한다", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get(path, () => HttpResponse.json([])),
+      http.post(invite, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...application, status: "INVITED" });
+      }),
+    );
+    await list();
+    await userEvent.type(await screen.findByLabelText("대표 회원 ID"), "101");
+    const staff = screen.getByLabelText("지정 직원 회원 ID (선택)");
+    await userEvent.type(staff, "101");
+    await userEvent.type(screen.getByLabelText("내부 시험 사무소명"), "합성 시험 사무소");
+    const review = screen.getByRole("button", { name: "사전 초대 검토" }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+    await userEvent.clear(staff);
+    await userEvent.type(staff, "102");
+    await userEvent.click(review);
+    expect(bodies).toHaveLength(0);
+    await confirm("사전 초대");
+    expect(await screen.findByText(/신청 기한/)).toBeTruthy();
+    expect(bodies).toEqual([
+      { applicantUserId: 101, staffUserId: 102, officeName: application.officeName },
+    ]);
+  });
+  it.each(["승인", "반려"])(
+    "%s 직전에 재조회한 신청에만 요청하고 처리 대상을 표시한다",
+    async (name) => {
+      const approved = name === "승인";
+      const post = vi.fn(() =>
+        HttpResponse.json({
+          ...application,
+          status: approved ? "APPROVED" : "REJECTED",
+          officeId: approved ? 505 : null,
+        }),
+      );
+      server.use(
+        http.get(path, () => HttpResponse.json([item])),
+        http.post(path + "/35/" + (approved ? "approve" : "reject"), post),
+      );
+      await list();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "신청 35 " + name + " 검토" }),
+      );
+      await confirm(name);
+      expect(await screen.findByText(approved ? /사무소 ID 505/ : /신청 35 · 반려/)).toBeTruthy();
+      expect(post).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("다른 심사자가 처리하면 확인을 취소한다", async () => {
+    let reads = 0;
+    const post = vi.fn(() => HttpResponse.error());
+    server.use(
+      http.get(path, () => HttpResponse.json(reads++ ? [] : [item])),
+      http.post(path + "/35/approve", post),
+    );
+    await list();
+    await userEvent.click(await screen.findByRole("button", { name: "신청 35 승인 검토" }));
+    await confirm("승인");
+    expect(await screen.findByText(/대기 목록이 바뀌었거나/)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it.each(["응답 유실", "다른 대상", "인증 만료"])(
+    "%s 시 자동으로 다시 전송하지 않는다",
+    async (kind) => {
+      const post = vi.fn(() =>
+        kind === "응답 유실"
+          ? HttpResponse.error()
+          : kind === "인증 만료"
+            ? HttpResponse.json({ code: "STEP_UP_REQUIRED" }, { status: 401 })
+            : HttpResponse.json({ ...application, id: 39, status: "APPROVED", officeId: 505 }),
+      );
+      server.use(
+        http.get(path, () => HttpResponse.json([item])),
+        http.post(path + "/35/approve", post),
+      );
+      await list();
+      await userEvent.click(await screen.findByRole("button", { name: "신청 35 승인 검토" }));
+      await confirm("승인");
+      expect(
+        await screen.findByText(
+          kind === "인증 만료" ? /운영자 재인증/ : /처리 결과를 확인하지 못했습니다/,
+        ),
+      ).toBeTruthy();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("승인 확정")).toBeNull();
+    },
+  );
 });

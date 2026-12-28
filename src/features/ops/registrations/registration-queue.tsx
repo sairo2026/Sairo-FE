@@ -10,6 +10,7 @@ import { OpsFilterBar } from "../components/common/ops-filter-bar";
 import { OpsScreen } from "../components/common/ops-screen";
 import { OpsStatusBadge } from "../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
+import { InternalTestPanel } from "./internal-test-panel";
 import { ChangeRequestPanel } from "./change-request-panel";
 import { useRegistrationList } from "./registration-api";
 import { REGISTRATION_STATUS, REVIEW_DUE_HOURS, isReviewOverdue } from "./registration-model";
@@ -113,6 +114,7 @@ export function RegistrationQueueScreen() {
         items={[
           { key: "registrations", label: "인증 신청", panel: <RegistrationList /> },
           { key: "changes", label: "사무소 정보 변경 신청", panel: <ChangeRequestPanel /> },
+          { key: "internal", label: "내부 시험", panel: <InternalTestPanel /> },
         ]}
       />
     </OpsScreen>
