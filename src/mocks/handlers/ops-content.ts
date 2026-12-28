@@ -335,7 +335,7 @@ function seedPolicies(): MockPolicy[] {
       docType: "REFUND",
       version: "1.0",
       status: "PUBLISHED",
-      body: "환불 안내\n해지를 신청하면 다음 결제일부터 결제되지 않습니다.",
+      body: "### 환불정책\n\n해지를 신청하면 다음 결제일부터 결제되지 않습니다.",
       changeSummary: "최초 게시",
       noticeAt: iso(-90 * DAY),
       requiresConsent: false,
