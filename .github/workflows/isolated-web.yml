@@ -1,0 +1,86 @@
+name: Package isolated web runtime
+on:
+  push:
+    branches: [ci/isolated-web-1228]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PRODUCT: a13d00318f89783b103b2a0b39b9fcf13fb21e7c
+      API_PROXY_TARGET: http://127.0.0.1:18181
+      NEXT_PRIVATE_STANDALONE: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_PROPERTY_PHOTO_PARTS_ENABLED: "true"
+      NEXT_PUBLIC_IMPORT_RETRY_CSV: enabled
+      NEXT_PUBLIC_API_MOCKING: disabled
+      NEXT_PUBLIC_DEMO_MODE: disabled
+      VERCEL_GIT_COMMIT_SHA: a13d00318f89783b103b2a0b39b9fcf13fb21e7c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.PRODUCT }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - name: Build release code without demo data or external credentials
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test -z "${NEXT_PUBLIC_TOSS_CLIENT_KEY:-}"
+          test ! -e .env.production
+          npm ci
+          npm run build
+          npm run check:bundle
+      - name: Package and smoke-test the relocated server
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/site"
+          mkdir -p "$out" dist
+          cp -a .next/standalone/. "$out/"
+          cp -a .next/static "$out/.next/"
+          cp -a public "$out/"
+          rm -f "$out/public/mockServiceWorker.js"
+          test -f "$out/server.js"
+          test -z "$(find "$out" -name '.env*' -o -name .npmrc -o -name .git)"
+          cp "$(command -v node)" "$out/node"
+          cp "$(dirname "$(command -v node)")/../LICENSE" "$out/NODE-LICENSE"
+          echo "$PRODUCT" > "$out/COMMIT"
+          node -v > "$out/NODE-VERSION"
+          cat "$out/NODE-VERSION"
+          cat > "$out/start.sh" <<'SH'
+          #!/bin/sh
+          set -eu
+          cd "$(dirname "$0")"
+          export HOSTNAME=127.0.0.1 PORT=18180 NODE_ENV=production
+          export API_PROXY_TARGET=http://127.0.0.1:18181 NEXT_TELEMETRY_DISABLED=1
+          exec ./node server.js
+          SH
+          chmod 755 "$out/start.sh"
+          "$out/start.sh" > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          url=http://127.0.0.1:18180
+          curl -fsS --retry 12 --retry-connrefused "$url/login" -o /tmp/login.html
+          grep -q '<html' /tmp/login.html
+          for page in /signup /pricing /ops/login /sairo-pwa.js; do
+            curl -fsS "$url$page" -o /dev/null -w "$page %{http_code}\n"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/mockServiceWorker.js")" = 404
+          grep -q '127.0.0.1:18181/api' "$out/.next/routes-manifest.json"
+          kill "$pid"
+          wait "$pid" || true
+          trap - EXIT
+          tar --owner=0 --group=0 -C "$out" -czf dist/site-linux-x64.tar.gz .
+          cd dist
+          sha256sum site-linux-x64.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: isolated-linux-x64
+          path: dist/
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
