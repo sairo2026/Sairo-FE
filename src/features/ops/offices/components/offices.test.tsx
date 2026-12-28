@@ -440,3 +440,198 @@ describe("고객사 상세", () => {
     expect(screen.getByText("사무소 정보를 불러오는 중입니다.")).not.toBeNull();
   });
 });
+
+describe("사무소별 실결제", () => {
+  const path = "/api/ops/billing/live-billing-offices/501";
+  const closed = {
+    officeId: 501,
+    officeName: "사이로중개",
+    open: false,
+    allowedByEnvironment: false,
+    firstPaymentCompleted: false,
+    lastAction: null,
+    recordedAt: null,
+  };
+  const open = {
+    ...closed,
+    open: true,
+    lastAction: "OPEN",
+    recordedAt: "2026-12-01T09:00:00+09:00",
+  };
+  async function lookup() {
+    server.use(http.get("/api/ops/billing/invoices", () => emptyPage()));
+    renderDetail(["BILLING"]);
+    await userEvent.click(await screen.findByRole("tab", { name: "청구" }));
+    await userEvent.click(await screen.findByRole("button", { name: "실결제 상태 조회" }));
+  }
+  async function review(action = "개방") {
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: /변경 사유/ }),
+      "  승인 확인  ",
+    );
+    await userEvent.click(screen.getByRole("button", { name: action + " 검토" }));
+    expect(screen.getByText(/사무소 ID 501/)).toBeTruthy();
+    expect(screen.queryByText(/비공개 원본명/)).toBeNull();
+    const button = screen.getByRole("button", { name: action + " 확정" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await userEvent.click(screen.getByRole("checkbox", { name: /확인했습니다/ }));
+    return button;
+  }
+  it("개방 전후 상태를 재조회하고 대상 사무소에만 한 번 요청한다", async () => {
+    const calls: unknown[] = [];
+    let reads = 0;
+    server.use(
+      http.get(path, () => {
+        reads++;
+        return HttpResponse.json(calls.length ? open : closed);
+      }),
+      http.post(path + "/open", async ({ request }) => {
+        calls.push(await request.json());
+        return HttpResponse.json(open);
+      }),
+    );
+    await lookup();
+    await userEvent.dblClick(await review());
+    expect(await screen.findByText(/개별 실결제 설정을 열었습니다/)).toBeTruthy();
+    expect(calls).toEqual([{ reason: "승인 확인" }]);
+    expect(reads).toBe(3);
+  });
+  it("이미 결제한 사무소를 닫을 때 제한을 확인한 후 명시적 동의를 보낸다", async () => {
+    const calls: unknown[] = [];
+    const after = {
+      ...closed,
+      firstPaymentCompleted: true,
+      lastAction: "CLOSE",
+      recordedAt: "2026-12-01T10:00:00Z",
+    };
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json(calls.length ? after : { ...open, firstPaymentCompleted: true }),
+      ),
+      http.post(path + "/close", async ({ request }) => {
+        calls.push(await request.json());
+        return HttpResponse.json(after);
+      }),
+    );
+    await lookup();
+    const button = await review("닫기");
+    expect(screen.getByText(/카드 재등록이 제한/)).toBeTruthy();
+    await userEvent.click(button);
+    expect(await screen.findByText(/개별 개방 설정을 닫았습니다/)).toBeTruthy();
+    expect(calls).toEqual([{ reason: "승인 확인", confirmOpenPaidSubscription: true }]);
+  });
+  it("다른 사무소의 응답은 거부한다", async () => {
+    server.use(http.get(path, () => HttpResponse.json({ ...closed, officeId: 502 })));
+    await lookup();
+    expect(await screen.findByText(/개별 실결제 상태를 확인하지 못했습니다/)).toBeTruthy();
+    expect(screen.queryByText("개방 검토")).toBeNull();
+  });
+  it("환경에서 이미 허용한 사무소는 중복 개방하지 않는다", async () => {
+    server.use(http.get(path, () => HttpResponse.json({ ...closed, allowedByEnvironment: true })));
+    await lookup();
+    expect(await screen.findByText(/환경 설정으로 허용돼/)).toBeTruthy();
+    expect(screen.queryByText("개방 검토")).toBeNull();
+  });
+  it("검토 중 대상 상태가 바뀌면 요청을 차단한다", async () => {
+    let reads = 0;
+    const post = vi.fn(() => HttpResponse.json(open));
+    server.use(
+      http.get(path, () => HttpResponse.json(reads++ ? open : closed)),
+      http.post(path + "/open", post),
+    );
+    await lookup();
+    await userEvent.click(await review());
+    expect(await screen.findByText(/사무소 상태가 변경됐습니다/)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("다른 운영자로 세션이 바뀌면 개방하지 않는다", async () => {
+    const post = vi.fn(() => HttpResponse.json(open));
+    server.use(
+      http.get(path, () => HttpResponse.json(closed)),
+      http.post(path + "/open", post),
+    );
+    await lookup();
+    const button = await review();
+    server.use(
+      http.get("/api/ops/me", () =>
+        HttpResponse.json({ operatorId: 2, name: "운영", roles: ["BILLING"] }),
+      ),
+    );
+    await userEvent.click(button);
+    expect(await screen.findByText(/운영자 권한 또는 사무소 정보/)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("승인이 회수되면 검토한 개방을 중단한다", async () => {
+    const post = vi.fn(() => HttpResponse.json(open));
+    server.use(
+      http.get(path, () => HttpResponse.json(closed)),
+      http.post(path + "/open", post),
+    );
+    await lookup();
+    const button = await review();
+    server.use(
+      http.get("/api/ops/offices/501", () =>
+        HttpResponse.json({ ...mockOffices.items[0]?.detail, registrationStatus: "REVOKED" }),
+      ),
+    );
+    await userEvent.click(button);
+    expect(await screen.findByText(/운영자 권한 또는 사무소 정보/)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it("사무소 이름이 다르면 편집을 막고 응답의 이름은 노출하지 않는다", async () => {
+    server.use(http.get(path, () => HttpResponse.json({ ...closed, officeName: "비공개 원본명" })));
+    await lookup();
+    expect(await screen.findByText(/사무소 정보가 다릅니다/)).toBeTruthy();
+    expect(screen.queryByText("개방 검토")).toBeNull();
+    expect(screen.queryByText(/비공개 원본명/)).toBeNull();
+  });
+  it("재인증 요청에서 저장을 재시도하지 않고 확인 창을 연다", async () => {
+    const post = vi.fn(() =>
+      HttpResponse.json({ code: "STEP_UP_REQUIRED", message: "step up" }, { status: 401 }),
+    );
+    server.use(
+      http.get(path, () => HttpResponse.json(closed)),
+      http.post(path + "/open", post),
+    );
+    await lookup();
+    await userEvent.click(await review());
+    expect(await screen.findByText("운영자 재인증")).toBeTruthy();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("개방 확정")).toBeNull();
+  });
+  it("입력 거절을 미확정으로 안내하지 않는다", async () => {
+    server.use(
+      http.get(path, () => HttpResponse.json(closed)),
+      http.post(path + "/open", () => HttpResponse.json({}, { status: 400 })),
+    );
+    await lookup();
+    await userEvent.click(await review());
+    expect(await screen.findByText(/요청이 거절됐습니다/)).toBeTruthy();
+  });
+  it.each(["응답 유실", "변경 후 재조회 불일치", "재인증 필요"])(
+    "%s 시 재전송과 성공 안내를 막는다",
+    async (kind) => {
+      const post = vi.fn(() =>
+        kind === "응답 유실"
+          ? HttpResponse.error()
+          : kind === "재인증 필요"
+            ? HttpResponse.json({}, { status: 403 })
+            : HttpResponse.json(open),
+      );
+      server.use(
+        http.get(path, () => HttpResponse.json(closed)),
+        http.post(path + "/open", post),
+      );
+      await lookup();
+      await userEvent.click(await review());
+      expect(
+        await screen.findByText(
+          kind === "재인증 필요" ? /다시 인증한 후/ : /변경 결과를 확인하지 못했습니다/,
+        ),
+      ).toBeTruthy();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("개방 확정")).toBeNull();
+      expect(screen.queryByText("개방 검토")).toBeNull();
+    },
+  );
+});

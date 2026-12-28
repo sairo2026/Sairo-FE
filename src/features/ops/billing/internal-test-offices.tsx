@@ -138,7 +138,7 @@ function InternalTestOfficesPanel() {
       {list.isSuccess ? (
         <Card
           title="내부 시험으로 분류"
-          description="분류된 사무소는 자동 과금·안내 발송과 실운영 지표 집계에서 제외됩니다. 사전에 승인된 내부 시험 사무소를 지정해 주세요."
+          description="사전에 승인된 내부 시험 사무소만 지정하세요. 자동 과금과 안내 발송에서 제외됩니다. 수동 결제 허용은 별도이며 매출과 통계의 시험 자료는 따로 대조해 주세요."
         >
           <form ref={form} className="flex max-w-xl flex-col gap-4" onSubmit={prepare}>
             <TextField

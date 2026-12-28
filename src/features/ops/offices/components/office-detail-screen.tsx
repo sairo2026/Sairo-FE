@@ -1,5 +1,6 @@
 "use client";
 
+import { OfficeBillingAccess } from "./office-billing-access";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -383,7 +384,21 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
     { key: "roster", label: "고용명부 현황", panel: <RosterTab detail={detail} /> },
   ];
   if (canBilling)
-    items.push({ key: "billing", label: "청구", panel: <BillingTab officeId={officeId} /> });
+    items.push({
+      key: "billing",
+      label: "청구",
+      panel: (
+        <div className="flex flex-col gap-4">
+          <OfficeBillingAccess
+            key={officeId}
+            officeId={officeId}
+            name={detail.name}
+            approved={detail.registrationStatus === "APPROVED"}
+          />
+          <BillingTab officeId={officeId} />
+        </div>
+      ),
+    });
   if (canSupport)
     items.push({ key: "inquiries", label: "문의", panel: <InquiriesTab officeId={officeId} /> });
   if (canMigration)
