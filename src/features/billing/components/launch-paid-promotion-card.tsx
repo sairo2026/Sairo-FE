@@ -486,7 +486,11 @@ function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: b
               onClick={() => {
                 if (confirm.isPending || !current) return;
                 // 조건을 받지 못했거나 서버가 조건을 비워 답했으면 같은 요금제를 다시 골라도 새로 확인한다.
-                if (plan === code && !selected.isPending && !selected.data?.offer)
+                if (
+                  plan === code &&
+                  !selected.isPending &&
+                  (selected.isError || !selected.data?.offer)
+                )
                   void selected.refetch({ cancelRefetch: false });
                 setPlan(code);
                 setCheckRevision((value) => value + 1);

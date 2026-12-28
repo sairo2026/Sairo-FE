@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -345,6 +345,31 @@ describe("출시 유료 프로모션 카드", () => {
       await within(card).findByRole("button", { name: "이 요금제로 신청 확정" }),
     ).not.toBeNull();
     expect(within(card).queryByText(/정원을 넘습니다/)).toBeNull();
+  });
+
+  it("받아 둔 신청 조건의 재조회가 실패해도 같은 요금제를 다시 고르면 복구된다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    const card = await promotionCard();
+    await user.click(within(card).getByRole("radio", { name: /프로/ }));
+    await within(card).findByRole("button", { name: "이 요금제로 신청 확정" });
+    let failing = true;
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", ({ request }) =>
+        failing && new URL(request.url).search !== "" ? mockErrors.maintenance() : undefined,
+      ),
+    );
+    await act(() =>
+      queryClient.invalidateQueries({ queryKey: launchPaidPromotionKeys.status("PRO") }),
+    );
+    expect(await within(card).findByText(/신청 조건을 불러오지 못했습니다/)).not.toBeNull();
+    failing = false;
+    await user.click(within(card).getByRole("radio", { name: /프로/ }));
+    expect(
+      await within(card).findByRole("button", { name: "이 요금제로 신청 확정" }),
+    ).not.toBeNull();
   });
 
   it("조건 불일치(CONSENT_TERMS_MISMATCH)면 안내하고 최신 조건을 다시 읽는다", async () => {

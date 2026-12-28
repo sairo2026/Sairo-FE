@@ -1751,6 +1751,13 @@ describe("실행 결과", () => {
     const seen = opened.detail.version;
     // 확인 창을 열어 둔 사이 다른 곳에서 재처리해 버전이 올랐다.
     opened.detail.version = seen + 1;
+    opened.detail.counts = {
+      total: 60,
+      succeeded: 58,
+      failed: 2,
+      skippedDuplicate: 0,
+      unprocessed: 0,
+    };
     server.events.on("request:start", ({ request }) => {
       if (request.url.endsWith("/import-batches/301/cancel"))
         matches.push(request.headers.get("If-Match"));
@@ -1765,6 +1772,8 @@ describe("실행 결과", () => {
     }
     expect(matches).toEqual([String(seen)]);
     expect(opened.detail.status).toBe("COMPLETED");
+    // 거절된 뒤에는 재처리로 바뀐 건수를 다시 읽어 보인다.
+    expect(await screen.findByText(/성공 58건, 실패 2건/)).not.toBeNull();
   });
 
   it("취소 요청을 보낸 순간부터 응답을 기다리는 동안 같은 요청을 다시 보내지 못하게 막는다", async () => {
