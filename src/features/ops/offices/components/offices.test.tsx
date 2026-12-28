@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { OpsSessionProvider } from "../../model/ops-session";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -543,6 +545,29 @@ describe("사무소별 실결제", () => {
     await userEvent.click(await review());
     expect(await screen.findByText(/사무소 상태가 변경됐습니다/)).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
+  });
+  it("운영자 계정이 바뀌면 기존 사유와 검토 확인을 지운다", async () => {
+    server.use(
+      http.get(path, () => HttpResponse.json(closed)),
+      http.get("/api/ops/billing/invoices", () => emptyPage()),
+    );
+    const { rerender, queryClient } = renderDetail(["BILLING"]);
+    await userEvent.click(await screen.findByRole("tab", { name: "청구" }));
+    await userEvent.click(await screen.findByRole("button", { name: "실결제 상태 조회" }));
+    await review();
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <OpsSessionProvider value={{ operatorId: 2, name: "운영", roles: ["BILLING"] }}>
+          <OfficeDetailScreen officeId={501} />
+        </OpsSessionProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText("개방 확정")).toBeNull();
+    expect(screen.queryByText("승인 확인")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "실결제 상태 조회" }));
+    expect(
+      ((await screen.findByRole("textbox", { name: /변경 사유/ })) as HTMLTextAreaElement).value,
+    ).toBe("");
   });
   it("다른 운영자로 세션이 바뀌면 개방하지 않는다", async () => {
     const post = vi.fn(() => HttpResponse.json(open));

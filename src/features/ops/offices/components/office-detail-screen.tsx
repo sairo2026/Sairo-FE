@@ -16,7 +16,7 @@ import { OpsDetailList } from "../../components/common/ops-detail-list";
 import { OpsScreen } from "../../components/common/ops-screen";
 import { OpsStatusBadge } from "../../components/common/ops-status-badge";
 import { OpsTable, useOpsPaging } from "../../components/common/ops-table";
-import { useHasOpsRole } from "../../model/ops-session";
+import { useHasOpsRole, useOpsSession } from "../../model/ops-session";
 import { OPS_WORK_ROLES } from "../../model/roles";
 import { useOfficeRevoke } from "../../registrations/registration-api";
 import type { OfficeDetail } from "../api/wire";
@@ -371,6 +371,7 @@ function RevokeAction({ detail }: { detail: Detail }) {
 }
 
 function OfficeDetailBody({ detail }: { detail: Detail }) {
+  const { operatorId } = useOpsSession();
   const canBilling = useHasOpsRole(["BILLING"]);
   const canSupport = useHasOpsRole(["SUPPORT"]);
   const canMigration = useHasOpsRole(["MIGRATION"]);
@@ -390,7 +391,7 @@ function OfficeDetailBody({ detail }: { detail: Detail }) {
       panel: (
         <div className="flex flex-col gap-4">
           <OfficeBillingAccess
-            key={officeId}
+            key={`${operatorId}:${officeId}`}
             officeId={officeId}
             name={detail.name}
             approved={detail.registrationStatus === "APPROVED"}
