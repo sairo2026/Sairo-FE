@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Combobox } from "./combobox";
 import { SelectField, type SelectFieldProps } from "./select-field";
 
-function normalizeName(value: string) {
+export function normalizeName(value: string) {
   return value.normalize("NFC").replace(/\s+/gu, "").toLowerCase();
 }
 

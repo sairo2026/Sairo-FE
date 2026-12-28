@@ -120,9 +120,21 @@ export function formFromDetail(detail: PropertyDetailResponse): PropertyFormValu
   };
 }
 
-function isPositiveDecimal(value: string): boolean {
+export function propertyAreaError(label: string, raw: string): string | undefined {
+  const value = raw.trim();
+  if (!value) return undefined;
   const number = Number(value);
-  return /^\d+(\.\d+)?$/.test(value) && Number.isFinite(number) && number > 0;
+  if (!/^\d+(\.\d+)?$/.test(value) || !Number.isFinite(number) || number <= 0) {
+    return `${topicParticle(label)} 0보다 큰 숫자로 입력해 주세요.`;
+  }
+  if (number > 9_999_999_999.99) {
+    return `${topicParticle(label)} 9,999,999,999.99㎡ 이하로 입력해 주세요.`;
+  }
+  // 서버와 같이 소수 셋째 자리부터 0만 이어지면 허용한다. 공식 수치를 반올림하지 않는다.
+  if (/[1-9]/.test((value.split(".")[1] ?? "").slice(2))) {
+    return `${topicParticle(label)} 소수 둘째 자리까지 입력해 주세요.`;
+  }
+  return undefined;
 }
 
 function lengthError(label: string, value: string, max: number): string | undefined {
@@ -217,17 +229,7 @@ export function validatePropertyForm(
     ["grossFloorAreaSqm", "연면적"],
   ] as const;
   for (const [field, label] of areaFields) {
-    const value = values[field].trim();
-    if (value !== "" && !isPositiveDecimal(value)) {
-      errors[field] = `${topicParticle(label)} 0보다 큰 숫자로 입력해 주세요.`;
-    }
-  }
-  const commonArea = values.commonAreaSqm.trim();
-  if (!errors.commonAreaSqm && Number(commonArea) >= 10_000_000_000) {
-    errors.commonAreaSqm = "공용면적은 9,999,999,999.99㎡ 이하로 입력해 주세요.";
-  }
-  if (!errors.commonAreaSqm && (commonArea.split(".")[1]?.length ?? 0) > 2) {
-    errors.commonAreaSqm = "공용면적은 소수 둘째 자리까지 입력해 주세요.";
+    errors[field] = propertyAreaError(label, values[field]);
   }
   const fee = values.maintenanceFeeAmount.trim();
   if (fee !== "" && !/^\d+$/.test(fee)) {

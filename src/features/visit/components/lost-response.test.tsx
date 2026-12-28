@@ -107,6 +107,16 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
       const check = screen.getByRole("link", { name: "목록에서 확인하기 (새 탭)" });
       expect(check.getAttribute("href")).toBe("/coordinations");
       expect(check.getAttribute("target")).toBe("_blank");
+      const retry = screen.getByRole("button", { name: "조율 만들기" });
+      expect(retry.hasAttribute("disabled")).toBe(true);
+      await user.click(retry);
+      expect(posts).toBe(1);
+      const confirmed = await screen.findByRole("button", { name: /목록에서 저장되지 않은/ });
+      expect(confirmed.hasAttribute("disabled")).toBe(true);
+      await user.click(check);
+      await user.click(confirmed);
+      expect(retry.hasAttribute("disabled")).toBe(false);
+      expect(posts).toBe(1);
       expect(navigation.push).not.toHaveBeenCalled();
     },
   );
@@ -167,14 +177,15 @@ describe("방문 조율 생성 응답이 유실됐을 때", () => {
     expect(screen.queryByRole("link", { name: /목록에서 확인하기/ })).toBeNull();
   });
 
-  it("다시 눌러 성공하면 미확정 안내가 사라지고 조율 상세로 이동한다", async () => {
+  it("목록에서 미저장을 확인한 뒤 다시 눌러 성공하면 조율 상세로 이동한다", async () => {
     server.use(http.post("/api/visit-coordinations", () => HttpResponse.error(), { once: true }));
     const user = userEvent.setup();
     renderOffice(<CoordinationCreateScreen />, { role: "OWNER" });
     await pickBasics(user);
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     await screen.findByText(UNKNOWN);
-    await sleep(350);
+    await user.click(screen.getByRole("link", { name: "목록에서 확인하기 (새 탭)" }));
+    await user.click(await screen.findByRole("button", { name: /목록에서 저장되지 않은/ }));
     await user.click(screen.getByRole("button", { name: "조율 만들기" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledTimes(1));
   });

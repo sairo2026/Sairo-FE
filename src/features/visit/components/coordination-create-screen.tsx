@@ -19,7 +19,7 @@ import {
 } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
-import { createCoordination } from "../api/visit.api";
+import { createCoordination, listCoordinations } from "../api/visit.api";
 import { useCoordinationList, visitKeys } from "../hooks/visit-queries";
 import { MAX_CANDIDATES, MAX_PERIOD_DAYS } from "../model/labels";
 import {
@@ -110,7 +110,14 @@ export function CoordinationCreateScreen({
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string>();
   // 응답을 받지 못해 서버가 조율을 만들었는지 모르는 상태. 같은 내용을 다시 만들면 조율이 중복될 수 있다.
-  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  const [unconfirmedCustomer, setUnconfirmedCustomer] = useState<number>();
+  const isUnconfirmed = unconfirmedCustomer !== undefined;
+  const [openedList, setOpenedList] = useState(false);
+  const recheck = useMutation({
+    retry: false,
+    networkMode: "always",
+    mutationFn: (customerId: number) => listCoordinations({ customerId, page: 0, size: 25 }),
+  });
   const submitting = useRef(false);
 
   const mutation = useMutation({
@@ -131,16 +138,17 @@ export function CoordinationCreateScreen({
     onError: (caught) => {
       if (isWriteOutcomeUnknown(caught)) {
         // 서버가 거절한 것이 아니라 결과를 모르는 실패다. 목록과 이 고객의 진행 중 조율 수를 새로 받아 두고 확인하게 한다.
-        setIsUnconfirmed(true);
+        const id = customer?.customerId ?? 0;
+        setUnconfirmedCustomer(id);
+        setOpenedList(false);
+        recheck.mutate(id);
         setFormError(describeWriteOutcomeUnknown("방문 조율 목록", caught));
         void queryClient.invalidateQueries({ queryKey: visitKeys.all });
         return;
       }
+      submitting.current = false;
       if (isApiCode(caught, "CUSTOMER_ARCHIVED")) setCustomer(null);
       setFormError(describeVisitError(caught, "조율을 만들지 못했습니다. 다시 시도해 주세요."));
-    },
-    onSettled: () => {
-      submitting.current = false;
     },
   });
 
@@ -156,7 +164,7 @@ export function CoordinationCreateScreen({
   }
 
   function submit() {
-    if (submitting.current) return;
+    if (submitting.current || isUnconfirmed || isReadOnly) return;
     const period = validatePeriod(start, end, todayKst());
     const next: Errors = {
       customer: customer ? undefined : "고객을 선택해 주세요.",
@@ -165,7 +173,6 @@ export function CoordinationCreateScreen({
     };
     setErrors(next);
     setFormError(undefined);
-    setIsUnconfirmed(false);
     if (Object.values(next).some(Boolean)) return;
     submitting.current = true;
     mutation.mutate();
@@ -324,20 +331,48 @@ export function CoordinationCreateScreen({
             {formError ? <FormAlert>{formError}</FormAlert> : null}
             {isUnconfirmed ? (
               // 같은 화면에서 이동하면 고른 내용이 사라지므로, 저장되지 않았을 때 그대로 다시 저장할 수 있게 새 탭으로 연다.
-              <Link
-                href="/coordinations"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-caption font-semibold underline underline-offset-2"
-              >
-                목록에서 확인하기 (새 탭)
-              </Link>
+              <>
+                <Link
+                  href="/coordinations"
+                  onClick={() => setOpenedList(true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-caption font-semibold underline underline-offset-2"
+                >
+                  목록에서 확인하기 (새 탭)
+                </Link>
+                {recheck.isError ? (
+                  <>
+                    <p role="status">
+                      목록을 불러오지 못했습니다. 연결을 확인하고 다시 조회해 주세요.
+                    </p>
+                    <Button variant="outlined" onClick={() => recheck.mutate(unconfirmedCustomer)}>
+                      목록 다시 조회
+                    </Button>
+                  </>
+                ) : recheck.isSuccess ? (
+                  <Button
+                    variant="outlined"
+                    disabled={!openedList || isReadOnly}
+                    onClick={() => {
+                      submitting.current = false;
+                      setUnconfirmedCustomer(undefined);
+                      setFormError(undefined);
+                      recheck.reset();
+                    }}
+                  >
+                    목록에서 저장되지 않은 것을 확인했습니다
+                  </Button>
+                ) : (
+                  <p role="status">최근 조율 목록을 확인하고 있습니다.</p>
+                )}
+              </>
             ) : null}
             <Button
               size="form"
               fullWidth
               isLoading={mutation.isPending}
-              disabled={isReadOnly}
+              disabled={isReadOnly || isUnconfirmed || mutation.isSuccess}
               onClick={submit}
               onKeyDown={blockHeldKeyRepeat}
             >

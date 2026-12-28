@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { apiFetch, ApiError, withQuery } from "@/shared/api/client";
 import { useLaunchAvailability } from "@/shared/components/feedback/launch-availability";
+import { normalizeName } from "@/shared/components/ui/member-select-field";
 import { Button } from "@/shared/components/ui/button";
 import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { subscribeApiAuthEvents } from "@/shared/api/auth-events";
@@ -179,7 +180,8 @@ function ShareEditor({
   }
   for (const person of [...(draft?.base ?? []), ...current])
     if (!people.has(person.membershipId)) people.set(person.membershipId, person.name);
-  const options = [...people].filter(([, name]) => name.includes(search.trim()));
+  const term = normalizeName(search);
+  const options = [...people].filter(([, name]) => normalizeName(name).includes(term));
   const disabled =
     locked ||
     pending ||

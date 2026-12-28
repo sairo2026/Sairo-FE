@@ -16,6 +16,7 @@ import { createOwnerOccupant } from "@/features/customer/api/customer.api";
 import type { PropertyDetailResponse } from "@/lib/api/contracts/property.schema";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { useUnsavedChangesGuard } from "@/shared/hooks/use-unsaved-changes-guard";
+import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { cn } from "@/shared/lib/cn";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -97,6 +98,7 @@ import {
   canAppendPhotoOrder,
   QueuedPhotoList,
   SavedPhotoList,
+  type PhotoEdit,
   toQueuedPhoto,
   selectPhotoFiles,
 } from "./photo-section";
@@ -417,7 +419,17 @@ export function PropertyForm(props: FormProps) {
   const [owner, setOwner] = useState<PartyPick | null>(null);
   const [occupant, setOccupant] = useState<PartyPick | null>(null);
   // 소유자·점유자 선택도 저장되는 입력이므로 바뀌면 경고 대상에 포함한다.
-  const guardSnapshot = { values, fieldRaw, photos: queued.length, owner, occupant };
+  const [photoDrafts, setPhotoDrafts] = useState<Record<number, PhotoEdit>>({});
+  function changePhotoDraft(id: number, draft: PhotoEdit | undefined) {
+    setPhotoDrafts((previous) => {
+      const next = { ...previous };
+      if (draft) next[id] = draft;
+      else delete next[id];
+      return next;
+    });
+  }
+  const hasPhotoDraft = Object.keys(photoDrafts).length > 0;
+  const guardSnapshot = { values, fieldRaw, photos: queued.length, photoDrafts, owner, occupant };
   const { markSaved } = useUnsavedChangesGuard(guardSnapshot);
   const submittedSnapshot = useRef(guardSnapshot);
   const pendingActivate = useRef(false);
@@ -532,15 +544,26 @@ export function PropertyForm(props: FormProps) {
           editVersion ?? detail.version,
         );
         let version = updated.version;
-        for (const write of writes) {
-          photoUpload.ensureCurrent();
-          const written = await putFieldValue(
-            detail.propertyId,
-            write.definition.fieldDefinitionId,
-            toFieldPayload(write.definition, write.raw),
+        let completed = 0;
+        try {
+          for (const write of writes) {
+            photoUpload.ensureCurrent();
+            const written = await putFieldValue(
+              detail.propertyId,
+              write.definition.fieldDefinitionId,
+              toFieldPayload(write.definition, write.raw),
+              version,
+            );
+            version = written.version;
+            completed++;
+          }
+        } catch (cause) {
+          throw Object.assign(new Error("partial"), {
+            propertyId: detail.propertyId,
+            completed,
             version,
-          );
-          version = written.version;
+            cause,
+          });
         }
         try {
           await saveDealAndParties(detail.propertyId);
@@ -596,10 +619,33 @@ export function PropertyForm(props: FormProps) {
         setFormError("계정이나 권한이 변경되었습니다. 사무소와 저장 내역을 확인해 주세요.");
         return;
       }
-      const partial = caught as { propertyId?: number; cause?: unknown };
+      const partial = caught as {
+        propertyId?: number;
+        cause?: unknown;
+        completed?: number;
+        version?: number;
+      };
       if (partial.propertyId !== undefined) {
         await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
         if (!photoUpload.isCurrent()) return;
+        if (partial.completed !== undefined && partial.version !== undefined) {
+          const cached = queryClient.getQueryState<PropertyDetailResponse>(
+            propertyKeys.detail(partial.propertyId),
+          );
+          const verified =
+            cached?.status === "success" &&
+            !cached.isInvalidated &&
+            cached.data?.version === partial.version;
+          if (verified) setEditVersion(partial.version);
+          else setIsConflict(true);
+          const result = isWriteOutcomeUnknown(partial.cause)
+            ? "다음 항목의 저장 결과는 확인되지 않았습니다."
+            : describePropertyError(partial.cause, "다음 항목을 저장하지 못했습니다.");
+          setFormError(
+            `매물 기본 정보와 추가 항목 ${partial.completed}건은 저장되었습니다. ${result} ${verified ? "입력한 내용을 확인한 뒤 다시 저장해 주세요." : "다시 저장하기 전에 최신 매물 정보와 입력한 내용을 대조해 주세요."}`,
+          );
+          return;
+        }
         if (partial.cause instanceof PhotoUploadStopped) {
           setPhotoDraftId(partial.propertyId);
           setPhotoError(partial.cause.notice);
@@ -708,6 +754,7 @@ export function PropertyForm(props: FormProps) {
       isReadOnly ||
       duplicates ||
       photoMutation.isPending ||
+      hasPhotoDraft ||
       photoDraftId !== undefined ||
       photoCheck
     )
@@ -827,6 +874,8 @@ export function PropertyForm(props: FormProps) {
     if (detail) {
       return (
         <SavedPhotoList
+          drafts={photoDrafts}
+          onDraft={changePhotoDraft}
           part={part}
           photos={[...(current?.photos ?? [])]
             .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -850,11 +899,19 @@ export function PropertyForm(props: FormProps) {
                   sortOrder,
                 },
                 editVersion ?? detail.version,
-              ).then(() => 1),
+              ).then(() => {
+                changePhotoDraft(photoId, undefined);
+                return 1;
+              }),
             )
           }
           onDelete={(photoId) =>
-            photoMutation.mutate(() => deletePhoto(detail.propertyId, photoId).then(() => 1))
+            photoMutation.mutate(() =>
+              deletePhoto(detail.propertyId, photoId).then(() => {
+                changePhotoDraft(photoId, undefined);
+                return 1;
+              }),
+            )
           }
         />
       );
@@ -1402,12 +1459,17 @@ export function PropertyForm(props: FormProps) {
                 ))}
               </dl>
               <div aria-hidden="true" className="h-px bg-line" />
+              {hasPhotoDraft ? (
+                <p role="status">사진 설명이나 순서를 먼저 저장하거나 사진 수정을 취소해 주세요.</p>
+              ) : null}
               {isDraft ? (
                 <Button
                   size="form"
                   fullWidth
                   isLoading={isBusy}
-                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
+                  disabled={
+                    hasPhotoDraft || isReadOnly || !!photoCheck || photoDraftId !== undefined
+                  }
                   onClick={() => void submit(true)}
                 >
                   {isEdit ? "활성 등록으로 전환" : "활성 등록"}
@@ -1419,7 +1481,9 @@ export function PropertyForm(props: FormProps) {
                   variant={isDraft ? "neutral" : "submit"}
                   size="action"
                   isLoading={isBusy}
-                  disabled={isReadOnly || !!photoCheck || photoDraftId !== undefined}
+                  disabled={
+                    hasPhotoDraft || isReadOnly || !!photoCheck || photoDraftId !== undefined
+                  }
                 >
                   {isEdit ? "저장" : "임시저장"}
                 </Button>
@@ -1521,7 +1585,7 @@ export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
   const query = usePropertyDetail(propertyId);
   const [resetKey, setResetKey] = useState(0);
   const [reloadNotice, setReloadNotice] = useState<string>();
-  const queryClient = useQueryClient();
+  const [reloading, setReloading] = useState(false);
   return (
     <QueryGate query={query} loadingLabel="매물 정보를 불러오는 중입니다.">
       {(detail) =>
@@ -1538,10 +1602,17 @@ export function PropertyEditScreen({ propertyId }: { propertyId: number }) {
             mode="edit"
             detail={detail}
             initialNotice={reloadNotice}
-            onReload={(notice) => {
-              setReloadNotice(notice);
-              void queryClient.invalidateQueries({ queryKey: propertyKeys.detail(propertyId) });
-              setResetKey((value) => value + 1);
+            onReload={async (notice) => {
+              if (reloading) return;
+              setReloading(true);
+              try {
+                const result = await query.refetch();
+                if (!result.isSuccess || result.isFetching || result.isPaused) return;
+                setReloadNotice(notice);
+                setResetKey((value) => value + 1);
+              } finally {
+                setReloading(false);
+              }
             }}
           />
         )

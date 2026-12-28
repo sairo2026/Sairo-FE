@@ -33,7 +33,7 @@ const identity = { buildingName: "테스트타워", dongName: "101동", unitName
 const area = { sqm: 80, pyeong: 24.2 };
 const missing = { sqm: null, pyeong: null, reasonCode: "NOT_PROVIDED" };
 const WAIT = { timeout: 6000 };
-function mockLookup(mode: "ok" | "unavailable" | "ambiguous" | "conflict") {
+function mockLookup(mode: "ok" | "unavailable" | "ambiguous" | "conflict" | "manual") {
   const calls: unknown[] = [];
   const send = (items: unknown[]) =>
     HttpResponse.json({
@@ -65,14 +65,18 @@ function mockLookup(mode: "ok" | "unavailable" | "ambiguous" | "conflict") {
               roadAddress: mode === "conflict" ? "가상로 52" : candidate.roadAddress,
               jibunAddress: candidate.jibunAddress,
               landArea: area,
-              grossFloorArea: missing,
+              grossFloorArea: mode === "manual" ? { sqm: 10_000_000_000 } : missing,
             },
           ]);
         case "units":
           return send([{ ...identity, floorNames: ["5층"] }]);
         case "unit-area": {
-          const result = { ...identity, exclusiveArea: area, supplyArea: missing };
-          return send(mode === "ok" ? [result] : [result, result]);
+          const result = {
+            ...identity,
+            exclusiveArea: mode === "manual" ? { sqm: 84.1234, pyeong: 25.45 } : area,
+            supplyArea: missing,
+          };
+          return send(mode === "ambiguous" ? [result, result] : [result]);
         }
         default:
           return new HttpResponse(null, { status: 404 });
@@ -142,6 +146,18 @@ it("공식 자료를 확인하고 기존 값 교체에 동의할 때만 양식�
   expect(input("상세 주소 (선택)").value).toBe("101동 503호");
   expect(input("매물 주소").value).toBe("가상로 23");
 });
+it("저장할 수 없는 공식 면적은 원값을 보여 주고 기존 입력을 바꾸지 않는다", async () => {
+  mockLookup("manual");
+  const user = await selectUnit();
+  await screen.findByText(/84\.1234㎡.*25\.45평.*자동 반영 제외.*소수 둘째/, {}, WAIT);
+  expect(screen.getByText(/10000000000㎡.*자동 반영 제외.*9,999,999,999\.99㎡/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "매물에 반영" }));
+  expect(input("전용면적").value).toBe("71");
+  expect(input("연면적").value).toBe("");
+  expect(input("대지면적").value).toBe("80");
+  expect(input("상세 주소 (선택)").value).toBe("101동 503호");
+});
+
 it("조회 불가 응답에서 직접 입력을 안내하고 닫아도 입력값을 지키며 저장하지 않는다", async () => {
   mockLookup("unavailable");
   const user = await open();

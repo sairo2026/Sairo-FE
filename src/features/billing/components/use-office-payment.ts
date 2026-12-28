@@ -1,0 +1,158 @@
+"use client";
+
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { ApiError } from "@/shared/api/api-error";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
+import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
+import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
+import { isPaymentResultUnknown, promotionErrorCopy } from "../model/launch-paid-promotion-copy";
+import { describeBillingError, describePaymentResult } from "../model/messages";
+
+type PaymentSource = "subscription" | "promotion";
+type PaymentTicket = {
+  key: ReturnType<typeof billingKeys.pendingPaymentCheck>;
+  token: symbol;
+  source: PaymentSource;
+  invoiceId: number | null;
+  baseline: { invoiceId: number; status: string } | null;
+};
+type PaymentState = PaymentTicket & {
+  phase: "sending" | "checking" | "finished";
+  notice?: string;
+  error?: string;
+};
+type Submission = {
+  ticket: PaymentTicket;
+  post: () => Promise<PaymentAttempt>;
+  refresh: () => Promise<unknown>;
+};
+
+/** 같은 탭의 결제 화면들이 공유한다. 결제 정보나 잠금을 브라우저 저장소에 남기지 않는다. */
+export function useOfficePayment(source: PaymentSource) {
+  const client = useQueryClient();
+  const { context } = useOfficeAccess();
+  const key = billingKeys.pendingPaymentCheck(context.officeId);
+  const { data: state } = useQuery<PaymentState | null>({
+    queryKey: key,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
+
+  // 확정된 안내는 화면을 떠날 때 지우되, 전송 중·미확정 상태는 계속 보존한다.
+  useEffect(() => {
+    if (state?.phase !== "finished" || state.source !== source) return;
+    return () => {
+      const current = client.getQueryData<PaymentState | null>(state.key);
+      if (current?.token === state.token && current.phase === "finished") {
+        client.setQueryData(state.key, null);
+      }
+    };
+  }, [client, source, state]);
+
+  // 재마운트나 사무소 변경 후에도 완료 콜백은 요청 당시 키와 요청 번호만 다룬다.
+  function owns(ticket: PaymentTicket, phase: PaymentState["phase"]) {
+    const current = client.getQueryData<PaymentState | null>(ticket.key);
+    return current?.token === ticket.token && current.phase === phase;
+  }
+
+  function finish(ticket: PaymentTicket, result: Pick<PaymentState, "phase" | "notice" | "error">) {
+    if (!owns(ticket, "sending")) return;
+    client.setQueryData<PaymentState>(ticket.key, { ...ticket, ...result });
+  }
+
+  async function refreshIfVisible({ ticket, refresh }: Submission) {
+    if (!owns(ticket, "sending")) return;
+    const query = client.getQueryCache().find({ queryKey: ticket.key, exact: true });
+    if (!query?.getObserversCount()) return;
+    await refresh();
+    const current = client.getQueryState<SubscriptionCurrent>(billingKeys.subscription);
+    if (current?.status === "success" && !current.isInvalidated && query.getObserversCount()) {
+      return current.data;
+    }
+  }
+
+  const mutation = useMutation({
+    retry: false,
+    networkMode: "always",
+    mutationFn: ({ post }: Submission) => post(),
+    onSuccess: async (result, submission) => {
+      const latest = await refreshIfVisible(submission);
+      const verifying = isPaymentInFlight(latest);
+      // 승인 응답 직후의 조회도 여전히 미납일 수 있다. 그 상태에서 다시 청구하지 않는다.
+      const settled = latest?.status === "ACTIVE" || verifying;
+      finish(submission.ticket, {
+        phase: settled ? "finished" : "checking",
+        notice: describePaymentResult(result, verifying),
+      });
+    },
+    onError: async (caught, submission) => {
+      const { ticket } = submission;
+      if (!owns(ticket, "sending")) return;
+      const unknown = isPaymentResultUnknown(caught);
+      if (unknown) {
+        finish(ticket, { phase: "checking" });
+        if (
+          client.getQueryCache().find({ queryKey: ticket.key, exact: true })?.getObserversCount()
+        ) {
+          await submission.refresh();
+        }
+        return;
+      }
+      const verifying = caught instanceof ApiError && caught.code === "PAYMENT_VERIFYING";
+      try {
+        await refreshIfVisible(submission);
+      } finally {
+        finish(ticket, {
+          phase: verifying ? "checking" : "finished",
+          error:
+            ticket.source === "promotion"
+              ? promotionErrorCopy(caught, "payment")
+              : describeBillingError(caught, "처리하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."),
+        });
+      }
+    },
+  });
+
+  function submit(
+    subscription: SubscriptionCurrent,
+    invoiceId: number | null,
+    post: Submission["post"],
+    refresh: Submission["refresh"],
+  ) {
+    // 렌더 시점의 값과 별개로 클릭 시 캐시를 동기적으로 점검하고, POST보다 먼저 잠근다.
+    const existing = client.getQueryData<PaymentState | null>(key);
+    if (existing && existing.phase !== "finished") return false;
+    const latest = subscription.latestInvoice;
+    const ticket: PaymentTicket = {
+      key,
+      token: Symbol(),
+      source,
+      invoiceId,
+      baseline: latest ? { invoiceId: latest.invoiceId, status: latest.status } : null,
+    };
+    client.setQueryData<PaymentState>(key, { ...ticket, phase: "sending" });
+    mutation.mutate({ ticket, post, refresh });
+    return true;
+  }
+
+  function confirm() {
+    if (!state || !owns(state, "checking")) return;
+    client.setQueryData<PaymentState>(state.key, {
+      ...state,
+      source,
+      phase: "finished",
+      error: undefined,
+      notice: "청구서에서 결제 완료를 확인했습니다.",
+    });
+  }
+
+  return {
+    submit,
+    confirm,
+    sending: state?.phase === "sending",
+    checking: state?.phase === "checking" ? state : null,
+    locked: !!state && state.phase !== "finished",
+    feedback: state?.source === source ? state : null,
+  };
+}

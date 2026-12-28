@@ -16,7 +16,7 @@ import {
 import { useBuildingLookup } from "../hooks/use-building-lookup";
 import { ADDRESS_DEBOUNCE_MS } from "../hooks/use-address-autocomplete";
 import { useAddressSession } from "../model/address-rate-limit";
-import type { PropertyFormValues } from "../model/form";
+import { propertyAreaError, type PropertyFormValues } from "../model/form";
 
 type Field =
   | "address"
@@ -378,12 +378,16 @@ function Preview({
   function add(field: Field, label: string, item?: BuildingArea) {
     if (!item) return;
     const value = typeof item.sqm === "number" && !item.reasonCode ? String(item.sqm) : undefined;
+    const problem = value ? propertyAreaError(label, value) : undefined;
     fields.push({
       field,
       label,
-      value,
+      value: problem ? undefined : value,
       display: value
-        ? value + "㎡" + (typeof item.pyeong === "number" ? " (" + item.pyeong + "평)" : "")
+        ? value +
+          "㎡" +
+          (typeof item.pyeong === "number" ? " (" + item.pyeong + "평)" : "") +
+          (problem ? ` · 자동 반영 제외. ${problem}` : "")
         : item.reasonCode === "AMBIGUOUS"
           ? "확인 필요 · 직접 입력"
           : "공식 자료 없음 · 직접 입력",
@@ -410,7 +414,8 @@ function Preview({
         </div>
       ))}
       <p className="text-caption text-ink-2">
-        표시된 값만 반영합니다. 나머지 기존 값이 이 건물과 맞는지 저장 전에 확인해 주세요.
+        자동 반영에서 제외하거나 직접 입력해야 하는 면적은 기존 값을 유지합니다. 저장 전에 이 건물과
+        맞는지 확인해 주세요.
       </p>
       {overwrite ? (
         <Checkbox

@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useOfficePayment } from "./use-office-payment";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
@@ -14,7 +15,7 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { SelectableCard } from "@/shared/components/ui/selectable-card";
 import { Checkbox } from "@/shared/components/ui/select-field";
 import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
-import { listInvoices, requestFirstPayment } from "../api/billing.api";
+import { fetchSubscription, listInvoices, requestFirstPayment } from "../api/billing.api";
 import type { FirstPaymentRequest } from "@/lib/api/contracts/billing.schema";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import {
@@ -37,18 +38,17 @@ import type {
   PromotionSchedule,
   PromotionState,
 } from "../api/launch-paid-promotion.api";
-import type { PaymentAttempt, SubscriptionCurrent } from "../api/wire";
+import type { SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
-  isPaymentResultUnknown,
+  PAYMENT_RESULT_UNKNOWN_COPY,
   isStalePromotionError,
   offerUnavailableCopy,
   promotionErrorCopy,
   promotionUnavailableCopy,
 } from "../model/launch-paid-promotion-copy";
-import { describePaymentResult } from "../model/messages";
 import { amountWithSplitText, resolveAmountSplit, serverSplitOf } from "../model/amount-breakdown";
 import { promotionDate, promotionLastDay } from "./paid-promotion-summary";
 import { PurchasePolicyLinks } from "./purchase-policy-links";
@@ -614,36 +614,33 @@ function FirstPaymentStep({
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const [payment, setPayment] = useState<FirstPaymentRequest | null>(null);
-  const [notice, setNotice] = useState<string>();
-  const sending = useRef(false);
-  const pay = useMutation({
-    mutationFn: requestFirstPayment,
-    onSuccess: async (result: PaymentAttempt) => {
-      setPayment(null);
-      await refresh();
-      const latest = client.getQueryData<SubscriptionCurrent>(billingKeys.subscription);
-      setNotice(describePaymentResult(result, isPaymentInFlight(latest)));
-    },
-    onError: async () => {
-      setPayment(null);
-      setNotice(undefined);
-      await refresh();
-    },
-    onSettled: () => {
-      sending.current = false;
-    },
-  });
-  const paymentUncertain = pay.isError && isPaymentResultUnknown(pay.error);
+  const charge = useOfficePayment("promotion");
+  const pending = charge.checking;
+  const paymentUncertain = pending?.source === "promotion";
   const check = useMutation({
-    mutationFn: () =>
-      Promise.all([
+    mutationFn: async () => {
+      if (!pending || !paymentUncertain) return;
+      const [, fresh] = await Promise.all([
         refresh(),
+        client.fetchQuery({
+          queryKey: billingKeys.subscription,
+          queryFn: fetchSubscription,
+          staleTime: 0,
+        }),
         client.fetchQuery({
           queryKey: billingKeys.invoices({ page: 0, size: 25 }),
           queryFn: () => listInvoices({ page: 0, size: 25 }),
           staleTime: 0,
         }),
-      ]),
+      ]);
+      const latest = fresh.latestInvoice;
+      if (
+        latest?.status === "PAID" &&
+        (latest.invoiceId !== pending.baseline?.invoiceId || pending.baseline?.status !== "PAID")
+      ) {
+        charge.confirm();
+      }
+    },
   });
   const contract = data.contract;
   if (!contract) return null;
@@ -659,21 +656,27 @@ function FirstPaymentStep({
     : null;
   const submit = () => {
     if (
-      sending.current ||
+      charge.locked ||
       !paymentCurrent ||
       !payment ||
       paymentUncertain ||
       isPaymentInFlight(subscription)
     )
       return;
-    sending.current = true;
-    pay.mutate(payment);
+    if (charge.submit(subscription, null, () => requestFirstPayment(payment), refresh))
+      setPayment(null);
   };
   return (
     <div className="flex flex-col gap-4">
-      {notice ? <FormNotice>{notice}</FormNotice> : null}
-      {pay.error ? (
-        <FormAlert variant="notice">{promotionErrorCopy(pay.error, "payment")}</FormAlert>
+      {charge.feedback?.notice ? <FormNotice>{charge.feedback.notice}</FormNotice> : null}
+      {charge.feedback?.error ? (
+        <FormAlert variant="notice">{charge.feedback.error}</FormAlert>
+      ) : null}
+      {paymentUncertain && !charge.feedback?.notice ? (
+        <FormAlert variant="notice">{PAYMENT_RESULT_UNKNOWN_COPY}</FormAlert>
+      ) : null}
+      {check.isError && paymentUncertain ? (
+        <FormAlert>청구서 상태를 불러오지 못했습니다. 잠시 뒤에 다시 확인해 주세요.</FormAlert>
       ) : null}
       <p className="text-caption text-ink-2">
         결제 조건 동의가 기록됐습니다. 첫 결제가 승인되기 전에는 이용이 시작되지 않습니다.
@@ -681,10 +684,8 @@ function FirstPaymentStep({
       <div className="flex flex-col items-start gap-2">
         <Button
           size="form"
-          disabled={
-            pay.isPending || paymentUncertain || !canReview || isPaymentInFlight(subscription)
-          }
-          isLoading={pay.isPending}
+          disabled={charge.locked || !canReview || isPaymentInFlight(subscription)}
+          isLoading={charge.sending}
           onClick={() => {
             if (!canReview) return;
             setPayment({
@@ -725,13 +726,13 @@ function FirstPaymentStep({
         size="form"
         compactTitleGap
         compactFooter
-        onClose={() => (pay.isPending ? undefined : setPayment(null))}
+        onClose={() => (charge.sending ? undefined : setPayment(null))}
         footer={
           <>
-            <Button variant="cancel" disabled={pay.isPending} onClick={() => setPayment(null)}>
+            <Button variant="cancel" disabled={charge.sending} onClick={() => setPayment(null)}>
               취소
             </Button>
-            <Button variant="submit" guardDoubleClick isLoading={pay.isPending} onClick={submit}>
+            <Button variant="submit" guardDoubleClick isLoading={charge.sending} onClick={submit}>
               결제하기
             </Button>
           </>

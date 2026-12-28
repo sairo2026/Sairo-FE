@@ -686,6 +686,52 @@ describe("첫 결제 실패 안내", () => {
     return card;
   }
 
+  it("프로모션 결제 전송 중 화면을 다시 열어도 잠금과 응답 유실 확인을 이어 간다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const first = show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    await user.click(await within(card).findByRole("button", { name: /결제하기$/ }));
+    const gate = Promise.withResolvers<void>();
+    const posts = vi.fn();
+    server.use(
+      http.post("/api/subscriptions/first-payment", async () => {
+        posts();
+        await gate.promise;
+        return HttpResponse.error();
+      }),
+    );
+    try {
+      const dialog = await screen.findByRole("dialog", { name: "첫 결제를 진행할까요?" });
+      await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
+      await waitFor(() => expect(posts).toHaveBeenCalledTimes(1));
+      first.unmount();
+      renderOffice(<SubscriptionScreen />, { role: "OWNER", queryClient: first.queryClient });
+      const again = await promotionCard();
+      const pay = await within(again).findByRole("button", { name: /첫 결제.*결제하기/ });
+      expect(pay).toHaveProperty("disabled", true);
+      await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("button", { name: "결제 결과 다시 확인" })).toBeNull();
+    } finally {
+      gate.resolve();
+    }
+    const result = await promotionCard();
+    await within(result).findByText(PAYMENT_RESULT_UNKNOWN_COPY);
+    expect(within(result).getByRole("button", { name: /첫 결제.*결제하기/ })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(within(result).getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
+    expect(posts).toHaveBeenCalledTimes(1);
+  });
+
   it("연결이 끊기면 결제 여부를 단정하지 않고 상태를 다시 확인하라고 안내한다", async () => {
     const posted = vi.fn();
     const card = await failFirstPayment(() => {

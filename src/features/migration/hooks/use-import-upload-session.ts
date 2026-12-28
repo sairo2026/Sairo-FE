@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { subscribeSessionChanges } from "@/shared/session/session-broadcast";
+import {
+  subscribeLocalSessionChanges,
+  subscribeSessionChanges,
+} from "@/shared/session/session-broadcast";
 
 export type ImportUploadSession = ReturnType<typeof useImportUploadSession>;
 
@@ -14,13 +17,16 @@ export function useImportUploadSession() {
     function abortUpload() {
       controllerRef.current?.abort();
     }
-    const unsubscribe = subscribeSessionChanges(({ scope }) => {
+    const onChange: Parameters<typeof subscribeSessionChanges>[0] = ({ scope }) => {
       if (scope !== "member") return;
       sessionChangedRef.current = true;
       abortUpload();
       setCheckingSession(true);
-    });
+    };
+    const unsubscribe = subscribeSessionChanges(onChange);
+    const unsubscribeLocal = subscribeLocalSessionChanges(onChange);
     return () => {
+      unsubscribeLocal();
       unsubscribe();
       abortUpload();
     };

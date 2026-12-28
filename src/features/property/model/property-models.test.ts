@@ -115,6 +115,23 @@ describe("매물 입력 검증", () => {
     expect(errors.maintenanceFeeAmount).toBeDefined();
   });
 
+  it.each([
+    "exclusiveAreaSqm",
+    "commonAreaSqm",
+    "supplyAreaSqm",
+    "landAreaSqm",
+    "grossFloorAreaSqm",
+  ] as const)("%s는 서버의 면적 범위와 소수 자릿수를 따른다", (field) => {
+    const check = (value: string) =>
+      validatePropertyForm({ ...base, [field]: value }, create)[field];
+    expect(check("")).toBeUndefined();
+    expect(check("0")).toContain("0보다 큰");
+    expect(check("1.2300")).toBeUndefined();
+    expect(check("84.1234")).toContain("소수 둘째");
+    expect(check("9999999999.9900")).toBeUndefined();
+    expect(check("10000000000")).toContain("9,999,999,999.99㎡");
+  });
+
   it("참고 만기일과 출처는 함께 입력해야 한다", () => {
     expect(
       validatePropertyForm({ ...base, referenceLeaseEndDate: "2027-01-01" }, create)
