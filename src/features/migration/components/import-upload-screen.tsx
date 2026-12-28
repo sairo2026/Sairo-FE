@@ -170,7 +170,7 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         const uncertain =
           caught instanceof InvalidReceipt ||
           (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
-          (caught instanceof ApiError && caught.status >= 500) ||
+          (caught instanceof ApiError && (caught.status === 408 || caught.status >= 500)) ||
           caught instanceof ApiContractError ||
           caught instanceof SyntaxError;
         if (uncertain) setReceiptUncertain(true);
@@ -418,7 +418,8 @@ function BatchStatusBadge({ item }: { item: Item }) {
   const label = BATCH_STATUS[item.status];
   const complete = item.status === "COMPLETED";
   const failed = item.failedCount ?? 0;
-  const review = complete && (failed > 0 || item.succeededCount == null);
+  const review =
+    complete && (failed > 0 || item.succeededCount === null || item.succeededCount === undefined);
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge
@@ -433,9 +434,15 @@ function BatchStatusBadge({ item }: { item: Item }) {
       />
       {(complete || item.status === "FAILED" || item.status === "EXECUTING") && (
         <span className="text-caption text-ink-2">
-          {item.succeededCount == null ? "상세에서 확인" : `성공 ${item.succeededCount}건`}
-          {item.failedCount != null && ` · 실패 ${item.failedCount}건`}
-          {item.skippedDuplicateCount != null && ` · 중복 제외 ${item.skippedDuplicateCount}건`}
+          {item.succeededCount === null || item.succeededCount === undefined
+            ? "상세에서 확인"
+            : `성공 ${item.succeededCount}건`}
+          {item.failedCount !== null &&
+            item.failedCount !== undefined &&
+            ` · 실패 ${item.failedCount}건`}
+          {item.skippedDuplicateCount !== null &&
+            item.skippedDuplicateCount !== undefined &&
+            ` · 중복 제외 ${item.skippedDuplicateCount}건`}
         </span>
       )}
     </div>

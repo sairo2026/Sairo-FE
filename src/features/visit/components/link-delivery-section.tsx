@@ -352,7 +352,7 @@ export function LinkDeliverySection({
         </p>
       </div>
       <ApproverBlock detail={detail} isReadOnly={isReadOnly} />
-      {detail.customerId == null ? (
+      {detail.customerId === null || detail.customerId === undefined ? (
         <p>고객 연결 후 고객 링크를 발급할 수 있습니다.</p>
       ) : (
         <CustomerBlock detail={detail} />

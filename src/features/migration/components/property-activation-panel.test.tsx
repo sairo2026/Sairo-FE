@@ -195,3 +195,51 @@ it("샘플 CSV의 다섯 면적은 소수와 빈칸을 보존한다", () => {
   expect(rows.every((row) => row.length === header.length)).toBe(true);
   expect(rows[1].slice(4, 9)).toEqual(["59.9", "", "", "", ""]);
 });
+
+it("미리보기를 다시 요청해 실패하면 이전 결과로 확정할 수 없다", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  let confirmed = false;
+  server.use(
+    http.get(path, () =>
+      HttpResponse.json(
+        confirmed
+          ? {
+              ...data,
+              draftCount: 1,
+              activeCount: 1,
+              items: [
+                { ...row, registrationStage: "ACTIVE", address: "모의길 2", reason: null },
+                existing,
+              ],
+            }
+          : data,
+      ),
+    ),
+    http.post(path, async ({ request }) => {
+      const body = (await request.json()) as { confirm: boolean };
+      if (bodies.length) return HttpResponse.error();
+      bodies.push(body);
+      confirmed = body.confirm;
+      return HttpResponse.json({
+        confirmed,
+        items: confirmed
+          ? [{ propertyId: 11, status: "ACTIVATED", version: 5 }]
+          : [
+              { propertyId: 11, status: "READY", version: 4 },
+              { propertyId: 12, status: "VERSION_CONFLICT", version: null },
+            ],
+      });
+    }),
+  );
+  open();
+  await user.click(
+    await screen.findByRole("checkbox", { name: "이 페이지 임시저장 매물 전체 선택" }),
+  );
+  await user.type(screen.getByLabelText("모의 상가 주소"), "모의길 2");
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  await screen.findByRole("button", { name: "확인한 1건 활성 등록" });
+  await user.click(screen.getByRole("button", { name: "선택한 매물 미리보기" }));
+  await screen.findByText(/미리보기를 확인하지 못했습니다/);
+  expect(screen.queryByRole("button", { name: "확인한 1건 활성 등록" })).toBeNull();
+});

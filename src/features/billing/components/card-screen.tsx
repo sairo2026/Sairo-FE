@@ -62,7 +62,7 @@ function CardView({
 }) {
   const queryClient = useQueryClient();
   const notice = useCardNotice();
-  const [confirmed, setConfirmed] = useState(false);
+  const [accepted, setAccepted] = useState<{ version: string; updatedAt: number }>();
   const [removing, setRemoving] = useState(false);
   const [registrationRejected, setRegistrationRejected] = useState(false);
   const { cardRegistrationAvailable, cardRegistrationBlockedReason } = subscription.readiness;
@@ -72,6 +72,12 @@ function CardView({
   const date = firstBillingText(subscription);
   const card = subscription.paymentMethod;
   const noticeItem = notice.data?.items[0];
+  const activeVersion =
+    notice.isSuccess && notice.fetchStatus === "idle" ? noticeItem?.version : undefined;
+  const confirmed =
+    !!activeVersion &&
+    accepted?.version === activeVersion &&
+    accepted.updatedAt === notice.dataUpdatedAt;
   const isBusyInvoice =
     subscription.latestInvoice?.status === "PROCESSING" ||
     subscription.latestInvoice?.status === "VERIFYING";
@@ -79,12 +85,12 @@ function CardView({
   const opening = useRef(false);
   const open = useMutation({
     retry: false,
-    mutationFn: async () => {
+    mutationFn: async (acceptedVersion: string) => {
       const session = await openBillingKeySession();
       // 키는 세션 뒤에 확인한다. live 환경에서 서버 공개 키가 없으면 준비 중 안내로 돌아간다.
       if (!launcher.isConfigured(session.clientKey)) throw new PaymentWidgetUnavailableError();
       const origin = window.location.origin;
-      const version = encodeURIComponent(noticeItem?.version ?? "");
+      const version = encodeURIComponent(acceptedVersion);
       await launcher.requestBillingAuth({
         customerKey: session.customerKey,
         clientKey: session.clientKey,
@@ -116,7 +122,7 @@ function CardView({
       // 이 단계는 카드 등록창을 열기 전이라 아직 카드가 등록되거나 결제되지 않았다. 등록 결과를 받는 단계의 오류와 문구가 다르다.
       if (caught instanceof ApiError && caught.code === "FEATURE_NOT_OPEN") {
         setRegistrationRejected(true);
-        setConfirmed(false);
+        setAccepted(undefined);
         return;
       }
       if (caught instanceof ApiError && caught.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
@@ -208,10 +214,14 @@ function CardView({
           </p>
         </div>
         <Checkbox
-          disabled={registrationClosed || open.isPending}
+          disabled={!activeVersion || registrationClosed || open.isPending}
           checked={confirmed}
           onCheckedChange={(checked) => {
-            setConfirmed(checked);
+            setAccepted(
+              checked && activeVersion
+                ? { version: activeVersion, updatedAt: notice.dataUpdatedAt }
+                : undefined,
+            );
             setError(undefined);
           }}
           label={CARD_NOTICE_COPY.checkLabel}
@@ -222,9 +232,9 @@ function CardView({
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
             isLoading={open.isPending}
-            disabled={!noticeItem || registrationClosed}
+            disabled={!activeVersion || registrationClosed}
             onClick={() => {
-              if (registrationClosed) return;
+              if (!activeVersion || registrationClosed) return;
               setInfo(undefined);
               if (!confirmed) {
                 setError(CARD_NOTICE_COPY.uncheckedError);
@@ -233,7 +243,7 @@ function CardView({
               setError(undefined);
               if (opening.current) return;
               opening.current = true;
-              open.mutate();
+              open.mutate(activeVersion);
             }}
           >
             카드 등록

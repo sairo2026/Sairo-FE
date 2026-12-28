@@ -190,10 +190,12 @@ export async function connectCustomer(coordinationId: number, customerId: number
     method: "POST",
     headers: ifMatch(version),
     body: { customerId },
-    schema: linkedCustomerWire,
+    schema: linkedCustomerWire.refine(
+      (item) =>
+        item.coordinationId === coordinationId &&
+        item.customerId === customerId &&
+        item.version > version,
+    ),
   });
-  if (response.coordinationId !== coordinationId || response.customerId !== customerId) {
-    throw new Error("연결 결과를 다시 확인해 주세요.");
-  }
   return response;
 }

@@ -23,7 +23,9 @@ export function useAuthContext() {
       return access === "OFFICE_UNDER_REVIEW" ||
         access === "VERIFIED_UNPAID" ||
         access === "PAYMENT_OVERDUE" ||
-        (access === "PRE_VERIFICATION" && state.data?.pendingMembershipId != null)
+        (access === "PRE_VERIFICATION" &&
+          state.data?.pendingMembershipId !== null &&
+          state.data?.pendingMembershipId !== undefined)
         ? 15_000
         : false;
     },

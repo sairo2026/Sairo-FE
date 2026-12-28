@@ -164,7 +164,9 @@ function Activation({
       propertyId: row.propertyId,
       version: row.version,
       ...(!row.address && address ? { address } : {}),
-      ...(row.managingMembershipId == null && managerId ? { managingMembershipId: managerId } : {}),
+      ...((row.managingMembershipId === null || row.managingMembershipId === undefined) && managerId
+        ? { managingMembershipId: managerId }
+        : {}),
     };
   });
   function edit(next: Selection) {
@@ -177,6 +179,7 @@ function Activation({
     const targets = confirm ? ready : items;
     if (disabled || writing.current || !targets.length || !data) return;
     writing.current = true;
+    setReview(undefined);
     setReport(undefined);
     setMessage(undefined);
     change.mutate({ items: targets, confirm, page: data });
@@ -211,7 +214,9 @@ function Activation({
               현재 페이지에서 최대 100건을 선택하세요. 페이지를 바꾸면 선택과 입력 내용이
               초기화됩니다. 실제 주소를 모르면 빈칸으로 남겨 주세요.
             </p>
-            {drafts.some((row) => row.managingMembershipId == null) ? (
+            {drafts.some(
+              (row) => row.managingMembershipId === null || row.managingMembershipId === undefined,
+            ) ? (
               <DraftManager
                 owner={data.defaultManagingMembershipId}
                 value={managerId}

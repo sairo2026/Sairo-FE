@@ -364,6 +364,7 @@ describe("카드 등록", () => {
     );
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
     expect(await screen.findByText(/대표 본인 확인 후 사무소별 이용/)).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     const register = screen.getByRole("button", { name: "카드 등록" });
     await waitFor(() => expect(register).toHaveProperty("disabled", false));
@@ -395,6 +396,7 @@ describe("카드 등록", () => {
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
     expect(await screen.findByText(/이 사무소는 카드 등록이 가능합니다/)).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
     await waitFor(() =>
       expect(
@@ -414,6 +416,7 @@ describe("카드 등록", () => {
     const launcher = fakeLauncher({ isConfigured: () => false });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -435,6 +438,7 @@ describe("카드 등록", () => {
       });
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(
@@ -454,6 +458,7 @@ describe("카드 등록", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
     await waitFor(() =>
       expect(
@@ -481,6 +486,7 @@ describe("카드 등록", () => {
     server.use(http.post("/api/subscriptions/billing-key/session", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -501,6 +507,7 @@ describe("카드 등록", () => {
     );
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -520,6 +527,7 @@ describe("카드 등록", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -1060,6 +1068,7 @@ describe("결제 대행 SDK 래퍼", () => {
       const launcher = fakeLauncher();
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(
@@ -1077,6 +1086,7 @@ describe("결제 대행 SDK 래퍼", () => {
       const launcher = fakeLauncher();
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(

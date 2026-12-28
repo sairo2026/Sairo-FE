@@ -39,8 +39,8 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   // 미배포 서버·오류·권한 회수 시 내보내기 권한으로 가져오기를 열지 않는다.
   const officeId = query.data?.officeId;
   const staff =
-    query.isSuccess &&
-    query.data.role === "AGENT" &&
+    (query.isSuccess || keepsLastState) &&
+    query.data?.role === "AGENT" &&
     !!officeId &&
     !query.data.reconsentRequired &&
     (query.data.accessCondition === "ACTIVE" || query.data.accessCondition === "PAYMENT_OVERDUE");
@@ -57,8 +57,17 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
     refetchOnReconnect: "always",
     refetchInterval: (current) => (importPage && current.state.data?.allowed ? 30_000 : false),
   });
+  const retained =
+    staff &&
+    importPage &&
+    permission.isFetchedAfterMount &&
+    permission.data?.allowed === true &&
+    permission.isError &&
+    isTemporaryFailure(permission.error);
   const canImport =
-    staff && permission.isFetchedAfterMount && permission.isSuccess && permission.data.allowed;
+    retained ||
+    (staff && permission.isFetchedAfterMount && permission.isSuccess && permission.data.allowed);
+  const pauseImport = retained || (staff && importPage && keepsLastState);
   const decision =
     query.isPending || blocksOnError
       ? null
@@ -131,7 +140,13 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   }
   if (staff && importPage && permission.isPending)
     return <PageSkeleton label="가져오기 권한을 확인하는 중입니다." />;
-  if (staff && importPage && permission.isError && isTemporaryFailure(permission.error)) {
+  if (
+    !retained &&
+    staff &&
+    importPage &&
+    permission.isError &&
+    isTemporaryFailure(permission.error)
+  ) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(permission.error)}
@@ -146,9 +161,34 @@ export function OfficeAccessGate({ children }: { children: ReactNode }) {
   const role = isOfficeRole(query.data.role) ? query.data.role : null;
   return (
     <OfficeAccessProvider
-      value={{ context: query.data, role, canImport, isReadOnly: decision.isReadOnly }}
+      value={{
+        context: query.data,
+        role,
+        canImport,
+        isReadOnly: decision.isReadOnly || pauseImport,
+      }}
     >
-      {children}
+      {pauseImport ? (
+        <div role="alert">
+          가져오기 권한을 확인하지 못했습니다. 입력한 내용은 이 창에 남아 있습니다.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              void query.refetch();
+              void permission.refetch();
+            }}
+          >
+            다시 확인
+          </button>
+        </div>
+      ) : null}
+      {staff && importPage ? (
+        <div hidden={pauseImport} inert={pauseImport}>
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </OfficeAccessProvider>
   );
 }

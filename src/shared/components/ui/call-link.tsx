@@ -26,7 +26,8 @@ export function CallLink({
   if (
     !dial ||
     (access &&
-      (access.context.officeId == null ||
+      (access.context.officeId === null ||
+        access.context.officeId === undefined ||
         (assistantContact
           ? access.role !== "DEPUTY"
           : access.role !== "OWNER" && access.role !== "AGENT")))

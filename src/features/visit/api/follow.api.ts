@@ -165,7 +165,7 @@ export function cancelCoordination(coordinationId: number, version: number, reas
     method: "POST",
     headers: ifMatch(version),
     body: { reason },
-    schema: VisitCoordinationCancelResponseSchema,
+    schema: VisitCoordinationCancelResponseSchema.extend({ customerId: z.number().nullable() }),
   });
 }
 

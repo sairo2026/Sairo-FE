@@ -16,7 +16,8 @@ export function useActivationPage(batchId: number, enabled: boolean, page = 0, s
   const { role, context } = useOfficeAccess();
   return useQuery({
     queryKey: [...activationKey(context.officeId ?? null, batchId), page, size],
-    enabled: enabled && role === "OWNER" && context.officeId != null,
+    enabled:
+      enabled && role === "OWNER" && context.officeId !== null && context.officeId !== undefined,
     queryFn: ({ signal }) => readActivation(batchId, page, size, signal),
     gcTime: 0,
     retry: false,
@@ -136,10 +137,10 @@ function ManagerPicker({
     <div className="grid gap-2">
       <MemberSelectField
         label="이전할 매물의 기본 담당자"
-        value={displayValue == null ? "" : String(displayValue)}
+        value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[
-          ...(displayValue == null
+          ...(displayValue === null || displayValue === undefined
             ? [{ value: "", label: serverDefault ? "대표 (서버 기본)" : "담당자 선택" }]
             : !choices.some((m) => m.membershipId === displayValue)
               ? [

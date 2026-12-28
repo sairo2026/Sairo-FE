@@ -64,7 +64,7 @@ function InviteForm({
   const [formError, setFormError] = useState<string>();
 
   const mutation = useMutation({
-    mutationFn: () => inviteMember(membershipInviteBody(email.trim())),
+    mutationFn: (address: string) => inviteMember(membershipInviteBody(address)),
     onSuccess: async (result) => {
       onSentInvitationChange({ membershipId: result.membershipId, expiresAt: result.expiresAt });
       setEmail("");
@@ -81,12 +81,13 @@ function InviteForm({
   });
 
   function submit() {
+    if (isReadOnly || mutation.isPending) return;
     onSentInvitationChange(null);
     setFormError(undefined);
     const problems = validateInvite({ email });
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
-    mutation.mutate();
+    mutation.mutate(email.trim());
   }
 
   return (
@@ -108,6 +109,7 @@ function InviteForm({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
             label="초대할 이메일"
+            disabled={isReadOnly || mutation.isPending}
             value={email}
             onValueChange={(next) => {
               setEmail(next);

@@ -97,7 +97,7 @@ export function coordinationTasks(
   requests: RequestSnapshot,
   now: number,
 ): CoordinationTasks | null {
-  if (detail.customerId == null) return null;
+  if (detail.customerId === null || detail.customerId === undefined) return null;
   const hasConfirmedVisit = (detail.scheduleItems ?? []).length > 0;
   const hint = statusStage(detail.status, hasConfirmedVisit).hint;
   switch (detail.status) {

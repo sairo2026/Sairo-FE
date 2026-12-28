@@ -402,7 +402,7 @@ function PromotionChecks({
   );
 }
 
-function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
+function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: boolean }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
@@ -431,7 +431,17 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
   });
 
   const policy = data.policy;
-  const offer = selected.data?.state === "ELIGIBLE" ? (selected.data.offer ?? null) : null;
+  const offer =
+    current &&
+    plan &&
+    eligible.includes(plan) &&
+    selected.isSuccess &&
+    selected.fetchStatus === "idle" &&
+    selected.data.enabled &&
+    selected.data.state === "ELIGIBLE" &&
+    selected.data.offer?.planCode === plan
+      ? selected.data.offer
+      : null;
   const offerReason = selected.data?.offerUnavailableReason ?? null;
   const preview = offer ? (selected.data?.schedule ?? null) : null;
 
@@ -472,7 +482,10 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
               key={code}
               selectionRole="radio"
               isSelected={plan === code}
+              disabled={confirm.isPending || !current}
               onClick={() => {
+                if (confirm.isPending || !current) return;
+                if (plan === code && selected.isError) void selected.refetch();
                 setPlan(code);
                 setCheckRevision((value) => value + 1);
                 confirm.reset();
@@ -543,7 +556,9 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
             legacyLabel="위 요금제, 첫 결제 금액, 무료 기간과 이후 정상 요금, 신청 확정 문구를 확인했습니다."
             submitLabel="이 요금제로 신청 확정"
             pending={confirm.isPending}
-            onSubmit={(acknowledgements) => confirm.mutate(contractBody(offer, acknowledgements))}
+            onSubmit={(acknowledgements) => {
+              if (!confirm.isPending) confirm.mutate(contractBody(offer, acknowledgements));
+            }}
           />
           <MutedNote>
             신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
@@ -1054,7 +1069,12 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             ) : null}
           </div>
         ) : null}
-        {state === "ELIGIBLE" ? <EligibleStep data={data} /> : null}
+        {state === "ELIGIBLE" ? (
+          <EligibleStep
+            data={data}
+            current={query.isSuccess && query.fetchStatus === "idle" && data.enabled}
+          />
+        ) : null}
         {state !== "ELIGIBLE" &&
         state !== "NOT_AVAILABLE" &&
         contract &&

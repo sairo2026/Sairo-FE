@@ -130,7 +130,7 @@ function CustomerSummary({ detail, isDeputy }: { detail: Detail; isDeputy: boole
     detail.customerId ?? 0,
     isDeputy && detail.customerId !== null,
   );
-  if (detail.customerId == null) return <span>미지정</span>;
+  if (detail.customerId === null || detail.customerId === undefined) return <span>미지정</span>;
   if (!isDeputy) {
     return (
       <Link
@@ -979,7 +979,7 @@ function DetailBody({ detail }: { detail: Detail }) {
   const stagePanels: Record<DetailStage, ReactNode> = {
     candidates: <CandidatesPanel detail={detail} isReadOnly={isReadOnly} />,
     "customer-time":
-      detail.customerId == null ? (
+      detail.customerId === null || detail.customerId === undefined ? (
         <ConnectCustomerPanel
           key={detail.coordinationId}
           detail={detail}
@@ -1025,7 +1025,9 @@ function DetailBody({ detail }: { detail: Detail }) {
             id="stage-customer-time"
             title="고객 가능 시간"
             summary={
-              detail.customerId == null ? "고객 미지정" : summarizeCustomerTimes(detail, now)
+              detail.customerId === null || detail.customerId === undefined
+                ? "고객 미지정"
+                : summarizeCustomerTimes(detail, now)
             }
             isComplete={detail.customerTimeSlots.length > 0}
           >
