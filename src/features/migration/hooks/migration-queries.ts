@@ -65,14 +65,19 @@ const FILE_READ_REFETCH = {
   refetchInterval: false,
 } as const;
 
-export function useImportBatch(batchId: number) {
+/** 이 화면이 쓰는 배치 조회의 키. 직원은 사무소·세션별로 나눈다. */
+export function useBatchKey(batchId: number): QueryKey {
   const { role, context } = useOfficeAccess();
+  return role === "AGENT"
+    ? [...migrationKeys.batch(batchId), role, context.officeId, readTabPrincipalEpoch("member")]
+    : migrationKeys.batch(batchId);
+}
+
+export function useImportBatch(batchId: number) {
+  const { role } = useOfficeAccess();
   return useQuery({
     refetchOnMount: role === "AGENT" ? "always" : true,
-    queryKey:
-      role === "AGENT"
-        ? [...migrationKeys.batch(batchId), role, context.officeId, readTabPrincipalEpoch("member")]
-        : migrationKeys.batch(batchId),
+    queryKey: useBatchKey(batchId),
     gcTime: role === "AGENT" ? 0 : undefined,
     queryFn: () => fetchImportBatch(batchId),
     refetchOnWindowFocus: "always",
@@ -86,11 +91,12 @@ export function useImportBatch(batchId: number) {
 
 export function useMappingSuggestion(batchId: number, enabled: boolean) {
   const queryClient = useQueryClient();
+  const batchKey = useBatchKey(batchId);
   return useQuery({
     queryKey: migrationKeys.suggestion(batchId),
     queryFn: async () => {
       const snapshot = await fetchVersionedMappingSuggestion(batchId);
-      adoptNewerBatch(queryClient, snapshot.batch);
+      adoptNewerBatch(queryClient, batchKey, snapshot.batch);
       return snapshot;
     },
     enabled,
@@ -150,15 +156,23 @@ export function activeBatchKey(queryClient: QueryClient, batchId: number): Query
   );
 }
 
-export function adoptNewerBatch(queryClient: QueryClient, current: ImportBatchDetail) {
-  queryClient.setQueryData<ImportBatchDetail>(
-    activeBatchKey(queryClient, current.batchId),
-    (previous) => (previous && previous.version >= current.version ? previous : current),
+/**
+ * 요청을 보낼 때의 키(useBatchKey)에만 새 버전을 반영한다. 응답이 늦게 와 그 사이 다른 직원으로 바뀌었으면
+ * 이전 직원의 키는 이미 지워졌으므로 아무것도 쓰지 않는다.
+ */
+export function adoptNewerBatch(
+  queryClient: QueryClient,
+  batchKey: QueryKey,
+  current: ImportBatchDetail,
+) {
+  queryClient.setQueryData<ImportBatchDetail>(batchKey, (previous) =>
+    previous && previous.version < current.version ? current : previous,
   );
 }
 
 export function useImportPreview(batchId: number, version: number, params: PageParams) {
   const queryClient = useQueryClient();
+  const batchKey = useBatchKey(batchId);
   return useQuery({
     queryKey: migrationKeys.preview(batchId, version, params),
     queryFn: async () => {
@@ -166,7 +180,7 @@ export function useImportPreview(batchId: number, version: number, params: PageP
       // 상세 화면이 읽은 버전과 응답 후의 버전이 같을 때만 이 미리보기를 사용한다.
       const current = await fetchImportBatch(batchId);
       if (current.version !== version) {
-        adoptNewerBatch(queryClient, current);
+        adoptNewerBatch(queryClient, batchKey, current);
         return null;
       }
       return { preview, version };

@@ -660,8 +660,16 @@ function SubscriptionActions({
       : null;
   const isPaying = payment.sending;
   const verifying = isPaymentInFlight(subscription);
+  // 정액 계약 확인값을 보내지 않는 첫 결제는 서버가 이전에 실패한 청구서를 그 금액 그대로 다시 청구한다.
+  // 화면에 안내한 금액과 다르면 확인한 금액보다 많이 결제될 수 있으므로 결제를 막는다.
+  const unpaidAmountMismatch =
+    status === "PRE_PAYMENT" &&
+    flatRatePayment === undefined &&
+    subscription.outstandingAmount !== 0 &&
+    subscription.outstandingAmount !== chargeAmount;
   const canStartPayment =
     status === "PRE_PAYMENT" &&
+    !unpaidAmountMismatch &&
     isReady &&
     !isPaying &&
     !verifying &&
@@ -729,6 +737,13 @@ function SubscriptionActions({
         <MutedNote>
           정액제 계약과 결제 금액을 확인할 수 없어 첫 결제를 진행할 수 없습니다.
         </MutedNote>
+      ) : null}
+      {unpaidAmountMismatch && chargeAmount !== null && !isPaying && !verifying ? (
+        <FormAlert variant="notice">
+          이전에 결제하지 못한 청구서 금액({formatKrw(subscription.outstandingAmount)})이 지금
+          안내한 금액({formatKrw(chargeAmount)})과 달라 결제를 진행할 수 없습니다.{" "}
+          <TextLink href="/support">결제 금액 문의하기</TextLink>
+        </FormAlert>
       ) : null}
       {paymentOutcomeUncertain ? (
         <MutedNote>
@@ -1007,8 +1022,11 @@ function SubscriptionView({
     refetchOnMount: "always",
   });
   // 이전 동의의 미납 청구만 재시도한다. 환불 종료 후에는 기존 동의의 금액으로 새 구독을 시작하지 않는다.
+  // 청구서와 금액을 지정하는 재구독 경로는 카드 등록 가능 여부를 함께 알려 주는 서버부터 있다.
+  // 그 전 서버에서는 눌러도 실패하는 단추 대신 문의 안내를 보인다.
   const allowEndedRetry =
     ended &&
+    subscription.readiness.cardRegistrationAvailable !== undefined &&
     !legacyClosed &&
     subscription.readiness.hasBillingKey &&
     subscription.readiness.hasValidConsent &&

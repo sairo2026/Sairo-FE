@@ -1741,6 +1741,32 @@ describe("실행 결과", () => {
     ).not.toBeNull();
   });
 
+  it("취소 확인 창을 연 뒤 결과가 바뀌면 그때 본 버전으로 요청해 거절되고 바뀐 결과를 다시 읽는다", async () => {
+    const matches: (string | null)[] = [];
+    const user = userEvent.setup();
+    openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    const opened = migrationState.batches.find((item) => item.detail.batchId === 301);
+    if (!opened) throw new Error("배치 301이 없습니다");
+    const seen = opened.detail.version;
+    // 확인 창을 열어 둔 사이 다른 곳에서 재처리해 버전이 올랐다.
+    opened.detail.version = seen + 1;
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.endsWith("/import-batches/301/cancel"))
+        matches.push(request.headers.get("If-Match"));
+    });
+    try {
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }),
+      );
+      expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
+    } finally {
+      server.events.removeAllListeners("request:start");
+    }
+    expect(matches).toEqual([String(seen)]);
+    expect(opened.detail.status).toBe("COMPLETED");
+  });
+
   it("취소 요청을 보낸 순간부터 응답을 기다리는 동안 같은 요청을 다시 보내지 못하게 막는다", async () => {
     let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {

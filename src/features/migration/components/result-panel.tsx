@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { DetailList, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
@@ -117,7 +118,8 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
 
 export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
-  const [isCancelling, setIsCancelling] = useState(false);
+  // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
+  const [cancelVersion, setCancelVersion] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -148,15 +150,16 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   }
 
   const cancelMutation = useMutation({
-    mutationFn: ({ batchId }: { batchId: number; stateKey: string }) => cancelImport(batchId),
+    mutationFn: ({ batchId, version }: { batchId: number; stateKey: string; version: number }) =>
+      cancelImport(batchId, version),
     onMutate: (variables) => lock.markPending("이전 취소", variables.stateKey),
     onSuccess: async (_result, variables) => {
-      setIsCancelling(false);
+      setCancelVersion(null);
       setError(undefined);
       await lock.settle("이전 취소", variables.stateKey, refresh);
     },
     onError: async (caught, variables) => {
-      setIsCancelling(false);
+      setCancelVersion(null);
       setUncertainAt(null);
       const uncertain = isOutcomeUncertain(caught);
       if (uncertain) lock.markUncertain("이전 취소", variables.stateKey);
@@ -167,6 +170,8 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
           : describeMigrationError(caught, "이전을 취소하지 못했습니다."),
       );
       if (uncertain) await recheck();
+      // 확인 창을 연 뒤 결과가 바뀌어 거절됐으면 바뀐 건수를 바로 보여 준다.
+      else if (caught instanceof ApiError && caught.status === 409) await refresh();
     },
   });
 
@@ -345,7 +350,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
               <Button
                 variant="ghost"
                 disabled={isLocked || !canCancel || isActionBlocked}
-                onClick={() => setIsCancelling(true)}
+                onClick={() => setCancelVersion(batch.version)}
               >
                 이전 취소
               </Button>
@@ -353,13 +358,16 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
           </div>
         ) : null}
         <ConfirmDialog
-          isOpen={isCancelling}
+          isOpen={cancelVersion !== null}
           title="이전을 취소하시겠습니까?"
           message={IMPORT_COPY.cancelConfirm}
           confirmLabel="이전 취소"
           isPending={cancelMutation.isPending}
-          onConfirm={() => cancelMutation.mutate({ batchId: batch.batchId, stateKey })}
-          onCancel={() => setIsCancelling(false)}
+          onConfirm={() => {
+            if (cancelVersion === null) return;
+            cancelMutation.mutate({ batchId: batch.batchId, stateKey, version: cancelVersion });
+          }}
+          onCancel={() => setCancelVersion(null)}
         />
       </div>
     </Card>

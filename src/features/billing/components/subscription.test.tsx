@@ -449,6 +449,38 @@ describe("구독 현황", () => {
     expect(await screen.findByText("결제가 완료됐습니다.")).not.toBeNull();
   });
 
+  it.each([
+    [49_900, true],
+    [39_900, false],
+  ])(
+    "이전 실패 청구서가 %d원이고 지금 안내한 금액이 39,900원이면 결제 차단은 %s다",
+    async (outstandingAmount, blocked) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        outstandingAmount,
+        nextChargeAmount: 39_900,
+        latestInvoice: { invoiceId: 501, status: "FAILED" },
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      const posted = vi.fn(() => errorResponse(402, "PAYMENT_FAILED", "실패"));
+      server.use(http.post("/api/subscriptions/first-payment", posted));
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      const pay = await screen.findByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      if (!blocked) {
+        await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+        expect(screen.queryByText(/이전에 결제하지 못한 청구서 금액/)).toBeNull();
+        return;
+      }
+      expect(screen.getByText(/이전에 결제하지 못한 청구서 금액\(49,900원\)/)).not.toBeNull();
+      expect(pay.getAttribute("aria-disabled")).toBe("true");
+      await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(posted).not.toHaveBeenCalled();
+    },
+  );
+
   it("준비가 안 된 결제 전 상태에서는 결제 버튼을 막는다", async () => {
     billingState.subscription = buildSubscription({ status: "PRE_PAYMENT" });
     show();
@@ -874,7 +906,11 @@ describe("구독 현황", () => {
       outstandingAmount: 59900,
       nextChargeAmount: null,
       latestInvoice: { invoiceId: 501, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
     const posted = vi.fn();
@@ -1227,7 +1263,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59_900,
         latestInvoice: latest ? { invoiceId, status: latest } : null,
         nextChargeAmount: null,
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = detail ? [buildInvoiceItem({ invoiceId, ...detail })] : [];
       const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
@@ -1259,7 +1299,11 @@ describe("구독 현황", () => {
       canRetryPayment: true,
       outstandingAmount: 59_900,
       latestInvoice: { invoiceId, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     const queryClient = retryingClient();
     queryClient.setQueryData(
@@ -1307,7 +1351,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59900,
         nextChargeAmount: null,
         latestInvoice: { invoiceId: 501, status },
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status })];
       server.use(
@@ -1323,6 +1371,23 @@ describe("구독 현황", () => {
     },
   );
 
+  it("청구서를 지정하는 재구독 경로가 없는 서버에서는 단추 대신 문의 안내를 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      nextChargeAmount: null,
+      latestInvoice: { invoiceId: 501, status: "FAILED" },
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
+    const { queryClient } = show();
+    expect(await screen.findByRole("link", { name: "재구독 조건 문의하기" })).not.toBeNull();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+  });
+
   it.each([404, 409])(
     "종료 구독 재결제 %s 응답에도 구 결제 경로로 돌아가지 않는다",
     async (code) => {
@@ -1333,7 +1398,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59900,
         nextChargeAmount: null,
         latestInvoice: { invoiceId: 501, status: "FAILED" },
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
       const legacy = vi.fn(() => HttpResponse.error());
@@ -1364,7 +1433,11 @@ describe("구독 현황", () => {
       canRetryPayment: true,
       outstandingAmount: 59_900,
       latestInvoice: { invoiceId, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     billingState.invoices = [buildInvoiceItem({ invoiceId, status: "FAILED" })];
     const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));

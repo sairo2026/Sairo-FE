@@ -18,7 +18,12 @@ import {
   selectImportSheet,
 } from "../api/migration.api";
 import type { ExcludeReasonCode, MappingConfirmWire, MappingSuggestionWire } from "../api/wire";
-import { adoptNewerBatch, migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
+import {
+  adoptNewerBatch,
+  migrationKeys,
+  useBatchKey,
+  useMappingSuggestion,
+} from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import {
   DEFAULT_EXCLUDE_REASON,
@@ -118,6 +123,7 @@ function MappingForm({
   onSourceSystemChange: (value: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const batchKey = useBatchKey(batchId);
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(baseVersion);
   const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
@@ -193,7 +199,7 @@ function MappingForm({
       queryClient.setQueryData<typeof latest>(migrationKeys.suggestion(batchId), (previous) =>
         previous && previous.batch.version > latest.batch.version ? previous : latest,
       );
-      adoptNewerBatch(queryClient, latest.batch);
+      adoptNewerBatch(queryClient, batchKey, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
       setState(initialState(latest.suggestion));
@@ -239,7 +245,7 @@ function MappingForm({
         if (current.version === saved.version) {
           setMessage(IMPORT_COPY.mappingSaved);
         } else {
-          adoptNewerBatch(queryClient, current);
+          adoptNewerBatch(queryClient, batchKey, current);
         }
       } catch (caught) {
         setError(describeMigrationError(caught, "매핑 상태를 확인하지 못했습니다."));

@@ -208,6 +208,7 @@ export function buildSubscription(partial: Partial<SubscriptionCurrent> = {}): S
       hasValidConsent: false,
       hasBillingKey: false,
       legacyPurchaseConsentAvailable: true,
+      cardRegistrationAvailable: true,
     },
     isInReturnPeriod: false,
     returnPeriodEndsAt: null,

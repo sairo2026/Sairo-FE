@@ -330,6 +330,23 @@ describe("출시 유료 프로모션 카드", () => {
     expect(within(card).queryByRole("button", { name: "이 요금제로 신청 확정" })).toBeNull();
   });
 
+  it("신청 조건이 비어 있던 요금제를 다시 고르면 나아진 조건을 새로 확인한다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    show();
+    const card = await promotionCard();
+    await user.click(within(card).getByRole("radio", { name: /개인/ }));
+    expect(await within(card).findByText(/정원을 넘습니다/)).not.toBeNull();
+    // 구성원 화면에서 인원을 줄인 뒤 같은 요금제를 다시 고른다.
+    billingState.subscription = { ...billingState.subscription, memberCount: 1 };
+    await user.click(within(card).getByRole("radio", { name: /개인/ }));
+    expect(
+      await within(card).findByRole("button", { name: "이 요금제로 신청 확정" }),
+    ).not.toBeNull();
+    expect(within(card).queryByText(/정원을 넘습니다/)).toBeNull();
+  });
+
   it("조건 불일치(CONSENT_TERMS_MISMATCH)면 안내하고 최신 조건을 다시 읽는다", async () => {
     const user = userEvent.setup();
     prePayment(true);

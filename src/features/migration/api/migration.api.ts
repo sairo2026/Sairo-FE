@@ -208,9 +208,12 @@ export function executeImport(request: {
   );
 }
 
-export function cancelImport(batchId: number) {
+/** 확인 창을 열 때 본 배치 버전을 If-Match로 보낸다. 그 뒤 재처리로 늘어난 자료까지 지우지 않게 서버가 거절한다. */
+export function cancelImport(batchId: number, version: number) {
   return apiFetch(`/api/import-batches/${batchId}/cancel`, {
     method: "POST",
+    retry: false,
+    headers: { "If-Match": String(version) },
     schema: ImportCancelResponseSchema,
   });
 }

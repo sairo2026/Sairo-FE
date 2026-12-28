@@ -112,8 +112,15 @@ describe("useUncertainLock", () => {
       );
     });
     expect(recordOf(client, 7)).toBeNull();
-    act(() => adoptNewerBatch(client, { batchId: 7, version: 3 } as ImportBatchDetail));
+    act(() => adoptNewerBatch(client, queryKey, { batchId: 7, version: 3 } as ImportBatchDetail));
     expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 3 });
+    // 이전 직원이 보낸 요청의 늦은 응답은 지금 직원의 자료를 바꾸지 않고 새 자료도 남기지 않는다.
+    const previousKey = [...migrationKeys.batch(7), "AGENT", 1, "previous-epoch"];
+    act(() =>
+      adoptNewerBatch(client, previousKey, { batchId: 7, version: 9 } as ImportBatchDetail),
+    );
+    expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 3 });
+    expect(client.getQueryData(previousKey)).toBeUndefined();
     // 직원 화면의 자료를 대표용 고정 키에 남기지 않는다.
     expect(client.getQueryData(migrationKeys.batch(7))).toBeUndefined();
   });
