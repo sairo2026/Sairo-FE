@@ -17,10 +17,12 @@ export function OfficeBillingAccess({
   officeId,
   name,
   approved,
+  internalTest,
 }: {
   officeId: number;
   name: string;
   approved: boolean;
+  internalTest: boolean;
 }) {
   const { operatorId } = useOpsSession();
   const [stepUp, setStepUp] = useState(false);
@@ -49,7 +51,10 @@ export function OfficeBillingAccess({
   useEffect(() => () => active.current?.abort(), []);
 
   const action = current?.open ? "닫기" : "개방";
-  const canEdit = current && (current.open || (approved && !current.allowedByEnvironment));
+  const canEdit =
+    current &&
+    (current.open ||
+      (approved && (internalTest ? current.allowedByEnvironment : !current.allowedByEnvironment)));
   const paidClose = current?.open && current.firstPaymentCompleted;
   const trimmed = reason.trim();
   function resetReview() {
@@ -110,6 +115,7 @@ export function OfficeBillingAccess({
         operator.operatorId !== operatorId ||
         !operator.roles.includes("BILLING") ||
         office.officeId !== officeId ||
+        !!office.internalTest !== internalTest ||
         office.name !== name ||
         (!before.open && office.registrationStatus !== "APPROVED")
       ) {
@@ -182,6 +188,12 @@ export function OfficeBillingAccess({
 
   return (
     <Card title="사무소별 실결제" tone="flat">
+      {internalTest && (
+        <p className="mb-3 text-body font-semibold">
+          내부 시험 사무소입니다. 실결제에는 이 사무소의 별도 결제 허용과 개별 개방이 모두
+          필요합니다.
+        </p>
+      )}
       <div className="flex flex-col gap-3 text-body">
         <p>
           이 사무소의 카드 등록과 수동 결제 설정입니다. 실제 결제 가능 여부는 전체 결제 설정과 구독
@@ -193,12 +205,19 @@ export function OfficeBillingAccess({
         {current && (
           <>
             <p>
-              개별 개방 {current.open ? "열림" : "닫힘"} · 환경 설정{" "}
+              개별 개방 {current.open ? "열림" : "닫힘"} ·{" "}
+              {internalTest ? "별도 결제 허용" : "환경 설정"}{" "}
               {current.allowedByEnvironment ? "허용" : "미허용"} · 닫기 추가 확인{" "}
               {current.firstPaymentCompleted ? "필요" : "불필요"}
             </p>
             {current.recordedAt && <p>마지막 변경 {formatSeoulDateTime(current.recordedAt)}</p>}
-            {current.allowedByEnvironment && (
+            {internalTest && !current.allowedByEnvironment && (
+              <p>이 사무소에 대한 별도 결제 허용이 없어 수동 결제를 사용할 수 없습니다.</p>
+            )}
+            {internalTest && current.open && (
+              <p>개별 개방을 닫으면 이 내부 시험 사무소의 수동 결제가 중단됩니다.</p>
+            )}
+            {!internalTest && current.allowedByEnvironment && (
               <p>환경 설정으로 허용돼 있어 개별 개방을 닫아도 수동 결제가 가능할 수 있습니다.</p>
             )}
             {!approved && !current.open && <p>인증이 완료된 사무소에서만 개방할 수 있습니다.</p>}
