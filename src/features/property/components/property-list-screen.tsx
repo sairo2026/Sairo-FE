@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -293,7 +293,8 @@ function PropertyListBody({
   const observe = slice.observe;
   const isBlocked =
     query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status);
-  useEffect(() => onBlockedChange(isBlocked), [isBlocked, onBlockedChange]);
+  // 오류 화면이 그려지기 전에 확인 창도 함께 막는다. useEffect면 그 사이에 실행 단추가 눌릴 수 있다.
+  useLayoutEffect(() => onBlockedChange(isBlocked), [isBlocked, onBlockedChange]);
   useEffect(() => {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });

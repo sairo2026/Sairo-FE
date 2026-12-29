@@ -122,7 +122,10 @@ export function BulkActivateDialog({
       return readTabPrincipalEpoch("member") === epoch ? results : null;
     },
     onSuccess: async (results) => {
-      if (!results) return;
+      if (!results) {
+        onClose();
+        return;
+      }
       setOutcomes(results);
       await client.invalidateQueries({ queryKey: propertyKeys.all });
     },

@@ -603,6 +603,31 @@ describe("매물 목록", () => {
       },
     );
 
+    it("보관하는 사이 계정이 바뀌면 남은 매물을 보내지 않고 창을 닫는다", async () => {
+      const first = getMockPropertyState().properties.find((item) => item.propertyId === 501);
+      if (!first) throw new Error("시험 매물이 없습니다");
+      setMockPropertyState({ properties: [first, { ...first, propertyId: 601, name: "둘째" }] });
+      const sent: string[] = [];
+      server.use(
+        http.delete("/api/properties/:id", ({ request }) => {
+          sent.push(request.url);
+          forgetConfirmedSessionPrincipalInTab("member");
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByLabelText("둘째 선택");
+      await user.click(screen.getByLabelText("전체 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const dialog = await screen.findByRole("dialog", {
+        name: "선택한 매물 2건을 보관하시겠습니까?",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "보관" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(sent).toHaveLength(1);
+    });
+
     it("보관 버튼을 연달아 눌러도 한 번만 보낸다", async () => {
       const sent: string[] = [];
       server.use(

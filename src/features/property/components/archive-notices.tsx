@@ -123,7 +123,10 @@ export function BulkArchiveDialog({
       return readTabPrincipalEpoch("member") === epoch ? results : null;
     },
     onSuccess: async (results) => {
-      if (!results) return;
+      if (!results) {
+        onClose();
+        return;
+      }
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       setOutcomes(results);
     },
