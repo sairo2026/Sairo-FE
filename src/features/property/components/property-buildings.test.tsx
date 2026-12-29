@@ -86,6 +86,25 @@ describe("건물별 매물", () => {
     expect(screen.getByRole("button", { name: "동 구분 없이" })).toBeTruthy();
   });
 
+  it("고른 동의 매물이 모두 사라지면 동 구분을 풀고 남은 호실을 보여 준다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<BuildingListRoute />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: /합성아파트 3건/ }));
+    const choice = await screen.findByRole("button", { name: "102동 1건" });
+    setMockPropertyState({
+      properties: mockBuildingProperties().filter((item) => item.propertyId !== 8103),
+    });
+    await user.click(choice);
+    await waitFor(() =>
+      expect(unitLinks()).toEqual([
+        ["101동 1201호", "/properties/8101"],
+        ["101동 1203호", "/properties/8102"],
+      ]),
+    );
+    expect(screen.queryByRole("group", { name: "동 선택" })).toBeNull();
+    expect(screen.queryByText("보여 줄 매물이 없습니다.")).toBeNull();
+  });
+
   it("주소를 주소창에 남기지 않고 뒤로 가면 건물 목록, 다시 오면 보던 건물을 되살린다", async () => {
     const user = userEvent.setup();
     renderOffice(<BuildingListRoute />, { role: "OWNER" });

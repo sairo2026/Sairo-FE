@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -14,11 +15,11 @@ import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { cn } from "@/shared/lib/cn";
 import { formatArea } from "@/shared/lib/format";
 import type { BuildingUnit, BuildingUnits } from "../api/property-buildings.api";
-import { useBuildingUnits } from "../hooks/property-queries";
+import { propertyKeys, useBuildingUnits } from "../hooks/property-queries";
 import {
   ALL_DONGS,
-  UNKNOWN_DONG,
   buildingCountText,
+  dongChoiceOf,
   toDongParam,
   unitLabel,
 } from "../model/building";
@@ -56,7 +57,22 @@ export function BuildingUnitsView({
   dong: string;
   onDongChange: (dong: string) => void;
 }) {
+  const client = useQueryClient();
   const query = useBuildingUnits(address, toDongParam(dong));
+  const isDongGone =
+    dong !== ALL_DONGS &&
+    !query.isPlaceholderData &&
+    !!query.data &&
+    !query.data.dongs.some((item) => dongChoiceOf(item.dong) === dong);
+  useEffect(() => {
+    if (!isDongGone) return;
+    // 고른 동의 매물이 모두 사라졌다. 받아 둔 목록에는 그 동이 남아 있을 수 있어 새로 읽게 하고 동 구분을 푼다.
+    void client.invalidateQueries({
+      queryKey: propertyKeys.buildingUnitsAll(address),
+      refetchType: "none",
+    });
+    onDongChange(ALL_DONGS);
+  }, [isDongGone, client, address, onDongChange]);
   const [enlarged, setEnlarged] = useState<CoverTarget | null>(null);
   return (
     <QueryGate query={query} loadingLabel="호실을 불러오는 중입니다.">
@@ -121,7 +137,7 @@ function DongChoices({
   const choices = [
     { value: ALL_DONGS, label: "동 구분 없이" },
     ...data.dongs.map((item) => ({
-      value: item.dong || UNKNOWN_DONG,
+      value: dongChoiceOf(item.dong),
       label: `${item.dong ? `${item.dong}동` : "동 정보 없음"} ${buildingCountText({ propertyCount: item.propertyCount, countCapped: false })}`,
     })),
   ];

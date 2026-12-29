@@ -27,6 +27,11 @@ export function buildingCountText({
 export const ALL_DONGS = "";
 export const UNKNOWN_DONG = "-";
 
+/** 응답의 동을 화면에서 고르는 값으로 바꾼다. */
+export function dongChoiceOf(dong: string | null | undefined): string {
+  return dong || UNKNOWN_DONG;
+}
+
 /** 서버는 전체를 null로, 동을 알 수 없는 매물을 빈 문자열로 받는다. */
 export function toDongParam(choice: string): string | null {
   if (choice === ALL_DONGS) return null;

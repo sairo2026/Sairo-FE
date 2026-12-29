@@ -25,6 +25,7 @@ export const propertyKeys = {
   buildingNameSupport: ["property", "building-name-support"] as const,
   buildings: ["property", "buildings"] as const,
   buildingList: ["property", "buildings", "list"] as const,
+  buildingUnitsAll: (address: string) => ["property", "buildings", "units", address] as const,
   buildingUnits: (address: string, dong: string | null) =>
     ["property", "buildings", "units", address, dong] as const,
 };
