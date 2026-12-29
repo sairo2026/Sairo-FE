@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiFetch } from "@/shared/api/client";
+import { apiFetch, withQuery } from "@/shared/api/client";
 
 const InquirySchema = z.object({
   inquiryId: z.number(),
@@ -17,7 +17,13 @@ const InquirySchema = z.object({
 });
 export type Inquiry = z.infer<typeof InquirySchema>;
 
-const InquiryListSchema = z.object({ items: z.array(InquirySchema), hasMore: z.boolean() });
+const InquiryListSchema = z.object({
+  items: z.array(InquirySchema),
+  hasMore: z.boolean(),
+  // 이어 읽기가 없는 서버는 보내지 않는다. 그때는 더 있어도 이어서 받을 수 없다.
+  nextCursor: z.string().nullish(),
+});
+export type InquiryPage = z.infer<typeof InquiryListSchema>;
 
 const InquiryHistorySchema = z.object({
   items: z.array(
@@ -55,8 +61,34 @@ export type InquiryCreateRequest = InquiryFields & { role: string };
 export type InquiryUpdateRequest = Partial<InquiryFields>;
 export type ContactHoursRequest = { windows: ContactWindow[]; note: string | null };
 
-export function listInquiries(customerId: number, signal?: AbortSignal) {
-  return apiFetch(`/api/customers/${customerId}/inquiries`, { schema: InquiryListSchema, signal });
+/** 한 고객의 문의를 최근에 바뀐 것부터 받는다. */
+export function listInquiries(
+  customerId: number,
+  cursor: string | undefined,
+  signal?: AbortSignal,
+) {
+  return apiFetch(withQuery(`/api/customers/${customerId}/inquiries`, { cursor }), {
+    schema: InquiryListSchema,
+    signal,
+  });
+}
+
+/** 문의 한 건의 지금 내용. 한 건만 주는 조회가 없어 이어 읽으며 찾는다. 끝까지 없으면 null이다. */
+export async function findInquiry(
+  customerId: number,
+  inquiryId: number,
+  signal?: AbortSignal,
+): Promise<Inquiry | null> {
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await listInquiries(customerId, cursor, signal);
+    const found = page.items.find((item) => item.inquiryId === inquiryId);
+    if (found) return found;
+    if (cursor !== undefined) seen.add(cursor);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined && !seen.has(cursor));
+  return null;
 }
 
 export function createInquiry(

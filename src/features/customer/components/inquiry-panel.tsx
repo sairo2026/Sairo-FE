@@ -19,6 +19,7 @@ import {
   visitMethodLabel,
 } from "../model/inquiry";
 import { DEAL_TYPE_LABEL, isDealType } from "../model/labels";
+import { describeCustomerError } from "../model/messages";
 import { InquiryDialog } from "./inquiry-dialog";
 
 const UNKNOWN = "확인 필요";
@@ -76,7 +77,22 @@ export function InquiryPanel({
                   </li>
                 ))}
               </ul>
-              {data.hasMore ? (
+              {query.hasNextPage ? (
+                <div className="flex flex-col items-center gap-2">
+                  {query.isFetchNextPageError ? (
+                    <p role="alert" className="text-caption text-danger">
+                      {describeCustomerError(query.error, "이전 문의를 불러오지 못했습니다.")}
+                    </p>
+                  ) : null}
+                  <Button
+                    variant="ghost"
+                    isLoading={query.isFetchingNextPage}
+                    onClick={() => void query.fetchNextPage()}
+                  >
+                    이전 문의 더 보기
+                  </Button>
+                </div>
+              ) : data.hasMore ? (
                 <MutedNote>
                   최근에 바뀐 문의만 보여 줍니다. 더 오래된 문의가 있지만 아직 이 화면에서는 볼 수
                   없습니다.

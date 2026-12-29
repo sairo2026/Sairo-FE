@@ -215,15 +215,17 @@ export const customerActivityHandlers = [
     });
   }),
 
-  http.get("/api/customers/:customerId/inquiries", ({ params }) => {
+  http.get("/api/customers/:customerId/inquiries", ({ params, request }) => {
     const customer = findCustomer(params.customerId);
     if (!hasMockWorkFeature("inquiryStatus") || !customer) return mockErrors.notFound();
+    const start = Number(new URL(request.url).searchParams.get("cursor") ?? 0);
+    const rows = state.inquiries.filter((item) => item.customerId === customer.customerId);
+    const end = start + INQUIRY_LIMIT;
     return HttpResponse.json({
       customerId: customer.customerId,
-      items: state.inquiries
-        .filter((item) => item.customerId === customer.customerId)
-        .map(toResponse),
-      hasMore: false,
+      items: rows.slice(start, end).map(toResponse),
+      hasMore: rows.length > end,
+      nextCursor: rows.length > end ? String(end) : null,
     });
   }),
 

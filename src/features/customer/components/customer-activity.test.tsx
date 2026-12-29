@@ -641,6 +641,43 @@ describe("문의 건수", () => {
     renderDetail();
     await openTab(user, "문의");
     expect(await screen.findByText(/더 오래된 문의가 있지만/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "이전 문의 더 보기" })).toBeNull();
+  });
+
+  it("이어 읽을 수 있으면 이전 문의를 더 보고, 거기 있는 문의도 다시 읽어 확인한다", async () => {
+    const recent = buildMockInquiry({ inquiryId: 5, customerId: 301, title: "최근 문의" });
+    const old = buildMockInquiry({ inquiryId: 4, customerId: 301, title: "오래된 문의" });
+    setMockCustomerActivity({ inquiries: [recent, old] });
+    const cursors: Array<string | null> = [];
+    server.use(
+      http.get("/api/customers/301/inquiries", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        cursors.push(cursor);
+        return HttpResponse.json(
+          cursor === "next"
+            ? { customerId: 301, items: [recent, old], hasMore: false, nextCursor: null }
+            : { customerId: 301, items: [recent], hasMore: true, nextCursor: "next" },
+        );
+      }),
+      http.patch("/api/customers/301/inquiries/4", () => HttpResponse.error()),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await openTab(user, "문의");
+    const more = await screen.findByRole("button", { name: "이전 문의 더 보기" });
+    expect(screen.queryByText(/더 오래된 문의가 있지만/)).toBeNull();
+    await user.click(more);
+    const edit = await screen.findByRole("button", { name: "오래된 문의 상태 바꾸기" });
+    expect(screen.getAllByRole("heading", { name: "최근 문의" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "이전 문의 더 보기" })).toBeNull();
+    expect(cursors).toEqual([null, "next"]);
+    await user.click(edit);
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText(/^진행 상태/), "CONTACTED");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await user.click(await within(dialog).findByRole("button", { name: "저장 결과 확인" }));
+    expect(await within(dialog).findByText(/아직 저장되지 않았습니다/)).not.toBeNull();
+    expect(cursors).toEqual([null, "next", null, "next"]);
   });
 });
 
@@ -882,6 +919,24 @@ describe("추천에서 빼기", () => {
     await user.click(screen.getByRole("button", { name: "국민대 앞 아파트 되돌리기" }));
     expect(await screen.findByText(/추천으로 되돌렸습니다/)).not.toBeNull();
     expect(deletes).toBe(2);
+  });
+
+  it("뺀 후보를 다시 불러오다 권한이 거두어지면 앞서 받은 기록을 바로 숨긴다", async () => {
+    const url = "/api/demand-conditions/81/excluded-properties";
+    server.use(http.get(url, () => HttpResponse.json(excludedPage(null))));
+    const user = userEvent.setup();
+    const { queryClient } = renderDetail();
+    await openTab(user, "희망조건");
+    await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
+    await user.click(await screen.findByRole("button", { name: "뺀 후보 보기" }));
+    await screen.findByRole("list", { name: "뺀 후보" });
+    server.use(http.get(url, () => mockErrors.forbidden()));
+    await act(() => queryClient.invalidateQueries({ queryKey: ["customer", "candidates", 81] }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "뺀 후보" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "국민대 앞 아파트 되돌리기" })).toBeNull();
+    expect(screen.getByRole("button", { name: "다시 불러오기" })).not.toBeNull();
+    // 뺀 기록만 막힌 것이므로 후보는 그대로 보인다.
+    expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
   });
 
   it("빼기가 없는 서버와 읽기 전용에서는 빼기를 보이지 않는다", async () => {

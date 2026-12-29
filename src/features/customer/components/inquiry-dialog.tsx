@@ -18,7 +18,7 @@ import {
   withWriteReference,
 } from "@/shared/lib/write-outcome";
 import { useWorkFeature } from "@/shared/session/work-features";
-import { createInquiry, listInquiries, updateInquiry } from "../api/inquiry.api";
+import { createInquiry, findInquiry, updateInquiry } from "../api/inquiry.api";
 import type { Inquiry, InquiryCreateRequest, InquiryUpdateRequest } from "../api/inquiry.api";
 import type { CustomerDetail } from "../api/wire";
 import { activityKeys } from "../hooks/customer-activity-queries";
@@ -142,7 +142,7 @@ export function InquiryDialog({
 
   /** 지금 서버에 있는 이 문의. 읽지 못했거나 목록에 없으면 안내만 하고 null을 돌려준다. */
   async function readLatest(inquiryId: number): Promise<Inquiry | null> {
-    const result = await write.run((signal) => listInquiries(customerId, signal));
+    const result = await write.run((signal) => findInquiry(customerId, inquiryId, signal));
     if (result.status === "ignored") return null;
     if (result.status === "failed") {
       setFormError(
@@ -150,12 +150,11 @@ export function InquiryDialog({
       );
       return null;
     }
-    const latest = result.value.items.find((item) => item.inquiryId === inquiryId);
-    if (!latest) {
+    if (!result.value) {
       setFormError("문의를 찾지 못했습니다. 창을 닫고 문의 목록을 다시 확인해 주세요.");
       return null;
     }
-    return latest;
+    return result.value;
   }
 
   async function checkUpdate(sent: Extract<Unresolved, { kind: "update" }>) {

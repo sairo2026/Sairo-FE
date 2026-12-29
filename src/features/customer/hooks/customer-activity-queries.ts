@@ -1,7 +1,9 @@
 "use client";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import { fetchContactHours, fetchInquiryHistory, listInquiries } from "../api/inquiry.api";
+import type { InquiryPage } from "../api/inquiry.api";
 import { fetchExcludedPage, searchPropertyPeople } from "../api/matching.api";
 import { fetchTimeline } from "../api/timeline.api";
 import { customerKeys } from "./customer-queries";
@@ -31,10 +33,22 @@ export function useCustomerTimeline(customerId: number, types: readonly string[]
   });
 }
 
+/** 이어 읽는 사이 순서가 밀리면 같은 문의가 두 번 올 수 있으므로 한 건만 남긴다. */
+function mergeInquiryPages(data: InfiniteData<InquiryPage>) {
+  const byId = new Map<number, InquiryPage["items"][number]>();
+  for (const item of data.pages.flatMap((page) => page.items)) {
+    if (!byId.has(item.inquiryId)) byId.set(item.inquiryId, item);
+  }
+  return { items: [...byId.values()], hasMore: data.pages.at(-1)?.hasMore ?? false };
+}
+
 export function useInquiries(customerId: number) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: activityKeys.inquiries(customerId),
-    queryFn: ({ signal }) => listInquiries(customerId, signal),
+    queryFn: ({ pageParam, signal }) => listInquiries(customerId, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: mergeInquiryPages,
   });
 }
 
