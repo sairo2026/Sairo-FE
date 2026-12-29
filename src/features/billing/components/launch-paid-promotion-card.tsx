@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PaymentEmailNotice } from "./payment-email-notice";
 import { useOfficePayment } from "./use-office-payment";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -1109,6 +1110,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
               />
             ) : null}
           </div>
+        ) : null}
+        {state === "ELIGIBLE" || state === "CARD_REQUIRED" || state === "READY_FOR_CONSENT" ? (
+          <PaymentEmailNotice />
         ) : null}
         {state === "ELIGIBLE" ? (
           <EligibleStep
