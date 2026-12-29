@@ -101,6 +101,8 @@ export type EmailVerificationRequest = z.infer<typeof EmailVerificationRequestSc
 export const EmailVerificationSendResponseSchema = z.object({
   accepted: z.boolean(),
   resendAfterSeconds: z.number(),
+  /** 보낸 링크의 상태를 물을 때 쓴다. 상태 조회가 없는 서버는 보내지 않는다. */
+  statusTicket: z.string().optional(),
 });
 export type EmailVerificationSendResponse = z.infer<typeof EmailVerificationSendResponseSchema>;
 
@@ -110,6 +112,7 @@ export type EmailVerifyRequest = z.infer<typeof EmailVerifyRequestSchema>;
 export const EmailVerifyResponseSchema = z.object({
   verifiedEmailTicket: z.string(),
   existingAccountFound: z.boolean().optional(),
+  verifiedEmail: z.string().optional(),
 });
 export type EmailVerifyResponse = z.infer<typeof EmailVerifyResponseSchema>;
 
@@ -182,6 +185,7 @@ export type EmailLoginMethodLinkResponse = z.infer<typeof EmailLoginMethodLinkRe
 export const EmailLoginMethodVerificationResponseSchema = z.object({
   accepted: z.boolean(),
   resendAfterSeconds: z.number(),
+  statusTicket: z.string().optional(),
 });
 export type EmailLoginMethodVerificationResponse = z.infer<
   typeof EmailLoginMethodVerificationResponseSchema
@@ -391,7 +395,10 @@ export const WithdrawalPreviewResponseSchema = z.object({
 });
 export type WithdrawalPreviewResponse = z.infer<typeof WithdrawalPreviewResponseSchema>;
 
-export const LoginMethodEmailVerifyResponseSchema = z.object({ verifiedEmailTicket: z.string() });
+export const LoginMethodEmailVerifyResponseSchema = z.object({
+  verifiedEmailTicket: z.string(),
+  verifiedEmail: z.string().optional(),
+});
 export type LoginMethodEmailVerifyResponse = z.infer<typeof LoginMethodEmailVerifyResponseSchema>;
 
 export const LoginMethodKakaoAuthorizationResponseSchema = z.object({});
@@ -402,10 +409,14 @@ export type LoginMethodKakaoAuthorizationResponse = z.infer<
 export const ContactEmailVerificationSendResponseSchema = z.object({
   accepted: z.boolean(),
   resendAfterSeconds: z.number(),
+  statusTicket: z.string().optional(),
 });
 export type ContactEmailVerificationSendResponse = z.infer<
   typeof ContactEmailVerificationSendResponseSchema
 >;
 
-export const ContactEmailVerifyResponseSchema = z.object({ verifiedEmailTicket: z.string() });
+export const ContactEmailVerifyResponseSchema = z.object({
+  verifiedEmailTicket: z.string(),
+  verifiedEmail: z.string().optional(),
+});
 export type ContactEmailVerifyResponse = z.infer<typeof ContactEmailVerifyResponseSchema>;

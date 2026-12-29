@@ -75,6 +75,25 @@ export function verifySignupEmail(token: string) {
   });
 }
 
+/**
+ * 보낸 인증 링크의 상태. 보낸 탭은 statusTicket으로, 링크를 연 탭은 token으로 묻는다.
+ * 인증 결과(티켓)는 주지 않으며 가입과 변경은 링크를 연 탭에서만 이어진다.
+ */
+export function fetchEmailLinkStatus(
+  proof: { statusTicket: string } | { token: string },
+  signal?: AbortSignal,
+) {
+  return apiFetch("/api/auth/email-verification/status", {
+    method: "POST",
+    body: proof,
+    cache: "no-store",
+    retry: false,
+    signal,
+    schema: z.object({ state: z.string() }),
+    ...PUBLIC_FLOW,
+  });
+}
+
 export function sendPhoneVerification(request: PhoneVerificationSendRequest) {
   return apiFetch("/api/auth/phone-verification", {
     method: "POST",
@@ -157,10 +176,13 @@ export function fetchMe() {
   return apiFetch("/api/me", { schema: MeResponseSchema, skipAuthEvents: true });
 }
 
-export function sendLoginMethodEmailVerification(email: string) {
+/** 사용자가 쓰지 않은 다른 계정을 닫는 데 동의했을 때만 더하는 값. 없으면 서버는 합치지 않는다. */
+type MergeConsent = { mergeUnusedAccount?: true };
+
+export function sendLoginMethodEmailVerification(request: { email: string } & MergeConsent) {
   return apiFetch("/api/me/login-methods/email/verification", {
     method: "POST",
-    body: { email },
+    body: request,
     schema: EmailLoginMethodVerificationResponseSchema,
   });
 }
@@ -173,7 +195,7 @@ export function verifyLoginMethodEmail(token: string) {
   });
 }
 
-export function linkEmailLoginMethod(request: LoginMethodLinkRequest) {
+export function linkEmailLoginMethod(request: LoginMethodLinkRequest & MergeConsent) {
   return apiFetch("/api/me/login-methods/email", {
     method: "POST",
     body: request,
@@ -181,7 +203,7 @@ export function linkEmailLoginMethod(request: LoginMethodLinkRequest) {
   });
 }
 
-export function linkKakaoLoginMethod(request: { code: string; state: string }) {
+export function linkKakaoLoginMethod(request: { code: string; state: string } & MergeConsent) {
   return apiFetch("/api/me/login-methods/kakao", {
     method: "POST",
     body: request,

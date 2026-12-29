@@ -20,6 +20,7 @@ import {
   verifySignupEmail,
 } from "../api/account.api";
 import { formatClock, useCountdown } from "../hooks/use-countdown";
+import { describeEmailLinkFailure, useEmailLinkStatus } from "../hooks/use-email-link-status";
 import { describeAuthError, fieldErrorMap } from "@/shared/lib/api-messages";
 import { landingPathFor } from "../model/landing";
 import {
@@ -138,6 +139,8 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
   const [conflictCode, setConflictCode] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const resend = useCountdown();
+  const [statusTicket, setStatusTicket] = useState<string>();
+  const linkStatus = useEmailLinkStatus(emailTicket ? undefined : statusTicket);
   const emailInputVersion = useRef(0);
   const verifiedToken = useRef<string | null>(null);
 
@@ -153,19 +156,20 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
         setEmailRequestAccepted(false);
         setSubmitError(undefined);
         setEmailTicket(result.verifiedEmailTicket);
+        if (result.verifiedEmail) setEmail(result.verifiedEmail);
         setConflictCode(result.existingAccountFound ? "EMAIL_ALREADY_REGISTERED" : null);
         if (result.existingAccountFound) clearSignupDraft();
         setTokenState("none");
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        const message = await describeEmailLinkFailure(
+          error,
+          token,
+          "이메일 인증 링크를 확인하지 못했습니다. 새 링크를 받아 주세요.",
+        );
         if (verifiedToken.current !== token) return;
         setTokenState("failed");
-        setTokenMessage(
-          describeAuthError(
-            error,
-            "이메일 인증 링크를 확인하지 못했습니다. 새 링크를 받아 주세요.",
-          ),
-        );
+        setTokenMessage(message);
       });
   }, [token]);
 
@@ -238,6 +242,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       if (emailInputVersion.current !== version) return;
       resend.start(result.resendAfterSeconds);
       setEmailRequestAccepted(result.accepted);
+      setStatusTicket(result.accepted ? result.statusTicket : undefined);
       if (result.accepted) {
         setTokenState("none");
         setTokenMessage(undefined);
@@ -440,6 +445,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
                   setEmailError(undefined);
                   if (emailTicket) setEmailTicket(null);
                   setEmailRequestAccepted(false);
+                  setStatusTicket(undefined);
                   resend.start(0);
                 }}
                 inputMode="email"
@@ -453,15 +459,17 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
                 timerText={
                   !emailTicket && resend.remaining > 0 ? formatClock(resend.remaining) : undefined
                 }
-                error={emailError}
+                error={linkStatus.isVerified ? undefined : emailError}
                 statusText={
                   emailTicket
                     ? "인증이 완료되었습니다."
-                    : emailRequestAccepted
-                      ? resend.remaining > 0
-                        ? `${EMAIL_REQUEST_RECEIPT} ${resend.remaining}초 뒤 재발송할 수 있습니다.`
-                        : EMAIL_REQUEST_RECEIPT
-                      : undefined
+                    : linkStatus.notice
+                      ? linkStatus.notice
+                      : emailRequestAccepted
+                        ? resend.remaining > 0
+                          ? `${EMAIL_REQUEST_RECEIPT} ${resend.remaining}초 뒤 재발송할 수 있습니다.`
+                          : EMAIL_REQUEST_RECEIPT
+                        : undefined
                 }
                 hint="링크는 30분 동안 한 번만 사용할 수 있습니다. 재발송한 경우 가장 최근 메일의 링크를 열어 주세요."
                 required={!verifiedEmailPlaceholder}
