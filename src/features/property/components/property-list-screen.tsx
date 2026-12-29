@@ -23,7 +23,7 @@ import {
 } from "@/shared/components/ui/bounded-count";
 import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
-import type { PageSize } from "@/shared/components/ui/data-table";
+import type { DataTableColumn, PageSize } from "@/shared/components/ui/data-table";
 import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SearchField } from "@/shared/components/ui/search-field";
@@ -35,7 +35,6 @@ import { Toggle } from "@/shared/components/ui/select-field";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
-import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
 import { useExactCountJob } from "@/shared/hooks/use-exact-count-job";
 import { useSliceNavigation } from "@/shared/hooks/use-slice-navigation";
 import {
@@ -51,13 +50,13 @@ import {
 } from "@/shared/lib/slice-paging";
 import { SliceNotice } from "@/shared/components/ui/slice-notice";
 import { countProperties } from "../api/property.api";
-import type { PropertyCountParams } from "../api/property.api";
+import type { PropertyCountParams, PropertyListItem } from "../api/property.api";
 import {
   usePropertyCategories,
   usePropertyCount,
   usePropertySlice,
 } from "../hooks/property-queries";
-import { daysUntil, formatOfferPrice, joinNames } from "../model/format";
+import { daysUntil, formatOfferPrice, joinNames, summarizeAreas } from "../model/format";
 import {
   AREA_TYPES,
   AREA_TYPE_LABEL,
@@ -76,6 +75,8 @@ import type { BlockedList } from "./blocked-retry-notice";
 import { BulkActivateDialog } from "./bulk-activate-dialog";
 import type { ActivateScope } from "./bulk-activate-dialog";
 import { CollectDraftsDialog } from "./collect-drafts-dialog";
+import { CoverPhotoDialog, CoverThumbnail } from "./cover-thumbnail";
+import type { CoverTarget } from "./cover-thumbnail";
 
 const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   MONTHLY: "monthly",
@@ -83,7 +84,7 @@ const TRADE_TYPE_BY_DEAL: Record<string, TradeType> = {
   SALE: "sale",
 };
 
-type Row = PropertyListResponse["items"][number];
+type Row = PropertyListItem;
 
 type Filters = {
   keyword: string;
@@ -340,6 +341,40 @@ function pagingWithSelectionReset(
   };
 }
 
+const LIST_AREA_LINES = 2;
+
+const coverColumn = (onEnlarge: (target: CoverTarget) => void): DataTableColumn<Row> => ({
+  key: "cover",
+  header: "사진",
+  widthClass: "w-[76px]",
+  render: (row) => (
+    <CoverThumbnail
+      propertyId={row.propertyId}
+      name={row.name}
+      cover={row.coverPhoto}
+      onOpen={onEnlarge}
+    />
+  ),
+});
+
+const areaColumn: DataTableColumn<Row> = {
+  key: "area",
+  header: "면적",
+  widthClass: "w-[140px]",
+  render: (row) => {
+    const areas = summarizeAreas(row);
+    const hidden = areas.length - LIST_AREA_LINES;
+    return (
+      <ul title={areas.join(", ")} className="flex flex-col gap-1 whitespace-nowrap">
+        {areas.slice(0, LIST_AREA_LINES).map((area) => (
+          <li key={area}>{area}</li>
+        ))}
+        {hidden > 0 ? <li className="text-caption text-ink-2">외 {hidden}개</li> : null}
+      </ul>
+    );
+  },
+};
+
 type ListReturnProps = {
   /** 뒤로 가기로 돌아왔을 때의 조건과 쪽. 처음 그릴 때만 쓴다. */
   restored?: PropertyListState;
@@ -362,6 +397,7 @@ export function PropertyListScreen({
   const [archiving, setArchiving] = useState<Row[] | null>(null);
   const [job, setJob] = useState<JobRequest | null>(null);
   const [reassigning, setReassigning] = useState<ReassignRequest | null>(null);
+  const [enlarged, setEnlarged] = useState<CoverTarget | null>(null);
   const categories = usePropertyCategories();
   // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
   const [blocked, setBlocked] = useState<BlockedList | null>(null);
@@ -376,6 +412,7 @@ export function PropertyListScreen({
         setArchiving(null);
         setJob(null);
         setReassigning(null);
+        setEnlarged(null);
       }),
     [],
   );
@@ -398,6 +435,7 @@ export function PropertyListScreen({
         onArchive={setArchiving}
         onJob={setJob}
         onReassign={setReassigning}
+        onEnlarge={setEnlarged}
         onBlockedChange={setBlocked}
       />
       {collecting ? (
@@ -469,6 +507,7 @@ export function PropertyListScreen({
           }}
         />
       ) : null}
+      {enlarged ? <CoverPhotoDialog target={enlarged} onClose={() => setEnlarged(null)} /> : null}
     </>
   );
 }
@@ -483,6 +522,7 @@ function PropertyListBody({
   onArchive,
   onJob,
   onReassign,
+  onEnlarge,
   onBlockedChange,
 }: Omit<ListReturnProps, "restored"> & {
   restored: PropertyListState;
@@ -493,6 +533,7 @@ function PropertyListBody({
   onArchive: (targets: Row[]) => void;
   onJob: (request: JobRequest) => void;
   onReassign: (request: ReassignRequest) => void;
+  onEnlarge: (target: CoverTarget) => void;
   onBlockedChange: (blocked: BlockedList | null) => void;
 }) {
   const [applied, setApplied] = useState<Filters>(() => restoreFilters(restored));
@@ -598,6 +639,9 @@ function PropertyListBody({
   }
 
   const rows = query.data?.items ?? [];
+  // 응답에 새 항목이 있을 때만 열과 건물별 보기를 보인다. 따로 묻지 않으며, 없는 서버에서는 지금 목록 그대로다.
+  const hasCovers = rows.some((row) => row.coverPhoto !== undefined);
+  const hasAreas = rows.some((row) => row.exclusiveAreaSqm !== undefined);
   const canSelect = !applied.archived;
   // 보관한 매물과 활성 매물만 보는 조건에는 등록할 임시저장 매물이 없다.
   const canActivateAll =
@@ -651,7 +695,8 @@ function PropertyListBody({
   }
 
   const now = new Date();
-  const columns = [
+  const columns: DataTableColumn<Row>[] = [
+    ...(hasCovers ? [coverColumn(onEnlarge)] : []),
     {
       key: "name",
       header: "매물명",
@@ -674,6 +719,7 @@ function PropertyListBody({
       render: (row: Row) =>
         row.address ? `${row.address}${row.addressDetail ? ` ${row.addressDetail}` : ""}` : "-",
     },
+    ...(hasAreas ? [areaColumn] : []),
     {
       key: "owner",
       header: "소유자",
@@ -774,6 +820,7 @@ function PropertyListBody({
           />
         </div>
         <SecondaryLink href="/properties/categories">카테고리 관리</SecondaryLink>
+        {hasCovers ? <SecondaryLink href="/properties/buildings">건물별 보기</SecondaryLink> : null}
         <RecentBulkJobs jobs={bulkJobs.jobs} />
       </div>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
