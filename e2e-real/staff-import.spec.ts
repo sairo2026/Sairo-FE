@@ -62,6 +62,12 @@ test("공인중개사 직원은 처음부터 가져올 수 있고 본인 담당�
     await menu.click();
     await expect(page).toHaveURL(/\/import$/);
     await expect(page.getByRole("button", { name: "직원 가져오기 권한" })).toHaveCount(0);
+    const quota = await pageApi<{ remainingThisMonth: number }>(page, "GET", "/api/import-batches");
+    expect(quota.status).toBe(200);
+    expect(quota.body.remainingThisMonth).toBeGreaterThan(20);
+    await expect(page.getByLabel("가져올 자료")).toBeVisible();
+    await expect(page.getByText(/직접 실행 .*회 남음/)).toHaveCount(0);
+    step("남은 횟수와 안내 숨김", { remaining: quota.body.remainingThisMonth });
     step("직원 메뉴에서 가져오기 진입");
 
     const active = `직원가져오기 주소있음 ${STAMP}`;
