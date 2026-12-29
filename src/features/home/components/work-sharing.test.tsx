@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { getResponse, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse } from "@/mocks/error-responses";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
@@ -14,7 +14,9 @@ import {
   resetMockWorkState,
   setMockWorkState,
 } from "@/mocks/handlers/work";
+import { workSharingHandlers } from "@/mocks/handlers/work-sharing";
 import { server, startMockServer } from "@/mocks/server";
+import { assignableMembersKey } from "@/shared/session/assignable-members";
 import { renderOffice } from "@/shared/testing/office-render";
 import { parseTaskListPreset } from "../model/work-scope";
 import { SharedCustomersScreen } from "./shared-customers-screen";
@@ -251,9 +253,22 @@ describe("공유 업무 맡기·반납·회수", () => {
     expect(await screen.findByText("참여 김대표, 이중개")).not.toBeNull();
     expect(screen.queryByRole("button", { name: /내가 맡기/ })).toBeNull();
     cleanup();
-    signInAs(1, "DEPUTY");
+    signInAs(3, "DEPUTY");
+    setMockWorkState({
+      tasks: [
+        ...getMockWorkState().tasks,
+        buildMockTask({
+          taskId: 2,
+          title: "내가 맡은 안내",
+          assigneeMembershipId: 3,
+          assigneeName: "박보조",
+        }),
+      ],
+    });
     renderOffice(<TaskListScreen />, { role: "DEPUTY" });
-    expect(await screen.findByText("사진 촬영")).not.toBeNull();
+    expect(await screen.findByText("내가 맡은 안내")).not.toBeNull();
+    // 다른 사람이 담당인 공유 업무는 중개보조원에게 오지 않는다.
+    expect(screen.queryByText("사진 촬영")).toBeNull();
     expect(screen.queryByRole("button", { name: /내가 맡기/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "공유 업무 만들기" })).toBeNull();
   });
@@ -287,24 +302,104 @@ describe("공유 업무 만들기", () => {
     expect(Object.values(getMockWorkState().taskShares)).toEqual([[1, 2]]);
   });
 
-  it("응답을 못 받으면 같은 키로 다시 확인해 한 번만 만든다", async () => {
+  /** 첫 요청은 서버가 저장까지 마친 뒤 응답만 잃는다. */
+  function loseFirstResponse() {
     const keys: (string | null)[] = [];
     server.use(
-      http.post("/api/tasks/shared", ({ request }) => {
+      http.post("/api/tasks/shared", async ({ request }) => {
         keys.push(request.headers.get("Idempotency-Key"));
-        if (keys.length === 1) return HttpResponse.error();
-        return undefined;
+        if (keys.length > 1) return undefined;
+        await getResponse(workSharingHandlers, request.clone());
+        return HttpResponse.error();
       }),
     );
-    const { user, dialog } = await openDialog();
+    return keys;
+  }
+
+  function createdCount() {
+    return getMockWorkState().tasks.filter((item) => item.title === "매물 사진 촬영").length;
+  }
+
+  async function submitAndLose() {
+    const keys = loseFirstResponse();
+    const user = userEvent.setup();
+    const view = renderOffice(<TaskListScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "공유 업무 만들기" }));
+    const dialog = await screen.findByRole("dialog");
     await user.click(await within(dialog).findByLabelText("이중개"));
     await user.type(within(dialog).getByLabelText(/할 일 제목/), "매물 사진 촬영");
     await user.click(within(dialog).getByRole("button", { name: "공유 업무 만들기" }));
-    expect(await within(dialog).findByText(/만들어졌는지 확인하지 못했습니다/)).not.toBeNull();
+    await within(dialog).findByText(/만들어졌는지 확인하지 못했습니다/);
+    expect(createdCount()).toBe(1);
+    return { keys, user, dialog, view };
+  }
+
+  it("저장된 뒤 응답을 잃어도 같은 키로 다시 확인해 한 번만 만든다", async () => {
+    const { keys, user, dialog } = await submitAndLose();
     await user.click(within(dialog).getByRole("button", { name: "다시 확인" }));
     expect(await screen.findByText(/공유 업무를 만들었습니다/)).not.toBeNull();
     expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBeNull();
     expect(keys[0]).toBe(keys[1]);
+    expect(createdCount()).toBe(1);
+  });
+
+  it("결과를 모르는 채 구성원 재조회까지 실패해도 다시 확인할 수 있다", async () => {
+    const { keys, user, dialog, view } = await submitAndLose();
+    server.use(
+      http.get("/api/offices/current/memberships", () =>
+        errorResponse(400, "INVALID_REQUEST", "입력값을 확인해 주세요."),
+      ),
+    );
+    await view.queryClient.refetchQueries({ queryKey: assignableMembersKey });
+    const reload = await within(dialog).findByRole("button", { name: "다시 불러오기" });
+    expect(reload.matches(":disabled")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByText(/공유 업무를 만들었습니다/)).not.toBeNull();
+    expect(keys[0]).toBe(keys[1]);
+    expect(createdCount()).toBe(1);
+  });
+
+  it("다시 확인하다 권한 오류가 나면 처음 요청의 키를 버리지 않는다", async () => {
+    const { keys, user, dialog } = await submitAndLose();
+    server.use(
+      http.post(
+        "/api/tasks/shared",
+        ({ request }) => {
+          keys.push(request.headers.get("Idempotency-Key"));
+          return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
+        },
+        { once: true },
+      ),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "다시 확인" }));
+    await waitFor(() => expect(keys).toHaveLength(2));
+    const recheck = await within(dialog).findByRole("button", { name: "다시 확인" });
+    await waitFor(() => expect(recheck.getAttribute("aria-busy")).toBeNull());
+    await user.click(recheck);
+    expect(await screen.findByText(/공유 업무를 만들었습니다/)).not.toBeNull();
+    expect(new Set(keys).size).toBe(1);
+    expect(createdCount()).toBe(1);
+  });
+});
+
+describe("공유 업무 기능 확인 실패", () => {
+  it("버튼을 말없이 없애지 않고 알린 뒤 다시 확인하면 쓸 수 있다", async () => {
+    signInAs(2, "AGENT");
+    shareTask();
+    server.use(
+      http.get(
+        "/api/public/launch-availability",
+        () => errorResponse(500, "INTERNAL_ERROR", "일시적인 오류가 발생했습니다."),
+        { once: true },
+      ),
+    );
+    const user = userEvent.setup();
+    renderOffice(<TaskListScreen />, { role: "AGENT" });
+    expect(await screen.findByText(/공유 업무를 쓸 수 있는지 확인하지 못해/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "다시 확인" }));
+    expect(await screen.findByRole("button", { name: "업무 사진 촬영 내가 맡기" })).not.toBeNull();
+    expect(screen.queryByText(/공유 업무를 쓸 수 있는지 확인하지 못해/)).toBeNull();
   });
 });
 
