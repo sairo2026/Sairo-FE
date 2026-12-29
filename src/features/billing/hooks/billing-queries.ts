@@ -25,7 +25,7 @@ import {
 import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
 import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 import {
   fetchLaunchPromotion,
   fetchPublicLaunchOffer,
@@ -34,9 +34,14 @@ import {
 import type {
   PublicLaunchOffer,
   PublicLaunchPaidPromotion,
+  PublicPromotionPolicy,
 } from "@/lib/api/contracts/billing.schema";
 import { promotionBoundaryDelay } from "../model/promotion-boundary";
-import { boundaryRefetchOptions, useUnverifiedDeadline } from "./promotion-boundary";
+import {
+  boundaryRefetchOptions,
+  readPastBoundary,
+  useUnverifiedDeadline,
+} from "./promotion-boundary";
 import type { PageParams } from "../api/billing.api";
 import type { PublicCompanyInfoResponse } from "@/lib/api/contracts/public-site.schema";
 import type { PublicPricing, SubscriptionCurrent } from "../api/wire";
@@ -88,22 +93,22 @@ export function usePublicPricing(initialData?: PublicPricing) {
 
 type WithPaidPromotion = { launchPaidPromotion?: PublicLaunchPaidPromotion | null };
 
-function applicationPeriod(data: WithPaidPromotion | undefined) {
+function applicationPeriod(data: WithPaidPromotion | null | undefined) {
   const promotion = data?.launchPaidPromotion;
   return [promotion?.applicationStartsAt, promotion?.applicationEndsAt];
 }
 
 const paidPromotionRefetch = {
-  refetchInterval: ({ state }: { state: { data: WithPaidPromotion | undefined } }) =>
+  refetchInterval: ({ state }: { state: { data: WithPaidPromotion | null | undefined } }) =>
     promotionBoundaryDelay(applicationPeriod(state.data), new Date().getTime()),
-  ...boundaryRefetchOptions<WithPaidPromotion>(applicationPeriod),
+  ...boundaryRefetchOptions<WithPaidPromotion | null>(applicationPeriod),
 };
 
 /** 신청 마감이 지난 뒤 서버에서 다시 확인할 때까지는 마감 전에 받은 프로모션을 보이지 않는다. */
 function useOpenPaidPromotion<T extends WithPaidPromotion>(
-  data: T | undefined,
+  data: T | null | undefined,
   dataUpdatedAt: number,
-): T | undefined {
+): T | null | undefined {
   const unverified = useUnverifiedDeadline(
     data?.launchPaidPromotion?.applicationEndsAt,
     dataUpdatedAt,
@@ -114,29 +119,31 @@ function useOpenPaidPromotion<T extends WithPaidPromotion>(
   );
 }
 
-export function usePublicLaunchOffer(initialData?: PublicLaunchOffer) {
-  const query = useQuery({
+export function usePublicLaunchOffer(
+  initialData?: PublicLaunchOffer,
+): UseQueryResult<PublicLaunchOffer | null> {
+  const query = useQuery<PublicLaunchOffer | null>({
     queryKey: billingKeys.publicLaunchOffer,
-    queryFn: fetchPublicLaunchOffer,
+    queryFn: () => readPastBoundary(fetchPublicLaunchOffer, applicationPeriod),
     initialData,
     retry: false,
     ...paidPromotionRefetch,
   });
-  const data = useOpenPaidPromotion(query.data, query.dataUpdatedAt);
-  return { ...query, data } as typeof query;
+  const data = useOpenPaidPromotion<PublicLaunchOffer>(query.data, query.dataUpdatedAt);
+  return { ...query, data } as UseQueryResult<PublicLaunchOffer | null>;
 }
 
 /** 안내 문구 보강용이다. 실패해도 요금 화면의 다른 내용은 그대로 보여야 하므로 재시도하지 않는다. */
 export function usePublicPromotionPolicy() {
-  const query = useQuery({
+  const query = useQuery<PublicPromotionPolicy | null>({
     queryKey: billingKeys.publicPromotionPolicy,
-    queryFn: fetchPublicPromotionPolicy,
+    queryFn: () => readPastBoundary(fetchPublicPromotionPolicy, applicationPeriod),
     retry: false,
     staleTime: 60_000,
     // 공개 요금 응답이 비면 이 응답의 프로모션이 대신 보이므로 같은 시각에 함께 다시 읽는다.
     ...paidPromotionRefetch,
   });
-  return { data: useOpenPaidPromotion(query.data, query.dataUpdatedAt) };
+  return { data: useOpenPaidPromotion<PublicPromotionPolicy>(query.data, query.dataUpdatedAt) };
 }
 
 export function useCompanyInfo(initialData?: PublicCompanyInfoResponse) {

@@ -42,7 +42,11 @@ import type {
 } from "../api/launch-paid-promotion.api";
 import type { SubscriptionCurrent } from "../api/wire";
 import { billingKeys, isPaymentInFlight, usePublicLaunchOffer } from "../hooks/billing-queries";
-import { boundaryRefetchOptions, useUnverifiedDeadline } from "../hooks/promotion-boundary";
+import {
+  boundaryRefetchOptions,
+  readPastBoundary,
+  useUnverifiedDeadline,
+} from "../hooks/promotion-boundary";
 import { cardLabel } from "../model/card-issuer";
 import { PLAN_LABEL } from "../model/labels";
 import {
@@ -74,7 +78,7 @@ export function useLaunchPaidPromotion(
 ) {
   return useQuery({
     queryKey: launchPaidPromotionKeys.status(plan),
-    queryFn: () => readLaunchPaidPromotion(plan),
+    queryFn: () => readPastBoundary(() => readLaunchPaidPromotion(plan), promotionDeadlines),
     enabled,
     retry: false,
     // 결제사 확인 중에는 결과가 바뀔 때까지 주기적으로 다시 읽는다. 결제 전 화면을 열어 둔 사이 사무소 결제가 개방되면

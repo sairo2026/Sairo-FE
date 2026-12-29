@@ -2,7 +2,7 @@
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, onTestFinished } from "vitest";
@@ -378,50 +378,128 @@ describe("출시 유료 프로모션 카드", () => {
     }
   });
 
-  it("신청을 확정하기 직전에 마감이 지나면 확정하지 못하고, 다시 확인되면 카드가 사라진다", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      prePayment(false);
-      const endsAt = Math.ceil(Date.now() / 1000) * 1000 + 60_000;
-      openMockPaidPromotion(Date.now(), { applicationEndsAtMs: endsAt });
-      let delayed = false;
-      server.use(
-        http.get("/api/subscriptions/launch-paid-promotion", () => {
-          if (Date.now() < endsAt) return undefined;
-          if (delayed) return mockErrors.maintenance();
-          setMockPaidPromotion({ policyStatus: "CLOSED" });
-          return undefined;
-        }),
-      );
-      show();
-      const card = await promotionCard();
-      await user.click(
-        within(card).getByRole("radio", { name: (label) => label.startsWith("프로") }),
-      );
-      await within(card).findByText("신청 확정 문구");
-      await user.click(
-        within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }),
-      );
-      const confirm = () =>
-        within(card).queryByRole("button", {
-          name: "이 요금제로 신청 확정",
-        }) as HTMLButtonElement | null;
-      expect(confirm()?.disabled).toBe(false);
+  describe("신청 마감 시각", () => {
+    const CONFIRM = "이 요금제로 신청 확정";
 
-      delayed = true;
-      await act(() => vi.advanceTimersByTimeAsync(Math.max(endsAt - Date.now(), 0) + 500));
-      expect(within(card).getByText("신청 마감 확인 중")).not.toBeNull();
-      expect(confirm()?.disabled ?? true).toBe(true);
-
-      delayed = false;
-      await user.click(within(card).getByRole("button", { name: "신청 상태 다시 확인" }));
-      await waitFor(() =>
-        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull(),
-      );
-    } finally {
-      vi.useRealTimers();
+    /** 요금제와 확인까지 마쳐 신청 확정 단추가 켜진 상태에서 시작한다. 응답은 시험이 정한 때에만 도착한다. */
+    async function readyToConfirm(
+      run: (context: {
+        endsAt: number;
+        card: HTMLElement;
+        hold: () => { release: () => void; count: () => number };
+        canConfirm: () => boolean;
+        to: (ms: number) => Promise<void>;
+        refetch: () => void;
+      }) => Promise<void>,
+    ) {
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      vi.setSystemTime(Math.ceil(Date.now() / 1000) * 1000);
+      const settle = () => act(() => vi.advanceTimersByTimeAsync(50));
+      try {
+        prePayment(false);
+        const endsAt = Date.now() + 60_000;
+        openMockPaidPromotion(Date.now(), { applicationEndsAtMs: endsAt });
+        let gate: Promise<void> | null = null;
+        let held = 0;
+        server.use(
+          http.get("/api/subscriptions/launch-paid-promotion", async () => {
+            if (gate) {
+              held += 1;
+              await gate;
+            }
+            return undefined;
+          }),
+        );
+        const { queryClient } = show();
+        for (let i = 0; i < 40 && !screen.queryByRole("radio", { name: /^프로/ }); i += 1) {
+          await settle();
+        }
+        const card = screen
+          .getByRole("heading", { name: "출시 프로모션" })
+          .closest("section") as HTMLElement;
+        fireEvent.click(within(card).getByRole("radio", { name: /^프로/ }));
+        for (let i = 0; i < 40 && !within(card).queryByText("신청 확정 문구"); i += 1) {
+          await settle();
+        }
+        fireEvent.click(
+          within(card).getByRole("checkbox", { name: /신청 확정 문구를 확인했습니다/ }),
+        );
+        await run({
+          endsAt,
+          card,
+          hold: () => {
+            let open = () => {};
+            held = 0;
+            gate = new Promise<void>((resolve) => {
+              open = () => {
+                gate = null;
+                resolve();
+              };
+            });
+            return { release: open, count: () => held };
+          },
+          canConfirm: () => {
+            const button = within(card).queryByRole<HTMLButtonElement>("button", {
+              name: CONFIRM,
+            });
+            return button !== null && !button.disabled;
+          },
+          to: (ms) => act(() => vi.advanceTimersByTimeAsync(ms - Date.now())),
+          refetch: () => void queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }),
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     }
+
+    it("마감 1밀리초 전까지는 확정할 수 있고 정각부터 응답을 기다리는 동안은 막는다", () =>
+      readyToConfirm(async ({ endsAt, card, hold, canConfirm, to }) => {
+        await to(endsAt - 1);
+        expect(canConfirm()).toBe(true);
+        const response = hold();
+        await to(endsAt);
+        expect(canConfirm()).toBe(false);
+        expect(within(card).getByText("신청 마감 확인 중")).not.toBeNull();
+        await to(endsAt + 5_000);
+        expect(response.count()).toBeGreaterThan(0);
+        expect(canConfirm()).toBe(false);
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        response.release();
+        await to(endsAt + 6_000);
+        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      }));
+
+    it("마감 전에 보낸 요청의 늦은 응답으로는 신청을 다시 열지 않는다", () =>
+      readyToConfirm(async ({ endsAt, card, hold, canConfirm, to, refetch }) => {
+        await to(endsAt - 100);
+        const early = hold();
+        refetch();
+        await to(endsAt - 50);
+        expect(early.count()).toBeGreaterThan(0);
+        await to(endsAt + 200);
+        // 마감 전에 보낸 요청은 풀어 주고, 이어서 다시 보내는 요청은 붙잡아 둔다.
+        early.release();
+        const late = hold();
+        await to(endsAt + 1_000);
+        expect(late.count()).toBeGreaterThan(0);
+        expect(canConfirm()).toBe(false);
+        expect(within(card).getByText("신청 마감 확인 중")).not.toBeNull();
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        late.release();
+        await to(endsAt + 2_000);
+        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      }));
+
+    it("마감 뒤 새로 읽은 응답이 아직 신청할 수 있다고 하면 다시 연다", () =>
+      readyToConfirm(async ({ endsAt, card, hold, canConfirm, to }) => {
+        const response = hold();
+        await to(endsAt + 1_000);
+        expect(canConfirm()).toBe(false);
+        response.release();
+        await to(endsAt + 2_000);
+        expect(within(card).queryByText("신청 마감 확인 중")).toBeNull();
+        expect(within(card).getByText("신청 가능")).not.toBeNull();
+      }));
   });
 
   it("신청을 마친 뒤 프로모션 재조회가 실패해도 다시 확인해 결제 단계로 돌아올 수 있다", async () => {
