@@ -202,13 +202,14 @@ describe("매물 목록", () => {
     const user = userEvent.setup();
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByText(/등록된 매물이 없습니다/);
-    await user.type(screen.getByRole("searchbox"), "아직 적용하지 않은 검색");
+    // 두 글자부터는 자동으로 찾으므로, 아직 적용하지 않은 검색어는 한 글자다.
+    await user.type(screen.getByRole("searchbox"), "검");
     await user.type(screen.getByLabelText("면적 하한(㎡)"), "50");
     await user.selectOptions(screen.getByLabelText("거래유형"), "SALE");
     await waitFor(() => expect(requests.at(-1)?.dealType).toBe("SALE"));
     expect(requests.at(-1)?.keyword).toBeUndefined();
     expect(requests.at(-1)?.areaMin).toBeUndefined();
-    expect(screen.getByRole("searchbox")).toHaveProperty("value", "아직 적용하지 않은 검색");
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "검");
     expect(screen.getByLabelText("면적 하한(㎡)")).toHaveProperty("value", "50");
   });
 
