@@ -22,6 +22,8 @@ import {
   formatSeoulDate,
   formatSeoulDateTime,
 } from "@/shared/lib/format";
+import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
+import { DeletionEffectSummary } from "@/shared/deletion-effect/deletion-effect-summary";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { archiveProperty, restoreProperty } from "../api/property.api";
 import {
@@ -383,9 +385,15 @@ function ArchiveDialog({
     coordinations: property.activeCoordinations,
     contracts: property.contracts.filter((contract) => contract.contractStatus === "SIGNED"),
   };
-  const isBlocked = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
+  const effect = useDeletionEffect("properties", property.propertyId).data;
+  const hasBlockers = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
+  const isBlocked = hasBlockers || effect?.effect === "BLOCKED";
+  const isDeletion = effect?.effect === "DELETE";
   const mutation = useMutation({
-    mutationFn: () => archiveProperty(property),
+    mutationFn: async () => {
+      const result = await archiveProperty(property);
+      return effect ? confirmRemoval("properties", property.propertyId) : result;
+    },
     onError: async (caught) => {
       await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(property.propertyId) });
       setError(describePropertyError(caught, "매물을 보관하지 못했습니다. 다시 시도해 주세요."));
@@ -395,7 +403,11 @@ function ArchiveDialog({
     // 완전히 삭제된 임시저장 매물의 상세를 다시 불러오면 404 화면이 안내 위에 뜨므로 확인 뒤에 정리한다.
     return (
       <ArchiveCompletedModal
-        title={archiveCompletionTitle([mutation.data])}
+        title={
+          mutation.data === "deleted"
+            ? "매물을 영구 삭제했습니다."
+            : archiveCompletionTitle([mutation.data])
+        }
         onConfirm={() => {
           queryClient.removeQueries({ queryKey: propertyKeys.detail(property.propertyId) });
           void queryClient.invalidateQueries({ queryKey: propertyKeys.all });
@@ -410,7 +422,7 @@ function ArchiveDialog({
     <Modal
       size="notice"
       isOpen
-      title="매물 보관"
+      title={isDeletion ? "매물 영구 삭제" : "매물 보관"}
       onClose={onClose}
       footer={
         <>
@@ -425,13 +437,14 @@ function ArchiveDialog({
               mutation.mutate();
             }}
           >
-            보관
+            {isDeletion ? "영구 삭제" : "보관"}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        {isBlocked ? (
+        {effect ? <DeletionEffectSummary effect={effect} /> : null}
+        {hasBlockers ? (
           <>
             <p>진행 중인 방문 조율이나 계약을 정리하기 전에는 보관할 수 없습니다.</p>
             <ul className="flex list-disc flex-col gap-1 pl-5">
@@ -452,8 +465,10 @@ function ArchiveDialog({
               다른 사무소의 예정된 확정 방문이 있어도 보관할 수 없습니다.
             </p>
           </>
-        ) : (
-          <PropertyArchiveGuide draftCount={property.registrationStage === "DRAFT" ? 1 : 0} />
+        ) : isBlocked || isDeletion ? null : (
+          <PropertyArchiveGuide
+            draftCount={!effect && property.registrationStage === "DRAFT" ? 1 : 0}
+          />
         )}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>
