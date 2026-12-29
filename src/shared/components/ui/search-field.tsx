@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import {
   ENTITY_SEARCH_DEBOUNCE_MS,
@@ -15,6 +15,7 @@ export type SearchFieldProps = {
   onSearch: () => void;
   /**
    * 주면 두 글자 이상 입력하고 잠시 멈췄을 때 그 검색어로, 모두 지우면 바로 빈 값으로 부른다.
+   * 찾던 검색어를 한 글자만 남기고 지우면 잠시 뒤 빈 값으로 불러, 입력칸과 다른 검색어가 계속 적용되지 않게 한다.
    * 이미 적용한 검색어와 같은 값으로도 부를 수 있으므로 부모가 비교한다.
    */
   onAutoSearch?: (value: string) => void;
@@ -40,6 +41,16 @@ export function SearchField({
   const typed = useRef(value);
   /** 조합이 끝나면 찾아야 하는 값. 조합 중 이미 예약한 값은 다시 예약하지 않는다. */
   const awaiting = useRef<string | null>(null);
+  /** 목록이 검색어로 좁혀져 있을 수 있는지. 처음부터 한 글자만 쓴 때에는 풀 조건이 없어 부르지 않는다. */
+  const isNarrowed = useRef(value.trim() !== "");
+  /** 검색 버튼이나 Enter로 찾은 말. 한 글자도 이렇게는 찾을 수 있어, 찾은 뒤에는 안내를 거둔다. */
+  const [submitted, setSubmitted] = useState(value.trim());
+  const shown = value.trim();
+  const needsSubmit =
+    onAutoSearch !== undefined &&
+    shown !== "" &&
+    shown.length < ENTITY_SEARCH_MIN_LENGTH &&
+    shown !== submitted;
 
   useEffect(() => {
     autoSearch.current = onAutoSearch;
@@ -48,6 +59,7 @@ export function SearchField({
     // 초기화 버튼처럼 입력칸 밖에서 값을 바꾸면 앞서 예약한 검색을 하지 않는다.
     if (typed.current === value) return;
     typed.current = value;
+    isNarrowed.current = value.trim() !== "";
     awaiting.current = null;
     clearTimeout(timer.current);
   }, [value]);
@@ -59,6 +71,7 @@ export function SearchField({
     if (!onAutoSearch) return;
     const term = next.trim();
     if (term === "") {
+      isNarrowed.current = false;
       onAutoSearch("");
       return;
     }
@@ -66,14 +79,20 @@ export function SearchField({
       awaiting.current = next;
       return;
     }
-    if (term.length < ENTITY_SEARCH_MIN_LENGTH) return;
-    timer.current = setTimeout(() => autoSearch.current?.(next), ENTITY_SEARCH_DEBOUNCE_MS);
+    const isShort = term.length < ENTITY_SEARCH_MIN_LENGTH;
+    if (isShort && !isNarrowed.current) return;
+    timer.current = setTimeout(() => {
+      isNarrowed.current = !isShort;
+      autoSearch.current?.(isShort ? "" : next);
+    }, ENTITY_SEARCH_DEBOUNCE_MS);
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     clearTimeout(timer.current);
     awaiting.current = null;
+    isNarrowed.current = value.trim() !== "";
+    setSubmitted(value.trim());
     onSearch();
   }
 
@@ -82,7 +101,7 @@ export function SearchField({
     if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
   }
 
-  return (
+  const form = (
     <form
       role="search"
       onSubmit={handleSubmit}
@@ -97,9 +116,11 @@ export function SearchField({
         value={value}
         placeholder={placeholder}
         maxLength={100}
+        aria-describedby={needsSubmit ? `${id}-hint` : undefined}
         onChange={(event) => {
           const next = event.target.value;
           typed.current = next;
+          setSubmitted("");
           onValueChange(next);
           const native = event.nativeEvent;
           schedule(next, "isComposing" in native && native.isComposing === true);
@@ -117,5 +138,16 @@ export function SearchField({
         검색
       </button>
     </form>
+  );
+  if (!onAutoSearch) return form;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {form}
+      {needsSubmit ? (
+        <p id={`${id}-hint`} role="status" className="text-caption text-ink-2">
+          두 글자부터 자동으로 찾습니다. 한 글자로 찾으려면 검색을 눌러 주세요.
+        </p>
+      ) : null}
+    </div>
   );
 }

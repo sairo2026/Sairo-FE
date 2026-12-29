@@ -95,13 +95,19 @@ function holdReads() {
 }
 
 let listsDenied = false;
-/** 이제부터 목록 조회를 거부한다. listsDenied를 끄면 다시 응답한다. */
+let answerLists: () => void = () => undefined;
+let heldLists = 0;
+/** 이제부터 목록 조회를 붙잡아 두었다가 answerLists를 부르면 거부한다. listsDenied를 끄면 다시 응답한다. */
 function denyLists() {
   listsDenied = true;
+  heldLists = 0;
+  const held = new Promise<void>((resolve) => (answerLists = resolve));
   server.use(
-    http.post("/api/properties/slice", () =>
-      listsDenied ? errorResponse(403, "FORBIDDEN", "권한 없음") : undefined,
-    ),
+    http.post("/api/properties/slice", async () => {
+      heldLists += 1;
+      await held;
+      return listsDenied ? errorResponse(403, "FORBIDDEN", "권한 없음") : undefined;
+    }),
   );
 }
 
@@ -110,9 +116,20 @@ async function expectBlockedRetry(
   name: string,
   sentCount: () => number,
 ) {
-  const retry = await screen.findByRole("button", { name });
-  await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+  // 목록 응답이 늦는 동안에도 다시 시도할 수 없다. 보관은 이때 확인 창에 머물러 아직 단추가 없다.
+  await waitFor(() => expect(heldLists).toBeGreaterThan(0));
   const before = sentCount();
+  const early = screen.queryByRole("button", { name });
+  if (early) {
+    expect(early.getAttribute("aria-disabled")).toBe("true");
+    await user.click(early);
+  }
+  await delay(50);
+  expect(sentCount()).toBe(before);
+  answerLists();
+  await screen.findByRole("button", { name: "목록 다시 확인" });
+  const retry = screen.getByRole("button", { name });
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
   await user.click(retry);
   expect(sentCount()).toBe(before);
   listsDenied = false;
@@ -144,6 +161,13 @@ async function startAll(
 
 const count = (dialog: HTMLElement, label: string) =>
   within(dialog).getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
+
+/** 처리 뒤 목록을 다시 읽는 동안에는 다시 시도 단추가 잠시 막혀 있다. */
+async function clickWhenReady(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
+  await user.click(button);
+}
 
 describe("조회 결과 전체 활성 등록", () => {
   it("지금 조건에 맞는 임시저장 매물을 모든 쪽에서 모아 범위와 건수를 먼저 알린다", async () => {
@@ -197,7 +221,7 @@ describe("조회 결과 전체 활성 등록", () => {
     });
     expect(pages).toEqual([0, 1]);
     expect(result.targets.map((item) => item.propertyId)).toEqual([1_000, 1_001, 1_002]);
-    expect(result.truncated).toBe(false);
+    expect(result.leftover).toEqual({ deferred: 0, unread: null });
   });
 
   it("주소가 있는 매물 1,000건까지만 담고 더 있다고 확인 창에 먼저 알린다", async () => {
@@ -206,7 +230,68 @@ describe("조회 결과 전체 활성 등록", () => {
     await openAll(user);
     const dialog = await screen.findByRole("dialog", { name: /1,000건을 활성 등록하시겠습니까/ });
     expect(count(dialog, "등록할 매물")).toBe("1,000건");
-    expect(within(dialog).getByText(/매물이 더 있어 앞의 1,000건만 등록합니다/)).not.toBeNull();
+    expect(
+      within(dialog).getByText(/확인하지 않은 임시저장 매물이 1건 더 있습니다/),
+    ).not.toBeNull();
+  });
+
+  it("앞서 등록하지 못한 1,000건은 미루고 뒤의 매물부터 모은 뒤, 자리가 남으면 다시 담는다", async () => {
+    setMockPropertyState({ properties: drafts(1_300) });
+    const collect = (tried: readonly number[]) =>
+      collectDraftProperties({}, undefined, {
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+        tried,
+      });
+    const ids = (from: number, length: number) =>
+      Array.from({ length }, (_, index) => from + index);
+
+    const first = await collect([]);
+    const firstIds = first.targets.map((item) => item.propertyId);
+    expect(firstIds).toEqual(ids(1_000, 1_000));
+    expect(first.leftover).toEqual({ deferred: 0, unread: { count: 300, isMinimum: false } });
+
+    // 1,000건이 모두 실패했다. 뒤의 300건을 먼저 담고 남은 자리에 오래전에 시도한 700건을 담는다.
+    const second = await collect(firstIds);
+    const secondIds = second.targets.map((item) => item.propertyId);
+    expect(secondIds).toEqual([...ids(2_000, 300), ...ids(1_000, 700)]);
+    expect(second.leftover).toEqual({ deferred: 300, unread: null });
+
+    // 모두 시도한 뒤에는 가장 오래전에 시도한 300건부터 돌아가며 담는다.
+    const third = await collect([...ids(1_700, 300), ...secondIds]);
+    expect(third.targets.slice(0, 300).map((item) => item.propertyId)).toEqual(ids(1_700, 300));
+    expect(third.leftover).toEqual({ deferred: 300, unread: null });
+  }, 30_000);
+
+  it("등록하지 못한 매물을 기억해 다음 전체 등록에서 뒤로 미루고, 계정이 바뀌면 잊는다", async () => {
+    setMockPropertyState({ properties: drafts(3) });
+    const failing = 1_000;
+    const sent = capturePatches((id) =>
+      id === failing ? errorResponse(409, "VERSION_CONFLICT", "충돌") : undefined,
+    );
+    const user = userEvent.setup();
+    await startAll(user);
+    await screen.findByRole("dialog", { name: "매물 2건을 활성 등록했습니다." });
+    await user.click(screen.getByRole("button", { name: "확인" }));
+    setMockPropertyState({
+      properties: [...getMockPropertyState().properties, draft(5_000)],
+    });
+    const again = async () => {
+      sent.length = 0;
+      await clickWhenReady(user, ALL);
+      const dialog = await screen.findByRole("dialog", { name: /활성 등록하시겠습니까/ });
+      const submit = within(dialog).getByRole("button", { name: "활성 등록" });
+      await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull());
+      await user.click(submit);
+      await screen.findByRole("dialog", { name: /활성 등록했습니다|확인한 매물이 없습니다/ });
+      return sent.map((item) => item.id);
+    };
+    expect(await again()).toEqual([5_000, failing]);
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    setMockPropertyState({
+      properties: [...getMockPropertyState().properties, draft(5_001)],
+    });
+    expect(await again()).toEqual([failing, 5_001]);
   });
 
   it("주소 없는 매물이 앞의 100쪽을 채워도 뒤의 매물까지 모은다", async () => {
@@ -238,7 +323,7 @@ describe("조회 결과 전체 활성 등록", () => {
     });
     expect(result.targets).toHaveLength(PAGES * 100 + 1);
     expect(result.targets.at(-1)?.propertyId).toBe(9);
-    expect(result.truncated).toBe(false);
+    expect(result.leftover).toEqual({ deferred: 0, unread: null });
   }, 30_000);
 
   it("다음 쪽 위치가 그대로면 끝없이 읽지 않고 실패로 알린다", async () => {
@@ -301,6 +386,7 @@ describe("조회 결과 전체 활성 등록", () => {
     await openAll(user);
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     failing = false;
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
     await user.click(retry);
     expect(await screen.findByRole("dialog", { name: /매물 2건을 활성 등록/ })).not.toBeNull();
   });
@@ -329,7 +415,7 @@ describe("조회 결과 전체 활성 등록", () => {
         return item === second ? { ...item, version: 7 } : item;
       }),
     });
-    await user.click(within(notice).getByRole("button", { name: "남은 2건 다시 시도" }));
+    await clickWhenReady(user, "남은 2건 다시 시도");
     const again = await screen.findByRole("dialog", { name: "매물 3건을 활성 등록했습니다." });
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual({ id: second?.propertyId, version: expect.stringContaining("7") });
@@ -390,6 +476,7 @@ describe("조회 결과 전체 활성 등록", () => {
       const retry = await screen.findByRole("button", { name: "남은 2건 다시 시도" });
       expect(sent).toHaveLength(2);
       const reads = holdReads();
+      await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
       await user.click(retry);
       await waitFor(() => expect(reads.count()).toBe(1));
       if (how === "멈추기") await user.click(screen.getByRole("button", { name: "멈추기" }));
@@ -415,6 +502,7 @@ describe("조회 결과 전체 활성 등록", () => {
     await startAll(user);
     const retry = await screen.findByRole("button", { name: "남은 1건 다시 시도" });
     server.use(http.get("/api/properties/:id", () => errorResponse(status, code, "오류")));
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
     await user.click(retry);
     expect(await screen.findByText(/등록됐는지 확인하지 못했습니다. 매물 목록/)).not.toBeNull();
     const notice = screen.getByRole("dialog");
@@ -432,13 +520,13 @@ describe("조회 결과 전체 활성 등록", () => {
     });
     const user = userEvent.setup();
     await startAll(user);
-    await user.click(await screen.findByRole("button", { name: "남은 1건 다시 시도" }));
+    await clickWhenReady(user, "남은 1건 다시 시도");
     await waitFor(() => expect(sent).toHaveLength(2));
     const notice = await screen.findByRole("dialog", {
       name: "활성 등록을 확인한 매물이 없습니다.",
     });
     expect(count(notice, "확인 못 함")).toBe("1건");
-    await user.click(within(notice).getByRole("button", { name: "남은 1건 다시 시도" }));
+    await clickWhenReady(user, "남은 1건 다시 시도");
     await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
     expect(sent).toHaveLength(2);
   });
@@ -474,6 +562,9 @@ describe("조회 결과 전체 활성 등록", () => {
     );
     const user = userEvent.setup();
     await startAll(user, denyLists);
+    // 결과는 목록을 기다리지 않고 바로 보인다.
+    expect(await screen.findByRole("button", { name: "남은 1건 다시 시도" })).not.toBeNull();
+    expect(screen.getByText(/매물 목록을 다시 확인하고 있습니다/)).not.toBeNull();
     await expectBlockedRetry(user, "남은 1건 다시 시도", () => sent.length);
     await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
     expect(sent).toHaveLength(2);

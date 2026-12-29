@@ -92,6 +92,7 @@ export function CustomerListScreen({
   const [archived, setArchived] = useState(restored.archived);
   const [sort, setSort] = useState(() => readListSort(restored.sort));
   const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
+  // 뒤로 가기로 돌아와도 선택은 되살리지 않는다. 그 사이 목록이 바뀌었으면 병합 대상을 잘못 잡을 수 있다.
   const [selected, setSelected] = useState<number[]>([]);
 
   const filters = {

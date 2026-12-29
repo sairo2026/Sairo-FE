@@ -6,7 +6,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { buildMockTask, resetMockWorkState, setMockWorkState } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
-import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
+import {
+  testUrlSearchText,
+  trackHistoryReplace,
+  visitTestUrl,
+} from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
 import { TaskListRoute } from "./task-list-route";
 
@@ -63,7 +67,7 @@ describe("업무 목록 뒤로 가기", () => {
     const address = new URLSearchParams(window.location.search);
     expect(address.get("view")).toBe("PERSONAL");
     expect(address.get("page")).toBe("2");
-    expect(decodeURIComponent(window.location.href)).not.toContain("열쇠");
+    expect(testUrlSearchText()).not.toContain("열쇠");
 
     cleanup();
     queries = [];
