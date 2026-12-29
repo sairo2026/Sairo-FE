@@ -290,6 +290,10 @@ function findForWrite(taskId: string | readonly string[] | undefined) {
   return { found: visible } as const;
 }
 
+export function visibleMockTasks(): MockTask[] {
+  return visibleTasks();
+}
+
 function visibleTasks(): MockTask[] {
   if (state.callerRole !== "DEPUTY") return state.tasks;
   // 백엔드처럼 중개보조원에게는 계약 자동 업무를 보여주지 않는다(TaskRepository excludeContract).
@@ -522,6 +526,13 @@ export const workHandlers = [
     });
     state.tasks = [...state.tasks, created];
     return HttpResponse.json({ ...created, sourceId: null }, { status: 201 });
+  }),
+
+  http.get("/api/tasks/:taskId", ({ params }) => {
+    // 번호가 아닌 하위 주소는 다른 처리기에 맡긴다.
+    if (!/^\d+$/.test(String(params.taskId))) return undefined;
+    const task = visibleTasks().find((item) => String(item.taskId) === params.taskId);
+    return task ? HttpResponse.json(task) : mockErrors.notFound();
   }),
 
   http.patch("/api/tasks/:taskId", async ({ request, params }) => {
