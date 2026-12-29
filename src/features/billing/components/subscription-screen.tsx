@@ -68,7 +68,7 @@ import {
 } from "../hooks/billing-queries";
 import { useAcceptedQuoteId } from "../hooks/use-accepted-quote";
 import { useFlatRateContract } from "../hooks/use-flat-rate-contract";
-import { describeGeneralFirstPaid } from "../model/general-first-paid";
+import { describeGeneralFirstPaid, needsPaidConversion } from "../model/general-first-paid";
 import { amountWithSplitText, serverSplitOf, type AmountSplit } from "../model/amount-breakdown";
 import { SUBSCRIPTION_STATUS, labelOf, PLAN_LABEL } from "../model/labels";
 import { cardLabel } from "../model/card-issuer";
@@ -1217,11 +1217,15 @@ function SubscriptionView({
     new Date(schedule.renewalConsentOpensAt).getTime() > new Date().getTime()
       ? `무료 기간은 ${promotionEnd(schedule.freePeriodEndsAt)}까지이며, 정상 요금은 ${promotionDate(schedule.renewalConsentOpensAt)}부터 전환 동의가 필요합니다.`
       : null;
-  const noContract = conversion.isSuccess && !refundClosed && !rate?.contractId;
   // 정상 요금 첫 결제는 서버가 이 사무소의 단계를 알려 준다. 동의·결제 단계는 유료로 이어가기 카드가 이미 안내한다.
   const firstPaidStatus = firstPaid.data?.generalFirstPaid;
+  // 동의나 결제 단계인데 그 카드를 보일 수 없으면 없는 단추를 안내하지 않고, 조건을 다시 확인하게 한다.
+  const awaitsConversion = asksFirstPaid && needsPaidConversion(firstPaidStatus);
+  const noContract =
+    conversion.isSuccess && !refundClosed && !rate?.contractId && !awaitsConversion;
   const firstPaidGuide =
     asksFirstPaid &&
+    !awaitsConversion &&
     promotionCheck === null &&
     !refundClosed &&
     (legacyClosed || firstPaidStatus?.available === true) &&

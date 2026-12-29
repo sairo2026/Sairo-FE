@@ -34,7 +34,7 @@ export function CardRegistrationNotice() {
       )}
       {!purchaseOpen && (
         <MutedNote>
-          {launchOffer.isPending
+          {launchOffer.isPending || contract.isPending
             ? "일반 신규 구매 가능 여부를 확인하는 중입니다."
             : launchOffer.isError || !launchOffer.data
               ? "일반 신규 구매 가능 여부를 불러오지 못했습니다."

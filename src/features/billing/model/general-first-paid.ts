@@ -110,6 +110,11 @@ export function describeGeneralFirstPaid(
   return guideOf(value.reason ?? (value.firstPaymentReady ? "PAY" : "UNKNOWN"));
 }
 
+/** 동의와 첫 결제는 구독 화면의 유료로 이어가기 카드에서만 할 수 있다. 그 카드가 없으면 이 단계의 안내도 보이지 않아야 한다. */
+export function needsPaidConversion(value: GeneralFirstPaid | null | undefined): boolean {
+  return value?.reason === "CONSENT_REQUIRED" || value?.firstPaymentReady === true;
+}
+
 /** 견적·계약·동의 거절 본문의 이유를 같은 안내로 바꾼다. 이유가 없는 거절(만료 견적 등)은 null이다. */
 export function firstPaidRefusalCopy(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;

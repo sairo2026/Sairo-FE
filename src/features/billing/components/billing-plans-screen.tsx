@@ -164,7 +164,8 @@ function PlanContract() {
   const guide = describeGeneralFirstPaid(contract.data?.generalFirstPaid);
   return (
     <>
-      {contract.isLoadingError ? (
+      {/* 계약을 확정한 뒤의 재조회가 실패해도 다음 단계를 다시 확인할 수 있게 한다. */}
+      {contract.isError ? (
         <Card title="계약 진행 상태 확인">
           <p role="alert" className="mb-3 text-caption text-ink-2">
             계약 진행 상태를 불러오지 못했습니다. 다시 확인해 주세요.
@@ -179,7 +180,7 @@ function PlanContract() {
           </Button>
         </Card>
       ) : null}
-      {guide ? (
+      {guide && !contract.isError ? (
         <GeneralFirstPaidGuide
           guide={guide}
           currentPath="/billing/plans"

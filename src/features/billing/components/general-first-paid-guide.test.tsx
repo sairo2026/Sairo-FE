@@ -8,10 +8,12 @@ import {
   MOCK_LAUNCH_OFFER,
   billingState,
   buildSubscription,
+  openMockPaidPromotion,
   resetBillingState,
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
 import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
 import { describeGeneralFirstPaid } from "../model/general-first-paid";
 import { BillingPlansScreen } from "./billing-plans-screen";
@@ -99,6 +101,12 @@ describe("정상 요금 첫 결제 안내", () => {
       "CONTRACT_REQUIRED",
       "CARD_REQUIRED",
       "CONSENT_REQUIRED",
+    ]) {
+      const guide = describeGeneralFirstPaid(step(reason, "NEXT"));
+      expect(guide?.link, reason).toBeDefined();
+      expect(guide?.title, reason).not.toBe(unknown?.title);
+    }
+    for (const reason of [
       "PROMOTION_AVAILABLE",
       "OFFICE_NOT_OPENED",
       "BASIS_NOT_PUBLISHED",
@@ -163,6 +171,73 @@ describe("정상 요금 첫 결제 안내", () => {
     expect(status.reads).toBe(1);
   });
 
+  it("신청 마감 시각이 지나면 새로고침하지 않아도 정상 요금 단계로 바뀐다", async () => {
+    prePayment();
+    serveStatus(step("QUOTE_REQUIRED", "CREATE_QUOTE"));
+    // 서버가 주는 마감 시각은 초 단위다.
+    const endsAt = Math.ceil(Date.now() / 1000) * 1000 + 1_000;
+    openMockPaidPromotion(Date.now(), { applicationEndsAtMs: endsAt });
+    renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("heading", { name: "출시 프로모션" })).not.toBeNull();
+    expect(screen.queryByText("요금제를 골라 주세요")).toBeNull();
+    expect(
+      await screen.findByText("요금제를 골라 주세요", undefined, { timeout: 4_500 }),
+    ).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+  });
+
+  it("동의 단계에서는 동의 카드를 보이고, 그 카드를 읽지 못하면 없는 단추 대신 다시 확인하게 한다", async () => {
+    prePayment();
+    serveStatus(step("CONSENT_REQUIRED", "GIVE_CONSENT"));
+    let conversion: "ready" | "failed" | "unavailable" = "ready";
+    server.use(
+      http.get("/api/subscriptions/flat-rate-paid-conversion", () =>
+        conversion === "failed"
+          ? errorResponse(500, "INTERNAL_ERROR", "x")
+          : HttpResponse.json({
+              enabled: true,
+              state: conversion === "ready" ? "READY_FOR_CONSENT" : "NOT_AVAILABLE",
+              contractId: conversion === "ready" ? "018d7680-8fa2-7af1-8b91-d96dca04ef02" : null,
+              contractKind: "GENERAL_FIRST_PAID",
+              priceRevision: 1,
+              planCode: "PRO",
+              planName: "프로",
+              memberLimit: 3,
+              monthlyAmountWon: 59000,
+              vatAmountWon: 5364,
+              vatIncluded: true,
+              termsVersion: "TEST-V1",
+              termsContentHash: "a".repeat(64),
+              cardReady: true,
+              cardRegisteredAt: "2027-01-01T09:00:00+09:00",
+              statement: "서버 동의 문구",
+              statementHash: "b".repeat(64),
+              statementVersion: "FLAT_RATE_PAID_CONVERSION_V2",
+              checkItems: [{ code: "PAY_V2", text: "결제 조건 확인", sha256: "1".repeat(64) }],
+              firstPaymentAvailable: false,
+              firstPaymentRequiresExplicitAction: true,
+            }),
+      ),
+    );
+    const { queryClient } = renderOffice(<SubscriptionScreen />, { role: "OWNER" });
+    expect(await screen.findByText("서버 동의 문구")).not.toBeNull();
+    expect(screen.queryByText("결제 동의가 필요합니다")).toBeNull();
+    for (const next of ["failed", "unavailable"] as const) {
+      conversion = next;
+      queryClient.removeQueries({ queryKey: flatRatePaidConversionKey });
+      cleanup();
+      renderOffice(<SubscriptionScreen />, { role: "OWNER", queryClient });
+      expect(
+        await screen.findByText(
+          next === "failed" ? /결제 조건을 불러오지 못해/ : /결제 금액을 확인할 수 없어/,
+        ),
+      ).not.toBeNull();
+      expect(screen.getByRole("button", { name: "결제 조건 다시 확인" })).not.toBeNull();
+      expect(screen.queryByText("결제 동의가 필요합니다")).toBeNull();
+      expect(screen.queryByText(/아직 확정한 요금제가 없어/)).toBeNull();
+    }
+  });
+
   it("값을 주지 않는 이전 서버에서는 기존 결제 안내를 그대로 보인다", async () => {
     prePayment();
     serveStatus(null);
@@ -173,9 +248,12 @@ describe("정상 요금 첫 결제 안내", () => {
 
   it("카드 등록 화면은 이 사무소에 결제가 열렸으면 구매가 닫혔다고 말하지 않는다", async () => {
     const status = serveStatus(step("CARD_REQUIRED", "REGISTER_CARD"));
-    const { unmount } = renderOffice(<CardRegistrationNotice />, { role: "OWNER" });
-    await waitFor(() => expect(status.reads).toBe(1));
-    await waitFor(() => expect(screen.queryByText(/일반 신규/)).toBeNull());
+    const { unmount, queryClient } = renderOffice(<CardRegistrationNotice />, { role: "OWNER" });
+    await waitFor(() => {
+      expect(status.reads).toBe(1);
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(screen.queryByText(/일반 신규/)).toBeNull();
     unmount();
     serveStatus(blocked("OFFICE_NOT_OPENED", "WAIT_FOR_OPENING"));
     renderOffice(<CardRegistrationNotice />, { role: "OWNER" });

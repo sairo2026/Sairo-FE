@@ -26,7 +26,7 @@ import {
 } from "../api/launch-paid-promotion.api";
 import { isReplacedQuote } from "../hooks/use-accepted-quote";
 import { flatRateContractStatusKey, useFlatRateContract } from "../hooks/use-flat-rate-contract";
-import { firstPaidRefusalCopy } from "../model/general-first-paid";
+import { describeGeneralFirstPaid, firstPaidRefusalCopy } from "../model/general-first-paid";
 import {
   flatRateWriteKey,
   trackMemberSession,
@@ -219,7 +219,7 @@ export function FlatRateContractCard({
       );
     }
     // 지금 확정할 수 없는 이유를 서버가 알려 주면 단계 안내가 대신 설명한다.
-    if (!stale || data.generalFirstPaid) return null;
+    if (!stale || describeGeneralFirstPaid(data.generalFirstPaid)) return null;
     return (
       <Card title="유료 정액 계약 확정" tone="panel">
         <FormAlert variant="notice">
