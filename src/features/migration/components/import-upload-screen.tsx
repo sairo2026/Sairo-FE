@@ -9,10 +9,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
+import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -226,6 +226,18 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
   const disabled = isReadOnly || mutation.isPending;
   const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
   const multiple = queue.length > 1;
+  const noTarget = queue.length ? queue.some(({ target }) => !target) : !targetType;
+  const missing =
+    queue.length === 0 && noTarget
+      ? "자료 종류와 파일을 선택하면 올릴 수 있습니다."
+      : queue.length === 0
+        ? "파일을 선택하면 올릴 수 있습니다."
+        : noTarget
+          ? "파일의 자료 종류를 선택하면 올릴 수 있습니다."
+          : undefined;
+  // 접수를 마쳐 대기 파일이 없는 때는 빠진 것이 아니라 끝난 것이므로 안내하지 않는다.
+  const needsInput =
+    missing !== undefined && !disabled && !(receipts.length > 0 && queue.length === 0);
   function addFiles(files: File[]) {
     if (disabled || receiptUncertain || !files.length) return;
     if (queue.length === 0) setReceipts([]);
@@ -294,9 +306,8 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         />
       </div>
       <p className="text-caption text-ink-2">
-        여러 파일을 선택하거나 더 추가할 수 있습니다. 4MB는 파일별 한도입니다. 파일마다 종류와 출처,
-        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도이며 직접
-        실행할 때마다 1회씩 사용합니다.
+        파일을 올려도 고객·매물이 바로 만들어지지 않습니다. 미리보기에서 확인한 뒤 직접 실행할
+        때마다 1회씩 사용합니다.
       </p>
       {queue.length > remaining && remaining > 0 ? (
         <FormNotice>
@@ -401,8 +412,11 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
           읽기만 가능한 동안에는 파일을 올릴 수 없습니다. 사무소의 구독·결제 상태를 확인해 주세요.
         </p>
       ) : null}
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <Button
+          // 빠진 항목이 있으면 실행할 수 있는 버튼처럼 보이지 않게 한다. 누르면 빠진 칸을 알려 준다.
+          variant={needsInput ? "cancel" : "submit"}
+          aria-describedby={needsInput ? "import-missing" : undefined}
           isLoading={mutation.isPending}
           disabled={isReadOnly || (receipts.length > 0 && queue.length === 0)}
           onClick={submit}
@@ -413,6 +427,11 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
               ? "파일 순서대로 올리기"
               : "올리고 매핑하러 가기"}
         </Button>
+        {needsInput ? (
+          <p id="import-missing" className="text-caption text-ink-2">
+            {missing}
+          </p>
+        ) : null}
       </div>
       <ImportGuide targetType={targetType} />
     </section>
@@ -427,16 +446,16 @@ function BatchStatusBadge({ item }: { item: Item }) {
     complete && (failed > 0 || item.succeededCount === null || item.succeededCount === undefined);
   return (
     <div className="flex flex-col items-start gap-1">
-      <StatusBadge
+      <Badge
         tone={review ? "amber" : (label?.tone ?? "gray")}
-        label={
-          review
-            ? failed > 0
-              ? "일부 실패"
-              : "결과 확인 필요"
-            : (label?.label ?? "상태 확인 필요")
-        }
-      />
+        statusGroup={review ? "warning" : (label?.group ?? "neutral")}
+      >
+        {review
+          ? failed > 0
+            ? "일부 실패"
+            : "결과 확인 필요"
+          : (label?.label ?? "상태 확인 필요")}
+      </Badge>
       {(complete || item.status === "FAILED" || item.status === "EXECUTING") && (
         <span className="text-caption text-ink-2">
           {item.succeededCount === null || item.succeededCount === undefined

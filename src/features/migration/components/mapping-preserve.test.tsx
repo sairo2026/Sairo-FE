@@ -74,6 +74,33 @@ describe("미연결 열 보존(서버가 지원할 때)", () => {
     expect(seen[0]).not.toHaveProperty("excluded");
   });
 
+  it("매물 파일이면 거래유형·가격·담당자를 연결할 수 없다고 알리고 서버가 항목을 주면 감춘다", async () => {
+    const { unmount } = openBatch(302);
+    expect(
+      (
+        await screen.findByText(
+          /거래유형, 가격\(매매가·보증금·월세\), 담당자는 연결할 항목이 없습니다/,
+        )
+      ).textContent,
+    ).toMatch(/메모에 남습니다[\s\S]*매물 수정에서/);
+    unmount();
+    const suggestion = mockSuggestion("PROPERTY");
+    suggestion.availableTargetFields.push({
+      field: "salePrice",
+      label: "매매가",
+      type: "number",
+      required: false,
+    });
+    server.use(
+      http.get("/api/import-batches/:batchId/mapping-suggestion", () =>
+        HttpResponse.json(suggestion),
+      ),
+    );
+    openBatch(302);
+    await screen.findByRole("rowheader", { name: "급매" });
+    expect(screen.queryByText(/담당자는 연결할 항목이 없습니다/)).toBeNull();
+  });
+
   it("제외를 고르면 사유를 고르게 하고 EXCLUDED:사유코드로 보낸다", async () => {
     const seen = captureMapping();
     const user = userEvent.setup();

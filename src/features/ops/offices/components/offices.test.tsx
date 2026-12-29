@@ -763,8 +763,43 @@ describe("OPS 내부 시험 사무소 구분", () => {
     expect(OfficeDetailWireSchema.safeParse({ ...ordinary, internalTest: false }).success).toBe(
       true,
     );
-    expect(OfficeDetailWireSchema.safeParse({ ...ordinary, internalTest: true }).success).toBe(
-      false,
+  });
+  it("내부 시험으로 분류한 기존 사무소가 섞여 있어도 목록 전체를 보여 준다", async () => {
+    const { ordinary, internal } = fixtures();
+    server.use(
+      http.get("/api/ops/offices", () =>
+        HttpResponse.json({
+          items: [
+            ordinary,
+            { ...ordinary, officeId: 911, name: "분류한 기존 사무소", internalTest: true },
+            { ...internal, officeId: 912 },
+          ],
+          page: 0,
+          size: 25,
+          totalElements: 3,
+        }),
+      ),
     );
+    renderList(["OPS"]);
+    const row = (await screen.findByText("분류한 기존 사무소")).closest("tr");
+    expect(row?.textContent).toContain("내부 시험");
+    expect(row?.textContent).toContain(ordinary.businessRegistrationNumber);
+    expect(screen.getByText(ordinary.name)).toBeTruthy();
+    expect(screen.getByText(internal.name)).toBeTruthy();
+    expect(screen.queryByText("목록을 불러오지 못했습니다.")).toBeNull();
+  });
+  it("내부 시험으로 분류한 기존 사무소의 상세를 등록 정보와 함께 보여 준다", async () => {
+    const { ordinary } = fixtures();
+    server.use(
+      http.get("/api/ops/offices/501", () =>
+        HttpResponse.json({ ...ordinary, internalTest: true }),
+      ),
+      http.get("/api/ops/billing/invoices", () => emptyPage()),
+    );
+    renderDetail(["BILLING", "REVIEW"]);
+    expect(await screen.findByText("내부 시험")).toBeTruthy();
+    expect(screen.getByText(ordinary.businessRegistrationNumber)).toBeTruthy();
+    expect(screen.queryByText("해당 없음")).toBeNull();
+    expect(screen.queryByRole("button", { name: "사무소 인증 회수" })).toBeNull();
   });
 });
