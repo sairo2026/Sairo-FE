@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { opsPriceScheduleHandlers, resetMockOpsContent } from "@/mocks/handlers/ops-content";
@@ -464,6 +464,44 @@ describe("요금과 환불 안내", () => {
     // 문서 기호를 그대로 내보이지 않고 제목으로 보인다.
     expect(screen.getByRole("heading", { name: "환불정책" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("###");
+  });
+
+  it.each([
+    ["2026-10-31T15:00:00Z", "시행 버전 1.1 / 시행일 2026-11-01"],
+    [null, "시행 버전 1.1 / 시행일 (시행일 미정)"],
+  ])("환불 정책 본문의 자리를 게시 값으로 채운다 (시행 시각 %s)", async (effectiveAt, line) => {
+    server.use(
+      http.get("/api/ops/policy-documents", () =>
+        HttpResponse.json({
+          items: [
+            {
+              documentId: 4,
+              docType: "REFUND",
+              version: "1.1",
+              status: "PUBLISHED",
+              body: "### 환불정책\n\n시행 버전 {버전} / 시행일 {시행일}\n\n문의는 {지원 이메일}로 접수해 주세요.",
+              changeSummary: "정정",
+              noticeAt: null,
+              requiresConsent: false,
+              effectiveAt,
+              publishedAt: null,
+              reviewedByOperatorId: 7,
+              publishedByOperatorId: 1,
+            },
+          ],
+          page: 0,
+          size: 100,
+          totalElements: 1,
+        }),
+      ),
+    );
+    await loaded();
+    const section = await screen.findByRole("region", { name: "환불 안내" });
+    expect(await within(section).findByText(line)).toBeTruthy();
+    expect(
+      within(section).getByText(`문의는 ${value("지원 이메일")}로 접수해 주세요.`),
+    ).toBeTruthy();
+    expect(section.textContent).not.toMatch(/[{}]/);
   });
 
   it("결제담당이 있으면 시행 중인 요금표를 그대로 보인다", async () => {
