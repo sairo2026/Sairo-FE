@@ -89,7 +89,6 @@ export const PRIVACY_COPY = {
     `${subjectParticle(name)} 처리하며 사이로가 사무소의 지시에 따라 지원합니다.`,
   handlerOfficeNoName: "해당 사무소가 처리하며 사이로가 사무소의 지시에 따라 지원합니다.",
   legalDue: "법정 처리 기한",
-  internalDue: "내부 목표 기한",
   completedAt: "완료 시각",
   receivedAt: "접수 시각",
   identity: "본인 확인",

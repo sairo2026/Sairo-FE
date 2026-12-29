@@ -119,7 +119,7 @@ export const PrivacyRequestCreateResponseSchema = z.object({
   ]),
   receivedAt: z.string(),
   legalDueAt: z.string(),
-  internalDueAt: z.string(),
+  internalDueAt: z.string().optional(),
 });
 export type PrivacyRequestCreateResponse = z.infer<typeof PrivacyRequestCreateResponseSchema>;
 
@@ -321,7 +321,7 @@ export const PrivacyRequestResponseSchema = z.object({
   identityStatus: z.enum(["PENDING", "VERIFIED", "FAILED"]),
   receivedAt: z.iso.datetime({ offset: true }),
   legalDueAt: z.iso.datetime({ offset: true }),
-  internalDueAt: z.iso.datetime({ offset: true }),
+  internalDueAt: z.iso.datetime({ offset: true }).optional(),
   completedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   supplementRequest: z.string().nullable(),
   decisionReason: z.string().nullable().optional(),
