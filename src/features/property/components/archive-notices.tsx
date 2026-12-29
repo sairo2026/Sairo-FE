@@ -1,14 +1,17 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { archiveProperty } from "../api/property.api";
 import type { PropertyArchiveResult } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
-import { describePropertyError } from "../model/messages";
+import { LIST_BLOCKED, describePropertyError } from "../model/messages";
 
 export function PropertyArchiveGuide({ draftCount }: { draftCount: number }) {
   return (
@@ -82,20 +85,30 @@ export function ArchiveCompletedModal({
 /** 여러 매물을 차례로 보관한다. 보관할 수 없는 매물은 건마다 이유를 모아 알려 준다. */
 export function BulkArchiveDialog({
   targets,
+  isBlocked,
   onClose,
   onFinished,
 }: {
   targets: ArchiveTarget[];
+  /** 매물 목록 조회가 거부된 동안에는 새로 시작하지 않는다. */
+  isBlocked: boolean;
   onClose: () => void;
   /** 결과 안내의 확인을 누를 때 보관에 성공한 매물 번호를 넘긴다. */
   onFinished: (archivedIds: number[]) => void;
 }) {
   const queryClient = useQueryClient();
+  const { isReadOnly } = useOfficeAccess();
+  const started = useRef(false);
   const [outcomes, setOutcomes] = useState<ArchiveOutcome[] | null>(null);
+  const canStart = !isReadOnly && !isBlocked;
   const mutation = useMutation({
-    mutationFn: async (): Promise<ArchiveOutcome[]> => {
+    retry: false,
+    mutationFn: async (): Promise<ArchiveOutcome[] | null> => {
+      const epoch = readTabPrincipalEpoch("member");
       const results: ArchiveOutcome[] = [];
       for (const target of targets) {
+        // 처리하는 사이 로그아웃했거나 다른 계정으로 바뀌었으면 남은 매물을 보내지 않는다.
+        if (readTabPrincipalEpoch("member") !== epoch) return null;
         try {
           const result = await archiveProperty(target);
           results.push({ target, ok: true, result });
@@ -107,9 +120,10 @@ export function BulkArchiveDialog({
           });
         }
       }
-      return results;
+      return readTabPrincipalEpoch("member") === epoch ? results : null;
     },
     onSuccess: async (results) => {
+      if (!results) return;
       await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
       setOutcomes(results);
     },
@@ -153,19 +167,31 @@ export function BulkArchiveDialog({
       size="notice"
       isOpen
       title={`선택한 매물 ${targets.length}건을 보관하시겠습니까?`}
-      onClose={onClose}
+      onClose={() => {
+        if (!mutation.isPending) onClose();
+      }}
       footer={
         <>
           <Button variant="cancel" onClick={onClose} disabled={mutation.isPending}>
             취소
           </Button>
-          <Button isLoading={mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button
+            isLoading={mutation.isPending}
+            disabled={!canStart}
+            onClick={() => {
+              // 화면이 다시 그려지기 전의 연속 클릭으로 두 번 보내지 않는다.
+              if (!canStart || started.current) return;
+              started.current = true;
+              mutation.mutate(undefined, { onError: () => (started.current = false) });
+            }}
+          >
             보관
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3">
+        {isBlocked && !mutation.isPending ? <FormAlert>{LIST_BLOCKED}</FormAlert> : null}
         <PropertyArchiveGuide draftCount={draftCount} />
         <p className="text-caption">처리하지 못한 매물은 결과에서 따로 알려 드립니다.</p>
       </div>

@@ -213,6 +213,8 @@ export function PropertyListScreen() {
   // 대상은 여는 순간의 매물로 고정한다.
   const [activating, setActivating] = useState<Row[] | null>(null);
   const [archiving, setArchiving] = useState<Row[] | null>(null);
+  // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
+  const [isBlocked, setIsBlocked] = useState(false);
   function deselect(ids: readonly number[]) {
     setSelectedIds((current) => {
       const next = new Set(current);
@@ -227,10 +229,12 @@ export function PropertyListScreen() {
         setSelectedIds={setSelectedIds}
         onActivate={setActivating}
         onArchive={setArchiving}
+        onBlockedChange={setIsBlocked}
       />
       {activating ? (
         <BulkActivateDialog
           targets={activating}
+          isBlocked={isBlocked}
           onClose={() => setActivating(null)}
           onFinished={(activatedIds) => {
             setActivating(null);
@@ -241,6 +245,7 @@ export function PropertyListScreen() {
       {archiving ? (
         <BulkArchiveDialog
           targets={archiving}
+          isBlocked={isBlocked}
           onClose={() => setArchiving(null)}
           onFinished={(archivedIds) => {
             setArchiving(null);
@@ -257,11 +262,13 @@ function PropertyListBody({
   setSelectedIds,
   onActivate,
   onArchive,
+  onBlockedChange,
 }: {
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onActivate: (targets: Row[]) => void;
   onArchive: (targets: Row[]) => void;
+  onBlockedChange: (isBlocked: boolean) => void;
 }) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
@@ -284,6 +291,9 @@ function PropertyListBody({
   });
   const queryData = query.data;
   const observe = slice.observe;
+  const isBlocked =
+    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status);
+  useEffect(() => onBlockedChange(isBlocked), [isBlocked, onBlockedChange]);
   useEffect(() => {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
@@ -455,7 +465,7 @@ function PropertyListBody({
     { key: "manager", header: "담당자", render: (row: Row) => row.managingMemberName ?? "-" },
   ];
 
-  if (query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)) {
+  if (isBlocked) {
     return (
       <ErrorScreen
         kind={toErrorScreenKind(query.error)}
