@@ -10,16 +10,19 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
 import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useWorkFeature } from "@/shared/session/work-features";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { PageHeader } from "@/shared/components/ui/page-header";
+import { SecondaryLink } from "@/shared/components/ui/secondary-link";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { reinstateMembership, revokeMembership, suspendMembership } from "../api/office.api";
 import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
 import { useUnconfirmedHandover } from "../hooks/use-unconfirmed-handover";
+import { useUnconfirmedTransfer } from "../hooks/use-unconfirmed-transfer";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
@@ -29,6 +32,7 @@ import {
 } from "../model/labels";
 import { describeOfficeError } from "../model/messages";
 import { validateReason } from "../model/validation";
+import { transferPath } from "../model/work-transfer";
 import {
   DetailList,
   MutedNote,
@@ -60,7 +64,14 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   const [phase, setPhase] = useState<HandoverPhase>("idle");
   // 이 화면에서 처음 보내 응답을 기다리는 요청은 아직 미확인으로 알리지 않는다.
   const unconfirmed = phase === "sending" ? null : stored;
-  const isLocked = stored !== null || isAccountUnknown || phase !== "idle";
+  // 업무를 골라 넘기다 결과를 확인하지 못한 요청도 같은 까닭으로 2단계를 잠근다.
+  const transferStatus = useWorkFeature("handoverPreview").status;
+  const canTransfer = transferStatus === "on" && isApproved;
+  const unconfirmedTransfer = useUnconfirmedTransfer(detail.membershipId);
+  // 기능이 꺼진 서버에서는 결과를 확인할 화면이 없으므로 잠그지 않는다.
+  const hasUnconfirmedTransfer = unconfirmedTransfer !== null && transferStatus !== "off";
+  const isLocked =
+    stored !== null || isAccountUnknown || hasUnconfirmedTransfer || phase !== "idle";
 
   async function refreshAll() {
     // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
@@ -179,6 +190,20 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         </Card>
       )}
 
+      {canTransfer && !isReadOnly ? (
+        <Card title="골라서 넘기기">
+          <div className="flex flex-col items-start gap-3">
+            <MutedNote>
+              고객·매물·업무·계약·방문 가운데 몇 건만 골라 넘기거나, 휴가 동안 맡겼다가 돌려받을 수
+              있습니다.
+            </MutedNote>
+            <SecondaryLink href={transferPath(detail.membershipId)} size="sm">
+              업무 골라 넘기기
+            </SecondaryLink>
+          </div>
+        </Card>
+      ) : null}
+
       {/* 결과를 모르는 인계가 있으면 그사이 상태가 바뀌어도 다시 확인할 길을 남긴다. */}
       {canHandOver || unconfirmed ? (
         <WorkHandoverCard
@@ -219,6 +244,14 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         <p role="status" className="text-caption text-status-danger-text">
           인계 결과를 확인한 뒤에 접근을 정지하거나 내보낼 수 있습니다. 위의 1단계에서 먼저 확인해
           주세요.
+        </p>
+      ) : null}
+      {hasUnconfirmedTransfer ? (
+        <p role="status" className="text-caption text-status-danger-text">
+          골라서 넘긴 업무의 결과를 확인한 뒤에 접근을 정지하거나 내보낼 수 있습니다.{" "}
+          <Link href={transferPath(detail.membershipId)} className="underline clickable-link">
+            결과 확인하러 가기
+          </Link>
         </p>
       ) : null}
       {isAccountUnknown ? (
