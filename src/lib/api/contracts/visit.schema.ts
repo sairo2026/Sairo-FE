@@ -205,6 +205,8 @@ export const VisitCoordinationDetailResponseSchema = z.object({
       propertyAddressDetail: z.string().nullable().optional(),
       /** 이 매물에 계약이 체결돼 닫혔는지. 서버가 아직 보내지 않으면 닫히지 않은 것으로 본다. */
       listingClosed: z.boolean().optional(),
+      /** 이번 조율에서 건너뛴 매물인지. 전화 조율 기능이 있는 서버만 보낸다. */
+      skipped: z.boolean().optional(),
     }),
   ),
   customerRespondedAt: z.iso.datetime({ offset: true }).nullable(),
