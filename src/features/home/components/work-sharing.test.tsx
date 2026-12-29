@@ -16,7 +16,7 @@ import {
 } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
-import { parseTaskListPreset } from "../model/work-scope";
+import { readMemberFilter, readWorkView } from "../model/work-scope";
 import { SharedCustomersScreen } from "./shared-customers-screen";
 import { TaskListScreen } from "./task-list-screen";
 import { WorkStatusScreen } from "./work-status-screen";
@@ -148,16 +148,14 @@ describe("업무 구분과 검색", () => {
   });
 
   it("주소로 받은 조건은 번호와 정해진 구분만 쓴다", () => {
-    expect(parseTaskListPreset({ assignee: "3", view: "SHARED", participant: "2" })).toEqual({
-      assignee: "3",
-      view: "SHARED",
-      participant: "2",
-    });
-    expect(parseTaskListPreset({ assignee: "김대표", view: "ALL", participant: "2" })).toEqual({
-      assignee: "",
-      view: "",
-      participant: "",
-    });
+    expect(["3", "me", "김대표", "0", "1.5"].map(readMemberFilter)).toEqual([
+      "3",
+      "me",
+      "",
+      "",
+      "",
+    ]);
+    expect(["SHARED", "ALL", ""].map(readWorkView)).toEqual(["SHARED", "", ""]);
   });
 });
 
