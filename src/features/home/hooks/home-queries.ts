@@ -10,6 +10,7 @@ import { apiFetch } from "@/shared/api/client";
 import {
   HOME_CALENDAR_VISIT_PAGE,
   getHomeCalendar,
+  getHomeOverview,
   getHomeSummary,
   listNotifications,
   listTasks,
@@ -19,6 +20,8 @@ import type { NotificationListParams, TaskListParams } from "../api/home.api";
 export const homeKeys = {
   all: ["home"] as const,
   summary: ["home", "summary"] as const,
+  overviews: ["home", "overview"] as const,
+  overview: (mine: boolean) => ["home", "overview", mine] as const,
   calendar: (date: string) => ["home", "calendar", date] as const,
   myMembership: ["home", "my-membership"] as const,
   /** 모든 업무 목록 조회의 공통 접두어. 어떤 조건의 목록이든 한 번에 다시 받는다. */
@@ -30,6 +33,13 @@ export const homeKeys = {
 
 export function useHomeSummary() {
   return useQuery({ queryKey: homeKeys.summary, queryFn: getHomeSummary });
+}
+
+export function useHomeOverview(mine: boolean) {
+  return useQuery({
+    queryKey: homeKeys.overview(mine),
+    queryFn: ({ signal }) => getHomeOverview(mine, signal),
+  });
 }
 
 /** 쪽 사이 변화로 첫 쪽부터 다시 받는 횟수의 상한. 계속 바뀌는 날에 무한히 다시 받지 않는다. */

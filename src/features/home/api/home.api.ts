@@ -7,7 +7,7 @@ import {
 import type { TaskCreateRequest, TaskUpdateRequest } from "@/lib/api/contracts/work.schema";
 import type { PageSize } from "@/lib/api/contracts/pagination";
 import { apiFetch, withQuery } from "@/shared/api/client";
-import { HomeCalendarWireSchema, HomeSummaryWireSchema } from "./wire";
+import { HomeCalendarWireSchema, HomeOverviewWireSchema, HomeSummaryWireSchema } from "./wire";
 
 export type TaskListParams = {
   status?: string;
@@ -25,6 +25,27 @@ export const HOME_TODAY_VISIT_LIMIT = 20;
 export function getHomeSummary() {
   return apiFetch(withQuery("/api/home", { todayVisitLimit: HOME_TODAY_VISIT_LIMIT }), {
     schema: HomeSummaryWireSchema,
+  });
+}
+
+/** 홈 첫 화면에 필요한 것만 한 번에 받는다. 서버에 기능(homeOverview)이 있을 때만 부른다. */
+export function getHomeOverview(mine: boolean, signal?: AbortSignal) {
+  return apiFetch(withQuery("/api/home/overview", { mine: mine ? true : undefined }), {
+    schema: HomeOverviewWireSchema,
+    signal,
+  });
+}
+
+export type RecentTargetType = "CUSTOMER" | "PROPERTY" | "CONTRACT" | "VISIT";
+
+/** 최근 연 항목으로 남긴다. 보조 요청이라 실패해도 로그인 만료 같은 전역 처리를 일으키지 않는다. */
+export function recordRecentView(targetType: RecentTargetType, targetId: number) {
+  return apiFetch("/api/home/recent", {
+    method: "POST",
+    body: { targetType, targetId },
+    retry: false,
+    skipAuthEvents: true,
+    skipStepUp: true,
   });
 }
 

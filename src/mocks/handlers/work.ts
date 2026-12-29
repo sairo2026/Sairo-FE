@@ -290,6 +290,10 @@ function findForWrite(taskId: string | readonly string[] | undefined) {
   return { found: visible } as const;
 }
 
+export function visibleMockTasks(): MockTask[] {
+  return visibleTasks();
+}
+
 function visibleTasks(): MockTask[] {
   if (state.callerRole !== "DEPUTY") return state.tasks;
   // 백엔드처럼 중개보조원에게는 계약 자동 업무를 보여주지 않는다(TaskRepository excludeContract).

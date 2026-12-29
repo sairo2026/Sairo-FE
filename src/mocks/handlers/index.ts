@@ -5,6 +5,7 @@ import { authHandlers } from "./auth";
 import { customerHandlers } from "./customer";
 import { migrationHandlers } from "./migration";
 import { migrationSupportHandlers } from "./migration-support";
+import { homeOverviewHandlers } from "./home-overview";
 import { quickRecordHandlers } from "./quick-records";
 import { legalNoticeHandlers } from "./legal-notices";
 import { officeHandlers } from "./office";
@@ -73,6 +74,7 @@ export const handlers = [
   ...visitGuestConsentHandlers,
   ...visitContactHandlers,
   ...visitReviewHandlers,
+  ...homeOverviewHandlers,
   ...workHandlers,
   ...contractHandlers,
   ...contractExtraHandlers,

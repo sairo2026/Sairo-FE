@@ -13,6 +13,43 @@ export const HomeSummaryWireSchema = HomeSummaryResponseSchema.extend({
 });
 export type HomeSummary = z.infer<typeof HomeSummaryWireSchema>;
 
+/**
+ * 홈 한눈에 보기의 한 줄. 서버가 항목을 더할 수 있으므로 모르는 kind·reason도 받아 두고 화면에서 고른다.
+ * kind가 VISIT·VISIT_REQUEST이면 parentId가 방문 조율 번호다.
+ */
+const OverviewItemSchema = z.object({
+  kind: z.string(),
+  id: z.number(),
+  parentId: z.number().nullish(),
+  date: z.iso.date().nullish(),
+  at: z.iso.datetime({ offset: true }).nullish(),
+  title: z.string().nullish(),
+  subtitle: z.string().nullish(),
+  status: z.string().nullish(),
+  reason: z.string().nullish(),
+  assigneeMembershipId: z.number().nullish(),
+  assigneeName: z.string().nullish(),
+});
+export type OverviewItem = z.infer<typeof OverviewItemSchema>;
+
+/** 전체 건수는 오지 않는다. hasMore면 받은 것보다 더 있다는 것만 알 수 있다. */
+const OverviewSectionSchema = z.object({
+  items: z.array(OverviewItemSchema),
+  hasMore: z.boolean(),
+});
+
+export const HomeOverviewWireSchema = z.object({
+  date: z.iso.date(),
+  priority: z.array(OverviewItemSchema),
+  /** 먼저 할 일이 받은 것보다 더 있는지. 없는 응답이면 더 있는지 알 수 없다. */
+  priorityHasMore: z.boolean().optional(),
+  today: OverviewSectionSchema,
+  overdue: OverviewSectionSchema,
+  waiting: OverviewSectionSchema,
+  recent: OverviewSectionSchema,
+});
+export type HomeOverview = z.infer<typeof HomeOverviewWireSchema>;
+
 export const HomeCalendarWireSchema = z.object({
   date: z.iso.date(),
   monthDays: HomeSummaryResponseSchema.shape.calendarDays,
