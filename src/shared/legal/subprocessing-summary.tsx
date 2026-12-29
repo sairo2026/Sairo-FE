@@ -3,7 +3,7 @@ import { cn } from "@/shared/lib/cn";
 
 /**
  * 필수 동의가 없을 때의 안내. 게시 본문이 정한 내용과 지금 실제로 막혀 있는지는 다르므로 나눠 적는다.
- * - DOCUMENT: 막혀 있는지 모르는 곳(공개 화면, 이미 동의한 사무소). 본문이 정한 내용만 전한다.
+ * - DOCUMENT: 막혀 있는지 모르는 곳(공개 화면, 이미 동의한 사무소, 제한 여부를 받지 못한 응답). 본문이 정한 내용만 전한다.
  * - BLOCKED / NOT_BLOCKED: 필수 동의가 없는 사무소에 서버가 알려 준 현재 상태다.
  */
 export type RequiredConsentEffect = "DOCUMENT" | "BLOCKED" | "NOT_BLOCKED";

@@ -47,8 +47,8 @@ export const SubprocessingStatusSchema = z.object({
   /** 동의를 받을 수 있는 상태. false면 동의 버튼을 비활성으로 둔다. */
   open: z.boolean(),
   customerEmailGateEnforced: z.boolean().default(false),
-  /** 지금 이 사무소의 새 개인정보 저장·새 방문 링크 발송이 재위탁 동의 부족으로 막혀 있는지. 서버 값만 믿는다. */
-  restricted: z.boolean().default(false),
+  /** 지금 이 사무소의 새 개인정보 저장·새 방문 링크 발송이 재위탁 동의 부족으로 막혀 있는지. 서버 값만 믿고, 없으면 모르는 것으로 둔다. */
+  restricted: z.boolean().nullish(),
   allowedTasks: z.array(z.string()).nullish(),
   canManage: z.boolean(),
   current: CurrentDocumentsSchema.nullish(),

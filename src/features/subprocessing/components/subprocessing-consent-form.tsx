@@ -43,10 +43,17 @@ export function SubprocessingConsentForm({
     key: contentKey,
     values: {},
   });
-  const isPickedForShown = picked.key === contentKey;
-  const selection = isPickedForShown ? picked.values : {};
-  const isPickDiscarded = !isPickedForShown && Object.values(picked.values).some(Boolean);
-  const setSelection = (values: ConsentSelection) => setPicked({ key: contentKey, values });
+  const [isPickDiscarded, setIsPickDiscarded] = useState(false);
+  // 보이는 내용이 바뀌면 이전 선택을 실제로 비운다. 내용이 처음으로 되돌아와도 선택이 되살아나지 않는다.
+  if (picked.key !== contentKey) {
+    if (Object.values(picked.values).some(Boolean)) setIsPickDiscarded(true);
+    setPicked({ key: contentKey, values: {} });
+  }
+  const selection = picked.key === contentKey ? picked.values : {};
+  const setSelection = (values: ConsentSelection) => {
+    setIsPickDiscarded(false);
+    setPicked({ key: contentKey, values });
+  };
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const record = useRecordConsent();

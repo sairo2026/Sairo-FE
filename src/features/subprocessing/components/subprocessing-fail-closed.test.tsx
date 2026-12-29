@@ -270,6 +270,24 @@ describe("보고 고른 내용과 보낼 내용", () => {
     expect(posts).toEqual([]);
   });
 
+  it("문서가 바뀌었다가 처음 내용으로 돌아와도 이전 선택이 되살아나지 않는다", async () => {
+    const user = userEvent.setup();
+    serve(status());
+    const view = renderScreen();
+    await user.click(await requiredBox());
+    serve(status({ current: { ...DOCUMENTS, noticeBody: "잠시 바뀐 안내 원문" } }));
+    await view.queryClient.refetchQueries({ queryKey: subprocessingKeys.status });
+    expect(await screen.findByText("잠시 바뀐 안내 원문")).not.toBeNull();
+    serve(status());
+    await view.queryClient.refetchQueries({ queryKey: subprocessingKeys.status });
+    expect(await screen.findByText(DOCUMENTS.noticeBody)).not.toBeNull();
+    expect((await requiredBox()).checked).toBe(false);
+    expect(screen.getByText(COPY.conflict)).not.toBeNull();
+    await user.click(await submitButton());
+    expect(await screen.findByText(COPY.consentNothing)).not.toBeNull();
+    expect(posts).toEqual([]);
+  });
+
   it("캐시에 있던 문서를 보이며 최신 상태를 확인하는 동안에는 보내지 않는다", async () => {
     const user = userEvent.setup();
     serve(status());
@@ -358,7 +376,11 @@ describe("조회 실패는 동의한 상태나 빈 목록으로 보이지 않는
     expect(await screen.findByText(COPY.statusUnknown)).not.toBeNull();
     serve(consented);
     await user.click(screen.getByRole("button", { name: COPY.statusRecheck }));
-    await waitFor(() => expect(view.container.textContent).toBe(""));
+    await waitFor(() =>
+      expect(view.queryClient.getQueryState(subprocessingKeys.status)?.status).toBe("success"),
+    );
+    await waitFor(() => expect(screen.queryByText(COPY.statusUnknown)).toBeNull());
+    expect(view.container.textContent).toBe("");
   });
 
   it("홈에서 직원의 조회가 실패하면 할 수 있는 일이 없으므로 알리지 않는다", async () => {
@@ -414,8 +436,11 @@ describe("요약은 지금 막혀 있는지를 서버 값대로 적는다", () =
     expect(summary.textContent).toContain("아래 문서는 대표가 동의하지 않거나 철회하면");
   });
 
-  it("이미 동의한 사무소에는 문서가 정한 내용만 적는다", async () => {
-    serve(status({ purposes: [purpose("REQUIRED", REQUIRED, "CONSENTED")] }));
+  it.each([
+    ["이미 동의한 사무소", { purposes: [purpose("REQUIRED", REQUIRED, "CONSENTED")] }],
+    ["제한 여부를 받지 못한 응답", { restricted: undefined }],
+  ])("%s에는 문서가 정한 내용만 적는다", async (_name, patch) => {
+    serve(status(patch));
     renderScreen();
     const summary = await screen.findByRole("region", { name: "쉽게 보는 요약" });
     expect(summary.textContent).not.toMatch(BLOCKED);

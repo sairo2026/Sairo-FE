@@ -32,9 +32,9 @@ function OwnerBody({
         requiredEffect={
           isRestricted(status)
             ? "BLOCKED"
-            : isRequiredEffective(status)
-              ? "DOCUMENT"
-              : "NOT_BLOCKED"
+            : status.restricted === false && !isRequiredEffective(status)
+              ? "NOT_BLOCKED"
+              : "DOCUMENT"
         }
       />
       <SubprocessingStatusCard status={status} />
