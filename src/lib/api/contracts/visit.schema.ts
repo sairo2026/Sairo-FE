@@ -1284,12 +1284,13 @@ export type GuestConsentPurposeCode = (typeof GUEST_CONSENT_PURPOSES)[number];
 
 export const GuestConsentPurposeStateSchema = z.object({
   purposeCode: z.string(),
-  requirement: z.string(),
+  // 화면이 표시하지 않는 구분값·문구 상태·해시는 서버가 없애도 되도록 선택값으로 받는다.
+  requirement: z.string().optional(),
   state: z.enum(["NOT_CONSENTED", "CONSENTED", "WITHDRAWN", "RECONSENT_REQUIRED"]),
   effective: z.boolean(),
   copy: z.object({
     version: z.string(),
-    status: z.string(),
+    status: z.string().optional(),
     text: z.string(),
     sha256: z.string().nullish(),
   }),

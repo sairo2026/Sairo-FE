@@ -11,7 +11,6 @@ const BASE = {
   enabled: true,
   open: true,
   customerEmailGateEnforced: false,
-  graceActive: true,
   restricted: true,
   canManage: true,
   copy: { version: "C", status: "INTERNAL_CONFIRMED" },

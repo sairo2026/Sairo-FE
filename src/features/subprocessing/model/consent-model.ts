@@ -3,6 +3,13 @@ import type { SubprocessingPurpose, SubprocessingStatus } from "../api/subproces
 /** 서버가 내려 주는 목적 코드 구분값. 문구는 서버 label만 쓰고 코드는 요청에만 쓴다. */
 export const REQUIREMENT = { required: "REQUIRED", optional: "OPTIONAL" } as const;
 
+/** 필수·선택 표시. 서버가 모르는 값을 주면 선택으로 짐작하지 않는다. */
+export function requirementLabel(requirement: string): string {
+  if (requirement === REQUIREMENT.required) return "필수";
+  if (requirement === REQUIREMENT.optional) return "선택";
+  return "확인 필요";
+}
+
 export function requiredPurposes(status: SubprocessingStatus): SubprocessingPurpose[] {
   return status.purposes.filter((purpose) => purpose.requirement === REQUIREMENT.required);
 }

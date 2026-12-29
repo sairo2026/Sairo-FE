@@ -10,11 +10,11 @@ import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { ConsentTable } from "@/shared/consent/consent-table";
-import { LegalMarkdown } from "@/shared/legal/legal-markdown";
-import { parseMarkdown, pruneEmptyBlocks } from "@/shared/legal/markdown";
+import { LegalMarkdown, prepareLegalBlocks } from "@/shared/legal/legal-markdown";
+import { buildLegalValues, useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import { SupportInquiryNotice } from "@/shared/legal/data-rights-notices";
 import { SUPPORT_INQUIRY_COPY } from "@/shared/legal/data-rights-copy";
-import { formatSeoulDateTime } from "@/shared/lib/format";
+import { formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { useAccountAgreements, useMyInquiries, usePolicyDocuments } from "../hooks/support-queries";
 import { INQUIRY_STATUS, POLICY_LINKS, categoryLabel } from "../model/labels";
@@ -39,8 +39,19 @@ function Policies() {
   );
 }
 
-function SubprocessorBody({ body }: { body: string }) {
-  return <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(body))} isCompact />;
+/** 서버는 게시 원문을 `{버전}`·`{시행일}` 자리까지 그대로 주므로 화면이 채운다. */
+function SubprocessorBody({
+  body,
+  version,
+  effectiveAt,
+}: {
+  body: string;
+  version: string;
+  effectiveAt: string;
+}) {
+  const company = useLegalCompanyInfo();
+  const values = buildLegalValues(version, company.data, formatSeoulDate(effectiveAt));
+  return <LegalMarkdown blocks={prepareLegalBlocks(body, values, false)} isCompact />;
 }
 
 function Subprocessors({ isOwner }: { isOwner: boolean }) {
@@ -56,7 +67,11 @@ function Subprocessors({ isOwner }: { isOwner: boolean }) {
                 <p className="text-caption text-ink-2">
                   시행 버전 {document.version} · {formatSeoulDateTime(document.effectiveAt)}
                 </p>
-                <SubprocessorBody body={document.body} />
+                <SubprocessorBody
+                  body={document.body}
+                  version={document.version}
+                  effectiveAt={document.effectiveAt}
+                />
               </>
             ) : (
               <p className="text-caption text-ink-2">{COPY.subprocessorsEmpty}</p>
