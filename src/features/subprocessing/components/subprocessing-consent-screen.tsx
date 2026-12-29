@@ -6,6 +6,7 @@ import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { Card } from "@/shared/components/ui/card";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { SubprocessingSummary } from "@/shared/legal/subprocessing-summary";
+import type { RequiredConsentEffect } from "@/shared/legal/subprocessing-summary";
 import { useLegalCompanyInfo } from "@/shared/legal/use-legal-values";
 import type { SubprocessingStatus } from "../api/subprocessing-consent.api";
 import { isUnavailableError, useSubprocessingStatus } from "../hooks/subprocessing-queries";
@@ -18,6 +19,12 @@ import { SubprocessingDocuments } from "./subprocessing-documents";
 import { SubprocessingHistory } from "./subprocessing-history";
 import { SubprocessingStatusCard } from "./subprocessing-status-card";
 
+/** 요약에 적을 필수 동의 안내. 서버가 제한 여부를 주지 않았거나 이미 동의했으면 문서가 정한 내용만 전한다. */
+function requiredConsentEffect(status: SubprocessingStatus): RequiredConsentEffect {
+  if (status.restricted === false) return isRequiredEffective(status) ? "DOCUMENT" : "NOT_BLOCKED";
+  return isRestricted(status) ? "BLOCKED" : "DOCUMENT";
+}
+
 function OwnerBody({
   status,
   isRefreshing,
@@ -28,15 +35,7 @@ function OwnerBody({
   const company = useLegalCompanyInfo();
   return (
     <>
-      <SubprocessingSummary
-        requiredEffect={
-          isRestricted(status)
-            ? "BLOCKED"
-            : status.restricted === false && !isRequiredEffective(status)
-              ? "NOT_BLOCKED"
-              : "DOCUMENT"
-        }
-      />
+      <SubprocessingSummary requiredEffect={requiredConsentEffect(status)} />
       <SubprocessingStatusCard status={status} />
       <SubprocessingDocuments status={status} businessName={company.data?.businessName} />
       <SubprocessingConsentForm
