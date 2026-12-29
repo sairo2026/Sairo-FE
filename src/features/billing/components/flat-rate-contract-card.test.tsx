@@ -198,7 +198,7 @@ describe("유료 정액 계약 확정 카드", () => {
     expect(screen.queryByText("확정한 문구")).toBeNull();
   });
 
-  it("확정을 확인하는 사이 다른 견적을 수락하면 이전 견적으로 계약하지 않는다", async () => {
+  it("견적 수락과 계약 확정은 한 번에 하나만 진행하고 새 견적으로만 계약한다", async () => {
     const user = userEvent.setup();
     const nextQuoteId = "018d7680-8fa2-7af1-8b91-d96dca04eff9";
     const quote = {
@@ -221,7 +221,9 @@ describe("유료 정액 계약 확정 카드", () => {
     };
     const held: Array<() => void> = [];
     let hold = false;
-    let posted = 0;
+    const posted: string[] = [];
+    const accepting: Array<() => void> = [];
+    let releasePost: (() => void) | undefined;
     writeAcceptedQuoteId(offer.quoteId);
     server.use(
       http.get("/api/public/launch-offer", () =>
@@ -240,9 +242,10 @@ describe("유료 정액 계약 확정 카드", () => {
       http.post("/api/subscriptions/flat-rate-quotes", () =>
         HttpResponse.json(quote, { status: 201 }),
       ),
-      http.post(`/api/subscriptions/flat-rate-quotes/${nextQuoteId}/accept`, () =>
-        HttpResponse.json({ ...quote, acceptedAt: "2026-12-29T09:30:00+09:00" }),
-      ),
+      http.post(`/api/subscriptions/flat-rate-quotes/${nextQuoteId}/accept`, async () => {
+        await new Promise<void>((resolve) => accepting.push(resolve));
+        return HttpResponse.json({ ...quote, acceptedAt: "2026-12-29T09:30:00+09:00" });
+      }),
       http.get(PATH, ({ request }) =>
         HttpResponse.json({
           enabled: true,
@@ -251,9 +254,10 @@ describe("유료 정액 계약 확정 카드", () => {
           chargeEnabled: false,
         }),
       ),
-      http.post(PATH, () => {
-        posted += 1;
-        return HttpResponse.json(contract);
+      http.post(PATH, async ({ request }) => {
+        posted.push(((await request.json()) as { quoteId: string }).quoteId);
+        await new Promise<void>((resolve) => (releasePost = resolve));
+        return HttpResponse.json({ code: "INTERNAL_ERROR", message: "x" }, { status: 500 });
       }),
     );
     renderOffice(<BillingPlansScreen />, { role: "OWNER" });
@@ -261,14 +265,33 @@ describe("유료 정액 계약 확정 카드", () => {
     await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
     await screen.findByRole("button", { name: "견적 수락 기록" });
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);
+    const acceptButton = () => screen.getByRole("button", { name: "견적 수락 기록" });
+    const off = (button: HTMLElement) =>
+      (button as HTMLButtonElement).disabled || button.getAttribute("aria-disabled") === "true";
+
+    // 계약을 확인하고 보내는 동안에는 다른 견적을 수락할 수 없다.
     hold = true;
     await user.click(confirm);
     await waitFor(() => expect(held).toHaveLength(1));
-    await user.click(screen.getByRole("button", { name: "견적 수락 기록" }));
-    await screen.findByText("견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.");
+    await waitFor(() => expect(off(acceptButton())).toBe(true));
+    await user.click(acceptButton());
+    expect(accepting).toHaveLength(0);
     held[0]?.();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(posted).toBe(0);
+    await waitFor(() => expect(posted).toEqual([offer.quoteId]));
+    expect(off(acceptButton())).toBe(true);
+    releasePost?.();
+
+    // 견적을 수락하는 동안에는 이전 견적으로 계약할 수 없다.
+    hold = false;
+    await waitFor(() => expect(off(acceptButton())).toBe(false));
+    await user.click(acceptButton());
+    await waitFor(() => expect(accepting).toHaveLength(1));
+    const previous = screen.getByRole("button", { name: "계약 내용 확정 기록" });
+    await waitFor(() => expect(off(previous)).toBe(true));
+    await user.click(previous);
+    accepting[0]?.();
+    await screen.findByText("견적 수락을 기록했습니다. 결제는 진행되지 않았습니다.");
+    expect(posted).toEqual([offer.quoteId]);
   });
 
   it("기록만 보이는 상태에서는 확정 양식을 숨기고 확정한 계약은 보인다", async () => {

@@ -18,6 +18,7 @@ import { usePublicLaunchOffer } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import { describeBillingError } from "../model/messages";
 import { PLAN_LABEL } from "../model/labels";
+import { flatRateWriteKey, useFlatRateWriteLock } from "../hooks/use-request-scope";
 import { LaunchTrialApplication } from "./launch-trial-application";
 
 export function quoteTermsPath(url: string): string | null {
@@ -47,7 +48,13 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
       setQuote(result);
     },
   });
-  const accept = useMutation({ mutationFn: acceptFlatRateQuote, onSuccess: setQuote });
+  // 이 견적을 수락하는 동안에는 이전 견적의 계약 확정을, 계약을 확정하는 동안에는 견적 수락을 막는다.
+  const write = useFlatRateWriteLock();
+  const accept = useMutation({
+    mutationKey: flatRateWriteKey,
+    mutationFn: acceptFlatRateQuote,
+    onSuccess: setQuote,
+  });
   // 수락한 견적 번호를 알려 같은 화면의 계약 확정 카드가 그 견적으로 확정할 내용을 읽게 한다.
   const acceptedQuoteId = quote?.acceptedAt ? quote.quoteId : null;
   useEffect(() => {
@@ -172,8 +179,10 @@ export function FlatRateQuoteCard({ onAccepted }: { onAccepted?: (quoteId: strin
                 <div className="flex flex-col items-start gap-2">
                   <Button
                     size="form"
-                    disabled={!agreed || busy}
-                    onClick={() => accept.mutate(quote)}
+                    disabled={!agreed || busy || write.locked}
+                    onClick={() => {
+                      if (!write.isBusy()) accept.mutate(quote);
+                    }}
                   >
                     견적 수락 기록
                   </Button>

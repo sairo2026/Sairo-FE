@@ -25,7 +25,12 @@ import {
   readLaunchPaidPromotion,
   type LaunchPaidPromotion,
 } from "../api/launch-paid-promotion.api";
-import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
+import {
+  flatRateWriteKey,
+  trackMemberSession,
+  useFlatRateWriteLock,
+  useRequestScope,
+} from "../hooks/use-request-scope";
 import { quoteTermsPath } from "./flat-rate-quote-card";
 import type { FlatRateAcknowledgement } from "../api/flat-rate-check-items";
 import { FlatRateConsentChecks } from "./flat-rate-consent-checks";
@@ -130,7 +135,9 @@ export function FlatRateContractCard({
   const [confirmationAttempt, setConfirmationAttempt] = useState(0);
   // 거절 뒤 다시 읽었더니 확정할 내용이 없어져 카드가 사라져도 이유는 남긴다.
   const [stale, setStale] = useState(false);
+  const write = useFlatRateWriteLock();
   const confirm = useMutation({
+    mutationKey: flatRateWriteKey,
     mutationFn: async ({
       offer,
       acknowledgement,
@@ -321,8 +328,10 @@ export function FlatRateContractCard({
           legacyLabel="위 금액, 사용자 수, 약관, 첫 청구 가능일과 확정 문구를 확인했고 이 내용으로 확정합니다."
           submitLabel="계약 내용 확정 기록"
           pending={confirm.isPending}
-          refreshing={status.isFetching}
-          onConfirm={(acknowledgement) => confirm.mutate({ offer, acknowledgement })}
+          refreshing={status.isFetching || write.locked}
+          onConfirm={(acknowledgement) => {
+            if (!write.isBusy()) confirm.mutate({ offer, acknowledgement });
+          }}
         />
       </div>
     </Card>

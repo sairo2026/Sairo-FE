@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 
@@ -10,6 +11,19 @@ import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 export function trackMemberSession(): () => boolean {
   const epoch = readTabPrincipalEpoch("member");
   return () => readTabPrincipalEpoch("member") === epoch;
+}
+
+/**
+ * 견적 수락과 정액 계약 확정이 함께 쓰는 작업 이름. 확정용 확인부터 계약 응답까지, 수락부터 새 견적 반영까지 한 번에
+ * 하나만 진행해 화면에 보이는 견적과 다른 견적으로 계약하지 않게 한다.
+ */
+export const flatRateWriteKey = ["billing", "flat-rate-write"] as const;
+
+/** 견적 수락이나 계약 확정이 진행 중인지 알려 준다. `isBusy`는 화면이 다시 그려지기 전의 연속 클릭도 막는다. */
+export function useFlatRateWriteLock() {
+  const client = useQueryClient();
+  const locked = useIsMutating({ mutationKey: flatRateWriteKey }) > 0;
+  return { locked, isBusy: () => client.isMutating({ mutationKey: flatRateWriteKey }) > 0 };
 }
 
 /**
