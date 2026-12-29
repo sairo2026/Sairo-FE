@@ -25,6 +25,7 @@ export type QuickFormValues = {
   customerPhone: string;
   customerMemo: string;
   propertyName: string;
+  propertyCategoryId: string;
   propertyMemo: string;
 };
 
@@ -35,6 +36,7 @@ export const EMPTY_QUICK_FORM: QuickFormValues = {
   customerPhone: "",
   customerMemo: "",
   propertyName: "",
+  propertyCategoryId: "",
   propertyMemo: "",
 };
 
@@ -54,7 +56,12 @@ function personalTextError(value: string): string | undefined {
   return hasResidentNumber(value) ? SENSITIVE_DATA_MESSAGE : htmlMarkupError(value);
 }
 
-export function validateQuickForm(target: QuickTarget, values: QuickFormValues): QuickFormErrors {
+/** requiresCategory는 서버가 분류 없는 매물 저장을 아직 열지 않은 경우다. */
+export function validateQuickForm(
+  target: QuickTarget,
+  values: QuickFormValues,
+  requiresCategory: boolean,
+): QuickFormErrors {
   if (target === "property") {
     const name = values.propertyName.trim();
     return compact<keyof QuickFormValues>({
@@ -62,6 +69,10 @@ export function validateQuickForm(target: QuickTarget, values: QuickFormValues):
         name === ""
           ? `${objectParticle("매물명")} 입력해 주세요.`
           : (lengthError("매물명", name, TEXT_LIMITS.title) ?? htmlMarkupError(name)),
+      propertyCategoryId:
+        requiresCategory && values.propertyCategoryId === ""
+          ? "카테고리를 선택해 주세요."
+          : undefined,
       propertyMemo:
         lengthError("메모", values.propertyMemo, TEXT_LIMITS.bodyMemo) ??
         htmlMarkupError(values.propertyMemo),
@@ -94,7 +105,11 @@ export function toQuickCustomer(values: QuickFormValues): QuickCustomerRequest {
 
 export function toQuickProperty(values: QuickFormValues): QuickPropertyRequest {
   const memo = values.propertyMemo.trim();
-  return { name: values.propertyName.trim(), ...(memo ? { memo } : {}) };
+  return {
+    name: values.propertyName.trim(),
+    ...(values.propertyCategoryId ? { categoryId: Number(values.propertyCategoryId) } : {}),
+    ...(memo ? { memo } : {}),
+  };
 }
 
 export type DefaultsFormValues = {

@@ -3,6 +3,7 @@ import type { CustomerDefaults, PendingRecord } from "@/features/quick-records/a
 import { mockErrors } from "../error-responses";
 import { withIdempotency } from "../idempotency";
 import { buildMockCustomer, getMockCustomerState, setMockCustomerState } from "./customer";
+import { isMockWorkFeatureOn } from "./work-features";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./property";
 
 const NOW = "2026-11-10T09:00:00+09:00";
@@ -144,6 +145,7 @@ export const quickRecordHandlers = [
           samePhoneCustomers: samePhone
             .slice(0, 5)
             .map(({ customerId, name }) => ({ customerId, name })),
+          samePhoneHasMore: samePhone.length > 5,
         },
         { status: 201 },
       );
@@ -152,16 +154,20 @@ export const quickRecordHandlers = [
 
   http.post("/api/quick-records/properties", ({ request }) =>
     withIdempotency(request, "quick-property", async () => {
-      const body = (await request.json()) as { name?: string; memo?: string };
+      const body = (await request.json()) as { name?: string; categoryId?: number; memo?: string };
       if (!body.name) {
         return mockErrors.validation([{ field: "name", code: "REQUIRED", message: "필수" }]);
       }
       const properties = getMockPropertyState();
+      const category = properties.categories.find((item) => item.categoryId === body.categoryId);
+      if (!category && (body.categoryId || !isMockWorkFeatureOn("unclassifiedProperty"))) {
+        return mockErrors.validation([{ field: "categoryId", code: "REQUIRED", message: "필수" }]);
+      }
       const created = buildMockProperty({
         propertyId: properties.nextId,
         name: body.name,
-        categoryId: 99,
-        categoryName: "미분류",
+        categoryId: category?.categoryId ?? 99,
+        categoryName: category?.name ?? "미분류",
         registrationStage: "DRAFT",
         address: null,
         addressDetail: null,
@@ -174,15 +180,15 @@ export const quickRecordHandlers = [
         targetType: "PROPERTY",
         targetId: created.propertyId,
         name: created.name,
-        missing: ["CATEGORY", "ADDRESS", "ACTIVATION"],
+        missing: [...(category ? [] : ["CATEGORY"]), "ADDRESS", "ACTIVATION"],
       });
       return HttpResponse.json(
         {
           propertyId: created.propertyId,
           version: 1,
           name: created.name,
-          categoryId: 99,
-          unclassified: true,
+          categoryId: created.categoryId,
+          unclassified: !category,
           registrationStage: "DRAFT",
           createdAt: NOW,
         },
