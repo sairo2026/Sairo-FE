@@ -4,8 +4,11 @@
  */
 export const WINDOW_END_HOUR = 7;
 export const MAX_CLOCK_SKEW_MS = 60_000;
-/** 배포 뒤 관찰하고 문제가 있으면 되돌릴 시간까지 창 안에 남아 있어야 한다. */
-export const REQUIRED_REMAINING_MS = 30 * 60_000;
+const MINUTE_MS = 60_000;
+/** 공용 배포 규칙의 FE 기준: 배포 10분, 관찰 15분, 복구 10분, 여유 10분. 늦어도 06:15에는 시작한다. */
+export const START_REQUIRED_MS = (10 + 15 + 10 + 10) * MINUTE_MS;
+/** 빌드를 마치고 운영 주소가 바뀌기 직전에는 관찰, 복구, 여유 시간이 남아 있어야 한다. */
+export const SWITCH_REQUIRED_MS = (15 + 10 + 10) * MINUTE_MS;
 
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
@@ -38,7 +41,7 @@ export function agreeOnTime(localMs, remoteTimes) {
 }
 
 /** 시계 오차가 있어도 창을 벗어나지 않도록 가장 이른 시각과 가장 늦은 시각을 모두 본다. */
-export function decide(time, requiredMs = REQUIRED_REMAINING_MS) {
+export function decide(time, requiredMs = START_REQUIRED_MS) {
   if (!time.ok) return { allowed: false, reason: time.reason };
   const remaining = remainingInWindow(time.latestMs);
   if (remaining === 0 || remainingInWindow(time.earliestMs) === 0) {
