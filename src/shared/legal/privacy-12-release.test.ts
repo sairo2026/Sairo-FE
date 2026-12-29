@@ -66,7 +66,7 @@ it("게시 시각 전에는 1.2를 열지 않고 1.1.3을 시행 본문으로 �
   expect(response.status).toBe(200);
   expect(sha256(await response.text())).toBe(sha256(PRIVACY_BODY_1_2));
   expect(legalVersionPeriods(privacy, publication)[0]).toMatchObject({
-    version: "1.2",
+    version: "1.2.1",
     isCurrent: true,
   });
 });

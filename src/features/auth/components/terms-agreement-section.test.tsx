@@ -222,6 +222,29 @@ describe("약관 동의 영역의 필수·선택 표시", () => {
   });
 });
 
+describe("서버가 처리방침 1.2.1을 고지로 등록한 뒤의 가입 화면", () => {
+  const catalog = (version: string) =>
+    ITEMS.map((item) => (item.termsCode === "PRIVACY" ? { ...item, version } : item));
+
+  it.each(["1.1.3", "1.2", "1.2.1"])(
+    "처리방침 고지가 %s여도 버전 안내 없이 가입할 수 있고 동의 항목에 넣지 않는다",
+    (version) => {
+      const items = catalog(version);
+      render(<TermsAgreementSection items={items} selection={{ TOS: true }} onChange={() => {}} />);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: /개인정보처리방침 전문 보기/ })).toBeTruthy();
+      expect(areRequiredTermsAgreed(items, { TOS: true })).toBe(true);
+      expect(selectedSignupAgreements(items, { TOS: true })).toEqual([
+        { termsCode: "TOS", version: "1.0" },
+      ]);
+    },
+  );
+
+  it("이 앱에 본문이 없는 처리방침 버전이면 지금처럼 가입을 막는다", () => {
+    expect(areRequiredTermsAgreed(catalog("1.2.2"), { TOS: true })).toBe(false);
+  });
+});
+
 describe("체크박스와 입력 라벨의 필수·선택 표시", () => {
   it("requirement를 주면 필수는 별표와 (필수), 선택은 (선택)을 붙인다", () => {
     render(

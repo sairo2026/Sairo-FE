@@ -48,6 +48,32 @@ test.describe("약관 버전 주소의 응답 상태", () => {
     ).toBeVisible();
   });
 
+  test("처리방침은 서버 표기 1.2.1로 열리고 먼저 안내한 1.2 주소와 원문도 남는다", async ({
+    page,
+    request,
+  }) => {
+    for (const path of ["/legal/privacy", "/legal/policies/PRIVACY/1.2.1"]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(200);
+      await expect(
+        page.getByText("시행 버전 1.2.1 / 시행일 2026년 12월 22일", { exact: true }),
+      ).toBeVisible();
+    }
+    const former = await page.goto("/legal/privacy?version=1.2");
+    expect(former?.status()).toBe(200);
+    await expect(
+      page.getByText("시행 버전 1.2 / 시행일 2026년 12월 22일", { exact: true }),
+    ).toBeVisible();
+    const sources = await Promise.all(
+      ["1.2.1", "1.2"].map(async (version) => {
+        const response = await request.get(`/legal/source/PRIVACY/${version}`);
+        expect(response.status(), version).toBe(200);
+        return response.text();
+      }),
+    );
+    expect(sources[1]).toBe(`${sources[0]}\n`);
+  });
+
   test("없는 직전 약관 주소는 약관 목록으로 이동한다", async ({ page }) => {
     const response = await page.goto("/legal/previous/terms/9.9");
     expect(response?.status()).toBe(200);

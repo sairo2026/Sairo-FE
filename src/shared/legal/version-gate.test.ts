@@ -44,6 +44,13 @@ describe("약관 버전 주소 판정", () => {
     expect(gate("/legal/privacy?version=1.3")).toBe("not-found");
   });
 
+  it("서버에 게시한 표기 1.2.1의 주소를 열고 현재 판이므로 이전 판 주소로는 열지 않는다", () => {
+    expect(gate("/legal/privacy?version=1.2.1")).toBe("pass");
+    expect(gate("/legal/policies/PRIVACY/1.2.1")).toBe("pass");
+    expect(gate("/legal/previous/privacy/1.2.1")).toBe("to-legal-index");
+    expect(gate("/legal/privacy?version=1.2.2")).toBe("not-found");
+  });
+
   it("버전을 지정하지 않은 약관 주소와 약관 외 주소는 판정하지 않는다", () => {
     expect(gate("/legal/terms")).toBe("pass");
     expect(gate("/legal")).toBe("pass");

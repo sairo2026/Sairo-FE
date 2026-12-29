@@ -8,7 +8,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { LegalMarkdown, legalTocEntries, prepareLegalBlocks } from "./legal-markdown";
 import {
   displayedEffectiveDate,
-  findLegalDocument,
+  findPreviousLegalDocument,
   publishedLegalVersionPath,
   previousLegalDocumentPath,
 } from "./registry";
@@ -90,11 +90,9 @@ export function LegalDocumentModal({
   const blocks = useDocumentBlocks(document, effectiveDate);
   // 본문 첫머리에 시행 버전과 시행일이 있는 문서는 머리 줄에서 같은 정보를 반복하지 않는다.
   const bodyShowsVersion = document.body.includes("시행 버전 {버전}");
-  const current = findLegalDocument(document.slug);
-  const fullPath =
-    current?.version === document.version
-      ? publishedLegalVersionPath(document.slug, document.version)
-      : previousLegalDocumentPath(document.slug, document.version);
+  const fullPath = findPreviousLegalDocument(document.slug, document.version)
+    ? previousLegalDocumentPath(document.slug, document.version)
+    : publishedLegalVersionPath(document.slug, document.version);
   return (
     <Modal
       isOpen={isOpen}

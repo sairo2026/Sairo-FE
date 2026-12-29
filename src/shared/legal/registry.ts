@@ -2,6 +2,7 @@ import { MARKETING_BODY } from "./documents/marketing";
 import { PRIVACY_BODY } from "./documents/privacy";
 import { PRIVACY_BODY_1_1_3 } from "./documents/privacy-1-1-3";
 import { PRIVACY_BODY_1_2 } from "./documents/privacy-1-2";
+import { PRIVACY_BODY_1_2_1 } from "./documents/privacy-1-2-1";
 import { PROCESSING_OUTSOURCING_BODY } from "./documents/processing-outsourcing";
 import { REFUND_BODY } from "./documents/refund";
 import { SUBSCRIPTION_TERMS_BODY } from "./documents/subscription-terms";
@@ -49,6 +50,11 @@ export type LegalDocument = LegalVersionTiming & {
   previous?: LegalVersionRecord;
   /** previous보다 앞선 시행 버전이다. 이전 판은 고치지 않고 그대로 열람할 수 있게 둔다. */
   olderVersions?: readonly LegalVersionRecord[];
+  /**
+   * 화면에 보이는 본문과 시행 시각이 현재 판과 같고 표기만 다른 예전 버전이다. 이미 안내한 주소와 원문 바이트를 지키려고 남긴다.
+   * 따로 시행한 판이 아니므로 이전 판 목록과 적용 기간에는 넣지 않는다.
+   */
+  formerLabels?: readonly { version: string; body: string }[];
   termsCode?: string;
   policyKind?: string;
   /** postponed인 개정판의 연기 안내 문구다. */
@@ -94,8 +100,10 @@ export const LEGAL_DOCUMENTS: readonly LegalDocument[] = [
     slug: "privacy",
     title: "개인정보처리방침",
     summary: "사이로가 처리하는 개인정보의 항목, 목적, 보유 기간과 정보주체의 권리입니다.",
-    version: "1.2",
-    body: PRIVACY_BODY_1_2,
+    // 서버에 게시한 표기가 1.2.1이다. 먼저 안내한 1.2 주소와 원문도 그대로 열린다.
+    version: "1.2.1",
+    body: PRIVACY_BODY_1_2_1,
+    formerLabels: [{ version: "1.2", body: PRIVACY_BODY_1_2 }],
     publishedAt: LEGAL_1_2_PUBLISHED_AT,
     effectiveAt: LEGAL_1_2_PUBLISHED_AT,
     effectiveDate: "2026년 12월 22일",
@@ -200,9 +208,11 @@ export function findCatalogLegalDocument(
   version: string,
 ): LegalDocument | undefined {
   const current = findLegalDocumentByTermsCode(termsCode);
-  return current?.version === version
-    ? current
-    : current && findPreviousLegalDocument(current.slug, version);
+  if (!current || current.version === version) return current;
+  return (
+    findPreviousLegalDocument(current.slug, version) ??
+    findFormerLabelLegalDocument(current.slug, version)
+  );
 }
 
 const POLICY_KIND_ALIASES: Readonly<Record<string, LegalDocumentSlug>> = {
@@ -290,6 +300,26 @@ export function findPreviousLegalDocument(
     postponementNotice: undefined,
     previous: undefined,
     olderVersions: undefined,
+    formerLabels: undefined,
+  };
+}
+
+/** 현재 판의 예전 표기로 연 문서를 그 표기와 원문 그대로 돌려준다. */
+export function findFormerLabelLegalDocument(
+  slug: string,
+  version: string,
+): LegalDocument | undefined {
+  const current = findLegalDocument(slug);
+  const label = current?.formerLabels?.find((item) => item.version === version);
+  if (!current || !label) return undefined;
+  return {
+    ...current,
+    title: `${current.title} (시행 버전 ${version})`,
+    version: label.version,
+    body: label.body,
+    previous: undefined,
+    olderVersions: undefined,
+    formerLabels: undefined,
   };
 }
 
@@ -298,14 +328,14 @@ export function legalPreviousVersions(document: LegalDocument): readonly LegalVe
   return [...(document.previous ? [document.previous] : []), ...(document.olderVersions ?? [])];
 }
 
-/** 게시된 버전(현재 판과 이전 판)인지 확인한다. */
+/** 게시된 버전(현재 판과 그 예전 표기, 이전 판)인지 확인한다. */
 export function isPublishedLegalVersion(
   document: LegalDocument,
   version: string,
   asOf = legalRequestTime(),
 ): boolean {
   const record =
-    version === document.version
+    version === document.version || document.formerLabels?.some((item) => item.version === version)
       ? document
       : legalPreviousVersions(document).find((item) => item.version === version);
   return Boolean(record && (!record.publishedAt || asOf >= Date.parse(record.publishedAt)));

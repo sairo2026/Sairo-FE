@@ -83,6 +83,26 @@ describe("공개 약관의 열람 버전", () => {
     expect((await open("privacy", "1.1.2")).props.previousVersion).toBe("1.1.2");
   });
 
+  it("처리방침은 서버 표기 1.2.1을 기본으로 열고 먼저 안내한 1.2 주소도 같은 내용으로 연다", async () => {
+    vi.setSystemTime(Date.parse(findLegalDocument("privacy")?.publishedAt ?? ""));
+    const current = await open("privacy");
+    expect(current.props.activeVersion).toBe("1.2.1");
+    expect((await open("privacy", "1.2.1")).props.previousVersion).toBeUndefined();
+    show(current);
+    expect(screen.getByText("시행 버전 1.2.1 / 시행일 2026년 12월 22일")).toBeTruthy();
+    expect(screen.getByText(/버전 1\.2\.1 · .* · 현재 시행 중 · 지금 보는 문서/)).toBeTruthy();
+    cleanup();
+
+    const former = await open("privacy", "1.2");
+    expect(former.props.previousVersion).toBe("1.2");
+    show(former);
+    expect(screen.getByText("시행 버전 1.2 / 시행일 2026년 12월 22일")).toBeTruthy();
+    expect(screen.getByText(/버전 1\.2\.1과 내용이 같고 버전 표기만 다릅니다/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "다른 버전 1.2.1 보기" }).getAttribute("href")).toBe(
+      "/legal/privacy?version=1.2.1",
+    );
+  });
+
   it("시행 전 공고 화면은 시행 예정임을 알리고 현재 시행 본문으로 돌아갈 수 있다", async () => {
     vi.setSystemTime(new Date("2026-11-29T00:00:00+09:00"));
     show(await open("subscription-terms", "1.1"));
@@ -201,6 +221,8 @@ describe("동의 화면의 약관 모달", () => {
     ["PRIVACY", "1.1", "/legal/previous/privacy/1.1"],
     ["PRIVACY", "1.1.1", "/legal/previous/privacy/1.1.1"],
     ["PRIVACY", "1.1.2", "/legal/previous/privacy/1.1.2"],
+    ["PRIVACY", "1.2", "/legal/privacy?version=1.2"],
+    ["PRIVACY", "1.2.1", "/legal/privacy?version=1.2.1"],
     ["MARKETING", "1.0", "/legal/marketing?version=1.0"],
   ])("%s %s 동의 본문의 전문 링크는 같은 버전을 연다", (code, version, href) => {
     const document = findLegalDocumentByTermsCodeAndVersion(code, version);

@@ -7,7 +7,7 @@
  */
 export type LegalCatalogEntry = {
   title: string;
-  /** 이 앱이 본문을 가진 버전. 현행 버전이 첫째다. */
+  /** 이 앱이 본문을 가진 버전. 현행 버전이 첫째고 그 예전 표기와 이전 판이 뒤따른다. */
   versions: readonly string[];
 };
 
@@ -15,7 +15,7 @@ export const LEGAL_TERMS_CATALOG: Readonly<Record<string, LegalCatalogEntry>> = 
   TOS: { title: "이용약관", versions: ["1.2", "1.1", "1.0"] },
   PRIVACY: {
     title: "개인정보처리방침",
-    versions: ["1.2", "1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"],
+    versions: ["1.2.1", "1.2", "1.1.3", "1.1.2", "1.1.1", "1.1", "1.0"],
   },
   REFUND_POLICY: { title: "환불정책", versions: ["1.1", "1.0"] },
   SUBSCRIPTION_PURCHASE: { title: "구독·결제 약관", versions: ["1.1", "1.0"] },
