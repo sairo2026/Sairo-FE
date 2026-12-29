@@ -1,4 +1,11 @@
-import { openPublicPage, pageApi, pickVisitCandidate, pickVisitCustomer } from "./support/flows";
+import type { Page } from "@playwright/test";
+import {
+  forceCheck,
+  openPublicPage,
+  pageApi,
+  pickVisitCandidate,
+  pickVisitCustomer,
+} from "./support/flows";
 import {
   createCustomer,
   createProperty,
@@ -21,6 +28,15 @@ function dateChip(offsetDays: number): string {
     new Date(Date.UTC(year, month - 1, day)).getUTCDay()
   ];
   return `${month}월 ${day}일 (${weekday})`;
+}
+
+/** 비회원 화면의 필수 동의. 체크하기 전에는 저장·제출 버튼이 눌리지 않아야 한다. */
+async function agree(page: Page, submit: string) {
+  const button = page.getByRole("button", { name: submit });
+  await expect(button).toBeDisabled();
+  const box = page.getByRole("region", { name: "개인정보 수집·이용 동의" });
+  await forceCheck(box.getByRole("checkbox"));
+  await expect(button).toBeEnabled();
 }
 
 test("고객 없이 만든 조율에 나중에 고객을 연결해 방문 신청까지 잇는다", async ({
@@ -78,6 +94,7 @@ test("고객 없이 만든 조율에 나중에 고객을 연결해 방문 신청
     for (const day of ["월", "화", "수", "목", "금", "토", "일"]) {
       await guest.page.getByRole("button", { name: `${day}요일 시간대 추가` }).click();
     }
+    await agree(guest.page, "조건 저장");
     const saved = guest.page.waitForResponse(
       (r) => r.request().method() === "PUT" && /\/conditions$/.test(r.url()),
     );
@@ -105,6 +122,7 @@ test("고객 없이 만든 조율에 나중에 고객을 연결해 방문 신청
       const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
       await visitor.page.getByRole("button", { name: time, exact: true }).click();
     }
+    await agree(visitor.page, "가능한 시간 제출");
     await visitor.page.getByRole("button", { name: "가능한 시간 제출" }).click();
     await expect(visitor.page.getByText("가능한 시간을 제출했습니다.")).toBeVisible();
     await visitor.context.close();
