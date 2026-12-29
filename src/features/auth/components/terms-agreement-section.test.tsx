@@ -242,8 +242,8 @@ describe("서버가 처리방침 1.2.1을 고지로 등록한 뒤의 가입 화�
 
   it.each([
     ["1.1.3", "/legal/previous/privacy/1.1.3"],
-    ["1.2", "/legal/policies/PRIVACY/1.2"],
-    ["1.2.1", "/legal/policies/PRIVACY/1.2.1"],
+    ["1.2", "/legal/privacy?version=1.2"],
+    ["1.2.1", "/legal/privacy?version=1.2.1"],
   ])("서버가 %s를 주면 전문도 그 버전으로 연다", async (version, fullPath) => {
     render(
       <QueryClientProvider
