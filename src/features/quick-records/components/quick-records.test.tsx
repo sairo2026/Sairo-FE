@@ -36,7 +36,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  setMockWorkFeatures({ quickRecords: true });
+  setMockWorkFeatures({ quickRecords: true, unclassifiedProperty: true });
   setMockQuickRecords({ defaults: MOCK_CUSTOMER_DEFAULTS });
 });
 
@@ -210,6 +210,51 @@ describe("고객 빠른 저장", () => {
   });
 });
 
+describe("같은 연락처 고객과 문의", () => {
+  const hasMoreCases: Array<[boolean | undefined, RegExp | null]> = [
+    [true, /고객이 더 있습니다/],
+    [undefined, /일부만 보일 수 있습니다/],
+    [false, null],
+  ];
+  it.each(hasMoreCases)("더 있는지(%s)에 맞춰 안내한다", async (samePhoneHasMore, notice) => {
+    server.use(
+      http.post(CUSTOMERS_URL, () =>
+        HttpResponse.json(
+          {
+            customerId: 1,
+            name: "새 고객",
+            phone: "010-1234-5678",
+            samePhoneCustomers: [{ customerId: 301, name: "김수요" }],
+            samePhoneHasMore,
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText("연락처"), "01012345678");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    const region = await screen.findByRole("region", { name: "같은 연락처의 기존 고객" });
+    if (notice) expect(within(region).getByText(notice)).toBeTruthy();
+    else expect(region.textContent).not.toMatch(/더 있습니다|일부만/);
+  });
+
+  it.each([true, false])("문의 기능이 %s여도 문의를 만들지 않고 고객만 저장한다", async (isOn) => {
+    setMockWorkFeatures({ quickRecords: true, inquiryStatus: isOn });
+    const paths: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.method !== "GET") paths.push(new URL(request.url).pathname);
+    });
+    const { user, dialog } = await openDialog();
+    expect(within(dialog).queryByLabelText(/문의/)).toBeNull();
+    await user.type(within(dialog).getByLabelText("이름"), "문의없는고객");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await screen.findByRole("dialog", { name: "저장했습니다" });
+    server.events.removeAllListeners();
+    expect(paths).toEqual([CUSTOMERS_URL]);
+  });
+});
+
 describe("고객 수집 안내 기본값", () => {
   it("직원에게는 대표에게 설정을 요청하라고 안내하고 저장을 막는다", async () => {
     resetMockQuickRecords();
@@ -268,6 +313,41 @@ describe("고객 수집 안내 기본값", () => {
 });
 
 describe("매물 빠른 저장", () => {
+  it("분류 없는 저장이 꺼져 있으면 카테고리를 꼭 고르게 하고, 고르면 저장한다", async () => {
+    setMockWorkFeatures({ quickRecords: true, unclassifiedProperty: false });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole("radio", { name: "매물" }));
+    await user.type(within(dialog).getByLabelText(/매물명/), "분류한 매물");
+    const category = within(dialog).getByLabelText<HTMLSelectElement>(/카테고리/);
+    await waitFor(() => expect(category.options.length).toBeGreaterThan(2));
+    expect(within(dialog).queryByRole("option", { name: "나중에 고르기" })).toBeNull();
+    const before = getMockPropertyState().properties.length;
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(category.getAttribute("aria-invalid")).toBe("true");
+    expect(getMockPropertyState().properties).toHaveLength(before);
+
+    await user.selectOptions(category, "주차장");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    const result = await screen.findByRole("dialog", { name: "저장했습니다" });
+    expect(within(result).getByText("매물을 임시저장했습니다.")).toBeTruthy();
+    expect(getMockPropertyState().properties[0]?.categoryName).toBe("주차장");
+  });
+
+  it("창을 연 뒤 분류 없는 저장이 닫히면 서버의 거절을 카테고리 칸에 보인다", async () => {
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole("radio", { name: "매물" }));
+    await user.type(within(dialog).getByLabelText(/매물명/), "닫힌 매물");
+    setMockWorkFeatures({ quickRecords: true, unclassifiedProperty: false });
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByLabelText(/카테고리/)
+          .getAttribute("aria-invalid"),
+      ).toBe("true"),
+    );
+  });
+
   it("매물명만으로 미분류 임시저장하고 카테고리를 지정하도록 안내한다", async () => {
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole("radio", { name: "매물" }));
@@ -286,7 +366,7 @@ describe("매물 빠른 저장", () => {
 });
 
 describe("정리할 기록", () => {
-  it("내 기록과 전체를 나눠 보고 부족한 항목과 원래 기록 링크를 보인다", async () => {
+  it("내 기록과 사무소 기록을 나눠 보고 부족한 항목과 원래 기록 링크를 보인다", async () => {
     setMockQuickRecords({
       records: [
         buildMockQuickRecord({ quickRecordId: 1, targetId: 301 }),
@@ -306,7 +386,7 @@ describe("정리할 기록", () => {
     expect(link.getAttribute("href")).toBe("/customers/301");
     expect(screen.getByText("이름 없음")).toBeTruthy();
     expect(screen.queryByText("역삼 투룸")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "전체" }));
+    await user.click(screen.getByRole("button", { name: "사무소 기록" }));
     expect((await screen.findByRole("link", { name: "역삼 투룸" })).getAttribute("href")).toBe(
       "/properties/77",
     );
@@ -324,7 +404,7 @@ describe("정리할 기록", () => {
     await user.click(await screen.findByRole("button", { name: "이름 미확인 정리 끝" }));
     const confirm = await screen.findByRole("dialog", { name: "정리 끝으로 표시할까요?" });
     await user.click(within(confirm).getByRole("button", { name: "정리 끝" }));
-    expect(await screen.findByText("정리할 기록이 없습니다")).toBeTruthy();
+    expect(await screen.findByText("보여 줄 기록이 없습니다")).toBeTruthy();
     expect(getMockQuickRecords().records).toEqual([]);
   });
 
@@ -340,7 +420,7 @@ describe("정리할 기록", () => {
     renderOffice(<PendingRecordsScreen />, { role: "AGENT" });
     await user.click(await screen.findByRole("button", { name: "이름 미확인 정리 끝" }));
     expect(await screen.findByText(/처리 결과를 확인하지 못해/)).toBeTruthy();
-    expect(await screen.findByText("정리할 기록이 없습니다")).toBeTruthy();
+    expect(await screen.findByText("보여 줄 기록이 없습니다")).toBeTruthy();
   });
 
   it("25건이 넘으면 이어서 불러온다", async () => {

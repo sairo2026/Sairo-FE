@@ -11,6 +11,7 @@ import { QuickSaveDialog } from "./quick-save-dialog";
 export function QuickSaveLauncher() {
   const { context, role, isReadOnly } = useOfficeAccess();
   const { status } = useWorkFeature("quickRecords");
+  const unclassified = useWorkFeature("unclassifiedProperty");
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
   if (
@@ -33,6 +34,7 @@ export function QuickSaveLauncher() {
           key={`${context.officeId}:${role}`}
           isOpen={isOpen}
           isOwner={role === "OWNER"}
+          allowsUnclassified={unclassified.status === "on"}
           onClose={close}
         />,
         document.body,

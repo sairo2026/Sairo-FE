@@ -9,6 +9,7 @@ import { readTabPrincipalEpoch } from "./session-principal";
 /** 서버가 제공 여부를 알려 주는 업무 기능. 서버가 새 기능을 더하면 여기에 이름만 더한다. */
 export const WORK_FEATURES = [
   "quickRecords",
+  "unclassifiedProperty",
   "calendarRange",
   "customerTimeline",
   "homeOverview",

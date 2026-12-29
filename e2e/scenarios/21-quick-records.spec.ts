@@ -52,6 +52,6 @@ for (const width of [390, 1440]) {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "이름 미확인 정리 끝" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "정리 끝" }).click();
-    await expect(page.getByText("정리할 기록이 없습니다")).toBeVisible();
+    await expect(page.getByText("보여 줄 기록이 없습니다")).toBeVisible();
   });
 }
