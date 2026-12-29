@@ -390,6 +390,7 @@ describe("출시 유료 프로모션 카드", () => {
         canConfirm: () => boolean;
         to: (ms: number) => Promise<void>;
         refetch: () => void;
+        reopen: () => void;
       }) => Promise<void>,
     ) {
       vi.useFakeTimers({ shouldAdvanceTime: false });
@@ -446,6 +447,7 @@ describe("출시 유료 프로모션 카드", () => {
           },
           to: (ms) => act(async () => void (await vi.advanceTimersByTimeAsync(ms - Date.now()))),
           refetch: () => void queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }),
+          reopen: () => void renderOffice(<SubscriptionScreen />, { role: "OWNER", queryClient }),
         });
       } finally {
         vi.useRealTimers();
@@ -499,7 +501,76 @@ describe("출시 유료 프로모션 카드", () => {
         await to(endsAt + 2_000);
         expect(within(card).queryByText("신청 마감 확인 중")).toBeNull();
         expect(within(card).getByText("신청 가능")).not.toBeNull();
+        // 조건을 다시 읽었으므로 확인 표시부터 다시 받는다.
+        const agree = within(card).getByRole<HTMLInputElement>("checkbox", {
+          name: /신청 확정 문구를 확인했습니다/,
+        });
+        if (!agree.checked) fireEvent.click(agree);
+        expect(canConfirm()).toBe(true);
       }));
+
+    it("마감 전에 읽은 캐시로 마감 뒤 다시 들어오면 새 응답이 올 때까지 막는다", () =>
+      readyToConfirm(async ({ endsAt, hold, to, refetch, reopen }) => {
+        // 마감 직전에 다시 읽어, 다시 들어올 때 보통은 새로 읽지 않는 캐시로 만든다.
+        await to(endsAt - 2_000);
+        refetch();
+        await to(endsAt - 1_000);
+        cleanup();
+        vi.setSystemTime(endsAt + 1_000);
+        const response = hold();
+        reopen();
+        await to(endsAt + 1_100);
+        expect(response.count()).toBeGreaterThan(0);
+        expect(screen.getByText("신청 마감 확인 중")).not.toBeNull();
+        expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        response.release();
+        await to(endsAt + 2_000);
+        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
+      }));
+  });
+
+  it("첫 결제 기한이 지나면 서버에서 다시 확인할 때까지 결제를 막고, 아직 된다고 하면 다시 연다", async () => {
+    const user = userEvent.setup();
+    prePayment(true);
+    openMockPaidPromotion();
+    const { queryClient } = show();
+    await confirmPlan(user, "프로");
+    const card = await promotionCard();
+    await user.click(
+      await within(card).findByRole("checkbox", { name: /동의 문구를 확인했고 동의합니다/ }),
+    );
+    await user.click(within(card).getByRole("button", { name: "결제 조건 동의 기록" }));
+    const pay = { name: "첫 결제 29,500원 결제하기" };
+    await waitFor(() =>
+      expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", false),
+    );
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/api/subscriptions/launch-paid-promotion", async () => {
+        await held;
+        return undefined;
+      }),
+    );
+    // 기한이 곧 끝나는 계약을 읽은 상태에서 기한을 넘긴다. 기한 뒤의 조회는 아직 응답하지 않는다.
+    act(() => {
+      queryClient.setQueryData<LaunchPaidPromotion>(launchPaidPromotionKeys.status(null), (old) => {
+        const current = must(old);
+        const firstPaymentDeadlineAt = new Date(Date.now() + 1_000).toISOString();
+        return { ...current, contract: { ...must(current.contract), firstPaymentDeadlineAt } };
+      });
+    });
+    expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", false);
+    expect(
+      await within(card).findByText(/첫 결제 기한이 지나/, undefined, { timeout: 4_000 }),
+    ).not.toBeNull();
+    expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", true);
+    release();
+    await waitFor(() =>
+      expect(within(card).getByRole("button", pay)).toHaveProperty("disabled", false),
+    );
+    expect(within(card).queryByText(/첫 결제 기한이 지나/)).toBeNull();
   });
 
   it("신청을 마친 뒤 프로모션 재조회가 실패해도 다시 확인해 결제 단계로 돌아올 수 있다", async () => {

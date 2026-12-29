@@ -36,7 +36,7 @@ import type {
   PublicLaunchPaidPromotion,
   PublicPromotionPolicy,
 } from "@/lib/api/contracts/billing.schema";
-import { promotionBoundaryDelay } from "../model/promotion-boundary";
+import { crossedBoundary, promotionBoundaryDelay } from "../model/promotion-boundary";
 import {
   boundaryRefetchOptions,
   readPastBoundary,
@@ -126,6 +126,12 @@ export function usePublicLaunchOffer(
     queryKey: billingKeys.publicLaunchOffer,
     queryFn: () => readPastBoundary(fetchPublicLaunchOffer, applicationPeriod),
     initialData,
+    // 서버가 마감 전에 그린 화면을 마감 뒤에 열었으면 방금 읽은 값으로 보지 않고 곧바로 다시 읽는다.
+    initialDataUpdatedAt: () => {
+      const now = new Date().getTime();
+      const endsAt = initialData?.launchPaidPromotion?.applicationEndsAt;
+      return crossedBoundary([endsAt], 0, now) ? 0 : now;
+    },
     retry: false,
     ...paidPromotionRefetch,
   });
