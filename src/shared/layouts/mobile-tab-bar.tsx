@@ -155,7 +155,7 @@ function MoreSheet({
         {manage.length > 0 ? (
           <details open={opensManage} className="mt-3 border-t border-line pt-3">
             <summary className="flex min-h-11 items-center justify-between gap-3 text-body font-semibold text-ink">
-              관리 메뉴
+              <span>관리 메뉴</span>
               <span aria-hidden="true">▾</span>
             </summary>
             <p className="mb-2 text-caption text-muted">
