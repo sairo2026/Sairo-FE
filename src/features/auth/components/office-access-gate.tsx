@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { fetchImportPermission } from "@/features/migration/api/import-permission";
+import { QuickSaveLauncher } from "@/features/quick-records/components/quick-save-launcher";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -268,7 +269,12 @@ function OfficeShellFrame({ children, activeKey }: { children: ReactNode; active
     <OfficeLayout
       activeKey={active?.sectionKey ?? activeKey}
       officeName={officeName}
-      headerActions={<OfficeHeaderActions />}
+      headerActions={
+        <>
+          <QuickSaveLauncher />
+          <OfficeHeaderActions />
+        </>
+      }
       navItems={menu}
       tone={activeKey === "home" ? "board" : "white"}
     >

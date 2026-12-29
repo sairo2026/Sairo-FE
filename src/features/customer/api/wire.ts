@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { SliceMoveFieldsSchema } from "@/shared/api/slice";
 import {
+  CustomerConsultationListResponseSchema,
+  CustomerConsultationRevisionListResponseSchema,
   CustomerDetailResponseSchema,
   CustomerListResponseSchema,
   CustomerUpdateResponseSchema,
+} from "@/lib/api/contracts/customer.schema";
+import type {
+  CustomerConsultationCreateRequest,
+  CustomerConsultationUpdateRequest,
 } from "@/lib/api/contracts/customer.schema";
 
 export const CustomerSliceWireSchema = CustomerListResponseSchema.omit({
@@ -38,3 +44,26 @@ export const CustomerUpdateWireSchema = CustomerUpdateResponseSchema.extend({
   upcomingContracts: z.array(ContractItemWireSchema),
   pastContracts: z.array(ContractItemWireSchema),
 });
+
+// 상담 방법은 직원이 직접 적은 값이다. 적지 않은 상담과 이전 서버의 상담에는 없으며 짐작해 채우지 않는다.
+export const ConsultationListWireSchema = z.object({
+  items: z.array(
+    CustomerConsultationListResponseSchema.shape.items.element.extend({
+      contactMethod: z.string().nullish(),
+    }),
+  ),
+});
+export type Consultation = z.infer<typeof ConsultationListWireSchema>["items"][number];
+
+export const ConsultationRevisionListWireSchema = z.object({
+  items: z.array(
+    CustomerConsultationRevisionListResponseSchema.shape.items.element.extend({
+      previousContactMethod: z.string().nullish(),
+    }),
+  ),
+});
+
+/** 상담 방법을 받는 서버에만 넣는다. 이전 서버는 모르는 항목이 있으면 null이어도 거절한다. */
+type ContactMethodField = { contactMethod?: string | null };
+export type ConsultationCreateBody = CustomerConsultationCreateRequest & ContactMethodField;
+export type ConsultationUpdateBody = CustomerConsultationUpdateRequest & ContactMethodField;

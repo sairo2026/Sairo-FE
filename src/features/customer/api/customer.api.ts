@@ -1,8 +1,6 @@
 import {
   CandidatePropertyFilterResponseSchema,
   CustomerConsultationCreateResponseSchema,
-  CustomerConsultationListResponseSchema,
-  CustomerConsultationRevisionListResponseSchema,
   CustomerConsultationUpdateResponseSchema,
   CustomerCreateResponseSchema,
   CustomerListResponseSchema,
@@ -17,8 +15,6 @@ import {
   PropertyInterestUpdateResponseSchema,
 } from "@/lib/api/contracts/customer.schema";
 import type {
-  CustomerConsultationCreateRequest,
-  CustomerConsultationUpdateRequest,
   CustomerCreateRequest,
   CustomerMergeRequest,
   CustomerUpdateRequest,
@@ -33,11 +29,14 @@ import { PropertyCategoryListResponseSchema } from "@/lib/api/contracts/property
 import { apiFetch, withQuery } from "@/shared/api/client";
 import { buildSliceBody } from "@/shared/api/slice";
 import {
+  ConsultationListWireSchema,
+  ConsultationRevisionListWireSchema,
   CustomerCountWireSchema,
   CustomerDetailWireSchema,
   CustomerSliceWireSchema,
   CustomerUpdateWireSchema,
 } from "./wire";
+import type { ConsultationCreateBody, ConsultationUpdateBody } from "./wire";
 
 export type CustomerListParams = {
   role?: string;
@@ -168,11 +167,11 @@ export function mergeCustomers(request: CustomerMergeRequest, primaryVersion: nu
 
 export function listConsultations(customerId: number) {
   return apiFetch(`/api/customers/${customerId}/consultations`, {
-    schema: CustomerConsultationListResponseSchema,
+    schema: ConsultationListWireSchema,
   });
 }
 
-export function createConsultation(customerId: number, request: CustomerConsultationCreateRequest) {
+export function createConsultation(customerId: number, request: ConsultationCreateBody) {
   return apiFetch(`/api/customers/${customerId}/consultations`, {
     method: "POST",
     body: request,
@@ -182,7 +181,7 @@ export function createConsultation(customerId: number, request: CustomerConsulta
 
 export function updateConsultation(
   consultationId: number,
-  request: CustomerConsultationUpdateRequest,
+  request: ConsultationUpdateBody,
   version: number,
 ) {
   return apiFetch(`/api/customer-consultations/${consultationId}`, {
@@ -195,7 +194,7 @@ export function updateConsultation(
 
 export function listConsultationRevisions(consultationId: number) {
   return apiFetch(`/api/customer-consultations/${consultationId}/revisions`, {
-    schema: CustomerConsultationRevisionListResponseSchema,
+    schema: ConsultationRevisionListWireSchema,
   });
 }
 

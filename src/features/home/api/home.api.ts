@@ -57,10 +57,15 @@ export function listTasks(params: TaskListParams, signal?: AbortSignal) {
   });
 }
 
-export function createTask(request: TaskCreateRequest) {
+/** taskKind(재연락)는 연락 정보를 받는 서버(contactDetails)에만 넣는다. 이전 서버는 null이어도 거절한다. */
+export type TaskCreateBody = TaskCreateRequest & { taskKind?: "RECONTACT" };
+
+/** 멱등 키를 아직 읽지 않는 서버도 있어, 키를 보냈더라도 결과를 모르는 등록을 자동으로 다시 보내지 않는다. */
+export function createTask(request: TaskCreateBody, idempotencyKey?: string) {
   return apiFetch("/api/tasks", {
     method: "POST",
     body: request,
+    idempotencyKey,
     schema: TaskCreateResponseSchema,
   });
 }
