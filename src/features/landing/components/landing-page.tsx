@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SignupEntryLink } from "@/shared/components/feedback/signup-entry-link";
 import { BrandLogo } from "@/shared/components/ui/brand-logo";
 import { cn } from "@/shared/lib/cn";
+import { BrowserOnly } from "@/shared/lib/native-app";
 import {
   CLOSING_COPY,
   ENTRY_LINKS,
@@ -148,9 +149,11 @@ export function LandingPage({ pricing, footer }: LandingPageProps) {
                 <EntryLink href={ENTRY_LINKS.pricing.href} tone="outlined">
                   {ENTRY_LINKS.pricing.label}
                 </EntryLink>
-                <EntryLink href="/install" tone="ghost">
-                  PC에 설치해 사용하기
-                </EntryLink>
+                <BrowserOnly>
+                  <EntryLink href="/install" tone="ghost">
+                    PC에 설치해 사용하기
+                  </EntryLink>
+                </BrowserOnly>
               </div>
             </div>
             <div className="rounded-card border border-primary-line bg-white px-6 py-7 shadow-popup sm:px-8">
