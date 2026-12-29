@@ -1,7 +1,11 @@
 "use client";
 
-import { useId } from "react";
-import type { FormEvent } from "react";
+import { useEffect, useId, useRef } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
+import {
+  ENTITY_SEARCH_DEBOUNCE_MS,
+  ENTITY_SEARCH_MIN_LENGTH,
+} from "@/shared/hooks/use-entity-search";
 
 export type SearchFieldProps = {
   label?: string;
@@ -9,7 +13,17 @@ export type SearchFieldProps = {
   value: string;
   onValueChange: (value: string) => void;
   onSearch: () => void;
+  /**
+   * 주면 두 글자 이상 입력하고 잠시 멈췄을 때 그 검색어로, 모두 지우면 바로 빈 값으로 부른다.
+   * 이미 적용한 검색어와 같은 값으로도 부를 수 있으므로 부모가 비교한다.
+   */
+  onAutoSearch?: (value: string) => void;
 };
+
+/** 한글을 조합하는 중이라 아직 글자가 완성되지 않았는지. 이때 찾으면 "국ㅁ" 같은 검색어가 나간다. */
+function endsWithPartialSyllable(value: string): boolean {
+  return /[ㄱ-ㅎㅏ-ㅣ]$/u.test(value);
+}
 
 /** 목록 화면 공통 검색창. 검색어 원문은 URL에 넣지 않으므로 부모가 상태로만 다룬다. */
 export function SearchField({
@@ -18,12 +32,56 @@ export function SearchField({
   value,
   onValueChange,
   onSearch,
+  onAutoSearch,
 }: SearchFieldProps) {
   const id = useId();
+  const autoSearch = useRef(onAutoSearch);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const typed = useRef(value);
+  /** 조합이 끝나면 찾아야 하는 값. 조합 중 이미 예약한 값은 다시 예약하지 않는다. */
+  const awaiting = useRef<string | null>(null);
+
+  useEffect(() => {
+    autoSearch.current = onAutoSearch;
+  });
+  useEffect(() => {
+    // 초기화 버튼처럼 입력칸 밖에서 값을 바꾸면 앞서 예약한 검색을 하지 않는다.
+    if (typed.current === value) return;
+    typed.current = value;
+    awaiting.current = null;
+    clearTimeout(timer.current);
+  }, [value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  function schedule(next: string, isComposing: boolean) {
+    clearTimeout(timer.current);
+    awaiting.current = null;
+    if (!onAutoSearch) return;
+    const term = next.trim();
+    if (term === "") {
+      onAutoSearch("");
+      return;
+    }
+    if (isComposing && endsWithPartialSyllable(term)) {
+      awaiting.current = next;
+      return;
+    }
+    if (term.length < ENTITY_SEARCH_MIN_LENGTH) return;
+    timer.current = setTimeout(() => autoSearch.current?.(next), ENTITY_SEARCH_DEBOUNCE_MS);
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    clearTimeout(timer.current);
+    awaiting.current = null;
     onSearch();
   }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // 한글 조합을 끝내는 Enter는 검색으로 치지 않는다. 일부 브라우저는 이 입력에도 폼을 제출한다.
+    if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+  }
+
   return (
     <form
       role="search"
@@ -39,7 +97,17 @@ export function SearchField({
         value={value}
         placeholder={placeholder}
         maxLength={100}
-        onChange={(event) => onValueChange(event.target.value)}
+        onChange={(event) => {
+          const next = event.target.value;
+          typed.current = next;
+          onValueChange(next);
+          const native = event.nativeEvent;
+          schedule(next, "isComposing" in native && native.isComposing === true);
+        }}
+        onKeyDown={handleKeyDown}
+        onCompositionEnd={() => {
+          if (awaiting.current !== null) schedule(awaiting.current, false);
+        }}
         className="min-w-0 flex-1 self-stretch bg-transparent text-body font-medium text-ink outline-none placeholder:font-normal placeholder:text-muted"
       />
       <button
