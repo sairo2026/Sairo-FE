@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
-import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
+import {
+  testUrlSearchText,
+  trackHistoryReplace,
+  visitTestUrl,
+} from "@/shared/testing/navigation-search";
 import { useListReturnState } from "./use-list-return-state";
 
 vi.mock("next/navigation", async () => ({
@@ -64,7 +68,7 @@ describe("useListReturnState", () => {
     expect(params.get("archived")).toBe("1");
     expect(params.get("page")).toBe("3");
     expect(params.get("tab")).toBe("keep");
-    expect(decodeURIComponent(window.location.href)).not.toContain("김고객");
+    expect(testUrlSearchText()).not.toContain("김고객");
     const saved = state();
     cleanup();
     render(<Route />);

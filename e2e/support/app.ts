@@ -48,6 +48,11 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+/** 주소의 조건 이름과 값을 사람이 읽는 글자로 풀어 돌려준다. 공백을 뜻하는 `+`도 공백으로 푼다. */
+export function urlSearchText(page: Page): string {
+  return [...new URL(page.url()).searchParams].flat().join("\n");
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */
