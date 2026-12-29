@@ -20,7 +20,7 @@ import {
   verifySignupEmail,
 } from "../api/account.api";
 import { formatClock, useCountdown } from "../hooks/use-countdown";
-import { describeAuthError, fieldErrorMap } from "@/shared/lib/api-messages";
+import { describeAuthError, fieldErrorMap, isApiCode } from "@/shared/lib/api-messages";
 import { landingPathFor } from "../model/landing";
 import {
   PASSWORD_REQUIREMENTS,
@@ -64,9 +64,37 @@ const termsQueryKey = ["auth", "terms", "SIGNUP"] as const;
 const EMAIL_REQUEST_RECEIPT =
   "인증 링크 요청을 접수했습니다. 받은편지함과 스팸함을 확인해 주세요. 링크는 30분 동안 한 번만 사용할 수 있습니다.";
 const EMAIL_REQUEST_FAILURE = "인증 링크를 요청하지 못했습니다. 다시 시도해 주세요.";
+const LINK_EXPIRED =
+  "인증 링크를 쓸 수 있는 시간(30분)이 지났습니다. 아래에서 새 인증 링크를 받아 주세요.";
+// 서버는 이미 쓴 링크, 새 링크로 바뀐 링크, 잘못된 링크를 같은 코드로 답하므로 하나로 단정하지 않는다.
+const LINK_UNUSABLE =
+  "더 이상 쓸 수 없는 인증 링크입니다. 링크는 한 번만 쓸 수 있고, 새로 받으면 이전 링크는 열리지 않습니다. 가장 최근 메일의 링크를 열거나 아래에서 새 인증 링크를 받아 주세요.";
 
 type Step = "info" | "password";
 type TokenState = "none" | "verifying" | "failed";
+
+function describeLinkError(error: unknown): string {
+  if (isApiCode(error, "TOKEN_EXPIRED")) return LINK_EXPIRED;
+  if (isApiCode(error, "TOKEN_INVALID")) return LINK_UNUSABLE;
+  return describeAuthError(error, "이메일 인증 링크를 확인하지 못했습니다. 새 링크를 받아 주세요.");
+}
+
+/**
+ * 인증을 마친 이메일 안내. 서버가 인증한 주소를 돌려주지 않아 주소 자체는 보일 수 없다.
+ * 다시 입력해야 하는 빈 칸으로 보이지 않도록 입력칸 대신 안내로 둔다.
+ */
+function VerifiedEmailNotice({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-control bg-surface px-4 py-3">
+      <p className="text-body font-semibold text-ink">이메일 인증</p>
+      <p className="text-caption font-semibold text-primary">인증이 완료되었습니다.</p>
+      <p className="text-caption text-ink-2">
+        방금 연 인증 메일을 받은 이메일로 가입합니다. 이메일을 다시 입력하지 않아도 됩니다.
+      </p>
+      {children}
+    </div>
+  );
+}
 
 function readChangedTerms(error: ApiError, titles: Record<string, string>): ChangedTerm[] {
   const raw = error.details.changedItems ?? [];
@@ -116,8 +144,6 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
   const email = emailInput ?? (token ? "" : draft.email);
   const phone = phoneInput ?? "";
   const [emailTicket, setEmailTicket] = useState<string | null>(null);
-  const verifiedEmailPlaceholder =
-    emailTicket && !email.trim() ? "인증한 이메일로 가입합니다." : undefined;
   const [phoneTicket, setPhoneTicket] = useState<string | null>(null);
   const [selection, setSelection] = useState<TermsSelection>({});
   // ① 서비스 이용 권한 안내 확인. 약관 선택(selection)과 섞지 않으며 가입 초안에도 저장하지 않는다.
@@ -160,12 +186,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       .catch((error: unknown) => {
         if (verifiedToken.current !== token) return;
         setTokenState("failed");
-        setTokenMessage(
-          describeAuthError(
-            error,
-            "이메일 인증 링크를 확인하지 못했습니다. 새 링크를 받아 주세요.",
-          ),
-        );
+        setTokenMessage(describeLinkError(error));
       });
   }, [token]);
 
@@ -231,26 +252,22 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       return;
     }
     setIsBusy(true);
+    // 새 메일을 요청하면 지난 링크와 지난 가입 시도의 오류는 더 할 일이 없으므로 결과와 관계없이 지운다.
     setEmailError(undefined);
+    setTokenState("none");
+    setTokenMessage(undefined);
+    setSubmitError(undefined);
     const version = emailInputVersion.current;
     try {
       const result = await sendSignupEmailVerification(email.trim());
       if (emailInputVersion.current !== version) return;
       resend.start(result.resendAfterSeconds);
       setEmailRequestAccepted(result.accepted);
-      if (result.accepted) {
-        setTokenState("none");
-        setTokenMessage(undefined);
-        setSubmitError(undefined);
-      }
       if (!result.accepted) setEmailError(EMAIL_REQUEST_FAILURE);
     } catch (error) {
       if (emailInputVersion.current !== version) return;
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
-        // 이미 새 메일을 요청한 상태다. 지난 링크 오류까지 함께 두면 무엇을 해야 하는지 알 수 없어 안내를 하나로 모은다.
-        setTokenState("none");
-        setTokenMessage(undefined);
         setEmailError(
           `${describeAuthError(error, EMAIL_REQUEST_FAILURE)} 받은 메일이 여러 개라면 가장 최근 인증 링크를 열어 주세요.`,
         );
@@ -428,54 +445,55 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
               else void sendEmailLink();
             }}
           >
-            <div className="flex flex-col gap-2">
-              <TextField
-                label="이메일 인증"
-                readOnly={Boolean(emailTicket)}
-                value={email}
-                onValueChange={(next) => {
-                  setEmail(next);
-                  if (next.trim() === email.trim()) return;
-                  emailInputVersion.current += 1;
-                  setEmailError(undefined);
-                  if (emailTicket) setEmailTicket(null);
-                  setEmailRequestAccepted(false);
-                  resend.start(0);
-                }}
-                inputMode="email"
-                autoComplete="email"
-                placeholder={verifiedEmailPlaceholder ?? "email@email.com"}
-                actionLabel={
-                  emailTicket ? undefined : emailRequestAccepted ? "재발송" : "인증 링크 받기"
-                }
-                onAction={() => void sendEmailLink()}
-                isActionDisabled={isBusy || resend.remaining > 0}
-                timerText={
-                  !emailTicket && resend.remaining > 0 ? formatClock(resend.remaining) : undefined
-                }
-                error={emailError}
-                statusText={
-                  emailTicket
-                    ? "인증이 완료되었습니다."
-                    : emailRequestAccepted
+            {emailTicket ? (
+              <VerifiedEmailNotice>
+                <p className="text-caption text-ink-2">
+                  새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요.
+                </p>
+              </VerifiedEmailNotice>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <TextField
+                  label="이메일 인증"
+                  value={email}
+                  onValueChange={(next) => {
+                    setEmail(next);
+                    if (next.trim() === email.trim()) return;
+                    emailInputVersion.current += 1;
+                    setEmailError(undefined);
+                    setEmailRequestAccepted(false);
+                    resend.start(0);
+                  }}
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="email@email.com"
+                  actionLabel={emailRequestAccepted ? "재발송" : "인증 링크 받기"}
+                  onAction={() => void sendEmailLink()}
+                  isActionDisabled={isBusy || resend.remaining > 0}
+                  timerText={resend.remaining > 0 ? formatClock(resend.remaining) : undefined}
+                  error={emailError}
+                  statusText={
+                    emailRequestAccepted
                       ? resend.remaining > 0
                         ? `${EMAIL_REQUEST_RECEIPT} ${resend.remaining}초 뒤 재발송할 수 있습니다.`
                         : EMAIL_REQUEST_RECEIPT
                       : undefined
-                }
-                hint="링크는 30분 동안 한 번만 사용할 수 있습니다. 재발송한 경우 가장 최근 메일의 링크를 열어 주세요."
-                required={!verifiedEmailPlaceholder}
-              />
-              {emailTicket ? (
-                <p className="text-caption text-ink-2">
-                  새로고침하면 다시 인증해야 합니다. 인증 후 10분 안에 가입을 마쳐 주세요.
-                </p>
-              ) : emailRequestAccepted ? (
-                <p className="text-caption text-ink-2">
-                  링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
-                </p>
-              ) : null}
-            </div>
+                  }
+                  hint={
+                    emailRequestAccepted
+                      ? undefined
+                      : "링크는 30분 동안 한 번만 사용할 수 있습니다."
+                  }
+                  required
+                />
+                {emailRequestAccepted ? (
+                  <p className="text-caption text-ink-2">
+                    메일의 링크를 열면 그 화면에서 가입이 이어집니다. 다시 보내면 이전 링크는 쓸 수
+                    없습니다.
+                  </p>
+                ) : null}
+              </div>
+            )}
             {emailTicket ? (
               <>
                 <TextField
@@ -540,14 +558,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
               void submit();
             }}
           >
-            <TextField
-              label="이메일 주소"
-              value={email}
-              onValueChange={() => {}}
-              readOnly
-              autoComplete="email"
-              placeholder={verifiedEmailPlaceholder}
-            />
+            <VerifiedEmailNotice />
             <TextField
               label="비밀번호 설정"
               kind="password"

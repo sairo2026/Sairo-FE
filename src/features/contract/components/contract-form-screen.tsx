@@ -39,7 +39,11 @@ import {
 import type { ContractFormValues } from "../model/form";
 import { describeContractError } from "../model/messages";
 import { CONTRACT_ENTRY_COPY } from "@/shared/legal/notice-copy";
-import { PropertyCombobox, propertyChoice } from "@/features/property/components/property-combobox";
+import {
+  PROPERTY_SEARCH_AGAIN,
+  PropertyCombobox,
+  propertyChoice,
+} from "@/features/property/components/property-combobox";
 import { ContractFields } from "./contract-fields";
 
 function FormBody({
@@ -241,7 +245,7 @@ function FormBody({
                 setPickedChoice(null);
               }}
               error={errors.propertyId}
-              emptyGuide="매물 관리에서 먼저 등록한 뒤 선택해 주세요."
+              emptyGuide={`${PROPERTY_SEARCH_AGAIN} 등록한 적이 없으면 매물 관리에서 먼저 등록한 뒤 선택해 주세요.`}
             />
           )}
         </fieldset>

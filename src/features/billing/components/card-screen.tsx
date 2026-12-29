@@ -29,7 +29,7 @@ import type { BillingAuthLauncher } from "../lib/payment-widget";
 import { cardLabel } from "../model/card-issuer";
 import { isPaymentResultUnknown } from "../model/launch-paid-promotion-copy";
 import { CARD_NOTICE_COPY } from "../model/legal-copy";
-import { COPY, describeBillingError } from "../model/messages";
+import { COPY, cardRegistrationClosedCopy, describeBillingError } from "../model/messages";
 import { CommerceNotice, SellerNotice } from "./commerce-notice";
 import { ReadinessNextStep } from "./readiness-next-step";
 import { breakSentences } from "@/shared/lib/sentences";
@@ -203,11 +203,9 @@ function CardView({
         <CardRegistrationNotice />
         {registrationClosed ? (
           <FormAlert>
-            {registrationRejected || cardRegistrationBlockedReason === "FEATURE_NOT_OPEN"
-              ? "지금은 이 사무소의 카드 등록이 열려 있지 않습니다."
-              : cardRegistrationBlockedReason === "PAYMENT_SYSTEM_UNAVAILABLE"
-                ? "지금은 결제 시스템을 이용할 수 없습니다. 잠시 뒤 구독 현황에서 다시 시도해 주세요."
-                : "지금은 카드를 등록할 수 없습니다. 구독 현황을 확인해 주세요."}{" "}
+            {cardRegistrationClosedCopy(
+              registrationRejected ? "FEATURE_NOT_OPEN" : cardRegistrationBlockedReason,
+            )}{" "}
             <TextLink href="/support">고객지원에 이용 가능 시점 문의하기</TextLink>
           </FormAlert>
         ) : cardRegistrationAvailable === true ? (

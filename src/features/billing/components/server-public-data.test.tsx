@@ -76,7 +76,7 @@ describe("첫 HTML에 담기는 공개 정보", () => {
     stubFetch(backendResponse);
     const summary = await renderFirstHtml(PricingSummaryServer());
     const screen = await renderFirstHtml(PublicPricingScreenServer());
-    expect(summary).toContain("출시 혜택의 상세 조건은 공개되는 대로 안내합니다.");
+    expect(summary).toContain("지금 신청할 수 있는 혜택이 있으면 여기에 표시합니다.");
     expect(summary).not.toContain("가입일로부터 3개월 무료");
     expect(summary).not.toContain("39,900원");
     expect(summary).not.toContain("요금표를 불러오는 중입니다");
