@@ -14,7 +14,7 @@ import { useLegalNoticeGate } from "@/shared/legal-notices/use-legal-notice-gate
 import { cn } from "@/shared/lib/cn";
 import { submitEvidence } from "../api/office.api";
 import { useRefreshOfficeState } from "../hooks/office-queries";
-import { ENTITY_TYPE_LABEL } from "../model/labels";
+import { ENTITY_TYPE_LABEL, LICENSE_FORMAT_NOTICE } from "../model/labels";
 import type { EvidenceType } from "../model/labels";
 import { describeOfficeError, fieldErrorMap, isApiCode } from "../model/messages";
 import {
