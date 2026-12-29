@@ -10,6 +10,31 @@ export const CustomerSliceWireSchema = CustomerListResponseSchema.omit({
   totalElements: true,
 }).extend({ hasNext: z.boolean(), ...SliceMoveFieldsSchema.shape });
 
+/** 상세 조건으로 찾은 고객. 이전 쪽 cursor와 전체 건수는 오지 않는다. */
+export const CustomerFilterWireSchema = z.object({
+  items: z.array(
+    z
+      .object({
+        customerId: z.number(),
+        name: z.string(),
+        corporation: z.boolean(),
+        phone: z.string().nullish(),
+        roles: z.array(z.string()),
+        managingMemberName: z.string().nullish(),
+        deletedAt: z.iso.datetime({ offset: true }).nullish(),
+        createdAt: z.iso.datetime({ offset: true }),
+        updatedAt: z.iso.datetime({ offset: true }),
+        version: z.number(),
+      })
+      .transform(({ corporation, ...item }) => ({ ...item, isCorporation: corporation })),
+  ),
+  nextCursor: z.string().min(1).nullish(),
+  hasNext: z.boolean(),
+  /** 한 번에 훑는 범위를 넘어 앞부분만 찾았는지. true면 items가 비어도 더 있을 수 있다. */
+  partial: z.boolean().optional().default(false),
+  emptyReason: z.string().nullish(),
+});
+
 export const CustomerCountWireSchema = z.object({
   totalElements: z.number().int().nonnegative(),
   // 상한(limit)을 보냈고 실제 일치가 상한을 넘으면 totalElements는 상한값이고 capped가 true다.

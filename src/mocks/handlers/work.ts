@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import type { TaskSliceParams } from "@/features/home/api/home.api";
 import type { HomeSummary } from "@/features/home/api/wire";
 import type {
   HomeSummaryResponse,
@@ -8,6 +9,7 @@ import type {
 } from "@/lib/api/contracts/work.schema";
 import { isPageSize } from "@/lib/api/contracts/pagination";
 import { errorResponse, mockErrors } from "../error-responses";
+import { mockForwardSlice } from "../slice-cursor";
 import { getMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
 
@@ -486,6 +488,28 @@ export const workHandlers = [
       .filter((task) => (status ? status.split(",").includes(task.status) : true))
       .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true));
     return HttpResponse.json(paged(rows, url));
+  }),
+
+  http.post("/api/tasks/slice", async ({ request }) => {
+    const { criteria, sort, cursor, size } = (await request.json()) as TaskSliceParams;
+    const assignee = criteria.assigneeMembershipId;
+    if (
+      state.callerRole === "DEPUTY" &&
+      assignee !== undefined &&
+      assignee !== state.callerMembershipId
+    ) {
+      return mockErrors.forbidden();
+    }
+    const direction = sort === "dueDate,desc" ? -1 : 1;
+    const rows = visibleTasks()
+      .filter((task) => !criteria.status || criteria.status.split(",").includes(task.status))
+      .filter((task) => assignee === undefined || task.assigneeMembershipId === assignee)
+      .filter((task) => !criteria.sourceType || task.sourceType === criteria.sourceType)
+      .filter((task) => !criteria.q || task.title.includes(criteria.q))
+      .filter((task) => !criteria.dueFrom || task.dueDate >= criteria.dueFrom)
+      .filter((task) => !criteria.dueTo || task.dueDate <= criteria.dueTo)
+      .sort((a, b) => direction * (a.dueDate.localeCompare(b.dueDate) || a.taskId - b.taskId));
+    return mockForwardSlice(rows, cursor, size);
   }),
 
   http.post("/api/tasks", async ({ request }) => {

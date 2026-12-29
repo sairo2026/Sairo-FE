@@ -5,16 +5,22 @@ import {
   countCustomers,
   fetchCandidateProperties,
   fetchCustomer,
+  filterCustomers,
   listConsultationRevisions,
   listConsultations,
   listCustomerSlice,
   listPropertyCategories,
 } from "../api/customer.api";
-import type { CustomerCountParams, CustomerListParams } from "../api/customer.api";
+import type {
+  CustomerCountParams,
+  CustomerFilterParams,
+  CustomerListParams,
+} from "../api/customer.api";
 
 export const customerKeys = {
   all: ["customer"] as const,
   list: (params: CustomerListParams) => ["customer", "slice", params] as const,
+  filter: (params: CustomerFilterParams) => ["customer", "filter", params] as const,
   count: (params: CustomerCountParams, limit?: number) =>
     ["customer", "count", params, limit ?? "exact"] as const,
   detail: (customerId: number) => ["customer", "detail", customerId] as const,
@@ -24,10 +30,19 @@ export const customerKeys = {
   categories: ["customer", "property-categories"] as const,
 };
 
-export function useCustomerList(params: CustomerListParams) {
+export function useCustomerList(params: CustomerListParams, enabled = true) {
   return useQuery({
     queryKey: customerKeys.list(params),
     queryFn: ({ signal }) => listCustomerSlice(params, signal),
+    enabled,
+  });
+}
+
+export function useCustomerFilter(params: CustomerFilterParams, enabled: boolean) {
+  return useQuery({
+    queryKey: customerKeys.filter(params),
+    queryFn: ({ signal }) => filterCustomers(params, signal),
+    enabled,
   });
 }
 

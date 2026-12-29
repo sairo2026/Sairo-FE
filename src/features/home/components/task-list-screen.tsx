@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Chip } from "@/shared/components/ui/chip";
-import { DataTable } from "@/shared/components/ui/data-table";
+import { DataTable, readPageSize } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDate } from "@/shared/lib/format";
@@ -15,7 +15,10 @@ import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { isFreshQuery } from "@/shared/lib/query-fresh";
 import { settleFocus } from "@/shared/lib/settle-focus";
 import { useApprovedMembers } from "@/shared/session/assignable-members";
-import { useMyMembership, useTasks } from "../hooks/home-queries";
+import { useCursorTrail } from "@/shared/hooks/use-cursor-trail";
+import { isCursorRejected } from "@/shared/lib/slice-paging";
+import { useWorkFeature } from "@/shared/session/work-features";
+import { useMyMembership, useTaskList } from "../hooks/home-queries";
 import {
   TASK_SOURCE_LABEL,
   TASK_STATUS_LABEL,
@@ -25,8 +28,11 @@ import {
 import { describeWorkError } from "../model/messages";
 import { judgeTaskReload } from "../model/task-reload";
 import type { TaskReload } from "../model/task-reload";
+import { EMPTY_TASK_FILTER, countTaskFilter, readTaskFilter } from "../model/task-filter";
+import type { TaskFilterValues } from "../model/task-filter";
 import { TaskDialog } from "./task-dialog";
 import type { TaskItem, TaskReassignment } from "./task-dialog";
+import { TaskFilterPanel } from "./task-filter-panel";
 
 const MINE = "me";
 
@@ -36,15 +42,56 @@ const FILTERS = [
   { key: "", label: "전체" },
 ] as const;
 
-export function TaskListScreen() {
+/** 뒤로 가기로 되살리는 목록 상태 */
+export type TaskListState = {
+  status: string;
+  assignee: string;
+  size: number;
+  page: number;
+  /** 상세 조건 목록에서 지나온 쪽 */
+  trail: string;
+} & TaskFilterValues;
+
+export const TASK_LIST_DEFAULTS: TaskListState = {
+  status: "TODO",
+  assignee: "",
+  size: 25,
+  page: 1,
+  trail: "",
+  ...EMPTY_TASK_FILTER,
+};
+
+export function TaskListScreen({
+  restored = TASK_LIST_DEFAULTS,
+  onStateChange,
+}: {
+  /** 뒤로 가기로 돌아왔을 때의 조건과 쪽. 처음 그릴 때만 쓴다. */
+  restored?: TaskListState;
+  /** 상세 조건 기능이 있는 서버에서만 부른다. */
+  onStateChange?: (state: TaskListState) => void;
+}) {
   const { role, isReadOnly } = useOfficeAccess();
-  const [status, setStatus] = useState<string>("TODO");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(25);
+  const [status, setStatus] = useState<string>(() =>
+    FILTERS.some((item) => item.key === restored.status) ? restored.status : "TODO",
+  );
+  const [page, setPage] = useState(restored.page);
+  const [size, setSize] = useState<PageSize>(() => readPageSize(restored.size));
+  // 상세 조건은 서버에 기능이 있을 때만 쓴다. 없거나 확인하지 못하면 기존 목록 그대로 둔다.
+  const filterStatus = useWorkFeature("listFilters").status;
+  const canFilter = filterStatus === "on";
+  const [detail, setDetail] = useState(() => readTaskFilter(restored));
+  const hasDetail = countTaskFilter(detail) > 0;
+  const isFiltering = hasDetail && canFilter;
+  // 되살린 상세 조건이 있으면 기능을 확인할 때까지 조건 없는 목록을 먼저 보이지 않는다.
+  const waitingForFeature = hasDetail && filterStatus === "checking";
   const [selected, setSelected] = useState<TaskItem | null>(null);
   const [creating, setCreating] = useState(false);
   // "" 전체, ME 내 업무, 그 밖에는 구성원 번호다.
-  const [assignee, setAssignee] = useState("");
+  const [assignee, setAssignee] = useState(() =>
+    restored.assignee === MINE || /^[1-9]\d{0,14}$/.test(restored.assignee)
+      ? restored.assignee
+      : "",
+  );
   const [notice, setNotice] = useState<string>();
   const noticeRef = useRef<HTMLDivElement>(null);
   // 안내는 창이 닫힌 뒤에 포커스를 받는다. 창이 열려 있는 동안 옮기면 닫히며 되돌려져 사라진다.
@@ -78,26 +125,46 @@ export function TaskListScreen() {
     page: page - 1,
     size,
   };
-  const query = useTasks(params, !waitingForMe);
+  const criteria = {
+    status: params.status,
+    assigneeMembershipId: assigneeId,
+    sourceType: detail.source || undefined,
+    q: detail.q || undefined,
+    dueFrom: detail.dueFrom || undefined,
+    dueTo: detail.dueTo || undefined,
+  };
+  const sort = detail.sort || "dueDate,asc";
+  // 내 번호를 받는 동안 조건이 잠시 달라져도 쌓인 쪽을 버리지 않도록 고른 값으로 묶는다.
+  const trail = useCursorTrail(JSON.stringify([status, assignee, detail, size]), restored.trail);
+  const savedTrail = isFiltering ? trail.saved : hasDetail ? restored.trail : "";
+  useEffect(() => {
+    if (!canFilter) return;
+    onStateChange?.({ status, assignee, size, page, ...detail, trail: savedTrail });
+  }, [canFilter, status, assignee, size, page, detail, savedTrail, onStateChange]);
+  const sliceParams = isFiltering ? { criteria, sort, cursor: trail.cursor, size } : null;
+  const query = useTaskList(params, sliceParams, !waitingForMe && !waitingForFeature);
   // 창을 연 채 조건이 흔들려도(내 번호 재확인 등) 복구 요청과 판정은 요청한 때의 조건에만 묶는다.
-  const paramsKey = JSON.stringify(params);
+  const paramsKey = JSON.stringify([params, sliceParams]);
   const paramsKeyRef = useRef(paramsKey);
   useEffect(() => {
     paramsKeyRef.current = paramsKey;
   }, [paramsKey]);
   // 행·건수·빈 결과 안내는 지금 조건으로 막 받은 성공 응답일 때만 쓴다. 캐시에 남은 이전 응답이나
   // 저장 뒤 다시 받는 중인 응답은 불러오는 중으로 둔다.
-  const fresh = !waitingForMe && isFreshQuery(query);
+  const fresh = !waitingForMe && !waitingForFeature && isFreshQuery(query);
   const queryFailed = !waitingForMe && query.isError && !query.isFetching;
   // 재배정·완료·삭제·복구 재조회로 현재 쪽이 없어지면 서버는 items가 빈 채 totalElements만 돌려준다.
   // 그 응답으로 빈 안내와 '총 N건'을 함께 보이지 않고, 남은 마지막 쪽으로 옮겨 다시 받는다.
-  const lastPage = fresh ? Math.max(1, Math.ceil(query.data.totalElements / size)) : 1;
+  const total = fresh ? query.data.totalElements : undefined;
+  const lastPage = total === undefined ? 1 : Math.max(1, Math.ceil(total / size));
   const pageGone =
-    fresh && query.data.items.length === 0 && query.data.totalElements > 0 && page > lastPage;
+    fresh && query.data.items.length === 0 && total !== undefined && total > 0 && page > lastPage;
   const listFresh = fresh && !pageGone;
   if (pageGone) setPage(lastPage);
   const rows = listFresh ? query.data.items : [];
-  const totalCount = listFresh ? query.data.totalElements : undefined;
+  const totalCount = listFresh ? total : undefined;
+  const nextCursor = listFresh ? query.data.nextCursor : undefined;
+  const cursorRejected = isFiltering && queryFailed && isCursorRejected(query.error);
   const isLoading = waitingForMe ? !meFailed : !listFresh && !queryFailed;
 
   const membersFresh = isFreshQuery(members);
@@ -119,7 +186,7 @@ export function TaskListScreen() {
   // 성공 응답에서 그 업무가 없으면 창을 닫고 이유를 알린다.
   async function reloadSelected(taskId: number, knownVersion: number): Promise<TaskReload> {
     // 내 번호를 확인하지 못해 담당자 조건이 정해지지 않았으면 비활성 쿼리를 대신 실행하지 않는다.
-    if (waitingForMe) return { status: "failed" };
+    if (waitingForMe || waitingForFeature) return { status: "failed" };
     const requestedKey = paramsKey;
     const result = await query.refetch();
     if (paramsKeyRef.current !== requestedKey) return { status: "failed" };
@@ -236,15 +303,28 @@ export function TaskListScreen() {
           />
         ) : null}
       </div>
+      {canFilter ? (
+        <TaskFilterPanel
+          applied={detail}
+          hidesContracts={role === "DEPUTY"}
+          onApply={(values) => {
+            setDetail(values);
+            setPage(1);
+            setNotice(undefined);
+          }}
+        />
+      ) : null}
       <div ref={tableRef} tabIndex={-1} className="outline-none">
         <DataTable
           caption="업무 목록"
           rows={rows}
           getRowId={(row) => String(row.taskId)}
           totalCount={totalCount}
-          page={page}
+          page={isFiltering ? trail.page : page}
           pageSize={size}
-          onPageChange={setPage}
+          onPageChange={isFiltering ? (target) => trail.changePage(target, nextCursor) : setPage}
+          hasNext={isFiltering ? Boolean(nextCursor) : undefined}
+          paging={isFiltering ? trail.paging : undefined}
           onPageSizeChange={(next) => {
             setSize(next);
             setPage(1);
@@ -253,13 +333,28 @@ export function TaskListScreen() {
           errorMessage={
             meFailed
               ? "내 정보를 확인하지 못해 내 업무를 불러오지 못했습니다."
-              : queryFailed
-                ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
-                : undefined
+              : cursorRejected
+                ? "목록이 바뀌어 이어서 볼 수 없습니다."
+                : queryFailed
+                  ? describeWorkError(query.error, "업무를 불러오지 못했습니다.")
+                  : undefined
+          }
+          errorAction={
+            cursorRejected ? (
+              <Button variant="outlined" size="sm" onClick={trail.first}>
+                처음부터 보기
+              </Button>
+            ) : undefined
           }
           onRetry={() => void (meFailed ? me.refetch() : query.refetch())}
           emptyMessage={
-            assignee !== "" ? "선택한 담당자의 업무가 없습니다." : "표시할 업무가 없습니다."
+            isFiltering
+              ? trail.page > 1
+                ? "조건에 맞는 업무가 더 없습니다."
+                : "조건에 맞는 업무가 없습니다. 조건을 바꿔 주세요."
+              : assignee !== ""
+                ? "선택한 담당자의 업무가 없습니다."
+                : "표시할 업무가 없습니다."
           }
           columns={[
             {
