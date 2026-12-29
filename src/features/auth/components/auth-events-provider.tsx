@@ -23,6 +23,7 @@ import {
   markSessionChangeAnnounced,
   readConfirmedSessionPrincipal,
 } from "@/shared/session/session-principal";
+import { clearUnconfirmedHandovers } from "@/shared/session/unconfirmed-handover";
 import { OpsStepUpDialog } from "@/features/ops/components/common/ops-step-up-dialog";
 import { recoverOperatorSession } from "@/features/ops/trusted-device/trusted-device-api";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
@@ -139,7 +140,11 @@ export function AuthEventsProvider({ children }: { children: ReactNode }) {
   // 로그아웃 시 로그인 화면으로 보내고, 나머지는 첫 화면에서 현재 서버 권한을 다시 확인한다.
   useEffect(() => {
     return subscribeSessionChanges((change) => {
-      if (change.scope === "member") clearSignupDraftForSessionChange();
+      if (change.scope === "member") {
+        clearSignupDraftForSessionChange();
+        // 로그인 알림은 같은 계정일 수 있으므로 계정을 확인한 뒤에 다른 계정 것만 지운다.
+        if (change.type === "signed-out") clearUnconfirmedHandovers();
+      }
       const isOps = isOpsPath(pathnameRef.current);
       if ((change.scope === "operator") !== isOps) return;
       const wasSignedIn =
