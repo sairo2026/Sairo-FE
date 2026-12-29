@@ -57,18 +57,57 @@ function captureBodies(method: "post" | "patch", path: string) {
   return bodies;
 }
 
+/** 목록에서 그 매물 줄의 해당 열에 보이는 글 */
+function listCell(propertyName: string, header: string) {
+  const headers = screen.getAllByRole("columnheader").map((item) => item.textContent);
+  const row = screen.getByRole("link", { name: propertyName }).closest("tr");
+  return row?.cells[headers.indexOf(header)]?.textContent;
+}
+
 describe("건물명", () => {
-  it("목록과 상세에 보이고 비어 있으면 줄표로 표시한다", async () => {
+  it("목록과 상세에 보이고, 비어 있으면 목록은 줄표, 상세는 미입력으로 표시한다", async () => {
     seedProperty("행복타워");
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     expect(await screen.findByRole("columnheader", { name: "건물명" })).toBeTruthy();
     expect(screen.getByText("행복타워")).toBeTruthy();
+    expect(listCell("합성 매물", "건물명")).toBe("행복타워");
     expect(screen.getByPlaceholderText(/건물명/)).toBeTruthy();
     cleanup();
 
     renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
     expect(await screen.findByText("건물명")).toBeTruthy();
     expect(screen.getByText("행복타워")).toBeTruthy();
+    cleanup();
+
+    seedProperty(null);
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "합성 매물" });
+    expect(listCell("합성 매물", "건물명")).toBe("-");
+    cleanup();
+
+    renderOffice(<PropertyDetailScreen propertyId={501} />, { role: "OWNER" });
+    const term = await screen.findByText("건물명");
+    expect(term.nextElementSibling?.textContent).toBe("미입력");
+  });
+
+  it("건물명으로 검색하면 건물명이 맞는 매물만 남는다", async () => {
+    setMockPropertyState({
+      properties: [
+        buildMockProperty({ propertyId: 501, name: "합성 매물 가", buildingName: "행복타워" }),
+        buildMockProperty({ propertyId: 502, name: "합성 매물 나", buildingName: "푸른빌딩" }),
+        buildMockProperty({ propertyId: 503, name: "합성 매물 다", buildingName: null }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "합성 매물 나" });
+    await user.type(screen.getByRole("searchbox", { name: "매물 검색" }), "행복타워");
+    await user.click(screen.getByRole("button", { name: "검색" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "합성 매물 나" })).toBeNull());
+    expect(await screen.findByRole("link", { name: "합성 매물 가" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "합성 매물 나" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "합성 매물 다" })).toBeNull();
+    expect(listCell("합성 매물 가", "건물명")).toBe("행복타워");
   });
 
   it("수정 화면에서 바꾸고, 비우면 지운다", async () => {

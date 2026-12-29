@@ -14,6 +14,7 @@ import { mockBuildingProperties } from "@/mocks/handlers/property-buildings";
 import { server, startMockServer } from "@/mocks/server";
 import { trackHistoryReplace, visitTestUrl } from "@/shared/testing/navigation-search";
 import { renderOffice } from "@/shared/testing/office-render";
+import { refreshPropertyQueries } from "../hooks/property-queries";
 import { BuildingListRoute } from "./building-list-screen";
 import { PropertyBuildingScreen } from "./property-building-screen";
 import { PropertyDetailScreen } from "./property-detail-screen";
@@ -55,6 +56,28 @@ const unitLinks = () =>
   within(screen.getByRole("list", { name: "호실 목록" }))
     .getAllByRole("link", { name: /호$/ })
     .map((link) => [link.textContent, link.getAttribute("href")]);
+
+const DONG_101_LINKS = [
+  ["101동 1201호", "/properties/8101"],
+  ["101동 1203호", "/properties/8102"],
+];
+
+const withoutDong102 = () => mockBuildingProperties().filter((item) => item.propertyId !== 8103);
+
+const isPressed = (name: string) =>
+  screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true";
+
+/** 102동을 고르는 사이 그 동의 매물이 사라져 동 구분이 풀린 화면을 만든다. */
+async function openGoneDong() {
+  const user = userEvent.setup();
+  const { queryClient } = renderOffice(<BuildingListRoute />, { role: "OWNER" });
+  await user.click(await screen.findByRole("button", { name: /합성아파트 3건/ }));
+  const choice = await screen.findByRole("button", { name: "102동 1건" });
+  setMockPropertyState({ properties: withoutDong102() });
+  await user.click(choice);
+  await waitFor(() => expect(unitLinks()).toEqual(DONG_101_LINKS));
+  return { user, queryClient };
+}
 
 describe("건물별 매물", () => {
   it("건물을 고르면 동·호 순서로 호실을 보여 주고 고른 동만 볼 수 있다", async () => {
@@ -103,6 +126,48 @@ describe("건물별 매물", () => {
     );
     expect(screen.queryByRole("group", { name: "동 선택" })).toBeNull();
     expect(screen.queryByText("보여 줄 매물이 없습니다.")).toBeNull();
+  });
+
+  it("사라졌던 동에 매물이 다시 등록되면 그 동을 다시 고를 수 있다", async () => {
+    const { user, queryClient } = await openGoneDong();
+    setMockPropertyState({ properties: mockBuildingProperties() });
+    await act(() => refreshPropertyQueries(queryClient));
+
+    await user.click(await screen.findByRole("button", { name: "102동 1건" }));
+    await waitFor(() => expect(unitLinks()).toEqual([["102동 301호", "/properties/8103"]]));
+    expect(isPressed("102동 1건")).toBe(true);
+    expect(isPressed("동 구분 없이")).toBe(false);
+  });
+
+  it("다시 고른 동을 불러오지 못해도 선택을 유지하고, 다시 시도하면 그 동을 보여 준다", async () => {
+    const { user, queryClient } = await openGoneDong();
+    setMockPropertyState({ properties: mockBuildingProperties() });
+    await act(() => refreshPropertyQueries(queryClient));
+
+    const choice = await screen.findByRole("button", { name: "102동 1건" });
+    server.use(http.post(UNITS_URL, () => mockErrors.server(), { once: true }));
+    await user.click(choice);
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(unitLinks()).toEqual([["102동 301호", "/properties/8103"]]));
+    expect(isPressed("102동 1건")).toBe(true);
+  });
+
+  it("보던 동을 새로 읽지 못하면 선택을 유지하고, 사라진 것을 확인한 뒤에만 푼다", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<BuildingListRoute />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: /합성아파트 3건/ }));
+    await user.click(await screen.findByRole("button", { name: "102동 1건" }));
+    await waitFor(() => expect(unitLinks()).toEqual([["102동 301호", "/properties/8103"]]));
+
+    setMockPropertyState({ properties: withoutDong102() });
+    server.use(http.post(UNITS_URL, () => mockErrors.server(), { once: true }));
+    await act(() => refreshPropertyQueries(queryClient));
+    expect(await screen.findByText(/최신 내용을 불러오지 못했습니다/)).toBeTruthy();
+    expect(unitLinks()).toEqual([["102동 301호", "/properties/8103"]]);
+    expect(isPressed("102동 1건")).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    await waitFor(() => expect(unitLinks()).toEqual(DONG_101_LINKS));
   });
 
   it("주소를 주소창에 남기지 않고 뒤로 가면 건물 목록, 다시 오면 보던 건물을 되살린다", async () => {

@@ -59,8 +59,11 @@ export function BuildingUnitsView({
 }) {
   const client = useQueryClient();
   const query = useBuildingUnits(address, toDongParam(dong));
+  // 받아 둔 옛 결과를 다시 확인하는 중이거나 확인에 실패했으면 사라졌다고 보지 않는다.
   const isDongGone =
     dong !== ALL_DONGS &&
+    query.isSuccess &&
+    !query.isFetching &&
     !query.isPlaceholderData &&
     !!query.data &&
     !query.data.dongs.some((item) => dongChoiceOf(item.dong) === dong);
@@ -72,7 +75,12 @@ export function BuildingUnitsView({
       refetchType: "none",
     });
     onDongChange(ALL_DONGS);
-  }, [isDongGone, client, address, onDongChange]);
+    // 비어 있는 결과를 남겨 두면 그 동에 매물이 다시 생겼을 때 옛 결과가 먼저 보인다.
+    client.removeQueries({
+      queryKey: propertyKeys.buildingUnits(address, toDongParam(dong)),
+      exact: true,
+    });
+  }, [isDongGone, client, address, dong, onDongChange]);
   const [enlarged, setEnlarged] = useState<CoverTarget | null>(null);
   return (
     <QueryGate query={query} loadingLabel="호실을 불러오는 중입니다.">
