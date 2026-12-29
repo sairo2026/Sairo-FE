@@ -122,6 +122,20 @@ test("대표가 허용한 직원이 매물을 가져와 저장하고, 회수하�
       return found.body;
     };
     const saved = { active: await read(active), draft: await read(draft) };
+    // 담당자가 대표인지 가져온 직원인지 소속 번호로 가린다.
+    const members = await pageApi<{ items: { membershipId: number; role: string }[] }>(
+      owner.page,
+      "GET",
+      "/api/offices/current/memberships?status=APPROVED&page=0&size=100",
+    );
+    expect(members.status).toBe(200);
+    const managerRole = (property: Property) =>
+      members.body.items.find((item) => item.membershipId === property.managingMembershipId)
+        ?.role ?? "없음";
+    step("저장된 담당자", {
+      withAddress: managerRole(saved.active),
+      withoutAddress: managerRole(saved.draft),
+    });
     step("저장된 단계", {
       withAddress: saved.active.registrationStage,
       withoutAddress: saved.draft.registrationStage,
