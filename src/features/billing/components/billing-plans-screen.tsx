@@ -191,7 +191,7 @@ function PlanContract() {
           }}
         />
       ) : null}
-      <FlatRateQuoteCard hasOfficeStatus={contract.data?.generalFirstPaid != null} />
+      <FlatRateQuoteCard hasOfficeStatus={Boolean(contract.data?.generalFirstPaid)} />
       {/* 다른 견적을 수락하면 새로 시작해, 이전 견적으로 확인 중이던 확정을 보내지 않는다. */}
       <FlatRateContractCard key={quoteId ?? "none"} quoteId={quoteId} />
     </>
