@@ -180,7 +180,7 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(button.className).toContain("bg-primary ");
   });
 
-  it("이력의 상태 배지는 모두 같은 크기이고 처리·실패 건수를 함께 보인다", async () => {
+  it("이력의 상태 배지는 상태의 뜻에 맞는 묶음을 쓰고 처리·실패 건수를 함께 보인다", async () => {
     const [first] = migrationState.batches;
     if (!first) throw new Error("합성 배치 누락");
     const base = first.detail;
@@ -223,9 +223,14 @@ describe("데이터 가져오기 업로드 화면", () => {
     const badges = ["업로드됨", "실행 중", "실패", "완료", "일부 실패"].map((label) =>
       screen.getByText(label),
     );
-    expect(badges.map((badge) => /(?:^| )(h-\d+)/.exec(badge.className)?.[1])).toEqual(
-      badges.map(() => "h-7"),
-    );
+    // 화면에서 실제로 같은 크기인지는 e2e/import-history-badges.spec.ts에서 잰다.
+    expect(badges.map((badge) => badge.dataset.statusGroup)).toEqual([
+      "progress",
+      "progress",
+      "danger",
+      "success",
+      "warning",
+    ]);
     expect(screen.getByText("성공 28건 · 실패 2건")).not.toBeNull();
   });
 

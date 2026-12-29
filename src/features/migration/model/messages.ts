@@ -1,5 +1,6 @@
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/api-error";
 import { describeApiError } from "@/shared/lib/error-copy";
+import { topicParticle } from "@/shared/lib/korean";
 import { FailedRowsDownloadError, ImportUploadAccessError } from "../api/migration.api";
 
 // 후보 서버와 함께 검증한 빌드에서만 노출한다. 기존 서버는 retry 쿼리를 무시한다.
@@ -90,12 +91,12 @@ export const IMPORT_COPY = {
   preserveDefaultHint:
     "연결하지 않은 열은 기본으로 '추가 정보로 보존'되어 원본 열 이름과 함께 고객·매물 메모에 남습니다. 남기지 않을 열만 '제외'를 고르고 사유를 선택해 주세요. 기존 메모는 덮어쓰지 않고, 길이가 넘치는 줄은 자르지 않고 오류 행으로 알려 드립니다.",
   /** 서버의 매물 항목에 거래유형·가격·담당자가 없을 때만 보인다. */
-  propertyFieldsMissing: {
-    preserved:
-      "거래유형, 가격(매매가·보증금·월세), 담당자는 연결할 항목이 없습니다. '추가 정보로 보존'으로 두면 메모에 남습니다. 가져온 뒤 매물 수정에서 거래 유형과 가격을 입력하고 담당자를 확인해 주세요.",
-    dropped:
-      "거래유형, 가격(매매가·보증금·월세), 담당자는 연결할 항목이 없습니다. 필요하면 매물 메모에 연결해 주세요. 가져온 뒤 매물 수정에서 거래 유형과 가격을 입력하고 담당자를 확인해 주세요.",
-  },
+  propertyFieldsMissing: (names: string[], preserves: boolean) =>
+    `${topicParticle(names.join(", "))} 연결할 항목이 없습니다. ${
+      preserves
+        ? "'추가 정보로 보존'으로 두면 메모에 남습니다."
+        : "필요하면 매물 메모에 연결해 주세요."
+    } 가져온 뒤 매물 수정에서 확인하고 입력해 주세요.`,
   legacyUnmappedHint:
     "이 서버 버전에서는 연결하지 않은 열의 내용이 사이로에 저장되지 않습니다. 남겨야 할 정보는 메모 항목에 연결하거나 원본 파일에서 메모 열로 합쳐 다시 올려 주세요.",
   unmappedNotMigrated: "연결되지 않은 열은 가져오지 않습니다.",

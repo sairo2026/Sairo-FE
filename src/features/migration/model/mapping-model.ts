@@ -56,12 +56,20 @@ export function selectableFields(data: MappingSuggestionWire) {
   return data.availableTargetFields.filter((field) => field.field !== EXTRA_INFO);
 }
 
-/** 매물 파일인데 서버가 거래유형·가격·담당자를 연결할 항목을 주지 않는지. 항목이 생기면 안내도 사라진다. */
-export function lacksDealFields(data: MappingSuggestionWire): boolean {
+const DEAL_FIELDS: ReadonlyArray<readonly [name: string, label: RegExp]> = [
+  ["거래유형", /거래\s*유형/],
+  ["매매가", /매매\s*가/],
+  ["보증금", /보증금/],
+  ["월세", /월세/],
+  ["담당자", /담당/],
+];
+
+/** 매물 파일에서 서버가 연결할 항목을 주지 않는 거래유형·가격·담당자. 항목이 생기면 그 이름만 빠진다. */
+export function missingDealFields(data: MappingSuggestionWire): string[] {
   const fields = selectableFields(data);
-  return (
-    fields.some((field) => field.field === "propertyName") &&
-    !fields.some((field) => /거래|가격|매매가|보증금|월세|담당/.test(field.label))
+  if (!fields.some((field) => field.field === "propertyName")) return [];
+  return DEAL_FIELDS.filter(([, label]) => !fields.some((field) => label.test(field.label))).map(
+    ([name]) => name,
   );
 }
 
