@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
@@ -207,14 +208,49 @@ function pagingWithSelectionReset(
 }
 
 export function PropertyListScreen() {
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  // 활성 등록 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
+  // 대상은 여는 순간의 매물로 고정한다.
+  const [activating, setActivating] = useState<Row[] | null>(null);
+  return (
+    <>
+      <PropertyListBody
+        selectedIds={selectedIds}
+        setSelectedIds={setSelectedIds}
+        onActivate={setActivating}
+      />
+      {activating ? (
+        <BulkActivateDialog
+          targets={activating}
+          onClose={() => setActivating(null)}
+          onFinished={(activatedIds) => {
+            setActivating(null);
+            setSelectedIds((current) => {
+              const next = new Set(current);
+              for (const id of activatedIds) next.delete(String(id));
+              return next;
+            });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function PropertyListBody({
+  selectedIds,
+  setSelectedIds,
+  onActivate,
+}: {
+  selectedIds: ReadonlySet<string>;
+  setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  onActivate: (targets: Row[]) => void;
+}) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [size, setSize] = useState<PageSize>(25);
   const [filterError, setFilterError] = useState<string>();
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
-  // 결과를 보여 주는 동안 목록이 갱신돼도 대상이 바뀌지 않게 여는 순간의 매물을 둔다.
-  const [activating, setActivating] = useState<Row[] | null>(null);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
@@ -462,7 +498,7 @@ export function PropertyListScreen() {
               variant="ghost"
               size="sm"
               disabled={isReadOnly || selectedDrafts.length === 0}
-              onClick={() => setActivating(selectedDrafts)}
+              onClick={() => onActivate(selectedDrafts)}
             >
               활성 등록
             </Button>
@@ -724,20 +760,6 @@ export function PropertyListScreen() {
               : "등록된 매물이 없습니다. 매물 등록 버튼으로 첫 매물을 등록해 주세요."
         }
       />
-      {activating ? (
-        <BulkActivateDialog
-          targets={activating}
-          onClose={() => setActivating(null)}
-          onFinished={(activatedIds) => {
-            setActivating(null);
-            setSelectedIds((current) => {
-              const next = new Set(current);
-              for (const id of activatedIds) next.delete(String(id));
-              return next;
-            });
-          }}
-        />
-      ) : null}
       {isArchiveOpen ? (
         <BulkArchiveDialog
           targets={selectedRows.map((row) => ({

@@ -1,14 +1,16 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
-import { updateProperty } from "../api/property.api";
+import { fetchProperty, updateProperty } from "../api/property.api";
 import { propertyKeys } from "../hooks/property-queries";
 import { describePropertyError } from "../model/messages";
 
@@ -20,7 +22,31 @@ export type ActivateTarget = {
   version: number;
 };
 
-type Outcome = { target: ActivateTarget; reason?: string };
+type Outcome = {
+  target: ActivateTarget;
+  /** unknown은 서버가 저장했는지 알 수 없는 경우다. 실패로 알리면 이미 등록된 매물을 다시 건드리게 된다. */
+  status: "done" | "failed" | "unknown";
+  reason?: string;
+};
+
+/** 서버가 요청을 거절했다고 분명히 답한 경우만 실패로 본다. 끊김·시간 초과·서버 오류는 저장됐을 수 있다. */
+function isRejected(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408
+  );
+}
+
+async function outcomeOf(target: ActivateTarget, error: unknown): Promise<Outcome> {
+  if (isRejected(error)) {
+    return {
+      target,
+      status: "failed",
+      reason: describePropertyError(error, "활성 등록하지 못했습니다. 다시 시도해 주세요."),
+    };
+  }
+  const latest = await fetchProperty(target.propertyId).catch(() => null);
+  return { target, status: latest?.registrationStage === "ACTIVE" ? "done" : "unknown" };
+}
 
 const ADDRESS_REQUIRED = "주소가 없습니다. 매물 수정에서 주소를 입력한 뒤 활성 등록해 주세요.";
 
@@ -39,7 +65,9 @@ export function BulkActivateDialog({
   onFinished: (activatedIds: number[]) => void;
 }) {
   const client = useQueryClient();
+  const { isReadOnly } = useOfficeAccess();
   const members = useAssignableMembers();
+  const started = useRef(false);
   const [picked, setPicked] = useState<string>();
   const [done, setDone] = useState(0);
   const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
@@ -55,7 +83,10 @@ export function BulkActivateDialog({
   const only = assignable.length === 1 ? String(assignable[0]?.membershipId) : "";
   const manager = picked ?? only;
   const canStart =
-    members.isSuccess && sendable.length > 0 && (unassigned.length === 0 || manager !== "");
+    !isReadOnly &&
+    members.isSuccess &&
+    sendable.length > 0 &&
+    (unassigned.length === 0 || manager !== "");
 
   const activate = useMutation({
     retry: false,
@@ -63,6 +94,7 @@ export function BulkActivateDialog({
       const epoch = readTabPrincipalEpoch("member");
       const results: Outcome[] = withoutAddress.map((target) => ({
         target,
+        status: "failed",
         reason: ADDRESS_REQUIRED,
       }));
       for (const [index, target] of sendable.entries()) {
@@ -77,15 +109,9 @@ export function BulkActivateDialog({
             },
             target.version,
           );
-          results.push({ target });
+          results.push({ target, status: "done" });
         } catch (caught) {
-          results.push({
-            target,
-            reason: describePropertyError(
-              caught,
-              "활성 등록 결과를 확인하지 못했습니다. 목록에서 등록 단계를 확인해 주세요.",
-            ),
-          });
+          results.push(await outcomeOf(target, caught));
         }
         setDone(index + 1);
       }
@@ -99,41 +125,43 @@ export function BulkActivateDialog({
   });
 
   if (outcomes) {
-    const activated = outcomes.filter((item) => !item.reason);
-    const failed = outcomes.filter((item) => item.reason);
+    const activated = outcomes.filter((item) => item.status === "done");
     const finish = () => onFinished(activated.map((item) => item.target.propertyId));
     return (
       <Modal
-        size="notice"
+        key="result"
+        size="form"
         isOpen
         title={
           activated.length > 0
             ? `매물 ${activated.length}건을 활성 등록했습니다.`
-            : "활성 등록한 매물이 없습니다."
+            : "활성 등록을 확인한 매물이 없습니다."
         }
         onClose={finish}
         footer={<Button onClick={finish}>확인</Button>}
       >
-        {failed.length > 0 ? (
-          <div className="flex flex-col gap-3">
-            <p>{failed.length}건은 처리하지 못했습니다.</p>
-            <ul className="flex list-disc flex-col gap-2 pl-5" aria-label="처리하지 못한 매물">
-              {failed.map((item) => (
-                <li key={item.target.propertyId}>
-                  <span className="font-semibold text-ink">{item.target.name}</span>
-                  <span className="block text-caption">{item.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <div className="flex flex-col gap-4">
+          <OutcomeList
+            label="결과를 확인하지 못한 매물"
+            guide={(count) =>
+              `${count}건은 등록됐는지 확인하지 못했습니다. 목록에서 등록 단계를 보고 임시저장이면 다시 등록해 주세요.`
+            }
+            items={outcomes.filter((item) => item.status === "unknown")}
+          />
+          <OutcomeList
+            label="처리하지 못한 매물"
+            guide={(count) => `${count}건은 처리하지 못했습니다.`}
+            items={outcomes.filter((item) => item.status === "failed")}
+          />
+        </div>
       </Modal>
     );
   }
 
   return (
     <Modal
-      size="notice"
+      key="confirm"
+      size="form"
       isOpen
       title={`임시저장 매물 ${targets.length}건을 활성 등록하시겠습니까?`}
       onClose={() => {
@@ -148,7 +176,10 @@ export function BulkActivateDialog({
             isLoading={activate.isPending}
             disabled={!canStart}
             onClick={() => {
-              if (canStart && !activate.isPending) activate.mutate();
+              // 화면이 다시 그려지기 전의 연속 클릭으로 두 번 보내지 않는다.
+              if (!canStart || started.current) return;
+              started.current = true;
+              activate.mutate(undefined, { onError: () => (started.current = false) });
             }}
           >
             활성 등록
@@ -158,7 +189,13 @@ export function BulkActivateDialog({
     >
       <div className="flex flex-col gap-3">
         {withoutAddress.length > 0 ? (
-          <p>주소가 없는 {withoutAddress.length}건은 등록하지 않고 결과에서 알려 드립니다.</p>
+          <OutcomeList
+            label="주소가 없는 매물"
+            guide={(count) =>
+              `주소가 없는 ${count}건은 등록하지 않습니다. 매물 수정에서 주소를 입력한 뒤 다시 등록해 주세요.`
+            }
+            items={withoutAddress.map((target) => ({ target, status: "failed" }))}
+          />
         ) : null}
         {members.isError ? (
           <FormAlert>
@@ -171,7 +208,7 @@ export function BulkActivateDialog({
         {members.isSuccess && unassigned.length > 0 ? (
           <>
             <MemberSelectField
-              label={`담당자가 없는 ${unassigned.length}건의 담당자`}
+              label={`담당자 지정이 필요한 ${unassigned.length}건의 담당자`}
               value={manager}
               disabled={activate.isPending}
               options={[
@@ -184,8 +221,8 @@ export function BulkActivateDialog({
               onValueChange={setPicked}
             />
             <p className="text-caption text-ink-2">
-              이미 정해진 담당자는 바꾸지 않습니다. 다른 구성원을 고르면 매물마다 담당자 지정 알림이
-              갑니다.
+              담당자가 없거나 지금 담당할 수 없는 구성원인 매물에만 지정하고, 그 밖의 담당자는
+              바꾸지 않습니다. 다른 구성원을 고르면 매물마다 담당자 지정 알림이 갑니다.
             </p>
           </>
         ) : null}
@@ -196,5 +233,30 @@ export function BulkActivateDialog({
         ) : null}
       </div>
     </Modal>
+  );
+}
+
+function OutcomeList({
+  label,
+  guide,
+  items,
+}: {
+  label: string;
+  guide: (count: number) => string;
+  items: Outcome[];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <p>{guide(items.length)}</p>
+      <ul className="flex list-disc flex-col gap-2 pl-5" aria-label={label}>
+        {items.map((item) => (
+          <li key={item.target.propertyId}>
+            <span className="font-semibold text-ink">{item.target.name}</span>
+            {item.reason ? <span className="block text-caption">{item.reason}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
