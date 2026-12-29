@@ -19,7 +19,6 @@ import {
   type ConsentableConversion,
   type FlatRatePaidConversion,
 } from "../api/flat-rate-paid-conversion.api";
-import { trackMemberSession } from "../hooks/use-request-scope";
 import { billingKeys, isPaymentInFlight } from "../hooks/billing-queries";
 import { serverSplitOf } from "../model/amount-breakdown";
 import type { SubscriptionCurrent } from "../api/wire";
@@ -154,10 +153,8 @@ export function FlatRatePaidConversionCard({
           acknowledgement,
         }),
       ),
-    onMutate: trackMemberSession,
-    onSuccess: async (next, _, isSameSession) => {
+    onSuccess: async (next) => {
       keys.discard();
-      if (!isSameSession()) return;
       client.setQueryData(flatRatePaidConversionKey, next);
       // 구독 현황의 "지금 결제"가 방금 기록한 동의를 보고 열리도록 다시 읽는다.
       await client.invalidateQueries({ queryKey: billingKeys.subscription });

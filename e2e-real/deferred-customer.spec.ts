@@ -1,4 +1,4 @@
-import type { Page, Response } from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 import {
   forceCheck,
   openPublicPage,
@@ -32,7 +32,7 @@ function dateChip(offsetDays: number): string {
 }
 
 /** 비회원 화면의 필수 동의. 체크하기 전에는 저장·제출 버튼이 눌리지 않아야 한다. */
-async function agree(page: Page, submit: string) {
+async function agree(page: Page | Locator, submit: string) {
   const button = page.getByRole("button", { name: submit });
   await expect(button).toBeDisabled();
   const box = page.getByRole("region", { name: "개인정보 수집·이용 동의" });
@@ -173,6 +173,53 @@ for (const deferred of [false, true]) {
         await form.getByRole("button", { name: "방문 신청 제출" }).click();
         await expect(page.getByText(/방문 신청을 제출했습니다/)).toBeVisible();
         step("방문 신청 제출");
+
+        const status = async (coordinationId: string | undefined) => {
+          const found = await pageApi<{ status: string }>(
+            page,
+            "GET",
+            `/api/visit-coordinations/${coordinationId}`,
+          );
+          expect(found.status).toBe(200);
+          return found.body.status;
+        };
+        const chooser = await openPublicPage(browser);
+        await chooser.page.goto(`/approver/${approver}`);
+        await chooser.page.getByRole("tab", { name: "신청 비교·선택" }).click();
+        await chooser.page.getByRole("button", { name: `${owner.name} 신청 선택` }).click();
+        const choose = chooser.page.getByRole("dialog", { name: "이 신청을 선택하시겠습니까" });
+        await agree(choose, "선택하기");
+        const selected = chooser.page.waitForResponse(
+          (r) => r.request().method() === "POST" && /\/select$/.test(new URL(r.url()).pathname),
+        );
+        await choose.getByRole("button", { name: "선택하기" }).click();
+        await expectSaved("승인자 신청 선택", await selected);
+        await expect(chooser.page.getByText(/선택한 신청이 확정되었습니다/)).toBeVisible();
+        await chooser.context.close();
+        expect(await status(id)).toBe("CONFIRMED");
+        await page.goto(path);
+        await expect(page.getByText("확정 완료").first()).toBeVisible();
+        step("승인자 선택으로 방문 확정");
+
+        if (deferred) {
+          await page.goto("/coordinations/new");
+          await pickVisitCandidate(page, property);
+          await page.getByRole("button", { name: "조율 만들기" }).click();
+          await expect(page).toHaveURL(/\/coordinations\/\d+$/);
+          const unlinked = new URL(page.url()).pathname.split("/").at(-1);
+          await page.getByRole("button", { name: "조율 전체 취소" }).click();
+          await page
+            .getByRole("dialog", { name: "조율 전체 취소" })
+            .getByRole("button", { name: "전체 취소", exact: true })
+            .click();
+          await expect.poll(() => status(unlinked)).toBe("CANCELLED");
+          await page.reload();
+          await expect(page.getByText("미지정").first()).toBeVisible();
+          await page.goto("/coordinations");
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+          await expect(page.getByText(/불러오지 못했/)).toHaveCount(0);
+          step("고객이 없는 조율 취소");
+        }
       } finally {
         await context.close();
       }
