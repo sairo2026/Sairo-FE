@@ -86,8 +86,6 @@ describe("이용 상태별 탭", () => {
     ["PAYMENT_OVERDUE", "AGENT", ["settlements", "members"]],
     ["PAYMENT_OVERDUE", "DEPUTY", ["members"]],
     ["VERIFIED_UNPAID", "OWNER", ["members", "verification", "billing"]],
-    ["VERIFIED_UNPAID", "AGENT", []],
-    ["VERIFIED_UNPAID", "DEPUTY", []],
     ["AUTH_REVOKED", "OWNER", ["verification", "billing"]],
   ];
   it.each(cases)("%s 상태의 %s에게 사무소 관리 탭은 %j", (condition, role, expected) => {
@@ -100,11 +98,46 @@ describe("이용 상태별 탭", () => {
     expect(office?.href).toBe("/members");
   });
 
-  it("열 수 있는 탭이 없어도 역할에 맞는 부모 메뉴는 남긴다", () => {
-    const keys = menuFor("AGENT", "VERIFIED_UNPAID").map((item) => item.key);
-    expect(keys).toContain("office");
-    expect(keys).toContain("data");
-    expect(menuFor("DEPUTY", "VERIFIED_UNPAID").map((item) => item.key)).not.toContain("data");
+  it("결제 전 대표에게는 열 수 있는 사무소 관리와 사용법만 보인다", () => {
+    expect(menuFor("OWNER", "VERIFIED_UNPAID").map((item) => item.key)).toEqual(["office", "help"]);
+  });
+
+  it("열 수 있는 화면이 없는 메뉴는 보이지 않는다", () => {
+    expect(menuFor("AGENT", "VERIFIED_UNPAID").map((item) => item.key)).toEqual(["help"]);
+    expect(menuFor("DEPUTY", "VERIFIED_UNPAID").map((item) => item.key)).toEqual(["help"]);
+  });
+
+  it("모든 상태와 역할에서 보이는 메뉴와 탭은 접근 정책이 연다", () => {
+    const conditions: AccessCondition[] = [
+      "ACTIVE",
+      "PAYMENT_OVERDUE",
+      "VERIFIED_UNPAID",
+      "AUTH_REVOKED",
+    ];
+    for (const condition of conditions) {
+      for (const role of ["OWNER", "AGENT", "DEPUTY"] as const) {
+        for (const item of menuFor(role, condition)) {
+          for (const href of [item.href, ...(item.tabs ?? []).map((tab) => tab.href)]) {
+            expect([
+              condition,
+              role,
+              href,
+              decideAccess(context(condition, role), href).kind,
+            ]).toEqual([condition, role, href, "allow"]);
+          }
+        }
+      }
+    }
+  });
+
+  it("결제 전 대표는 해지·환불·자료 반환 화면을 열 수 있고 업무 화면은 계속 막힌다", () => {
+    const owner = context("VERIFIED_UNPAID", "OWNER");
+    for (const path of ["/billing", "/billing/refunds", "/billing/return-guide", "/support"]) {
+      expect([path, decideAccess(owner, path).kind]).toEqual([path, "allow"]);
+    }
+    for (const path of ["/home", "/properties", "/customers", "/coordinations", "/contracts"]) {
+      expect([path, decideAccess(owner, path).kind]).not.toEqual([path, "allow"]);
+    }
   });
 });
 
