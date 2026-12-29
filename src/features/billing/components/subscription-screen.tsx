@@ -98,6 +98,12 @@ type PromotionCheck = "pending" | "error" | null;
 
 const CANCELLABLE_STATUSES = ["TRIAL", "ACTIVE", ...IMMEDIATE_END_STATUSES];
 
+/** 이용 기간이 이미 지났는지. 이때 해지하면 예약이 아니라 바로 종료된다. */
+function isPeriodPassed(subscription: SubscriptionCurrent): boolean {
+  const end = subscription.currentPeriodEnd;
+  return end !== null && new Date(end).getTime() <= new Date().getTime();
+}
+
 function cardText(subscription: SubscriptionCurrent): string | null {
   const card = subscription.paymentMethod;
   return card ? cardLabel(card.cardIssuer, card.cardLast4) : null;
@@ -502,6 +508,11 @@ function StatusBody({
     nextSplit && typeof subscription.nextChargeAmount === "number"
       ? amountWithSplitText(subscription.nextChargeAmount, nextSplit)
       : `${formatKrw(subscription.nextChargeAmount)}(부가세 포함)`;
+  // 이용 기간이 지났는데 다음 결제일이 없는 이용 중 구독은 자동 결제가 잡혀 있지 않다. 이용은 계속된다.
+  const noChargeNote =
+    status === "ACTIVE" && !subscription.nextChargeAt && isPeriodPassed(subscription)
+      ? COPY.noScheduledCharge
+      : null;
   return (
     <div className="flex flex-col gap-2">
       {subscription.cancellationEffectiveAt ? (
@@ -512,10 +523,10 @@ function StatusBody({
         <p className="text-body text-ink">
           {subscription.nextChargeAt
             ? `다음 결제일 ${formatSeoulDate(subscription.nextChargeAt)} · 예정 금액 ${nextChargeText}`
-            : (normalPaymentNotice ?? "다음 결제 정보가 없습니다.")}
+            : (normalPaymentNotice ?? noChargeNote ?? "다음 결제 정보가 없습니다.")}
         </p>
       )}
-      {subscription.nextChargeAt || !normalPaymentNotice ? (
+      {subscription.nextChargeAt || !(normalPaymentNotice ?? noChargeNote) ? (
         <MutedNote>
           결제일이 없는 달에는 그 달 마지막 날에 결제되고, 다음 달에는 원래 결제일로 돌아갑니다.
         </MutedNote>
@@ -678,7 +689,7 @@ function SubscriptionActions({
     },
   });
   const { status } = subscription;
-  const endsImmediately = IMMEDIATE_END_STATUSES.includes(status);
+  const endsImmediately = IMMEDIATE_END_STATUSES.includes(status) || isPeriodPassed(subscription);
   const cancel = useMutation({
     mutationFn: cancelSubscription,
     onSuccess: async (result) => {

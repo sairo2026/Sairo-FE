@@ -41,7 +41,10 @@ export const COPY = {
   cancelDone: (date: string) =>
     `해지가 예약됐습니다. 종료 예정 ${date}. 다음 결제는 진행되지 않습니다.`,
   cancelWithdrawConfirm: (date: string | null, amount: string | null) =>
-    `해지 예약을 취소하면 구독이 계속되고${date ? ` ${date}에` : ""}${amount ? ` 월 이용료 ${amount}(부가가치세 포함)이` : ""} 결제됩니다. 해지 예약을 취소하시겠습니까?`,
+    date
+      ? `해지 예약을 취소하면 구독이 계속되고 ${date}에${amount ? ` 월 이용료 ${amount}(부가가치세 포함)이` : ""} 결제됩니다. 해지 예약을 취소하시겠습니까?`
+      : "해지 예약을 취소하면 구독이 계속됩니다. 해지 예약을 취소하시겠습니까?",
+  noScheduledCharge: "예정된 자동 결제가 없습니다. 이용은 계속할 수 있습니다.",
   cancelWithdrawDone: "해지 예약이 취소됐습니다.",
   cancelledNote: (date: string) =>
     `해지가 예약되어 ${date}에 구독이 끝납니다. 다음 결제는 진행되지 않습니다.`,
