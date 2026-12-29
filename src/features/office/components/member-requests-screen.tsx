@@ -32,6 +32,7 @@ import type { OfficeMembershipListWire } from "../api/office.api";
 import { officeKeys, useMemberships } from "../hooks/office-queries";
 import { REQUEST_SOURCE_LABEL, ROLE_LABEL, labelOf } from "../model/labels";
 import {
+  INVITE_BLOCKED_COPY,
   INVITE_TARGET_NOT_FOUND_COPY,
   describeOfficeError,
   fieldErrorMap,
@@ -75,7 +76,9 @@ function InviteForm({
       setFormError(
         isApiStatus(caught, 404)
           ? INVITE_TARGET_NOT_FOUND_COPY
-          : describeOfficeError(caught, "초대를 보내지 못했습니다. 다시 시도해 주세요."),
+          : isApiCode(caught, "PENDING_MEMBERSHIP_EXISTS")
+            ? INVITE_BLOCKED_COPY
+            : describeOfficeError(caught, "초대를 보내지 못했습니다. 다시 시도해 주세요."),
       );
     },
   });

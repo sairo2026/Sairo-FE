@@ -20,6 +20,39 @@ export function promotionLastDay(exclusiveEnd: string | null | undefined): strin
   return Number.isFinite(ms) ? longDate.format(new Date(ms - 1)) : "";
 }
 
+const longDateTime = new Intl.DateTimeFormat("ko-KR", {
+  dateStyle: "long",
+  timeStyle: "short",
+  timeZone: "Asia/Seoul",
+});
+const DAY_MS = 86_400_000;
+const SEOUL_OFFSET_MS = 9 * 3_600_000;
+
+/**
+ * "미만"으로 끝나는 시각을 보인다. 서울 자정에 끝나면 이용할 수 있는 마지막 날짜로 충분하지만,
+ * 첫 결제 승인 시각을 기준으로 정한 기간은 낮에 끝나므로 날짜만 쓰면 하루 어긋난다. 그때는 시각까지 쓴다.
+ */
+export function promotionEnd(exclusiveEnd: string | null | undefined): string {
+  const ms = Date.parse(exclusiveEnd ?? "");
+  if (!Number.isFinite(ms)) return "";
+  return (ms + SEOUL_OFFSET_MS) % DAY_MS === 0
+    ? promotionLastDay(exclusiveEnd)
+    : longDateTime.format(new Date(ms));
+}
+
+/** 이어지는 두 기간의 끝과 시작이 같은 날짜로 겹쳐 보이지 않게 한다. */
+export function promotionPeriod(
+  start: string | null | undefined,
+  exclusiveEnd: string | null | undefined,
+): string {
+  const startMs = Date.parse(start ?? "");
+  const endMs = Date.parse(exclusiveEnd ?? "");
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
+  return (endMs + SEOUL_OFFSET_MS) % DAY_MS === 0
+    ? `${promotionDate(start)} ~ ${promotionLastDay(exclusiveEnd)}`
+    : `${longDateTime.format(new Date(startMs))}부터 ${longDateTime.format(new Date(endMs))} 전까지`;
+}
+
 /** 정원이 찼으면 요약이 혜택 문장과 결제 안내를 숨긴다. */
 export function isPaidPromotionFull(promotion: PublicLaunchPaidPromotion): boolean {
   return promotion.status === "FULL" || promotion.remainingCapacity === 0;
@@ -88,7 +121,7 @@ export function PaidPromotionSummary({
   const full = isPaidPromotionFull(promotion);
   const lastDay = promotionLastDay(promotion.applicationEndsAt);
   const startDay = promotionDate(promotion.applicationStartsAt);
-  const deadline = promotionDate(promotion.firstPaymentDeadlineAt);
+  const deadline = promotionEnd(promotion.firstPaymentDeadlineAt);
 
   return (
     <div className="flex flex-col gap-3 break-keep">

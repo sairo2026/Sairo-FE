@@ -870,12 +870,14 @@ describe("참여 요청과 초대 관리", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("먼저 사이로에 가입한 뒤");
   });
 
-  it("이미 소속된 이메일은 중복 안내를 보여준다", async () => {
+  it("초대할 수 없는 이메일은 소속 여부를 단정하지 않고 다음 할 일을 안내한다", async () => {
     const user = userEvent.setup();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
     await user.type(await screen.findByLabelText("초대할 이메일"), "member@example.com");
     await user.click(screen.getByRole("button", { name: "초대 보내기" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("이미 소속되어 있거나");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("지금 초대를 보낼 수 없습니다");
+    expect(alert.textContent).not.toContain("이미 소속");
   });
 
   it("참여 요청을 승인하면 목록에서 사라진다", async () => {
