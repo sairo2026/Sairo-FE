@@ -42,6 +42,7 @@ type Counts = NonNullable<ImportBatchDetail["counts"]>;
 const OPEN_LINK: Record<string, { base: string; label: string }> = {
   CUSTOMER: { base: "/customers/", label: "고객 보기" },
   PROPERTY: { base: "/properties/", label: "매물 보기" },
+  CONTRACT: { base: "/contracts/", label: "계약 보기" },
 };
 
 function RowName({ row }: { row: ImportRow }) {

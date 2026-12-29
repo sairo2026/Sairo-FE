@@ -5,6 +5,7 @@ import { handlers } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
+import { migrationState } from "./handlers/migration";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
@@ -13,6 +14,7 @@ const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const IMPORT_CONTRACTS_STORAGE_KEY = "sairo-mock-import-contracts";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -112,7 +114,19 @@ function applyStoredPhoneVerification(): void {
   }
 }
 
+/** 계약과 매물 거래 조건 가져오기 점검용. 값이 `enabled`이면 서버가 두 기능을 지원하는 것처럼 응답한다. 기본은 꺼짐이다. */
+function applyStoredImportContracts(): void {
+  try {
+    if (window.localStorage.getItem(IMPORT_CONTRACTS_STORAGE_KEY) !== "enabled") return;
+    migrationState.targetTypes = ["CUSTOMER", "PROPERTY", "CONTRACT"];
+    migrationState.dealFieldsSupported = true;
+  } catch {
+    return;
+  }
+}
+
 applyStoredRole();
+applyStoredImportContracts();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();

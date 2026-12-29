@@ -1,5 +1,4 @@
 import {
-  ImportBatchListResponseSchema,
   ImportBatchStatusResponseSchema,
   ImportCancelResponseSchema,
   ImportExecuteResponseSchema,
@@ -12,6 +11,8 @@ import { apiFetch, withQuery } from "@/shared/api/client";
 import { fetchLaunchAvailability } from "@/shared/api/launch-availability";
 import {
   BatchDetailWireSchema,
+  ImportBatchListWireSchema,
+  ImportReconciliationSchema,
   ImportRowResultsSchema,
   ImportRowSchema,
   MappingSuggestionWireSchema,
@@ -26,7 +27,7 @@ export type PageParams = { page: number; size: number };
 
 export function listImportBatches(signal?: AbortSignal) {
   return apiFetch("/api/import-batches", {
-    schema: ImportBatchListResponseSchema,
+    schema: ImportBatchListWireSchema,
     cache: "no-store",
     signal,
   });
@@ -160,6 +161,17 @@ export function confirmImportMapping(request: {
 export function fetchImportPreservation(batchId: number, signal?: AbortSignal) {
   return apiFetch(`/api/import-batches/${batchId}/preservation`, {
     schema: PreservationResponseSchema,
+    cache: "no-store",
+    signal,
+    timeoutMs: IMPORT_SLOW_TIMEOUT_MS,
+    retry: false,
+  });
+}
+
+/** 원본 파일과 저장 결과를 비교한다. 서버가 원본 파일을 다시 읽으므로 오래 걸릴 수 있다. */
+export function fetchImportReconciliation(batchId: number, signal?: AbortSignal) {
+  return apiFetch(`/api/import-batches/${batchId}/reconciliation`, {
+    schema: ImportReconciliationSchema,
     cache: "no-store",
     signal,
     timeoutMs: IMPORT_SLOW_TIMEOUT_MS,

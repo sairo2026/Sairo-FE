@@ -1,11 +1,59 @@
 import { z } from "zod";
 import {
   ImportBatchDetailResponseSchema,
+  ImportBatchListResponseSchema,
   ImportMappingSuggestionResponseSchema,
   ImportPreviewResponseSchema,
   ImportSupportRequestDetailResponseSchema,
 } from "@/lib/api/contracts/migration.schema";
 import type { ImportMappingConfirmRequest } from "@/lib/api/contracts/migration.schema";
+
+export const ImportBatchListWireSchema = ImportBatchListResponseSchema.extend({
+  /** 이 사용자가 가져올 수 있는 자료 종류. 구버전 서버는 보내지 않으며 그때는 고객과 매물뿐이다. */
+  targetTypes: z.array(z.string()).nullish().catch(null),
+});
+export type ImportBatchList = z.infer<typeof ImportBatchListWireSchema>;
+
+const DealAmountsSchema = z.object({
+  salePrice: z.number(),
+  depositAmount: z.number(),
+  monthlyRentAmount: z.number(),
+});
+export type DealAmounts = z.infer<typeof DealAmountsSchema>;
+
+/** 저장에 성공한 줄을 원본 파일에서 다시 읽은 건수·합계와 처음 저장한 값의 비교. */
+export const ImportReconciliationSchema = z.object({
+  executed: z.boolean(),
+  matched: z.boolean(),
+  savedRecords: z.number(),
+  contracts: z
+    .array(
+      z.object({
+        dealType: z.string(),
+        sourceRows: z.number(),
+        savedContracts: z.number(),
+        endedContracts: z.number(),
+        sellerLinked: z.number(),
+        buyerLinked: z.number(),
+        source: DealAmountsSchema,
+        saved: DealAmountsSchema,
+      }),
+    )
+    .nullish(),
+  offers: z
+    .array(
+      z.object({
+        dealType: z.string(),
+        sourceRows: z.number(),
+        savedOffers: z.number(),
+        source: DealAmountsSchema,
+        saved: DealAmountsSchema,
+      }),
+    )
+    .nullish(),
+  managers: z.object({ sourceRows: z.number(), savedRows: z.number() }).nullish(),
+});
+export type ImportReconciliation = z.infer<typeof ImportReconciliationSchema>;
 
 /** 서버가 원본 열을 어떻게 다루는지(연결됨·추가 정보로 보존·제외). 구버전 서버는 보내지 않는다. */
 export const ColumnDispositionSchema = z.enum(["MAPPED", "EXTRA_INFO", "EXCLUDED"]);

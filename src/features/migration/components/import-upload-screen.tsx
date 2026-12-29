@@ -35,9 +35,11 @@ import {
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+  CONTRACT_TARGET_TYPE,
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
+import { CONTRACT_IMPORT_COPY, supportsContractImport } from "../model/contract-import";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
@@ -65,7 +67,10 @@ type UploadReceipt = { name: string; batchId: number };
 function UploadForm({
   remaining,
   session,
+  contracts,
 }: {
+  /** 서버가 이 사용자의 계약 가져오기를 받는지. */
+  contracts: boolean;
   /** 이번 달 남은 실행 횟수. 월 제한이 없는 서버면 null, 아직 모르면 undefined다. */
   remaining: number | null | undefined;
   session: ImportUploadSession;
@@ -231,7 +236,10 @@ function UploadForm({
   }
 
   const disabled = isReadOnly || mutation.isPending;
-  const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
+  const options = [...TARGET_TYPES, ...(contracts ? [CONTRACT_TARGET_TYPE] : [])].map((item) => ({
+    value: item.value,
+    label: item.label,
+  }));
   const multiple = queue.length > 1;
   const noTarget = queue.length ? queue.some(({ target }) => !target) : !targetType;
   const missing =
@@ -315,9 +323,14 @@ function UploadForm({
         />
       </div>
       <p className="text-caption text-ink-2">
-        파일을 올려도 고객·매물이 바로 만들어지지 않습니다. 미리보기에서 확인한 뒤 직접 실행
+        파일을 올려도 {contracts ? "고객·매물·계약이" : "고객·매물이"} 바로 만들어지지 않습니다.
+        미리보기에서 확인한 뒤 직접 실행
         {typeof remaining === "number" ? "할 때마다 1회씩 사용합니다." : "해 주세요."}
       </p>
+      {contracts &&
+      (targetType === "CONTRACT" || queue.some(({ target }) => target === "CONTRACT")) ? (
+        <FormNotice>{CONTRACT_IMPORT_COPY.order}</FormNotice>
+      ) : null}
       {typeof remaining === "number" && queue.length > remaining && remaining > 0 ? (
         <FormNotice>
           선택한 파일 수가 이번 달 남은 실행 횟수보다 많습니다. 실행할 파일을 먼저 정해 주세요.
@@ -442,7 +455,7 @@ function UploadForm({
           </p>
         ) : null}
       </div>
-      <ImportGuide targetType={targetType} />
+      <ImportGuide targetType={targetType} contracts={contracts} />
     </section>
   );
 }
@@ -542,6 +555,7 @@ function ImportWorkspace() {
   const intake = useCustomerIntake();
   const query = useImportBatches();
   const remaining = remainingRuns(query);
+  const contracts = supportsContractImport(query.data);
   const session = useImportUploadSession();
   if (session.checkingSession) {
     return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
@@ -553,8 +567,12 @@ function ImportWorkspace() {
         title={IMPORT_COPY.uploadTitle}
         description={
           role === "OWNER"
-            ? IMPORT_COPY.uploadDescription
-            : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
+            ? contracts
+              ? CONTRACT_IMPORT_COPY.ownerDescription
+              : IMPORT_COPY.uploadDescription
+            : contracts
+              ? CONTRACT_IMPORT_COPY.staffDescription
+              : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
         }
       />
       <DataMigrationUploadNotice hasMonthlyLimit={typeof remaining === "number"} />
@@ -567,7 +585,7 @@ function ImportWorkspace() {
           ) : (
             <>
               {intake.allowed ? (
-                <UploadForm remaining={remaining} session={session} />
+                <UploadForm remaining={remaining} session={session} contracts={contracts} />
               ) : (
                 <FormNotice>{intake.notice}</FormNotice>
               )}

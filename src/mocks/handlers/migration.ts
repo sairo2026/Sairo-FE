@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import type {
   ImportBatchDetail,
+  ImportReconciliation,
   ImportPreview,
   MappingSuggestionWire,
   Preservation,
@@ -37,6 +38,10 @@ export type MockMigrationState = {
   remainingThisMonth: number;
   /** 월 제한이 없는 서버의 응답을 흉내 낸다. 없으면 이 필드를 주지 않는 서버다. */
   monthlyLimitUnlimited?: boolean;
+  /** 서버가 알려 주는 가져올 수 있는 자료 종류. null이면 이 값과 원본 대조 조회가 없는 서버다. */
+  targetTypes: string[] | null;
+  /** 매물의 거래 조건과 담당자를 연결할 수 있는 서버인지. */
+  dealFieldsSupported: boolean;
   batches: MockBatch[];
   nextBatchId: number;
   notCancelled: Array<{ entityType: string; entityId: number; reason: string }>;
@@ -109,6 +114,8 @@ function initialState(): MockMigrationState {
     callerRole: "OWNER",
     remainingThisMonth: 3,
     monthlyLimitUnlimited: false,
+    targetTypes: null,
+    dealFieldsSupported: false,
     batches: [
       withFailedRows(
         buildMockBatch({
@@ -153,6 +160,68 @@ const PROPERTY_FIELDS = [
   { field: "propertyMemo", label: "매물 메모", type: "string", required: false },
 ];
 
+const DEAL_FIELDS = [
+  { field: "propertyDealType", label: "거래유형", type: "string", required: false },
+  { field: "propertySalePrice", label: "매매가", type: "number", required: false },
+  { field: "propertyDepositAmount", label: "보증금", type: "number", required: false },
+  { field: "propertyMonthlyRentAmount", label: "월세", type: "number", required: false },
+  { field: "propertyManagerName", label: "담당자", type: "string", required: false },
+];
+
+const MOCK_DEAL_COLUMNS: Array<{ name: string; samples: string[]; field: string }> = [
+  { name: "거래유형", samples: ["월세", "전세"], field: "propertyDealType" },
+  { name: "보증금(만원)", samples: ["1,000", "30000"], field: "propertyDepositAmount" },
+  { name: "월세(만원)", samples: ["70", ""], field: "propertyMonthlyRentAmount" },
+  { name: "담당자", samples: ["김대표"], field: "propertyManagerName" },
+];
+
+const CONTRACT_COLUMNS: Array<{
+  name: string;
+  samples: string[];
+  field: string | null;
+  label?: string;
+  required?: boolean;
+}> = [
+  { name: "계약번호", samples: ["K-1"], field: "contractSourceId", label: "원본 계약 번호" },
+  {
+    name: "매물번호",
+    samples: ["P-1"],
+    field: "contractPropertySourceId",
+    label: "원본 매물 번호",
+  },
+  {
+    name: "거래유형",
+    samples: ["월세"],
+    field: "contractDealType",
+    label: "거래유형",
+    required: true,
+  },
+  {
+    name: "체결일",
+    samples: ["2026-03-05"],
+    field: "contractSignedDate",
+    label: "체결일",
+    required: true,
+  },
+  { name: "보증금", samples: ["10000000"], field: "contractDepositAmount", label: "보증금" },
+  { name: "월세", samples: ["700000"], field: "contractMonthlyRentAmount", label: "월세" },
+  {
+    name: "임대인",
+    samples: ["김가나"],
+    field: "contractSellerName",
+    label: "매도인·임대인 이름",
+    required: true,
+  },
+  {
+    name: "임차인",
+    samples: ["이다라"],
+    field: "contractBuyerName",
+    label: "매수인·임차인 이름",
+    required: true,
+  },
+  { name: "특이사항", samples: ["연장 협의"], field: null },
+];
+
 const EXCLUDE_CODES = ["EMPTY", "DUPLICATE", "NOT_NEEDED", "SENSITIVE"];
 /** 모의 서버가 민감하다고 판정하는 열 제목(FE 코드와 공유하지 않는 모의 자체 목록). */
 const MOCK_SENSITIVE_TITLES = [
@@ -187,7 +256,7 @@ export function withMockSensitiveFlags(suggestion: MappingSuggestionWire): Mappi
     ),
   };
 }
-const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription"];
+const MEMO_TARGETS = ["customerMemo", "propertyMemo", "propertyDescription", "contractMemo"];
 
 export function mockSuggestion(
   targetType: string,
@@ -208,6 +277,59 @@ export function mockSuggestion(
 
 /** 실제 BE의 규칙 기반 헤더 일치 점수(0.95 강한 유사어 · 0.60 약한 유사어)와 같은 값을 쓴다. AI 정확도가 아니다. */
 function mockSuggestionBase(targetType: string): MappingSuggestionWire {
+  if (targetType === "CONTRACT" && migrationState.targetTypes?.includes("CONTRACT")) {
+    return contractSuggestion();
+  }
+  const base = basicSuggestion(targetType);
+  if (targetType !== "PROPERTY" || !migrationState.dealFieldsSupported) return base;
+  return {
+    sourceColumns: [
+      ...base.sourceColumns,
+      ...MOCK_DEAL_COLUMNS.map(({ name, samples, field }) => ({
+        name,
+        sampleValues: samples,
+        mappedTargetField: field,
+      })),
+    ],
+    suggestedMappings: [
+      ...base.suggestedMappings,
+      ...MOCK_DEAL_COLUMNS.map(({ name, field }) => ({
+        sourceColumn: name,
+        targetField: field,
+        confidence: 0.6,
+        reason: "WEAK_ALIAS",
+        needsConfirmation: true,
+      })),
+    ],
+    availableTargetFields: [...base.availableTargetFields, ...DEAL_FIELDS],
+  };
+}
+
+function contractSuggestion(): MappingSuggestionWire {
+  const mapped = CONTRACT_COLUMNS.flatMap(({ name, field, label, required }) =>
+    field ? [{ name, field, label: label ?? name, required: required === true }] : [],
+  );
+  return {
+    sourceColumns: CONTRACT_COLUMNS.map(({ name, samples, field }) => ({
+      name,
+      sampleValues: samples,
+      mappedTargetField: field,
+    })),
+    suggestedMappings: mapped.map(({ name, field }) => ({
+      sourceColumn: name,
+      targetField: field,
+      confidence: 0.95,
+      reason: "EXACT",
+      needsConfirmation: false,
+    })),
+    availableTargetFields: [
+      ...mapped.map(({ field, label, required }) => ({ field, label, type: "string", required })),
+      { field: "contractMemo", label: "계약 메모", type: "string", required: false },
+    ],
+  };
+}
+
+function basicSuggestion(targetType: string): MappingSuggestionWire {
   const isProperty = targetType === "PROPERTY";
   return {
     sourceColumns: isProperty
@@ -272,6 +394,96 @@ function mockSuggestionBase(targetType: string): MappingSuggestionWire {
         ],
     availableTargetFields:
       targetType === "CONTRACT" ? [] : isProperty ? PROPERTY_FIELDS : CUSTOMER_FIELDS,
+  };
+}
+
+/** 계약 줄. 7행마다 이을 매물이 없는 오류, 5행마다 끝난 계약 경고를 준다. */
+function contractPreviewRow(index: number): PreviewRow {
+  const number = index + 1;
+  const hasError = number % 7 === 0;
+  const hasWarning = !hasError && number % 5 === 0;
+  return {
+    sourceRowNumber: number + 1,
+    sourceValues: { 계약번호: `K-${number}`, 거래유형: "월세", 보증금: "10000000" },
+    normalizedValues: {
+      contractSourceId: `K-${number}`,
+      contractDealType: "MONTHLY",
+      contractDepositAmount: 10_000_000,
+      contractEnded: hasWarning,
+    },
+    unitConversions: [],
+    relationMatches: hasError
+      ? []
+      : [
+          {
+            sourceField: "contractPropertySourceId",
+            targetType: "PROPERTY",
+            targetId: 500 + number,
+            confidence: 1,
+          },
+          {
+            sourceField: "contractSellerName",
+            targetType: "CUSTOMER",
+            targetId: 700 + number,
+            confidence: 1,
+          },
+        ],
+    warnings: hasError
+      ? [
+          {
+            code: "PROPERTY_NOT_FOUND",
+            field: "contractPropertySourceId",
+            message: "이을 매물을 찾지 못했습니다.",
+            severity: "ERROR",
+          },
+        ]
+      : hasWarning
+        ? [
+            {
+              code: "CONTRACT_ENDED_ASSUMED",
+              field: "contractEnded",
+              message: "만기일이 지나 끝난 계약으로 저장합니다.",
+              severity: "WARNING",
+            },
+          ]
+        : [],
+    duplicateJudgement: "NEW",
+    matchedTargetId: null,
+  };
+}
+
+const NO_AMOUNTS = { salePrice: 0, depositAmount: 0, monthlyRentAmount: 0 };
+
+function mockReconciliation(batch: MockBatch): ImportReconciliation {
+  const executed = ["COMPLETED", "FAILED", "CANCELLED"].includes(batch.detail.status);
+  const saved = batch.detail.counts?.succeeded ?? 0;
+  const amounts = {
+    ...NO_AMOUNTS,
+    depositAmount: saved * 10_000_000,
+    monthlyRentAmount: saved * 700_000,
+  };
+  const row = { dealType: "MONTHLY", sourceRows: saved, source: amounts, saved: amounts };
+  const mapped = (field: string) =>
+    batch.mapping?.mappings.some(({ targetField }) => targetField === field) === true;
+  return {
+    executed,
+    matched: executed && batch.detail.status !== "CANCELLED",
+    savedRecords: saved,
+    contracts:
+      executed && batch.detail.targetType === "CONTRACT"
+        ? [
+            {
+              ...row,
+              savedContracts: saved,
+              endedContracts: 3,
+              sellerLinked: saved,
+              buyerLinked: 2,
+            },
+          ]
+        : [],
+    offers: executed && mapped("propertyDealType") ? [{ ...row, savedOffers: saved }] : [],
+    managers:
+      executed && mapped("propertyManagerName") ? { sourceRows: saved, savedRows: saved } : null,
   };
 }
 
@@ -445,10 +657,11 @@ export const migrationHandlers = [
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
-    const body: ImportBatchListResponse = {
+    const body: ImportBatchListResponse & { targetTypes?: string[] } = {
       items: migrationState.batches.map(toListItem),
       remainingThisMonth: migrationState.remainingThisMonth,
       ...(migrationState.monthlyLimitUnlimited ? { monthlyLimitUnlimited: true } : {}),
+      ...(migrationState.targetTypes ? { targetTypes: migrationState.targetTypes } : {}),
     };
     return HttpResponse.json(body);
   }),
@@ -508,6 +721,14 @@ export const migrationHandlers = [
     if (!batch) return mockErrors.notFound();
     const body = mockPreservation(batch);
     return body ? HttpResponse.json(body) : mockErrors.notFound();
+  }),
+
+  http.get("/api/import-batches/:batchId/reconciliation", ({ params }) => {
+    const blocked = denied();
+    if (blocked) return blocked;
+    const batch = findBatch(params.batchId);
+    if (!batch || !migrationState.targetTypes) return mockErrors.notFound();
+    return HttpResponse.json(mockReconciliation(batch));
   }),
 
   http.put("/api/import-batches/:batchId/sheet", async ({ params, request }) => {
@@ -648,7 +869,9 @@ export const migrationHandlers = [
     const page = Number(url.searchParams.get("page") ?? 0);
     const size = Number(url.searchParams.get("size") ?? 25);
     const total = migrationState.previewRowCount;
-    const all = Array.from({ length: total }, (_, index) => previewRow(index));
+    const all = Array.from({ length: total }, (_, index) =>
+      batch.detail.targetType === "CONTRACT" ? contractPreviewRow(index) : previewRow(index),
+    );
     const errorRows = all.filter((row) => row.warnings?.some((w) => w.severity === "ERROR")).length;
     const warningRows = all.filter((row) =>
       row.warnings?.some((w) => w.severity === "WARNING"),

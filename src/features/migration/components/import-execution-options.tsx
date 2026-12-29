@@ -10,6 +10,7 @@ import { useAllApprovedMemberships } from "@/shared/session/assignable-members";
 import { ApiError } from "@/shared/api/api-error";
 import { useImportBatches } from "../hooks/migration-queries";
 import { activationKey, readActivation } from "../api/property-activation.api";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import { IMPORT_COPY, remainingRuns } from "../model/messages";
 
 export function useActivationPage(batchId: number, enabled: boolean, page = 0, size = 25) {
@@ -31,10 +32,13 @@ export function useImportExecutionOptions(
   property: boolean,
   retry: boolean,
   enabled: boolean,
+  /** 계약은 서버의 매물 활성 등록 설정과 상관없이 고른 담당자를, 고르지 않으면 실행한 사람을 담당자로 저장한다. */
+  contract = false,
 ) {
   const batches = useImportBatches();
   const { role, canImport } = useOfficeAccess();
   const canAssign = property && role === "OWNER";
+  const canPickContractManager = contract && role === "OWNER";
   const query = useActivationPage(batchId, canAssign && enabled);
   // 일부 서버는 완료 배치에서만 초안 목록을 허용한다. 실행 전 이 응답만 대표 기본 배정으로 처리한다.
   const finishedOnly =
@@ -59,8 +63,10 @@ export function useImportExecutionOptions(
       (!query.isFetching &&
         (finishedOnly ||
           (query.isSuccess && (query.data !== null || picked?.batchId !== batchId)))));
-  const managingMembershipId =
-    canAssign && (finishedOnly || (query.isSuccess && query.data)) && selected
+  const pickedForContract = picked?.batchId === batchId ? picked.id : undefined;
+  const managingMembershipId = canPickContractManager
+    ? pickedForContract
+    : canAssign && (finishedOnly || (query.isSuccess && query.data)) && selected
       ? selected
       : undefined;
   const options = enabled ? (
@@ -83,6 +89,15 @@ export function useImportExecutionOptions(
         </FormNotice>
       ) : quotaOut ? (
         <FormAlert>{IMPORT_COPY.quotaExhausted}</FormAlert>
+      ) : null}
+      {canPickContractManager ? (
+        <ManagerPicker
+          contract
+          serverDefault
+          value={pickedForContract}
+          disabled={!canRun}
+          onChange={(id) => setPicked({ batchId, id })}
+        />
       ) : null}
       {canAssign ? (
         (query.isError && !finishedOnly) || (query.data === null && picked?.batchId === batchId) ? (
@@ -120,7 +135,9 @@ function ManagerPicker({
   value,
   disabled,
   onChange,
+  contract = false,
 }: {
+  contract?: boolean;
   owner?: number | null;
   serverDefault: boolean;
   value?: number | null;
@@ -138,7 +155,7 @@ function ManagerPicker({
   return (
     <div className="grid gap-2">
       <MemberSelectField
-        label="가져올 매물의 기본 담당자"
+        label={contract ? "가져올 계약의 담당자" : "가져올 매물의 기본 담당자"}
         value={displayValue === null || displayValue === undefined ? "" : String(displayValue)}
         disabled={disabled || !members.isSuccess}
         options={[
@@ -170,8 +187,9 @@ function ManagerPicker({
         </FormNotice>
       ) : null}
       <p className="text-caption text-ink-2">
-        주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어
-        가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다.
+        {contract
+          ? `가져온 계약을 이 담당자로 저장합니다. ${CONTRACT_IMPORT_COPY.noOfferChange}`
+          : "주소와 유효한 담당자가 있는 매물은 사무소 안에서 활성 등록됩니다. 나머지는 임시저장되어 가져오기 결과에서 보완할 수 있습니다. 외부에 공개되지 않습니다."}
       </p>
     </div>
   );

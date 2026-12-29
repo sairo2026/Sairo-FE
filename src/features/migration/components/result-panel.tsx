@@ -14,9 +14,11 @@ import type { ImportBatchDetail } from "../api/wire";
 import { migrationKeys, useImportBatches, useImportPreservation } from "../hooks/migration-queries";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { PreservationSummary } from "./preservation-summary";
+import { ReconciliationPanel } from "./reconciliation-panel";
 import { RowResults } from "./row-results";
 import { useImportExecutionOptions } from "./import-execution-options";
 import { ENTITY_TYPE_LABEL, NOT_CANCELLED_REASONS, SKIP_REASON_LABEL } from "../model/labels";
+import { CONTRACT_IMPORT_COPY } from "../model/contract-import";
 import {
   IMPORT_COPY,
   describeExecutionError,
@@ -32,14 +34,27 @@ const CLOCK_REFRESH_MS = 30_000;
 const CREATED_LIST_LINK: Record<string, { href: string; label: string }> = {
   CUSTOMER: { href: "/customers", label: "고객 목록 보기" },
   PROPERTY: { href: "/properties", label: "매물 목록 보기" },
+  CONTRACT: { href: "/contracts", label: "계약 목록 보기" },
 };
 
-function SkippedReasons({ counts }: { counts: NonNullable<ImportBatchDetail["counts"]> }) {
+function SkippedReasons({
+  counts,
+  targetType,
+}: {
+  counts: NonNullable<ImportBatchDetail["counts"]>;
+  targetType: string;
+}) {
   const reasons = counts.skippedByReason;
   if (!reasons || counts.skippedDuplicate === 0) return null;
   const items = (Object.keys(SKIP_REASON_LABEL) as Array<keyof typeof SKIP_REASON_LABEL>)
     .filter((key) => reasons[key] > 0)
-    .map((key) => ({ label: SKIP_REASON_LABEL[key], value: `${reasons[key]}건` }));
+    .map((key) => ({
+      label:
+        targetType === "CONTRACT" && key === "duplicateExisting"
+          ? "이미 있는 계약과 겹침"
+          : SKIP_REASON_LABEL[key],
+      value: `${reasons[key]}건`,
+    }));
   if (items.length === 0) return null;
   return (
     <section aria-label={IMPORT_COPY.skippedReasonsTitle} className="flex flex-col gap-2">
@@ -119,7 +134,11 @@ function Progress({ batch }: { batch: ImportBatchDetail }) {
 
 export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const queryClient = useQueryClient();
-  const hasMonthlyLimit = typeof remainingRuns(useImportBatches()) === "number";
+  const batches = useImportBatches();
+  const hasMonthlyLimit = typeof remainingRuns(batches) === "number";
+  // 자료 종류를 알려 주는 서버에만 원본 대조 조회가 있다.
+  const canReconcile = Array.isArray(batches.data?.targetTypes);
+  const isContract = batch.targetType === "CONTRACT";
   // 확인 창을 연 시점의 배치 버전. 열어 둔 사이 결과가 바뀌면 서버가 취소를 거절한다.
   const [cancelVersion, setCancelVersion] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -149,6 +168,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.preservation(batch.batchId) });
     await queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batch.batchId) });
+    await queryClient.invalidateQueries({ queryKey: migrationKeys.reconciliation(batch.batchId) });
   }
 
   const cancelMutation = useMutation({
@@ -222,6 +242,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     batch.targetType === "PROPERTY",
     true,
     canRetryRows && !isInputLocked,
+    isContract,
   );
   // 열별 보존 현황은 대표만 읽을 수 있고 새 서버에만 있다. 없거나 못 읽으면 보존 현황과 완료 문구를 그리지 않는다.
   const preservation = useImportPreservation(batch.batchId, isCompleted || isFailed);
@@ -257,7 +278,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             ]}
           />
         ) : null}
-        {counts ? <SkippedReasons counts={counts} /> : null}
+        {counts ? <SkippedReasons counts={counts} targetType={batch.targetType} /> : null}
         {!isExecuting && (isCompleted || isFailed) ? (
           <PreservationSummary
             preservation={preservationData}
@@ -266,8 +287,13 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             mode="result"
           />
         ) : null}
+        {canReconcile && (isCompleted || isFailed) ? (
+          <ReconciliationPanel batchId={batch.batchId} />
+        ) : null}
         {counts && !isExecuting && (isCompleted || batch.status === "FAILED") ? (
-          <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
+          <div id="import-row-results">
+            <RowResults batch={batch} counts={counts} isLocked={isInputLocked} />
+          </div>
         ) : null}
         {batch.failureReason && !isExecuting ? (
           <FormNotice>{batch.failureReason}</FormNotice>
@@ -296,7 +322,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                   {batch.cancelSummary.notCancelled.map((item) => (
                     <li key={`${item.entityType}-${item.entityId}`}>
                       {ENTITY_TYPE_LABEL[item.entityType] ?? item.entityType} {item.entityId}:{" "}
-                      {NOT_CANCELLED_REASONS[item.reason] ?? item.reason}
+                      {NOT_CANCELLED_REASONS[item.reason] ?? "가져온 뒤 바뀌어 취소할 수 없는 항목"}
                     </li>
                   ))}
                 </ul>
@@ -362,7 +388,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
         <ConfirmDialog
           isOpen={cancelVersion !== null}
           title="가져오기를 취소하시겠습니까?"
-          message={IMPORT_COPY.cancelConfirm}
+          message={isContract ? CONTRACT_IMPORT_COPY.cancelConfirm : IMPORT_COPY.cancelConfirm}
           confirmLabel="가져오기 취소"
           isPending={cancelMutation.isPending}
           onConfirm={() => {

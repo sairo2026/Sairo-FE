@@ -48,6 +48,16 @@ export async function useMockBulkProperties(page: Page, count: number): Promise<
   ] as const);
 }
 
+export const MOCK_IMPORT_CONTRACTS_STORAGE_KEY = "sairo-mock-import-contracts";
+
+/** 모의 서버가 계약과 매물 거래 조건 가져오기를 지원하는 것처럼 응답하게 한다. 첫 화면이 열리기 전에 적용한다. */
+export async function useMockImportContracts(page: Page): Promise<void> {
+  await page.addInitScript(
+    (key) => window.localStorage.setItem(key, "enabled"),
+    MOCK_IMPORT_CONTRACTS_STORAGE_KEY,
+  );
+}
+
 export const MOCK_ROLE_STORAGE_KEY = "sairo-mock-office-role";
 
 /** 모의 API가 켜진 빌드에서 첫 화면이 열리기 전에 사무소 역할을 정한다. */

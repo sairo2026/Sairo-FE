@@ -16,7 +16,8 @@ import type { ImportPreview, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
 import { migrationKeys, useImportPreview } from "../hooks/migration-queries";
 import { useImportExecutionOptions } from "./import-execution-options";
-import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
+import { previewValue, rowCodeGuide } from "../model/contract-import";
+import { DUPLICATE_JUDGEMENT, ENTITY_TYPE_LABEL, targetFieldLabel } from "../model/labels";
 import { IMPORT_COPY, describeExecutionError, isOutcomeUncertain } from "../model/messages";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { previewNewCount } from "../model/preview-counts";
@@ -42,10 +43,31 @@ function ValueList({
       {entries.map(([key, value]) => (
         <div key={key} className="flex gap-2">
           <dt className="text-muted">{isTargetField ? targetFieldLabel(key) : key}</dt>
-          <dd className="text-ink">{value === null ? "(비어 있음)" : String(value)}</dd>
+          <dd className="text-ink">
+            {value === null
+              ? "(비어 있음)"
+              : isTargetField
+                ? previewValue(key, value)
+                : String(value)}
+          </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+/** 계약이 이어질 매물과 고객. 이어지지 않은 항목은 확인 칸이 이유를 알린다. */
+function RelationList({ matches }: { matches: NonNullable<PreviewRow["relationMatches"]> }) {
+  const linked = matches.filter((match) => match.targetId !== null);
+  if (linked.length === 0) return <>없음</>;
+  return (
+    <ul className="flex flex-col gap-1">
+      {linked.map((match) => (
+        <li key={`${match.sourceField}-${match.targetType}-${match.targetId}`}>
+          {ENTITY_TYPE_LABEL[match.targetType] ?? "자료"} {match.targetId}번
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -102,7 +124,14 @@ function PreviewBody({
   onExecutionError: (error: string | undefined) => void;
 }) {
   const queryClient = useQueryClient();
-  const execution = useImportExecutionOptions(batchId, targetType === "PROPERTY", false, !isLocked);
+  const isContract = targetType === "CONTRACT";
+  const execution = useImportExecutionOptions(
+    batchId,
+    targetType === "PROPERTY",
+    false,
+    !isLocked,
+    isContract,
+  );
   const [confirmedPreview, setConfirmedPreview] = useState<{
     version: number;
     page: number;
@@ -248,6 +277,16 @@ function PreviewBody({
               );
             },
           },
+          ...(isContract
+            ? [
+                {
+                  key: "relations",
+                  header: "이을 자료",
+                  widthClass: "min-w-[8rem]",
+                  render: (row: PreviewRow) => <RelationList matches={row.relationMatches ?? []} />,
+                },
+              ]
+            : []),
           {
             key: "warnings",
             header: "확인",
@@ -266,6 +305,11 @@ function PreviewBody({
                       }
                     >
                       [{warning.severity === "ERROR" ? "오류" : "경고"}] {warning.message}
+                      {rowCodeGuide(warning.code) ? (
+                        <span className="block font-normal text-ink-2">
+                          {rowCodeGuide(warning.code)}
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
