@@ -394,7 +394,7 @@ describe("출시 유료 프로모션 카드", () => {
     ) {
       vi.useFakeTimers({ shouldAdvanceTime: false });
       vi.setSystemTime(Math.ceil(Date.now() / 1000) * 1000);
-      const settle = () => act(() => vi.advanceTimersByTimeAsync(50));
+      const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(50)));
       try {
         prePayment(false);
         const endsAt = Date.now() + 60_000;
@@ -444,7 +444,7 @@ describe("출시 유료 프로모션 카드", () => {
             });
             return button !== null && !button.disabled;
           },
-          to: (ms) => act(() => vi.advanceTimersByTimeAsync(ms - Date.now())),
+          to: (ms) => act(async () => void (await vi.advanceTimersByTimeAsync(ms - Date.now()))),
           refetch: () => void queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }),
         });
       } finally {
