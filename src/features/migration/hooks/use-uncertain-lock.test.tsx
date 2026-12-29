@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { migrationKeys } from "./migration-queries";
+import type { ImportBatchDetail } from "../api/wire";
+import { adoptNewerBatch, migrationKeys } from "./migration-queries";
 import { UNCERTAIN_HOLD_MS, useUncertainLock } from "./use-uncertain-lock";
 
 // 같은 작업자에서 앞선 시험이 가짜 타이머를 남겨도 쿼리 알림이 멈추지 않게 한다.
@@ -90,6 +91,38 @@ describe("useUncertainLock", () => {
     });
     expect(recordOf(client, 6)).toBeNull();
     await waitFor(() => expect(result.current.isHeld).toBe(false));
+  });
+
+  it("직원처럼 사무소·세션별 키로 배치를 보고 있어도 최신 상태를 확인하면 풀리고 새 버전도 그 키에 반영한다", async () => {
+    const { client, wrapper } = setup();
+    const queryKey = [...migrationKeys.batch(7), "AGENT", 1, "epoch"];
+    let version = 1;
+    const { result } = renderHook(
+      () => {
+        useQuery({ queryKey, queryFn: () => ({ batchId: 7, version }) });
+        return useUncertainLock(7, "k");
+      },
+      { wrapper },
+    );
+    await waitFor(() => expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 1 }));
+    version = 2;
+    await act(async () => {
+      await result.current.settle("이전 실행", "k", () =>
+        client.invalidateQueries({ queryKey: migrationKeys.batch(7) }),
+      );
+    });
+    expect(recordOf(client, 7)).toBeNull();
+    act(() => adoptNewerBatch(client, queryKey, { batchId: 7, version: 3 } as ImportBatchDetail));
+    expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 3 });
+    // 이전 직원이 보낸 요청의 늦은 응답은 지금 직원의 자료를 바꾸지 않고 새 자료도 남기지 않는다.
+    const previousKey = [...migrationKeys.batch(7), "AGENT", 1, "previous-epoch"];
+    act(() =>
+      adoptNewerBatch(client, previousKey, { batchId: 7, version: 9 } as ImportBatchDetail),
+    );
+    expect(client.getQueryData(queryKey)).toEqual({ batchId: 7, version: 3 });
+    expect(client.getQueryData(previousKey)).toBeUndefined();
+    // 직원 화면의 자료를 대표용 고정 키에 남기지 않는다.
+    expect(client.getQueryData(migrationKeys.batch(7))).toBeUndefined();
   });
 
   it("상태가 바뀌면 이전 기록을 지워, 나중에 같은 상태로 돌아와도 되살아나지 않는다", async () => {

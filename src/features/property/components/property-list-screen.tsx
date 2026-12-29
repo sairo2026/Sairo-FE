@@ -130,6 +130,12 @@ function optionalNumber(value: string, multiplier = 1): number | undefined {
 }
 
 function validateRanges(filters: Filters): string | undefined {
+  for (const raw of [filters.areaMin, filters.areaMax]) {
+    const value = raw.trim();
+    if (value && (!/^\d+(?:\.\d{1,2}0*)?$/.test(value) || Number(value) > 9_999_999_999.99)) {
+      return "면적 범위는 0부터 9,999,999,999.99㎡까지 소수 둘째 자리 이내로 입력해 주세요.";
+    }
+  }
   const pairs: Array<[string, string, string]> = [
     ["면적", filters.areaMin, filters.areaMax],
     [priceBasisLabel(filters.dealType), filters.priceMin, filters.priceMax],
@@ -587,14 +593,14 @@ export function PropertyListScreen() {
           />
           <TextField
             label="면적 하한(㎡)"
-            kind="number"
+            inputMode="decimal"
             size="compact"
             value={draft.areaMin}
             onValueChange={(value) => update("areaMin", value)}
           />
           <TextField
             label="면적 상한(㎡)"
-            kind="number"
+            inputMode="decimal"
             size="compact"
             value={draft.areaMax}
             onValueChange={(value) => update("areaMax", value)}

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import type { VisitContactRecord } from "@/lib/api/contracts/visit-contact.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
@@ -20,7 +19,7 @@ import { labelOf } from "../model/labels";
 import { describeVisitError, isApiStatus } from "../model/messages";
 import { ContactRecordFormModal } from "./contact-record-form";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 
 const SAVED_NOTICE = "방문 연락 기록을 남겼습니다. 일정은 바뀌지 않았습니다.";
 const FORBIDDEN_NOTICE =

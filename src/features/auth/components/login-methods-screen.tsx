@@ -24,8 +24,8 @@ import { useCountdown } from "../hooks/use-countdown";
 import { WITHDRAWAL_COPY } from "../model/withdrawal-copy";
 import { describeAuthError } from "@/shared/lib/api-messages";
 import {
-  PASSWORD_STRENGTH_LABEL,
-  passwordStrength,
+  PASSWORD_REQUIREMENTS,
+  passwordFeedback,
   validatePasswordInput,
 } from "../model/password-policy";
 import { AuthFrame, FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -315,7 +315,6 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
     }
   }
 
-  const strength = passwordStrength(password);
   return (
     <AuthFrame
       title="이메일 로그인 비밀번호 설정"
@@ -340,9 +339,10 @@ export function LoginMethodEmailVerify({ token }: { token: string | null }) {
           }}
           autoComplete="new-password"
           error={passwordError}
-          statusText={password ? `강도 ${PASSWORD_STRENGTH_LABEL[strength]}` : undefined}
+          statusText={passwordError ? undefined : passwordFeedback(password)}
           hint="8자 이상 12자 이하"
         />
+        <p className="text-caption text-ink-2">{PASSWORD_REQUIREMENTS}</p>
         <TextField
           label="비밀번호 확인"
           kind="password"

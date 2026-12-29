@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 
 import { useEffect, useId, useState } from "react";
 import type { FocusEvent, KeyboardEvent, ReactNode } from "react";
@@ -94,6 +95,7 @@ export function Combobox({
 }: ComboboxProps) {
   const baseId = useId();
   const listId = `${baseId}-list`;
+  const composingRef = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -134,7 +136,11 @@ export function Combobox({
     if (event.defaultPrevented) return;
     // 한글 조합 중의 Enter·방향키는 글자를 확정하는 키이므로 후보 선택으로 쓰지 않는다. 조합을 취소하는
     // Esc는 입력기의 기본 동작은 그대로 두고, 바깥 모달까지 닫지 않도록 전파를 막으며 목록만 닫는다.
-    if (event.nativeEvent.isComposing) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      composingRef.current
+    ) {
       if (event.key === "Escape") {
         event.stopPropagation();
         setExpanded(false);
@@ -180,6 +186,7 @@ export function Combobox({
     if (!event.currentTarget.contains(event.relatedTarget)) {
       setExpanded(false);
       setActiveId(null);
+      composingRef.current = false;
       onComposingChange?.(false);
     }
   }
@@ -200,10 +207,12 @@ export function Combobox({
         }}
         onKeyDown={handleKeyDown}
         onCompositionStart={(event) => {
+          composingRef.current = true;
           onComposingChange?.(true);
           fieldProps.onCompositionStart?.(event);
         }}
         onCompositionEnd={(event) => {
+          composingRef.current = false;
           onComposingChange?.(false);
           fieldProps.onCompositionEnd?.(event);
         }}

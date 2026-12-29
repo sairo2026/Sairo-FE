@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { OfficeAccessShell } from "@/features/auth/components/office-access-gate";
 import { ExportsScreen } from "@/features/migration/components/exports-screen";
 
-export const metadata: Metadata = { title: "데이터 내보내기" };
+export const metadata: Metadata = { title: "내보내기" };
 
 export default function Page() {
   return (

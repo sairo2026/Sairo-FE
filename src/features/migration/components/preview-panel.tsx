@@ -14,14 +14,15 @@ import { ApiError } from "@/shared/api/api-error";
 import { executeImport } from "../api/migration.api";
 import type { ImportPreview, PreviewRow } from "../api/wire";
 import { StatusBadge } from "@/shared/components/feedback/page-parts";
-import { migrationKeys, useImportBatches, useImportPreview } from "../hooks/migration-queries";
+import { migrationKeys, useImportPreview } from "../hooks/migration-queries";
+import { useImportExecutionOptions } from "./import-execution-options";
 import { DUPLICATE_JUDGEMENT, targetFieldLabel } from "../model/labels";
 import { IMPORT_COPY, describeExecutionError, isOutcomeUncertain } from "../model/messages";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
 import { previewNewCount } from "../model/preview-counts";
 import { PreservationSummary } from "./preservation-summary";
 
-type Props = { batchId: number; version: number; isLocked: boolean };
+type Props = { batchId: number; version: number; isLocked: boolean; targetType?: string };
 
 function isErrorRow(row: PreviewRow): boolean {
   return (row.warnings ?? []).some((warning) => warning.severity === "ERROR");
@@ -72,6 +73,7 @@ function Summary({ summary }: { summary: ImportPreview["summary"] }) {
 function PreviewBody({
   batchId,
   version,
+  targetType,
   isLocked,
   isRefreshing,
   data,
@@ -100,23 +102,25 @@ function PreviewBody({
   onExecutionError: (error: string | undefined) => void;
 }) {
   const queryClient = useQueryClient();
-  const batches = useImportBatches();
-  const remaining = batches.data?.remainingThisMonth;
+  const execution = useImportExecutionOptions(batchId, targetType === "PROPERTY", false, !isLocked);
   const [confirmedPreview, setConfirmedPreview] = useState<{
     version: number;
     page: number;
     size: PageSize;
+    managingMembershipId?: number;
     data: ImportPreview;
   } | null>(null);
   const mutation = useMutation({
     mutationFn: ({
       batchId,
       version,
+      managingMembershipId,
     }: {
       batchId: number;
+      managingMembershipId?: number;
       version: number;
       lockStateKey: string;
-    }) => executeImport({ batchId, version }),
+    }) => executeImport({ batchId, version, managingMembershipId }),
     onMutate: (variables) => executeLock.markPending("이전 실행", variables.lockStateKey),
     onSuccess: async (_result, variables) => {
       setConfirmedPreview(null);
@@ -145,17 +149,22 @@ function PreviewBody({
   });
 
   const rows = onlyErrors ? data.rows.filter(isErrorRow) : data.rows;
-  const isQuotaOut = remaining !== undefined && remaining <= 0;
+
   const newCount = previewNewCount(data.summary);
   const hasNothingToImport = newCount <= 0;
   // 이 화면에서 방금 보낸 요청의 대기 중 잠금은 확인 창의 처리 중 표시가 맡고, 그 밖의 잠금(이전 화면의 요청·결과 미확정)만 실행을 막는다.
   const isHeldByEarlierRequest = executeLock.isHeld && !mutation.isPending;
   const canExecute =
-    !isLocked && !isRefreshing && !isQuotaOut && !hasNothingToImport && !isHeldByEarlierRequest;
+    !isLocked &&
+    !isRefreshing &&
+    execution.canRun &&
+    !hasNothingToImport &&
+    !isHeldByEarlierRequest;
   if (
     confirmedPreview &&
     (!canExecute ||
       confirmedPreview.version !== version ||
+      confirmedPreview.managingMembershipId !== execution.managingMembershipId ||
       confirmedPreview.page !== page ||
       confirmedPreview.size !== size ||
       confirmedPreview.data !== data)
@@ -264,7 +273,7 @@ function PreviewBody({
           },
         ]}
       />
-      {isQuotaOut ? <FormAlert>{IMPORT_COPY.quotaExhausted}</FormAlert> : null}
+      {execution.options}
       {hasNothingToImport ? <FormAlert>{IMPORT_COPY.nothingToImport}</FormAlert> : null}
       <div>
         <Button
@@ -272,7 +281,13 @@ function PreviewBody({
           isLoading={mutation.isPending}
           onClick={() => {
             onExecutionError(undefined);
-            setConfirmedPreview({ version, page, size, data });
+            setConfirmedPreview({
+              version,
+              page,
+              size,
+              data,
+              managingMembershipId: execution.managingMembershipId,
+            });
           }}
         >
           이전 실행
@@ -291,7 +306,12 @@ function PreviewBody({
         guardConfirm
         onConfirm={() => {
           if (confirmedPreview && canExecute) {
-            mutation.mutate({ batchId, version: confirmedPreview.version, lockStateKey });
+            mutation.mutate({
+              batchId,
+              version: confirmedPreview.version,
+              lockStateKey,
+              managingMembershipId: confirmedPreview.managingMembershipId,
+            });
           }
         }}
         onCancel={() => setConfirmedPreview(null)}
@@ -302,7 +322,7 @@ function PreviewBody({
 
 const previewStateKey = (version: number) => `preview|${version}`;
 
-export function PreviewPanel({ batchId, version, isLocked }: Props) {
+export function PreviewPanel({ batchId, version, isLocked, targetType }: Props) {
   // 실행 요청의 결과를 모르는 채 같은 미리보기에서 다시 실행하지 못하게 막는다(조회 실패로 화면이 교체돼도 유지).
   const executeLock = useUncertainLock(batchId, previewStateKey(version));
   const queryClient = useQueryClient();
@@ -344,6 +364,7 @@ export function PreviewPanel({ batchId, version, isLocked }: Props) {
           snapshot ? (
             <PreviewBody
               batchId={batchId}
+              targetType={targetType}
               version={snapshot.version}
               isLocked={isLocked}
               isRefreshing={query.isFetching}

@@ -1194,12 +1194,16 @@ export function PropertyForm(props: FormProps) {
               </div>
             </Section>
             <Section title="면적·입주" hidden={isOptionalHidden}>
+              <p className="text-caption text-ink-2">
+                면적은 모두 선택 항목입니다. 확인한 값만 ㎡ 단위로 소수 둘째 자리까지 적고, 모르는
+                값은 비워 두세요.
+              </p>
               <div className="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-4">
                 <TextField
                   label="전용면적"
                   unit="㎡"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="선택"
                   value={values.exclusiveAreaSqm}
                   onValueChange={(value) => setField("exclusiveAreaSqm", value)}
                   error={errors.exclusiveAreaSqm}
@@ -1208,7 +1212,7 @@ export function PropertyForm(props: FormProps) {
                   label="공용면적"
                   unit="㎡"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="선택"
                   value={values.commonAreaSqm}
                   onValueChange={(value) => setField("commonAreaSqm", value)}
                   error={errors.commonAreaSqm}
@@ -1217,7 +1221,7 @@ export function PropertyForm(props: FormProps) {
                   label="공급면적"
                   unit="㎡"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="선택"
                   value={values.supplyAreaSqm}
                   onValueChange={(value) => setField("supplyAreaSqm", value)}
                   error={errors.supplyAreaSqm}
@@ -1226,7 +1230,7 @@ export function PropertyForm(props: FormProps) {
                   label="대지면적"
                   unit="㎡"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="선택"
                   value={values.landAreaSqm}
                   onValueChange={(value) => setField("landAreaSqm", value)}
                   error={errors.landAreaSqm}
@@ -1235,7 +1239,7 @@ export function PropertyForm(props: FormProps) {
                   label="연면적"
                   unit="㎡"
                   inputMode="decimal"
-                  placeholder="0"
+                  placeholder="선택"
                   value={values.grossFloorAreaSqm}
                   onValueChange={(value) => setField("grossFloorAreaSqm", value)}
                   error={errors.grossFloorAreaSqm}

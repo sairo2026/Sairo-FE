@@ -8,6 +8,8 @@ export type OfficeRole = "OWNER" | "AGENT" | "DEPUTY";
 export type OfficeAccess = {
   context: AuthContextResponse;
   role: OfficeRole | null;
+  /** 직원의 표 파일 가져오기 권한만 서버에서 별도로 확인한다. */
+  canImport?: boolean;
   /** 미납 기간이 길어져 읽기만 가능한 상태. 저장·제출 버튼을 숨기거나 비활성으로 둔다. */
   isReadOnly: boolean;
 };

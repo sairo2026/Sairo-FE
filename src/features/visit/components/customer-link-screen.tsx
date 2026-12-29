@@ -1,5 +1,7 @@
 "use client";
 
+import { OfficePhoneLink } from "@/shared/components/ui/call-link";
+
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -933,12 +935,7 @@ export function TimeForm({
           }
           rightsFallback={
             link.officeContactPhone.trim() ? (
-              <a
-                href={`tel:${link.officeContactPhone}`}
-                className="font-semibold text-primary underline clickable-link"
-              >
-                사무소에 전화해 요청하기
-              </a>
+              <OfficePhoneLink phone={link.officeContactPhone} label="사무소에 전화해 요청하기" />
             ) : null
           }
         />
@@ -1098,10 +1095,7 @@ function ConfirmedView({
         />
       )}
       <p className="text-caption text-ink-2">
-        문의{" "}
-        <a href={`tel:${contact}`} className="font-semibold text-primary underline clickable-link">
-          {contact}
-        </a>
+        문의 <OfficePhoneLink phone={contact} />
       </p>
       <p className="text-caption text-ink-2">
         확정 일정은 마지막 방문의 예정 종료 시각부터 24시간까지만 볼 수 있습니다.
@@ -1236,13 +1230,7 @@ function CustomerLinkContent({ token: normalized }: { token: string }) {
           <ManagerLine name={link.managerDisplayName} role={link.managerLegalRole} />
         </div>
         <p className="text-caption text-ink-2">
-          문의{" "}
-          <a
-            href={`tel:${link.officeContactPhone}`}
-            className="font-semibold text-primary underline clickable-link"
-          >
-            {link.officeContactPhone}
-          </a>
+          문의 <OfficePhoneLink phone={link.officeContactPhone} />
         </p>
       </section>
       <div className="flex gap-2">

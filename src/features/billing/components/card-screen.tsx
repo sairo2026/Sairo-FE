@@ -62,13 +62,22 @@ function CardView({
 }) {
   const queryClient = useQueryClient();
   const notice = useCardNotice();
-  const [confirmed, setConfirmed] = useState(false);
+  const [accepted, setAccepted] = useState<{ version: string; updatedAt: number }>();
   const [removing, setRemoving] = useState(false);
+  const [registrationRejected, setRegistrationRejected] = useState(false);
+  const { cardRegistrationAvailable, cardRegistrationBlockedReason } = subscription.readiness;
+  const registrationClosed = registrationRejected || cardRegistrationAvailable === false;
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState<string>();
   const date = firstBillingText(subscription);
   const card = subscription.paymentMethod;
   const noticeItem = notice.data?.items[0];
+  const activeVersion =
+    notice.isSuccess && notice.fetchStatus === "idle" ? noticeItem?.version : undefined;
+  const confirmed =
+    !!activeVersion &&
+    accepted?.version === activeVersion &&
+    accepted.updatedAt === notice.dataUpdatedAt;
   const isBusyInvoice =
     subscription.latestInvoice?.status === "PROCESSING" ||
     subscription.latestInvoice?.status === "VERIFYING";
@@ -76,12 +85,12 @@ function CardView({
   const opening = useRef(false);
   const open = useMutation({
     retry: false,
-    mutationFn: async () => {
+    mutationFn: async (acceptedVersion: string) => {
       const session = await openBillingKeySession();
       // 키는 세션 뒤에 확인한다. live 환경에서 서버 공개 키가 없으면 준비 중 안내로 돌아간다.
       if (!launcher.isConfigured(session.clientKey)) throw new PaymentWidgetUnavailableError();
       const origin = window.location.origin;
-      const version = encodeURIComponent(noticeItem?.version ?? "");
+      const version = encodeURIComponent(acceptedVersion);
       await launcher.requestBillingAuth({
         customerKey: session.customerKey,
         clientKey: session.clientKey,
@@ -111,6 +120,11 @@ function CardView({
         return;
       }
       // 이 단계는 카드 등록창을 열기 전이라 아직 카드가 등록되거나 결제되지 않았다. 등록 결과를 받는 단계의 오류와 문구가 다르다.
+      if (caught instanceof ApiError && caught.code === "FEATURE_NOT_OPEN") {
+        setRegistrationRejected(true);
+        setAccepted(undefined);
+        return;
+      }
       if (caught instanceof ApiError && caught.code === "PAYMENT_SYSTEM_UNAVAILABLE") {
         setError(
           "지금 결제 시스템이 응답하지 못해 카드 등록창을 열지 못했습니다. 아직 카드는 등록되지 않았으니 잠시 뒤에 다시 시도해 주세요.",
@@ -168,6 +182,26 @@ function CardView({
       <Card title={card ? "다른 카드로 교체" : "카드 등록"}>
         <p className="mb-4 text-body text-ink">{date ? COPY.regTopWithDate(date) : COPY.regTop}</p>
         <CardRegistrationNotice />
+        {registrationClosed ? (
+          <FormAlert>
+            {registrationRejected || cardRegistrationBlockedReason === "FEATURE_NOT_OPEN"
+              ? "지금은 이 사무소의 카드 등록이 열려 있지 않습니다."
+              : cardRegistrationBlockedReason === "PAYMENT_SYSTEM_UNAVAILABLE"
+                ? "지금은 결제 시스템을 이용할 수 없습니다. 잠시 뒤 구독 현황에서 다시 시도해 주세요."
+                : "지금은 카드를 등록할 수 없습니다. 구독 현황을 확인해 주세요."}{" "}
+            <TextLink href="/support">고객지원에 이용 가능 시점 문의하기</TextLink>
+          </FormAlert>
+        ) : cardRegistrationAvailable === true ? (
+          <p className="mb-4 text-caption leading-6 text-ink-2">
+            이 사무소는 카드 등록이 가능합니다. 안내를 확인하고 대표 본인 확인을 진행해 주세요.
+          </p>
+        ) : (
+          <p className="mb-4 text-caption leading-6 text-ink-2">
+            지금은 카드 등록 가능 여부를 미리 확인할 수 없습니다. 등록을 요청하면 대표 본인 확인 후
+            사무소별 이용 가능 여부를 확인합니다. 등록창이 열리지 않으면 구독 현황을 확인하거나
+            고객지원에 문의해 주세요.
+          </p>
+        )}
         {notice.isError ? (
           <FormAlert>카드 등록 안내를 불러오지 못했습니다. 잠시 뒤에 다시 시도해 주세요.</FormAlert>
         ) : null}
@@ -180,9 +214,14 @@ function CardView({
           </p>
         </div>
         <Checkbox
+          disabled={!activeVersion || registrationClosed || open.isPending}
           checked={confirmed}
           onCheckedChange={(checked) => {
-            setConfirmed(checked);
+            setAccepted(
+              checked && activeVersion
+                ? { version: activeVersion, updatedAt: notice.dataUpdatedAt }
+                : undefined,
+            );
             setError(undefined);
           }}
           label={CARD_NOTICE_COPY.checkLabel}
@@ -193,8 +232,9 @@ function CardView({
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
             isLoading={open.isPending}
-            disabled={!noticeItem}
+            disabled={!activeVersion || registrationClosed}
             onClick={() => {
+              if (!activeVersion || registrationClosed) return;
               setInfo(undefined);
               if (!confirmed) {
                 setError(CARD_NOTICE_COPY.uncheckedError);
@@ -203,7 +243,7 @@ function CardView({
               setError(undefined);
               if (opening.current) return;
               opening.current = true;
-              open.mutate();
+              open.mutate(activeVersion);
             }}
           >
             카드 등록

@@ -312,10 +312,98 @@ describe("카드 등록", () => {
     );
   });
 
+  it.each([
+    ["FEATURE_NOT_OPEN", "카드 등록이 열려 있지 않습니다"],
+    ["PAYMENT_SYSTEM_UNAVAILABLE", "결제 시스템을 이용할 수 없습니다"],
+    [null, "카드를 등록할 수 없습니다"],
+  ] as const)(
+    "사무소 카드 등록 차단(%s)은 재인증과 세션 요청 전에 알린다",
+    async (reason, message) => {
+      const launcher = fakeLauncher();
+      const user = userEvent.setup();
+      const requested = vi.fn();
+      const current = buildSubscription();
+      server.use(
+        http.get("/api/subscriptions/current", () =>
+          HttpResponse.json({
+            ...current,
+            readiness: {
+              ...current.readiness,
+              cardRegistrationAvailable: false,
+              cardRegistrationBlockedReason: reason,
+            },
+          }),
+        ),
+        http.post("/api/subscriptions/billing-key/session", () => {
+          requested();
+          return errorResponse(403, "FEATURE_NOT_OPEN", "미개방");
+        }),
+      );
+      renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(message);
+      expect(within(alert).getByRole("link").getAttribute("href")).toBe("/support");
+      await user.click(screen.getByRole("checkbox"));
+      const register = screen.getByRole("button", { name: "카드 등록" });
+      expect(register).toHaveProperty("disabled", true);
+      await user.click(register);
+      expect(requested).not.toHaveBeenCalled();
+      expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+    },
+  );
+
+  it("사무소 카드 등록이 열리지 않았으면 사유와 문의 경로를 보이고 재요청을 막는다", async () => {
+    const launcher = fakeLauncher();
+    const user = userEvent.setup();
+    const requested = vi.fn();
+    server.use(
+      // 카드 등록 가능 여부를 미리 알려 주지 않는 서버다.
+      http.get("/api/subscriptions/current", () =>
+        HttpResponse.json({
+          ...buildSubscription(),
+          readiness: { hasValidConsent: false, hasBillingKey: false },
+        }),
+      ),
+      http.post("/api/subscriptions/billing-key/session", () => {
+        requested();
+        return errorResponse(403, "FEATURE_NOT_OPEN", "미개방");
+      }),
+    );
+    renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    expect(await screen.findByText(/대표 본인 확인 후 사무소별 이용/)).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
+    await user.click(await screen.findByRole("checkbox"));
+    const register = screen.getByRole("button", { name: "카드 등록" });
+    await waitFor(() => expect(register).toHaveProperty("disabled", false));
+    await user.click(register);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("카드 등록이 열려 있지 않습니다");
+    expect(within(alert).getByRole("link").getAttribute("href")).toBe("/support");
+    expect(register).toHaveProperty("disabled", true);
+    await user.click(register);
+    expect(requested).toHaveBeenCalledTimes(1);
+    expect(launcher.requestBillingAuth).not.toHaveBeenCalled();
+  });
+
   it("안내를 확인하면 세션을 발급받아 등록창을 연다", async () => {
+    const current = buildSubscription();
+    server.use(
+      http.get("/api/subscriptions/current", () =>
+        HttpResponse.json({
+          ...current,
+          readiness: {
+            ...current.readiness,
+            cardRegistrationAvailable: true,
+            cardRegistrationBlockedReason: null,
+          },
+        }),
+      ),
+    );
     const launcher = fakeLauncher();
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    expect(await screen.findByText(/이 사무소는 카드 등록이 가능합니다/)).not.toBeNull();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
     await waitFor(() =>
       expect(
@@ -335,6 +423,7 @@ describe("카드 등록", () => {
     const launcher = fakeLauncher({ isConfigured: () => false });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -356,6 +445,7 @@ describe("카드 등록", () => {
       });
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(
@@ -375,6 +465,7 @@ describe("카드 등록", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
     await waitFor(() =>
       expect(
@@ -402,6 +493,7 @@ describe("카드 등록", () => {
     server.use(http.post("/api/subscriptions/billing-key/session", () => mockErrors.server()));
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -422,6 +514,7 @@ describe("카드 등록", () => {
     );
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={fakeLauncher()} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -441,6 +534,7 @@ describe("카드 등록", () => {
     });
     const user = userEvent.setup();
     renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
     await user.click(await screen.findByRole("checkbox"));
     await waitFor(() =>
       expect(
@@ -981,6 +1075,7 @@ describe("결제 대행 SDK 래퍼", () => {
       const launcher = fakeLauncher();
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(
@@ -998,6 +1093,7 @@ describe("결제 대행 SDK 래퍼", () => {
       const launcher = fakeLauncher();
       const user = userEvent.setup();
       renderOffice(<CardScreen launcher={launcher} />, { role: "OWNER" });
+      await waitFor(() => expect(screen.getByRole("checkbox")).toHaveProperty("disabled", false));
       await user.click(await screen.findByRole("checkbox", { name: /^위 안내를 확인했습니다\./ }));
       await waitFor(() =>
         expect(

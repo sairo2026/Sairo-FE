@@ -22,6 +22,9 @@ import {
   listRefundRequests,
 } from "../api/billing.api";
 import { fetchSeatCapacity, fetchSeatPlanPreview } from "../api/seat-plan.api";
+import { launchPaidPromotionKeys } from "../api/launch-paid-promotion.api";
+import { flatRatePaidConversionKey } from "../api/flat-rate-paid-conversion.api";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   fetchLaunchPromotion,
   fetchPublicLaunchOffer,
@@ -104,6 +107,21 @@ export function useCompanyInfo(initialData?: PublicCompanyInfoResponse) {
     retry: false,
     staleTime: 5 * 60_000,
   });
+}
+
+/** 승인 인원이 바뀌면 이전에 선택한 요금제 조건과 구독 금액도 다시 조회한다. */
+export function invalidateSeatPricing(client: QueryClient) {
+  return Promise.all(
+    [
+      billingKeys.seatCapacity,
+      billingKeys.subscription,
+      billingKeys.plans,
+      billingKeys.seatPlanPreview,
+      ["billing", "consent-preview"] as const,
+      launchPaidPromotionKeys.all,
+      flatRatePaidConversionKey,
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
 }
 
 export function useSeatCapacity(enabled = true) {

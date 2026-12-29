@@ -67,10 +67,7 @@ export function useEntitySearch<T>({
   query: string;
   search: (keyword: string, signal: AbortSignal, page: number) => Promise<EntitySearchPage<T>>;
   enabled?: boolean;
-  /**
-   * 한글 같은 조합 입력 중이면 true. 조합 중의 글자는 아직 확정되지 않았으므로 묻지 않고(이미 나간 요청은 취소),
-   * 조합이 끝나 false가 되면 그때의 값으로 묻는다.
-   */
+  /** IME 입력 중에도 완성된 한글 음절은 입력이 멈추면 조회한다. */
   paused?: boolean;
 }): EntitySearch<T> {
   const term = query.trim();
@@ -109,7 +106,10 @@ export function useEntitySearch<T>({
     setEpoch((current) => current + 1);
   }
 
-  const isWaiting = paused || settledInput.version !== typed.version;
+  // Korean IMEs can retain the last syllable until focus leaves the field.
+  // Keep the debounce keyed by input, so compositionend cannot issue a duplicate.
+  const composingPartial = paused && !/[가-힣]$/u.test(term);
+  const isWaiting = composingPartial || settledInput.version !== typed.version;
   const isBlocked = rateLimit !== null && waitSeconds > 0;
   const key = `${epoch}:${typed.version}:${pageIndex}:${settledTerm}`;
   const canFetch = isQueryable && !isWaiting && !isBlocked;

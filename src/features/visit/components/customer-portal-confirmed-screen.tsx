@@ -1,5 +1,7 @@
 "use client";
 
+import { OfficePhoneLink } from "@/shared/components/ui/call-link";
+
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
@@ -144,13 +146,7 @@ export function CustomerPortalConfirmedScreen({ coordinationId }: { coordination
           />
         )}
         <p className="text-caption text-ink-2">
-          문의{" "}
-          <a
-            href={`tel:${schedule.officeContactPhone}`}
-            className="font-semibold text-primary underline clickable-link"
-          >
-            {schedule.officeContactPhone}
-          </a>
+          문의 <OfficePhoneLink phone={schedule.officeContactPhone} />
         </p>
         <p className="text-caption text-ink-2">
           일정은 마지막 방문 종료 후 24시간까지 확인할 수 있습니다.

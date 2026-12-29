@@ -62,6 +62,10 @@ export function loginRedirect(pathname: string): AccessDecision {
   return { kind: "redirect", to: `${AUTH_ROUTES.login}${query}` };
 }
 
+export function isStaffImportPath(pathname: string): boolean {
+  return /^\/import(?:\/[1-9]\d*)?\/?$/.test(pathname);
+}
+
 function canUseBusinessRoute(pathname: string, role: OfficeRole | null): boolean {
   const restriction = BUSINESS_ROUTE_ROLES.find(([prefix]) => matchesPrefix(pathname, prefix));
   if (!restriction) return role !== null;
@@ -75,6 +79,7 @@ function canUseBusinessRoute(pathname: string, role: OfficeRole | null): boolean
 export function decideAccess(
   context: AuthContextResponse | null,
   pathname: string,
+  canImport = false,
 ): AccessDecision {
   if (context === null) return loginRedirect(pathname);
 
@@ -118,7 +123,8 @@ export function decideAccess(
     }
     case "business":
       if (accessCondition === "ACTIVE" || accessCondition === "PAYMENT_OVERDUE") {
-        if (!canUseBusinessRoute(pathname, role)) return { kind: "forbidden" };
+        const staffImport = canImport && role === "AGENT" && isStaffImportPath(pathname);
+        if (!staffImport && !canUseBusinessRoute(pathname, role)) return { kind: "forbidden" };
         return { kind: "allow", isReadOnly: accessCondition === "PAYMENT_OVERDUE" };
       }
       // 결제 전 대표는 직원 참여 요청을 미리 확인·승인할 수 있도록 구성원 화면 하나만 열어 둔다.

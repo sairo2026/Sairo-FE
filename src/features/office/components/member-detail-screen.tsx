@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { billingKeys } from "@/features/billing/hooks/billing-queries";
+import { invalidateSeatPricing } from "@/features/billing/hooks/billing-queries";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
@@ -56,7 +56,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         queryKey: officeKeys.membershipDetail(detail.membershipId),
       }),
       invalidateAssignmentCaches(queryClient),
-      queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
+      invalidateSeatPricing(queryClient),
     ]);
   }
 
@@ -84,7 +84,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
     },
     onError: async (caught) => {
       handleError(caught, "정지를 해제하지 못했습니다. 다시 시도해 주세요.");
-      await queryClient.invalidateQueries({ queryKey: billingKeys.seatCapacity });
+      await invalidateSeatPricing(queryClient);
     },
   });
 

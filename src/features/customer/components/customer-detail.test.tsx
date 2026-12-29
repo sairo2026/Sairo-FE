@@ -303,6 +303,8 @@ describe("고객 보관·삭제·복원", () => {
     await user.click(await screen.findByRole("button", { name: "보관" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/삭제하지 않고 보관합니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/‘보관 고객 보기’를 켜고 고객 상세에서 ‘복원’/)).not.toBeNull();
+    expect(within(dialog).getByText(/연결 기록이 남아 있으면 보관/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "보관" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/customers"));
     expect(getMockCustomerState().customers[0]?.deletedAt).toBeTruthy();
@@ -314,6 +316,7 @@ describe("고객 보관·삭제·복원", () => {
     await user.click(await screen.findByRole("button", { name: "오입력 삭제" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/완전히 삭제됩니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/백업에서 개별 복구도 보장되지 않습니다/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/customers"));
     expect(getMockCustomerState().customers.some((item) => item.customerId === 302)).toBe(false);

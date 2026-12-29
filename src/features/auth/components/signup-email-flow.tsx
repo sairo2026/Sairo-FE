@@ -23,8 +23,8 @@ import { formatClock, useCountdown } from "../hooks/use-countdown";
 import { describeAuthError, fieldErrorMap } from "@/shared/lib/api-messages";
 import { landingPathFor } from "../model/landing";
 import {
-  PASSWORD_STRENGTH_LABEL,
-  passwordStrength,
+  PASSWORD_REQUIREMENTS,
+  passwordFeedback,
   validatePasswordInput,
 } from "../model/password-policy";
 import {
@@ -84,11 +84,13 @@ function readChangedTerms(error: ApiError, titles: Record<string, string>): Chan
 export function SignupEmailFlow(props: Parameters<typeof SignupEmailForm>[0]) {
   const version = useSignupDraftSessionVersion();
   const [initialVersion] = useState(version);
+  const [link, setLink] = useState({ value: props.token, index: 0 });
+  if (link.value !== props.token) setLink({ value: props.token, index: link.index + 1 });
   // 계정이 바뀌면 이전 화면에 남았던 입력과 인증 티켓을 버린다.
   // 이전 가입 흐름에서 이미 소비한 링크도 새 폼에 넘기지 않는다.
   return (
     <SignupEmailForm
-      key={version}
+      key={String(version) + "-" + link.index}
       {...props}
       token={version === initialVersion ? props.token : undefined}
     />
@@ -110,9 +112,9 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
   const [nameInput, setName] = useState<string | null>(null);
   const [emailInput, setEmail] = useState<string | null>(null);
   const [phoneInput, setPhone] = useState<string | null>(null);
-  const name = nameInput ?? draft.name;
-  const email = emailInput ?? draft.email;
-  const phone = phoneInput ?? draft.phone;
+  const name = nameInput ?? "";
+  const email = emailInput ?? (token ? "" : draft.email);
+  const phone = phoneInput ?? "";
   const [emailTicket, setEmailTicket] = useState<string | null>(null);
   const verifiedEmailPlaceholder =
     emailTicket && !email.trim() ? "인증한 이메일로 가입합니다." : undefined;
@@ -146,6 +148,10 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
     verifySignupEmail(token)
       .then((result) => {
         if (verifiedToken.current !== token) return;
+        setTokenMessage(undefined);
+        setEmailError(undefined);
+        setEmailRequestAccepted(false);
+        setSubmitError(undefined);
         setEmailTicket(result.verifiedEmailTicket);
         setConflictCode(result.existingAccountFound ? "EMAIL_ALREADY_REGISTERED" : null);
         if (result.existingAccountFound) clearSignupDraft();
@@ -164,8 +170,8 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
   }, [token]);
 
   useEffect(() => {
-    if (name || email || phone) saveSignupDraft({ name, email, phone });
-  }, [name, email, phone]);
+    if (email && !token) saveSignupDraft({ name: "", email, phone: "" });
+  }, [email, token]);
 
   const emailConflict = conflictCode === "EMAIL_ALREADY_REGISTERED" ? emailTicket : null;
   const phoneConflict = conflictCode === "PHONE_ALREADY_REGISTERED" ? phoneTicket : null;
@@ -232,11 +238,20 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       if (emailInputVersion.current !== version) return;
       resend.start(result.resendAfterSeconds);
       setEmailRequestAccepted(result.accepted);
+      if (result.accepted) {
+        setTokenState("none");
+        setTokenMessage(undefined);
+        setSubmitError(undefined);
+      }
       if (!result.accepted) setEmailError(EMAIL_REQUEST_FAILURE);
     } catch (error) {
       if (emailInputVersion.current !== version) return;
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
+        setEmailError(
+          `${describeAuthError(error, EMAIL_REQUEST_FAILURE)} 받은 메일이 여러 개라면 가장 최근 인증 링크를 열어 주세요.`,
+        );
+        return;
       }
       const sensitiveDeliveryError =
         error instanceof ApiError &&
@@ -354,6 +369,9 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       if (error.code === "TOKEN_EXPIRED" || error.code === "TOKEN_INVALID") {
         setEmailTicket(null);
         setPhoneTicket(null);
+        setPassword("");
+        setConfirm("");
+        setSelection({});
         setStep("info");
         setSubmitError(
           phoneRequired
@@ -376,8 +394,6 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
     setSubmitError(describeAuthError(error, "가입하지 못했습니다. 잠시 뒤에 다시 시도해 주세요."));
   }
 
-  const strength = passwordStrength(password);
-
   return (
     <>
       <AuthFrame
@@ -385,7 +401,9 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
         title={step === "info" ? "기본 가입 정보 입력" : "비밀번호 설정"}
         description={
           step === "info"
-            ? "계정을 만들고 부동산 업무 관리를 시작하세요. 먼저 가입 정보를 입력해 주세요."
+            ? emailTicket
+              ? "이름과 휴대폰 번호를 입력하고 약관을 확인해 주세요."
+              : "먼저 이메일을 인증해 주세요. 이름과 휴대폰 번호는 메일의 링크를 연 화면에서 입력합니다."
             : "로그인할 비밀번호를 설정하면 가입이 완료됩니다."
         }
         descriptionSize="caption"
@@ -403,23 +421,14 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
             className="flex flex-col gap-8"
             onSubmit={(event) => {
               event.preventDefault();
-              goToPassword();
+              if (emailTicket) goToPassword();
+              else void sendEmailLink();
             }}
           >
-            <TextField
-              label="이름"
-              value={name}
-              onValueChange={(next) => {
-                setName(next);
-                setNameError(undefined);
-              }}
-              autoComplete="name"
-              error={nameError}
-              required
-            />
             <div className="flex flex-col gap-2">
               <TextField
                 label="이메일 인증"
+                readOnly={Boolean(emailTicket)}
                 value={email}
                 onValueChange={(next) => {
                   setEmail(next);
@@ -439,9 +448,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
                 onAction={() => void sendEmailLink()}
                 isActionDisabled={isBusy || resend.remaining > 0}
                 timerText={
-                  emailRequestAccepted && !emailTicket && resend.remaining > 0
-                    ? formatClock(resend.remaining)
-                    : undefined
+                  !emailTicket && resend.remaining > 0 ? formatClock(resend.remaining) : undefined
                 }
                 error={emailError}
                 statusText={
@@ -453,7 +460,7 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
                         : EMAIL_REQUEST_RECEIPT
                       : undefined
                 }
-                hint="링크는 30분 동안 한 번만 사용할 수 있고, 다시 보내면 이전 링크는 사라집니다. 링크를 연 화면에서 이어서 가입해 주세요. 새로고침하면 다시 인증해야 하며, 인증 후 10분 안에 가입을 마쳐 주세요."
+                hint="링크는 30분 동안 한 번만 사용할 수 있습니다. 재발송한 경우 가장 최근 메일의 링크를 열어 주세요."
                 required={!verifiedEmailPlaceholder}
               />
               {emailTicket ? (
@@ -465,37 +472,46 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
                   링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.
                 </p>
               ) : null}
-              {emailTicket || emailRequestAccepted ? (
-                <p className="text-caption text-ink-2">
-                  사이로는 가입 입력을 이 탭에서 잠시만 유지합니다. 링크를 새 탭이나 새 화면으로
-                  열거나 화면을 새로고침하면 이름과 휴대폰 번호를 다시 입력해 주세요.
-                </p>
-              ) : null}
             </div>
-            <PhoneVerificationField
-              verificationRequired={phoneRequired}
-              unverifiedNotice={EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE}
-              purpose="SIGNUP"
-              phone={phone}
-              onPhoneChange={setPhone}
-              isVerified={phoneTicket !== null}
-              onVerified={setPhoneTicket}
-              onReset={() => setPhoneTicket(null)}
-            />
-            {phoneRequired ? (
-              <p className="text-caption text-ink-2">{PHONE_VERIFICATION_NOTICE}</p>
+            {emailTicket ? (
+              <>
+                <TextField
+                  label="이름"
+                  value={name}
+                  onValueChange={(next) => {
+                    setName(next);
+                    setNameError(undefined);
+                  }}
+                  autoComplete="name"
+                  error={nameError}
+                  required
+                />
+                <PhoneVerificationField
+                  verificationRequired={phoneRequired}
+                  unverifiedNotice={EMAIL_SIGNUP_PHONE_UNVERIFIED_NOTICE}
+                  purpose="SIGNUP"
+                  phone={phone}
+                  onPhoneChange={setPhone}
+                  isVerified={phoneTicket !== null}
+                  onVerified={setPhoneTicket}
+                  onReset={() => setPhoneTicket(null)}
+                />
+                {phoneRequired ? (
+                  <p className="text-caption text-ink-2">{PHONE_VERIFICATION_NOTICE}</p>
+                ) : null}
+                <LegalNoticeBox {...noticeGate.boxProps} />
+                <TermsAgreementSection
+                  items={terms}
+                  selection={selection}
+                  onChange={(next) => {
+                    setSelection(next);
+                    setTermsError(undefined);
+                  }}
+                  error={termsError}
+                  changedCodes={changedCodes}
+                />
+              </>
             ) : null}
-            <LegalNoticeBox {...noticeGate.boxProps} />
-            <TermsAgreementSection
-              items={terms}
-              selection={selection}
-              onChange={(next) => {
-                setSelection(next);
-                setTermsError(undefined);
-              }}
-              error={termsError}
-              changedCodes={changedCodes}
-            />
             <CollectionNoticeTable />
             {submitError ? <FormAlert>{submitError}</FormAlert> : null}
             <div className="mt-2 flex justify-center gap-4">
@@ -505,9 +521,11 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
               >
                 취소
               </Link>
-              <Button type="submit" disabled={!noticeGate.canProceed}>
-                다음
-              </Button>
+              {emailTicket ? (
+                <Button type="submit" disabled={!noticeGate.canProceed}>
+                  다음
+                </Button>
+              ) : null}
             </div>
           </form>
         ) : (
@@ -539,10 +557,11 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
               autoComplete="new-password"
               placeholder="8~12자 이내의 비밀번호를 입력해 주세요."
               error={passwordError}
-              statusText={password ? `강도 ${PASSWORD_STRENGTH_LABEL[strength]}` : undefined}
+              statusText={passwordError ? undefined : passwordFeedback(password)}
               hint="8자 이상 12자 이하로 입력해 주세요."
               required
             />
+            <p className="text-caption text-ink-2">{PASSWORD_REQUIREMENTS}</p>
             <TextField
               label="비밀번호 확인"
               kind="password"

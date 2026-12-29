@@ -86,16 +86,13 @@ describe("이메일 가입 기본 정보", () => {
     await screen.findByText("인증이 완료되었습니다.");
     await user.type(screen.getByLabelText(/^이름/), "이전 가입자");
     await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
-    expect(loadSignupDraft().name).toBe("이전 가입자");
-    expect(loadSignupDraft().phone).toBe("010-1234-5678");
-
+    expect(loadSignupDraft().name).toBe("");
+    expect(loadSignupDraft().phone).toBe("");
     act(clearSignupDraftForSessionChange);
-
     expect(screen.queryByText("인증이 완료되었습니다.")).toBeNull();
-    expect(screen.getByLabelText(/^휴대폰 번호/)).toHaveProperty("value", "");
+    expect(screen.queryByLabelText(/^휴대폰 번호/)).toBeNull();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
     expect(screen.getByLabelText(/^이메일 인증/)).toHaveProperty("value", "");
-    await user.type(screen.getByLabelText(/^이름/), "새 가입자");
-    expect(loadSignupDraft()).toEqual({ name: "새 가입자", email: "", phone: "" });
   });
 
   it("서버 약관의 원문 버전이 없으면 전체 동의를 막고 정확한 오류를 안내한다", async () => {
@@ -112,9 +109,20 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getAllByText(/약관 버전이 갱신되었습니다/).length).toBeGreaterThan(0);
     expect(screen.queryByText("이용약관에 동의해야 가입할 수 있습니다.")).toBeNull();
   });
-  it("약관을 불러오는 동안 로딩을 보여주고 카탈로그 항목을 그대로 표시한다", async () => {
+  it("이메일 입력 화면에서 약관을 불러와도 인증 전까지 동의는 받지 않는다", async () => {
     renderWithQuery(<SignupEmailFlow />);
     expect(screen.getByText("약관을 불러오는 중입니다.")).not.toBeNull();
+    await screen.findByLabelText(/^이메일 인증/);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /전문 보기/ })).toBeNull();
+  });
+
+  it("링크를 확인하는 동안에는 입력을 막고 인증 성공 후 카탈로그 항목을 그대로 표시한다", async () => {
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    expect(screen.getByText("이메일 인증을 확인하는 중입니다.")).not.toBeNull();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
+    expect(screen.queryByLabelText(/^휴대폰 번호/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(await screen.findByLabelText(/이용약관에 동의합니다/)).not.toBeNull();
     expect(screen.getByText("개인정보처리방침을 확인했습니다.")).not.toBeNull();
     expect(screen.getByLabelText(/광고성 정보를 받고/)).not.toBeNull();
@@ -157,7 +165,7 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.getByText(/받은편지함과 스팸함을 확인/)).not.toBeNull();
     expect(screen.queryByText(/인증 링크를 보냈습니다/)).toBeNull();
     expect(screen.getByText(/30분 동안 한 번만/)).not.toBeNull();
-    expect(screen.getByText(/사이로는 가입 입력을 이 탭에서 잠시만 유지합니다/)).not.toBeNull();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
     expect(
       screen.getByText(
         "링크를 연 화면에서 이어서 가입해 주세요. 다시 보내면 이전 링크는 사라집니다.",
@@ -176,18 +184,20 @@ describe("이메일 가입 기본 정보", () => {
     expect(screen.queryByText("이메일 주소를 올바르게 입력해 주세요.")).toBeNull();
   });
 
-  it("이메일 인증과 휴대폰 번호가 모두 비어 있으면 두 가지를 함께 안내한다", async () => {
+  it("인증 전에는 이름·휴대폰·동의를 받지 않고 Enter로 링크를 요청한다", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignupEmailFlow />);
-    await screen.findByText("기본 가입 정보 입력");
-    await confirmLegalNotice(user);
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("이메일 인증을 완료해 주세요.")).not.toBeNull();
-    expect(
-      screen.getByText(
-        /휴대폰 번호(를 010-0000-0000 형식으로 입력|) ?(해 주세요|인증을 완료해 주세요)/,
-      ),
-    ).not.toBeNull();
+    const email = await screen.findByLabelText(/^이메일 인증/);
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
+    expect(screen.queryByLabelText(/^휴대폰/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "다음" })).toBeNull();
+    await user.type(email, "step@example.com{Enter}");
+    expect(await screen.findByText(/인증 링크 요청을 접수했습니다/)).toBeTruthy();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
+    expect(screen.queryByLabelText(/^휴대폰/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "다음" })).toBeNull();
   });
 
   it("인증 전에는 등록된 이메일에도 같은 인증 링크 완료 안내를 보여준다", async () => {
@@ -301,10 +311,7 @@ describe("이메일 가입 기본 정보", () => {
     try {
       const first = renderWithQuery(<SignupEmailFlow />);
       await screen.findByText("기본 가입 정보 입력");
-      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
-      await user.type(screen.getByLabelText(/^이름/), "김중개");
       await user.type(screen.getByLabelText(/^이메일 인증/), "memory@example.com");
-      await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
       expect(setItem).not.toHaveBeenCalled();
       expect(window.localStorage.getItem("sairo.signup.draft")).toBeNull();
       expect(window.sessionStorage.length).toBe(0);
@@ -312,7 +319,6 @@ describe("이메일 가입 기본 정보", () => {
 
       renderWithQuery(<SignupEmailFlow />);
       await screen.findByText("기본 가입 정보 입력");
-      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("김중개");
       expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe(
         "memory@example.com",
       );
@@ -321,7 +327,6 @@ describe("이메일 가입 기본 정보", () => {
       resetSignupDraftMemory();
       renderWithQuery(<SignupEmailFlow />);
       await screen.findByText("기본 가입 정보 입력");
-      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("");
       expect((screen.getByLabelText(/^이메일 인증/) as HTMLInputElement).value).toBe("");
     } finally {
       setItem.mockRestore();
@@ -346,6 +351,9 @@ describe("이메일 가입 기본 정보", () => {
       "인증 시간이 지났습니다",
     );
     expect(screen.getByRole("button", { name: "인증 링크 받기" })).not.toBeNull();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
+    expect(screen.queryByLabelText(/^휴대폰 번호/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("이미 사용한 인증 링크도 같은 방식으로 안내한다", async () => {
@@ -355,21 +363,21 @@ describe("이메일 가입 기본 정보", () => {
     );
   });
 
-  it("이름과 인증과 필수 약관이 비어 있으면 다음으로 가지 않는다", async () => {
+  it("인증 뒤 이름과 필수 약관이 비어 있으면 다음으로 가지 않는다", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<SignupEmailFlow />);
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
     await confirmLegalNotice(user);
     await user.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText(/이름을 1자 이상/)).not.toBeNull();
-    expect(screen.getByText("이메일 인증을 완료해 주세요.")).not.toBeNull();
+    expect(screen.getByText("인증이 완료되었습니다.")).toBeTruthy();
     expect(screen.getByText("이용약관에 동의해야 가입할 수 있습니다.")).not.toBeNull();
     expect(screen.queryByText("비밀번호 설정")).toBeNull();
   });
 
   it("필수 이용약관만 체크해도 가입을 이어 가고 선택 항목은 따로 고른다", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<SignupEmailFlow />);
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
     const tos = screen.getByLabelText(/이용약관에 동의합니다/) as HTMLInputElement;
     const marketing = screen.getByLabelText(/광고성 정보를 받고/) as HTMLInputElement;
@@ -389,7 +397,7 @@ describe("이메일 가입 기본 정보", () => {
   });
 
   it("개인정보처리방침은 체크 없는 열람 고지로 보여준다", async () => {
-    renderWithQuery(<SignupEmailFlow />);
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
     expect(screen.getByText("개인정보처리방침을 확인했습니다.")).not.toBeNull();
     expect(screen.queryByLabelText(/개인정보처리방침을 확인했습니다/)).toBeNull();
@@ -398,7 +406,7 @@ describe("이메일 가입 기본 정보", () => {
 
   it("전문 보기는 약관 본문을 대화상자로 보여준다", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<SignupEmailFlow />);
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
     await user.click(screen.getByRole("button", { name: "이용약관 전문 보기" }));
     const dialog = await screen.findByRole("dialog", { name: "서비스 이용 약관 동의" });
@@ -408,7 +416,7 @@ describe("이메일 가입 기본 정보", () => {
   });
 
   it("수집·이용 안내표와 휴대폰 번호 안내를 문서 문구대로 보여준다", async () => {
-    renderWithQuery(<SignupEmailFlow />);
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
     await screen.findByText("기본 가입 정보 입력");
     const table = screen.getByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(9);
@@ -603,6 +611,15 @@ describe("이메일 가입 완료", () => {
     await user.clear(screen.getByLabelText(/^비밀번호 설정\*?$/));
     await user.type(screen.getByLabelText(/^비밀번호 설정\*?$/), "Abcd1234!x");
     expect(screen.getByText("강도 강함")).not.toBeNull();
+    const password = screen.getByLabelText(/^비밀번호 설정\*?$/);
+    await user.type(password, "yzw");
+    expect(screen.queryByText(/^강도 /)).toBeNull();
+    expect(screen.getByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
+    await user.clear(password);
+    await user.type(password, "abcd1234");
+    expect(screen.queryByText(/^강도 /)).toBeNull();
+    expect(screen.getByText(/안전성이 낮은 비밀번호/)).not.toBeNull();
+    expect(screen.getByText(/특수문자 조합은 권장 사항입니다/)).not.toBeNull();
   });
 
   it("서버가 비밀번호를 거부하면 그 칸에 사유를 보여준다", async () => {
@@ -704,6 +721,10 @@ describe("이메일 가입 완료", () => {
       ),
     ).not.toBeNull();
     expect(screen.getByRole("heading", { name: "기본 가입 정보 입력" })).not.toBeNull();
+    expect(screen.queryByLabelText(/^이름/)).toBeNull();
+    expect(screen.queryByLabelText(/^휴대폰 번호/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "다음" })).toBeNull();
   });
 
   it("이전을 누르면 입력한 기본 정보로 돌아간다", async () => {
@@ -725,17 +746,17 @@ describe("이메일 가입 완료", () => {
     );
   });
 
-  it("입력하던 이름을 보관해 새 탭에서 이어 쓴다", async () => {
+  it("다른 인증 링크에서 이전 이름과 전화번호를 복원하지 않는다", async () => {
     const user = userEvent.setup();
-    const first = renderWithQuery(<SignupEmailFlow />);
-    await screen.findByText("기본 가입 정보 입력");
-    await user.type(screen.getByLabelText(/^이름/), "김중개");
+    const first = renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    await user.type(await screen.findByLabelText(/^이름/), "김중개");
+    await user.type(screen.getByLabelText(/^휴대폰 번호/), "01012345678");
+    await user.click(screen.getByLabelText(/이용약관에 동의합니다/));
     first.unmount();
-    renderWithQuery(<SignupEmailFlow />);
-    await screen.findByText("기본 가입 정보 입력");
-    await waitFor(() =>
-      expect((screen.getByLabelText(/^이름/) as HTMLInputElement).value).toBe("김중개"),
-    );
+    renderWithQuery(<SignupEmailFlow token={VALID_TOKEN} />);
+    expect(await screen.findByLabelText(/^이름/)).toHaveProperty("value", "");
+    expect(screen.getByLabelText(/^휴대폰 번호/)).toHaveProperty("value", "");
+    expect(screen.getByLabelText(/이용약관에 동의합니다/)).toHaveProperty("checked", false);
   });
 });
 

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { useConfirmationDeliveries, useConfirmationMessages } from "../hooks/follow-queries";
 import { useVisitRequests } from "../hooks/request-queries";
@@ -11,7 +10,7 @@ import { openStageDetails } from "./stage-anchor";
 import { LINK_VALIDITY_LABEL, type LinkValidity, linkValidity } from "../model/labels";
 import { formatMonthDay, formatVisitRange } from "../model/time";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 type TimedVisit = NonNullable<Detail["scheduleItems"]>[number] & { scheduledStartAt: string };
 
 /** 사이드 카드 공통 틀. 디자인의 요약 카드 규격(테두리, 둥근 16, 안쪽 여백 24)이다. */

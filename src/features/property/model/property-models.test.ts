@@ -105,6 +105,28 @@ describe("매물 입력 검증", () => {
     expect(errors.managingMembershipId).toBeDefined();
   });
 
+  it("다섯 면적을 모르는 매물도 활성 등록하고 수정 시 확인된 면적만 사용한다", () => {
+    const values = { ...base, address: "가상로 1", managingMembershipId: "2" };
+    expect(validatePropertyForm(values, { ...create, activate: true })).toEqual({});
+    expect(toCreateRequest(values)).toMatchObject({
+      exclusiveAreaSqm: null,
+      commonAreaSqm: null,
+      supplyAreaSqm: null,
+      landAreaSqm: null,
+      grossFloorAreaSqm: null,
+    });
+    expect(
+      toUpdateRequest({ ...values, exclusiveAreaSqm: "71.25", supplyAreaSqm: "90.99" }, true, 12),
+    ).toMatchObject({
+      registrationStage: "ACTIVE",
+      exclusiveAreaSqm: 71.25,
+      supplyAreaSqm: 90.99,
+      commonAreaSqm: null,
+      landAreaSqm: null,
+      grossFloorAreaSqm: null,
+    });
+  });
+
   it("면적과 관리비 형식을 검사한다", () => {
     const errors = validatePropertyForm(
       { ...base, exclusiveAreaSqm: "0", supplyAreaSqm: "가나", maintenanceFeeAmount: "-1" },

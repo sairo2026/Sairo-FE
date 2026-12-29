@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/test";
+import { clockOffsetMs } from "./support/env";
 import { pageApi } from "./support/flows";
 import { ensureWorld, loginAs, type JourneyWorld } from "./support/journey-world";
 import {
@@ -38,6 +39,8 @@ test.use({ actionTimeout: 30_000, navigationTimeout: 60_000 });
 
 const RUN = Date.now().toString(36).slice(-5);
 const TAG = lettersOnly(RUN);
+/** 앞 시험이 가져온 자료다. 계약 시험이 화면에서 새로 만들지 않고 가져온 자료만 쓰는지 확인하기 위해 넘긴다. */
+let importedPropertyId: number | null = null;
 const MAPPING_TABLE = "원본 열과 사이로 항목 연결";
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -1230,6 +1233,10 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
       "주소",
       "상세주소",
       "전용면적(㎡)",
+      "공용면적(㎡)",
+      "공급면적(㎡)",
+      "대지면적(㎡)",
+      "연면적(㎡)",
       "입주 가능일",
       "관리비(원)",
       "점유상태",
@@ -1250,6 +1257,10 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(defaults["상세주소"]).toBe("propertyAddressDetail");
     expect(defaults["점유상태"]).toBe("occupancyStatus");
     expect(defaults["전용면적(㎡)"]).toBe("exclusiveAreaSqm");
+    expect(defaults["공용면적(㎡)"]).toBe("commonAreaSqm");
+    expect(defaults["공급면적(㎡)"]).toBe("supplyAreaSqm");
+    expect(defaults["대지면적(㎡)"]).toBe("landAreaSqm");
+    expect(defaults["연면적(㎡)"]).toBe("grossFloorAreaSqm");
     expect(defaults["입주 가능일"]).toBe("moveInDate");
     expect(defaults["관리비(원)"]).toBe("maintenanceFeeAmount");
     await confirmMapping(page, batchId, `sample-property-${TAG}`);
@@ -1270,12 +1281,19 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     expect(new Set(ids).size).toBe(3);
     // 저장된 매물이 샘플 파일의 값과 같다(이름·주소·상세주소·면적·입주일·관리비·점유상태).
     const occupancy: Record<string, string> = { 공실: "VACANT", 임차인: "TENANT_OCCUPIED" };
+    // 모르는 면적은 빈칸으로 두며, 서버도 0이 아니라 값 없음으로 저장해야 한다.
+    const area = (value: unknown) =>
+      value === undefined || value === null || value === "" ? null : Number(value);
     for (const row of succeeded.rows) {
       const property = await pageApi<{
         name?: string;
         address?: string | null;
         addressDetail?: string | null;
         exclusiveAreaSqm?: number | null;
+        commonAreaSqm?: number | null;
+        supplyAreaSqm?: number | null;
+        landAreaSqm?: number | null;
+        grossFloorAreaSqm?: number | null;
         moveInDate?: string | null;
         maintenanceFeeAmount?: number | null;
         occupancyStatus?: string;
@@ -1290,7 +1308,11 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
           name: property.body.name,
           address: property.body.address,
           addressDetail: property.body.addressDetail,
-          exclusiveAreaSqm: Number(property.body.exclusiveAreaSqm),
+          exclusiveAreaSqm: area(property.body.exclusiveAreaSqm),
+          commonAreaSqm: area(property.body.commonAreaSqm),
+          supplyAreaSqm: area(property.body.supplyAreaSqm),
+          landAreaSqm: area(property.body.landAreaSqm),
+          grossFloorAreaSqm: area(property.body.grossFloorAreaSqm),
           moveInDate: property.body.moveInDate,
           maintenanceFeeAmount: Number(property.body.maintenanceFeeAmount),
           occupancyStatus: property.body.occupancyStatus,
@@ -1300,10 +1322,14 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
         name: source[1],
         address: source[2],
         addressDetail: source[3],
-        exclusiveAreaSqm: Number(source[4]),
-        moveInDate: source[5],
-        maintenanceFeeAmount: Number(source[6]),
-        occupancyStatus: occupancy[source[7] ?? ""],
+        exclusiveAreaSqm: area(source[4]),
+        commonAreaSqm: area(source[5]),
+        supplyAreaSqm: area(source[6]),
+        landAreaSqm: area(source[7]),
+        grossFloorAreaSqm: area(source[8]),
+        moveInDate: source[9],
+        maintenanceFeeAmount: Number(source[10]),
+        occupancyStatus: occupancy[source[11] ?? ""],
       });
     }
     const items = page.getByRole("list", { name: "성공한 줄" }).locator(":scope > li");
@@ -1315,9 +1341,150 @@ test("제품 샘플 매물 CSV: 내려받은 파일 그대로 올려 자동 매�
     await items.filter({ hasText: "해든빌" }).getByRole("link", { name: "매물 보기" }).click();
     await expect(page).toHaveURL(new RegExp(`/properties/${target.targetId}$`));
     await expect(page.getByText("해든빌").first()).toBeVisible();
+    importedPropertyId = target.targetId;
     await page.goBack();
     await page.getByRole("link", { name: "매물 목록 보기" }).click();
     await expect(page).toHaveURL(/\/properties$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("가져온 매물과 고객으로 계약까지: 임시저장 매물의 담당자 보완 → 활성 등록 → 고객 연결 → 체결 등록", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const propertyId = must(importedPropertyId, "앞 시험에서 가져온 매물");
+  const customerName = six(googleSheetsCustomers(TAG).rows)[0].name;
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  const readProperty = async () => {
+    const found = await pageApi<{ registrationStage?: string; managingMembershipId?: number }>(
+      page,
+      "GET",
+      `/api/properties/${propertyId}`,
+    );
+    expect(found.status).toBe(200);
+    return found.body;
+  };
+  try {
+    await page.goto(`/properties/${propertyId}`);
+    const customerId = must(
+      (await findCustomers(page, customerName))[0],
+      "앞 시험에서 가져온 고객",
+    ).customerId;
+    const before = await readProperty();
+    evidence("가져온 매물의 처음 단계", { stage: before.registrationStage });
+    if (before.registrationStage === "DRAFT") {
+      await page.goto(`/properties/${propertyId}/edit`);
+      await page.getByLabel("담당자", { exact: true }).selectOption({ label: world.b.owner.name });
+      await page.getByRole("button", { name: "활성 등록으로 전환" }).click();
+      await expect(page).toHaveURL(new RegExp(`/properties/${propertyId}$`), { timeout: 30_000 });
+    }
+    expect((await readProperty()).registrationStage).toBe("ACTIVE");
+
+    await page.goto(`/contracts/new?propertyId=${propertyId}`);
+    await expect(page.getByRole("heading", { name: "계약 등록" })).toBeVisible();
+    await page.getByLabel(/거래 유형/).selectOption("SALE");
+    await page.getByLabel(/담당자/).selectOption({ label: world.b.owner.name });
+    await page.getByLabel("매도·임대인 1 이름").fill("합성매도인");
+    await page.getByRole("combobox", { name: "매수·임차인 1 고객 연결" }).fill(customerName);
+    await page
+      .getByRole("listbox", { name: "고객 후보" })
+      .getByRole("option")
+      .filter({ hasText: customerName })
+      .first()
+      .click();
+    await expect(page.getByLabel("매수·임차인 1 이름")).toHaveValue(customerName);
+    const day = (offset: number) =>
+      new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(
+        new Date(Date.now() + clockOffsetMs() + offset * 86_400_000),
+      );
+    await page.getByLabel("체결일", { exact: true }).fill(day(-1));
+    await page.getByLabel("매매가 (원)", { exact: true }).fill("450000000");
+    await page.getByLabel("잔금 예정일", { exact: true }).fill(day(30));
+    const signed = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname === `/api/properties/${propertyId}/contracts`,
+    );
+    await page.getByRole("button", { name: "체결 등록" }).click();
+    const response = await signed;
+    expect(response.status(), "체결 등록 응답").toBe(201);
+    await expect(page).toHaveURL(/\/contracts\/\d+$/, { timeout: 30_000 });
+    const contractId = Number(new URL(page.url()).pathname.split("/").at(-1));
+    const contract = await pageApi<{
+      contractStatus: string;
+      buyerTenantParties: { name: string; customerId?: number | null }[];
+    }>(page, "GET", `/api/contracts/${contractId}`);
+    expect(contract.status).toBe(200);
+    expect(contract.body.contractStatus).toBe("SIGNED");
+    expect(contract.body.buyerTenantParties[0]).toMatchObject({ name: customerName, customerId });
+    evidence("가져온 자료로 계약", { status: contract.body.contractStatus });
+  } finally {
+    await context.close();
+  }
+});
+
+test("기존 8열 매물 CSV: 면적 열이 늘기 전에 내려받은 샘플 양식도 오류 없이 미리보기까지 간다", async ({
+  browser,
+}) => {
+  const { context, page } = await loginAs(browser, world.b.owner.email);
+  try {
+    const quotaBefore = await readQuota(page);
+    const headers = [
+      "매물번호",
+      "매물명",
+      "주소",
+      "상세주소",
+      "전용면적(㎡)",
+      "입주 가능일",
+      "관리비(원)",
+      "점유상태",
+    ];
+    const lines = [
+      headers,
+      [
+        `OLD-${TAG}-1`,
+        "옛양식빌라",
+        "서울 강남구 테헤란로 1",
+        "101호",
+        "84.5",
+        "2026-03-05",
+        "50000",
+        "공실",
+      ],
+      [
+        `OLD-${TAG}-2`,
+        "옛양식타워",
+        "서울 중구 세종대로 2",
+        "502호",
+        "",
+        "2026-04-01",
+        "120000",
+        "임차인",
+      ],
+    ];
+    const { batchId } = await uploadToMapping(page, "PROPERTY", {
+      name: `기존8열-${TAG}.csv`,
+      mimeType: "text/csv",
+      buffer: Buffer.from(`\uFEFF${lines.map((line) => line.join(",")).join("\r\n")}\r\n`, "utf8"),
+    });
+    expect(await readMapping(page, headers)).toEqual({
+      매물번호: "propertySourceId",
+      매물명: "propertyName",
+      주소: "propertyAddress",
+      상세주소: "propertyAddressDetail",
+      "전용면적(㎡)": "exclusiveAreaSqm",
+      "입주 가능일": "moveInDate",
+      "관리비(원)": "maintenanceFeeAmount",
+      점유상태: "occupancyStatus",
+    });
+    await confirmMapping(page, batchId, `old-property-${TAG}`);
+    expect(await summaryCount(page, "행 수")).toBe(2);
+    expect(await summaryCount(page, "오류 행")).toBe(0);
+    expect(await summaryCount(page, "새로 만들 행")).toBe(2);
+    // 미리보기까지만 확인하고 실행하지 않았으므로 이번 달 횟수는 줄지 않는다.
+    expect(await readQuota(page)).toBe(quotaBefore);
   } finally {
     await context.close();
   }

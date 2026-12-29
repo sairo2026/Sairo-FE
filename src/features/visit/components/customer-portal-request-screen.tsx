@@ -1,5 +1,7 @@
 "use client";
 
+import { OfficePhoneLink } from "@/shared/components/ui/call-link";
+
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/shared/api/client";
 import { toErrorScreenKind } from "@/shared/api/error-kind";
@@ -67,13 +69,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         <p>응답 마감 {formatSeoulDateTime(data.linkExpiresAt)}</p>
         {data.officeContactPhone.trim() ? (
           <p>
-            문의{" "}
-            <a
-              href={`tel:${data.officeContactPhone}`}
-              className="font-semibold text-primary underline clickable-link"
-            >
-              {data.officeContactPhone}
-            </a>
+            문의 <OfficePhoneLink phone={data.officeContactPhone} />
           </p>
         ) : null}
       </section>
@@ -94,12 +90,7 @@ export function CustomerPortalRequestScreen({ coordinationId }: { coordinationId
         audience="customer"
         rightsFallback={
           data.officeContactPhone.trim() ? (
-            <a
-              href={`tel:${data.officeContactPhone}`}
-              className="font-semibold text-primary underline clickable-link"
-            >
-              사무소에 전화해 요청하기
-            </a>
+            <OfficePhoneLink phone={data.officeContactPhone} label="사무소에 전화해 요청하기" />
           ) : (
             // 번호가 없으면 접수 단추가 없는데도 "[내 정보 요청하기]" 표기가 나오지 않게 빈 자리로 둔다.
             <></>

@@ -204,6 +204,19 @@ describe("매핑 검토", () => {
     expect(await screen.findByText("문제가 발생했습니다")).not.toBeNull();
   });
 
+  it("동일 장부 예시는 비어 있을 때만 넣고 직접 입력을 덮어쓰지 않는다", async () => {
+    const user = userEvent.setup();
+    openBatch(302);
+    const input = await screen.findByLabelText(/원본 시스템 이름/);
+    const preset = screen.getByRole("button", { name: "사무소 매물 장부" });
+    await user.click(preset);
+    expect(input).toHaveProperty("value", "사무소 매물 장부");
+    await user.type(input, " ABC");
+    await user.click(preset);
+    expect(input).toHaveProperty("value", "사무소 매물 장부 ABC");
+    expect(screen.getByText(/원본 번호가 없거나 연결하지 않으면/)).not.toBeNull();
+  });
+
   it("대표가 아니면 권한 없음을 보여준다", () => {
     openBatch(302, { role: "AGENT" });
     expect(screen.getByText("접근 권한이 없습니다")).not.toBeNull();
@@ -1726,6 +1739,41 @@ describe("실행 결과", () => {
     expect(
       await screen.findByText(/실패한 줄 다시 처리 요청의 처리 결과를 확인하지 못했습니다/),
     ).not.toBeNull();
+  });
+
+  it("취소 확인 창을 연 뒤 결과가 바뀌면 그때 본 버전으로 요청해 거절되고 바뀐 결과를 다시 읽는다", async () => {
+    const matches: (string | null)[] = [];
+    const user = userEvent.setup();
+    openBatch(301);
+    await user.click(await screen.findByRole("button", { name: "이전 취소" }));
+    const opened = migrationState.batches.find((item) => item.detail.batchId === 301);
+    if (!opened) throw new Error("배치 301이 없습니다");
+    const seen = opened.detail.version;
+    // 확인 창을 열어 둔 사이 다른 곳에서 재처리해 버전이 올랐다.
+    opened.detail.version = seen + 1;
+    opened.detail.counts = {
+      total: 60,
+      succeeded: 58,
+      failed: 2,
+      skippedDuplicate: 0,
+      unprocessed: 0,
+    };
+    server.events.on("request:start", ({ request }) => {
+      if (request.url.endsWith("/import-batches/301/cancel"))
+        matches.push(request.headers.get("If-Match"));
+    });
+    try {
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "이전 취소" }),
+      );
+      expect(await screen.findByText(/다른 곳에서 먼저 바뀌었습니다/)).not.toBeNull();
+    } finally {
+      server.events.removeAllListeners("request:start");
+    }
+    expect(matches).toEqual([String(seen)]);
+    expect(opened.detail.status).toBe("COMPLETED");
+    // 거절된 뒤에는 재처리로 바뀐 건수를 다시 읽어 보인다.
+    expect(await screen.findByText(/성공 58건, 실패 2건/)).not.toBeNull();
   });
 
   it("취소 요청을 보낸 순간부터 응답을 기다리는 동안 같은 요청을 다시 보내지 못하게 막는다", async () => {

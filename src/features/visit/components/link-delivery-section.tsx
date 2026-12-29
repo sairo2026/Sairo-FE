@@ -2,10 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type {
-  AccessApprovalHistoryResponse,
-  VisitCoordinationDetailResponse,
-} from "@/lib/api/contracts/visit.schema";
+import type { AccessApprovalHistoryResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -25,7 +22,7 @@ import { IssuedLinkDialog } from "./issued-link-dialog";
 import { LinkIssueGuidance } from "./link-legal-notices";
 import { openStageDetails } from "./stage-anchor";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 type Candidate = Detail["candidateProperties"][number];
 type Approval = AccessApprovalHistoryResponse["items"][number];
 
@@ -355,7 +352,11 @@ export function LinkDeliverySection({
         </p>
       </div>
       <ApproverBlock detail={detail} isReadOnly={isReadOnly} />
-      <CustomerBlock detail={detail} />
+      {detail.customerId === null || detail.customerId === undefined ? (
+        <p>고객 연결 후 고객 링크를 발급할 수 있습니다.</p>
+      ) : (
+        <CustomerBlock detail={detail} />
+      )}
     </section>
   );
 }

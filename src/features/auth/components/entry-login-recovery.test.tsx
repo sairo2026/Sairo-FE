@@ -334,6 +334,9 @@ describe("비밀번호 찾기와 재설정", () => {
     const user = userEvent.setup();
     render(<PasswordResetForm token="valid-token-0000000000" />);
     await user.type(screen.getByLabelText("새 비밀번호"), "short");
+    expect(screen.getByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
+    expect(screen.queryByText(/^강도 /)).toBeNull();
+    expect(screen.getByText(/특수문자 조합은 권장 사항입니다/)).not.toBeNull();
     await user.type(screen.getByLabelText("새 비밀번호 확인"), "short");
     await user.click(screen.getByRole("button", { name: "비밀번호 변경" }));
     expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();

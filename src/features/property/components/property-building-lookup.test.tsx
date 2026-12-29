@@ -146,6 +146,17 @@ it("공식 자료를 확인하고 기존 값 교체에 동의할 때만 양식�
   expect(input("상세 주소 (선택)").value).toBe("101동 503호");
   expect(input("매물 주소").value).toBe("가상로 23");
 });
+it("전용면적 반영을 빼도 대지면적은 선택할 수 있고 공용면적을 계산해 넣지 않는다", async () => {
+  mockLookup("ok");
+  const user = await selectUnit();
+  await user.click(await screen.findByRole("checkbox", { name: "전용면적 반영" }, WAIT));
+  await user.click(screen.getByRole("button", { name: "매물에 반영" }));
+  expect(input("전용면적").value).toBe("71");
+  expect(input("공용면적").value).toBe("");
+  expect(input("공급면적").value).toBe("90");
+  expect(input("대지면적").value).toBe("80");
+});
+
 it("저장할 수 없는 공식 면적은 원값을 보여 주고 기존 입력을 바꾸지 않는다", async () => {
   mockLookup("manual");
   const user = await selectUnit();

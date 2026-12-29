@@ -1,5 +1,7 @@
 "use client";
 
+import { OfficePhoneLink } from "@/shared/components/ui/call-link";
+
 import type { ApproverAccess } from "../api/guest-link.api";
 import type { ApproverConfirmedScheduleResponse } from "@/lib/api/contracts/visit.schema";
 import type { ApproverCompare } from "../api/approver.api";
@@ -40,12 +42,7 @@ export function ApproverConfirmed({
           확정된 일정을 바꿔야 하면 이 화면에서 요청을 받지 않으니 아래 번호로 사무소에 문의해
           주세요.
         </p>
-        <a
-          href={`tel:${data.officeContactPhone}`}
-          className="text-body font-semibold text-primary underline clickable-link"
-        >
-          {data.officeContactPhone}
-        </a>
+        <OfficePhoneLink phone={data.officeContactPhone} />
       </section>
 
       <section aria-label="확정된 방문" className="flex flex-col gap-3">

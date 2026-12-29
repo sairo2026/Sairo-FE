@@ -91,10 +91,10 @@ function HelpSectionCard({
 
 /** 로그인한 사용자를 위한 정적 사용법 안내. 서버를 부르지 않고, 지금 열 수 없는 화면의 바로 가기는 숨긴다. */
 export function HelpScreen() {
-  const { context } = useOfficeAccess();
+  const { context, canImport } = useOfficeAccess();
   const hasWorkspace = decideAccess(context, "/home").kind === "allow";
   const canOpen = (link: HelpLink) =>
-    link.access === "open" || decideAccess(context, pathOf(link.href)).kind === "allow";
+    link.access === "open" || decideAccess(context, pathOf(link.href), canImport).kind === "allow";
 
   return (
     <div className="flex flex-col gap-6">

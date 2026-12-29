@@ -182,7 +182,7 @@ export function CandidatePicker({
           const target = selected.find((item) => String(item.propertyId) === id);
           if (target) onToggle(target);
         }}
-        emptyGuide="찾는 매물이 없으면 아래에서 매물을 등록해 주세요."
+        emptyGuide="임시저장 매물은 후보에서 제외됩니다. 매물 목록에서 주소와 담당자를 확인하고 활성 등록해 주세요."
         listNotice={isFull ? `후보는 최대 ${max}개까지 고를 수 있습니다.` : undefined}
         listPosition={inlineList ? "inline" : "popover"}
         error={error}
@@ -190,6 +190,14 @@ export function CandidatePicker({
       {readOnly ? null : (
         <p className="text-caption text-ink-2">
           찾는 매물이 없나요?{" "}
+          <Link
+            href="/properties"
+            className={EMPTY_LINK_CLASS}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            매물 목록에서 확인
+          </Link>{" "}
           <Link href="/properties/new" className={EMPTY_LINK_CLASS}>
             매물 등록하기
           </Link>

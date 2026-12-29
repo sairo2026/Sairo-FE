@@ -291,9 +291,10 @@ describe("접근 안내 문구", () => {
     const owner = describeAccess(context("VERIFIED_UNPAID", { role: "OWNER" }));
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     expect(owner?.actions.map((action) => action.href)).toContain("/billing");
-    expect(owner?.actions.map((action) => action.href)).toContain("/members");
+    expect(owner?.actions[0]).toEqual({ label: "구독·결제 시작", href: "/billing" });
+    expect(owner?.actions[1]?.href).toBe("/members/requests");
     expect(agent?.actions.map((action) => action.href)).not.toContain("/billing");
-    expect(agent?.actions.map((action) => action.href)).not.toContain("/members");
+    expect(agent?.actions.some((action) => action.href.startsWith("/members"))).toBe(false);
     expect(agent?.description).toContain("대표가 사무소 이용을 시작하면");
   });
 

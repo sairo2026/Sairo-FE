@@ -438,6 +438,7 @@ function advanceExecution(batch: MockBatch) {
 const EDITABLE = ["UPLOADED", "MAPPING", "PREVIEW"];
 
 export const migrationHandlers = [
+  http.get("/api/import-permissions/me", () => HttpResponse.json({ allowed: false })),
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
@@ -495,6 +496,7 @@ export const migrationHandlers = [
     });
   }),
 
+  http.get("/api/import-batches/:batchId/property-activation", () => mockErrors.notFound()),
   http.get("/api/import-batches/:batchId/preservation", ({ params }) => {
     const blocked = denied();
     if (blocked) return blocked;
@@ -719,11 +721,15 @@ export const migrationHandlers = [
     });
   }),
 
-  http.post("/api/import-batches/:batchId/cancel", ({ params }) => {
+  http.post("/api/import-batches/:batchId/cancel", ({ params, request }) => {
     const blocked = denied();
     if (blocked) return blocked;
     const batch = findBatch(params.batchId);
     if (!batch) return mockErrors.notFound();
+    const expected = request.headers.get("If-Match");
+    if (expected !== null && Number(expected) !== batch.detail.version) {
+      return errorResponse(409, "VERSION_CONFLICT", "다른 곳에서 먼저 바뀌었습니다.");
+    }
     if (batch.detail.status !== "COMPLETED") {
       return errorResponse(409, "IMPORT_NOT_CANCELLABLE", "취소할 수 없습니다.");
     }

@@ -39,8 +39,10 @@ export async function signupViaUi(
   await page.goto("/signup");
   await steps.onSignupPage?.(page);
   await page.getByRole("link", { name: "이메일로 회원가입하기" }).click();
-  await page.getByLabel(/^이름/).fill(member.name);
   await page.getByLabel(/^이메일 인증/).fill(member.email);
+  await expect(page.getByLabel(/^이름/)).toHaveCount(0);
+  await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   await page.getByRole("button", { name: "인증 링크 받기" }).click();
   await expect(page.getByText(/인증 링크 요청을 접수했습니다/)).toBeVisible();
   await steps.onEmailRequested?.(page);
@@ -53,7 +55,7 @@ export async function signupViaUi(
   const verification = new URL(link);
   await page.goto(verification.pathname + verification.search);
   await expect(page.getByText("인증이 완료되었습니다.").first()).toBeVisible();
-  // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 다시 입력한다.
+  // 가입 입력은 저장소에 남기지 않으므로 링크를 새로 연 화면에서는 이름이 비어 있다. 이름을 처음 입력한다.
   await expect(page.getByLabel(/^이름/)).toHaveValue("");
   await page.getByLabel(/^이름/).fill(member.name);
 

@@ -18,7 +18,12 @@ import {
   selectImportSheet,
 } from "../api/migration.api";
 import type { ExcludeReasonCode, MappingConfirmWire, MappingSuggestionWire } from "../api/wire";
-import { adoptNewerBatch, migrationKeys, useMappingSuggestion } from "../hooks/migration-queries";
+import {
+  adoptNewerBatch,
+  migrationKeys,
+  useBatchKey,
+  useMappingSuggestion,
+} from "../hooks/migration-queries";
 import { IMPORT_COPY, describeMigrationError } from "../model/messages";
 import {
   DEFAULT_EXCLUDE_REASON,
@@ -118,6 +123,7 @@ function MappingForm({
   onSourceSystemChange: (value: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const batchKey = useBatchKey(batchId);
   const [data, setData] = useState(initial.suggestion);
   const [draftVersion, setDraftVersion] = useState(baseVersion);
   const [state, setState] = useState<MappingState>(() => initialState(initial.suggestion));
@@ -193,7 +199,7 @@ function MappingForm({
       queryClient.setQueryData<typeof latest>(migrationKeys.suggestion(batchId), (previous) =>
         previous && previous.batch.version > latest.batch.version ? previous : latest,
       );
-      adoptNewerBatch(queryClient, latest.batch);
+      adoptNewerBatch(queryClient, batchKey, latest.batch);
       setData(latest.suggestion);
       setDraftVersion(latest.batch.version);
       setState(initialState(latest.suggestion));
@@ -239,7 +245,7 @@ function MappingForm({
         if (current.version === saved.version) {
           setMessage(IMPORT_COPY.mappingSaved);
         } else {
-          adoptNewerBatch(queryClient, current);
+          adoptNewerBatch(queryClient, batchKey, current);
         }
       } catch (caught) {
         setError(describeMigrationError(caught, "매핑 상태를 확인하지 못했습니다."));
@@ -264,6 +270,7 @@ function MappingForm({
     <div className="flex flex-col gap-5">
       <TextField
         label={IMPORT_COPY.sourceSystemLabel}
+        placeholder="예시 · 사무소 고객 장부"
         value={sourceSystem}
         onValueChange={(value) => {
           onSourceSystemChange(value);
@@ -275,6 +282,25 @@ function MappingForm({
         disabled={isLocked || isReloading}
         required
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-caption text-ink-2">
+          같은 장부의 파일에는 같은 출처를 사용하세요.
+        </span>
+        {["사무소 고객 장부", "사무소 매물 장부"].map((name) => (
+          <Button
+            key={name}
+            variant="outlined"
+            size="sm"
+            disabled={isLocked || isReloading || sourceSystem.trim() !== ""}
+            onClick={() => {
+              onSourceSystemChange(name);
+              setErrors((current) => ({ ...current, sourceSystem: undefined }));
+            }}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
       <p className="text-caption text-ink-2">{IMPORT_COPY.scoreMeaning}</p>
       <p className="text-caption text-ink-2">
         {preserves ? IMPORT_COPY.preserveDefaultHint : IMPORT_COPY.legacyUnmappedHint}

@@ -156,7 +156,7 @@ export function CustomerListScreen() {
       header: "연락처",
       render: (row: Row) =>
         row.phone ? (
-          <span className="flex items-center gap-2 whitespace-nowrap">
+          <span className="flex flex-wrap items-center gap-2 whitespace-nowrap">
             {row.phone}
             <CallLink phone={row.phone} name={row.name} />
           </span>

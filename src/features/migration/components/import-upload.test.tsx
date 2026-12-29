@@ -375,7 +375,7 @@ describe("데이터 이전 업로드 화면", () => {
         </QueryClientProvider>
       );
     }
-    const view = render(officePage(1));
+    const view = render(officePage(12));
     await screen.findByRole("link", { name: "고객목록.xlsx" });
     const release = Promise.withResolvers<void>();
     server.use(
@@ -574,6 +574,218 @@ describe("데이터 이전 업로드 화면", () => {
     await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
     await waitFor(() => expect(keys).toHaveLength(3));
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("XLS·XLSX·CSV를 추가하고 개별 제거한 뒤 파일별 종류와 고유 키로 한 건씩만 접수한다", async () => {
+    const user = userEvent.setup();
+    const held = Promise.withResolvers<void>();
+    const keys: string[] = [];
+    const types: string[] = [];
+    const append = vi.spyOn(FormData.prototype, "append");
+    server.use(
+      http.post("/api/import-batches", async ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key") ?? "");
+        types.push(String(append.mock.calls.filter(([name]) => name === "targetType").at(-1)?.[1]));
+        const index = keys.length;
+        if (index === 1) await held.promise;
+        return HttpResponse.json(buildMockBatch({ batchId: 500 + index }).detail, { status: 201 });
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "고객.xls"));
+    await user.upload(screen.getByLabelText(/파일 \(XLS/), [
+      new File(["b"], "제외.csv"),
+      new File(["c"], "건물.xlsx"),
+      new File(["d"], "추가.csv"),
+    ]);
+    await user.click(screen.getByRole("button", { name: "제외.csv 선택 해제" }));
+    await user.selectOptions(screen.getByLabelText("2번째 파일 종류"), "매물");
+    try {
+      await user.dblClick(screen.getByRole("button", { name: "파일 순서대로 올리기" }));
+      await waitFor(() => expect(keys).toHaveLength(1));
+      expect(screen.getByLabelText(/파일 \(XLS/)).toHaveProperty("disabled", true);
+    } finally {
+      await act(async () => held.resolve());
+    }
+    expect(
+      await screen.findByRole("link", { name: "추가.csv · 시트와 열 연결 확인" }),
+    ).toHaveProperty("pathname", "/import/503");
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+    expect(types).toEqual(["CUSTOMER", "PROPERTY", "CUSTOMER"]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("두 번째 응답을 잃으면 멈추고 같은 접수 키로 이어가며 첫 파일은 다시 전송하지 않는다", async () => {
+    const user = userEvent.setup();
+    const keys: string[] = [];
+    server.use(
+      http.post("/api/import-batches", ({ request }) => {
+        keys.push(request.headers.get("Idempotency-Key") ?? "");
+        if (keys.length === 2) return HttpResponse.error();
+        return HttpResponse.json(buildMockBatch({ batchId: 510 + keys.length }).detail, {
+          status: 201,
+        });
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await user.selectOptions(await screen.findByLabelText("이전할 자료"), "고객");
+    await user.upload(
+      screen.getByLabelText(/파일 \(XLS/),
+      ["가", "나", "다"].map((name) => new File(["x"], `${name}.csv`)),
+    );
+    await user.click(screen.getByRole("button", { name: "파일 순서대로 올리기" }));
+    await screen.findByRole("link", { name: "가.csv · 시트와 열 연결 확인" });
+    expect(keys).toHaveLength(2);
+    expect(screen.getByText("접수 미확정")).not.toBeNull();
+    expect(screen.getByLabelText("1번째 파일 종류")).toHaveProperty("disabled", true);
+    await user.click(screen.getByRole("button", { name: "같은 접수 결과 다시 확인" }));
+    await screen.findByRole("link", { name: "다.csv · 시트와 열 연결 확인" });
+    expect(keys).toHaveLength(4);
+    expect(keys[1]).toBe(keys[2]);
+    expect(new Set(keys).size).toBe(3);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("한 개라도 빈 파일이면 첫 파일도 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await choose(user, new File(["a"], "정상.csv"));
+    await user.upload(screen.getByLabelText(/파일 \(XLS/), new File([], "빈파일.xlsx"));
+    await user.click(screen.getByRole("button", { name: "파일 순서대로 올리기" }));
+    expect(await screen.findByText(/빈파일.xlsx · 내용이 없는 파일입니다/)).not.toBeNull();
+    expect(sentBodies).toHaveLength(0);
+  });
+
+  it("완료 상태라도 실패가 있으면 일부 실패와 실제 건수를 보여준다", async () => {
+    const detail = buildMockBatch({ batchId: 530, status: "COMPLETED" }).detail;
+    server.use(
+      http.get("/api/import-batches", () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...detail,
+              eligibleForSupport: false,
+              succeededCount: 9,
+              failedCount: 1,
+              skippedDuplicateCount: 2,
+            },
+          ],
+          remainingThisMonth: 1,
+        }),
+      ),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByText("일부 실패")).not.toBeNull();
+    expect(screen.getByText("성공 9건 · 실패 1건 · 중복 제외 2건")).not.toBeNull();
+    expect(screen.getByText("이번 달 직접 실행 1회 남음")).not.toBeNull();
+  });
+
+  it("직원이 파일을 선택한 뒤 권한을 회수하면 새 접수는 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    let checks = 0;
+    server.use(
+      http.get("/api/import-permissions/me", () => {
+        checks++;
+        return HttpResponse.json({ allowed: false });
+      }),
+    );
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <OfficeAccessProvider
+          value={{
+            role: "AGENT",
+            isReadOnly: false,
+            canImport: true,
+            context: accessContext({ role: "AGENT", officeId: 12, accessCondition: "ACTIVE" }),
+          }}
+        >
+          <ImportUploadScreen />
+        </OfficeAccessProvider>
+      </QueryClientProvider>,
+    );
+    await choose(user, new File(["a"], "권한.csv"));
+    await user.click(screen.getByRole("button", { name: "올리고 매핑하러 가기" }));
+    expect(await screen.findByText(/권한을 다시 확인해 주세요/)).not.toBeNull();
+    expect(checks).toBe(1);
+    expect(sentBodies).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "직원 가져오기 권한" })).toBeNull();
+  });
+
+  it("대표가 승인된 직원만 골라 허용·회수하며 저장 후 다시 조회한다", async () => {
+    let allowed = false;
+    const changes: boolean[] = [];
+    const officeMember = {
+      membershipId: 19,
+      userId: 73,
+      displayName: "시험 직원",
+      role: "AGENT",
+      status: "APPROVED",
+      officeId: 12,
+      createdAt: null,
+      updatedAt: null,
+      version: 1,
+    };
+    server.use(
+      http.get("/api/offices/current/memberships", () =>
+        HttpResponse.json({
+          page: 0,
+          size: 25,
+          totalElements: 3,
+          items: [
+            officeMember,
+            { ...officeMember, membershipId: 20, officeId: 14 },
+            { ...officeMember, membershipId: 22, status: "SUSPENDED" },
+          ],
+        }),
+      ),
+      http.get("/api/import-permissions/19", () => HttpResponse.json({ allowed })),
+      http.put("/api/import-permissions/19", async ({ request }) => {
+        const payload = (await request.json()) as { allowed: boolean };
+        changes.push(payload.allowed);
+        allowed = payload.allowed;
+        return HttpResponse.json({ allowed });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "직원 가져오기 권한" }));
+    const select = await screen.findByLabelText("권한을 확인할 직원");
+    expect(screen.queryByRole("option", { name: /소속 번호 20|소속 번호 22/ })).toBeNull();
+    await user.selectOptions(select, "19");
+    await user.click(await screen.findByRole("button", { name: "가져오기 허용" }));
+    await user.click(await screen.findByRole("button", { name: "허용" }));
+    await screen.findByText("가져오기를 허용했습니다.");
+    await user.click(screen.getByRole("button", { name: "가져오기 권한 회수" }));
+    await user.click(await screen.findByRole("button", { name: "회수" }));
+    await screen.findByText("가져오기 권한을 회수했습니다.");
+    expect(changes).toEqual([true, false]);
+  });
+
+  it("직원 권한 기능이 없는 서버에서는 대표에게 권한 단추를 보이지 않는다", async () => {
+    let checks = 0;
+    server.use(
+      http.get("/api/import-permissions/me", () => {
+        checks++;
+        return HttpResponse.json(
+          { code: "RESOURCE_NOT_FOUND", message: "없는 주소", retryable: false },
+          { status: 404 },
+        );
+      }),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "고객목록.xlsx" });
+    await waitFor(() => expect(checks).toBe(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: "직원 가져오기 권한" })).toBeNull();
+  });
+
+  it("응답이 다른 사무소의 이력을 포함하면 파일명을 노출하지 않는다", async () => {
+    renderOffice(<ImportUploadScreen />, { role: "OWNER", context: { officeId: 14 } });
+    expect(await screen.findByText("접근 권한이 없습니다")).not.toBeNull();
+    expect(screen.queryByText("고객목록.xlsx")).toBeNull();
   });
 
   it("읽기 전용 상태에서는 올리기를 막는다", async () => {

@@ -14,6 +14,7 @@ import { server, startMockServer } from "@/mocks/server";
 import { setStepUpHandler } from "@/shared/api/auth-events";
 import { approvedMembersKey, assignableMembersKey } from "@/shared/session/assignable-members";
 import { homeKeys } from "@/features/home/hooks/home-queries";
+import { billingKeys } from "@/features/billing/hooks/billing-queries";
 import { MemberDetailScreen } from "./member-detail-screen";
 import { MemberRequestsScreen } from "./member-requests-screen";
 import { MembersScreen } from "./members-screen";
@@ -695,12 +696,16 @@ describe("참여 요청과 초대 관리", () => {
       role: "OWNER",
       context: { accessCondition: "VERIFIED_UNPAID" },
     });
-    expect(screen.getByText(/결제 전에는 승인 인원이 제한되지 않지만/)).not.toBeNull();
+    expect(screen.getByText(/대표를 포함한 승인 인원에 맞춰/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "구독·결제 시작" }).getAttribute("href")).toBe(
+      "/billing",
+    );
     expect(screen.getByText(/개인 1명, 프로 3명, 비즈니스 5명/)).not.toBeNull();
     await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
     before.unmount();
     renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    expect(screen.queryByText(/결제 전에는 승인 인원이 제한되지 않지만/)).toBeNull();
+    expect(screen.queryByText(/대표를 포함한 승인 인원에 맞춰/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "구독·결제 시작" })).toBeNull();
     await screen.findByText("승인을 기다리는 참여 요청이나 초대가 없습니다.");
   });
 
@@ -885,11 +890,18 @@ describe("참여 요청과 초대 관리", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "신청자 승인" })).toBeNull());
   });
 
-  it("참여 요청을 승인하면 담당자 선택지와 업무 목록 캐시도 낡음으로 표시한다", async () => {
+  it("참여 승인 후 담당자와 업무 목록, 인원별 요금제와 결제 조건을 다시 확인한다", async () => {
     setMockOfficeState({ members: [pendingMember({ membershipId: 21, displayName: "새직원" })] });
     const user = userEvent.setup();
     const view = renderOffice(<MemberRequestsScreen />, { role: "OWNER" });
-    const keys = [approvedMembersKey, assignableMembersKey, homeKeys.taskLists];
+    const keys = [
+      approvedMembersKey,
+      assignableMembersKey,
+      homeKeys.taskLists,
+      billingKeys.subscription,
+      billingKeys.plans,
+      billingKeys.consentPreview(),
+    ];
     for (const key of keys) view.queryClient.setQueryData(key, []);
     await user.click(await screen.findByRole("button", { name: "새직원 승인" }));
     const dialog = await screen.findByRole("dialog", { name: "새직원님의 참여를 승인합니다." });

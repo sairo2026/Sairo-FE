@@ -54,8 +54,14 @@ jobs:
           node scripts/chunk-composition.mjs "$RUNNER_TEMP/analyze.jsonl"
 
   e2e:
+    name: e2e (${{ matrix.shard }}/6)
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 45
+    # 시험 파일을 여섯 묶음으로 나눠 동시에 실행한다. 묶음 전체의 합은 나누기 전과 같은 시험 목록이다.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble
 
@@ -81,7 +87,7 @@ jobs:
         run: npm run check:bundle -- --expect-mock
 
       - name: Run browser tests
-        run: npm run e2e -- --project=desktop --project=mobile
+        run: npm run e2e -- --project=desktop --project=mobile --shard=${{ matrix.shard }}/6
         env:
           HOME: /root
 
@@ -89,7 +95,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report
           retention-days: 7
 

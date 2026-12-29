@@ -94,12 +94,12 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     id: "import",
     title: "쓰던 엑셀 자료 옮기기",
     summary:
-      "쓰던 엑셀·CSV 파일에 있는 고객과 매물 자료를 사이로로 옮깁니다. 사무소 대표만 할 수 있습니다.",
+      "쓰던 엑셀·CSV 파일에 있는 고객과 매물 자료를 사이로로 옮깁니다. 기본적으로 사무소 대표만 할 수 있습니다. 직원은 데이터 관리에 가져오기 메뉴가 보일 때만 사용할 수 있습니다.",
     steps: [
-      `데이터 관리의 '데이터 이전'에서 이전할 자료(고객 또는 매물)를 고르고 파일을 올립니다. 파일은 ${IMPORT_EXTENSIONS} 형식이며 최대 ${IMPORT_MAX_MB}입니다.`,
-      "파일의 열을 사이로 항목에 연결합니다. (필수) 표시 항목은 꼭 연결해야 합니다.",
+      `데이터 관리의 '가져오기'에서 이전할 자료(고객 또는 매물)를 고르고 파일을 올립니다. 파일은 ${IMPORT_EXTENSIONS} 형식이며 파일당 최대 ${IMPORT_MAX_MB}입니다.`,
+      "여러 파일을 고르면 각각 순서대로 접수합니다. 파일마다 종류와 출처, 시트를 확인한 뒤 열을 사이로 항목에 연결합니다. 같은 장부는 같은 출처 이름을 쓰고 원본 번호를 연결하세요. 번호가 없으면 중복 등록될 수 있습니다. (필수) 표시 항목은 꼭 연결해야 합니다.",
       `미리보기에서 어떤 줄이 새로 만들어지고 어떤 줄이 오류인지 먼저 확인합니다. ${IMPORT_COPY.previewIntro}`,
-      "대표가 확인하고 이전을 실행합니다. 사무소의 이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인하세요.",
+      "각 파일을 한 번에 하나씩 실행합니다. 사무소의 이번 달 남은 직접 실행 횟수는 파일 올리기 화면에서 확인하세요.",
       "결과에서 성공·실패·제외 건수를 확인합니다. 실패한 줄은 결과 화면에서 값을 고쳐 다시 처리합니다. 파일 전체를 다시 올리면 이미 이전된 고객·매물이 중복될 수 있습니다.",
     ],
     notes: [
@@ -107,9 +107,9 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       IMPORT_COPY.fileTips[0],
       IMPORT_COPY.fileTips[2],
       `실행한 이전은 취소할 수 있는 기간 안에서만 취소할 수 있습니다. 기간은 이전 결과 화면에 날짜로 표시됩니다. ${IMPORT_COPY.cancelConfirm}`,
-      "데이터 이전 화면에서 열 구성을 보여 주는 샘플 CSV 파일을 내려받을 수 있습니다. 대표가 아닌 구성원에게는 데이터 이전 메뉴가 보이지 않습니다.",
+      "가져오기 화면에서 샘플 CSV 파일을 내려받을 수 있습니다. 내보내기를 할 수 있는 직원이라도 가져오기는 따로 허용되어야 합니다.",
     ],
-    links: [{ label: "데이터 이전 열기", href: "/import", access: "decide" }],
+    links: [{ label: "가져오기 열기", href: "/import", access: "decide" }],
   },
   {
     id: "visit",
@@ -173,13 +173,13 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     summary:
       "사무소 자료를 파일로 내려받을 수 있고, 구독이 끝난 뒤에는 반환 기간 안에 내려받을 수 있습니다.",
     steps: [
-      `데이터 관리의 '데이터 내보내기'에서 내보낼 표를 고르고 내보내기를 만듭니다. 고를 수 있는 표는 ${EXPORT_TABLE_LABELS}입니다.`,
+      `데이터 관리의 '내보내기'에서 내보낼 표를 고르고 내보내기를 만듭니다. 고를 수 있는 표는 ${EXPORT_TABLE_LABELS}입니다.`,
       `완료되면 같은 화면에서 '${EXPORT_COPY.download}'를 누릅니다. ${EXPORT_COPY.downloadNote} ${EXPORT_COPY.historyNote}`,
       "대표는 권한이 있는 직원이 내려받을 수 있는 표를 정합니다. 전체 자료와 첨부를 내보내는 것은 대표만 할 수 있고 본인 확인이 필요합니다.",
     ],
     notes: [RETURN_COPY.body, EXPORT_COPY.returnGuide],
     links: [
-      { label: "데이터 내보내기 열기", href: "/exports", access: "decide" },
+      { label: "내보내기 열기", href: "/exports", access: "decide" },
       { label: "자료 반환 안내", href: "/billing/return-guide", access: "decide" },
     ],
   },

@@ -3,7 +3,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useId, useState } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge, type SemanticStatus } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -27,7 +26,7 @@ import { describeVisitError, fieldErrorMap } from "../model/messages";
 import { formatVisitRange, hasNotStarted, kstParts, toKstIso } from "../model/time";
 import { AssistantNoticePanel } from "./assistant-notice-panel";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 type Item = NonNullable<Detail["scheduleItems"]>[number];
 type Candidate = Detail["candidateProperties"][number];
 export type VisitExclusion = { item: Item; version: number };

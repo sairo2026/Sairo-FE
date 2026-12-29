@@ -232,6 +232,9 @@ describe("이메일 연결 링크", () => {
     const user = userEvent.setup();
     render(<LoginMethodEmailVerify token="valid-token-0000000000" />);
     await user.type(await screen.findByLabelText("비밀번호"), "abc");
+    expect(screen.queryByText(/^강도 /)).toBeNull();
+    expect(screen.getByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();
+    expect(screen.getByText(/특수문자 조합은 권장 사항입니다/)).not.toBeNull();
     await user.type(screen.getByLabelText("비밀번호 확인"), "abd");
     await user.click(screen.getByRole("button", { name: "연결하기" }));
     expect(await screen.findByText("8~12자 이내로 설정해 주세요.")).not.toBeNull();

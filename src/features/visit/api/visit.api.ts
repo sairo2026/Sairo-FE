@@ -1,3 +1,8 @@
+import {
+  coordinationDetailWire,
+  coordinationListWire,
+  linkedCustomerWire,
+} from "./coordination-wire";
 import { CustomerAssistantViewResponseSchema } from "@/lib/api/contracts/customer.schema";
 import {
   AccessApprovalHistoryResponseSchema,
@@ -10,8 +15,6 @@ import {
   ReceivedApplyGrantListResponseSchema,
   ScheduleConflictCheckResponseSchema,
   VisitCoordinationCreateResponseSchema,
-  VisitCoordinationDetailResponseSchema,
-  VisitCoordinationListResponseSchema,
   VisitManagerUpdateResponseSchema,
   VisitScheduleUpdateResponseSchema,
 } from "@/lib/api/contracts/visit.schema";
@@ -32,12 +35,14 @@ export type VisitListParams = { status?: string; customerId?: number; page: numb
 
 export function listCoordinations(params: VisitListParams, signal?: AbortSignal) {
   return apiFetch(withQuery("/api/visit-coordinations", { ...params }), {
-    schema: VisitCoordinationListResponseSchema,
+    schema: coordinationListWire,
     signal,
   });
 }
 
-export function createCoordination(request: VisitCoordinationCreateRequest) {
+export function createCoordination(
+  request: Omit<VisitCoordinationCreateRequest, "customerId"> & { customerId?: number },
+) {
   return apiFetch("/api/visit-coordinations", {
     method: "POST",
     body: request,
@@ -47,7 +52,7 @@ export function createCoordination(request: VisitCoordinationCreateRequest) {
 
 export function fetchCoordination(coordinationId: number) {
   return apiFetch(`/api/visit-coordinations/${coordinationId}`, {
-    schema: VisitCoordinationDetailResponseSchema,
+    schema: coordinationDetailWire,
   });
 }
 
@@ -178,4 +183,19 @@ export function reissueApproverLink(
 
 export function revokeApproverLink(propertyId: number, approvalId: number) {
   return apiFetch(propertyLinkPath(propertyId, approvalId), { method: "DELETE" });
+}
+
+export async function connectCustomer(coordinationId: number, customerId: number, version: number) {
+  const response = await apiFetch(`/api/visit-coordinations/${coordinationId}/customer`, {
+    method: "POST",
+    headers: ifMatch(version),
+    body: { customerId },
+    schema: linkedCustomerWire.refine(
+      (item) =>
+        item.coordinationId === coordinationId &&
+        item.customerId === customerId &&
+        item.version > version,
+    ),
+  });
+  return response;
 }

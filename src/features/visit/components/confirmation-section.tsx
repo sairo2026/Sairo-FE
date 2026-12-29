@@ -5,7 +5,6 @@ import { describeWriteOutcomeUnknown, isWriteOutcomeUnknown } from "@/shared/lib
 import { SearchableChoiceField } from "@/shared/components/ui/member-select-field";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { VisitCoordinationDetailResponse } from "@/lib/api/contracts/visit.schema";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -24,7 +23,7 @@ import { NOTICE_METHOD_LABEL, NOTICE_RECIPIENT_LABEL, labelOf } from "../model/l
 import { describeVisitError } from "../model/messages";
 import { toKstIso } from "../model/time";
 
-type Detail = VisitCoordinationDetailResponse;
+import type { CoordinationDetail as Detail } from "../api/coordination-wire";
 
 /** 서버가 안내문이 없다고 알리는 이유별 대기 문구. 오류가 아니라 정상 응답이다. */
 const UNAVAILABLE_NOTICE: Record<string, string> = {

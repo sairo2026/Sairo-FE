@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ApiNetworkError } from "@/shared/api/client";
 import { describeAuthError, formatWait } from "@/shared/lib/api-messages";
 import { landingPathFor, safeNextPath } from "./landing";
-import { passwordStrength, validatePasswordInput } from "./password-policy";
+import { passwordFeedback, passwordStrength, validatePasswordInput } from "./password-policy";
 import {
   clearSignupDraft,
   loadSignupDraft,
@@ -98,9 +98,17 @@ describe("비밀번호 규칙", () => {
   });
 
   it("강도를 세 단계로 나눈다", () => {
-    expect(passwordStrength("abc")).toBe("weak");
+    expect(passwordStrength("abc")).toBeNull();
     expect(passwordStrength("abcdefgh")).toBe("weak");
-    expect(passwordStrength("abcd1234")).toBe("fair");
+    expect(passwordStrength("abcd1234")).toBeNull();
+    expect(passwordStrength("Abcd1234!xyzw")).toBeNull();
+    expect(passwordStrength("Abcd 1234!")).toBeNull();
+    expect(passwordStrength("abcd7942")).toBe("fair");
+    for (const invalid of ["abc", "abcd1234", "Abcd1234!xyzw", "Abcd 1234!"]) {
+      expect(passwordFeedback(invalid)).toBe(validatePasswordInput(invalid));
+    }
+    expect(passwordFeedback("")).toBeUndefined();
+    expect(passwordFeedback("Abcd1234!x")).toBe("강도 강함");
     expect(passwordStrength("Abcd1234!x")).toBe("strong");
   });
 });

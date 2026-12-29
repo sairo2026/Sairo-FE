@@ -23,6 +23,7 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
+import { ImportPermissions } from "./import-permissions";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
@@ -52,20 +53,32 @@ function validateFile(file: File | null): string | undefined {
   return undefined;
 }
 
+class InvalidReceipt extends Error {}
+
+type PendingFile = {
+  file: File;
+  target: string;
+};
+
+type UploadReceipt = { name: string; batchId: number };
+
 function UploadForm({ remaining, session }: { remaining: number; session: ImportUploadSession }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { isReadOnly } = useOfficeAccess();
-  const [file, setFile] = useState<File | null>(null);
+  const { context, role, isReadOnly } = useOfficeAccess();
+  const [queue, setQueue] = useState<PendingFile[]>([]);
+  const [receipts, setReceipts] = useState<UploadReceipt[]>([]);
   const [targetType, setTargetType] = useState("");
   const [fileError, setFileError] = useState<string>();
   const [targetError, setTargetError] = useState<string>();
   const [error, setError] = useState<string>();
-
   const [progress, setProgress] = useState<number>();
   const { canStartUpload, beginUpload, endUpload, cancelUpload } = session;
   const formSignal = useRef<AbortSignal | null>(null);
-  const attempt = useRef<{ key: string; expiresAt: number } | null>(null);
+  // 한 번에 한 파일만 전송한다. 앞서 접수한 파일은 대기열에서 빼고 접수 번호만 유지한다.
+  const attempt = useRef<{ file: File; target: string; key: string; expiresAt: number } | null>(
+    null,
+  );
   const [receiptUncertain, setReceiptUncertain] = useState(false);
 
   useLayoutEffect(() => {
@@ -83,41 +96,91 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
 
   const mutation = useMutation({
     gcTime: 0,
-    mutationFn: (request: Parameters<typeof uploadImportFile>[0]) =>
-      uploadImportFile(request, (loaded, total) => {
-        if (!request.signal?.aborted) {
-          setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+    retry: false,
+    mutationFn: async ({
+      files,
+      signal,
+      previousReceipts,
+    }: {
+      files: PendingFile[];
+      signal: AbortSignal;
+      previousReceipts: UploadReceipt[];
+    }) => {
+      const accepted: UploadReceipt[] = [];
+      for (const { file, target } of files) {
+        signal.throwIfAborted();
+        setProgress(undefined);
+        const previous = attempt.current;
+        const receipt =
+          previous && previous.file === file && previous.target === target
+            ? previous
+            : {
+                file,
+                target,
+                key: crypto.randomUUID(),
+                expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+              };
+        attempt.current = receipt;
+        const batch = await uploadImportFile(
+          {
+            file,
+            targetType: target,
+            signal,
+            idempotencyKey: receipt.key,
+            asStaff: role === "AGENT",
+          },
+          (loaded, total) => {
+            if (!signal.aborted && attempt.current?.file === file && total > 0) {
+              setProgress(loaded >= total ? 100 : Math.floor((loaded / total) * 100));
+            }
+          },
+        );
+        signal.throwIfAborted();
+        if (
+          batch.officeId !== context.officeId ||
+          !Number.isSafeInteger(batch.batchId) ||
+          batch.batchId <= 0 ||
+          [...previousReceipts, ...accepted].some((item) => item.batchId === batch.batchId)
+        ) {
+          throw new InvalidReceipt();
         }
-      }),
-    onSuccess: async (batch, request) => {
-      if (request.signal?.aborted) return;
-      queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
+        queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
+        accepted.push({ name: file.name, batchId: batch.batchId });
+        setReceipts([...previousReceipts, ...accepted]);
+        setQueue((current) => current.filter((item) => item.file !== file));
+        const last = files[accepted.length];
+        if (files.length - accepted.length === 1 && last) setTargetType(last.target);
+        discardAttempt();
+      }
+      return accepted;
+    },
+    onSuccess: async (accepted, request) => {
+      if (request.signal.aborted) return;
       await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
-      if (request.signal?.aborted) return;
-      discardAttempt();
-      setFile(null);
-      router.push(`/import/${batch.batchId}`);
+      if (request.signal.aborted) return;
+      if (request.previousReceipts.length === 0 && accepted.length === 1 && accepted[0]) {
+        router.push(`/import/${accepted[0].batchId}`);
+      }
     },
     onError: async (caught, request) => {
-      if (request.signal?.aborted) return;
+      if (request.signal.aborted) return;
       if (caught instanceof ImportUploadAccessError) {
         setError(describeMigrationError(caught, "자료 이전 권한을 확인하지 못했습니다."));
-        return;
-      }
-      const uncertain =
-        (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
-        (caught instanceof ApiError && caught.status >= 500) ||
-        caught instanceof ApiContractError ||
-        caught instanceof SyntaxError;
-      setReceiptUncertain(uncertain);
-      if (uncertain) {
-        setError(
-          "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요.",
-        );
-        await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
       } else {
-        setError(describeMigrationError(caught, "파일을 올리지 못했습니다."));
+        const uncertain =
+          caught instanceof InvalidReceipt ||
+          (caught instanceof ApiNetworkError && caught.kind !== "aborted") ||
+          (caught instanceof ApiError && (caught.status === 408 || caught.status >= 500)) ||
+          caught instanceof ApiContractError ||
+          caught instanceof SyntaxError;
+        if (uncertain) setReceiptUncertain(true);
+        setError(
+          uncertain
+            ? "서버 접수 결과를 확인하지 못했습니다. 다시 올리기 전에 아래 자료 이전 이력을 확인해 주세요."
+            : describeMigrationError(caught, "파일을 올리지 못했습니다."),
+        );
       }
+      await queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
     },
     onSettled: (_batch, _error, request) => {
       endUpload(request.signal);
@@ -126,75 +189,192 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
   });
 
   function submit() {
-    if (isReadOnly || !canStartUpload()) return;
-    const nextFileError = validateFile(file);
-    const nextTargetError = targetType === "" ? IMPORT_COPY.targetRequired : undefined;
+    if (isReadOnly || !canStartUpload() || mutation.isPending) return;
+    const invalid = queue.find(({ file }) => validateFile(file));
+    const nextFileError =
+      queue.length === 0
+        ? IMPORT_COPY.fileRequired
+        : invalid
+          ? queue.length === 1
+            ? validateFile(invalid.file)
+            : `${invalid.file.name} · ${validateFile(invalid.file)}`
+          : undefined;
+    const nextTargetError = (queue.length ? queue.some(({ target }) => !target) : !targetType)
+      ? IMPORT_COPY.targetRequired
+      : undefined;
     setFileError(nextFileError);
     setTargetError(nextTargetError);
     setError(undefined);
-    if (nextFileError || nextTargetError || !file) return;
+    if (nextFileError || nextTargetError) return;
     if (attempt.current && Date.now() >= attempt.current.expiresAt) {
       setError(
         "같은 접수를 확인할 수 있는 24시간이 지났습니다. 이전 이력을 확인한 뒤 새로 올릴 파일을 선택해 주세요.",
       );
       return;
     }
-    if (attempt.current === null) {
-      if (typeof crypto.randomUUID !== "function") {
-        setError("파일을 올리려면 보안 연결을 지원하는 브라우저로 다시 열어 주세요.");
-        return;
-      }
-      attempt.current = {
-        key: crypto.randomUUID(),
-        expiresAt: Date.now() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
-      };
+    if (typeof crypto.randomUUID !== "function") {
+      setError("파일을 올리려면 보안 연결을 지원하는 브라우저로 다시 열어 주세요.");
+      return;
     }
     const signal = beginUpload();
     if (!signal) return;
     formSignal.current = signal;
     setProgress(undefined);
-    mutation.mutate({
-      file,
-      targetType,
-      signal,
-      idempotencyKey: attempt.current.key,
-    });
+    mutation.mutate({ files: queue, signal, previousReceipts: receipts });
+  }
+
+  const disabled = isReadOnly || mutation.isPending;
+  const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
+  const multiple = queue.length > 1;
+  function addFiles(files: File[]) {
+    if (disabled || receiptUncertain || !files.length) return;
+    if (queue.length === 0) setReceipts([]);
+    const next = [...queue];
+    let duplicate = false;
+    for (const file of files) {
+      if (
+        next.some(
+          ({ file: current }) =>
+            current.name === file.name &&
+            current.size === file.size &&
+            current.lastModified === file.lastModified,
+        )
+      ) {
+        duplicate = true;
+        continue;
+      }
+      next.push({ file, target: targetType });
+    }
+    setQueue(next);
+    setFileError(duplicate ? "이미 선택한 파일은 한 번만 추가했습니다." : undefined);
+    setError(undefined);
   }
 
   return (
-    <section aria-labelledby="import-upload-title" className="flex max-w-[1075px] flex-col gap-6">
+    <section aria-labelledby="import-upload-title" className="flex max-w-[1075px] flex-col gap-5">
       <h2 id="import-upload-title" className="text-h3 font-semibold text-ink">
         파일 올리기
       </h2>
       {remaining <= 0 ? <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice> : null}
-      <SelectField
-        label="이전할 자료"
-        value={targetType}
-        placeholder="자료 종류를 선택해 주세요"
-        options={TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }))}
-        onValueChange={(value) => {
-          setTargetType(value);
-          discardAttempt();
-          setTargetError(undefined);
-        }}
-        error={targetError}
-        disabled={isReadOnly || mutation.isPending}
-      />
-      <ImportGuide targetType={targetType} />
-      <FileField
-        id="import-file"
-        label="파일 (XLS, XLSX, CSV · 최대 4MB)"
-        hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
-        accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
-        file={file}
-        onFileChange={(next) => {
-          setFile(next);
-          discardAttempt();
-          setFileError(undefined);
-        }}
-        disabled={isReadOnly || mutation.isPending}
-        error={fileError}
-      />
+      <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+        <SelectField
+          label="이전할 자료"
+          value={targetType}
+          placeholder="자료 종류를 선택해 주세요"
+          options={options}
+          onValueChange={(value) => {
+            setTargetType(value);
+            setQueue((current) =>
+              current.map((item) =>
+                !item.target || current.length === 1 ? { ...item, target: value } : item,
+              ),
+            );
+            discardAttempt();
+            setTargetError(undefined);
+          }}
+          error={targetError}
+          disabled={disabled || receiptUncertain}
+        />
+        <FileField
+          id="import-file"
+          label="파일 (XLS, XLSX, CSV · 최대 4MB)"
+          hint={<span role="status">{IMPORT_COPY.quota(remaining)}</span>}
+          accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
+          multiple
+          clearAfterSelect
+          file={queue[0]?.file ?? null}
+          onFileChange={(_, files) => addFiles(files)}
+          disabled={disabled || receiptUncertain}
+          error={fileError}
+        />
+      </div>
+      <p className="text-caption text-ink-2">
+        여러 파일을 선택하거나 더 추가할 수 있습니다. 4MB는 파일별 한도입니다. 파일마다 종류와 출처,
+        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도이며 직접
+        실행할 때마다 1회씩 사용합니다.
+      </p>
+      {queue.length > remaining && remaining > 0 ? (
+        <FormNotice>
+          선택한 파일 수가 이번 달 남은 실행 횟수보다 많습니다. 실행할 파일을 먼저 정해 주세요.
+        </FormNotice>
+      ) : null}
+      {receipts.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-control border border-line p-4">
+          <p role="status" className="text-caption font-semibold text-ink">
+            {receipts.length}개 파일 접수 · 이력에서 파일별 처리 결과를 확인하세요.
+          </p>
+          {receipts.map((item) =>
+            mutation.isPending ? (
+              <span key={item.batchId} className="break-all text-caption text-ink-2">
+                {item.name}
+              </span>
+            ) : (
+              <Link
+                key={item.batchId}
+                href={`/import/${item.batchId}`}
+                className="break-all text-caption text-primary hover:underline"
+              >
+                {item.name} · 시트와 열 연결 확인
+              </Link>
+            ),
+          )}
+        </div>
+      )}
+      {queue.length > 0 && (
+        <ol aria-label="접수 대기 파일" className="flex flex-col gap-3">
+          {queue.map(({ file, target }, index) => (
+            <li
+              key={`${file.name}:${file.size}:${file.lastModified}`}
+              className="flex flex-wrap items-center gap-3 rounded-control border border-line px-4 py-3"
+            >
+              <div className="min-w-0 flex-1 basis-36 break-all text-caption text-ink">
+                <p className="font-semibold">{file.name}</p>
+                <span className="text-ink-2">
+                  {index === 0 && mutation.isPending
+                    ? "전송 중"
+                    : index === 0 && receiptUncertain
+                      ? "접수 미확정"
+                      : "접수 대기"}
+                </span>
+              </div>
+              {multiple && (
+                <SelectField
+                  label={`${index + 1}번째 파일 종류`}
+                  value={target}
+                  placeholder="자료 종류 선택"
+                  options={options}
+                  disabled={disabled || receiptUncertain}
+                  onValueChange={(value) => {
+                    setQueue((current) =>
+                      current.map((item) =>
+                        item.file === file ? { ...item, target: value } : item,
+                      ),
+                    );
+                    if (index === 0) discardAttempt();
+                    setTargetError(undefined);
+                  }}
+                />
+              )}
+              <Button
+                variant="outlined"
+                size="sm"
+                disabled={disabled}
+                aria-label={`${file.name} 선택 해제`}
+                onClick={() => {
+                  const next = queue.filter((item) => item.file !== file);
+                  setQueue(next);
+                  if (index === 0) discardAttempt();
+                  if (next.length === 1 && next[0]) setTargetType(next[0].target);
+                  setFileError(undefined);
+                  setTargetError(undefined);
+                }}
+              >
+                {receiptUncertain && index === 0 ? "이력 확인 후 대기열에서 제외" : "제거"}
+              </Button>
+            </li>
+          ))}
+        </ol>
+      )}
       {mutation.isPending && (
         <div className="flex flex-col gap-2">
           <progress
@@ -217,17 +397,56 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         </p>
       ) : null}
       <div>
-        <Button isLoading={mutation.isPending} disabled={isReadOnly} onClick={submit}>
-          {receiptUncertain ? "같은 접수 결과 다시 확인" : "올리고 매핑하러 가기"}
+        <Button
+          isLoading={mutation.isPending}
+          disabled={isReadOnly || (receipts.length > 0 && queue.length === 0)}
+          onClick={submit}
+        >
+          {receiptUncertain
+            ? "같은 접수 결과 다시 확인"
+            : multiple
+              ? "파일 순서대로 올리기"
+              : "올리고 매핑하러 가기"}
         </Button>
       </div>
+      <ImportGuide targetType={targetType} />
     </section>
   );
 }
 
-function BatchStatusBadge({ status }: { status: string }) {
-  const label = BATCH_STATUS[status];
-  return <StatusBadge tone={label?.tone ?? "gray"} label={label?.label ?? status} />;
+function BatchStatusBadge({ item }: { item: Item }) {
+  const label = BATCH_STATUS[item.status];
+  const complete = item.status === "COMPLETED";
+  const failed = item.failedCount ?? 0;
+  const review =
+    complete && (failed > 0 || item.succeededCount === null || item.succeededCount === undefined);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StatusBadge
+        tone={review ? "amber" : (label?.tone ?? "gray")}
+        label={
+          review
+            ? failed > 0
+              ? "일부 실패"
+              : "결과 확인 필요"
+            : (label?.label ?? "상태 확인 필요")
+        }
+      />
+      {(complete || item.status === "FAILED" || item.status === "EXECUTING") && (
+        <span className="text-caption text-ink-2">
+          {item.succeededCount === null || item.succeededCount === undefined
+            ? "상세에서 확인"
+            : `성공 ${item.succeededCount}건`}
+          {item.failedCount !== null &&
+            item.failedCount !== undefined &&
+            ` · 실패 ${item.failedCount}건`}
+          {item.skippedDuplicateCount !== null &&
+            item.skippedDuplicateCount !== undefined &&
+            ` · 중복 제외 ${item.skippedDuplicateCount}건`}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function History({ items }: { items: Item[] }) {
@@ -267,7 +486,7 @@ function History({ items }: { items: Item[] }) {
         {
           key: "status",
           header: "상태",
-          render: (row) => <BatchStatusBadge status={row.status} />,
+          render: (row) => <BatchStatusBadge item={row} />,
         },
         {
           key: "createdAt",
@@ -280,12 +499,13 @@ function History({ items }: { items: Item[] }) {
 }
 
 export function ImportUploadScreen() {
-  const { context, isReadOnly, role } = useOfficeAccess();
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
-  return <ImportWorkspace key={`${context.officeId}:${isReadOnly}`} />;
+  const { context, role, canImport } = useOfficeAccess();
+  if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
+  return <ImportWorkspace key={`${context.officeId}:${role}:${context.accessCondition}`} />;
 }
 
 function ImportWorkspace() {
+  const { role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const query = useImportBatches();
   const session = useImportUploadSession();
@@ -295,7 +515,14 @@ function ImportWorkspace() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={IMPORT_COPY.uploadTitle} description={IMPORT_COPY.uploadDescription} />
+      <PageHeader
+        title={IMPORT_COPY.uploadTitle}
+        description={
+          role === "OWNER"
+            ? IMPORT_COPY.uploadDescription
+            : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
+        }
+      />
       <DataMigrationUploadNotice />
       <QueryGate query={query} loadingLabel="이전 이력을 불러오는 중입니다.">
         {(data) =>
@@ -311,11 +538,28 @@ function ImportWorkspace() {
                 <FormNotice>{intake.notice}</FormNotice>
               )}
               <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
-                <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
-                  {IMPORT_COPY.historyTitle}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="import-history-title" className="text-h3 font-semibold text-ink">
+                    {IMPORT_COPY.historyTitle}
+                  </h2>
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    isLoading={query.isFetching}
+                    onClick={() => void query.refetch({ cancelRefetch: false })}
+                  >
+                    이력 새로고침
+                  </Button>
+                </div>
+                {!intake.allowed && <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>}
+                {data.items.some((item) => item.status === "EXECUTING") && (
+                  <p role="status" className="text-caption text-ink-2">
+                    실행 중인 파일이 있습니다. 처리가 끝나면 다음 파일을 실행할 수 있습니다.
+                  </p>
+                )}
                 <History items={data.items} />
               </section>
+              {role === "OWNER" && <ImportPermissions />}
             </>
           )
         }

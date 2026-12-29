@@ -26,6 +26,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { archiveProperty, restoreProperty } from "../api/property.api";
 import {
   ArchiveCompletedModal,
+  PropertyArchiveGuide,
   CHECK_ARCHIVE_RESULT,
   archiveCompletionTitle,
 } from "./archive-notices";
@@ -451,16 +452,8 @@ function ArchiveDialog({
               다른 사무소의 예정된 확정 방문이 있어도 보관할 수 없습니다.
             </p>
           </>
-        ) : property.registrationStage === "DRAFT" ? (
-          <p>
-            참조가 없는 임시저장 매물은 보관하지 않고 완전히 삭제됩니다. 삭제하면 되돌릴 수
-            없습니다.
-          </p>
         ) : (
-          <p>
-            보관한 매물은 목록에서 숨겨지고 활성 신청 허용이 회수됩니다. 보관 매물 보기에서 복원할
-            수 있습니다.
-          </p>
+          <PropertyArchiveGuide draftCount={property.registrationStage === "DRAFT" ? 1 : 0} />
         )}
         {error ? <FormAlert>{error}</FormAlert> : null}
       </div>

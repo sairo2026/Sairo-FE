@@ -207,7 +207,7 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
   return (
     <section
       aria-label={schedule.confirmed ? "확정 일정" : "일정 미리보기"}
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-col gap-3 rounded-control border border-line px-4 py-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-caption font-semibold text-ink">
@@ -217,6 +217,11 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
           {schedule.confirmed ? "확정" : "미리보기"}
         </Badge>
       </div>
+      <p className="text-caption leading-6 text-ink-2">
+        {schedule.confirmed
+          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
+          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
+      </p>
       <DetailList
         layout="stacked"
         items={[
@@ -235,11 +240,12 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
           },
         ]}
       />
-      <p className="text-caption text-ink-2">
-        {schedule.confirmed
-          ? "첫 결제가 승인된 시각을 기준으로 확정된 날짜입니다. 날짜는 서울 시간 기준입니다."
-          : "지금 첫 결제를 승인한다고 가정한 날짜입니다. 실제 날짜는 첫 결제가 승인된 시각을 기준으로 확정됩니다. 날짜는 서울 시간 기준입니다."}
-      </p>
+      {!schedule.confirmed ? (
+        <p className="text-caption font-semibold leading-6 text-ink">
+          첫 결제는 대표가 직접 승인합니다. 정상 요금 자동결제를 시작하려면 별도로 전환에 동의해야
+          합니다.
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -301,12 +307,16 @@ function amountItems(terms: PromotionOffer | PromotionContract) {
 }
 
 function Statement({ label, text }: { label: string; text: string }) {
+  // 서버 문구의 공백·개행까지 보존한다. 동의 및 신청에는 응답에 실린 원래 해시를 쓴다.
+  const paragraphs = text.split(/(?<=[.!?]\s)(?=\S)|(?<=\n)(?=\S)/);
   return (
-    <section aria-label={label} className="flex flex-col gap-1">
+    <section aria-label={label} className="flex min-w-0 flex-col gap-2">
       <p className="text-caption font-semibold text-ink">{label}</p>
-      <p className="whitespace-pre-line rounded-control bg-surface px-4 py-3 text-caption text-ink-2">
-        {text}
-      </p>
+      <div className="flex flex-col gap-3 whitespace-pre-wrap rounded-control bg-surface p-4 text-body leading-7 text-ink [overflow-wrap:anywhere]">
+        {paragraphs.map((paragraph, index) => (
+          <p key={index}>{paragraph}</p>
+        ))}
+      </div>
     </section>
   );
 }
@@ -317,6 +327,7 @@ function useRefreshPromotion() {
     Promise.all([
       client.invalidateQueries({ queryKey: launchPaidPromotionKeys.all }),
       client.invalidateQueries({ queryKey: billingKeys.subscription }),
+      client.invalidateQueries({ queryKey: billingKeys.seatCapacity }),
       client.invalidateQueries({ queryKey: flatRatePaidConversionKey }),
     ]);
 }
@@ -391,7 +402,7 @@ function PromotionChecks({
   );
 }
 
-function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
+function EligibleStep({ data, current }: { data: LaunchPaidPromotion; current: boolean }) {
   const client = useQueryClient();
   const refresh = useRefreshPromotion();
   const keys = useIdempotencyKeyHolder();
@@ -420,7 +431,17 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
   });
 
   const policy = data.policy;
-  const offer = selected.data?.state === "ELIGIBLE" ? (selected.data.offer ?? null) : null;
+  const offer =
+    current &&
+    plan &&
+    eligible.includes(plan) &&
+    selected.isSuccess &&
+    selected.fetchStatus === "idle" &&
+    selected.data?.enabled &&
+    selected.data.state === "ELIGIBLE" &&
+    selected.data.offer?.planCode === plan
+      ? selected.data.offer
+      : null;
   const offerReason = selected.data?.offerUnavailableReason ?? null;
   const preview = offer ? (selected.data?.schedule ?? null) : null;
 
@@ -461,7 +482,16 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
               key={code}
               selectionRole="radio"
               isSelected={plan === code}
+              disabled={confirm.isPending || !current}
               onClick={() => {
+                if (confirm.isPending || !current) return;
+                // 조건을 받지 못했거나 서버가 조건을 비워 답했으면 같은 요금제를 다시 골라도 새로 확인한다.
+                if (
+                  plan === code &&
+                  !selected.isPending &&
+                  (selected.isError || !selected.data?.offer)
+                )
+                  void selected.refetch({ cancelRefetch: false });
                 setPlan(code);
                 setCheckRevision((value) => value + 1);
                 confirm.reset();
@@ -489,7 +519,7 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
           선택한 요금제의 신청 조건을 불러오는 중입니다.
         </p>
       ) : null}
-      {plan !== null && selected.isError ? (
+      {plan !== null && (selected.isError || selected.data === null) ? (
         <FormAlert variant="notice">
           신청 조건을 불러오지 못했습니다. 잠시 뒤 다시 골라 주세요.
         </FormAlert>
@@ -509,6 +539,7 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
           </p>
           {preview ? <ScheduleView schedule={preview} monthly={offer.monthlyAmountWon} /> : null}
           <Statement label="신청 확정 문구" text={offer.statement} />
+          <PurchasePolicyLinks />
           {offer.termsUrl ? (
             <p className="text-caption text-ink-2">
               약관 버전 {offer.termsVersion} ·{" "}
@@ -531,7 +562,9 @@ function EligibleStep({ data }: { data: LaunchPaidPromotion }) {
             legacyLabel="위 요금제, 첫 결제 금액, 무료 기간과 이후 정상 요금, 신청 확정 문구를 확인했습니다."
             submitLabel="이 요금제로 신청 확정"
             pending={confirm.isPending}
-            onSubmit={(acknowledgements) => confirm.mutate(contractBody(offer, acknowledgements))}
+            onSubmit={(acknowledgements) => {
+              if (!confirm.isPending) confirm.mutate(contractBody(offer, acknowledgements));
+            }}
           />
           <MutedNote>
             신청을 확정해도 결제되지 않습니다. 첫 결제는 마지막 단계에서 직접 승인합니다.
@@ -594,7 +627,7 @@ function ConsentStep({
         주세요.
       </p>
       <Statement label="동의할 문구" text={terms.statement} />
-      {kind === "renewal" ? <PurchasePolicyLinks termsVersion={terms.termsVersion} /> : null}
+      <PurchasePolicyLinks termsVersion={terms.termsVersion} />
       {consent.error ? (
         <FormAlert variant="notice">{promotionErrorCopy(consent.error, "consent")}</FormAlert>
       ) : null}
@@ -1042,7 +1075,12 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
             ) : null}
           </div>
         ) : null}
-        {state === "ELIGIBLE" ? <EligibleStep data={data} /> : null}
+        {state === "ELIGIBLE" ? (
+          <EligibleStep
+            data={data}
+            current={query.isSuccess && query.fetchStatus === "idle" && data.enabled}
+          />
+        ) : null}
         {state !== "ELIGIBLE" &&
         state !== "NOT_AVAILABLE" &&
         contract &&

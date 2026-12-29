@@ -7,6 +7,8 @@ import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
+import { isTemporaryFailure, toErrorScreenKind } from "@/shared/api/error-kind";
+import { PageSkeleton } from "@/shared/components/feedback/skeleton";
 import { StatusBadge, TextLink } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -39,6 +41,7 @@ import {
   notPreservedTotal,
   skippedDuplicateCount,
 } from "./preservation-summary";
+import { PropertyActivationPanel } from "./property-activation-panel";
 import { ResultPanel } from "./result-panel";
 
 function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked: boolean }) {
@@ -86,7 +89,7 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
 }
 
 function Body({ batch }: { batch: ImportBatchDetail }) {
-  const { isReadOnly } = useOfficeAccess();
+  const { isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
   const linked = list.data?.items.find((item) => item.batchId === batch.batchId);
@@ -184,6 +187,17 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
       <h2 ref={landingRef} tabIndex={-1} className="sr-only">
         {`자료 이전 상태: ${status?.label ?? batch.status}${notice ? `. ${notice}` : ""}`}
       </h2>
+      {list.isSuccess ? (
+        <p className="text-caption text-ink-2">{IMPORT_COPY.quota(list.data.remainingThisMonth)}</p>
+      ) : list.isError ? (
+        <Button
+          size="sm"
+          variant="outlined"
+          onClick={() => void list.refetch({ cancelRefetch: false })}
+        >
+          남은 실행 횟수 다시 확인
+        </Button>
+      ) : null}
       <DataMigrationUploadNotice />
       {/* 보존 조회의 모든 안내(확인 중·실패·원본 보관 기간 경과·재확인 중)는 처음부터 마운트해 둔 이 하나의 상태 영역의
           글만 바꿔 전달한다. 안내가 있을 때 새로 끼워 넣으면 보조 기기가 읽지 못할 수 있다. 비어 있으면 자리를 차지하지 않는다.
@@ -225,8 +239,16 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
         <MappingPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
       ) : null}
       {hasMapping ? (
-        <PreviewPanel batchId={batch.batchId} version={batch.version} isLocked={isInputLocked} />
+        <PreviewPanel
+          targetType={batch.targetType}
+          batchId={batch.batchId}
+          version={batch.version}
+          isLocked={isInputLocked}
+        />
       ) : null}
+      {role === "OWNER" && isFinished && batch.targetType === "PROPERTY" && (
+        <PropertyActivationPanel batch={batch} isLocked={isInputLocked} />
+      )}
       {!isEditable ? (
         <ResultPanel batch={batch} isLocked={isLocked} isInputLocked={isInputLocked} />
       ) : null}
@@ -235,12 +257,62 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
 }
 
 export function ImportBatchScreen({ batchId }: { batchId: number }) {
-  const { role } = useOfficeAccess();
+  const { role, canImport, context } = useOfficeAccess();
+  if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
+  return <AuthorizedBatch key={`${context.officeId}:${role}:${batchId}`} batchId={batchId} />;
+}
+
+function AuthorizedBatch({ batchId }: { batchId: number }) {
+  const { context, role } = useOfficeAccess();
   const query = useImportBatch(batchId);
-  if (role !== "OWNER") return <ErrorScreen kind="forbidden" />;
+  // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
+  if (role === "AGENT" && !query.isFetchedAfterMount) {
+    return <PageSkeleton label="이전 정보를 불러오는 중입니다." />;
+  }
+  if (role === "AGENT" && query.data && (!query.isError || isTemporaryFailure(query.error))) {
+    if (query.data.officeId !== context.officeId || query.data.batchId !== batchId)
+      return <ErrorScreen kind="forbidden" />;
+    return (
+      <>
+        {query.isError ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <FormAlert>
+              최신 상태를 확인하지 못했습니다. 다시 확인하면 이어서 볼 수 있습니다.
+            </FormAlert>
+            <Button
+              size="sm"
+              variant="outlined"
+              isLoading={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              다시 확인
+            </Button>
+          </div>
+        ) : null}
+        <div hidden={query.isError} inert={query.isError}>
+          <Body batch={query.data} />
+        </div>
+      </>
+    );
+  }
+  if (role === "AGENT" && query.isError) {
+    return (
+      <ErrorScreen
+        kind={toErrorScreenKind(query.error)}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
+    );
+  }
   return (
     <QueryGate query={query} loadingLabel="이전 정보를 불러오는 중입니다.">
-      {(batch) => <Body batch={batch} />}
+      {(batch) =>
+        batch.officeId === context.officeId && batch.batchId === batchId ? (
+          <Body batch={batch} />
+        ) : (
+          <ErrorScreen kind="forbidden" />
+        )
+      }
     </QueryGate>
   );
 }

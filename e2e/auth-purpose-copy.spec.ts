@@ -101,7 +101,10 @@ test("회원가입은 로그인과 다른 안내·이메일 경로·필수 약�
   await email.click();
   await expect(page).toHaveURL(/\/signup\/email$/);
   await expect(page.getByRole("heading", { level: 1, name: "기본 가입 정보 입력" })).toBeVisible();
-  await expect(page.getByText("약관 동의", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "다음" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "인증 링크 받기" })).toBeVisible();
+  await expect(page.getByLabel(/^이름/)).toHaveCount(0);
+  await expect(page.getByLabel(/^휴대폰 번호/)).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "다음" })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("signup-email.png"), fullPage: true });
 });

@@ -79,10 +79,10 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
           name: "데이터 관리",
         }),
       ).toHaveAttribute("aria-current", "page");
-      expect(await tabLabels(page, "데이터 관리 탭")).toEqual(["데이터 이전", "데이터 내보내기"]);
+      expect(await tabLabels(page, "데이터 관리 탭")).toEqual(["가져오기", "내보내기"]);
       await expect(
         page.getByRole("navigation", { name: "데이터 관리 탭" }).getByRole("link", {
-          name: "데이터 이전",
+          name: "가져오기",
         }),
       ).toHaveAttribute("aria-current", "page");
     });
@@ -90,7 +90,7 @@ test.describe("사무소 왼쪽 메뉴 8개 구조", () => {
     await test.step("탭을 누르면 기존 주소로 이동한다", async () => {
       await page
         .getByRole("navigation", { name: "데이터 관리 탭" })
-        .getByRole("link", { name: "데이터 내보내기" })
+        .getByRole("link", { name: "내보내기" })
         .click();
       await expect(page).toHaveURL(/\/exports$/);
     });

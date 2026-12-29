@@ -13,6 +13,7 @@ import {
 } from "@/mocks/handlers/billing";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import {
   PAYMENT_REQUEST_TIMEOUT_MS,
   registerBillingKey,
@@ -57,6 +58,50 @@ function retryingClient() {
 }
 
 describe("구독 현황", () => {
+  it("구독이 활성으로 바뀌면 대표의 이전 접근 상태도 서버에서 다시 확인하도록 한다", async () => {
+    const client = retryingClient();
+    client.setQueryData(authContextQueryKey, { accessCondition: "VERIFIED_UNPAID" });
+    billingState.subscription = buildSubscription({ status: "PRE_PAYMENT" });
+    renderOffice(<SubscriptionScreen />, {
+      role: "OWNER",
+      context: { accessCondition: "VERIFIED_UNPAID" },
+      queryClient: client,
+    });
+    await screen.findByRole("link", { name: "직원 초대·참여 승인" });
+    expect(client.getQueryState(authContextQueryKey)?.isInvalidated).toBe(false);
+    billingState.subscription = buildSubscription({ status: "ACTIVE" });
+    await act(() => client.invalidateQueries({ queryKey: billingKeys.subscription }));
+    await waitFor(() =>
+      expect(client.getQueryState(authContextQueryKey)?.isInvalidated).toBe(true),
+    );
+    expect(client.getQueryData(authContextQueryKey)).toMatchObject({
+      accessCondition: "VERIFIED_UNPAID",
+    });
+  });
+
+  it.each(["PAST_DUE_GRACE", "PAST_DUE_RESTRICTED", "ENDED"])(
+    "미납 0원과 %s 상태가 함께 오면 기존 금액이나 재결제를 안내하지 않는다",
+    async (status) => {
+      billingState.subscription = buildSubscription({
+        status,
+        outstandingAmount: 0,
+        nextChargeAmount: 39_900,
+        canRetryPayment: true,
+        isInReturnPeriod: true,
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+        latestInvoice: { invoiceId: 501, status: "FAILED" },
+      });
+      const { queryClient } = renderOffice(<SubscriptionScreen />, {
+        role: "OWNER",
+        context: { accessCondition: "PAYMENT_OVERDUE" },
+      });
+      await screen.findByText(/현재 미납 금액은 0원입니다/);
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.queryByText(/39,900원|이용료가 미납|이용료가 납부되지 않아/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /지금 재결제|다시 구독하기/ })).toBeNull();
+    },
+  );
+
   it("혜택 기간과 실제 적용된 무료 구독 종료일을 서버 응답에 맞춰 각각 표시한다", async () => {
     server.use(
       http.get("/api/subscriptions/launch-promotion", () =>
@@ -404,6 +449,38 @@ describe("구독 현황", () => {
     expect(await screen.findByText("결제가 완료됐습니다.")).not.toBeNull();
   });
 
+  it.each([
+    [49_900, true],
+    [39_900, false],
+  ])(
+    "이전 실패 청구서가 %d원이고 지금 안내한 금액이 39,900원이면 결제 차단은 %s다",
+    async (outstandingAmount, blocked) => {
+      billingState.subscription = buildSubscription({
+        status: "PRE_PAYMENT",
+        outstandingAmount,
+        nextChargeAmount: 39_900,
+        latestInvoice: { invoiceId: 501, status: "FAILED" },
+        readiness: { hasBillingKey: true, hasValidConsent: true },
+      });
+      const posted = vi.fn(() => errorResponse(402, "PAYMENT_FAILED", "실패"));
+      server.use(http.post("/api/subscriptions/first-payment", posted));
+      const user = userEvent.setup();
+      const { queryClient } = show();
+      const pay = await screen.findByRole("button", { name: "지금 결제" });
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      if (!blocked) {
+        await waitFor(() => expect(pay).toHaveProperty("disabled", false));
+        expect(screen.queryByText(/이전에 결제하지 못한 청구서 금액/)).toBeNull();
+        return;
+      }
+      expect(screen.getByText(/이전에 결제하지 못한 청구서 금액\(49,900원\)/)).not.toBeNull();
+      expect(pay.getAttribute("aria-disabled")).toBe("true");
+      await user.click(pay);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(posted).not.toHaveBeenCalled();
+    },
+  );
+
   it("준비가 안 된 결제 전 상태에서는 결제 버튼을 막는다", async () => {
     billingState.subscription = buildSubscription({ status: "PRE_PAYMENT" });
     show();
@@ -453,6 +530,7 @@ describe("구독 현황", () => {
   it("재결제 응답이 유실되면 청구서를 조회하고 재결제를 다시 요청하지 않는다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     let attempts = 0;
@@ -514,6 +592,7 @@ describe("구독 현황", () => {
   it("재결제 응답이 유실됐을 때 요청 전부터 결제 완료였던 청구서로는 확인 중 상태를 풀지 않는다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
       latestInvoice: { invoiceId: 5, status: "PAID" },
     });
@@ -619,7 +698,11 @@ describe("구독 현황", () => {
       ],
       [
         "/api/subscriptions/retry-payment",
-        buildSubscription({ status: "PAST_DUE_GRACE", canRetryPayment: true }),
+        buildSubscription({
+          status: "PAST_DUE_GRACE",
+          canRetryPayment: true,
+          outstandingAmount: 59_900,
+        }),
         async (user: ReturnType<typeof userEvent.setup>) => {
           await user.click(await screen.findByRole("button", { name: "지금 재결제" }));
         },
@@ -671,6 +754,7 @@ describe("구독 현황", () => {
   it("지금 재결제를 빠르게 두 번 눌러도 결제 요청은 한 번만 나간다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     let attempts = 0;
@@ -694,6 +778,7 @@ describe("구독 현황", () => {
       const invoiceId = 47;
       billingState.subscription = buildSubscription({
         status: "PAST_DUE_GRACE",
+        outstandingAmount: 59_900,
         canRetryPayment: true,
         latestInvoice: { invoiceId, status: "FAILED" },
       });
@@ -821,7 +906,11 @@ describe("구독 현황", () => {
       outstandingAmount: 59900,
       nextChargeAmount: null,
       latestInvoice: { invoiceId: 501, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
     const posted = vi.fn();
@@ -879,6 +968,7 @@ describe("구독 현황", () => {
       const invoiceId = 47;
       billingState.subscription = buildSubscription({
         status,
+        outstandingAmount: first ? 0 : 59_900,
         canRetryPayment: !first,
         readiness: { hasBillingKey: true, hasValidConsent: true },
         latestInvoice: first ? null : { invoiceId, status: "FAILED" },
@@ -933,6 +1023,7 @@ describe("구독 현황", () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
       latestInvoice: { invoiceId, status: "FAILED" },
     });
@@ -958,6 +1049,7 @@ describe("구독 현황", () => {
     const invoiceId = 47;
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
       latestInvoice: { invoiceId, status: "FAILED" },
     });
@@ -985,6 +1077,7 @@ describe("구독 현황", () => {
     let attempts = 0;
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     server.use(
@@ -1020,6 +1113,7 @@ describe("구독 현황", () => {
     let subscriptionReadFailed = false;
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
       latestInvoice: { invoiceId: 47, status: "FAILED" },
     });
@@ -1048,6 +1142,7 @@ describe("구독 현황", () => {
   it("카드나 동의가 없으면 결제 수단 필요 오류를 보여준다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     server.use(
@@ -1092,6 +1187,7 @@ describe("구독 현황", () => {
   it("미납 제한 상태는 쓰기 제한과 허용 범위를 안내한다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_RESTRICTED",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     show();
@@ -1167,7 +1263,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59_900,
         latestInvoice: latest ? { invoiceId, status: latest } : null,
         nextChargeAmount: null,
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = detail ? [buildInvoiceItem({ invoiceId, ...detail })] : [];
       const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
@@ -1199,7 +1299,11 @@ describe("구독 현황", () => {
       canRetryPayment: true,
       outstandingAmount: 59_900,
       latestInvoice: { invoiceId, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     const queryClient = retryingClient();
     queryClient.setQueryData(
@@ -1247,7 +1351,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59900,
         nextChargeAmount: null,
         latestInvoice: { invoiceId: 501, status },
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status })];
       server.use(
@@ -1263,6 +1371,23 @@ describe("구독 현황", () => {
     },
   );
 
+  it("청구서를 지정하는 재구독 경로가 없는 서버에서는 단추 대신 문의 안내를 보인다", async () => {
+    billingState.subscription = buildSubscription({
+      status: "ENDED",
+      isInReturnPeriod: true,
+      canRetryPayment: true,
+      outstandingAmount: 59900,
+      nextChargeAmount: null,
+      latestInvoice: { invoiceId: 501, status: "FAILED" },
+      readiness: { hasBillingKey: true, hasValidConsent: true },
+    });
+    billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
+    const { queryClient } = show();
+    expect(await screen.findByRole("link", { name: "재구독 조건 문의하기" })).not.toBeNull();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole("button", { name: "다시 구독하기" })).toBeNull();
+  });
+
   it.each([404, 409])(
     "종료 구독 재결제 %s 응답에도 구 결제 경로로 돌아가지 않는다",
     async (code) => {
@@ -1273,7 +1398,11 @@ describe("구독 현황", () => {
         outstandingAmount: 59900,
         nextChargeAmount: null,
         latestInvoice: { invoiceId: 501, status: "FAILED" },
-        readiness: { hasBillingKey: true, hasValidConsent: true },
+        readiness: {
+          hasBillingKey: true,
+          hasValidConsent: true,
+          cardRegistrationAvailable: true,
+        },
       });
       billingState.invoices = [buildInvoiceItem({ invoiceId: 501, status: "FAILED" })];
       const legacy = vi.fn(() => HttpResponse.error());
@@ -1304,7 +1433,11 @@ describe("구독 현황", () => {
       canRetryPayment: true,
       outstandingAmount: 59_900,
       latestInvoice: { invoiceId, status: "FAILED" },
-      readiness: { hasBillingKey: true, hasValidConsent: true },
+      readiness: {
+        hasBillingKey: true,
+        hasValidConsent: true,
+        cardRegistrationAvailable: true,
+      },
     });
     billingState.invoices = [buildInvoiceItem({ invoiceId, status: "FAILED" })];
     const retryPayment = vi.fn(() => errorResponse(409, "INVALID_TRANSITION", "재결제 불가"));
@@ -1539,6 +1672,7 @@ describe("구독 흐름 보완", () => {
   it("미납 상태의 재결제도 확인 중이면 완료라고 하지 않는다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     server.use(
@@ -1570,6 +1704,7 @@ describe("구독 흐름 보완", () => {
   it("미납 상태에서도 해지할 수 있고 즉시 종료임을 확인창에서 알린다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_RESTRICTED",
+      outstandingAmount: 59_900,
       canRetryPayment: true,
     });
     const user = userEvent.setup();
@@ -1627,6 +1762,7 @@ describe("구독 흐름 보완", () => {
   it("카드를 쓸 수 없으면 카드 교체 링크를 같은 자리에 보여준다", async () => {
     billingState.subscription = buildSubscription({
       status: "PAST_DUE_GRACE",
+      outstandingAmount: 59_900,
       latestInvoice: { invoiceId: 5, status: "FAILED", lastFailureCategory: "CARD_UNUSABLE" },
     });
     show();
