@@ -24,6 +24,8 @@ export const FileRetentionItemSchema = z.object({
   deletedAt: z.string().nullish(),
   holdUntil: z.string().nullish(),
   holdReason: z.string().nullish(),
+  /** 보류가 바뀔 때마다 달라지는 값. 아직 주지 않는 서버도 있다. 크기나 순서에는 뜻이 없다. */
+  holdVersion: z.number().nullish(),
 });
 export type FileRetentionItem = z.infer<typeof FileRetentionItemSchema>;
 
@@ -61,7 +63,8 @@ export const TARGET_FILTER_OPTIONS = [
 export const STATE_FILTER_OPTIONS = [
   { value: "", label: "전체 상태" },
   { value: "PENDING", label: "삭제 전 전체" },
-  { value: "OVERDUE", label: "기한 지남" },
+  // 서버의 이 조건은 요약의 "기한 지남"과 달리 보류 중인 대상도 함께 돌려준다.
+  { value: "OVERDUE", label: "기한 지남(보류 포함)" },
   { value: "HELD", label: "보류 중" },
   { value: "FAILED", label: "삭제 실패" },
   { value: "DELETED", label: "삭제됨" },
@@ -118,7 +121,8 @@ export function failureLabel(code: string): string {
   return FAILURE_LABELS[code] ?? "파일 저장소에서 오류가 났습니다.";
 }
 
-export const HOLD_REASON_MAX_LENGTH = 500;
+/** 보류 사유와 해제 사유의 최대 길이. */
+export const REASON_MAX_LENGTH = 500;
 export const HOLD_DAYS_MAX = 90;
 
 export function parseHoldDays(value: string): number | null {
@@ -141,6 +145,23 @@ export function rawAccessHref(item: FileRetentionItem): string | null {
   return `/ops/raw-access/new?${params.toString()}`;
 }
 
+/** 비교 값(holdVersion)이 없는 서버에서, 보내기 직전에 확인한 보류가 화면에서 본 것과 같은지. latest가 null이면 지금 보류 중이 아니다. */
+export function isSameHold(
+  seen: FileRetentionItem,
+  latest: FileRetentionItem | null,
+  now = new Date().getTime(),
+): boolean {
+  if (latest === null) return !isHeld(seen, now);
+  return (
+    seen.holdUntil === latest.holdUntil &&
+    seen.holdReason === latest.holdReason &&
+    seen.dueAt === latest.dueAt
+  );
+}
+
+/** 보내기 전에 멈춘 이유. 서버의 상태는 바뀌지 않았다. */
+export class RetentionStoppedError extends Error {}
+
 /** 요청이 서버에 닿았는지, 처리됐는지 알 수 없는 실패다. */
 function isUnknownResult(error: unknown): boolean {
   if (error instanceof ApiNetworkError) return true;
@@ -148,6 +169,7 @@ function isUnknownResult(error: unknown): boolean {
 }
 
 export function describeRetentionError(error: unknown): string {
+  if (error instanceof RetentionStoppedError) return error.message;
   if (isUnknownResult(error)) {
     return "처리 결과를 확인하지 못했습니다. 창을 닫고 목록에서 이 자료의 상태를 확인해 주세요.";
   }

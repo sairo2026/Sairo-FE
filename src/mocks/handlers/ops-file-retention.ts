@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import type { RequestHandler } from "msw";
 import { errorResponse, mockErrors } from "../error-responses";
-import { requireMockOps } from "./ops-session";
+import { requireMockOps, requireMockStepUp } from "./ops-session";
 
 const PRIVACY = ["PRIVACY"] as const;
 const BASE = "/api/ops/file-retention";
@@ -26,6 +26,8 @@ type Row = {
   deletedAt: string | null;
   holdUntil: string | null;
   holdReason: string | null;
+  /** 새 서버만 준다. 있으면 요청의 값과 비교하고 바뀔 때마다 새 값을 준다. */
+  holdVersion?: number;
 };
 
 const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
@@ -83,9 +85,19 @@ function seed(): Row[] {
 
 let rows = seed();
 
+/** 다른 운영자가 바꾼 상황처럼 모의 자료 하나를 고친다. */
+export function patchMockFileRetention(id: number, patch: Partial<Row>): void {
+  rows = rows.map((item) => (item.id === id ? { ...item, ...patch } : item));
+}
+
 export function resetMockFileRetention(): void {
   rows = seed();
 }
+
+const isStale = (item: Row, seen: unknown) =>
+  item.holdVersion !== undefined && seen !== undefined && seen !== item.holdVersion;
+const nextVersion = (item: Row) =>
+  item.holdVersion === undefined ? {} : { holdVersion: item.holdVersion + 1 };
 
 const isDue = (item: Row) => Date.parse(item.dueAt) <= Date.now();
 const isHeld = (item: Row) => item.holdUntil !== null && Date.parse(item.holdUntil) > Date.now();
@@ -94,6 +106,7 @@ function matchesState(item: Row, state: string | null): boolean {
   if (!state) return true;
   if (state === "DELETED") return item.status === "DELETED";
   if (item.status !== "PENDING") return false;
+  // 서버 목록의 OVERDUE는 보류 중인 대상도 포함한다. 요약의 overdue만 보류를 뺀다.
   if (state === "OVERDUE") return isDue(item);
   if (state === "HELD") return isHeld(item);
   if (state === "FAILED") return item.lastErrorCode !== null;
@@ -137,11 +150,14 @@ export const opsFileRetentionHandlers: RequestHandler[] = [
     });
   }),
 
-  // 서버와 같이 재인증은 요구하지 않는다(BE OpsFileRetentionController).
   http.post(`${BASE}/:id/hold`, async ({ params, request }) => {
-    const rejected = requireMockOps(PRIVACY);
+    const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
     if (rejected) return rejected;
-    const body = (await request.json().catch(() => ({}))) as { reason?: unknown; days?: unknown };
+    const body = (await request.json().catch(() => ({}))) as {
+      reason?: unknown;
+      days?: unknown;
+      holdVersion?: unknown;
+    };
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
     const days = typeof body.days === "number" ? body.days : 0;
     if (reason === "" || reason.length > 500 || days < 1 || days > HOLD_DAYS_MAX) {
@@ -152,18 +168,34 @@ export const opsFileRetentionHandlers: RequestHandler[] = [
     if (item.status !== "PENDING") {
       return errorResponse(409, "INVALID_TRANSITION", "지금 상태에서는 할 수 없는 처리입니다.");
     }
-    item.holdUntil = at(days * DAY);
-    item.holdReason = reason;
+    if (isStale(item, body.holdVersion)) return mockErrors.versionConflict(item.holdVersion ?? 0);
+    Object.assign(item, {
+      holdUntil: at(days * DAY),
+      holdReason: reason,
+      ...nextVersion(item),
+    });
     return HttpResponse.json(item);
   }),
 
-  http.post(`${BASE}/:id/release`, ({ params }) => {
-    const rejected = requireMockOps(PRIVACY);
+  http.post(`${BASE}/:id/release`, async ({ params, request }) => {
+    const rejected = requireMockOps(PRIVACY) ?? requireMockStepUp();
     if (rejected) return rejected;
+    // 서버는 처음에 해제 사유를 선택으로 받는다. 길이만 검사한다.
+    const body = (await request.json().catch(() => null)) as {
+      reason?: string;
+      holdVersion?: number;
+    } | null;
+    if ((body?.reason ?? "").trim().length > 500) {
+      return mockErrors.validation([
+        { field: "reason", code: "TOO_LONG", message: "500자까지 입력할 수 있습니다." },
+      ]);
+    }
     const item = find(params.id);
+    if (item && isStale(item, body?.holdVersion)) {
+      return mockErrors.versionConflict(item.holdVersion ?? 0);
+    }
     if (!item || item.status !== "PENDING" || item.holdUntil === null) return mockErrors.notFound();
-    item.holdUntil = null;
-    item.holdReason = null;
+    Object.assign(item, { holdUntil: null, holdReason: null, ...nextVersion(item) });
     return HttpResponse.json(item);
   }),
 ];

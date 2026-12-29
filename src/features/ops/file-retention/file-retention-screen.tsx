@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -15,6 +16,8 @@ import { OpsStepUpDialog } from "../components/common/ops-step-up-dialog";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
 import { useHasOpsRole, useOpsSession } from "../model/ops-session";
 import {
+  fetchCurrentItem,
+  fetchHeldItem,
   useFileRetentionActions,
   useFileRetentionList,
   useFileRetentionSummary,
@@ -22,11 +25,13 @@ import {
 import { HoldDialog, ReleaseDialog } from "./file-retention-dialogs";
 import {
   RETENTION_PHASE,
+  RetentionStoppedError,
   STATE_FILTER_OPTIONS,
   TARGET_FILTER_OPTIONS,
   dueLabel,
   failureLabel,
   isHeld,
+  isSameHold,
   phaseOf,
   rawAccessHref,
   retentionTargetLabel,
@@ -139,7 +144,17 @@ function OriginalCell({ item }: { item: FileRetentionItem }) {
   );
 }
 
-type Pending = { kind: "hold" | "release"; item: FileRetentionItem };
+type Pending = { kind: "hold" | "release"; item: FileRetentionItem; isChanged: boolean };
+
+async function readLatest<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    throw new RetentionStoppedError(
+      "최신 보류 상태를 확인하지 못해 처리하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+    );
+  }
+}
 
 function RetentionBoard() {
   const { operatorId } = useOpsSession();
@@ -168,14 +183,60 @@ function RetentionBoard() {
     });
   }
 
-  function open(kind: Pending["kind"], item: FileRetentionItem) {
-    setNotice(null);
-    setPending({ kind, item });
+  /** 재인증한 뒤 보낸다. 서버가 재인증이 끝났다고 하면(401 STEP_UP_REQUIRED) 다시 묻고 같은 내용을 한 번 더 보낸다. */
+  async function sendVerified<T>(send: () => Promise<T | null>): Promise<T | null> {
+    if (!(await verifyOperator())) return null;
+    try {
+      return await send();
+    } catch (error) {
+      if (!(error instanceof ApiError) || !error.isStepUpRequired) throw error;
+      verifiedUntil.current = 0;
+      return (await verifyOperator()) ? send() : null;
+    }
   }
 
-  async function runHold(item: FileRetentionItem, input: { reason: string; days: number }) {
-    if (!(await verifyOperator())) return false;
-    const saved = await hold.mutateAsync({ id: item.id, ...input });
+  function open(kind: Pending["kind"], item: FileRetentionItem) {
+    setNotice(null);
+    setPending({ kind, item, isChanged: false });
+  }
+
+  /** 보내지 않고 최신 내용을 보여 준 뒤 다시 확인받는다. 처리할 수 없는 상태면 이유를 알린다. */
+  async function confirmLatest({ kind, item }: Pending): Promise<null> {
+    const latest = await readLatest(() => fetchCurrentItem(item));
+    void list.refetch();
+    if (latest === null || (kind === "release" && !isHeld(latest, new Date().getTime()))) {
+      throw new RetentionStoppedError(
+        "이미 보류가 풀렸거나 끝났거나 삭제된 자료라 처리하지 않았습니다. 창을 닫고 목록에서 상태를 확인해 주세요.",
+      );
+    }
+    setPending({ kind, item: latest, isChanged: true });
+    return null;
+  }
+
+  /**
+   * 창을 열 때 본 보류에만 처리한다. 서버가 비교 값(holdVersion)을 주면 서버의 판정을 따르고,
+   * 주지 않으면 보내기 직전에 다시 읽어 비교한다. 바뀌었어도 자동으로 다시 보내지 않는다.
+   */
+  async function sendIfUnchanged<T>(target: Pending, send: () => Promise<T>): Promise<T | null> {
+    if (typeof target.item.holdVersion !== "number") {
+      const held = await readLatest(() => fetchHeldItem(target.item));
+      if (!isSameHold(target.item, held)) return confirmLatest(target);
+    }
+    try {
+      return await send();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
+        return confirmLatest(target);
+      }
+      throw error;
+    }
+  }
+
+  async function runHold(target: Pending, input: { reason: string; days: number }) {
+    const saved = await sendVerified(() =>
+      sendIfUnchanged(target, () => hold.mutateAsync({ item: target.item, ...input })),
+    );
+    if (!saved) return false;
     setNotice(
       `${retentionTargetLabel(saved.targetType)} ${saved.targetId}의 삭제를 ${
         saved.holdUntil ? `${formatSeoulDateTime(saved.holdUntil)}까지 ` : ""
@@ -184,9 +245,11 @@ function RetentionBoard() {
     return true;
   }
 
-  async function runRelease(item: FileRetentionItem) {
-    if (!(await verifyOperator())) return false;
-    const saved = await release.mutateAsync(item.id);
+  async function runRelease(target: Pending, reason: string) {
+    const saved = await sendVerified(() =>
+      sendIfUnchanged(target, () => release.mutateAsync({ item: target.item, reason })),
+    );
+    if (!saved) return false;
     setNotice(`${retentionTargetLabel(saved.targetType)} ${saved.targetId}의 보류를 풀었습니다.`);
     return true;
   }
@@ -258,7 +321,7 @@ function RetentionBoard() {
                   <Button size="sm" variant="outlined" onClick={() => open("hold", row)}>
                     {isHeld(row, new Date().getTime()) ? "기간 변경" : "보류"}
                   </Button>
-                  {row.holdUntil ? (
+                  {isHeld(row, new Date().getTime()) ? (
                     <Button size="sm" variant="outlined" onClick={() => open("release", row)}>
                       해제
                     </Button>
@@ -273,7 +336,8 @@ function RetentionBoard() {
       {pending?.kind === "hold" ? (
         <HoldDialog
           item={pending.item}
-          onConfirm={(input) => runHold(pending.item, input)}
+          isChanged={pending.isChanged}
+          onConfirm={(input) => runHold(pending, input)}
           onClose={() => setPending(null)}
         />
       ) : null}
@@ -281,7 +345,8 @@ function RetentionBoard() {
         <ReleaseDialog
           item={pending.item}
           deleteEnabled={summary.data?.deleteEnabled}
-          onConfirm={() => runRelease(pending.item)}
+          isChanged={pending.isChanged}
+          onConfirm={(reason) => runRelease(pending, reason)}
           onClose={() => setPending(null)}
         />
       ) : null}
