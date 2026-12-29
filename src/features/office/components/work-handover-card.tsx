@@ -68,6 +68,9 @@ function isExpired(handover: UnconfirmedHandover): boolean {
   return new Date().getTime() - handover.sentAt >= HANDOVER_KEY_TTL_MS;
 }
 
+/** 누른 뒤 실제로 보내기 전에 기간이 지나 서버에 보내지 않았다. */
+class HandoverExpiredError extends Error {}
+
 /** 결과를 여전히 모를 때, 오류에 따라 무엇을 하면 확인할 수 있는지 알린다. */
 function describeUnconfirmed(error: unknown): string {
   if (error instanceof ApiError) {
@@ -166,8 +169,11 @@ export function WorkHandoverCard({
 
   const handover = useMutation({
     retry: false,
-    mutationFn: ({ handover: sent, membershipId }: Attempt) =>
-      handOverWork(membershipId, sent.request, sent.key),
+    mutationFn: async ({ handover: sent, membershipId }: Attempt) => {
+      // 연결을 기다리느라 늦게 실행될 수 있으므로 누른 때가 아니라 보내기 직전에 다시 본다.
+      if (isExpired(sent)) throw new HandoverExpiredError();
+      return handOverWork(membershipId, sent.request, sent.key);
+    },
     onSuccess: async (response, { handover: sent, principal, membershipId }) => {
       forgetUnconfirmedHandover(principal, membershipId, sent.key);
       // 확인 창을 먼저 닫아야 결과 안내로 옮긴 포커스가 되돌려지지 않는다.
@@ -180,6 +186,18 @@ export function WorkHandoverCard({
     },
     onError: async (caught, { handover: sent, principal, membershipId, isRecheck }) => {
       setConfirming(null);
+      if (caught instanceof HandoverExpiredError) {
+        // 처음 보내는 인계였으면 서버에 간 적이 없으므로 확인할 결과도 없다.
+        if (!isRecheck) forgetUnconfirmedHandover(principal, membershipId, sent.key);
+        if (epoch !== readTabPrincipalEpoch("member")) return;
+        onPhaseChange("idle");
+        if (isRecheck) setExpiredKey(sent.key);
+        else
+          setError(
+            "연결을 기다리는 동안 시간이 오래 지나 업무를 넘기지 않았습니다. 건수를 확인한 뒤 다시 넘겨 주세요.",
+          );
+        return;
+      }
       // 서버는 권한과 요청 횟수를 먼저 보므로, 다시 확인하다 거절되어도 처음 인계가 실패했다는 뜻은 아니다.
       const isUnknown = isWriteOutcomeUnknown(caught) || (isRecheck && !isDecidedRejection(caught));
       // 그사이 로그인이 끝났어도 처리되지 않은 것이 확실하면 남기지 않는다.
