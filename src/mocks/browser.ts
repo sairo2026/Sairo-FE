@@ -11,7 +11,7 @@ import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
 import { setMockWorkFeatures } from "./handlers/work-features";
 import { buildMockProperty, getMockPropertyState, setMockPropertyState } from "./handlers/property";
-import { buildMockTask, setMockWorkState } from "./handlers/work";
+import { buildMockTask, getMockWorkState, setMockWorkState } from "./handlers/work";
 
 const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
@@ -139,6 +139,24 @@ function applyStoredWorkFeatures(): void {
         ? null
         : Object.fromEntries(stored.split(",").map((name) => [name.trim(), true])),
     );
+    // 나눠 맡는 업무를 켜면 다른 구성원(1번)이 올려 둔 업무 하나를 맡아 볼 수 있게 한다.
+    if (stored.split(",").includes("openTasks")) {
+      const { tasks } = getMockWorkState();
+      setMockWorkState({
+        tasks: [
+          ...tasks,
+          buildMockTask({
+            taskId: 6003,
+            title: "열쇠 받아 오기",
+            assigneeMembershipId: 1,
+            assigneeName: "김대표",
+          }),
+        ],
+        openTasks: {
+          6003: { openedBy: 1, claimedBy: null, openedAt: "2026-11-10T09:00:00+09:00" },
+        },
+      });
+    }
   } catch {
     return;
   }

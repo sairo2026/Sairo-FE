@@ -35,6 +35,9 @@ export type MockTaskAssignment = {
   originId: number | null;
 };
 
+/** 맡을 사람을 구하려고 올린 업무. claimedBy가 없으면 아직 아무도 맡지 않았다. */
+export type MockOpenTask = { openedBy: number; claimedBy: number | null; openedAt: string };
+
 export type WorkMockState = {
   callerRole: MockWorkRole;
   callerMembershipId: number;
@@ -42,6 +45,7 @@ export type WorkMockState = {
   /** 공유 업무의 참여자 번호. 업무 번호가 있고 참여자가 한 명이라도 있으면 공유 업무다. */
   taskShares: Record<number, number[]>;
   taskAssignments: Record<number, MockTaskAssignment>;
+  openTasks: Record<number, MockOpenTask>;
   notifications: MockNotification[];
   todayVisits: HomeSummaryResponse["todayScheduledVisits"];
   followupTasks: HomeSummary["openFollowupTasks"];
@@ -139,6 +143,7 @@ function initialState(): WorkMockState {
     tasks: [buildMockTask({ taskId: 6001, title: "방문 안내 문자 확인", dueDate: todayKst() })],
     taskShares: {},
     taskAssignments: {},
+    openTasks: {},
     notifications: [
       buildMockNotification({ notificationId: 9001 }),
       buildMockNotification({
@@ -322,6 +327,25 @@ function scopeFields(task: MockTask) {
     assignedAt: shown ? NOW : null,
     originMembershipId: origin,
     originName: origin === null ? null : mockMemberName(origin, "이전 구성원"),
+  };
+}
+
+/** 올린 뒤에 공유하거나 다른 길로 담당자를 바꾸면 백엔드처럼 더는 올린 업무가 아니다. */
+export function currentMockOpenTask(task: MockTask): MockOpenTask | null {
+  const open = state.openTasks[task.taskId];
+  if (!open || (state.taskShares[task.taskId] ?? []).length > 0) return null;
+  return task.assigneeMembershipId === (open.claimedBy ?? open.openedBy) ? open : null;
+}
+
+function openTaskField(task: MockTask) {
+  const open = currentMockOpenTask(task);
+  if (!open) return null;
+  return {
+    state: open.claimedBy === null ? "WAITING" : "CLAIMED",
+    openedByMembershipId: open.openedBy,
+    openedByName: mockMemberName(open.openedBy, "이전 구성원"),
+    claimedByMembershipId: open.claimedBy,
+    claimedByName: open.claimedBy === null ? null : mockMemberName(open.claimedBy, "이전 구성원"),
   };
 }
 
@@ -548,7 +572,7 @@ export const workHandlers = [
       .filter((task) => (status ? status.split(",").includes(task.status) : true))
       .filter((task) => (assignee ? String(task.assigneeMembershipId) === assignee : true))
       .filter((task) => keyword === "" || `${task.title}\n${task.memo ?? ""}`.includes(keyword))
-      .map((task) => ({ ...task, ...scopeFields(task) }))
+      .map((task) => ({ ...task, ...scopeFields(task), openTask: openTaskField(task) }))
       .filter((task) => view === null || task.scope === view)
       // 백엔드처럼 참여자 조건은 공유 업무에서만 쓴다.
       .filter(

@@ -151,6 +151,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
     "매매 계약은 종료 처리를 할 수 없습니다. 계약 유형과 현재 상태를 확인해 주세요.",
   CONTRACT_ACTION_NOT_ALLOWED:
     "이 계약에서는 할 수 없는 처리입니다. 계약 유형과 현재 상태를 확인해 주세요.",
+  TASK_ALREADY_CLAIMED: "다른 구성원이 먼저 맡은 업무입니다.",
   VERSION_CONFLICT: "다른 곳에서 먼저 수정되었습니다. 새로 고친 뒤 다시 시도해 주세요.",
   PAYMENT_VERIFYING: "직전 결제 결과를 확인하는 중입니다. 확인이 끝난 뒤 다시 시도해 주세요.",
   BILLING_AMOUNT_UNSUPPORTED: "이 금액은 자동결제로 청구할 수 없습니다. 청구 금액을 확인해 주세요.",
