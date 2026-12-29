@@ -9,7 +9,7 @@ export const REQUIRED_WITHDRAWAL_NOTICE =
 export const SUBPROCESSING_COPY = {
   title: "재위탁 동의",
   description:
-    "사무소 대표가 처리위탁 안내와 수탁사 목록을 확인하고 재위탁에 동의하거나 철회하는 화면입니다.",
+    "사무소 대표가 처리위탁 안내와 수탁사 목록을 확인하고 재위탁에 동의하거나 철회하는 화면입니다. 문서에 나오는 ‘위탁업무 목록 화면’이 이 화면입니다.",
   statusCard: "동의 상태",
   documentsCard: "처리위탁 안내와 수탁사 목록",
   noticeDocument: "처리위탁 안내",
