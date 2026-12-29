@@ -162,6 +162,73 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("파일과 종류를 모두 고르기 전에는 올리기 버튼을 실행할 수 있는 모양으로 보이지 않는다", async () => {
+    const user = userEvent.setup();
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    const button = await screen.findByRole("button", { name: "올리고 매핑하러 가기" });
+    const hint = () => {
+      const id = button.getAttribute("aria-describedby");
+      return id ? document.getElementById(id)?.textContent : null;
+    };
+    expect(button.className).not.toContain("bg-primary ");
+    expect(hint()).toBe("자료 종류와 파일을 선택하면 올릴 수 있습니다.");
+    await user.selectOptions(screen.getByLabelText("가져올 자료"), "고객");
+    expect(hint()).toBe("파일을 선택하면 올릴 수 있습니다.");
+    expect(button.className).not.toContain("bg-primary ");
+    await user.upload(screen.getByLabelText(/파일 \(XLS/), new File(["a"], "ready.csv"));
+    expect(hint()).toBeNull();
+    expect(button.className).toContain("bg-primary ");
+  });
+
+  it("이력의 상태 배지는 모두 같은 크기이고 처리·실패 건수를 함께 보인다", async () => {
+    const [first] = migrationState.batches;
+    if (!first) throw new Error("합성 배치 누락");
+    const base = first.detail;
+    const item = (batchId: number, status: string, extra: object = {}) => ({
+      batchId,
+      fileName: `이력-${status}.csv`,
+      targetType: "CUSTOMER",
+      status,
+      rowCount: 30,
+      succeededCount: null,
+      failedCount: null,
+      skippedDuplicateCount: null,
+      createdAt: base.createdAt,
+      executedAt: null,
+      cancellableUntil: null,
+      supportRequestId: null,
+      supportRequestStatus: null,
+      eligibleForSupport: false,
+      officeId: 12,
+      updatedAt: base.updatedAt,
+      version: 1,
+      ...extra,
+    });
+    server.use(
+      http.get("/api/import-batches", () =>
+        HttpResponse.json({
+          remainingThisMonth: 3,
+          items: [
+            item(1, "UPLOADED"),
+            item(2, "EXECUTING"),
+            item(3, "FAILED", { succeededCount: 1, failedCount: 29 }),
+            item(4, "COMPLETED", { succeededCount: 30, failedCount: 0 }),
+            item(5, "COMPLETED", { succeededCount: 28, failedCount: 2 }),
+          ],
+        }),
+      ),
+    );
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await screen.findByRole("link", { name: "이력-UPLOADED.csv" });
+    const badges = ["업로드됨", "실행 중", "실패", "완료", "일부 실패"].map((label) =>
+      screen.getByText(label),
+    );
+    expect(badges.map((badge) => /(?:^| )(h-\d+)/.exec(badge.className)?.[1])).toEqual(
+      badges.map(() => "h-7"),
+    );
+    expect(screen.getByText("성공 28건 · 실패 2건")).not.toBeNull();
+  });
+
   it("엑셀이나 CSV가 아닌 파일은 올리기 전에 막는다", async () => {
     const user = userEvent.setup({ applyAccept: false });
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
@@ -799,6 +866,24 @@ describe("데이터 가져오기 업로드 화면", () => {
 });
 
 describe("파일 준비 안내", () => {
+  it("긴 설명은 접되 개인정보 책임과 중복 등록 등 필수 주의사항은 접지 않는다", async () => {
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    await screen.findByText("가져오기 순서와 파일 준비");
+    for (const text of [
+      /개인정보를 올리고 처리하는 책임은 사무소에 있습니다/,
+      /주민등록번호와 전체 계좌번호는 가리거나 빼고/,
+      /현재는 자동으로 삭제되지 않습니다/,
+      /같은 파일을 다시 가져오면 중복 등록될 수 있습니다/,
+      /고객명 또는 매물명은 꼭 넣어 주세요/,
+      /직접 실행할 때마다 1회씩/,
+    ]) {
+      expect(screen.getByText(text).closest("details")).toBeNull();
+    }
+    const folded = screen.getByText(/최대 50개 시트/).closest("details");
+    expect(folded?.open).toBe(false);
+    expect(screen.queryByText(/임장|이번 버전/)).toBeNull();
+  });
+
   it("자료를 고르기 전에는 순서와 선택 안내만 보여 준다", async () => {
     renderOffice(<ImportUploadScreen />, { role: "OWNER" });
     expect(await screen.findByText("가져오기 순서와 파일 준비")).not.toBeNull();
@@ -807,13 +892,11 @@ describe("파일 준비 안내", () => {
       screen.getByText(/계약은 가져오기 대상이 아니니 계약 시트는 올리지 마세요/),
     ).not.toBeNull();
     expect(
-      screen.getByText(/집주인·세입자, 임장, 상담 기록을 따로 옮기는 기능은 없습니다/),
+      screen.getByText(/집주인·세입자, 방문, 상담 기록을 따로 옮기는 기능은 없습니다/),
     ).not.toBeNull();
     expect(screen.getByText(/PDF, 사진, 수기 장부는 이 화면에서 읽지 못합니다/)).not.toBeNull();
     expect(screen.getByText(/전화번호 열은 엑셀에서 텍스트 서식으로 저장하면/)).not.toBeNull();
-    expect(
-      screen.getByText("이번 버전은 사라진 앞자리 0을 자동으로 복원하지 않습니다."),
-    ).not.toBeNull();
+    expect(screen.getByText(/사라진 0은 자동으로 복원되지 않습니다/)).not.toBeNull();
     expect(screen.getByText(/숫자로 저장된 010 번호는 앞자리 0이 없어져/)).not.toBeNull();
     // 실패한 줄 파일에는 보조 3열이 붙어 있고, 열 한도(100개) 때문에 원래 열이 98개 이상이면 지워야 한다. 자동 제외·자동 처리는 약속하지 않는다.
     expect(screen.getByText(/최대 50개 시트.*1만 줄.*100열.*32,767자/)).not.toBeNull();
