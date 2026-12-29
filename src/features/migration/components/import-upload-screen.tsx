@@ -6,13 +6,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
 import { PageSkeleton } from "@/shared/components/feedback/skeleton";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DataTable } from "@/shared/components/ui/data-table";
 import type { PageSize } from "@/shared/components/ui/data-table";
@@ -23,7 +21,10 @@ import { formatSeoulDateTime } from "@/shared/lib/format";
 import { DataMigrationUploadNotice } from "@/shared/legal/data-rights-notices";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
+import type { ImportBatchItem, LargeUploadLimits } from "../api/wire";
+import { BatchStatusBadge } from "./batch-status-badge";
 import { ImportPermissions } from "./import-permissions";
+import { ImportSessionsSection } from "./import-sessions-section";
 import { ImportGuide } from "./import-guide";
 import { migrationKeys, useImportBatches } from "../hooks/migration-queries";
 import {
@@ -31,25 +32,30 @@ import {
   type ImportUploadSession,
 } from "../hooks/use-import-upload-session";
 import {
-  BATCH_STATUS,
   IMPORT_ACCEPTED_EXTENSIONS,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
+import { canSplit } from "../model/import-session-copy";
 import { IMPORT_COPY, describeMigrationError, remainingRuns } from "../model/messages";
 
-type Item = ImportBatchListResponse["items"][number];
+type Item = ImportBatchItem;
 
-function validateFile(file: File | null): string | undefined {
+function validateFile(
+  file: File | null,
+  largeUpload: LargeUploadLimits | null,
+): string | undefined {
   if (!file) return IMPORT_COPY.fileRequired;
   const lower = file.name.toLowerCase();
   if (!IMPORT_ACCEPTED_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
     return IMPORT_COPY.extension;
   }
   if (file.size === 0) return IMPORT_COPY.emptyFile;
-  if (file.size > IMPORT_MAX_FILE_BYTES) return IMPORT_COPY.tooLarge;
+  if (file.size > IMPORT_MAX_FILE_BYTES) {
+    return canSplit(file, largeUpload) ? IMPORT_COPY.largeInSession : IMPORT_COPY.tooLarge;
+  }
   return undefined;
 }
 
@@ -65,10 +71,13 @@ type UploadReceipt = { name: string; batchId: number };
 function UploadForm({
   remaining,
   session,
+  largeUpload,
 }: {
   /** 이번 달 남은 실행 횟수. 월 제한이 없는 서버면 null, 아직 모르면 undefined다. */
   remaining: number | null | undefined;
   session: ImportUploadSession;
+  /** 서버가 큰 파일을 나누어 받을 때만 있다. */
+  largeUpload: LargeUploadLimits | null;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -197,14 +206,14 @@ function UploadForm({
 
   function submit() {
     if (isReadOnly || !canStartUpload() || mutation.isPending) return;
-    const invalid = queue.find(({ file }) => validateFile(file));
+    const invalid = queue.find(({ file }) => validateFile(file, largeUpload));
     const nextFileError =
       queue.length === 0
         ? IMPORT_COPY.fileRequired
         : invalid
           ? queue.length === 1
-            ? validateFile(invalid.file)
-            : `${invalid.file.name} · ${validateFile(invalid.file)}`
+            ? validateFile(invalid.file, largeUpload)
+            : `${invalid.file.name} · ${validateFile(invalid.file, largeUpload)}`
           : undefined;
     const nextTargetError = (queue.length ? queue.some(({ target }) => !target) : !targetType)
       ? IMPORT_COPY.targetRequired
@@ -447,41 +456,6 @@ function UploadForm({
   );
 }
 
-function BatchStatusBadge({ item }: { item: Item }) {
-  const label = BATCH_STATUS[item.status];
-  const complete = item.status === "COMPLETED";
-  const failed = item.failedCount ?? 0;
-  const review =
-    complete && (failed > 0 || item.succeededCount === null || item.succeededCount === undefined);
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <Badge
-        tone={review ? "amber" : (label?.tone ?? "gray")}
-        statusGroup={review ? "warning" : (label?.group ?? "neutral")}
-      >
-        {review
-          ? failed > 0
-            ? "일부 실패"
-            : "결과 확인 필요"
-          : (label?.label ?? "상태 확인 필요")}
-      </Badge>
-      {(complete || item.status === "FAILED" || item.status === "EXECUTING") && (
-        <span className="text-caption text-ink-2">
-          {item.succeededCount === null || item.succeededCount === undefined
-            ? "상세에서 확인"
-            : `성공 ${item.succeededCount}건`}
-          {item.failedCount !== null &&
-            item.failedCount !== undefined &&
-            ` · 실패 ${item.failedCount}건`}
-          {item.skippedDuplicateCount !== null &&
-            item.skippedDuplicateCount !== undefined &&
-            ` · 중복 제외 ${item.skippedDuplicateCount}건`}
-        </span>
-      )}
-    </div>
-  );
-}
-
 function History({ items }: { items: Item[] }) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(25);
@@ -567,10 +541,20 @@ function ImportWorkspace() {
           ) : (
             <>
               {intake.allowed ? (
-                <UploadForm remaining={remaining} session={session} />
+                <UploadForm
+                  remaining={remaining}
+                  session={session}
+                  largeUpload={data.sessions === true ? (data.largeUpload ?? null) : null}
+                />
               ) : (
                 <FormNotice>{intake.notice}</FormNotice>
               )}
+              {data.sessions === true ? (
+                <ImportSessionsSection
+                  canCreate={intake.allowed}
+                  largeUpload={data.largeUpload ?? null}
+                />
+              ) : null}
               <section aria-labelledby="import-history-title" className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 id="import-history-title" className="text-h3 font-semibold text-ink">

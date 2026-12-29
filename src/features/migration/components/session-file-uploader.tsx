@@ -1,0 +1,463 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useRef, useState } from "react";
+import { ApiContractError, ApiError, ApiNetworkError } from "@/shared/api/client";
+import { FormNotice } from "@/shared/components/feedback/form-frame";
+import { TextLink } from "@/shared/components/feedback/page-parts";
+import { Button } from "@/shared/components/ui/button";
+import { Card } from "@/shared/components/ui/card";
+import { FileField } from "@/shared/components/ui/file-field";
+import { SelectField } from "@/shared/components/ui/select-field";
+import { useOfficeAccess } from "@/shared/session/office-access-context";
+import {
+  OtherSessionUploadError,
+  cancelImportUpload,
+  sendLargeFile,
+} from "../api/import-uploads.api";
+import type { ImportUpload } from "../api/import-uploads.api";
+import { ImportUploadAccessError, uploadImportFile } from "../api/migration.api";
+import type { LargeUploadLimits } from "../api/wire";
+import { importSessionKeys } from "../hooks/import-session-queries";
+import { migrationKeys } from "../hooks/migration-queries";
+import type { ImportUploadSession } from "../hooks/use-import-upload-session";
+import {
+  IMPORT_ACCEPTED_EXTENSIONS,
+  IMPORT_MAX_FILE_BYTES,
+  IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+  TARGET_TYPES,
+} from "../model/labels";
+import {
+  SESSION_MAX_FILES,
+  canSplit,
+  describeSessionUploadError,
+  megabytes,
+  sessionFileProblem,
+} from "../model/import-session-copy";
+
+type QueueItem = {
+  id: string;
+  file: File;
+  target: string;
+  state: "waiting" | "sending" | "failed" | "interrupted";
+  phase?: "checking" | "sending";
+  percent?: number;
+  message?: string;
+  /** 다른 묶음에서 올리던 파일이면 그 묶음 번호. */
+  otherSessionId?: number;
+  /** 줄 수가 한도를 넘어 나누어 올려야 하는 작은 파일. */
+  canSplit?: boolean;
+  split?: boolean;
+  /** 접수 결과를 모를 때 같은 접수로 다시 확인하기 위한 번호와 유효 시각. */
+  receipt?: { key: string; expiresAt: number };
+  uploadId?: number;
+  sha256?: string;
+};
+
+function isUncertain(error: unknown): boolean {
+  return (
+    error instanceof ApiNetworkError ||
+    error instanceof ApiContractError ||
+    (error instanceof ApiError && (error.status === 408 || error.status >= 500))
+  );
+}
+
+/** 권한·이용 상태 문제는 다음 파일도 똑같이 거절되므로 나머지를 보내지 않는다. */
+function stopsQueue(error: unknown): boolean {
+  return (
+    error instanceof ImportUploadAccessError ||
+    (error instanceof ApiError && (error.status === 401 || error.status === 403))
+  );
+}
+
+function stateText(item: QueueItem): string {
+  if (item.state === "waiting") return "올리기 대기";
+  if (item.state === "failed") return "올리지 못함";
+  if (item.state === "interrupted") return item.uploadId ? "올리다 멈춤" : "접수 결과 확인 필요";
+  const percent = item.percent === undefined ? "" : ` ${item.percent}%`;
+  return item.phase === "checking" ? `파일 확인 중${percent}` : `전송 중${percent}`;
+}
+
+/**
+ * 묶음에 파일을 더한다. 한 번에 한 파일씩 보내고, 한 파일이 실패해도 나머지는 이어서 보낸다.
+ * 계정이 바뀌면 부모 화면이 이 양식을 없애고 보내던 요청을 끊으므로 고른 파일도 함께 사라진다.
+ */
+export function SessionFileUploader({
+  sessionId,
+  fileCount,
+  uploads,
+  limits,
+  uploadSession,
+  disabled,
+  onUploadStarted,
+  onSplitStarted,
+}: {
+  sessionId: number;
+  fileCount: number;
+  uploads: ImportUpload[];
+  limits: LargeUploadLimits | null;
+  uploadSession: ImportUploadSession;
+  disabled: boolean;
+  onUploadStarted: (uploadId: number) => void;
+  onSplitStarted: (upload: ImportUpload) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { context, role } = useOfficeAccess();
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [target, setTarget] = useState("");
+  const [signal, setSignal] = useState<AbortSignal | null>(null);
+  const [problem, setProblem] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const { beginUpload, endUpload, cancelUpload } = uploadSession;
+  const running = signal !== null;
+  const activeSignal = useRef<AbortSignal | null>(null);
+
+  // 묶음을 볼 수 없게 되어 이 양식만 사라질 때도 보내던 요청을 끊는다.
+  useLayoutEffect(() => {
+    return () => {
+      const active = activeSignal.current;
+      if (active) cancelUpload(active);
+    };
+  }, [cancelUpload]);
+
+  const locked = disabled || running;
+  const options = TARGET_TYPES.map((item) => ({ value: item.value, label: item.label }));
+
+  function patch(id: string, change: Partial<QueueItem>) {
+    setItems((current) => current.map((item) => (item.id === id ? { ...item, ...change } : item)));
+  }
+
+  function refresh() {
+    void queryClient.invalidateQueries({ queryKey: importSessionKeys.all });
+    void queryClient.invalidateQueries({ queryKey: importSessionKeys.uploads });
+    void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+  }
+
+  function addFiles(files: File[]) {
+    if (locked || files.length === 0) return;
+    setNotice(undefined);
+    const problems: string[] = [];
+    const next = [...items];
+    for (const file of files) {
+      const reason = sessionFileProblem(file, limits);
+      const duplicated = next.some(
+        ({ file: known }) =>
+          known.name === file.name &&
+          known.size === file.size &&
+          known.lastModified === file.lastModified,
+      );
+      if (reason) problems.push(`${file.name} · ${reason}`);
+      else if (duplicated) problems.push(`${file.name} · 이미 선택한 파일입니다.`);
+      else next.push({ id: crypto.randomUUID(), file, target, state: "waiting" });
+    }
+    setItems(next);
+    setProblem(problems.length > 0 ? problems.join("\n") : undefined);
+  }
+
+  /**
+   * 파일 하나를 올린다. 이어 올리는 데 필요한 값은 단계가 끝날 때마다 줄에 남겨 둔다.
+   * 서버가 그사이 올리기를 취소했거나 실패로 끝냈으면 false다. 이유는 큰 파일 상태 목록이 보여 준다.
+   */
+  async function send(item: QueueItem, current: AbortSignal): Promise<boolean> {
+    const { file, id } = item;
+    const asStaff = role === "AGENT";
+    if (item.split || file.size > IMPORT_MAX_FILE_BYTES) {
+      if (!limits) throw new ImportUploadAccessError("unavailable");
+      const upload = await sendLargeFile({
+        file,
+        targetType: item.target,
+        sessionId,
+        chunkBytes: limits.partBytes,
+        asStaff,
+        signal: current,
+        uploadId: item.uploadId,
+        sha256: item.sha256,
+        onHashed: (sha256) => patch(id, { sha256 }),
+        onUpload: ({ uploadId }) => {
+          patch(id, { uploadId });
+          onUploadStarted(uploadId);
+        },
+        onProgress: (step) => patch(id, step),
+      });
+      current.throwIfAborted();
+      onSplitStarted(upload);
+      return upload.status !== "FAILED" && upload.status !== "CANCELLED";
+    }
+    const receipt = item.receipt ?? {
+      key: crypto.randomUUID(),
+      expiresAt: new Date().getTime() + IMPORT_UPLOAD_RECEIPT_WINDOW_MS,
+    };
+    patch(id, { receipt });
+    const batch = await uploadImportFile(
+      {
+        file,
+        targetType: item.target,
+        signal: current,
+        idempotencyKey: receipt.key,
+        asStaff,
+        sessionId,
+      },
+      (loaded, total) => {
+        if (total > 0) {
+          patch(id, { phase: "sending", percent: Math.floor((loaded / total) * 100) });
+        }
+      },
+    );
+    current.throwIfAborted();
+    if (batch.officeId !== context.officeId) {
+      throw new ApiContractError("/api/import-batches", ["officeId"]);
+    }
+    queryClient.setQueryData(migrationKeys.sheets(batch.batchId), batch);
+    return true;
+  }
+
+  async function run(targets: QueueItem[]) {
+    if (disabled) return;
+    if (targets.some((item) => !item.target)) {
+      setProblem("자료 종류를 고르지 않은 파일이 있습니다. 파일마다 종류를 골라 주세요.");
+      return;
+    }
+    const current = beginUpload();
+    if (!current) return;
+    activeSignal.current = current;
+    setSignal(current);
+    setProblem(undefined);
+    setNotice(undefined);
+    let sent = 0;
+    for (const item of targets) {
+      if (item.receipt && new Date().getTime() >= item.receipt.expiresAt) {
+        patch(item.id, {
+          state: "failed",
+          message:
+            "같은 접수를 확인할 수 있는 24시간이 지났습니다. 아래 파일 목록에 없으면 목록에서 빼고 다시 선택해 주세요.",
+        });
+        continue;
+      }
+      if (
+        item.uploadId === undefined &&
+        uploads.some(
+          (upload) =>
+            upload.status === "COMPLETED" &&
+            upload.fileName === item.file.name &&
+            upload.size === item.file.size &&
+            upload.targetType === item.target,
+        )
+      ) {
+        patch(item.id, {
+          state: "failed",
+          message: "이 묶음에 이미 나누어 넣은 파일입니다. 아래 파일 목록을 확인해 주세요.",
+        });
+        continue;
+      }
+      patch(item.id, {
+        state: "sending",
+        phase: undefined,
+        percent: undefined,
+        message: undefined,
+        otherSessionId: undefined,
+        canSplit: undefined,
+        split: item.split,
+      });
+      try {
+        if (await send(item, current)) sent += 1;
+        setItems((list) => list.filter(({ id }) => id !== item.id));
+        refresh();
+      } catch (error) {
+        if (current.aborted) {
+          patch(item.id, {
+            state: "interrupted",
+            message: "올리기를 멈췄습니다. 다시 누르면 이어서 진행합니다.",
+          });
+          break;
+        }
+        const large = item.split === true || item.file.size > IMPORT_MAX_FILE_BYTES;
+        const uncertain = isUncertain(error);
+        patch(item.id, {
+          state: uncertain ? "interrupted" : "failed",
+          canSplit:
+            !large &&
+            error instanceof ApiError &&
+            error.code === "IMPORT_LIMIT_EXCEEDED" &&
+            fileCount + sent < SESSION_MAX_FILES &&
+            canSplit(item.file, limits),
+          otherSessionId: error instanceof OtherSessionUploadError ? error.sessionId : undefined,
+          // 서버가 분명히 거절한 접수와 사라진 올리기는 같은 번호로 다시 보내지 않는다.
+          ...(uncertain ? {} : { receipt: undefined }),
+          ...(error instanceof ApiError && error.status === 404 ? { uploadId: undefined } : {}),
+          message: uncertain
+            ? large
+              ? "올리기가 도중에 멈췄습니다. 서버가 받은 부분은 남아 있으니 이어서 올려 주세요."
+              : "접수됐는지 확인하지 못했습니다. 다시 확인하면 같은 접수로 처리해 두 번 올리지 않습니다."
+            : describeSessionUploadError(error, {
+                large,
+                sessionFull: fileCount + sent >= SESSION_MAX_FILES,
+              }),
+        });
+        refresh();
+        if (stopsQueue(error)) break;
+      }
+    }
+    endUpload(current);
+    activeSignal.current = null;
+    setSignal(null);
+    if (sent > 0)
+      setNotice(`파일 ${sent}개를 올렸습니다. 아래에서 파일마다 열 연결을 확인해 주세요.`);
+  }
+
+  async function discard(item: QueueItem) {
+    if (item.uploadId !== undefined) {
+      try {
+        await cancelImportUpload(item.uploadId);
+      } catch (error) {
+        // 이미 사라졌거나 나누기가 끝난 올리기는 아래 서버 목록이 상태를 보여 준다. 그 밖에는 남아 있을 수 있어 줄을 지우지 않는다.
+        if (!(error instanceof ApiError && (error.status === 404 || error.status === 409))) {
+          patch(item.id, {
+            message: "올리기를 취소했는지 확인하지 못했습니다. 잠시 뒤 다시 취소해 주세요.",
+          });
+          return;
+        }
+      }
+      refresh();
+    }
+    setItems((current) => current.filter(({ id }) => id !== item.id));
+  }
+
+  const waiting = items.filter(({ state }) => state === "waiting");
+  const maxLabel = limits ? `${megabytes(limits.maxBytes)}MB` : "4MB";
+  const resumable = uploads.some(({ status }) => status === "UPLOADING");
+  return (
+    <Card title="파일 더하기">
+      <div className="flex flex-col gap-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+          <SelectField
+            label="더할 자료"
+            value={target}
+            placeholder="자료 종류를 선택해 주세요"
+            options={options}
+            disabled={locked}
+            onValueChange={(value) => {
+              setTarget(value);
+              setItems((current) =>
+                current.map((item) => (item.target ? item : { ...item, target: value })),
+              );
+              setProblem(undefined);
+            }}
+          />
+          <FileField
+            id="import-session-file"
+            label={`파일 (XLS, XLSX, CSV · 최대 ${maxLabel})`}
+            accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
+            multiple
+            clearAfterSelect
+            file={items[0]?.file ?? null}
+            onFileChange={(_, files) => addFiles(files)}
+            disabled={locked}
+          />
+        </div>
+        {limits ? (
+          <p className="text-caption text-ink-2">
+            4MB가 넘는 XLSX·CSV 파일은 나누어 보내고, 서버가 1만 줄 이하 파일 여러 개로 만들어 이
+            묶음에 넣습니다. 결과의 줄 번호는 나눈 파일 기준입니다.
+          </p>
+        ) : null}
+        {resumable && !running ? (
+          <FormNotice>
+            올리다 멈춘 큰 파일이 있습니다. 같은 파일을 같은 종류로 다시 선택하면 받은 부분부터
+            이어서 올립니다.
+          </FormNotice>
+        ) : null}
+        {problem ? (
+          <p role="alert" className="whitespace-pre-line break-all text-caption text-danger">
+            {problem}
+          </p>
+        ) : null}
+        {items.length > 0 ? (
+          <ol aria-label="올릴 파일" className="flex flex-col gap-3">
+            {items.map((item, index) => (
+              <li
+                key={item.id}
+                className="flex flex-wrap items-end gap-3 rounded-control border border-line px-4 py-3"
+              >
+                <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-caption">
+                  <p className="break-all font-semibold text-ink">{item.file.name}</p>
+                  <p role="status" className="text-ink-2">
+                    {stateText(item)}
+                  </p>
+                  {item.state === "sending" ? (
+                    <progress
+                      aria-label={`${item.file.name} 진행률`}
+                      className="h-2 w-full accent-primary"
+                      max={100}
+                      value={item.percent}
+                    />
+                  ) : null}
+                  {item.message ? (
+                    <p role="alert" className="text-danger">
+                      {item.message}
+                    </p>
+                  ) : null}
+                  {item.otherSessionId ? (
+                    <TextLink href={`/import/sessions/${item.otherSessionId}`}>
+                      올리던 묶음 열기
+                    </TextLink>
+                  ) : null}
+                </div>
+                <SelectField
+                  label={`${index + 1}번째 파일 종류`}
+                  value={item.target}
+                  placeholder="자료 종류 선택"
+                  options={options}
+                  disabled={locked || item.uploadId !== undefined || item.receipt !== undefined}
+                  onValueChange={(value) => patch(item.id, { target: value })}
+                />
+                {item.state === "failed" || item.state === "interrupted" ? (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    disabled={locked}
+                    guardDoubleClick
+                    aria-label={`${item.file.name} ${
+                      item.canSplit ? "나누어 올리기" : item.uploadId ? "이어 올리기" : "다시 시도"
+                    }`}
+                    onClick={() => void run([item.canSplit ? { ...item, split: true } : item])}
+                  >
+                    {item.canSplit ? "나누어 올리기" : item.uploadId ? "이어 올리기" : "다시 시도"}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={running}
+                  aria-label={`${item.file.name} ${item.uploadId ? "올리기 취소" : "목록에서 빼기"}`}
+                  onClick={() => void discard(item)}
+                >
+                  {item.uploadId ? "올리기 취소" : "빼기"}
+                </Button>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {notice ? <FormNotice>{notice}</FormNotice> : null}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            isLoading={running}
+            disabled={disabled || (!running && waiting.length === 0)}
+            onClick={() => void run(waiting)}
+          >
+            {waiting.length > 1 ? `파일 ${waiting.length}개 올리기` : "올리기"}
+          </Button>
+          {signal ? (
+            <Button variant="ghost" onClick={() => cancelUpload(signal)}>
+              올리기 멈추기
+            </Button>
+          ) : null}
+          {running ? (
+            <p className="text-caption text-ink-2">
+              올리는 동안 이 화면을 열어 두세요. 화면을 닫으면 남은 파일은 올리지 않습니다.
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </Card>
+  );
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImportBatchStatusResponse } from "@/lib/api/contracts/migration.schema";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { useCustomerIntake } from "@/shared/components/feedback/launch-availability";
@@ -88,7 +88,8 @@ function SheetSelector({ batch, isLocked }: { batch: ImportBatchDetail; isLocked
   );
 }
 
-function Body({ batch }: { batch: ImportBatchDetail }) {
+function Body({ batch, sessionId }: { batch: ImportBatchDetail; sessionId?: number }) {
+  const queryClient = useQueryClient();
   const { isReadOnly, role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const list = useImportBatches();
@@ -145,6 +146,18 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   const isEditable = EDITABLE_BATCH_STATUSES.includes(batch.status);
   const hasMapping = batch.status === "MAPPING" || batch.status === "PREVIEW";
 
+  // 실행이 끝나면 이력의 건수도 한 번 더 읽어 두 화면을 맞춘다. 실행 중에도 건수를 알려 주는 서버에서만 필요하다.
+  const wasExecuting = useRef(false);
+  const isLive = typeof batch.retryable === "boolean";
+  useEffect(() => {
+    const executing = batch.status === "EXECUTING";
+    if (isLive && wasExecuting.current && !executing) {
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.batches });
+      void queryClient.invalidateQueries({ queryKey: migrationKeys.rowsAll(batch.batchId) });
+    }
+    wasExecuting.current = executing;
+  }, [batch.status, batch.batchId, isLive, queryClient]);
+
   // 보존 조회 상태별 안내 한 줄. 상태 영역과 결과 상태 제목이 같은 글을 쓴다.
   const showRecheck = isFinished && outcome.data?.failed === true;
   const notice = !isFinished
@@ -181,6 +194,9 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
               {/* 실행 실패 배치는 '실패' 배지를 그대로 두므로 조회 상태는 보조 기기에만 따로 알린다. */}
               {!isCompleted && checkLabel ? <span className="sr-only">{checkLabel}</span> : null}
             </span>
+            {sessionId ? (
+              <TextLink href={`/import/sessions/${sessionId}`}>묶음으로 돌아가기</TextLink>
+            ) : null}
             <TextLink href="/import">가져오기 이력</TextLink>
           </>
         }
@@ -260,13 +276,19 @@ function Body({ batch }: { batch: ImportBatchDetail }) {
   );
 }
 
-export function ImportBatchScreen({ batchId }: { batchId: number }) {
+export function ImportBatchScreen({ batchId, sessionId }: { batchId: number; sessionId?: number }) {
   const { role, canImport, context } = useOfficeAccess();
   if (role !== "OWNER" && !(role === "AGENT" && canImport)) return <ErrorScreen kind="forbidden" />;
-  return <AuthorizedBatch key={`${context.officeId}:${role}:${batchId}`} batchId={batchId} />;
+  return (
+    <AuthorizedBatch
+      key={`${context.officeId}:${role}:${batchId}`}
+      batchId={batchId}
+      sessionId={sessionId}
+    />
+  );
 }
 
-function AuthorizedBatch({ batchId }: { batchId: number }) {
+function AuthorizedBatch({ batchId, sessionId }: { batchId: number; sessionId?: number }) {
   const { context, role } = useOfficeAccess();
   const query = useImportBatch(batchId);
   // 허용받은 직원도 자신이 올린 파일만 볼 수 있다. 대표 세션의 이전 캐시를 먼저 그리지 않는다.
@@ -294,7 +316,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
           </div>
         ) : null}
         <div hidden={query.isError} inert={query.isError}>
-          <Body batch={query.data} />
+          <Body batch={query.data} sessionId={sessionId} />
         </div>
       </>
     );
@@ -312,7 +334,7 @@ function AuthorizedBatch({ batchId }: { batchId: number }) {
     <QueryGate query={query} loadingLabel="가져오기 정보를 불러오는 중입니다.">
       {(batch) =>
         batch.officeId === context.officeId && batch.batchId === batchId ? (
-          <Body batch={batch} />
+          <Body batch={batch} sessionId={sessionId} />
         ) : (
           <ErrorScreen kind="forbidden" />
         )
