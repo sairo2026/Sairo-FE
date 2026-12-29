@@ -246,11 +246,10 @@ function isRenewalStopped({ state, schedule, reconsentRequired }: LaunchPaidProm
     return false;
   }
   if (state !== "PAID_PERIOD" && state !== "FREE_PERIOD") return false;
+  const { renewalConsentOpensAt: opensAt, renewalConsentExpiresAt: expiresAt } = schedule;
+  if (!opensAt || !expiresAt) return false;
   const now = new Date().getTime();
-  return (
-    new Date(schedule.renewalConsentOpensAt).getTime() <= now &&
-    now < new Date(schedule.renewalConsentExpiresAt).getTime()
-  );
+  return new Date(opensAt).getTime() <= now && now < new Date(expiresAt).getTime();
 }
 
 function ScheduleView({
