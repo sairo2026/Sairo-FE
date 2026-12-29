@@ -51,7 +51,11 @@ afterEach(() => {
 afterAll(() => stopServer());
 
 /** 합치기에 동의하지 않은 요청은 409로 되묻고, 받은 본문을 순서대로 남긴다. */
-function askMerge(path: string, code: string, success: object): Array<Record<string, unknown>> {
+function askMerge(
+  path: string,
+  code: string,
+  success: Record<string, unknown>,
+): Array<Record<string, unknown>> {
   const bodies: Array<Record<string, unknown>> = [];
   server.use(
     http.post(path, async ({ request }) => {

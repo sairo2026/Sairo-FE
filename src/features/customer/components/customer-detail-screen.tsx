@@ -22,7 +22,10 @@ import { formatSeoulDate } from "@/shared/lib/format";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
 import type { RemovalResult } from "@/shared/deletion-effect/deletion-effect";
-import { DeletionEffectSummary } from "@/shared/deletion-effect/deletion-effect-summary";
+import {
+  DeletionEffectPending,
+  DeletionEffectSummary,
+} from "@/shared/deletion-effect/deletion-effect-summary";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { CONTRACT_STATUS_LABEL } from "@/features/contract/model/labels";
 import { CoordinationStatusBadge } from "@/features/visit/components/coordination-status-badge";
@@ -241,13 +244,15 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
     await queryClient.invalidateQueries({ queryKey: customerKeys.all });
     router.push("/customers");
   }
-  const effect = useDeletionEffect("customers", customer.customerId).data;
+  const removal = useDeletionEffect("customers", customer.customerId);
+  const { effect } = removal;
+  const isUnknown = removal.isChecking || removal.isMissing;
   // 서버가 결과를 알려 주지 않으면 고객 상세에 있는 값으로 안내한다.
   const isDeletion = effect ? effect.effect === "DELETE" : customer.deletable;
   const mutation = useMutation({
     mutationFn: async () => {
       await deleteCustomer(customer.customerId);
-      return effect ? confirmRemoval("customers", customer.customerId) : null;
+      return removal.isSupported ? confirmRemoval("customers", customer.customerId) : null;
     },
     onSuccess: async (confirmed) => {
       // 영구 삭제한 고객의 상세를 다시 불러오면 404 화면이 안내 위에 뜨므로 확인을 누른 뒤에 정리한다.
@@ -286,7 +291,7 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
           </Button>
           <Button
             isLoading={mutation.isPending}
-            disabled={effect?.effect === "BLOCKED"}
+            disabled={isUnknown || effect?.effect === "BLOCKED"}
             onClick={() => {
               setError(undefined);
               mutation.mutate();
@@ -300,6 +305,8 @@ function RemoveDialog({ customer, onClose }: { customer: CustomerDetail; onClose
       <div className="flex flex-col gap-3">
         {effect ? (
           <DeletionEffectSummary effect={effect} />
+        ) : isUnknown ? (
+          <DeletionEffectPending isMissing={removal.isMissing} />
         ) : (
           <>
             <p>

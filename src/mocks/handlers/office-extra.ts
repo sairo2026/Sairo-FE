@@ -6,6 +6,7 @@ import { getMockAuthContext } from "./auth";
 import { getMockCustomerState } from "./customer";
 import { getMockOfficeState, setMockOfficeState } from "./office";
 import { getMockPropertyState } from "./property";
+import { isMockWorkFeatureOn } from "./work-features";
 
 type AccountNotification = NotificationListResponse["items"][number];
 
@@ -18,8 +19,6 @@ export type OfficeExtraMockState = {
   coOwners: { enabled: boolean; myPermissions: string[]; items: CoOwner[] };
   /** undefined면 업무 연락처를 따로 정할 수 없는 서버다. */
   businessContactPhone: string | null | undefined;
-  /** 끄면 이전 서버처럼 404로 답한다. */
-  deletionEffectsEnabled: boolean;
   /** 메일 링크 상태. 토큰이나 보낸 쪽 티켓별로 정한다. */
   emailLinkStates: Record<string, string>;
 };
@@ -34,7 +33,6 @@ function initialState(): OfficeExtraMockState {
     invitations: [],
     coOwners: { enabled: false, myPermissions: [], items: [] },
     businessContactPhone: undefined,
-    deletionEffectsEnabled: false,
     emailLinkStates: {},
   };
 }
@@ -308,7 +306,7 @@ export const officeExtraHandlers = [
     const property = getMockPropertyState().properties.find(
       (item) => String(item.propertyId) === params.propertyId,
     );
-    if (!state.deletionEffectsEnabled || !property) return mockErrors.notFound();
+    if (!isMockWorkFeatureOn("deletionEffects") || !property) return mockErrors.notFound();
     const signed = property.contracts.filter((item) => item.contractStatus === "SIGNED").length;
     const blockedBy = [
       ...link("COORDINATION", "진행 중인 방문 조율", property.activeCoordinations.length),
@@ -328,7 +326,7 @@ export const officeExtraHandlers = [
     const customer = getMockCustomerState().customers.find(
       (item) => String(item.customerId) === params.customerId,
     );
-    if (!state.deletionEffectsEnabled || !customer) return mockErrors.notFound();
+    if (!isMockWorkFeatureOn("deletionEffects") || !customer) return mockErrors.notFound();
     if (customer.deletedAt) return effectBody("ALREADY_ARCHIVED", customer.version, [], []);
     return customer.deletable
       ? effectBody("DELETE", customer.version, [], [])

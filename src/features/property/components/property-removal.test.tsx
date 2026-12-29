@@ -2,8 +2,8 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { resetMockOfficeExtraState, setMockOfficeExtra } from "@/mocks/handlers/office-extra";
 import { resetMockPropertyState } from "@/mocks/handlers/property";
+import { resetMockWorkFeatures, setMockWorkFeatures } from "@/mocks/handlers/work-features";
 import { server, startMockServer } from "@/mocks/server";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyDetailScreen } from "./property-detail-screen";
@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockPropertyState();
-  resetMockOfficeExtraState();
+  resetMockWorkFeatures();
   navigation.push.mockClear();
 });
 
@@ -41,7 +41,7 @@ async function openRemoval(propertyId: number) {
 
 describe("매물 삭제·보관 전 안내", () => {
   it("참조 없는 임시저장은 영구 삭제라고 알리고 삭제됐다고 확정한다", async () => {
-    setMockOfficeExtra({ deletionEffectsEnabled: true });
+    setMockWorkFeatures({ deletionEffects: true });
     const { user, dialog } = await openRemoval(502);
     expect(await within(dialog).findByText(/되돌릴 수 없습니다/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "영구 삭제" }));
@@ -51,7 +51,7 @@ describe("매물 삭제·보관 전 안내", () => {
   });
 
   it("등록한 매물은 보관된다고 알리고 보관 결과를 보여준다", async () => {
-    setMockOfficeExtra({ deletionEffectsEnabled: true });
+    setMockWorkFeatures({ deletionEffects: true });
     const { user, dialog } = await openRemoval(501);
     expect(await within(dialog).findByText(/보관됩니다. 보관함에서/)).not.toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "보관" }));

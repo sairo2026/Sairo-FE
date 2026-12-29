@@ -23,7 +23,10 @@ import {
   formatSeoulDateTime,
 } from "@/shared/lib/format";
 import { confirmRemoval, useDeletionEffect } from "@/shared/deletion-effect/deletion-effect";
-import { DeletionEffectSummary } from "@/shared/deletion-effect/deletion-effect-summary";
+import {
+  DeletionEffectPending,
+  DeletionEffectSummary,
+} from "@/shared/deletion-effect/deletion-effect-summary";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { archiveProperty, restoreProperty } from "../api/property.api";
 import {
@@ -385,14 +388,16 @@ function ArchiveDialog({
     coordinations: property.activeCoordinations,
     contracts: property.contracts.filter((contract) => contract.contractStatus === "SIGNED"),
   };
-  const effect = useDeletionEffect("properties", property.propertyId).data;
+  const removal = useDeletionEffect("properties", property.propertyId);
+  const { effect } = removal;
+  const isUnknown = removal.isChecking || removal.isMissing;
   const hasBlockers = blockers.coordinations.length > 0 || blockers.contracts.length > 0;
-  const isBlocked = hasBlockers || effect?.effect === "BLOCKED";
+  const isBlocked = hasBlockers || isUnknown || effect?.effect === "BLOCKED";
   const isDeletion = effect?.effect === "DELETE";
   const mutation = useMutation({
     mutationFn: async () => {
       const result = await archiveProperty(property);
-      return effect ? confirmRemoval("properties", property.propertyId) : result;
+      return removal.isSupported ? confirmRemoval("properties", property.propertyId) : result;
     },
     onError: async (caught) => {
       await queryClient.invalidateQueries({ queryKey: propertyKeys.detail(property.propertyId) });
@@ -444,6 +449,7 @@ function ArchiveDialog({
     >
       <div className="flex flex-col gap-3">
         {effect ? <DeletionEffectSummary effect={effect} /> : null}
+        {isUnknown ? <DeletionEffectPending isMissing={removal.isMissing} /> : null}
         {hasBlockers ? (
           <>
             <p>진행 중인 방문 조율이나 계약을 정리하기 전에는 보관할 수 없습니다.</p>

@@ -64,7 +64,7 @@ function applyStoredRole(): void {
 }
 
 /**
- * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners, deletion)의
+ * 아직 켜지 않은 사무소 기능을 점검할 때 쓴다. 쉼표로 나눈 이름(notifications, contact, invitations, coowners)의
  * 기능이 있는 서버처럼 응답한다. 기본은 모두 없다.
  */
 function applyStoredOfficeExtra(): void {
@@ -80,7 +80,6 @@ function applyStoredOfficeExtra(): void {
     if (names.includes("coowners")) {
       setMockOfficeExtra({ coOwners: { enabled: true, myPermissions: ["STAFF"], items: [] } });
     }
-    if (names.includes("deletion")) setMockOfficeExtra({ deletionEffectsEnabled: true });
   } catch {
     return;
   }

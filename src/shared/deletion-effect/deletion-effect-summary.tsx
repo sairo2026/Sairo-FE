@@ -28,3 +28,14 @@ export function DeletionEffectSummary({ effect }: { effect: DeletionEffect }) {
     </div>
   );
 }
+
+/** 결과를 아직 모르거나 기록이 없을 때의 안내. 이 동안에는 삭제 단추를 끈다. */
+export function DeletionEffectPending({ isMissing }: { isMissing: boolean }) {
+  return (
+    <p role="status">
+      {isMissing
+        ? "이미 삭제됐거나 볼 수 없는 기록입니다. 목록을 새로 고쳐 확인해 주세요."
+        : "삭제되는지 보관되는지 확인하는 중입니다."}
+    </p>
+  );
+}

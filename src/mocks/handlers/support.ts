@@ -424,7 +424,7 @@ export const supportHandlers = [
       requestType: created.requestType,
       receivedAt: new Date().toISOString(),
       legalDueAt: created.legalDueAt,
-      internalDueAt: created.internalDueAt,
+      internalDueAt: created.internalDueAt ?? created.legalDueAt,
       identityStatus: "PENDING",
     });
     return HttpResponse.json(

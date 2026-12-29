@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settle, useMockOfficeExtra, useMockOfficeRole } from "../support/app";
+import { settle, useMockOfficeExtra, useMockOfficeRole, useMockWorkFeatures } from "../support/app";
 import { fixMockClock } from "../support/scenario";
 
 test.beforeEach(async ({ page }) => {
@@ -71,7 +71,7 @@ for (const width of [390, 1440]) {
   test(`${width}px에서 고객을 보관하기 전에 남는 기록을 본다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await useMockOfficeRole(page, "OWNER");
-    await useMockOfficeExtra(page, ["deletion"]);
+    await useMockWorkFeatures(page, ["deletionEffects"]);
     await page.goto("/customers/301");
     await page.getByRole("button", { name: "보관", exact: true }).click();
     const dialog = page.getByRole("dialog");
