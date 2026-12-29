@@ -36,7 +36,7 @@ export function CardRegistrationNotice() {
         <MutedNote>
           {launchOffer.isPending || contract.isPending
             ? "일반 신규 구매 가능 여부를 확인하는 중입니다."
-            : launchOffer.isError || !launchOffer.data
+            : launchOffer.isError || !launchOffer.data || contract.isError
               ? "일반 신규 구매 가능 여부를 불러오지 못했습니다."
               : "일반 신규 유료 구매는 아직 열리지 않았습니다."}{" "}
           카드 등록 시점에는 청구되지 않습니다.
