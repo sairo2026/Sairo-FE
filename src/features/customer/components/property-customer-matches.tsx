@@ -59,7 +59,7 @@ export function PropertyCustomerMatches({
   if (!query.data) return null;
   const rows = toRows(query.data, role, shownIds);
   const { incomplete, moreProperties } = query.data;
-  if (rows.length === 0 && !incomplete) return null;
+  if (rows.length === 0 && !incomplete && !moreProperties) return null;
   return (
     <section
       aria-labelledby="property-customer-matches"
@@ -111,6 +111,7 @@ export function PropertyCustomerMatches({
       ) : null}
       {moreProperties ? (
         <p className="text-caption text-ink-2">
+          {rows.length === 0 ? "지금까지 찾은 매물에는 더 보여 줄 고객이 없지만, " : ""}
           맞는 매물이 더 있습니다. 동·호까지 입력하면 더 정확하게 찾을 수 있습니다.
         </p>
       ) : null}

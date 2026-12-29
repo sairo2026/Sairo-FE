@@ -13,7 +13,7 @@ import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { TextAreaField } from "@/shared/components/ui/textarea-field";
-import { countCodePoints, TEXT_LIMITS } from "@/shared/lib/format";
+import { countCodePoints, formatSeoulDate, TEXT_LIMITS } from "@/shared/lib/format";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import {
   blockHeldKeyRepeat,
@@ -26,6 +26,7 @@ import { fetchCustomer } from "../api/customer.api";
 import type { CustomerDetail } from "../api/wire";
 import { customerKeys } from "../hooks/customer-queries";
 import { useMemberWrite } from "../hooks/use-member-write";
+import { TASK_STATUS_LABEL, labelOf } from "../model/labels";
 import { describeCustomerError, fieldErrorMap } from "../model/messages";
 
 const TITLE_PREFIX = "다음 연락: ";
@@ -34,11 +35,14 @@ function contactTitle(name: string): string {
   return [...`${TITLE_PREFIX}${name}`].slice(0, TEXT_LIMITS.title).join("");
 }
 
+type SimilarTask = CustomerDetail["tasks"][number];
+
 type Errors = Partial<Record<"dueDate" | "assigneeMembershipId" | "memo", string>>;
 
 /**
  * 다음 연락일을 이 고객의 업무로 저장한다. 같은 요청을 알아보지 못하는 서버도 있어, 결과를 모르면
- * 그대로 다시 보내지 않고 고객의 할 일을 새로 읽어 저장되었는지 먼저 확인한다.
+ * 그대로 다시 보내지 않고 고객의 할 일을 새로 읽는다. 제목과 날짜가 같은 업무가 생겼어도 다른 사람이 만든 것일 수 있어
+ * 저장된 것으로 보지 않고, 비슷한 업무로 보여 주어 사용자가 정하게 한다.
  */
 export function NextContactDialog({
   customer,
@@ -47,7 +51,7 @@ export function NextContactDialog({
 }: {
   customer: CustomerDetail;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const members = useAssignableMembers();
@@ -60,7 +64,8 @@ export function NextContactDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string>();
   const [unresolved, setUnresolved] = useState<TaskCreateBody | null>(null);
-  const [isNotFound, setIsNotFound] = useState(false);
+  /** 확인한 뒤에만 값이 있다. 빈 배열이면 비슷한 업무가 보이지 않은 것이다. */
+  const [similar, setSimilar] = useState<SimilarTask[] | null>(null);
   const hasTaskKind = useWorkFeature("contactDetails").status === "on";
   const keys = useIdempotencyKeyHolder();
   const write = useMemberWrite(onClose);
@@ -72,8 +77,8 @@ export function NextContactDialog({
   const manager = String(customer.managingMembershipId);
   const assignee = chosenMember ?? (options.some((item) => item.value === manager) ? manager : "");
 
-  async function finish() {
-    onSaved();
+  async function finish(message: string) {
+    onSaved(message);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: customerKeys.all }),
       queryClient.invalidateQueries({ queryKey: homeKeys.all }),
@@ -107,9 +112,11 @@ export function NextContactDialog({
     const key = keys.keyFor(request);
     const result = await write.run(() => createTask(request, key));
     if (result.status === "done") {
-      await finish();
+      await finish(
+        "다음 연락일을 업무로 저장했습니다. 날짜를 바꾸거나 완료하려면 업무 목록에서 열어 주세요.",
+      );
     } else if (result.status === "failed") {
-      setIsNotFound(false);
+      setSimilar(null);
       if (isWriteOutcomeUnknown(result.error)) {
         setUnresolved(request);
         setFormError(withWriteReference("저장되었는지 아직 확인하지 못했습니다.", result.error));
@@ -135,12 +142,12 @@ export function NextContactDialog({
       );
       return;
     }
-    const isSaved = result.value.tasks.some(
-      (task) =>
-        !knownIds.has(task.taskId) && task.title === sent.title && task.dueDate === sent.dueDate,
+    setSimilar(
+      result.value.tasks.filter(
+        (task) =>
+          !knownIds.has(task.taskId) && task.title === sent.title && task.dueDate === sent.dueDate,
+      ),
     );
-    if (isSaved) await finish();
-    else setIsNotFound(true);
   }
 
   const isLocked = write.isPending || unresolved !== null;
@@ -217,22 +224,45 @@ export function NextContactDialog({
         {formError ? <FormAlert>{formError}</FormAlert> : null}
         {unresolved ? (
           <FormNotice>
-            {isNotFound
-              ? "아직 이 고객의 할 일에 보이지 않습니다. 잠시 뒤 다시 확인해 주세요. 계속 보이지 않으면 ‘다시 입력’을 눌러 새로 저장할 수 있습니다."
-              : "‘저장 결과 확인’을 누르면 이미 저장되었는지 먼저 확인합니다."}
+            {similar && similar.length > 0
+              ? "비슷한 업무가 있습니다. 방금 저장한 것인지 다른 사람이 만든 것인지는 알 수 없으니 업무 목록에서 확인한 뒤 정해 주세요. 이 업무로 충분하면 ‘이 업무로 두기’를, 따로 필요하면 ‘다시 입력’을 눌러 주세요."
+              : similar
+                ? "아직 이 고객의 할 일에 보이지 않습니다. 잠시 뒤 다시 확인해 주세요. 계속 보이지 않으면 ‘다시 입력’을 눌러 새로 저장할 수 있습니다."
+                : "‘저장 결과 확인’을 누르면 이미 저장되었는지 먼저 확인합니다."}
           </FormNotice>
+        ) : null}
+        {unresolved && similar && similar.length > 0 ? (
+          <ul aria-label="비슷한 업무" className="flex flex-col gap-1 text-body text-ink">
+            {similar.map((task) => (
+              <li key={task.taskId} className="break-words">
+                {formatSeoulDate(task.dueDate)} · {task.title}
+                {task.status === "TODO" ? "" : ` · ${labelOf(TASK_STATUS_LABEL, task.status)}`}
+              </li>
+            ))}
+          </ul>
         ) : null}
         <div className="flex flex-wrap items-center justify-center gap-3">
           <Button variant="cancel" disabled={write.isPending} onClick={onClose}>
             닫기
           </Button>
-          {unresolved && isNotFound ? (
+          {unresolved && similar && similar.length > 0 ? (
+            <Button
+              variant="outlined"
+              disabled={write.isPending}
+              onClick={() =>
+                void finish("이미 있는 업무를 그대로 두었습니다. 다시 저장하지 않았습니다.")
+              }
+            >
+              이 업무로 두기
+            </Button>
+          ) : null}
+          {unresolved && similar ? (
             <Button
               variant="neutral"
               disabled={write.isPending}
               onClick={() => {
                 setUnresolved(null);
-                setIsNotFound(false);
+                setSimilar(null);
                 setFormError(undefined);
               }}
             >

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { FormAlert } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
@@ -154,7 +155,9 @@ export function ExcludedCandidates({
     setIsOpen(false);
     setError(undefined);
   });
-  const items = query.data?.pages.flatMap((page) => page?.items ?? []) ?? [];
+  // 권한이 거두어진 오류면 앞서 받은 기록도 더 보이지 않는다.
+  const isBlocked = query.isError && !isTemporaryFailure(query.error);
+  const items = isBlocked ? [] : (query.data?.pages.flatMap((page) => page?.items ?? []) ?? []);
 
   async function restore(target: ExcludedCandidate) {
     if (write.isPending) return;

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { getResponse, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { getMockCustomerState, resetMockCustomerState } from "@/mocks/handlers/customer";
 import {
   buildMockInquiry,
+  customerActivityHandlers,
   getMockCustomerActivity,
   resetMockCustomerActivity,
   setMockCustomerActivity,
@@ -433,7 +434,7 @@ describe("다음 연락일", () => {
     ).toHaveLength(1);
   });
 
-  it("응답을 받지 못하면 다시 보내지 않고 저장되었는지 먼저 확인한다", async () => {
+  it("응답을 받지 못하면 다시 보내지 않고, 같은 제목과 날짜의 업무가 있어도 저장했다고 하지 않는다", async () => {
     let posts = 0;
     server.use(
       http.post("/api/tasks", () => {
@@ -454,8 +455,38 @@ describe("다음 연락일", () => {
     const dialog = await fillDate(user, "2099-01-05");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await user.click(await within(dialog).findByRole("button", { name: "저장 결과 확인" }));
-    expect(await screen.findByText(/다음 연락일을 업무로 저장했습니다/)).not.toBeNull();
+    const similar = await within(dialog).findByRole("list", { name: "비슷한 업무" });
+    expect(similar.textContent).toBe("2099-01-05 · 다음 연락: 김수요");
+    expect(within(dialog).getByText(/다른 사람이 만든 것인지는 알 수 없으니/)).not.toBeNull();
+    expect(screen.queryByText(/업무로 저장했습니다/)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "이 업무로 두기" }));
+    expect(await screen.findByText(/다시 저장하지 않았습니다/)).not.toBeNull();
+    expect(screen.queryByText(/업무로 저장했습니다/)).toBeNull();
     expect(posts).toBe(1);
+  });
+
+  it("저장되지 않았으면 사용자가 다시 입력해 저장할 때만 한 번 더 보낸다", async () => {
+    let posts = 0;
+    server.use(
+      http.post("/api/tasks", () => {
+        posts += 1;
+        return posts === 1 ? HttpResponse.error() : undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    const dialog = await fillDate(user, "2099-01-05");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await user.click(await within(dialog).findByRole("button", { name: "저장 결과 확인" }));
+    expect(
+      await within(dialog).findByText(/아직 이 고객의 할 일에 보이지 않습니다/),
+    ).not.toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "이 업무로 두기" })).toBeNull();
+    expect(posts).toBe(1);
+    await user.click(within(dialog).getByRole("button", { name: "다시 입력" }));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(await screen.findByText(/다음 연락일을 업무로 저장했습니다/)).not.toBeNull();
+    expect(posts).toBe(2);
   });
 
   it("읽기 전용이면 정할 수 없다", async () => {
@@ -492,14 +523,16 @@ describe("문의별 상태", () => {
     expect(await screen.findByText(/문의 접수 → 연락함/)).not.toBeNull();
   });
 
-  it("추가 결과를 모르면 내용을 잠그고 같은 키로 다시 확인해 한 건만 만든다", async () => {
+  it("서버에 저장된 뒤 응답만 잃어도 같은 키로 다시 확인해 한 건만 만든다", async () => {
     const requestKeys: Array<string | null> = [];
     let isFirst = true;
     server.use(
-      http.post("/api/customers/301/inquiries", ({ request }) => {
+      http.post("/api/customers/301/inquiries", async ({ request }) => {
         requestKeys.push(request.headers.get("Idempotency-Key"));
         if (!isFirst) return undefined;
         isFirst = false;
+        const saved = await getResponse(customerActivityHandlers, request.clone());
+        expect(saved?.status).toBe(201);
         return HttpResponse.error();
       }),
     );
@@ -510,6 +543,7 @@ describe("문의별 상태", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     const check = await within(dialog).findByRole("button", { name: "저장 결과 확인" });
+    expect(getMockCustomerActivity().inquiries).toHaveLength(1);
     expect(
       within(dialog)
         .getByLabelText(/^진행 상태/)
@@ -575,7 +609,42 @@ describe("문의별 상태", () => {
   });
 });
 
+describe("더 있는 문의", () => {
+  it("다 보여 주지 못한 문의가 있으면 더 있다고 알린다", async () => {
+    server.use(
+      http.get("/api/customers/301/inquiries", () =>
+        HttpResponse.json({
+          customerId: 301,
+          items: [buildMockInquiry({ inquiryId: 4, customerId: 301, title: "역삼 전세" })],
+          hasMore: true,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await openTab(user, "문의");
+    expect(await screen.findByText(/더 오래된 문의가 있지만/)).not.toBeNull();
+  });
+});
+
 describe("연락 가능 시간", () => {
+  it("적는 중에 다시 불러오기가 잠시 실패해도 적던 내용이 남고, 권한이 거두어지면 닫는다", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDetail();
+    await user.click(await screen.findByRole("button", { name: "연락 가능 시간 적기" }));
+    const note = within(await screen.findByRole("dialog")).getByLabelText(/^메모/);
+    await user.type(note, "저녁에 전화");
+    const refresh = () =>
+      act(() => queryClient.invalidateQueries({ queryKey: ["customer", "contact-hours"] }));
+    server.use(http.get("/api/customers/301/contact-hours", () => mockErrors.server()));
+    await refresh();
+    expect(await screen.findByText(/마지막으로 불러온 것이라/)).not.toBeNull();
+    expect(screen.getByDisplayValue("저녁에 전화")).toBe(note);
+    server.use(http.get("/api/customers/301/contact-hours", () => mockErrors.forbidden()));
+    await refresh();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("요일을 골라 넣고 저장하면 묶어서 보여 준다", async () => {
     const versions: Array<string | null> = [];
     server.use(
@@ -636,6 +705,27 @@ describe("후보 매물의 이유", () => {
     expect(row?.textContent).toContain("맞는 조건: 거래유형");
     expect(row?.textContent).toContain("확인 필요: 입주일");
     expect(screen.getByText(/적합성을 보증하지 않습니다/)).not.toBeNull();
+  });
+
+  it("다시 찾다가 권한이 거두어지면 앞서 받은 후보를 바로 숨기고, 잠시 실패면 남긴다", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDetail();
+    await openTab(user, "희망조건");
+    await user.click(screen.getByRole("button", { name: "후보 매물 보기" }));
+    await screen.findByRole("link", { name: "국민대 앞 아파트" });
+    const refresh = () =>
+      act(() => queryClient.invalidateQueries({ queryKey: ["customer", "candidates"] }));
+    const url = "/api/demand-conditions/81/matching-properties";
+    server.use(http.get(url, () => mockErrors.server()));
+    await refresh();
+    expect(await screen.findByText(/마지막으로 불러온 것이라/)).not.toBeNull();
+    expect(screen.getByRole("link", { name: "국민대 앞 아파트" })).not.toBeNull();
+    server.use(http.get(url, () => mockErrors.forbidden()));
+    await refresh();
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "국민대 앞 아파트" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "후보 다시 불러오기" })).not.toBeNull();
   });
 
   it("첫 묶음이 비어도 더 살펴볼 매물이 있으면 없다고 하지 않고 이어서 찾는다", async () => {
@@ -822,6 +912,20 @@ describe("매물명·주소로 고객 찾기", () => {
     expect(await screen.findByText(/일부만 보여 줍니다/)).not.toBeNull();
     await user.click(screen.getByRole("button", { name: "다시 찾기" }));
     await waitFor(() => expect(calls).toBe(2));
+  });
+
+  it("보여 줄 고객이 없어도 맞는 매물이 더 있으면 더 있다고 알린다", async () => {
+    server.use(
+      http.post("/api/field-search", () =>
+        HttpResponse.json({
+          properties: [{ propertyId: 9, name: "성북 빌라", people: [] }],
+          moreProperties: true,
+          incomplete: false,
+        }),
+      ),
+    );
+    await search("성북구");
+    expect(await screen.findByText(/맞는 매물이 더 있습니다/)).not.toBeNull();
   });
 
   it("이 검색이 없는 서버에서는 목록만 보인다", async () => {

@@ -29,6 +29,7 @@ import {
 import { ExcludeCandidate, ExcludedCandidates } from "./candidate-exclusions";
 import { htmlMarkupError } from "@/shared/lib/html-markup";
 import { topicParticle } from "@/shared/lib/korean";
+import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 
 type Condition = CustomerDetail["demandConditions"][number];
@@ -310,12 +311,25 @@ function CandidateList({
       </p>
     );
   }
-  if (query.data === undefined) {
-    return (
+  const isRefreshFailed = query.isError && !query.isFetchNextPageError;
+  const failure = query.isError ? (
+    <div className="flex flex-col items-start gap-2">
       <FormAlert>
         {describeCustomerError(query.error, "후보 매물을 불러오지 못했습니다.")}
       </FormAlert>
-    );
+      <Button
+        variant="ghost"
+        size="sm"
+        isLoading={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        후보 다시 불러오기
+      </Button>
+    </div>
+  ) : null;
+  // 권한이 거두어졌거나 조건이 없어진 오류면 앞서 받은 후보도 더 보이지 않는다.
+  if (query.data === undefined || (query.isError && !isTemporaryFailure(query.error))) {
+    return failure;
   }
   return (
     <div
@@ -325,6 +339,14 @@ function CandidateList({
     >
       <CandidateGuide hasReasons={query.data.hasReasons} />
       {exclusionNotice ? <FormNotice>{exclusionNotice}</FormNotice> : null}
+      {isRefreshFailed ? (
+        <>
+          <p className="text-caption text-ink-2">
+            아래 후보는 마지막으로 불러온 것이라 지금과 다를 수 있습니다.
+          </p>
+          {failure}
+        </>
+      ) : null}
       {query.data.items.length === 0 ? (
         <CandidateEmpty hasNext={query.hasNextPage} />
       ) : (

@@ -42,7 +42,7 @@ export function CustomerTimelinePanel({
 
 function UpcomingSection({ customer, canEdit }: { customer: CustomerDetail; canEdit: boolean }) {
   const [isAdding, setIsAdding] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
+  const [notice, setNotice] = useState<string>();
   const [today] = useState(() => seoulToday(new Date()));
   const tasks = customer.tasks
     .filter((task) => task.status === "TODO")
@@ -58,7 +58,7 @@ function UpcomingSection({ customer, canEdit }: { customer: CustomerDetail; canE
             variant="outlined"
             size="sm"
             onClick={() => {
-              setIsSaved(false);
+              setNotice(undefined);
               setIsAdding(true);
             }}
           >
@@ -66,11 +66,7 @@ function UpcomingSection({ customer, canEdit }: { customer: CustomerDetail; canE
           </Button>
         ) : null}
       </div>
-      {isSaved ? (
-        <FormNotice>
-          다음 연락일을 업무로 저장했습니다. 날짜를 바꾸거나 완료하려면 업무 목록에서 열어 주세요.
-        </FormNotice>
-      ) : null}
+      {notice ? <FormNotice>{notice}</FormNotice> : null}
       {tasks.length === 0 ? (
         <MutedNote>정해 둔 다음 연락이나 할 일이 없습니다.</MutedNote>
       ) : (
@@ -105,9 +101,9 @@ function UpcomingSection({ customer, canEdit }: { customer: CustomerDetail; canE
         <NextContactDialog
           customer={customer}
           onClose={() => setIsAdding(false)}
-          onSaved={() => {
+          onSaved={(message) => {
             setIsAdding(false);
-            setIsSaved(true);
+            setNotice(message);
           }}
         />
       ) : null}

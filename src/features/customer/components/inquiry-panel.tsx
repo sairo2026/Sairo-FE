@@ -77,7 +77,10 @@ export function InquiryPanel({
                 ))}
               </ul>
               {data.hasMore ? (
-                <MutedNote>최근에 바뀐 문의 100건까지만 보여 줍니다.</MutedNote>
+                <MutedNote>
+                  최근에 바뀐 문의만 보여 줍니다. 더 오래된 문의가 있지만 아직 이 화면에서는 볼 수
+                  없습니다.
+                </MutedNote>
               ) : null}
             </>
           )

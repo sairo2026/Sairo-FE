@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { isTemporaryFailure } from "@/shared/api/error-kind";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { MutedNote } from "@/shared/components/feedback/page-parts";
 import { Button } from "@/shared/components/ui/button";
@@ -44,7 +45,9 @@ export function ContactHoursSection({
   const query = useContactHours(customerId);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
-  const hours = query.data;
+  // 잠시 실패한 재조회로 적던 창을 닫지 않는다. 권한이 거두어진 오류면 받은 내용까지 거둔다.
+  const isBlocked = query.isError && !isTemporaryFailure(query.error);
+  const hours = isBlocked ? undefined : query.data;
   return (
     <section aria-labelledby="customer-contact-hours" className="flex flex-col items-start gap-3">
       <h3 id="customer-contact-hours" className="text-body font-semibold text-ink">
@@ -59,6 +62,11 @@ export function ContactHoursSection({
           <FormAlert>
             {describeCustomerError(query.error, "연락 가능 시간을 불러오지 못했습니다.")}
           </FormAlert>
+          {hours ? (
+            <p className="text-caption text-ink-2">
+              아래 내용은 마지막으로 불러온 것이라 지금과 다를 수 있습니다.
+            </p>
+          ) : null}
           <Button
             variant="outlined"
             size="sm"
@@ -69,7 +77,7 @@ export function ContactHoursSection({
           </Button>
         </>
       ) : null}
-      {hours && !query.isError ? (
+      {hours ? (
         <>
           {hours.windows.length === 0 && !hours.note ? (
             <MutedNote>적어 둔 연락 가능 시간이 없습니다.</MutedNote>
