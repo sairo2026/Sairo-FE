@@ -269,7 +269,10 @@ function replaceCustomer(next: CustomerDetailResponse) {
 }
 
 /** 희망조건 항목의 version은 백엔드처럼 고객 집계 버전을 그대로 쓴다. */
-function bumped(customer: CustomerDetailResponse, changes: Partial<CustomerDetailResponse>) {
+export function bumpMockCustomer(
+  customer: CustomerDetailResponse,
+  changes: Partial<CustomerDetailResponse>,
+) {
   const version = customer.version + 1;
   const demandConditions = (changes.demandConditions ?? customer.demandConditions).map((item) => ({
     ...item,
@@ -301,7 +304,7 @@ function hasSensitive(body: Record<string, unknown>): boolean {
   return Object.values(body).some((value) => typeof value === "string" && SENSITIVE.test(value));
 }
 
-function filteredCustomers(url: URL) {
+export function filteredCustomers(url: URL) {
   const role = url.searchParams.get("role");
   const keyword = url.searchParams.get("keyword");
   const archived = url.searchParams.get("archived") === "true";
@@ -415,7 +418,7 @@ export const customerHandlers = [
         Object.assign(picked, { [field]: (merged as Record<string, unknown>)[field] });
       }
     }
-    bumped(primary, picked);
+    bumpMockCustomer(primary, picked);
     replaceCustomer({
       ...merged,
       status: "MERGED",
@@ -491,7 +494,7 @@ export const customerHandlers = [
     if (hasSensitive(body)) {
       return errorResponse(400, "SENSITIVE_DATA_DETECTED", "민감정보가 감지되었습니다.");
     }
-    return HttpResponse.json(bumped(customer, body as Partial<CustomerDetailResponse>));
+    return HttpResponse.json(bumpMockCustomer(customer, body as Partial<CustomerDetailResponse>));
   }),
 
   http.delete("/api/customers/:customerId", ({ params }) => {
@@ -500,7 +503,7 @@ export const customerHandlers = [
     if (customer.deletable) {
       state.customers = state.customers.filter((item) => item !== customer);
     } else {
-      bumped(customer, { deletedAt: NOW, status: "ARCHIVED" });
+      bumpMockCustomer(customer, { deletedAt: NOW, status: "ARCHIVED" });
     }
     return new HttpResponse(null, { status: 204 });
   }),
@@ -511,7 +514,7 @@ export const customerHandlers = [
     if (!customer.deletedAt) {
       return errorResponse(409, "CUSTOMER_NOT_ARCHIVED", "보관된 고객이 아닙니다.");
     }
-    return HttpResponse.json(bumped(customer, { deletedAt: null, status: "ACTIVE" }));
+    return HttpResponse.json(bumpMockCustomer(customer, { deletedAt: null, status: "ACTIVE" }));
   }),
 
   http.get("/api/customers/:customerId/consultations", ({ params }) => {
@@ -649,7 +652,7 @@ export const customerHandlers = [
       return errorResponse(400, "INVALID_RANGE", "종료일이 시작일보다 빠릅니다.");
     }
     const interestId = state.nextId++;
-    const saved = bumped(customer, {
+    const saved = bumpMockCustomer(customer, {
       relatedProperties: [
         ...customer.relatedProperties,
         {
@@ -701,7 +704,7 @@ export const customerHandlers = [
       endDate,
       note: body.note === undefined ? interest.note : body.note,
     };
-    bumped(owner, {
+    bumpMockCustomer(owner, {
       relatedProperties: owner.relatedProperties.map((item) =>
         item === interest ? updated : item,
       ),
@@ -729,7 +732,7 @@ export const customerHandlers = [
     const customer = state.customers.find((item) => item.customerId === body.customerId);
     if (!customer) return mockErrors.notFound();
     const linkId = state.nextId++;
-    const saved = bumped(customer, {
+    const saved = bumpMockCustomer(customer, {
       relatedProperties: [
         ...customer.relatedProperties,
         {
@@ -796,7 +799,7 @@ export const customerHandlers = [
       return errorResponse(400, "INVALID_RANGE", "종료일이 시작일보다 빠릅니다.");
     }
     const updated = { ...link, endDate: body.endDate ?? null };
-    const nextOwner = bumped(owner, {
+    const nextOwner = bumpMockCustomer(owner, {
       relatedProperties: owner.relatedProperties.map((item) => (item === link ? updated : item)),
     });
     return HttpResponse.json({
@@ -845,7 +848,7 @@ export const customerHandlers = [
       regions,
       version: 1,
     };
-    const savedCustomer = bumped(customer, {
+    const savedCustomer = bumpMockCustomer(customer, {
       demandConditions: [...customer.demandConditions, condition],
       roles: customer.roles.includes("DEMAND") ? customer.roles : [...customer.roles, "DEMAND"],
     });
@@ -886,7 +889,7 @@ export const customerHandlers = [
           : (regionNames ?? []).map((regionName, index) => ({ regionId: index + 1, regionName })),
       version: owner.version + 1,
     } as typeof condition;
-    bumped(owner, {
+    bumpMockCustomer(owner, {
       demandConditions: owner.demandConditions.map((item) => (item === condition ? updated : item)),
     });
     return HttpResponse.json({

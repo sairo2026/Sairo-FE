@@ -3,6 +3,7 @@ import { toOpsRoles } from "@/features/ops/model/roles";
 import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
+import { setMockBulkJobsEnabled } from "./handlers/bulk-jobs";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
@@ -112,6 +113,7 @@ function applyStoredPhoneVerification(): void {
   }
 }
 
+setMockBulkJobsEnabled(true);
 applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();

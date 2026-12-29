@@ -287,7 +287,10 @@ function replaceProperty(next: PropertyDetailResponse) {
   return next;
 }
 
-function bumped(property: PropertyDetailResponse, changes: Partial<PropertyDetailResponse>) {
+export function bumpMockProperty(
+  property: PropertyDetailResponse,
+  changes: Partial<PropertyDetailResponse>,
+) {
   return replaceProperty({
     ...property,
     ...changes,
@@ -314,7 +317,7 @@ function categoryOf(id: number) {
   return state.categories.find((item) => item.categoryId === id);
 }
 
-function matchingProperties(params: URLSearchParams) {
+export function matchingProperties(params: URLSearchParams) {
   const keyword = params.get("keyword");
   const categoryId = params.get("categoryId");
   const dealType = params.get("dealType");
@@ -476,7 +479,7 @@ export const propertyHandlers = [
         previousCategoryName: property.categoryName,
       })),
     ];
-    const next = bumped(property, {
+    const next = bumpMockProperty(property, {
       categoryId,
       categoryName: category.name,
       customFields: [],
@@ -499,7 +502,7 @@ export const propertyHandlers = [
         return errorResponse(400, "INCOMPLETE_FOR_ACTIVATION", "주소와 담당자가 필요합니다.");
       }
     }
-    const next = bumped(property, {
+    const next = bumpMockProperty(property, {
       ...body,
       managingMemberName: body.managingMembershipId ? "이중개" : property.managingMemberName,
     });
@@ -526,7 +529,7 @@ export const propertyHandlers = [
     ) {
       state.properties = state.properties.filter((item) => item !== property);
     } else {
-      bumped(property, { deletedAt: NOW });
+      bumpMockProperty(property, { deletedAt: NOW });
     }
     return new HttpResponse(null, { status: 204 });
   }),
@@ -536,7 +539,7 @@ export const propertyHandlers = [
     if (!property) return mockErrors.notFound();
     if (!property.deletedAt)
       return errorResponse(409, "PROPERTY_NOT_ARCHIVED", "보관된 매물이 아닙니다.");
-    return HttpResponse.json(bumped(property, { deletedAt: null }));
+    return HttpResponse.json(bumpMockProperty(property, { deletedAt: null }));
   }),
 
   http.put("/api/properties/:propertyId/fields/:fieldId", async ({ params, request }) => {
@@ -564,7 +567,7 @@ export const propertyHandlers = [
               value,
             },
           ];
-    const next = bumped(property, { customFields });
+    const next = bumpMockProperty(property, { customFields });
     return HttpResponse.json({
       fieldDefinitionId: fieldId,
       value,
@@ -591,7 +594,7 @@ export const propertyHandlers = [
       url: `https://storage.example.com/signed/photo-${photoId}.jpg`,
       urlExpiresAt: "2026-11-10T09:10:00+09:00",
     };
-    const next = bumped(property, { photos: [...property.photos, photo] });
+    const next = bumpMockProperty(property, { photos: [...property.photos, photo] });
     return HttpResponse.json(
       { ...photo, officeId: 12, updatedAt: NOW, version: next.version },
       { status: 201 },
@@ -606,7 +609,7 @@ export const propertyHandlers = [
     if (check !== "ok") return versionFailure(check, property.version);
     const body = (await request.json()) as { description?: string | null; sortOrder?: number };
     const updated = { ...photo, ...body };
-    const next = bumped(property, {
+    const next = bumpMockProperty(property, {
       photos: property.photos.map((item) => (item === photo ? updated : item)),
     });
     return HttpResponse.json({ ...updated, officeId: 12, updatedAt: NOW, version: next.version });
@@ -615,7 +618,7 @@ export const propertyHandlers = [
   http.delete("/api/properties/:propertyId/photos/:photoId", ({ params }) => {
     const property = findProperty(params.propertyId);
     if (!property) return mockErrors.notFound();
-    bumped(property, {
+    bumpMockProperty(property, {
       photos: property.photos.filter((item) => String(item.photoId) !== params.photoId),
     });
     return new HttpResponse(null, { status: 204 });
@@ -655,7 +658,7 @@ export const propertyHandlers = [
       monthlyRentAmount: body.monthlyRentAmount ?? null,
       premiumAmount: body.premiumAmount ?? null,
     };
-    const next = bumped(property, { offers: [...property.offers, offer] });
+    const next = bumpMockProperty(property, { offers: [...property.offers, offer] });
     return HttpResponse.json(
       { ...offer, officeId: 12, updatedAt: NOW, version: next.version },
       { status: 201 },
@@ -674,7 +677,7 @@ export const propertyHandlers = [
       return errorResponse(409, "INVALID_TRANSITION", "종료된 제안은 바꿀 수 없습니다.");
     }
     const updated = { ...offer, ...body } as PropertyDetailResponse["offers"][number];
-    const next = bumped(property, {
+    const next = bumpMockProperty(property, {
       offers: property.offers.map((item) => (item === offer ? updated : item)),
     });
     return HttpResponse.json({ ...updated, officeId: 12, updatedAt: NOW, version: next.version });
