@@ -40,7 +40,7 @@ export function ApproverOpenSlots({
     if (!knowsStaffCoordination(detail)) return null;
     return (
       <span className="text-caption text-ink-2">
-        {candidate.approvalId == null
+        {typeof candidate.approvalId !== "number"
           ? "승인자가 아직 등록되지 않았습니다."
           : "승인자가 시간을 아직 입력하지 않았거나 방문 가능 기간 안에 연 시간이 없습니다."}
       </span>

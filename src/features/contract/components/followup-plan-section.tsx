@@ -41,7 +41,7 @@ function kindLabel(item: PlanItem): string {
 function dayText(item: PlanItem): string {
   if (!item.dueDate) return "날짜가 정해지지 않았습니다";
   const date = formatSeoulDate(item.dueDate);
-  if (item.state === "DONE" || item.daysLeft == null) return date;
+  if (item.state === "DONE" || typeof item.daysLeft !== "number") return date;
   if (item.daysLeft === 0) return `${date} · 오늘`;
   return item.daysLeft > 0
     ? `${date} · ${item.daysLeft}일 남음`

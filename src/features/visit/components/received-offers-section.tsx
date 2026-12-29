@@ -52,9 +52,9 @@ const ANSWER_COPY: Record<
 
 function dealText(deal: SharedProperty["deals"][number]): string {
   const amounts = [
-    deal.salePrice == null ? null : formatKrw(deal.salePrice),
-    deal.depositAmount == null ? null : `보증금 ${formatKrw(deal.depositAmount)}`,
-    deal.monthlyRentAmount == null ? null : `월세 ${formatKrw(deal.monthlyRentAmount)}`,
+    typeof deal.salePrice === "number" ? formatKrw(deal.salePrice) : null,
+    typeof deal.depositAmount === "number" ? `보증금 ${formatKrw(deal.depositAmount)}` : null,
+    typeof deal.monthlyRentAmount === "number" ? `월세 ${formatKrw(deal.monthlyRentAmount)}` : null,
   ].filter((item) => item !== null);
   return `${dealTypeLabel(deal.dealType)}${amounts.length > 0 ? ` ${amounts.join(" / ")}` : ""}`;
 }
