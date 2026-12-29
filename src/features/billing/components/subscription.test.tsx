@@ -530,10 +530,7 @@ describe("구독 현황", () => {
   });
 
   it.each([
-    [
-      "닫힌 앞선 시도 때문이면 하루 뒤 안내와 함께 잠금을 풀어 새로고침 없이 다시 누를 수 있다",
-      false,
-    ],
+    ["닫힌 앞선 시도 때문이면 문의 안내와 함께 잠금을 풀어 새로고침 없이 다시 누를 수 있다", false],
     ["정말 진행 중이면 결과가 나올 때까지 결제를 막아 둔다", true],
   ])("첫 결제가 확인 중으로 거절됐을 때 %s", async (_name, inFlight) => {
     const ready = buildSubscription({
@@ -564,7 +561,8 @@ describe("구독 현황", () => {
     };
     await press();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("하루 뒤 다시 시도해 주세요");
+    expect(alert.textContent).toContain("그대로이면 고객지원으로 문의해 주세요");
+    expect(alert.textContent).not.toContain("하루 뒤");
     expect(alert.textContent).not.toContain("알려드립니다");
     const pay = screen.getByRole("button", { name: "지금 결제" });
     if (inFlight) {
@@ -572,6 +570,9 @@ describe("구독 현황", () => {
       await user.click(pay);
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(attempts).toBe(1);
+      expect(screen.getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href")).toBe(
+        "/support",
+      );
       return;
     }
     await waitFor(() => expect(pay.getAttribute("aria-disabled")).not.toBe("true"));

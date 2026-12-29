@@ -14,10 +14,11 @@ import { renderOpsScreen } from "../home/testing/render-ops-screen";
 import type { OpsRole } from "../model/roles";
 import { ReconciliationScreen } from "./reconciliation";
 
+const search = vi.hoisted(() => ({ value: "" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
   usePathname: () => "/ops/billing/reconciliation",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(search.value),
 }));
 
 let stopServer: () => void;
@@ -25,6 +26,7 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 afterEach(() => {
+  search.value = "";
   cleanup();
   server.resetHandlers();
   resetMockOpsSession();
@@ -50,6 +52,36 @@ describe("대사 결과 목록", () => {
     const expected = formatSeoulDate(new Date(Date.now() - 86_400_000));
     expect((screen.getByLabelText("영업일") as HTMLInputElement).value).toBe(expected);
   });
+
+  it("바로 가기 주소의 영업일로 열고 초기화하면 전일로 돌아간다", async () => {
+    const user = userEvent.setup();
+    const requested: (string | null)[] = [];
+    server.use(
+      http.get("/api/ops/billing/reconciliation", ({ request }) => {
+        requested.push(new URL(request.url).searchParams.get("businessDate"));
+        return undefined;
+      }),
+    );
+    search.value = "businessDate=2026-12-24";
+    renderScreen();
+    await screen.findByRole("table", { name: "대사 결과 목록" });
+    expect((screen.getByLabelText("영업일") as HTMLInputElement).value).toBe("2026-12-24");
+    expect(new Set(requested)).toEqual(new Set(["2026-12-24"]));
+    await user.click(screen.getByRole("button", { name: "초기화" }));
+    const expected = formatSeoulDate(new Date(Date.now() - 86_400_000));
+    await waitFor(() => expect(requested.at(-1)).toBe(expected));
+  });
+
+  it.each(["2026-02-31", "2026-1-1", "어제"])(
+    "주소의 영업일이 날짜가 아니면(%s) 전일로 연다",
+    async (value) => {
+      search.value = new URLSearchParams({ businessDate: value }).toString();
+      renderScreen();
+      await screen.findByRole("table", { name: "대사 결과 목록" });
+      const expected = formatSeoulDate(new Date(Date.now() - 86_400_000));
+      expect((screen.getByLabelText("영업일") as HTMLInputElement).value).toBe(expected);
+    },
+  );
 
   it("일치와 금액 불일치와 PG에만 존재와 내부에만 존재와 확인 중을 구분한다", async () => {
     renderScreen();
@@ -261,6 +293,37 @@ describe("대사 차이 해결", () => {
     await user.click(within(dialog).getByRole("button", { name: "해결 기록" }));
     expect(await within(dialog).findByText(/이미 처리되었거나/)).toBeTruthy();
   });
+
+  it.each([
+    ["TOO_SOON", /1시간이 지난 뒤 다시/],
+    ["SOURCE_CHANGED", /상점 설정을 먼저 확인/],
+    ["APPROVAL_FOUND", /승인된 결제로 확인되어/],
+    ["LOOKUP_UNDETERMINED", /결제 결과를 확인하지 못해/],
+    ["SENDING", /결제 요청을 보내는 중/],
+    ["NEW_REASON", /아직 확정되지 않아/],
+    ["constructor", /아직 확정되지 않아/],
+    [undefined, /아직 확정되지 않아/],
+  ])(
+    "결과를 모르는 결제를 풀 수 없으면(%s) 이유를 안내하고 입력을 남긴다",
+    async (reason, copy) => {
+      const user = userEvent.setup();
+      server.use(
+        http.post("/api/ops/billing/reconciliation/2/resolve", () =>
+          errorResponse(409, "PAYMENT_VERIFYING", "확인 중", reason ? { reason } : undefined),
+        ),
+      );
+      renderScreen();
+      const dialog = await openResolve(user, 2);
+      await user.type(within(dialog).getByLabelText("차이 원인"), "a");
+      await user.type(within(dialog).getByLabelText("해결 근거"), "b");
+      await user.click(within(dialog).getByRole("button", { name: "해결 기록" }));
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toMatch(copy);
+      expect(alert.textContent).toContain("해결로 기록하지 않았습니다");
+      expect((within(dialog).getByLabelText("해결 근거") as HTMLTextAreaElement).value).toBe("b");
+      expect(screen.getByRole("button", { name: "항목 2 해결 기록", hidden: true })).toBeTruthy();
+    },
+  );
 
   it("없는 항목은 404로 안내한다", async () => {
     const user = userEvent.setup();

@@ -775,7 +775,11 @@ function SubscriptionActions({
       ) : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isPaying ? <MutedNote>{COPY.payProcessing}</MutedNote> : null}
-      {verifying && !isPaying ? <MutedNote>{COPY.payBlockedVerifying}</MutedNote> : null}
+      {verifying && !isPaying ? (
+        <MutedNote>
+          {COPY.payBlockedVerifying} <TextLink href="/support">결제 확인 문의하기</TextLink>
+        </MutedNote>
+      ) : null}
       {status === "PRE_PAYMENT" && !promotionFirstPayment && promotionCheck === "pending" ? (
         <MutedNote>
           출시 프로모션 적용 여부를 확인하고 있습니다. 확인이 끝나면 결제할 수 있습니다.

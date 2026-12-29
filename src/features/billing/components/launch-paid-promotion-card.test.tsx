@@ -1107,6 +1107,10 @@ describe("출시 유료 프로모션 카드", () => {
     await user.click(within(dialog).getByRole("button", { name: "결제하기" }));
     expect(await within(card).findByText(/첫 결제 결과를 확인하고 있습니다/)).not.toBeNull();
     expect(within(card).getByRole("button", { name: "결제 결과 다시 확인" })).not.toBeNull();
+    expect(
+      within(card).getByRole("link", { name: "결제 확인 문의하기" }).getAttribute("href"),
+    ).toBe("/support");
+    expect(within(card).queryByRole("button", { name: /결제하기$/ })).toBeNull();
     expect(within(card).queryByRole("button", { name: "신청 철회" })).toBeNull();
   });
 

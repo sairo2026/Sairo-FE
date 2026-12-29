@@ -8,7 +8,7 @@ import { useOfficePayment } from "./use-office-payment";
 import { trackMemberSession, useRequestScope } from "../hooks/use-request-scope";
 import { useIdempotencyKeyHolder } from "@/shared/api/idempotency-key";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
-import { DetailList, MutedNote } from "@/shared/components/feedback/page-parts";
+import { DetailList, MutedNote, TextLink } from "@/shared/components/feedback/page-parts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
@@ -1333,8 +1333,9 @@ export function LaunchPaidPromotionCard({ subscription }: { subscription: Subscr
           <div className="flex flex-col items-start gap-3">
             <p role="status" className="text-body text-ink">
               결제사에 첫 결제 결과를 확인하고 있습니다. 같은 결제를 다시 요청하지 않으셔도 되며,
-              확인이 끝나면 이 화면의 상태가 바뀝니다.
+              확인이 끝나면 이 화면의 상태가 바뀝니다. 오래 걸리면 고객지원으로 문의해 주세요.
             </p>
+            <TextLink href="/support">결제 확인 문의하기</TextLink>
             <Button variant="outlined" size="sm" onClick={() => void refresh()}>
               결제 결과 다시 확인
             </Button>

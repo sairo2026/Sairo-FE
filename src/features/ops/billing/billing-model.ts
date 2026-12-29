@@ -93,6 +93,30 @@ const BILLING_MESSAGE_BY_CODE: Record<string, string> = {
     "같은 청구서에 처리 중이거나 PG 취소 결과를 확인 중인 환불이 있어 새 취소를 보내지 않았습니다. 그 환불이 끝나거나 결과 확인·수동 완료가 끝난 뒤 다시 실행해 주세요.",
 };
 
+/** 결과를 모르는 결제를 해결로 기록하지 못한 이유. 서버가 409 PAYMENT_VERIFYING의 reason으로 알려 준다. */
+const HELD_PAYMENT_REASON_COPY: Record<string, string> = {
+  TOO_SOON:
+    "마지막 결제 요청을 보낸 지 1시간이 지나지 않아 해결로 기록하지 않았습니다. 1시간이 지난 뒤 다시 시도해 주세요.",
+  SOURCE_CHANGED:
+    "결제할 때 쓴 상점 설정과 지금 설정이 달라 결제 결과를 확인할 수 없습니다. 해결로 기록하지 않았습니다. 상점 설정을 먼저 확인해 주세요.",
+  APPROVAL_FOUND:
+    "결제사에서 승인된 결제로 확인되어 해결로 기록하지 않았습니다. 다시 청구하지 말고 청구서에 결제가 반영됐는지 확인해 주세요.",
+  LOOKUP_UNDETERMINED:
+    "결제사에서 결제 결과를 확인하지 못해 해결로 기록하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+  SENDING:
+    "결제 요청을 보내는 중이라 해결로 기록하지 않았습니다. 전송이 끝난 뒤 다시 확인해 주세요.",
+};
+
+export function describeResolveError(error: unknown): string {
+  if (error instanceof ApiError && error.code === "PAYMENT_VERIFYING") {
+    const reason = error.reason ?? "";
+    return Object.hasOwn(HELD_PAYMENT_REASON_COPY, reason)
+      ? (HELD_PAYMENT_REASON_COPY[reason] ?? "")
+      : "결제 결과가 아직 확정되지 않아 해결로 기록하지 않았습니다. 다시 청구하지 말고 잠시 뒤 다시 확인해 주세요.";
+  }
+  return describeBillingError(error, "해결 내용을 저장하지 못했습니다.");
+}
+
 export function describeBillingError(error: unknown, fallback = "처리하지 못했습니다."): string {
   if (error instanceof ApiError) {
     const mapped = BILLING_MESSAGE_BY_CODE[error.code];
