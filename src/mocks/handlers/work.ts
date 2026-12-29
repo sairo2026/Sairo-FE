@@ -296,8 +296,7 @@ function visibleTasks(): MockTask[] {
   return state.tasks.filter(
     (task) =>
       task.assigneeMembershipId === state.callerMembershipId &&
-      task.sourceType !== "CONTRACT_BALANCE" &&
-      task.sourceType !== "CONTRACT_MATURITY",
+      !task.sourceType.startsWith("CONTRACT_"),
   );
 }
 

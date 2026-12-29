@@ -15,6 +15,7 @@ import { contractExtraKeys, useFollowups } from "../hooks/contract-queries";
 import { FOLLOWUP_TYPE_LABEL, labelOf } from "../model/labels";
 import { describeContractError } from "../model/messages";
 import { ContractSubScreen } from "./contract-sub-screen";
+import { FollowupPlanSection } from "./followup-plan-section";
 
 function FollowupList({ contractId }: { contractId: number }) {
   const queryClient = useQueryClient();
@@ -105,7 +106,12 @@ export function FollowupScreen({ contractId }: { contractId: number }) {
       title="후속업무·신고 확인"
       description="계약 이후 서류 교부와 신고 기한을 관리합니다."
     >
-      {() => <FollowupList contractId={contractId} />}
+      {() => (
+        <div className="flex flex-col gap-8">
+          <FollowupPlanSection contractId={contractId} />
+          <FollowupList contractId={contractId} />
+        </div>
+      )}
     </ContractSubScreen>
   );
 }

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import type { FollowupPlan } from "@/features/contract/api/followup-plan.api";
 import type {
   ContractDetailResponse,
   ContractFeeListResponse,
@@ -24,11 +25,20 @@ export type ContractExtraState = {
   schedules: Record<number, MockSchedule[]>;
   amountMismatchReason: Record<number, string | null>;
   followups: Record<number, MockFollowup[]>;
+  /** 계약 일정. 기본은 비어 있어 화면에 아무것도 더하지 않는다. */
+  followupPlans: Record<number, Partial<FollowupPlan>>;
   nextId: number;
 };
 
 function initialState(): ContractExtraState {
-  return { fees: {}, schedules: {}, amountMismatchReason: {}, followups: {}, nextId: 50000 };
+  return {
+    fees: {},
+    schedules: {},
+    amountMismatchReason: {},
+    followups: {},
+    followupPlans: {},
+    nextId: 50000,
+  };
 }
 
 let state = initialState();
@@ -597,6 +607,22 @@ export const contractExtraHandlers = [
       },
       { status: 201 },
     );
+  }),
+
+  http.get("/api/contracts/:contractId/followup-plan", ({ params }) => {
+    const denied = deputy();
+    if (denied) return denied;
+    if (!contractOf(params.contractId)) return mockErrors.notFound();
+    return HttpResponse.json({
+      contractId: Number(params.contractId),
+      extendedTasksEnabled: false,
+      settlementStatus: "UNDECIDED",
+      balanceDateMismatch: false,
+      items: [],
+      settlementMonths: { agreedFee: null, leaseMaturity: null },
+      version: 1,
+      ...state.followupPlans[Number(params.contractId)],
+    });
   }),
 
   http.get("/api/contracts/:contractId/followup-tasks", ({ params }) => {

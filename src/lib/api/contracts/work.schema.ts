@@ -1,6 +1,16 @@
 // 이 파일은 scripts/generate-contracts.mjs가 API 명세서에서 생성한다. 직접 수정하지 않는다.
 import { z } from "zod";
 
+/** 업무가 생긴 곳. 중도금과 입주는 서버가 그 자동 업무를 켠 뒤에만 온다. */
+export const TaskSourceTypeSchema = z.enum([
+  "MANUAL",
+  "VISIT",
+  "CONTRACT_BALANCE",
+  "CONTRACT_MATURITY",
+  "CONTRACT_INTERIM",
+  "CONTRACT_MOVE_IN",
+]);
+
 export const EntityLifecycleCorrectionRequestSchema = z.object({
   effectiveAt: z.iso.datetime({ offset: true }),
   correctionReason: z.string(),
@@ -137,7 +147,7 @@ export const HomeSummaryResponseSchema = z.object({
       status: z.enum(["TODO", "DONE", "CANCELLED"]),
       assigneeMembershipId: z.number(),
       assigneeName: z.string(),
-      sourceType: z.enum(["MANUAL", "VISIT", "CONTRACT_BALANCE", "CONTRACT_MATURITY"]),
+      sourceType: TaskSourceTypeSchema,
       sourceId: z.number().nullable().optional(),
       title: z.string(),
       taskId: z.number(),
@@ -199,7 +209,7 @@ export const TaskListResponseSchema = z.object({
       title: z.string(),
       taskId: z.number(),
       status: z.string(),
-      sourceType: z.enum(["MANUAL", "VISIT", "CONTRACT_BALANCE", "CONTRACT_MATURITY"]),
+      sourceType: TaskSourceTypeSchema,
       sourceId: z.number().nullable().optional(),
       dueTime: z.string().nullable().optional(),
       relatedCustomerId: z.number().nullable().optional(),
@@ -242,7 +252,7 @@ export const TaskCreateResponseSchema = z.object({
   relatedPropertyId: z.number().nullable(),
   memo: z.string().nullable(),
   status: z.enum(["TODO", "DONE", "CANCELLED"]),
-  sourceType: z.enum(["MANUAL", "VISIT", "CONTRACT_BALANCE", "CONTRACT_MATURITY"]),
+  sourceType: TaskSourceTypeSchema,
   sourceId: z.number().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -277,7 +287,7 @@ export const TaskUpdateResponseSchema = z.object({
   relatedPropertyId: z.number().nullable(),
   memo: z.string().nullable(),
   status: z.enum(["TODO", "DONE", "CANCELLED"]),
-  sourceType: z.enum(["MANUAL", "VISIT", "CONTRACT_BALANCE", "CONTRACT_MATURITY"]),
+  sourceType: TaskSourceTypeSchema,
   sourceId: z.number().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
