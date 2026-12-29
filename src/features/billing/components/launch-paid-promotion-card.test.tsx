@@ -883,6 +883,9 @@ describe("출시 유료 프로모션 카드", () => {
     // 좌석 약정이 없어도(LEGACY) 프로모션 정원을 서비스 이용 인원 카드에 보인다.
     expect(screen.queryByText("정액제 사용자 정원 계약은 아직 적용되지 않았습니다.")).toBeNull();
     expect(within(again).getByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    // 할인 결제 기간의 끝과 무료 기간의 시작은 같은 시각이므로 날짜만 겹쳐 보이지 않게 시각과 "전까지"를 쓴다.
+    const paid = within(again).getByText("할인 결제 기간").nextElementSibling?.textContent ?? "";
+    expect(paid).toMatch(/(오전|오후) \d{1,2}:\d{2}부터 .+(오전|오후) \d{1,2}:\d{2} 전까지$/);
     expect(within(again).getAllByText("무료 기간").length).toBeGreaterThan(0);
     expect(within(again).getByLabelText("확정 일정")).not.toBeNull();
     expect(within(again).queryByRole("button", { name: "신청 철회" })).toBeNull();
