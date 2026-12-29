@@ -23,6 +23,7 @@ import { PRIVACY_BODY_1_1_1 } from "@/shared/legal/documents/previous/privacy-1-
 import { SUBSCRIPTION_TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/subscription-terms-1-0";
 import { TERMS_BODY_1_0 } from "@/shared/legal/documents/previous/terms-1-0";
 import { PRIVACY_BODY } from "@/shared/legal/documents/privacy";
+import { PRIVACY_BODY_1_2_1 } from "@/shared/legal/documents/privacy-1-2-1";
 import { SUBSCRIPTION_TERMS_BODY } from "@/shared/legal/documents/subscription-terms";
 import { TERMS_BODY } from "@/shared/legal/documents/terms";
 import { REFUND_BODY } from "@/shared/legal/documents/refund";
@@ -37,6 +38,7 @@ const CATALOG = [
   ["PRIVACY", "1.1", "371004f23c65f23e841feb1e20ca89251ad32b226e2bae7decf12aa2e6461cd4"],
   ["PRIVACY", "1.1.1", "3422afb570e7775a61ef15977d444163e5c8ced1da773519f5e292dc4063c162"],
   ["PRIVACY", "1.1.2", "d487034ab5325a256672c7f1f54c47eae20c3b59f47f904e25d1940bc283535b"],
+  ["PRIVACY", "1.2.1", "65825cb1441c3d7ace8b24316f40956ef187696da14b5f2196d2ae1b71e4ba6b"],
   ["REFUND_POLICY", "1.0", "ca3b07b5745e93e265a254da95daec416da3bf170e3822e90b092603e2c970cc"],
   ["REFUND_POLICY", "1.1", "76a55240d3c5d86a86793b43d3c8a99e6b464ddbe0cfa4592cd0a514412a83f3"],
   ["MARKETING", "1.0", "d0822e7880f278f5cf0b65f0f0ea63cd4530390c93813deedf780fa49d315dff"],
@@ -117,6 +119,7 @@ describe("약관 원문 해시 점검용 원문", () => {
     ["PRIVACY", "1.1", PRIVACY_BODY_1_1],
     ["PRIVACY", "1.1.1", PRIVACY_BODY_1_1_1],
     ["PRIVACY", "1.1.2", PRIVACY_BODY],
+    ["PRIVACY", "1.2.1", PRIVACY_BODY_1_2_1],
     ["PRIVACY", "1.0", PRIVACY_BODY_1_0],
     ["SUBSCRIPTION_PURCHASE", "1.1", SUBSCRIPTION_TERMS_BODY],
     ["SUBSCRIPTION_PURCHASE", "1.0", SUBSCRIPTION_TERMS_BODY_1_0],

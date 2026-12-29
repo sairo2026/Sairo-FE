@@ -14,7 +14,11 @@ describe("약관 본문 없는 목록(catalog)", () => {
         document.termsCode,
         {
           title: document.title,
-          versions: [document.version, ...legalPreviousVersions(document).map((v) => v.version)],
+          versions: [
+            document.version,
+            ...(document.formerLabels ?? []).map((v) => v.version),
+            ...legalPreviousVersions(document).map((v) => v.version),
+          ],
         },
       ]),
     );

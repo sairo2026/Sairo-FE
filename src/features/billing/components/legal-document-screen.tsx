@@ -8,6 +8,7 @@ import { LegalDocumentView } from "@/shared/legal/legal-document-view";
 import { SubprocessingSummary } from "@/shared/legal/subprocessing-summary";
 import {
   LEGAL_DOCUMENTS,
+  findFormerLabelLegalDocument,
   findLegalDocument,
   findPreviousLegalDocument,
   legalDocumentPath,
@@ -94,7 +95,12 @@ export function LegalDocumentScreen({
   initialCompanyInfo?: LegalCompanyInfo;
 }) {
   const current = findLegalDocument(slug);
-  const document = previousVersion ? findPreviousLegalDocument(slug, previousVersion) : current;
+  const formerLabel = previousVersion
+    ? findFormerLabelLegalDocument(slug, previousVersion)
+    : undefined;
+  const document = previousVersion
+    ? (formerLabel ?? findPreviousLegalDocument(slug, previousVersion))
+    : current;
   if (!current || !document) return null;
   const latestIsPublished = isPublishedLegalVersion(current, current.version, asOf);
   const awaitingActivation =
@@ -110,7 +116,9 @@ export function LegalDocumentScreen({
               ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. ${current.postponementNotice}`
               : upcomingDate
                 ? `이 문서는 현재 시행 중인 버전 ${previousVersion}입니다. 개정 버전 ${current.version}은 ${upcomingDate}부터 시행합니다.`
-                : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
+                : formerLabel
+                  ? `이 문서는 시행 버전 ${previousVersion}입니다. 버전 ${current.version}과 내용이 같고 버전 표기만 다릅니다.`
+                  : `이 문서는 시행 버전 ${previousVersion}입니다.`}{" "}
             {latestIsPublished ? (
               <Link
                 href={publishedLegalVersionPath(slug, current.version)}
