@@ -60,6 +60,8 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/members",
       "/members/requests",
       "/members/owner-transfer",
+      "/members/delegations",
+      "/members/1/transfer",
     ],
   },
   {
@@ -109,6 +111,7 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/contracts/1",
       "/settlements",
       "/tasks",
+      "/tasks/open",
       "/work-status",
       "/notifications",
       "/quick-records",
