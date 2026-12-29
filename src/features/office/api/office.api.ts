@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { WorkHandoverResponseSchema } from "@/lib/api/contracts/member-handover.schema";
+import type { WorkHandoverRequest } from "@/lib/api/contracts/member-handover.schema";
 import {
   EmploymentRosterCreateResponseSchema,
   EmploymentRosterListResponseSchema,
@@ -419,5 +421,19 @@ export function withdrawTransfer(transferId: number) {
   return apiFetch(`/api/owner-transfers/${transferId}/withdraw`, {
     method: "POST",
     schema: OwnerTransferWithdrawResponseSchema,
+  });
+}
+
+/** 구성원이 맡은 고객·매물·업무를 다른 구성원에게 넘긴다. 접근 정지나 내보내기 전에만 할 수 있다. */
+export function handOverWork(
+  membershipId: number,
+  request: WorkHandoverRequest,
+  idempotencyKey: string,
+) {
+  return apiFetch(`/api/offices/current/memberships/${membershipId}/work-handover`, {
+    method: "POST",
+    body: request,
+    idempotencyKey,
+    schema: WorkHandoverResponseSchema,
   });
 }
