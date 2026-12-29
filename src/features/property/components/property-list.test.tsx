@@ -542,6 +542,25 @@ describe("매물 목록", () => {
       expect(screen.queryByRole("link", { name: "국민대 앞 아파트" })).toBeNull();
     });
 
+    it("보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과를 보여준다", async () => {
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByRole("link", { name: "국민대 앞 아파트" });
+      await user.click(screen.getByLabelText("국민대 앞 아파트 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const confirm = await screen.findByRole("dialog");
+      server.use(
+        http.post("/api/properties/slice", () =>
+          errorResponse(429, "RATE_LIMITED", "많음", { retryAfterSeconds: 30 }),
+        ),
+      );
+      await user.click(within(confirm).getByRole("button", { name: "보관" }));
+      const notice = await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });
+      await waitFor(() => expect(screen.queryByRole("table", { hidden: true })).toBeNull());
+      await user.click(within(notice).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
     it("보관할 수 없는 매물은 건마다 이유를 알려 주고 나머지는 보관한다", async () => {
       const state = getMockPropertyState();
       setMockPropertyState({

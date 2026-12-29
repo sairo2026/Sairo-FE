@@ -209,15 +209,24 @@ function pagingWithSelectionReset(
 
 export function PropertyListScreen() {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
-  // 활성 등록 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
+  // 활성 등록이나 보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 목록 밖에 둔다.
   // 대상은 여는 순간의 매물로 고정한다.
   const [activating, setActivating] = useState<Row[] | null>(null);
+  const [archiving, setArchiving] = useState<Row[] | null>(null);
+  function deselect(ids: readonly number[]) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const id of ids) next.delete(String(id));
+      return next;
+    });
+  }
   return (
     <>
       <PropertyListBody
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         onActivate={setActivating}
+        onArchive={setArchiving}
       />
       {activating ? (
         <BulkActivateDialog
@@ -225,11 +234,17 @@ export function PropertyListScreen() {
           onClose={() => setActivating(null)}
           onFinished={(activatedIds) => {
             setActivating(null);
-            setSelectedIds((current) => {
-              const next = new Set(current);
-              for (const id of activatedIds) next.delete(String(id));
-              return next;
-            });
+            deselect(activatedIds);
+          }}
+        />
+      ) : null}
+      {archiving ? (
+        <BulkArchiveDialog
+          targets={archiving}
+          onClose={() => setArchiving(null)}
+          onFinished={(archivedIds) => {
+            setArchiving(null);
+            deselect(archivedIds);
           }}
         />
       ) : null}
@@ -241,16 +256,17 @@ function PropertyListBody({
   selectedIds,
   setSelectedIds,
   onActivate,
+  onArchive,
 }: {
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onActivate: (targets: Row[]) => void;
+  onArchive: (targets: Row[]) => void;
 }) {
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [applied, setApplied] = useState<Filters>(EMPTY_FILTERS);
   const [size, setSize] = useState<PageSize>(25);
   const [filterError, setFilterError] = useState<string>();
-  const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const { isReadOnly } = useOfficeAccess();
   const categories = usePropertyCategories();
   const members = useAssignableMembers();
@@ -481,7 +497,7 @@ function PropertyListBody({
               variant="ghost"
               size="sm"
               disabled={isReadOnly || selectedRows.length === 0}
-              onClick={() => setIsArchiveOpen(true)}
+              onClick={() => onArchive(selectedRows)}
             >
               <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none">
                 <path
@@ -760,25 +776,6 @@ function PropertyListBody({
               : "등록된 매물이 없습니다. 매물 등록 버튼으로 첫 매물을 등록해 주세요."
         }
       />
-      {isArchiveOpen ? (
-        <BulkArchiveDialog
-          targets={selectedRows.map((row) => ({
-            propertyId: row.propertyId,
-            name: row.name,
-            registrationStage: row.registrationStage,
-            version: row.version,
-          }))}
-          onClose={() => setIsArchiveOpen(false)}
-          onFinished={(archivedIds) => {
-            setIsArchiveOpen(false);
-            setSelectedIds((current) => {
-              const next = new Set(current);
-              for (const id of archivedIds) next.delete(String(id));
-              return next;
-            });
-          }}
-        />
-      ) : null}
     </div>
   );
 }
