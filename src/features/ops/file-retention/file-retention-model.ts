@@ -159,8 +159,21 @@ export function isSameHold(
   );
 }
 
-/** 보내기 전에 멈춘 이유. 서버의 상태는 바뀌지 않았다. */
-export class RetentionStoppedError extends Error {}
+/** 보내기 전에 멈춘 이유. UNREADABLE은 최신 상태를 읽지 못한 것, NOT_HELD는 처리할 보류가 없는 것이다. */
+type StopReason = "UNREADABLE" | "NOT_HELD";
+
+const STOP_COPY: Record<StopReason, string> = {
+  UNREADABLE: "최신 보류 상태를 확인하지 못해 처리하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+  NOT_HELD:
+    "이미 보류가 풀렸거나 끝났거나 삭제된 자료라 처리하지 않았습니다. 창을 닫고 목록에서 상태를 확인해 주세요.",
+};
+
+/** 화면이 스스로 멈춘 경우. 서버의 상태는 바뀌지 않았다. */
+export class RetentionStoppedError extends Error {
+  constructor(readonly reason: StopReason) {
+    super(reason);
+  }
+}
 
 /** 요청이 서버에 닿았는지, 처리됐는지 알 수 없는 실패다. */
 function isUnknownResult(error: unknown): boolean {
@@ -169,7 +182,7 @@ function isUnknownResult(error: unknown): boolean {
 }
 
 export function describeRetentionError(error: unknown): string {
-  if (error instanceof RetentionStoppedError) return error.message;
+  if (error instanceof RetentionStoppedError) return STOP_COPY[error.reason];
   if (isUnknownResult(error)) {
     return "처리 결과를 확인하지 못했습니다. 창을 닫고 목록에서 이 자료의 상태를 확인해 주세요.";
   }

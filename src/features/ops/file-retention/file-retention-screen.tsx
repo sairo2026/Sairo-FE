@@ -150,9 +150,7 @@ async function readLatest<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch {
-    throw new RetentionStoppedError(
-      "최신 보류 상태를 확인하지 못해 처리하지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
-    );
+    throw new RetentionStoppedError("UNREADABLE");
   }
 }
 
@@ -168,12 +166,18 @@ function RetentionBoard() {
   const { hold, release } = useFileRetentionActions();
 
   const verifiedUntil = useRef(0);
-  const [stepUp, setStepUp] = useState<{ settle: (verified: boolean) => void } | null>(null);
+  const askCount = useRef(0);
+  const [stepUp, setStepUp] = useState<{
+    id: number;
+    settle: (verified: boolean) => void;
+  } | null>(null);
 
   function verifyOperator(): Promise<boolean> {
     if (verifiedUntil.current > new Date().getTime()) return Promise.resolve(true);
     return new Promise((resolve) => {
+      askCount.current += 1;
       setStepUp({
+        id: askCount.current,
         settle: (verified) => {
           setStepUp(null);
           if (verified) verifiedUntil.current = new Date().getTime() + STEP_UP_REUSE_MS;
@@ -205,9 +209,7 @@ function RetentionBoard() {
     const latest = await readLatest(() => fetchCurrentItem(item));
     void list.refetch();
     if (latest === null || (kind === "release" && !isHeld(latest, new Date().getTime()))) {
-      throw new RetentionStoppedError(
-        "이미 보류가 풀렸거나 끝났거나 삭제된 자료라 처리하지 않았습니다. 창을 닫고 목록에서 상태를 확인해 주세요.",
-      );
+      throw new RetentionStoppedError("NOT_HELD");
     }
     setPending({ kind, item: latest, isChanged: true });
     return null;
@@ -352,6 +354,8 @@ function RetentionBoard() {
       ) : null}
       {stepUp ? (
         <OpsStepUpDialog
+          // 이어서 다시 물을 때 앞서 쓴 코드가 남지 않도록 매번 새로 연다.
+          key={stepUp.id}
           expectedOperatorId={operatorId}
           onSuccess={() => stepUp.settle(true)}
           onCancel={() => stepUp.settle(false)}

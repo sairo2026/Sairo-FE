@@ -391,9 +391,12 @@ describe("원본 파일 보관 화면", () => {
       );
       await passStepUp(user);
       await waitFor(() => expect(bodies).toHaveLength(1));
-      const again = await screen.findByRole("dialog", { name: "운영자 재인증" });
+      // 앞서 쓴 코드가 남은 창이 아니라 비어 있는 새 창이 열려야 한다.
+      await waitFor(() => {
+        const again = screen.getByRole("dialog", { name: "운영자 재인증" });
+        expect(within(again).getByLabelText<HTMLInputElement>("확인 코드").value).toBe("");
+      });
       expect(within(dialog).getByLabelText<HTMLTextAreaElement>(label).value).toBe("확인 완료");
-      expect(within(again).getByLabelText<HTMLInputElement>("확인 코드").value).toBe("");
       await passStepUp(user);
       expect(await screen.findByText(done)).toBeTruthy();
       expect(bodies).toHaveLength(2);
