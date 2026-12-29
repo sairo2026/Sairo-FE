@@ -279,9 +279,10 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
           id="import-file"
           label="파일 (XLS, XLSX, CSV · 최대 4MB)"
           hint={
-            remaining <= IMPORT_QUOTA_NOTICE_AT ? (
-              <span role="status">{IMPORT_COPY.quota(remaining)}</span>
-            ) : undefined
+            // 안내가 나중에 나타나도 보조 기기가 읽도록 상태 영역은 항상 그려 둔다.
+            <span role="status">
+              {remaining <= IMPORT_QUOTA_NOTICE_AT ? IMPORT_COPY.quota(remaining) : null}
+            </span>
           }
           accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
           multiple
@@ -294,8 +295,8 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       </div>
       <p className="text-caption text-ink-2">
         여러 파일을 선택하거나 더 추가할 수 있습니다. 4MB는 파일별 한도입니다. 파일마다 종류와 출처,
-        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도입니다.
-        {remaining <= IMPORT_QUOTA_NOTICE_AT ? " 직접 실행할 때마다 1회씩 사용합니다." : ""}
+        시트, 열 연결을 확인한 뒤 미리보기에서 하나씩 실행하세요. 파일 접수와 실행은 별도이며 직접
+        실행할 때마다 1회씩 사용합니다.
       </p>
       {queue.length > remaining && remaining > 0 ? (
         <FormNotice>
