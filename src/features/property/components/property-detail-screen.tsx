@@ -48,6 +48,7 @@ import {
 import { describePropertyError } from "../model/messages";
 import { OffersPanel } from "./offers-panel";
 import { RelatedCustomerContact } from "./related-customer-contact";
+import { SameBuildingNav } from "./same-building-nav";
 
 const RELATED_ROW_CLASS =
   "flex min-h-8 items-center justify-between gap-3 rounded-control py-4 clickable-row";
@@ -558,6 +559,9 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
         <FormNotice>보관된 매물입니다. 수정하려면 먼저 복원해 주세요.</FormNotice>
+      ) : null}
+      {!isArchived && property.address?.trim() ? (
+        <SameBuildingNav propertyId={property.propertyId} address={property.address} />
       ) : null}
       {!isArchived && !isDraft ? (
         <WorkShares targetType="PROPERTY" targetId={property.propertyId} />

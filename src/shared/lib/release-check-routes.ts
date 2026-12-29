@@ -99,6 +99,8 @@ export const RELEASE_CHECK_GROUPS: readonly ReleaseCheckGroup[] = [
       "/properties",
       "/properties/new",
       "/properties/1",
+      "/properties/buildings",
+      "/properties/1/building",
       "/customers",
       "/customers/1",
       "/coordinations",

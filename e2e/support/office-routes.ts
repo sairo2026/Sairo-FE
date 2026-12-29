@@ -12,6 +12,7 @@ export const OFFICE_ROUTES: ReadonlyArray<{
   { path: "/tasks", label: "오늘 할 일", roles: ROLES },
   { path: "/properties", label: "매물", roles: ["OWNER", "AGENT"] },
   { path: "/properties/new", label: "매물 등록", roles: ["OWNER", "AGENT"] },
+  { path: "/properties/buildings", label: "건물별 매물", roles: ["OWNER", "AGENT"] },
   { path: "/customers", label: "고객", roles: ["OWNER", "AGENT"] },
   { path: "/customers/new", label: "고객 등록", roles: ["OWNER", "AGENT"] },
   { path: "/coordinations", label: "방문 조율", roles: ROLES },
