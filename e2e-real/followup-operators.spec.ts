@@ -771,7 +771,7 @@ test("4-4 보완: 겹치지 않는 체험 이벤트의 2인 승인, 실행 전 �
   const ownerPage = await ownerCtx.newPage();
   await loginViaUi(ownerPage, world.a.owner.email, /\/(home|billing)$/);
   await ownerPage.goto("/import");
-  await ownerPage.getByLabel("이전할 자료").selectOption("CUSTOMER");
+  await ownerPage.getByLabel("가져올 자료").selectOption("CUSTOMER");
   await ownerPage.locator("#import-file").setInputFiles({
     name: `support-${RUN}.csv`,
     mimeType: "text/csv",

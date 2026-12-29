@@ -361,7 +361,7 @@ function MappingForm({
                           {field.required ? " (필수)" : ""}
                         </option>
                       ))}
-                      {preserves ? <option value={EXCLUDE}>제외(이전하지 않음)</option> : null}
+                      {preserves ? <option value={EXCLUDE}>제외(가져오지 않음)</option> : null}
                     </select>
                     {value === UNMAPPED ? (
                       <span className="mt-1 block text-ink-2">

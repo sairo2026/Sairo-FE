@@ -292,7 +292,14 @@ describe("접근 안내 문구", () => {
     const agent = describeAccess(context("VERIFIED_UNPAID", { role: "AGENT" }));
     expect(owner?.actions.map((action) => action.href)).toContain("/billing");
     expect(owner?.actions[0]).toEqual({ label: "구독·결제 시작", href: "/billing" });
-    expect(owner?.actions[1]?.href).toBe("/members/requests");
+    // 결제 시작만 앞에 두고 직원 승인·계정·문의는 접힌 목록으로 옮긴다. 경로는 그대로 남는다.
+    expect(owner?.actions).toHaveLength(1);
+    expect(owner?.moreActions?.map((action) => action.href)).toEqual([
+      "/members/requests",
+      "/account",
+      "/support",
+    ]);
+    expect(agent?.moreActions).toBeUndefined();
     expect(agent?.actions.map((action) => action.href)).not.toContain("/billing");
     expect(agent?.actions.some((action) => action.href.startsWith("/members"))).toBe(false);
     expect(agent?.description).toContain("대표가 사무소 이용을 시작하면");

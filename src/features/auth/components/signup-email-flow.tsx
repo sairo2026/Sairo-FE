@@ -248,6 +248,9 @@ function SignupEmailForm({ token, pricingNote }: { token?: string; pricingNote?:
       if (emailInputVersion.current !== version) return;
       if (error instanceof ApiError && error.status === 429 && error.retryAfterSeconds) {
         resend.start(error.retryAfterSeconds);
+        // 이미 새 메일을 요청한 상태다. 지난 링크 오류까지 함께 두면 무엇을 해야 하는지 알 수 없어 안내를 하나로 모은다.
+        setTokenState("none");
+        setTokenMessage(undefined);
         setEmailError(
           `${describeAuthError(error, EMAIL_REQUEST_FAILURE)} 받은 메일이 여러 개라면 가장 최근 인증 링크를 열어 주세요.`,
         );

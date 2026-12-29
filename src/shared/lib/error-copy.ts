@@ -159,7 +159,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   CANCELLATION_ALREADY_EFFECTIVE:
     "이미 적용된 해지는 철회할 수 없습니다. 이용 상태를 확인해 주세요.",
   IMPORT_NOT_CANCELLABLE:
-    "취소할 수 있는 기간이 지났거나 취소할 신규 데이터가 없습니다. 이전 결과를 확인해 주세요.",
+    "취소할 수 있는 기간이 지났거나 취소할 신규 데이터가 없습니다. 가져오기 결과를 확인해 주세요.",
   APPROVAL_INVALIDATED:
     "승인이 무효가 되어 실행할 수 없습니다. 승인 상태를 확인한 뒤 다시 요청해 주세요.",
   CONTRACT_REVISION_CONFLICT:
@@ -302,7 +302,7 @@ export const ERROR_CODE_COPY: Record<string, string> = {
   RATE_LIMITED: RATE_LIMITED_COPY,
   LOGIN_LOCKED: "로그인이 일시적으로 제한되었습니다. 잠시 뒤에 다시 시도해 주세요.",
   IMPORT_QUOTA_EXCEEDED:
-    "이번 달 데이터 이전 가능 횟수를 모두 사용했습니다. 다음 달에 다시 시도하거나 고객지원에 문의해 주세요.",
+    "이번 달 데이터 가져오기 가능 횟수를 모두 사용했습니다. 다음 달에 다시 시도하거나 고객지원에 문의해 주세요.",
   MFA_LOCKED: "확인 코드를 연속으로 틀려 잠시 잠겼습니다. 15분 뒤에 다시 시도해 주세요.",
   VISIT_REQUEST_QUOTA_EXCEEDED:
     "동시에 진행할 수 있는 신청 한도에 도달했습니다. 진행 중인 신청을 철회하거나 종결된 뒤 다시 시도해 주세요.",

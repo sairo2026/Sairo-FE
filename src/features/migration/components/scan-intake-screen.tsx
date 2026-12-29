@@ -114,7 +114,7 @@ export function ScanIntakeScreen() {
 function ScanWorkspace({ isReadOnly }: { isReadOnly: boolean }) {
   const session = useImportUploadSession();
   if (session.checkingSession) {
-    return <PageSkeleton label="변경된 세션의 자료 이전 권한을 확인하는 중입니다." />;
+    return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
   }
   return <ScanReview isReadOnly={isReadOnly} session={session} />;
 }
@@ -984,7 +984,7 @@ function ScanReview({
             자동으로 입력되지 않습니다. 한 페이지에 여러 건이 있으면 각 행을 따로 확인해 주세요.
           </p>
           <fieldset className="mt-4" disabled={reviewLocked || confirmedRows.length > 0}>
-            <legend className="text-caption font-semibold text-ink">이전할 자료</legend>
+            <legend className="text-caption font-semibold text-ink">가져올 자료</legend>
             <div className="mt-2 flex gap-4 text-body text-ink">
               <label className="flex items-center gap-2">
                 <input

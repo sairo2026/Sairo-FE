@@ -69,6 +69,10 @@ export function validateRegistration(values: RegistrationValues): FieldErrors<Re
 
   if (values.businessRegistrationNumber.replace(/\D/g, "").length !== 10) {
     errors.businessRegistrationNumber = "사업자등록번호 10자리를 입력해 주세요.";
+  } else if (
+    isBusinessNumberAsLicense(values.realEstateLicenseNumber, values.businessRegistrationNumber)
+  ) {
+    errors.realEstateLicenseNumber = LICENSE_IS_BUSINESS_NUMBER;
   }
   if (!isContactNumber(values.requestedRepresentativePhone)) {
     errors.requestedRepresentativePhone = "연락처는 숫자 7~15자리로 입력해 주세요.";
@@ -88,6 +92,14 @@ export function validateLookup(values: Record<LookupField, string>): FieldErrors
   if (authority) errors.registrationAuthority = authority;
   if (license) errors.realEstateLicenseNumber = license;
   return errors;
+}
+
+export const LICENSE_IS_BUSINESS_NUMBER =
+  "사업자등록번호와 같은 번호입니다. 중개사무소 개설등록증의 개설등록번호를 입력해 주세요.";
+
+/** 개설등록번호 칸에 사업자등록번호를 그대로 옮겨 적은 경우. 하이픈 유무는 구분하지 않는다. */
+export function isBusinessNumberAsLicense(license: string, businessNumber: string): boolean {
+  return license.replace(/[\s-]/g, "") === businessNumber.replace(/\D/g, "");
 }
 
 export function validateEvidenceFile(file: File): string | null {

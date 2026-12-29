@@ -83,7 +83,7 @@ test("저장이 끝난 뒤 Enter를 누른 채 두어도 같은 저장은 다시
   expect(seen.puts).toEqual(["1"]);
   expect(seen.batchGets).toHaveLength(batchGetsBefore + 1);
   await expectPreview(page);
-  await expect(page.getByRole("button", { name: "이전 실행" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "가져오기 실행" })).toBeEnabled();
 });
 
 test("저장이 끝난 직후 더블 클릭이 다시 와도 같은 저장은 다시 나가지 않는다", async ({ page }) => {
