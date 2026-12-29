@@ -15,14 +15,18 @@ import { isPromotionPreFirstPayment, useLaunchPaidPromotion } from "./launch-pai
 export function CardRegistrationNotice() {
   const launchOffer = usePublicLaunchOffer();
   const officePromotion = useLaunchPaidPromotion(null);
-  const contract = useFlatRateContract(useAcceptedQuoteId());
   // purchaseEnabled는 서버가 항상 false로 두는 값이라 쓰지 않는다. 공개 응답의 정상 구매·프로모션 접수 필드와
   // 첫 결제 전 단계의 사무소 단위 프로모션·정상 요금 응답 중 하나라도 열려 있으면 닫힘 문구를 보이지 않는다. 첫 결제를 마친 이용 단계는 신규 구매 개방과 무관하다.
   const offer = launchOffer.isSuccess ? launchOffer.data : null;
-  const purchaseOpen =
+  const openWithoutContract =
     (offer ? isGeneralPurchaseOpen(offer) || isPromotionApplicationOpen(offer) : false) ||
-    isPromotionPreFirstPayment(officePromotion.data) ||
-    contract.data?.generalFirstPaid?.available === true;
+    isPromotionPreFirstPayment(officePromotion.data);
+  // 정상 요금 계약은 앞의 두 응답으로 열림을 확인하지 못했을 때만 읽는다. 프로모션을 신청할 수 있는 사무소에는 필요 없는 조회다.
+  const contract = useFlatRateContract(
+    useAcceptedQuoteId(),
+    !launchOffer.isLoading && !officePromotion.isLoading && !openWithoutContract,
+  );
+  const purchaseOpen = openWithoutContract || contract.data?.generalFirstPaid?.available === true;
   const mode = billingWidgetMode();
 
   return (
