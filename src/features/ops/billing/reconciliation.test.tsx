@@ -365,26 +365,29 @@ describe("대사 차이 해결", () => {
 
   it("그사이 기록이 바뀌어 거절되면 목록을 새로 읽어 최신 내용을 보인다", async () => {
     const user = userEvent.setup();
-    let reads = 0;
+    let rejected = false;
     server.use(
-      http.get("/api/ops/billing/reconciliation", () => {
-        reads += 1;
-        return undefined;
-      }),
-      http.post("/api/ops/billing/reconciliation/2/resolve", () =>
-        errorResponse(409, "PAYMENT_VERIFYING", "확인 중", { reason: "ENTRIES_CHANGED" }),
+      http.get("/api/ops/billing/reconciliation", () =>
+        rejected
+          ? HttpResponse.json({ items: [], page: 0, size: 25, totalElements: 0 })
+          : undefined,
       ),
+      http.post("/api/ops/billing/reconciliation/2/resolve", () => {
+        rejected = true;
+        return errorResponse(409, "PAYMENT_VERIFYING", "확인 중", { reason: "ENTRIES_CHANGED" });
+      }),
     );
     renderScreen();
     const dialog = await openResolve(user, 2);
     await user.type(within(dialog).getByLabelText("차이 원인"), "a");
     await user.type(within(dialog).getByLabelText("해결 근거"), "b");
-    const before = reads;
     await user.click(within(dialog).getByRole("button", { name: "해결 기록" }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
       "새로 불러온 목록에서",
     );
-    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "항목 2 해결 기록", hidden: true })).toBeNull(),
+    );
   });
 
   it("없는 항목은 404로 안내한다", async () => {

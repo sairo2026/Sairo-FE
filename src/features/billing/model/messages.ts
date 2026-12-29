@@ -38,6 +38,8 @@ export const COPY = {
   cancelImmediateConfirm:
     "해지하면 구독이 지금 바로 종료됩니다. 아직 결제되지 않은 청구서는 취소 처리되고, 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다. 종료된 구독은 해지 예약 취소로 되돌릴 수 없고 다시 구독하셔야 합니다.",
   cancelImmediateDone: "구독이 종료됐습니다. 종료 후 30일 동안 자료 조회와 내보내기가 가능합니다.",
+  cancelTermsChanged:
+    "확인하는 사이 이용 기간이나 구독 상태가 바뀌어 해지하지 않았습니다. 해지를 다시 눌러 언제 종료되는지 확인해 주세요.",
   cancelDone: (date: string) =>
     `해지가 예약됐습니다. 종료 예정 ${date}. 다음 결제는 진행되지 않습니다.`,
   cancelWithdrawConfirm: (date: string | null, amount: string | null) =>

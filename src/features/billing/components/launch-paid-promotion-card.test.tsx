@@ -1282,7 +1282,9 @@ describe("출시 유료 프로모션 카드", () => {
     );
     show();
     const card = within(await promotionCard());
-    expect(await card.findByText("정상 요금 결제 재개 예정일")).not.toBeNull();
+    expect(await card.findByText("예정된 정상 요금 자동결제가 없습니다.")).not.toBeNull();
+    expect(card.queryByText("정상 요금 결제 재개 예정일")).toBeNull();
+    expect(card.queryByText("정상 요금 결제 시작")).toBeNull();
     expect(card.queryByText(/전환 동의를 기록해 주세요/)).toBeNull();
     expect(card.queryByRole("button", { name: "정상 요금 전환 동의 기록" })).toBeNull();
     expect(card.queryByText(/동의 문구를 불러오지 못했습니다/)).toBeNull();

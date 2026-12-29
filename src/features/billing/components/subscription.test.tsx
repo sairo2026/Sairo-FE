@@ -1586,6 +1586,46 @@ describe("구독 현황", () => {
     expect(screen.queryByText(/해지가 예약됐습니다/)).toBeNull();
   });
 
+  it("해지 예약 창을 연 사이 이용 기간이 끝나면 보내지 않고 바로 종료된다는 확인을 다시 받는다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-02-08T14:59:00Z"));
+      billingState.subscription = buildSubscription({
+        status: "ACTIVE",
+        ...READY,
+        trialEndsAt: null,
+        nextChargeAt: null,
+        nextChargeAmount: null,
+        currentPeriodEnd: "2027-02-09T00:00:00+09:00",
+      });
+      const cancelled = vi.fn();
+      server.use(
+        http.post("/api/subscriptions/cancel", () => {
+          cancelled();
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      show();
+      await user.click(await screen.findByRole("button", { name: "해지 예약" }));
+      const reserve = await screen.findByRole("dialog", { name: "구독 해지를 예약하시겠습니까?" });
+      vi.setSystemTime(new Date("2027-02-08T15:00:01Z"));
+      await user.click(within(reserve).getByRole("button", { name: "해지 예약" }));
+      expect(await screen.findByText(/바뀌어 해지하지 않았습니다/)).not.toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(cancelled).not.toHaveBeenCalled();
+
+      await user.click(await screen.findByRole("button", { name: "구독 해지" }));
+      const now = await screen.findByRole("dialog", { name: "구독을 해지하시겠습니까?" });
+      expect(now.textContent).toContain("지금 바로 종료됩니다");
+      await user.click(within(now).getByRole("button", { name: "지금 해지" }));
+      expect(await screen.findByText(/구독이 종료됐습니다\. 종료 후 30일 동안/)).not.toBeNull();
+      expect(cancelled).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("해지 예약을 취소하면 구독이 계속된다", async () => {
     billingState.subscription = buildSubscription({
       status: "ACTIVE",

@@ -240,7 +240,28 @@ function Steps({ state }: { state: PromotionState }) {
   );
 }
 
-function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; monthly: number }) {
+/** 전환 동의 기간인데 서버가 동의를 받지 않는 상태. 자동 갱신이 멈춘 구독이라 정상 요금이 자동으로 결제되지 않는다. */
+function isRenewalStopped({ state, schedule, reconsentRequired }: LaunchPaidPromotion): boolean {
+  if (!schedule?.confirmed || schedule.renewalConsentRecorded !== false || reconsentRequired) {
+    return false;
+  }
+  if (state !== "PAID_PERIOD" && state !== "FREE_PERIOD") return false;
+  const now = new Date().getTime();
+  return (
+    new Date(schedule.renewalConsentOpensAt).getTime() <= now &&
+    now < new Date(schedule.renewalConsentExpiresAt).getTime()
+  );
+}
+
+function ScheduleView({
+  schedule,
+  monthly,
+  renewalStopped = false,
+}: {
+  schedule: PromotionSchedule;
+  monthly: number;
+  renewalStopped?: boolean;
+}) {
   return (
     <section
       aria-label={schedule.confirmed ? "확정 일정" : "일정 미리보기"}
@@ -274,10 +295,14 @@ function ScheduleView({ schedule, monthly }: { schedule: PromotionSchedule; mont
             value: promotionPeriod(schedule.paidPeriodEndsAt, schedule.freePeriodEndsAt),
             emphasis: true,
           },
-          {
-            label: "정상 요금 결제 시작",
-            value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
-          },
+          ...(renewalStopped
+            ? []
+            : [
+                {
+                  label: "정상 요금 결제 시작",
+                  value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(monthly)}`,
+                },
+              ]),
         ]}
       />
       {!schedule.confirmed ? (
@@ -1117,14 +1142,24 @@ function BenefitPeriod({ data }: { data: LaunchPaidPromotion }) {
               value: promotionEnd(schedule.freePeriodEndsAt),
               emphasis: true,
             },
-            {
-              label: "정상 요금 결제 재개 예정일",
-              value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
-            },
+            ...(isRenewalStopped(data)
+              ? []
+              : [
+                  {
+                    label: "정상 요금 결제 재개 예정일",
+                    value: `${promotionDate(schedule.normalBillingStartsAt)} · 월 ${formatKrw(contract.monthlyAmountWon)}`,
+                  },
+                ]),
           ]}
         />
       ) : null}
-      {schedule ? <ScheduleView schedule={schedule} monthly={contract.monthlyAmountWon} /> : null}
+      {schedule ? (
+        <ScheduleView
+          schedule={schedule}
+          monthly={contract.monthlyAmountWon}
+          renewalStopped={isRenewalStopped(data)}
+        />
+      ) : null}
       <DetailList
         layout="stacked"
         items={[
@@ -1185,12 +1220,10 @@ function RenewalConsentNotice({
       </FormNotice>
     );
   }
-  // 동의 기간인데 서버가 동의를 받지 않으면 자동 갱신이 멈춘 구독이다. 할 수 없는 동의를 요청하지 않는다.
-  const now = new Date().getTime();
-  const isOpen =
-    new Date(schedule.renewalConsentOpensAt).getTime() <= now &&
-    now < new Date(schedule.renewalConsentExpiresAt).getTime();
-  if (isOpen && !data.reconsentRequired) return null;
+  // 할 수 없는 동의를 요청하지 않는다.
+  if (isRenewalStopped(data)) {
+    return <FormNotice>예정된 정상 요금 자동결제가 없습니다.</FormNotice>;
+  }
   return (
     <div className="flex flex-col gap-3">
       <FormNotice>
