@@ -6,6 +6,10 @@ import {
   isApiStatus,
 } from "@/shared/lib/api-messages";
 
+/** 매물 목록 조회가 거부된 동안 확인 창에 보이는 안내 */
+export const LIST_BLOCKED =
+  "매물 목록을 불러오지 못해 지금은 처리할 수 없습니다. 이 창을 닫고 목록을 다시 불러와 주세요.";
+
 export { fieldErrorMap, isApiCode, isApiStatus };
 
 const MESSAGE_BY_CODE: Record<string, string> = {

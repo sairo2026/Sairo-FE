@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -540,6 +540,110 @@ describe("매물 목록", () => {
       await user.click(within(notice).getByRole("button", { name: "확인" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(screen.queryByRole("link", { name: "국민대 앞 아파트" })).toBeNull();
+    });
+
+    it("보관 뒤 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과를 보여준다", async () => {
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByRole("link", { name: "국민대 앞 아파트" });
+      await user.click(screen.getByLabelText("국민대 앞 아파트 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const confirm = await screen.findByRole("dialog");
+      server.use(
+        http.post("/api/properties/slice", () =>
+          errorResponse(429, "RATE_LIMITED", "많음", { retryAfterSeconds: 30 }),
+        ),
+      );
+      await user.click(within(confirm).getByRole("button", { name: "보관" }));
+      await waitFor(() => expect(screen.queryByRole("table", { hidden: true })).toBeNull());
+      // 목록이 사라진 뒤에 다시 찾아 결과 창이 남아 있는지 확인한다.
+      const notice = await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });
+      await user.click(within(notice).getByRole("button", { name: "확인" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it.each([
+      ["보관", "국민대 앞 아파트 선택", "DELETE"],
+      ["활성 등록", "담당자 없음 선택", "PATCH"],
+    ])(
+      "%s 확인 창을 연 뒤 목록 조회가 거부되면 새로 시작하지 못한다",
+      async (name, row, method) => {
+        const state = getMockPropertyState();
+        const first = state.properties.find((item) => item.propertyId === 501);
+        if (!first) throw new Error("시험 매물이 없습니다");
+        setMockPropertyState({
+          properties: [
+            first,
+            { ...first, propertyId: 601, name: "담당자 없음", registrationStage: "DRAFT" },
+          ],
+        });
+        const sent: string[] = [];
+        const record = ({ request }: { request: Request }) => {
+          if (request.method === method) sent.push(request.url);
+        };
+        server.events.on("request:start", record);
+        const user = userEvent.setup();
+        const { queryClient } = renderOffice(<PropertyListScreen />, { role: "OWNER" });
+        await user.click(await screen.findByLabelText(row));
+        await user.click(screen.getByRole("button", { name }));
+        const dialog = await screen.findByRole("dialog");
+        const submit = within(dialog).getByRole("button", { name });
+        await waitFor(() => expect(submit.getAttribute("aria-disabled")).not.toBe("true"));
+        server.use(
+          http.post("/api/properties/slice", () => errorResponse(403, "FORBIDDEN", "권한 없음")),
+        );
+        await act(() => queryClient.invalidateQueries());
+        expect(await within(dialog).findByText(/지금은 처리할 수 없습니다/)).not.toBeNull();
+        expect(submit.getAttribute("aria-disabled")).toBe("true");
+        await user.click(submit);
+        await user.click(within(dialog).getByRole("button", { name: "취소" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(sent).toHaveLength(0);
+        server.events.removeListener("request:start", record);
+      },
+    );
+
+    it("보관하는 사이 계정이 바뀌면 남은 매물을 보내지 않고 창을 닫는다", async () => {
+      const first = getMockPropertyState().properties.find((item) => item.propertyId === 501);
+      if (!first) throw new Error("시험 매물이 없습니다");
+      setMockPropertyState({ properties: [first, { ...first, propertyId: 601, name: "둘째" }] });
+      const sent: string[] = [];
+      server.use(
+        http.delete("/api/properties/:id", ({ request }) => {
+          sent.push(request.url);
+          forgetConfirmedSessionPrincipalInTab("member");
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await screen.findByLabelText("둘째 선택");
+      await user.click(screen.getByLabelText("전체 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const dialog = await screen.findByRole("dialog", {
+        name: "선택한 매물 2건을 보관하시겠습니까?",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "보관" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(sent).toHaveLength(1);
+    });
+
+    it("보관 버튼을 연달아 눌러도 한 번만 보낸다", async () => {
+      const sent: string[] = [];
+      server.use(
+        http.delete("/api/properties/:id", ({ request }) => {
+          sent.push(request.url);
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderOffice(<PropertyListScreen />, { role: "OWNER" });
+      await user.click(await screen.findByLabelText("국민대 앞 아파트 선택"));
+      await user.click(screen.getByRole("button", { name: "보관" }));
+      const dialog = await screen.findByRole("dialog");
+      await user.dblClick(within(dialog).getByRole("button", { name: "보관" }));
+      await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });
+      expect(sent).toHaveLength(1);
     });
 
     it("보관할 수 없는 매물은 건마다 이유를 알려 주고 나머지는 보관한다", async () => {
