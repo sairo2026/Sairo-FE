@@ -2,7 +2,12 @@ import { ApiError } from "@/shared/api/api-error";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import type { PropertyListResponse } from "@/lib/api/contracts/property.schema";
-import { fetchProperty, listPropertySlice, updateProperty } from "../api/property.api";
+import {
+  countProperties,
+  fetchProperty,
+  listPropertySlice,
+  updateProperty,
+} from "../api/property.api";
 import type { PropertyCountParams } from "../api/property.api";
 import { describePropertyError, isApiCode } from "./messages";
 
@@ -17,12 +22,43 @@ export type ActivateTarget = {
 /** 한 번에 등록하는 매물 수의 상한. 서버에 한 건씩 보내므로 이보다 많으면 나누어 처리한다. */
 export const BULK_ACTIVATE_LIMIT = 1_000;
 const COLLECT_PAGE_SIZE = 100;
+/** 서버가 한 번에 세어 주는 최대 건수 */
+const COUNT_LIMIT = 10_000;
 
 export type CollectedDrafts = {
   targets: PropertyListResponse["items"];
-  /** 조건에 맞는 매물이 더 있는데 상한까지만 담았다. */
-  truncated: boolean;
+  /** 이번 대상에 담지 못하고 남은 매물 */
+  leftover: Leftover;
 };
+
+export type Leftover = {
+  /** 앞서 등록하지 못해 뒤로 미룬 매물 수 */
+  deferred: number;
+  /**
+   * 상한을 채워 아직 읽지 않은 임시저장 매물. 끝까지 읽었으면 null이다.
+   * count가 null이면 몇 건인지 알 수 없고, isMinimum이면 그보다 많을 수 있다.
+   */
+  unread: { count: number | null; isMinimum: boolean } | null;
+};
+
+/** 읽지 않은 매물 수. 세지 못해도 등록은 할 수 있으므로 모르는 것으로 둔다. */
+async function countUnread(
+  criteria: PropertyCountParams,
+  read: number,
+  signal: AbortSignal,
+): Promise<Leftover["unread"]> {
+  try {
+    const { totalElements, capped } = await countProperties(
+      { ...criteria, registrationStage: "DRAFT" },
+      signal,
+      COUNT_LIMIT,
+    );
+    const count = totalElements - read;
+    return { count: count > 0 ? count : null, isMinimum: Boolean(capped) };
+  } catch {
+    return { count: null, isMinimum: false };
+  }
+}
 
 export function hasAddress(target: { address: string | null }): boolean {
   return Boolean(target.address?.trim());
@@ -32,13 +68,21 @@ export function hasAddress(target: { address: string | null }): boolean {
  * 조건에 맞는 임시저장 매물을 모든 쪽에 걸쳐 모은다. 등록하면 목록이 줄어들므로 등록 전에 모두 모은다.
  * 주소 없는 매물은 등록되지 않아 다음에도 같은 자리에 남으므로, 읽는 쪽수에는 상한을 두지 않는다.
  * 상한을 두면 주소 없는 매물이 앞에 많을 때 뒤의 매물에 영영 닿지 못한다. 끝내려면 signal로 취소한다.
+ * 앞서 등록하지 못한 매물(tried, 오래전에 시도한 순서)도 같은 자리에 남으므로 아직 시도하지 않은 매물부터 담고,
+ * 끝까지 읽어 자리가 남을 때만 오래전에 시도한 순서로 다시 담는다.
  */
 export async function collectDraftProperties(
   criteria: PropertyCountParams,
   sort: string | undefined,
-  { signal, onProgress }: { signal: AbortSignal; onProgress: (count: number) => void },
+  {
+    signal,
+    onProgress,
+    tried = [],
+  }: { signal: AbortSignal; onProgress: (count: number) => void; tried?: readonly number[] },
 ): Promise<CollectedDrafts> {
   const found = new Map<number, CollectedDrafts["targets"][number]>();
+  const triedOrder = new Map(tried.map((id, index) => [id, index]));
+  const deferred = new Map<number, CollectedDrafts["targets"][number]>();
   let sendable = 0;
   let cursor: string | undefined;
   for (let page = 0; ; page += 1) {
@@ -47,18 +91,33 @@ export async function collectDraftProperties(
       signal,
     );
     for (const item of slice.items) {
-      if (item.registrationStage !== "DRAFT" || found.has(item.propertyId)) continue;
+      if (item.registrationStage !== "DRAFT") continue;
+      if (found.has(item.propertyId) || deferred.has(item.propertyId)) continue;
       if (hasAddress(item)) {
+        if (triedOrder.has(item.propertyId)) {
+          deferred.set(item.propertyId, item);
+          continue;
+        }
         if (sendable === BULK_ACTIVATE_LIMIT) {
-          return { targets: [...found.values()], truncated: true };
+          const unread = await countUnread(criteria, found.size + deferred.size, signal);
+          return {
+            targets: [...found.values()],
+            leftover: { deferred: deferred.size, unread },
+          };
         }
         sendable += 1;
       }
       found.set(item.propertyId, item);
     }
-    onProgress(found.size);
+    onProgress(found.size + deferred.size);
     if (!slice.hasNext || slice.items.length === 0) {
-      return { targets: [...found.values()], truncated: false };
+      const again = [...deferred.values()]
+        .sort((a, b) => (triedOrder.get(a.propertyId) ?? 0) - (triedOrder.get(b.propertyId) ?? 0))
+        .slice(0, BULK_ACTIVATE_LIMIT - sendable);
+      return {
+        targets: [...found.values(), ...again],
+        leftover: { deferred: deferred.size - again.length, unread: null },
+      };
     }
     // cursor를 주지 않는 옛 서버에서는 쪽 번호로 이어서 읽는다.
     const next = slice.nextCursor ?? undefined;

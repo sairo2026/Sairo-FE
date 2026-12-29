@@ -12,7 +12,7 @@ import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import { archiveProperty, fetchProperty } from "../api/property.api";
 import type { PropertyArchiveResult } from "../api/property.api";
-import { propertyKeys } from "../hooks/property-queries";
+import { propertyKeys, refreshPropertyQueries } from "../hooks/property-queries";
 import { LIST_BLOCKED, describePropertyError, isApiCode, isApiStatus } from "../model/messages";
 import { BlockedRetryNotice } from "./blocked-retry-notice";
 import type { BlockedList } from "./blocked-retry-notice";
@@ -215,7 +215,8 @@ export function BulkArchiveDialog({
         else onClose();
         return;
       }
-      await queryClient.invalidateQueries({ queryKey: propertyKeys.all });
+      // 목록 조회가 거부됐는지까지 반영된 뒤 결과를 보여 줘, 그 전에 다시 시도할 수 없게 한다.
+      await refreshPropertyQueries(queryClient);
       setOutcomes(results);
     },
     onSettled: () => {
