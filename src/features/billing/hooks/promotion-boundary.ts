@@ -28,17 +28,23 @@ export function boundaryRefetchOptions<TData>(
   };
 }
 
+const MAX_READS = 3;
+
 /**
- * 응답을 기다리는 사이 경계가 지났으면 한 번 더 읽는다. 마감 전에 서버가 판단한 응답이 마감 뒤에 도착해
- * 다시 확인한 결과처럼 쓰이지 않게 한다. 두 번째 요청이 실패하면 조회 실패로 남아 신청을 막은 상태가 이어진다.
+ * 응답을 기다리는 사이 경계가 지났으면 다시 읽는다. 마감 전에 서버가 판단한 응답이 마감 뒤에 도착해
+ * 다시 확인한 결과처럼 쓰이지 않게 한다. 다시 읽은 요청이 실패하면 조회 실패로 남아 신청을 막은 상태가 이어진다.
  */
 export async function readPastBoundary<TData>(
   read: () => Promise<TData>,
   boundariesOf: (data: TData) => Boundaries,
 ): Promise<TData> {
-  const startedAt = new Date().getTime();
-  const data = await read();
-  return crossedBoundary(boundariesOf(data), startedAt, new Date().getTime()) ? read() : data;
+  for (let attempt = 1; ; attempt += 1) {
+    const startedAt = new Date().getTime();
+    const data = await read();
+    // 시작과 마감 두 경계를 모두 넘겨도 세 번째 요청은 경계가 모두 지난 뒤에 시작한다.
+    if (attempt >= MAX_READS) return data;
+    if (!crossedBoundary(boundariesOf(data), startedAt, new Date().getTime())) return data;
+  }
 }
 
 /**

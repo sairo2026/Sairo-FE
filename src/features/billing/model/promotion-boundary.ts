@@ -12,9 +12,10 @@ export type Boundaries = readonly (string | null | undefined)[];
  */
 export function promotionBoundaryDelay(boundaries: Boundaries, nowMs: number): number | false {
   const times = boundaries.map((at) => Date.parse(at ?? "")).filter(Number.isFinite);
-  if (times.some((at) => at <= nowMs && nowMs - at < BOUNDARY_GRACE_MS)) return BOUNDARY_POLL_MS;
-  const next = Math.min(...times.filter((at) => at > nowMs));
-  return Number.isFinite(next) ? Math.min(next - nowMs, MAX_DELAY_MS) : false;
+  const justPassed = times.some((at) => at <= nowMs && nowMs - at < BOUNDARY_GRACE_MS);
+  const next = Math.min(...times.filter((at) => at > nowMs)) - nowMs;
+  if (justPassed) return Math.min(next, BOUNDARY_POLL_MS);
+  return Number.isFinite(next) ? Math.min(next, MAX_DELAY_MS) : false;
 }
 
 /** 마지막으로 읽은 뒤 지금까지 사이에 경계가 지났는지. */

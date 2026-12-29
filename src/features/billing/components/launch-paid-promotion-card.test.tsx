@@ -390,6 +390,7 @@ describe("출시 유료 프로모션 카드", () => {
         canConfirm: () => boolean;
         to: (ms: number) => Promise<void>;
         refetch: () => void;
+        reopen: () => void;
       }) => Promise<void>,
     ) {
       vi.useFakeTimers({ shouldAdvanceTime: false });
@@ -446,6 +447,7 @@ describe("출시 유료 프로모션 카드", () => {
           },
           to: (ms) => act(async () => void (await vi.advanceTimersByTimeAsync(ms - Date.now()))),
           refetch: () => void queryClient.refetchQueries({ queryKey: launchPaidPromotionKeys.all }),
+          reopen: () => void renderOffice(<SubscriptionScreen />, { role: "OWNER", queryClient }),
         });
       } finally {
         vi.useRealTimers();
@@ -499,6 +501,29 @@ describe("출시 유료 프로모션 카드", () => {
         await to(endsAt + 2_000);
         expect(within(card).queryByText("신청 마감 확인 중")).toBeNull();
         expect(within(card).getByText("신청 가능")).not.toBeNull();
+        // 조건을 다시 읽었으므로 확인 표시부터 다시 받는다.
+        const agree = within(card).getByRole<HTMLInputElement>("checkbox", {
+          name: /신청 확정 문구를 확인했습니다/,
+        });
+        if (!agree.checked) fireEvent.click(agree);
+        expect(canConfirm()).toBe(true);
+      }));
+
+    it("마감 전에 읽은 캐시로 마감 뒤 다시 들어오면 새 응답이 올 때까지 막는다", () =>
+      readyToConfirm(async ({ endsAt, hold, to, reopen }) => {
+        await to(endsAt - 2_000);
+        cleanup();
+        vi.setSystemTime(endsAt + 1_000);
+        const response = hold();
+        reopen();
+        await to(endsAt + 1_100);
+        expect(response.count()).toBeGreaterThan(0);
+        expect(screen.getByText("신청 마감 확인 중")).not.toBeNull();
+        expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+        setMockPaidPromotion({ policyStatus: "CLOSED" });
+        response.release();
+        await to(endsAt + 2_000);
+        expect(screen.queryByRole("heading", { name: "출시 프로모션" })).toBeNull();
       }));
   });
 
