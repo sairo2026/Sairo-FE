@@ -10,6 +10,11 @@ import {
   SESSION_PRINCIPAL_STORAGE_PREFIX,
   consumeSessionChangeAnnounced,
 } from "@/shared/session/session-principal";
+import {
+  clearUnconfirmedHandovers,
+  readUnconfirmedHandoverRaw,
+  rememberUnconfirmedHandover,
+} from "@/shared/session/unconfirmed-handover";
 import { authContextQueryKey, operatorQueryKey } from "../hooks/use-auth-context";
 import type * as AccountApi from "../api/account.api";
 import { loadSignupDraft, saveSignupDraft } from "../model/signup-draft";
@@ -138,6 +143,43 @@ describe("가입 입력의 세션 경계", () => {
       }),
     );
     expect(loadSignupDraft().name).toBe("");
+  });
+});
+
+describe("결과를 모르는 인계의 세션 경계", () => {
+  const first = { userId: 1, officeId: 12 };
+  const second = { userId: 2, officeId: 12 };
+
+  function remember(principal: typeof first) {
+    rememberUnconfirmedHandover(principal, 2, {
+      request: { toMembershipId: 1, kinds: ["TASK"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+  }
+
+  afterEach(() => clearUnconfirmedHandovers());
+
+  it("이 탭에서 로그아웃하면 지운다", () => {
+    remember(first);
+    act(() => announceSessionChange({ type: "signed-out", scope: "member" }));
+    expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull();
+  });
+
+  it("다른 탭에서 로그아웃하면 지운다", async () => {
+    renderProvider(() => {});
+    remember(first);
+    sendFromOtherTab("signed-out", "member");
+    await vi.waitFor(() => expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull());
+  });
+
+  it("로그인한 계정을 확인하면 다른 계정 것만 지운다", async () => {
+    remember(first);
+    remember(second);
+    account.userId = 2;
+    renderProvider((client) => client.setQueryData(authContextQueryKey, memberContext(12)));
+    await vi.waitFor(() => expect(readUnconfirmedHandoverRaw(first, 2)).toBeNull());
+    expect(readUnconfirmedHandoverRaw(second, 2)).not.toBeNull();
   });
 });
 

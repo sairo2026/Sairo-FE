@@ -8,6 +8,7 @@ import { useState } from "react";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { ErrorScreen } from "@/shared/components/feedback/error-screen";
 import { invalidateAssignmentCaches } from "@/shared/session/assignment-caches";
+import { authContextQueryKey } from "@/shared/session/auth-context-key";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import type { MembershipDetailResponse } from "@/lib/api/contracts/office.schema";
 import { QueryGate } from "@/shared/components/feedback/query-gate";
@@ -18,6 +19,7 @@ import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatSeoulDateTime } from "@/shared/lib/format";
 import { reinstateMembership, revokeMembership, suspendMembership } from "../api/office.api";
 import { officeKeys, useMembershipDetail } from "../hooks/office-queries";
+import { useUnconfirmedHandover } from "../hooks/use-unconfirmed-handover";
 import {
   MEMBERSHIP_STATUS_LABEL,
   MEMBERSHIP_STATUS_TONE,
@@ -34,7 +36,7 @@ import {
   StatusBadge,
 } from "@/shared/components/feedback/page-parts";
 import { WorkHandoverCard } from "./work-handover-card";
-import type { UnconfirmedHandover } from "./work-handover-card";
+import type { HandoverPhase } from "./work-handover-card";
 
 type Dialog = "suspend" | "reinstate" | "revoke" | null;
 
@@ -53,9 +55,12 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
   // 정지하거나 내보내면 남은 담당이 대표에게 바로 넘어가므로, 받을 사람은 그 전에만 정할 수 있다.
   const canHandOver = !isOwnerTarget && isApproved && !isReadOnly;
   // 넘어갔는지 모르는 인계. 이때 정지하거나 내보내면 남은 담당이 고른 사람 대신 대표에게 넘어갈 수 있다.
-  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedHandover | null>(null);
-  const [isHandingOver, setIsHandingOver] = useState(false);
-  const isLocked = unconfirmed !== null || isHandingOver;
+  // 새로고침하거나 화면을 다시 열어도 이어지도록 탭에 기억한 요청을 읽는다.
+  const { stored, isAccountUnknown } = useUnconfirmedHandover(detail.membershipId);
+  const [phase, setPhase] = useState<HandoverPhase>("idle");
+  // 이 화면에서 처음 보내 응답을 기다리는 요청은 아직 미확인으로 알리지 않는다.
+  const unconfirmed = phase === "sending" ? null : stored;
+  const isLocked = stored !== null || isAccountUnknown || phase !== "idle";
 
   async function refreshAll() {
     // 담당 캐시 무효화는 상세 재조회 응답을 기다리지 않고 변경 성공 즉시 함께 시작한다.
@@ -179,8 +184,7 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
         <WorkHandoverCard
           detail={detail}
           unconfirmed={unconfirmed}
-          onUnconfirmedChange={setUnconfirmed}
-          onPendingChange={setIsHandingOver}
+          onPhaseChange={setPhase}
           onChanged={refreshAll}
           onConflict={setError}
         />
@@ -213,8 +217,21 @@ function MemberDetailBody({ detail }: { detail: MembershipDetailResponse }) {
 
       {unconfirmed ? (
         <p role="status" className="text-caption text-status-danger-text">
-          인계 결과를 확인한 뒤에 접근을 정지하거나 내보낼 수 있습니다. 위의 ‘인계 결과 다시 확인’을
-          눌러 주세요.
+          인계 결과를 확인한 뒤에 접근을 정지하거나 내보낼 수 있습니다. 위의 1단계에서 먼저 확인해
+          주세요.
+        </p>
+      ) : null}
+      {isAccountUnknown ? (
+        <p role="status" className="text-caption text-status-danger-text">
+          결과를 확인하지 못한 인계가 있어 로그인한 계정을 확인하고 있습니다. 확인할 때까지 접근을
+          정지하거나 내보낼 수 없습니다.{" "}
+          <button
+            type="button"
+            className="underline clickable-link"
+            onClick={() => void queryClient.invalidateQueries({ queryKey: authContextQueryKey })}
+          >
+            계정 다시 확인
+          </button>
         </p>
       ) : null}
 

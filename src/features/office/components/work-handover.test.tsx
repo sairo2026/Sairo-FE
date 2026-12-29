@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getResponse, http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { errorResponse } from "@/mocks/error-responses";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { errorResponse, mockErrors } from "@/mocks/error-responses";
 import { memberHandoverHandlers } from "@/mocks/handlers/member-handover";
 import {
   getMockOfficeState,
@@ -18,6 +18,15 @@ import {
 } from "@/mocks/handlers/work";
 import { server, startMockServer } from "@/mocks/server";
 import { allApprovedMembershipsKey } from "@/shared/session/assignable-members";
+import {
+  confirmSessionPrincipalInTab,
+  forgetConfirmedSessionPrincipalInTab,
+} from "@/shared/session/session-principal";
+import {
+  HANDOVER_KEY_TTL_MS,
+  clearUnconfirmedHandovers,
+  rememberUnconfirmedHandover,
+} from "@/shared/session/unconfirmed-handover";
 import { renderOffice } from "@/shared/testing/office-render";
 import { MemberDetailScreen } from "./member-detail-screen";
 
@@ -26,6 +35,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/members/2",
 }));
 
+const OWNER = { userId: 1, officeId: 12 };
 const HANDOVER_PATH = "/api/offices/current/memberships/:membershipId/work-handover";
 
 let stopServer: () => void;
@@ -34,8 +44,12 @@ beforeAll(() => {
   stopServer = startMockServer();
 });
 
+beforeEach(() => confirmSessionPrincipalInTab("member", OWNER));
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  clearUnconfirmedHandovers();
   server.resetHandlers();
   resetMockOfficeState();
   resetMockWorkState();
@@ -65,6 +79,19 @@ function loseFirstResponse() {
     }),
   );
   return keys;
+}
+
+/** 새로고침이나 화면 이동처럼 화면을 처음부터 다시 연다. */
+async function reopen() {
+  cleanup();
+  renderOffice(<MemberDetailScreen membershipId={2} />, { role: "OWNER" });
+  await screen.findByText("구성원 정보");
+}
+
+async function recheckButton() {
+  const button = await screen.findByRole("button", { name: "인계 결과 다시 확인" });
+  await waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
+  return button;
 }
 
 function isDisabled(name: string): boolean {
@@ -168,29 +195,150 @@ describe("퇴사·휴직 전 업무 인계", () => {
     expect(keys[0]).toBe(keys[1]);
   });
 
-  it("다시 확인하다 권한 오류가 나도 2단계 잠금과 처음 키를 지킨다", async () => {
+  it.each([
+    ["401", () => mockErrors.unauthenticated(), /같은 계정으로 다시 로그인한 뒤/],
+    ["403", () => mockErrors.forbidden(), /대표 권한과 사무소 이용 상태를 확인한 뒤/],
+    ["429", () => mockErrors.rateLimited(30), /30초 뒤에 ‘인계 결과 다시 확인’을/],
+  ])(
+    "다시 확인하다 %s 오류가 나면 할 일을 알리고 2단계 잠금과 처음 키를 지킨다",
+    async (_status, respond, guidance) => {
+      const keys = loseFirstResponse();
+      const { user } = await chooseReceiver();
+      await confirmHandover(user);
+      await screen.findByText(/넘어갔는지 확인하지 못했습니다/);
+      server.use(
+        http.post(
+          HANDOVER_PATH,
+          ({ request }) => {
+            keys.push(request.headers.get("Idempotency-Key"));
+            return respond();
+          },
+          { once: true },
+        ),
+      );
+      await user.click(await recheckButton());
+      expect(await screen.findByText(guidance)).not.toBeNull();
+      expect(isDisabled("접근 정지")).toBe(true);
+      expect(isDisabled("내보내기")).toBe(true);
+      await user.click(await recheckButton());
+      expect(await screen.findByText(/을 넘겼습니다/)).not.toBeNull();
+      expect(keys).toHaveLength(3);
+      expect(new Set(keys).size).toBe(1);
+    },
+  );
+
+  it("화면을 다시 열어도 잠금을 지키고 같은 키로 확인하며, 이름은 저장하지 않는다", async () => {
     const keys = loseFirstResponse();
     const { user } = await chooseReceiver();
     await confirmHandover(user);
     await screen.findByText(/넘어갔는지 확인하지 못했습니다/);
-    server.use(
-      http.post(
-        HANDOVER_PATH,
-        ({ request }) => {
-          keys.push(request.headers.get("Idempotency-Key"));
-          return errorResponse(403, "FORBIDDEN", "권한이 없습니다.");
-        },
-        { once: true },
-      ),
-    );
-    const recheck = screen.getByRole("button", { name: "인계 결과 다시 확인" });
-    await user.click(recheck);
-    await waitFor(() => expect(keys).toHaveLength(2));
-    await waitFor(() => expect(recheck.getAttribute("aria-busy")).toBeNull());
+    const saved = JSON.stringify({ ...window.sessionStorage });
+    expect(saved).toContain(String(keys[0]));
+    expect(saved).not.toMatch(/김대표|이중개/);
+
+    await reopen();
     expect(isDisabled("접근 정지")).toBe(true);
-    await user.click(recheck);
+    expect(isDisabled("내보내기")).toBe(true);
+    expect(screen.getByText(/넘어갔는지 확인하지 못했습니다/)).not.toBeNull();
+    await user.click(await recheckButton());
+    expect(
+      await screen.findByText(/진행 고객 4건, 매물 7건, 업무 1건을 넘겼습니다/),
+    ).not.toBeNull();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(window.sessionStorage.length).toBe(0);
+    await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
+  });
+
+  it("응답을 기다리는 사이 화면을 다시 열어도 잠금을 지킨다", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, async () => {
+        sent();
+        await held;
+        return HttpResponse.error();
+      }),
+    );
+    const { user } = await chooseReceiver();
+    await confirmHandover(user);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    await reopen();
+    expect(isDisabled("접근 정지")).toBe(true);
+    expect(await recheckButton()).not.toBeNull();
+    release();
+  });
+
+  it("다시 확인한 결과가 확실한 거절이면 기억을 지운다", async () => {
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+    server.use(
+      http.post(HANDOVER_PATH, () => errorResponse(409, "INVALID_TRANSITION", "상태가 바뀜")),
+    );
+    const user = userEvent.setup();
+    await reopen();
+    await user.click(await recheckButton());
+    expect(await screen.findByText(/상태나 담당이 바뀌어 넘기지 못했습니다/)).not.toBeNull();
+    expect(window.sessionStorage.length).toBe(0);
+    await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
+  });
+
+  it("계정을 확인하기 전에는 잠그고, 다른 계정이 남긴 인계는 보이지 않는다", async () => {
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt: new Date().getTime(),
+    });
+    forgetConfirmedSessionPrincipalInTab("member");
+    await reopen();
+    expect(isDisabled("접근 정지")).toBe(true);
+    expect(screen.getByRole("button", { name: "계정 다시 확인" })).not.toBeNull();
+    act(() => confirmSessionPrincipalInTab("member", { userId: 2, officeId: 12 }));
+    expect(isDisabled("접근 정지")).toBe(false);
+    expect(screen.queryByRole("button", { name: "인계 결과 다시 확인" })).toBeNull();
+  });
+
+  it("저장소를 쓸 수 없어도 화면이 열리고 같은 탭에서는 잠금이 이어진다", async () => {
+    // 저장소가 막힌 브라우저는 sessionStorage를 읽는 순간 오류를 낸다.
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("막힘", "SecurityError");
+    });
+    const keys = loseFirstResponse();
+    const { user } = await chooseReceiver();
+    await confirmHandover(user);
+    await screen.findByText(/넘어갔는지 확인하지 못했습니다/);
+    await reopen();
+    expect(isDisabled("접근 정지")).toBe(true);
+    await user.click(await recheckButton());
     expect(await screen.findByText(/을 넘겼습니다/)).not.toBeNull();
-    expect(new Set(keys).size).toBe(1);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("서버가 키를 보관하는 기간이 지나면 다시 보내지 않고 직접 확인하게 한다", async () => {
+    rememberUnconfirmedHandover(OWNER, 2, {
+      request: { toMembershipId: 1, kinds: ["CUSTOMER"] },
+      key: "handover-key",
+      sentAt: new Date().getTime() - HANDOVER_KEY_TTL_MS,
+    });
+    const sent = vi.fn();
+    server.use(
+      http.post(HANDOVER_PATH, () => {
+        sent();
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    await reopen();
+    expect(isDisabled("접근 정지")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "직접 확인했습니다" }));
+    await waitFor(() => expect(isDisabled("접근 정지")).toBe(false));
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("자동 업무만 남으면 넘길 업무가 없다고 알린다", async () => {
