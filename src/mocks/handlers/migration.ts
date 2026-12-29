@@ -1,9 +1,11 @@
 import { http, HttpResponse } from "msw";
-import type { ImportBatchListResponse } from "@/lib/api/contracts/migration.schema";
 import type {
   ImportBatchDetail,
+  ImportBatchItem,
+  ImportBatchList,
   ImportPreview,
   MappingSuggestionWire,
+  LargeUploadLimits,
   Preservation,
   PreviewRow,
 } from "@/features/migration/api/wire";
@@ -38,6 +40,11 @@ export type MockMigrationState = {
   /** 월 제한이 없는 서버의 응답을 흉내 낸다. 없으면 이 필드를 주지 않는 서버다. */
   monthlyLimitUnlimited?: boolean;
   batches: MockBatch[];
+  /** 실행 중 건수·다시 처리 가능 여부·멈추기를 주는 새 서버인지. false면 그 필드를 보내지 않는다. */
+  liveStatus: boolean;
+  /** 여러 파일 묶음을 받는 서버인지. 묶음 자체의 상태는 import-sessions 모의 서버가 갖는다. */
+  sessions: boolean;
+  largeUpload: LargeUploadLimits | null;
   nextBatchId: number;
   notCancelled: Array<{ entityType: string; entityId: number; reason: string }>;
   previewRowCount: number;
@@ -123,6 +130,9 @@ function initialState(): MockMigrationState {
       ),
       buildMockBatch({ batchId: 302, fileName: "매물목록.csv", targetType: "PROPERTY" }),
     ],
+    liveStatus: false,
+    sessions: false,
+    largeUpload: null,
     nextBatchId: 400,
     notCancelled: [{ entityType: "CUSTOMER", entityId: 9001, reason: "EXTERNAL_LINK" }],
     previewRowCount: 60,
@@ -379,15 +389,21 @@ function mockPreservation(
   };
 }
 
-function findBatch(id: string | readonly string[] | undefined): MockBatch | undefined {
+export function findBatch(id: string | readonly string[] | undefined): MockBatch | undefined {
   return migrationState.batches.find((batch) => String(batch.detail.batchId) === String(id));
 }
 
-function denied() {
+export function denied() {
   return migrationState.callerRole === "OWNER" ? null : mockErrors.forbidden();
 }
 
-function toListItem(batch: MockBatch): ImportBatchListResponse["items"][number] {
+export function isRetryable({ detail }: MockBatch): boolean {
+  const counts = detail.counts;
+  if (!counts || !["COMPLETED", "FAILED"].includes(detail.status)) return false;
+  return counts.failed > 0 || (detail.status === "FAILED" && counts.unprocessed > 0);
+}
+
+export function toListItem(batch: MockBatch): ImportBatchItem {
   const { detail } = batch;
   return {
     batchId: detail.batchId,
@@ -405,6 +421,15 @@ function toListItem(batch: MockBatch): ImportBatchListResponse["items"][number] 
     officeId: detail.officeId,
     updatedAt: detail.updatedAt,
     version: detail.version,
+    ...(migrationState.liveStatus
+      ? {
+          succeededCount: detail.counts?.succeeded ?? null,
+          failedCount: detail.counts?.failed ?? null,
+          skippedDuplicateCount: detail.counts?.skippedDuplicate ?? null,
+          unprocessedCount: detail.counts?.unprocessed ?? null,
+          retryable: isRetryable(batch),
+        }
+      : {}),
   };
 }
 
@@ -415,7 +440,7 @@ function isManaged(batch: MockBatch) {
   );
 }
 
-function advanceExecution(batch: MockBatch) {
+export function advanceExecution(batch: MockBatch) {
   if (batch.detail.status !== "EXECUTING") return;
   const total = batch.detail.counts?.total ?? 60;
   batch.executeTicks += 1;
@@ -445,10 +470,13 @@ export const migrationHandlers = [
   http.get("/api/import-batches", () => {
     const blocked = denied();
     if (blocked) return blocked;
-    const body: ImportBatchListResponse = {
+    const body: ImportBatchList = {
       items: migrationState.batches.map(toListItem),
       remainingThisMonth: migrationState.remainingThisMonth,
       ...(migrationState.monthlyLimitUnlimited ? { monthlyLimitUnlimited: true } : {}),
+      ...(migrationState.sessions
+        ? { sessions: true, largeUpload: migrationState.largeUpload }
+        : {}),
     };
     return HttpResponse.json(body);
   }),
@@ -497,6 +525,29 @@ export const migrationHandlers = [
       ...batch.detail,
       sheets: batch.sheets,
       selectedSheetName: batch.selectedSheetName,
+      ...(migrationState.liveStatus ? { retryable: isRetryable(batch) } : {}),
+    });
+  }),
+
+  http.post("/api/import-batches/:batchId/stop", ({ params }) => {
+    const blocked = denied();
+    if (blocked) return blocked;
+    const batch = findBatch(params.batchId);
+    if (!batch || !migrationState.liveStatus) return mockErrors.notFound();
+    if (batch.detail.status !== "EXECUTING") {
+      return errorResponse(409, "INVALID_TRANSITION", "실행 중이 아닙니다.");
+    }
+    batch.detail.status = "FAILED";
+    batch.detail.failureReason = "실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.";
+    batch.detail.version += 1;
+    return HttpResponse.json({
+      batchId: batch.detail.batchId,
+      status: "FAILED",
+      cancellableUntil: null,
+      officeId: 12,
+      createdAt: NOW,
+      updatedAt: NOW,
+      version: batch.detail.version,
     });
   }),
 

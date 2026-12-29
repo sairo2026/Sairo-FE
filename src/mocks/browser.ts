@@ -4,6 +4,7 @@ import type { AuthContextResponse } from "@/lib/api/contracts/common.schema";
 import { handlers } from "./handlers";
 import { setMockPhoneVerificationRequired } from "./handlers/account";
 import { MOCK_ACTIVE_CONTEXT, setMockAuthContext } from "./handlers/auth";
+import { enableMockImportSessions } from "./handlers/import-sessions";
 import { legalReviewHandlers } from "./handlers/legal-review";
 import { setMockOperatorRepresentative } from "./handlers/ops-operators";
 import { setMockOperatorRoles, setMockTrustedDevices } from "./handlers/ops-session";
@@ -13,6 +14,7 @@ const ROLE_STORAGE_KEY = "sairo-mock-office-role";
 const OPS_ROLES_STORAGE_KEY = "sairo-mock-ops-roles";
 const TRUSTED_DEVICE_STORAGE_KEY = "sairo-mock-trusted-device";
 const BULK_PROPERTIES_STORAGE_KEY = "sairo-mock-bulk-properties";
+const IMPORT_SESSIONS_STORAGE_KEY = "sairo-mock-import-sessions";
 
 /** 접근 상태를 점검할 때 쓰는 모의 역할. 저장소 값 하나로 접근 상태와 역할을 함께 정한다. */
 const ACCESS_STATE_ROLES: Record<string, Partial<AuthContextResponse>> = {
@@ -101,6 +103,17 @@ function applyStoredBulkProperties(): void {
   }
 }
 
+/** 값이 `enabled`이면 여러 파일 묶음과 큰 파일 올리기를 받는 서버처럼 응답한다. 기본은 지금 운영과 같은 꺼짐이다. */
+function applyStoredImportSessions(): void {
+  try {
+    if (window.localStorage.getItem(IMPORT_SESSIONS_STORAGE_KEY) === "enabled") {
+      enableMockImportSessions();
+    }
+  } catch {
+    return;
+  }
+}
+
 /** 화면 대조용 캡처에서만 쓴다. 휴대폰 인증을 요구하는 가입 화면을 열 때 저장소 값으로 켠다. */
 function applyStoredPhoneVerification(): void {
   try {
@@ -116,6 +129,7 @@ applyStoredRole();
 applyStoredOpsRoles();
 applyStoredTrustedDevice();
 applyStoredBulkProperties();
+applyStoredImportSessions();
 applyStoredPhoneVerification();
 
 export const worker = setupWorker(...legalReviewHandlers, ...handlers);

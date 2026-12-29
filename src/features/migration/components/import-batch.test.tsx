@@ -1979,3 +1979,70 @@ describe("실행 결과", () => {
     ).toBe("true");
   });
 });
+
+describe("실행 멈추기와 이어하기", () => {
+  function executing(retryable: boolean | undefined) {
+    const batch = buildMockBatch({
+      batchId: 310,
+      status: "EXECUTING",
+      counts: { total: 60, succeeded: 20, failed: 0, skippedDuplicate: 0, unprocessed: 40 },
+    });
+    migrationState.batches.unshift(batch);
+    migrationState.liveStatus = retryable !== undefined;
+    return batch;
+  }
+
+  it("다시 처리 가능 여부를 보내지 않는 서버에는 멈추기 버튼을 보이지 않는다", async () => {
+    executing(undefined);
+    openBatch(310);
+    expect(await screen.findByRole("progressbar", { name: "가져오기 진행률" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("실행을 멈추면 저장한 줄을 남기고 남은 줄을 이어서 처리하게 한다", async () => {
+    const batch = executing(false);
+    server.use(
+      http.get("/api/import-batches/:batchId", () =>
+        HttpResponse.json({ ...batch.detail, retryable: batch.detail.status === "FAILED" }),
+      ),
+    );
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    expect(
+      await screen.findByText("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.", {
+        selector: "p[role=status].text-primary",
+      }),
+    ).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "남은 줄 이어서 처리" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("멈추기 경로가 없으면 버튼을 숨기고 실행이 이어진다고 알린다", async () => {
+    executing(false);
+    server.use(http.post("/api/import-batches/:batchId/stop", () => mockErrors.notFound()));
+    const user = userEvent.setup();
+    openBatch(310);
+    await user.click(await screen.findByRole("button", { name: "실행 멈추기" }));
+    expect(await screen.findByText(/지금은 실행을 멈출 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "실행 멈추기" })).toBeNull();
+  });
+
+  it("서버가 다시 처리할 수 없다고 알리면 실패가 있어도 다시 처리 버튼을 보이지 않는다", async () => {
+    server.use(
+      http.get("/api/import-batches/:batchId", () =>
+        HttpResponse.json({
+          ...buildMockBatch({
+            batchId: 311,
+            status: "COMPLETED",
+            counts: { total: 10, succeeded: 8, failed: 2, skippedDuplicate: 0, unprocessed: 0 },
+          }).detail,
+          retryable: false,
+        }),
+      ),
+    );
+    openBatch(311);
+    expect(await screen.findByText("실행 결과")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /다시 처리$/ })).toBeNull();
+  });
+});

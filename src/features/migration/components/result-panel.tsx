@@ -9,7 +9,7 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { ConfirmDialog } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
-import { cancelImport, retryFailedImport } from "../api/migration.api";
+import { cancelImport, retryFailedImport, stopImport } from "../api/migration.api";
 import type { ImportBatchDetail } from "../api/wire";
 import { migrationKeys, useImportBatches, useImportPreservation } from "../hooks/migration-queries";
 import { useUncertainLock } from "../hooks/use-uncertain-lock";
@@ -209,14 +209,44 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     },
   });
 
+  // 멈추기 경로가 없는 서버(404)로 확인되면 버튼을 숨긴다.
+  const [stopUnavailable, setStopUnavailable] = useState(false);
+  const stopMutation = useMutation({
+    mutationFn: stopImport,
+    onSuccess: async () => {
+      setError(undefined);
+      setMessage("실행을 멈췄습니다. 저장한 줄은 그대로 있습니다.");
+      await refresh();
+    },
+    onError: async (caught) => {
+      setUncertainAt(null);
+      setMessage(undefined);
+      const unavailable = caught instanceof ApiError && caught.status === 404;
+      if (unavailable) setStopUnavailable(true);
+      setError(
+        isOutcomeUncertain(caught)
+          ? IMPORT_COPY.outcomeUnconfirmed("실행 멈추기")
+          : unavailable
+            ? "지금은 실행을 멈출 수 없습니다. 실행은 그대로 이어집니다."
+            : describeMigrationError(caught, "실행을 멈추지 못했습니다."),
+      );
+      if (isOutcomeUncertain(caught)) await recheck();
+      else await refresh();
+    },
+  });
+
   const counts = batch.counts;
   const isExecuting = batch.status === "EXECUTING";
+  // 다시 처리할 수 있는지를 알려 주는 서버는 실행 멈추기와, 멈춘 실행의 취소도 받는다.
+  const tellsRetryable = typeof batch.retryable === "boolean";
   const isCompleted = batch.status === "COMPLETED";
   const isFailed = batch.status === "FAILED";
-  const canRetryRows =
-    !!counts &&
-    (isCompleted || isFailed) &&
-    (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+  const canRetryRows = tellsRetryable
+    ? batch.retryable === true && !isExecuting
+    : !!counts &&
+      (isCompleted || isFailed) &&
+      (counts.failed > 0 || (isFailed && counts.unprocessed > 0));
+  const onlyUnprocessed = tellsRetryable && counts?.failed === 0 && counts.unprocessed > 0;
   const execution = useImportExecutionOptions(
     batch.batchId,
     batch.targetType === "PROPERTY",
@@ -233,12 +263,12 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
   const isWindowOpen = cancellableUntil !== null && new Date(cancellableUntil).getTime() > now;
 
   useEffect(() => {
-    if (!isCompleted || !isWindowOpen) return;
+    if (!isWindowOpen) return;
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [isCompleted, isWindowOpen]);
+  }, [isWindowOpen]);
 
-  const canCancel = isCompleted && isWindowOpen;
+  const canCancel = (isCompleted || (isFailed && tellsRetryable)) && isWindowOpen;
   const visibleError = uncertainAt !== null && uncertainAt !== stateKey ? undefined : error;
   const createdLink = CREATED_LIST_LINK[batch.targetType];
 
@@ -246,6 +276,23 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
     <Card title="실행 결과">
       <div className="flex flex-col gap-5">
         {isExecuting ? <Progress batch={batch} /> : null}
+        {isExecuting && tellsRetryable && !stopUnavailable ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outlined"
+              size="sm"
+              guardDoubleClick
+              disabled={isLocked || isRechecking}
+              isLoading={stopMutation.isPending}
+              onClick={() => stopMutation.mutate(batch.batchId)}
+            >
+              실행 멈추기
+            </Button>
+            <p className="text-caption text-ink-2">
+              저장한 줄은 그대로 남고, 남은 줄은 나중에 이어서 처리할 수 있습니다.
+            </p>
+          </div>
+        ) : null}
         {counts ? (
           <DetailList
             items={[
@@ -277,7 +324,7 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
             실행 시각 {formatSeoulDateTime(batch.executedAt)}
           </p>
         ) : null}
-        {isCompleted ? (
+        {isCompleted || canCancel ? (
           <p className="text-caption text-ink-2">
             {canCancel && cancellableUntil
               ? IMPORT_COPY.cancelWindow(formatSeoulDateTime(cancellableUntil))
@@ -345,10 +392,10 @@ export function ResultPanel({ batch, isLocked, isInputLocked }: Props) {
                     });
                 }}
               >
-                실패한 줄만 다시 처리
+                {onlyUnprocessed ? "남은 줄 이어서 처리" : "실패한 줄만 다시 처리"}
               </Button>
             ) : null}
-            {isCompleted ? (
+            {isCompleted || canCancel ? (
               <Button
                 variant="ghost"
                 disabled={isLocked || !canCancel || isActionBlocked}
