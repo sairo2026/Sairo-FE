@@ -1,12 +1,48 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { apiFetch } from "@/shared/api/client";
+import { z } from "zod";
+import { apiFetch, withQuery } from "@/shared/api/client";
 import { MembershipStatusResponseSchema } from "@/lib/api/contracts/office.schema";
 import { readShares } from "@/shared/components/work-shares";
 import { useOptionalOfficeAccess } from "./office-access-context";
 import { recordScopeKey, useRecordScope } from "./record-scope";
 import { readTabPrincipalEpoch } from "./session-principal";
+
+const VisibleRecordsSchema = z.object({ items: z.array(z.object({ targetId: z.number() })) });
+
+/**
+ * 연결된 고객·매물 가운데 상세를 열 수 있는 기록인지 답한다. 이름이 가려지지 않는 곳에서 링크를 걸지 정할 때 쓴다.
+ * 업무 범위를 좁힌 사무소의 직원에게만 서버에 묻고, 확인하지 못한 기록은 열 수 없는 것으로 본다.
+ */
+export function useCanOpenRecords(
+  targetType: "CUSTOMER" | "PROPERTY",
+  targetIds: readonly number[],
+): (targetId: number) => boolean {
+  const office = useOptionalOfficeAccess()?.context.officeId ?? null;
+  const scope = useRecordScope();
+  const ids = [...new Set(targetIds)].sort((a, b) => a - b).join(",");
+  const visible = useQuery({
+    queryKey: [
+      ...recordScopeKey,
+      "visible",
+      office,
+      readTabPrincipalEpoch("member"),
+      targetType,
+      ids,
+    ],
+    queryFn: ({ signal }) =>
+      apiFetch(withQuery("/api/work/lookup", { targetType, ids }), {
+        schema: VisibleRecordsSchema,
+        cache: "no-store",
+        signal,
+      }),
+    enabled: scope.isNarrowed && ids !== "",
+  });
+  if (scope.isChecking) return () => false;
+  if (!scope.isNarrowed) return () => true;
+  return (targetId) => visible.data?.items.some((item) => item.targetId === targetId) === true;
+}
 
 export type RecordTarget = "CUSTOMER" | "PROPERTY" | "TASK";
 

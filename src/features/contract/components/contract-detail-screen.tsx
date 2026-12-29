@@ -16,6 +16,7 @@ import { daysUntil } from "@/features/property/model/format";
 import { PageHeader } from "@/shared/components/ui/page-header";
 import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { useCanOpenRecords } from "@/shared/session/record-permission";
 import { useRecordScope } from "@/shared/session/record-scope";
 import { HIDDEN_PROPERTY_NAME } from "@/shared/lib/hidden-record";
 import { isApiStatus } from "@/shared/lib/api-messages";
@@ -72,9 +73,12 @@ function leaseEndDistanceText(days: number | null, isMatured: boolean): string |
 function PartyCard({
   title,
   parties,
+  canOpenCustomer,
 }: {
   title: string;
   parties: ContractDetailResponse["sellerLandlordParties"];
+  /** 당사자 이름은 언제나 보이지만, 볼 수 없는 고객의 상세로는 링크를 걸지 않는다. */
+  canOpenCustomer: (customerId: number) => boolean;
 }) {
   return (
     <div className={cn(INSET_CLASS, "flex min-w-0 flex-col gap-1 p-4")}>
@@ -87,7 +91,7 @@ function PartyCard({
             <li key={party.partyId} className="flex min-w-0 flex-col gap-1">
               <span className="flex flex-wrap items-center gap-x-2">
                 <span className="text-body font-bold text-ink">{party.name}</span>
-                {party.customerId ? (
+                {party.customerId && canOpenCustomer(party.customerId) ? (
                   <Link
                     href={`/customers/${party.customerId}`}
                     className="text-caption font-semibold text-primary hover:underline"
@@ -247,6 +251,12 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
   const intake = useCustomerIntake();
   const [dialog, setDialog] = useState<Dialog>(null);
   const property = useContractProperty(detail.propertyId);
+  const canOpenCustomer = useCanOpenRecords(
+    "CUSTOMER",
+    [...detail.sellerLandlordParties, ...detail.buyerTenantParties].flatMap((party) =>
+      party.customerId ? [party.customerId] : [],
+    ),
+  );
   const isPropertyHidden = useRecordScope().isNarrowed && isApiStatus(property.error, 404);
   const revisions = useRevisions(detail.contractId, detail.contractStatus !== "DRAFT");
   const revisionNumbers = revisionNumberMap(revisions.data?.items ?? []);
@@ -535,8 +545,16 @@ function DetailBody({ detail }: { detail: ContractDetailResponse }) {
             <div className="h-px bg-line" aria-hidden="true" />
             <h3 className="text-body font-bold text-ink">계약 당사자</h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <PartyCard title="매도·임대인" parties={detail.sellerLandlordParties} />
-              <PartyCard title="매수·임차인" parties={detail.buyerTenantParties} />
+              <PartyCard
+                title="매도·임대인"
+                parties={detail.sellerLandlordParties}
+                canOpenCustomer={canOpenCustomer}
+              />
+              <PartyCard
+                title="매수·임차인"
+                parties={detail.buyerTenantParties}
+                canOpenCustomer={canOpenCustomer}
+              />
             </div>
           </section>
           <section

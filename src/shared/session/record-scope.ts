@@ -42,7 +42,12 @@ async function fetchIsNarrowed(signal: AbortSignal): Promise<boolean> {
  * 업무 범위 상태. 기능이 없는 서버와 대표·중개보조원에게는 언제나 좁혀지지 않은 것으로 답해 지금 화면을 그대로 둔다.
  * 확인하지 못한 동안에도 화면을 막지 않는다. 실제 권한은 서버가 요청마다 판단한다.
  */
-export function useRecordScope(): { isNarrowed: boolean; isSettled: boolean } {
+export function useRecordScope(): {
+  isNarrowed: boolean;
+  /** 기능이 켜진 사무소의 중개사인데 범위가 좁혀졌는지 아직 모르는 동안. */
+  isChecking: boolean;
+  isSettled: boolean;
+} {
   const access = useOptionalOfficeAccess();
   const feature = useWorkFeature("recordScope").status;
   const enabled = feature === "on" && access?.role === "AGENT";
@@ -59,6 +64,7 @@ export function useRecordScope(): { isNarrowed: boolean; isSettled: boolean } {
   });
   return {
     isNarrowed: enabled && query.data === true,
+    isChecking: enabled && query.isPending,
     isSettled: feature !== "checking" && (!enabled || !query.isPending),
   };
 }

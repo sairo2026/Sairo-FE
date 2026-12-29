@@ -81,7 +81,7 @@ for (const width of [390, 1440]) {
 
     await page.goto("/exports");
     await expect(
-      page.getByText(/사무소가 정한 업무 범위에서는 쓸 수 없는 기능입니다/),
+      page.getByText(/지금은 사무소가 정한 업무 범위에서 쓸 수 없는 기능입니다/),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "내보내기 만들기" })).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

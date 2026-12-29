@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ContractDetailScreen } from "@/features/contract/components/contract-detail-screen";
 import { CustomerDetailScreen } from "@/features/customer/components/customer-detail-screen";
 import {
   CustomerCreateScreen,
@@ -15,6 +16,11 @@ import { OfficeInfoScreen } from "@/features/office/components/office-info-scree
 import { RecordScopeScreen } from "@/features/office/components/record-scope-screen";
 import { PropertyDetailScreen } from "@/features/property/components/property-detail-screen";
 import { launchAvailabilityFixture } from "@/mocks/handlers";
+import {
+  buildMockContract,
+  resetMockContractState,
+  setMockContractState,
+} from "@/mocks/handlers/contract";
 import {
   getMockCustomerState,
   resetMockCustomerState,
@@ -30,6 +36,7 @@ import { renderOffice } from "@/shared/testing/office-render";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/customers/302",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 let stopServer: () => void;
@@ -42,6 +49,7 @@ afterEach(() => {
   cleanup();
   server.resetHandlers();
   resetMockWorkFeatures();
+  resetMockContractState();
   resetMockCustomerState();
   resetMockPropertyState();
   resetMockWorkState();
@@ -52,7 +60,8 @@ afterAll(() => stopServer());
 
 const ME = { membershipId: 2, name: "이중개" };
 const VIEW_ONLY = "공유받은 기록이라 보기만 할 수 있습니다";
-const RESTRICTED = "사무소가 정한 업무 범위에서는 쓸 수 없는 기능입니다. 대표에게 확인해 주세요.";
+const RESTRICTED =
+  "지금은 사무소가 정한 업무 범위에서 쓸 수 없는 기능입니다. 대표에게 확인해 주세요.";
 
 /** 업무 범위를 좁힌 사무소. 2번 중개사는 301번 고객을 담당하고 302번 고객을 공유받았다. */
 function narrow(canEdit = false) {
@@ -62,6 +71,20 @@ function narrow(canEdit = false) {
       "CUSTOMER:302": [{ ...ME, canEdit }],
       "TASK:71": [{ ...ME, canEdit }],
     },
+  });
+}
+
+/** 임대인은 볼 수 있는 301번 고객, 임차인은 볼 수 없는 999번 고객과 이어진 계약. */
+function linkContractParties() {
+  const party = { sequenceNo: 1, phone: null };
+  setMockContractState({
+    contracts: [
+      buildMockContract({
+        contractId: 9101,
+        sellerLandlordParties: [{ ...party, partyId: 1, name: "박임대", customerId: 301 }],
+        buyerTenantParties: [{ ...party, partyId: 2, name: "최임차", customerId: 999 }],
+      }),
+    ],
   });
 }
 
@@ -96,6 +119,23 @@ describe("기능이 없거나 꺼진 서버", () => {
     },
   );
 
+  it("계약 당사자의 고객 링크를 지금처럼 모두 걸고 볼 수 있는지 따로 묻지 않는다", async () => {
+    let lookups = 0;
+    server.use(
+      http.get("/api/work/lookup", () => {
+        lookups += 1;
+        return HttpResponse.json({ items: [] });
+      }),
+    );
+    setMockWorkFeatures({ recordScope: false });
+    linkContractParties();
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "AGENT" });
+    expect(await screen.findAllByRole("link", { name: "고객 보기" })).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getAllByRole("link", { name: "고객 보기" })).toHaveLength(2);
+    expect(lookups).toBe(0);
+  });
+
   it("사무소 정보에 업무 범위 링크를 두지 않는다", async () => {
     setMockWorkFeatures({ recordScope: false });
     renderOffice(<OfficeInfoScreen />, { role: "OWNER" });
@@ -117,7 +157,7 @@ describe("대표", () => {
     for (const name of ["보기", "수정", "내보내기·가져오기"]) {
       expect(screen.getByRole("heading", { name })).toBeTruthy();
     }
-    expect(screen.getByText("직원은 내보내기와 가져오기를 쓸 수 없습니다.")).toBeTruthy();
+    expect(screen.getByText("지금은 직원이 내보내기와 가져오기를 쓸 수 없습니다.")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "사무소 전체" }));
     expect(screen.getByText(/^사무소의 고객·매물·계약·방문·업무를 모두 봅니다\.$/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /저장/ })).toBeNull();
@@ -344,6 +384,34 @@ describe("범위를 좁힌 사무소의 중개사", () => {
     expect(screen.queryByRole("link", { name: "수정" })).toBeNull();
     expect(screen.queryByRole("link", { name: "계약 등록" })).toBeNull();
     expect(screen.queryByRole("button", { name: "더보기" })).toBeNull();
+  });
+
+  it("담당하는 계약의 당사자 이름은 모두 보이고 볼 수 있는 고객에만 상세 링크를 건다", async () => {
+    setMockWorkFeatures({ recordScope: true });
+    setMockRecordScope({ shares: {}, hidden: ["CUSTOMER:999"] });
+    linkContractParties();
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "AGENT" });
+    const link = await screen.findByRole("link", { name: "고객 보기" });
+    expect(link.getAttribute("href")).toBe("/customers/301");
+    expect(screen.getByText("박임대")).toBeTruthy();
+    expect(screen.getByText("최임차")).toBeTruthy();
+  });
+
+  it("고객을 볼 수 있는지 확인하지 못하면 당사자 이름만 보이고 링크를 걸지 않는다", async () => {
+    setMockWorkFeatures({ recordScope: true });
+    setMockRecordScope({ shares: {} });
+    linkContractParties();
+    let lookups = 0;
+    server.use(
+      http.get("/api/work/lookup", () => {
+        lookups += 1;
+        return HttpResponse.json({ code: "INVALID_REQUEST", message: "오류" }, { status: 400 });
+      }),
+    );
+    renderOffice(<ContractDetailScreen contractId={9101} />, { role: "AGENT" });
+    expect(await screen.findByText("최임차")).toBeTruthy();
+    await waitFor(() => expect(lookups).toBeGreaterThan(0));
+    expect(screen.queryByRole("link", { name: "고객 보기" })).toBeNull();
   });
 
   it("내보내기 화면을 열면 만들기 단추 대신 막힌 이유를 보여 준다", async () => {

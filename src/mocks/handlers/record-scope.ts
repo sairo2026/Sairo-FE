@@ -4,7 +4,11 @@ import { errorResponse } from "../error-responses";
 type MockShare = { membershipId: number; name: string; canEdit: boolean };
 
 /** 업무 범위를 담당·공유 기록으로 좁힌 사무소를 2번 중개사로 볼 때의 상태. 공유는 "CUSTOMER:302"처럼 적는다. */
-export type MockRecordScope = { shares: Record<string, MockShare[]> };
+export type MockRecordScope = {
+  shares: Record<string, MockShare[]>;
+  /** 볼 수 없는 기록. 서버처럼 조회 결과에서 뺀다. */
+  hidden?: string[];
+};
 
 const NOW = "2026-11-10T09:00:00+09:00";
 
@@ -44,11 +48,15 @@ export const recordScopeHandlers = [
     if (!scope) return undefined;
     const { searchParams } = new URL(request.url);
     const targetType = searchParams.get("targetType") ?? "";
-    const targetId = Number(searchParams.get("ids"));
-    return HttpResponse.json({
-      items: [
-        { targetType, targetId, sharedMembers: scope.shares[`${targetType}:${targetId}`] ?? [] },
-      ],
-    });
+    const { shares, hidden = [] } = scope;
+    const items = (searchParams.get("ids") ?? "")
+      .split(",")
+      .filter((id) => !hidden.includes(`${targetType}:${id}`))
+      .map((id) => ({
+        targetType,
+        targetId: Number(id),
+        sharedMembers: shares[`${targetType}:${id}`] ?? [],
+      }));
+    return HttpResponse.json({ items });
   }),
 ];
