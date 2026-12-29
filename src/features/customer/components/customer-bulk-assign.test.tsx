@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockBulkJobs, setMockBulkJobsEnabled } from "@/mocks/handlers/bulk-jobs";
@@ -12,6 +12,7 @@ import {
   setMockCustomerState,
 } from "@/mocks/handlers/customer";
 import { server, startMockServer } from "@/mocks/server";
+import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import { CustomerListScreen } from "./customer-list-screen";
 
@@ -148,6 +149,70 @@ describe("일괄 작업이 없는 서버의 고객 담당자 변경", () => {
     await screen.findByRole("dialog", { name: "고객 1명의 담당자를 바꿨습니다." });
     expect(sent).toHaveLength(2);
     expect(sent[1]?.key).toBe(sent[0]?.key);
+  });
+
+  it("결과를 모르는 채 다른 담당자로 다시 보내 거절되면 바뀌지 않았다고 단정하지 않는다", async () => {
+    seedCustomers(1);
+    capture("/api/work/reassign", (count) =>
+      count === 1 ? mockErrors.server() : mockErrors.versionConflict(4),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await pick(user, ["고객 1"]);
+    const dialog = await openAssign(user);
+    const submit = within(dialog).getByRole("button", { name: "담당자 변경" });
+    await user.click(submit);
+    await within(dialog).findByRole("alert");
+    await user.selectOptions(within(dialog).getByLabelText("새 담당자"), "이중개");
+    await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull());
+    await user.click(submit);
+    expect(await within(dialog).findByText(/아직 확인하지 못했습니다/)).not.toBeNull();
+    expect(within(dialog).queryByText(/아무것도 바꾸지 않았습니다/)).toBeNull();
+  });
+
+  it("보내는 사이 계정이 바뀌면 창을 닫고 목록을 다시 읽거나 다시 보내지 않는다", async () => {
+    seedCustomers(1);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let sent = 0;
+    server.use(
+      http.post("/api/work/reassign", async () => {
+        sent += 1;
+        await held;
+        return mockErrors.versionConflict(9);
+      }),
+    );
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await pick(user, ["고객 1"]);
+    const dialog = await openAssign(user);
+    const lists = capture("/api/customers/slice");
+    await user.click(within(dialog).getByRole("button", { name: "담당자 변경" }));
+    await waitFor(() => expect(sent).toBe(1));
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("1명 선택")).toBeNull();
+    release();
+    await delay(100);
+    expect(sent).toBe(1);
+    expect(lists).toHaveLength(0);
+  });
+
+  it("버전 충돌 뒤 목록 조회가 거부되면 창을 남기고 다시 보내지 못하게 한다", async () => {
+    seedCustomers(1);
+    const sent = capture("/api/work/reassign", () => mockErrors.versionConflict(9));
+    const user = userEvent.setup();
+    renderOffice(<CustomerListScreen />, { role: "AGENT" });
+    await pick(user, ["고객 1"]);
+    const dialog = await openAssign(user);
+    server.use(http.post("/api/customers/slice", () => mockErrors.forbidden()));
+    const submit = within(dialog).getByRole("button", { name: "담당자 변경" });
+    await user.click(submit);
+    expect(await within(dialog).findByText(/지금은 처리할 수 없습니다/)).not.toBeNull();
+    expect(within(dialog).getByText(/1명은 바뀌었는지 확인하지 못했습니다/)).not.toBeNull();
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(submit);
+    expect(sent).toHaveLength(1);
   });
 
   it("읽기만 가능한 사무소에서는 담당자를 바꿀 수 없다", async () => {

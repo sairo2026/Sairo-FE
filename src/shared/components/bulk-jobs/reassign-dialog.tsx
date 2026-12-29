@@ -13,6 +13,7 @@ import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
+import { BULK_LIST_BLOCKED } from "./bulk-job-copy";
 import type { BulkTarget } from "./bulk-job-dialog";
 import { BulkTargetNames } from "./bulk-target-names";
 import { REASSIGN_MAX_ITEMS, reassignWork } from "./bulk-jobs.api";
@@ -20,7 +21,11 @@ import { refreshBulkJobTargets } from "./use-bulk-jobs";
 
 type Failure = { message: string; changed: string[]; unseen: number };
 
-function describeFailure(error: unknown): string {
+/** isUnresolved는 앞서 보낸 변경의 결과를 아직 모르는지다. 그때는 이번 거절만으로 바뀌지 않았다고 하지 않는다. */
+function describeFailure(error: unknown, isUnresolved: boolean): string {
+  if (isUnresolved && !isWriteOutcomeUnknown(error)) {
+    return "앞서 보낸 변경이 처리됐는지 아직 확인하지 못했습니다. 창을 닫고 고객이나 매물 상세에서 담당자를 확인한 뒤 다시 골라 주세요.";
+  }
   if (isWriteOutcomeUnknown(error)) {
     return "담당자가 바뀌었는지 확인하지 못했습니다. 다시 눌러도 두 번 바뀌지 않으며, 이미 바뀌었으면 그 결과를 보여 드립니다.";
   }
@@ -43,6 +48,7 @@ export function ReassignDialog({
   targetType,
   selected,
   reload,
+  isBlocked = false,
   onClose,
   onDone,
 }: {
@@ -50,6 +56,8 @@ export function ReassignDialog({
   selected: readonly BulkTarget[];
   /** 목록을 다시 읽어 지금 쪽의 최신 대상을 돌려준다. 읽지 못하면 빈 배열이다. */
   reload: () => Promise<readonly BulkTarget[]>;
+  /** 목록 조회가 거부된 동안에는 새로 보내지 않는다. */
+  isBlocked?: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -60,6 +68,7 @@ export function ReassignDialog({
   const [manager, setManager] = useState("");
   const [targets, setTargets] = useState(selected);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [isUnresolved, setIsUnresolved] = useState(false);
   const sending = useRef(false);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const unit = targetType === "CUSTOMER" ? "명" : "건";
@@ -77,15 +86,18 @@ export function ReassignDialog({
       void refreshBulkJobTargets(client, targetType);
     },
     onError: async (error) => {
+      if (!isSameSession()) return;
+      if (isWriteOutcomeUnknown(error)) setIsUnresolved(true);
       if (!(error instanceof ApiError) || error.status !== 409) {
-        setFailure({ message: describeFailure(error), changed: [], unseen: 0 });
+        setFailure({ message: describeFailure(error, isUnresolved), changed: [], unseen: 0 });
         return;
       }
       // 서버는 어느 항목이 바뀌었는지 알려 주지 않으므로 목록을 다시 읽어 버전이 달라진 항목을 찾는다.
       const latest = new Map((await reload()).map((item) => [item.id, item]));
+      if (!isSameSession()) return;
       const next = targets.map((item) => latest.get(item.id) ?? item);
       setFailure({
-        message: describeFailure(error),
+        message: describeFailure(error, isUnresolved),
         changed: next
           .filter((item, index) => item.version !== targets[index]?.version)
           .map((item) => item.name),
@@ -121,7 +133,12 @@ export function ReassignDialog({
 
   const isTooMany = targets.length > REASSIGN_MAX_ITEMS;
   const canStart =
-    !isReadOnly && manager !== "" && targets.length > 0 && !isTooMany && !change.isPending;
+    !isReadOnly &&
+    !isBlocked &&
+    manager !== "" &&
+    targets.length > 0 &&
+    !isTooMany &&
+    !change.isPending;
   function start() {
     if (!canStart || sending.current) return;
     if (!isSameSession()) {
@@ -160,6 +177,7 @@ export function ReassignDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        {isBlocked ? <FormAlert>{BULK_LIST_BLOCKED}</FormAlert> : null}
         <BulkTargetNames names={targets.map((item) => item.name)} unit={unit} />
         {isTooMany ? (
           <FormAlert>

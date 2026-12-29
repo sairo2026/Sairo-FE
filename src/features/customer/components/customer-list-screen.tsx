@@ -276,6 +276,10 @@ export function CustomerListScreen({
   ];
 
   // 목록을 다시 읽지 못해 오류 화면으로 바뀌어도 처리 결과가 사라지지 않게 두 화면의 같은 자리에 둔다.
+  const blockedError =
+    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)
+      ? query.error
+      : null;
   const dialogs = (
     <>
       {assigning && bulkJobs.isAvailable ? (
@@ -289,6 +293,7 @@ export function CustomerListScreen({
               isCustomerRole(roleFilter) ? `역할 ${CUSTOMER_ROLE_LABEL[roleFilter]}` : "",
             ].filter((text) => text !== ""),
           }}
+          isBlocked={blockedError !== null}
           onStarted={() => setSelected([])}
           onClose={() => setAssigning(null)}
         />
@@ -298,6 +303,7 @@ export function CustomerListScreen({
           targetType="CUSTOMER"
           selected={assigning}
           reload={reloadTargets}
+          isBlocked={blockedError !== null}
           onClose={() => setAssigning(null)}
           onDone={() => {
             setAssigning(null);
@@ -308,12 +314,12 @@ export function CustomerListScreen({
     </>
   );
 
-  if (query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)) {
+  if (blockedError) {
     return (
       <>
         <ErrorScreen
-          kind={toErrorScreenKind(query.error)}
-          error={query.error}
+          kind={toErrorScreenKind(blockedError)}
+          error={blockedError}
 
           onRetry={() => void query.refetch()}
         />

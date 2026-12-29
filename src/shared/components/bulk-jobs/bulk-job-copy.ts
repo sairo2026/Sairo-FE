@@ -72,6 +72,10 @@ export function isActiveBulkJob(job: Pick<BulkJob, "status">): boolean {
   return job.status === "PENDING" || job.status === "RUNNING";
 }
 
+/** 목록 조회가 거부된 동안에는 일괄 처리를 새로 보내지 않는다. */
+export const BULK_LIST_BLOCKED =
+  "목록을 불러오지 못해 지금은 처리할 수 없습니다. 이 창을 닫고 목록을 다시 불러와 주세요.";
+
 /** 일괄 작업을 만들거나 다시 시도할 때의 오류 안내. 결과를 모르면 시작하지 못했다고 단정하지 않는다. */
 export function describeBulkJobError(error: unknown, fallback: string): string {
   if (isWriteOutcomeUnknown(error)) {

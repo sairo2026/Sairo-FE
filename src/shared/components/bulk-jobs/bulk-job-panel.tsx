@@ -8,6 +8,7 @@ import { Button } from "@/shared/components/ui/button";
 import { describeAuthError, isApiCode, isApiStatus } from "@/shared/lib/api-messages";
 import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
+import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import {
   bulkJobStatusLabel,
   bulkJobUnit,
@@ -32,14 +33,19 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
   const query = useBulkJob(jobId);
   const job = query.data;
   const sending = useRef(false);
+  const [epoch] = useState(() => readTabPrincipalEpoch("member"));
+  // 계정이 바뀐 뒤에는 이전 계정의 작업을 보내거나 그 응답을 새 계정의 화면에 남기지 않는다.
+  const isSameSession = () => readTabPrincipalEpoch("member") === epoch;
   const [message, setMessage] = useState<string>();
   const change = useMutation({
     mutationFn: (action: "cancel" | "retry") =>
       action === "cancel" ? cancelBulkJob(jobId) : retryBulkJob(jobId),
     onSuccess: (next) => {
+      if (!isSameSession()) return;
       client.setQueryData(bulkJobKeys.detail(jobId), next);
     },
     onError: (error, action) => {
+      if (!isSameSession()) return;
       setMessage(
         isApiCode(error, "INVALID_TRANSITION")
           ? "그사이 작업 상태가 바뀌었습니다. 최신 상태를 다시 확인했습니다."
@@ -53,6 +59,7 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
     },
     onSettled: () => {
       sending.current = false;
+      if (!isSameSession()) return;
       void client.invalidateQueries({ queryKey: bulkJobKeys.list });
     },
   });
@@ -66,7 +73,7 @@ export function BulkJobPanel({ jobId }: { jobId: number }) {
 
   function send(action: "cancel" | "retry") {
     // 화면이 다시 그려지기 전의 연속 클릭으로 두 번 보내지 않는다.
-    if (sending.current) return;
+    if (sending.current || !isSameSession()) return;
     sending.current = true;
     setMessage(undefined);
     change.mutate(action);

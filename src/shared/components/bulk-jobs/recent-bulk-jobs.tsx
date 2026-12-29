@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { Modal } from "@/shared/components/ui/modal";
 import { formatSeoulDateTime } from "@/shared/lib/format";
+import { subscribeTabPrincipalEpoch } from "@/shared/session/session-principal";
 import {
   bulkJobKindLabel,
   bulkJobStatusLabel,
@@ -20,6 +21,15 @@ import type { BulkJob } from "./bulk-jobs.api";
 export function RecentBulkJobs({ jobs }: { jobs: readonly BulkJob[] }) {
   const [isOpen, setIsOpen] = useState(false);
   const [jobId, setJobId] = useState<number | null>(null);
+  // 로그아웃했거나 다른 계정으로 바뀌면 이전 계정의 작업을 보이지 않게 닫는다.
+  useEffect(
+    () =>
+      subscribeTabPrincipalEpoch("member", () => {
+        setIsOpen(false);
+        setJobId(null);
+      }),
+    [],
+  );
   const active = jobs.filter(isActiveBulkJob).length;
   const selected = jobs.find((job) => job.jobId === jobId);
   if (jobs.length === 0) return null;

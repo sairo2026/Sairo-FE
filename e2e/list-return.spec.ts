@@ -34,12 +34,12 @@ test("매물 목록: 자동 검색한 결과와 쪽을 뒤로 가기에서 되�
 
 test("방문 조율 목록: 고른 상태를 뒤로 가기에서 되살린다", async ({ page }) => {
   await useMockOfficeRole(page, "OWNER");
-  await page.goto("/coordinations?status=APPLYING");
+  await page.goto("/coordinations?status=COORDINATABLE");
   await settle(page);
   const rows = page.getByRole("table", { name: "방문 조율 목록" }).locator("tbody tr");
   await rows.first().getByRole("link").first().click();
   await expect(page).toHaveURL(/\/coordinations\/\d+/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/coordinations\?status=APPLYING$/);
+  await expect(page).toHaveURL(/\/coordinations\?status=COORDINATABLE$/);
   await expect(rows.first()).toBeVisible();
 });

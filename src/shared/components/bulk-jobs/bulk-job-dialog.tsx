@@ -2,16 +2,19 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { ApiError } from "@/shared/api/api-error";
 import { createRequestId } from "@/shared/api/client";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Button } from "@/shared/components/ui/button";
 import { MemberSelectField } from "@/shared/components/ui/member-select-field";
 import { Modal } from "@/shared/components/ui/modal";
 import { Checkbox, RadioGroup, SelectField } from "@/shared/components/ui/select-field";
+import { isWriteOutcomeUnknown } from "@/shared/lib/write-outcome";
 import { useAssignableMembers } from "@/shared/session/assignable-members";
 import { useOfficeAccess } from "@/shared/session/office-access-context";
 import { readTabPrincipalEpoch } from "@/shared/session/session-principal";
 import {
+  BULK_LIST_BLOCKED,
   bulkJobKindLabel,
   bulkJobUnit,
   describeBulkItemReason,
@@ -36,6 +39,8 @@ export type BulkJobDialogProps = {
   filter: { selection: Extract<BulkJobSelection, { type: "FILTER" }>; conditions: string[] };
   /** PROPERTY_CATEGORY에서 고를 카테고리 */
   categories?: ReadonlyArray<{ categoryId: number; name: string }>;
+  /** 목록 조회가 거부된 동안에는 새로 시작하지 않는다. */
+  isBlocked?: boolean;
   /** 서버가 작업을 만들었을 때. 화면이 선택을 비우는 데 쓴다. */
   onStarted?: () => void;
   onClose: () => void;
@@ -47,6 +52,7 @@ export function BulkJobDialog({
   selected,
   filter,
   categories = [],
+  isBlocked = false,
   onStarted,
   onClose,
 }: BulkJobDialogProps) {
@@ -60,6 +66,7 @@ export function BulkJobDialog({
   const [category, setCategory] = useState("");
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
   const [jobId, setJobId] = useState<number | null>(null);
+  const [isUnresolved, setIsUnresolved] = useState(false);
   const sending = useRef(false);
   /** 같은 내용을 다시 보내면 같은 키를 써서 작업이 두 번 만들어지지 않게 한다. */
   const attempt = useRef<{ body: string; key: string } | null>(null);
@@ -91,6 +98,16 @@ export function BulkJobDialog({
       onStarted?.();
       void client.invalidateQueries({ queryKey: bulkJobKeys.list });
     },
+    onError: (error) => {
+      if (readTabPrincipalEpoch("member") !== epoch) return;
+      if (isWriteOutcomeUnknown(error)) {
+        // 작업이 만들어졌을 수 있으므로 최근 일괄 작업에서 볼 수 있게 다시 읽는다.
+        setIsUnresolved(true);
+        void client.invalidateQueries({ queryKey: bulkJobKeys.list });
+      } else if (error instanceof ApiError && error.status === 400) {
+        setIsUnresolved(false);
+      }
+    },
     onSettled: () => {
       sending.current = false;
     },
@@ -120,6 +137,7 @@ export function BulkJobDialog({
   );
   const canStart =
     !isReadOnly &&
+    !isBlocked &&
     request !== null &&
     preview.isSuccess &&
     !preview.isFetching &&
@@ -159,6 +177,7 @@ export function BulkJobDialog({
       }
     >
       <div className="flex flex-col gap-5">
+        {isBlocked ? <FormAlert>{BULK_LIST_BLOCKED}</FormAlert> : null}
         <div className="flex flex-col gap-2">
           <RadioGroup
             legend="대상"
@@ -284,6 +303,9 @@ export function BulkJobDialog({
               create.error,
               "작업을 시작하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
             )}
+            {isUnresolved && !isWriteOutcomeUnknown(create.error)
+              ? " 앞서 보낸 요청으로 작업이 만들어졌을 수 있으니 창을 닫고 ‘최근 일괄 작업’을 먼저 확인해 주세요."
+              : ""}
           </FormAlert>
         ) : null}
       </div>

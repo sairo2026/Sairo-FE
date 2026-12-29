@@ -72,6 +72,7 @@ import {
 import { LIST_SORT_OPTIONS, readListSort } from "@/shared/lib/list-sort";
 import { describePropertyError } from "../model/messages";
 import { BulkArchiveDialog } from "./archive-notices";
+import type { BlockedList } from "./blocked-retry-notice";
 import { BulkActivateDialog } from "./bulk-activate-dialog";
 import type { ActivateScope } from "./bulk-activate-dialog";
 import { CollectDraftsDialog } from "./collect-drafts-dialog";
@@ -361,7 +362,7 @@ export function PropertyListScreen({
   const [reassigning, setReassigning] = useState<ReassignRequest | null>(null);
   const categories = usePropertyCategories();
   // 목록 조회가 거부된 동안에는 열려 있는 확인 창에서 새 처리를 시작하지 못하게 한다.
-  const [isBlocked, setIsBlocked] = useState(false);
+  const [blocked, setBlocked] = useState<BlockedList | null>(null);
   // 로그아웃했거나 다른 계정으로 바뀌면 이전 계정의 대상과 처리 결과를 비운다.
   useEffect(
     () =>
@@ -394,7 +395,7 @@ export function PropertyListScreen({
         onArchive={setArchiving}
         onJob={setJob}
         onReassign={setReassigning}
-        onBlockedChange={setIsBlocked}
+        onBlockedChange={setBlocked}
       />
       {collecting ? (
         <CollectDraftsDialog
@@ -414,7 +415,7 @@ export function PropertyListScreen({
         <BulkActivateDialog
           targets={activating.targets}
           scope={activating.scope}
-          isBlocked={isBlocked}
+          blocked={blocked}
           onClose={() => setActivating(null)}
           onFinished={(activatedIds) => {
             setActivating(null);
@@ -431,6 +432,7 @@ export function PropertyListScreen({
             conditions: job.conditions,
           }}
           categories={categories.data?.items.filter((item) => item.active)}
+          isBlocked={blocked !== null}
           onStarted={() => setSelectedIds(new Set())}
           onClose={() => setJob(null)}
         />
@@ -440,6 +442,7 @@ export function PropertyListScreen({
           targetType="PROPERTY"
           selected={reassigning.selected}
           reload={reassigning.reload}
+          isBlocked={blocked !== null}
           onClose={() => setReassigning(null)}
           onDone={() => {
             setReassigning(null);
@@ -450,7 +453,7 @@ export function PropertyListScreen({
       {archiving ? (
         <BulkArchiveDialog
           targets={archiving}
-          isBlocked={isBlocked}
+          blocked={blocked}
           onClose={() => setArchiving(null)}
           onFinished={(archivedIds) => {
             setArchiving(null);
@@ -482,7 +485,7 @@ function PropertyListBody({
   onArchive: (targets: Row[]) => void;
   onJob: (request: JobRequest) => void;
   onReassign: (request: ReassignRequest) => void;
-  onBlockedChange: (isBlocked: boolean) => void;
+  onBlockedChange: (blocked: BlockedList | null) => void;
 }) {
   const [applied, setApplied] = useState<Filters>(() => restoreFilters(restored));
   const [draft, setDraft] = useState<Filters>(applied);
@@ -516,10 +519,17 @@ function PropertyListBody({
   });
   const queryData = query.data;
   const observe = slice.observe;
-  const isBlocked =
-    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status);
+  const { refetch } = query;
+  const blockedError =
+    query.isError && query.error instanceof ApiError && [403, 429].includes(query.error.status)
+      ? query.error
+      : null;
   // 오류 화면이 그려지기 전에 확인 창도 함께 막는다. useEffect면 그 사이에 실행 단추가 눌릴 수 있다.
-  useLayoutEffect(() => onBlockedChange(isBlocked), [isBlocked, onBlockedChange]);
+  useLayoutEffect(
+    () =>
+      onBlockedChange(blockedError ? { error: blockedError, recheck: () => void refetch() } : null),
+    [blockedError, refetch, onBlockedChange],
+  );
   useEffect(() => {
     if (query.isError) {
       observe({ itemCount: 1, cursorRejected: isCursorRejected(query.error) });
@@ -724,11 +734,11 @@ function PropertyListBody({
     { key: "manager", header: "담당자", render: (row: Row) => row.managingMemberName ?? "-" },
   ];
 
-  if (isBlocked) {
+  if (blockedError) {
     return (
       <ErrorScreen
-        kind={toErrorScreenKind(query.error)}
-        error={query.error}
+        kind={toErrorScreenKind(blockedError)}
+        error={blockedError}
 
         onRetry={() => void query.refetch()}
       />

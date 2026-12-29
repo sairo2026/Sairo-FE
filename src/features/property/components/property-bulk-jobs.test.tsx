@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { delay, http } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mockErrors } from "@/mocks/error-responses";
 import { resetMockBulkJobs, setMockBulkJobsEnabled } from "@/mocks/handlers/bulk-jobs";
@@ -12,6 +12,7 @@ import {
   setMockPropertyState,
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
+import { bulkJobKeys } from "@/shared/components/bulk-jobs/use-bulk-jobs";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
 import { renderOffice } from "@/shared/testing/office-render";
 import { PropertyListScreen } from "./property-list-screen";
@@ -192,6 +193,34 @@ describe("매물 일괄 작업", () => {
     await open(user, "활성 등록");
     act(() => forgetConfirmedSessionPrincipalInTab("member"));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("취소를 기다리는 사이 계정이 바뀌면 이전 계정의 작업 응답을 남기지 않는다", async () => {
+    setMockBulkJobsEnabled(true);
+    setMockPropertyState({ properties: [draft(1), draft(2), draft(3), draft(4)] });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const cancelled = vi.fn();
+    server.use(
+      http.post("/api/bulk-jobs/:jobId/cancel", async () => {
+        cancelled();
+        await held;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderOffice(<PropertyListScreen />, { role: "OWNER" });
+    const dialog = await open(user, "활성 등록");
+    await user.click(await within(dialog).findByRole("button", { name: "4건 시작" }));
+    await screen.findByText("처리하는 중 (4건 중 2건)");
+    await user.click(screen.getByRole("button", { name: "작업 취소" }));
+    await waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    act(() => forgetConfirmedSessionPrincipalInTab("member"));
+    queryClient.clear();
+    release();
+    await delay(100);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(queryClient.getQueryData(bulkJobKeys.detail(7_001))).toBeUndefined();
   });
 
   it("일괄 작업이 없는 서버에서는 카테고리 변경을 숨기고 담당자는 고른 매물만 바꾼다", async () => {
