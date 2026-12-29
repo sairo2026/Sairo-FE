@@ -17,7 +17,7 @@ test("기능이 꺼진 서버에서는 연락처·공동 대표 영역이 보이
   await useMockOfficeRole(page, "OWNER");
   await page.goto("/office");
   await settle(page);
-  await expect(page.getByRole("heading", { name: "사무소 정보", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "사무소 관리", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "고객에게 보이는 연락처" })).toHaveCount(0);
   await page.goto("/members");
   await settle(page);
