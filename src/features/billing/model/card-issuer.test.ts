@@ -26,4 +26,12 @@ describe("cardLabel", () => {
     expect(cardLabel("24", "0000")).toBe("토스뱅크 끝자리 0000");
     expect(cardLabel(null, null)).toBe("카드 끝자리 ----");
   });
+
+  it("결제대행사가 끝자리를 가린 번호는 아는 자리만 말하고 별표를 그대로 보이지 않는다", () => {
+    expect(cardLabel("41", "123*")).toBe("신한카드 끝 4자리 중 앞 3자리 123");
+    expect(cardLabel("41", "12**")).toBe("신한카드 끝 4자리 중 앞 2자리 12");
+    expect(cardLabel("41", "*123")).toBe("신한카드 끝자리 123");
+    expect(cardLabel("41", "****")).toBe("신한카드");
+    expect(cardLabel("41", "12*4")).toBe("신한카드");
+  });
 });

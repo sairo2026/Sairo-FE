@@ -7,7 +7,11 @@ import type { CustomerDetail } from "../api/wire";
 import { FormAlert, FormNotice } from "@/shared/components/feedback/form-frame";
 import { Badge } from "@/shared/components/ui/badge";
 import type { BadgeTone } from "@/shared/components/ui/badge";
-import { PropertyCombobox, propertyChoice } from "@/features/property/components/property-combobox";
+import {
+  PROPERTY_SEARCH_AGAIN,
+  PropertyCombobox,
+  propertyChoice,
+} from "@/features/property/components/property-combobox";
 import { Button } from "@/shared/components/ui/button";
 import { DateTimeField } from "@/shared/components/ui/date-time-field";
 import type { EntityChoice } from "@/shared/components/ui/entity-combobox";
@@ -237,7 +241,7 @@ function AddRelationForm({
           setPropertyId("");
           setPickedProperty(null);
         }}
-        emptyGuide="매물 관리에서 먼저 등록한 뒤 연결해 주세요."
+        emptyGuide={`${PROPERTY_SEARCH_AGAIN} 등록한 적이 없으면 매물 관리에서 먼저 등록한 뒤 연결해 주세요.`}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <DateTimeField label="시작일" kind="date" value={startDate} onValueChange={setStartDate} />
