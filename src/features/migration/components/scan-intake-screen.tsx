@@ -39,7 +39,7 @@ import type {
   ReviewedProperty,
   ScanItem,
 } from "../model/scan-intake";
-import { describeMigrationError } from "../model/messages";
+import { describeMigrationError, remainingRuns } from "../model/messages";
 import { IMPORT_MAX_FILE_BYTES, IMPORT_UPLOAD_RECEIPT_WINDOW_MS } from "../model/labels";
 import { ScanSourcePreview } from "./scan-source-preview";
 
@@ -130,6 +130,8 @@ function ScanReview({
   const queryClient = useQueryClient();
   const intake = useCustomerIntake();
   const batches = useImportBatches();
+  const remaining = batches.data ? remainingRuns(batches.data) : null;
+  const quotaOut = remaining !== null && remaining <= 0;
   const folderInput = useRef<HTMLInputElement>(null);
   const pauseRef = useRef(false);
   const runningBatchRef = useRef<number | null>(null);
@@ -533,7 +535,7 @@ function ScanReview({
       !batchChecked ||
       !confirmedRows.length ||
       !batches.data ||
-      batches.data.remainingThisMonth <= 0 ||
+      quotaOut ||
       uploadPhaseRef.current !== "idle"
     )
       return;
@@ -616,7 +618,7 @@ function ScanReview({
         title="종이 장부 자료 준비"
         description="스캔 원본을 이 기기에서 대조하고 직접 확정한 정형 필드만 기존 가져오기로 연결합니다."
       />
-      <DataMigrationUploadNotice />
+      <DataMigrationUploadNotice isUnlimited={batches.data?.monthlyLimitUnlimited === true} />
       <div
         role="status"
         className="rounded-control border border-line bg-primary-soft p-4 text-body text-ink"
@@ -1128,7 +1130,7 @@ function ScanReview({
           {intake.notice && !intake.isPending ? (
             <p className="mt-3 text-caption text-ink-2">{intake.notice}</p>
           ) : null}
-          {batches.data && batches.data.remainingThisMonth <= 0 ? (
+          {quotaOut ? (
             <p className="mt-3 text-caption text-ink-2">이번 달 가져오기 가능 횟수가 없습니다.</p>
           ) : null}
           {uploadError ? (
@@ -1158,8 +1160,7 @@ function ScanReview({
                 isReadOnly ||
                 !intake.allowed ||
                 upload.isSuccess ||
-                (!uploadUncertain &&
-                  (!batches.data || batches.data.remainingThisMonth <= 0 || !batchChecked))
+                (!uploadUncertain && (!batches.data || quotaOut || !batchChecked))
               }
               onClick={uploadReviewedBatch}
             >

@@ -1499,6 +1499,22 @@ describe("미리보기와 실행", () => {
     ).toBe("true");
   });
 
+  it("서버가 월 제한이 없다고 알리면 잔여 횟수가 0이어도 실행할 수 있고 횟수를 말하지 않는다", async () => {
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    const user = userEvent.setup();
+    await toPreview(user);
+    const execute = await screen.findByRole("button", { name: "가져오기 실행" });
+    await waitFor(() => expect(execute.hasAttribute("disabled")).toBe(false));
+    await user.click(execute);
+    expect(await screen.findByText(/새로 가져옵니다/)).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|이번 달/);
+    await user.click(screen.getByRole("button", { name: "실행" }));
+    await waitFor(() =>
+      expect(migrationState.batches.some((item) => item.detail.status === "EXECUTING")).toBe(true),
+    );
+  });
+
   it("실행 자리가 없으면 월 한도 초과와 구분해 가져오기 이력을 안내한다", async () => {
     server.use(
       http.post("/api/import-batches/:batchId/execute", () =>

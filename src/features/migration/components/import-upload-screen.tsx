@@ -38,7 +38,12 @@ import {
   TARGET_TYPES,
   targetTypeLabel,
 } from "../model/labels";
-import { IMPORT_COPY, IMPORT_QUOTA_NOTICE_AT, describeMigrationError } from "../model/messages";
+import {
+  IMPORT_COPY,
+  IMPORT_QUOTA_NOTICE_AT,
+  describeMigrationError,
+  remainingRuns,
+} from "../model/messages";
 
 type Item = ImportBatchListResponse["items"][number];
 
@@ -62,7 +67,14 @@ type PendingFile = {
 
 type UploadReceipt = { name: string; batchId: number };
 
-function UploadForm({ remaining, session }: { remaining: number; session: ImportUploadSession }) {
+function UploadForm({
+  remaining,
+  session,
+}: {
+  /** 이번 달 남은 실행 횟수. 월 제한이 없는 서버면 null이다. */
+  remaining: number | null;
+  session: ImportUploadSession;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { context, role, isReadOnly } = useOfficeAccess();
@@ -267,7 +279,9 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
       <h2 id="import-upload-title" className="text-h3 font-semibold text-ink">
         파일 올리기
       </h2>
-      {remaining <= 0 ? <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice> : null}
+      {remaining !== null && remaining <= 0 ? (
+        <FormNotice>{IMPORT_COPY.quotaExhausted}</FormNotice>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
         <SelectField
           label="가져올 자료"
@@ -293,7 +307,9 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
           hint={
             // 안내가 나중에 나타나도 보조 기기가 읽도록 상태 영역은 항상 그려 둔다.
             <span role="status">
-              {remaining <= IMPORT_QUOTA_NOTICE_AT ? IMPORT_COPY.quota(remaining) : null}
+              {remaining !== null && remaining <= IMPORT_QUOTA_NOTICE_AT
+                ? IMPORT_COPY.quota(remaining)
+                : null}
             </span>
           }
           accept={IMPORT_ACCEPTED_EXTENSIONS.join(",")}
@@ -306,10 +322,10 @@ function UploadForm({ remaining, session }: { remaining: number; session: Import
         />
       </div>
       <p className="text-caption text-ink-2">
-        파일을 올려도 고객·매물이 바로 만들어지지 않습니다. 미리보기에서 확인한 뒤 직접 실행할
-        때마다 1회씩 사용합니다.
+        파일을 올려도 고객·매물이 바로 만들어지지 않습니다. 미리보기에서 확인한 뒤 직접 실행
+        {remaining === null ? "해 주세요." : "할 때마다 1회씩 사용합니다."}
       </p>
-      {queue.length > remaining && remaining > 0 ? (
+      {remaining !== null && queue.length > remaining && remaining > 0 ? (
         <FormNotice>
           선택한 파일 수가 이번 달 남은 실행 횟수보다 많습니다. 실행할 파일을 먼저 정해 주세요.
         </FormNotice>
@@ -532,6 +548,7 @@ function ImportWorkspace() {
   const { role } = useOfficeAccess();
   const intake = useCustomerIntake();
   const query = useImportBatches();
+  const remaining = query.data ? remainingRuns(query.data) : null;
   const session = useImportUploadSession();
   if (session.checkingSession) {
     return <PageSkeleton label="변경된 세션의 자료 가져오기 권한을 확인하는 중입니다." />;
@@ -547,7 +564,7 @@ function ImportWorkspace() {
             : "고객과 매물 자료를 가져옵니다. 직원은 본인이 올린 파일만 확인할 수 있습니다."
         }
       />
-      <DataMigrationUploadNotice />
+      <DataMigrationUploadNotice isUnlimited={query.data?.monthlyLimitUnlimited === true} />
       <QueryGate query={query} loadingLabel="가져오기 이력을 불러오는 중입니다.">
         {(data) =>
           // 가능 범위 확인이 끝나기 전에 짧은 안내를 먼저 보였다가 업로드 양식으로 바꾸면 아래 가져오기 이력이
@@ -557,7 +574,7 @@ function ImportWorkspace() {
           ) : (
             <>
               {intake.allowed ? (
-                <UploadForm remaining={data.remainingThisMonth} session={session} />
+                <UploadForm remaining={remainingRuns(data)} session={session} />
               ) : (
                 <FormNotice>{intake.notice}</FormNotice>
               )}
@@ -575,8 +592,8 @@ function ImportWorkspace() {
                     이력 새로고침
                   </Button>
                 </div>
-                {!intake.allowed && data.remainingThisMonth <= IMPORT_QUOTA_NOTICE_AT && (
-                  <p>{IMPORT_COPY.quota(data.remainingThisMonth)}</p>
+                {!intake.allowed && remaining !== null && remaining <= IMPORT_QUOTA_NOTICE_AT && (
+                  <p>{IMPORT_COPY.quota(remaining)}</p>
                 )}
                 {data.items.some((item) => item.status === "EXECUTING") && (
                   <p role="status" className="text-caption text-ink-2">

@@ -90,6 +90,17 @@ describe("데이터 가져오기 업로드 화면", () => {
     expect(screen.getByText(/실행할 때마다 1회씩 사용합니다/)).not.toBeNull();
   });
 
+  it("서버가 월 제한이 없다고 알리면 횟수 문구를 모두 숨기고 파일 한도 안내는 유지한다", async () => {
+    // 옛 화면을 위한 잔여 횟수는 판단에 쓰지 않으므로 0이어도 막힌 것처럼 보이지 않아야 한다.
+    migrationState.remainingThisMonth = 0;
+    migrationState.monthlyLimitUnlimited = true;
+    renderOffice(<ImportUploadScreen />, { role: "OWNER" });
+    expect(await screen.findByRole("link", { name: "고객목록.xlsx" })).not.toBeNull();
+    expect(document.body.textContent).not.toMatch(/회 남음|1회씩|횟수|이번 달/);
+    expect(screen.getByLabelText(/최대 4MB/)).not.toBeNull();
+    expect(document.body.textContent).toMatch(/50개 시트/);
+  });
+
   it("이력이 먼저 와도 가능 범위 확인이 끝날 때까지 짧은 안내로 바꿔 끼우지 않아 화면이 밀리지 않는다", async () => {
     const release = Promise.withResolvers<void>();
     server.use(

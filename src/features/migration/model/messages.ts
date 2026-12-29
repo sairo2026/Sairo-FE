@@ -19,6 +19,14 @@ const UPLOAD_ACCESS_MESSAGE = {
 /** 남은 횟수는 얼마 남지 않았을 때만 알린다. 한도가 넉넉한 서버에서 큰 숫자를 보이지 않는다. */
 export const IMPORT_QUOTA_NOTICE_AT = 20;
 
+/** 이번 달 남은 실행 횟수. 서버가 월 제한이 없다고 알리면 null이며 횟수를 표시하거나 판단에 쓰지 않는다. */
+export function remainingRuns(list: {
+  remainingThisMonth: number;
+  monthlyLimitUnlimited?: boolean | null;
+}): number | null {
+  return list.monthlyLimitUnlimited === true ? null : list.remainingThisMonth;
+}
+
 export const IMPORT_COPY = {
   uploadTitle: "가져오기",
   intakeChecking: "자료 입력 가능 범위를 확인하는 중입니다.",
@@ -105,10 +113,10 @@ export const IMPORT_COPY = {
   previewIntro: "이 단계에서는 아무 데이터도 만들어지지 않습니다.",
   errorRowNotice:
     "오류가 있는 행은 실행할 때 가져오지 않고 실패 건수로 남습니다. 실행 전에는 원본 파일을 고쳐 새로 올릴 수 있고, 실행 후에는 결과 화면에서 실패한 줄만 고쳐 다시 처리합니다.",
-  executeConfirm: (newCount: number, errors: number, skipped: number) =>
+  executeConfirm: (newCount: number, errors: number, skipped: number, isUnlimited = false) =>
     `${newCount}개 행을 새로 가져옵니다. 오류 행 ${errors}개${
       skipped > 0 ? `와 중복으로 제외되는 행 ${skipped}개` : ""
-    }는 가져오지 않습니다. 직접 실행은 이번 달 횟수를 사용합니다.`,
+    }는 가져오지 않습니다.${isUnlimited ? "" : " 직접 실행은 이번 달 횟수를 사용합니다."}`,
   nothingToImport:
     "새로 가져올 행이 없어 실행할 수 없습니다. 모든 행이 오류이거나 이미 사이로에 있는 자료와 겹칩니다. 원본 파일을 확인해 주세요.",
   skippedHint: "중복으로 제외된 행은 새로 만들지 않고 건너뜁니다.",
@@ -172,7 +180,8 @@ export const IMPORT_COPY = {
     FAILED: "실패한 줄이 없습니다. 모든 줄이 처리됐습니다.",
     SKIPPED: "제외한 줄이 없습니다.",
   },
-  retryDone: "실패한 줄을 다시 처리하고 있습니다. 이번 달 실행 횟수는 더 사용하지 않습니다.",
+  retryDone: (isUnlimited: boolean) =>
+    `실패한 줄을 다시 처리하고 있습니다.${isUnlimited ? "" : " 이번 달 실행 횟수는 더 사용하지 않습니다."}`,
   /** 요청은 보냈지만 서버가 처리했는지 알 수 없을 때. 같은 요청을 서둘러 다시 보내지 않게 한다. */
   outcomeUnconfirmed: (action: string) =>
     `${action} 요청의 처리 결과를 확인하지 못했습니다. 서버에서 가져오기 상태를 다시 확인하고 있으며, 확인되기 전에는 같은 요청을 다시 보내지 말아 주세요.`,

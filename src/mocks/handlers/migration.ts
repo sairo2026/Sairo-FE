@@ -35,6 +35,8 @@ export type MockBatch = {
 export type MockMigrationState = {
   callerRole: "OWNER" | "AGENT";
   remainingThisMonth: number;
+  /** 월 제한이 없는 서버의 응답을 흉내 낸다. 없으면 이 필드를 주지 않는 서버다. */
+  monthlyLimitUnlimited?: boolean;
   batches: MockBatch[];
   nextBatchId: number;
   notCancelled: Array<{ entityType: string; entityId: number; reason: string }>;
@@ -106,6 +108,7 @@ function initialState(): MockMigrationState {
   return {
     callerRole: "OWNER",
     remainingThisMonth: 3,
+    monthlyLimitUnlimited: false,
     batches: [
       withFailedRows(
         buildMockBatch({
@@ -445,6 +448,7 @@ export const migrationHandlers = [
     const body: ImportBatchListResponse = {
       items: migrationState.batches.map(toListItem),
       remainingThisMonth: migrationState.remainingThisMonth,
+      ...(migrationState.monthlyLimitUnlimited ? { monthlyLimitUnlimited: true } : {}),
     };
     return HttpResponse.json(body);
   }),
@@ -696,10 +700,12 @@ export const migrationHandlers = [
     if (!["MAPPING", "PREVIEW"].includes(batch.detail.status) || !batch.mappingSaved) {
       return errorResponse(409, "INVALID_TRANSITION", "매핑을 먼저 확정해 주세요.");
     }
-    if (migrationState.remainingThisMonth <= 0) {
-      return errorResponse(429, "IMPORT_QUOTA_EXCEEDED", "이번 달 한도를 모두 사용했습니다.");
+    if (!migrationState.monthlyLimitUnlimited) {
+      if (migrationState.remainingThisMonth <= 0) {
+        return errorResponse(429, "IMPORT_QUOTA_EXCEEDED", "이번 달 한도를 모두 사용했습니다.");
+      }
+      migrationState.remainingThisMonth -= 1;
     }
-    migrationState.remainingThisMonth -= 1;
     batch.detail.status = "EXECUTING";
     batch.detail.counts = {
       total: migrationState.previewRowCount,
