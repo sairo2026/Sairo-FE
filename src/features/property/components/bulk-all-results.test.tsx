@@ -13,6 +13,7 @@ import {
 } from "@/mocks/handlers/property";
 import { server, startMockServer } from "@/mocks/server";
 import { forgetConfirmedSessionPrincipalInTab } from "@/shared/session/session-principal";
+import { assignableMembersKey } from "@/shared/session/assignable-members";
 import { renderOffice } from "@/shared/testing/office-render";
 import { collectDraftProperties } from "../model/bulk-activate";
 import { PropertyListScreen } from "./property-list-screen";
@@ -78,19 +79,67 @@ function capturePatches(
   return sent;
 }
 
+/** 매물 상세 조회를 붙잡아 두고 요청 수를 센다. */
+function holdReads() {
+  let reads = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  server.use(
+    http.get("/api/properties/:id", async () => {
+      reads += 1;
+      await held;
+      return undefined;
+    }),
+  );
+  return { count: () => reads, release };
+}
+
+let listsDenied = false;
+/** 이제부터 목록 조회를 거부한다. listsDenied를 끄면 다시 응답한다. */
+function denyLists() {
+  listsDenied = true;
+  server.use(
+    http.post("/api/properties/slice", () =>
+      listsDenied ? errorResponse(403, "FORBIDDEN", "권한 없음") : undefined,
+    ),
+  );
+}
+
+async function expectBlockedRetry(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  sentCount: () => number,
+) {
+  const retry = await screen.findByRole("button", { name });
+  await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+  const before = sentCount();
+  await user.click(retry);
+  expect(sentCount()).toBe(before);
+  listsDenied = false;
+  await user.click(screen.getByRole("button", { name: "목록 다시 확인" }));
+  await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
+  await user.click(retry);
+}
+
 async function openAll(user: ReturnType<typeof userEvent.setup>) {
-  renderOffice(<PropertyListScreen />, { role: "OWNER" });
+  const view = renderOffice(<PropertyListScreen />, { role: "OWNER" });
   const button = await screen.findByRole("button", { name: ALL });
   await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
   await user.click(button);
+  return view;
 }
 
-async function startAll(user: ReturnType<typeof userEvent.setup>) {
-  await openAll(user);
+async function startAll(
+  user: ReturnType<typeof userEvent.setup>,
+  beforeSubmit: () => void = () => undefined,
+) {
+  const view = await openAll(user);
   const dialog = await screen.findByRole("dialog", { name: /활성 등록하시겠습니까/ });
   const submit = within(dialog).getByRole("button", { name: "활성 등록" });
   await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull());
+  beforeSubmit();
   await user.click(submit);
+  return view;
 }
 
 const count = (dialog: HTMLElement, label: string) =>
@@ -114,7 +163,7 @@ describe("조회 결과 전체 활성 등록", () => {
     await waitFor(() => expect(button.getAttribute("aria-disabled")).toBeNull());
     await user.click(button);
     const dialog = await screen.findByRole("dialog", {
-      name: "임시저장 매물 280건을 활성 등록하시겠습니까?",
+      name: "임시저장 매물 228건을 활성 등록하시겠습니까?",
     });
     expect(collects).toHaveLength(3);
     expect(collects.map((body) => body.criteria.registrationStage)).toEqual(Array(3).fill("DRAFT"));
@@ -155,9 +204,65 @@ describe("조회 결과 전체 활성 등록", () => {
     setMockPropertyState({ properties: [draft(5, { address: null }), ...drafts(1_001)] });
     const user = userEvent.setup();
     await openAll(user);
-    const dialog = await screen.findByRole("dialog", { name: /1,001건을 활성 등록하시겠습니까/ });
+    const dialog = await screen.findByRole("dialog", { name: /1,000건을 활성 등록하시겠습니까/ });
     expect(count(dialog, "등록할 매물")).toBe("1,000건");
     expect(within(dialog).getByText(/매물이 더 있어 앞의 1,000건만 등록합니다/)).not.toBeNull();
+  });
+
+  it("주소 없는 매물이 앞의 100쪽을 채워도 뒤의 매물까지 모은다", async () => {
+    setMockPropertyState({ properties: [draft(1, { address: null })] });
+    const [row] = mockPropertyListItems();
+    const PAGES = 101;
+    server.use(
+      http.post("/api/properties/slice", async ({ request }) => {
+        const { cursor } = (await request.json()) as SliceBody;
+        const page = Number(cursor ?? 0);
+        const isLast = page === PAGES;
+        return HttpResponse.json({
+          items: isLast
+            ? [{ ...row, propertyId: 9, address: "서울특별시 종로구 시험로 1" }]
+            : Array.from({ length: 100 }, (_, index) => ({
+                ...row,
+                propertyId: 1_000 + page * 100 + index,
+              })),
+          page,
+          size: 100,
+          hasNext: !isLast,
+          nextCursor: isLast ? null : String(page + 1),
+        });
+      }),
+    );
+    const result = await collectDraftProperties({}, undefined, {
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+    });
+    expect(result.targets).toHaveLength(PAGES * 100 + 1);
+    expect(result.targets.at(-1)?.propertyId).toBe(9);
+    expect(result.truncated).toBe(false);
+  }, 30_000);
+
+  it("다음 쪽 위치가 그대로면 끝없이 읽지 않고 실패로 알린다", async () => {
+    setMockPropertyState({ properties: drafts(1) });
+    let reads = 0;
+    server.use(
+      http.post("/api/properties/slice", () => {
+        reads += 1;
+        return HttpResponse.json({
+          items: mockPropertyListItems(),
+          page: 0,
+          size: 100,
+          hasNext: true,
+          nextCursor: "same",
+        });
+      }),
+    );
+    await expect(
+      collectDraftProperties({}, undefined, {
+        signal: new AbortController().signal,
+        onProgress: () => undefined,
+      }),
+    ).rejects.toThrow();
+    expect(reads).toBe(2);
   });
 
   it("모으는 동안 취소하면 요청을 끊고 아무것도 등록하지 않는다", async () => {
@@ -275,6 +380,105 @@ describe("조회 결과 전체 활성 등록", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it.each(["멈추기", "계정 전환", "화면 이탈"])(
+    "다시 시도하며 최신 상태를 읽는 사이의 %s 뒤에는 등록을 보내지 않는다",
+    async (how) => {
+      setMockPropertyState({ properties: drafts(2) });
+      const sent = capturePatches(() => errorResponse(409, "VERSION_CONFLICT", "충돌"));
+      const user = userEvent.setup();
+      await startAll(user);
+      const retry = await screen.findByRole("button", { name: "남은 2건 다시 시도" });
+      expect(sent).toHaveLength(2);
+      const reads = holdReads();
+      await user.click(retry);
+      await waitFor(() => expect(reads.count()).toBe(1));
+      if (how === "멈추기") await user.click(screen.getByRole("button", { name: "멈추기" }));
+      else if (how === "계정 전환") act(() => forgetConfirmedSessionPrincipalInTab("member"));
+      else cleanup();
+      reads.release();
+      if (how === "멈추기") {
+        expect(await screen.findByText(/요청하신 대로 멈췄습니다/)).not.toBeNull();
+      }
+      await delay(100);
+      expect(reads.count()).toBe(1);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  it.each([
+    ["조회할 수 없으면", 403, "FORBIDDEN"],
+    ["찾을 수 없으면", 404, "RESOURCE_NOT_FOUND"],
+  ])("결과를 모르는 매물을 다시 읽었을 때 %s 실패로 바꾸지 않는다", async (_name, status, code) => {
+    setMockPropertyState({ properties: drafts(1) });
+    const sent = capturePatches(() => HttpResponse.error());
+    const user = userEvent.setup();
+    await startAll(user);
+    const retry = await screen.findByRole("button", { name: "남은 1건 다시 시도" });
+    server.use(http.get("/api/properties/:id", () => errorResponse(status, code, "오류")));
+    await user.click(retry);
+    expect(await screen.findByText(/등록됐는지 확인하지 못했습니다. 매물 목록/)).not.toBeNull();
+    const notice = screen.getByRole("dialog");
+    expect(count(notice, "확인 못 함")).toBe("1건");
+    expect(count(notice, "실패")).toBe("0건");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("결과를 모르던 요청이 뒤늦게 처리돼 버전이 어긋나면 다음 시도에서 완료로 확인한다", async () => {
+    setMockPropertyState({ properties: drafts(1) });
+    const sent = capturePatches((_id, order) => {
+      if (order === 1) return HttpResponse.error();
+      setMockPropertyState({ properties: [draft(1_000, { registrationStage: "ACTIVE" })] });
+      return errorResponse(409, "VERSION_CONFLICT", "충돌");
+    });
+    const user = userEvent.setup();
+    await startAll(user);
+    await user.click(await screen.findByRole("button", { name: "남은 1건 다시 시도" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    const notice = await screen.findByRole("dialog", {
+      name: "활성 등록을 확인한 매물이 없습니다.",
+    });
+    expect(count(notice, "확인 못 함")).toBe("1건");
+    await user.click(within(notice).getByRole("button", { name: "남은 1건 다시 시도" }));
+    await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("결과 창에서 담당자 목록을 읽지 못하면 다시 불러온 뒤 다시 시도할 수 있다", async () => {
+    setMockPropertyState({ properties: drafts(1) });
+    capturePatches((_id, order) =>
+      order === 1 ? errorResponse(409, "VERSION_CONFLICT", "충돌") : undefined,
+    );
+    const user = userEvent.setup();
+    const { queryClient } = await startAll(user);
+    const retry = await screen.findByRole("button", { name: "남은 1건 다시 시도" });
+    let failing = true;
+    server.use(
+      http.get("/api/offices/current/memberships", () =>
+        failing ? errorResponse(500, "INTERNAL", "오류") : undefined,
+      ),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: assignableMembersKey }));
+    expect(await screen.findByText(/담당자 목록을 불러오지 못했습니다/)).not.toBeNull();
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    failing = false;
+    await user.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
+    await user.click(retry);
+    await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
+  });
+
+  it("등록 뒤 목록 조회가 거부되면 결과를 남기고, 목록을 다시 확인한 뒤에만 다시 시도한다", async () => {
+    setMockPropertyState({ properties: drafts(1) });
+    const sent = capturePatches((_id, order) =>
+      order === 1 ? errorResponse(409, "VERSION_CONFLICT", "충돌") : undefined,
+    );
+    const user = userEvent.setup();
+    await startAll(user, denyLists);
+    await expectBlockedRetry(user, "남은 1건 다시 시도", () => sent.length);
+    await screen.findByRole("dialog", { name: "매물 1건을 활성 등록했습니다." });
+    expect(sent).toHaveLength(2);
+  });
+
   it("화면을 떠나면 남은 매물을 보내지 않는다", async () => {
     setMockPropertyState({ properties: drafts(3) });
     let release!: () => void;
@@ -307,15 +511,83 @@ describe("조회 결과 전체 활성 등록", () => {
 });
 
 describe("일괄 보관 다시 시도", () => {
-  async function archiveAll(user: ReturnType<typeof userEvent.setup>) {
+  async function archiveAll(
+    user: ReturnType<typeof userEvent.setup>,
+    beforeSubmit: () => void = () => undefined,
+  ) {
     renderOffice(<PropertyListScreen />, { role: "OWNER" });
     await screen.findByRole("link", { name: "첫째" });
     await user.click(screen.getByLabelText("전체 선택"));
     await user.click(screen.getByRole("button", { name: "보관" }));
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: "보관" }),
-    );
+    const submit = within(await screen.findByRole("dialog")).getByRole("button", { name: "보관" });
+    beforeSubmit();
+    await user.click(submit);
   }
+
+  function captureDeletes(respond: (order: number) => Response | undefined) {
+    const sent: number[] = [];
+    server.use(
+      http.delete("/api/properties/:id", ({ params }) => {
+        sent.push(Number(params.id));
+        return respond(sent.length);
+      }),
+    );
+    return sent;
+  }
+
+  it.each(["계정 전환", "화면 이탈"])(
+    "다시 시도하며 최신 상태를 읽는 사이의 %s 뒤에는 보관을 보내지 않는다",
+    async (how) => {
+      setMockPropertyState({ properties: [buildMockProperty({ propertyId: 1, name: "첫째" })] });
+      const sent = captureDeletes(() => errorResponse(409, "VERSION_CONFLICT", "충돌"));
+      const user = userEvent.setup();
+      await archiveAll(user);
+      const retry = await screen.findByRole("button", { name: "1건 다시 시도" });
+      const reads = holdReads();
+      await user.click(retry);
+      await waitFor(() => expect(reads.count()).toBe(1));
+      if (how === "계정 전환") act(() => forgetConfirmedSessionPrincipalInTab("member"));
+      else cleanup();
+      reads.release();
+      await delay(100);
+      expect(sent).toHaveLength(1);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  it("결과를 모르는 매물을 다시 읽었을 때 찾을 수 없으면 처리했다고 세지 않는다", async () => {
+    setMockPropertyState({
+      properties: [
+        buildMockProperty({ propertyId: 1, name: "첫째" }),
+        draft(2, { name: "임시 둘째" }),
+      ],
+    });
+    const sent = captureDeletes((order) => (order <= 2 ? HttpResponse.error() : undefined));
+    const user = userEvent.setup();
+    await archiveAll(user);
+    const retry = await screen.findByRole("button", { name: "2건 다시 시도" });
+    server.use(
+      http.get("/api/properties/:id", () => errorResponse(404, "RESOURCE_NOT_FOUND", "없음")),
+    );
+    await user.click(retry);
+    expect(await screen.findAllByText(/처리됐는지 확인하지 못했습니다/)).toHaveLength(2);
+    const unknown = screen.getByRole("list", { name: "결과를 확인하지 못한 매물" });
+    expect(within(unknown).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("list", { name: "처리하지 못한 매물" })).toBeNull();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("보관 뒤 목록 조회가 거부되면 결과를 남기고, 목록을 다시 확인한 뒤에만 다시 시도한다", async () => {
+    setMockPropertyState({ properties: [buildMockProperty({ propertyId: 1, name: "첫째" })] });
+    const sent = captureDeletes((order) =>
+      order === 1 ? errorResponse(409, "VERSION_CONFLICT", "충돌") : undefined,
+    );
+    const user = userEvent.setup();
+    await archiveAll(user, denyLists);
+    await expectBlockedRetry(user, "1건 다시 시도", () => sent.length);
+    await screen.findByRole("dialog", { name: "매물 보관이 완료되었습니다." });
+    expect(sent).toHaveLength(2);
+  });
 
   it("연결이 끊기면 실패라고 하지 않고, 처리하지 못한 매물만 다시 보관한다", async () => {
     setMockPropertyState({
