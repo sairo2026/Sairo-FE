@@ -3,6 +3,7 @@
 import { WorkShares } from "@/shared/components/work-shares";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PhotoPreview } from "./photo-preview";
+import { PropertyVisibilityNote } from "./property-visibility-note";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -552,6 +553,7 @@ function DetailBody({ property }: { property: PropertyDetailResponse }) {
           )}
         </div>
       </header>
+      <PropertyVisibilityNote />
       {notice ? <FormNotice>{notice}</FormNotice> : null}
       {error ? <FormAlert>{error}</FormAlert> : null}
       {isArchived ? (
