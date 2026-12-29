@@ -5,13 +5,22 @@ import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { LegalMarkdown } from "@/shared/legal/legal-markdown";
 import { parseMarkdown, pruneEmptyBlocks } from "@/shared/legal/markdown";
-import { formatKrw, formatSeoulDateTime } from "@/shared/lib/format";
+import { formatKrw, formatSeoulDate, formatSeoulDateTime } from "@/shared/lib/format";
 import { OpsDetailList } from "../components/common/ops-detail-list";
 import { OpsTable, useOpsPaging } from "../components/common/ops-table";
 import { describeOpsError } from "../model/ops-errors";
 import { useHasOpsRole } from "../model/ops-session";
-import { useActivePrices, useIntegrationsForCompany, useRefundDocuments } from "./company-api";
-import { INTEGRATION_CONSENT_LABELS, INTEGRATION_CONTRACT_LABELS } from "./company-model";
+import {
+  useActivePrices,
+  useCompanyInfo,
+  useIntegrationsForCompany,
+  useRefundDocuments,
+} from "./company-api";
+import {
+  INTEGRATION_CONSENT_LABELS,
+  INTEGRATION_CONTRACT_LABELS,
+  latestInfo,
+} from "./company-model";
 
 export function SubprocessorSection() {
   const paging = useOpsPaging();
@@ -64,6 +73,12 @@ export function PriceAndRefundSection() {
   const canSeePrice = useHasOpsRole(["BILLING"]);
   const prices = useActivePrices(canSeePrice);
   const documents = useRefundDocuments();
+  const company = useCompanyInfo();
+  const supportEmail = company.data
+    ? latestInfo(company.data.items)?.supportEmail || "(지원 이메일 미등록)"
+    : company.isError
+      ? "(지원 이메일을 불러오지 못했습니다)"
+      : "(지원 이메일 확인 중)";
 
   const active = prices.data?.items.find(
     (item) => item.audience === "STANDARD" && item.status === "ACTIVE",
@@ -71,6 +86,14 @@ export function PriceAndRefundSection() {
   const refund = documents.data?.items.find(
     (item) => item.docType === "REFUND" && item.status === "PUBLISHED",
   );
+
+  // 회원 화면과 달리 모르는 자리가 있어도 문장을 지우지 않는다. 운영자가 게시 원문에서 빠진 값을 볼 수 있어야 한다.
+  const refundBody = (refund?.body ?? "")
+    .replaceAll("{버전}", () => refund?.version ?? "")
+    .replaceAll("{시행일}", () =>
+      refund?.effectiveAt ? formatSeoulDate(refund.effectiveAt) : "(시행일 미정)",
+    )
+    .replaceAll("{지원 이메일}", () => supportEmail);
 
   return (
     <Card title="시행 중인 요금과 환불 안내">
@@ -133,7 +156,7 @@ export function PriceAndRefundSection() {
             <>
               <p className="text-caption text-ink-2">게시 버전 {refund.version}</p>
               <div className="scroll-area max-h-48 overflow-y-auto rounded-card-flat border border-line p-4">
-                <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(refund.body))} isCompact />
+                <LegalMarkdown blocks={pruneEmptyBlocks(parseMarkdown(refundBody))} isCompact />
               </div>
             </>
           ) : (
