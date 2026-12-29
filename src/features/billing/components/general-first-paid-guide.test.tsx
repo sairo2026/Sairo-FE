@@ -327,6 +327,16 @@ describe("사무소별로 열린 견적", () => {
     expect(await screen.findByText(/정상 요금 결제가 아직 열리지 않았습니다/)).not.toBeNull();
   });
 
+  it("사무소별 상태를 주지 않는 이전 서버에서는 전체 공개가 꺼져 있으면 수락을 받지 않는다", async () => {
+    serveStatus(null);
+    serveQuote(true);
+    const user = userEvent.setup();
+    renderOffice(<BillingPlansScreen />, { role: "OWNER" });
+    await user.click(await screen.findByRole("button", { name: "프로 견적 보기" }));
+    expect(await screen.findByText(/지금은 수락할 수 없습니다/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "견적 수락 기록" })).toBeNull();
+  });
+
   it("열리지 않은 사무소의 견적은 금액만 보이고 수락할 수 없다고 알린다", async () => {
     serveStatus(blocked("OFFICE_NOT_OPENED", "WAIT_FOR_OPENING"));
     serveQuote(false);

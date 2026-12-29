@@ -40,7 +40,12 @@ export function quoteTermsPath(url: string): string | null {
   return null;
 }
 
-export function FlatRateQuoteCard() {
+export function FlatRateQuoteCard({
+  hasOfficeStatus = false,
+}: {
+  /** 서버가 사무소별 정상 요금 상태를 주는지. 주지 않는 서버에서는 전체 공개 여부도 함께 지킨다. */
+  hasOfficeStatus?: boolean;
+}) {
   const client = useQueryClient();
   const offer = usePublicLaunchOffer();
   const [quote, setQuote] = useState<FlatRateQuote | null>(null);
@@ -92,13 +97,15 @@ export function FlatRateQuoteCard() {
     quote?.vatIncluded === true
       ? serverSplitOf(quote.totalAmountWon, quote.amountBreakdown, { vat: quote.vatAmountWon })
       : null;
+  // 수락 가능 여부는 사무소마다 다르다. 사무소별 상태를 주는 서버에서는 전체 공개 값이 사무소별로 열린 견적을 막지 않게 한다.
+  const acceptanceOpen =
+    quote?.acceptanceEnabled === true && (hasOfficeStatus || offer.data.quoteAcceptanceEnabled);
   const canAccept = Boolean(
     !quoteMismatch &&
     offer.isSuccess &&
     !offer.isFetching &&
-    // 수락 가능 여부는 사무소마다 다르다. 공개 응답의 값은 전체 공개 여부라 사무소별로 열린 견적을 막지 않게 한다.
-    quote?.acceptanceEnabled &&
-    !quote.acceptedAt &&
+    acceptanceOpen &&
+    !quote?.acceptedAt &&
     termsUrl,
   );
   const failure = create.error ?? accept.error ?? offer.error;
@@ -179,7 +186,7 @@ export function FlatRateQuoteCard() {
                 <LaunchTrialApplication key={quote.quoteId} quoteId={quote.quoteId} />
               </>
             ) : null}
-            {!quote.acceptedAt && !quote.acceptanceEnabled ? (
+            {!quote.acceptedAt && !acceptanceOpen ? (
               <MutedNote>금액을 확인하는 견적입니다. 지금은 수락할 수 없습니다.</MutedNote>
             ) : null}
             {canAccept ? (
