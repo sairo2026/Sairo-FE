@@ -738,6 +738,47 @@ describe("고객 공개 링크 화면", () => {
     );
   });
 
+  it("시간 단위를 바꿔도 고른 시간이 남고 10분 단위 시각을 그대로 제출한다", async () => {
+    const user = userEvent.setup();
+    renderLink();
+    await user.click(await screen.findByRole("button", { name: "11월 19일 (목)" }));
+    await user.click(screen.getByRole("button", { name: "10:00" }));
+    await user.click(screen.getByRole("button", { name: "10:30" }));
+    await user.click(screen.getByRole("button", { name: "10분" }));
+    await user.click(screen.getByRole("button", { name: "10:00" }));
+    expect(screen.getByText(/11월 19일 10:10~11:00/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "1시간" }));
+    const hour = screen.getByRole("button", { name: "10:00" });
+    expect(hour.getAttribute("aria-pressed")).toBe("mixed");
+    expect(screen.queryByRole("button", { name: "10:30" })).toBeNull();
+    expect(screen.getByText(/11월 19일 10:10~11:00/)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "가능한 시간 제출" }));
+    await waitFor(() => expect(getMockVisitFollowState().customerSubmitted).toHaveLength(1));
+    expect(JSON.stringify(getMockVisitFollowState().customerSubmitted)).toContain(
+      "2026-11-19T10:10:00+09:00",
+    );
+  });
+
+  it("30분에 맞지 않게 제출해 둔 시간은 넓히지 않고 10분 단위로 연다", async () => {
+    setMockVisitFollowState({
+      customerSubmitted: [
+        { startsAt: "2026-11-19T10:10:00+09:00", endsAt: "2026-11-19T10:50:00+09:00" },
+      ],
+    });
+    renderLink();
+    expect(await screen.findByText(/11월 19일 10:10~10:50/)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "10분" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("방문에 짧은 시간대만 고르면 이어서 고르도록 알린다", async () => {
+    const user = userEvent.setup();
+    renderLink();
+    await user.click(await screen.findByRole("button", { name: "11월 19일 (목)" }));
+    await user.click(screen.getByRole("button", { name: "10분" }));
+    await user.click(screen.getByRole("button", { name: "10:00" }));
+    expect(screen.getByText(/30분보다 짧은 시간대는 일정에 넣지 못할 수 있으니/)).not.toBeNull();
+  });
+
   it("방향키로 시간 칩 사이를 옮긴다", async () => {
     const user = userEvent.setup();
     renderLink();
